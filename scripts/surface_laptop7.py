@@ -91,7 +91,8 @@ def kernel_modules(profile, source, fixes, work, stage, kbuild):
             definitions = (directory / "Makefile").read_text()
         write_file(directory / "Kbuild", definitions + "\nobj-m := " +
                    " ".join(module + ".o" for module in modules.split()) + "\n")
-    subprocess.run(["make", "-C", kbuild, f"M={tree}", f"-j{os.cpu_count()}", "modules"], check=True)
+    env = {k: v for k, v in os.environ.items() if k != "ARCH"}
+    subprocess.run(["make", "-C", kbuild, "ARCH=x86", f"M={tree}", f"-j{os.cpu_count()}", "modules"], env=env, check=True)
     destination = stage / "usr/lib/modules" / release / "updates/yuos-surface"
     for path, modules in MODULES.items():
         for module in modules.split():

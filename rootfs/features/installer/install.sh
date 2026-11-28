@@ -62,7 +62,7 @@ if [ -x "$ROOTFS/usr/libexec/yuos-oobe" ]; then
             libgstreamer1.0-dev libgstreamer-plugins-base1.0-dev \
             "cargo/$SUITE-backports" "rustc/$SUITE-backports" libudev-dev libusb-1.0-0-dev </dev/null
         inside=${hardware#"$ROOTFS"}
-        chroot "$ROOTFS" python3 -B "$inside/scripts/amd64_hardware.py" \
+        chroot "$ROOTFS" env -u ARCH python3 -B "$inside/scripts/amd64_hardware.py" \
             --cache "$inside/cache" --output /usr/share/yuos/driver-cache
     fi
     chroot "$ROOTFS" /usr/lib/yuos/hw/yuos-driver-setup --stage-offline

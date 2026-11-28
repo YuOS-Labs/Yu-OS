@@ -487,6 +487,7 @@ def build(lock, profile, cache, output, debian_release=None, board_tools=False, 
 
 def main():
     os.umask(0o022)
+    os.environ.pop("ARCH", None)
     lock = json.loads(PIN.read_text(encoding="utf-8"))
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("platform", choices=lock["platforms"])

@@ -25,7 +25,7 @@ for file in platform_kernels.py surface_laptop7.py; do
     install -Dm0644 "$PROJECT_DIR/scripts/$file" "$work/scripts/$file"
 done
 install -Dm0644 "$PROJECT_DIR/packaging/platform-kernels.json" "$work/packaging/platform-kernels.json"
-chroot "$ROOTFS" env PYTHONDONTWRITEBYTECODE=1 python3 "$inside/scripts/platform_kernels.py" \
+chroot "$ROOTFS" env -u ARCH PYTHONDONTWRITEBYTECODE=1 python3 "$inside/scripts/platform_kernels.py" \
     x86-surface-laptop-7-intel --debian-kernel "$version" --output "$cache"
 install -d "$ROOTFS/usr/lib/modules/$version/updates/yuos-surface"
 dpkg-deb --fsys-tarfile "$ROOTFS$cache"/yuos-surface-laptop-7_*.deb |

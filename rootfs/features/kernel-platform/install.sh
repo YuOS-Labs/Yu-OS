@@ -73,22 +73,32 @@ elif [[ ${mode[0]:-} == --apple-tools ]]; then
         "$platform" "${mode[@]}" --output "${stage#"$ROOTFS"}/packages"
     artifacts="$stage/packages"
 elif [[ $platform == x86-surface-laptop-7-intel ]]; then
-    install -d "$stage"/{scripts,packaging,cache} "$PROJECT_DIR/build/platform-kernels/cache"
-    cp -a "$PROJECT_DIR/build/platform-kernels/cache/." "$stage/cache/" 2>/dev/null || true
-    install -m0644 "$PROJECT_DIR"/scripts/{platform_kernels,surface_laptop7}.py "$stage/scripts/"
-    install -m0644 "$PROJECT_DIR/packaging/platform-kernels.json" "$stage/packaging/"
-    chroot "$ROOTFS" apt-get update -qq
-    chroot "$ROOTFS" env DEBIAN_FRONTEND=noninteractive apt-get -o Dpkg::Use-Pty=0 \
-        install -y --no-install-recommends \
-        build-essential pkg-config meson ninja-build cmake bc flex bison pahole kmod \
-        libelf-dev libssl-dev systemd-dev libudev-dev patch ca-certificates \
-        debhelper dh-sequence-python3 libdrm-dev libdw-dev libevent-dev libgnutls28-dev \
-        libgstreamer-plugins-base1.0-dev libgstreamer1.0-dev libjpeg-dev liblttng-ust-dev \
-        libpython3-dev libsdl2-dev libtiff-dev libyaml-dev libyuv-dev openssl \
-        python3-jinja2 python3-ply python3-pybind11 python3-yaml qt6-base-dev </dev/null
-    chroot "$ROOTFS" env PYTHONDONTWRITEBYTECODE=1 python3 "${stage#"$ROOTFS"}/scripts/platform_kernels.py" \
-        "$platform" --cache "${stage#"$ROOTFS"}/cache" --output "${stage#"$ROOTFS"}/packages"
-    cp -a "$stage/cache/." "$PROJECT_DIR/build/platform-kernels/cache/" 2>/dev/null || true
+    install -d "$stage"/{scripts,packaging,cache,packages} \
+        "$PROJECT_DIR/build/platform-kernels/cache" \
+        "$PROJECT_DIR/build/platform-kernels/$platform"
+    if compgen -G "$PROJECT_DIR/build/platform-kernels/$platform/yuos-surface-laptop-7_*.deb" >/dev/null \
+        && compgen -G "$PROJECT_DIR/build/platform-kernels/$platform/linux-image-*.deb" >/dev/null \
+        && compgen -G "$PROJECT_DIR/build/platform-kernels/$platform/gstreamer1.0-libcamera_*.deb" >/dev/null; then
+        echo "  :: reusing cached platform packages for $platform"
+        cp -a "$PROJECT_DIR/build/platform-kernels/$platform/." "$stage/packages/"
+    else
+        cp -a "$PROJECT_DIR/build/platform-kernels/cache/." "$stage/cache/" 2>/dev/null || true
+        install -m0644 "$PROJECT_DIR"/scripts/{platform_kernels,surface_laptop7}.py "$stage/scripts/"
+        install -m0644 "$PROJECT_DIR/packaging/platform-kernels.json" "$stage/packaging/"
+        chroot "$ROOTFS" apt-get update -qq
+        chroot "$ROOTFS" env DEBIAN_FRONTEND=noninteractive apt-get -o Dpkg::Use-Pty=0 \
+            install -y --no-install-recommends \
+            build-essential pkg-config meson ninja-build cmake bc flex bison pahole kmod \
+            libelf-dev libssl-dev systemd-dev libudev-dev patch ca-certificates \
+            debhelper dh-sequence-python3 libdrm-dev libdw-dev libevent-dev libgnutls28-dev \
+            libgstreamer-plugins-base1.0-dev libgstreamer1.0-dev libjpeg-dev liblttng-ust-dev \
+            libpython3-dev libsdl2-dev libtiff-dev libyaml-dev libyuv-dev openssl \
+            python3-jinja2 python3-ply python3-pybind11 python3-yaml qt6-base-dev </dev/null
+        chroot "$ROOTFS" env -u ARCH PYTHONDONTWRITEBYTECODE=1 python3 "${stage#"$ROOTFS"}/scripts/platform_kernels.py" \
+            "$platform" --cache "${stage#"$ROOTFS"}/cache" --output "${stage#"$ROOTFS"}/packages"
+        cp -a "$stage/cache/." "$PROJECT_DIR/build/platform-kernels/cache/" 2>/dev/null || true
+        cp -a "$stage/packages/." "$PROJECT_DIR/build/platform-kernels/$platform/"
+    fi
     artifacts="$stage/packages"
 else
     python3 "$builder" "$platform" --output "$stage"
