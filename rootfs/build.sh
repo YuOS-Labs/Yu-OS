@@ -478,6 +478,10 @@ Pin-Priority: 600
 Package: mesa-* libgl1* libglx-mesa0 libegl-mesa0 libegl1 libgles2 libgbm1 libglapi-mesa libdrm* libvulkan1 vulkan-* *-va-driver* intel-media-va-driver* gstreamer1.0-vaapi
 Pin: release a=$SUITE-backports
 Pin-Priority: 600
+
+Package: wayland-protocols libwayland* libxkbcommon* libxkbregistry* pipewire* libpipewire* libspa* wireplumber* libwireplumber* alsa-ucm-conf libcamera* gstreamer1.0-libcamera libdw* libelf*
+Pin: release a=$SUITE-backports
+Pin-Priority: 600
 EOF
 
 cleanup_chroot_mounts() {
@@ -576,6 +580,14 @@ for f in "${FEATURE_LIST[@]}"; do
         fi
     fi
 done
+
+if [[ ",$FEATURES," == *,desktop,* ]]; then
+    if [ "$(chroot "$ROOTFS" dpkg-query -W -f='${db:Status-Status}' yuos-desktop 2>/dev/null || true)" != "installed" ] \
+        || [ ! -f "$ROOTFS/usr/lib/systemd/system/greetd.service.d/yuos-desktop.conf" ]; then
+        echo "error: yuos-desktop was removed or left unconfigured by a later feature" >&2
+        exit 1
+    fi
+fi
 
 # Ensure checkout/overlay modes never leave security-checked ancestor directories
 # group- or world-writable, and record greetd as the default X display manager

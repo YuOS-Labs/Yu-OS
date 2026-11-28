@@ -87,7 +87,7 @@ elif [[ $platform == x86-surface-laptop-7-intel ]]; then
         install -m0644 "$PROJECT_DIR/packaging/platform-kernels.json" "$stage/packaging/"
         chroot "$ROOTFS" apt-get update -qq
         chroot "$ROOTFS" env DEBIAN_FRONTEND=noninteractive apt-get -o Dpkg::Use-Pty=0 \
-            install -y --no-install-recommends \
+            install -y --no-install-recommends --no-remove \
             build-essential pkg-config meson ninja-build cmake bc flex bison pahole kmod \
             libelf-dev libssl-dev systemd-dev libudev-dev patch ca-certificates \
             debhelper dh-sequence-python3 libdrm-dev libdw-dev libevent-dev libgnutls28-dev \
@@ -160,7 +160,7 @@ if [[ $platform == aarch64-n1x ]]; then
 fi
 chroot "$ROOTFS" apt-get update -qq
 chroot "$ROOTFS" env DEBIAN_FRONTEND=noninteractive apt-get -o Dpkg::Use-Pty=0 \
-    install -y --no-install-recommends "${packages[@]}" </dev/null
+    install -y --no-install-recommends --no-remove "${packages[@]}" </dev/null
 chroot "$ROOTFS" apt-get clean
 
 if [[ $platform == x86-t2 ]]; then
