@@ -581,20 +581,8 @@ done
 # group- or world-writable, and record greetd as the default X display manager
 # when enabled so package reconfigurations preserve display-manager.service.
 chown 0:0 "$ROOTFS"
-chmod 0755 \
-    "$ROOTFS" \
-    "$ROOTFS/etc" \
-    "$ROOTFS/usr" \
-    "$ROOTFS/usr/bin" \
-    "$ROOTFS/usr/sbin" \
-    "$ROOTFS/usr/lib" \
-    "$ROOTFS/usr/local" \
-    "$ROOTFS/usr/local/bin" \
-    "$ROOTFS/var" \
-    "$ROOTFS/var/lib"
-for dir in "$ROOTFS/etc/yuos" "$ROOTFS/usr/lib/yuos" "$ROOTFS/var/lib/yuos-security"; do
-    [ -d "$dir" ] && chmod go-w "$dir"
-done
+chmod 0755 "$ROOTFS" "$ROOTFS/var"
+chmod -R go-w "$ROOTFS/etc" "$ROOTFS/usr" "$ROOTFS/var/lib"
 if [ "$(readlink "$ROOTFS/etc/systemd/system/display-manager.service" 2>/dev/null || true)" = "/usr/lib/systemd/system/greetd.service" ]; then
     install -d -m 0755 "$ROOTFS/etc/X11"
     printf '/usr/sbin/greetd\n' > "$ROOTFS/etc/X11/default-display-manager"

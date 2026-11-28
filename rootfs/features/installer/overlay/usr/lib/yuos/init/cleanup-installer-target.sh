@@ -23,10 +23,8 @@ if id -u user >/dev/null 2>&1; then
 fi
 
 chown 0:0 /
-chmod 0755 / /etc /usr /usr/bin /usr/sbin /usr/lib /usr/local /usr/local/bin /var /var/lib
-for dir in /etc/yuos /usr/lib/yuos /var/lib/yuos /var/lib/yuos-security; do
-    [ -d "$dir" ] && chmod -R go-w "$dir"
-done
+chmod 0755 / /var
+chmod -R go-w /etc /usr /var/lib
 
 if [ -x /usr/libexec/yuos-oobe ]; then
     if [ -f /etc/greetd/yuos-desktop.toml ] && ! awk -F: '$3 >= 1000 && $3 < 60000 { found = 1 } END { exit !found }' /etc/passwd; then
