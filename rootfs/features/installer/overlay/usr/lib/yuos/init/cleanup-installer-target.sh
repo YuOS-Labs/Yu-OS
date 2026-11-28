@@ -16,14 +16,24 @@ rmdir /etc/systemd/system/getty@tty1.service.d 2>/dev/null || true
 
 restore_or_remove /etc/issue
 restore_or_remove /etc/motd
+restore_or_remove /etc/hostname
 
-# The users/networkcfg modules have already written the hostname selected
-# in Calamares. Preserve it even when the user intentionally chose the same
-# text as the live hostname.
-rm -f /etc/hostname.yuos-installed
+if id -u user >/dev/null 2>&1; then
+    userdel -r user 2>/dev/null || true
+fi
+
+chown 0:0 /
+chmod 0755 / /etc /usr /usr/bin /usr/sbin /usr/lib /usr/local /usr/local/bin /var /var/lib
+for dir in /etc/yuos /usr/lib/yuos /var/lib/yuos /var/lib/yuos-security; do
+    [ -d "$dir" ] && chmod -R go-w "$dir"
+done
 
 if [ -x /usr/libexec/yuos-oobe ]; then
-    install -Dm0644 /dev/null /etc/yuos/first-run
+    if [ -f /etc/greetd/yuos-desktop.toml ] && ! awk -F: '$3 >= 1000 && $3 < 60000 { found = 1 } END { exit !found }' /etc/passwd; then
+        install -Dm0644 /dev/null /etc/yuos/local-desktop-setup
+    else
+        install -Dm0644 /dev/null /etc/yuos/first-run
+    fi
     install -d /etc/systemd/system/multi-user.target.wants
     ln -sfn /usr/lib/systemd/system/yuos-driver-online.service \
         /etc/systemd/system/multi-user.target.wants/yuos-driver-online.service

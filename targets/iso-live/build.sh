@@ -16,6 +16,7 @@
 #   apt install grub-pc-bin               # amd64 only — /usr/lib/grub/i386-pc
 
 set -euo pipefail
+umask 022
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 PROJECT_DIR="$(cd "$SCRIPT_DIR/../.." && pwd)"
@@ -73,7 +74,7 @@ echo ":: features: $ISO_FEATURES"
 
 # 2. Apply iso-live overlay if any.
 if [ -d "$SCRIPT_DIR/overlay" ]; then
-    cp -a "$SCRIPT_DIR/overlay/." "$ROOTFS/"
+    (umask 022; cp -a --no-preserve=mode,ownership "$SCRIPT_DIR/overlay/." "$ROOTFS/")
 fi
 
 # 3. Locate kernel + initrd in the rootfs (linux-image-amd64 installs both).

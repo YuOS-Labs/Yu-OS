@@ -14,6 +14,7 @@
 # Default features: base,yuos-core,browser  (matches the legacy behaviour).
 
 set -euo pipefail
+umask 022
 
 # ---------------------------------------------------------------------------
 # Detach from the controlling terminal (root-cause fix for "build randomly
@@ -575,6 +576,30 @@ for f in "${FEATURE_LIST[@]}"; do
         fi
     fi
 done
+
+# Ensure checkout/overlay modes never leave security-checked ancestor directories
+# group- or world-writable, and record greetd as the default X display manager
+# when enabled so package reconfigurations preserve display-manager.service.
+chown 0:0 "$ROOTFS"
+chmod 0755 \
+    "$ROOTFS" \
+    "$ROOTFS/etc" \
+    "$ROOTFS/usr" \
+    "$ROOTFS/usr/bin" \
+    "$ROOTFS/usr/sbin" \
+    "$ROOTFS/usr/lib" \
+    "$ROOTFS/usr/local" \
+    "$ROOTFS/usr/local/bin" \
+    "$ROOTFS/var" \
+    "$ROOTFS/var/lib"
+for dir in "$ROOTFS/etc/yuos" "$ROOTFS/usr/lib/yuos" "$ROOTFS/var/lib/yuos-security"; do
+    [ -d "$dir" ] && chmod go-w "$dir"
+done
+if [ "$(readlink "$ROOTFS/etc/systemd/system/display-manager.service" 2>/dev/null || true)" = "/usr/lib/systemd/system/greetd.service" ]; then
+    install -d -m 0755 "$ROOTFS/etc/X11"
+    printf '/usr/sbin/greetd\n' > "$ROOTFS/etc/X11/default-display-manager"
+    chmod 0644 "$ROOTFS/etc/X11/default-display-manager"
+fi
 
 cleanup_chroot_mounts
 trap - EXIT

@@ -8,6 +8,7 @@ welcomeExpandingLogo:      false
 windowExpanding:    normal
 windowSize:         800px,520px
 windowPlacement:    center
+sidebar:            none
 
 strings:
     productName:         "Yu OS"

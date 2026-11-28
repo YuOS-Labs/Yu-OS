@@ -4,6 +4,7 @@
 # Usage:   sudo ./build.sh wsl
 
 set -euo pipefail
+umask 022
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 PROJECT_DIR="$(cd "$SCRIPT_DIR/../.." && pwd)"
@@ -47,7 +48,7 @@ trap cleanup_wsl_staging EXIT
 
 if [ -d "$SCRIPT_DIR/overlay" ]; then
     echo ":: applying WSL overlay"
-    cp -a --no-preserve=ownership "$SCRIPT_DIR/overlay/." "$WSL_ROOTFS/"
+    (umask 022; cp -a --no-preserve=mode,ownership "$SCRIPT_DIR/overlay/." "$WSL_ROOTFS/")
 fi
 chmod 0755 "$WSL_ROOTFS/usr/lib/yuos/init/wsl-oobe"
 assert_no_human_login_users "$WSL_ROOTFS" "WSL package"

@@ -13,13 +13,14 @@
 # Inherited from environment: ROOTFS, SCRIPT_DIR.
 
 set -euo pipefail
+umask 022
 
 FEATURE_DIR="$SCRIPT_DIR/features/installer"
 
 # 1. Apply overlay.
 if [ -d "$FEATURE_DIR/overlay" ]; then
     echo "  :: applying installer overlay"
-    cp -a --no-preserve=ownership "$FEATURE_DIR/overlay/." "$ROOTFS/"
+    (umask 022; cp -a --no-preserve=mode,ownership "$FEATURE_DIR/overlay/." "$ROOTFS/")
 fi
 branding="$ROOTFS/etc/calamares/branding/yuos"
 install -m0644 "$PROJECT_DIR/assets/brand/yuos-icon-192.png" "$branding/logo.png"

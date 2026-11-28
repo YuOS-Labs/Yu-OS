@@ -22,6 +22,7 @@
 #   apt install grub-pc-bin               # amd64 only — BIOS modules
 
 set -euo pipefail
+umask 022
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 PROJECT_DIR="$(cd "$SCRIPT_DIR/../.." && pwd)"
@@ -31,11 +32,7 @@ ISO_BUILD="$PROJECT_DIR/build/iso-installer-build"
 source "$PROJECT_DIR/scripts/lib/arch.sh"
 source "$PROJECT_DIR/scripts/lib/image-profiles.sh"
 source "$PROJECT_DIR/targets/common/platform-iso.sh"
-if [[ $DEB_ARCH == amd64 || ${YUOS_PLATFORM:-} == aarch64-qualcomm ]]; then
-    select_iso_platform installer "$IMAGE_FEATURES_DESKTOP_INSTALLER"
-else
-    select_iso_platform installer "$IMAGE_FEATURES_INSTALLER"
-fi
+select_iso_platform installer "${FEATURES:-$IMAGE_FEATURES_DESKTOP_INSTALLER}"
 
 OUTPUT="$PROJECT_DIR/build/yuos-installer-${ARCH_SUFFIX}${PLATFORM_SUFFIX}.iso"
 
@@ -85,7 +82,7 @@ done
 
 # 2. Apply iso-installer overlay if any.
 if [ -d "$SCRIPT_DIR/overlay" ]; then
-    cp -a "$SCRIPT_DIR/overlay/." "$ROOTFS/"
+    (umask 022; cp -a --no-preserve=mode,ownership "$SCRIPT_DIR/overlay/." "$ROOTFS/")
 fi
 
 # 3. Locate kernel + initrd.

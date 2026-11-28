@@ -11,13 +11,14 @@
 # Inherited from environment: ROOTFS, PROJECT_DIR, SCRIPT_DIR.
 
 set -euo pipefail
+umask 022
 
 FEATURE_DIR="$SCRIPT_DIR/features/gpu-drivers"
 
 # 1. Apply overlay (helper script, polkit policy, systemd unit).
 if [ -d "$FEATURE_DIR/overlay" ] && [ -n "$(ls -A "$FEATURE_DIR/overlay" 2>/dev/null)" ]; then
     echo "  :: applying gpu-drivers overlay"
-    cp -a --no-preserve=ownership "$FEATURE_DIR/overlay/." "$ROOTFS/"
+    (umask 022; cp -a --no-preserve=mode,ownership "$FEATURE_DIR/overlay/." "$ROOTFS/")
 fi
 
 # 2. The helper must be executable, and reachable as `yuos-gpu-setup` on PATH.

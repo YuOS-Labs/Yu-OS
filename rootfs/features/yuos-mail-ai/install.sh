@@ -48,7 +48,7 @@ fi
 # ---------------------------------------------------------------------------
 if [ -d "$FEATURE_DIR/overlay" ] && [ -n "$(ls -A "$FEATURE_DIR/overlay" 2>/dev/null)" ]; then
     echo "  :: applying yuos-mail-ai overlay"
-    cp -a --no-preserve=ownership "$FEATURE_DIR/overlay/." "$ROOTFS/"
+    (umask 022; cp -a --no-preserve=mode,ownership "$FEATURE_DIR/overlay/." "$ROOTFS/")
 fi
 if [ ! -x "$ROOTFS/usr/lib/yuos/yuos-mail-ai-host" ]; then
     echo "  error: trusted yuos-mail-ai-host binary is missing from yuos-framework" >&2

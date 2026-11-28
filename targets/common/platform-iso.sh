@@ -7,6 +7,13 @@ select_iso_platform() {
     PLATFORM_RELEASE=
     PLATFORM_SUFFIX=
     PLATFORM_BOOT_ARGS=
+    if [[ ,$ISO_FEATURES, != *,desktop,* ]]; then
+        if [[ ,$ISO_FEATURES, == *,live,* ]]; then
+            ISO_FEATURES=${ISO_FEATURES/,live,/,desktop,live,}
+        else
+            ISO_FEATURES="$ISO_FEATURES,desktop"
+        fi
+    fi
     if [[ -z ${YUOS_PLATFORM:-} ]]; then
         if [[ $role == installer && $DEB_ARCH == amd64 && ,$ISO_FEATURES, == *,desktop,* ]]; then
             ISO_FEATURES=${ISO_FEATURES/,installer,/,surface-drivers,installer,}
@@ -26,12 +33,9 @@ select_iso_platform() {
         echo "error: Apple Silicon needs existing Asahi provisioning; use the live media and separate Asahi boot assets" >&2
         return 1
     fi
-    if [[ $role == installer && $YUOS_PLATFORM == @(aarch64-qualcomm|x86-surface-laptop-7-intel) ]]; then
+    if [[ $role == installer && ,$ISO_FEATURES, == *,installer,* ]]; then
         ISO_FEATURES=${ISO_FEATURES/,installer,/,kernel-platform,installer,}
     else
-        if [[ $YUOS_PLATFORM == x86-surface-laptop-7-intel && ,$ISO_FEATURES, != *,desktop,* ]]; then
-            ISO_FEATURES="$ISO_FEATURES,desktop"
-        fi
         ISO_FEATURES="$ISO_FEATURES,kernel-platform"
     fi
     PLATFORM_SUFFIX="-$YUOS_PLATFORM"
