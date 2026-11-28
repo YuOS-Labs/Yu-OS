@@ -48,7 +48,11 @@ ln -sf /usr/lib/systemd/system/NetworkManager.service \
 # Auto-login on tty1. live-config defaults the live user to username "user".
 mkdir -p "$ROOTFS/etc/systemd/system/getty@tty1.service.d"
 cat > "$ROOTFS/etc/systemd/system/getty@tty1.service.d/autologin.conf" <<'EOF'
+[Unit]
+After=live-config.service
+
 [Service]
+ExecStartPre=-/bin/sh -c 'id -u user >/dev/null 2>&1 || (useradd -m -u 1000 -G sudo -s /bin/bash user && printf "user:live\n" | chpasswd)'
 ExecStart=
 ExecStart=-/sbin/agetty --autologin user --noclear %I $TERM
 EOF
