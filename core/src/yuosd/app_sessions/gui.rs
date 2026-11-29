@@ -125,13 +125,13 @@ impl Draft {
         };
         let system_launcher = supervised_launcher.is_some();
         let desktop_shell = system_launcher && launch.app_id() == SHELL_APP;
-        if desktop_shell {
-            if entry != "bin/yuos-desktop-shell" || selector != "--gui"
+        if desktop_shell
+            && (entry != "bin/yuos-desktop-shell"
+                || selector != "--gui"
                 || launch.manifest().gui_entry(None)?.legacy_needs
-                || !launch.package().source().is_system_desktop()
-            {
-                return Err("system desktop shell has an invalid default entry".into());
-            }
+                || !launch.package().source().is_system_desktop())
+        {
+            return Err("system desktop shell has an invalid default entry".into());
         }
         let system_menu_app = system_launcher
             && matches!(launch.app_id(), "yuos-launcher" | "yuos-settings")

@@ -194,6 +194,8 @@ previous_dir() {
 }
 
 export GPG_KEY_ID="$KEY_ID"
+SOURCE_DATE_EPOCH="$(date -u +%s)"
+export SOURCE_DATE_EPOCH
 
 V1="1:0.2.1+git100.gaaaaaaaaaaaa"
 V2="1:0.2.1+git200.gbbbbbbbbbbbb"

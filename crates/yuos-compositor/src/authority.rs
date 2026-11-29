@@ -300,10 +300,8 @@ impl Authority {
     }
 
     pub fn client_removed(&mut self, origin: Origin) -> Result<(), Error> {
-        if origin == Origin::Locker {
-            if !std::mem::take(&mut self.locker_attached) {
-                return Err(Error::Identity);
-            }
+        if origin == Origin::Locker && !std::mem::take(&mut self.locker_attached) {
+            return Err(Error::Identity);
         }
         if let Some(token) = origin.token() {
             self.lease_mut(token)?.state.remove_client()?;
