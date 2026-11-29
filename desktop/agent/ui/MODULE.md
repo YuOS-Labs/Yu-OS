@@ -4,6 +4,11 @@
 
 `desktop/agent/ui/` is the native libcosmic Agent client. It presents the
 versioned desktop Agent protocol without importing yuosd or core models.
+Its package is `yuos-agent`, not `yuos-desktop`. The ordinary window has
+Wayland/X11 build support and XDG integration; private layer overlays retain
+their distinct compositor requirements. Startup refuses a missing graphical
+display. The bridge is an on-demand user service with a standard graphical
+session lifetime, not a Yu-desktop prerequisite.
 
 ## State ownership
 

@@ -177,9 +177,9 @@ release schedules:
 | Package | Contents |
 | --- | --- |
 | `yuos-framework` | Platform: `yu`, `yuosd`, `yuos-extension-host`, browser/semantic runtimes, SDKs, approval, audit, App host and platform services |
-| `yuos-agent` | Optional official Yu Agent: `yuos-agentd`, skills and the graphical Agent UI, bridge and Ask launcher (started only in a desktop session) |
+| `yuos-agent` | Optional official Yu Agent: headless `yuos-agentd`, skills and the graphical Agent UI, bridge and Ask launcher; owns its GUI runtime dependencies |
 | `yuos-base` | Yu OS recovery, managed agent home, distribution boot/service policy, and device-specific udev/libinput rules |
-| `yuos-desktop` | Desktop shell and graphical applications, when installed |
+| `yuos-desktop` | Desktop shell, Hyprland, Root PAM/display activation and lockscreen, when installed |
 
 Framework, Base and Desktop are independent of `yuos-agent`; images install
 it by default and it can be removed without removing Desktop. System Updates
@@ -188,6 +188,27 @@ adds `yuos-framework` when upgrading a pre-split installation. The former
 package is retired: `yuos-agent` now carries its files and `Breaks`/`Replaces`
 it, so `full-upgrade` and System Updates remove it (plain `upgrade` holds the
 Agent back).
+
+The Agent's XDG application entry is independent of `yuos-desktop`. Graphical
+login autostarts only its local bridge; launching the ordinary window also
+starts that bridge on demand through the user systemd manager. No GUI starts
+on a headless installation. Wayland/X11 rendering and XDG integration are
+enabled, but cross-desktop acceptance has not been verified. Managed App GUI
+resources, Root display leases and private desktop operations retain their
+existing Yu compositor requirements; no permission bypass is introduced.
+
+Desktop now owns the native PAM module, display supervisor and session client.
+Its bounded `Breaks`/`Replaces` transfers those files from older Framework
+versions; upgrade Framework and Desktop together and sign in again.
+The common GUI runner, capability broker, audit, persistence and downgrade
+gates remain Framework-owned.
+
+Framework's Launcher backend moves to `/usr/lib/yuos/launcher/pop-launcher`
+and provides `yuos-launcher-backend-v2 (= 1)` only. Upstream `pop-launcher`
+can coexist without file replacement or PATH shadowing. APT must replace
+the v1-dependent Launcher with its rebuilt v2 package in the same transaction;
+there is no v1 runtime fallback. User/administrator plugins, settings and
+history keep their original locations; this does not migrate Agent/App data.
 
 After upgrading Base and Desktop (if installed), reboot to apply the [hardware workarounds](image-architecture.md#hardware-enablement) to devices already present and reload the desktop's libinput rules. Existing installs do not gain newly added image-only firmware packages via the Base upgrade; install `firmware-cirrus` or, on a Qualcomm arm64 machine, `firmware-qcom-soc` from the configured Debian repositories if needed.
 
@@ -957,20 +978,20 @@ not the separate network-diagnostics provider.
 
 These requirements describe the unpublished Root-managed display implementation,
 not approval to deploy it or a completed installed-system acceptance result.
-Agent supplies the internal `yuos-display-session-v3` interface and native
-PAM/display helpers; Desktop supplies the matching protected Hyprland
-executable and greetd/PAM startup configuration. APT cannot pair the new
-Desktop or Agent with its previous v2 counterpart. The Agent and Desktop upgrade
+Desktop supplies the internal `yuos-display-session-v3` interface, native
+PAM/display helpers, protected Hyprland executable and greetd/PAM startup
+configuration. Framework supplies the matching broker and common GUI runner.
+The Framework and Desktop upgrade
 must be coordinated with the OS-owned Desktop Shell. Root refuses Shell launch
 unless the installed package, private floor, release signature and complete
 tree agree; an active dpkg transaction prevents a new Shell startup. The
 startup guard is released after successful launch, not held for the session.
 Desktop stack replacement still requires logout and re-login. Direct menu launches
-and power actions require the matching Agent build's private broker routes;
+and power actions require the matching Framework build's private broker routes;
 launches also use its protected display supervisor. There is no raw fallback
 or change to the public App ABI. The new package removes the superseded
 session; it does not migrate or erase owner configuration.
-The event-driven Dock requires the matching Agent, compositor and
+The event-driven Dock requires the matching Framework, compositor and
 Shell. Install them together and sign in again; it does not fall back to
 window polling. Files needs its matching App build to remain running after
 its last window closes and reopen from the Dock. An App that exits or does

@@ -21,8 +21,9 @@ dispatched and reusable test/publication pipelines.
 - Build the internal display control/PAM crates with `libpam0g-dev`, and run
   the actual Root-authenticated GUI/session fixture with a private `dbus-daemon`.
   Private namespace cases cover startup-failure exit and deferred retirement
-  reclamation as well as normal lifecycle. Agent packaging builds the PAM
-  library for GNU/glibc even when core uses musl.
+  reclamation as well as normal lifecycle. Desktop staging builds and packages
+  the PAM library for GNU/glibc; Framework/Agent packaging does not require PAM
+  build inputs. Agent packaging scans its own native GUI runtime dependencies.
 - Keep actual Editor, Files and Terminal native acceptance visible as separate
   display-matrix modes. Terminal uses the original published-platform build,
   empty GUI authority and the common Host's existing private PTY/sandbox;

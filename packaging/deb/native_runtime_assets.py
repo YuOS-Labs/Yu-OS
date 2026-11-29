@@ -66,11 +66,11 @@ def stage(destination, launcher_binary=None):
         if not any(segment[0] == 1 and segment[1] & 1 and segment[5] > 0
                    and segment[2] + segment[5] <= size for segment in segments):
             raise ValueError("Launcher ELF has no executable load segment")
-        program = destination / "usr/bin/pop-launcher"
-        runtime = destination / "usr/lib/pop-launcher"
+        program = destination / "usr/lib/yuos/launcher/pop-launcher"
+        runtime = destination / "usr/lib/yuos/launcher"
         if any(path.exists() or path.is_symlink() for path in (program, runtime)):
             raise ValueError("Shared Launcher runtime is already staged")
-        directory("usr/bin")
+        directory("usr/lib/yuos/launcher")
         shutil.copy2(launcher_binary, program)
         program.chmod(0o755)
         backend = ROOT / "desktop/launcher-backend"
@@ -79,7 +79,7 @@ def stage(destination, launcher_binary=None):
         if declaration is None:
             raise ValueError("Original Launcher plugin declaration is unavailable")
         for plugin in declaration.group(1).split():
-            target = directory(Path("usr/lib/pop-launcher/plugins") / plugin)
+            target = directory(Path("usr/lib/yuos/launcher/plugins") / plugin)
             manifests = list((backend / "plugins/src" / plugin).glob("*.ron"))
             if not manifests:
                 raise ValueError(f"Original Launcher plugin manifest is missing: {plugin}")

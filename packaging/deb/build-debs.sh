@@ -232,7 +232,7 @@ ensure_cargo() {
     if [ "$(id -u)" -eq 0 ] && command -v apt-get >/dev/null 2>&1; then
         local host_pkgs=(
             build-essential pkg-config musl-tools dpkg-dev fakeroot
-            libpam0g-dev libasound2-dev libxkbcommon-dev libwayland-dev
+            libasound2-dev libxkbcommon-dev libwayland-dev
         )
         local missing_pkgs=() pkg
         for pkg in "${host_pkgs[@]}"; do
@@ -373,6 +373,7 @@ render_control() {
         -e "s/__MIN_FRAMEWORK__/$MIN_FRAMEWORK_VERSION/g" \
         -e "s/__MIN_BASE__/$MIN_BASE_VERSION/g" \
         -e "s/__MIN_DESKTOP__/$MIN_DESKTOP_VERSION/g" \
+        -e "s/__NATIVE_AGENT_DEPS__/${NATIVE_AGENT_DEPS:-}/g" \
         "$src" > "$dst"
 }
 
@@ -542,10 +543,6 @@ APP_RUNNER_BIN="$(ensure_bin yuos-app-runner yu)" || {
     echo "error: yuos-app-runner binary not built" >&2; exit 1; }
 GUI_RUNNER_BIN="$(ensure_bin yuos-gui-runner yu)" || {
     echo "error: yuos-gui-runner binary not built" >&2; exit 1; }
-DISPLAY_HOST_BIN="$(ensure_bin yuos-display-host yu)" || {
-    echo "error: yuos-display-host binary not built" >&2; exit 1; }
-DISPLAY_SESSION_BIN="$(ensure_bin yuos-display-session yu)" || {
-    echo "error: yuos-display-session binary not built" >&2; exit 1; }
 FILE_MANAGER_BIN="$(ensure_bin yuos-file-manager yu)" || {
     echo "error: yuos-file-manager binary not built" >&2; exit 1; }
 NOTIFICATION_PANEL_BIN="$(ensure_bin yuos-notification-panel yu)" || {
@@ -554,8 +551,6 @@ LAUNCHER_BACKEND_BIN="$(ensure_launcher_backend)" || {
     echo "error: OS Launcher backend binary not built" >&2; exit 1; }
 APP_APT_HOOK_BIN="$(ensure_bin yuos-app-apt-hook yu)" || {
     echo "error: yuos-app-apt-hook binary not built" >&2; exit 1; }
-PAM_DISPLAY_MODULE="$(ensure_bin libpam_yuos_display.so yuos-display-login "${RUST_TARGET/-musl/-gnu}")" || {
-    echo "error: native GNU PAM display module not built (libpam0g-dev is required)" >&2; exit 1; }
 MAIL_AI_HOST_BIN="$(ensure_bin yuos-mail-ai-host yu)" || {
     echo "error: yuos-mail-ai-host binary not built" >&2; exit 1; }
 # The update downgrade-protection verifier. Maintainer scripts, the APT
@@ -570,12 +565,9 @@ echo "  :: yuos-extension-host    <- $EXTENSION_HOST_BIN"
 echo "  :: yuos-approval-helper   <- $APPROVAL_HELPER_BIN (also yuos-admin-approval-helper)"
 echo "  :: yuos-app-runner        <- $APP_RUNNER_BIN"
 echo "  :: yuos-gui-runner        <- $GUI_RUNNER_BIN"
-echo "  :: yuos-display-host      <- $DISPLAY_HOST_BIN"
-echo "  :: yuos-display-session   <- $DISPLAY_SESSION_BIN"
 echo "  :: yuos-file-manager      <- $FILE_MANAGER_BIN"
 echo "  :: yuos-notification-panel <- $NOTIFICATION_PANEL_BIN"
 echo "  :: yuos-app-apt-hook      <- $APP_APT_HOOK_BIN"
-echo "  :: pam_yuos_display.so    <- $PAM_DISPLAY_MODULE"
 echo "  :: yuos-mail-ai-host      <- $MAIL_AI_HOST_BIN"
 echo "  :: yuos-security-floor    <- $SECURITY_FLOOR_BIN"
 install -m 755 "$YUOS_BIN" "$FRAMEWORK_STAGE/usr/local/bin/yu"
@@ -600,20 +592,11 @@ install -m 755 "$APPROVAL_HELPER_BIN" "$FRAMEWORK_STAGE/usr/local/bin/yuos-appro
 install -m 755 "$APPROVAL_HELPER_BIN" "$FRAMEWORK_STAGE/usr/local/bin/yuos-admin-approval-helper"
 install -m 755 "$APP_RUNNER_BIN" "$FRAMEWORK_STAGE/usr/local/bin/yuos-app-runner"
 install -m 755 "$GUI_RUNNER_BIN" "$FRAMEWORK_STAGE/usr/local/bin/yuos-gui-runner"
-install -m 755 "$DISPLAY_SESSION_BIN" "$FRAMEWORK_STAGE/usr/local/bin/yuos-display-session"
-install -m 755 "$DISPLAY_HOST_BIN" "$FRAMEWORK_STAGE/usr/lib/yuos/bin/yuos-display-host"
 install -m 755 "$FILE_MANAGER_BIN" "$FRAMEWORK_STAGE/usr/lib/yuos/bin/yuos-file-manager"
 install -m 755 "$NOTIFICATION_PANEL_BIN" "$FRAMEWORK_STAGE/usr/lib/yuos/bin/yuos-notification-panel"
 install -m 755 "$APP_APT_HOOK_BIN" "$FRAMEWORK_STAGE/usr/lib/yuos/bin/yuos-app-apt-hook"
 install -Dm0644 "$PROJECT_DIR/tools/app_apt_metadata.py" \
     "$FRAMEWORK_STAGE/usr/lib/yuos/app-apt-metadata.py"
-case "$DEB_ARCH" in
-    amd64) PAM_MULTIARCH=x86_64-linux-gnu ;;
-    arm64) PAM_MULTIARCH=aarch64-linux-gnu ;;
-    *) echo "error: unsupported PAM display architecture: $DEB_ARCH" >&2; exit 1 ;;
-esac
-install -Dm0644 "$PAM_DISPLAY_MODULE" \
-    "$FRAMEWORK_STAGE/usr/lib/$PAM_MULTIARCH/security/pam_yuos_display.so"
 install -m 755 "$MAIL_AI_HOST_BIN" "$FRAMEWORK_STAGE/usr/lib/yuos/yuos-mail-ai-host"
 install -Dm0644 "$PROJECT_DIR/tools/browser_native_host.py" \
     "$FRAMEWORK_STAGE/usr/lib/yuos/browser-native-host.py"
@@ -705,8 +688,8 @@ mkdir -p \
     "$AGENT_STAGE/usr/local/bin"
 chmod 0755 "$AGENT_STAGE/DEBIAN"
 
-render_control "$SCRIPT_DIR/yuos-agent/control" "$AGENT_STAGE/DEBIAN/control"
 render_control "$SCRIPT_DIR/yuos-agent/postinst" "$AGENT_STAGE/DEBIAN/postinst"
+install -m 644 "$SCRIPT_DIR/yuos-agent/conffiles" "$AGENT_STAGE/DEBIAN/conffiles"
 chmod 0755 "$AGENT_STAGE/DEBIAN/postinst"
 install -m 755 "$SCRIPT_DIR/yuos-agent/prerm" "$AGENT_STAGE/DEBIAN/prerm"
 
@@ -717,14 +700,33 @@ AGENTD_BIN="$(ensure_bin yuos-agentd yu)" || {
 echo "  :: yuos-agentd            <- $AGENTD_BIN"
 install -m 755 "$AGENTD_BIN" "$AGENT_STAGE/usr/local/bin/yuos-agentd"
 
-# The graphical Agent. Its bridge is wanted only by the Yu OS desktop session,
-# so without yuos-desktop these files stay inert.
+# The graphical Agent owns its runtime dependencies, independently of Desktop.
+AGENT_GUI_ELFS=()
 for gui_bin in yuos-agent-ui yuos-agent-bridge yuos-ask-launcher; do
     GUI_PATH="$(ensure_agent_gui_bin "$gui_bin")" || {
         echo "error: $gui_bin binary not built" >&2; exit 1; }
     echo "  :: $gui_bin <- $GUI_PATH"
     install -m 755 "$GUI_PATH" "$AGENT_STAGE/usr/local/bin/$gui_bin"
+    AGENT_GUI_ELFS+=("-e$AGENT_STAGE/usr/local/bin/$gui_bin")
 done
+if ! command -v dpkg-shlibdeps >/dev/null 2>&1; then
+    echo "error: dpkg-shlibdeps is required to package the graphical Agent" >&2
+    exit 1
+fi
+AGENT_DEPS_DIR="$(mktemp -d "$STAGE_DIR/agent-deps.XXXXXX")"
+mkdir -p "$AGENT_DEPS_DIR/debian"
+printf 'Source: yuos-agent\n\nPackage: yuos-agent\nArchitecture: any\nDescription: Yu Agent\n' \
+    > "$AGENT_DEPS_DIR/debian/control"
+NATIVE_AGENT_DEPS="$(
+    cd "$AGENT_DEPS_DIR"
+    dpkg-shlibdeps -O "${AGENT_GUI_ELFS[@]}" | sed -n 's/^shlibs:Depends=//p'
+)"
+rm -r "$AGENT_DEPS_DIR"
+if [ -z "$NATIVE_AGENT_DEPS" ]; then
+    echo "error: graphical Agent dependency scan produced no dependencies" >&2
+    exit 1
+fi
+render_control "$SCRIPT_DIR/yuos-agent/control" "$AGENT_STAGE/DEBIAN/control"
 install -Dm755 "$PROJECT_DIR/tools/browser-chat-native-host" \
     "$AGENT_STAGE/usr/lib/yuos/browser-chat-native-host"
 cp -a "$PROJECT_DIR/desktop/agent/package/." "$AGENT_STAGE/"

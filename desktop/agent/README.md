@@ -2,9 +2,24 @@
 
 The user-facing face of the YuOS system Agent. The brain (LLM
 runtime, providers, tools, caps, memory) lives in `core/src/agent/`
-and is orchestrated by the user-session `yuosd` daemon. This directory holds the
+and is orchestrated by Framework's system `yuosd` daemon. This directory holds the
 **desktop UI surface** plus the small local HTTP bridge that
 brokers a streaming JSON+SSE protocol between the UI and `yuosd`.
+
+The optional `yuos-agent` package carries the worker, this UI and bridge,
+Ask Yu, and their native library dependencies. `com.yuos.Agent.desktop`
+opens an ordinary window, with Wayland and X11 build support and XDG file
+picker integration. It does not install or require the Yu desktop. A user
+systemd manager starts the bridge on demand; an XDG autostart entry also
+starts it at graphical login. The bridge follows `graphical-session.target`.
+No chat window autostarts, and the UI refuses launch without a graphical
+display environment. Headless Agent work remains independent of that service.
+
+This enables standard desktop integration, not a verified compatibility matrix.
+Cross-desktop rendering has not been accepted here. Layer-shell overlays,
+secure SDK context activation and managed App GUI resources keep their existing
+protocol, Root display and permission requirements; unsupported compositors
+do not gain a fallback or bypass.
 
 ## Layout
 

@@ -13,6 +13,7 @@ SCRIPT_DIR=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
 PROJECT_DIR=$(CDPATH= cd -- "$SCRIPT_DIR/../../.." && pwd)
 
 BUILD_DEBS="$PROJECT_DIR/packaging/deb/build-debs.sh"
+DESKTOP_STAGE="$PROJECT_DIR/desktop/hyprland-yuos/stage-desktop.sh"
 UNIT="$PROJECT_DIR/rootfs/features/systemd/overlay/usr/lib/systemd/system/yuosd.service"
 TEST_WORKFLOW="$PROJECT_DIR/.github/workflows/test.yml"
 TEST_BOUNDARIES="$PROJECT_DIR/scripts/ci/test-boundaries.sh"
@@ -68,25 +69,25 @@ assert_contains "$CARGO_TOML" 'path = "src/bin/yuos-extension-host.rs"' \
 for helper in yuos-gui-runner yuos-display-host yuos-display-session yuos-file-manager yuos-notification-panel; do
     assert_contains "$CARGO_TOML" "name = \"$helper\"" \
         "the GUI helper must be a first-class cargo binary"
-    assert_contains "$BUILD_DEBS" "ensure_bin $helper yu" \
-        "Agent packaging must build every required GUI helper"
 done
-assert_contains "$BUILD_DEBS" 'ensure_bin libpam_yuos_display.so yuos-display-login "${RUST_TARGET/-musl/-gnu}"' \
-    "the PAM module must be built for GNU rather than musl"
-assert_contains "$BUILD_DEBS" 'install -Dm0644 "$PAM_DISPLAY_MODULE"' \
+for helper in yuos-gui-runner yuos-file-manager yuos-notification-panel; do
+    assert_contains "$BUILD_DEBS" "ensure_bin $helper yu" \
+        "Framework packaging must build its common GUI helpers"
+done
+assert_contains "$DESKTOP_STAGE" '-p yu --bin yuos-display-host --bin yuos-display-session' \
+    "Desktop must build the Root display activation helpers"
+assert_contains "$DESKTOP_STAGE" 'install -Dm0644 "$CARGO_TARGET_DIR/release/libpam_yuos_display.so"' \
     "the PAM module must retain its non-executable installation mode"
-assert_contains "$BUILD_DEBS" '/usr/lib/$PAM_MULTIARCH/security/pam_yuos_display.so' \
+assert_contains "$DESKTOP_STAGE" '/usr/lib/$pam_multiarch/security/pam_yuos_display.so' \
     "the PAM module must use the target multiarch installation directory"
-assert_contains "$PROJECT_DIR/packaging/deb/yuos-framework/control" 'yuos-display-session-v3' \
-    "Agent must provide the internal display runtime interface"
-assert_contains "$PROJECT_DIR/packaging/deb/yuos-framework/control" 'libpam0g' \
-    "Agent must declare its PAM runtime dependency"
+assert_contains "$PROJECT_DIR/packaging/deb/yuos-desktop/control" 'libpam0g' \
+    "Desktop must declare its PAM runtime dependency"
 assert_contains "$PROJECT_DIR/packaging/deb/yuos-framework/control" 'pkexec' \
     "Agent must install the protected terminal approval launcher"
 assert_contains "$PROJECT_DIR/packaging/deb/yuos-framework/control" 'polkitd' \
     "Agent must install the unprivileged pkttyagent authentication presenter"
 assert_contains "$PROJECT_DIR/packaging/deb/yuos-desktop/control" 'yuos-display-session-v3' \
-    "Desktop must require the Agent display runtime"
+    "Desktop must provide its internal display runtime"
 if grep -Fq 'yuos-display-session-v2' \
     "$PROJECT_DIR/packaging/deb/yuos-framework/control" \
     "$PROJECT_DIR/packaging/deb/yuos-desktop/control"; then
@@ -100,8 +101,8 @@ assert_contains "$BUILD_DEBS" 'install -m 755 "$FILE_MANAGER_BIN" "$FRAMEWORK_ST
     "Agent must own the actual file-manager transport binary"
 assert_contains "$PROJECT_DIR/core/src/display_session/client.rs" 'command("/usr/lib/yuos/bin/yuos-file-manager").spawn()' \
     "the authenticated session must start and retain the OS intent transport itself"
-assert_contains "$RELEASE_WORKFLOW" 'libpam0g-dev' \
-    "the native package build must install PAM development inputs"
+assert_contains "$PROJECT_DIR/rootfs/features/desktop/packages.txt" 'libpam0g-dev' \
+    "the Desktop build must install PAM development inputs"
 assert_contains "$RELEASE_WORKFLOW" 'bash scripts/ci/test-agent-package.sh installed' \
     "the Agent release must invoke the installed-package checks"
 assert_contains "$AGENT_PACKAGE_TESTS" \
@@ -128,9 +129,9 @@ for action in actions:
         "org.freedesktop.policykit.exec.path": helper,
     }
 PY
-assert_contains "$RELEASE_WORKFLOW" \
-    'cargo build --release --locked -p yuos-display-login --target "${RUST_TARGET/-musl/-gnu}"' \
-    "the Agent build must produce the native GNU PAM library"
+assert_contains "$DESKTOP_STAGE" \
+    'cargo +stable build --manifest-path "$project/Cargo.toml" --locked --release -p yuos-display-login' \
+    "the Desktop build must produce the native GNU PAM library"
 assert_contains "$TEST_WORKFLOW" 'bash scripts/ci/test-boundaries.sh display' \
     "CI must invoke the authenticated display checks"
 assert_contains "$TEST_BOUNDARIES" 'crates/yuos-display-login/test/fixtures/bootstrap.sh' \

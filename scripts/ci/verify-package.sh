@@ -43,9 +43,7 @@ case "$component" in
             usr/lib/NetworkManager/conf.d/90-yuos-nearby-unmanaged.conf
             usr/lib/systemd/network/10-yuos-nearby-awdl0.link
             usr/local/bin/yuos-gui-runner
-            usr/local/bin/yuos-display-session
-            usr/lib/yuos/bin/yuos-display-host
-            "usr/lib/$(dpkg-architecture -a"$ARCH" -qDEB_HOST_MULTIARCH)/security/pam_yuos_display.so"
+            usr/lib/yuos/launcher/pop-launcher
             usr/lib/sysusers.d/yuos-agent.conf
             usr/local/bin/yuos-semantic
             usr/local/bin/yuos-semantic-daemon
@@ -65,7 +63,13 @@ case "$component" in
         )
         dpkg-deb -f "$deb" Provides | grep -qw yuos-calendar-read-v1
         dpkg-deb -f "$deb" Provides | grep -qw yuos-nearby-v1
-        dpkg-deb -f "$deb" Provides | grep -qw yuos-display-session-v3
+        dpkg-deb -f "$deb" Provides | grep -qw yuos-launcher-backend-v2
+        if dpkg-deb -f "$deb" Provides Conflicts | grep -Eq '(^|[ ,])pop-launcher([ ,(]|$)' \
+            || grep -Eq '^\./usr/(bin/pop-launcher|lib/pop-launcher/|local/bin/yuos-display-session|lib/yuos/bin/yuos-display-host)' "$files" \
+            || grep -q '/security/pam_yuos_display.so$' "$files"; then
+            echo "error: Framework replaces upstream Launcher or owns Desktop activation" >&2
+            exit 1
+        fi
         if dpkg-deb -f "$deb" Provides | grep -qw yuos-display-session-v2; then
             echo "error: Framework still advertises the incompatible display session v2" >&2
             exit 1
@@ -102,6 +106,7 @@ case "$component" in
             usr/lib/yuos/browser-chat-native-host
             usr/lib/systemd/user/yuos-agent-bridge.service
             usr/share/applications/com.yuos.Agent.desktop
+            etc/xdg/autostart/com.yuos.AgentBridge.desktop
         )
         dpkg-deb -f "$deb" Pre-Depends | grep -Fq "yuos-framework (= $YUOS_PACKAGE_VERSION)"
         dpkg-deb -x "$deb" "$extract/payload"
@@ -115,9 +120,13 @@ case "$component" in
             echo "error: Base contains Framework-owned binaries or Apps" >&2
             exit 1
         fi
+        if dpkg-deb -f "$deb" Pre-Depends Depends Recommends | grep -Eq '(^|[ ,:])yuos-agent([ (,]|$)'; then
+            echo "error: Base must not depend on the optional yuos-agent" >&2
+            exit 1
+        fi
         ;;
     desktop)
-        dpkg-deb -f "$deb" Depends \
+        dpkg-deb -f "$deb" Provides \
             | grep -Eq '(^|,)[[:space:]]*yuos-display-session-v3([[:space:]]*,|[[:space:]]*$)'
         if dpkg-deb -f "$deb" Depends | grep -qw yuos-display-session-v2; then
             echo "error: Desktop still accepts the incompatible display session v2" >&2
@@ -125,6 +134,9 @@ case "$component" in
         fi
         required=(
             usr/libexec/yuos-hyprland/Hyprland
+            usr/local/bin/yuos-display-session
+            usr/lib/yuos/bin/yuos-display-host
+            "usr/lib/$(dpkg-architecture -a"$ARCH" -qDEB_HOST_MULTIARCH)/security/pam_yuos_display.so"
             usr/lib/yuos/system-desktop/bin/yuos-desktop-shell
             usr/lib/yuos/system-desktop/app.json
             usr/lib/yuos/release-security/yuos-desktop/system-desktop-tree.json

@@ -12,6 +12,12 @@ Installed acceptance requires the release-authenticated Desktop Shell and a
 real authenticated graphical session; Agent features also need the optional
 `yuos-agent` package.
 
+Desktop staging also owns the Root display supervisor, session client and
+native PAM library. Framework retains common GUI hosting and broker authority.
+The optional Agent's normal XDG window and display-library dependencies are
+not part of this desktop; private display operations keep this authenticated
+implementation and its checked teardown.
+
 ## Source ownership
 
 [`hyprland-source.lock.json`](../hyprland-source.lock.json) records the exact

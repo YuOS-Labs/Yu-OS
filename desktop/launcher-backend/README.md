@@ -14,6 +14,16 @@ global window access; this check adds no protocol, bus or permission fallback.
 
 ## Installation
 
+Yu OS packages this fork privately as Framework's
+`yuos-launcher-backend-v2 (= 1)`: the client executes
+`/usr/lib/yuos/launcher/pop-launcher`, and distribution plugins/scripts live
+under `/usr/lib/yuos/launcher`. It never shadows or replaces an upstream
+`pop-launcher` installation. Rebuild Launcher clients and require v2 when
+upgrading; v1-dependent clients cannot be paired with the new Framework.
+User and administrator plugin/script paths and history remain unchanged.
+The upstream `just install` instructions below are not the Yu OS package
+assembly entry point.
+
 Requires the following dependencies:
 
 - [Just](https://github.com/casey/just)
@@ -51,7 +61,7 @@ just plugins="calc desktop_entries files find pop_shell pulse recent scripts ter
 
 - User-local plugins: `~/.local/share/pop-launcher/plugins/{plugin}/`
 - System-wide install for system administrators: `/etc/pop-launcher/plugins/{plugin}/`
-- Distribution packaging: `/usr/lib/pop-launcher/plugins/{plugin}/`
+- Yu OS distribution packaging: `/usr/lib/yuos/launcher/plugins/{plugin}/`
 
 ## Plugin Config
 

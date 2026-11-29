@@ -1449,6 +1449,13 @@ fn overlay_settings(exit_on_close: bool) -> Settings {
 
 fn main() -> cosmic::iced::Result {
     let (parsed,nearby) = parse_arguments();
+    if !["WAYLAND_DISPLAY", "DISPLAY"]
+        .iter()
+        .any(|name| env::var_os(name).is_some_and(|value| !value.is_empty()))
+    {
+        eprintln!("Yu Agent UI requires a graphical Wayland or X11 session.");
+        std::process::exit(1);
+    }
     let launch_mode = UiLaunchMode::from_arguments(&parsed);
     let settings = match launch_mode {
         UiLaunchMode::Window => {

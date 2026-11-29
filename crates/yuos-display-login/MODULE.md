@@ -22,7 +22,7 @@ confirm startup or teardown. Inherited PAM state cannot clean up the parent's
 session.
 
 Build `cargo build -p yuos-display-login --locked` with GNU PAM development
-files. Agent installs the resulting `libpam_yuos_display.so` in the
+files. Desktop installs the resulting `libpam_yuos_display.so` in the
 architecture-specific system PAM module directory. This is not a public App SDK.
 
 The private display test command is `bash scripts/ci/test-boundaries.sh display`

@@ -2,8 +2,9 @@
 
 The OS builds the Root-managed compositor, system login and the graphical
 Agent. Quickshell and Caelestia belong to the independently signed Desktop
-Shell App, which uses the common GUI Host and broker. There is no alternative
-desktop session installed by this tree.
+Shell App, which uses the common GUI Host and broker. The graphical Agent ships only in the optional `yuos-agent` package, with
+its own libraries and XDG integration; it does not require this desktop.
+There is no alternative desktop session installed by this tree.
 
 | Path | Responsibility |
 | --- | --- |

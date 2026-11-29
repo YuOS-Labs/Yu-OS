@@ -37,16 +37,22 @@ packaging/
 | Package | Contains | Architecture | Depends |
 |---|---|---|---|
 | `yuos-framework` | Platform: `yu` with the Yu OS-owned TUI, `yuosd`, `yuos-extension-host`, browser provider, semantic binaries, SDK/runtime, approval/audit/session services, App host and isolation, trust roots, system/user units and App channel configuration; no App payloads | `amd64`, `arm64` | Debian/Ubuntu runtime libraries, `systemd`, and `pkexec`; recommends `yuos-apps-agent` and Helium; never the Agent |
-| `yuos-agent` | Optional official Yu Agent: `yuos-agentd`, skills and the graphical Agent (Agent UI, bridge, Ask launcher, browser chat host and launcher entry), which starts only in a Yu OS desktop session | `amd64`, `arm64` | `yuos-framework` of the same version; the graphical Agent's display libraries come from Desktop |
+| `yuos-agent` | Optional official Yu Agent: `yuos-agentd`, skills and the graphical Agent (Agent UI, bridge, Ask launcher, browser chat host and XDG launcher entry) | `amd64`, `arm64` | `yuos-framework` of the same version and its own scanned native/display runtime libraries; no Desktop dependency |
 | `yuos-base` | `yuos-init`, managed agent-home setup, Yu OS boot/service policy, and model-specific udev/libinput rules | `all` | `yuos-framework` |
-| `yuos-desktop` | Protected Hyprland, graphical login, system services, and the OS-owned Desktop Shell (Quickshell, Caelestia and private Qt) | `amd64`, `arm64` | `yuos-base`, `yuos-display-session-v3`, `yuos-apps-agent`, every individual graphical Yu OS App package and the Thunderbird integration |
+| `yuos-desktop` | Protected Hyprland, Root PAM/display activation, lockscreen, graphical login, system services, and the OS-owned Desktop Shell (Quickshell, Caelestia and private Qt) | `amd64`, `arm64` | `yuos-base`, Framework interfaces, every individual graphical Yu OS App package and the Thunderbird integration; provides `yuos-display-session-v3` |
 
 Framework, Base and Desktop never depend on or recommend the Agent. Images
 select `yuos-agent` explicitly and install it by default, including desktop
 images; `YUOS_AGENT=0` builds a headless or desktop image without it. With a
-Yu OS desktop session the graphical Agent starts automatically; on a headless
-system its files stay installed but inert, because only the Desktop session
-target wants its bridge. Without the Agent, Agent tasks, triggers, Activity
+graphical login the XDG autostart entry starts the bridge, not a chat window.
+The ordinary XDG application entry opens the Agent window and starts its bridge
+on demand. The bridge belongs to `graphical-session.target`, not a Yu-specific
+session. On a headless system no GUI is automatically started, and the UI
+refuses launch without `WAYLAND_DISPLAY` or `DISPLAY`; Agent tasks remain
+headless. Other desktop environments need a working user systemd manager and
+compatible Wayland/X11 rendering. Cross-desktop runtime acceptance has not
+been established, and private overlays or managed App GUI resources do not
+gain an alternative authority path. Without the Agent, Agent tasks, triggers, Activity
 and Agent memory report `Yu Agent is not installed`, and opening the Desktop's
 Agent entry fails explicitly, while Apps, App permissions and platform
 services keep working. Upgrading from a
@@ -108,23 +114,28 @@ the public key. An existing minimal `--no-install-recommends` Agent can run
 `apt update` and explicitly select `yuos-apps-agent`, native App packages or
 the protected Store later. Maintainer scripts do not run nested APT installs.
 
-Agent also owns the shared `Cosmic` icon theme used by the public toolkit.
+Framework also owns the shared `Cosmic` icon theme used by the public toolkit.
 Native Apps installed on standalone Ubuntu/WSL must not require the Desktop
 package just to draw standard controls. `deb/native_runtime_assets.py` stages
 the original theme and its CC-BY-SA attribution/licenses; Desktop retains
 its additional Tela theme but cannot package another copy of `Cosmic`.
-The original paths remain unchanged, with the Agent's `Replaces` bounded to
-Desktop versions below `1:0.2.1`. This data-only ownership transfer grants no
+The original theme paths remain unchanged. This data-only ownership grants no
 display, clipboard, filesystem or other App capability.
 
-The Agent also supplies the unprivileged `pop-launcher` runtime, its original
+Framework also supplies the unprivileged Yu Launcher backend, its original
 declared plugin manifests/scripts and MPL/GPL attribution through
-`yuos-launcher-backend-v1 (= 1)`. It builds the actual OS-owned backend;
+`yuos-launcher-backend-v2 (= 1)`. It builds the actual OS-owned backend;
 neither an App nor an OS package embeds a second frontend or installed App
-identity. Desktop refuses a second owner of those paths, using the same bounded
-pre-0.2.1 ownership transfer. The independently packaged upstream
-`pop-launcher` conflicts explicitly rather than having files silently
-overwritten. This is runtime availability only, not catalog/history sharing,
+identity. The executable is `/usr/lib/yuos/launcher/pop-launcher`, with
+distribution plugins/scripts under `/usr/lib/yuos/launcher`. The client uses
+that fixed path, never PATH or an upstream fallback. Framework neither
+provides nor conflicts with upstream `pop-launcher` and does not own
+`/usr/bin/pop-launcher` or `/usr/lib/pop-launcher`.
+The v1 interface is withdrawn: APT cannot keep a v1-dependent Launcher with
+the new Framework; install the rebuilt v2 Launcher in the same upgrade.
+Existing user and administrator plugins, script settings and history remain
+at their original locations; no user data is migrated or deleted.
+This is runtime availability only, not catalog/history sharing,
 launch permission, service activation or GUI acceptance. App sandboxes and
 ordinary owner reviews still control those resources.
 
@@ -417,14 +428,15 @@ retains the overlay/recovery data; see
 ## Authenticated desktop runtime
 
 The unpublished authenticated desktop runtime adds the OS-only
-`yuos-display-session-v3` interface: Agent provides it and Desktop requires
-it. The previous v2 Desktop and the new Agent cannot satisfy each other's
-dependency, nor can the previous Agent satisfy the new Desktop.
-Agent owns `/usr/lib/yuos/bin/yuos-display-host`,
-`/usr/local/bin/yuos-display-session`, `/usr/local/bin/yuos-gui-runner` and
-`/usr/lib/<GNU-multiarch>/security/pam_yuos_display.so`. The executables install
+`yuos-display-session-v3` interface, now provided by Desktop itself.
+Desktop owns `/usr/lib/yuos/bin/yuos-display-host`,
+`/usr/local/bin/yuos-display-session` and
+`/usr/lib/<GNU-multiarch>/security/pam_yuos_display.so`; Framework retains
+the common `/usr/local/bin/yuos-gui-runner` and broker authority. The executables install
 as `0755`, PAM as `0644`, with Root ownership and protected ancestors. Desktop
-owns the compositor/session and the greetd/PAM activation policy.
+owns the compositor/session and the greetd/PAM activation policy. Its bounded
+`Breaks`/`Replaces` against older Framework versions transfers the activation
+files without allowing an old Framework to remain their owner.
 It packages the Quickshell greeter, first-run assets, and the fixed local
 owner-creation helper. Only a fresh local desktop image enables that helper;
 installing the package does not enable account creation on an existing system.

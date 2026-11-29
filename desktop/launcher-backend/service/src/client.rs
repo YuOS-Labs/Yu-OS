@@ -18,7 +18,7 @@ pub struct IpcClient {
 
 impl IpcClient {
     pub fn new_with_args(args: Args) -> io::Result<(Self, impl Stream<Item = Response>)> {
-        let mut child = process::Command::new("pop-launcher")
+        let mut child = process::Command::new(pop_launcher::PROGRAM)
             .args(&[
                 "--max-open",
                 args.max_open.to_string().as_str(),

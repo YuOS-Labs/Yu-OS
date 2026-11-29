@@ -8,7 +8,10 @@ Homepage: https://github.com/xiaoyu-work/Yu-OS
 XB-YuOS-Security-Epoch: __SECURITY_EPOCH__
 XB-YuOS-Abi: __ABI__
 Pre-Depends: yuos-framework (= __VERSION__)
-Depends: yuos-abi-__ABI__
+Depends: yuos-abi-__ABI__, __NATIVE_AGENT_DEPS__,
+ libwayland-client0, libwayland-cursor0, libwayland-egl1, libxkbcommon0,
+ libxkbcommon-x11-0, libx11-6, libxcursor1, libxi6, libxrandr2,
+ libegl1, libgl1, libvulkan1, libfontconfig1, libasound2, xdg-utils
 Breaks: yuos-agent-desktop, yuos-desktop (<< __VERSION__)
 Replaces: yuos-agent-desktop, yuos-desktop (<< __VERSION__)
 Recommends: nodejs, python3-pip, git, ripgrep, jq, sqlite3
@@ -21,5 +24,8 @@ Description: official Yu Agent for Yu OS
  .
  Without this package the Framework, its system services and ordinary Apps
  keep working, while Agent tasks, triggers and Agent memory report that the
- Agent is not installed. The graphical Agent starts only inside a Yu OS
- desktop session; `yuos-desktop` provides its display libraries.
+ Agent is not installed. The graphical Agent is an ordinary XDG application
+ with its own display-library dependencies. It requires a graphical session,
+ not yuos-desktop; the bridge starts on demand or at graphical login.
+ Yu OS-specific overlays and managed App GUI resources retain their existing
+ compositor and Root display authority requirements.

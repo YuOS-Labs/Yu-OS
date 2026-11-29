@@ -875,7 +875,9 @@ def test_runtime_dependencies_use_the_sdk_compatibility_version(tmp_path):
     })
     control = packages.fields(rendered.read_text())
     assert "yuos-app-runtime-v1 (= 0.1.0)" in control["Provides"]
-    assert "yuos-launcher-backend-v1 (= 1)" in control["Provides"]
+    assert "yuos-launcher-backend-v2 (= 1)" in control["Provides"]
+    assert "yuos-launcher-backend-v1" not in control["Provides"]
+    assert "pop-launcher" not in control.get("Conflicts", "")
     assert "yuos-apps-agent" in control["Recommends"]
     assert "yuos-app-support" not in control["Depends"]
     assert "yuos-apps-desktop" not in control["Depends"]
@@ -912,14 +914,14 @@ def test_runtime_dependencies_use_the_sdk_compatibility_version(tmp_path):
     # A real ELF exercises byte staging only; it is never run as a provider.
     launcher_stage = tmp_path / "launcher-runtime"
     assets.stage(launcher_stage, Path(sys.executable))
-    program = launcher_stage / "usr/bin/pop-launcher"
+    program = launcher_stage / "usr/lib/yuos/launcher/pop-launcher"
     assert program.read_bytes() == Path(sys.executable).read_bytes()
     assert program.stat().st_mode & 0o777 == 0o755
-    alias = launcher_stage / "usr/lib/pop-launcher/plugins/desktop_entries/desktop-entries"
+    alias = launcher_stage / "usr/lib/yuos/launcher/plugins/desktop_entries/desktop-entries"
     assert alias.is_symlink() and alias.resolve() == program
     assert not Path(os.readlink(alias)).is_absolute()
     manifest = "plugins/src/desktop_entries/plugin.ron"
-    assert (launcher_stage / "usr/lib/pop-launcher/plugins/desktop_entries/plugin.ron").read_bytes() == (
+    assert (launcher_stage / "usr/lib/yuos/launcher/plugins/desktop_entries/plugin.ron").read_bytes() == (
         ROOT / "desktop/launcher-backend" / manifest
     ).read_bytes()
     assert (launcher_stage / "usr/share/doc/yuos-agent/pop-launcher/LICENSE").read_bytes() == (
@@ -927,7 +929,7 @@ def test_runtime_dependencies_use_the_sdk_compatibility_version(tmp_path):
     ).read_bytes()
     bad_program_parent = tmp_path / "aliased-program"
     (bad_program_parent / "usr").mkdir(parents=True)
-    (bad_program_parent / "usr/bin").symlink_to(outside, target_is_directory=True)
+    (bad_program_parent / "usr/lib").symlink_to(outside, target_is_directory=True)
     with pytest.raises(ValueError, match="cannot be symlinks"):
         assets.stage(bad_program_parent, Path(sys.executable))
     assert not list(outside.iterdir())

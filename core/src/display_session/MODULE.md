@@ -96,15 +96,17 @@ work; regional persistence/readback does not establish startup consumption.
 
 | Installed path | OS package |
 | --- | --- |
-| `/usr/lib/yuos/bin/yuos-display-host` | Agent |
-| `/usr/local/bin/yuos-display-session` | Agent |
-| `/usr/local/bin/yuos-gui-runner` | Agent |
-| `/usr/lib/<GNU-multiarch>/security/pam_yuos_display.so` | Agent |
+| `/usr/lib/yuos/bin/yuos-display-host` | Desktop |
+| `/usr/local/bin/yuos-display-session` | Desktop |
+| `/usr/local/bin/yuos-gui-runner` | Framework |
+| `/usr/lib/<GNU-multiarch>/security/pam_yuos_display.so` | Desktop |
 | `/usr/libexec/yuos-hyprland/Hyprland` | Desktop |
 | `/etc/pam.d/yuos-desktop` and greetd startup integration | Desktop |
 
-Agent provides the OS-only `yuos-display-session-v3` interface; Desktop requires
-it. The previous v2 and current package pair cannot be mixed. The PAM library is
+Desktop provides the OS-only `yuos-display-session-v3` interface itself;
+Framework retains the broker and common GUI runner. Desktop's bounded
+`Breaks`/`Replaces` transfers activation files from older Framework packages.
+The optional Agent does not own or require this desktop activation. The PAM library is
 built for the GNU target and requires the system PAM
 development library. Package assembly takes real architecture-checked ELF
 inputs, never an App payload or a source-only substitute.

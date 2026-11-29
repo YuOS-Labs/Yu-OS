@@ -54,9 +54,9 @@ Debian packages and a signed multi-architecture APT repository.
 | `apt-repo/verify-release-security.sh` | Refuse a publication that regresses, is incoherent, or has no authenticated baseline |
 | `deb/tests/test-agentd-packaging.sh` | Worker/extension-host binary, identity, service, and isolation contract |
 | `deb/yuos-framework/nearby/`, `deb/tests/test_nearby.py` | D-Bus-only Root radio activation, network/link policies and isolated nearby transport package contract |
-| `../core/src/bin/yuos-file-manager.rs`, `../core/src/display_session/client.rs` | Agent-owned unprivileged FileManager1 transport started only by the authenticated desktop subscriber |
+| `../core/src/bin/yuos-file-manager.rs`, `../core/src/display_session/client.rs` | Framework-owned unprivileged FileManager1 transport started only by the authenticated desktop subscriber |
 | `../desktop/hyprland-yuos/stage-desktop.sh`, `../scripts/system_desktop_tree.py` | Target-native compositor and OS Shell staging, complete Shell inventory and greetd/PAM integration |
-| `../crates/yuos-display-login/MODULE.md`, `../core/src/display_session/MODULE.md` | Native GNU PAM/display helpers, OS-only Agent-to-Desktop interface, private installation fixture and logout boundary |
+| `../crates/yuos-display-login/MODULE.md`, `../core/src/display_session/MODULE.md` | Desktop-owned native GNU PAM/display activation, Framework broker interface, private installation fixture and logout boundary |
 | `../rootfs/overlay/usr/lib/yuos/init/remove-home-overlay.sh` | Safe managed-home flattening before Base removal |
 | `deb/tests/test-remove-home-overlay.sh` | Merged-tree, metadata, whiteout, and opaque-directory removal regression tests |
 | `apt-repo/build-repo.sh` | Multi-arch non-expiring Release, by-hash indexes, and GPG signatures |
@@ -71,6 +71,14 @@ Package assembly consumes compiled binaries and source files; it does not need
 a rootfs except for the separately staged desktop package. Rootfs features
 install the resulting packages. Package dependencies express runtime layering
 without binding every installed package to an exact sibling version.
+
+The Agent GUI owns its scanned ELF and dynamic display-library dependencies
+and standard XDG launch/autostart entries; it has no Desktop dependency.
+The Root display supervisor, session client and PAM module are staged only
+by Desktop, whose bounded `Breaks`/`Replaces` transfers older Framework files.
+Framework retains the common GUI runner and authority. Its private Launcher
+runtime provides `yuos-launcher-backend-v2 (= 1)`, without replacing upstream
+pop-launcher. New Launcher App packages must depend on v2; v1 is not advertised.
 
 One release run freezes a package version and authenticated App APT inputs.
 Each run builds the OS Shell natively on Debian 13 and binds its complete tree

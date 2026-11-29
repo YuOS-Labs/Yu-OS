@@ -11,9 +11,15 @@ same composed rootfs for WSL, Docker, VM, ISO, Azure, and desktop targets.
 This document maps the source architecture. Image identity and packaging detail
 remain in [`docs/image-architecture.md`](docs/image-architecture.md).
 
-Framework and Base can run without the Agent. Desktop requires the graphical
-Agent package and its backend at the same system release; the Agent depends on
-Framework, never the reverse. See [package ownership](packaging/README.md).
+Framework, Base and Desktop can run without the Agent. The optional
+`yuos-agent` App depends on Framework, never the reverse, and carries its
+native GUI and display-library dependencies. Its ordinary window uses XDG
+desktop integration and Wayland/X11; it does not require the Yu desktop.
+Yu's protected compositor, Root PAM activation and lockscreen belong to
+`yuos-desktop`. Managed App GUI resources and private desktop operations
+still require that authenticated display implementation; installing the Agent
+does not extend those permissions to another compositor.
+See [package ownership](packaging/README.md).
 
 The [product-centric App redesign plan](docs/app-product-redesign.md) records
 the target ownership of bundled Apps, system capabilities and connectors.
