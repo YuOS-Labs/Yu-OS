@@ -34,7 +34,7 @@ assert_contains() {
 # which bubblewrap grew in 0.8. A package that depends on an older one
 # would install an agent that cannot run an App.
 assert_contains "$CONTROL" 'bubblewrap (>= 0.8.0)' \
-    "yuos-agent must depend on a bubblewrap that can disable nested user namespaces"
+    "yuos-core must depend on a bubblewrap that can disable nested user namespaces"
 
 # The flags the dependency exists for.
 for flag in --disable-userns --assert-userns-disabled --unshare-pid --unshare-net --seccomp; do

@@ -43,7 +43,7 @@ for root in /usr/lib/yuos/trust/publishers.d /etc/yuos/trust/publishers.d; do
     assert_contains "$TRUST_MODULE" "$root" \
         "the trust loader must know about $root"
     assert_contains "$BUILD" "$root" \
-        "yuos-agent must create $root"
+        "yuos-core must create $root"
 done
 
 # Vendor package roots the verifier accepts must be the ones the package

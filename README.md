@@ -79,9 +79,9 @@ distinguishes source ownership from pending legacy data and visual cutovers.
 ## Quick Start
 
 <details>
-<summary><strong>Ubuntu — install the Agent layer without replacing Ubuntu</strong></summary>
+<summary><strong>Ubuntu — install Yu OS Core without replacing Ubuntu</strong></summary>
 
-Install the signed `yuos-core` package on an existing Ubuntu system:
+Install the signed `yuos-core` package (`yu`, `yuosd` and the built-in Yu Agent) on an existing Ubuntu system:
 
 ```bash
 sudo install -d -m 0755 /usr/share/keyrings

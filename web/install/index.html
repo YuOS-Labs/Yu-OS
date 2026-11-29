@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#f7f6f2">
-  <meta name="description" content="Installation guides for Yu Agent on Ubuntu, Yu OS on Windows with WSL, and builds from source.">
+  <meta name="description" content="Installation guides for Yu OS Core on Ubuntu, Yu OS on Windows with WSL, and builds from source.">
   <title>Install Yu OS</title>
   <link rel="icon" type="image/png" sizes="64x64" href="../assets/brand/yuos-favicon-64.png">
   <link rel="stylesheet" href="../style.css?v=@@GIT_SHA@@">
@@ -29,7 +29,7 @@
       </svg>
       <div class="install-intro">
         <h1>Install<br>Yu OS<span class="brand-dot">.</span></h1>
-        <p>Add <a href="#ubuntu">Yu Agent to Ubuntu</a>, install from a <a href="#windows">prebuilt WSL image</a>, or <a href="#from-source">build from source</a>.</p>
+        <p>Add <a href="#ubuntu">Yu OS Core to Ubuntu</a>, install from a <a href="#windows">prebuilt WSL image</a>, or <a href="#from-source">build from source</a>.</p>
       </div>
     </header>
 
@@ -56,8 +56,8 @@ printf 'deb [arch=%s signed-by=%s] %s trixie main\n' \
               </figure>
             </li>
             <li>
-              <h3>Install Yu Agent</h3>
-              <p>APT checks the repository signature before installing the Agent.</p>
+              <h3>Install Yu OS Core</h3>
+              <p>APT checks the repository signature before installing <code>yuos-core</code> (<code>yu</code>, <code>yuosd</code> and the built-in Yu Agent).</p>
               <figure class="command">
                 <figcaption>Terminal</figcaption>
                 <pre><code>sudo apt-get update --error-on=any &amp;&amp;

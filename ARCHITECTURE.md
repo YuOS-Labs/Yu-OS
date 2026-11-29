@@ -155,12 +155,11 @@ not exclusive access or a permission grant. Existing fixed-product runtime
 and desktop integration paths still require that common-contract cutover.
 
 The approved coordinated 0.2.1 **source packaging** cutover removes App and
-App-owned common/named-library payload staging from Agent/Desktop. Production
+App-owned common/named-library payload staging from `yuos-core` and `yuos-desktop`. Production
 consumes separately signed App APT packages, preserving installed identities,
-paths, grants and data. Agent's runtime-v1 Provides carries the platform
-implementation version 0.2.1 (still ABI 1); Apps require `>= 0.2.1` and bound
-former-owner replacement strictly below `1:0.2.1`. Agent recommends the
-headless set without a Desktop dependency or circular hard App dependency.
+paths, grants and data. App packages depend directly on `yuos-core` (ABI 1) and bound
+former-owner replacement strictly below `1:0.2.1`. `yuos-core` recommends the
+headless set (`yuos-apps-agent`) without a Desktop dependency or circular hard App dependency.
 SDK/runtime, toolkit, Root services and policy stay OS-owned.
 The shell no longer links product panel UI or Notifications-private libraries.
 Independent App packages keep the original binaries/resources and common-Host
@@ -553,7 +552,7 @@ with their original locked toolkit patches. Native UI/MCP embed the same
 product filesystem, owner-scoped Recoll and shared document parsing sources;
 the SDK/runtime still provide policy, snapshots, AI consent/budget/audit and
 memory authority. The Document Engine capability client imports the same parser from
-the Agent package's `yuos_files.document` library. Native reveal admits only
+`yuos-app-files`'s `yuos_files.document` library. Native reveal admits only
 `yuos-files` to its fixed `com.yuos.Files` target with exact metadata scope.
 Summary memory is Files-owned; metadata's sidecar needs an explicit parent
 read. User files, UI caches/settings and the existing Recoll index are not
@@ -796,13 +795,13 @@ optional `capabilities` entries resolve only `capabilities/<name>` packages
 explicitly marked `shared-capability-client`. Document Engine owns the complete
 legacy `doc` facade and owning-client MCP bridge, not a new business product.
 Its declared Files `yuos_files` export supplies the same parser in development,
-Doc-only staging and the Agent package. No Files App call or second parser is
+Doc-only source staging and `yuos-app-files`. No Files App call or second parser is
 introduced; identical co-staged library payloads are reused and conflicts
 refused. Native preparation stays product-only. Missing or ambiguous declared
 sources never fall back to local OS Apps. Original source relocation covered
-75/75 identities; the current selection retains 62 after retiring eleven
+75/75 identities; the current selection retains 61 after retiring eleven
 messaging connectors, the legacy Email Gateway, and Widget Rail: 23 business
-product groups plus four capability groups, with 51 Agent and 11 desktop
+product groups plus four capability groups, with 50 headless and 11 desktop
 identities. Doc retains its six operations, grants, AI safety/origin,
 memory identity and installed state.
 
@@ -810,7 +809,7 @@ Storage SDK owns `db` and `kv` at `capabilities/storage-sdk/apps/`, separate fro
 the Storage business product. DB's unchanged manifest, SQLite implementation
 and direct MCP server preserve five MCP/CLI tools, exact database read/write
 scopes, safe names, read-only connections, SQL authorizers, single-statement
-commits and the 1,000-returned-row bound. Agent still installs
+commits and the 1,000-returned-row bound. The `yuos-cap-storage-sdk` package installs
 `/usr/lib/yuos/apps/db`; data stays at `$YUOS_DATA_DIR/db/<name>.db` inside the
 same owner/App partition. KV and Agent memory remain separate. No SDK/provider,
 grant union, data import or new state transition moves with the source.
@@ -2541,7 +2540,7 @@ assigned by trusted code paths; remote text never selects an audit action.
 ```text
 one OS commit + date-based Debian package version + immutable App snapshot
   -> shared tests
-  -> one Base package and Agent/Desktop packages for amd64 and arm64
+  -> one Base package and Core/Desktop packages for amd64 and arm64
   -> verified .debs from this run
 
 verified .debs + authenticated existing pool -> signed APT archive
@@ -2551,8 +2550,8 @@ new static website + live signed APT archive -> GitHub Pages
 ```
 
 `test.yml` runs on pull requests and remains manually dispatchable/reusable.
-`release.yml` is manually dispatched on `main` and always publishes Agent,
-Base and Desktop together. It does not produce downloadable OS images.
+`release.yml` is manually dispatched on `main` and always publishes `yuos-core`,
+`yuos-base` and `yuos-desktop` together. It does not produce downloadable OS images.
 SDK releases use the separate `publish-sdk-release.yml` workflow.
 OS releases queue without cancellation. The publisher uses same-run artifacts
 and checks protocol compatibility against both the new pool and authenticated

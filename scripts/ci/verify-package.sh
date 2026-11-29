@@ -31,13 +31,13 @@ case "$component" in
             usr/local/bin/yuos-agentd
             usr/local/bin/yuos-extension-host
             usr/lib/yuos/bin/yuos-calendar-reader
-            usr/share/doc/yuos-agent/calendar-reader.LICENSE
+            usr/share/doc/yuos-core/calendar-reader.LICENSE
             usr/lib/yuos/bin/yuos-nearby-worker
             usr/lib/yuos/bin/yuos-nearby-radio
-            usr/share/doc/yuos-agent/nearby-owly.LICENSE
-            usr/share/doc/yuos-agent/nearby-PROVENANCE.md
-            usr/share/doc/yuos-agent/vendor/owlyd/PROVENANCE.md
-            usr/share/doc/yuos-agent/vendor/owlyd/LICENSE
+            usr/share/doc/yuos-core/nearby-owly.LICENSE
+            usr/share/doc/yuos-core/nearby-PROVENANCE.md
+            usr/share/doc/yuos-core/vendor/owlyd/PROVENANCE.md
+            usr/share/doc/yuos-core/vendor/owlyd/LICENSE
             usr/lib/systemd/system/yuos-nearby-radio.service
             usr/share/dbus-1/system-services/io.github.t4t5.Owly.service
             usr/share/dbus-1/system.d/io.github.t4t5.Owly.conf

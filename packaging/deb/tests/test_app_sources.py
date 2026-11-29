@@ -745,7 +745,7 @@ def test_os_build_refuses_missing_official_artifacts_without_fetching_source(tmp
         },
     )
     assert result.returncode != 0
-    assert "requires Agent/Desktop >= 1:0.1.0" in result.stderr
+    assert "requires yuos-core/yuos-desktop >= 1:0.1.0" in result.stderr
     assert list(tmp_path.iterdir()) == []
 
 
@@ -885,7 +885,7 @@ def test_runtime_dependencies_use_the_sdk_compatibility_version(tmp_path):
     original = ROOT / "desktop/icons/freedesktop/scalable/actions/edit-paste-symbolic.svg"
     assert (theme / "scalable/actions/edit-paste-symbolic.svg").read_bytes() == original.read_bytes()
     assert (theme / "index.theme").read_bytes() == (ROOT / "desktop/icons/index.theme").read_bytes()
-    license_path = tmp_path / "agent-stage/usr/share/doc/yuos-agent/cosmic-icons"
+    license_path = tmp_path / "agent-stage/usr/share/doc/yuos-core/cosmic-icons"
     assert (license_path / "README.md").read_bytes() == (ROOT / "desktop/icons/README.md").read_bytes()
     assert (license_path / "LICENSE").read_bytes() == (ROOT / "desktop/icons/LICENSE").read_bytes()
     assert (theme.stat().st_mode & 0o777) == 0o755
@@ -914,7 +914,7 @@ def test_runtime_dependencies_use_the_sdk_compatibility_version(tmp_path):
     assert (launcher_stage / "usr/lib/yuos/launcher/plugins/desktop_entries/plugin.ron").read_bytes() == (
         ROOT / "desktop/launcher-backend" / manifest
     ).read_bytes()
-    assert (launcher_stage / "usr/share/doc/yuos-agent/pop-launcher/LICENSE").read_bytes() == (
+    assert (launcher_stage / "usr/share/doc/yuos-core/pop-launcher/LICENSE").read_bytes() == (
         ROOT / "desktop/launcher-backend/LICENSE"
     ).read_bytes()
     bad_program_parent = tmp_path / "aliased-program"

@@ -1,6 +1,12 @@
 name: Publish Website
 
 on:
+  push:
+    branches:
+      - main
+    paths:
+      - "web/**"
+      - ".github/workflows/publish-website.yml"
   workflow_dispatch:
     inputs:
       allow_no_apt:
@@ -31,7 +37,7 @@ jobs:
 
       - name: Stage the website and retain the live signed OS archive
         env:
-          ALLOW_NO_APT: ${{ inputs.allow_no_apt && '1' || '0' }}
+          ALLOW_NO_APT: ${{ (github.event_name == 'push' || inputs.allow_no_apt) && '1' || '0' }}
         run: |
           bash web/stage.sh build/pages
           python3 scripts/ci/pages_files.py record website build/pages

@@ -65,7 +65,7 @@ dispatched and reusable test/publication pipelines.
 | --- | --- |
 | `test.yml` | Pull-request, manual, and reusable test/clippy workflow |
 | `release.yml` | Manual OS release on `main`; publishes the signed Core, Base and Desktop updates together |
-| `publish-website.yml` | Manual static website publication on `main`, independent of App and OS builds |
+| `publish-website.yml` | Automatic (`web/**` on `main`) and manual static website publication, independent of App and OS builds |
 | `publish-sdk-release.yml` | GitHub SDK artifacts and synchronized language tags |
 | `../actionlint.yaml` | Compatibility with GitHub's queued concurrency |
 | `../../scripts/ci/` | Release planning, signing-key import, package checks and installed Agent/privileged test scripts |
@@ -80,9 +80,9 @@ amd64/arm64 runners and remove only
 unused Android, .NET and GHC toolchains from those disposable machines before
 the existing disk-space preflight.
 
-The Agent matrix installs and reinstalls the exact Agent/Base pair in one
+The Core matrix installs and reinstalls the exact `yuos-core`/`yuos-base` pair in one
 APT transaction and verifies the installed floor before uploading the packages.
-Before Agent upload, the amd64 runner also installs the actual official
+Before Core upload, the amd64 runner also installs the actual official
 signed App Store KV/DB bundle for a fresh synthetic owner through protected
 displayed-revision review, then runs the existing real product browser/MCP
 driver against the installed Web server. This is public-origin delivery

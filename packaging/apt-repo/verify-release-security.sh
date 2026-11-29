@@ -318,8 +318,8 @@ for name, document in published.items():
             raise SystemExit(
                 f"error: {name} {document['release']['version']} speaks "
                 f"{protocol} protocol v{epoch}, but this repository requires "
-                f"v{required}; publish compatible packages together with "
-                f"release target core (Agent/Base) or all (including Desktop)"
+                f"v{required}; publish compatible yuos-core, yuos-base and "
+                f"yuos-desktop packages together"
             )
 
 versions = {

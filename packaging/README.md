@@ -241,9 +241,9 @@ implementations for every future feature. Pins alone do not prove complete
 decoupling.
 
 Native Files is composed under `build/native-apps/yuos-files`, preserving
-both executables and resources in the desktop package. Files also exports the
-shared `yuos_files.document` parsing/conversion library into the Agent package;
-the Document Engine client and native Files use this one implementation.
+both executables and resources in its App package (`yuos-app-files`), which also
+exports the shared `yuos_files.document` parsing/conversion library;
+the Document Engine client (`yuos-cap-document-engine`) and native Files use this one implementation.
 The native executable embeds its product helpers and uses installed OS
 SDK/runtime libraries, not mutable App entrypoints.
 
@@ -251,13 +251,14 @@ Document Engine's complete legacy `doc` source lives at the pinned
 `capabilities/document-engine/apps/doc`, with `kind: "shared-capability-client"`
 package metadata. This is not a Documents business product or a new runtime
 identity. The group's declared dependency selects Files' named `yuos_files`
-export for tests and staging, including Doc-only staging without Files Apps.
-Co-staging never merges conflicting library trees. Agent still owns
-`/usr/lib/yuos/apps/doc`, `/usr/lib/yuos/python/yuos_files`, SDK/runtime and the
-canonical argument module. All six operations, manifest needs/AI declarations,
+export for tests and source-fixture staging, including Doc-only staging without Files Apps.
+Co-staging never merges conflicting library trees. In production, `yuos-cap-document-engine`
+owns `/usr/lib/yuos/apps/doc`, `yuos-app-files` owns `/usr/lib/yuos/python/yuos_files`,
+`yuos-app-support` owns `canonical_argv`, and `yuos-core` owns `yuos_sdk`.
+All six operations, manifest needs/AI declarations,
 outputs, memory identity and user state remain unchanged. The source lock now
 selects 61 retained identities after the original 75-identity source relocation:
-23 business products plus four capability groups, with 50 Agent and 11 desktop
+23 business products plus four capability groups, with 50 headless and 11 desktop
 identities. The retired connectors, Email Gateway and Widget Rail are not fallbacks.
 Native preparation stays product-only.
 
@@ -269,13 +270,14 @@ Five MCP/CLI tools retain their exact read/write needs and 1,000-returned-row
 bound. Existing files stay at `$YUOS_DATA_DIR/db/<name>.db` within the same
 owner/App partition; no KV or Agent-memory state is read, imported or merged.
 No SDK/provider or native source is added to the capability payload. The
-installed Agent package still has 63 identities, all from the external App pin;
-Desktop still has 12. Normal signed package updates remain the only installed
+headless App set (`yuos-apps-agent`) covers the 50 headless identities from the
+external App repository, and `yuos-desktop` requires the 11 graphical App packages.
+Normal signed package updates remain the only installed
 update path; source relocation adds no data transition.
 KV's manifest and MCP-only data implementation install at `/usr/lib/yuos/apps/kv`;
 its string map remains at `$YUOS_DATA_DIR/kv.json` in the independent `kv`
-partition. No `main.py` is invented. App common support supplies `_shared.atomic`
-alongside the separately owned OS SDK/runtime. KV fixes stale caches, lost
+partition. No `main.py` is invented. `yuos-app-support` supplies `_shared.atomic`
+alongside the separately owned `yuos-core` SDK/runtime. KV fixes stale caches, lost
 concurrent updates, failed-write cache publication and non-private replacement.
 List/dump now require fixed whole-store read authority instead of borrowing
 named-key grants; get/set/delete keep separate exact-key needs and no stored
@@ -283,15 +285,15 @@ grant changes. See [the update contract](../docs/updating.md#app-data-moves-into
 
 HTTP supplies `net` from `capabilities/http/apps/net` at the same immutable pin.
 Its original manifest, HTTP implementation and MCP server install at
-`/usr/lib/yuos/apps/net`; App common support supplies `_shared.safe_http`, while
-OS supplies SDK/runtime, policy, egress enforcement and worker isolation. Existing two
+`/usr/lib/yuos/apps/net` (`yuos-cap-http`); `yuos-app-support` supplies `_shared.safe_http`, while
+`yuos-core` supplies SDK/runtime, policy, egress enforcement and worker isolation. Existing two
 MCP/CLI contracts, exact endpoint/output grants, size bounds and atomic download
 behavior are unchanged. No provider, user data, additional identity or runtime
 source-fetch/update mechanism moves into this capability group.
 
 AI Helpers supplies the complete `summarize` client from
 `capabilities/ai-helpers/apps/summarize`, installed at `/usr/lib/yuos/apps/summarize`
-in Agent only. The OS supplies SDK AI and bundled policy/memory exports, not
+(`yuos-cap-ai-helpers`). `yuos-core` supplies SDK AI and bundled policy/memory exports, not
 copied providers. Its strict external-content AI policy, monthly budget,
 request cap, result shape and `self:summarize` memory namespace remain unchanged.
 The manifest's fixed wildcard AI binding now matches its existing runtime
@@ -306,21 +308,21 @@ They execute the manifest-selected MCP entrypoint over stdio with installed
 OS libraries, rather than importing private App modules or the SDK dispatcher.
 Signed worker fixtures stage that same complete payload; adding a private
 module or changing the declared entrypoint does not require an OS filename list.
-Summarize's real Agent build-block fixture exercises public MCP and SDK wire
+Summarize's source-fixture test exercises public MCP and SDK wire
 with synthetic AI/policy/memory responses, including denied consent/budgets,
 safety and memory failures. It does not contact a model or mount owner state.
 
 Native Store is composed under `build/native-apps/yuos-store`, including its
-original default-feature graph and flathub-stats workspace. The desktop package
-retains the Store descriptor, executable and resources; pkg remains in the
-Agent package with its own transaction grants. The native read-only catalog
+original default-feature graph and flathub-stats workspace. Its App package
+owns the Store descriptor, executable and resources; `pkg` remains a separate
+headless App package (`yuos-app-store`) with its own transaction grants. The native read-only catalog
 embeds shared product logic and imports only installed OS support libraries.
 
 Native Settings is composed under `build/native-apps/yuos-settings`, retaining
 the full nested workspace, all original default pages and toolkit patches.
-The desktop package keeps its native manifest/binary, page entries, translations,
-icons, polkit resources and config defaults. Its eleven management Apps remain
-separate Agent-package identities; source relocation does not move user settings
+Its App package owns its native manifest/binary, page entries, translations,
+icons, polkit resources and config defaults, while its eleven headless management Apps
+ship in `yuos-app-settings`; source relocation does not move user settings
 or copy settings-daemon/provider authority into the product.
 Permission-management UI/MCP relies on `yuos-desktop` and Settings depending
 directly on `yuos-core`. Permission overrides stay in the existing root-owned approval
@@ -500,7 +502,7 @@ This source wiring changes no release, App pin, security floor or update gate.
 |---|---|---|
 | `/usr/lib/yuos/trust/publishers.d/` | `0755`, files `0644` | Vendor keys shipped by the package |
 | `/etc/yuos/trust/publishers.d/` | `0755`, empty | Operator-managed keys; never shipped |
-| `/etc/yuos/trust/state.json` | `0644` | Combined generation recorded during Agent package configuration |
+| `/etc/yuos/trust/state.json` | `0644` | Combined generation recorded during `yuos-core` package configuration |
 
 Content for the vendor root comes from
 `packaging/deb/yuos-core/trust/publishers.d/`. The build fails if a
@@ -752,7 +754,7 @@ The release workflow requires `YUOS_APT_SIGNING_PRIVATE_KEY` and cannot publish
 without it. A local image using `apt-source` must use the trusted archive key.
 
 OAuth client registration and end-user authorization are runtime concerns.
-Agent packages and publication workflows never accept or embed Google or
+`yuos-core` packages and publication workflows never accept or embed Google or
 Microsoft client identities. Apps or users configure provider clients through
 the Yu OS credential store or runtime environment before starting OAuth
 login.

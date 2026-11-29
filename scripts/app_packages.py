@@ -174,7 +174,7 @@ def require_os_version(version):
     policy = json.loads((ROOT / "packaging/release-security/policy.json").read_text())
     minimum = f"{policy['security_epoch']}:{settings()['runtime_minimum']}"
     if not compare(version, "ge", minimum):
-        raise ValueError(f"Official App delivery requires Agent/Desktop >= {minimum}")
+        raise ValueError(f"Official App delivery requires yuos-core/yuos-desktop >= {minimum}")
 
 
 def dependencies(record):

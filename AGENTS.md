@@ -85,13 +85,13 @@ editing additional surfaces.
 | App chat streaming or typed MCP bindings | `core/src/ai/`, `core/src/yuosd/ai_stream.rs`, `yuos-sdk/node/src/mcp.ts`, `yuos-sdk/rust/src/mcp/manifest.rs` | Shared App AI gate and broker transports, generated wire delta types, SDK type generators and handler adapters |
 | Rootfs composition | `scripts/lib/image-profiles.sh`, `rootfs/build.sh`, `rootfs/features/` | target build script and package contents |
 | WSL or Docker image | `targets/wsl/`, `targets/docker/`, `CONTRIBUTING.md` | local builds from the shared rootfs profile; not part of publication CI |
-| Debian/APT package | `packaging/deb/`, `packaging/apt-repo/` | `release.yml` publishes Agent/Base/Desktop together, `scripts/ci/`, rootfs package-install features |
+| Debian/APT package | `packaging/deb/`, `packaging/apt-repo/` | `release.yml` publishes `yuos-core`/`yuos-base`/`yuos-desktop` together, `scripts/ci/`, rootfs package-install features |
 | Update downgrade protection | `core/src/update/`, `packaging/release-security/policy.json` | `packaging/deb/common/`, maintainer scripts, `packaging/apt-repo/verify-release-security.sh`, `docs/updating.md` |
 | Website | `web/index.html`, `web/install/index.html`, `web/MODULE.md` | `web/stage.sh`, `assets/brand/`, `.github/workflows/publish-website.yml`, `scripts/ci/pages_files.py` |
 | Desktop component | `desktop/README.md`, `desktop/PROVENANCE.md`, component README | `desktop/hyprland-yuos/` native staging and login; OS-owned `desktop/desktop-shell/`; standalone native Apps are built in `yuos-app` |
 | Hyprland/Quickshell desktop replacement | `desktop/hyprland-yuos/MODULE.md`, `crates/yuos-display-registry/MODULE.md` | Full native compositor and OS Shell source, existing Root display/GUI authority, `core/src/update/system_desktop.rs`, `core/src/yuosd/desktop/windows.rs`; source presence never authorizes activation |
 | Migrated App / shared-capability source | [`yuos-app`](https://github.com/xiaoyu-work/yuos-app), `packaging/apps.lock.json` | Product UI/business/MCP/native source and explicitly kinded capability clients live there; `scripts/app_sources.py` resolves main and stages one immutable build snapshot |
-| CI workflow | `.github/workflows/` | scripts invoked by the workflow; only `test.yml` runs on pull requests, while publication workflows are manually dispatched or reusable |
+| CI workflow | `.github/workflows/` | scripts invoked by the workflow; `test.yml` runs on pull requests, `publish-website.yml` runs on `main` `web/**` pushes or manual dispatch, and OS/SDK release workflows are manually dispatched |
 
 ## Development
 

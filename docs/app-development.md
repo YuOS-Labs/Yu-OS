@@ -155,9 +155,8 @@ consent. App sources and their common support are external.
 App `shared/python` owns `_shared`, `gateway._shared` and `canonical_argv`;
 `tests/shared` owns helper tests/vectors. There is no OS `apps/` source tree.
 The pinned common staging CLI installs these libraries in
-`/usr/lib/yuos/python`, alongside separately owned OS SDK/runtime. Existing
-Agent package assembly still delivers those files until a coordinated
-independent App-package ownership transition.
+`/usr/lib/yuos/python` for source fixtures, while independent `yuos-app-support`
+owns them in production alongside `yuos-core`'s separately owned OS SDK/runtime.
 Compatible App changes use versioned public SDK/MCP/wire or declared bundled
 exports. Full staged payload fixtures must select the manifest entrypoint,
 not private App/SDK functions or a mutable sibling source layout.
@@ -282,7 +281,7 @@ lowercase letter, then lowercase letters, digits, `_`, or `-`.
 
 ## 2. Developing against the SDK
 
-The Yu OS Agent package supplies the Python SDK at `/usr/lib/yuos/python/`.
+The `yuos-core` package supplies the Python SDK at `/usr/lib/yuos/python/`.
 On a development machine, install the [Python wheel](../yuos-sdk/python/README.md#install),
 or use `python3 -m pip install -e yuos-sdk/python/` from the root of a Yu OS
 source checkout in your Python environment. You do not need the first-party
@@ -901,7 +900,7 @@ App ID, retaining existing normalized nested layouts. A different CLI-local
 `YUOS_APPS_DIR`, an unavailable daemon or unconfirmed cleanup is an explicit
 error, never permission to write directly. The controller outlives client
 disconnection and durably blocks App admission after an uncertain result.
-Agent-only installations need no preinstalled App package: Root may initialize
+Headless `yuos-core` installations need no preinstalled App package: Root may initialize
 the configured empty App-root leaf beneath its existing verified Root-owned
 parent. This creates no App payload and never uses a caller-selected target.
 Root records publication dispatch durably before any installation tree writes.

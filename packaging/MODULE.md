@@ -62,7 +62,7 @@ Debian packages and a signed multi-architecture APT repository.
 | `apt-repo/build-repo.sh` | Multi-arch non-expiring Release, by-hash indexes, and GPG signatures |
 | [`../web/`](../web/) | Static marketing website with its own Pages publication workflow |
 | [`README.md`](README.md) | Package contract and manual commands |
-| `../.github/workflows/release.yml` | One signed Agent/Base/Desktop APT release |
+| `../.github/workflows/release.yml` | One signed Core/Base/Desktop APT release |
 | `../scripts/ci/verify-package.sh` | Shared pre-upload payload, snapshot and signed manifest checks |
 
 ## Dependencies
@@ -237,51 +237,52 @@ through the pinned public common staging CLI. Agent stages them once in
 `/usr/lib/yuos/python`, separately from SDK/runtime and App payloads, preserving
 the required `python3-idna` dependency. Tests/vectors and bytecode are excluded.
 No OS `apps/` source or duplicate libraries under the installed Apps root remain.
-The current Agent Debian package still owns the compatibility payload;
-independent App APT/common-package ownership is a separate coordinated cutover.
+Independent App APT packages own the production payloads (`yuos-app-*`,
+`yuos-cap-*` and `yuos-app-support`); `yuos-core` delivers only OS SDK/runtime
+and system services, while the notes below describe source-fixture staging.
 
 Document Engine owns `doc` under the external `capabilities/` root; the lock's
 optional `capabilities` list is distinct from `products`. Its explicit named
-Files parser dependency ships in Agent alongside Doc even for Doc-only staging.
+Files parser dependency co-stages alongside Doc in source fixtures and ships in
+`yuos-app-files` in production.
 Identical library co-staging is accepted; conflicting bytes/modes/symlinks or
 extra files are refused, not merged. No public SDK/provider or installed
-identity/state moves. The App stager excludes tests and bytecode; Agent
+identity/state moves. The App stager excludes tests and bytecode; `yuos-core`
 assembly no longer reads a local Apps source tree. Source and dependency
 caches are left untouched.
 
 Storage SDK supplies independent `db` and `kv` clients from
 `capabilities/storage-sdk/apps/<id>`, separate from the Storage business product.
-Complete runtime payloads install at `/usr/lib/yuos/apps/<id>` in Agent, without
+Complete runtime payloads install at `/usr/lib/yuos/apps/<id>` via `yuos-cap-storage-sdk`, without
 SDK/provider source, native assets or user state. DB's tools, grants and SQLite
 namespace are unchanged. KV preserves `$YUOS_DATA_DIR/kv.json` and exact-key
 read/write/delete grants; its list/dump authority correction and persistence
 fixes are documented in [updating](../docs/updating.md#app-data-moves-into-per-app-directories).
 No App data is imported or joined with Agent memory.
-Agent still contains 63 total identities (all externally source-owned);
-Desktop still contains 12. The real package-block fixture checks exact identities
+The retained selection covers 50 headless identities (`yuos-apps-agent`) and
+11 graphical desktop identities (`yuos-desktop`). The package-block fixture checks exact identities
 and full payload bytes/modes/symlinks, then runs DB/KV manifest-selected MCP over
 stdio through installed OS SDK/runtime and App-owned common support. It covers KV restart,
 multiple writers, private atomic replacement, corrupt-state errors and namespace
 isolation without importing App internals or fixing a list of private filenames.
 
-HTTP supplies `net` from `capabilities/http/apps/net` to Agent only. The full
-payload is compared with its immutable source, and the real Agent build-block
-fixture invokes the manifest-selected MCP entrypoint through installed OS
+HTTP supplies `net` from `capabilities/http/apps/net` (`yuos-cap-http`). The full
+payload is compared with its immutable source, and the source-fixture test
+invokes the manifest-selected MCP entrypoint through installed OS
 libraries. The unchanged client keeps both command shapes and exact needs.
 App common support owns `_shared.safe_http`; OS retains policy, egress enforcement and signing;
 no provider, SDK, user state or independent updater enters the App payload.
 
 AI Helpers supplies `summarize` from `capabilities/ai-helpers/apps/summarize`
-to Agent only, completing all 75 original source identities. Its implementation
+(`yuos-cap-ai-helpers`). Its implementation
 and MCP use SDK AI plus OS policy/memory exports; providers, credentials,
 consent, budgets, safety, audit and memory storage never enter the payload.
 The AI binding correction matches the unchanged runtime check and preserves
 the AI consent snapshot, budgets, result shape and `self:summarize` namespace.
-Real all/Agent/Desktop and Agent build-block fixtures check exact 75/63/12
+Source-fixture tests check exact
 identities, full payload bytes/modes/symlinks and public staged MCP/wire with
 synthetic responses and private data. No App production or helper source
-remains under OS `apps/`. Signed compatibility package delivery and declared
-source staging remain distribution/build coupling.
+remains under OS `apps/`.
 
 ## Tests
 

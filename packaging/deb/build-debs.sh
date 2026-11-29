@@ -569,15 +569,15 @@ install -Dm0755 "$CALENDAR_READER_BIN" "$CORE_STAGE/usr/lib/yuos/bin/yuos-calend
 install -Dm0755 "$NEARBY_WORKER_BIN" "$CORE_STAGE/usr/lib/yuos/bin/yuos-nearby-worker"
 install -Dm0755 "$NEARBY_RADIO_BIN" "$CORE_STAGE/usr/lib/yuos/bin/yuos-nearby-radio"
 install -Dm0644 "$PROJECT_DIR/crates/yuos-nearby/OWLY-LICENSE" \
-    "$CORE_STAGE/usr/share/doc/yuos-agent/nearby-owly.LICENSE"
+    "$CORE_STAGE/usr/share/doc/yuos-core/nearby-owly.LICENSE"
 install -Dm0644 "$PROJECT_DIR/crates/yuos-nearby/PROVENANCE.md" \
-    "$CORE_STAGE/usr/share/doc/yuos-agent/nearby-PROVENANCE.md"
+    "$CORE_STAGE/usr/share/doc/yuos-core/nearby-PROVENANCE.md"
 install -Dm0644 "$PROJECT_DIR/crates/yuos-nearby/vendor/owlyd/PROVENANCE.md" \
-    "$CORE_STAGE/usr/share/doc/yuos-agent/vendor/owlyd/PROVENANCE.md"
+    "$CORE_STAGE/usr/share/doc/yuos-core/vendor/owlyd/PROVENANCE.md"
 install -Dm0644 "$PROJECT_DIR/crates/yuos-nearby/vendor/owlyd/LICENSE" \
-    "$CORE_STAGE/usr/share/doc/yuos-agent/vendor/owlyd/LICENSE"
+    "$CORE_STAGE/usr/share/doc/yuos-core/vendor/owlyd/LICENSE"
 install -Dm0644 "$PROJECT_DIR/desktop/services/yuos-applet-services/LICENSE" \
-    "$CORE_STAGE/usr/share/doc/yuos-agent/calendar-reader.LICENSE"
+    "$CORE_STAGE/usr/share/doc/yuos-core/calendar-reader.LICENSE"
 install -m 755 "$APPROVAL_HELPER_BIN" "$CORE_STAGE/usr/local/bin/yuos-approval-helper"
 # The administrator copy: polkit asks for an administrator's password before
 # running it, and the helper reports that authentication by its own path.

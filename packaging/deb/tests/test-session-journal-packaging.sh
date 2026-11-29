@@ -30,8 +30,8 @@ assert_contains() {
     grep -Fq -- "$pattern" "$file" || fail "$reason ($file is missing '$pattern')"
 }
 
-bash -n "$POSTINST" || fail "yuos-agent postinst is not valid sh"
-bash -n "$POSTRM" || fail "yuos-agent postrm is not valid sh"
+bash -n "$POSTINST" || fail "yuos-core postinst is not valid sh"
+bash -n "$POSTRM" || fail "yuos-core postrm is not valid sh"
 
 assert_contains "$POSTINST" 'install -d -m 0700 -o root -g root "$DPKG_ROOT/var/lib/yuos/journal"' \
     "the journal root must be created root-owned and private"

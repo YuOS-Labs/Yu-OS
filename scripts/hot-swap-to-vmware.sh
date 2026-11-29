@@ -13,8 +13,8 @@
 #   yuos-files           — build/native-apps/yuos-files, target/release/yuos-files
 #   yuos-edit            — build/native-apps/yuos-edit, target/release/yuos-edit
 #   yuos-term            — build/native-apps/yuos-term, target/release/yuos-term
-#   yuos-player          — refused: update its paired signed Agent/Desktop packages
-#   yuos-notifications   — refused: update its paired signed Agent/Desktop packages
+#   yuos-player          — refused: update its paired signed yuos-core/yuos-desktop packages
+#   yuos-notifications   — refused: update its paired signed yuos-core/yuos-desktop packages
 #
 # Options:
 #   --no-build      Skip cargo build; use whatever is already in target/release

@@ -42,9 +42,9 @@ assert_contains() {
 
 bash -n "$BUILD_DEBS" || fail "build-debs.sh is not valid bash"
 for shell in bash dash; do
-    "$shell" -n "$PREINST" || fail "yuos-agent preinst is not valid $shell"
-    "$shell" -n "$POSTINST" || fail "yuos-agent postinst is not valid $shell"
-    "$shell" -n "$POSTRM" || fail "yuos-agent postrm is not valid $shell"
+    "$shell" -n "$PREINST" || fail "yuos-core preinst is not valid $shell"
+    "$shell" -n "$POSTINST" || fail "yuos-core postinst is not valid $shell"
+    "$shell" -n "$POSTRM" || fail "yuos-core postrm is not valid $shell"
     "$shell" -n "$IDENTITY_HELPER" || fail "extension identity helper is not valid $shell"
     for script in "$PREINST" "$POSTINST" "$POSTRM"; do
         {
@@ -151,17 +151,17 @@ assert_contains "$TEST_BOUNDARIES" '"$CARGO_TARGET_DIR/debug/yuos-display-sessio
 assert_contains "$TEST_BOUNDARIES" 'private_deferred_retirement_reclaims_the_exact_slot_and_workload' \
     "CI must exercise deferred display retirement and slot reclamation"
 assert_contains "$BUILD_DEBS" 'ensure_bin yuos-agentd yu' \
-    "yuos-agent must build the agent worker"
+    "yuos-core must build the agent worker"
 assert_contains "$BUILD_DEBS" '/usr/local/bin/yuos-agentd' \
-    "yuos-agent must install the agent worker beside yuosd"
+    "yuos-core must install the agent worker beside yuosd"
 assert_contains "$BUILD_DEBS" 'ensure_bin yuos-extension-host yu' \
-    "yuos-agent must build the extension host"
+    "yuos-core must build the extension host"
 assert_contains "$BUILD_DEBS" '/usr/local/bin/yuos-extension-host' \
-    "yuos-agent must install the extension host beside yuos-agentd"
+    "yuos-core must install the extension host beside yuos-agentd"
 assert_contains "$BUILD_DEBS" '/usr/lib/yuos/extensions' \
-    "yuos-agent must create the authenticated Agent extension package root"
+    "yuos-core must create the authenticated Agent extension package root"
 assert_contains "$BUILD_DEBS" '/usr/lib/sysusers.d/yuos-agent.conf' \
-    "yuos-agent must install its dedicated extension group definition"
+    "yuos-core must install its dedicated extension group definition"
 assert_contains "$SYSUSERS" 'g yuos-extension - -' \
     "sysusers must preserve a safely retained legacy extension gid"
 assert_contains "$POSTINST" 'systemd-sysusers /usr/lib/sysusers.d/yuos-agent.conf' \
@@ -169,13 +169,13 @@ assert_contains "$POSTINST" 'systemd-sysusers /usr/lib/sysusers.d/yuos-agent.con
 assert_contains "$BUILD_DEBS" 'yuos-core/preinst' \
     "yuos-core must ship an identity-provisioning preinst"
 assert_contains "$BUILD_DEBS" 'ensure_calendar_reader' \
-    "Agent must build the independent Calendar reader"
+    "yuos-core must build the independent Calendar reader"
 assert_contains "$BUILD_DEBS" '--manifest-path desktop/services/yuos-applet-services/Cargo.toml' \
     "Calendar query code must remain in its existing standalone workspace"
 assert_contains "$BUILD_DEBS" 'usr/lib/yuos/bin/yuos-calendar-reader' \
-    "Agent must own the Calendar reader executable"
-assert_contains "$BUILD_DEBS" 'calendar-reader.LICENSE' \
-    "Agent must carry the Calendar reader GPL license"
+    "yuos-core must own the Calendar reader executable"
+assert_contains "$BUILD_DEBS" 'usr/share/doc/yuos-core/calendar-reader.LICENSE' \
+    "yuos-core must carry the Calendar reader GPL license under /usr/share/doc/yuos-core"
 assert_contains "$TEST_WORKFLOW" 'bash scripts/ci/test-boundaries.sh calendar' \
     "CI must invoke the owner-scoped Calendar checks"
 assert_contains "$TEST_BOUNDARIES" 'calendar_mcp_to_broker_reader_and_public_sdk' \

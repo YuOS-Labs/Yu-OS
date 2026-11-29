@@ -110,7 +110,7 @@ impl LoadedSkill {
 /// Trust/source layer from which a skill was discovered.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SkillOrigin {
-    /// Read-only content shipped with the Yu OS Agent package.
+    /// Read-only content shipped with the `yuos-core` package.
     BuiltIn,
     /// Content installed into the current user's skill directory.
     User,
@@ -256,7 +256,7 @@ pub fn load_dir(root: &Path, opts: &LoadOptions) -> LoadResult {
 
 /// Load read-only built-in skills and user-installed skills into one
 /// registry. Built-ins win on duplicate ids so user content cannot silently
-/// replace instructions shipped by the Agent package.
+/// replace instructions shipped by the `yuos-core` package.
 pub fn load_layered(system_root: &Path, user_root: &Path, opts: &LoadOptions) -> LoadResult {
     load_layered_with_origin(system_root, user_root, opts, SkillOrigin::BuiltIn)
 }

@@ -5,7 +5,7 @@ and ask the Agent to inspect or click a specific control. The OS prompts for
 the named window before sending any screenshot to the model. Approve that
 request in the desktop review or Agent Web **Approvals**, then leave the
 target window in front. This is not Windows-host or remote-desktop control.
-The matching Agent and Desktop packages are required on the signed-in system.
+The matching `yuos-core` and `yuos-desktop` packages are required on the signed-in system.
 
 The Agent prefers App tools and the browser's DOM when they are available.
 Desktop vision works for controls that must be located visually. It uses the

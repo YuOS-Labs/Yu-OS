@@ -4,8 +4,8 @@
 # the rootfs.
 #
 # Lay-down:
-#   /usr/lib/yuos/apps/mail-ai/               — shared Python package (from agent package)
-#   /usr/lib/yuos/yuos-mail-ai-host           — trusted native launcher (from agent package)
+#   /usr/lib/yuos/apps/email/                — Mail Python package (from yuos-app-mail)
+#   /usr/lib/yuos/yuos-mail-ai-host          — trusted native launcher (from yuos-core)
 #   /etc/thunderbird/native-messaging-hosts/os.yuos.mail_ai.json
 #                                            — NM host manifest
 #   /usr/lib/thunderbird/distribution/extensions/yu-mail-ai@yuos.io.xpi

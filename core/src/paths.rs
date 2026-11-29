@@ -672,7 +672,7 @@ pub fn agent_skills_dir() -> PathBuf {
     user_data_dir().join("agent").join("skills")
 }
 
-/// Read-only skills bundled with the installed Agent package.
+/// Read-only skills bundled with the installed `yuos-core` package.
 ///
 /// Debian packages place these under `/usr/lib/yuos/skills`. The
 /// environment override supports development checkouts and tests without

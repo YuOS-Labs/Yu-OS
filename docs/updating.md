@@ -242,30 +242,29 @@ The legacy `gateway-email` source and its active build selection are retired.
 No new selected payload includes `/usr/lib/yuos/apps/gateway/email`; old
 credentials and installed user data are not deleted or migrated by this source
 change. Existing installations change only through their normal reviewed update. The
-Agent compatibility assembly now obtains `_shared`, `gateway._shared` and
+Source-fixture staging obtains `_shared`, `gateway._shared` and
 `canonical_argv.py` from App-owned `shared/python` at the same immutable source
-pin. The public common staging contract installs them once in
-`/usr/lib/yuos/python`, beside separately staged OS SDK/runtime, not as sibling
+pin (`yuos-app-support` owns them in production). The public common staging contract installs them once in
+`/usr/lib/yuos/python`, beside separately staged `yuos-core` OS SDK/runtime, not as sibling
 libraries under `/usr/lib/yuos/apps`. Helper tests/vectors are App-owned test
 inputs and are not installed. `python3-idna (>= 3.3), python3-idna (<< 4)`
-remains an Agent dependency. No OS helper source, symlink or import fallback
+remains a `yuos-core` dependency. No OS helper source, symlink or import fallback
 is retained.
 
 The version-2 `packaging/apps.lock.json` now tracks App `main`, not a
 manually updated commit pin. Each new build resolves the branch and records
-one exact source snapshot for all subsequent steps. Core packages retain
-`/usr/share/doc/yuos-agent/app-sources.json`; Desktop retains the equivalent
-`yuos-desktop` document captured before native compilation. A branch/network
+one exact source snapshot for all subsequent steps. Source-fixture builds record
+`/usr/share/doc/yuos-core/app-sources.json` (and `/usr/share/doc/yuos-desktop/app-sources.json`
+when staging Desktop fixtures). A branch/network
 failure is an error, never permission to reuse stale source. This changes build
 selection only: installed systems still use signed package updates, no running
 App follows Git, and SDK/platform artifact versions and digests remain pinned.
 
-These files still belong to the existing Agent Debian package. This source
-ownership checkpoint preserves current package delivery and legacy native/Mail
-launch contracts; it does not complete the independent App APT/common-package
-ownership transition. Normal signed package replacement handles the library
-path change without moving user data, grants, review state or security floors.
-Installed systems never fetch App code from Git.
+In production, Apps and shared Python libraries are delivered as independent
+signed APT packages (`yuos-app-*`, `yuos-cap-*` and `yuos-app-support`) while
+`yuos-core` delivers the OS SDK/runtime and services. Normal signed package
+replacement handles library ownership without moving user data, grants, review
+state or security floors. Installed systems never fetch App code from Git.
 
 The OS-owned Applet data helper is installed as
 `/usr/libexec/yuos-applet-provider`. Desktop package assembly rejects a missing,
@@ -287,18 +286,18 @@ is introduced.
 
 Files follows the same immutable native source composition, preserving
 `/usr/bin/yuos-files`, `/usr/bin/yuos-files-applet`, its descriptor and
-desktop resources in `yuos-desktop`. The Agent package owns the shared
+desktop resources in `yuos-app-files`, which also owns the shared
 `yuos_files.document` parser used by the Document Engine client; it arrives
-through the same signed package, never a runtime download. Files metadata
+through signed App APT packages, never a runtime download. Files metadata
 declares its tag-sidecar parent read; reveal uses only `com.yuos.Files`
 desktop authority, and summary memory is `self:yuos-files` rather than
 `self:doc`. Existing grants are not unioned or silently transferred.
 
 The legacy `doc` source now comes from the explicitly declared
-`capabilities/document-engine` group at that same immutable App pin. This is
+`capabilities/document-engine` group (`yuos-cap-document-engine`) at that same immutable App pin. This is
 source ownership only, not a Documents business product or identity retirement.
-The signed Agent package continues to install `/usr/lib/yuos/apps/doc` and its
-declared Files parser library. Six operations, CLI bindings, grants, AI
+The signed `yuos-cap-document-engine` package installs `/usr/lib/yuos/apps/doc` and
+depends on `yuos-app-files` for its declared Files parser library. Six operations, CLI bindings, grants, AI
 budget/safety/origin, `doc` summary-memory identity and user state do not
 change; there is no new updater, data import or implicit grant transfer.
 
@@ -413,7 +412,7 @@ available through the existing `yu review` interface.
 On systems with initramfs-tools, Desktop configuration requests an initramfs
 update so the Yu OS boot theme is included on the next boot.
 
-The Agent package also installs `pkexec` and its polkit runtime. Protected
+The `yuos-core` package also installs `pkexec` and its polkit runtime. Protected
 Web/native review decisions and `yu review` use the installed
 `yuos-approval-helper` through this path, including on headless Ubuntu and WSL.
 Upgrading an installation that lacks `pkexec` pulls it in without changing
@@ -644,7 +643,7 @@ does not change.
 An older binary that only supports database schema 1 refuses a migrated
 database rather than silently dropping receipt data. Do not downgrade only
 `yu`/`yuosd` against schema-2 state. Preserve the database and restore a
-compatible Agent package, or restore a consistent pre-upgrade backup through
+compatible `yuos-core` package, or restore a consistent pre-upgrade backup through
 the operator's recovery process. Receipt records remain caller-reported data,
 never restored authorization.
 
@@ -865,23 +864,23 @@ missing Calendar database remains an empty event list. No old transient data
 is imported, and no App directory or raw file descriptor reaches the consumer.
 The public SDK wire format and existing named read grant are unchanged.
 
-The source-only relocation of `net` to `yuos-app/capabilities/http/apps/net`
-preserves `/usr/lib/yuos/apps/net` in the signed Agent package. Its two MCP/CLI
+The relocation of `net` to `yuos-app/capabilities/http/apps/net`
+installs `/usr/lib/yuos/apps/net` via the signed `yuos-cap-http` package. Its two MCP/CLI
 contracts, exact endpoint/output needs, size limits and download behavior are
-unchanged. App-owned common support supplies `_shared.safe_http`; the OS
+unchanged. `yuos-app-support` supplies `_shared.safe_http`; `yuos-core`
 separately supplies policy, SDK/runtime and brokered egress. There is no new local store, data migration, provider copy,
 runtime source download or independent updater.
 
-The source-only relocation of `db` to
-`yuos-app/capabilities/storage-sdk/apps/db` adds no data transition.
-Its signed Agent-package identity and five MCP/CLI tools are unchanged;
+The relocation of `db` to
+`yuos-app/capabilities/storage-sdk/apps/db` (`yuos-cap-storage-sdk`) adds no data transition.
+Its `db` identity and five MCP/CLI tools are unchanged;
 SQLite files remain at `$YUOS_DATA_DIR/db/<name>.db`, normally
 `<data-root>/apps/db/db/<name>.db`. Existing grants are not widened or joined
 with KV, and neither KV state nor Agent memory is imported. The OS-owned
 pre-isolation migration below remains unchanged.
 
 KV's source now belongs to `yuos-app/capabilities/storage-sdk/apps/kv`,
-installed by the same signed Agent package at `/usr/lib/yuos/apps/kv`. Its
+installed by the signed `yuos-cap-storage-sdk` package at `/usr/lib/yuos/apps/kv`. Its
 identity, five MCP/CLI tools, string-map JSON format and `$YUOS_DATA_DIR/kv.json`
 path remain unchanged, normally `<data-root>/apps/kv/kv.json`. Source relocation
 does not read, replay or migrate user data. KV is not Agent memory and shares
@@ -1035,7 +1034,7 @@ or delete App files, configuration, credentials or user data.
 An update controller must disclose this interruption before starting the
 transaction. It must not promise a background hot-swap, reconnect an old
 compositor through an owner-provided socket, or treat an interrupted session
-command as success. Full Agent/Desktop transactions and real
+command as success. Full `yuos-core`/`yuos-desktop` transactions and real
 greetd/logind/KMS/LSM acceptance remain rollout requirements.
 
 ## Desktop App Store
@@ -1215,7 +1214,7 @@ Independent App updates are not part of this step.
 
 ### Native notification presentation
 
-The matching Agent/Desktop source uses the existing notification interface for
+The matching `yuos-core`/`yuos-desktop` source uses the existing notification interface for
 an OS-owned panel descriptor helper and one Root-held desktop delivery
 consumer. The App package retains the original native popup UI and license.
 Deploy the helper/session/applet changes and matching signed App manifest
@@ -1246,7 +1245,7 @@ an update does not change that:
   `/var/log/yuos/provenance.jsonl`. A path that stops being root-owned or
   becomes group/world-writable fails closed instead.
 * Local publisher entries in `/etc/yuos/trust/publishers.d` are not
-  overwritten. Agent package configuration records the combined vendor
+  overwritten. `yuos-core` package configuration records the combined vendor
   and operator publisher generation before starting the broker. See
   [publisher trust roots](extension-provenance.md#trust-roots).
 * User-installed extensions that carry no signature **fail closed** into
@@ -1565,7 +1564,7 @@ echo "deb [signed-by=/usr/share/keyrings/yuos-archive-keyring.gpg check-valid-un
   | sudo tee /etc/apt/sources.list.d/yuos.list
 
 sudo apt update
-sudo apt install yuos-agent
+sudo apt install yuos-core
 ```
 
 Do not use `trusted=yes`, `--allow-downgrades`, `--allow-insecure-repositories`
@@ -1652,7 +1651,7 @@ cancellation; non-expiring APT indexes need no scheduled re-signing.
 Website-only changes use [Publish Website](../web/MODULE.md#publication)
 without changing the signed APT files.
 
-### Recovering a partially configured Agent/Base pair
+### Recovering a partially configured Core/Base pair
 
 If Base configuration reports an older protocol than the system requires,
 the repository needs a compatible coordinated release. Do not remove the

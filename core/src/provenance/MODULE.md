@@ -77,7 +77,7 @@ Owner-policy readers bound file bytes and directory entries and use pinned,
 no-follow, nonblocking descriptors so a replaced FIFO cannot stall Root.
 
 The packaged vendor and local operator publisher roots share one system
-generation at `/etc/yuos/trust/state.json`. Agent package configuration records
+generation at `/etc/yuos/trust/state.json`. `yuos-core` package configuration records
 it with the root-only `yu provenance trust record-system` command. It
 activates no App permissions; verification still checks each trusted key
 and signed payload.

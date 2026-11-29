@@ -102,7 +102,7 @@ no environment variable that appends a trust root, relaxes the
 ownership checks or disables verification, and no model-reachable
 surface that can add one.
 
-The vendor and operator roots share `/etc/yuos/trust/state.json`. Agent package
+The vendor and operator roots share `/etc/yuos/trust/state.json`. `yuos-core` package
 configuration records the system generation after installing vendor keys,
 before starting the broker. After intentionally changing operator publisher
 files, an administrator must run `sudo yu provenance trust record-system`.

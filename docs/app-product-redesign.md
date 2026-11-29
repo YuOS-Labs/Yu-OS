@@ -32,8 +32,8 @@ explicit contracts and release coupling; see
 
 Source migration covered all original 75 identities. The current selection
 retains **61 identities** across **23 business product groups** plus
-**4 shared-capability source groups**: 50 Agent-package identities and
-11 desktop identities. Eleven unselected messaging connectors, the legacy
+**4 shared-capability source groups**: 50 headless identities (`yuos-apps-agent`) and
+11 desktop identities (`yuos-desktop`). Eleven unselected messaging connectors, the legacy
 `gateway-email` App and Widget Rail were retired; their previous credentials
 and installed data are not deleted or migrated here.
 This count includes native Notifications and `notify`, not their OS service
@@ -43,10 +43,8 @@ Engine capability-client group, not a new Documents business product. `db` and
 belongs to the HTTP client group, with brokered transport and authority still OS-owned.
 `summarize` belongs to AI Helpers as a client, not a provider or business product.
 No App production or helper source remains under OS `apps/`. App
-`shared/python` owns the common libraries and `tests/shared` owns their tests
-and vectors. The current Agent package stages that pinned support once under
-`/usr/lib/yuos/python`, alongside OS SDK/runtime; independent App-package
-installed ownership remains a separate cutover.
+`shared/python` owns the common libraries (`yuos-app-support`) and `tests/shared` owns their tests
+and vectors, while `yuos-core` owns the OS SDK/runtime under `/usr/lib/yuos/python`.
 Source ownership does not complete M2, backend/state consolidation, identity
 and consent cutovers, or visual/installed-image acceptance.
 
@@ -205,8 +203,8 @@ App lock, independently of `products`. Each entry resolves only
 `capabilities/<name>/package.json` with `kind: "shared-capability-client"`;
 product commands/native builds keep their existing ownership. Duplicate names,
 escaping paths, missing declared sources and conflicting library payloads fail
-closed. Installed App IDs remain explicitly listed and partitioned by the same
-Agent/Desktop package contract. This is reusable source composition, not a new
+closed. Installed App IDs remain explicitly listed and partitioned across the
+headless (`yuos-apps-agent`) and desktop (`yuos-desktop`) package closures. This is reusable source composition, not a new
 runtime capability, grant union, identity deprecation or backend/data redesign.
 
 | Target | Starting App IDs | Implementation disposition |

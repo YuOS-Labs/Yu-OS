@@ -28,8 +28,8 @@ shared build helpers.
 | `ci/import-signing-key.sh` | Require the configured signing identity and export its exact verification keyring through `GITHUB_ENV` |
 | `ci/pages_files.py` | Record and preserve exact published website and APT files; require the archive key's signature before restoring APT |
 | `ci/verify-package.sh` | Check package identity, payload-free OS ownership, authenticated App APT inputs and signed release manifest before upload or images |
-| `ci/test-agent-package.sh` | Agent TUI and Ubuntu install/reinstall, terminal/Web polkit/PAM, broker and cgroup checks; `installed-core` validates the exact Agent/Base pair in one transaction |
-| `ci/verify_official_app_store.py` | Disposable hosted-CI-only actual public signed Store/APT installation, protected exact-revision review, installed product Web/browser and Root MCP, using the newly installed Agent and a synthetic owner |
+| `ci/test-agent-package.sh` | Agent TUI and Ubuntu install/reinstall, terminal/Web polkit/PAM, broker and cgroup checks; `installed-core` validates the exact `yuos-core`/`yuos-base` pair in one transaction |
+| `ci/verify_official_app_store.py` | Disposable hosted-CI-only actual public signed Store/APT installation, protected exact-revision review, installed product Web/browser and Root MCP, using the newly installed `yuos-core` and a synthetic owner |
 | `app_packages.py` | Reauthenticate official fresh App APT indexes and final `.deb` bytes; select independent package closure and enforce one-owner OS staging |
 | `app_sources.py` | Prepare explicit immutable App test/development fixtures; never a production package fallback |
 | `app_sources.py --write-lock <path>` | Record the selected SHA for later build steps through `YUOS_APP_SOURCE_LOCK`; never changes the repository selection |
@@ -49,7 +49,7 @@ signing-key import writes only paths and key identifiers through `GITHUB_ENV`, n
 private key or passphrase. Desktop rootfs builds inherit signing environment
 variables through `sudo --preserve-env`, not process arguments.
 
-Agent publication additionally verifies actual official-origin App delivery
+`yuos-core` publication additionally verifies actual official-origin App delivery
 on the installed amd64 runner. A fresh synthetic owner has the installed
 broker's normal `sudo` socket-group access and starts the real Web server
 through normal CLI TTY bootstrap; the existing installed Root helper
@@ -212,7 +212,7 @@ assembly. None of these commands fetches application code at runtime.
 requires the same exact clean source pin, invokes public
 `tools/stage.py --shared --root <root>` and verifies its declared Python-root result. App
 support is never sourced from OS `apps/` or duplicated beside App payloads.
-Source fixtures call it separately; production Agent stages only its own
+Source fixtures call it separately; production `yuos-core` stages only its own
 SDK/runtime, and independent App APT support/library ownership is separate.
 The version-2 selection tracks `main` without a fixed revision and retains
 nonempty `products`/`apps` lists plus optional `capabilities`. Fresh preparation
@@ -251,6 +251,6 @@ Its `notify` Python facade is staged separately into Agent, never into the
 native/Desktop payload. No `apps/notify` production copy or history-import
 step is recreated by source preparation.
 Media Player is refused by the binary-only VMware hot-swap helper: its signed
-manifest and versioned Agent service must advance through paired package updates.
+manifest and matching `yuos-core` service must advance through paired package updates.
 Notifications is refused for the same reason and also requires its matching
 native presenter/desktop bridge to restart together.

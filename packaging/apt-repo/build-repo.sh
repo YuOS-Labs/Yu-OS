@@ -64,7 +64,7 @@ declare -a binary_arches=()
 arch_seen=""
 for deb in "$DEBS_DIR"/*.deb; do
     name="$(basename "$deb")"
-    # yuos-agent_0.1.0_amd64.deb -> amd64
+    # yuos-core_0.1.0_amd64.deb -> amd64
     deb_arch="${name##*_}"
     deb_arch="${deb_arch%.deb}"
     # Architecture: all packages are surfaced under every binary-<arch>
@@ -92,7 +92,7 @@ mkdir -p "$REPO_DIR/dists/$SUITE/$COMPONENT/binary-all"
 # Move each .deb into pool/main/c/<package-name>/.
 for deb in "$DEBS_DIR"/*.deb; do
     name="$(basename "$deb")"
-    # yuos-agent_0.1.0_amd64.deb -> yuos-agent
+    # yuos-core_0.1.0_amd64.deb -> yuos-core
     pkg="${name%%_*}"
     pool_dir="$REPO_DIR/pool/$COMPONENT/c/$pkg"
     mkdir -p "$pool_dir"

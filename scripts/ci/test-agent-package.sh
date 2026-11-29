@@ -9,7 +9,7 @@ tui() {
     if [ -e /proc/sys/kernel/apparmor_restrict_unprivileged_userns ]; then
         sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
     fi
-    yu_fixture="$(mktemp /tmp/yuos-agent-tui.XXXXXX)"
+    yu_fixture="$(mktemp /tmp/yuos-core-tui.XXXXXX)"
     trap 'rm -f "$yu_fixture"' EXIT
     install -m 0755 "target/$RUST_TARGET/release/yu" "$yu_fixture"
     original_namespace="$(readlink /proc/self/ns/mnt)"

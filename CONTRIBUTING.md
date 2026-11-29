@@ -202,7 +202,7 @@ records its exact SHA, and validates that immutable cache; Cargo itself does
 not download fixtures. The source selection's optional
 `capabilities` groups resolve only explicitly marked shared-capability clients,
 not business products or local-source fallbacks. `doc` is owned by the external
-Document Engine group; its declared Files parser is staged in the Agent package.
+Document Engine group; its declared Files parser is owned by `yuos-app-files`.
 `db` and `kv` are owned by Storage SDK, with separate identities, exact scopes
 and their existing owner/App SQLite and JSON namespaces. No migrated source
 is loaded from a local OS copy. KV has only its manifest-selected MCP entrypoint,
@@ -214,12 +214,12 @@ MCP entrypoint rather than legacy operation schemas or private client modules.
 `summarize` is owned by AI Helpers, using public SDK AI and the bundled
 policy/memory exports under its own identity, consent and budget. Its fixture
 calls must use isolated synthetic wire peers, never paid/live models.
-All 75 original App sources and their common libraries are external. The OS
+All original App sources and their common libraries are external. The OS
 has no `apps/` source tree. App `shared/python` stages separately into
 `usr/lib/yuos/python`, beside OS SDK/runtime, through
-`python3 scripts/app_sources.py --stage-shared <root>`. Its helper tests/vectors
-belong to App `tests/shared`. Current Agent package assembly remains
-compatibility delivery, not the independent App APT ownership cutover.
+`python3 scripts/app_sources.py --stage-shared <root>` for source fixtures
+(and ships in `yuos-app-support` in production, while `yuos-core` delivers only
+OS SDK/runtime). Its helper tests/vectors belong to App `tests/shared`.
 
 ```bash
 python3 scripts/app_sources.py

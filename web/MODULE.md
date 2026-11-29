@@ -24,8 +24,9 @@ The Windows / WSL installation section describes the prebuilt image separately
 from local source builds. Add a download link only once the matching `.wsl`
 artifact is published.
 
-Run **Publish Website** on `main` to publish `web/`. It does not build Yu OS,
-contact the upstream App APT repository, or use signing secrets.
+Changes to `web/` on `main` automatically run **Publish Website** (or trigger it
+manually) to publish `web/`. It does not build Yu OS, contact the upstream App
+APT repository, or use signing secrets.
 
 Both publications share one Pages site, so they run under the same deployment
 lock. The website runs at `/` and retains the signed files under `/apt`
