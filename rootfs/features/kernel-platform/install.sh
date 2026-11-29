@@ -163,7 +163,6 @@ fi
 ensure_rootfs_apt_lists "$ROOTFS" -qq
 chroot "$ROOTFS" env DEBIAN_FRONTEND=noninteractive apt-get -o Dpkg::Use-Pty=0 \
     install -y --no-install-recommends --no-remove "${packages[@]}" </dev/null
-chroot "$ROOTFS" apt-get clean
 
 if [[ $platform == x86-t2 ]]; then
     chroot "$ROOTFS" /usr/bin/systemctl enable yuos-t2-fan.service

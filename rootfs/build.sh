@@ -351,8 +351,9 @@ if [ -e "$ROOTFS" ]; then
     fi
     rm -rf "$ROOTFS"
 fi
-mkdir -p "$ROOTFS"
-debootstrap --extractor=ar --arch="$DEB_ARCH" "$SUITE" "$ROOTFS"
+APT_CACHE_DIR="$PROJECT_DIR/build/apt-cache/$SUITE-$DEB_ARCH"
+mkdir -p "$ROOTFS" "$APT_CACHE_DIR/partial"
+debootstrap --cache-dir="$APT_CACHE_DIR" --extractor=ar --arch="$DEB_ARCH" "$SUITE" "$ROOTFS"
 
 # 2. Apply global overlay (config files, yuos-init, etc.).
 echo ":: applying global overlay"
@@ -370,11 +371,14 @@ chown 0:0 "$ROOTFS"
 # debootstrap leaves /etc/resolv.conf empty; copy the host's so apt + curl
 # can resolve names inside the chroot.
 echo ":: setting up chroot bind mounts"
-mkdir -p "$ROOTFS/proc" "$ROOTFS/sys" "$ROOTFS/dev" "$ROOTFS/dev/pts" "$ROOTFS/run"
+mkdir -p "$ROOTFS/proc" "$ROOTFS/sys" "$ROOTFS/dev" "$ROOTFS/dev/pts" "$ROOTFS/run" \
+    "$ROOTFS/var/cache/apt/archives/partial"
+rm -rf "$ROOTFS/var/cache/apt/archives"/*.deb "$ROOTFS/var/cache/apt/archives/partial"/*
 mount --bind /proc "$ROOTFS/proc"
 mount --bind /sys "$ROOTFS/sys"
 mount --bind /dev "$ROOTFS/dev"
 mount --bind /dev/pts "$ROOTFS/dev/pts"
+mount --bind "$APT_CACHE_DIR" "$ROOTFS/var/cache/apt/archives"
 # Detach these binds from the host's mount-propagation peer groups. The host's
 # /dev/pts is `shared`, so our bind joins the same peer group; later unmounting
 # it (especially the `umount -l` lazy fallback in cleanup) would PROPAGATE back
@@ -386,6 +390,7 @@ mount --bind /dev/pts "$ROOTFS/dev/pts"
 mount --make-rprivate "$ROOTFS/proc"
 mount --make-rprivate "$ROOTFS/sys"
 mount --make-rprivate "$ROOTFS/dev"
+mount --make-private "$ROOTFS/var/cache/apt/archives"
 if [ -e /etc/resolv.conf ]; then
     cp -L /etc/resolv.conf "$ROOTFS/etc/resolv.conf"
 fi
@@ -566,7 +571,6 @@ for f in "${FEATURE_LIST[@]}"; do
                 echo "error: feature '$f': failed to install packages.txt packages" >&2
                 exit 1
             fi
-            chroot_apt_get clean || true
         fi
     fi
 
@@ -581,8 +585,12 @@ for f in "${FEATURE_LIST[@]}"; do
     fi
 done
 
+if mountpoint -q "$ROOTFS/var/cache/apt/archives"; then
+    umount "$ROOTFS/var/cache/apt/archives"
+fi
 chroot "$ROOTFS" apt-get clean >/dev/null 2>&1 || true
-rm -rf "$ROOTFS/var/lib/apt/lists"/* "$ROOTFS/var/cache/apt/.yuos-lists-fingerprint"
+rm -rf "$ROOTFS/var/cache/apt/archives"/*.deb "$ROOTFS/var/cache/apt/archives/partial"/* \
+    "$ROOTFS/var/lib/apt/lists"/* "$ROOTFS/var/cache/apt/.yuos-lists-fingerprint"
 
 if [[ ",$FEATURES," == *,desktop,* ]]; then
     if [ "$(chroot "$ROOTFS" dpkg-query -W -f='${db:Status-Status}' yuos-desktop 2>/dev/null || true)" != "installed" ] \

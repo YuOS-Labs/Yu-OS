@@ -91,6 +91,16 @@ def prepare_source(source, cache):
 
 def build(source, directory, name, cache, prefix, environment, jobs):
     output = cache / "build" / name
+    stamp_data = json.dumps(source, sort_keys=True) + f"\n{prefix}\n{environment.get('CC', '')}\n{environment.get('CXX', '')}\n"
+    stamp_hash = hashlib.sha256(stamp_data.encode()).hexdigest()
+    stamp_file = output / ".yuos-installed.stamp"
+    if stamp_file.is_file() and stamp_file.read_text().strip() == stamp_hash:
+        if "pkg_config" not in source or run(
+            ["pkg-config", "--modversion", source["pkg_config"]],
+            environment=environment, capture=True,
+        ).stdout.strip() == source["version"]:
+            print(f"Reusing cached {name}", flush=True)
+            return
     if source["build"] == "lua":
         run(["make", "-C", directory / "src", "-j", jobs, "linux", "MYCFLAGS=-fPIC"],
             environment=environment)
@@ -140,6 +150,8 @@ def build(source, directory, name, cache, prefix, environment, jobs):
         ).stdout.strip()
         if actual != source["version"]:
             raise ValueError(f"{source['name']} version is {actual}, not {source['version']}")
+    output.mkdir(parents=True, exist_ok=True)
+    stamp_file.write_text(stamp_hash + "\n")
     print(f"Built {name}", flush=True)
 
 

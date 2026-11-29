@@ -16,16 +16,23 @@ fi
 
 FILE_VERSION="${YUOS_VERSION//:/%3a}"
 DESKTOP_DEB="$PROJECT_DIR/build/debs/yuos-desktop_${FILE_VERSION}_${DEB_ARCH}.deb"
-install -d "$ROOTFS/build"
-work="$(mktemp -d "$ROOTFS/build/yuos-desktop.XXXXXX")"
+HOST_CACHE="$PROJECT_DIR/build/desktop-cache/$DEB_ARCH"
+install -d "$ROOTFS/build" "$HOST_CACHE"/{work-cache,rustup,cargo-home} \
+    "$HOST_CACHE/work-cache"/{rustup,cargo-home}
+work="$ROOTFS/build/yuos-desktop"
 inside="${work#"$ROOTFS"}"
 stage="$work/package"
 cleanup() {
+    if mountpoint -q "$work/cache"; then
+        umount "$work/cache" || return 1
+    fi
     if mountpoint -q "$work/source"; then
         umount "$work/source" || return 1
     fi
     rm -rf -- "$work"
 }
+cleanup
+install -d "$work"
 trap cleanup EXIT
 
 if [[ "${YUOS_PREBUILT_SYSTEM_PACKAGES:-0}" == 1 ]]; then
@@ -34,15 +41,17 @@ if [[ "${YUOS_PREBUILT_SYSTEM_PACKAGES:-0}" == 1 ]]; then
         exit 1
     fi
 elif [[ "${DESKTOP_PACKAGE_ONLY:-0}" == 1 || ! -f "$DESKTOP_DEB" ]]; then
-    install -d "$work/source" "$stage"
+    install -d "$work/source" "$work/cache" "$stage"
     mount --bind "$PROJECT_DIR" "$work/source"
     mount --make-private "$work/source"
     mount -o remount,bind,ro "$work/source"
+    mount --bind "$HOST_CACHE/work-cache" "$work/cache"
+    mount --make-private "$work/cache"
     (umask 022; cp -a --no-preserve=mode,ownership "$SCRIPT_DIR/features/desktop/overlay/." "$stage/")
 
     echo "  :: building Yu OS Hyprland and desktop services against Debian $SUITE"
     chroot "$ROOTFS" /bin/bash "$inside/source/desktop/hyprland-yuos/stage-desktop.sh" \
-        "$inside/source" "$inside/package" "$inside"
+        "$inside/source" "$inside/package" "$inside" "$inside/cache"
     YUOS_DESKTOP_RUNTIME_DEPS="$(cat "$work/runtime-depends")" \
         "$PROJECT_DIR/packaging/deb/build-desktop-deb.sh" "$stage"
 
@@ -64,7 +73,6 @@ ensure_rootfs_apt_lists "$ROOTFS" --error-on=any -qq
 chroot "$ROOTFS" env DEBIAN_FRONTEND=noninteractive apt-get -o Dpkg::Use-Pty=0 \
     install -y --no-install-recommends \
     "$inside/desktop.deb" "${app_debs[@]}" < /dev/null
-chroot "$ROOTFS" apt-get clean
 test "$(chroot "$ROOTFS" dpkg-query -W -f='${db:Status-Status}' yuos-desktop)" = installed
 test "$(chroot "$ROOTFS" dpkg-query -S /usr/local/bin/yuos-agent-ui)" = "yuos-core: /usr/local/bin/yuos-agent-ui"
 test "$(chroot "$ROOTFS" dpkg-query -S /usr/lib/yuos/bin/yuos-file-manager)" = "yuos-desktop: /usr/lib/yuos/bin/yuos-file-manager"

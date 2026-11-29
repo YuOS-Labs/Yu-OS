@@ -65,7 +65,6 @@ if [ -x "$ROOTFS/usr/libexec/yuos-oobe" ]; then
             libjsoncpp-dev libdrm-dev libexpat1-dev libjpeg62-turbo-dev libyuv-dev \
             libgstreamer1.0-dev libgstreamer-plugins-base1.0-dev \
             "cargo/$SUITE-backports" "rustc/$SUITE-backports" libudev-dev libusb-1.0-0-dev </dev/null
-        chroot "$ROOTFS" apt-get clean
         inside=${hardware#"$ROOTFS"}
         chroot "$ROOTFS" env -u ARCH python3 -B "$inside/scripts/amd64_hardware.py" \
             --cache "$inside/cache" --output /usr/share/yuos/driver-cache

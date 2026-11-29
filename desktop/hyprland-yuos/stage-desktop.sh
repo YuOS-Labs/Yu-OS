@@ -4,11 +4,69 @@ set -euo pipefail
 project="${1:?source checkout required}"
 stage="${2:?package staging path required}"
 work="${3:?build directory required}"
+cache_root="${YUOS_DESKTOP_BUILD_CACHE:-${4:-$work/cache}}"
 jobs="${CMAKE_BUILD_PARALLEL_LEVEL:-$(nproc)}"
+install -d "$cache_root"
 
-export PATH="/root/.cargo/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
-export CARGO_TARGET_DIR="$work/cargo"
-rustup toolchain install stable --profile minimal
+desktop_input_hash="$(python3 - "$project" <<'PY'
+import hashlib
+from pathlib import Path
+import sys
+
+root = Path(sys.argv[1])
+paths = [
+    "Cargo.toml",
+    "Cargo.lock",
+    "LICENSE",
+    "desktop",
+    "crates/yuos-compositor",
+    "crates/yuos-display-control",
+    "crates/yuos-display-login",
+    "crates/yuos-display-registry",
+    "packaging/deb/yuos-base/hardware",
+    "assets/brand",
+    "scripts/system_desktop_tree.py",
+]
+digest = hashlib.sha256()
+for rel in paths:
+    target = root / rel
+    if target.is_file():
+        digest.update(b"F:" + rel.encode() + b"\0" + target.read_bytes() + b"\0")
+    elif target.is_dir():
+        for item in sorted(target.rglob("*")):
+            if any(part == "target" for part in item.relative_to(target).parts):
+                continue
+            rel_item = item.relative_to(root).as_posix()
+            if item.is_symlink():
+                digest.update(b"L:" + rel_item.encode() + b"\0" + item.readlink().as_posix().encode() + b"\0")
+            elif item.is_file():
+                digest.update(b"F:" + rel_item.encode() + b"\0")
+                with item.open("rb") as stream:
+                    while chunk := stream.read(262144):
+                        digest.update(chunk)
+                digest.update(b"\0")
+print(digest.hexdigest())
+PY
+)"
+cached_stage="$cache_root/staged-package"
+cached_stamp="$cache_root/staged-package.stamp"
+cached_deps="$cache_root/runtime-depends"
+if [[ -f "$cached_stamp" && -d "$cached_stage" && -s "$cached_deps" ]] \
+    && [[ "$(cat "$cached_stamp")" == "$desktop_input_hash" ]]; then
+    echo "  :: reusing cached desktop stage tree ($desktop_input_hash)"
+    cp -a "$cached_stage/." "$stage/"
+    cp -a "$cached_deps" "$work/runtime-depends"
+    exit 0
+fi
+
+export CARGO_HOME="$cache_root/cargo-home"
+export RUSTUP_HOME="$cache_root/rustup"
+export PATH="$CARGO_HOME/bin:/root/.cargo/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
+export CARGO_TARGET_DIR="$cache_root/cargo"
+install -d "$CARGO_HOME" "$RUSTUP_HOME" "$CARGO_TARGET_DIR"
+if ! rustup toolchain list 2>/dev/null | grep -q '^stable'; then
+    rustup toolchain install stable --profile minimal
+fi
 
 cargo +stable build --manifest-path "$project/Cargo.toml" --locked --release -p yuos-compositor
 cargo +stable build --manifest-path "$project/Cargo.toml" --locked --release \
@@ -27,20 +85,24 @@ cargo +stable build --manifest-path "$project/desktop/services/yuos-applet-servi
     --locked --release --features provider --bin yuos-applet-provider
 
 source_adapter="$project/desktop/hyprland-yuos"
-bash "$source_adapter/build-locker.sh" "$stage" "$work"
-compiler="$(python3 "$source_adapter/build-toolchain.py" "$work")"
+bash "$source_adapter/build-locker.sh" "$stage" "$cache_root"
+compiler="$(python3 "$source_adapter/build-toolchain.py" "$cache_root")"
 export CC="$compiler/bin/gcc" CXX="$compiler/bin/g++"
 export LD_LIBRARY_PATH="$compiler/lib64:$compiler/lib"
 toolchain="$("$CXX" -dumpfullversion)"
-dependencies="$work/deps-gcc-$toolchain"
-cmake_build="$work/compositor-gcc-$toolchain"
+dependencies="$cache_root/deps-gcc-$toolchain"
+cmake_build="$cache_root/compositor-gcc-$toolchain"
 cp -a "$project/desktop/hyprland" "$source_adapter" "$work/"
 python3 "$source_adapter/build-dependencies.py" --cache "$dependencies" --jobs "$jobs"
 prefix="$dependencies/prefix"
 export PATH="$prefix/bin:$PATH"
 export CMAKE_PREFIX_PATH="$prefix"
 export PKG_CONFIG_PATH="$prefix/lib/pkgconfig:$prefix/share/pkgconfig"
-cmake --fresh -S "$work/hyprland" -B "$cmake_build" -G Ninja \
+cmake_fresh=()
+if [[ ! -f "$cmake_build/CMakeCache.txt" ]]; then
+    cmake_fresh=(--fresh)
+fi
+cmake "${cmake_fresh[@]}" -S "$work/hyprland" -B "$cmake_build" -G Ninja \
     -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX=/usr \
     -DPKG_CONFIG_EXECUTABLE=/usr/bin/env \
     '-DPKG_CONFIG_ARGN=-u;PKG_CONFIG_ALLOW_SYSTEM_LIBS;/usr/bin/pkg-config' \
@@ -143,17 +205,22 @@ install -Dm0644 "$project/LICENSE" "$license/wallpaper.LICENSE"
 install -Dm0644 "$session/yuos-driver-online.service" "$stage/usr/lib/systemd/system/yuos-driver-online.service"
 install -Dm0755 "$session/70-yuos-driver-setup" "$stage/usr/lib/NetworkManager/dispatcher.d/70-yuos-driver-setup"
 
-shell_build="$work/system-desktop-build"
+shell_build="$cache_root/system-desktop-build"
 shell_install="$work/system-desktop-install"
 shell_root="$stage/usr/lib/yuos/system-desktop"
 (
     unset CMAKE_PREFIX_PATH PKG_CONFIG_PATH
     export CC=/usr/bin/cc CXX=/usr/bin/c++ INSTALL_DIR=/usr/share
     export PATH=/usr/bin:/bin:/usr/sbin:/sbin
-    cmake --fresh -S "$project/desktop/desktop-shell/native" -B "$shell_build" -G Ninja \
+    shell_fresh=()
+    if [[ ! -f "$shell_build/CMakeCache.txt" ]]; then
+        shell_fresh=(--fresh)
+    fi
+    cmake "${shell_fresh[@]}" -S "$project/desktop/desktop-shell/native" -B "$shell_build" -G Ninja \
         -DCMAKE_BUILD_TYPE=Release "-DGIT_REVISION=${YUOS_VERSION:?package version required}" \
-        -DBUILD_TESTING=OFF "-DYUOS_QT_CACHE=$work/system-desktop-qt" "-DYUOS_QT_JOBS=$jobs"
+        -DBUILD_TESTING=OFF "-DYUOS_QT_CACHE=$cache_root/system-desktop-qt" "-DYUOS_QT_JOBS=$jobs"
     cmake --build "$shell_build" --parallel "$jobs"
+    rm -rf "$shell_install"
     install -d "$shell_install"
     DESTDIR="$shell_install" cmake --install "$shell_build" --prefix /usr
 )
@@ -208,3 +275,9 @@ dpkg-shlibdeps -O -l"$native/lib" "${shell_libargs[@]}" -xyuos-desktop "$native/
     | sed -n 's/^shlibs:Depends=//p' >"$work/runtime-depends"
 rmdir "$stage/DEBIAN"
 test -s "$work/runtime-depends"
+rm -rf "$cached_stage.tmp" "$cached_stage"
+mkdir -p "$cached_stage.tmp"
+cp -a "$stage/." "$cached_stage.tmp/"
+mv "$cached_stage.tmp" "$cached_stage"
+cp -a "$work/runtime-depends" "$cached_deps"
+printf '%s\n' "$desktop_input_hash" >"$cached_stamp"

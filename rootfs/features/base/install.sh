@@ -36,7 +36,6 @@ chroot "$ROOTFS" bash -c '
     command -v pnpm >/dev/null
     command -v tsc >/dev/null
     command -v tsx >/dev/null
-    apt-get clean
 '
 
 # Inject version from Cargo.toml into runtime files (overlay was already
