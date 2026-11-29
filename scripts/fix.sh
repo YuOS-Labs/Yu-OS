@@ -11,19 +11,19 @@ rm -f /etc/apt/sources.list.d/yuos.list
 mkdir -p /etc/apt/preferences.d
 cat > /etc/apt/preferences.d/90-backports-hardware-enablement <<'EOF'
 Package: linux-image-* linux-headers-* linux-image-amd64 linux-image-arm64 linux-headers-amd64 linux-headers-arm64
-Pin: release a=trixie-backports
+Pin: release n=trixie-backports
 Pin-Priority: 600
 
 Package: firmware-* *-firmware intel-microcode amd64-microcode
-Pin: release a=trixie-backports
+Pin: release n=trixie-backports
 Pin-Priority: 600
 
 Package: mesa-* libgl1* libglx-mesa0 libegl-mesa0 libegl1 libgles2 libgbm1 libglapi-mesa libdrm* libvulkan1 vulkan-* *-va-driver* intel-media-va-driver* gstreamer1.0-vaapi
-Pin: release a=trixie-backports
+Pin: release n=trixie-backports
 Pin-Priority: 600
 
 Package: wayland-protocols libwayland* libxkbcommon* libxkbregistry* pipewire* libpipewire* libspa* wireplumber* libwireplumber* alsa-ucm-conf libcamera* gstreamer1.0-libcamera libdw* libelf*
-Pin: release a=trixie-backports
+Pin: release n=trixie-backports
 Pin-Priority: 600
 EOF
 
@@ -32,12 +32,16 @@ curl --proto '=https' --proto-redir '=https' -fL \
     "https://github.com/xiaoyu-work/Yu-OS/releases/download/v0.1.0/desktop.deb" \
     -o /tmp/desktop.deb
 
-echo ":: [3/5] installing yuos-desktop and backports audio/wayland dependencies"
+echo ":: [3/5] installing yuos-desktop, Wi-Fi firmware, and backports dependencies"
 rm -rf /var/lib/yuos/security /var/lib/yuos-security
 DEBIAN_FRONTEND=noninteractive apt-get -o Dpkg::Use-Pty=0 update
 DEBIAN_FRONTEND=noninteractive apt-get -o Dpkg::Use-Pty=0 install -y \
-    --no-install-recommends --allow-downgrades /tmp/desktop.deb
+    --no-install-recommends --allow-downgrades \
+    firmware-iwlwifi/trixie-backports firmware-intel-graphics/trixie-backports firmware-sof-signed/trixie-backports \
+    /tmp/desktop.deb
 rm -f /tmp/desktop.deb
+modprobe -r iwlmld iwlmvm iwlwifi 2>/dev/null || true
+modprobe iwlwifi 2>/dev/null || true
 
 echo ":: [4/5] signing local release manifests and normalizing permissions"
 python3 - <<'PY'

@@ -468,19 +468,19 @@ fi
 mkdir -p "$ROOTFS/etc/apt/preferences.d"
 cat > "$ROOTFS/etc/apt/preferences.d/90-backports-hardware-enablement" <<EOF
 Package: linux-image-* linux-headers-* linux-image-amd64 linux-image-arm64 linux-headers-amd64 linux-headers-arm64
-Pin: release a=$SUITE-backports
+Pin: release n=$SUITE-backports
 Pin-Priority: 600
 
 Package: firmware-* *-firmware intel-microcode amd64-microcode
-Pin: release a=$SUITE-backports
+Pin: release n=$SUITE-backports
 Pin-Priority: 600
 
 Package: mesa-* libgl1* libglx-mesa0 libegl-mesa0 libegl1 libgles2 libgbm1 libglapi-mesa libdrm* libvulkan1 vulkan-* *-va-driver* intel-media-va-driver* gstreamer1.0-vaapi
-Pin: release a=$SUITE-backports
+Pin: release n=$SUITE-backports
 Pin-Priority: 600
 
 Package: wayland-protocols libwayland* libxkbcommon* libxkbregistry* pipewire* libpipewire* libspa* wireplumber* libwireplumber* alsa-ucm-conf libcamera* gstreamer1.0-libcamera libdw* libelf*
-Pin: release a=$SUITE-backports
+Pin: release n=$SUITE-backports
 Pin-Priority: 600
 EOF
 
