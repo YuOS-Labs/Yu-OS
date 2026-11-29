@@ -94,17 +94,6 @@ pub fn run_app_stdio(
     run_app_stdio_inner(launch, operation, args, data_dir, apps_dir, None)
 }
 
-pub(super) fn run_app_stdio_with_proxy(
-    launch: &AppLaunch,
-    operation: &str,
-    args: &[String],
-    data_dir: &str,
-    apps_dir: &str,
-    proxy: fn(&mut Child) -> Result<(), String>,
-) -> Result<(), String> {
-    run_app_stdio_inner(launch, operation, args, data_dir, apps_dir, Some(proxy))
-}
-
 fn run_app_stdio_inner(
     launch: &AppLaunch,
     operation: &str,

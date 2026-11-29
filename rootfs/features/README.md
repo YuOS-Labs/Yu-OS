@@ -21,7 +21,6 @@ Both are optional. `packages.txt` runs first, then `install.sh`.
 | `browser` | Chromium executable and target runtime integration for the browser bridge shipped by `yuos-core` |
 | `qwen3-embedding` | Downloads the public Hugging Face `johnucm/Qwen-Qwen3-Embedding-0.6B-onnx` ONNX GenAI bundle into `/var/lib/yuos/models/qwen3-embedding-0.6b/v1` and installs the validated `ort` plus `ort-genai` pair in `/var/lib/yuos/engines` where upstream provides Linux assets |
 | `desktop` | Packages the OS compositor, services and release-authenticated OS Shell, then installs ordinary Yu OS Apps from checked independent APT packages. Set `DESKTOP_SKIP=1` for runtime deps + overlay only, never a completed desktop. |
-| `yuos-mail-ai` | Registers the MailExtension with Thunderbird and installs OS NM/policy wiring. Mail App/XPI packages own product bytes; Agent owns the authority launcher and SDK/runtime. Never overwrites them or builds a UI copy. Requires Thunderbird. |
 | `copilot-cli` | Installs `@github/copilot` globally via npm so `copilot` is on every user's `$PATH`. Used by the external Terminal product's `@`-trigger AI integration. |
 | `systemd` | Yu OS system services plus `systemd-coredump`, so the system agent can diagnose process crashes on desktop and headless images. |
 | `vm` | Hypervisor-neutral serial console, GRUB command line, serial getty, and VM power defaults. Does not create a user or install a provider agent. |

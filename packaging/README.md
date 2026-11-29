@@ -182,14 +182,6 @@ claims; their source staging is retained only for explicit fixtures.
 
 Historically, the single core package was the exact same package on Ubuntu and Yu OS. It included
 `yuos-browser`, the per-task App/MCP extension host, and all command-style apps.
-It also owns the Mail XPI at
-`/usr/lib/thunderbird/distribution/extensions/yu-mail-ai@yuos.io.xpi`, built
-reproducibly by the Mail product in
-[`xiaoyu-work/yuos-app`](https://github.com/xiaoyu-work/yuos-app/tree/main/products/mail).
-This small UI protocol adapter
-must upgrade with its native host and Python implementation, not wait for an
-independent desktop release. It adds no Thunderbird runtime dependency;
-desktop/rootfs registration enables it when Thunderbird is installed.
 
 [`apps.lock.json`](apps.lock.json) selects the App repository's `main` branch,
 business `products`, optional shared-client `capabilities`, and the exact

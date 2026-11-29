@@ -21,13 +21,6 @@ mod local;
 mod stdio;
 #[cfg(unix)]
 pub use stdio::run_app_stdio;
-#[cfg(unix)]
-pub use stdio::cancelled as stdio_cancelled;
-
-#[cfg(not(unix))]
-pub fn stdio_cancelled() -> bool {
-    false
-}
 
 #[cfg(not(unix))]
 pub fn run_app_stdio(
@@ -1098,7 +1091,7 @@ pub(crate) fn prepare_app_session_worker(
     let launch = crate::worker::WorkerLaunch::new(policy).with_root_custody(session.root_custody).with_authority(
         session
             .broker_authority(app_id)
-            .with_app_service_package(app_dir, binding.package_ref()),
+            .with_package(binding.package_ref()),
     );
     let prepared = crate::worker::prepare(&launch).inspect_err(|error| {
         crate::worker::audit::refused(&label, tier.as_str(), error);
@@ -1106,113 +1099,6 @@ pub(crate) fn prepare_app_session_worker(
     session.retain_custody(&prepared.resources)?;
     crate::worker::audit::launched(&prepared.facts, Some(session.id()));
     Ok(prepared)
-}
-
-pub fn run_native_app_host_with_stdio(
-    app_id: &str,
-    app_dir: &Path,
-    program: &std::ffi::OsStr,
-    args: &[std::ffi::OsString],
-    proxy: fn(&mut std::process::Child) -> Result<(), String>,
-) -> Result<(), String> {
-    run_native_app_host_inner(app_id, app_dir, program, args, Some(proxy))
-}
-
-fn run_native_app_host_inner(
-    app_id: &str,
-    app_dir: &Path,
-    program: &std::ffi::OsStr,
-    args: &[std::ffi::OsString],
-    proxy: Option<fn(&mut std::process::Child) -> Result<(), String>>,
-) -> Result<(), String> {
-    if !matches!(app_id, "email" | "mail-ai") {
-        return Err("native App host is restricted to email".to_string());
-    }
-    let app_dir = app_dir
-        .canonicalize()
-        .map_err(|error| format!("canonicalize native App directory: {error}"))?;
-    if app_dir != Path::new("/usr/lib/yuos/apps/email")
-        && app_dir != Path::new("/usr/lib/yuos/apps/mail-ai")
-    {
-        return Err(format!(
-            "native email host must run from /usr/lib/yuos/apps/email, got {}",
-            app_dir.display()
-        ));
-    }
-    let program_path = Path::new(program)
-        .canonicalize()
-        .map_err(|error| format!("canonicalize native App program: {error}"))?;
-    let expected_python = Path::new("/usr/bin/python3")
-        .canonicalize()
-        .map_err(|error| format!("canonicalize /usr/bin/python3: {error}"))?;
-    let isolated = args.first().and_then(|value| value.to_str()) == Some("-I");
-    let host_arg = args.get(1).map(std::path::PathBuf::from);
-    let expected_host = app_dir.join("native_host.py");
-    if program_path != expected_python
-        || !isolated
-        || host_arg.as_deref() != Some(expected_host.as_path())
-    {
-        return Err(
-            "native mail-ai host command does not match the installed launcher".to_string(),
-        );
-    }
-    let runner = Path::new("/usr/local/bin/yuos-app-runner")
-        .canonicalize()
-        .map_err(|error| format!("canonicalize native App runner: {error}"))?;
-    validate_root_owned_executable(&runner)?;
-    validate_root_owned_executable(&program_path)?;
-    validate_root_owned_executable(&expected_host)?;
-    let manifest_id = manifest_app_id(&app_dir)?;
-    if manifest_id != app_id {
-        return Err(format!(
-            "native host App id `{app_id}` does not match manifest `{manifest_id}`"
-        ));
-    }
-    yuos_mail_bridge::validate_native_mail_launcher(std::process::id())?;
-    let package = crate::provenance::verify::verify_package(
-        &app_dir,
-        &crate::provenance::VerifyOptions::new(crate::provenance::PackageKind::App)
-            .expect_id(app_id),
-        &crate::provenance::trust_store(),
-    )
-    .map_err(|error| format!("verify Native Messaging App: {error}"))?;
-    let launch = AppLaunch::new(std::sync::Arc::new(package))?;
-    if launch.manifest().runtime != Runtime::Python
-        || !matches!(
-            launch.manifest().entry.as_deref().unwrap_or("main.py"),
-            "native_host.py" | "main.py"
-        )
-    {
-        return Err("Native Messaging App must declare its authenticated Python entry".into());
-    }
-    let data = crate::paths::user_data_dir();
-    let data = data.to_str().ok_or("App data path is not UTF-8")?;
-    if let Some(proxy) = proxy {
-        stdio::run_app_stdio_with_proxy(
-            &launch, "native-host", &[], data, "/usr/lib/yuos/apps", proxy,
-        )
-    } else {
-        run_app_stdio(&launch, "native-host", &[], data, "/usr/lib/yuos/apps")
-    }
-}
-
-#[cfg(unix)]
-fn validate_root_owned_executable(path: &Path) -> Result<(), String> {
-    use std::os::unix::fs::{MetadataExt, PermissionsExt};
-    let metadata =
-        std::fs::metadata(path).map_err(|error| format!("inspect {}: {error}", path.display()))?;
-    if !metadata.is_file() || metadata.uid() != 0 || metadata.permissions().mode() & 0o022 != 0 {
-        return Err(format!(
-            "native App executable must be root-owned and not group/world-writable: {}",
-            path.display()
-        ));
-    }
-    Ok(())
-}
-
-#[cfg(not(unix))]
-fn validate_root_owned_executable(_path: &Path) -> Result<(), String> {
-    Err("native App host requires Unix ownership checks".to_string())
 }
 
 fn set_app_session_transient_call(

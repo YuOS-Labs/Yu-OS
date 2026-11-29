@@ -542,8 +542,6 @@ LAUNCHER_BACKEND_BIN="$(ensure_launcher_backend)" || {
     echo "error: OS Launcher backend binary not built" >&2; exit 1; }
 APP_APT_HOOK_BIN="$(ensure_bin yuos-app-apt-hook yu)" || {
     echo "error: yuos-app-apt-hook binary not built" >&2; exit 1; }
-MAIL_AI_HOST_BIN="$(ensure_bin yuos-mail-ai-host yuos-mail-ai-host)" || {
-    echo "error: yuos-mail-ai-host binary not built" >&2; exit 1; }
 # The update downgrade-protection verifier. Maintainer scripts, the APT
 # pre-install hook and operators all call this one binary instead of
 # re-deriving Debian version ordering in shell.
@@ -559,7 +557,6 @@ echo "  :: yuos-app-runner        <- $APP_RUNNER_BIN"
 echo "  :: yuos-gui-runner        <- $GUI_RUNNER_BIN"
 echo "  :: yuos-notification-panel <- $NOTIFICATION_PANEL_BIN"
 echo "  :: yuos-app-apt-hook      <- $APP_APT_HOOK_BIN"
-echo "  :: yuos-mail-ai-host      <- $MAIL_AI_HOST_BIN"
 echo "  :: yuos-security-floor    <- $SECURITY_FLOOR_BIN"
 install -m 755 "$YUOS_BIN" "$CORE_STAGE/usr/local/bin/yu"
 install -m 755 "$YUOSD_BIN" "$CORE_STAGE/usr/local/bin/yuosd"
@@ -588,7 +585,6 @@ install -m 755 "$NOTIFICATION_PANEL_BIN" "$CORE_STAGE/usr/lib/yuos/bin/yuos-noti
 install -m 755 "$APP_APT_HOOK_BIN" "$CORE_STAGE/usr/lib/yuos/bin/yuos-app-apt-hook"
 install -Dm0644 "$PROJECT_DIR/tools/app_apt_metadata.py" \
     "$CORE_STAGE/usr/lib/yuos/app-apt-metadata.py"
-install -m 755 "$MAIL_AI_HOST_BIN" "$CORE_STAGE/usr/lib/yuos/yuos-mail-ai-host"
 install -Dm0644 "$PROJECT_DIR/tools/browser_native_host.py" \
     "$CORE_STAGE/usr/lib/yuos/browser-native-host.py"
 install -m 755 "$SECURITY_FLOOR_BIN" "$CORE_STAGE/usr/lib/yuos/bin/yuos-security-floor"

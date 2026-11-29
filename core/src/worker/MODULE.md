@@ -548,11 +548,6 @@ in a response and never reaches an audit record; a same-uid sibling, a
 process that received it over a socket, and the worker itself all fail
 its `Process` binding.
 
-The worker forwards `private.mail.exchange` only for the Root-registered MCP
-launch of the canonical, publisher-signed Mail package. A capability or an
-ordinary App relay handle does not qualify. Root still verifies the live Mail
-call before dispatching to Thunderbird.
-
 ## Dependencies
 
 Depends on `crate::caps` for the capability vocabulary, `crate::yuosd`

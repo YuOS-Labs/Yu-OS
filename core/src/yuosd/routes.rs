@@ -48,7 +48,7 @@ use super::{
     activity_receipts, agent_account, agent_hooks, app_events, app_services, app_sessions, audio, backup,
     bluetooth, browser, camera, channels, clipboard, config_editor, containers, context, context_events,
     conversations, crash, credentials, desktop, display, event_center, file_changes, firewall, hardware,
-    journal as journal_ops, location, mail, memory, network, network_diagnostics, notifications,
+    journal as journal_ops, location, memory, network, network_diagnostics, notifications,
     operation_previews, packages, permissions, power, printer, scheduler, security, snapshots,
     storage, system_journal, systemd, tasks, transactions, usage, usb_guard, users,
     workspaces,
@@ -63,9 +63,6 @@ pub enum Access {
     Root,
     /// A task Host identity injected only by its verified private broker.
     PrivateTaskHost,
-    /// Not admitted on any daemon listener. Only an explicitly authenticated
-    /// App relay may dispatch this command.
-    AppRelayOnly,
 }
 
 /// Whether a route changes privileged state.
@@ -326,7 +323,7 @@ impl Route {
             {
                 Ok(())
             }
-            Access::PrivateTaskHost | Access::AppRelayOnly => Err(Fault::NotAuthorized),
+            Access::PrivateTaskHost => Err(Fault::NotAuthorized),
         }
     }
 }
@@ -2663,25 +2660,6 @@ routes! {
         run: |c| {
             let authority = c.authority()?;
             browser::render(c.params, authority, c.state).await
-        },
-    }
-    PrivateMailExchange {
-        name: "private.mail.exchange",
-        access: Access::AppRelayOnly,
-        kind: Kind::Mutation,
-        budget: Budget::mutation(),
-        // Resolve the active call for workload identity and, only for
-        // attachments, exact fs.write. There is no mailbox capability.
-        authority: RouteAuthority {
-            requirement: authority::no_requirement,
-            approval: Approval::Ineligible,
-            ..session(Audience::SystemService)
-        },
-        body: body::MailExchange,
-        audit: &[],
-        run: |c| {
-            let authority = c.authority()?;
-            mail::exchange(c.params, c.client, authority).await
         },
     }
     SystemDisplayControl {

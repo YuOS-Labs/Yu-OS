@@ -360,12 +360,6 @@ plymouth-themes
 # --- Default user-facing GUI apps ---
 # Helium is installed from its signed archive by the yuos-core feature.
 
-# Thunderbird is the default mail / news / calendar client. The AI
-# Agent's email App uses the account-scoped OS mail bridge to the same
-# Thunderbird accounts and mailbox state as this GUI.
-# Bound to x-scheme-handler/mailto in overlay/etc/xdg/mimeapps.list.
-thunderbird
-
 # --- Default GUI utilities (round-out "normal desktop" baseline) ---
 # These fill the everyday-app gaps that COSMIC doesn't ship upstream
 # but every normal Linux desktop user expects to be present on first

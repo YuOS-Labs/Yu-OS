@@ -3728,7 +3728,6 @@ dependencies = [
  "yuos-display-control",
  "yuos-display-registry",
  "yuos-embed",
- "yuos-mail-bridge",
  "yuos-notification-presentation",
  "yuos-sdk",
  "yuosd-client",
@@ -3810,28 +3809,6 @@ dependencies = [
  "thiserror 1.0.69",
  "tokio",
  "tracing",
-]
-
-[[package]]
-name = "yuos-mail-ai-host"
-version = "0.1.0"
-dependencies = [
- "yu",
- "yuos-mail-bridge",
-]
-
-[[package]]
-name = "yuos-mail-bridge"
-version = "0.1.0"
-dependencies = [
- "base64",
- "libc",
- "serde",
- "serde_json",
- "sha2",
- "tempfile",
- "tokio",
- "uuid",
 ]
 
 [[package]]

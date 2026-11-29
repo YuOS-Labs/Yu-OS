@@ -22,8 +22,8 @@ x-scheme-handler/unknown=helium.desktop
 text/html=helium.desktop
 application/xhtml+xml=helium.desktop
 
-# --- Mail (Thunderbird) ---
-x-scheme-handler/mailto=thunderbird.desktop
+# --- Mail (yuos-mail) ---
+x-scheme-handler/mailto=com.yuos.Mail.desktop
 
 # --- Text (yuos-edit) ---
 text/plain=com.yuos.Edit.desktop

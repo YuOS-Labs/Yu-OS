@@ -1442,24 +1442,6 @@ fn dispatch_with_stdin_impl(
         return Ok(Some(value.to_string()));
     }
 
-    if name == "__mail" {
-        if args.len() != 3 || args[1] != "request" || args[2] != "--request-stdin" {
-            return Err("internal Mail bridge requires `request --request-stdin`".to_string());
-        }
-        let request = parse_internal_bridge_request(
-            stdin_data.as_deref(), 1024 * 1024, "Mail",
-        )?;
-        let command = Command::PrivateMailExchange;
-        let value = wire_yuosd_response(
-            command,
-            crate::yuosd::client::request_blocking(
-                crate::worker::linux::SANDBOX_BROKER_SOCKET,
-                crate::yuosd::protocol::Request::build(command, Value::Object(request)),
-            ),
-        )?;
-        return Ok(Some(value.to_string()));
-    }
-
     if name == "__bluetooth" {
         let action = args
             .get(1)

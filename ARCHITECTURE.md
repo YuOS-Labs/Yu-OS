@@ -477,7 +477,7 @@ installed-native acceptance; publication gates and platform pins are unchanged.
 
 Products migrate individually from this repository to
 [`xiaoyu-work/yuos-app`](https://github.com/xiaoyu-work/yuos-app).
-Mail's native source, `mail-ai`, Thunderbird-backed `email` and extension UI
+Mail's native source and `email` implementation
 have moved; the legacy `gateway-email` App is explicitly retired without
 credential or installed-data deletion.
 Calendar's event/provider operations and complete native panel presentation,
@@ -913,14 +913,6 @@ App code alone decides whether to execute a proposed function.
 Opt-in App chat streaming forwards provisional text over the same authorized
 broker connection. Usage recording and the audited terminal reply remain
 in the existing gate.
-
-Mail's UI Native Messaging host and Agent MCP server use the same installed
-package at `/usr/lib/yuos/apps/mail-ai`; the desktop feature does not install a
-second implementation. The native host is limited to untrusted-content AI and
-its own memory-write scope, derived from the MCP contract. It cannot inherit
-mailbox or credential authority by adding a tool to that manifest. Full Mail
-account/backend and upstream-source unification remain separate redesign
-milestones, not behavior implied by this shared AI entry point.
 
 Filesystem providers resolve the authenticated owner's primary and
 supplementary groups from the system account database, never from an isolated

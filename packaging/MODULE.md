@@ -289,7 +289,7 @@ remains under OS `apps/`.
 ```bash
 python3 scripts/app_packages.py prepare --variant agent --architecture amd64
 ARCH=amd64 ./packaging/deb/build-debs.sh
-python3 -m pytest -q packaging/deb/tests/test_app_sources.py rootfs/features/yuos-mail-ai/test_install.py
+python3 -m pytest -q packaging/deb/tests/test_app_sources.py
 bash packaging/apt-repo/tests/test-sync-existing-packages.sh
 bash packaging/apt-repo/tests/test-release-security-publication.sh
 bash packaging/deb/tests/test-security-floor-packaging.sh

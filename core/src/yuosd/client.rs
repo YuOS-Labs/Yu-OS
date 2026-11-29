@@ -130,9 +130,6 @@ fn requires_root_exchange(request: &Request) -> bool {
                 Some("system.package.install" | "system.package.control" | "system.package.restore"
                     | "system.desktop-preferences.control")
             ))
-        || (request.command == Command::AppSessionRelay
-            && request.params["command"].as_str().map(str::trim)
-                == Some(Command::PrivateMailExchange.as_str()))
 }
 
 #[cfg(unix)]

@@ -5,8 +5,6 @@ cd "$(dirname "${BASH_SOURCE[0]}")/../.."
 scripts=(
     scripts/ci/*.sh
     scripts/lib/*.sh
-    rootfs/features/yuos-mail-ai/install.sh
-    tools/install-mail-ai.sh
     packaging/deb/build-debs.sh
     packaging/deb/build-desktop-deb.sh
     desktop/hyprland-yuos/build-locker.sh

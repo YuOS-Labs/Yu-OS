@@ -95,7 +95,6 @@ and agent tasks.
 | `app_notifications.rs` | Capability-gated App post/close/send and own-source list, sealed App/owner attribution, no business-name entitlement or user-bus access |
 | `notifications/gui.rs` | Exact signed-GUI presentation resource, single owner desktop consumer, publication/attempt-bound receipts and private shell descriptor projection; never an App inbox or name entitlement |
 | `browser.rs` | Attached-browser provider: exact action capabilities, expected-origin injection, owner socket validation, and bounded Native Messaging frames |
-| `mail.rs`, `../../../crates/yuos-mail-bridge/` | Thin broker route/session/provenance glue in `yuosd` delegating Thunderbird socket exchange, Mail protocol validation and root-peer-only Native Messaging multiplexing to `yuos-mail-bridge` |
 | `network_diagnostics.rs` | Host-network diagnostic provider: interface/route inspection, bounded DNS resolution, and DNS-pinned TCP probes for the `netdiag` App |
 | `filesystem.rs` | Exact-scope bounded text reads and atomic writes/replacements for App workers; pinned paths, task-owned inverse snapshots, no App dispatch |
 | `capture.rs`, `capture/` | Exact-output non-interactive screenshots and Root-held per-GUI interactive portal custody; authenticated OS helpers, live screen spend, metadata-only GUI results and checked portal/helper retirement; no App program or raw App bus |
@@ -128,26 +127,6 @@ argument bound. Only `task.submit` may use the 32-MiB image frame allowance.
 Before allocating an oversized body, the transport reserves one of two
 oversized-request slots, held through dispatch. Typed image validation still
 enforces four originals and 20 MiB decoded total before task side effects.
-
-The Mail Native Messaging App child derives authority only from its declared
-`native-host` stdin operation through ordinary App registration and sandboxing.
-Its existing needs are untrusted-content AI and its own memory writes; adding
-another MCP tool cannot expand this operation. Package verification, protected
-review and normal capability/AI decisions remain mandatory. The root-owned
-launcher/interpreter/Thunderbird-parent checks still admit the OS transport,
-not an App privilege tier. The legacy native-registration route is retired.
-
-Mail has no public mailbox or inter-App permission. A `private.mail.exchange`
-frame is refused on all daemon listeners; only the exact Root-created Mail
-App service Host can relay it for its live, bound MCP call. Root verifies the
-official publisher, the active tree at `/usr/lib/yuos/apps/email`, and its
-signed `mail-private-protocol.json` (version 2). A matching native protocol is
-required before dispatch; skew leaves the mailbox lane unavailable. Owner CLI
-mailbox commands and the authenticated Mail Web view use the same App Host.
-Profile-qualified accounts and references still address the owner's native
-Thunderbird, and saving an attachment requires exact `fs.write`. No request
-selects the owner, session, native socket, executable, or profile path. The
-AI-only native App still receives only its correlated AI traffic.
 
 An install review can record a separate lasting Allow or Don't allow choice
 for supported, exact GUI needs. Root applies the choice only after consuming

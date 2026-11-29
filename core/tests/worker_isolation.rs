@@ -1310,8 +1310,6 @@ enum Fixture {
     Http(&'static str),
     /// A 302 to somewhere the caller was never granted.
     Redirect(&'static str),
-    /// A canned account-scoped Mail service result, without App egress.
-    Mailbox,
 }
 
 impl StubEgress {
@@ -1346,7 +1344,6 @@ impl StubEgress {
                     .write_all(b"HTTP/1.1 200 Connection established\r\n\r\n")
                     .expect("accept CONNECT");
                 let exchange = match fixture {
-                    Fixture::Mailbox => panic!("Mailbox service must not open an egress tunnel"),
                     Fixture::Http(_) | Fixture::Redirect(_) => {
                         let connection = rustls::ServerConnection::new(Arc::clone(
                             tls.as_ref().expect("HTTPS fixture configuration"),
@@ -1424,7 +1421,6 @@ fn serve_http(stream: &mut (impl Read + Write), fixture: Fixture) -> String {
             "HTTP/1.1 302 Found\r\nLocation: {location}\r\nContent-Length: 0\r\n\
              Connection: close\r\n\r\n"
         ),
-        Fixture::Mailbox => panic!("Mailbox is not an HTTP fixture"),
     };
     stream
         .write_all(response.as_bytes())
@@ -1557,15 +1553,6 @@ elif len(args) == 5 and args[:4] == ["--wire=1", "__memory", "remember", "--json
     print(json.dumps({"ok": True, "wire_version": 1, "data": {
         "row_id": 1, "source": APP, "indexed_semantic": False
     }}))
-elif args == ["--wire=1", "__mail", "request", "--request-stdin"]:
-    payload = json.loads(sys.stdin.read(1024 * 1024 + 1))
-    assert payload["action"] == "send"
-    account = payload["account"]
-    assert set(payload) == {"action", "args", "account", "deadline_unix_ms"}
-    record({"command": "private-mail.send", "account": account, "args": payload["args"]})
-    print(json.dumps({"ok": True, "wire_version": 1, "data": {
-        "account": account, "sent": True, "id": None, "delivery_confirmed": False
-    }}))
 elif args == ["--wire=1", "__app_event", "publish"]:
     payload = json.loads(sys.stdin.read(20 * 1024 + 1))
     policy.require("ipc.publish", name="app:" + APP)
@@ -1666,13 +1653,8 @@ async fn run_shipped_app(
     assert_eq!(caps, expected_caps, "published operation needs changed");
     let arguments = serde_json::to_value(effective.values).unwrap();
     let network = yu::worker::derive::egress_from_caps(&caps);
-    let endpoint = if matches!(fixture, Fixture::Mailbox) {
-        assert!(network.endpoints().is_empty(), "native Mail must not inherit App egress");
-        None
-    } else {
-        assert_eq!(network.endpoints().len(), 1);
-        Some(network.endpoints()[0].clone())
-    };
+    assert_eq!(network.endpoints().len(), 1);
+    let endpoint = Some(network.endpoints()[0].clone());
     let partition = owner_data
         .path()
         .canonicalize()
@@ -2024,41 +2006,6 @@ async fn the_calendar_list_reaches_its_endpoint_only_through_the_broker() {
             json!({"command": "credential.load", "name": "GOOGLE_ACCESS_TOKEN", "namespace": "default"})
         ]
     );
-}
-
-#[tokio::test]
-async fn native_mail_send_uses_account_service_without_app_egress_or_credentials() {
-    require_sandbox!();
-    let account = "00000000-0000-4000-8000-000000000001:account1";
-    let call = run_shipped_app(
-        "mail",
-        "email",
-        "email.send",
-        json!({"account": account, "to": "recipient@example.test", "subject": "Brokered message", "body": "Actual public Email"}),
-        Fixture::Mailbox,
-        CapSet::from_caps([
-            Cap::new(Verb::IPC_PUBLISH, Scope::name("app:email")),
-            Cap::new(Verb::MEMORY_WRITE, Scope::self_ref("email")),
-        ]),
-    ).await;
-    assert_ne!(call.result.is_error, Some(true), "{:?}", call.result);
-    assert_eq!(
-        result_json(&call.result),
-        json!({
-            "sent": true, "account": account, "id": null,
-            "delivery_confirmed": false, "provider": "thunderbird",
-        })
-    );
-    assert!(call.egress.targets.is_empty());
-    assert!(call.egress.exchanges.is_empty());
-    assert_eq!(call.services.len(), 3);
-    assert_eq!(call.services[0]["command"], "private-mail.send");
-    assert_eq!(call.services[0]["account"], account);
-    assert_eq!(call.services[0]["args"]["body"], "Actual public Email");
-    assert_eq!(call.services[1]["command"], "memory.remember");
-    assert_eq!(call.services[1]["payload"]["source"], "email");
-    assert_eq!(call.services[2]["command"], "app.event");
-    assert_eq!(call.services[2]["request"]["event_type"], "message.sent");
 }
 
 #[test]

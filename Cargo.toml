@@ -10,8 +10,6 @@ members = [
     "crates/yuos-compositor",
     "crates/yuos-display-login",
     "desktop/display-session",
-    "crates/yuos-mail-bridge",
-    "crates/yuos-mail-bridge/host",
     "crates/yuos-semantic",
     "crates/yuos-embed",
 ]

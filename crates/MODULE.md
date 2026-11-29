@@ -22,7 +22,6 @@ CLI, semantic, and embedding surfaces.
 | `yuos-display-registry/` | Root-owned display activation registry, GUI runtime sockets, Wayland security-context creator, and cgroup containment |
 | `yuos-display-login/` | Native GNU PAM display activation module (`libpam_yuos_display.so`) |
 | `yuos-compositor/` | OS-private native compositor enforcement bridge; no Agent or App capability authority |
-| `yuos-mail-bridge/` | Private Thunderbird Native Messaging multiplexer, Mail protocol validation/socket exchange, and `yuos-mail-ai-host` binary |
 | `obscura-*/` | Vendored browser-engine internals |
 | `../Cargo.toml` | Workspace membership and shared dependencies |
 

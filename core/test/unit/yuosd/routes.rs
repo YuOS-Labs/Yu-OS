@@ -290,7 +290,6 @@ fn every_route_owns_its_audit_metadata() {
     let payload_free: std::collections::BTreeSet<_> = [
         "daemon.health",
         "daemon.status",
-        "private.mail.exchange",
         "agent.account.get",
         "agent.hooks.get",
         "app_store.list",

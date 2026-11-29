@@ -220,18 +220,6 @@ for example `1:0.1.0+r20261121.01`. The next dispatch on the same day uses
 epoch, dated releases sort after the old `+git` packages and upgrade normally
 through APT. See [release numbering](../packaging/README.md#independent-publication).
 
-The Mail Native Messaging launcher and MCP service now use the same Python
-package at `/usr/lib/yuos/apps/mail-ai`. The Thunderbird XPI is also owned by
-`yuos-core`, so an APT upgrade replaces both ends of their protocol.
-The rootfs Mail feature and `tools/install-mail-ai.sh` reuse the App, XPI,
-SDK and launcher installed by `yuos-core`; they no longer copy another implementation to
-`/usr/lib/yuos/mail-ai` or overwrite package-authenticated code. Install the
-matching `yuos-core` package before installing the Thunderbird extension, then
-restart Thunderbird to replace any running native host. The old duplicate
-directory is not a fallback and is no longer loaded. This first redesign
-slice does not rename the App identity or migrate mailbox accounts/data;
-those changes are tracked in the [product redesign plan](app-product-redesign.md).
-
 Mail product source now lives in the separate `xiaoyu-work/yuos-app`
 repository. OS package builds consume the exact revision recorded in
 [their resolved App-main build snapshot](../packaging/README.md), keeping the Python

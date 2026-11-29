@@ -142,7 +142,6 @@ include_dir = "0.7"
 yuosd-client = { version = "0.1.0", path = "../crates/yuosd-client" }
 yuos-display-control = { path = "../crates/yuos-display-control" }
 yuos-display-registry = { path = "../crates/yuos-display-registry" }
-yuos-mail-bridge = { path = "../crates/yuos-mail-bridge" }
 
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"

@@ -3128,13 +3128,7 @@ pub async fn relay(
     let command = required_string(&params, "command")?;
     let inner =
         Command::parse(&command).ok_or_else(|| format!("unknown relay route `{command}`"))?;
-    let private_mail = inner == Command::PrivateMailExchange;
-    let route = if private_mail {
-        super::mail::require_service_host(client, relay_grant)?;
-        inner.route()
-    } else {
-        relayable_route(inner)?
-    };
+    let route = relayable_route(inner)?;
     let _file_transition = if route.authority.audience == authority::Audience::AppFile {
         use crate::extension_host::protocol::HostPurpose;
         if !client.extension_host.as_ref().is_some_and(|host| {
@@ -3153,8 +3147,7 @@ pub async fn relay(
         None
     };
 
-    // Mail accepts no caller identity fields. For the other routes, replace
-    // the child's claimed session with the one the relay grant names.
+    // Replace the child's claimed session with the one the relay grant names.
     let mut inner_params = params
         .get("params")
         .cloned()
@@ -3164,9 +3157,7 @@ pub async fn relay(
             "relayed parameters must be an object",
         ));
     };
-    if !private_mail {
-        object.insert("session".to_string(), Value::String(session_id.clone()));
-    }
+    object.insert("session".to_string(), Value::String(session_id.clone()));
     let inner_params = (route.decode)(inner_params)
         .map_err(|_| format!("relayed route `{}` refused its parameters", route.name))?;
 

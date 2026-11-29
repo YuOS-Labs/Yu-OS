@@ -513,10 +513,6 @@ fn admit(command: Command, authority: &BrokerAuthority) -> Result<(), String> {
             command.as_str()
         ));
     }
-    if command == Command::PrivateMailExchange && authority.can_relay_mail() {
-        // Root still authenticates the Host and the active call.
-        return Ok(());
-    }
     if matches!(command, Command::SystemAppFileTransfer | Command::SystemAppFileCommit) {
         // These capabilities deliberately do not live in the worker's
         // advisory caps. Only the authenticated App Host relay can spend them.

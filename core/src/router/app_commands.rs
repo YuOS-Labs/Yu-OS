@@ -178,7 +178,6 @@ pub(super) fn dispatch_app(
 
 pub(super) fn command_uses_service(app: &apps::App, command: &str) -> bool {
     apps::command_uses_mcp_cli(&app.manifest, command)
-        || crate::yuosd::mail::cli_uses_service(app, command)
 }
 
 pub(super) fn stdio_uses_process_streams(args: &[String]) -> bool {
