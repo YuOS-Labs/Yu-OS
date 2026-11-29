@@ -36,7 +36,7 @@ Depends: yuos-core (>= __MIN_CORE__), yuos-base (>= __MIN_BASE__), yuos-abi-__AB
  __THERMALD_DEP__unattended-upgrades, geoclue-2.0, fprintd, libpam-fprintd,
  helium-bin (>= 0.22.1.1-1), thunderbird, eog, evince, file-roller, gnome-calculator,
  gnome-system-monitor, gnome-disk-utility, sound-theme-freedesktop,
- libreoffice, deja-dup, gnome-logs, baobab, seahorse, gnome-font-viewer,
+ deja-dup, gnome-logs, baobab, seahorse, gnome-font-viewer,
  gnome-characters, cheese, copyq, wl-clipboard, orca, brltty,
  xdg-desktop-portal, xdg-desktop-portal-gtk, xdg-desktop-portal-wlr, xdg-utils, systemd-zram-generator,
  libcanberra-gtk3-module, at-spi2-core, colord,

@@ -409,11 +409,7 @@ gnome-disk-utility
 # events are silent. Tiny (~700KB) and harmless to ship by default.
 sound-theme-freedesktop
 
-# --- Office / consumer utility baseline ---
-# LibreOffice is heavy, but it closes the single most visible consumer
-# desktop gap: double-clicking .docx / .xlsx / .pptx / .odt / .ods / .odp
-# should open a real editor, not an archive viewer or "no app" dialog.
-libreoffice
+# --- Consumer utility baseline ---
 # deja-dup: simple backup/restore GUI.
 deja-dup
 # gnome-logs: journal viewer for users who should not have to learn
