@@ -33,16 +33,16 @@ fn installed_versions_can_be_supplied_explicitly() {
 #[test]
 fn an_apt_v2_plan_names_the_archives_of_gated_packages() {
     let input = "VERSION 2\nAPT::Architecture=amd64\n\n\
-                 yuos-agent 0.2.0 < 0.1.0 /var/cache/apt/archives/yuos-agent_0.1.0_amd64.deb\n\
+                 yuos-core 0.2.0 < 0.1.0 /var/cache/apt/archives/yuos-core_0.1.0_amd64.deb\n\
                  vim - < 9.0 /var/cache/apt/archives/vim.deb\n";
     let plan = parse_apt_plan(input).unwrap();
     assert_eq!(plan.len(), 1);
-    assert_eq!(plan[0].package, "yuos-agent");
+    assert_eq!(plan[0].package, "yuos-core");
     assert_eq!(plan[0].version, "0.1.0");
     assert_eq!(
         plan[0].archive.as_deref(),
         Some(std::path::Path::new(
-            "/var/cache/apt/archives/yuos-agent_0.1.0_amd64.deb"
+            "/var/cache/apt/archives/yuos-core_0.1.0_amd64.deb"
         ))
     );
 }
@@ -50,18 +50,18 @@ fn an_apt_v2_plan_names_the_archives_of_gated_packages() {
 #[test]
 fn an_apt_v3_plan_is_parsed_with_its_wider_fields() {
     let input = "VERSION 3\nAPT::Architecture=amd64\n\n\
-                 yuos-agent:amd64 0.2.0 amd64 same < 0.1.0 amd64 same \
-                 /var/cache/apt/archives/yuos-agent_0.1.0_amd64.deb\n";
+                 yuos-core:amd64 0.2.0 amd64 same < 0.1.0 amd64 same \
+                 /var/cache/apt/archives/yuos-core_0.1.0_amd64.deb\n";
     let plan = parse_apt_plan(input).unwrap();
     assert_eq!(plan.len(), 1);
-    assert_eq!(plan[0].package, "yuos-agent");
+    assert_eq!(plan[0].package, "yuos-core");
     assert_eq!(plan[0].version, "0.1.0");
 }
 
 #[test]
 fn removals_and_configures_carry_no_archive_to_inspect() {
     let input = "VERSION 2\n\n\
-                 yuos-agent 0.2.0 > - **REMOVE**\n\
+                 yuos-core 0.2.0 > - **REMOVE**\n\
                  yuos-base 0.2.0 = 0.2.0 **CONFIGURE**\n";
     assert!(parse_apt_plan(input).unwrap().is_empty());
 }
@@ -71,7 +71,7 @@ fn the_version_1_protocol_is_reported_as_unsupported_not_parsed() {
     // Version 1 is a bare list of filenames: no versions at all, so it
     // cannot answer the question this hook asks.
     let error =
-        parse_apt_plan("/var/cache/apt/archives/yuos-agent_0.1.0_amd64.deb\n").unwrap_err();
+        parse_apt_plan("/var/cache/apt/archives/yuos-core_0.1.0_amd64.deb\n").unwrap_err();
     assert!(
         matches!(&error, PlanError::Unsupported(reason) if reason.contains("version 1")),
         "{error:?}"
@@ -80,7 +80,7 @@ fn the_version_1_protocol_is_reported_as_unsupported_not_parsed() {
 
 #[test]
 fn an_unknown_apt_protocol_is_unsupported() {
-    let error = parse_apt_plan("VERSION 9\n\nyuos-agent 1 < 2 /x.deb\n").unwrap_err();
+    let error = parse_apt_plan("VERSION 9\n\nyuos-core 1 < 2 /x.deb\n").unwrap_err();
     assert!(matches!(error, PlanError::Unsupported(_)), "{error:?}");
     let error = parse_apt_plan("VERSION x\n\n").unwrap_err();
     assert!(matches!(error, PlanError::Unsupported(_)), "{error:?}");
@@ -88,7 +88,7 @@ fn an_unknown_apt_protocol_is_unsupported() {
 
 #[test]
 fn a_malformed_apt_record_is_reported_separately_from_the_protocol() {
-    let error = parse_apt_plan("VERSION 2\n\nyuos-agent 0.2.0 <\n").unwrap_err();
+    let error = parse_apt_plan("VERSION 2\n\nyuos-core 0.2.0 <\n").unwrap_err();
     assert!(matches!(error, PlanError::Malformed(_)), "{error:?}");
     // No blank line at all: the configuration block never ended.
     let error = parse_apt_plan("VERSION 2\nAPT::Architecture=amd64\n").unwrap_err();
@@ -98,16 +98,16 @@ fn a_malformed_apt_record_is_reported_separately_from_the_protocol() {
 #[test]
 fn a_relative_archive_path_is_refused() {
     let error =
-        parse_apt_plan("VERSION 2\n\nyuos-agent 0.2.0 < 0.1.0 ../../evil.deb\n").unwrap_err();
+        parse_apt_plan("VERSION 2\n\nyuos-core 0.2.0 < 0.1.0 ../../evil.deb\n").unwrap_err();
     assert!(matches!(error, PlanError::Malformed(_)), "{error:?}");
 }
 
 #[test]
 fn the_apt_plan_parser_is_bounded() {
     let mut input = String::from("VERSION 2\n\n");
-    input.push_str("yuos-agent 0.2.0 < 0.1.0 /a.deb\n");
+    input.push_str("yuos-core 0.2.0 < 0.1.0 /a.deb\n");
     input.push_str(&format!(
-        "yuos-agent 0.2.0 < 0.1.0 /{}\n",
+        "yuos-core 0.2.0 < 0.1.0 /{}\n",
         "a".repeat(MAX_HOOK_LINE_BYTES)
     ));
     let error = parse_apt_plan(&input).unwrap_err();
@@ -200,13 +200,13 @@ fn check_candidate_refuses_an_older_release_against_a_seeded_floor() {
         "--root",
         root.to_str().unwrap(),
         "--package",
-        "yuos-agent",
+        "yuos-core",
         "--version",
         "1:0.2.0+git100.gaaaaaaaaaaaa",
         "--manifest",
         manifest_path.to_str().unwrap(),
         "--installed",
-        "yuos-agent=1:0.2.0+git200.gbbbbbbbbbbbb",
+        "yuos-core=1:0.2.0+git200.gbbbbbbbbbbbb",
     ]))
     .unwrap();
     assert_eq!(code, EXIT_REFUSED);
@@ -240,7 +240,7 @@ fn check_incoming_refuses_an_older_version_before_unpack() {
             "--root",
             root.to_str().unwrap(),
             "--package",
-            "yuos-agent",
+            "yuos-core",
             "--version",
             "1:0.2.0+git100.gaaaaaaaaaaaa",
         ]))
@@ -253,7 +253,7 @@ fn check_incoming_refuses_an_older_version_before_unpack() {
             "--root",
             root.to_str().unwrap(),
             "--package",
-            "yuos-agent",
+            "yuos-core",
             "--version",
             "1:0.2.0+git900.gzzzzzzzzzzzz",
         ]))
@@ -282,13 +282,13 @@ fn commit_seeds_the_floor_and_then_refuses_to_walk_it_back() {
             "--root",
             root.to_str().unwrap(),
             "--package",
-            "yuos-agent",
+            "yuos-core",
             "--version",
             spec.version,
             "--manifest",
             manifest_path.to_str().unwrap(),
             "--installed",
-            "yuos-agent=1:0.2.0+git100.gaaaaaaaaaaaa",
+            "yuos-core=1:0.2.0+git100.gaaaaaaaaaaaa",
         ]))
         .unwrap(),
         EXIT_ALLOWED
@@ -307,13 +307,13 @@ fn commit_seeds_the_floor_and_then_refuses_to_walk_it_back() {
             "--root",
             root.to_str().unwrap(),
             "--package",
-            "yuos-agent",
+            "yuos-core",
             "--version",
             older.version,
             "--manifest",
             older_path.to_str().unwrap(),
             "--installed",
-            "yuos-agent=1:0.2.0+git100.gaaaaaaaaaaaa",
+            "yuos-core=1:0.2.0+git100.gaaaaaaaaaaaa",
         ]))
         .unwrap(),
         EXIT_REFUSED
@@ -339,13 +339,13 @@ fn commit_refuses_when_the_unpacked_files_do_not_match_the_manifest() {
         "--root",
         root.to_str().unwrap(),
         "--package",
-        "yuos-agent",
+        "yuos-core",
         "--version",
         spec.version,
         "--manifest",
         manifest_path.to_str().unwrap(),
         "--installed",
-        "yuos-agent=1:0.2.0+git100.gaaaaaaaaaaaa",
+        "yuos-core=1:0.2.0+git100.gaaaaaaaaaaaa",
     ]));
     assert!(
         code.is_err(),
@@ -375,7 +375,7 @@ fn service_gate_refuses_an_incompatible_installed_set() {
             "--root",
             root.to_str().unwrap(),
             "--package",
-            "yuos-agent",
+            "yuos-core",
             "--manifest",
             manifest_path.to_str().unwrap(),
             "--installed",
@@ -390,7 +390,7 @@ fn service_gate_refuses_an_incompatible_installed_set() {
             "--root",
             root.to_str().unwrap(),
             "--package",
-            "yuos-agent",
+            "yuos-core",
             "--manifest",
             manifest_path.to_str().unwrap(),
             "--installed",

@@ -9,9 +9,9 @@ to newer versions.
 ```
 packaging/
 ├── deb/                       Debian package definitions
-│   ├── build-debs.sh          Build Agent, Base, or both into build/debs/
+│   ├── build-debs.sh          Build Core, Base, or both into build/debs/
 │   ├── build-desktop-deb.sh   Wrap a staged desktop root into a .deb
-│   ├── yuos-agent/         Reusable headless Agent for Debian/Ubuntu
+│   ├── yuos-core/             Unified Yu OS core runtime and official Yu Agent
 │   ├── yuos-base/          Yu OS distribution integration
 │   ├── yuos-desktop/       Optional graphical desktop metadata
 │   └── common/                Shared downgrade-protection preinst, APT hook
@@ -36,30 +36,23 @@ packaging/
 
 | Package | Contains | Architecture | Depends |
 |---|---|---|---|
-| `yuos-framework` | Platform: `yu` with the Yu OS-owned TUI, `yuosd`, `yuos-extension-host`, browser provider, semantic binaries, SDK/runtime, approval/audit/session services, App host and isolation, trust roots, system/user units and App channel configuration; no App payloads | `amd64`, `arm64` | Debian/Ubuntu runtime libraries, `systemd`, and `pkexec`; recommends `yuos-apps-agent` and Helium; never the Agent |
-| `yuos-agent` | Optional official Yu Agent: `yuos-agentd`, skills and the graphical Agent (Agent UI, bridge, Ask launcher, browser chat host and XDG launcher entry) | `amd64`, `arm64` | `yuos-framework` of the same version and its own scanned native/display runtime libraries; no Desktop dependency |
-| `yuos-base` | `yuos-init`, managed agent-home setup, Yu OS boot/service policy, and model-specific udev/libinput rules | `all` | `yuos-framework` |
-| `yuos-desktop` | Protected Hyprland, Root PAM/display activation, lockscreen, graphical login, system services, and the OS-owned Desktop Shell (Quickshell, Caelestia and private Qt) | `amd64`, `arm64` | `yuos-base`, Framework interfaces, every individual graphical Yu OS App package and the Thunderbird integration; provides `yuos-display-session-v3` |
+| `yuos-core` | Unified Yu OS core and official Yu Agent: `yu` with the Yu OS-owned TUI, `yuosd`, `yuos-agentd`, `yuos-extension-host`, semantic and nearby binaries, SDK/runtime, skills, approval/audit/session services, App host and isolation, trust roots, system/user units, App/Helium channel configuration, and the graphical Agent (Agent UI, bridge, Ask launcher, browser chat host and XDG autostart/launcher entries); no App payloads | `amd64`, `arm64` | Debian/Ubuntu core runtime libraries, `systemd`, `pkexec`, and scanned native/display libraries for the graphical Agent; recommends `yuos-apps-agent` (no browser/Chromium GUI library hard-deps) |
+| `yuos-base` | `yuos-init`, managed agent-home setup, Yu OS boot/service policy, and model-specific udev/libinput rules | `all` | `yuos-core` |
+| `yuos-desktop` | Protected Hyprland, Root PAM/display activation, `yuos-file-manager`, lockscreen, graphical login, system services, and the OS-owned Desktop Shell (Quickshell, Caelestia and private Qt) | `amd64`, `arm64` | `yuos-base`, Core interfaces, every individual graphical Yu OS App package and the Thunderbird integration; provides `yuos-display-session-v3` and `yuos-file-manager-v1 (= 1)` |
 
-Framework, Base and Desktop never depend on or recommend the Agent. Images
-select `yuos-agent` explicitly and install it by default, including desktop
-images; `YUOS_AGENT=0` builds a headless or desktop image without it. With a
-graphical login the XDG autostart entry starts the bridge, not a chat window.
-The ordinary XDG application entry opens the Agent window and starts its bridge
-on demand. The bridge belongs to `graphical-session.target`, not a Yu-specific
-session. On a headless system no GUI is automatically started, and the UI
-refuses launch without `WAYLAND_DISPLAY` or `DISPLAY`; Agent tasks remain
-headless. Other desktop environments need a working user systemd manager and
-compatible Wayland/X11 rendering. Cross-desktop runtime acceptance has not
-been established, and private overlays or managed App GUI resources do not
-gain an alternative authority path. Without the Agent, Agent tasks, triggers, Activity
-and Agent memory report `Yu Agent is not installed`, and opening the Desktop's
-Agent entry fails explicitly, while Apps, App permissions and platform
-services keep working. Upgrading from a
-pre-split `yuos-agent` installs `yuos-framework` through the Agent's
-dependency. The retired `yuos-agent-desktop` package is replaced by
-`yuos-agent`, which `Breaks`/`Replaces` it; `apt full-upgrade` and System
-Updates remove it, while plain `apt upgrade` holds the Agent back.
+Images install `yuos-core` and `yuos-base` together, including desktop images.
+With a graphical login the XDG autostart entry starts the bridge, not a chat
+window. The ordinary XDG application entry opens the Agent window and starts
+its bridge on demand. The bridge belongs to `graphical-session.target`, not a
+Yu-specific session. On a headless system no GUI is automatically started, and
+the UI refuses launch without `WAYLAND_DISPLAY` or `DISPLAY`; Agent tasks
+remain headless. Other desktop environments need a working user systemd manager
+and compatible Wayland/X11 rendering. Cross-desktop runtime acceptance has not
+been established, and private overlays or managed App GUI resources do not gain
+an alternative authority path. `yuos-core` `Breaks`/`Replaces` the retired
+`yuos-framework`, `yuos-agent` and `yuos-agent-desktop` packages and provides
+`yuos-agent (= <version>)` for compatibility; `apt full-upgrade` and System
+Updates replace them cleanly.
 
 Keep the [hardware workarounds](../docs/image-architecture.md#hardware-enablement) in `deb/yuos-base/hardware/`. Base stages the system udev and libinput data; Desktop stages the same libinput quirk source into Hyprland's private libinput database. Both packages use the existing signed release path.
 
@@ -451,9 +444,8 @@ acceptance. No release or version change is implied by this source wiring.
 
 ### File-manager desktop intents
 
-Agent provides `yuos-file-manager-v1 (= 1)` and installs the unprivileged
-`/usr/lib/yuos/bin/yuos-file-manager` (`0755`). Desktop requires that public OS
-interface. The authenticated `yuos-display-session --desktop` starts the
+Desktop provides `yuos-file-manager-v1 (= 1)` and installs the unprivileged
+`/usr/lib/yuos/bin/yuos-file-manager` (`0755`). The authenticated `yuos-display-session --desktop` starts the
 helper directly and checks its retirement at logout. It does not depend on
 XDG autostart or start under the user's systemd manager.
 Agent-only Ubuntu/WSL installs no activation file, user service, autostart or
@@ -495,7 +487,7 @@ their own bus and an explicit test-only fake executable, never installed
 `yu`, a live GUI, real PAM, accounts or clipboard. Run on Linux:
 
 ```bash
-cargo test -p yu --bin yuos-file-manager -- --test-threads=1
+cargo test -p yuos-display-session --bin yuos-file-manager -- --test-threads=1
 ```
 
 Real authenticated GUI acceptance with the installed Files App is a separate
@@ -517,7 +509,7 @@ This source wiring changes no release, App pin, security floor or update gate.
 | `/etc/yuos/trust/state.json` | `0644` | Combined generation recorded during Agent package configuration |
 
 Content for the vendor root comes from
-`packaging/deb/yuos-framework/trust/publishers.d/`. The build fails if a
+`packaging/deb/yuos-core/trust/publishers.d/`. The build fails if a
 file there contains a `private_key` field, so signing keys can never be
 shipped by accident. Both roots — and every ancestor up to `/` — must be
 root-owned, non-symlink and free of group/world write bits; the loader
@@ -600,10 +592,10 @@ lower-sorting `~pr...` suffix. Local dirty trees must set
 # Build binaries for the host architecture (amd64 shown here).
 cargo build --release -p yu --target x86_64-unknown-linux-musl
 
-# Build only the reusable Agent
+# Build only the reusable Core package
 python3 scripts/app_packages.py prepare --variant agent --architecture amd64
-./packaging/deb/build-debs.sh agent
-# -> build/debs/yuos-agent_<version>_amd64.deb
+./packaging/deb/build-debs.sh core
+# -> build/debs/yuos-core_<version>_amd64.deb
 
 # Build only the architecture-independent Yu OS integration
 ./packaging/deb/build-debs.sh base
@@ -638,8 +630,8 @@ and `YUOS_APT_SIGNING_PASSPHRASE`. Reuse the trusted archive key; these settings
 do not rotate it. The bundled Shell uses the signed OS release manifest, not
 an App publisher signing key.
 
-Run **Release Yu OS** (`release.yml`) on `main` to publish `yuos-agent`,
-`yuos-base` and `yuos-desktop` together. After the shared tests, CI builds Agent
+Run **Release Yu OS** (`release.yml`) on `main` to publish `yuos-core`,
+`yuos-base` and `yuos-desktop` together. After the shared tests, CI builds Core
 and Desktop for amd64 and arm64 and one architecture-independent Base package.
 It publishes those updates to the signed APT source, not a GitHub Release or
 an installer, Docker or WSL download.
@@ -746,13 +738,13 @@ curl -fsSL https://xiaoyu-work.github.io/Yu-OS/apt/yuos-archive-keyring.gpg \
 echo "deb [signed-by=/usr/share/keyrings/yuos-archive-keyring.gpg check-valid-until=yes allow-insecure=no allow-weak=no allow-downgrade-to-insecure=no by-hash=yes] https://xiaoyu-work.github.io/Yu-OS/apt trixie main" \
   | sudo tee /etc/apt/sources.list.d/yuos.list
 sudo apt update
-sudo apt install yuos-agent
+sudo apt install yuos-core
 ```
 
 That one package installs and enables `yuosd.service`. It does not install
 Yu OS home overlays, boot policy, or desktop integration. To turn a composed
 rootfs into Yu OS, install `yuos-base`; its runtime dependency pulls in
-`yuos-agent`.
+`yuos-core`.
 
 Repository builds require `GPG_KEY_ID` and refuse to emit unsigned metadata.
 GitHub Actions imports the private key from the

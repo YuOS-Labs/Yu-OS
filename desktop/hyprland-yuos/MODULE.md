@@ -8,12 +8,12 @@ OS-owned [Quickshell/Caelestia frontend](../desktop-shell/MODULE.md).
 It does not replace the system Agent.
 
 Desktop source builds select only the Root-integrated Hyprland executable.
-Installed acceptance requires the release-authenticated Desktop Shell and a
-real authenticated graphical session; Agent features also need the optional
-`yuos-agent` package.
+Installed acceptance requires the release-authenticated Desktop Shell,
+`yuos-core` and a real authenticated graphical session.
 
-Desktop staging also owns the Root display supervisor, session client and
-native PAM library. Framework retains common GUI hosting and broker authority.
+Desktop staging also owns the Root display supervisor, session client,
+`yuos-file-manager` and native PAM library. `yuos-core` retains common GUI
+hosting and broker authority.
 The optional Agent's normal XDG window and display-library dependencies are
 not part of this desktop; private display operations keep this authenticated
 implementation and its checked teardown.

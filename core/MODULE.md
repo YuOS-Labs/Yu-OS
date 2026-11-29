@@ -31,7 +31,6 @@ persistence, and structured primitive dispatch.
 | `src/bin/yuosd.rs` | System daemon entry |
 | `src/bin/yuos-agentd.rs` | Unprivileged agent worker entry |
 | `src/bin/yuos-mail-ai-host.rs` | Trusted Thunderbird launcher for the canonical `/usr/lib/yuos/apps/mail-ai` implementation |
-| `src/bin/yuos-file-manager.rs` | Unprivileged, same-owner FileManager1 URI intents through the ordinary authenticated `yu app --gui` path |
 | `src/bin/yuos-notification-panel.rs` | Unprivileged OS shell descriptor/public presentation proxy; native App and durable delivery remain Root-supervised |
 | `src/bin/yuos-security-floor.rs` | Update downgrade-protection verifier used by maintainer scripts |
 | `src/display_session/` | Root PAM/display activation, private compositor control, kernel login identity and checked display teardown |
@@ -210,7 +209,7 @@ cargo test -p yu --test app_source_fixtures -- --test-threads=1
 cargo test -p yu --test security_floor_process -- --test-threads=1
 
 # Same-owner FileManager1 methods and fake-yu/private-bus process fixtures
-cargo test -p yu --bin yuos-file-manager -- --test-threads=1
+cargo test -p yuos-display-session --bin yuos-file-manager -- --test-threads=1
 
 # CI lint
 (cd core && cargo clippy -- -D warnings)

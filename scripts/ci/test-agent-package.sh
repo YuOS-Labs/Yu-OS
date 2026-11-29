@@ -71,23 +71,13 @@ installed() {
         install_debs+=("$copy")
         install -m 0644 "build/debs/$1_${file_version}_$2.deb" "$copy"
     }
-    stage_deb yuos-framework "$ARCH"
+    stage_deb yuos-core "$ARCH"
     if [ "${1:-}" = core ]; then
         stage_deb yuos-base all
-        # The Framework and Base run without the optional Agent.
-        apt_install "${install_debs[@]}"
-        wait_for_yuosd
-        sudo /usr/lib/yuos/bin/yuos-security-floor verify-installed
-        test ! -e /usr/local/bin/yuos-agentd
-        if output="$(/usr/local/bin/yu agent skills list 2>&1)"; then
-            echo "error: Agent commands succeeded without the Agent installed" >&2
-            exit 1
-        fi
-        grep -Fq "Yu Agent is not installed" <<<"$output"
     fi
-    stage_deb yuos-agent "$ARCH"
     apt_install "${install_debs[@]}"
     wait_for_yuosd
+    test -x /usr/local/bin/yuos-agentd
     test -x /usr/bin/pkexec
     test -x /usr/bin/pkttyagent
     test -x /usr/local/bin/yuos-approval-helper

@@ -193,9 +193,6 @@ pub async fn run_with_store_and_broker(
     let mut last_reconcile = Instant::now();
     let mut last_approval_reconcile = Instant::now();
 
-    if !spawn::agent_installed() {
-        tracing::info!("Yu Agent is not installed; queued Agent tasks fail with an explanation");
-    }
     tracing::info!(
         max_workers = config.max_workers,
         lease_secs = config.lease.as_secs(),
@@ -397,10 +394,6 @@ async fn supervise(
     job: Job,
     presence: Option<crate::session::SessionPresence>,
 ) -> Result<(), String> {
-    if !spawn::agent_installed() {
-        finish_error(&store, job, spawn::AGENT_NOT_INSTALLED);
-        return Ok(());
-    }
     let Some(owner_uid) = job.owner_uid else {
         finish_error(
             &store,

@@ -8,6 +8,7 @@ members = [
     "crates/yuos-display-control",
     "crates/yuos-compositor",
     "crates/yuos-display-login",
+    "desktop/display-session",
     "crates/yuos-cli",
     "crates/yuos-semantic",
     "crates/yuos-embed",

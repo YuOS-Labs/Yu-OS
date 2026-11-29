@@ -29,9 +29,8 @@ required artifact.
 
 A feature owns one capability and must not assume an output format.
 
-Images install `yuos-agent`, including its graphical Agent, by default.
-`YUOS_AGENT=0` builds a Framework-only image, with or without the desktop
-feature. See the [package contract](../packaging/README.md).
+Images install `yuos-core` and `yuos-base` together, including the graphical
+Agent (which stays inert without a display). See the [package contract](../packaging/README.md).
 
 Examples:
 

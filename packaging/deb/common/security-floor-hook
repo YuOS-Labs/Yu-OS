@@ -3,7 +3,7 @@
 # dpkg unpacks any of it.
 #
 # This is the only gate that sees the *complete* transaction, so it is
-# where `apt install yuos-agent=<old>` is caught before dpkg unpacks
+# where `apt install yuos-core=<old>` is caught before dpkg unpacks
 # anything — including the case an old package's own maintainer scripts
 # cannot cover, because they predate downgrade protection.
 #
@@ -48,7 +48,7 @@ if [ -e "$FLOOR" ] || [ -e "$RUNTIME_FLOOR" ]; then
     cat > /dev/null
     echo "yuos: refusing this transaction: $HELPER is missing but this" >&2
     echo "         system has recorded update-security state. Reinstall" >&2
-    echo "         yuos-framework from the signed repository first." >&2
+    echo "         yuos-core from the signed repository first." >&2
     exit 1
 fi
 

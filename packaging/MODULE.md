@@ -7,11 +7,11 @@ Debian packages and a signed multi-architecture APT repository.
 
 ## Responsibilities
 
-- Assemble `yuos-framework`, `yuos-agent`, `yuos-base` and `yuos-desktop`
+- Assemble `yuos-core`, `yuos-base` and `yuos-desktop`
   as separate packages for one coordinated APT publication.
-  Agent (including the graphical Agent, inert without a desktop) depends on
-  Framework, never the reverse; Base remains Agent-independent.
-  Desktop does not depend on the Agent; images install it by default.
+  `yuos-core` unifies the platform services and the official Yu Agent (including
+  the graphical Agent, inert without a display); Base and Desktop build on
+  `yuos-core`.
 - Preserve conffiles and run service-safe maintainer scripts.
 - Bind each release to a signed release-security manifest so an installed
   system can refuse a superseded — but still validly signed — release.
@@ -53,10 +53,10 @@ Debian packages and a signed multi-architecture APT repository.
 | `deb/tests/test-security-floor-install.sh` | Real `dpkg` multi-package and `apt-get` hook transactions |
 | `apt-repo/verify-release-security.sh` | Refuse a publication that regresses, is incoherent, or has no authenticated baseline |
 | `deb/tests/test-agentd-packaging.sh` | Worker/extension-host binary, identity, service, and isolation contract |
-| `deb/yuos-framework/nearby/`, `deb/tests/test_nearby.py` | D-Bus-only Root radio activation, network/link policies and isolated nearby transport package contract |
-| `../core/src/bin/yuos-file-manager.rs`, `../core/src/display_session/client.rs` | Framework-owned unprivileged FileManager1 transport started only by the authenticated desktop subscriber |
+| `deb/yuos-core/nearby/`, `deb/tests/test_nearby.py` | D-Bus-only Root radio activation, network/link policies and isolated nearby transport package contract |
+| `../desktop/display-session/src/bin/yuos-file-manager.rs`, `../core/src/display_session/client.rs` | Desktop-owned unprivileged FileManager1 transport started only by the authenticated desktop subscriber |
 | `../desktop/hyprland-yuos/stage-desktop.sh`, `../scripts/system_desktop_tree.py` | Target-native compositor and OS Shell staging, complete Shell inventory and greetd/PAM integration |
-| `../crates/yuos-display-login/MODULE.md`, `../core/src/display_session/MODULE.md` | Desktop-owned native GNU PAM/display activation, Framework broker interface, private installation fixture and logout boundary |
+| `../crates/yuos-display-login/MODULE.md`, `../core/src/display_session/MODULE.md` | Desktop-owned native GNU PAM/display activation, Core broker interface, private installation fixture and logout boundary |
 | `../rootfs/overlay/usr/lib/yuos/init/remove-home-overlay.sh` | Safe managed-home flattening before Base removal |
 | `deb/tests/test-remove-home-overlay.sh` | Merged-tree, metadata, whiteout, and opaque-directory removal regression tests |
 | `apt-repo/build-repo.sh` | Multi-arch non-expiring Release, by-hash indexes, and GPG signatures |
@@ -137,9 +137,8 @@ review and the protected `yu review` path need these without a Desktop package.
 The Web process supplies a process-bound authentication dialog, not permission
 authority; ordinary attended TUI one-shot decisions stay inline.
 
-Agent provides `yuos-file-manager-v1 (= 1)` and owns only the
-`/usr/lib/yuos/bin/yuos-file-manager` transport executable. Desktop requires
-that interface.
+Desktop provides `yuos-file-manager-v1 (= 1)` and owns the
+`/usr/lib/yuos/bin/yuos-file-manager` transport executable.
 The session launches it directly under the authenticated PAM/kernel login,
 not through the user manager. Agent installs no FileManager1 D-Bus activation file, user unit,
 autostart entry or GNOME/Nautilus configuration. The helper routes bounded
@@ -178,7 +177,7 @@ record it in their package's `usr/share/doc/<package>/app-sources.json`;
 subsequent staging reuses that snapshot rather than moving with the branch.
 Product-owned
 staging builds the Mail XPI and Python payload; OS packaging retains the native
-authority launcher and distributes these together in `yuos-framework`.
+authority launcher and distributes these together in `yuos-core`.
 External desktop Apps are excluded from Agent staging. `panel-calendar` and
 `panel-clipboard` have App-owned native payloads. The desktop dependency
 selection no longer includes Widget Rail.

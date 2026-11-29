@@ -55,7 +55,7 @@ dispatched and reusable test/publication pipelines.
 - Exercise the independent nearby transport's actual TLS loopback, private
   D-Bus lease/failed-retirement cases and Root-only temporary-file/sandbox
   boundaries without acquiring wireless hardware; see `scripts/ci/test-boundaries.sh nearby`.
-- Build and verify Agent, Base and Desktop packages for one signed APT release.
+- Build and verify Core, Base and Desktop packages for one signed APT release.
 - Publish marketing website changes independently while preserving the signed
   OS APT files on the shared Pages site.
 
@@ -64,7 +64,7 @@ dispatched and reusable test/publication pipelines.
 | Path | Role |
 | --- | --- |
 | `test.yml` | Pull-request, manual, and reusable test/clippy workflow |
-| `release.yml` | Manual OS release on `main`; publishes the signed Agent, Base and Desktop updates together |
+| `release.yml` | Manual OS release on `main`; publishes the signed Core, Base and Desktop updates together |
 | `publish-website.yml` | Manual static website publication on `main`, independent of App and OS builds |
 | `publish-sdk-release.yml` | GitHub SDK artifacts and synchronized language tags |
 | `../actionlint.yaml` | Compatibility with GitHub's queued concurrency |

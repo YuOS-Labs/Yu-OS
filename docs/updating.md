@@ -176,18 +176,15 @@ release schedules:
 
 | Package | Contents |
 | --- | --- |
-| `yuos-framework` | Platform: `yu`, `yuosd`, `yuos-extension-host`, browser/semantic runtimes, SDKs, approval, audit, App host and platform services |
-| `yuos-agent` | Optional official Yu Agent: headless `yuos-agentd`, skills and the graphical Agent UI, bridge and Ask launcher; owns its GUI runtime dependencies |
+| `yuos-core` | Unified Yu OS core and official Yu Agent: `yu`, `yuosd`, `yuos-agentd`, `yuos-extension-host`, semantic and nearby runtimes, SDKs, skills, approval, audit, App host, platform services and the graphical Agent UI, bridge and Ask launcher |
 | `yuos-base` | Yu OS recovery, managed agent home, distribution boot/service policy, and device-specific udev/libinput rules |
-| `yuos-desktop` | Desktop shell, Hyprland, Root PAM/display activation and lockscreen, when installed |
+| `yuos-desktop` | Desktop shell, Hyprland, Root PAM/display activation, `yuos-file-manager` and lockscreen, when installed |
 
-Framework, Base and Desktop are independent of `yuos-agent`; images install
-it by default and it can be removed without removing Desktop. System Updates
-adds `yuos-framework` when upgrading a pre-split installation. The former
-`yuos-agent-desktop`
-package is retired: `yuos-agent` now carries its files and `Breaks`/`Replaces`
-it, so `full-upgrade` and System Updates remove it (plain `upgrade` holds the
-Agent back).
+Base and Desktop build on `yuos-core`; the graphical Agent is decoupled from
+`yuos-desktop` via standard XDG autostart and stays inert without a display.
+System Updates installs `yuos-core` and removes the retired `yuos-framework`,
+`yuos-agent` and `yuos-agent-desktop` packages (`yuos-core` `Breaks`/`Replaces`
+them and provides `yuos-agent (= <version>)`).
 
 The Agent's XDG application entry is independent of `yuos-desktop`. Graphical
 login autostarts only its local bridge; launching the ordinary window also
@@ -589,8 +586,7 @@ read by the Yu OS-owned renderer and may be removed manually after inspection.
 Confirm both binaries and the running daemon after an upgrade:
 
 ```bash
-dpkg-query -L yuos-framework | grep -E '/(yu|yuosd|yuos-extension-host)$'
-dpkg-query -L yuos-agent | grep -E '/yuos-agentd$'
+dpkg-query -L yuos-core | grep -E '/(yu|yuosd|yuos-agentd|yuos-extension-host)$'
 getent group yuos-extension
 sudo systemctl status yuosd
 yu agent service list --status pending
@@ -600,7 +596,7 @@ Check the installed and available versions with:
 
 ```bash
 dpkg-query -W 'yuos-*'
-apt-cache policy yuos-framework yuos-agent yuos-base yuos-desktop
+apt-cache policy yuos-core yuos-base yuos-desktop
 sudo systemctl status yuosd
 ```
 
@@ -1137,9 +1133,9 @@ it. A console, SSH or locked desktop session can defer that restart. Turning
 off automatic updates also turns off automatic restart; cancel separately
 if an install is already scheduled.
 
-This installs newer `yuos-framework`, `yuos-agent`, `yuos-base` and `yuos-desktop`
+This installs newer `yuos-core`, `yuos-base` and `yuos-desktop`
 packages only. Desktop includes its selected Desktop Shell. The controller
-refuses removals other than the retired `yuos-agent-desktop`, held packages
+refuses removals other than the retired `yuos-framework`, `yuos-agent` and `yuos-agent-desktop`, held packages
 and plans that require installing or changing other packages. Coordinated App dependency changes may require an
 administrator APT transaction and logout; independently published Apps still
 use their existing App update path. Debian security updates are unchanged.
@@ -1366,30 +1362,19 @@ unprivileged Yu OS binary.
 The daemon measures the `yuos-agentd` binary before spawning it, so a replaced
 worker is refused before it becomes a process rather than being asked to vouch
 for itself. Package dependencies additionally pin an ABI generation
-(`yuos-framework` provides `yuos-abi-<N>`, Base and Desktop depend on it), so
+(`yuos-core` provides `yuos-abi-<N>`, Base and Desktop depend on it), so
 APT's own solver will not schedule an incompatible combination, and a broker
 restart is deferred until the whole transaction has been configured.
 
 Removing or purging a Yu OS package deliberately **does not** delete
 `/var/lib/yuos/security` or `/var/lib/yuos-security`. That is what makes
-`apt remove yuos-agent` followed by an install of an old version still fail.
+`apt remove yuos-core` followed by an install of an old version still fail.
 
-The upgrade that splits a pre-split `yuos-agent` runs the APT hook and
-verifier that the installed `yuos-agent` shipped. That verifier still checks
-`yuos-agent`, `yuos-base` and `yuos-desktop` in the candidate set; it does
-not list `yuos-framework`. That package is then refused or admitted by its
-own `preinst`, which runs the installed verifier against its embedded signed
-manifest (signature, epoch, version, ABI and minimum compatible siblings)
-before dpkg unpacks it. Every published Framework version carries that
-`preinst`, so no older artifact exists that only the hook could stop. From
-the next transaction on, the Framework's hook checks all four packages.
-
-That pre-split `yuos-agent` also owns the verifier, the hook and `yuosd`.
-`yuos-agent` therefore `Pre-Depends` on the exact `yuos-framework`, so dpkg
-unpacks and configures the Framework, which takes those files over through
-`Replaces`, before the slimmer Agent is unpacked. Otherwise dpkg could
-unpack the new Agent first and delete the verifier, and every later
-`preinst` in the transaction would then refuse.
+The upgrade from `yuos-framework`/`yuos-agent` to `yuos-core` runs the APT hook
+and verifier already on disk, while `yuos-core`'s `preinst` checks its embedded
+signed manifest before unpack and stops `yuosd.service` before taking over the
+platform files through `Breaks`/`Replaces`. From the next transaction on,
+`yuos-core`'s hook checks `yuos-core`, `yuos-base` and `yuos-desktop`.
 
 ### What it does not protect against
 
@@ -1593,8 +1578,7 @@ index cannot be downloaded or verified, stop and fix the repository
 configuration instead of installing unsigned or stale packages.
 
 Yu OS image composition installs `yuos-base` instead. Its runtime
-dependency pulls in the same `yuos-framework` package used by Ubuntu;
-the image also selects the optional `yuos-agent`:
+dependency pulls in the same `yuos-core` package used by Ubuntu:
 
 ```bash
 sudo apt install yuos-base

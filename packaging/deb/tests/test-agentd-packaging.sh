@@ -20,11 +20,12 @@ TEST_BOUNDARIES="$PROJECT_DIR/scripts/ci/test-boundaries.sh"
 RELEASE_WORKFLOW="$PROJECT_DIR/.github/workflows/release.yml"
 AGENT_PACKAGE_TESTS="$PROJECT_DIR/scripts/ci/test-agent-package.sh"
 CARGO_TOML="$PROJECT_DIR/core/Cargo.toml"
-SYSUSERS="$PROJECT_DIR/packaging/deb/yuos-framework/yuos-agent.sysusers"
-PREINST="$PROJECT_DIR/packaging/deb/yuos-framework/preinst"
-POSTINST="$PROJECT_DIR/packaging/deb/yuos-framework/postinst"
-POSTRM="$PROJECT_DIR/packaging/deb/yuos-framework/postrm"
-IDENTITY_HELPER="$PROJECT_DIR/packaging/deb/yuos-framework/extension-identities.sh"
+DESKTOP_DISPLAY_TOML="$PROJECT_DIR/desktop/display-session/Cargo.toml"
+SYSUSERS="$PROJECT_DIR/packaging/deb/yuos-core/yuos-agent.sysusers"
+PREINST="$PROJECT_DIR/packaging/deb/yuos-core/preinst"
+POSTINST="$PROJECT_DIR/packaging/deb/yuos-core/postinst"
+POSTRM="$PROJECT_DIR/packaging/deb/yuos-core/postrm"
+IDENTITY_HELPER="$PROJECT_DIR/packaging/deb/yuos-core/extension-identities.sh"
 IDENTITY_RS="$PROJECT_DIR/core/src/extension_host/identity.rs"
 
 fail() {
@@ -66,39 +67,48 @@ assert_contains "$CARGO_TOML" 'path = "src/bin/yuos-extension-host.rs"' \
     "the extension host binary must have an entry point"
 [ -f "$PROJECT_DIR/core/src/bin/yuos-extension-host.rs" ] ||
     fail "core/src/bin/yuos-extension-host.rs is missing"
-for helper in yuos-gui-runner yuos-display-host yuos-display-session yuos-file-manager yuos-notification-panel; do
+for helper in yuos-gui-runner yuos-notification-panel; do
     assert_contains "$CARGO_TOML" "name = \"$helper\"" \
-        "the GUI helper must be a first-class cargo binary"
-done
-for helper in yuos-gui-runner yuos-file-manager yuos-notification-panel; do
+        "the Core GUI helper must be a first-class cargo binary"
     assert_contains "$BUILD_DEBS" "ensure_bin $helper yu" \
-        "Framework packaging must build its common GUI helpers"
+        "Core packaging must build its common GUI helpers"
 done
-assert_contains "$DESKTOP_STAGE" '-p yu --bin yuos-display-host --bin yuos-display-session' \
-    "Desktop must build the Root display activation helpers"
+for helper in yuos-display-host yuos-display-session yuos-file-manager; do
+    assert_contains "$DESKTOP_DISPLAY_TOML" "name = \"$helper\"" \
+        "the Desktop display/session helper must live in desktop/display-session"
+    if grep -Fq "name = \"$helper\"" "$CARGO_TOML"; then
+        fail "core/Cargo.toml must not own desktop-only binary $helper"
+    fi
+done
+assert_contains "$DESKTOP_STAGE" '-p yuos-display-session --bins' \
+    "Desktop must build the Root display activation and FileManager1 helpers"
+assert_contains "$DESKTOP_STAGE" 'install -Dm0755 "$CARGO_TARGET_DIR/release/yuos-file-manager"' \
+    "Desktop must stage the FileManager1 transport binary"
 assert_contains "$DESKTOP_STAGE" 'install -Dm0644 "$CARGO_TARGET_DIR/release/libpam_yuos_display.so"' \
     "the PAM module must retain its non-executable installation mode"
 assert_contains "$DESKTOP_STAGE" '/usr/lib/$pam_multiarch/security/pam_yuos_display.so' \
     "the PAM module must use the target multiarch installation directory"
 assert_contains "$PROJECT_DIR/packaging/deb/yuos-desktop/control" 'libpam0g' \
     "Desktop must declare its PAM runtime dependency"
-assert_contains "$PROJECT_DIR/packaging/deb/yuos-framework/control" 'pkexec' \
-    "Agent must install the protected terminal approval launcher"
-assert_contains "$PROJECT_DIR/packaging/deb/yuos-framework/control" 'polkitd' \
-    "Agent must install the unprivileged pkttyagent authentication presenter"
+assert_contains "$PROJECT_DIR/packaging/deb/yuos-core/control" 'pkexec' \
+    "Core must install the protected terminal approval launcher"
+assert_contains "$PROJECT_DIR/packaging/deb/yuos-core/control" 'polkitd' \
+    "Core must install the unprivileged pkttyagent authentication presenter"
 assert_contains "$PROJECT_DIR/packaging/deb/yuos-desktop/control" 'yuos-display-session-v3' \
     "Desktop must provide its internal display runtime"
 if grep -Fq 'yuos-display-session-v2' \
-    "$PROJECT_DIR/packaging/deb/yuos-framework/control" \
+    "$PROJECT_DIR/packaging/deb/yuos-core/control" \
     "$PROJECT_DIR/packaging/deb/yuos-desktop/control"; then
     fail "the OS Shell requires the new display runtime without a v2 fallback"
 fi
-assert_contains "$PROJECT_DIR/packaging/deb/yuos-framework/control" 'yuos-file-manager-v1 (= 1)' \
-    "Agent must provide the unprivileged file-manager transport interface"
-assert_contains "$PROJECT_DIR/packaging/deb/yuos-desktop/control" 'yuos-file-manager-v1 (= 1)' \
-    "Desktop must require the file-manager interface without an App entitlement"
-assert_contains "$BUILD_DEBS" 'install -m 755 "$FILE_MANAGER_BIN" "$FRAMEWORK_STAGE/usr/lib/yuos/bin/yuos-file-manager"' \
-    "Agent must own the actual file-manager transport binary"
+assert_contains "$PROJECT_DIR/packaging/deb/yuos-desktop/control" 'Provides: yuos-applet-services-v1 (= 1), yuos-display-session-v3, yuos-file-manager-v1 (= 1)' \
+    "Desktop must provide the unprivileged file-manager transport interface"
+if grep -Fq 'yuos-file-manager-v1' "$PROJECT_DIR/packaging/deb/yuos-core/control"; then
+    fail "Core must not advertise or depend on the Desktop-owned file-manager interface"
+fi
+if grep -Fq 'yuos-file-manager' "$BUILD_DEBS"; then
+    fail "Core packaging must not build or install yuos-file-manager"
+fi
 assert_contains "$PROJECT_DIR/core/src/display_session/client.rs" 'command("/usr/lib/yuos/bin/yuos-file-manager").spawn()' \
     "the authenticated session must start and retain the OS intent transport itself"
 assert_contains "$PROJECT_DIR/rootfs/features/desktop/packages.txt" 'libpam0g-dev' \
@@ -156,8 +166,8 @@ assert_contains "$SYSUSERS" 'g yuos-extension - -' \
     "sysusers must preserve a safely retained legacy extension gid"
 assert_contains "$POSTINST" 'systemd-sysusers /usr/lib/sysusers.d/yuos-agent.conf' \
     "postinst must create the extension execution group before starting yuosd"
-assert_contains "$BUILD_DEBS" 'yuos-framework/preinst' \
-    "yuos-framework must ship an identity-provisioning preinst"
+assert_contains "$BUILD_DEBS" 'yuos-core/preinst' \
+    "yuos-core must ship an identity-provisioning preinst"
 assert_contains "$BUILD_DEBS" 'ensure_calendar_reader' \
     "Agent must build the independent Calendar reader"
 assert_contains "$BUILD_DEBS" '--manifest-path desktop/services/yuos-applet-services/Cargo.toml' \
@@ -166,8 +176,8 @@ assert_contains "$BUILD_DEBS" 'usr/lib/yuos/bin/yuos-calendar-reader' \
     "Agent must own the Calendar reader executable"
 assert_contains "$BUILD_DEBS" 'calendar-reader.LICENSE' \
     "Agent must carry the Calendar reader GPL license"
-assert_contains "$PROJECT_DIR/packaging/deb/yuos-framework/control" 'yuos-calendar-read-v1' \
-    "Agent must provide the Calendar read service"
+assert_contains "$PROJECT_DIR/packaging/deb/yuos-core/control" 'yuos-calendar-read-v1' \
+    "Core must provide the Calendar read service"
 assert_contains "$PROJECT_DIR/packaging/deb/yuos-desktop/control" 'yuos-calendar-read-v1' \
     "Desktop must depend on the Calendar read service"
 assert_contains "$TEST_WORKFLOW" 'bash scripts/ci/test-boundaries.sh calendar' \

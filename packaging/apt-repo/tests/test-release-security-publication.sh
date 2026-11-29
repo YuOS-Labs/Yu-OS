@@ -202,15 +202,15 @@ V2="1:0.2.1+git200.gbbbbbbbbbbbb"
 # 1. A coherent signed set verifies and publishes its metadata.
 # ---------------------------------------------------------------------------
 REPO="$(fresh_repo repo-good)"
-make_deb "$REPO" yuos-agent "$V2" amd64 alpha
+make_deb "$REPO" yuos-core "$V2" amd64 alpha
 make_deb "$REPO" yuos-base "$V2" all alpha
 BOOTSTRAP_PREVIOUS="$(previous_dir bootstrap pre-protection)"
 YUOS_RELEASE_SECURITY_BOOTSTRAP=1 \
     "$VERIFY" "$REPO" "$SUITE" "$COMPONENT" "$KEYRING" "$BOOTSTRAP_PREVIOUS" >/dev/null \
     || fail "the one-time migration must publish a coherent signed set"
-[ -s "$REPO/dists/$SUITE/release-security/yuos-agent_amd64.json" ] \
+[ -s "$REPO/dists/$SUITE/release-security/yuos-core_amd64.json" ] \
     || fail "the agent manifest was not published"
-[ -s "$REPO/dists/$SUITE/release-security/yuos-agent_amd64.json.asc" ] \
+[ -s "$REPO/dists/$SUITE/release-security/yuos-core_amd64.json.asc" ] \
     || fail "the agent manifest signature was not published"
 [ -s "$REPO/dists/$SUITE/release-security/yuos-base_all.json" ] \
     || fail "the base manifest was not published"
@@ -230,7 +230,7 @@ cp -a "$REPO/dists/$SUITE/release-security" "$PREVIOUS"
 # 1b. The baseline is a ratchet.
 # ---------------------------------------------------------------------------
 REPO="$(fresh_repo repo-rebootstrap)"
-make_deb "$REPO" yuos-agent "$V2" amd64 alpha
+make_deb "$REPO" yuos-core "$V2" amd64 alpha
 if YUOS_RELEASE_SECURITY_BOOTSTRAP=1 \
     "$VERIFY" "$REPO" "$SUITE" "$COMPONENT" "$KEYRING" "$PREVIOUS" \
     >/dev/null 2>"$WORK/rebootstrap.err"; then
@@ -241,7 +241,7 @@ grep -q "cannot be run again" "$WORK/rebootstrap.err" \
 ok "the release-security migration cannot be run twice"
 
 REPO="$(fresh_repo repo-nobaseline)"
-make_deb "$REPO" yuos-agent "$V2" amd64 alpha
+make_deb "$REPO" yuos-core "$V2" amd64 alpha
 NO_MARKER="$(previous_dir nomarker pre-protection)"
 if "$VERIFY" "$REPO" "$SUITE" "$COMPONENT" "$KEYRING" "$NO_MARKER" \
     >/dev/null 2>"$WORK/nobaseline.err"; then
@@ -261,7 +261,7 @@ grep -q "never established" "$WORK/unknown.err" \
 ok "publication refuses when the published repository state is unknown"
 
 REPO="$(fresh_repo repo-lostmarker)"
-make_deb "$REPO" yuos-agent "$V2" amd64 alpha
+make_deb "$REPO" yuos-core "$V2" amd64 alpha
 LOST="$(previous_dir lost baseline)"
 if "$VERIFY" "$REPO" "$SUITE" "$COMPONENT" "$KEYRING" "$LOST" \
     >/dev/null 2>"$WORK/lost.err"; then
@@ -275,7 +275,7 @@ ok "publication refuses when the published baseline marker was not retrieved"
 # 2. Unsigned and tampered metadata are refused.
 # ---------------------------------------------------------------------------
 REPO="$(fresh_repo repo-unsigned)"
-make_deb "$REPO" yuos-agent "$V2" amd64 alpha --unsigned
+make_deb "$REPO" yuos-core "$V2" amd64 alpha --unsigned
 if "$VERIFY" "$REPO" "$SUITE" "$COMPONENT" "$KEYRING" "$PREVIOUS" >/dev/null 2>"$WORK/unsigned.err"; then
     fail "an unsigned release manifest was published"
 fi
@@ -284,7 +284,7 @@ grep -q "unsigned release manifest" "$WORK/unsigned.err" \
 ok "publication refuses a package with an unsigned release manifest"
 
 REPO="$(fresh_repo repo-tampered)"
-make_deb "$REPO" yuos-agent "$V2" amd64 alpha --tamper
+make_deb "$REPO" yuos-core "$V2" amd64 alpha --tamper
 if "$VERIFY" "$REPO" "$SUITE" "$COMPONENT" "$KEYRING" "$PREVIOUS" >/dev/null 2>"$WORK/tampered.err"; then
     fail "a tampered release manifest was published"
 fi
@@ -296,8 +296,8 @@ ok "publication refuses a manifest edited after signing"
 # 3. A manifest that does not describe its package is refused.
 # ---------------------------------------------------------------------------
 REPO="$(fresh_repo repo-mismatch)"
-make_deb "$REPO" yuos-agent "$V2" amd64 alpha
-mv "$REPO/pool/$COMPONENT/c/yuos-agent/yuos-agent_${V2}_amd64.deb" \
+make_deb "$REPO" yuos-core "$V2" amd64 alpha
+mv "$REPO/pool/$COMPONENT/c/yuos-core/yuos-core_${V2}_amd64.deb" \
    "$WORK/relabel.deb"
 RELABEL="$WORK/relabel"
 rm -rf "$RELABEL"
@@ -305,7 +305,7 @@ mkdir -p "$RELABEL"
 dpkg-deb -R "$WORK/relabel.deb" "$RELABEL"
 sed -i "s/^Version: .*/Version: $V1/" "$RELABEL/DEBIAN/control"
 dpkg-deb -Znone --root-owner-group --build "$RELABEL" \
-    "$REPO/pool/$COMPONENT/c/yuos-agent/yuos-agent_${V1}_amd64.deb" >/dev/null
+    "$REPO/pool/$COMPONENT/c/yuos-core/yuos-core_${V1}_amd64.deb" >/dev/null
 if "$VERIFY" "$REPO" "$SUITE" "$COMPONENT" "$KEYRING" "$PREVIOUS" >/dev/null 2>"$WORK/relabel.err"; then
     fail "a package relabelled to another version was published"
 fi
@@ -317,7 +317,7 @@ ok "publication refuses a package whose manifest names another version"
 # 4. Regressions against what is already published.
 # ---------------------------------------------------------------------------
 REPO="$(fresh_repo repo-older)"
-make_deb "$REPO" yuos-agent "$V1" amd64 alpha
+make_deb "$REPO" yuos-core "$V1" amd64 alpha
 make_deb "$REPO" yuos-base "$V2" all alpha
 if "$VERIFY" "$REPO" "$SUITE" "$COMPONENT" "$KEYRING" "$PREVIOUS" \
     >/dev/null 2>"$WORK/older.err"; then
@@ -328,7 +328,7 @@ grep -q "below the published" "$WORK/older.err" \
 ok "publication refuses to republish an older version"
 
 REPO="$(fresh_repo repo-epoch)"
-make_deb "$REPO" yuos-agent "0.2.0+git900.gzzzzzzzzzzzz" amd64 alpha --epoch 0
+make_deb "$REPO" yuos-core "0.2.0+git900.gzzzzzzzzzzzz" amd64 alpha --epoch 0
 make_deb "$REPO" yuos-base "$V2" all alpha
 if "$VERIFY" "$REPO" "$SUITE" "$COMPONENT" "$KEYRING" "$PREVIOUS" \
     >/dev/null 2>"$WORK/epoch.err"; then
@@ -339,7 +339,7 @@ grep -q "security epoch" "$WORK/epoch.err" \
 ok "publication refuses a lower security epoch even at a higher version"
 
 REPO="$(fresh_repo repo-substitute)"
-make_deb "$REPO" yuos-agent "$V2" amd64 "different-bytes"
+make_deb "$REPO" yuos-core "$V2" amd64 "different-bytes"
 make_deb "$REPO" yuos-base "$V2" all alpha
 if "$VERIFY" "$REPO" "$SUITE" "$COMPONENT" "$KEYRING" "$PREVIOUS" \
     >/dev/null 2>"$WORK/substitute.err"; then
@@ -353,7 +353,7 @@ ok "publication refuses to replace a published version with different bytes"
 # 5. Expired metadata and incompatible sets.
 # ---------------------------------------------------------------------------
 REPO="$(fresh_repo repo-expired)"
-make_deb "$REPO" yuos-agent "$V2" amd64 alpha --issued-at "2000-01-01T00:00:00Z"
+make_deb "$REPO" yuos-core "$V2" amd64 alpha --issued-at "2000-01-01T00:00:00Z"
 if "$VERIFY" "$REPO" "$SUITE" "$COMPONENT" "$KEYRING" "$PREVIOUS" >/dev/null 2>"$WORK/expired.err"; then
     fail "an already expired manifest was published"
 fi
@@ -362,7 +362,7 @@ grep -q "already expired" "$WORK/expired.err" \
 ok "publication refuses metadata that is already expired"
 
 REPO="$(fresh_repo repo-incompatible)"
-make_deb "$REPO" yuos-agent "$V2" amd64 alpha
+make_deb "$REPO" yuos-core "$V2" amd64 alpha
 make_deb "$REPO" yuos-base "1:0.0.9" all alpha
 INCOMPATIBLE_PREVIOUS="$(previous_dir incompatible pre-protection)"
 if YUOS_RELEASE_SECURITY_BOOTSTRAP=1 \
@@ -386,7 +386,7 @@ for epoch in (14, 16):
     (pathlib.Path(sys.argv[2]) / f"protocol-{epoch}.json").write_text(json.dumps(document))
 PY
 PROTOCOL_PREVIOUS="$(previous_dir protocols pre-protection)"
-for older in yuos-base yuos-agent; do
+for older in yuos-base yuos-core; do
     REPO="$(fresh_repo "repo-protocol-$older")"
     agent_policy="$WORK/protocol-16.json"
     base_policy="$WORK/protocol-16.json"
@@ -395,7 +395,7 @@ for older in yuos-base yuos-agent; do
     else
         agent_policy="$WORK/protocol-14.json"
     fi
-    POLICY="$agent_policy" make_deb "$REPO" yuos-agent "$V2" amd64 alpha
+    POLICY="$agent_policy" make_deb "$REPO" yuos-core "$V2" amd64 alpha
     POLICY="$base_policy" make_deb "$REPO" yuos-base "$V1" all alpha
     if YUOS_RELEASE_SECURITY_BOOTSTRAP=1 \
         "$VERIFY" "$REPO" "$SUITE" "$COMPONENT" "$KEYRING" "$PROTOCOL_PREVIOUS" \
@@ -408,7 +408,7 @@ for older in yuos-base yuos-agent; do
 done
 
 REPO="$(fresh_repo repo-protocol-compatible)"
-POLICY="$WORK/protocol-16.json" make_deb "$REPO" yuos-agent "$V2" amd64 alpha
+POLICY="$WORK/protocol-16.json" make_deb "$REPO" yuos-core "$V2" amd64 alpha
 POLICY="$WORK/protocol-16.json" make_deb "$REPO" yuos-base "$V1" all alpha
 YUOS_RELEASE_SECURITY_BOOTSTRAP=1 \
     "$VERIFY" "$REPO" "$SUITE" "$COMPONENT" "$KEYRING" "$PROTOCOL_PREVIOUS" >/dev/null \
@@ -417,7 +417,7 @@ ok "compatible Agent and Base versions remain independently publishable"
 
 REPO="$(fresh_repo repo-protocol-regression)"
 V3="1:0.2.1+git300.gcccccccccccc"
-POLICY="$WORK/protocol-14.json" make_deb "$REPO" yuos-agent "$V3" amd64 alpha
+POLICY="$WORK/protocol-14.json" make_deb "$REPO" yuos-core "$V3" amd64 alpha
 POLICY="$WORK/protocol-14.json" make_deb "$REPO" yuos-base "$V3" all alpha
 if "$VERIFY" "$REPO" "$SUITE" "$COMPONENT" "$KEYRING" "$PREVIOUS" \
     >/dev/null 2>"$WORK/protocol-regression.err"; then
@@ -434,10 +434,10 @@ ok "publication preserves protocol floors across newer package versions"
 REPO="$(fresh_repo repo-legacy)"
 LEGACY="$WORK/legacy-stage"
 rm -rf "$LEGACY"
-mkdir -p "$LEGACY/DEBIAN" "$LEGACY/usr/share/doc/yuos-agent"
-echo legacy > "$LEGACY/usr/share/doc/yuos-agent/README"
+mkdir -p "$LEGACY/DEBIAN" "$LEGACY/usr/share/doc/yuos-core"
+echo legacy > "$LEGACY/usr/share/doc/yuos-core/README"
 cat > "$LEGACY/DEBIAN/control" <<EOF
-Package: yuos-agent
+Package: yuos-core
 Version: $V1
 Section: admin
 Priority: optional
@@ -445,9 +445,9 @@ Architecture: amd64
 Maintainer: Yu OS <noreply@github.com>
 Description: artifact published before downgrade protection existed
 EOF
-mkdir -p "$REPO/pool/$COMPONENT/c/yuos-agent"
+mkdir -p "$REPO/pool/$COMPONENT/c/yuos-core"
 dpkg-deb -Znone --root-owner-group --build "$LEGACY" \
-    "$REPO/pool/$COMPONENT/c/yuos-agent/yuos-agent_${V1}_amd64.deb" >/dev/null
+    "$REPO/pool/$COMPONENT/c/yuos-core/yuos-core_${V1}_amd64.deb" >/dev/null
 # A pool with nothing but pre-protection artifacts cannot establish a
 # baseline: there is no metadata to anchor.
 LEGACY_PREVIOUS="$(previous_dir legacy pre-protection)"
@@ -744,13 +744,13 @@ cycle_sync() {
 
 # --- stage 1: a pool that predates downgrade protection --------------------
 PRE_POOL="$(fresh_repo cycle-pre-pool)"
-mkdir -p "$PRE_POOL/pool/$COMPONENT/c/yuos-agent"
+mkdir -p "$PRE_POOL/pool/$COMPONENT/c/yuos-core"
 LEGACY="$WORK/stage-legacy"
 rm -rf "$LEGACY"
-mkdir -p "$LEGACY/DEBIAN" "$LEGACY/usr/share/doc/yuos-agent"
-echo legacy > "$LEGACY/usr/share/doc/yuos-agent/README"
+mkdir -p "$LEGACY/DEBIAN" "$LEGACY/usr/share/doc/yuos-core"
+echo legacy > "$LEGACY/usr/share/doc/yuos-core/README"
 cat > "$LEGACY/DEBIAN/control" <<EOF
-Package: yuos-agent
+Package: yuos-core
 Version: 0.1.0
 Section: admin
 Priority: optional
@@ -759,7 +759,7 @@ Maintainer: Yu OS <noreply@github.com>
 Description: pre-protection fixture
 EOF
 dpkg-deb -Znone --root-owner-group --build "$LEGACY" \
-    "$PRE_POOL/pool/$COMPONENT/c/yuos-agent/yuos-agent_0.1.0_amd64.deb" >/dev/null
+    "$PRE_POOL/pool/$COMPONENT/c/yuos-core/yuos-core_0.1.0_amd64.deb" >/dev/null
 
 PRE_PREVIOUS="$(previous_dir cycle-pre empty-repo)"
 # Publishing a pool that carries no release-security metadata is only
@@ -799,7 +799,7 @@ ok "the next publication reads the signed index and sees no baseline"
 
 # --- stage 2: the one-time migration to a protected repository -------------
 PROT_POOL="$(fresh_repo cycle-protected-pool)"
-make_deb "$PROT_POOL" yuos-agent "$V1" amd64 alpha
+make_deb "$PROT_POOL" yuos-core "$V1" amd64 alpha
 make_deb "$PROT_POOL" yuos-base "$V1" all alpha
 build_repo_at "$PROT_POOL" "$CYCLE/repo-first" "$SYNC_PREVIOUS" 1 \
     || { cat "$WORK/build-repo.log" >&2; fail "the one-time migration must publish"; }
@@ -822,13 +822,13 @@ cycle_sync "$SECOND_PREVIOUS" "$CYCLE/sync-debs2" "$WORK/sync-first.log" \
     || fail "the established baseline was not carried forward"
 test -s "$SECOND_PREVIOUS/baseline.json" \
     || fail "the signed baseline artifact was not preserved"
-test -s "$SECOND_PREVIOUS/yuos-agent_amd64.json" \
+test -s "$SECOND_PREVIOUS/yuos-core_amd64.json" \
     || fail "the published agent manifest was not preserved"
 stop_server
 ok "a protected repository hands its baseline and manifests to the next publication"
 
 NEXT_POOL="$(fresh_repo cycle-next-pool)"
-make_deb "$NEXT_POOL" yuos-agent "$V2" amd64 beta
+make_deb "$NEXT_POOL" yuos-core "$V2" amd64 beta
 make_deb "$NEXT_POOL" yuos-base "$V2" all beta
 build_repo_at "$NEXT_POOL" "$CYCLE/repo-second" "$SECOND_PREVIOUS" 0 \
     || { cat "$WORK/build-repo.log" >&2; fail "an ordinary protected publication must succeed"; }
@@ -929,7 +929,7 @@ export REAL_GPG="$(command -v gpg)"
 ARGV_POOL="$(fresh_repo argv-pool)"
 GPG_PASSPHRASE="correct horse battery staple" \
     PATH="$ARGV_DIR/bin:$PATH" \
-    make_deb "$ARGV_POOL" yuos-agent "$V1" amd64 alpha
+    make_deb "$ARGV_POOL" yuos-core "$V1" amd64 alpha
 
 ARGV_PREVIOUS="$(previous_dir argv pre-protection)"
 GPG_PASSPHRASE="correct horse battery staple" \

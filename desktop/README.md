@@ -11,10 +11,11 @@ and the native Agent interface. The Agent's terminal and Web use do not
 depend on the desktop. Existing Apps keep their identities and shared
 toolkit without requiring the previous shell.
 
-`yuos-agent` owns the graphical Agent and its runtime libraries. Its XDG
+`yuos-core` owns the graphical Agent and its runtime libraries. Its XDG
 window is independent of this desktop; cross-desktop runtime acceptance is
 not established. `yuos-desktop` owns the Hyprland supervisor/session client,
-native PAM module, greetd policy and lockscreen. Framework retains common
+`yuos-file-manager`, native PAM module, greetd policy and lockscreen.
+`yuos-core` retains common
 GUI authority and isolation; installing the Agent never adds a compositor
 lease or an alternative managed-App permission path.
 

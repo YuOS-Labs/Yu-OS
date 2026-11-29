@@ -7,9 +7,9 @@ cd "${GITHUB_WORKSPACE:?GITHUB_WORKSPACE is required}"
 : "${YUOS_RELEASE_SECURITY_KEYRING:?YUOS_RELEASE_SECURITY_KEYRING is required}"
 component="${1:-}"
 case "$component" in
-    framework|agent|desktop) arch="${ARCH:?ARCH is required}" ;;
+    core|desktop) arch="${ARCH:?ARCH is required}" ;;
     base) arch=all ;;
-    *) echo "usage: $0 {framework|agent|base|desktop}" >&2; exit 2 ;;
+    *) echo "usage: $0 {core|base|desktop}" >&2; exit 2 ;;
 esac
 file_version="${YUOS_PACKAGE_VERSION//:/%3a}"
 deb="build/debs/yuos-${component}_${file_version}_${arch}.deb"
@@ -24,10 +24,11 @@ files="$extract/files"
 dpkg-deb --fsys-tarfile "$deb" | tar -tf - > "$files"
 required=()
 case "$component" in
-    framework)
+    core)
         required=(
             usr/local/bin/yu
             usr/local/bin/yuosd
+            usr/local/bin/yuos-agentd
             usr/local/bin/yuos-extension-host
             usr/lib/yuos/bin/yuos-calendar-reader
             usr/share/doc/yuos-agent/calendar-reader.LICENSE
@@ -60,44 +61,6 @@ case "$component" in
             usr/lib/yuos/bin/yuos-security-floor
             usr/lib/yuos/apt/security-floor-hook
             etc/apt/apt.conf.d/50yuos-security-floor
-        )
-        dpkg-deb -f "$deb" Provides | grep -qw yuos-calendar-read-v1
-        dpkg-deb -f "$deb" Provides | grep -qw yuos-nearby-v1
-        dpkg-deb -f "$deb" Provides | grep -qw yuos-launcher-backend-v2
-        if dpkg-deb -f "$deb" Provides Conflicts | grep -Eq '(^|[ ,])pop-launcher([ ,(]|$)' \
-            || grep -Eq '^\./usr/(bin/pop-launcher|lib/pop-launcher/|local/bin/yuos-display-session|lib/yuos/bin/yuos-display-host)' "$files" \
-            || grep -q '/security/pam_yuos_display.so$' "$files"; then
-            echo "error: Framework replaces upstream Launcher or owns Desktop activation" >&2
-            exit 1
-        fi
-        if dpkg-deb -f "$deb" Provides | grep -qw yuos-display-session-v2; then
-            echo "error: Framework still advertises the incompatible display session v2" >&2
-            exit 1
-        fi
-        dpkg-deb -f "$deb" Provides | grep -qw yuos-browser-render-v1
-        if grep -Eq '/(yuos-browser(-worker)?|yuos-browser\.service)$' "$files"; then
-            echo "error: legacy raw browser service is still packaged" >&2
-            exit 1
-        fi
-        if grep -Fxq './etc/yuos/oauth.conf' "$files" \
-            || grep -q '/usr/lib/yuos/apps/' "$files"; then
-            echo "error: Framework contains excluded OAuth configuration or App payloads" >&2
-            exit 1
-        fi
-        if grep -Eq '^\./usr/(local/bin/yuos-agentd|lib/yuos/skills/)' "$files"; then
-            echo "error: Framework contains the optional Agent" >&2
-            exit 1
-        fi
-        if dpkg-deb -f "$deb" Depends Recommends Pre-Depends | grep -Eq '(^|[ ,])yuos-agent([ ,(]|$)'; then
-            echo "error: Framework pulls in the optional Agent" >&2
-            exit 1
-        fi
-        runtime_version="$(python3 scripts/app_packages.py runtime-version)"
-        dpkg-deb -f "$deb" Provides | grep -Fq "yuos-app-runtime-v1 (= $runtime_version)"
-        ;;
-    agent)
-        required=(
-            usr/local/bin/yuos-agentd
             usr/lib/yuos/skills/yuos/SKILL.md
             usr/lib/yuos/skills/yuos/diagnostics.md
             usr/local/bin/yuos-agent-ui
@@ -108,34 +71,67 @@ case "$component" in
             usr/share/applications/com.yuos.Agent.desktop
             etc/xdg/autostart/com.yuos.AgentBridge.desktop
         )
-        dpkg-deb -f "$deb" Pre-Depends | grep -Fq "yuos-framework (= $YUOS_PACKAGE_VERSION)"
-        dpkg-deb -x "$deb" "$extract/payload"
-        test "$(stat -c '%a' "$extract/payload/usr/lib/yuos/skills/yuos")" = "755"
-        test "$(stat -c '%a' "$extract/payload/usr/lib/yuos/skills/yuos/SKILL.md")" = "644"
+        dpkg-deb -f "$deb" Provides | grep -qw yuos-calendar-read-v1
+        dpkg-deb -f "$deb" Provides | grep -qw yuos-nearby-v1
+        dpkg-deb -f "$deb" Provides | grep -qw yuos-launcher-backend-v2
+        dpkg-deb -f "$deb" Provides | grep -Fq "yuos-agent (= $YUOS_PACKAGE_VERSION)"
+        if dpkg-deb -f "$deb" Provides Conflicts | grep -Eq '(^|[ ,])pop-launcher([ ,(]|$)' \
+            || grep -Eq '^\./usr/(bin/pop-launcher|lib/pop-launcher/|local/bin/yuos-display-session|lib/yuos/bin/yuos-display-host|lib/yuos/bin/yuos-file-manager)' "$files" \
+            || grep -q '/security/pam_yuos_display.so$' "$files"; then
+            echo "error: Core replaces upstream Launcher or owns Desktop-only binaries" >&2
+            exit 1
+        fi
+        if dpkg-deb -f "$deb" Provides Depends | grep -qw yuos-file-manager-v1; then
+            echo "error: Core still advertises or depends on Desktop-owned yuos-file-manager-v1" >&2
+            exit 1
+        fi
+        if dpkg-deb -f "$deb" Provides | grep -qw yuos-display-session-v2; then
+            echo "error: Core still advertises the incompatible display session v2" >&2
+            exit 1
+        fi
+        if dpkg-deb -f "$deb" Depends Recommends | grep -Eq '(^|[ ,])(helium-bin|libnss3|libcups2|libpango-1\.0-0|libcairo2|fonts-liberation)([ ,(]|$)'; then
+            echo "error: Core retains legacy browser/Chromium GUI dependencies" >&2
+            exit 1
+        fi
+        dpkg-deb -f "$deb" Provides | grep -qw yuos-browser-render-v1
+        if grep -Eq '/(yuos-browser(-worker)?|yuos-browser\.service)$' "$files"; then
+            echo "error: legacy raw browser service is still packaged" >&2
+            exit 1
+        fi
+        if grep -Fxq './etc/yuos/oauth.conf' "$files" \
+            || grep -q '/usr/lib/yuos/apps/' "$files"; then
+            echo "error: Core contains excluded OAuth configuration or App payloads" >&2
+            exit 1
+        fi
+        runtime_version="$(python3 scripts/app_packages.py runtime-version)"
+        dpkg-deb -f "$deb" Provides | grep -Fq "yuos-app-runtime-v1 (= $runtime_version)"
         ;;
     base)
         required=(usr/local/bin/yuos-init usr/lib/systemd/system/yuos-home-setup.service)
         if grep -Fxq './usr/local/bin/yu' "$files" \
             || grep -q '/usr/lib/yuos/apps/' "$files"; then
-            echo "error: Base contains Framework-owned binaries or Apps" >&2
+            echo "error: Base contains Core-owned binaries or Apps" >&2
             exit 1
         fi
-        if dpkg-deb -f "$deb" Pre-Depends Depends Recommends | grep -Eq '(^|[ ,:])yuos-agent([ (,]|$)'; then
-            echo "error: Base must not depend on the optional yuos-agent" >&2
+        dpkg-deb -f "$deb" Depends | grep -Eq '(^|[ ,])yuos-core([ (,]|$)'
+        if dpkg-deb -f "$deb" Pre-Depends Depends Recommends | grep -Eq '(^|[ ,:])yuos-(framework|agent)([ (,]|$)'; then
+            echo "error: Base must depend on yuos-core, not retired yuos-framework or yuos-agent" >&2
             exit 1
         fi
         ;;
     desktop)
         dpkg-deb -f "$deb" Provides \
             | grep -Eq '(^|,)[[:space:]]*yuos-display-session-v3([[:space:]]*,|[[:space:]]*$)'
-        if dpkg-deb -f "$deb" Depends | grep -qw yuos-display-session-v2; then
-            echo "error: Desktop still accepts the incompatible display session v2" >&2
+        dpkg-deb -f "$deb" Provides | grep -Fq 'yuos-file-manager-v1 (= 1)'
+        if dpkg-deb -f "$deb" Depends | grep -Eq '(^|[ ,])(yuos-display-session-v2|yuos-file-manager-v1)([ ,(]|$)'; then
+            echo "error: Desktop depends on an obsolete or self-owned display/file-manager interface" >&2
             exit 1
         fi
         required=(
             usr/libexec/yuos-hyprland/Hyprland
             usr/local/bin/yuos-display-session
             usr/lib/yuos/bin/yuos-display-host
+            usr/lib/yuos/bin/yuos-file-manager
             "usr/lib/$(dpkg-architecture -a"$ARCH" -qDEB_HOST_MULTIARCH)/security/pam_yuos_display.so"
             usr/lib/yuos/system-desktop/bin/yuos-desktop-shell
             usr/lib/yuos/system-desktop/app.json
@@ -172,11 +168,11 @@ case "$component" in
             etc/greetd/yuos-desktop.toml
         )
         if grep -Eq '^\./usr/(local/bin/yuos-(agent-ui|agent-bridge|ask-launcher)|share/applications/com\.yuos\.Agent\.desktop)$' "$files"; then
-            echo "error: Desktop contains payload owned by yuos-agent" >&2
+            echo "error: Desktop contains payload owned by yuos-core" >&2
             exit 1
         fi
-        if dpkg-deb -f "$deb" Pre-Depends Depends Recommends | grep -Eq '(^|[ ,:])yuos-agent([ (,]|$)'; then
-            echo "error: Desktop must not depend on the optional yuos-agent" >&2
+        if dpkg-deb -f "$deb" Pre-Depends Depends Recommends | grep -Eq '(^|[ ,:])yuos-(framework|agent)([ (,]|$)'; then
+            echo "error: Desktop must not depend on retired yuos-framework or yuos-agent" >&2
             exit 1
         fi
         ;;
@@ -188,8 +184,12 @@ for path in "${required[@]}"; do
     fi
 done
 
-if [ "$component" = framework ] || [ "$component" = desktop ]; then
+if [ "$component" = core ] || [ "$component" = desktop ]; then
     dpkg-deb -x "$deb" "$extract/payload"
+    if [ "$component" = core ]; then
+        test "$(stat -c '%a' "$extract/payload/usr/lib/yuos/skills/yuos")" = "755"
+        test "$(stat -c '%a' "$extract/payload/usr/lib/yuos/skills/yuos/SKILL.md")" = "644"
+    fi
     if [ "$component" = desktop ]; then
         python3 scripts/system_desktop_tree.py --stage "$extract/payload" --check
         if [ -e "$extract/payload/usr/lib/yuos/apps/desktop-shell" ]; then
@@ -198,7 +198,7 @@ if [ "$component" = framework ] || [ "$component" = desktop ]; then
         fi
     fi
     variant="$component"
-    [ "$component" = framework ] && variant=agent
+    [ "$component" = core ] && variant=agent
     python3 scripts/app_packages.py check --variant "$variant" \
         --architecture "$arch" --stage "$extract/payload" --preinstall-policy verify >/dev/null
 fi

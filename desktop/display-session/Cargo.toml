@@ -1,0 +1,34 @@
+[package]
+name = "yuos-display-session"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false
+description = "Yu OS desktop display supervisor, session subscriber, and FileManager1 intent facade"
+
+[[bin]]
+name = "yuos-display-host"
+path = "src/bin/yuos-display-host.rs"
+
+[[bin]]
+name = "yuos-display-session"
+path = "src/bin/yuos-display-session.rs"
+
+[[bin]]
+name = "yuos-file-manager"
+path = "src/bin/yuos-file-manager.rs"
+
+[dependencies]
+yu = { path = "../../core" }
+
+[target.'cfg(target_os = "linux")'.dependencies]
+futures-util = "0.3"
+libc = "0.2"
+serde_json = { workspace = true }
+tokio = { workspace = true }
+url = { workspace = true }
+zbus = { version = "=5.5.0", default-features = false, features = ["blocking-api", "tokio", "p2p"] }
+
+[dev-dependencies]
+tempfile = "3.27.0"

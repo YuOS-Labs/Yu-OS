@@ -45,18 +45,6 @@ name = "yuos-security-floor"
 path = "src/bin/yuos-security-floor.rs"
 
 [[bin]]
-name = "yuos-display-host"
-path = "src/bin/yuos-display-host.rs"
-
-[[bin]]
-name = "yuos-display-session"
-path = "src/bin/yuos-display-session.rs"
-
-[[bin]]
-name = "yuos-file-manager"
-path = "src/bin/yuos-file-manager.rs"
-
-[[bin]]
 name = "yuos-app-apt-hook"
 path = "src/bin/yuos-app-apt-hook.rs"
 

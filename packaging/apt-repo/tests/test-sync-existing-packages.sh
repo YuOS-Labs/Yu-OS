@@ -211,19 +211,19 @@ test_out_of_order_publication() {
     printf 'fixture keyring\n' > "$scenario/keyring.gpg"
     : > "$scenario/calls"
 
-    make_deb "$scenario" yuos-agent 2.0 amd64 remote "$remote"
-    make_deb "$scenario" yuos-agent 1.0+git9 arm64 remote "$remote"
+    make_deb "$scenario" yuos-core 2.0 amd64 remote "$remote"
+    make_deb "$scenario" yuos-core 1.0+git9 arm64 remote "$remote"
     make_deb "$scenario" yuos-base 2.0 all remote "$remote"
     make_deb "$scenario" yuos-desktop 2.0 amd64 remote "$remote"
     cat > "$candidates" <<EOF
-yuos-agent:amd64|2.0|$remote/yuos-agent_2.0_amd64.deb
-yuos-agent:arm64|1.0+git9|$remote/yuos-agent_1.0+git9_arm64.deb
+yuos-core:amd64|2.0|$remote/yuos-core_2.0_amd64.deb
+yuos-core:arm64|1.0+git9|$remote/yuos-core_1.0+git9_arm64.deb
 yuos-base|2.0|$remote/yuos-base_2.0_all.deb
 yuos-desktop:amd64|2.0|$remote/yuos-desktop_2.0_amd64.deb
 EOF
 
-    make_deb "$scenario" yuos-agent 2.0~rc1 amd64 older-build "$debs"
-    make_deb "$scenario" yuos-agent 1.0+git10 arm64 newer-build "$debs"
+    make_deb "$scenario" yuos-core 2.0~rc1 amd64 older-build "$debs"
+    make_deb "$scenario" yuos-core 1.0+git10 arm64 newer-build "$debs"
     make_deb "$scenario" yuos-base 2.0 all equal-build "$debs"
     make_deb "$scenario" yuos-desktop 1.0 arm64 first-build "$debs"
     cmp -s "$debs/yuos-base_2.0_all.deb" \
@@ -232,11 +232,11 @@ EOF
 
     run_sync "$scenario" 200
 
-    assert_absent "$debs/yuos-agent_2.0~rc1_amd64.deb"
-    assert_same "$remote/yuos-agent_2.0_amd64.deb" \
-        "$debs/yuos-agent_2.0_amd64.deb"
-    assert_file "$debs/yuos-agent_1.0+git10_arm64.deb"
-    assert_absent "$debs/yuos-agent_1.0+git9_arm64.deb"
+    assert_absent "$debs/yuos-core_2.0~rc1_amd64.deb"
+    assert_same "$remote/yuos-core_2.0_amd64.deb" \
+        "$debs/yuos-core_2.0_amd64.deb"
+    assert_file "$debs/yuos-core_1.0+git10_arm64.deb"
+    assert_absent "$debs/yuos-core_1.0+git9_arm64.deb"
     assert_same "$remote/yuos-base_2.0_all.deb" \
         "$debs/yuos-base_2.0_all.deb"
     assert_same "$remote/yuos-desktop_2.0_amd64.deb" \
@@ -257,12 +257,12 @@ test_first_publication() {
     : > "$scenario/candidates"
     : > "$scenario/calls"
 
-    make_deb "$scenario" yuos-agent 1.0 amd64 first-build "$debs"
-    cp "$debs/yuos-agent_1.0_amd64.deb" "$scenario/expected.deb"
+    make_deb "$scenario" yuos-core 1.0 amd64 first-build "$debs"
+    cp "$debs/yuos-core_1.0_amd64.deb" "$scenario/expected.deb"
 
     run_sync "$scenario" 404
 
-    assert_same "$scenario/expected.deb" "$debs/yuos-agent_1.0_amd64.deb"
+    assert_same "$scenario/expected.deb" "$debs/yuos-core_1.0_amd64.deb"
     [ ! -s "$scenario/calls" ] \
         || fail "first publication must not query a repository that does not exist"
 }

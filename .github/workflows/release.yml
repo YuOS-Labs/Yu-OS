@@ -54,7 +54,7 @@ jobs:
     with:
       app_source_artifact: yuos-release-inputs
 
-  build-agent:
+  build-core:
     needs: [prepare, build-base]
     strategy:
       fail-fast: false
@@ -108,7 +108,7 @@ jobs:
             ${{ runner.os }}-${{ runner.arch }}-agent-
             ${{ runner.os }}-${{ runner.arch }}-cargo-build-
 
-      - name: Build shared Agent binaries
+      - name: Build shared Core binaries
         run: |
           source scripts/lib/arch.sh
           cargo build --release --locked -p yu --target "$RUST_TARGET"
@@ -126,20 +126,16 @@ jobs:
             --bin yuos-ask-launcher --target "${RUST_TARGET/-musl/-gnu}" \
             --target-dir "$GITHUB_WORKSPACE/target"
 
-      - name: Build Framework and Agent packages
+      - name: Build Core package
         env:
           GPG_PASSPHRASE: ${{ secrets.YUOS_APT_SIGNING_PASSPHRASE }}
-        run: |
-          bash packaging/deb/build-debs.sh framework
-          bash packaging/deb/build-debs.sh agent
+        run: bash packaging/deb/build-debs.sh core
 
       - name: Exercise the Yu OS-owned Agent TUI
         run: bash scripts/ci/test-agent-package.sh tui
 
-      - name: Verify Framework and Agent ownership, App APT inputs and signed release manifests
-        run: |
-          bash scripts/ci/verify-package.sh framework
-          bash scripts/ci/verify-package.sh agent
+      - name: Verify Core ownership, App APT inputs and signed release manifest
+        run: bash scripts/ci/verify-package.sh core
 
       - name: Download compatible Base for the install transaction
         uses: actions/download-artifact@v4
@@ -147,7 +143,7 @@ jobs:
           name: yuos-base
           path: build/debs
 
-      - name: Install and reinstall Agent and Base together on Ubuntu
+      - name: Install and reinstall Core and Base together on Ubuntu
         run: bash scripts/ci/test-agent-package.sh installed-core
 
       - name: Verify official App Store installation and real product Web MCP
@@ -158,13 +154,11 @@ jobs:
           sudo --preserve-env=GITHUB_ACTIONS,RUNNER_ENVIRONMENT,YUOS_PACKAGE_VERSION \
             python3 -B scripts/ci/verify_official_app_store.py "$node"
 
-      - name: Upload Agent package
+      - name: Upload Core package
         uses: actions/upload-artifact@v4
         with:
-          name: yuos-agent-${{ matrix.arch }}
-          path: |
-            build/debs/yuos-framework_*_${{ matrix.arch }}.deb
-            build/debs/yuos-agent_*_${{ matrix.arch }}.deb
+          name: yuos-core-${{ matrix.arch }}
+          path: build/debs/yuos-core_*_${{ matrix.arch }}.deb
           if-no-files-found: error
           overwrite: true
 
@@ -270,7 +264,7 @@ jobs:
           overwrite: true
 
   publish-pages:
-    needs: [build-agent, build-base, build-desktop]
+    needs: [build-core, build-base, build-desktop]
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     concurrency:
@@ -288,10 +282,10 @@ jobs:
     steps:
       - uses: actions/checkout@v5
 
-      - name: Download new Agent packages
+      - name: Download new Core packages
         uses: actions/download-artifact@v4
         with:
-          pattern: yuos-agent-*
+          pattern: yuos-core-*
           path: build/debs
           merge-multiple: true
 

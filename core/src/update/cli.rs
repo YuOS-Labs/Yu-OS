@@ -531,7 +531,7 @@ fn service_gate_command(args: &[String]) -> Result<i32, String> {
 ///
 /// This is the one check that sees the *whole* candidate set, so it
 /// catches the case no maintainer script can: `apt install
-/// yuos-agent=<old>` where the old package's own scripts predate
+/// yuos-core=<old>` where the old package's own scripts predate
 /// this protection, and a reinstall after the package was removed.
 fn apt_hook_command(args: &[String]) -> Result<i32, String> {
     let options = parse_options(args)?;

@@ -1,14 +1,13 @@
 #!/usr/bin/env bash
-# rootfs/features/yuos-core/install.sh -- install the Yu OS Framework, the
-# distribution integration package and, unless YUOS_AGENT=0, the optional
-# official Yu Agent into ROOTFS.
+# rootfs/features/yuos-core/install.sh -- install the unified Yu OS core
+# and distribution integration packages into ROOTFS.
 #
 # The .deb is the canonical source of truth: this script just makes sure it
 # exists (building it on the fly if needed) and lets dpkg/apt put the files
 # in place. Use of `apt-get install /path/to/file.deb` lets required
 # dependencies resolve from the chroot's apt sources.
 #
-# Inherited from environment: ROOTFS, PROJECT_DIR, YUOS_VERSION, YUOS_AGENT.
+# Inherited from environment: ROOTFS, PROJECT_DIR, YUOS_VERSION.
 
 set -euo pipefail
 
@@ -25,21 +24,15 @@ if ! APP_PACKAGE_INPUTS="$(python3 "$PROJECT_DIR/scripts/app_packages.py" check 
 fi
 
 FILE_VERSION="${YUOS_VERSION//:/%3a}"
-FRAMEWORK_DEB="$DEBS_DIR/yuos-framework_${FILE_VERSION}_${DEB_ARCH:-amd64}.deb"
-AGENT_DEB="$DEBS_DIR/yuos-agent_${FILE_VERSION}_${DEB_ARCH:-amd64}.deb"
+CORE_DEB="$DEBS_DIR/yuos-core_${FILE_VERSION}_${DEB_ARCH:-amd64}.deb"
 BASE_DEB="$DEBS_DIR/yuos-base_${FILE_VERSION}_all.deb"
-# Yu OS images select the official Agent explicitly; YUOS_AGENT=0 builds a
-# Framework-only system.
-SYSTEM_DEBS=("$FRAMEWORK_DEB" "$BASE_DEB")
-if [ "${YUOS_AGENT:-1}" = 1 ]; then
-    SYSTEM_DEBS+=("$AGENT_DEB")
-fi
+SYSTEM_DEBS=("$CORE_DEB" "$BASE_DEB")
 # Build this exact version if missing — stale packages from an earlier local
 # build must never satisfy the check.
 for deb in "${SYSTEM_DEBS[@]}"; do
     if [ ! -f "$deb" ]; then
         if [ "${YUOS_PREBUILT_SYSTEM_PACKAGES:-0}" = 1 ]; then
-            echo "error: installer requires the prepared Framework, Agent and Base packages for $YUOS_VERSION" >&2
+            echo "error: installer requires the prepared Core and Base packages for $YUOS_VERSION" >&2
             exit 1
         fi
         echo "  :: Yu OS system packages not found -- building them"
@@ -76,13 +69,13 @@ for deb in "${SYSTEM_DEBS[@]}"; do
 done
 install -Dm0644 "$PROJECT_DIR/core/assets/app-store-archive-key.asc" \
     "$ROOTFS/usr/share/keyrings/yuos-apps-archive-key.asc"
-install -Dm0644 "$PROJECT_DIR/packaging/deb/yuos-framework/yuos-apps.sources" \
+install -Dm0644 "$PROJECT_DIR/packaging/deb/yuos-core/yuos-apps.sources" \
     "$ROOTFS/etc/apt/sources.list.d/yuos-apps.sources"
-install -Dm0644 "$PROJECT_DIR/packaging/deb/yuos-framework/helium-archive-key.asc" \
+install -Dm0644 "$PROJECT_DIR/packaging/deb/yuos-core/helium-archive-key.asc" \
     "$ROOTFS/usr/share/keyrings/yuos-helium-archive-key.asc"
-install -Dm0644 "$PROJECT_DIR/packaging/deb/yuos-framework/yuos-helium.sources" \
+install -Dm0644 "$PROJECT_DIR/packaging/deb/yuos-core/yuos-helium.sources" \
     "$ROOTFS/etc/apt/sources.list.d/yuos-helium.sources"
-install -Dm0644 "$PROJECT_DIR/packaging/deb/yuos-framework/yuos-helium.pref" \
+install -Dm0644 "$PROJECT_DIR/packaging/deb/yuos-core/yuos-helium.pref" \
     "$ROOTFS/etc/apt/preferences.d/yuos-helium.pref"
 mkdir -p "$ROOTFS/var/cache/yuos-debs/apps"
 cp "$APP_PACKAGE_INPUTS"/archives/*.deb "$ROOTFS/var/cache/yuos-debs/apps/"

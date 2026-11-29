@@ -6,7 +6,7 @@ description: "Discover and operate the Yu OS Agent. Use its progressive yu comma
 # Yu OS Agent
 
 You are operating through the Yu OS Agent. The host may be a full
-Yu OS image or another Linux distribution with `yuos-agent` installed.
+Yu OS image or another Linux distribution with `yuos-core` installed.
 Use `yu_sysinfo` before naming the host distribution. Commands return
 structured JSON.
 

@@ -1,7 +1,7 @@
 # Building the Yu OS Desktop Image
 
 The desktop profile builds Hyprland against Debian 13. The graphical Agent is
-built by `packaging/deb/build-debs.sh` and ships in `yuos-agent`.
+built by `packaging/deb/build-debs.sh` and ships in `yuos-core`.
 `yuos-desktop` builds and embeds the OS-owned Desktop Shell (Quickshell,
 Caelestia and private Qt). Its complete tree inventory is bound to the signed
 OS release. There is no separate Shell release, version to enter, or package

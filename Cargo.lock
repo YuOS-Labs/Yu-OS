@@ -3776,6 +3776,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "yuos-display-session"
+version = "0.1.0"
+dependencies = [
+ "futures-util",
+ "libc",
+ "serde_json",
+ "tempfile",
+ "tokio",
+ "url",
+ "yu",
+ "zbus",
+]
+
+[[package]]
 name = "yuos-embed"
 version = "0.1.0"
 dependencies = [

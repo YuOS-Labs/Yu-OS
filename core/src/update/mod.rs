@@ -9,7 +9,7 @@
 //! these bytes?". None of them answer **freshness**: an artifact that
 //! was validly signed two years ago is still validly signed today, so
 //! a stale mirror, a preserved repository snapshot, or a plain
-//! `apt install yuos-agent=<old>` can put a known-vulnerable
+//! `apt install yuos-core=<old>` can put a known-vulnerable
 //! `yuosd` back on disk without forging anything.
 //!
 //! The floor is the freshness authority. It is a root-owned, monotonic
@@ -75,9 +75,9 @@ pub const SECURITY_EPOCH: u64 = 1;
 
 /// Cross-package ABI generation.
 ///
-/// `yuos-framework` advertises `Provides: yuos-abi-<ABI>` and the
+/// `yuos-core` advertises `Provides: yuos-abi-<ABI>` and the
 /// dependent packages `Depends:` on that virtual name, so APT's own
-/// solver refuses to combine a Framework with an Agent, base or desktop outside
+/// solver refuses to combine a Core with a base or desktop outside
 /// the supported protocol range — without pinning exact versions,
 /// which would make phased publication impossible.
 pub const ABI: u32 = 1;
@@ -151,67 +151,67 @@ pub const COMPONENTS: &[Component] = &[
     Component {
         name: "yuosd",
         path: "/usr/local/bin/yuosd",
-        package: "yuos-framework",
+        package: "yuos-core",
         critical: true,
     },
     Component {
         name: "yuos-agentd",
         path: "/usr/local/bin/yuos-agentd",
-        package: "yuos-agent",
+        package: "yuos-core",
         critical: true,
     },
     Component {
         name: "yuos-extension-host",
         path: "/usr/local/bin/yuos-extension-host",
-        package: "yuos-framework",
+        package: "yuos-core",
         critical: true,
     },
     Component {
         name: "yuos-approval-helper",
         path: "/usr/local/bin/yuos-approval-helper",
-        package: "yuos-framework",
+        package: "yuos-core",
         critical: true,
     },
     Component {
         name: "yuos-admin-approval-helper",
         path: "/usr/local/bin/yuos-admin-approval-helper",
-        package: "yuos-framework",
+        package: "yuos-core",
         critical: true,
     },
     Component {
         name: "yuos-app-runner",
         path: "/usr/local/bin/yuos-app-runner",
-        package: "yuos-framework",
+        package: "yuos-core",
         critical: true,
     },
     Component {
         name: "yuos-calendar-reader",
         path: "/usr/lib/yuos/bin/yuos-calendar-reader",
-        package: "yuos-framework",
+        package: "yuos-core",
         critical: true,
     },
     Component {
         name: "yuos-nearby-worker",
         path: "/usr/lib/yuos/bin/yuos-nearby-worker",
-        package: "yuos-framework",
+        package: "yuos-core",
         critical: true,
     },
     Component {
         name: "yuos-nearby-radio",
         path: "/usr/lib/yuos/bin/yuos-nearby-radio",
-        package: "yuos-framework",
+        package: "yuos-core",
         critical: true,
     },
     Component {
         name: "yuos-security-floor",
         path: "/usr/lib/yuos/bin/yuos-security-floor",
-        package: "yuos-framework",
+        package: "yuos-core",
         critical: true,
     },
     Component {
         name: "yu",
         path: "/usr/local/bin/yu",
-        package: "yuos-framework",
+        package: "yuos-core",
         critical: true,
     },
     Component {
@@ -223,25 +223,25 @@ pub const COMPONENTS: &[Component] = &[
     Component {
         name: "yuos-agent-bridge",
         path: "/usr/local/bin/yuos-agent-bridge",
-        package: "yuos-agent",
+        package: "yuos-core",
         critical: false,
     },
     Component {
         name: "yuos-agent-ui",
         path: "/usr/local/bin/yuos-agent-ui",
-        package: "yuos-agent",
+        package: "yuos-core",
         critical: false,
     },
     Component {
         name: "yuos-ask-launcher",
         path: "/usr/local/bin/yuos-ask-launcher",
-        package: "yuos-agent",
+        package: "yuos-core",
         critical: false,
     },
     Component {
         name: "browser-chat-native-host",
         path: "/usr/lib/yuos/browser-chat-native-host",
-        package: "yuos-agent",
+        package: "yuos-core",
         critical: false,
     },
     Component {
@@ -255,8 +255,7 @@ pub const COMPONENTS: &[Component] = &[
 /// The packages whose lifecycle is gated. Anything owning a security
 /// policy, protocol or privileged component belongs here.
 pub const GATED_PACKAGES: &[&str] = &[
-    "yuos-framework",
-    "yuos-agent",
+    "yuos-core",
     "yuos-base",
     "yuos-desktop",
 ];

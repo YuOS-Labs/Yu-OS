@@ -62,9 +62,8 @@ chroot "$ROOTFS" apt-get update --error-on=any -qq
 chroot "$ROOTFS" env DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
     "$inside/desktop.deb" "${app_debs[@]}"
 test "$(chroot "$ROOTFS" dpkg-query -W -f='${db:Status-Status}' yuos-desktop)" = installed
-if [[ "${YUOS_AGENT:-1}" == 1 ]]; then
-    test "$(chroot "$ROOTFS" dpkg-query -S /usr/local/bin/yuos-agent-ui)" = "yuos-agent: /usr/local/bin/yuos-agent-ui"
-fi
+test "$(chroot "$ROOTFS" dpkg-query -S /usr/local/bin/yuos-agent-ui)" = "yuos-core: /usr/local/bin/yuos-agent-ui"
+test "$(chroot "$ROOTFS" dpkg-query -S /usr/lib/yuos/bin/yuos-file-manager)" = "yuos-desktop: /usr/lib/yuos/bin/yuos-file-manager"
 test -x "$ROOTFS/usr/libexec/yuos-hyprland/Hyprland"
 test -x "$ROOTFS/usr/libexec/yuos-hyprland/yuos-lockscreen"
 test -x "$ROOTFS/usr/libexec/yuos-greeter"

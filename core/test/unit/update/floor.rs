@@ -45,8 +45,8 @@ fn a_committed_floor_reloads_with_a_matching_digest() {
     assert_eq!(loaded.generation, 1);
     assert_eq!(loaded.digest, floor.digest);
     assert_eq!(
-        loaded.packages["yuos-agent"].version,
-        floor.packages["yuos-agent"].version
+        loaded.packages["yuos-core"].version,
+        floor.packages["yuos-core"].version
     );
 }
 
@@ -264,7 +264,7 @@ fn an_authorized_recovery_may_record_an_older_release() {
         )
         .expect("an operator authorization permits the regression");
     assert_eq!(
-        next.packages["yuos-agent"].version,
+        next.packages["yuos-core"].version,
         "1:0.2.0+git100.gaaaaaaaaaaaa"
     );
     // The generation still moves forward, so the recovery is itself

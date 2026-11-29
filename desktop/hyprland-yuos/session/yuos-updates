@@ -17,12 +17,12 @@ import tempfile
 import time
 
 
-PACKAGES = ("yuos-framework", "yuos-agent", "yuos-base", "yuos-desktop")
-# The Framework/Agent split introduced yuos-framework. Pre-split systems
-# receive it as a new install so the existing Agent remains.
-SPLIT_PACKAGES = ("yuos-framework",)
+PACKAGES = ("yuos-core", "yuos-base", "yuos-desktop")
+# The yuos-core merge unified yuos-framework and yuos-agent. Pre-merge systems
+# receive yuos-core as a new install while APT removes the retired packages.
+SPLIT_PACKAGES = ("yuos-core",)
 # Retired packages whose payload moved; APT removes them through Breaks.
-OBSOLETE = ("yuos-agent-desktop",)
+OBSOLETE = ("yuos-framework", "yuos-agent", "yuos-agent-desktop")
 ROOT = Path("/var/lib/yuos-updates")
 STATE = ROOT / "state.json"
 POLICY = ROOT / "policy.json"
@@ -137,9 +137,9 @@ def installed():
 
 
 def split_installs(current):
-    """New packages a pre-split installation needs to keep what it already has."""
-    if "yuos-agent" in current and "yuos-framework" not in current:
-        return ["yuos-framework"]
+    """New packages a pre-merge installation needs to replace retired core packages."""
+    if "yuos-core" not in current and ("yuos-framework" in current or "yuos-agent" in current):
+        return ["yuos-core"]
     return []
 
 
@@ -186,7 +186,7 @@ def plan(state, options):
                 or current.get(name) != (item["installed"], False)):
             raise ValueError("An installed version or package hold changed; check again")
         expected[name] = version
-    # Only the retired packages' removal is allowed, as yuos-agent Breaks them.
+    # Only the retired packages' removal is allowed, as yuos-core Breaks them.
     args = ("--no-install-recommends", "install",
             *(f"{name}={version}" for name, version in expected.items()))
     simulation = run("/usr/bin/apt-get", *options, "--simulate", *args, capture=True)
@@ -343,11 +343,11 @@ def coherent_packages(state):
         not state.get("setup_update") or state.get("setup_mutating")
     ):
         return False
-    # Base and Desktop run on the Framework; the official Agent is optional.
-    # A pre-split yuos-agent still carries the Framework until it is updated.
+    # Base and Desktop run on yuos-core; a pre-merge system still carries
+    # yuos-framework or yuos-agent until it is updated.
     current = set(installed())
     return ({"yuos-base", "yuos-desktop"} <= current
-            and bool(current & {"yuos-framework", "yuos-agent"})
+            and bool(current & {"yuos-core", "yuos-framework", "yuos-agent"})
             and not run("/usr/bin/dpkg", "--audit", capture=True, timeout=15).strip())
 
 

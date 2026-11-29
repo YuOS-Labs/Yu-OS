@@ -1,5 +1,5 @@
 #!/bin/sh
-# yuos-framework postinst -- initialize and start the Yu OS Framework platform services.
+# yuos-core postinst -- initialize and start the Yu OS core system services.
 
 set -e
 
@@ -12,7 +12,7 @@ fi
 DPKG_ROOT="${DPKG_ROOT:-}"
 ROOT_ARG="${DPKG_ROOT:-/}"
 SECURITY_HELPER="$DPKG_ROOT/usr/lib/yuos/bin/yuos-security-floor"
-RELEASE_MANIFEST="$DPKG_ROOT/usr/lib/yuos/release-security/yuos-framework/manifest.json"
+RELEASE_MANIFEST="$DPKG_ROOT/usr/lib/yuos/release-security/yuos-core/manifest.json"
 RELEASE_SIGNATURE="$RELEASE_MANIFEST.asc"
 
 enable_if_previously_enabled() {
@@ -32,24 +32,24 @@ enable_if_previously_enabled() {
 # startup check sees the release it is about to run.
 commit_security_floor() {
     if [ ! -x "$SECURITY_HELPER" ] || [ ! -f "$RELEASE_MANIFEST" ]; then
-        echo "error: yuos-framework is missing its update-security metadata" >&2
+        echo "error: yuos-core is missing its update-security metadata" >&2
         return 1
     fi
     if [ -f "$RELEASE_SIGNATURE" ]; then
         "$SECURITY_HELPER" commit \
             --root "$ROOT_ARG" \
-            --package yuos-framework \
+            --package yuos-core \
             --version "__VERSION__" \
             --manifest "$RELEASE_MANIFEST" \
             --signature "$RELEASE_SIGNATURE" \
-            --reason "yuos-framework configure"
+            --reason "yuos-core configure"
     else
         "$SECURITY_HELPER" commit \
             --root "$ROOT_ARG" \
-            --package yuos-framework \
+            --package yuos-core \
             --version "__VERSION__" \
             --manifest "$RELEASE_MANIFEST" \
-            --reason "yuos-framework configure"
+            --reason "yuos-core configure"
     fi
 }
 
@@ -61,7 +61,7 @@ security_set_is_runnable() {
     [ -x "$SECURITY_HELPER" ] || return 1
     "$SECURITY_HELPER" service-gate \
         --root "$ROOT_ARG" \
-        --package yuos-framework \
+        --package yuos-core \
         --manifest "$RELEASE_MANIFEST" >/dev/null 2>&1
 }
 
@@ -69,7 +69,7 @@ case "$1" in
     configure)
         if [ -z "$DPKG_ROOT" ]; then
             command -v identity_finalize >/dev/null 2>&1 || {
-                echo "error: yuos-framework identity policy is unavailable" >&2
+                echo "error: yuos-core identity policy is unavailable" >&2
                 exit 1
             }
             if [ -n "$2" ]; then
@@ -137,15 +137,15 @@ case "$1" in
                 systemctl --system daemon-reload >/dev/null || true
                 systemctl --global daemon-reload >/dev/null 2>&1 || true
                 deb-systemd-invoke reload dbus.service >/dev/null ||
-                    echo "yuos-framework: reload the system D-Bus configuration before using Nearby Sharing" >&2
+                    echo "yuos-core: reload the system D-Bus configuration before using Nearby Sharing" >&2
                 if command -v udevadm >/dev/null 2>&1; then
                     udevadm control --reload >/dev/null 2>&1 ||
-                        echo "yuos-framework: reload udev rules before using Nearby Sharing" >&2
+                        echo "yuos-core: reload udev rules before using Nearby Sharing" >&2
                 fi
                 if systemctl --quiet is-active NetworkManager.service &&
                     command -v nmcli >/dev/null 2>&1; then
                     nmcli general reload conf >/dev/null 2>&1 ||
-                        echo "yuos-framework: run nmcli general reload conf before using Nearby Sharing" >&2
+                        echo "yuos-core: run nmcli general reload conf before using Nearby Sharing" >&2
                 fi
                 if security_set_is_runnable; then
                     if [ -n "$2" ]; then
@@ -160,8 +160,8 @@ case "$1" in
                         deb-systemd-invoke start yuosd.service >/dev/null || true
                     fi
                 else
-                    echo "yuos-framework: deferring yuosd start until the rest of this" >&2
-                    echo "               Yu OS package set is configured" >&2
+                    echo "yuos-core: deferring yuosd start until the rest of this" >&2
+                    echo "           Yu OS package set is configured" >&2
                 fi
             fi
         fi

@@ -35,10 +35,8 @@ package_security_epoch() {
 
 # package|file architecture|APT query architecture|APT package expression
 targets=(
-    "yuos-framework|amd64|amd64|yuos-framework:amd64"
-    "yuos-framework|arm64|arm64|yuos-framework:arm64"
-    "yuos-agent|amd64|amd64|yuos-agent:amd64"
-    "yuos-agent|arm64|arm64|yuos-agent:arm64"
+    "yuos-core|amd64|amd64|yuos-core:amd64"
+    "yuos-core|arm64|arm64|yuos-core:arm64"
     "yuos-base|all|amd64|yuos-base"
     "yuos-desktop|amd64|amd64|yuos-desktop:amd64"
     "yuos-desktop|arm64|arm64|yuos-desktop:arm64"
@@ -219,7 +217,7 @@ fi
 # so the publication step can refuse a set that regresses it. Which of
 # these must exist is decided by the *signed* Packages indexes below,
 # not by whether a fetch happened to succeed.
-for package in yuos-framework yuos-agent yuos-base yuos-desktop; do
+for package in yuos-core yuos-base yuos-desktop; do
     for arch in amd64 arm64 all; do
         name="${package}_${arch}.json"
         if [ "$baseline_field" = "1" ]; then

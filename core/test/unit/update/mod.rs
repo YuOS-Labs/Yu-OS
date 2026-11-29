@@ -24,13 +24,13 @@ pub(crate) struct ManifestSpec {
 impl Default for ManifestSpec {
     fn default() -> Self {
         let mut minimum_compatible = BTreeMap::new();
-        minimum_compatible.insert("yuos-agent".to_string(), "1:0.2.0".to_string());
+        minimum_compatible.insert("yuos-core".to_string(), "1:0.2.0".to_string());
         minimum_compatible.insert("yuos-base".to_string(), "1:0.2.0".to_string());
         let mut protocols = BTreeMap::new();
         protocols.insert("agentd_worker".to_string(), 5);
         protocols.insert("broker_envelope".to_string(), 2);
         Self {
-            package: "yuos-agent",
+            package: "yuos-core",
             version: "1:0.2.0+git100.gaaaaaaaaaaaa",
             security_epoch: 1,
             abi: 1,

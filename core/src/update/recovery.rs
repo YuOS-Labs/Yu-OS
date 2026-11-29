@@ -16,7 +16,7 @@
 //!   tool, no App operation and no MCP surface that reaches it, and
 //!   the command refuses to run inside an agent worker, App runner or
 //!   MCP session.
-//! * **Narrow.** A token for `yuos-agent` cannot authorize
+//! * **Narrow.** A token for `yuos-core` cannot authorize
 //!   `yuos-base`; a token for one version cannot authorize another;
 //!   a token whose digest does not match the candidate manifest is
 //!   refused.

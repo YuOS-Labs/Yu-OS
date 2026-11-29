@@ -33,19 +33,20 @@ if [ ! -d "$STAGE_ROOT" ]; then
     exit 1
 fi
 if [ -e "$STAGE_ROOT/usr/share/icons/Cosmic" ] || [ -L "$STAGE_ROOT/usr/share/icons/Cosmic" ]; then
-    echo "error: shared Cosmic icons belong to yuos-framework, not Desktop" >&2
+    echo "error: shared Cosmic icons belong to yuos-core, not Desktop" >&2
     exit 1
 fi
 if [ -e "$STAGE_ROOT/usr/bin/pop-launcher" ] || [ -L "$STAGE_ROOT/usr/bin/pop-launcher" ] \
     || [ -e "$STAGE_ROOT/usr/lib/pop-launcher" ] || [ -L "$STAGE_ROOT/usr/lib/pop-launcher" ]; then
-    echo "error: shared Launcher runtime belongs to yuos-framework, not Desktop" >&2
+    echo "error: shared Launcher runtime belongs to yuos-core, not Desktop" >&2
     exit 1
 fi
 compositor="$STAGE_ROOT/usr/libexec/yuos-hyprland/Hyprland"
 locker="$STAGE_ROOT/usr/libexec/yuos-hyprland/yuos-lockscreen"
 APPLET_PROVIDER="$STAGE_ROOT/usr/libexec/yuos-applet-provider"
 SHELL_BINARY="$STAGE_ROOT/usr/lib/yuos/system-desktop/bin/yuos-desktop-shell"
-for executable in "$APPLET_PROVIDER" "$compositor" "$locker" "$SHELL_BINARY"; do
+FILE_MANAGER="$STAGE_ROOT/usr/lib/yuos/bin/yuos-file-manager"
+for executable in "$APPLET_PROVIDER" "$compositor" "$locker" "$SHELL_BINARY" "$FILE_MANAGER"; do
 if [ ! -f "$executable" ] || [ ! -x "$executable" ] || [ -L "$executable" ]; then
     echo "error: required native desktop ELF is not a regular executable: $executable" >&2
     exit 1
@@ -125,7 +126,7 @@ PY
 }
 SECURITY_EPOCH="$(policy_field security_epoch)"
 SECURITY_ABI="$(policy_field abi)"
-MIN_FRAMEWORK_VERSION="$(policy_field minimum_compatible.yuos-framework)"
+MIN_CORE_VERSION="$(policy_field minimum_compatible.yuos-core)"
 MIN_BASE_VERSION="$(policy_field minimum_compatible.yuos-base)"
 MIN_DESKTOP_VERSION="$(policy_field minimum_compatible.yuos-desktop)"
 source "$RELEASE_SECURITY_DIR/sign-manifest.sh"
@@ -156,7 +157,7 @@ sed -e "s/__VERSION__/$VERSION/g" -e "s/__ARCH__/$DEB_ARCH/g" \
     -e "s/__APP_DEPS__/$APP_DEPS/g" \
     -e "s/__NATIVE_DEPS__/$NATIVE_DEPS/g" \
     -e "s/__SECURITY_EPOCH__/$SECURITY_EPOCH/g" \
-    -e "s/__MIN_FRAMEWORK__/$MIN_FRAMEWORK_VERSION/g" \
+    -e "s/__MIN_CORE__/$MIN_CORE_VERSION/g" \
     -e "s/__MIN_BASE__/$MIN_BASE_VERSION/g" \
     -e "s/__MIN_DESKTOP__/$MIN_DESKTOP_VERSION/g" \
     -e "s/__THERMALD_DEP__/$THERMALD_DEP/g" \

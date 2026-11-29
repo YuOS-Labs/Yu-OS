@@ -11,10 +11,12 @@ same composed rootfs for WSL, Docker, VM, ISO, Azure, and desktop targets.
 This document maps the source architecture. Image identity and packaging detail
 remain in [`docs/image-architecture.md`](docs/image-architecture.md).
 
-Framework, Base and Desktop can run without the Agent. The optional
-`yuos-agent` App depends on Framework, never the reverse, and carries its
-native GUI and display-library dependencies. Its ordinary window uses XDG
-desktop integration and Wayland/X11; it does not require the Yu desktop.
+`yuos-core` unifies the system platform and the official Yu Agent into one
+core OS package, while preserving the three-process isolation boundary (`yuosd`
+privileged broker, `yuos-agentd` unprivileged per-task worker, and
+`yuos-extension-host` isolated-UID sandboxed App/MCP host). Its graphical Agent
+uses XDG desktop integration and Wayland/X11, and does not require the Yu
+desktop.
 Yu's protected compositor, Root PAM activation and lockscreen belong to
 `yuos-desktop`. Managed App GUI resources and private desktop operations
 still require that authenticated display implementation; installing the Agent
@@ -66,7 +68,7 @@ route.
 | --- | --- | --- |
 | `yu` CLI and router | Parse output format, dispatch primitives, apps, hidden bridges, and `yu agent` subcommands | `core/src/main.rs`, `core/src/router.rs` |
 | `yuosd` broker | Versioned framed Unix-socket RPC, per-message peer identity, declarative route registry, mandatory capability-authority middleware, privileged dispatch, task ownership/lease, worker/extension supervision, and audit hook | `core/src/bin/yuosd.rs`, `core/src/yuosd/server.rs`, `core/src/yuosd/transport/`, `core/src/yuosd/routes.rs`, `core/src/yuosd/authority/` |
-| Authenticated display lifetime | Root PAM/kernel-login binding, compositor and native locker custody, display epochs and downstream session subscriptions | `core/src/display_session/`, `crates/yuos-display-control/`, `crates/yuos-display-login/` |
+| Authenticated display lifetime | Root PAM/kernel-login binding, compositor and native locker custody, display epochs and downstream session subscriptions | `core/src/display_session/`, `desktop/display-session/`, `crates/yuos-display-control/`, `crates/yuos-display-login/` |
 | GUI App custody | Verified launch, explicit owner actions from the bound OS desktop, reviewed actions from ordinary Apps, independent selection rights, instance-confined transport and checked teardown | `core/src/yuosd/gui/`, `core/src/worker/gui_transport/`, `desktop/hyprland-yuos/` |
 | `yuos-agentd` worker | Unprivileged per-task process that runs the model/tool loop after privilege drop; grant-authenticated private job channel | `core/src/bin/yuos-agentd.rs`, `core/src/agentd/` |
 | `yuos-extension-host` | Purpose-bound isolated-UID process: a task Host runs dynamic App/MCP code and signed Agent extension observers behind independently bounded canonical, event, and priority control lanes and relays authenticated App calls, while an owner/App service Host runs persistent App MCP code behind broker-owned private sockets; only App/MCP children receive the route-filtered broker proxy | `core/src/bin/yuos-extension-host.rs`, `core/src/extension_host/`, `core/src/yuosd/app_services.rs` |

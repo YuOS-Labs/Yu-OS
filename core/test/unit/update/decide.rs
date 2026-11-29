@@ -359,7 +359,7 @@ fn prerm_refuses_an_older_incoming_version() {
     });
     let state = present(&installed, &[]);
     let decision = evaluate_incoming_version(
-        "yuos-agent",
+        "yuos-core",
         "1:0.2.0+git100.gaaaaaaaaaaaa",
         &state,
         None,
@@ -379,7 +379,7 @@ fn prerm_allows_a_newer_incoming_version() {
     let installed = fixture_manifest(&ManifestSpec::default());
     let state = present(&installed, &[]);
     let decision = evaluate_incoming_version(
-        "yuos-agent",
+        "yuos-core",
         "1:0.2.0+git900.gzzzzzzzzzzzz",
         &state,
         None,
@@ -415,7 +415,7 @@ fn a_matching_recovery_authorization_permits_one_downgrade() {
     let recovery_store = RecoveryStore::new(&store);
     let authorization = crate::update::recovery::Authorization {
         id: crate::update::recovery::new_id(),
-        package: "yuos-agent".to_string(),
+        package: "yuos-core".to_string(),
         security_epoch: older.manifest.security_epoch,
         version: older.version.clone(),
         manifest_sha256: older.manifest.digest.clone(),
@@ -471,7 +471,7 @@ fn an_expired_recovery_authorization_does_not_permit_a_downgrade() {
     recovery_store
         .write(&crate::update::recovery::Authorization {
             id: crate::update::recovery::new_id(),
-            package: "yuos-agent".to_string(),
+            package: "yuos-core".to_string(),
             security_epoch: older.manifest.security_epoch,
             version: older.version.clone(),
             manifest_sha256: older.manifest.digest.clone(),

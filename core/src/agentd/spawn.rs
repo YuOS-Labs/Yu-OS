@@ -358,7 +358,7 @@ pub fn resolve_isolated_execution_gid() -> Result<u32, String> {
     }
     let gid = group_gid(&name)?.ok_or_else(|| {
         format!(
-            "isolated execution group `{name}` does not exist; reinstall the yuos-agent package"
+            "isolated execution group `{name}` does not exist; reinstall the yuos-core package"
         )
     })?;
     if gid == 0 {
@@ -467,17 +467,6 @@ pub fn worker_binary_path() -> PathBuf {
         }
     }
     PathBuf::from("/usr/local/bin/yuos-agentd")
-}
-
-/// Explanation returned by every Agent-only entry point when the optional
-/// `yuos-agent` package is not installed.
-pub const AGENT_NOT_INSTALLED: &str = "Yu Agent is not installed; install the optional \
-     yuos-agent package to use Agent features";
-
-/// Whether the optional Agent worker is present. Framework-only installs run
-/// every platform service without it; Agent-only features refuse explicitly.
-pub fn agent_installed() -> bool {
-    cfg!(test) || worker_binary_path().exists()
 }
 
 /// True when the supervisor itself is privileged — the production

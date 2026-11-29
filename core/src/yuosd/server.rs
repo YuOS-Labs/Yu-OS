@@ -190,8 +190,7 @@ pub async fn run(options: ServerOptions) -> Result<(), DaemonError> {
         })?;
     let _app_service_sweeper = app_services.spawn_sweeper(app_shutdown.clone());
     super::trust_withdrawal::initialize(state.clone());
-    // Agent work runs in unprivileged `yuos-agentd` processes shipped by the
-    // optional `yuos-agent` package. The
+    // Agent work runs in unprivileged `yuos-agentd` processes. The
     // supervisor handle is deliberately *not* part of the daemon's
     // fatal path: a worker exiting — normally or not — must never take
     // the broker down, and supervision stopping still leaves every

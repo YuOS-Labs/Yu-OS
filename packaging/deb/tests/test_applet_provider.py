@@ -58,6 +58,9 @@ def test_native_provider_passes_abi_guard_without_bypassing_other_package_requir
     shell = tmp_path / "usr/lib/yuos/system-desktop/bin/yuos-desktop-shell"
     shell.parent.mkdir(parents=True)
     shutil.copy2("/bin/true", shell)
+    file_manager = tmp_path / "usr/lib/yuos/bin/yuos-file-manager"
+    file_manager.parent.mkdir(parents=True)
+    shutil.copy2("/bin/true", file_manager)
     missing_locker = package_attempt(tmp_path)
     assert missing_locker.returncode != 0
     assert "yuos-lockscreen" in missing_locker.stderr

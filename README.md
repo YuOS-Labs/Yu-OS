@@ -81,7 +81,7 @@ distinguishes source ownership from pending legacy data and visual cutovers.
 <details>
 <summary><strong>Ubuntu — install the Agent layer without replacing Ubuntu</strong></summary>
 
-Install the signed `yuos-agent` package on an existing Ubuntu system:
+Install the signed `yuos-core` package on an existing Ubuntu system:
 
 ```bash
 sudo install -d -m 0755 /usr/share/keyrings
@@ -94,7 +94,7 @@ echo "deb [arch=$ARCH signed-by=/usr/share/keyrings/yuos-archive-keyring.gpg] ht
   | sudo tee /etc/apt/sources.list.d/yuos.list >/dev/null
 
 sudo apt update
-sudo apt install yuos-agent
+sudo apt install yuos-core
 ```
 
 Verify the daemon:

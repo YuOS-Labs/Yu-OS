@@ -45,7 +45,7 @@ if [[ -e "${CHAT_HOST}" || -L "${CHAT_HOST}" ]]; then
 fi
 for file in "${files[@]}"; do
   if [[ ! -f "${file}" || -L "${file}" ]]; then
-    echo "missing installed Browser asset: ${file}; install yuos-app-browser and the matching yuos-agent first" >&2
+    echo "missing installed Browser asset: ${file}; install yuos-app-browser and the matching yuos-core first" >&2
     exit 1
   fi
   mode="$(stat -c %a "${file}")"

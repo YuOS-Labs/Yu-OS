@@ -24,9 +24,9 @@ timestamps, so two builds of the same commit produce byte-identical
 manifests.
 
 Usage:
-  make-manifest.py --package yuos-framework --version 0.2.0+git1.gabc \\
-      --arch amd64 --stage-dir build/deb-staging/yuos-framework \\
-      --output build/deb-staging/yuos-framework/usr/lib/yuos/release-security/yuos-framework/manifest.json
+  make-manifest.py --package yuos-core --version 0.2.0+git1.gabc \\
+      --arch amd64 --stage-dir build/deb-staging/yuos-core \\
+      --output build/deb-staging/yuos-core/usr/lib/yuos/release-security/yuos-core/manifest.json
 """
 
 from __future__ import annotations

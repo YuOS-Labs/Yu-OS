@@ -6,7 +6,7 @@ and is orchestrated by Framework's system `yuosd` daemon. This directory holds t
 **desktop UI surface** plus the small local HTTP bridge that
 brokers a streaming JSON+SSE protocol between the UI and `yuosd`.
 
-The optional `yuos-agent` package carries the worker, this UI and bridge,
+The `yuos-core` package carries the worker, this UI and bridge,
 Ask Yu, and their native library dependencies. `com.yuos.Agent.desktop`
 opens an ordinary window, with Wayland and X11 build support and XDG file
 picker integration. It does not install or require the Yu desktop. A user
@@ -231,7 +231,7 @@ avoiding plaintext context on the unauthenticated single-instance D-Bus path.
 It then sends context through an untrusted-data system boundary without
 storing it as the visible user prompt.
 
-The UI install and `yuos-agent` package recipes target
+The UI install and `yuos-core` package recipes target
 `/usr/local/bin/yuos-agent-ui` and install the
 cross-language SDK entry point at `/usr/local/bin/yuos-ask-launcher`;
 private context launches accept no executable override or `PATH` lookup.

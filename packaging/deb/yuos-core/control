@@ -1,0 +1,41 @@
+Package: yuos-core
+Version: __VERSION__
+Section: admin
+Priority: optional
+Architecture: __ARCH__
+Maintainer: Yu OS <noreply@github.com>
+Homepage: https://github.com/xiaoyu-work/Yu-OS
+Provides: yuos-abi-__ABI__, yuos-app-runtime-v1 (= __APP_RUNTIME_VERSION__), yuos-agent (= __VERSION__), yuos-app-permissions-v1, yuos-capture-v1, yuos-media-player-v1, yuos-notifications-v1, yuos-calendar-read-v1 (= 1), yuos-observation-v1 (= 1), yuos-clipboard-history-v1 (= 1), yuos-launcher-backend-v2 (= 1), yuos-browser-bridge-v1 (= 1), yuos-nearby-v1, yuos-desktop-settings-v1,
+ yuos-browser-render-v1 (= 1), yuos-software-store-v1 (= 1)
+Breaks: yuos-framework, yuos-agent, yuos-agent-desktop, yuos-base (<< __MIN_BASE__), yuos-desktop (<< __MIN_DESKTOP__)
+Replaces: yuos-framework, yuos-agent, yuos-agent-desktop
+Conflicts: owly
+XB-YuOS-Security-Epoch: __SECURITY_EPOCH__
+XB-YuOS-Abi: __ABI__
+Depends: bash, coreutils, libc-bin, libgcc-s1, ca-certificates, bubblewrap (>= 0.8.0), curl, gpgv, python3, python3-apt,
+ python3-gi, gir1.2-appstream-1.0,
+ python3-idna (>= 3.3), python3-idna (<< 4), sudo, systemd, pkexec, polkitd,
+ init-system-helpers (>= 1.52), libdbus-1-3, __NATIVE_AGENT_DEPS__,
+ libwayland-client0, libwayland-cursor0, libwayland-egl1, libxkbcommon0,
+ libxkbcommon-x11-0, libx11-6, libxcursor1, libxi6, libxrandr2,
+ libegl1, libgl1, libvulkan1, libfontconfig1, libasound2, xdg-utils
+Recommends: yuos-apps-agent, nodejs, python3-pip, git, ripgrep, jq, sqlite3
+Suggests: systemd-coredump, network-manager, bluez, hostapd, iw, iproute2
+Description: Yu OS core system and Agent runtime for Debian and Ubuntu
+ Installs the unified Yu OS core runtime and official Yu Agent: `yu`,
+ `yuosd`, `yuos-agentd`, `yuos-extension-host`, the system API and
+ SDK/runtime libraries, vendor Agent skills, capability and approval
+ enforcement, audit/session persistence, the App host and its isolation,
+ nearby and semantic system services, and the graphical Agent (window,
+ Ask Yu, session bridge and Browser chat host). Headless Apps and their
+ common libraries are separately owned packages recommended through
+ yuos-apps-agent.
+ .
+ The package installs and enables the privileged `yuosd` system service.
+ Agent work runs in unprivileged per-task `yuos-agentd` workers and
+ dynamic App/MCP code runs in isolated `yuos-extension-host` processes
+ that `yuosd` supervises. The graphical Agent is an ordinary XDG
+ application decoupled from yuos-desktop: its bridge starts via XDG
+ autostart in graphical sessions and remains inert without a display.
+ It does not alter the host's home layout, boot identity, desktop
+ environment, PAM policy, or firmware policy.

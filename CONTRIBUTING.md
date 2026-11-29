@@ -15,7 +15,7 @@ routing and authoritative validation commands, then
 - Root access (for rootfs bootstrap)
 - `libpam0g-dev` on Debian/Ubuntu when building the OS display PAM module
 - `pkg-config libasound2-dev libxkbcommon-dev libwayland-dev` when
-  `packaging/deb/build-debs.sh` builds the graphical Agent into `yuos-agent`
+  `packaging/deb/build-debs.sh` builds the graphical Agent into `yuos-core`
 
 ### Build the Rust Core
 
@@ -33,7 +33,8 @@ The unpublished OS display runtime has separate native build inputs. From the
 repository root, with the PAM development library installed:
 
 ```bash
-cargo build -p yu --bin yuos-display-host --bin yuos-display-session --bin yuos-gui-runner --locked
+cargo build -p yu --bin yuos-gui-runner --locked
+cargo build -p yuos-display-session --bins --locked
 cargo build -p yuos-display-login --locked
 cargo test -p yuos-display-control -p yuos-display-login --locked -- --test-threads=1
 ```
@@ -173,7 +174,7 @@ curl -fsSL https://xiaoyu-work.github.io/Yu-OS/apt/yuos-archive-keyring.gpg \
 echo "deb [signed-by=/usr/share/keyrings/yuos-archive-keyring.gpg] https://xiaoyu-work.github.io/Yu-OS/apt trixie main" \
   | sudo tee /etc/apt/sources.list.d/yuos.list
 sudo apt update
-sudo apt install yuos-agent
+sudo apt install yuos-core
 ```
 
 For details see `packaging/README.md`.

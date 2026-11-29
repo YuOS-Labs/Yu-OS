@@ -773,8 +773,8 @@ cargo test -p yu --lib -- --test-threads=1 \
   yuosd::gui::retirement yuosd::app_permissions yuosd::authority::store::tests::approval \
   worker::gui_transport \
   worker::seccomp::gui worker::net_broker display_session::registry::tests::spontaneous
-cargo clippy -p yu --lib --bin yuos-gui-runner \
-  --bin yuos-display-host --bin yuos-display-session -- -D warnings
+cargo clippy -p yu --lib --bin yuos-gui-runner -- -D warnings
+cargo clippy -p yuos-display-session --bins -- -D warnings
 ```
 
 The proxy regressions execute the production relay with real pidfd/cgroup

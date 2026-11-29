@@ -39,12 +39,9 @@ and agent tasks.
   `yuos-extension-host` processes; never run the model/tool loop or dynamic
   extension code in this process (see `core/src/agentd/MODULE.md`).
 - Install audit hooks around broker-visible work, including runtime audit
-  forwarded by a worker.
-- Run without the optional Agent. `yuosd` ships in `yuos-framework`; the
-  `yuos-agentd` worker ships in the optional `yuos-agent`. When the worker is
-  absent, Agent task submission/retry, triggers and `yu agent` fail with
-  `Yu Agent is not installed`; the trigger tick skips. App hosting, App
-  permissions, approvals, audit, sessions and platform services are unaffected.
+  forwarded by a worker. Both `yuosd` and `yuos-agentd` ship together in
+  `yuos-core` while preserving their separate privileged/unprivileged process
+  boundaries.
 
 ## Key Files
 

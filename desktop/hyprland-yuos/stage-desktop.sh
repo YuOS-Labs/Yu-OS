@@ -12,12 +12,14 @@ rustup toolchain install stable --profile minimal
 
 cargo +stable build --manifest-path "$project/Cargo.toml" --locked --release -p yuos-compositor
 cargo +stable build --manifest-path "$project/Cargo.toml" --locked --release \
-    -p yu --bin yuos-display-host --bin yuos-display-session
+    -p yuos-display-session --bins
 cargo +stable build --manifest-path "$project/Cargo.toml" --locked --release -p yuos-display-login
 install -Dm0755 "$CARGO_TARGET_DIR/release/yuos-display-host" \
     "$stage/usr/lib/yuos/bin/yuos-display-host"
 install -Dm0755 "$CARGO_TARGET_DIR/release/yuos-display-session" \
     "$stage/usr/local/bin/yuos-display-session"
+install -Dm0755 "$CARGO_TARGET_DIR/release/yuos-file-manager" \
+    "$stage/usr/lib/yuos/bin/yuos-file-manager"
 pam_multiarch="$(dpkg-architecture -qDEB_HOST_MULTIARCH)"
 install -Dm0644 "$CARGO_TARGET_DIR/release/libpam_yuos_display.so" \
     "$stage/usr/lib/$pam_multiarch/security/pam_yuos_display.so"
@@ -201,6 +203,7 @@ dpkg-shlibdeps -O -l"$native/lib" "${shell_libargs[@]}" -xyuos-desktop "$native/
     "${shell_elfs[@]}" \
     "$native/yuos-lockscreen" "$stage/usr/libexec/yuos-applet-provider" \
     "$stage/usr/lib/yuos/bin/yuos-display-host" "$stage/usr/local/bin/yuos-display-session" \
+    "$stage/usr/lib/yuos/bin/yuos-file-manager" \
     "$stage/usr/lib/$pam_multiarch/security/pam_yuos_display.so" \
     | sed -n 's/^shlibs:Depends=//p' >"$work/runtime-depends"
 rmdir "$stage/DEBIAN"

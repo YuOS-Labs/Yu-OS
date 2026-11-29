@@ -3,7 +3,7 @@
 #
 # Install the Yu OS Mail AI WebExtension and Native Messaging registration
 # for Thunderbird. The shared App, SDK and trusted launcher must already be
-# installed together by yuos-agent; this script never overwrites them.
+# installed together by yuos-core; this script never overwrites them.
 #
 #   - WebExtension XPI          → /usr/lib/thunderbird/distribution/extensions/ (package-owned)
 #   - Thunderbird policies      → /etc/thunderbird/policies/policies.json
@@ -35,12 +35,12 @@ XPI_DEST="${XPI_DEST_DIR}/${EXT_ID}.xpi"
 # Sanity checks.
 for d in "${APP_DEST}" "${SDK_DEST}"; do
   if [[ ! -d "$d" ]]; then
-    echo "error: required extension/package directory missing: $d; install yuos-agent first" >&2
+    echo "error: required extension/package directory missing: $d; install yuos-core first" >&2
     exit 1
   fi
 done
 if [[ ! -f "${XPI_DEST}" ]]; then
-  echo "error: package-owned Mail extension missing: ${XPI_DEST}; install yuos-agent first" >&2
+  echo "error: package-owned Mail extension missing: ${XPI_DEST}; install yuos-core first" >&2
   exit 1
 fi
 for binary in /usr/local/bin/yuos-app-runner /usr/bin/python3 "${HOST_LAUNCHER}"; do
@@ -51,7 +51,7 @@ for binary in /usr/local/bin/yuos-app-runner /usr/bin/python3 "${HOST_LAUNCHER}"
 done
 for file in app.json main.py server.py native_host.py; do
   if [[ ! -f "${APP_DEST}/${file}" ]]; then
-    echo "error: yuos-agent Mail package is incomplete: ${APP_DEST}/${file}" >&2
+    echo "error: yuos-core Mail package is incomplete: ${APP_DEST}/${file}" >&2
     exit 1
   fi
 done

@@ -53,8 +53,8 @@ fn publishing_produces_a_readable_projection_that_matches_the_floor() {
     assert_eq!(published.abi, floor.abi);
     assert_eq!(published.components["yuosd"].sha256, "a".repeat(64));
     assert_eq!(
-        published.packages["yuos-agent"].1,
-        floor.packages["yuos-agent"].version
+        published.packages["yuos-core"].1,
+        floor.packages["yuos-core"].version
     );
 }
 

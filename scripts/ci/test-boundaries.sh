@@ -321,10 +321,10 @@ display() {
             --target-dir "$CARGO_TARGET_DIR/$selection"
     fi
     cargo test -p yuos-display-control -p yuos-display-login --locked -- --test-threads=1
-    cargo clippy -p yuos-display-control -p yuos-display-login --all-targets --locked -- -D warnings
-    cargo build -p yu --locked --bin yu --bin yuos-display-host \
-        --bin yuos-display-session --bin yuos-gui-runner --bin yuos-app-runner \
-        --bin yuos-file-manager --bin yuos-notification-panel
+    cargo clippy -p yuos-display-control -p yuos-display-login -p yuos-display-session --all-targets --locked -- -D warnings
+    cargo build -p yu --locked --bin yu --bin yuos-gui-runner --bin yuos-app-runner \
+        --bin yuos-notification-panel
+    cargo build -p yuos-display-session --bins --locked
     if [[ "$selection" == native-capture ]]; then
         cargo build -p yu --locked --bin yuosd
     fi
@@ -343,7 +343,7 @@ display() {
             issuance_never_extends_a_fixed_operation_deadline \
             --test-threads=1
     fi
-    cargo test -p yu --bin yuos-file-manager --locked -- --test-threads=1
+    cargo test -p yuos-display-session --bin yuos-file-manager --locked -- --test-threads=1
     cargo build -p yuos-display-login --locked
     cargo test -p yu --lib --locked --no-run --message-format=json-render-diagnostics \
         > "$CARGO_TARGET_DIR/gui-tests.jsonl"

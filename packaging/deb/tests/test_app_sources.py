@@ -25,9 +25,9 @@ ROOT = Path(__file__).resolve().parents[3]
     "yuos-app-permissions-v1", "yuos-capture-v1", "yuos-media-player-v1", "yuos-notifications-v1",
 ])
 def test_brokered_desktop_service_is_an_installed_dependency(service):
-    agent = (ROOT / "packaging/deb/yuos-framework/control").read_text()
+    core = (ROOT / "packaging/deb/yuos-core/control").read_text()
     desktop = (ROOT / "packaging/deb/yuos-desktop/control").read_text()
-    assert service in next(line for line in agent.splitlines() if line.startswith("Provides:"))
+    assert service in next(line for line in core.splitlines() if line.startswith("Provides:"))
     assert service in next(line for line in desktop.splitlines() if line.startswith("Depends:"))
 
 SPEC = importlib.util.spec_from_file_location("app_sources", ROOT / "scripts" / "app_sources.py")
@@ -39,34 +39,35 @@ PACKAGE_SPEC.loader.exec_module(packages)
 
 
 def test_display_session_dependency_rejects_mixed_generations(tmp_path):
-    agent = packages.fields((ROOT / "packaging/deb/yuos-framework/control").read_text())
+    core = packages.fields((ROOT / "packaging/deb/yuos-core/control").read_text())
     desktop = packages.fields((ROOT / "packaging/deb/yuos-desktop/control").read_text())
-    provides = [item.strip() for item in agent["Provides"].split(",")]
-    depends = [item.strip() for item in desktop["Depends"].split(",")]
-    offered = [item for item in provides if "yuos-display-session-" in item]
-    required = [item for item in depends if "yuos-display-session-" in item]
-    assert offered == required == ["yuos-display-session-v3"]
+    core_provides = [item.strip() for item in core["Provides"].split(",")]
+    desktop_provides = [item.strip() for item in desktop["Provides"].split(",")]
+    assert [item for item in core_provides if "yuos-display-session-" in item] == []
+    offered = [item for item in desktop_provides if "yuos-display-session-" in item]
+    assert offered == ["yuos-display-session-v3"]
+    required = offered
 
     control = tmp_path / "control"
     control.write_text("Source: fixture\n\nPackage: fixture\nArchitecture: all\nDescription: fixture\n")
-    for offered, required, compatible in (
+    for offered_item, required_item, compatible in (
         ("yuos-display-session-v2", "yuos-display-session-v2", True),
         ("yuos-display-session-v2", required[0], False),
         (offered[0], "yuos-display-session-v2", False),
         (offered[0], required[0], True),
     ):
         (tmp_path / "status").write_text(
-            "Package: yuos-agent\nStatus: install ok installed\nPriority: optional\n"
-            "Section: admin\nArchitecture: all\nVersion: 1\n"
-            f"Provides: {offered}\nDescription: metadata fixture\n\n"
+            "Package: yuos-desktop\nStatus: install ok installed\nPriority: optional\n"
+            "Section: x11\nArchitecture: all\nVersion: 1\n"
+            f"Provides: {offered_item}\nDescription: metadata fixture\n\n"
         )
         result = subprocess.run(
-            ["dpkg-checkbuilddeps", "-I", f"--admindir={tmp_path}", "-d", required, str(control)],
+            ["dpkg-checkbuilddeps", "-I", f"--admindir={tmp_path}", "-d", required_item, str(control)],
             capture_output=True, text=True,
         )
         assert (result.returncode == 0) is compatible, result.stderr
         if not compatible:
-            assert f"unmet build dependencies: {required}" in result.stderr
+            assert f"unmet build dependencies: {required_item}" in result.stderr
 
 
 @pytest.fixture(scope="module")
@@ -556,10 +557,10 @@ def test_unexpected_installed_identity_is_rejected(locked_source, tmp_path):
 def test_agent_package_keeps_native_authority_in_os():
     script = (ROOT / "packaging/deb/build-debs.sh").read_text()
     assert "scripts/app_sources.py" not in script
-    assert '--variant agent --architecture "$DEB_ARCH" --stage "$FRAMEWORK_STAGE"' in script
-    assert '$FRAMEWORK_STAGE/usr/lib/yuos/yuos-mail-ai-host' in script
-    assert '$FRAMEWORK_STAGE/usr/lib/yuos/bin/yuos-app-apt-hook' in script
-    assert '$FRAMEWORK_STAGE/usr/lib/yuos/app-apt-metadata.py' in script
+    assert '--variant agent --architecture "$DEB_ARCH" --stage "$CORE_STAGE"' in script
+    assert '$CORE_STAGE/usr/lib/yuos/yuos-mail-ai-host' in script
+    assert '$CORE_STAGE/usr/lib/yuos/bin/yuos-app-apt-hook' in script
+    assert '$CORE_STAGE/usr/lib/yuos/app-apt-metadata.py' in script
     assert '"$PROJECT_DIR/extensions/yuos-mail-ai"' not in script
 
 
@@ -749,7 +750,7 @@ def test_os_build_refuses_missing_official_artifacts_without_fetching_source(tmp
         packages.check("agent", "amd64", tmp_path)
     assert list(tmp_path.iterdir()) == []
     result = subprocess.run(
-        ["bash", str(ROOT / "packaging/deb/build-debs.sh"), "framework"],
+        ["bash", str(ROOT / "packaging/deb/build-debs.sh"), "core"],
         capture_output=True, text=True, env={
             **os.environ, "YUOS_PACKAGE_VERSION": "1:0.0.9", "ARCH": "amd64",
             "YUOS_DEB_OUT_DIR": str(tmp_path / "debs"), "YUOS_DEB_STAGE_DIR": str(tmp_path / "staging"),
@@ -867,24 +868,34 @@ def test_runtime_dependencies_use_the_sdk_compatibility_version(tmp_path):
         [sys.executable, "-B", str(ROOT / "scripts/app_packages.py"), "runtime-version"], text=True,
     ).strip()
     subprocess.run(["bash", "-euc", function + '\nrender_control "$CONTROL" "$OUTPUT"'], check=True, env={
-        **os.environ, "CONTROL": str(ROOT / "packaging/deb/yuos-framework/control"),
+        **os.environ, "CONTROL": str(ROOT / "packaging/deb/yuos-core/control"),
         "OUTPUT": str(rendered), "VERSION": "1:0.1.0", "DEB_ARCH": "amd64",
         "APP_RUNTIME_VERSION": runtime_version, "SECURITY_ABI": "1",
-        "SECURITY_EPOCH": "1", "MIN_FRAMEWORK_VERSION": "1:0.1.0",
+        "SECURITY_EPOCH": "1", "MIN_CORE_VERSION": "1:0.1.0",
         "MIN_BASE_VERSION": "1:0.1.0", "MIN_DESKTOP_VERSION": "1:0.1.0",
+        "NATIVE_AGENT_DEPS": "libc6",
     })
     control = packages.fields(rendered.read_text())
+    assert control["Package"] == "yuos-core"
     assert "yuos-app-runtime-v1 (= 0.1.0)" in control["Provides"]
+    assert "yuos-agent (= 1:0.1.0)" in control["Provides"]
+    assert "yuos-file-manager-v1" not in control["Provides"]
     assert "yuos-launcher-backend-v2 (= 1)" in control["Provides"]
     assert "yuos-launcher-backend-v1" not in control["Provides"]
     assert "pop-launcher" not in control.get("Conflicts", "")
     assert "yuos-apps-agent" in control["Recommends"]
+    assert "helium-bin" not in control["Recommends"]
+    assert "libnss3" not in control["Depends"]
+    assert "libcups2" not in control["Depends"]
     assert "yuos-app-support" not in control["Depends"]
     assert "yuos-apps-desktop" not in control["Depends"]
-    assert control["Replaces"] == "yuos-agent (<< 1:0.1.0)"
+    assert control["Replaces"] == "yuos-framework, yuos-agent, yuos-agent-desktop"
     desktop = (ROOT / "packaging/deb/yuos-desktop/control").read_text()
     desktop = desktop.replace("__APP_RUNTIME_VERSION__", runtime_version)
-    assert "yuos-app-runtime-v1 (>= 0.1.0)" in packages.fields(desktop)["Depends"]
+    desktop_fields = packages.fields(desktop)
+    assert "yuos-app-runtime-v1 (>= 0.1.0)" in desktop_fields["Depends"]
+    assert "yuos-file-manager-v1 (= 1)" in desktop_fields["Provides"]
+    assert "yuos-file-manager-v1" not in desktop_fields["Depends"]
 
     spec = importlib.util.spec_from_file_location(
         "native_runtime_assets", ROOT / "packaging/deb/native_runtime_assets.py",
