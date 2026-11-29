@@ -240,7 +240,7 @@ def desktop_app_ids():
 
 def os_interfaces():
     provided = set()
-    for name in ("yuos-framework", "yuos-desktop"):
+    for name in ("yuos-core", "yuos-desktop"):
         control = ROOT / "packaging/deb" / name / "control"
         if control.is_file():
             for item in fields(control.read_text()).get("Provides", "").replace("\n", " ").split(","):
