@@ -238,6 +238,18 @@ def desktop_app_ids():
     return set((ROOT / "packaging/deb/yuos-desktop/apps.list").read_text().split())
 
 
+def os_interfaces():
+    provided = set()
+    for name in ("yuos-framework", "yuos-desktop"):
+        control = ROOT / "packaging/deb" / name / "control"
+        if control.is_file():
+            for item in fields(control.read_text()).get("Provides", "").replace("\n", " ").split(","):
+                token = item.strip().split(" ", 1)[0]
+                if token:
+                    provided.add(token)
+    return provided
+
+
 def selection(records, variant, configuration):
     available = {}
     providers = {}
@@ -301,6 +313,7 @@ def selection(records, variant, configuration):
     selected = {name: record for name, record in selected.items() if name in reachable}
     provided_runtime = runtime_version()
     minimum = configuration.get("runtime_minimum", provided_runtime)
+    os_provided = os_interfaces()
     for record in selected.values():
         if record["Package"] == configuration["headless_set"]:
             continue
@@ -310,6 +323,10 @@ def selection(records, variant, configuration):
             provided_runtime, "ge", runtime[0],
         ):
             raise ValueError(f"Official App package lacks the coordinated runtime floor: {record['Package']}")
+        if os_provided:
+            for dep in re.findall(r"\byuos-[a-z0-9-]+-v[0-9]+\b", record.get("Depends", "")):
+                if dep != "yuos-app-runtime-v1" and dep not in providers and dep not in os_provided:
+                    raise ValueError(f"Official App package requires an unavailable OS interface: {dep}")
     expected = set(json.loads((ROOT / "packaging/apps.lock.json").read_text())["apps"])
     if variant == "agent":
         expected -= desktop_ids
@@ -423,7 +440,10 @@ def check(variant, architecture, directory, stage=None, preinstall_policy=None):
     configuration = settings()
     if not (directory / "selection.json").is_file():
         raise ValueError("Official App artifacts are required; run scripts/app_packages.py prepare first")
-    selected = selection(authenticated_records(directory, architecture, configuration), variant, configuration)
+    records = authenticated_records(directory, architecture, configuration)
+    if variant == "agent":
+        selection(records, "desktop", configuration)
+    selected = selection(records, variant, configuration)
     if selected != json.loads((directory / "selection.json").read_text()):
         raise ValueError("App package inputs differ from the authenticated release selection")
     preinstalled = {} if preinstall_policy else None
