@@ -313,29 +313,6 @@ async fn read_unit_state(unit: &str) -> Result<UnitState, String> {
     Ok(state_from_properties(unit, &values))
 }
 
-fn read_unit_state_sync(unit: &str) -> Result<UnitState, String> {
-    let output = run_systemctl_sync(&[
-        "show",
-        "--no-pager",
-        "--property=Id",
-        "--property=Description",
-        "--property=LoadState",
-        "--property=ActiveState",
-        "--property=SubState",
-        "--property=UnitFileState",
-        "--",
-        unit,
-    ])?;
-    let values = parse_properties(&output.stdout);
-    if values
-        .get("LoadState")
-        .is_some_and(|state| state == "not-found")
-    {
-        return Err(format!("systemd unit not found: {unit}"));
-    }
-    Ok(state_from_properties(unit, &values))
-}
-
 fn state_from_properties(unit: &str, values: &BTreeMap<String, String>) -> UnitState {
     let active_state = values.get("ActiveState").cloned().unwrap_or_default();
     let unit_file_state = values.get("UnitFileState").cloned().unwrap_or_default();

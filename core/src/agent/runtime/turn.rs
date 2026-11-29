@@ -156,45 +156,6 @@ pub async fn run_turn(
 }
 
 #[allow(clippy::too_many_arguments)]
-pub(crate) async fn run_turn_interruptible(
-    provider: Arc<dyn crate::agent::llm::Provider>,
-    model: &str,
-    system: &str,
-    messages: &mut Vec<Message>,
-    tools: &ToolRegistry,
-    exposure: &ToolExposureContext,
-    llm_tools: &[LlmTool],
-    max_tokens: u32,
-    temperature: f32,
-    session_id: Option<&str>,
-    retry_policy: Option<crate::agent::llm::rate_limit::RetryPolicy>,
-    hook_ctx: Option<&HookContext>,
-    progress: Arc<dyn ProgressSink>,
-    interrupt: &interrupt::Handle,
-    monetary_budget: Option<Arc<dyn super::monetary_budget::MonetaryBudgetController>>,
-) -> Result<TurnReport, super::loop_::AgentError> {
-    run_turn_interruptible_with_reasoning(
-        provider,
-        model,
-        system,
-        messages,
-        tools,
-        exposure,
-        llm_tools,
-        max_tokens,
-        temperature,
-        None,
-        session_id,
-        retry_policy,
-        hook_ctx,
-        progress,
-        interrupt,
-        monetary_budget,
-    )
-    .await
-}
-
-#[allow(clippy::too_many_arguments)]
 pub(crate) async fn run_turn_interruptible_with_reasoning(
     provider: Arc<dyn crate::agent::llm::Provider>,
     model: &str,
@@ -272,45 +233,6 @@ pub async fn run_final_turn(
         interrupt: None,
         monetary_budget: None,
     })
-    .await
-}
-
-#[allow(clippy::too_many_arguments)]
-pub(crate) async fn run_final_turn_interruptible(
-    provider: Arc<dyn crate::agent::llm::Provider>,
-    model: &str,
-    system: &str,
-    messages: &mut Vec<Message>,
-    tools: &ToolRegistry,
-    exposure: &ToolExposureContext,
-    llm_tools: &[LlmTool],
-    max_tokens: u32,
-    temperature: f32,
-    session_id: Option<&str>,
-    retry_policy: Option<crate::agent::llm::rate_limit::RetryPolicy>,
-    hook_ctx: Option<&HookContext>,
-    progress: Arc<dyn ProgressSink>,
-    interrupt: &interrupt::Handle,
-    monetary_budget: Option<Arc<dyn super::monetary_budget::MonetaryBudgetController>>,
-) -> Result<TurnReport, super::loop_::AgentError> {
-    run_final_turn_interruptible_with_reasoning(
-        provider,
-        model,
-        system,
-        messages,
-        tools,
-        exposure,
-        llm_tools,
-        max_tokens,
-        temperature,
-        None,
-        session_id,
-        retry_policy,
-        hook_ctx,
-        progress,
-        interrupt,
-        monetary_budget,
-    )
     .await
 }
 
@@ -763,44 +685,6 @@ pub(crate) async fn run_turn_streaming_interruptible(
         true,
         Some(interrupt),
         monetary_budget,
-    )
-    .await
-}
-
-/// Streaming counterpart of [`run_final_turn`].
-#[allow(clippy::too_many_arguments)]
-pub async fn run_final_turn_streaming(
-    provider: Arc<dyn crate::agent::llm::Provider>,
-    model: &str,
-    system: &str,
-    messages: &mut Vec<Message>,
-    tools: &ToolRegistry,
-    llm_tools: &[LlmTool],
-    max_tokens: u32,
-    temperature: f32,
-    session_id: Option<&str>,
-    sink: Arc<dyn StreamSink>,
-    hook_ctx: Option<&HookContext>,
-    progress: Arc<dyn ProgressSink>,
-) -> Result<TurnReport, super::loop_::AgentError> {
-    run_turn_streaming_inner(
-        provider,
-        model,
-        system,
-        messages,
-        tools,
-        None,
-        llm_tools,
-        max_tokens,
-        temperature,
-        None,
-        session_id,
-        sink,
-        hook_ctx,
-        progress,
-        false,
-        None,
-        None,
     )
     .await
 }

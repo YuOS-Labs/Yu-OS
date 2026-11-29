@@ -5,7 +5,6 @@
 //! one explicitly requested resource beneath that skill directory.
 
 use std::fs;
-use std::io::Read;
 use std::path::{Component, Path, PathBuf};
 
 use serde_json::{json, Value};
@@ -346,30 +345,6 @@ fn resolve_resource(skill: &LoadedSkill, raw: &str) -> Result<(PathBuf, String),
         ));
     }
     Ok((resolved, portable_path(&normalized)))
-}
-
-fn read_bounded_text(path: &Path) -> Result<String, String> {
-    let mut options = fs::OpenOptions::new();
-    options.read(true);
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::OpenOptionsExt;
-        options.custom_flags(libc::O_NOFOLLOW | libc::O_CLOEXEC);
-    }
-    let file = options
-        .open(path)
-        .map_err(|error| format!("open skill resource {}: {error}", path.display()))?;
-    let mut bytes = Vec::new();
-    file.take(MAX_RESOURCE_BYTES + 1)
-        .read_to_end(&mut bytes)
-        .map_err(|error| format!("read skill resource {}: {error}", path.display()))?;
-    if bytes.len() as u64 > MAX_RESOURCE_BYTES {
-        return Err(format!(
-            "resource exceeds disclosure cap {}",
-            MAX_RESOURCE_BYTES
-        ));
-    }
-    String::from_utf8(bytes).map_err(|_| "skill resource is not valid UTF-8 text".to_string())
 }
 
 fn portable_path(path: &Path) -> String {

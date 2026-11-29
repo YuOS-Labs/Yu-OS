@@ -218,10 +218,6 @@ pub fn undo(args: &[String]) -> Result<Value, String> {
     undo_impl(args, None)
 }
 
-pub fn undo_for_owner(args: &[String], owner_uid: u32) -> Result<Value, String> {
-    undo_impl(args, Some(owner_uid))
-}
-
 fn undo_impl(args: &[String], owner_uid: Option<u32>) -> Result<Value, String> {
     let mut dry_run = false;
     let mut rest: Vec<String> = Vec::new();
@@ -286,10 +282,6 @@ fn undo_impl(args: &[String], owner_uid: Option<u32>) -> Result<Value, String> {
 
 pub fn resume(args: &[String]) -> Result<Value, String> {
     resume_impl(args, None)
-}
-
-pub fn resume_for_owner(args: &[String], owner_uid: u32) -> Result<Value, String> {
-    resume_impl(args, Some(owner_uid))
 }
 
 fn resume_impl(args: &[String], owner_uid: Option<u32>) -> Result<Value, String> {

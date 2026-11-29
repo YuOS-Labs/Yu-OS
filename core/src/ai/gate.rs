@@ -1143,11 +1143,6 @@ fn build_chat_request(
     }
 }
 
-// Silence "unused" warnings when this Arc only flows through the
-// async pathway above.
-#[allow(dead_code)]
-fn _ensure_arc_send<T: ?Sized + Send + Sync>(_: &Arc<T>) {}
-
 // ---------------------------------------------------------------------------
 // System-agent provider wrapper.
 //

@@ -61,19 +61,6 @@ pub async fn read_bytes_capped(
     Ok(Bytes::from(buf))
 }
 
-/// Convenience wrapper around [`read_bytes_capped`] that decodes
-/// the cap'd bytes as UTF-8 (lossy if the provider misbehaves).
-/// Producers of text responses (JSON APIs) should route through
-/// this instead of `resp.text()`.
-pub async fn read_text_capped(
-    resp: reqwest::Response,
-    cap: usize,
-    what: &str,
-) -> Result<String, MediaError> {
-    let bytes = read_bytes_capped(resp, cap, what).await?;
-    Ok(String::from_utf8_lossy(&bytes).into_owned())
-}
-
 /// Take up to `max_chars` *characters* (not bytes) from `s`. The
 /// returned slice never splits a multi-byte UTF-8 sequence, so
 /// callers can use it for error-message previews without risk of

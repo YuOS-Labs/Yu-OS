@@ -192,13 +192,6 @@ impl Decision {
         }
     }
 
-    /// Defence in depth for a provider that accepts either its own App
-    /// or any authenticated session holding the capability — the shape
-    /// `packages` and `systemd` use for their non-App callers.
-    pub fn app_is(&self, app_id: &str) -> bool {
-        self.subject.app_id.as_deref() == Some(app_id)
-    }
-
     /// Check and spend one capability.
     pub fn require(&self, cap: Cap) -> Result<Authorized, String> {
         self.require_all(std::slice::from_ref(&cap))

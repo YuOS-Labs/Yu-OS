@@ -84,11 +84,6 @@ pub fn linux_egress_socket() -> &'static str {
     }
 }
 
-/// Is the current process running inside a worker sandbox?
-pub fn in_sandbox() -> bool {
-    std::env::var_os(SANDBOX_MARKER_ENV).is_some()
-}
-
 /// Authenticated uid of a unix-socket peer.
 ///
 /// `SO_PEERCRED` is the kernel's answer, not the peer's: it cannot be
@@ -118,14 +113,4 @@ pub fn peer_uid_of(stream: &std::os::unix::net::UnixStream) -> Option<u32> {
         let _ = stream;
         None
     }
-}
-
-/// One-line explanation of why a launch was refused, for callers that
-/// surface the failure to a user or to the model.
-pub fn refusal_hint() -> String {
-    let availability = availability();
-    if availability.is_available() {
-        return String::new();
-    }
-    availability.refusal()
 }

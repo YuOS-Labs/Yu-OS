@@ -1117,10 +1117,6 @@ fn enumerate_segment(parent: &Path, pattern: &str) -> Result<Vec<PathBuf>, Strin
     Ok(matches)
 }
 
-fn is_glob(value: &str) -> bool {
-    value.contains('*') || value.contains('?')
-}
-
 /// Make the SDK importable from any Python entry in the sandbox.
 ///
 /// The bundled `main.py` wrapper extends `sys.path` itself, but a

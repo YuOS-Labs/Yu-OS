@@ -103,25 +103,12 @@ pub struct McpCallContext {
 }
 
 impl McpCallContext {
-    pub fn for_current_caller(timeout: Duration) -> Result<Self, String> {
-        Self::for_current_caller_with_generation(timeout).map(|(context, _)| context)
-    }
-
     pub fn for_current_caller_with_generation(timeout: Duration) -> Result<(Self, String), String> {
         let exposure = crate::agent::tools::exposure::current()
             .ok_or_else(|| "MCP App call has no trusted tool context".to_string())?;
         let generation = exposure.capability_generation().to_string();
         let context = Self::from_exposure(&exposure, timeout, None)?;
         Ok((context, generation))
-    }
-
-    pub fn for_extension_caller(
-        binding: &ExtensionBinding,
-        lease_deadline_ms: u64,
-        timeout: Duration,
-    ) -> Result<Self, String> {
-        Self::for_extension_caller_with_generation(binding, lease_deadline_ms, timeout)
-            .map(|(context, _)| context)
     }
 
     pub fn for_extension_caller_with_generation(

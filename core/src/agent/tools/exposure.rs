@@ -215,24 +215,6 @@ impl ToolExposureContext {
         }
     }
 
-    /// An authenticated web request is attended for that request only. The
-    /// long-lived server process remains unattended outside this clone.
-    pub(crate) fn for_authenticated_web_request(mut self, local: bool) -> Self {
-        self.client.source = SessionSource::LocalWeb;
-        self.client.attended = true;
-        self.client.local = local;
-        self.presence = None;
-        if local {
-            self.transports
-                .insert(ToolTransport::InteractiveAuthorization);
-        } else {
-            self.transports
-                .remove(&ToolTransport::InteractiveAuthorization);
-            self.transports.remove(&ToolTransport::AppSession);
-        }
-        self
-    }
-
     pub(crate) fn for_external_mcp(mut self) -> Self {
         self.client.source = SessionSource::ExternalMcp;
         self.client.attended = false;
@@ -277,10 +259,6 @@ impl ToolExposureContext {
         self
     }
 
-    pub(crate) fn set_conversation_session_id(&mut self, session_id: impl Into<String>) {
-        self.conversation_session_id = Some(session_id.into());
-    }
-
     #[cfg(test)]
     pub(crate) fn with_capabilities(mut self, capabilities: CapSet) -> Self {
         self.capability_generation = capability_generation(&capabilities);
@@ -321,20 +299,6 @@ impl ToolExposureContext {
             self.transports.insert(transport);
         } else {
             self.transports.remove(&transport);
-        }
-        self
-    }
-
-    #[cfg(test)]
-    pub(crate) fn with_host(mut self, host: ExecutionHost) -> Self {
-        self.host = host;
-        match host {
-            ExecutionHost::Direct => {
-                self.transports.insert(ToolTransport::AppSession);
-            }
-            ExecutionHost::AgentWorker => {
-                self.transports.remove(&ToolTransport::AppSession);
-            }
         }
         self
     }

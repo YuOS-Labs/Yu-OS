@@ -513,24 +513,6 @@ pub(crate) async fn ensure_copilot_token_with_transport(
     Ok(fresh)
 }
 
-/// Replace a short-lived Copilot token rejected by the API.
-///
-/// The long-lived GitHub credential is never removed here. Refreshes are
-/// serialized with ordinary cache fills, and a concurrent caller that already
-/// replaced `rejected_token` wins so only one exchange is needed.
-pub async fn refresh_rejected_copilot_token(
-    github_token: &str,
-    rejected_token: &CopilotToken,
-) -> Result<CopilotToken, CopilotAuthError> {
-    refresh_rejected_copilot_token_with_transport(
-        github_token,
-        rejected_token,
-        legacy_http_transport()?,
-        &CopilotAuthEndpoints::default(),
-    )
-    .await
-}
-
 pub(crate) async fn refresh_rejected_copilot_token_with_transport(
     github_token: &str,
     rejected_token: &CopilotToken,
@@ -584,14 +566,6 @@ where
     let fresh = exchange(github_token.to_string()).await?;
     store_cached(github_fingerprint, fresh.clone())?;
     Ok(fresh)
-}
-
-/// Drop any cached Copilot token for the given GitHub token. Called by
-/// the sign-out path so a re-signed user gets a clean cache.
-pub fn forget_cached(github_token: &str) {
-    if let Err(error) = try_forget_cached(github_token) {
-        tracing::error!(error = %error, "failed to clear Copilot token cache");
-    }
 }
 
 pub fn try_forget_cached(github_token: &str) -> Result<(), CopilotAuthError> {

@@ -115,25 +115,6 @@ pub fn install_from_archive(archive: &Path, force: bool) -> Result<SyncResult, S
     )
 }
 
-/// Install with an optional SHA-256 integrity check. The expected
-/// digest is the lower-case hex sha256 of the archive bytes (as
-/// published by the catalogue). The transport digest is an early
-/// reject, not an authentication step: the package envelope is what
-/// authenticates the content.
-pub fn install_from_archive_verified(
-    archive: &Path,
-    force: bool,
-    expected_sha256: Option<&str>,
-) -> Result<SyncResult, SyncError> {
-    install_into_reserved(
-        archive,
-        &crate::paths::agent_skills_dir(),
-        force,
-        expected_sha256,
-        Some(&crate::paths::system_skills_dir()),
-    )
-}
-
 /// Install into an explicit `skills_root`. Used by tests and by
 /// callers that want to install into a per-home tree.
 pub fn install_into(

@@ -1190,28 +1190,6 @@ fn is_flattened_tool_result(line: &str) -> bool {
         || line.starts_with("[tool_result:error]")
 }
 
-/// Re-fence one replayed user-channel row under the live seal.
-///
-/// The row's own stored provenance is preferred; an in-band fence is
-/// the fallback; anything else is a legacy row. All three paths are
-/// clamped, so a row can only ever come back at or below
-/// [`trust::TrustClass::parse_ceiling`].
-fn replayed_user_text(seal: &trust::Seal, row: &sqlite_fts::MessageRow, text: &str) -> String {
-    let in_band = trust::LabeledSegment::from_stored(text);
-    if in_band.kind() != trust::SourceKind::LegacyStoredRow {
-        return in_band.render_fenced(seal);
-    }
-    match row.trust_source() {
-        // A row written before provenance columns existed, or written
-        // without a label. It keeps the user channel verbatim, but any
-        // marker digraph it carries is encoded so it cannot open or
-        // close a fence.
-        trust::SourceKind::LegacyStoredRow => trust::envelope::encode(text),
-        trust::SourceKind::UserMessage => trust::envelope::encode(text),
-        kind => trust::LabeledSegment::of(kind, text).render_fenced(seal),
-    }
-}
-
 /// Derive a message's provenance from its content blocks.
 ///
 /// Structural, never byte-asserted: an assistant turn is model output,

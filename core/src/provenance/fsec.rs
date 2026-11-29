@@ -267,10 +267,6 @@ mod unix {
             self.fd.as_raw_fd()
         }
 
-        fn openat_dir(&self, name: &str) -> io::Result<OwnedFd> {
-            openat_dir_raw(self.fd.as_raw_fd(), name)
-        }
-
         /// Resolve `rel` (slash-separated, already validated) without
         /// traversing a single symlink, and return an open read-only
         /// descriptor on the final regular file.

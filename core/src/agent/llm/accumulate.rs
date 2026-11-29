@@ -280,14 +280,6 @@ pub fn null_sink() -> Arc<dyn StreamSink> {
     Arc::new(NullSink)
 }
 
-/// Convert a captured Vec<LlmError> driver error into the right
-/// `Result` — used by callers that want to swallow stream-level
-/// transport failures vs propagate them.
-#[allow(dead_code)]
-pub(crate) fn first_err(events: &[Result<StreamEvent>]) -> Option<&LlmError> {
-    events.iter().find_map(|r| r.as_ref().err())
-}
-
 #[cfg(test)]
 mod tests {
     include!(concat!(

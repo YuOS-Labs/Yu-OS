@@ -64,7 +64,6 @@ use crate::agent::memory::recovery;
 use crate::agent::runtime::hooks::global_registry;
 use crate::agent::runtime::hooks_config;
 use crate::agent::skills;
-use crate::agent::tools;
 use crate::config;
 use crate::model::engines::engines_linked;
 use crate::paths;
@@ -687,17 +686,6 @@ fn check_hooks() -> Value {
         "persisted": persisted,
         "config_path": paths::agent_hooks_path().display().to_string(),
     })
-}
-
-// Force the `tools` import to count even though doctor doesn't
-// itself enumerate them — provider/skills/memory/etc cover the
-// surface this command was originally going to expose. Keeping the
-// import allows the future `--detail` flag to enumerate the full
-// permitted tool set without re-importing.
-#[allow(dead_code)]
-fn _force_tools_use() {
-    let deps = tools::registry::RegistryDeps::load_current();
-    let _ = tools::registry::default_registry_with_deps(&deps);
 }
 
 /// Shim matching the [`crate::agent::tools::yu_proxy::PrimitiveFn`]

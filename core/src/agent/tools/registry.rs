@@ -687,10 +687,6 @@ impl ToolRegistry {
         self.names_for(context).len()
     }
 
-    pub fn is_empty_for(&self, context: &ToolExposureContext) -> bool {
-        self.len_for(context) == 0
-    }
-
     pub fn len(&self) -> usize {
         self.names().len()
     }

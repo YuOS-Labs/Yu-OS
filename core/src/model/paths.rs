@@ -22,11 +22,6 @@ pub fn manifest_path(name: &str, version: &str) -> PathBuf {
     model_version_dir(name, version).join("manifest.json")
 }
 
-/// Cache (KV cache, tokenizer cache, etc.) for a model: `<cache>/<name>/`.
-pub fn model_cache_dir(name: &str) -> PathBuf {
-    models_cache_dir().join(name)
-}
-
 /// True iff `path` lies within the configured models dir (sandbox guard).
 ///
 /// Both sides are canonicalized before comparison so a symlink

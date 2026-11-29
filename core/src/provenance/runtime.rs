@@ -685,16 +685,6 @@ pub fn register(owner: u32, session_id: &str, pkg: &VerifiedPackage) {
     );
 }
 
-/// Record a verified MCP/adapter package server.
-pub fn register_mcp_package(owner: u32, session_id: &str, pkg: &VerifiedPackage) {
-    register_instance(
-        owner,
-        session_id,
-        InstanceClass::McpPackage,
-        Some(PackageRef::of(pkg)),
-    );
-}
-
 /// Record an MCP server that came from the owner's own configuration.
 ///
 /// A separate kind on purpose: it has no package to revoke, but it is a

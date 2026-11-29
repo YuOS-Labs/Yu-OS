@@ -764,28 +764,6 @@ impl Store {
         )
     }
 
-    pub fn submit_with_context(
-        &self,
-        prompt: String,
-        context: Option<String>,
-        branch_context: Option<String>,
-        session_id: Option<String>,
-        max_turns: Option<u32>,
-        owner_uid: Option<u32>,
-        owner_home: Option<String>,
-    ) -> io::Result<Job> {
-        self.submit_with_context_and_client(
-            prompt,
-            context,
-            branch_context,
-            session_id,
-            max_turns,
-            owner_uid,
-            owner_home,
-            crate::session::SessionClient::default(),
-        )
-    }
-
     #[allow(clippy::too_many_arguments)]
     pub fn submit_with_context_and_client(
         &self,

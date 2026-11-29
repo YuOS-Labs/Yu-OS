@@ -222,7 +222,7 @@ runtime capability, grant union, identity deprecation or backend/data redesign.
 | Notification/event delivery | `gateway-ntfy`, `gateway-pushover`, `gateway-webhook` | Restricted delivery adapters; reuse durable service leases, retries and acknowledgements instead of another notification database. |
 | Home integration | `gateway-homeassistant` | Device-control integration, not a chat transport. Do not invent a new GUI without a product requirement. |
 
-The additional `ffmpeg`, `libarchive`, `libreoffice` and `qpdf` adapters remain
+The additional `ffmpeg`, `libarchive` and `qpdf` adapters remain
 engine/provider integrations. The adapter template is not an installed App.
 Connector/adapter classification does not exempt code from package
 authentication, revocation, sandboxing or capability checks.

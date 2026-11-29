@@ -447,28 +447,6 @@ impl MemoryDb {
         Self::open(default_path())
     }
 
-    /// Wrap a caller-provided connection, applying the provenance
-    /// migration. Used by migration tests to model an upgrade in place.
-    #[cfg(test)]
-    pub(crate) fn from_connection_for_test(conn: Connection) -> Self {
-        migrate_provenance_columns(&conn).expect("migrate");
-        Self {
-            conn: Arc::new(Mutex::new(conn)),
-            path: None,
-            compaction_locks: Arc::new(Mutex::new(HashSet::new())),
-            _lifecycle_lock: None,
-            read_sessions: None,
-            exclude_sessions: false,
-        }
-    }
-
-    /// Re-run the provenance migration, to prove it is idempotent.
-    #[cfg(test)]
-    pub(crate) fn run_provenance_migration_for_test(&self) -> Result<(), MemoryError> {
-        let conn = self.lock_conn()?;
-        migrate_provenance_columns(&conn)
-    }
-
     /// Root chooses the session set before any model-visible ranking or read.
     /// An exclusion set preserves unassigned legacy rows without exposing new
     /// Workspace conversations. Owner inspection retains the unscoped opener.

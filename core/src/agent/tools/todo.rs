@@ -271,10 +271,6 @@ impl Todo {
     pub fn new(store: TodoStore) -> Self {
         Self { store }
     }
-
-    pub fn default_tool() -> Self {
-        Self::new(TodoStore::default_store())
-    }
 }
 
 #[derive(Debug, Deserialize)]

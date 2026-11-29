@@ -686,18 +686,6 @@ impl LaunchBinding {
             .map(|(rel, id)| (self.dir.join(rel), *id))
             .collect()
     }
-
-    /// The verified identity for one absolute path, when it belongs to
-    /// this binding.
-    pub fn identity_for(&self, path: &Path) -> Option<(u64, u64)> {
-        if path == self.dir {
-            return Some(self.dir_identity);
-        }
-        self.entries
-            .iter()
-            .find(|(rel, _)| self.dir.join(rel) == path)
-            .map(|(_, id)| *id)
-    }
 }
 
 fn digest_bytes(data: &[u8]) -> String {

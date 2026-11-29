@@ -1923,27 +1923,6 @@ pub(crate) fn redeem_matching_grant_for_owner_operation(
     )
 }
 
-pub fn redeem_matching_grant_for_execution(
-    session: &str,
-    verb: Verb,
-    requested_scope: &Scope,
-    owner_uid: Option<u32>,
-    context: Option<ConsentContext>,
-    execution: Option<&ApprovalExecutionIdentity>,
-) -> Result<Option<ConsumedGrant>, String> {
-    redeem_matching_grant_for_execution_operation(
-        session,
-        verb,
-        requested_scope,
-        owner_uid,
-        context,
-        execution,
-        None,
-        &[],
-        false,
-    )
-}
-
 #[allow(clippy::too_many_arguments)]
 fn redeem_matching_grant_for_execution_operation(
     session: &str,
@@ -2179,16 +2158,6 @@ pub(crate) fn has_approved_grant_for_context_operation(
     )
 }
 
-pub fn has_approved_grant_for_execution(
-    session: &str,
-    cap: &Cap,
-    owner_uid: Option<u32>,
-    context: Option<ConsentContext>,
-    execution: Option<&ApprovalExecutionIdentity>,
-) -> Result<bool, String> {
-    has_approved_grant_for_execution_operation(session, cap, owner_uid, context, execution, None)
-}
-
 #[allow(clippy::too_many_arguments)]
 fn has_approved_grant_for_execution_operation(
     session: &str,
@@ -2251,16 +2220,6 @@ pub(crate) fn find_pending_exact_for_operation(
     )
 }
 
-pub fn find_pending_exact_for_execution(
-    session: &str,
-    cap: &Cap,
-    owner_uid: Option<u32>,
-    context: Option<ConsentContext>,
-    execution: Option<&ApprovalExecutionIdentity>,
-) -> Option<Request> {
-    find_pending_exact_for_execution_operation(session, cap, owner_uid, context, execution, None)
-}
-
 #[allow(clippy::too_many_arguments)]
 fn find_pending_exact_for_execution_operation(
     session: &str,
@@ -2284,15 +2243,6 @@ fn find_pending_exact_for_execution_operation(
                 && request.operation_digest == operation_digest
                 && execution_matches(request.execution.as_ref(), execution, owner_uid, session)
         })
-}
-
-pub fn find_pending_worker_request(
-    session: &str,
-    cap: &Cap,
-    owner_uid: u32,
-    execution: &ApprovalExecutionIdentity,
-) -> Option<Request> {
-    find_pending_worker_request_for_operation(session, cap, owner_uid, execution, None)
 }
 
 pub(crate) fn find_pending_worker_request_for_operation(

@@ -382,120 +382,6 @@ pub(crate) struct AppSessionControl {
     backend: AppSessionBackend,
 }
 
-pub(crate) struct McpProcSession {
-    session_id: String,
-    proc_data_dir: std::path::PathBuf,
-    handle: String,
-    /// Set by [`Self::bind_process`]. The MCP server's authority is
-    /// whatever the kernel has installed on the session *right now* —
-    /// nothing at rest, a session tool call's transient set while that
-    /// call is in flight — and this is how the launcher presents it.
-    relay: crate::worker::RelayHandle,
-}
-
-impl McpProcSession {
-    pub fn for_current_parent(command: &str) -> Result<Option<Self>, String> {
-        #[cfg(unix)]
-        if crate::paths::current_owner_uid_override().is_none() && unsafe { libc::geteuid() } != 0 {
-            let parent = crate::proc::current_session_info_for_caps()
-                .ok_or_else(|| "MCP launch requires a registered parent session".to_string())?;
-            if parent.caps.is_none() {
-                return Err("MCP parent session has no capabilities".to_string());
-            }
-            let result = yuosd_request(
-                YuosdCommand::McpSessionRegister,
-                serde_json::json!({
-                    "command": command,
-                    "parent_caps": parent.caps,
-                }),
-            )?;
-            let session_id = result
-                .get("session_id")
-                .and_then(serde_json::Value::as_str)
-                .map(ToOwned::to_owned)
-                .ok_or_else(|| "yuosd MCP session response omitted session_id".to_string())?;
-            let proc_data_dir = result
-                .get("proc_data_dir")
-                .and_then(serde_json::Value::as_str)
-                .map(std::path::PathBuf::from)
-                .ok_or_else(|| "yuosd MCP session response omitted proc_data_dir".to_string())?;
-            let handle = result
-                .get("handle")
-                .and_then(serde_json::Value::as_str)
-                .map(ToOwned::to_owned)
-                .ok_or_else(|| "yuosd MCP session response omitted handle".to_string())?;
-            return Ok(Some(Self {
-                session_id,
-                proc_data_dir,
-                handle,
-                relay: crate::worker::relay_slot(),
-            }));
-        }
-        Ok(None)
-    }
-
-    pub fn id(&self) -> &str {
-        &self.session_id
-    }
-
-    pub fn proc_data_dir(&self) -> &Path {
-        &self.proc_data_dir
-    }
-
-    pub fn bind_process(&self, pid: u32) -> Result<(), String> {
-        yuosd_request(
-            YuosdCommand::AppSessionBind,
-            serde_json::json!({
-                "session_id": self.session_id,
-                "handle": self.handle,
-                "pid": pid,
-            }),
-        )
-        .map(|result| {
-            crate::worker::install_relay(
-                &self.relay,
-                result
-                    .get("relay_handle")
-                    .and_then(serde_json::Value::as_str)
-                    .map(ToOwned::to_owned),
-            );
-        })
-        .map_err(String::from)
-    }
-
-    /// Authority for this server's broker endpoint.
-    ///
-    /// The capability set is read live on every call, so an MCP server
-    /// holds nothing at rest and exactly what the kernel granted for
-    /// one `tools/call` while that call is in flight.
-    pub fn broker_authority(&self) -> crate::worker::BrokerAuthority {
-        crate::worker::BrokerAuthority::new(
-            self.session_id.clone(),
-            None,
-            CapSet::new(),
-            self.relay.clone(),
-        )
-    }
-}
-
-impl Drop for McpProcSession {
-    fn drop(&mut self) {
-        if let Err(error) = yuosd_request(
-            YuosdCommand::AppSessionDeregister,
-            serde_json::json!({
-                "session_id": self.session_id,
-                "handle": self.handle,
-            }),
-        ) {
-            tracing::warn!(
-                session_id = %self.session_id,
-                error = %error,
-                "failed to deregister MCP child session through yuosd"
-            );
-        }
-    }
-}
-
 impl AppSessionControl {
     pub fn uses_local_backend(&self) -> bool {
         matches!(self.backend, AppSessionBackend::Local { .. })
@@ -527,54 +413,6 @@ impl AppIdentitySession {
             return Err("Root returned another system desktop identity".into());
         }
         Self::from_yuosd_registration("desktop-shell", result, None, None, &package, false)
-    }
-
-    pub fn for_native_host(app_id: &str) -> Result<Self, String> {
-        let result = yuosd_request(
-            YuosdCommand::AppSessionRegisterNative,
-            serde_json::json!({"app_id": app_id}),
-        )?;
-        let session_id = result
-            .get("session_id")
-            .and_then(serde_json::Value::as_str)
-            .map(ToOwned::to_owned)
-            .ok_or_else(|| "yuosd native App session response omitted session_id".to_string())?;
-        let proc_data_dir = result
-            .get("proc_data_dir")
-            .and_then(serde_json::Value::as_str)
-            .map(std::path::PathBuf::from)
-            .ok_or_else(|| "yuosd native App session response omitted proc_data_dir".to_string())?;
-        let handle = result
-            .get("handle")
-            .and_then(serde_json::Value::as_str)
-            .map(ToOwned::to_owned)
-            .ok_or_else(|| "yuosd native App session response omitted handle".to_string())?;
-        let package = result
-            .get("package")
-            .cloned()
-            .ok_or_else(|| "yuosd native App session response omitted package identity".to_string())
-            .and_then(|value| {
-                serde_json::from_value(value)
-                    .map_err(|error| format!("invalid native App package identity: {error}"))
-            })?;
-        Ok(Self {
-            session_id,
-            backend: AppSessionBackend::Yuosd {
-                proc_data_dir,
-                handle,
-            },
-            parent_caps: None,
-            package,
-            granted_caps: CapSet::new(),
-            task_app_data_dir: None,
-            gui_data_dir: None,
-            gui_retired: false,
-            root_custody: false,
-            owner_public_egress: false,
-            #[cfg(target_os = "linux")]
-            custody: std::sync::Mutex::new(None),
-            relay: crate::worker::relay_slot(),
-        })
     }
 
     /// Register the least-privileged identity for one manifest operation.
@@ -1270,15 +1108,6 @@ pub(crate) fn prepare_app_session_worker(
     Ok(prepared)
 }
 
-pub fn run_native_app_host(
-    app_id: &str,
-    app_dir: &Path,
-    program: &std::ffi::OsStr,
-    args: &[std::ffi::OsString],
-) -> Result<(), String> {
-    run_native_app_host_inner(app_id, app_dir, program, args, None)
-}
-
 pub fn run_native_app_host_with_stdio(
     app_id: &str,
     app_dir: &Path,
@@ -1954,18 +1783,6 @@ fn arg_values_to_strings(
     arg_value_to_string(value).map(|value| vec![value])
 }
 
-fn bind_child_session(
-    session: &mut AppIdentitySession,
-    child: &mut std::process::Child,
-) -> Result<(), String> {
-    if let Err(error) = session.bind_process(child.id()) {
-        let _ = child.kill();
-        let _ = child.wait();
-        return Err(error);
-    }
-    Ok(())
-}
-
 impl Drop for AppIdentitySession {
     fn drop(&mut self) {
         if self.gui_data_dir.is_some() {
@@ -2072,12 +1889,6 @@ where
         .chain(panel_keys)
         .filter_map(|key| value_for(key).map(|value| ((*key).to_string(), value)))
         .collect()
-}
-
-fn reset_app_environment(command: &mut Command, panel_applet: bool) {
-    let preserved = preserved_app_environment(panel_applet, |key| std::env::var(key).ok());
-    command.env_clear();
-    command.envs(preserved);
 }
 
 #[cfg(unix)]

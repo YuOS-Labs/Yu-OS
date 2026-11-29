@@ -272,22 +272,6 @@ impl ModelInput {
         projection
     }
 
-    /// Render every segment for a non-policy channel.
-    pub fn channel_text(&self, seal: &Seal) -> String {
-        let mut out = String::new();
-        for segment in &self.segments {
-            let rendered = segment.render(seal);
-            if rendered.trim().is_empty() {
-                continue;
-            }
-            if !out.is_empty() {
-                out.push_str("\n\n");
-            }
-            out.push_str(&rendered);
-        }
-        out
-    }
-
     /// Fold the whole input into one segment, taking the least-trusted
     /// class. Used where a downstream API accepts only a single string.
     pub fn collapse(&self) -> Option<LabeledSegment> {

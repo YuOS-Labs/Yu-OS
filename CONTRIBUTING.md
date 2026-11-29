@@ -52,9 +52,6 @@ sudo ./rootfs/build.sh
 
 # Build the Docker image
 ./build.sh docker
-
-# Or via yuos-ctl
-./cli/yuos-ctl build
 ```
 
 ### Build a WSL2 Distribution
@@ -273,8 +270,6 @@ yuos/
 │   └── docker/          Dockerfiles + build.sh for the docker target
 ├── web/               Static marketing website
 ├── build.sh           Top-level dispatcher (./build.sh <target>)
-├── cli/               yuos-ctl management tool
-├── clients/           Bridge (LLM ↔ Yu OS)
 └── .github/workflows/ Test and publication workflows
 ```
 

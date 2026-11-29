@@ -106,11 +106,6 @@ pub fn set_trust_store_for_roots(
     store
 }
 
-/// Install a store built from the production roots.
-pub fn set_trust_store(store: TrustStore) -> Arc<TrustStore> {
-    set_trust_store_for_roots(store, TrustStore::default_roots())
-}
-
 /// Re-read the trust roots and invalidate every cached verification.
 pub fn reload_trust() -> Arc<TrustStore> {
     verify::invalidate_cache();

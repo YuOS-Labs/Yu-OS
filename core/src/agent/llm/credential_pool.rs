@@ -406,10 +406,6 @@ impl Pool {
         self.len() == 0
     }
 
-    pub fn try_is_empty(&self) -> Result<bool, PoolError> {
-        self.try_len().map(|len| len == 0)
-    }
-
     /// Acquire a lease for the next request. The lease is a value +
     /// an opaque token used by [`Pool::report_success`] /
     /// [`Pool::report_failure`].
@@ -547,13 +543,6 @@ impl Pool {
 
     pub fn try_stats(&self) -> Result<Vec<KeyStats>, PoolError> {
         self.try_stats_at(Instant::now())
-    }
-
-    pub fn stats_at(&self, now: Instant) -> Vec<KeyStats> {
-        self.try_stats_at(now).unwrap_or_else(|error| {
-            tracing::error!(error = %error, "credential pool stats unavailable");
-            Vec::new()
-        })
     }
 
     pub fn try_stats_at(&self, now: Instant) -> Result<Vec<KeyStats>, PoolError> {

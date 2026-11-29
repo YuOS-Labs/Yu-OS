@@ -82,24 +82,6 @@ impl HttpTransport {
         Arc::new(HttpTransportInitializationError { source })
     }
 
-    /// Infallible compatibility boundary for legacy constructors whose return
-    /// types cannot surface HTTP-client construction errors.
-    pub fn legacy_default() -> Self {
-        Self::try_build().unwrap_or_else(|error| {
-            tracing::error!(error = %error, "legacy direct HTTP transport initialization failed");
-            let client = reqwest::Client::builder()
-                .build()
-                .unwrap_or_else(|fallback| {
-                    tracing::error!(
-                        error = %fallback,
-                        "default HTTP transport initialization failed; aborting"
-                    );
-                    std::process::abort();
-                });
-            Self { client }
-        })
-    }
-
     pub fn post(
         &self,
         url: impl reqwest::IntoUrl,
@@ -162,20 +144,6 @@ impl TypedCredentialSource for LegacyTypedCredentialSource {
     }
 }
 
-struct TypedLegacyCredentialSource(Arc<dyn TypedCredentialSource>);
-
-impl CredentialSource for TypedLegacyCredentialSource {
-    fn load_stored(&self, name: &str) -> std::result::Result<Option<String>, String> {
-        self.0
-            .load_stored_typed(name)
-            .map_err(|error| error.to_string())
-    }
-
-    fn load_environment(&self, name: &str) -> Option<String> {
-        self.0.load_environment(name)
-    }
-}
-
 impl ProviderBuildContext {
     pub fn from_process() -> Result<Self> {
         Ok(Self {
@@ -187,18 +155,6 @@ impl ProviderBuildContext {
 
     pub fn new(credentials: Arc<dyn CredentialSource>, transport: HttpTransport) -> Self {
         let typed_credentials = Arc::new(LegacyTypedCredentialSource(Arc::clone(&credentials)));
-        Self {
-            credentials,
-            typed_credentials,
-            transport,
-        }
-    }
-
-    pub fn new_typed(
-        typed_credentials: Arc<dyn TypedCredentialSource>,
-        transport: HttpTransport,
-    ) -> Self {
-        let credentials = Arc::new(TypedLegacyCredentialSource(Arc::clone(&typed_credentials)));
         Self {
             credentials,
             typed_credentials,

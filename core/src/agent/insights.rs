@@ -137,11 +137,6 @@ impl InsightsReport {
             .fold(&rec);
     }
 
-    /// Convenience: read the default yu run-log path.
-    pub fn from_default() -> Self {
-        Self::from_path(&crate::paths::ai_run_log_path())
-    }
-
     /// Per-session aggregation (records with `session_id == None`
     /// are grouped under the empty-string key).
     pub fn by_session(path: &Path) -> BTreeMap<String, UsageBucket> {

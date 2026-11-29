@@ -411,27 +411,6 @@ pub fn format_result_header(
     format!("[tool_result id={id} name={name} {status} ms={latency_ms} bytes={bytes_returned}]")
 }
 
-/// Write a fully-rendered tool-result block (header + body) to
-/// `out` followed by a trailing newline. Used by terminal
-/// [`ProgressSink`] implementations.
-pub fn write_result_block(
-    mut out: impl Write,
-    id: &str,
-    name: &str,
-    ok: bool,
-    latency_ms: u64,
-    bytes_returned: usize,
-    preview: &str,
-) -> std::io::Result<()> {
-    let header = format_result_header(id, name, ok, latency_ms, bytes_returned);
-    writeln!(out)?;
-    writeln!(out, "{header}")?;
-    if !preview.is_empty() {
-        writeln!(out, "{preview}")?;
-    }
-    out.flush()
-}
-
 #[cfg(test)]
 mod tests {
     include!(concat!(

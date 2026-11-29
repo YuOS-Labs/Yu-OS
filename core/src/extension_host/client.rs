@@ -751,15 +751,6 @@ impl ExtensionHostClient {
         });
     }
 
-    fn shutdown_best_effort(&self) {
-        let request = ControlRequest::new(
-            &self.binding,
-            HostAction::Shutdown,
-            DEFAULT_REQUEST_TIMEOUT_MS,
-        );
-        let _ = exchange_blocking(&self.binding, &request, false);
-    }
-
     #[allow(clippy::too_many_arguments)]
     fn emit(
         &self,

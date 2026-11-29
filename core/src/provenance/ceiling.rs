@@ -34,7 +34,7 @@
 //! * mount any host path beyond its own package (read-only) and its own
 //!   App data partition.
 
-use crate::caps::{Cap, CapSet, Scope, Verb};
+use crate::caps::{Cap, CapSet, Verb};
 
 use super::trust::TrustTier;
 
@@ -317,11 +317,6 @@ impl Ceiling {
             }
         }
         (kept, dropped)
-    }
-
-    /// Scopes a developer package may be granted for its own data.
-    pub fn developer_self_scope(package_id: &str) -> Scope {
-        Scope::name(package_id)
     }
 
     /// Audit-safe projection.

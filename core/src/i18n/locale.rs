@@ -53,14 +53,6 @@ impl Locale {
             _ => None,
         }
     }
-
-    /// Human-readable name of the locale **in its own language**. Useful
-    /// for the language picker. Always falls back to English-spelling.
-    pub fn native_name(self) -> &'static str {
-        match self {
-            Locale::En => "English",
-        }
-    }
 }
 
 impl Default for Locale {

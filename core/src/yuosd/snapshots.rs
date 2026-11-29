@@ -480,14 +480,6 @@ fn remove_record(id: &str) -> Result<(), String> {
     save_index(&index)
 }
 
-fn find_record(id: &str) -> Result<SnapshotRecord, String> {
-    load_index()?
-        .snapshots
-        .into_iter()
-        .find(|record| record.id == id)
-        .ok_or_else(|| format!("snapshot record not found: {id}"))
-}
-
 async fn find_record_reconciled(id: &str) -> Result<SnapshotRecord, String> {
     load_reconciled_index()
         .await?

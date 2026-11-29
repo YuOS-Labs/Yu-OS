@@ -27,7 +27,7 @@ use crate::session::journal::{self, GrantEnd, JournalEvent, Label, Partition, Re
 use crate::session::SessionId;
 
 use super::decision::Decision;
-use super::grant::{Audience, AudienceSet, Issuer};
+use super::grant::Audience;
 use super::handle::GrantRef;
 use super::store::{AuthorityError, GrantView};
 
@@ -374,14 +374,4 @@ fn write<T: serde::Serialize>(record: &T) {
     if let Err(error) = super::super::audit::append_jsonl(record) {
         tracing::error!(error = %error, "failed to write capability authority audit record");
     }
-}
-
-/// Convenience for describing an audience set in a log line.
-pub fn audience_names(set: AudienceSet) -> Vec<&'static str> {
-    set.names()
-}
-
-/// Convenience for describing an issuer in a log line.
-pub fn issuer_name(issuer: Issuer) -> &'static str {
-    issuer.as_str()
 }

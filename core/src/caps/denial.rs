@@ -133,11 +133,6 @@ impl Denial {
         self
     }
 
-    pub fn with_approval(mut self, approval: ApprovalInfo) -> Self {
-        self.approval = Some(Box::new(approval));
-        self
-    }
-
     /// Localized one-line summary suitable for logs and CLI errors.
     pub fn summary(&self) -> String {
         let header = match self.reason {

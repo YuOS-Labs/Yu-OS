@@ -520,24 +520,6 @@ pub fn yuosd_user_memory_db_path(uid: u32) -> PathBuf {
     yuosd_user_agent_state_dir(uid).join("memory.db")
 }
 
-/// Owner-readable system-agent memory from a non-daemon process.
-///
-/// Tests that redirect `YUOS_DATA_DIR` keep using that explicit root;
-/// installed user processes otherwise address the daemon partition at
-/// `/var/lib/yuos/users/<uid>/agent`.
-pub fn system_agent_memory_db_path(uid: u32) -> PathBuf {
-    #[cfg(test)]
-    let root = std::env::var_os("YUOS_DATA_DIR")
-        .map(PathBuf::from)
-        .unwrap_or_else(|| PathBuf::from("/var/lib/yuos"));
-    #[cfg(not(test))]
-    let root = PathBuf::from("/var/lib/yuos");
-    root.join("users")
-        .join(uid.to_string())
-        .join("agent")
-        .join("memory.db")
-}
-
 pub fn yuosd_user_agent_state_dir(uid: u32) -> PathBuf {
     yuosd_user_state_dir(uid).join("agent")
 }
@@ -756,10 +738,6 @@ pub fn agent_jobs_dir() -> PathBuf {
 
 pub fn model_runtime_socket() -> PathBuf {
     runtime_dir().join("model-runtime.sock")
-}
-
-pub fn agent_runtime_socket() -> PathBuf {
-    runtime_dir().join("agent.sock")
 }
 
 /// Append-only JSONL stream of per-AI-call run records (Phase 2.4,

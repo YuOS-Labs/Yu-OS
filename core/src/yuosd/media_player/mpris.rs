@@ -1,6 +1,6 @@
 use std::collections::HashMap;
 use std::fs;
-use std::os::unix::fs::{FileTypeExt, MetadataExt};
+use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 
 use serde_json::{json, Value};
@@ -10,34 +10,10 @@ use zbus::zvariant::OwnedValue;
 use zbus::{Connection, Proxy};
 
 use super::{remaining, MediaPlayerAction, MAX_OUTPUT};
-use crate::yuosd::transport::peer::Credentials;
 
 const PREFIX: &str = "org.mpris.MediaPlayer2.com.yuos.Player.";
 const OBJECT: &str = "/org/mpris/MediaPlayer2";
 const INTERFACE: &str = "org.mpris.MediaPlayer2.Player";
-
-pub(super) fn socket_peer(fd: i32) -> Result<Credentials, String> {
-    let mut credentials: libc::ucred = unsafe { std::mem::zeroed() };
-    let mut length = std::mem::size_of::<libc::ucred>() as libc::socklen_t;
-    if unsafe {
-        libc::getsockopt(
-            fd,
-            libc::SOL_SOCKET,
-            libc::SO_PEERCRED,
-            &mut credentials as *mut libc::ucred as *mut libc::c_void,
-            &mut length,
-        )
-    } != 0
-        || length as usize != std::mem::size_of::<libc::ucred>()
-    {
-        return Err("Media Player could not authenticate the session socket".into());
-    }
-    Ok(Credentials {
-        uid: credentials.uid,
-        gid: credentials.gid,
-        pid: u32::try_from(credentials.pid).map_err(|_| "invalid session bus pid")?,
-    })
-}
 
 pub(super) struct Executable {
     path: PathBuf,
@@ -89,73 +65,6 @@ impl Executable {
         }
         Ok(start)
     }
-}
-
-pub(super) async fn owner_bus(uid: u32) -> Result<Connection, String> {
-    use std::os::fd::AsRawFd;
-    let runtime = PathBuf::from(format!("/run/user/{uid}"));
-    let dir =
-        fs::symlink_metadata(&runtime).map_err(|_| "Media Player owner session is unavailable")?;
-    if !dir.is_dir() || dir.uid() != uid || dir.mode() & 0o077 != 0 {
-        return Err("Media Player runtime is not owner-private".into());
-    }
-    let path = runtime.join("bus");
-    let before =
-        fs::symlink_metadata(&path).map_err(|_| "Media Player owner session bus is unavailable")?;
-    if !before.file_type().is_socket() || before.uid() != uid {
-        return Err("Media Player session bus is not an owner-bound socket".into());
-    }
-    let stream = tokio::net::UnixStream::connect(&path)
-        .await
-        .map_err(|error| error.to_string())?;
-    let peer = socket_peer(stream.as_raw_fd())?;
-    if peer.uid != uid || crate::yuosd::transport::peer::verify(peer).is_none() {
-        return Err("Media Player session bus owner mismatch".into());
-    }
-    let after = fs::symlink_metadata(&path).map_err(|_| "Media Player session bus disappeared")?;
-    if (before.dev(), before.ino()) != (after.dev(), after.ino()) {
-        return Err("Media Player session bus was replaced".into());
-    }
-    // A user-created lookalike bus must not forge GetConnectionCredentials.
-    let bus_path = fs::read_link(format!("/proc/{}/exe", peer.pid))
-        .map_err(|_| "Media Player session bus executable unavailable")?;
-    if !matches!(
-        bus_path.to_str(),
-        Some("/usr/bin/dbus-daemon" | "/usr/bin/dbus-broker" | "/usr/lib/systemd/systemd")
-    ) {
-        return Err("Media Player requires the installed user D-Bus service".into());
-    }
-    Executable::installed(bus_path)?.process(uid, peer.pid)?;
-    let connection = zbus::connection::Builder::unix_stream(stream)
-        .build()
-        .await
-        .map_err(|error| error.to_string())?;
-    // With socket activation SO_PEERCRED names the user service manager.
-    // Recheck the bus implementation as well, before trusting its name table.
-    let bus = DBusProxy::new(&connection)
-        .await
-        .map_err(|error| error.to_string())?;
-    let daemon = BusName::try_from("org.freedesktop.DBus").map_err(|error| error.to_string())?;
-    let daemon_uid = bus
-        .get_connection_unix_user(daemon.clone())
-        .await
-        .map_err(|error| error.to_string())?;
-    let daemon_pid = bus
-        .get_connection_unix_process_id(daemon)
-        .await
-        .map_err(|error| error.to_string())?;
-    let daemon_path =
-        fs::read_link(format!("/proc/{daemon_pid}/exe")).map_err(|error| error.to_string())?;
-    if daemon_uid != uid
-        || !matches!(
-            daemon_path.to_str(),
-            Some("/usr/bin/dbus-daemon" | "/usr/bin/dbus-broker")
-        )
-    {
-        return Err("Media Player user bus is not the installed D-Bus implementation".into());
-    }
-    Executable::installed(daemon_path)?.process(uid, daemon_pid)?;
-    Ok(connection)
 }
 
 fn select(names: impl IntoIterator<Item = String>) -> Result<(String, u32), String> {
