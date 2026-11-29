@@ -153,9 +153,9 @@ fn write_manifest(dir: &Path, version: &str, component_digest: &str) -> PathBuf 
             r#"{{"abi":1,"components":[{{"name":"yuosd","path":"/usr/local/bin/yuosd","#,
             r#""sha256":"{digest}"}}],"format":"yuos.release-security/v1","#,
             r#""issued_at":"2026-01-01T00:00:00Z","minimum_compatible":{{"#,
-            r#""yuos-agent":"0.2.0"}},"protocols":{{"agentd_worker":5,"#,
+            r#""yuos-core":"0.2.0"}},"protocols":{{"agentd_worker":5,"#,
             r#""broker_envelope":2}},"release":{{"architecture":"amd64","#,
-            r#""component":"main","package":"yuos-agent","suite":"trixie","#,
+            r#""component":"main","package":"yuos-core","suite":"trixie","#,
             r#""version":"{version}"}},"revoked_digests":[],"revoked_keys":[],"#,
             r#""security_epoch":1,"valid_until":"2099-01-01T00:00:00Z"}}"#,
             "\n"
@@ -196,13 +196,13 @@ fn the_helper_seeds_a_floor_and_then_refuses_to_walk_it_back() {
         &[
             "commit",
             "--package",
-            "yuos-agent",
+            "yuos-core",
             "--version",
             "1:0.2.0+git200.gbbbbbbbbbbbb",
             "--manifest",
             newer.to_str().expect("path"),
             "--installed",
-            "yuos-agent=1:0.2.0+git200.gbbbbbbbbbbbb",
+            "yuos-core=1:0.2.0+git200.gbbbbbbbbbbbb",
         ],
     );
     assert!(
@@ -217,13 +217,13 @@ fn the_helper_seeds_a_floor_and_then_refuses_to_walk_it_back() {
         &[
             "check-candidate",
             "--package",
-            "yuos-agent",
+            "yuos-core",
             "--version",
             "1:0.2.0+git100.gaaaaaaaaaaaa",
             "--manifest",
             older.to_str().expect("path"),
             "--installed",
-            "yuos-agent=1:0.2.0+git200.gbbbbbbbbbbbb",
+            "yuos-core=1:0.2.0+git200.gbbbbbbbbbbbb",
         ],
     );
     assert_eq!(
@@ -240,7 +240,7 @@ fn the_helper_seeds_a_floor_and_then_refuses_to_walk_it_back() {
         &[
             "check-incoming",
             "--package",
-            "yuos-agent",
+            "yuos-core",
             "--version",
             "1:0.2.0+git100.gaaaaaaaaaaaa",
         ],
@@ -262,13 +262,13 @@ fn a_commit_refuses_when_the_installed_files_do_not_match_the_manifest() {
         &[
             "commit",
             "--package",
-            "yuos-agent",
+            "yuos-core",
             "--version",
             "1:0.2.0+git200.gbbbbbbbbbbbb",
             "--manifest",
             manifest.to_str().expect("path"),
             "--installed",
-            "yuos-agent=1:0.2.0+git200.gbbbbbbbbbbbb",
+            "yuos-core=1:0.2.0+git200.gbbbbbbbbbbbb",
         ],
     );
     assert!(!output.status.success());
@@ -296,13 +296,13 @@ fn committed_state_is_root_readable_and_never_group_writable() {
         &[
             "commit",
             "--package",
-            "yuos-agent",
+            "yuos-core",
             "--version",
             "1:0.2.0+git200.gbbbbbbbbbbbb",
             "--manifest",
             manifest.to_str().expect("path"),
             "--installed",
-            "yuos-agent=1:0.2.0+git200.gbbbbbbbbbbbb",
+            "yuos-core=1:0.2.0+git200.gbbbbbbbbbbbb",
         ],
     );
     assert!(output.status.success());
@@ -347,13 +347,13 @@ fn a_second_commit_of_the_same_release_is_idempotent_and_chains() {
     let args = [
         "commit",
         "--package",
-        "yuos-agent",
+        "yuos-core",
         "--version",
         "1:0.2.0+git200.gbbbbbbbbbbbb",
         "--manifest",
         manifest.to_str().expect("path"),
         "--installed",
-        "yuos-agent=1:0.2.0+git200.gbbbbbbbbbbbb",
+        "yuos-core=1:0.2.0+git200.gbbbbbbbbbbbb",
     ];
     assert!(helper(&root, &args).status.success());
     assert!(helper(&root, &args).status.success());

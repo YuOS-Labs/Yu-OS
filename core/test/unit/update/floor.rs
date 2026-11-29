@@ -455,7 +455,7 @@ fn a_commit_prepared_from_a_superseded_floor_is_refused() {
         panic!("expected a present floor");
     };
     assert_eq!(
-        floor.packages["yuos-agent"].version,
+        floor.packages["yuos-core"].version,
         "1:0.2.0+git200.gbbbbbbbbbbbb"
     );
 }

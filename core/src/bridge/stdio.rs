@@ -15,7 +15,7 @@ use crate::caps::manifest::Runtime;
 static CANCELLED: AtomicBool = AtomicBool::new(false);
 static SIGNAL_OWNER: Mutex<()> = Mutex::new(());
 
-pub(crate) fn cancelled() -> bool {
+pub fn cancelled() -> bool {
     CANCELLED.load(Ordering::SeqCst)
 }
 
