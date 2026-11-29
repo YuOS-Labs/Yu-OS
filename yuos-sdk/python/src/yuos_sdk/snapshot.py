@@ -55,7 +55,10 @@ point of "agents talk through shared files, not RPC".
 
 from __future__ import annotations
 
-import fcntl
+try:
+    import fcntl
+except ImportError:  # pragma: no cover
+    fcntl = None  # type: ignore[assignment]
 import json
 import os
 import shutil

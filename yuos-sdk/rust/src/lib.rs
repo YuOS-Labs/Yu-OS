@@ -70,18 +70,13 @@ pub mod channels;
 pub mod desktop;
 pub mod envelope;
 pub mod events;
-pub mod exec;
 pub mod files;
 pub mod filesystem;
-pub mod fs;
 pub mod generated;
 pub mod gui;
 pub mod manifest;
 pub mod mcp;
-pub mod net;
-pub mod notify;
 pub mod objects;
-pub mod pkg;
 pub mod policy;
 pub mod tools;
 
@@ -258,9 +253,7 @@ where
 }
 
 /// Typed variant of [`call`] — deserialises stdout into the caller's
-/// chosen struct. Used by the typed app wrappers (`fs::read`,
-/// `pkg::has`, …) — both inside this crate and inside the internal
-/// `yuos-runtime` crate.
+/// chosen struct.
 #[doc(hidden)]
 pub fn call_typed<A, R>(
     app: &str,
