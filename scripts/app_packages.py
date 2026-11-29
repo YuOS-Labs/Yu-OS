@@ -13,13 +13,12 @@ import re
 import shutil
 import subprocess
 import tarfile
-import tomllib
 
 
 ROOT = Path(__file__).resolve().parents[1]
 PACKAGE_ROOT_ENV = "YUOS_APP_PACKAGE_ROOT"
-# The Framework package provides the runtime and permission service interfaces.
-APP_NAME = re.compile(r"(?!yuos-app-(?:runtime|permissions)-v1\Z)yuos-(?:app-|apps-|cap-)[a-z0-9][a-z0-9+.-]*\Z")
+# The Core package provides the permission service interface.
+APP_NAME = re.compile(r"(?!yuos-app-permissions-v1\Z)yuos-(?:app-|apps-|cap-)[a-z0-9][a-z0-9+.-]*\Z")
 APP_INTERFACE = re.compile(r"yuos-app-(?:support|python-[a-z0-9][a-z0-9-]*)-v1\Z")
 RETIRED_DESKTOP = {"yuos-apps-desktop", "yuos-app-desktop-shell"}
 DESKTOP_SHELL_ROOT = "usr/lib/yuos/apps/desktop-shell"
@@ -50,19 +49,6 @@ def settings():
     ):
         raise ValueError("Invalid official App package consumer contract")
     return value
-
-
-def runtime_version():
-    with (ROOT / "yuos-sdk/rust/Cargo.toml").open("rb") as manifest:
-        version = tomllib.load(manifest)["package"]["version"]
-    # The dated SDK build suffix does not change the Debian runtime interface.
-    match = re.fullmatch(
-        r"([0-9]+\.[0-9]+\.[0-9]+)(?:-dev\.[0-9]{10,})?",
-        version if isinstance(version, str) else "",
-    )
-    if not match:
-        raise ValueError("Invalid SDK version for the App runtime interface")
-    return match[1]
 
 
 def fields(text):
@@ -311,21 +297,19 @@ def selection(records, variant, configuration):
         reachable.add(owner)
         pending.extend(name for name, _, _ in dependencies(selected[owner]))
     selected = {name: record for name, record in selected.items() if name in reachable}
-    provided_runtime = runtime_version()
-    minimum = configuration.get("runtime_minimum", provided_runtime)
     os_provided = os_interfaces()
     for record in selected.values():
         if record["Package"] == configuration["headless_set"]:
             continue
-        runtime = re.findall(r"(?:^|,\s*)yuos-app-runtime-v1 \(>= ([^\s()]+)\)(?:,|$)",
-                             record.get("Depends", "").replace("\n", " "))
-        if len(runtime) != 1 or not compare(runtime[0], "ge", minimum) or not compare(
-            provided_runtime, "ge", runtime[0],
-        ):
-            raise ValueError(f"Official App package lacks the coordinated runtime floor: {record['Package']}")
+        core_deps = re.findall(
+            r"(?:^|,\s*)yuos-core(?:\s*\(>= ([^\s()]+)\))?(?:,|$)",
+            record.get("Depends", "").replace("\n", " "),
+        )
+        if len(core_deps) != 1:
+            raise ValueError(f"Official App package lacks the required yuos-core dependency: {record['Package']}")
         if os_provided:
             for dep in re.findall(r"\byuos-[a-z0-9-]+-v[0-9]+\b", record.get("Depends", "")):
-                if dep != "yuos-app-runtime-v1" and dep not in providers and dep not in os_provided:
+                if dep not in providers and dep not in os_provided:
                     raise ValueError(f"Official App package requires an unavailable OS interface: {dep}")
     expected = set(json.loads((ROOT / "packaging/apps.lock.json").read_text())["apps"])
     if variant == "agent":
@@ -478,7 +462,7 @@ def check_stage(stage, owners):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("command", choices=("prepare", "check", "runtime-version", "check-version"))
+    parser.add_argument("command", choices=("prepare", "check", "check-version"))
     parser.add_argument("--variant", choices=("agent", "desktop"))
     parser.add_argument("--architecture", choices=("amd64", "arm64"))
     parser.add_argument("--stage", type=Path)
@@ -486,9 +470,6 @@ def main():
     parser.add_argument("--print-depends", action="store_true")
     parser.add_argument("--preinstall-policy", choices=("stage", "verify"))
     options = parser.parse_args()
-    if options.command == "runtime-version":
-        print(runtime_version())
-        return
     if options.command == "check-version":
         if not options.version:
             parser.error("--version is required")

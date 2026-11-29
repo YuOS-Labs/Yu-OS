@@ -54,9 +54,9 @@ Debian packages and a signed multi-architecture APT repository.
 | `apt-repo/verify-release-security.sh` | Refuse a publication that regresses, is incoherent, or has no authenticated baseline |
 | `deb/tests/test-agentd-packaging.sh` | Worker/extension-host binary, identity, service, and isolation contract |
 | `deb/yuos-core/nearby/`, `deb/tests/test_nearby.py` | D-Bus-only Root radio activation, network/link policies and isolated nearby transport package contract |
-| `../desktop/display-session/src/bin/yuos-file-manager.rs`, `../core/src/display_session/client.rs` | Desktop-owned unprivileged FileManager1 transport started only by the authenticated desktop subscriber |
+| `../desktop/display-session/src/bin/yuos-file-manager.rs`, `../desktop/display-session/src/client.rs` | Desktop-owned unprivileged FileManager1 transport started only by the authenticated desktop subscriber |
 | `../desktop/hyprland-yuos/stage-desktop.sh`, `../scripts/system_desktop_tree.py` | Target-native compositor and OS Shell staging, complete Shell inventory and greetd/PAM integration |
-| `../crates/yuos-display-login/MODULE.md`, `../core/src/display_session/MODULE.md` | Desktop-owned native GNU PAM/display activation, Core broker interface, private installation fixture and logout boundary |
+| `../crates/yuos-display-login/MODULE.md`, `../crates/yuos-display-registry/MODULE.md` | Desktop-owned native GNU PAM/display activation, Core broker display registry, private installation fixture and logout boundary |
 | `../rootfs/overlay/usr/lib/yuos/init/remove-home-overlay.sh` | Safe managed-home flattening before Base removal |
 | `deb/tests/test-remove-home-overlay.sh` | Merged-tree, metadata, whiteout, and opaque-directory removal regression tests |
 | `apt-repo/build-repo.sh` | Multi-arch non-expiring Release, by-hash indexes, and GPG signatures |
@@ -75,8 +75,8 @@ without binding every installed package to an exact sibling version.
 The Agent GUI owns its scanned ELF and dynamic display-library dependencies
 and standard XDG launch/autostart entries; it has no Desktop dependency.
 The Root display supervisor, session client and PAM module are staged only
-by Desktop, whose bounded `Breaks`/`Replaces` transfers older Framework files.
-Framework retains the common GUI runner and authority. Its private Launcher
+by Desktop, whose bounded `Breaks`/`Replaces` transfers older Framework and Agent files.
+`yuos-core` retains the common GUI runner and authority. Its private Launcher
 runtime provides `yuos-launcher-backend-v2 (= 1)`, without replacing upstream
 pop-launcher. New Launcher App packages must depend on v2; v1 is not advertised.
 
@@ -93,12 +93,11 @@ The APT publisher merges the three OS packages once and refuses to replace
 equal or newer authenticated candidates.
 
 The coordinated first transfer is strictly below `1:0.2.1`; runtime ABI stays
-1. Framework's `yuos-app-runtime-v1` Provides uses the implementation version
-reported by `scripts/app_packages.py runtime-version`.
-Framework recommends `yuos-apps-agent`. Desktop requires that headless set, the
+1. Official App APT packages depend directly on `yuos-core`.
+`yuos-core` recommends `yuos-apps-agent`. Desktop requires that headless set, the
 independently owned graphical App packages and Mail's Thunderbird integration.
-No Framework → App hard dependency prevents publishing independent App APT
-packages before the new Framework. SDK/runtime Python and Root authority stay
+No Core → App hard dependency prevents publishing independent App APT
+packages before the new `yuos-core`. SDK/runtime Python and Root authority stay
 OS-owned; `_shared`, `gateway`, `canonical_argv` and `yuos_files` do not.
 See [current ownership and bootstrap blockers](README.md#coordinated-021-source-ownership-cutover).
 
@@ -125,12 +124,11 @@ OS-owned. Browser's independently owned extension and compatibility launchers
 consume this interface; they do not supply a socket server, privileged policy
 or another App identity. The manual registration command checks installed
 protected assets rather than cloning or overwriting App package files.
-The Agent supplies the separate `browser-chat-native-host` client for the
+The `yuos-core` package supplies the separate `browser-chat-native-host` client for the
 existing desktop Agent service. The installer registers it for the same
-extension ID when it is installed; Framework-only installs retain browser
-control without the chat client.
+extension ID when it is installed.
 
-Agent depends on `pkexec` and `polkitd`, which provide the polkit runtime and
+`yuos-core` depends on `pkexec` and `polkitd`, which provide the polkit runtime and
 password verifier used by the installed `yuos-approval-helper` and its
 administrator copy, `yuos-admin-approval-helper`. Headless/WSL Web
 review and the protected `yu review` path need these without a Desktop package.
@@ -140,7 +138,7 @@ authority; ordinary attended TUI one-shot decisions stay inline.
 Desktop provides `yuos-file-manager-v1 (= 1)` and owns the
 `/usr/lib/yuos/bin/yuos-file-manager` transport executable.
 The session launches it directly under the authenticated PAM/kernel login,
-not through the user manager. Agent installs no FileManager1 D-Bus activation file, user unit,
+not through the user manager. `yuos-core` installs no FileManager1 D-Bus activation file, user unit,
 autostart entry or GNOME/Nautilus configuration. The helper routes bounded
 same-owner URI intents through ordinary `yu app --gui`; package/review,
 delegation, capability, sandbox and GUI lifetime checks remain Root-owned.

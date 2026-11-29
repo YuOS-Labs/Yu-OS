@@ -8,7 +8,7 @@ use yuos_display_control::{Epoch, Error, InstanceId};
 const ROOT: &str = "/run/yuos/gui";
 
 #[derive(Clone, Copy)]
-pub(crate) enum Socket {
+pub enum Socket {
     Wayland,
     WaylandTransport,
     Broker,
@@ -28,7 +28,7 @@ impl Socket {
     }
 }
 
-pub(crate) struct Runtime {
+pub struct Runtime {
     path: PathBuf,
     identity: (u64, u64),
     sockets: Vec<(PathBuf, u64, u64)>,

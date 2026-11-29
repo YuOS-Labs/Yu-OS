@@ -58,6 +58,7 @@ fn root_private_native_gateway_preserves_ai_and_mailbox_lanes() {
             &mut output,
             &mut ai_input,
             &mut ai_output,
+            || false,
         )
     });
     write_frame(

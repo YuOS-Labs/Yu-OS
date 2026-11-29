@@ -34,8 +34,6 @@ pub mod config;
 pub mod credential;
 pub mod cron;
 pub mod crypto;
-#[cfg(target_os = "linux")]
-pub mod display_session;
 pub mod engine_pkg;
 pub mod errors;
 pub mod extension_host;
@@ -44,7 +42,6 @@ pub(crate) mod host_browser;
 pub mod i18n;
 pub mod ipc;
 pub mod model;
-pub mod mail_native;
 pub mod netfilter;
 pub mod notifications;
 pub mod nearby;

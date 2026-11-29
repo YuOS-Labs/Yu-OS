@@ -270,7 +270,7 @@ impl VerifiedPackage {
         Ok((
             Self {
                 kind: PackageKind::App,
-                id: crate::display_session::SHELL_APP.to_string(),
+                id: yuos_display_registry::SHELL_APP.to_string(),
                 version: release.version.clone(),
                 dir: "/usr/lib/yuos/system-desktop".into(),
                 content_digest: fingerprint,

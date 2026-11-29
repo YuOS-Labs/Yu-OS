@@ -7,7 +7,7 @@ fn main() {
         std::process::exit(1);
     }
     #[cfg(target_os = "linux")]
-    let result = yu::display_session::host::run();
+    let result = yuos_display_session::host::run();
     #[cfg(not(target_os = "linux"))]
     let result: Result<(), String> = Err("display activation requires Linux".to_string());
     if let Err(error) = result {

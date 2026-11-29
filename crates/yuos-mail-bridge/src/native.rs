@@ -12,9 +12,7 @@ use std::path::PathBuf;
 use std::process::Child;
 use std::time::{Duration, Instant};
 
-pub(crate) const SOCKET_NAME: &str = "yuos-thunderbird.sock";
-pub(crate) const MAIL_PROTOCOL_VERSION: u32 = 2;
-pub(crate) const MAX_MAIL_FRAME: usize = 32 * 1024 * 1024;
+use crate::{MAIL_PROTOCOL_VERSION, MAX_MAIL_FRAME, SOCKET_NAME};
 const MAX_AI_FRAME: usize = 8 * 1024 * 1024;
 const MAX_HOST_FRAME: usize = 1024 * 1024;
 const FRAME_TIMEOUT: Duration = Duration::from_secs(5);
@@ -234,7 +232,7 @@ fn reject(stream: &mut UnixStream, id: &str, error: &str, dispatched: bool) -> R
     )
 }
 
-pub fn run(child: &mut Child) -> Result<(), String> {
+pub fn run(child: &mut Child, is_cancelled: fn() -> bool) -> Result<(), String> {
     let mut ai_input = child.stdin.take().ok_or("AI host stdin is unavailable")?;
     let mut ai_output = child.stdout.take().ok_or("AI host stdout is unavailable")?;
     let stdout = std::io::stdout();
@@ -246,7 +244,13 @@ pub fn run(child: &mut Child) -> Result<(), String> {
     }
     let mut input = unsafe { fs::File::from_raw_fd(fd) };
     let mut output = stdout.lock();
-    serve(&mut input, &mut output, &mut ai_input, &mut ai_output)
+    serve(
+        &mut input,
+        &mut output,
+        &mut ai_input,
+        &mut ai_output,
+        is_cancelled,
+    )
 }
 
 fn serve<N: Read + AsRawFd, O: Write, A: Write, B: Read + AsRawFd>(
@@ -254,9 +258,10 @@ fn serve<N: Read + AsRawFd, O: Write, A: Write, B: Read + AsRawFd>(
     output: &mut O,
     ai_input: &mut A,
     ai_output: &mut B,
+    is_cancelled: fn() -> bool,
 ) -> Result<(), String> {
     let socket = SocketGuard::open()?;
-    serve_on(&socket.listener, input, output, ai_input, ai_output)
+    serve_on(&socket.listener, input, output, ai_input, ai_output, is_cancelled)
 }
 
 fn serve_on<N: Read + AsRawFd, O: Write, A: Write, B: Read + AsRawFd>(
@@ -265,12 +270,13 @@ fn serve_on<N: Read + AsRawFd, O: Write, A: Write, B: Read + AsRawFd>(
     output: &mut O,
     ai_input: &mut A,
     ai_output: &mut B,
+    is_cancelled: fn() -> bool,
 ) -> Result<(), String> {
     let mut ai_pending = HashSet::new();
     let mut mail_pending: Option<PendingMail> = None;
     let mut ready = false;
     loop {
-        if crate::bridge::stdio_cancelled() {
+        if is_cancelled() {
             return Err("Native Messaging transport was cancelled".into());
         }
         let mut fds = [
@@ -405,6 +411,6 @@ fn serve_on<N: Read + AsRawFd, O: Write, A: Write, B: Read + AsRawFd>(
 mod tests {
     include!(concat!(
         env!("CARGO_MANIFEST_DIR"),
-        "/test/unit/mail_native.rs"
+        "/test/unit/native.rs"
     ));
 }

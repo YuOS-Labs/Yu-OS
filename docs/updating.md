@@ -28,7 +28,7 @@ artifacts do not contain the new command.
 ### Coordinated 0.2.1 ownership boundary (source only)
 
 The initial independent App packaging boundary is `1:0.2.1`, not `1:0.3.0`.
-Framework and Desktop do not stage the independently packaged Apps or App-owned
+`yuos-core` and Desktop do not stage the independently packaged Apps or App-owned
 common/named Python libraries. Desktop owns its release-authenticated Shell.
 Separate App APT packages replace
 former owners only `(<< 1:0.2.1)`; no new OS package may be overwritten.
@@ -36,10 +36,9 @@ SDK/runtime Python and OS toolkit/services, PAM, initial setup, keyboard and
 policy stay OS-owned. Identities, installed App paths, data, credentials and
 existing grants do not migrate.
 
-The runtime ABI remains 1. Framework's versioned `yuos-app-runtime-v1` uses
-[the SDK's base version](../packaging/README.md#coordinated-021-source-ownership-cutover),
-not its dated build suffix. An unversioned Provides cannot satisfy the
-Apps' versioned dependencies. Framework recommends only `yuos-apps-agent`; native
+The runtime ABI remains 1. Official App APT packages depend directly on
+`yuos-core` rather than a separate `yuos-app-runtime-v1` virtual package.
+`yuos-core` recommends only `yuos-apps-agent`; native
 packages can be selected independently on Ubuntu/WSL without the full OS
 Desktop. `apt install yuos-desktop` installs all Yu OS Apps, including the
 headless set and the individually packaged graphical Apps and Thunderbird
@@ -49,7 +48,7 @@ channels for the normal transaction. Desktop releases build the OS Shell and
 bind its complete tree inventory to the signed release, while separately
 verifying the signed App APT closure before package assembly.
 
-The matching Framework and Desktop packages carry the OS release's
+The matching `yuos-core` and Desktop packages carry the OS release's
 [preapproved App selection](../packaging/README.md#preinstalled-app-defaults).
 Eligible signed builds use their declared local permissions without a first-use
 prompt. Updates that do not match the OS selection use the ordinary review;
@@ -223,11 +222,11 @@ through APT. See [release numbering](../packaging/README.md#independent-publicat
 
 The Mail Native Messaging launcher and MCP service now use the same Python
 package at `/usr/lib/yuos/apps/mail-ai`. The Thunderbird XPI is also owned by
-`yuos-framework`, so an APT upgrade replaces both ends of their protocol.
+`yuos-core`, so an APT upgrade replaces both ends of their protocol.
 The rootfs Mail feature and `tools/install-mail-ai.sh` reuse the App, XPI,
-SDK and launcher installed by `yuos-framework`; they no longer copy another implementation to
+SDK and launcher installed by `yuos-core`; they no longer copy another implementation to
 `/usr/lib/yuos/mail-ai` or overwrite package-authenticated code. Install the
-matching Agent package before installing the Thunderbird extension, then
+matching `yuos-core` package before installing the Thunderbird extension, then
 restart Thunderbird to replace any running native host. The old duplicate
 directory is not a fallback and is no longer loaded. This first redesign
 slice does not rename the App identity or migrate mailbox accounts/data;
@@ -254,7 +253,7 @@ is retained.
 
 The version-2 `packaging/apps.lock.json` now tracks App `main`, not a
 manually updated commit pin. Each new build resolves the branch and records
-one exact source snapshot for all subsequent steps. Agent packages retain
+one exact source snapshot for all subsequent steps. Core packages retain
 `/usr/share/doc/yuos-agent/app-sources.json`; Desktop retains the equivalent
 `yuos-desktop` document captured before native compilation. A branch/network
 failure is an error, never permission to reuse stale source. This changes build
@@ -342,7 +341,7 @@ human restoration decision. The requester cannot select another owner, widen
 target manifests or manage unsupported direct resources. Existing Settings
 requests and owner/App policy receipts stay compatible; no grant migration,
 new capability or reapproval is implied. The desktop package depends
-on `yuos-app-permissions-v1`, provided by the matching newer Framework package:
+on `yuos-app-permissions-v1`, provided by the matching newer `yuos-core` package:
 APT cannot install the feature with an old `yu`/`yuosd` that lacks its routes.
 Restart Settings after upgrade. Source-only development against an older
 service reports an actionable unavailable-service error; there is no direct
@@ -400,11 +399,10 @@ forever, so the signature alone cannot tell a current release from a superseded
 one; see [Downgrade protection](#downgrade-protection) for what stops one being
 installed, activated or run.
 
-On a running systemd target, `yuos-framework` reloads systemd and runs
-`try-restart` for `yuosd.service` and the opt-in browser service during an
-upgrade. Newly launched `yu` commands use the replaced binary immediately;
-the running daemon is restarted automatically. `yuos-base` separately
-restarts the managed-home service on Yu OS systems. Rebooting or replacing
+On a running systemd target, `yuos-core` reloads systemd and restarts
+`yuosd.service` during an upgrade. Newly launched `yu` commands use the
+replaced binary immediately; the running daemon is restarted automatically.
+`yuos-base` separately restarts the managed-home service on Yu OS systems. Rebooting or replacing
 the system is not normally needed. A Root-managed graphical session is an
 interruption boundary: see [display lifetime](#root-managed-desktop-session-lifetime).
 
@@ -543,7 +541,7 @@ upgrade replaces the whole set. Agent tasks run in `yuos-agentd` processes that
 - A `yu` binary from before broker protocol v1 fails closed against a new
   `yuosd`: the daemon answers one line naming the protocol and closes without
   parsing, authorizing or dispatching anything. There is no compatibility
-  listener, so the fix is to finish the upgrade — reinstall `yuos-framework` and
+  listener, so the fix is to finish the upgrade — reinstall `yuos-core` and
   re-run the command.
 - Broker envelope v1 and v2 clients also fail closed when paired with the
   other version. Protocol v2 adds the durable Web task-control fields, so
@@ -572,7 +570,7 @@ upgrade replaces the whole set. Agent tasks run in `yuos-agentd` processes that
   and submit as that user.
 
 The Yu OS Agent terminal renderer is compiled into `yu`, so upgrading
-`yuos-framework` replaces the terminal and line interfaces together. It has no
+`yuos-core` replaces the terminal and line interfaces together. It has no
 separate frontend binary, self-updater or compatibility protocol. Canonical
 conversations, credentials and task state remain in their existing stores.
 Reopen running terminals after upgrade; `yu agent chat --plain` remains
@@ -779,9 +777,9 @@ See [Workspace behavior and controls](workspaces.md).
 ### Helium browser
 
 The desktop default is `helium.desktop` and headless Browser operations use
-the same `helium-bin` package in a temporary profile. The Agent package ships
+the same `helium-bin` package in a temporary profile. The `yuos-core` package ships
 Helium's signed APT source, pinned so that it supplies only `helium-bin`.
-On an existing system, first upgrade `yuos-agent` to install that source,
+On an existing system, first upgrade `yuos-core` to install that source,
 then run `sudo apt update` and upgrade `yuos-app-browser` and the Desktop
 package together. The Browser App requires `yuos-browser-render-v1`.
 Existing per-user default overrides and Chromium profile data are not changed.
@@ -1166,7 +1164,7 @@ another process is never retirement acknowledgement.
 Terminal-only installations retain their existing worker restart behavior and
 do not require a display. Missing GUI kernel facilities are explicit GUI
 errors, not permission to use an unconfined fallback. See the
-[display lifecycle](../core/src/display_session/MODULE.md) and
+[display lifecycle](../crates/yuos-display-registry/MODULE.md) and
 [transport requirements](../core/src/worker/gui_transport/MODULE.md).
 
 ### Recovering without the desktop
@@ -1281,7 +1279,7 @@ yu provenance trust revoke --digest sha256:…
 A repository signature answers *who published this*. It cannot answer *is this
 the current release*: an artifact that was validly signed two years ago is
 still validly signed today. A stale mirror, a preserved repository snapshot, or
-a plain `apt install yuos-agent=<old-version>` would otherwise reinstate a
+a plain `apt install yuos-core=<old-version>` would otherwise reinstate a
 `yuosd` whose vulnerabilities have already been fixed.
 
 Yu OS therefore keeps a **security floor**: a root-owned, monotonic record of
@@ -1405,7 +1403,7 @@ as root, at a terminal:
 
 ```bash
 sudo /usr/lib/yuos/bin/yuos-security-floor recover authorize \
-  --package yuos-agent \
+  --package yuos-core \
   --version 0.2.0+git1200.gabcdef123456 \
   --epoch 1 \
   --manifest-sha256 <sha256 of that release's manifest.json> \
@@ -1424,7 +1422,7 @@ journal.
 ```bash
 sudo /usr/lib/yuos/bin/yuos-security-floor recover list
 sudo /usr/lib/yuos/bin/yuos-security-floor recover revoke --id <id>
-sudo apt install yuos-agent=0.2.0+git1200.gabcdef123456
+sudo apt install yuos-core=0.2.0+git1200.gabcdef123456
 ```
 
 Be clear-eyed about what this is: local root can ultimately bypass any
@@ -1460,7 +1458,7 @@ Common outcomes:
   `/etc/yuos/trust/release.d/`.
 - `artifact_mismatch` — the version matches what is recorded but the content
   does not. Either a substituted package, or a security component replaced on
-  disk; reinstall `yuos-agent`.
+  disk; reinstall `yuos-core`.
 - `security floor rollback detected` — the floor state and its history
   disagree. Nothing is trusted until it is resolved; see the recovery section.
 - `runtime security floor is unreadable` / `is insecure` — the unprivileged
@@ -1666,7 +1664,7 @@ APT transaction:
 
 ```bash
 sudo apt update
-sudo apt install yuos-agent yuos-base
+sudo apt install yuos-core yuos-base
 sudo dpkg --configure -a
 ```
 

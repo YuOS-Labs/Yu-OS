@@ -141,7 +141,7 @@ pub async fn control(
                 .unwrap_or_else(|_| "/usr/lib/yuos/apps".into()));
             let discovered = crate::apps::discover_all(&root);
             #[cfg(target_os = "linux")]
-            let shell_id = crate::display_session::SHELL_APP;
+            let shell_id = yuos_display_registry::SHELL_APP;
             #[cfg(not(target_os = "linux"))]
             let shell_id = "desktop-shell";
             #[cfg(target_os = "linux")]
@@ -367,7 +367,7 @@ pub(crate) fn approval_app(request: &approvals::Request) -> Result<crate::apps::
 fn permission_app(
     app_id: &str,
 ) -> Result<(crate::apps::App, Option<crate::update::system_desktop::PackageManagerLock>), String> {
-    if app_id == crate::display_session::SHELL_APP {
+    if app_id == yuos_display_registry::SHELL_APP {
         let (app, lock) = super::app_sessions::installed_system_desktop()?;
         Ok((app, Some(lock)))
     } else {

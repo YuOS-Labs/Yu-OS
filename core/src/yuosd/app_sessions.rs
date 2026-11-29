@@ -334,7 +334,7 @@ fn validate_system_desktop_request(
     kind: LaunchKind,
     gui_entry: Option<&str>,
 ) -> Result<(), String> {
-    if app_id != crate::display_session::SHELL_APP
+    if app_id != yuos_display_registry::SHELL_APP
         || kind != LaunchKind::Gui
         || gui_entry.is_some()
         || params.get("package").is_some()
@@ -2201,7 +2201,7 @@ fn installed_app_for_session(
         .ok_or_else(|| "App session has no bound package identity".to_string())?;
     #[cfg(target_os = "linux")]
     let (app, _system_package_lock) = if expected.tier == "system-desktop" {
-        if app_id != crate::display_session::SHELL_APP {
+        if app_id != yuos_display_registry::SHELL_APP {
             return Err("system desktop identity has the wrong App id".into());
         }
         let (app, lock) = installed_system_desktop()?;
@@ -3461,58 +3461,6 @@ fn string_array(params: &Value, key: &str) -> Result<Vec<String>, String> {
             .collect(),
         Some(_) => Err(format!("{key} must be an array")),
     }
-}
-
-pub(crate) fn validate_native_mail_launcher(pid: u32) -> Result<(), String> {
-    let launcher = process_executable(pid)
-        .ok_or_else(|| "native App launcher executable is unavailable".to_string())?;
-    if launcher != std::path::Path::new("/usr/lib/yuos/yuos-mail-ai-host")
-        || !root_owned_file(&launcher)
-    {
-        return Err(format!(
-            "native App launcher must be the root-owned mail-ai host, got `{}`",
-            launcher.display()
-        ));
-    }
-    let parent = process_parent_pid(pid)
-        .and_then(process_executable)
-        .ok_or_else(|| "native App launcher parent is unavailable".to_string())?;
-    let trusted_parent = (parent == std::path::Path::new("/usr/bin/thunderbird")
-        || parent.starts_with("/usr/lib/thunderbird")
-        || parent.starts_with("/usr/lib/thunderbird-esr"))
-        && root_owned_file(&parent);
-    if !trusted_parent {
-        return Err(format!(
-            "native App launcher parent must be root-owned Thunderbird, got `{}`",
-            parent.display()
-        ));
-    }
-    Ok(())
-}
-
-#[cfg(target_os = "linux")]
-fn process_executable(pid: u32) -> Option<std::path::PathBuf> {
-    std::fs::read_link(format!("/proc/{pid}/exe")).ok()
-}
-
-#[cfg(not(target_os = "linux"))]
-fn process_executable(_pid: u32) -> Option<std::path::PathBuf> {
-    None
-}
-
-#[cfg(unix)]
-fn root_owned_file(path: &std::path::Path) -> bool {
-    use std::os::unix::fs::{MetadataExt, PermissionsExt};
-    std::fs::metadata(path)
-        .map(|metadata| {
-            metadata.is_file() && metadata.uid() == 0 && metadata.permissions().mode() & 0o022 == 0
-        })
-        .unwrap_or(false)
-}
-
-#[cfg(not(unix))]
-fn root_owned_file(_path: &std::path::Path) -> bool {
-    false
 }
 
 #[cfg(target_os = "linux")]

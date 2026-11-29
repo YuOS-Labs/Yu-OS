@@ -71,11 +71,9 @@ or new privilege is introduced.
 The separately signed App channel owns product/capability packages, native
 ELFs/resources, Browser assets, Mail's XPI, `yuos-app-support` and named Python
 libraries. Support provides `yuos-app-support-v1`; Files alone provides
-`yuos-app-python-yuos-files-v1`. App packages cannot provide OS/package/authority
-ABIs. Agent retains `yuos_sdk`, toolkit/system services and Root helpers.
-`scripts/app_packages.py runtime-version` uses the Rust SDK's base version for
-`yuos-app-runtime-v1`. A dated SDK build such as `0.1.0-dev.2026112401`
-still provides runtime version `0.1.0` in the Debian package metadata.
+`yuos-app-python-yuos-files-v1`. App packages depend directly on `yuos-core`
+and cannot provide OS/package/authority ABIs. `yuos-core` retains `yuos_sdk`,
+toolkit/system services and Root helpers.
 
 `scripts/app_packages.py prepare` authenticates the official App APT release,
 bounded freshness and package index, downloads the selected dependency closure,
@@ -107,7 +105,7 @@ the public key. An existing minimal `--no-install-recommends` Agent can run
 `apt update` and explicitly select `yuos-apps-agent`, native App packages or
 the protected Store later. Maintainer scripts do not run nested APT installs.
 
-Framework also owns the shared `Cosmic` icon theme used by the public toolkit.
+`yuos-core` also owns the shared `Cosmic` icon theme used by the public toolkit.
 Native Apps installed on standalone Ubuntu/WSL must not require the Desktop
 package just to draw standard controls. `deb/native_runtime_assets.py` stages
 the original theme and its CC-BY-SA attribution/licenses; Desktop retains
@@ -115,17 +113,17 @@ its additional Tela theme but cannot package another copy of `Cosmic`.
 The original theme paths remain unchanged. This data-only ownership grants no
 display, clipboard, filesystem or other App capability.
 
-Framework also supplies the unprivileged Yu Launcher backend, its original
+`yuos-core` also supplies the unprivileged Yu Launcher backend, its original
 declared plugin manifests/scripts and MPL/GPL attribution through
 `yuos-launcher-backend-v2 (= 1)`. It builds the actual OS-owned backend;
 neither an App nor an OS package embeds a second frontend or installed App
 identity. The executable is `/usr/lib/yuos/launcher/pop-launcher`, with
 distribution plugins/scripts under `/usr/lib/yuos/launcher`. The client uses
-that fixed path, never PATH or an upstream fallback. Framework neither
+that fixed path, never PATH or an upstream fallback. `yuos-core` neither
 provides nor conflicts with upstream `pop-launcher` and does not own
 `/usr/bin/pop-launcher` or `/usr/lib/pop-launcher`.
 The v1 interface is withdrawn: APT cannot keep a v1-dependent Launcher with
-the new Framework; install the rebuilt v2 Launcher in the same upgrade.
+the new `yuos-core`; install the rebuilt v2 Launcher in the same upgrade.
 Existing user and administrator plugins, script settings and history remain
 at their original locations; no user data is migrated or deleted.
 This is runtime availability only, not catalog/history sharing,
@@ -184,7 +182,7 @@ The source-composition descriptions below record the earlier bundled layout.
 The ownership graph and guarded APT consumers above supersede those delivery
 claims; their source staging is retained only for explicit fixtures.
 
-`yuos-agent` was the exact same package on Ubuntu and Yu OS. It included
+Historically, the single core package was the exact same package on Ubuntu and Yu OS. It included
 `yuos-browser`, the per-task App/MCP extension host, and all command-style apps.
 It also owns the Mail XPI at
 `/usr/lib/thunderbird/distribution/extensions/yu-mail-ai@yuos.io.xpi`, built
@@ -228,8 +226,8 @@ fail before copying any common library. Tests, vectors and bytecode are excluded
 No OS `apps/` source tree or duplicate support under `usr/lib/yuos/apps` remains.
 Agent keeps its `python3-idna (>= 3.3), python3-idna (<< 4)` dependency.
 
-This is the existing compatibility delivery: `yuos-agent` still
-owns the installed common files. Independent App APT/common packages must replace
+In that historical compatibility layout, the core OS package still
+owned the installed common files. Independent App APT/common packages must replace
 that delivery in a separately coordinated ownership cutover. This checkpoint
 adds neither a permanent new source-build dependency for that cutover nor an
 installed Git updater.
@@ -423,13 +421,14 @@ retains the overlay/recovery data; see
 The unpublished authenticated desktop runtime adds the OS-only
 `yuos-display-session-v3` interface, now provided by Desktop itself.
 Desktop owns `/usr/lib/yuos/bin/yuos-display-host`,
-`/usr/local/bin/yuos-display-session` and
-`/usr/lib/<GNU-multiarch>/security/pam_yuos_display.so`; Framework retains
+`/usr/local/bin/yuos-display-session`,
+`/usr/lib/yuos/bin/yuos-file-manager` and
+`/usr/lib/<GNU-multiarch>/security/pam_yuos_display.so`; `yuos-core` retains
 the common `/usr/local/bin/yuos-gui-runner` and broker authority. The executables install
 as `0755`, PAM as `0644`, with Root ownership and protected ancestors. Desktop
 owns the compositor/session and the greetd/PAM activation policy. Its bounded
-`Breaks`/`Replaces` against older Framework versions transfers the activation
-files without allowing an old Framework to remain their owner.
+`Breaks`/`Replaces` against older Framework and Agent versions transfers the activation
+and FileManager1 files without allowing an old package to remain their owner.
 It packages the Quickshell greeter, first-run assets, and the fixed local
 owner-creation helper. Only a fresh local desktop image enables that helper;
 installing the package does not enable account creation on an existing system.
@@ -500,7 +499,7 @@ This source wiring changes no release, App pin, security floor or update gate.
 
 ## Extension trust roots
 
-`yuos-agent` creates two root-owned publisher trust roots:
+`yuos-core` creates two root-owned publisher trust roots:
 
 | Path | Mode | Purpose |
 |---|---|---|

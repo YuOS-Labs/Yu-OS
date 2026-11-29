@@ -84,7 +84,7 @@ and agent tasks.
 | `../bin/yuos-app-apt-hook.rs`, `../../../tools/app_apt_metadata.py` | Tracked Root APT child gate and exact-hash authenticated APT-source inspection; no App-owned root hooks or signature-as-grant |
 | `app_permissions.rs` | Capability-gated App permission service: verified declarations, owner/App deny gates, pending durable restoration, fine-grained revocation; no approval authority or fixed UI identity |
 | `gui/`, `app_sessions/gui.rs` | Root-supervised default/named GUI instances; signed entry/selector binding, exclusive GUI needs or legacy operation-only needs, live parent/grant/policy checks, independent selection rights and checked retirement |
-| `../display_session/` | Root PAM/login activation and compositor control; owner sockets or Wayland labels cannot register authority |
+| `../../../crates/yuos-display-registry/` | Root PAM/login activation registry and compositor control; owner sockets or Wayland labels cannot register authority |
 | `system_review.rs`, `system_review/presentation.rs` | Shared App/capability review projection, owner-scoped display revisions, root-only choices, fresh package verification and one-use App confirmation; optional AI choice activates only after the installer verifies completion |
 | `administrator.rs` | Sudo-style administrator ticket: after the `auth_admin` helper approves, the same owner's approvals from that terminal session reuse it for five minutes; keyed by controlling terminal, session id and leader start time, in memory only |
 | `app_services.rs`, `app_services/retirement.rs` | Persistent owner/App service manager, retained cleanup custody, lifecycle policy, capacity/restart control, and single-use call authorization |
@@ -95,7 +95,7 @@ and agent tasks.
 | `app_notifications.rs` | Capability-gated App post/close/send and own-source list, sealed App/owner attribution, no business-name entitlement or user-bus access |
 | `notifications/gui.rs` | Exact signed-GUI presentation resource, single owner desktop consumer, publication/attempt-bound receipts and private shell descriptor projection; never an App inbox or name entitlement |
 | `browser.rs` | Attached-browser provider: exact action capabilities, expected-origin injection, owner socket validation, and bounded Native Messaging frames |
-| `mail.rs`, `../mail_native.rs` | Private Mail App backend and root-peer-only Native Messaging multiplexer; owner Thunderbird startup, stable message references and no mailbox authority for AI App stdout |
+| `mail.rs`, `../../../crates/yuos-mail-bridge/` | Thin broker route/session/provenance glue in `yuosd` delegating Thunderbird socket exchange, Mail protocol validation and root-peer-only Native Messaging multiplexing to `yuos-mail-bridge` |
 | `network_diagnostics.rs` | Host-network diagnostic provider: interface/route inspection, bounded DNS resolution, and DNS-pinned TCP probes for the `netdiag` App |
 | `filesystem.rs` | Exact-scope bounded text reads and atomic writes/replacements for App workers; pinned paths, task-owned inverse snapshots, no App dispatch |
 | `capture.rs`, `capture/` | Exact-output non-interactive screenshots and Root-held per-GUI interactive portal custody; authenticated OS helpers, live screen spend, metadata-only GUI results and checked portal/helper retirement; no App program or raw App bus |

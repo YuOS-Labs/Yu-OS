@@ -28,17 +28,20 @@ pub(super) use helper::{authenticated_helper_gate, protected_helper_command};
 mod portal;
 pub(super) use portal::{owner_file_chooser_request, owner_portal_request, PortalReply, PortalResult};
 
-pub(super) async fn start_thunderbird(client: &ClientIdentity) -> Result<(), String> {
+#[cfg(target_os = "linux")]
+pub(super) async fn launch_owner_program(
+    client: &ClientIdentity,
+    program: &str,
+    service: &str,
+) -> Result<(), String> {
     let uid = client.require_uid()?;
     // The authenticated relay executes under a reserved App Host uid/gid;
-    // Thunderbird itself must launch under the desktop owner's account.
+    // the desktop program itself must launch under the desktop owner's account.
     let (gid, _) = super::client_identity::owner_groups(uid)?;
     let home = client.require_home_dir()?;
-    let pid = client.pid.ok_or("Mail caller pid is unavailable")?;
+    let pid = client.pid.ok_or("desktop caller pid is unavailable")?;
     let environment = DesktopEnvironment::for_user(uid, gid, home, pid)?;
-    settings::launch_program(
-        "/usr/bin/thunderbird", "thunderbird", &[], environment,
-    ).await
+    settings::launch_program(program, service, &[], environment).await
 }
 
 const LAUNCH_TIMEOUT: Duration = Duration::from_secs(30);
@@ -446,7 +449,7 @@ async fn reveal_files(
 
 async fn restart(
     environment: &DesktopEnvironment,
-    display: &crate::display_session::registry::GuiControl,
+    display: &yuos_display_registry::registry::GuiControl,
     identifier: &str,
     app_id: &str,
     authorized: &Authorized,
@@ -909,7 +912,7 @@ pub(super) fn configured_user_command(
             "DBUS_SESSION_BUS_ADDRESS",
             format!("unix:path={}/bus", environment.runtime_dir.display()),
         )
-        .env("XDG_CURRENT_DESKTOP", crate::display_session::DESKTOP_NAMES)
+        .env("XDG_CURRENT_DESKTOP", yuos_display_registry::DESKTOP_NAMES)
         .current_dir("/")
         .stdin(Stdio::null());
     let uid = environment.uid;

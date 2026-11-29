@@ -9,8 +9,8 @@ use yuos_display_control::{
 
 use crate::caps::{Cap, Scope, Verb};
 use crate::yuosd::authority::GrantView;
-use crate::display_session::creator::{Creator, Lease};
-use crate::display_session::runtime::{Runtime, Socket};
+use yuos_display_registry::creator::{Creator, Lease};
+use yuos_display_registry::runtime::{Runtime, Socket};
 use crate::worker::{
     linux::{GuiPreparation, LinuxSandbox},
     native_fs::picker::{PickerMount, PICKER_PATH},

@@ -689,7 +689,7 @@ def apt_selection(tmp_path, monkeypatch):
     (sdk / "Cargo.toml").write_text('[package]\nversion = "0.2.1-dev.2026112401"\n')
     monkeypatch.setattr(packages, "ROOT", root)
     configuration = {"headless_set": "yuos-apps-agent", "desktop_extras": ["yuos-app-mail-desktop"]}
-    runtime = "yuos-app-runtime-v1 (>= 0.2.1)"
+    runtime = "yuos-core"
     records = [
         {"Package": "yuos-apps-agent", "Version": "0.2.1", "Depends": "yuos-app-alpha, yuos-cap-beta"},
         {"Package": "yuos-apps-desktop", "Version": "0.2.1", "Depends": "yuos-apps-agent, yuos-app-native-desktop"},
@@ -720,8 +720,8 @@ def test_official_package_selection_resolves_one_library_owner_without_a_desktop
     with pytest.raises(ValueError, match="Missing"):
         packages.selection([record for record in records if record["Package"] != "yuos-cap-beta"],
                            "agent", configuration)
-    records[3]["Depends"] = "yuos-app-runtime-v1, yuos-app-support-v1"
-    with pytest.raises(ValueError, match="runtime floor"):
+    records[3]["Depends"] = "yuos-app-support-v1"
+    with pytest.raises(ValueError, match="yuos-core"):
         packages.selection(records, "agent", configuration)
 
 
@@ -850,7 +850,7 @@ def test_official_package_bytes_have_one_dpkg_owner_and_never_own_the_os_sdk(tmp
     with pytest.raises(ValueError, match="OS-owned SDK"):
         packages.verify_packages(tmp_path, [shell])
     authority = build("yuos-app-bad-abi", "usr/share/yuos-fixture/not-an-authority",
-                      "yuos-app-runtime-v1 (= 0.2.1)")
+                      "yuos-core")
     with pytest.raises(ValueError, match="cannot provide"):
         packages.verify_packages(tmp_path, [authority])
     (archives / (first["Package"] + ".deb")).write_bytes(b"changed")
@@ -864,20 +864,17 @@ def test_runtime_dependencies_use_the_sdk_compatibility_version(tmp_path):
         "###############################################################################\n# Release-security metadata.",
     )]
     rendered = tmp_path / "control"
-    runtime_version = subprocess.check_output(
-        [sys.executable, "-B", str(ROOT / "scripts/app_packages.py"), "runtime-version"], text=True,
-    ).strip()
     subprocess.run(["bash", "-euc", function + '\nrender_control "$CONTROL" "$OUTPUT"'], check=True, env={
         **os.environ, "CONTROL": str(ROOT / "packaging/deb/yuos-core/control"),
         "OUTPUT": str(rendered), "VERSION": "1:0.1.0", "DEB_ARCH": "amd64",
-        "APP_RUNTIME_VERSION": runtime_version, "SECURITY_ABI": "1",
+        "SECURITY_ABI": "1",
         "SECURITY_EPOCH": "1", "MIN_CORE_VERSION": "1:0.1.0",
         "MIN_BASE_VERSION": "1:0.1.0", "MIN_DESKTOP_VERSION": "1:0.1.0",
         "NATIVE_AGENT_DEPS": "libc6",
     })
     control = packages.fields(rendered.read_text())
     assert control["Package"] == "yuos-core"
-    assert "yuos-app-runtime-v1 (= 0.1.0)" in control["Provides"]
+    assert "yuos-app-runtime-v1" not in control["Provides"]
     assert "yuos-agent (= 1:0.1.0)" in control["Provides"]
     assert "yuos-file-manager-v1" not in control["Provides"]
     assert "yuos-launcher-backend-v2 (= 1)" in control["Provides"]
@@ -891,9 +888,8 @@ def test_runtime_dependencies_use_the_sdk_compatibility_version(tmp_path):
     assert "yuos-apps-desktop" not in control["Depends"]
     assert control["Replaces"] == "yuos-framework, yuos-agent, yuos-agent-desktop"
     desktop = (ROOT / "packaging/deb/yuos-desktop/control").read_text()
-    desktop = desktop.replace("__APP_RUNTIME_VERSION__", runtime_version)
     desktop_fields = packages.fields(desktop)
-    assert "yuos-app-runtime-v1 (>= 0.1.0)" in desktop_fields["Depends"]
+    assert "yuos-app-runtime-v1" not in desktop_fields["Depends"]
     assert "yuos-file-manager-v1 (= 1)" in desktop_fields["Provides"]
     assert "yuos-file-manager-v1" not in desktop_fields["Depends"]
 

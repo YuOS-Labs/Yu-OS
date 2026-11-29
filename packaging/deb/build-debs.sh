@@ -58,7 +58,6 @@ RELEASE_SECURITY_PASSPHRASE="${GPG_PASSPHRASE:-}"
 unset GPG_PASSPHRASE
 RELEASE_SECURITY_KEY_ID="$(yuos_resolve_signing_key)" || exit 1
 
-APP_RUNTIME_VERSION="$(python3 "$PROJECT_DIR/scripts/app_packages.py" runtime-version)"
 if [ "$PACKAGE_SET" = all ] || [ "$PACKAGE_SET" = core ]; then
     python3 "$PROJECT_DIR/scripts/app_packages.py" check-version --version "$VERSION"
     if ! python3 "$PROJECT_DIR/scripts/app_packages.py" check \
@@ -365,7 +364,6 @@ render_control() {
     sed -e "s/__VERSION__/$VERSION/g" \
         -e "s/__ARCH__/$DEB_ARCH/g" \
         -e "s/__ABI__/$SECURITY_ABI/g" \
-        -e "s/__APP_RUNTIME_VERSION__/$APP_RUNTIME_VERSION/g" \
         -e "s/__SECURITY_EPOCH__/$SECURITY_EPOCH/g" \
         -e "s/__MIN_CORE__/$MIN_CORE_VERSION/g" \
         -e "s/__MIN_BASE__/$MIN_BASE_VERSION/g" \
@@ -548,7 +546,7 @@ LAUNCHER_BACKEND_BIN="$(ensure_launcher_backend)" || {
     echo "error: OS Launcher backend binary not built" >&2; exit 1; }
 APP_APT_HOOK_BIN="$(ensure_bin yuos-app-apt-hook yu)" || {
     echo "error: yuos-app-apt-hook binary not built" >&2; exit 1; }
-MAIL_AI_HOST_BIN="$(ensure_bin yuos-mail-ai-host yu)" || {
+MAIL_AI_HOST_BIN="$(ensure_bin yuos-mail-ai-host yuos-mail-ai-host)" || {
     echo "error: yuos-mail-ai-host binary not built" >&2; exit 1; }
 # The update downgrade-protection verifier. Maintainer scripts, the APT
 # pre-install hook and operators all call this one binary instead of

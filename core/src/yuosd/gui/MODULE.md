@@ -631,7 +631,7 @@ and detached old write FDs refuse further effects. Retained scratch reads its
 own authored bytes, never later target content. Pending proposals do not follow
 own revisions; external changes/conflicts still fail closed.
 
-The Root [display registry](../../display_session/MODULE.md) supplies the
+The Root [display registry](../../../../crates/yuos-display-registry/MODULE.md) supplies the
 authenticated owner and display epoch. The Host creates the instance ID, holds
 the actual launch-gated child pidfd and mandatory cgroup, and installs one
 creator lease before releasing App execution. The authority alias/revision,
@@ -772,7 +772,8 @@ cargo test -p yu --lib -- --test-threads=1 \
   bridge::gui_args yuosd::gui::inputs yuosd::gui::output yuosd::gui::proxy \
   yuosd::gui::retirement yuosd::app_permissions yuosd::authority::store::tests::approval \
   worker::gui_transport \
-  worker::seccomp::gui worker::net_broker display_session::registry::tests::spontaneous
+  worker::seccomp::gui worker::net_broker
+cargo test -p yuos-display-registry --lib -- --test-threads=1 registry::tests::spontaneous
 cargo clippy -p yu --lib --bin yuos-gui-runner -- -D warnings
 cargo clippy -p yuos-display-session --bins -- -D warnings
 ```
@@ -784,7 +785,7 @@ in a protected non-root cgroup with unset kernel login identity, and cover
 half-close directions, credential/descriptor refusals and checked stop.
 
 The actual authenticated PAM/App/compositor fixture and installation inputs are
-described in the [display guide](../../display_session/MODULE.md).
+described in the [display guide](../../../../crates/yuos-display-registry/MODULE.md).
 Its panel cases create actual overlay surfaces through the bound Root lease,
 exercise independent read/write selection rights and checked revocation/expiry,
 and refuse Layer-shell for an ordinary window with Panel metadata.

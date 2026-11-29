@@ -14,11 +14,11 @@ use wayland_protocols::wp::security_context::v1::client::{
 
 use super::registry::GuiControl;
 
-pub(crate) struct Creator {
+pub struct Creator {
     _close: UnixStream,
 }
 
-pub(crate) struct Lease {
+pub struct Lease {
     pub instance: InstanceId,
     pub authority: Epoch,
     pub revision: u64,

@@ -6,7 +6,7 @@ cd "${GITHUB_WORKSPACE:?GITHUB_WORKSPACE is required}"
 export CARGO_TARGET_DIR="${CARGO_TARGET_DIR:-$GITHUB_WORKSPACE/target}"
 
 yu_test_binary() {
-    python3 - "$1" "${2:-yu}" "${3:-lib}" "$GITHUB_WORKSPACE/core/Cargo.toml" <<'PY'
+    python3 - "$1" "${2:-yu}" "${3:-lib}" "${4:-$GITHUB_WORKSPACE/core/Cargo.toml}" <<'PY'
 import json
 import sys
 
@@ -320,8 +320,8 @@ display() {
             --output "$GITHUB_WORKSPACE/build/$selection-input" \
             --target-dir "$CARGO_TARGET_DIR/$selection"
     fi
-    cargo test -p yuos-display-control -p yuos-display-login --locked -- --test-threads=1
-    cargo clippy -p yuos-display-control -p yuos-display-login -p yuos-display-session --all-targets --locked -- -D warnings
+    cargo test -p yuos-display-control -p yuos-display-registry -p yuos-display-login --locked -- --test-threads=1
+    cargo clippy -p yuos-display-control -p yuos-display-registry -p yuos-display-login -p yuos-display-session --all-targets --locked -- -D warnings
     cargo build -p yu --locked --bin yu --bin yuos-gui-runner --bin yuos-app-runner \
         --bin yuos-notification-panel
     cargo build -p yuos-display-session --bins --locked
@@ -421,9 +421,12 @@ display() {
     if [[ "$selection" != display ]]; then
         return
     fi
+    cargo test -p yuos-display-registry --lib --locked --no-run --message-format=json-render-diagnostics \
+        > "$CARGO_TARGET_DIR/display-registry-tests.jsonl"
+    registry_test_binary="$(yu_test_binary "$CARGO_TARGET_DIR/display-registry-tests.jsonl" yuos_display_registry lib "$GITHUB_WORKSPACE/crates/yuos-display-registry/Cargo.toml")"
     sudo timeout 30 unshare --mount --net --ipc --uts --fork \
-        "$test_binary" \
-        --exact display_session::registry::tests::private_deferred_retirement_reclaims_the_exact_slot_and_workload \
+        "$registry_test_binary" \
+        --exact registry::tests::private_deferred_retirement_reclaims_the_exact_slot_and_workload \
         --ignored --nocapture --test-threads=1 \
         | tee "$RUNNER_TEMP/gui-retirement.log"
     retired_group="$(sed -n 's/.*private retirement cgroup: //p' "$RUNNER_TEMP/gui-retirement.log")"

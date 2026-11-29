@@ -23,6 +23,21 @@ const RETIRE_RETRY_MIN: Duration = Duration::from_millis(250);
 const RETIRE_RETRY_MAX: Duration = Duration::from_secs(2);
 static REGISTRY: OnceLock<Arc<Registry>> = OnceLock::new();
 
+#[derive(Clone, Copy)]
+pub struct Hooks {
+    pub compositor_retired: fn(Epoch, InstanceId) -> Result<(), String>,
+    pub retire_epoch: fn(Epoch, Instant) -> Result<(), String>,
+}
+
+impl Default for Hooks {
+    fn default() -> Self {
+        Self {
+            compositor_retired: |_, _| Ok(()),
+            retire_epoch: |_, _| Ok(()),
+        }
+    }
+}
+
 pub struct Display {
     pub epoch: Epoch,
     pub login: KernelLogin,
@@ -36,7 +51,7 @@ pub struct Display {
 }
 
 impl Display {
-    pub(crate) fn gui_launcher(&self, launcher: &ProcessIdentity) -> Result<Option<GuiLauncher>, Error> {
+    pub fn gui_launcher(&self, launcher: &ProcessIdentity) -> Result<Option<GuiLauncher>, Error> {
         if parent_pid(launcher)? != self.host.pid() {
             return Ok(None);
         }
@@ -65,7 +80,7 @@ impl Display {
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub(crate) enum GuiLauncher {
+pub enum GuiLauncher {
     OwnerSelection,
     Other,
 }
@@ -90,7 +105,7 @@ enum MenuTarget {
 }
 
 #[derive(Clone)]
-pub(crate) struct GuiControl {
+pub struct GuiControl {
     pub epoch: Epoch,
     pub owner_uid: u32,
     pub wayland_display: String,
@@ -172,33 +187,33 @@ impl GuiControl {
         })
     }
 
-    pub(crate) fn desktop_updates(&self) -> tokio::sync::watch::Receiver<()> {
+    pub fn desktop_updates(&self) -> tokio::sync::watch::Receiver<()> {
         self.desktop_changes.subscribe()
     }
 
-    pub(crate) fn desktop_changed(&self) {
+    pub fn desktop_changed(&self) {
         self.desktop_changes.send_replace(());
     }
 
-    pub(crate) fn launch_owner_app(
+    pub fn launch_owner_app(
         &self, target: LaunchTarget, from_dock: bool, deadline: Instant,
     ) -> Result<(), Error> {
         target.validate()?;
         self.submit_launch(MenuTarget::Signed { target, from_dock, owner_selected: true }, deadline)
     }
 
-    pub(crate) fn launch_reviewed_app(&self, target: LaunchTarget, deadline: Instant) -> Result<(), Error> {
+    pub fn launch_reviewed_app(&self, target: LaunchTarget, deadline: Instant) -> Result<(), Error> {
         target.validate()?;
         self.submit_launch(
             MenuTarget::Signed { target, from_dock: false, owner_selected: false }, deadline,
         )
     }
 
-    pub(crate) fn launch_native(&self, desktop_id: String, deadline: Instant) -> Result<(), Error> {
+    pub fn launch_native(&self, desktop_id: String, deadline: Instant) -> Result<(), Error> {
         self.submit_launch(MenuTarget::Native(desktop_id), deadline)
     }
 
-    pub(crate) fn show_agent(&self, deadline: Instant) -> Result<(), Error> {
+    pub fn show_agent(&self, deadline: Instant) -> Result<(), Error> {
         self.submit_launch(MenuTarget::Agent, deadline)
     }
 
@@ -216,14 +231,14 @@ impl GuiControl {
         Ok(())
     }
 
-    pub(crate) fn lock(&self, deadline: Instant) -> Result<(), Error> {
+    pub fn lock(&self, deadline: Instant) -> Result<(), Error> {
         let instance = InstanceId::random()?;
         let remaining = deadline.saturating_duration_since(Instant::now()).as_millis() as u64;
         match self.exchange(
             CompositorCommand::Lock {
                 epoch: self.epoch,
                 instance,
-                expires_monotonic_ms: monotonic_ms()?.saturating_add(remaining.min(super::locker::LOCK_START_MS)),
+                expires_monotonic_ms: monotonic_ms()?.saturating_add(remaining.min(super::LOCK_START_MS)),
             },
             Vec::new(),
             deadline,
@@ -289,10 +304,11 @@ impl GuiControl {
 
 pub struct Registry {
     displays: Mutex<HashMap<u32, Arc<Mutex<Display>>>>,
+    hooks: Hooks,
 }
 
 impl Registry {
-    pub(crate) fn owner_control(&self, owner: u32, pid: u32) -> Result<GuiControl, Error> {
+    pub fn owner_control(&self, owner: u32, pid: u32) -> Result<GuiControl, Error> {
         let raw = unsafe { libc::syscall(libc::SYS_pidfd_open,
             i32::try_from(pid).map_err(|_| Error::Identity)?, 0_u32) };
         if raw < 0 { return Err(std::io::Error::last_os_error().into()); }
@@ -325,7 +341,7 @@ impl Registry {
         ))
     }
 
-    pub fn start() -> Result<Arc<Self>, Error> {
+    pub fn start(hooks: Hooks) -> Result<Arc<Self>, Error> {
         if ProcessIdentity::current()?.uid() != 0 {
             return Err(Error::Identity);
         }
@@ -336,6 +352,7 @@ impl Registry {
         let listener = Listener::bind(Path::new(LOGIN_SOCKET), 0)?;
         let registry = Arc::new(Self {
             displays: Mutex::new(HashMap::new()),
+            hooks,
         });
         REGISTRY
             .set(registry.clone())
@@ -409,6 +426,7 @@ impl Registry {
                 deadline,
             )?;
             let registry = self.clone();
+            let hooks = self.hooks;
             let authenticator_pidfd = authenticator.pidfd()?;
             std::thread::Builder::new()
                 .name("display-authority".to_string())
@@ -422,6 +440,7 @@ impl Registry {
                         &authenticator_pidfd,
                         &requests,
                         &launches,
+                        hooks,
                     );
                     let needs_retirement = result.is_err();
                     if let Err(error) = result {
@@ -429,7 +448,7 @@ impl Registry {
                     }
                     registry.finish_retirement(login.session_id, &display, || {
                         if needs_retirement {
-                            retire_display(&display, &channel)
+                            retire_display(&display, &channel, hooks)
                         } else {
                             Ok(())
                         }
@@ -510,6 +529,7 @@ impl Registry {
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 fn monitor(
     display: &Mutex<Display>,
     channel: &Connection,
@@ -519,6 +539,7 @@ fn monitor(
     authenticator_pidfd: &OwnedFd,
     requests: &Receiver<GuiCall>,
     launches: &Receiver<LaunchCall>,
+    hooks: Hooks,
 ) -> Result<(), Error> {
     let started = Instant::now();
     let desktop_changes = display.lock().map_err(|_| Error::Identity)?.desktop_changes.clone();
@@ -678,7 +699,7 @@ fn monitor(
                     AuthorityReply::Retired {
                         epoch: received_epoch,
                     } if received_epoch == epoch => {
-                        retire_display(display, channel)?;
+                        retire_display(display, channel, hooks)?;
                         channel.send(
                             &AuthorityCommand::Retired { epoch },
                             &[],
@@ -706,7 +727,7 @@ fn monitor(
                             timed_out.remove(&instance);
                         }
                         if matches!(kind, 3 | 5) {
-                            crate::yuosd::gui::compositor_retired(epoch, instance)
+                            (hooks.compositor_retired)(epoch, instance)
                                 .map_err(|_| Error::Protocol("GUI retirement notification failed"))?;
                         }
                         if kind == 5 {
@@ -794,7 +815,11 @@ fn reply_target(reply: &CompositorReply, expected: Epoch) -> Result<(InstanceId,
     Ok((instance, kind))
 }
 
-fn retire_display(display: &Mutex<Display>, channel: &Connection) -> Result<(), Error> {
+fn retire_display(
+    display: &Mutex<Display>,
+    channel: &Connection,
+    hooks: Hooks,
+) -> Result<(), Error> {
     let deadline = Instant::now() + BROKER_RETIRE_TIMEOUT;
     let (epoch, workload, verified_retired) = {
         let mut state = display.lock().map_err(|_| Error::Identity)?;
@@ -813,7 +838,7 @@ fn retire_display(display: &Mutex<Display>, channel: &Connection) -> Result<(), 
         // PAM may remove this empty cgroup while GUI services finish retiring.
         verified_retired.store(true, Ordering::Release);
     }
-    crate::yuosd::gui::retire_epoch(epoch, deadline)
+    (hooks.retire_epoch)(epoch, deadline)
         .map_err(|error| Error::Io(std::io::Error::other(error)))?;
     if let Err(error) = send {
         tracing::debug!(%error, "display control already unavailable during retirement");
@@ -821,7 +846,7 @@ fn retire_display(display: &Mutex<Display>, channel: &Connection) -> Result<(), 
     Ok(())
 }
 
-pub(super) fn parent_pid(process: &ProcessIdentity) -> Result<i32, Error> {
+pub fn parent_pid(process: &ProcessIdentity) -> Result<i32, Error> {
     let stat = yuos_display_control::identity::read_bounded(
         &format!("/proc/{}/stat", process.pid()),
         8192,
@@ -860,6 +885,6 @@ fn prepare_listener_path() -> Result<(), Error> {
 mod tests {
     include!(concat!(
         env!("CARGO_MANIFEST_DIR"),
-        "/test/unit/display_session/registry.rs"
+        "/test/unit/registry.rs"
     ));
 }

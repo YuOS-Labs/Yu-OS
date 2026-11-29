@@ -354,7 +354,7 @@ pub(crate) fn gui_operation(
     policy.env.insert("XDG_SESSION_TYPE".to_string(), "wayland".to_string());
     policy.env.insert(
         "XDG_CURRENT_DESKTOP".to_string(),
-        crate::display_session::DESKTOP_NAMES.to_string(),
+        yuos_display_registry::DESKTOP_NAMES.to_string(),
     );
     policy.env.remove("YUOS_APP_RESOURCE_DIR");
     policy.env.remove("XDG_DATA_DIRS");

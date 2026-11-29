@@ -1,8 +1,9 @@
 //! Broker-owned App host context shared by ordinary App services and the
-//! optional Agent supervisor.
+//! `yuos-agentd` worker supervisor.
 //!
-//! The context, host containment and reaping belong to the Framework so that
-//! App hosts, App services and their retirement run without `yuos-agentd`.
+//! Keeping App host containment and reaping in `yuosd::app_host` preserves a
+//! clean boundary between App execution/services and per-task Agent worker
+//! supervision.
 
 use std::sync::{Arc, OnceLock};
 use std::time::Duration;

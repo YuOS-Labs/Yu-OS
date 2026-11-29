@@ -22,7 +22,7 @@ impl State {
             {
                 return None;
             }
-            let control = crate::display_session::registry::Registry::get()
+            let control = yuos_display_registry::registry::Registry::get()
                 .and_then(|registry| registry.owner_control(owner, pid))
                 .ok()?;
             Some(Self {
@@ -76,7 +76,7 @@ mod linux {
     use crate::approvals::{self, RequestStatus};
     use crate::caps::{Cap, Scope, Verb};
     use crate::yuosd::desktop::{parse_window_identifier, window_snapshot};
-    use crate::display_session::registry::GuiControl;
+    use yuos_display_registry::registry::GuiControl;
 
     const NATIVE_TIMEOUT: Duration = Duration::from_secs(2);
     const REVIEW_TIMEOUT: Duration = Duration::from_secs(65);

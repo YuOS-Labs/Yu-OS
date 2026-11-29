@@ -619,6 +619,13 @@ pub(crate) fn selected_mutation_session(owner: u32, session: &str) -> Result<cra
     job.selected_reads.get().ok_or("GUI resource endpoint unavailable")?.mutation_session_id()
 }
 
+pub(crate) fn display_hooks() -> yuos_display_registry::Hooks {
+    yuos_display_registry::Hooks {
+        compositor_retired,
+        retire_epoch,
+    }
+}
+
 pub(crate) fn retire_epoch(epoch: Epoch, deadline: Instant) -> Result<(), String> {
     if let Some(manager) = MANAGER.get() {
         manager.retire_where(

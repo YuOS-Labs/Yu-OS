@@ -490,7 +490,7 @@ fn wait_marker(path: &Path, pam: &mut Child) {
 }
 
 fn runtime_layout() {
-    use crate::display_session::runtime::{Runtime, Socket};
+    use yuos_display_registry::runtime::{Runtime, Socket};
     let mut runtime = Runtime::create(yuos_display_control::InstanceId([0x57; 16])).unwrap();
     let mut listeners = Vec::new();
     for socket in [
@@ -561,7 +561,7 @@ fn retained_instance(session: &str) -> RetainedInstance {
 }
 
 fn creator_refusals(
-    control: &crate::display_session::registry::GuiControl,
+    control: &yuos_display_registry::registry::GuiControl,
     retained: &RetainedInstance,
     retired: bool,
 ) {
@@ -1575,11 +1575,11 @@ async fn run_case(case: usize, group: &std::fs::File) {
     assert_eq!(login.owner_uid, OWNER);
     let parent = launch_parent(&launcher, case);
     println!("private GUI case {case}: exact launcher authority bound");
-    let display = crate::display_session::registry::Registry::get()
+    let display = yuos_display_registry::registry::Registry::get()
         .unwrap()
         .for_process(&launcher)
         .unwrap();
-    let display = crate::display_session::registry::GuiControl::of(&display).unwrap();
+    let display = yuos_display_registry::registry::GuiControl::of(&display).unwrap();
     let data = Path::new("/run/display-home/.local/share/yuos/apps/gui-boundary-test");
     if [4, 6, 7, 8, 9, 10, 11, 17, 18].contains(&case) {
         match std::fs::remove_file(data.join("revoke-ready")) {
@@ -2241,7 +2241,7 @@ fn private_gui_fixture_selected(
         let admission = Admission::new(Limits::default());
         let _package_custody = package_only.then(|| package::custody(&state, &admission));
         let _manager = crate::yuosd::gui::Manager::start(state.clone(), admission.clone()).unwrap();
-        let _registry = crate::display_session::registry::Registry::start().unwrap();
+        let _registry = yuos_display_registry::Registry::start(crate::yuosd::gui::display_hooks()).unwrap();
         let socket = Path::new("/run/yuos/yuosd.sock");
         let listener = tokio::net::UnixListener::bind(socket).unwrap();
         enable_credential_passing(&listener, socket).unwrap();

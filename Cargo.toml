@@ -6,10 +6,13 @@ members = [
     "yuos-sdk/rust/notification-presentation",
     "crates/yuosd-client",
     "crates/yuos-display-control",
+    "crates/yuos-display-registry",
     "crates/yuos-compositor",
     "crates/yuos-display-login",
     "desktop/display-session",
     "crates/yuos-cli",
+    "crates/yuos-mail-bridge",
+    "crates/yuos-mail-bridge/host",
     "crates/yuos-semantic",
     "crates/yuos-embed",
 ]

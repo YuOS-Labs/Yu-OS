@@ -543,7 +543,7 @@ fi
 mkfifo -m0600 "$private/registry-input" "$private/pam-input"
 exec {registry_input}<>"$private/registry-input"
 exec {pam_input}<>"$private/pam-input"
-"$registry" --exact display_session::registry::tests::private_registry_process \
+"$registry" --exact registry::tests::private_registry_process \
     --ignored --nocapture --test-threads=1 \
     <"$private/registry-input" >"$private/registry-output" 2>"$private/registry-error" &
 registry_pid=$!

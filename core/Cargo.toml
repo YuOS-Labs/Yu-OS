@@ -37,10 +37,6 @@ name = "yuos-gui-runner"
 path = "src/bin/yuos-gui-runner.rs"
 
 [[bin]]
-name = "yuos-mail-ai-host"
-path = "src/bin/yuos-mail-ai-host.rs"
-
-[[bin]]
 name = "yuos-security-floor"
 path = "src/bin/yuos-security-floor.rs"
 
@@ -145,6 +141,8 @@ rustls = { version = "0.23", default-features = false, features = ["ring", "std"
 include_dir = "0.7"
 yuosd-client = { version = "0.1.0", path = "../crates/yuosd-client" }
 yuos-display-control = { path = "../crates/yuos-display-control" }
+yuos-display-registry = { path = "../crates/yuos-display-registry" }
+yuos-mail-bridge = { path = "../crates/yuos-mail-bridge" }
 
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"
@@ -152,8 +150,6 @@ socket2 = "0.6"
 
 [target.'cfg(target_os = "linux")'.dependencies]
 fuser = { version = "=0.16.0", default-features = false, features = ["abi-7-31"] }
-wayland-client = "0.31.11"
-wayland-protocols = { version = "0.32.9", features = ["client", "staging"] }
 
 [dev-dependencies]
 yuos-sdk = { path = "../yuos-sdk/rust" }

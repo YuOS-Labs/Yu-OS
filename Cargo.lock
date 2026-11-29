@@ -3725,10 +3725,10 @@ dependencies = [
  "unicode-width 0.2.0",
  "url",
  "uuid",
- "wayland-client",
- "wayland-protocols",
  "yuos-display-control",
+ "yuos-display-registry",
  "yuos-embed",
+ "yuos-mail-bridge",
  "yuos-notification-presentation",
  "yuos-sdk",
  "yuosd-client",
@@ -3776,6 +3776,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "yuos-display-registry"
+version = "0.1.0"
+dependencies = [
+ "libc",
+ "serde_json",
+ "tokio",
+ "tracing",
+ "uuid",
+ "wayland-client",
+ "wayland-protocols",
+ "yuos-display-control",
+]
+
+[[package]]
 name = "yuos-display-session"
 version = "0.1.0"
 dependencies = [
@@ -3786,6 +3800,8 @@ dependencies = [
  "tokio",
  "url",
  "yu",
+ "yuos-display-control",
+ "yuos-display-registry",
  "zbus",
 ]
 
@@ -3806,6 +3822,28 @@ dependencies = [
  "thiserror 1.0.69",
  "tokio",
  "tracing",
+]
+
+[[package]]
+name = "yuos-mail-ai-host"
+version = "0.1.0"
+dependencies = [
+ "yu",
+ "yuos-mail-bridge",
+]
+
+[[package]]
+name = "yuos-mail-bridge"
+version = "0.1.0"
+dependencies = [
+ "base64",
+ "libc",
+ "serde",
+ "serde_json",
+ "sha2",
+ "tempfile",
+ "tokio",
+ "uuid",
 ]
 
 [[package]]

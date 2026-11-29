@@ -14,7 +14,7 @@ use crate::caps::{manifest::ScopeBinding, Cap, CapSet, Scope, Verb};
 use crate::yuosd::app_sessions::gui::Registration;
 use crate::yuosd::authority::GrantView;
 use crate::yuosd::protocol::BrokerError;
-use crate::display_session::runtime::{Runtime, Socket};
+use yuos_display_registry::runtime::{Runtime, Socket};
 use crate::worker::native_fs::{MetadataRoot, NativeFsView};
 use crate::worker::{LaunchPolicy, LaunchResources, Mount, MountClass};
 

@@ -5,11 +5,10 @@ use std::os::unix::process::CommandExt;
 use std::process::{Child, Command, Stdio};
 
 use yuos_display_control::{Error, InstanceId, wire::monotonic_ms};
-
-use super::containment;
+use yuos_display_registry::containment;
 
 const EXECUTABLE: &str = "/usr/libexec/yuos-hyprland/yuos-lockscreen";
-pub(super) const LOCK_START_MS: u64 = 8000;
+pub(super) use yuos_display_registry::LOCK_START_MS;
 
 pub(super) enum Status {
     Waiting,

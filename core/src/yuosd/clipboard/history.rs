@@ -219,7 +219,7 @@ pub(super) async fn control(
         let executable = Executable::open(Path::new(COPYQ)).map_err(BrokerError::unavailable)?;
         let endpoint = endpoint(&home, owner).map_err(BrokerError::unavailable)?;
         let target = if request.action == Action::Restore {
-            let registry = crate::display_session::registry::Registry::get()
+            let registry = yuos_display_registry::registry::Registry::get()
                 .map_err(|_| BrokerError::unavailable("authenticated display service is unavailable"))?;
             Some(registry.owner_control(owner, client.pid.ok_or_else(||
                 BrokerError::unavailable("clipboard caller PID is unavailable"))?)
@@ -456,7 +456,7 @@ async fn execute(
     executable: &Executable,
     directory: &File,
     runtime: &Path,
-    target: Option<&crate::display_session::registry::GuiControl>,
+    target: Option<&yuos_display_registry::registry::GuiControl>,
 ) -> Result<Value, BrokerError> {
     let (owner, gid) = identity;
     check_owner(authority, owner, request)?;

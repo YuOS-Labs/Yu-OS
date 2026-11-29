@@ -2,7 +2,7 @@
 
 ## Boundary
 
-The [OS PAM module](../../../crates/yuos-display-login/MODULE.md) activates the
+The [OS PAM module](../yuos-display-login/MODULE.md) activates the
 display before greetd drops into the user's startup shell. The authenticated
 PAM account must match the real kernel audit login UID/session. A protected
 Root channel registers the exact Root supervisor child, its pidfd and its
@@ -20,12 +20,12 @@ nor that bus authorizes a GUI instance.
 | File | Responsibility |
 | --- | --- |
 | `registry.rs` | Root activation admission, epochs, heartbeat and correlated GUI/desktop exchanges |
-| `host.rs` | Owned compositor process, private control, login subscriptions, system shell startup and display teardown |
-| `locker.rs` | One protected PAM-only native locker, private Wayland descriptor and checked readiness |
+| `../../desktop/display-session/src/host.rs` | Owned compositor process, private control, login subscriptions, system shell startup and display teardown |
+| `../../desktop/display-session/src/locker.rs` | One protected PAM-only native locker, private Wayland descriptor and checked readiness |
 | `containment.rs` | Exact Root login/workload cgroups, pre-exec membership and checked cleanup |
 | `creator.rs` | One Root security-context creator per GUI instance, refresh and retirement |
 | `runtime.rs` | Root-created instance sockets; protected backend versus traversable credential-checking fronts |
-| `client.rs` | Unprivileged `--watch`, `--exec`, and installed `--desktop` attachment |
+| `../../desktop/display-session/src/client.rs` | Unprivileged `--watch`, `--exec`, and installed `--desktop` attachment |
 
 The desktop attachment starts the graphical OS review presenter in the PAM
 login. On a fresh local desktop VM, the wizard creates the account before this
@@ -33,15 +33,15 @@ PAM login and submits the just-entered password to greetd once. Installer
 profiles with an account already provisioned can run post-login setup first.
 The installed PAM session client then requests one fixed system shell launch.
 The Root supervisor starts the launcher as the account and reports its exit
-back to the client for normal logout. The [GUI Host](../yuosd/gui/MODULE.md)
+back to the client for normal logout. The [GUI Host](../../core/src/yuosd/gui/MODULE.md)
 retains signature, capability and lifetime checks. The presenter independently
 reads broker reviews for other actions. Confirmation uses polkit; denial
 uses the owner-only cancellation route at the displayed revision.
 
 The shared closed protocol is
-[`yuos-display-control`](../../../crates/yuos-display-control/MODULE.md), an
+[`yuos-display-control`](../yuos-display-control/MODULE.md), an
 unpublished OS dependency, not public SDK 1.0.0. GUI rights and supervised App
-execution belong to [`yuosd/gui`](../yuosd/gui/MODULE.md).
+execution belong to [`yuosd/gui`](../../core/src/yuosd/gui/MODULE.md).
 
 Closed native desktop requests use the same live epoch/owner channel, not an
 owner-selected compositor socket. The supervisor retains actual per-message
@@ -147,7 +147,7 @@ would need App-scoped retirement through authenticated Root mutation
 coordination and admission fencing. That installer/rollback path is not wired:
 calling a process-local GUI manager from standalone `yu` is not a checked
 retirement of the Root broker's instances.
-See the installed update contract in [updating](../../../docs/updating.md).
+See the installed update contract in [updating](../../docs/updating.md).
 
 The coordinated 0.2.1 Agent/Desktop compatibility floor also covers the private
 Root selection command and sealed MIME descriptor. An old compositor must not
@@ -159,7 +159,7 @@ does not publish either OS package.
 
 The private process fixture is
 `yuosd::server::gui_fixture::private_authenticated_gui`. Its maintained
-[runner](../../../crates/yuos-display-login/test/fixtures/bootstrap.sh) requires
+[runner](../yuos-display-login/test/fixtures/bootstrap.sh) requires
 Root in private mount/network/IPC/UTS namespaces. It installs actual built
 runtime binaries and PAM, authenticates a disposable NSS account, creates real
 kernel login identities and supervises signed synthetic native Apps. No real
@@ -171,7 +171,7 @@ compositor, PAM library, compiled PAM C fixture, private scratch directory,
 and `yuos-file-manager`. The fixture also requires `dbus-daemon`.
 The separate six-input activation-only mode remains available. Build commands
 and the private fixture entry points are documented in the
-[PAM module guide](../../../crates/yuos-display-login/MODULE.md).
+[PAM module guide](../yuos-display-login/MODULE.md).
 
 The fixture covers authentication/installation/locale failures, duplicate and
 inherited PAM handles, subscriber reuse, forged display environment, descriptor
@@ -198,7 +198,7 @@ session starts the facade with the exact signed test App. This uses authenticate
 attachment, not a complete signed desktop or Files product acceptance.
 
 The separate ignored
-`display_session::registry::tests::private_deferred_retirement_reclaims_the_exact_slot_and_workload`
+`registry::tests::private_deferred_retirement_reclaims_the_exact_slot_and_workload`
 case requires Root and cgroup v2. It confines only its own test process and
 sleeping fixture children to a fresh cgroup, defers checked completion past
 the original attempts, and verifies quarantine, retry pacing, exact workload

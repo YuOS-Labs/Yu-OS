@@ -7,6 +7,10 @@ repository.workspace = true
 publish = false
 description = "Yu OS desktop display supervisor, session subscriber, and FileManager1 intent facade"
 
+[lib]
+name = "yuos_display_session"
+path = "src/lib.rs"
+
 [[bin]]
 name = "yuos-display-host"
 path = "src/bin/yuos-display-host.rs"
@@ -28,6 +32,8 @@ libc = "0.2"
 serde_json = { workspace = true }
 tokio = { workspace = true }
 url = { workspace = true }
+yuos-display-control = { path = "../../crates/yuos-display-control" }
+yuos-display-registry = { path = "../../crates/yuos-display-registry" }
 zbus = { version = "=5.5.0", default-features = false, features = ["blocking-api", "tokio", "p2p"] }
 
 [dev-dependencies]

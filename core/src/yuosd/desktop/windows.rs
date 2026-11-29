@@ -7,7 +7,7 @@ use yuos_display_control::{
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
-use crate::display_session::registry::{GuiControl, Registry};
+use yuos_display_registry::registry::{GuiControl, Registry};
 
 use super::Authorized;
 

@@ -30,10 +30,10 @@ persistence, and structured primitive dispatch.
 | `src/router.rs` | Top-level command and hidden bridge dispatch |
 | `src/bin/yuosd.rs` | System daemon entry |
 | `src/bin/yuos-agentd.rs` | Unprivileged agent worker entry |
-| `src/bin/yuos-mail-ai-host.rs` | Trusted Thunderbird launcher for the canonical `/usr/lib/yuos/apps/mail-ai` implementation |
 | `src/bin/yuos-notification-panel.rs` | Unprivileged OS shell descriptor/public presentation proxy; native App and durable delivery remain Root-supervised |
 | `src/bin/yuos-security-floor.rs` | Update downgrade-protection verifier used by maintainer scripts |
-| `src/display_session/` | Root PAM/display activation, private compositor control, kernel login identity and checked display teardown |
+| `../crates/yuos-display-registry/`, `../desktop/display-session/` | Root PAM/display activation registry, private compositor control, session subscriber and checked display teardown |
+| `../crates/yuos-mail-bridge/` | Private Mail protocol validation, Thunderbird socket exchange, Native Messaging multiplexer and `yuos-mail-ai-host` launcher |
 | `src/yuosd/gui/` | Verified native GUI argv, instance-bound transport/authority and checked resource/process retirement |
 | `src/yuosd/capture.rs`, `src/yuosd/capture/` | Exact-scope non-interactive screenshots, per-window interactive custody and private OS-owned portal helpers; no App-executable or raw App-bus dependency |
 | `src/update/` | Signed release manifest, monotonic security floor, recovery authorizations, runtime gates |

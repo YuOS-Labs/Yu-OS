@@ -12,10 +12,12 @@ use yuos_display_control::wire::{
     GuiRefusal, LEASE_BOUND_MS, LEASE_MS, MENU_LAUNCH_DIGEST, MENU_LAUNCH_PUBLISHER, SESSION_DIRECTORY,
 };
 use yuos_display_control::{Connection, Epoch, Error, KernelLogin, Listener, ProcessIdentity};
+use yuos_display_registry::containment::{self, Containment};
+use yuos_display_registry::{
+    registry::parent_pid, DESKTOP_NAMES, OWNER_MENU_YU_ARG0, SHELL_APP,
+};
 
-use super::containment::{self, Containment};
 use super::locker::{Locker, Status as LockStatus, LOCK_START_MS};
-use super::{registry::parent_pid, SHELL_APP};
 
 const STARTUP: Duration = Duration::from_secs(20);
 const STOP: Duration = Duration::from_secs(5);
@@ -868,7 +870,7 @@ fn spawn_desktop_process(
         .env("XDG_RUNTIME_DIR", &runtime)
         .env("WAYLAND_DISPLAY", display)
         .env("XDG_SESSION_TYPE", "wayland")
-        .env("XDG_CURRENT_DESKTOP", super::DESKTOP_NAMES)
+        .env("XDG_CURRENT_DESKTOP", DESKTOP_NAMES)
         .current_dir(&home)
         .stdin(Stdio::null())
         .stdout(Stdio::null())
@@ -885,7 +887,7 @@ fn spawn_desktop_process(
         }
         DesktopProcess::App { target, owner_selected } => {
             if owner_selected {
-                command.arg0(super::OWNER_MENU_YU_ARG0);
+                command.arg0(OWNER_MENU_YU_ARG0);
             }
             command.args(["app", &target.app_id, "--gui"])
                 .env(MENU_LAUNCH_DIGEST, target.digest)
@@ -979,7 +981,7 @@ fn spawn_compositor(
             format!("unix:path={runtime}/bus"),
         )
         .env("XDG_SESSION_TYPE", "wayland")
-        .env("XDG_CURRENT_DESKTOP", super::DESKTOP_NAMES)
+        .env("XDG_CURRENT_DESKTOP", DESKTOP_NAMES)
         .env("XDG_SESSION_DESKTOP", "Hyprland")
         .env("LIBINPUT_QUIRKS_DIR", "/usr/share/yuos-hyprland/libinput")
         .env("YUOS_DISPLAY_CONTROL_FD", "3")

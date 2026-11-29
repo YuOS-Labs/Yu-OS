@@ -21,7 +21,6 @@ STAGE_ROOT="$1"
 OUT_DIR="$PROJECT_DIR/build/debs"
 source "$PROJECT_DIR/scripts/lib/package-version.sh"
 VERSION="$(package_version "$PROJECT_DIR")"
-APP_RUNTIME_VERSION="$(python3 "$PROJECT_DIR/scripts/app_packages.py" runtime-version)"
 NATIVE_DEPS="${YUOS_DESKTOP_RUNTIME_DEPS:?native dependency scan is required}"
 if [[ ! "$NATIVE_DEPS" =~ ^[a-z0-9+.,~:\(\)=\<\>\ -]+$ ]]; then
     echo "error: invalid native desktop package dependencies" >&2
@@ -153,7 +152,6 @@ unset RELEASE_SECURITY_PASSPHRASE
 
 sed -e "s/__VERSION__/$VERSION/g" -e "s/__ARCH__/$DEB_ARCH/g" \
     -e "s/__ABI__/$SECURITY_ABI/g" \
-    -e "s/__APP_RUNTIME_VERSION__/$APP_RUNTIME_VERSION/g" \
     -e "s/__APP_DEPS__/$APP_DEPS/g" \
     -e "s/__NATIVE_DEPS__/$NATIVE_DEPS/g" \
     -e "s/__SECURITY_EPOCH__/$SECURITY_EPOCH/g" \

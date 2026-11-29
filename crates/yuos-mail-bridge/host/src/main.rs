@@ -9,8 +9,18 @@ fn python_arguments(
     }
     Ok(vec![
         std::ffi::OsString::from("-I"),
-        std::ffi::OsString::from("/usr/lib/yuos/apps/email/native_host.py"),
+        std::ffi::OsString::from(format!("{}/native_host.py", yuos_mail_bridge::MAIL_ROOT)),
     ])
+}
+
+#[cfg(target_os = "linux")]
+fn run_mail_proxy(child: &mut std::process::Child) -> Result<(), String> {
+    yuos_mail_bridge::native::run(child, yu::bridge::stdio_cancelled)
+}
+
+#[cfg(not(target_os = "linux"))]
+fn run_mail_proxy(_child: &mut std::process::Child) -> Result<(), String> {
+    Err("Thunderbird Native Messaging bridge requires Linux".to_string())
 }
 
 fn main() {
@@ -22,11 +32,11 @@ fn main() {
         }
     };
     if let Err(error) = yu::bridge::run_native_app_host_with_stdio(
-        "email",
-        std::path::Path::new("/usr/lib/yuos/apps/email"),
+        yuos_mail_bridge::MAIL_APP,
+        std::path::Path::new(yuos_mail_bridge::MAIL_ROOT),
         std::ffi::OsStr::new("/usr/bin/python3"),
         &args,
-        yu::mail_native::run,
+        run_mail_proxy,
     ) {
         eprintln!("yuos-mail-ai-host: {error}");
         std::process::exit(1);
@@ -37,6 +47,6 @@ fn main() {
 mod tests {
     include!(concat!(
         env!("CARGO_MANIFEST_DIR"),
-        "/test/unit/bin/yuos-mail-ai-host.rs"
+        "/test/unit/main.rs"
     ));
 }

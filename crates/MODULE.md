@@ -18,7 +18,11 @@ CLI, semantic, and embedding surfaces.
 | `yuos-embed/` | Reusable embedding, extraction, chunking, walking, and storage contracts |
 | `yuos-semantic/` | Filesystem semantic daemon, config, service orchestration, and CLI |
 | `yuosd-client/` | Unprivileged typed broker discovery, framing, envelopes, deadlines, and errors |
+| `yuos-display-control/` | Closed Unix `SOCK_SEQPACKET` display protocol, kernel login/process identities, and cgroup workload descriptors |
+| `yuos-display-registry/` | Root-owned display activation registry, GUI runtime sockets, Wayland security-context creator, and cgroup containment |
+| `yuos-display-login/` | Native GNU PAM display activation module (`libpam_yuos_display.so`) |
 | `yuos-compositor/` | OS-private native compositor enforcement bridge; no Agent or App capability authority |
+| `yuos-mail-bridge/` | Private Thunderbird Native Messaging multiplexer, Mail protocol validation/socket exchange, and `yuos-mail-ai-host` binary |
 | `yuos-cli/` | First-party CLI tooling |
 | `obscura-*/` | Vendored browser-engine internals |
 | `../Cargo.toml` | Workspace membership and shared dependencies |

@@ -337,12 +337,12 @@ async fn run_case(group: &std::fs::File, case: usize, collision: bool) -> serde_
     };
     let login = yuos_display_control::KernelLogin::of(&launcher).unwrap();
     assert_eq!(login.owner_uid, OWNER);
-    let display = crate::display_session::registry::Registry::get()
+    let display = yuos_display_registry::registry::Registry::get()
         .unwrap()
         .for_process(&launcher)
         .unwrap();
     assert_eq!(
-        crate::display_session::registry::GuiControl::of(&display)
+        yuos_display_registry::registry::GuiControl::of(&display)
             .unwrap()
             .owner_uid,
         OWNER

@@ -6,7 +6,7 @@
 // signed today. The hook below compares every Yu OS candidate in a
 // transaction against this machine's monotonic security floor before
 // dpkg unpacks anything, so a stale mirror, a preserved repository
-// snapshot or an explicit `apt install yuos-agent=<old-version>`
+// snapshot or an explicit `apt install yuos-core=<old-version>`
 // is refused rather than quietly reinstating a fixed vulnerability.
 //
 // The command must be a single executable token: APT looks the hook's

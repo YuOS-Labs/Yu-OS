@@ -25,5 +25,5 @@ Build the native Media Player in the `yuos-app` checkout with
 - [Build a VM image](../docs/building-desktop.md)
 - [Build an Azure image](../docs/building-azure.md)
 - [Source origins and licenses](PROVENANCE.md)
-- [Installed login and updates](../core/src/display_session/MODULE.md)
+- [Installed login and updates](../crates/yuos-display-registry/MODULE.md)
 - [Agent visual window control](../docs/desktop-vision.md)

@@ -109,7 +109,7 @@ fi
 if grep -Fq 'yuos-file-manager' "$BUILD_DEBS"; then
     fail "Core packaging must not build or install yuos-file-manager"
 fi
-assert_contains "$PROJECT_DIR/core/src/display_session/client.rs" 'command("/usr/lib/yuos/bin/yuos-file-manager").spawn()' \
+assert_contains "$PROJECT_DIR/desktop/display-session/src/client.rs" 'command("/usr/lib/yuos/bin/yuos-file-manager").spawn()' \
     "the authenticated session must start and retain the OS intent transport itself"
 assert_contains "$PROJECT_DIR/rootfs/features/desktop/packages.txt" 'libpam0g-dev' \
     "the Desktop build must install PAM development inputs"

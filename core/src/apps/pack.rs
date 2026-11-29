@@ -94,7 +94,7 @@ pub(crate) fn pack_app_deb(
          Section: utils\n\
          Priority: optional\n\
          Architecture: {architecture}\n\
-         Depends: yuos-app-runtime-v1 (>= 0.1.0)\n\
+         Depends: yuos-core\n\
          Maintainer: Yu OS Developer <dev@yuos.local>\n\
          X-YuOS-App-Ids: {app_id}\n\
          Description: {summary}\n",

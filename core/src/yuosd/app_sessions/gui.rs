@@ -7,8 +7,8 @@ use yuos_display_control::{Epoch, ProcessIdentity};
 
 use crate::bridge::AppLaunch;
 use crate::caps::{Cap, CapSet, Scope, Verb};
-use crate::display_session::registry::{GuiControl, GuiLauncher, Registry};
-use crate::display_session::SHELL_APP;
+use yuos_display_registry::registry::{GuiControl, GuiLauncher, Registry};
+use yuos_display_registry::SHELL_APP;
 use crate::yuosd::preinstalled::{self, Defaults};
 
 #[cfg(test)]

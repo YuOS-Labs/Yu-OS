@@ -175,7 +175,7 @@ pub async fn run(options: ServerOptions) -> Result<(), DaemonError> {
                 source: None,
             }
         })?;
-        if let Err(error) = crate::display_session::registry::Registry::start() {
+        if let Err(error) = yuos_display_registry::Registry::start(super::gui::display_hooks()) {
             tracing::error!(%error, "Root display activation unavailable; GUI requests are refused");
         }
     }

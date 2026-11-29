@@ -33,5 +33,5 @@ can use the real Hyprland executable for activation-only evidence; its
 `--native-desktop` selector also checks the sealed Root request and response.
 Neither establishes graphical login, rendering or installed signed-App acceptance.
 
-See the [session module](../../core/src/display_session/MODULE.md) and
+See the [session module](../yuos-display-registry/MODULE.md) and
 [native compositor integration](../../desktop/hyprland-yuos/MODULE.md).

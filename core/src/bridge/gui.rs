@@ -227,7 +227,7 @@ pub(crate) fn plan(
     let app_runner = super::app_runner_path();
     let runner = app_runner.with_file_name("yuos-gui-runner");
     for executable in [&runner, &app_runner] {
-        crate::display_session::protected_executable(
+        yuos_display_registry::protected_executable(
             executable.to_str().ok_or("GUI runner path is not UTF-8")?,
         )
         .map_err(|error| error.to_string())?;

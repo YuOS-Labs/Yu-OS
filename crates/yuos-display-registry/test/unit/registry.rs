@@ -54,6 +54,7 @@ fn desktop_launcher_requires_the_supervisor_child_and_yu_executable() {
 fn completed_retirement_releases_only_the_matching_registration() {
     let registry = Registry {
         displays: Mutex::new(HashMap::new()),
+        hooks: Hooks::default(),
     };
     let display = display_fixture(1, Epoch([1; 16]), None);
     let unrelated = display_fixture(2, Epoch([2; 16]), None);
@@ -69,6 +70,7 @@ fn completed_retirement_releases_only_the_matching_registration() {
 fn stale_retirement_cannot_release_a_replacement_registration() {
     let registry = Registry {
         displays: Mutex::new(HashMap::new()),
+        hooks: Hooks::default(),
     };
     let stale = display_fixture(1, Epoch([1; 16]), None);
     let replacement = display_fixture(1, Epoch([2; 16]), None);
@@ -204,6 +206,7 @@ fn private_deferred_retirement_reclaims_the_exact_slot_and_workload() {
     let mut cgroups = PrivateRegistryCgroup::new();
     let registry = Arc::new(Registry {
         displays: Mutex::new(HashMap::new()),
+        hooks: Hooks::default(),
     });
     for session in 1..=MAX_DISPLAYS as u32 {
         let epoch = Epoch([session as u8; 16]);
@@ -231,7 +234,7 @@ fn private_deferred_retirement_reclaims_the_exact_slot_and_workload() {
     let cleanup_display = display.clone();
     let owner = std::thread::spawn(move || {
         service.finish_retirement(1, &display, || {
-            let result = retire_display(&cleanup_display, &channel);
+            let result = retire_display(&cleanup_display, &channel, Hooks::default());
             attempts
                 .send((
                     Instant::now(),
@@ -360,7 +363,7 @@ fn private_registry_process() {
         std::fs::read_link("/proc/self/ns/mnt").unwrap(),
         std::fs::read_link("/proc/1/ns/mnt").unwrap(),
     );
-    let registry = Registry::start().unwrap();
+    let registry = Registry::start(Hooks::default()).unwrap();
     println!("private display registry ready");
     std::io::stdout().flush().unwrap();
     let mut input = std::io::stdin().lock();

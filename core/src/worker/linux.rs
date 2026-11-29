@@ -263,7 +263,7 @@ pub(crate) const GUI_WAYLAND_SOCKET: &str = "/run/yuos/app-wayland.sock";
 pub(crate) struct GuiPreparation<'a> {
     pub workload: &'a yuos_display_control::workload::Workload,
     pub instance: yuos_display_control::InstanceId,
-    pub runtime: &'a mut crate::display_session::runtime::Runtime,
+    pub runtime: &'a mut yuos_display_registry::runtime::Runtime,
     pub home_metadata: bool,
     pub retained: Option<&'a mut Option<LaunchResources>>,
 }
@@ -420,7 +420,7 @@ impl LinuxSandbox {
                 if let Some(gui) = &gui {
                     mounts.push(super::policy::Mount::read_write(
                         gui.runtime
-                            .socket(crate::display_session::runtime::Socket::Broker),
+                            .socket(yuos_display_registry::runtime::Socket::Broker),
                         PathBuf::from(SANDBOX_BROKER_SOCKET),
                         MountClass::BrokerIpc,
                     ));
@@ -447,7 +447,7 @@ impl LinuxSandbox {
             if policy.network.uses_egress_broker() {
                 let socket = if let Some(gui) = &gui {
                     gui.runtime
-                        .socket(crate::display_session::runtime::Socket::Egress)
+                        .socket(yuos_display_registry::runtime::Socket::Egress)
                 } else {
                     legacy_dir
                         .as_ref()
@@ -461,12 +461,12 @@ impl LinuxSandbox {
                 };
                 if let Some(gui) = &mut gui {
                     gui.runtime
-                        .adopt(crate::display_session::runtime::Socket::Egress, uid)
+                        .adopt(yuos_display_registry::runtime::Socket::Egress, uid)
                         .map_err(|error| error.to_string())?;
                 }
                 mounts.push(super::policy::Mount::read_write(
                     if let Some(gui) = &gui {
-                        gui.runtime.socket(crate::display_session::runtime::Socket::EgressTransport)
+                        gui.runtime.socket(yuos_display_registry::runtime::Socket::EgressTransport)
                     } else {
                         egress.socket_path().to_path_buf()
                     },

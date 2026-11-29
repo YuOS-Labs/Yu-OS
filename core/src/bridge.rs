@@ -22,7 +22,12 @@ mod stdio;
 #[cfg(unix)]
 pub use stdio::run_app_stdio;
 #[cfg(unix)]
-pub(crate) use stdio::cancelled as stdio_cancelled;
+pub use stdio::cancelled as stdio_cancelled;
+
+#[cfg(not(unix))]
+pub fn stdio_cancelled() -> bool {
+    false
+}
 
 #[cfg(not(unix))]
 pub fn run_app_stdio(
@@ -1334,7 +1339,7 @@ fn run_native_app_host_inner(
             "native host App id `{app_id}` does not match manifest `{manifest_id}`"
         ));
     }
-    crate::yuosd::app_sessions::validate_native_mail_launcher(std::process::id())?;
+    yuos_mail_bridge::validate_native_mail_launcher(std::process::id())?;
     let package = crate::provenance::verify::verify_package(
         &app_dir,
         &crate::provenance::VerifyOptions::new(crate::provenance::PackageKind::App)

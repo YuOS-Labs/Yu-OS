@@ -14,7 +14,7 @@ Installed acceptance requires the release-authenticated Desktop Shell,
 Desktop staging also owns the Root display supervisor, session client,
 `yuos-file-manager` and native PAM library. `yuos-core` retains common GUI
 hosting and broker authority.
-The optional Agent's normal XDG window and display-library dependencies are
+The Agent's normal XDG window and display-library dependencies in `yuos-core` are
 not part of this desktop; private display operations keep this authenticated
 implementation and its checked teardown.
 
@@ -172,7 +172,7 @@ wallpaper process or terminal.
 
 ## Required contracts
 
-- Preserve the [Root display/PAM lifetime](../../core/src/display_session/MODULE.md)
+- Preserve the [Root display/PAM lifetime](../../crates/yuos-display-registry/MODULE.md)
   and the closed [display control protocol](../../crates/yuos-display-control/MODULE.md).
 - Preserve the [GUI Host](../../core/src/yuosd/gui/MODULE.md), exact instance
   identity, independent clipboard read/write and panel rights, expiry and

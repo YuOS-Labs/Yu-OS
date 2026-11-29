@@ -103,8 +103,10 @@ case "$component" in
             echo "error: Core contains excluded OAuth configuration or App payloads" >&2
             exit 1
         fi
-        runtime_version="$(python3 scripts/app_packages.py runtime-version)"
-        dpkg-deb -f "$deb" Provides | grep -Fq "yuos-app-runtime-v1 (= $runtime_version)"
+        if dpkg-deb -f "$deb" Provides Depends | grep -qw yuos-app-runtime-v1; then
+            echo "error: Core still advertises or depends on retired yuos-app-runtime-v1" >&2
+            exit 1
+        fi
         ;;
     base)
         required=(usr/local/bin/yuos-init usr/lib/systemd/system/yuos-home-setup.service)

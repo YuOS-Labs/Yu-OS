@@ -68,7 +68,7 @@ route.
 | --- | --- | --- |
 | `yu` CLI and router | Parse output format, dispatch primitives, apps, hidden bridges, and `yu agent` subcommands | `core/src/main.rs`, `core/src/router.rs` |
 | `yuosd` broker | Versioned framed Unix-socket RPC, per-message peer identity, declarative route registry, mandatory capability-authority middleware, privileged dispatch, task ownership/lease, worker/extension supervision, and audit hook | `core/src/bin/yuosd.rs`, `core/src/yuosd/server.rs`, `core/src/yuosd/transport/`, `core/src/yuosd/routes.rs`, `core/src/yuosd/authority/` |
-| Authenticated display lifetime | Root PAM/kernel-login binding, compositor and native locker custody, display epochs and downstream session subscriptions | `core/src/display_session/`, `desktop/display-session/`, `crates/yuos-display-control/`, `crates/yuos-display-login/` |
+| Authenticated display lifetime | Root PAM/kernel-login binding, compositor and native locker custody, display epochs and downstream session subscriptions | `crates/yuos-display-registry/`, `desktop/display-session/`, `crates/yuos-display-control/`, `crates/yuos-display-login/` |
 | GUI App custody | Verified launch, explicit owner actions from the bound OS desktop, reviewed actions from ordinary Apps, independent selection rights, instance-confined transport and checked teardown | `core/src/yuosd/gui/`, `core/src/worker/gui_transport/`, `desktop/hyprland-yuos/` |
 | `yuos-agentd` worker | Unprivileged per-task process that runs the model/tool loop after privilege drop; grant-authenticated private job channel | `core/src/bin/yuos-agentd.rs`, `core/src/agentd/` |
 | `yuos-extension-host` | Purpose-bound isolated-UID process: a task Host runs dynamic App/MCP code and signed Agent extension observers behind independently bounded canonical, event, and priority control lanes and relays authenticated App calls, while an owner/App service Host runs persistent App MCP code behind broker-owned private sockets; only App/MCP children receive the route-filtered broker proxy | `core/src/bin/yuos-extension-host.rs`, `core/src/extension_host/`, `core/src/yuosd/app_services.rs` |
@@ -222,7 +222,7 @@ Store/package-channel delivery and complete per-resource allow/ask/deny
 enforcement still need integration. Unsupported resource controls are
 disclosed, not simulated with unenforced switches.
 
-The [Root display runtime](core/src/display_session/MODULE.md) binds the
+The [Root display runtime](crates/yuos-display-registry/MODULE.md) binds the
 PAM-authenticated account to the kernel login identity before user startup
 customization. The broker assigns the display epoch; a protected supervisor
 starts the compositor. `yuos-display-session --desktop` attaches to that

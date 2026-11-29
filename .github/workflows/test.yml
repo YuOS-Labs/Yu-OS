@@ -98,7 +98,7 @@ jobs:
       # alias in `yuosd/crash.rs`, and the image workflows still compile the
       # real musl release binary, so a musl-only break is still caught.
       - name: Clippy lint (yu)
-        run: cargo clippy -p yu -p yuos-display-session -- -D warnings
+        run: cargo clippy -p yu -p yuos-mail-bridge -p yuos-mail-ai-host -p yuos-display-registry -p yuos-display-session -- -D warnings
 
       - name: Download prepared release inputs
         if: inputs.app_source_artifact != ''
@@ -130,7 +130,9 @@ jobs:
         # than absent.
         env:
           YUOS_WORKER_SANDBOX_REQUIRED: "1"
-        run: cd core && cargo test -- --test-threads=1
+        run: |
+          cargo test -p yuos-mail-bridge -p yuos-mail-ai-host -- --test-threads=1
+          cd core && cargo test -- --test-threads=1
 
       - name: Test ordinary App bind gate
         run: bash scripts/ci/test-boundaries.sh app-bind

@@ -58,7 +58,7 @@ peer credentials alone are insufficient after fork: every received packet
 checks its actual sender and current process identity.
 
 The transport does not enable GUI permissions by itself. Its production
-[Root activation](../../core/src/display_session/MODULE.md),
+[Root activation](../yuos-display-registry/MODULE.md),
 [GUI Host](../../core/src/yuosd/gui/MODULE.md) and
 [compositor](../../desktop/comp/MODULE.md) consumers are separate responsibilities.
 No user socket, public SDK call or serialized owner claim creates a lease.

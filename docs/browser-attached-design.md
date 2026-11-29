@@ -45,7 +45,7 @@ authorization. Switch tabs or origins to clear the selection. **Pause tab
 access** disconnects browser control for new operations until resumed; it
 does not undo actions already started, or stop ordinary chat.
 
-The `yuos-agent` package owns `/usr/lib/yuos/browser-chat-native-host`. This separate
+The `yuos-core` package owns `/usr/lib/yuos/browser-chat-native-host`. This separate
 unprivileged Native Messaging client accepts only chat, stream, and cancel and
 relays them to the existing owner-authenticated desktop Agent bridge. It
 does not return the bridge token to Helium, expose a new TCP listener, or turn
