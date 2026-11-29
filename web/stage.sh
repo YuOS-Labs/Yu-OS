@@ -12,6 +12,7 @@ for page in index.html install/index.html; do
 done
 cp "$root/web/style.css" "$root/web/app.js" "$out/"
 cp "$root/web/install/install.js" "$out/install/"
+cp "$root/scripts/fix.sh" "$out/install/fix"
 cp -R "$root/web/fonts" "$out/"
 cp -R "$root/assets/brand" "$out/assets/"
 for sdk_file in quickstart.html api.html reference.html linux-app-integration.html docs.css docs.js llms.txt; do

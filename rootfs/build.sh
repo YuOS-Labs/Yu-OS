@@ -589,6 +589,44 @@ if [[ ",$FEATURES," == *,desktop,* ]]; then
     fi
 fi
 
+# When building a local desktop image without an explicit release signing key,
+# sign the installed release manifests with a local build key and register its
+# public keyring under /etc/yuos/trust/release.d so system_desktop::verify()
+# succeeds at login.
+if [ -f "$ROOTFS/usr/lib/yuos/release-security/yuos-desktop/manifest.json" ] \
+    && [ ! -s "$ROOTFS/usr/lib/yuos/release-security/yuos-desktop/manifest.json.asc" ]; then
+    echo ":: signing local release manifests for desktop verification"
+    chroot "$ROOTFS" /bin/bash -e <<'EOSIGN'
+gnupg_tmp="$(mktemp -d /tmp/yuos-local-gpg.XXXXXX)"
+trap 'gpgconf --homedir "$gnupg_tmp" --kill all >/dev/null 2>&1 || true; rm -rf "$gnupg_tmp"' EXIT
+chmod 0700 "$gnupg_tmp"
+export GNUPGHOME="$gnupg_tmp"
+gpg --batch --quiet --passphrase '' --quick-generate-key \
+    'Yu OS Local Build <local@yuos.invalid>' default default never >/dev/null 2>&1
+key_id="$(gpg --batch --with-colons --list-secret-keys | awk -F: '$1 == "fpr" { print $10; exit }')"
+install -d -m 0755 /etc/yuos/trust/release.d
+gpg --batch --export "$key_id" > /etc/yuos/trust/release.d/local-release.gpg
+chmod 0644 /etc/yuos/trust/release.d/local-release.gpg
+rm -rf /var/lib/yuos/security /var/lib/yuos-security
+for pkg in yuos-framework yuos-base yuos-agent yuos-desktop; do
+    manifest="/usr/lib/yuos/release-security/$pkg/manifest.json"
+    [ -f "$manifest" ] || continue
+    ver="$(dpkg-query -W -f='${Version}' "$pkg" 2>/dev/null || true)"
+    [ -n "$ver" ] || continue
+    rm -f "$manifest.asc"
+    gpg --batch --yes --armor --detach-sign --local-user "$key_id" --output "$manifest.asc" "$manifest"
+    chmod 0644 "$manifest.asc"
+    /usr/lib/yuos/bin/yuos-security-floor commit \
+        --root / \
+        --package "$pkg" \
+        --version "$ver" \
+        --manifest "$manifest" \
+        --signature "$manifest.asc" \
+        --reason "$pkg local build sign" >/dev/null
+done
+EOSIGN
+fi
+
 # Ensure checkout/overlay modes never leave security-checked ancestor directories
 # group- or world-writable, and record greetd as the default X display manager
 # when enabled so package reconfigurations preserve display-manager.service.
