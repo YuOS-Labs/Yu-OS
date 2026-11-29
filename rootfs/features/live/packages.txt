@@ -4,4 +4,5 @@ live-config-systemd
 user-setup
 sudo
 network-manager
+wpasupplicant
 openssh-server

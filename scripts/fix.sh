@@ -6,6 +6,7 @@ set -euo pipefail
 umask 022
 
 echo ":: [1/5] configuring apt backports pins"
+systemctl mask --now iwd.service 2>/dev/null || ln -sf /dev/null /etc/systemd/system/iwd.service
 rm -f /etc/apt/sources.list.d/yuos.list
 mkdir -p /etc/apt/preferences.d
 cat > /etc/apt/preferences.d/90-backports-hardware-enablement <<'EOF'
@@ -39,6 +40,29 @@ DEBIAN_FRONTEND=noninteractive apt-get -o Dpkg::Use-Pty=0 install -y \
 rm -f /tmp/desktop.deb
 
 echo ":: [4/5] signing local release manifests and normalizing permissions"
+python3 - <<'PY'
+import hashlib, json
+from pathlib import Path
+
+apps_list = Path("/usr/lib/yuos/preinstalled-apps/desktop.list")
+apps_dir = Path("/usr/lib/yuos/apps")
+if apps_dir.is_dir():
+    rows = []
+    for prov in sorted(apps_dir.rglob(".provenance.json")):
+        raw = prov.read_bytes()
+        rel = prov.parent.relative_to(apps_dir).as_posix()
+        body = json.loads(raw).get("package", {})
+        if body.get("kind") == "app" and body.get("id") in {
+            "panel-calendar", "panel-clipboard", "yuos-edit", "yuos-files",
+            "yuos-launcher", "yuos-notifications", "yuos-player",
+            "yuos-screenshot", "yuos-settings", "yuos-store", "yuos-term",
+        }:
+            rows.append((rel, hashlib.sha256(raw).hexdigest()))
+    if rows:
+        apps_list.parent.mkdir(parents=True, exist_ok=True)
+        apps_list.write_text("".join(f"{digest} {rel}\n" for rel, digest in sorted(rows)), encoding="ascii")
+        apps_list.chmod(0o644)
+PY
 gnupg_tmp="$(mktemp -d /tmp/yuos-local-gpg.XXXXXX)"
 cleanup() {
     gpgconf --homedir "$gnupg_tmp" --kill all >/dev/null 2>&1 || true

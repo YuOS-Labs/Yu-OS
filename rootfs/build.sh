@@ -638,6 +638,8 @@ if [ "$(readlink "$ROOTFS/etc/systemd/system/display-manager.service" 2>/dev/nul
     printf '/usr/sbin/greetd\n' > "$ROOTFS/etc/X11/default-display-manager"
     chmod 0644 "$ROOTFS/etc/X11/default-display-manager"
 fi
+# Prevent iwd.service from claiming the nl80211 wiphy away from NetworkManager's wpa_supplicant backend.
+ln -sf /dev/null "$ROOTFS/etc/systemd/system/iwd.service"
 
 cleanup_chroot_mounts
 trap - EXIT
