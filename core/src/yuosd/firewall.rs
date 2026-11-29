@@ -741,10 +741,10 @@ fn run_nft_sync(
             }
         }
     };
-    let (stdout, stdout_truncated) = stdout_reader
+    let (stdout, _) = stdout_reader
         .join()
         .map_err(|_| "nft stdout reader panicked".to_string())??;
-    let (stderr, stderr_truncated) = stderr_reader
+    let (stderr, _) = stderr_reader
         .join()
         .map_err(|_| "nft stderr reader panicked".to_string())??;
     if timed_out {
@@ -754,8 +754,6 @@ fn run_nft_sync(
         status,
         stdout: String::from_utf8_lossy(&stdout).into_owned(),
         stderr: String::from_utf8_lossy(&stderr).into_owned(),
-        stdout_truncated,
-        stderr_truncated,
     })
 }
 
@@ -763,10 +761,6 @@ struct CommandOutput {
     status: ExitStatus,
     stdout: String,
     stderr: String,
-    #[allow(dead_code)]
-    stdout_truncated: bool,
-    #[allow(dead_code)]
-    stderr_truncated: bool,
 }
 
 fn read_bounded(mut reader: impl Read) -> Result<(Vec<u8>, bool), String> {

@@ -12,7 +12,7 @@ There is no alternative desktop session installed by this tree.
 | [`display-session/`](display-session/MODULE.md) | Desktop-only binaries (`yuos-display-host`, `yuos-display-session`, `yuos-file-manager`) |
 | [`agent/`](agent/README.md) | Native Agent client and bridge; the system Agent stays in `core/` |
 | [`services/yuos-applet-services/`](services/yuos-applet-services/MODULE.md) | Read-only Calendar/telemetry and existing App policy client, no desktop UI |
-| `toolkit/`, `text/`, `theme/`, `time/`, `icons/`, `icons-tela/` | Shared rendering/toolkit libraries and assets for existing Apps |
+| `icons/` | Shared icon assets for existing Apps and the Agent UI |
 | `launcher-backend/` | Retained shared App Launcher engine, not a desktop session |
 
 Build the package using the [desktop image instructions](../docs/building-desktop.md).

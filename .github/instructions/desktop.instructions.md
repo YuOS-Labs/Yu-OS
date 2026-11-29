@@ -13,7 +13,5 @@ applyTo: "desktop/**/*"
   the vendored product fork.
 - Internal `cosmic-*` binary/crate names may remain even when public App IDs
   use `com.yuos.*`.
-- `desktop/icons-tela/links/` contains case-sensitive symlink names. Never
-  commit Windows case-collision phantom modifications.
 - Use the component's Cargo/just manifest and tests rather than assuming the
   root Rust workspace owns desktop crates.

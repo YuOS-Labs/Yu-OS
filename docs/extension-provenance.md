@@ -779,11 +779,6 @@ grandfathered:
 | Loose `*.json` agent-API manifests outside an approved package root | Refused; install a signed package directory instead. |
 | App data under `<data_dir>/apps/<id>` | Untouched — data is kept separate from the code artifact, so re-installing or rolling back never destroys it. |
 
-Adapters (`adapters/`) have **no packaging today**. They are source-tree
-content, are therefore not vendor-trusted, and are quarantined until
-they are either signed and installed as packages or given an explicit
-developer grant.
-
 ## Audit
 
 Install, activate, reject, revoke and use are recorded in

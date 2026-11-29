@@ -259,7 +259,6 @@ fn dir_size(p: &Path) -> io::Result<u64> {
     Ok(total)
 }
 
-#[allow(dead_code)]
 pub fn sha256_of(path: &Path) -> io::Result<String> {
     use std::io::Read as _;
     let mut f = File::open(path)?;

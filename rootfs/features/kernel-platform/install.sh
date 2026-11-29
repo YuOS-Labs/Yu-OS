@@ -62,12 +62,12 @@ elif [[ ${mode[0]:-} == --apple-tools ]]; then
         bc bison flex swig python3-pyelftools device-tree-compiler libgnutls28-dev \
         clang-22 llvm-22 lld-22 clang-18 llvm-18 lld-18 libclang-18-dev \
         cpio pahole libdw-dev openssl kmod \
-        "cargo/$SUITE-backports" "rustc/$SUITE-backports" "libasound2-dev/$SUITE-backports" \
+        "cargo/$SUITE-backports" "rustc/$SUITE-backports" libasound2-dev \
         libglib2.0-dev libgusb-dev libpixman-1-dev libssl-dev libudev-dev libgudev-1.0-dev systemd-dev \
         cmake python3-mako python3-yaml python3-packaging \
         llvm-19-dev clang-19 libclang-19-dev libclang-cpp19-dev libllvmspirvlib-19-dev spirv-tools glslang-tools \
         libdrm-dev libexpat1-dev libvulkan-dev libdisplay-info-dev zlib1g-dev libzstd-dev libelf-dev \
-        "libwayland-dev/$SUITE-backports" "libwayland-egl-backend-dev/$SUITE-backports" "wayland-protocols/$SUITE-backports" \
+        libwayland-dev libwayland-egl-backend-dev wayland-protocols \
         libx11-xcb-dev libxcb-dri3-dev libxcb-present-dev libxcb-xfixes0-dev libxcb-randr0-dev libxcb-sync-dev \
         libxcb-keysyms1-dev libxcb-shm0-dev libxrandr-dev libxshmfence-dev \
         libglvnd-dev libxcb-glx0-dev libxext-dev libxfixes-dev libxxf86vm-dev libsensors-dev </dev/null
@@ -122,7 +122,7 @@ if [[ $platform == x86-surface-laptop-7-intel ]]; then
         test -f "$file"
         packages+=("$inside/${file##*/}")
     done
-    packages+=("alsa-ucm-conf/$SUITE-backports" "libspa-0.2-libcamera/$SUITE-backports" "firmware-iwlwifi/$SUITE-backports" "firmware-intel-graphics/$SUITE-backports" "firmware-sof-signed/$SUITE-backports")
+    packages+=(alsa-ucm-conf libspa-0.2-libcamera firmware-iwlwifi firmware-intel-graphics firmware-sof-signed)
 fi
 if [[ $platform == aarch64-qualcomm ]]; then
     radio=("$artifacts"/yuos-surface-snapdragon-radio_*.deb)
@@ -151,9 +151,9 @@ if [[ $platform == aarch64-apple ]]; then
         test -f "$file"
         packages+=("$inside/${file##*/}")
     done
-    packages+=("triforce-lv2/$SUITE-backports" "wireplumber/$SUITE-backports"
-        "mesa-vulkan-drivers/$SUITE-backports" "libwayland-client0/$SUITE-backports"
-        "libegl-mesa0/$SUITE-backports" "libglx-mesa0/$SUITE-backports" "libgbm1/$SUITE-backports")
+    packages+=("triforce-lv2/$SUITE-backports" wireplumber
+        mesa-vulkan-drivers libwayland-client0
+        libegl-mesa0 libglx-mesa0 libgbm1)
 fi
 if [[ $platform == aarch64-n1x ]]; then
     audio=("$artifacts"/yuos-proart-p14-audio_*.deb)

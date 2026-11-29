@@ -1,8 +1,8 @@
 ---
-applyTo: "adapters/**/*.py,adapters/**/app.json,yuos-sdk/python/**/*.py"
+applyTo: "yuos-sdk/python/**/*.py"
 ---
 
-# Python Apps, Adapters, and SDK
+# Python Apps and SDK
 
 - Read `docs/app-development.md`; App implementations and common support use
   the owning guides in the external `yuos-app` repository.

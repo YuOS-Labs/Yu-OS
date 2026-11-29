@@ -236,7 +236,7 @@ GITHUB_WORKSPACE="$PWD" RUNNER_TEMP="$PWD/build" \
 
 # OS-owned Python tests, from the repository root. App tests live in yuos-app.
 PYTHONPATH=yuos-sdk/python/src \
-  python3 -m pytest -q adapters yuos-sdk/python/src \
+  python3 -m pytest -q yuos-sdk/python/src \
     packaging/deb/tests/test_app_sources.py
 
 # Browser broker.

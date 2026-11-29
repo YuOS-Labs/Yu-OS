@@ -24,7 +24,7 @@ Read only the documents relevant to the task:
    [`desktop/README.md`](desktop/README.md) before desktop work.
 7. The nearest maintained `MODULE.md` for local responsibilities, key files,
    dependencies, and tests. Guides cover the major core/agent subsystems,
-   adapters, SDK/runtime/crates/extensions, rootfs/targets/packaging,
+   SDK/runtime/crates/extensions, rootfs/targets/packaging,
    scripts, and workflows.
 
 Source code and manifests are authoritative when prose is stale.
@@ -80,7 +80,6 @@ editing additional surfaces.
 | Authenticated display login or GUI App lifetime | `crates/yuos-display-registry/MODULE.md`, `core/src/yuosd/gui/MODULE.md` | `crates/yuos-display-{control,registry,login}/`, `desktop/display-session/`, `core/src/worker/gui_transport/`, compositor/session/PAM startup, checked permission retirement and `docs/updating.md` |
 | Desktop sign-in or system updates | `desktop/hyprland-yuos/MODULE.md`, `docs/updating.md` | Quickshell first-run setup, OS-started Settings GUI in `yuos-app`, greetd/PAM and the shared offline APT unit |
 | Bundled App product boundary or source fork | `docs/app-product-redesign.md`, external `yuos-app` guides, `packaging/MODULE.md` | Product UI/backend, App-owned common support, manifests, provenance/licenses, native launchers, account/state migration, compatibility packaging |
-| Adapter | `adapters/<id>/app.json`, `adapters/<id>/main.py` | adapter tests and external binary dependency |
 | App/SDK wire contract | `yuos-sdk/wire/`, language SDK package | generated bindings, conformance tests, `publish-sdk-release.yml` |
 | App chat streaming or typed MCP bindings | `core/src/ai/`, `core/src/yuosd/ai_stream.rs`, `yuos-sdk/node/src/mcp.ts`, `yuos-sdk/rust/src/mcp/manifest.rs` | Shared App AI gate and broker transports, generated wire delta types, SDK type generators and handler adapters |
 | Rootfs composition | `scripts/lib/image-profiles.sh`, `rootfs/build.sh`, `rootfs/features/` | target build script and package contents |
@@ -191,7 +190,7 @@ cargo test --manifest-path desktop/services/yuos-applet-services/Cargo.toml --fe
 
 # OS-owned Python suite; external App tests run in yuos-app
 PYTHONPATH=yuos-sdk/python/src \
-  python3 -m pytest -q adapters yuos-sdk/python/src \
+  python3 -m pytest -q yuos-sdk/python/src \
     packaging/deb/tests/test_app_sources.py
 ```
 
@@ -232,9 +231,6 @@ Documentation-only changes do not require code tests.
   licenses/provenance and avoid repository-wide reformatting.
 - `crates/obscura-*` are vendored browser internals. Keep changes scoped and
   preserve their workspace boundary.
-- `desktop/icons-tela/links/` contains case-sensitive symlink names. A Windows
-  checkout reports false modifications for case-colliding paths; never stage
-  those phantom changes.
 
 ## Cross-Surface Change Contracts
 

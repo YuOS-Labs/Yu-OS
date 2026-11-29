@@ -56,12 +56,8 @@ They do not provide a compositor, login, or desktop session.
 | `toolkit/` | pop-os/libcosmic | `4fab6c777dbd` | MPL-2.0 |
 | `toolkit/iced/` | pop-os/iced | `347d91f7ead2` | MIT |
 | `icons/`, `toolkit/cosmic-icons/` | pop-os/cosmic-icons | `2c697e8e97cf` | CC-BY-SA-4.0 |
-| `text/` | pop-os/cosmic-text | `c24886c2471e` | Apache-2.0 |
-| `theme/` | pop-os/cosmic-theme | `ce3a63a10638` | MPL-2.0 |
-| `time/` | pop-os/cosmic-time | `257aecae2aa4` | MIT |
 | `launcher-backend/` | pop-os/launcher | `5b8685107166` | MPL-2.0; binary terms in its manifest |
 
-The forked [Tela icons](icons-tela/README.md) keep their original license.
 System76's trademark notice remains in [TRADEMARK.md](TRADEMARK.md).
 The [shared Applet services](services/yuos-applet-services/MODULE.md) were
 extracted from the former applet host under their original GPL terms.

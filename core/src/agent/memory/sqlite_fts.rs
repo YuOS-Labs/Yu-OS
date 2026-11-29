@@ -1039,7 +1039,6 @@ impl MemoryDb {
 
     /// Delete every message in `session_id`. FTS index is kept in sync via
     /// the `messages_ad` trigger. Returns rows deleted.
-    #[allow(dead_code)]
     pub fn clear_session(&self, session_id: &str) -> Result<usize, MemoryError> {
         let mut conn = self.lock_conn()?;
         let tx = conn.transaction()?;

@@ -578,7 +578,7 @@ fn run_user_command_sync(
     let (stdout, stdout_truncated) = stdout_reader
         .join()
         .map_err(|_| format!("{program} stdout reader panicked"))??;
-    let (stderr, stderr_truncated) = stderr_reader
+    let (stderr, _) = stderr_reader
         .join()
         .map_err(|_| format!("{program} stderr reader panicked"))??;
     if timed_out {
@@ -589,7 +589,6 @@ fn run_user_command_sync(
         stdout,
         stderr,
         stdout_truncated,
-        stderr_truncated,
     })
 }
 
@@ -598,8 +597,6 @@ struct CommandOutput {
     stdout: Vec<u8>,
     stderr: Vec<u8>,
     stdout_truncated: bool,
-    #[allow(dead_code)]
-    stderr_truncated: bool,
 }
 
 fn read_bounded(mut reader: impl Read) -> Result<(Vec<u8>, bool), String> {

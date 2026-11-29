@@ -22,7 +22,7 @@ apply structure, spacing, and the documented component treatments.
 
 ## 2. Color
 
-Defined in `desktop/theme/src/model/light.ron` and `dark.ron` (palette seeds);
+Defined in `cosmic-theme/src/model/light.ron` and `dark.ron` (palette seeds);
 surfaces are derived in `desktop/toolkit/cosmic-theme/src/model/theme.rs`.
 
 | Token            | Light       | Dark        | Use                          |
@@ -69,7 +69,7 @@ Corner radii (`cosmic-theme/src/model/corner.rs`, macOS-continuous):
 
 ## 6. Implementation map (foundation)
 
-- Palette: `desktop/theme/src/model/{light,dark}.ron`
+- Palette: `cosmic-theme/src/model/{light,dark}.ron`
 - Widget styles: `desktop/toolkit/src/theme/style/*.rs`
   (button, text_input, segmented_button, menu_bar, dropdown, tooltip)
 - Per-widget: `desktop/toolkit/src/widget/*/style.rs` (card, button, …)

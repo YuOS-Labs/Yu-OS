@@ -11,7 +11,7 @@ dispatched and reusable test/publication pipelines.
   preservation of the package-owned runtime during rootfs registration.
 - Fetch current App main and prepare an immutable snapshot before cross-repository Rust tests,
   retaining real App/broker coverage without a second local implementation.
-- Run OS adapter/SDK/runtime and pinned staging/MCP fixtures, not the removed
+- Run OS SDK/runtime and pinned staging/MCP fixtures, not the removed
   OS `apps/` tests. App helper tests/vectors belong to App `tests/shared`;
   process fixtures receive separately staged common support, the required
   `python3-idna` runtime dependency and OpenSSL for private HTTPS certificates.

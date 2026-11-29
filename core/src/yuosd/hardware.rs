@@ -623,10 +623,10 @@ fn run_checked_sync(
             }
         }
     };
-    let (stdout, stdout_truncated) = stdout_reader
+    let (stdout, _) = stdout_reader
         .join()
         .map_err(|_| format!("{program} stdout reader panicked"))??;
-    let (stderr, stderr_truncated) = stderr_reader
+    let (stderr, _) = stderr_reader
         .join()
         .map_err(|_| format!("{program} stderr reader panicked"))??;
     if timed_out {
@@ -636,8 +636,6 @@ fn run_checked_sync(
         status,
         stdout: String::from_utf8_lossy(&stdout).into_owned(),
         stderr: String::from_utf8_lossy(&stderr).into_owned(),
-        stdout_truncated,
-        stderr_truncated,
     };
     if !output.status.success() {
         return Err(format!(
@@ -654,10 +652,6 @@ struct CommandOutput {
     status: ExitStatus,
     stdout: String,
     stderr: String,
-    #[allow(dead_code)]
-    stdout_truncated: bool,
-    #[allow(dead_code)]
-    stderr_truncated: bool,
 }
 
 fn read_bounded(mut reader: impl Read) -> Result<(Vec<u8>, bool), String> {
