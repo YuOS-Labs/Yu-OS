@@ -50,6 +50,14 @@ from yuos_sdk._transport import (
 # to treat as deny or warn-and-continue.
 _DEFAULT_TIMEOUT_S = 60
 
+_ALLOW_CACHE: dict[tuple[Any, ...], dict[str, Any]] = {}
+_LAST_RUNNER: Any = subprocess.run
+
+
+def clear_cache() -> None:
+    """Clear the in-process allow decision cache."""
+    _ALLOW_CACHE.clear()
+
 
 # ---------------------------------------------------------------------------
 # Exceptions
@@ -131,11 +139,31 @@ def check(
     raising. Useful when an app wants to surface a "would-be-denied"
     notice without aborting.
     """
-    cmd = [_yu_binary(), WIRE_ARG, "__policy", "check", verb]
-    cmd.extend(_scope_flag(path=path, host=host, name=name, self_ref=self_ref, wild=wild))
+    global _LAST_RUNNER
+    scope_args = tuple(
+        _scope_flag(path=path, host=host, name=name, self_ref=self_ref, wild=wild)
+    )
+    yu_bin = _yu_binary()
+    runner = subprocess.run
+    if runner is not _LAST_RUNNER:
+        _ALLOW_CACHE.clear()
+        _LAST_RUNNER = runner
+
+    call_id = _active_mcp_call_id()
+    cache_key = (
+        _cache_key(call_id, yu_bin, runner, verb, scope_args)
+        if call_id is not None
+        else None
+    )
+    if cache_key is not None:
+        cached = _ALLOW_CACHE.get(cache_key)
+        if cached is not None:
+            return dict(cached)
+
+    cmd = [yu_bin, WIRE_ARG, "__policy", "check", verb, *scope_args]
 
     try:
-        proc = subprocess.run(
+        proc = runner(
             cmd,
             capture_output=True,
             text=True,
@@ -158,7 +186,49 @@ def check(
 
     if "decision" not in decision:
         raise PolicyUnavailable("policy check response omitted `decision`")
+    if cache_key is not None and decision.get("decision") == "allow":
+        _ALLOW_CACHE[cache_key] = dict(decision)
     return decision
+
+
+def _active_mcp_call_id() -> Optional[str]:
+    try:
+        from yuos_sdk import mcp
+
+        return mcp.current_context().call_id
+    except Exception:
+        return None
+
+
+def _cache_key(
+    call_id: str,
+    yu_bin: str,
+    runner: Any,
+    verb: str,
+    scope_args: tuple[str, ...],
+) -> tuple[Any, ...]:
+    try:
+        st = os.stat(yu_bin)
+        bin_sig: Optional[tuple[int, int, int]] = (
+            st.st_mtime_ns,
+            st.st_size,
+            st.st_ino,
+        )
+    except OSError:
+        bin_sig = None
+    return (
+        call_id,
+        os.environ.get("YUOS_SESSION", ""),
+        os.environ.get("YUOS_PERMS_MODE", ""),
+        os.environ.get("YUOS_APP_ID", ""),
+        yu_bin,
+        bin_sig,
+        id(runner),
+        id(getattr(runner, "return_value", None)),
+        id(getattr(runner, "side_effect", None)),
+        verb,
+        scope_args,
+    )
 
 
 # ---------------------------------------------------------------------------

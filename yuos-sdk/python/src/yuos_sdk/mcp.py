@@ -743,6 +743,9 @@ class App:
             self._log_stderr("tool", name, repr(e), traceback.format_exc())
             return _text_result(f"{type(e).__name__}: {e}", is_error=True)
         finally:
+            from . import policy
+
+            policy.clear_cache()
             _CURRENT_CONTEXT.reset(token)
         return _tool_result_payload(_coerce_tool_result(value))
 
