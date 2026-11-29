@@ -225,6 +225,14 @@ def desktop_app_ids():
     return set((ROOT / "packaging/deb/yuos-desktop/apps.list").read_text().split())
 
 
+def newest(records):
+    best = records[0]
+    for candidate in records[1:]:
+        if compare(candidate["Version"], "gt", best["Version"]):
+            best = candidate
+    return best
+
+
 def selection(records, variant, configuration):
     available = {}
     identities = {}
@@ -234,7 +242,6 @@ def selection(records, variant, configuration):
             raise ValueError("Non-App package in the App APT channel")
         if name in RETIRED_DESKTOP:
             continue
-        reject_provides(record)
         identity = (name, record["Version"], record.get("Architecture", "all"))
         if identity in identities:
             if identities[identity] != record:
@@ -243,7 +250,10 @@ def selection(records, variant, configuration):
         identities[identity] = record
         available.setdefault(name, []).append(record)
     desktop_ids = desktop_app_ids()
-    requested = roots(identities.values(), variant, configuration, desktop_ids)
+    requested = roots(
+        (newest(candidates) for candidates in available.values()),
+        variant, configuration, desktop_ids,
+    )
     pending = [(name, None, None) for name in requested]
     selected = {}
     constraints = {}
@@ -262,10 +272,7 @@ def selection(records, variant, configuration):
                     if all(compare(record["Version"], op, bound) for op, bound in required)]
         if not matching:
             raise ValueError(f"Unavailable matching App dependency: {name}")
-        record = matching[0]
-        for candidate in matching[1:]:
-            if compare(candidate["Version"], "gt", record["Version"]):
-                record = candidate
+        record = newest(matching)
         if selected.get(name) == record:
             continue
         selected[name] = record
@@ -280,6 +287,7 @@ def selection(records, variant, configuration):
         pending.extend(dep for dep, _, _ in dependencies(selected[name]))
     selected = {name: record for name, record in selected.items() if name in reachable}
     for record in selected.values():
+        reject_provides(record)
         if record["Package"] == configuration["headless_set"]:
             continue
         core_deps = re.findall(

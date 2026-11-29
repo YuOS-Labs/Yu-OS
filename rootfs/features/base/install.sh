@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# rootfs/features/base/install.sh — Node.js, Python packages, version
-# injection, runtime directories, and login-time profile sourcing.
+# rootfs/features/base/install.sh — Node.js, version injection, runtime
+# directories, and login-time profile sourcing.
 #
 # Invoked by rootfs/build.sh after the base packages.txt has been apt-installed.
 # Inherited from environment: ROOTFS, PROJECT_DIR, YUOS_VERSION.
@@ -38,11 +38,6 @@ chroot "$ROOTFS" bash -c '
     command -v tsx >/dev/null
     apt-get clean
 '
-
-# Install Python packages used by yu apps that are not available via apt.
-echo "  :: installing Python packages"
-chroot "$ROOTFS" pip3 install --break-system-packages --no-cache-dir \
-    pymupdf python-docx openpyxl python-pptx pyyaml
 
 # Inject version from Cargo.toml into runtime files (overlay was already
 # applied by build.sh before features ran). The system overlay no longer

@@ -695,6 +695,12 @@ def test_official_package_selection_resolves_one_library_owner_without_a_desktop
     with pytest.raises(ValueError, match="cannot provide"):
         packages.selection([{**records[2], "Provides": "yuos-app-support-v1"}, *records[:2], *records[3:]],
                            "agent", configuration)
+    retained_legacy = {
+        "Package": "yuos-app-support", "Version": "0.1.0",
+        "Depends": "yuos-app-runtime-v1 (>= 0.1.0)", "Provides": "yuos-app-support-v1",
+    }
+    assert next(record for record in packages.selection([retained_legacy, *records], "agent", configuration)
+                if record["Package"] == "yuos-app-support")["Version"] == "0.2.1"
     with pytest.raises(ValueError, match="virtual"):
         packages.selection([*records[:3], {**records[3], "Depends": "yuos-core, yuos-app-support-v1"}, *records[4:]],
                            "agent", configuration)
