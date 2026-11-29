@@ -164,8 +164,8 @@ The App, transport launchers and MV3 extension source are owned by
 [`yuos-app/products/browser`](https://github.com/xiaoyu-work/yuos-app/tree/main/products/browser).
 Helium retains Chromium's Linux system Native Messaging path. Keep that
 compatible path and the `chrome.*` extension APIs unchanged. The Native
-Messaging/socket transport is OS-owned and installed by Agent's
-`yuos-browser-bridge-v1 (= 1)` interface. It is not another App, an App
+Messaging/socket transport is OS-owned and installed directly by `yuos-core`.
+It is not another App, an App
 permission bypass or an App-owned privileged socket server.
 Native Messaging registration remains an explicit
 [`tools/install-browser-agent.sh`](../tools/install-browser-agent.sh) operation;

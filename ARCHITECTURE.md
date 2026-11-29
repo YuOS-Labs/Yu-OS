@@ -337,8 +337,8 @@ only the existing public notification-presentation SDK records, proxy and FD
 constants; config/util and their markup/image/configuration implementation
 stay App-private. Original native and OS shell renderer graphs stay separate.
 Native sources/fixture executables never enter the Agent payload. Independent
-App packages own the binary and signed descriptor and depend on Agent's
-`yuos-notifications-v1`. MCP uses the fixed installed
+App packages own the binary and signed descriptor and depend directly on
+`yuos-core`. MCP uses the fixed installed
 SDK stdin client and durable string IDs, with explicit integer/icon-path
 compatibility refusals. Source ownership is not legacy-data or visual acceptance.
 
@@ -412,8 +412,8 @@ native Player executable/PID, and pins its unique connection. A fresh broker
 authorization gate follows discovery. No matching Player, multiple instances,
 owner mismatch or spoofing is an explicit error, never an arbitrary-player
 fallback. The provider reads live native MPRIS state, holds no playback cache,
-launches no App and opens no media URL. The service is exported by Agent as
-`yuos-media-player-v1`; Desktop depends on that versioned service.
+launches no App and opens no media URL. The service ships in `yuos-core`,
+which `yuos-desktop` and Media Player depend on directly.
 
 The complete 110-file native Player fork, descriptor, 72 locales, thumbnailer,
 desktop/metainfo files, icons and independent locked renderer now live in
@@ -456,7 +456,7 @@ interactive destination is admitted. Screen permission uses Settings' existing
 owner/App deny gate; no capture-specific permission store is added.
 The service needs an available owner-bound screenshot portal, not an installed
 Capture App. It never falls back to App calls.
-Desktop depends on Agent's `yuos-capture-v1` service. Screenshot MCP loses
+`yuos-desktop` and Capture depend directly on `yuos-core`. Screenshot MCP loses
 its direct session-bus transport; direct human CLI requests may preserve an
 already-connected terminal, but headless callers need an authenticated session.
 

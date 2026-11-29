@@ -14,12 +14,11 @@ global window access; this check adds no protocol, bus or permission fallback.
 
 ## Installation
 
-Yu OS packages this fork privately as Framework's
-`yuos-launcher-backend-v2 (= 1)`: the client executes
+Yu OS packages this fork privately in `yuos-core`: the client executes
 `/usr/lib/yuos/launcher/pop-launcher`, and distribution plugins/scripts live
 under `/usr/lib/yuos/launcher`. It never shadows or replaces an upstream
-`pop-launcher` installation. Rebuild Launcher clients and require v2 when
-upgrading; v1-dependent clients cannot be paired with the new Framework.
+`pop-launcher` installation, and Launcher App packages depend directly on
+`yuos-core` rather than a virtual package layer.
 User and administrator plugin/script paths and history remain unchanged.
 The upstream `just install` instructions below are not the Yu OS package
 assembly entry point.

@@ -17,9 +17,8 @@ import tarfile
 
 ROOT = Path(__file__).resolve().parents[1]
 PACKAGE_ROOT_ENV = "YUOS_APP_PACKAGE_ROOT"
-# The Core package provides the permission service interface.
-APP_NAME = re.compile(r"(?!yuos-app-permissions-v1\Z)yuos-(?:app-|apps-|cap-)[a-z0-9][a-z0-9+.-]*\Z")
-APP_INTERFACE = re.compile(r"yuos-app-(?:support|python-[a-z0-9][a-z0-9-]*)-v1\Z")
+APP_NAME = re.compile(r"yuos-(?:app-|apps-|cap-)[a-z0-9][a-z0-9+.-]*\Z")
+REAL_OS_PACKAGES = {"yuos-core", "yuos-base", "yuos-desktop"}
 RETIRED_DESKTOP = {"yuos-apps-desktop", "yuos-app-desktop-shell"}
 DESKTOP_SHELL_ROOT = "usr/lib/yuos/apps/desktop-shell"
 SYSTEM_DESKTOP_ROOT = "usr/lib/yuos/system-desktop"
@@ -184,20 +183,21 @@ def dependencies(record):
             continue
         match = re.fullmatch(r"([a-z0-9][a-z0-9+.-]*)(?: \((<<|<=|=|>=|>>) ([^\s()]+)\))?", value)
         if match:
-            if APP_NAME.fullmatch(match[1]):
-                yield match[1], match[2], match[3]
-        elif re.search(r"\byuos-(?:app-|apps-|cap-)", value):
+            name = match[1]
+            if name.startswith("yuos-"):
+                if re.search(r"-v[0-9]+\Z", name):
+                    raise ValueError(f"App package cannot depend on a retired virtual interface: {name}")
+                if APP_NAME.fullmatch(name):
+                    yield name, match[2], match[3]
+                elif name not in REAL_OS_PACKAGES:
+                    raise ValueError(f"App package requires an unsupported Yu OS interface: {name}")
+        elif re.search(r"\byuos-", value):
             raise ValueError("App package dependencies require an unambiguous exact owner")
 
 
-def interfaces(record):
-    for value in record.get("Provides", "").split(","):
-        name = value.strip()
-        if not name:
-            continue
-        if not APP_INTERFACE.fullmatch(name):
-            raise ValueError("App package cannot provide an OS/package/authority ABI")
-        yield name
+def reject_provides(record):
+    if record.get("Provides", "").strip():
+        raise ValueError("App package cannot provide a virtual or OS/authority ABI")
 
 
 def app_ids(record):
@@ -224,28 +224,16 @@ def desktop_app_ids():
     return set((ROOT / "packaging/deb/yuos-desktop/apps.list").read_text().split())
 
 
-def os_interfaces():
-    provided = set()
-    for name in ("yuos-core", "yuos-desktop"):
-        control = ROOT / "packaging/deb" / name / "control"
-        if control.is_file():
-            for item in fields(control.read_text()).get("Provides", "").replace("\n", " ").split(","):
-                token = item.strip().split(" ", 1)[0]
-                if token:
-                    provided.add(token)
-    return provided
-
-
 def selection(records, variant, configuration):
     available = {}
-    providers = {}
     identities = {}
     for record in records:
         name = record["Package"]
-        if not APP_NAME.fullmatch(name):
+        if not APP_NAME.fullmatch(name) or re.search(r"-v[0-9]+\Z", name):
             raise ValueError("Non-App package in the App APT channel")
         if name in RETIRED_DESKTOP:
             continue
+        reject_provides(record)
         identity = (name, record["Version"], record.get("Architecture", "all"))
         if identity in identities:
             if identities[identity] != record:
@@ -253,8 +241,6 @@ def selection(records, variant, configuration):
             continue
         identities[identity] = record
         available.setdefault(name, []).append(record)
-        for interface in interfaces(record):
-            providers.setdefault(interface, set()).add(name)
     desktop_ids = desktop_app_ids()
     requested = roots(identities.values(), variant, configuration, desktop_ids)
     pending = [(name, None, None) for name in requested]
@@ -266,16 +252,12 @@ def selection(records, variant, configuration):
         if steps > 4096:
             raise ValueError("App package dependency closure exceeds its bound")
         name, operation, version = pending.pop()
-        candidates = [name] if name in available else providers.get(name, [])
-        if len(candidates) != 1:
-            raise ValueError(f"Missing or ambiguous official App package: {name}")
-        owner = next(iter(candidates))
-        if operation and name != owner:
-            raise ValueError(f"Unavailable matching App dependency: {name}")
-        required = constraints.setdefault(owner, set())
+        if name not in available:
+            raise ValueError(f"Missing official App package: {name}")
+        required = constraints.setdefault(name, set())
         if operation:
             required.add((operation, version))
-        matching = [record for record in available[owner]
+        matching = [record for record in available[name]
                     if all(compare(record["Version"], op, bound) for op, bound in required)]
         if not matching:
             raise ValueError(f"Unavailable matching App dependency: {name}")
@@ -283,21 +265,19 @@ def selection(records, variant, configuration):
         for candidate in matching[1:]:
             if compare(candidate["Version"], "gt", record["Version"]):
                 record = candidate
-        if selected.get(owner) == record:
+        if selected.get(name) == record:
             continue
-        selected[owner] = record
+        selected[name] = record
         pending.extend(dependencies(record))
     reachable = set()
     pending = requested.copy()
     while pending:
         name = pending.pop()
-        owner = name if name in available else next(iter(providers[name]))
-        if owner in reachable:
+        if name in reachable:
             continue
-        reachable.add(owner)
-        pending.extend(name for name, _, _ in dependencies(selected[owner]))
+        reachable.add(name)
+        pending.extend(dep for dep, _, _ in dependencies(selected[name]))
     selected = {name: record for name, record in selected.items() if name in reachable}
-    os_provided = os_interfaces()
     for record in selected.values():
         if record["Package"] == configuration["headless_set"]:
             continue
@@ -307,10 +287,6 @@ def selection(records, variant, configuration):
         )
         if len(core_deps) != 1:
             raise ValueError(f"Official App package lacks the required yuos-core dependency: {record['Package']}")
-        if os_provided:
-            for dep in re.findall(r"\byuos-[a-z0-9-]+-v[0-9]+\b", record.get("Depends", "")):
-                if dep not in providers and dep not in os_provided:
-                    raise ValueError(f"Official App package requires an unavailable OS interface: {dep}")
     expected = set(json.loads((ROOT / "packaging/apps.lock.json").read_text())["apps"])
     if variant == "agent":
         expected -= desktop_ids
@@ -364,7 +340,7 @@ def verify_packages(directory, selected, preinstalled=None):
         if not path.is_file() or path.stat().st_size != int(record["Size"]) or sha256(path) != record["SHA256"]:
             raise ValueError(f"Missing or changed official App artifact: {record['Package']}")
         control = fields(run(["dpkg-deb", "-f", path]).stdout.decode().strip())
-        list(interfaces(control))
+        reject_provides(control)
         for field in ("Package", "Version", "Architecture", "Depends", "Provides", "X-YuOS-App-Ids"):
             if control.get(field, "").replace("\n", " ") != record.get(field, "").replace("\n", " "):
                 raise ValueError(f"App artifact differs from its signed package metadata: {field}")

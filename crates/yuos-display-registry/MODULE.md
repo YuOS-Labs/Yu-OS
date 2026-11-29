@@ -104,9 +104,9 @@ work; regional persistence/readback does not establish startup consumption.
 | `/usr/libexec/yuos-hyprland/Hyprland` | Desktop |
 | `/etc/pam.d/yuos-desktop` and greetd startup integration | Desktop |
 
-Desktop provides the OS-only `yuos-display-session-v3` and
-`yuos-file-manager-v1 (= 1)` interfaces itself; `yuos-core` retains the broker
-and common GUI runner. Desktop's bounded `Breaks`/`Replaces` transfers
+`yuos-desktop` owns the display host, session subscriber, PAM module and
+FileManager1 facade directly without intermediate virtual packages; `yuos-core`
+retains the broker and common GUI runner. Desktop's bounded `Breaks`/`Replaces` transfers
 activation and FileManager1 files from older Framework and Agent packages.
 The graphical Agent in `yuos-core` does not own or require this desktop activation. The PAM library is
 built for the GNU target and requires the system PAM

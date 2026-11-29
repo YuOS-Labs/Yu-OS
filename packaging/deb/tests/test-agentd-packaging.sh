@@ -94,17 +94,17 @@ assert_contains "$PROJECT_DIR/packaging/deb/yuos-core/control" 'pkexec' \
     "Core must install the protected terminal approval launcher"
 assert_contains "$PROJECT_DIR/packaging/deb/yuos-core/control" 'polkitd' \
     "Core must install the unprivileged pkttyagent authentication presenter"
-assert_contains "$PROJECT_DIR/packaging/deb/yuos-desktop/control" 'yuos-display-session-v3' \
-    "Desktop must provide its internal display runtime"
-if grep -Fq 'yuos-display-session-v2' \
+assert_contains "$PROJECT_DIR/packaging/deb/yuos-desktop/control" 'yuos-core (>= __MIN_CORE__)' \
+    "Desktop must depend directly on yuos-core"
+assert_contains "$PROJECT_DIR/packaging/deb/yuos-desktop/control" 'yuos-base (>= __MIN_BASE__)' \
+    "Desktop must depend directly on yuos-base"
+if grep -Fq 'Provides:' "$PROJECT_DIR/packaging/deb/yuos-desktop/control"; then
+    fail "Desktop must not advertise virtual package layers"
+fi
+if grep -Eq 'yuos-[a-z0-9-]+-v[0-9]+' \
     "$PROJECT_DIR/packaging/deb/yuos-core/control" \
     "$PROJECT_DIR/packaging/deb/yuos-desktop/control"; then
-    fail "the OS Shell requires the new display runtime without a v2 fallback"
-fi
-assert_contains "$PROJECT_DIR/packaging/deb/yuos-desktop/control" 'Provides: yuos-applet-services-v1 (= 1), yuos-display-session-v3, yuos-file-manager-v1 (= 1)' \
-    "Desktop must provide the unprivileged file-manager transport interface"
-if grep -Fq 'yuos-file-manager-v1' "$PROJECT_DIR/packaging/deb/yuos-core/control"; then
-    fail "Core must not advertise or depend on the Desktop-owned file-manager interface"
+    fail "OS package controls must not declare or depend on retired -vN virtual packages"
 fi
 if grep -Fq 'yuos-file-manager' "$BUILD_DEBS"; then
     fail "Core packaging must not build or install yuos-file-manager"
@@ -176,10 +176,6 @@ assert_contains "$BUILD_DEBS" 'usr/lib/yuos/bin/yuos-calendar-reader' \
     "Agent must own the Calendar reader executable"
 assert_contains "$BUILD_DEBS" 'calendar-reader.LICENSE' \
     "Agent must carry the Calendar reader GPL license"
-assert_contains "$PROJECT_DIR/packaging/deb/yuos-core/control" 'yuos-calendar-read-v1' \
-    "Core must provide the Calendar read service"
-assert_contains "$PROJECT_DIR/packaging/deb/yuos-desktop/control" 'yuos-calendar-read-v1' \
-    "Desktop must depend on the Calendar read service"
 assert_contains "$TEST_WORKFLOW" 'bash scripts/ci/test-boundaries.sh calendar' \
     "CI must invoke the owner-scoped Calendar checks"
 assert_contains "$TEST_BOUNDARIES" 'calendar_mcp_to_broker_reader_and_public_sdk' \

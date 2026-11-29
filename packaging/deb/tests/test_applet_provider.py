@@ -1,4 +1,4 @@
-"""The desktop ABI is never advertised without a staged native provider."""
+"""Desktop packaging rejects a missing or invalid native Applet provider."""
 
 import json
 import os

@@ -38,7 +38,7 @@ packaging/
 |---|---|---|---|
 | `yuos-core` | Unified Yu OS core and official Yu Agent: `yu` with the Yu OS-owned TUI, `yuosd`, `yuos-agentd`, `yuos-extension-host`, semantic and nearby binaries, SDK/runtime, skills, approval/audit/session services, App host and isolation, trust roots, system/user units, App/Helium channel configuration, and the graphical Agent (Agent UI, bridge, Ask launcher, browser chat host and XDG autostart/launcher entries); no App payloads | `amd64`, `arm64` | Debian/Ubuntu core runtime libraries, `systemd`, `pkexec`, and scanned native/display libraries for the graphical Agent; recommends `yuos-apps-agent` (no browser/Chromium GUI library hard-deps) |
 | `yuos-base` | `yuos-init`, managed agent-home setup, Yu OS boot/service policy, and model-specific udev/libinput rules | `all` | `yuos-core` |
-| `yuos-desktop` | Protected Hyprland, Root PAM/display activation, `yuos-file-manager`, lockscreen, graphical login, system services, and the OS-owned Desktop Shell (Quickshell, Caelestia and private Qt) | `amd64`, `arm64` | `yuos-base`, Core interfaces, every individual graphical Yu OS App package and the Thunderbird integration; provides `yuos-display-session-v3` and `yuos-file-manager-v1 (= 1)` |
+| `yuos-desktop` | Protected Hyprland, Root PAM/display activation, `yuos-file-manager`, lockscreen, graphical login, system services, and the OS-owned Desktop Shell (Quickshell, Caelestia and private Qt) | `amd64`, `arm64` | `yuos-core`, `yuos-base`, every individual graphical Yu OS App package and the Thunderbird integration |
 
 Images install `yuos-core` and `yuos-base` together, including desktop images.
 With a graphical login the XDG autostart entry starts the bridge, not a chat
@@ -50,9 +50,8 @@ remain headless. Other desktop environments need a working user systemd manager
 and compatible Wayland/X11 rendering. Cross-desktop runtime acceptance has not
 been established, and private overlays or managed App GUI resources do not gain
 an alternative authority path. `yuos-core` `Breaks`/`Replaces` the retired
-`yuos-framework`, `yuos-agent` and `yuos-agent-desktop` packages and provides
-`yuos-agent (= <version>)` for compatibility; `apt full-upgrade` and System
-Updates replace them cleanly.
+`yuos-framework`, `yuos-agent` and `yuos-agent-desktop` packages; `apt full-upgrade`
+and System Updates replace them cleanly.
 
 Keep the [hardware workarounds](../docs/image-architecture.md#hardware-enablement) in `deb/yuos-base/hardware/`. Base stages the system udev and libinput data; Desktop stages the same libinput quirk source into Hyprland's private libinput database. Both packages use the existing signed release path.
 
@@ -70,10 +69,10 @@ or new privilege is introduced.
 
 The separately signed App channel owns product/capability packages, native
 ELFs/resources, Browser assets, Mail's XPI, `yuos-app-support` and named Python
-libraries. Support provides `yuos-app-support-v1`; Files alone provides
-`yuos-app-python-yuos-files-v1`. App packages depend directly on `yuos-core`
-and cannot provide OS/package/authority ABIs. `yuos-core` retains `yuos_sdk`,
-toolkit/system services and Root helpers.
+libraries. App packages depend directly on real package names (`yuos-core`,
+`yuos-app-support`, `yuos-app-files`, etc.) without intermediate virtual
+`Provides:`. `yuos-core` retains `yuos_sdk`, toolkit/system services and Root
+helpers.
 
 `scripts/app_packages.py prepare` authenticates the official App APT release,
 bounded freshness and package index, downloads the selected dependency closure,
@@ -114,16 +113,15 @@ The original theme paths remain unchanged. This data-only ownership grants no
 display, clipboard, filesystem or other App capability.
 
 `yuos-core` also supplies the unprivileged Yu Launcher backend, its original
-declared plugin manifests/scripts and MPL/GPL attribution through
-`yuos-launcher-backend-v2 (= 1)`. It builds the actual OS-owned backend;
+declared plugin manifests/scripts and MPL/GPL attribution directly.
+It builds the actual OS-owned backend;
 neither an App nor an OS package embeds a second frontend or installed App
 identity. The executable is `/usr/lib/yuos/launcher/pop-launcher`, with
 distribution plugins/scripts under `/usr/lib/yuos/launcher`. The client uses
 that fixed path, never PATH or an upstream fallback. `yuos-core` neither
 provides nor conflicts with upstream `pop-launcher` and does not own
 `/usr/bin/pop-launcher` or `/usr/lib/pop-launcher`.
-The v1 interface is withdrawn: APT cannot keep a v1-dependent Launcher with
-the new `yuos-core`; install the rebuilt v2 Launcher in the same upgrade.
+Launcher App packages depend directly on `yuos-core`.
 Existing user and administrator plugins, script settings and history remain
 at their original locations; no user data is migrated or deleted.
 This is runtime availability only, not catalog/history sharing,
@@ -161,18 +159,18 @@ Actual Linux native builds and installed native/GUI acceptance remain
 required. Publishing the [SDK](https://github.com/xiaoyu-work/Yu-OS/releases)
 does not publish the separate App APT packages or verify an installed desktop.
 
-The Desktop source also installs `/usr/libexec/yuos-applet-provider` and
-provides `yuos-applet-services-v1 (= 1)`. Assembly refuses a missing,
-non-regular, non-executable, truncated or wrong-architecture helper before
-declaring that ABI. The [public client contract](../yuos-sdk/wire/v1/applet-services.md)
+The Desktop source also installs `/usr/libexec/yuos-applet-provider`. Assembly
+refuses a missing, non-regular, non-executable, truncated or wrong-architecture
+helper before emitting `yuos-desktop`. The
+[public client contract](../yuos-sdk/wire/v1/applet-services.md)
 enters a later SDK release; provider implementation stays in the OS package.
 
-Calendar reads use Agent's `yuos-calendar-read-v1` service and the separately
+Calendar reads use `yuos-core`'s `system.calendar.day` service and the separately
 built `/usr/lib/yuos/bin/yuos-calendar-reader`. Its query code is GPL-3.0-only,
-with `calendar-reader.LICENSE` installed in Agent's documentation directory.
+with `calendar-reader.LICENSE` installed in `yuos-core`'s documentation directory.
 The binary is part of the signed component inventory and is measured before
-launch. Desktop retains the public Applet helper and requires this service;
-neither package availability nor a consumer name grants Calendar access.
+launch. `yuos-desktop` retains the public Applet helper and depends directly on
+`yuos-core`; neither package availability nor a consumer name grants Calendar access.
 This source wiring does not cut over existing App payloads, change grants or
 clear GUI/Clipboard resource-admission gates; see [updating](../docs/updating.md).
 
@@ -324,10 +322,8 @@ The desktop package keeps its native manifest/binary, page entries, translations
 icons, polkit resources and config defaults. Its eleven management Apps remain
 separate Agent-package identities; source relocation does not move user settings
 or copy settings-daemon/provider authority into the product.
-Permission-management UI/MCP requires the `yuos-app-permissions-v1`
-virtual service dependency. The Agent package provides it; the Desktop package
-requires it so independent publication cannot silently pair the new UI with
-an old broker. Permission overrides stay in the existing root-owned approval
+Permission-management UI/MCP relies on `yuos-desktop` and Settings depending
+directly on `yuos-core`. Permission overrides stay in the existing root-owned approval
 generation state and durable approval receipts, outside App data and signed
 manifests. Until-revoked restoration does not extend ordinary execution-grant
 lifetimes. Native activation requires the existing owner user-systemd/session
@@ -338,7 +334,7 @@ explicitly.
 Native Capture is composed under `build/native-apps/yuos-screenshot` with
 its original independent portal-client graph. The desktop package retains
 `/usr/bin/yuos-screenshot`, its descriptor, desktop entry and all icons.
-It depends on Agent's `yuos-capture-v1`: non-interactive capture requires
+It depends directly on `yuos-core`: non-interactive capture requires
 separate screen and exact-directory write grants, not a worker session bus.
 The shared interactive portal and installed screenshots/configuration remain
 OS/user-owned. No Capture binary or native resources enter the headless Agent
@@ -346,8 +342,8 @@ payload, and normal signed package updates remain the only installed update path
 
 Media Player is composed at `build/native-apps/yuos-player` with its full
 native source and original locked renderer. Desktop owns `/usr/bin/yuos-player`,
-the `com.yuos.Player` resources/thumbnailer and the seven-tool descriptor;
-Agent provides the required `yuos-media-player-v1` adapter. Observation and
+the `com.yuos.Player` resources/thumbnailer and the seven-tool descriptor,
+depending directly on `yuos-core` for the playback adapter. Observation and
 control require separate exact grants and operate only this owner's installed
 native Player. There is no worker bus or second playback state. Replace the
 signed manifest and matching packages together; binary-only hot-swap is refused.
@@ -360,7 +356,7 @@ its panel/applets retain their existing links to the component's private
 config/util sources. Those inputs are still composed with the whole native
 component, but are no longer declared `native_libraries` exports; the source
 stager does not invent exports to preserve these legacy links.
-Agent provides `yuos-notifications-v1`, preserving authoritative SQLite,
+`yuos-core` provides the durable notification service directly, preserving authoritative SQLite,
 owner/source validation, DND/preferences, audit and delivery leases/retries.
 MCP 0.2 uses durable strings instead of desktop integer IDs and explicitly
 rejects icon paths/URLs; popup timeout/transient metadata does not bypass
@@ -418,12 +414,11 @@ retains the overlay/recovery data; see
 
 ## Authenticated desktop runtime
 
-The unpublished authenticated desktop runtime adds the OS-only
-`yuos-display-session-v3` interface, now provided by Desktop itself.
 Desktop owns `/usr/lib/yuos/bin/yuos-display-host`,
 `/usr/local/bin/yuos-display-session`,
 `/usr/lib/yuos/bin/yuos-file-manager` and
-`/usr/lib/<GNU-multiarch>/security/pam_yuos_display.so`; `yuos-core` retains
+`/usr/lib/<GNU-multiarch>/security/pam_yuos_display.so` directly without
+intermediate virtual packages; `yuos-core` retains
 the common `/usr/local/bin/yuos-gui-runner` and broker authority. The executables install
 as `0755`, PAM as `0644`, with Root ownership and protected ancestors. Desktop
 owns the compositor/session and the greetd/PAM activation policy. Its bounded
@@ -435,7 +430,7 @@ installing the package does not enable account creation on an existing system.
 
 Build the PAM crate for GNU/glibc with `libpam0g-dev`; runtime requires
 `libpam0g`. The Agent workflow builds that native library explicitly, separately
-from musl core binaries. Neither the interface nor package installation grants
+from musl core binaries. Neither display activation nor package installation grants
 an App GUI resources. Coordinate the package set and
 [logout/re-login](../docs/updating.md#root-managed-desktop-session-lifetime);
 the private fixture does not establish a full Debian transaction or image
@@ -443,8 +438,8 @@ acceptance. No release or version change is implied by this source wiring.
 
 ### File-manager desktop intents
 
-Desktop provides `yuos-file-manager-v1 (= 1)` and installs the unprivileged
-`/usr/lib/yuos/bin/yuos-file-manager` (`0755`). The authenticated `yuos-display-session --desktop` starts the
+`yuos-desktop` installs the unprivileged
+`/usr/lib/yuos/bin/yuos-file-manager` (`0755`) directly. The authenticated `yuos-display-session --desktop` starts the
 helper directly and checks its retirement at logout. It does not depend on
 XDG autostart or start under the user's systemd manager.
 Agent-only Ubuntu/WSL installs no activation file, user service, autostart or
@@ -763,11 +758,11 @@ the Yu OS credential store or runtime environment before starting OAuth
 login.
 ## Nearby transport package boundary
 
-Agent builds [`yuos-nearby`](../crates/yuos-nearby/MODULE.md) through its own
+`yuos-core` builds [`yuos-nearby`](../crates/yuos-nearby/MODULE.md) through its own
 manifest and lock with `--locked`, then installs the two fixed binaries,
 Root-only D-Bus policy, D-Bus activation service, NetworkManager device section
-and awdl0 link policy. `yuos-nearby-v1` is a service-presence contract, not
-hardware certification. Desktop depends on it for its sharing center.
+and awdl0 link policy directly; `yuos-desktop` depends on `yuos-core` for its
+sharing center without a separate virtual package.
 
 The radio alone receives raw/network-admin privileges; `yuosd.service` is not
 broadened. The unsigned/active-user upstream radio policy is not installed.

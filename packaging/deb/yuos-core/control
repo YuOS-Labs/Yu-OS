@@ -5,8 +5,7 @@ Priority: optional
 Architecture: __ARCH__
 Maintainer: Yu OS <noreply@github.com>
 Homepage: https://github.com/xiaoyu-work/Yu-OS
-Provides: yuos-abi-__ABI__, yuos-agent (= __VERSION__), yuos-app-permissions-v1, yuos-capture-v1, yuos-media-player-v1, yuos-notifications-v1, yuos-calendar-read-v1 (= 1), yuos-observation-v1 (= 1), yuos-clipboard-history-v1 (= 1), yuos-launcher-backend-v2 (= 1), yuos-browser-bridge-v1 (= 1), yuos-nearby-v1, yuos-desktop-settings-v1,
- yuos-browser-render-v1 (= 1), yuos-software-store-v1 (= 1)
+Provides: yuos-abi-__ABI__
 Breaks: yuos-framework, yuos-agent, yuos-agent-desktop, yuos-base (<< __MIN_BASE__), yuos-desktop (<< __MIN_DESKTOP__)
 Replaces: yuos-framework, yuos-agent, yuos-agent-desktop
 Conflicts: owly

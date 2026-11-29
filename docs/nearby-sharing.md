@@ -149,8 +149,8 @@ Delivered means protocol acknowledgement, not proof that a person read a file.
 
 ## Installed behavior
 
-Agent supplies `yuos-nearby-v1`, both fixed binaries and MIT notices.
-Desktop depends on that service interface. The optional radio daemon starts
+`yuos-core` installs both fixed binaries and MIT notices directly;
+`yuos-desktop` depends on `yuos-core`. The optional radio daemon starts
 through D-Bus, not an enabled boot-time sharing window. It retains only
 `CAP_NET_ADMIN`/`CAP_NET_RAW`; the broker's address-family policy is unchanged.
 Standalone `owly` packaging conflicts because it owns the same D-Bus name.

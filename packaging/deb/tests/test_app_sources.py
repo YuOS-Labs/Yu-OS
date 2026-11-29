@@ -21,15 +21,6 @@ from test_support import authenticated_mcp_params, mcp_process
 ROOT = Path(__file__).resolve().parents[3]
 
 
-@pytest.mark.parametrize("service", [
-    "yuos-app-permissions-v1", "yuos-capture-v1", "yuos-media-player-v1", "yuos-notifications-v1",
-])
-def test_brokered_desktop_service_is_an_installed_dependency(service):
-    core = (ROOT / "packaging/deb/yuos-core/control").read_text()
-    desktop = (ROOT / "packaging/deb/yuos-desktop/control").read_text()
-    assert service in next(line for line in core.splitlines() if line.startswith("Provides:"))
-    assert service in next(line for line in desktop.splitlines() if line.startswith("Depends:"))
-
 SPEC = importlib.util.spec_from_file_location("app_sources", ROOT / "scripts" / "app_sources.py")
 sources = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(sources)
@@ -38,36 +29,17 @@ packages = importlib.util.module_from_spec(PACKAGE_SPEC)
 PACKAGE_SPEC.loader.exec_module(packages)
 
 
-def test_display_session_dependency_rejects_mixed_generations(tmp_path):
+def test_os_controls_use_real_package_dependencies_without_virtual_layers():
     core = packages.fields((ROOT / "packaging/deb/yuos-core/control").read_text())
     desktop = packages.fields((ROOT / "packaging/deb/yuos-desktop/control").read_text())
-    core_provides = [item.strip() for item in core["Provides"].split(",")]
-    desktop_provides = [item.strip() for item in desktop["Provides"].split(",")]
-    assert [item for item in core_provides if "yuos-display-session-" in item] == []
-    offered = [item for item in desktop_provides if "yuos-display-session-" in item]
-    assert offered == ["yuos-display-session-v3"]
-    required = offered
-
-    control = tmp_path / "control"
-    control.write_text("Source: fixture\n\nPackage: fixture\nArchitecture: all\nDescription: fixture\n")
-    for offered_item, required_item, compatible in (
-        ("yuos-display-session-v2", "yuos-display-session-v2", True),
-        ("yuos-display-session-v2", required[0], False),
-        (offered[0], "yuos-display-session-v2", False),
-        (offered[0], required[0], True),
-    ):
-        (tmp_path / "status").write_text(
-            "Package: yuos-desktop\nStatus: install ok installed\nPriority: optional\n"
-            "Section: x11\nArchitecture: all\nVersion: 1\n"
-            f"Provides: {offered_item}\nDescription: metadata fixture\n\n"
-        )
-        result = subprocess.run(
-            ["dpkg-checkbuilddeps", "-I", f"--admindir={tmp_path}", "-d", required_item, str(control)],
-            capture_output=True, text=True,
-        )
-        assert (result.returncode == 0) is compatible, result.stderr
-        if not compatible:
-            assert f"unmet build dependencies: {required_item}" in result.stderr
+    assert core["Provides"] == "yuos-abi-__ABI__"
+    assert "Provides" not in desktop
+    desktop_deps = [item.strip() for item in desktop["Depends"].replace("\n", " ").split(",")]
+    assert "yuos-core (>= __MIN_CORE__)" in desktop_deps
+    assert "yuos-base (>= __MIN_BASE__)" in desktop_deps
+    assert "yuos-abi-__ABI__" in desktop_deps
+    for text in (core["Provides"], core["Depends"], desktop["Depends"]):
+        assert "-v1" not in text and "-v2" not in text and "-v3" not in text
 
 
 @pytest.fixture(scope="module")
@@ -693,13 +665,13 @@ def apt_selection(tmp_path, monkeypatch):
     records = [
         {"Package": "yuos-apps-agent", "Version": "0.2.1", "Depends": "yuos-app-alpha, yuos-cap-beta"},
         {"Package": "yuos-apps-desktop", "Version": "0.2.1", "Depends": "yuos-apps-agent, yuos-app-native-desktop"},
-        {"Package": "yuos-app-support", "Version": "0.2.1", "Depends": runtime, "Provides": "yuos-app-support-v1"},
+        {"Package": "yuos-app-support", "Version": "0.2.1", "Depends": runtime},
         {"Package": "yuos-app-alpha", "Version": "0.2.1", "X-YuOS-App-Ids": "alpha",
-         "Depends": runtime + ", yuos-app-support-v1, yuos-app-python-beta-v1"},
+         "Depends": runtime + ", yuos-app-support, yuos-cap-beta"},
         {"Package": "yuos-cap-beta", "Version": "0.2.1", "X-YuOS-App-Ids": "beta",
-         "Depends": runtime + ", yuos-app-support-v1", "Provides": "yuos-app-python-beta-v1"},
+         "Depends": runtime + ", yuos-app-support"},
         {"Package": "yuos-app-native-desktop", "Version": "0.2.1", "X-YuOS-App-Ids": "native",
-         "Depends": runtime + ", yuos-app-permissions-v1, yuos-app-support-v1"},
+         "Depends": runtime + ", yuos-app-support"},
         {"Package": "yuos-app-desktop-shell", "Version": "0.2.1", "X-YuOS-App-Ids": "desktop-shell",
          "Depends": runtime},
         {"Package": "yuos-app-mail-desktop", "Version": "0.2.1", "Depends": runtime},
@@ -720,7 +692,16 @@ def test_official_package_selection_resolves_one_library_owner_without_a_desktop
     with pytest.raises(ValueError, match="Missing"):
         packages.selection([record for record in records if record["Package"] != "yuos-cap-beta"],
                            "agent", configuration)
-    records[3]["Depends"] = "yuos-app-support-v1"
+    with pytest.raises(ValueError, match="cannot provide"):
+        packages.selection([{**records[2], "Provides": "yuos-app-support-v1"}, *records[:2], *records[3:]],
+                           "agent", configuration)
+    with pytest.raises(ValueError, match="virtual"):
+        packages.selection([*records[:3], {**records[3], "Depends": "yuos-core, yuos-app-support-v1"}, *records[4:]],
+                           "agent", configuration)
+    with pytest.raises(ValueError, match="virtual"):
+        packages.selection([*records[:3], {**records[3], "Depends": "yuos-core, yuos-browser-render-v1"}, *records[4:]],
+                           "agent", configuration)
+    records[3]["Depends"] = "yuos-app-support"
     with pytest.raises(ValueError, match="yuos-core"):
         packages.selection(records, "agent", configuration)
 
@@ -874,11 +855,7 @@ def test_runtime_dependencies_use_the_sdk_compatibility_version(tmp_path):
     })
     control = packages.fields(rendered.read_text())
     assert control["Package"] == "yuos-core"
-    assert "yuos-app-runtime-v1" not in control["Provides"]
-    assert "yuos-agent (= 1:0.1.0)" in control["Provides"]
-    assert "yuos-file-manager-v1" not in control["Provides"]
-    assert "yuos-launcher-backend-v2 (= 1)" in control["Provides"]
-    assert "yuos-launcher-backend-v1" not in control["Provides"]
+    assert control["Provides"] == "yuos-abi-1"
     assert "pop-launcher" not in control.get("Conflicts", "")
     assert "yuos-apps-agent" in control["Recommends"]
     assert "helium-bin" not in control["Recommends"]
@@ -889,9 +866,9 @@ def test_runtime_dependencies_use_the_sdk_compatibility_version(tmp_path):
     assert control["Replaces"] == "yuos-framework, yuos-agent, yuos-agent-desktop"
     desktop = (ROOT / "packaging/deb/yuos-desktop/control").read_text()
     desktop_fields = packages.fields(desktop)
-    assert "yuos-app-runtime-v1" not in desktop_fields["Depends"]
-    assert "yuos-file-manager-v1 (= 1)" in desktop_fields["Provides"]
-    assert "yuos-file-manager-v1" not in desktop_fields["Depends"]
+    assert "Provides" not in desktop_fields
+    assert "yuos-core (>= __MIN_CORE__)" in desktop_fields["Depends"]
+    assert "yuos-base (>= __MIN_BASE__)" in desktop_fields["Depends"]
 
     spec = importlib.util.spec_from_file_location(
         "native_runtime_assets", ROOT / "packaging/deb/native_runtime_assets.py",
@@ -1531,7 +1508,7 @@ def test_media_player_is_package_only_for_hot_swap(tmp_path):
         capture_output=True, text=True,
     )
     assert result.returncode != 0
-    assert "Media Player requires its signed manifest and yuos-media-player-v1" in result.stderr
+    assert "Media Player requires its signed manifest and matching yuos-core/yuos-desktop packages" in result.stderr
     assert "qcow2 missing" not in result.stderr
 
 
@@ -1542,7 +1519,7 @@ def test_notifications_is_package_only_for_hot_swap(tmp_path):
         capture_output=True, text=True,
     )
     assert result.returncode != 0
-    assert "Notifications requires its signed manifest and yuos-notifications-v1" in result.stderr
+    assert "Notifications requires its signed manifest and matching yuos-core/yuos-desktop packages" in result.stderr
     assert "qcow2 missing" not in result.stderr
 
 

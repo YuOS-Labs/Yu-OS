@@ -33,7 +33,7 @@ Debian packages and a signed multi-architecture APT repository.
 | `../tools/install-browser-agent.sh` | Native Messaging/policy registration for already installed Browser assets; never fetches or replaces product files |
 | `../tools/browser_native_host.py` | OS-owned owner-bound Native Messaging transport for the capability-gated Browser service |
 | `deb/tests/test_app_sources.py` | Immutable source/cache, payload identity, and OS native-launcher ownership |
-| `deb/build-desktop-deb.sh`, `deb/tests/test_applet_provider.py` | Require the actual native Applet provider before declaring the Desktop-owned `yuos-applet-services-v1` interface; no App/GUI grant or publication cutover |
+| `deb/build-desktop-deb.sh`, `deb/tests/test_applet_provider.py` | Require the actual native Applet provider ELF before assembling `yuos-desktop`; no App/GUI grant or publication cutover |
 | `deb/*/control` | Package metadata, ABI generation, and runtime dependencies |
 | `deb/*/{preinst,postinst,prerm,postrm}` | Upgrade/install/remove behavior and the downgrade gates |
 | `deb/common/security-floor.preinst` | Shared pre-unpack refusal, rendered per package |
@@ -77,8 +77,8 @@ and standard XDG launch/autostart entries; it has no Desktop dependency.
 The Root display supervisor, session client and PAM module are staged only
 by Desktop, whose bounded `Breaks`/`Replaces` transfers older Framework and Agent files.
 `yuos-core` retains the common GUI runner and authority. Its private Launcher
-runtime provides `yuos-launcher-backend-v2 (= 1)`, without replacing upstream
-pop-launcher. New Launcher App packages must depend on v2; v1 is not advertised.
+runtime installs at `/usr/lib/yuos/launcher/pop-launcher` without replacing
+upstream pop-launcher; Launcher App packages depend directly on `yuos-core`.
 
 One release run freezes a package version and authenticated App APT inputs.
 Each run builds the OS Shell natively on Debian 13 and binds its complete tree
@@ -111,17 +111,16 @@ resolver. Lookup uses the installed NSS configuration in a bounded, owned child;
 package installation does not replace hosts, resolver configuration or DNS policy.
 The controlled package catalog reader uses distro `python3-gi` and
 `gir1.2-appstream-1.0` to parse existing standard metadata without a desktop,
-PackageKit daemon or persistent cache writes. Agent provides the
-`yuos-software-store-v1` interface for the desktop's signed catalog discovery,
-index refresh and retained package operations. Desktop and the independent
-Store App depend on this interface and `gir1.2-flatpak-1.0`. These are OS
-provider dependencies, not App UI authority.
+PackageKit daemon or persistent cache writes. `yuos-core` supplies the signed
+catalog discovery, index refresh and retained package operations directly;
+`yuos-desktop` and the independent Store App depend on `yuos-core` and
+`gir1.2-flatpak-1.0`. These are OS provider dependencies, not App UI authority.
 
-Agent provides `yuos-browser-bridge-v1 (= 1)` and installs the bounded
+`yuos-core` installs the bounded
 Native Messaging transport at `/usr/lib/yuos/browser-native-host.py`. Root-peer
 admission, owner-only runtime/socket checks and message correlation remain
 OS-owned. Browser's independently owned extension and compatibility launchers
-consume this interface; they do not supply a socket server, privileged policy
+depend on `yuos-core`; they do not supply a socket server, privileged policy
 or another App identity. The manual registration command checks installed
 protected assets rather than cloning or overwriting App package files.
 The `yuos-core` package supplies the separate `browser-chat-native-host` client for the
@@ -135,8 +134,9 @@ review and the protected `yu review` path need these without a Desktop package.
 The Web process supplies a process-bound authentication dialog, not permission
 authority; ordinary attended TUI one-shot decisions stay inline.
 
-Desktop provides `yuos-file-manager-v1 (= 1)` and owns the
-`/usr/lib/yuos/bin/yuos-file-manager` transport executable.
+`yuos-desktop` owns the
+`/usr/lib/yuos/bin/yuos-file-manager` transport executable directly without
+virtual package layers.
 The session launches it directly under the authenticated PAM/kernel login,
 not through the user manager. `yuos-core` installs no FileManager1 D-Bus activation file, user unit,
 autostart entry or GNOME/Nautilus configuration. The helper routes bounded
@@ -156,9 +156,9 @@ The same private fixture exercises browser password responses without a
 controlling terminal, stale review/prompt and cross-origin/Web-token refusal,
 and verifies that password failure/cancellation never creates a grant.
 
-Agent also builds/installs the independent `yuos-calendar-reader` from the
-OS-owned GPL Applet service library, with its original license. Its
-`yuos-calendar-read-v1` interface is a Desktop dependency, not an App grant.
+`yuos-core` also builds/installs the independent `yuos-calendar-reader` from the
+OS-owned GPL Applet service library, with its original license. `yuos-desktop`
+depends directly on `yuos-core` rather than a separate virtual package.
 The reader is included in the existing signed update-component inventory;
 the public Applet helper remains Desktop-owned. No rootfs feature or target
 duplicates the reader payload.
@@ -196,30 +196,29 @@ original default pages and toolkit patches. Its binary, page desktop entries,
 translations, icons, polkit resources and default config schemas remain in the
 desktop package, as does its separate `yuos-settings` manifest. Neither
 Settings Daemon/provider code nor user state moves with this product.
-Settings permission management adds the `yuos-app-permissions-v1` service
-dependency from Desktop to Agent, without forcing synchronized package versions.
+Settings permission management relies on the direct `yuos-desktop` -> `yuos-core`
+package dependency rather than virtual service shims.
 Its permission and fixed-launch clients consume the explicit-binary SDK
-transport paired with the lifecycle-corrected Agent provider. Pin updates must
+transport paired with the lifecycle-corrected `yuos-core` provider. Pin updates must
 pass the App revision's product/native CI, including the installed Settings
 fixture with sanitized PATH and no `YUOS_KERNEL_BIN`; see [the package contract](README.md)
 for durable restoration and independent user-session activation.
 Capture's complete native client/resources follow the same immutable pin and
-desktop ownership. `yuos-capture-v1` is an additional Desktop-to-Agent service
-dependency, not an App identity or a package-version lockstep. The provider
+desktop ownership, depending directly on `yuos-core`. The provider
 owns bounded owner-session capture and non-overwriting private output; the
 native worker no longer holds the session bus. Screenshots/configuration and
 the shared interactive portal are not copied into the product or packages.
 Media Player's full native UI/MPRIS/resources and original renderer also follow
-the immutable App pin. Its descriptor and executable stay desktop-owned;
-`yuos-media-player-v1` is an additional Desktop-to-Agent service dependency.
+the immutable App pin. Its descriptor and executable stay desktop-owned,
+depending directly on `yuos-core`.
 The provider controls only the authenticated owner's installed Player and
 reads its live state under separate exact grants; no worker bus is granted.
-Source/partition tests cover the generated native path, versioned service and
+Source/partition tests cover the generated native path and
 refusal of unsafe binary-only hot-swap.
 Notifications' complete native source, private config/util libraries and descriptor
 follow the same immutable pin. Desktop owns the binary and manifest and links
-the product libraries into its panel/applets; Agent owns the versioned
-`yuos-notifications-v1` durable service. Worker intent retains `ui.notify`
+the product libraries into its panel/applets; `yuos-core` owns the durable
+notification service directly. Worker intent retains `ui.notify`
 without a session bus, file-icon access, or owner-wide notification control.
 Its original installer supplies only the native binary; no fixture executable
 or provider source is packaged. Native history/settings and legacy `notify`

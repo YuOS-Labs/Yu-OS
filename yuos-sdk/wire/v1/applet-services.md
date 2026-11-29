@@ -8,8 +8,8 @@ neither the public client nor the App contains provider implementations.
 This is a separate fixed-helper protocol, not an extension of `yu --wire=1`,
 a plugin ABI, an App-to-App transport or a new worker socket. The OS package
 installs `/usr/libexec/yuos-applet-provider`. Its only accepted invocation is
-`--stdio-v1`, with no further arguments. Consuming packages require the virtual
-package `yuos-applet-services-v1 (= 1)`.
+`--stdio-v1`, with no further arguments. Consuming packages depend on
+`yuos-desktop` where `/usr/libexec/yuos-applet-provider` is installed.
 Stdin and stdout are private Linux pipes, as created by the SDK. The executable
 uses nonblocking pipe I/O so read/write timeouts cannot leave a blocking stdio
 worker preventing process exit.

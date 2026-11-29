@@ -812,12 +812,9 @@ dpkg-deb -Znone --root-owner-group --build "$CONTROL_STAGE" "$CONTROL_DEB" >/dev
     || fail "the security epoch must be readable from the built package"
 [ "$(dpkg-deb --field "$CONTROL_DEB" XB-YuOS-Abi)" = "$POLICY_ABI" ] \
     || fail "the ABI generation must be readable from the built package"
-for service in "yuos-abi-$POLICY_ABI" yuos-app-permissions-v1 \
-    yuos-capture-v1 yuos-media-player-v1; do
-    dpkg-deb --field "$CONTROL_DEB" Provides | tr ', ' '\n' | grep -Fxq "$service" \
-        || fail "the $service virtual package must be declared"
-done
-ok "the security epoch, ABI and versioned desktop services survive into the built package"
+[ "$(dpkg-deb --field "$CONTROL_DEB" Provides)" = "yuos-abi-$POLICY_ABI" ] \
+    || fail "yuos-core Provides must be strictly yuos-abi-$POLICY_ABI"
+ok "the security epoch and ABI generation survive into the built package without virtual service shims"
 
 # ---------------------------------------------------------------------------
 # 15. Signing fails closed.

@@ -71,29 +71,20 @@ case "$component" in
             usr/share/applications/com.yuos.Agent.desktop
             etc/xdg/autostart/com.yuos.AgentBridge.desktop
         )
-        dpkg-deb -f "$deb" Provides | grep -qw yuos-calendar-read-v1
-        dpkg-deb -f "$deb" Provides | grep -qw yuos-nearby-v1
-        dpkg-deb -f "$deb" Provides | grep -qw yuos-launcher-backend-v2
-        dpkg-deb -f "$deb" Provides | grep -Fq "yuos-agent (= $YUOS_PACKAGE_VERSION)"
         if dpkg-deb -f "$deb" Provides Conflicts | grep -Eq '(^|[ ,])pop-launcher([ ,(]|$)' \
             || grep -Eq '^\./usr/(bin/pop-launcher|lib/pop-launcher/|local/bin/yuos-display-session|lib/yuos/bin/yuos-display-host|lib/yuos/bin/yuos-file-manager)' "$files" \
             || grep -q '/security/pam_yuos_display.so$' "$files"; then
             echo "error: Core replaces upstream Launcher or owns Desktop-only binaries" >&2
             exit 1
         fi
-        if dpkg-deb -f "$deb" Provides Depends | grep -qw yuos-file-manager-v1; then
-            echo "error: Core still advertises or depends on Desktop-owned yuos-file-manager-v1" >&2
-            exit 1
-        fi
-        if dpkg-deb -f "$deb" Provides | grep -qw yuos-display-session-v2; then
-            echo "error: Core still advertises the incompatible display session v2" >&2
+        if dpkg-deb -f "$deb" Provides Depends | grep -Eq '(^|[ ,])(yuos-[a-z0-9-]+-v[0-9]+|yuos-agent)([ ,(]|$)'; then
+            echo "error: Core advertises or depends on a retired virtual package" >&2
             exit 1
         fi
         if dpkg-deb -f "$deb" Depends Recommends | grep -Eq '(^|[ ,])(helium-bin|libnss3|libcups2|libpango-1\.0-0|libcairo2|fonts-liberation)([ ,(]|$)'; then
             echo "error: Core retains legacy browser/Chromium GUI dependencies" >&2
             exit 1
         fi
-        dpkg-deb -f "$deb" Provides | grep -qw yuos-browser-render-v1
         if grep -Eq '/(yuos-browser(-worker)?|yuos-browser\.service)$' "$files"; then
             echo "error: legacy raw browser service is still packaged" >&2
             exit 1
@@ -101,10 +92,6 @@ case "$component" in
         if grep -Fxq './etc/yuos/oauth.conf' "$files" \
             || grep -q '/usr/lib/yuos/apps/' "$files"; then
             echo "error: Core contains excluded OAuth configuration or App payloads" >&2
-            exit 1
-        fi
-        if dpkg-deb -f "$deb" Provides Depends | grep -qw yuos-app-runtime-v1; then
-            echo "error: Core still advertises or depends on retired yuos-app-runtime-v1" >&2
             exit 1
         fi
         ;;
@@ -122,11 +109,11 @@ case "$component" in
         fi
         ;;
     desktop)
-        dpkg-deb -f "$deb" Provides \
-            | grep -Eq '(^|,)[[:space:]]*yuos-display-session-v3([[:space:]]*,|[[:space:]]*$)'
-        dpkg-deb -f "$deb" Provides | grep -Fq 'yuos-file-manager-v1 (= 1)'
-        if dpkg-deb -f "$deb" Depends | grep -Eq '(^|[ ,])(yuos-display-session-v2|yuos-file-manager-v1)([ ,(]|$)'; then
-            echo "error: Desktop depends on an obsolete or self-owned display/file-manager interface" >&2
+        test -z "$(dpkg-deb -f "$deb" Provides)"
+        dpkg-deb -f "$deb" Depends | grep -Eq '(^|[ ,])yuos-core([ (,]|$)'
+        dpkg-deb -f "$deb" Depends | grep -Eq '(^|[ ,])yuos-base([ (,]|$)'
+        if dpkg-deb -f "$deb" Provides Depends | grep -Eq '(^|[ ,])yuos-[a-z0-9-]+-v[0-9]+([ ,(]|$)'; then
+            echo "error: Desktop advertises or depends on a retired virtual package" >&2
             exit 1
         fi
         required=(

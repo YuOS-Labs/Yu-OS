@@ -59,10 +59,10 @@ without supplementary groups. Live sidecar entries retain SQLite's normal
 WAL/checkpoint locking; the reader also requests SQLite's NOFOLLOW mode.
 Caller/App names create no entitlement and no other App directory is exposed.
 
-The Desktop builder independently builds and installs the helper. The package
-advertises `yuos-applet-services-v1 (= 1)`
-only with a regular, executable, correctly targeted ELF. Existing linked shell
-and App installation recipes are not cut over by this source slice.
+The Desktop builder independently builds and installs the helper, requiring a
+regular, executable, correctly targeted ELF before assembling `yuos-desktop`.
+Consuming panel packages depend directly on `yuos-core` / `yuos-desktop`
+without a virtual package shim.
 
 From the repository root:
 

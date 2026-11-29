@@ -68,11 +68,11 @@ done
 target_spec() {
   case "$1" in
     yuos-notifications)
-      echo "Notifications requires its signed manifest and yuos-notifications-v1; update paired Agent/Desktop packages and restart the desktop, not only the binary." >&2
+      echo "Notifications requires its signed manifest and matching yuos-core/yuos-desktop packages; update the packages and restart the desktop, not only the binary." >&2
       return 1
       ;;
     yuos-player)
-      echo "Media Player requires its signed manifest and yuos-media-player-v1; update paired Agent/Desktop packages, not only the binary." >&2
+      echo "Media Player requires its signed manifest and matching yuos-core/yuos-desktop packages; update the packages, not only the binary." >&2
       return 1
       ;;
     yu)                    echo ".|yu|/usr/bin/yu" ;;
