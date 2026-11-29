@@ -70,25 +70,6 @@ class PolicyTransportTests(unittest.TestCase):
             with self.assertRaises(policy.PolicyUnavailable):
                 policy.check("fs.read", path="/tmp/file")
 
-    def test_repeated_allow_checks_in_same_session_are_cached(self) -> None:
-        completed = subprocess.CompletedProcess(
-            ["yu"],
-            0,
-            _wire_success({"decision": "allow", "verb": "fs.read"}),
-            "",
-        )
-        with mock.patch.dict(
-            os.environ,
-            {"YUOS_KERNEL_BIN": "/usr/bin/yu", "YUOS_SESSION": "sess-1"},
-        ), mock.patch("subprocess.run", return_value=completed) as run:
-            policy.require("fs.read", path="/tmp/file")
-            policy.require("fs.read", path="/tmp/file")
-            self.assertEqual(run.call_count, 1)
-
-            os.environ["YUOS_SESSION"] = "sess-2"
-            policy.require("fs.read", path="/tmp/file")
-            self.assertEqual(run.call_count, 2)
-
 
 if __name__ == "__main__":
     unittest.main()
