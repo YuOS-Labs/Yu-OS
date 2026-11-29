@@ -467,7 +467,7 @@ fi
 # `apt-get install ${KERNEL_PKG}` already resolves to backports.
 mkdir -p "$ROOTFS/etc/apt/preferences.d"
 cat > "$ROOTFS/etc/apt/preferences.d/90-backports-hardware-enablement" <<EOF
-Package: linux-image-* linux-headers-* linux-image-amd64 linux-image-arm64 linux-headers-amd64 linux-headers-arm64
+Package: linux-*
 Pin: release n=$SUITE-backports
 Pin-Priority: 600
 
@@ -475,11 +475,11 @@ Package: firmware-* *-firmware intel-microcode amd64-microcode
 Pin: release n=$SUITE-backports
 Pin-Priority: 600
 
-Package: mesa-* libgl1* libglx-mesa0 libegl-mesa0 libegl1 libgles2 libgbm1 libglapi-mesa libdrm* libvulkan1 vulkan-* *-va-driver* intel-media-va-driver* gstreamer1.0-vaapi
+Package: mesa-* libgl1* libglx-mesa0 libegl-mesa0 libegl1* libgles2* libgbm* libglapi-mesa libdrm* libvulkan* vulkan-* *-va-driver* intel-media-va-driver* gstreamer1.0-vaapi
 Pin: release n=$SUITE-backports
 Pin-Priority: 600
 
-Package: wayland-protocols libwayland* libxkbcommon* libxkbregistry* pipewire* libpipewire* libspa* wireplumber* libwireplumber* alsa-ucm-conf libcamera* gstreamer1.0-libcamera libdw* libelf*
+Package: wayland-protocols libwayland* libxkbcommon* libxkbregistry* pipewire* libpipewire* libspa* wireplumber* libwireplumber* gstreamer1.0-pipewire gir1.2-wp-* alsa-ucm-conf libasound2* libatopology* libcamera* gstreamer1.0-libcamera python3-libcamera libdw* libelf* libasm* libdebuginfod*
 Pin: release n=$SUITE-backports
 Pin-Priority: 600
 EOF
@@ -556,15 +556,14 @@ for f in "${FEATURE_LIST[@]}"; do
         done < <(grep -vE '^\s*(#|$)' "$feature_dir/packages.txt" || true)
         if [ -n "${pkgs// /}" ]; then
             echo "  :: apt install$pkgs"
-            # NB: chroot_apt_get is a function whose body uses if/while, so a
-            # non-zero return does NOT trip the caller's `set -e` (a known bash
-            # errexit gotcha). Check explicitly and abort, otherwise a feature
-            # whose packages fail to install would silently continue into its
-            # install.sh and fail later with a confusing error.
-            chroot_apt_get update -qq \
-                || { echo "error: feature '$f': apt-get update failed" >&2; exit 1; }
-            chroot_apt_get install -y --no-install-recommends $pkgs \
-                || { echo "error: feature '$f': failed to install packages.txt packages" >&2; exit 1; }
+            if ! chroot_apt_get update -qq; then
+                echo "error: feature '$f': apt-get update failed" >&2
+                exit 1
+            fi
+            if ! chroot_apt_get install -y --no-install-recommends $pkgs; then
+                echo "error: feature '$f': failed to install packages.txt packages" >&2
+                exit 1
+            fi
             chroot_apt_get clean || true
             rm -rf "$ROOTFS/var/lib/apt/lists"/*
         fi
