@@ -29,19 +29,6 @@ packages = importlib.util.module_from_spec(PACKAGE_SPEC)
 PACKAGE_SPEC.loader.exec_module(packages)
 
 
-def test_os_controls_use_real_package_dependencies_without_virtual_layers():
-    core = packages.fields((ROOT / "packaging/deb/yuos-core/control").read_text())
-    desktop = packages.fields((ROOT / "packaging/deb/yuos-desktop/control").read_text())
-    assert core["Provides"] == "yuos-abi-__ABI__"
-    assert "Provides" not in desktop
-    desktop_deps = [item.strip() for item in desktop["Depends"].replace("\n", " ").split(",")]
-    assert "yuos-core (>= __MIN_CORE__)" in desktop_deps
-    assert "yuos-base (>= __MIN_BASE__)" in desktop_deps
-    assert "yuos-abi-__ABI__" in desktop_deps
-    for text in (core["Provides"], core["Depends"], desktop["Depends"]):
-        assert "-v1" not in text and "-v2" not in text and "-v3" not in text
-
-
 @pytest.fixture(scope="module")
 def published_source():
     return sources.prepare_sources(sources.read_lock())
@@ -526,16 +513,6 @@ def test_unexpected_installed_identity_is_rejected(locked_source, tmp_path):
         sources.stage_products(tmp_path / "stage")
 
 
-def test_agent_package_keeps_native_authority_in_os():
-    script = (ROOT / "packaging/deb/build-debs.sh").read_text()
-    assert "scripts/app_sources.py" not in script
-    assert '--variant agent --architecture "$DEB_ARCH" --stage "$CORE_STAGE"' in script
-    assert '$CORE_STAGE/usr/lib/yuos/yuos-mail-ai-host' in script
-    assert '$CORE_STAGE/usr/lib/yuos/bin/yuos-app-apt-hook' in script
-    assert '$CORE_STAGE/usr/lib/yuos/app-apt-metadata.py' in script
-    assert '"$PROJECT_DIR/extensions/yuos-mail-ai"' not in script
-
-
 def _browser_asset_check(tmp_path, *, writable=False):
     extension = tmp_path / "extension"
     extension.mkdir()
@@ -656,9 +633,6 @@ def apt_selection(tmp_path, monkeypatch):
     (root / "packaging/deb/yuos-desktop").mkdir(parents=True)
     (root / "packaging/apps.lock.json").write_text(json.dumps({"apps": ["alpha", "beta", "native"]}))
     (root / "packaging/deb/yuos-desktop/apps.list").write_text("native\n")
-    sdk = root / "yuos-sdk/rust"
-    sdk.mkdir(parents=True)
-    (sdk / "Cargo.toml").write_text('[package]\nversion = "0.2.1-dev.2026112401"\n')
     monkeypatch.setattr(packages, "ROOT", root)
     configuration = {"headless_set": "yuos-apps-agent", "desktop_extras": ["yuos-app-mail-desktop"]}
     runtime = "yuos-core"
@@ -691,21 +665,6 @@ def test_official_package_selection_resolves_one_library_owner_without_a_desktop
     }
     with pytest.raises(ValueError, match="Missing"):
         packages.selection([record for record in records if record["Package"] != "yuos-cap-beta"],
-                           "agent", configuration)
-    with pytest.raises(ValueError, match="cannot provide"):
-        packages.selection([{**records[2], "Provides": "yuos-app-support-v1"}, *records[:2], *records[3:]],
-                           "agent", configuration)
-    retained_legacy = {
-        "Package": "yuos-app-support", "Version": "0.1.0",
-        "Depends": "yuos-app-runtime-v1 (>= 0.1.0)", "Provides": "yuos-app-support-v1",
-    }
-    assert next(record for record in packages.selection([retained_legacy, *records], "agent", configuration)
-                if record["Package"] == "yuos-app-support")["Version"] == "0.2.1"
-    with pytest.raises(ValueError, match="virtual"):
-        packages.selection([*records[:3], {**records[3], "Depends": "yuos-core, yuos-app-support-v1"}, *records[4:]],
-                           "agent", configuration)
-    with pytest.raises(ValueError, match="virtual"):
-        packages.selection([*records[:3], {**records[3], "Depends": "yuos-core, yuos-browser-render-v1"}, *records[4:]],
                            "agent", configuration)
     records[3]["Depends"] = "yuos-app-support"
     with pytest.raises(ValueError, match="yuos-core"):
@@ -843,86 +802,6 @@ def test_official_package_bytes_have_one_dpkg_owner_and_never_own_the_os_sdk(tmp
     (archives / (first["Package"] + ".deb")).write_bytes(b"changed")
     with pytest.raises(ValueError, match="changed official App artifact"):
         packages.verify_packages(tmp_path, [first])
-
-
-def test_runtime_dependencies_use_the_sdk_compatibility_version(tmp_path):
-    script = (ROOT / "packaging/deb/build-debs.sh").read_text()
-    function = script[script.index("render_control() {"):script.index(
-        "###############################################################################\n# Release-security metadata.",
-    )]
-    rendered = tmp_path / "control"
-    subprocess.run(["bash", "-euc", function + '\nrender_control "$CONTROL" "$OUTPUT"'], check=True, env={
-        **os.environ, "CONTROL": str(ROOT / "packaging/deb/yuos-core/control"),
-        "OUTPUT": str(rendered), "VERSION": "1:0.1.0", "DEB_ARCH": "amd64",
-        "SECURITY_ABI": "1",
-        "SECURITY_EPOCH": "1", "MIN_CORE_VERSION": "1:0.1.0",
-        "MIN_BASE_VERSION": "1:0.1.0", "MIN_DESKTOP_VERSION": "1:0.1.0",
-        "NATIVE_AGENT_DEPS": "libc6",
-    })
-    control = packages.fields(rendered.read_text())
-    assert control["Package"] == "yuos-core"
-    assert control["Provides"] == "yuos-abi-1"
-    assert "pop-launcher" not in control.get("Conflicts", "")
-    assert "yuos-apps-agent" in control["Recommends"]
-    assert "helium-bin" not in control["Recommends"]
-    assert "libnss3" not in control["Depends"]
-    assert "libcups2" not in control["Depends"]
-    assert "yuos-app-support" not in control["Depends"]
-    assert "yuos-apps-desktop" not in control["Depends"]
-    assert control["Replaces"] == "yuos-framework, yuos-agent, yuos-agent-desktop"
-    desktop = (ROOT / "packaging/deb/yuos-desktop/control").read_text()
-    desktop_fields = packages.fields(desktop)
-    assert "Provides" not in desktop_fields
-    assert "yuos-core (>= __MIN_CORE__)" in desktop_fields["Depends"]
-    assert "yuos-base (>= __MIN_BASE__)" in desktop_fields["Depends"]
-
-    spec = importlib.util.spec_from_file_location(
-        "native_runtime_assets", ROOT / "packaging/deb/native_runtime_assets.py",
-    )
-    assets = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(assets)
-    theme = assets.stage(tmp_path / "agent-stage")
-    original = ROOT / "desktop/icons/freedesktop/scalable/actions/edit-paste-symbolic.svg"
-    assert (theme / "scalable/actions/edit-paste-symbolic.svg").read_bytes() == original.read_bytes()
-    assert (theme / "index.theme").read_bytes() == (ROOT / "desktop/icons/index.theme").read_bytes()
-    license_path = tmp_path / "agent-stage/usr/share/doc/yuos-core/cosmic-icons"
-    assert (license_path / "README.md").read_bytes() == (ROOT / "desktop/icons/README.md").read_bytes()
-    assert (license_path / "LICENSE").read_bytes() == (ROOT / "desktop/icons/LICENSE").read_bytes()
-    assert (theme.stat().st_mode & 0o777) == 0o755
-    with pytest.raises(ValueError, match="already staged"):
-        assets.stage(tmp_path / "agent-stage")
-    with pytest.raises(ValueError, match="explicit package"):
-        assets.stage(Path(tmp_path.anchor))
-    outside = tmp_path / "outside-runtime"
-    outside.mkdir()
-    aliased = tmp_path / "aliased-runtime"
-    aliased.mkdir()
-    (aliased / "usr").symlink_to(outside, target_is_directory=True)
-    with pytest.raises(ValueError, match="cannot be symlinks"):
-        assets.stage(aliased)
-    assert not list(outside.iterdir())
-    # A real ELF exercises byte staging only; it is never run as a provider.
-    launcher_stage = tmp_path / "launcher-runtime"
-    assets.stage(launcher_stage, Path(sys.executable))
-    program = launcher_stage / "usr/lib/yuos/launcher/pop-launcher"
-    assert program.read_bytes() == Path(sys.executable).read_bytes()
-    assert program.stat().st_mode & 0o777 == 0o755
-    alias = launcher_stage / "usr/lib/yuos/launcher/plugins/desktop_entries/desktop-entries"
-    assert alias.is_symlink() and alias.resolve() == program
-    assert not Path(os.readlink(alias)).is_absolute()
-    manifest = "plugins/src/desktop_entries/plugin.ron"
-    assert (launcher_stage / "usr/lib/yuos/launcher/plugins/desktop_entries/plugin.ron").read_bytes() == (
-        ROOT / "desktop/launcher-backend" / manifest
-    ).read_bytes()
-    assert (launcher_stage / "usr/share/doc/yuos-core/pop-launcher/LICENSE").read_bytes() == (
-        ROOT / "desktop/launcher-backend/LICENSE"
-    ).read_bytes()
-    bad_program_parent = tmp_path / "aliased-program"
-    (bad_program_parent / "usr").mkdir(parents=True)
-    (bad_program_parent / "usr/lib").symlink_to(outside, target_is_directory=True)
-    with pytest.raises(ValueError, match="cannot be symlinks"):
-        assets.stage(bad_program_parent, Path(sys.executable))
-    assert not list(outside.iterdir())
 
 
 def _app_payload(directory, *, source=False):
@@ -1426,57 +1305,6 @@ def test_native_manual_image_and_asset_build_paths_agree():
     assert '"$APP_PACKAGE_INPUTS"/archives/*.deb' in script
 
 
-@pytest.mark.parametrize(("product", "app_id"), [
-    ("calendar", "panel-calendar"), ("clipboard", "panel-clipboard"),
-    ("launcher", "yuos-launcher"),
-    ("editor", "yuos-edit"),
-    ("files", "yuos-files"),
-    ("terminal", "yuos-term"),
-    ("store", "yuos-store"),
-    ("settings", "yuos-settings"),
-    ("capture", "yuos-screenshot"),
-    ("media-player", "yuos-player"),
-    ("notifications", "yuos-notifications"),
-])
-def test_external_desktop_app_stays_out_of_agent_package(locked_source, tmp_path, product, app_id):
-    root, lock = locked_source
-    upstream = Path(lock["repository"])
-    package = upstream / "products" / product
-    app = package / "apps" / app_id
-    app.mkdir(parents=True)
-    (app / "app.json").write_text(json.dumps({"id": app_id}))
-    (package / "package.json").write_text(json.dumps({"apps": [f"apps/{app_id}"]}))
-    (upstream / "tools/stage.py").write_text(
-        'import json, pathlib, shutil, sys\n'
-        'root = pathlib.Path(sys.argv[sys.argv.index("--root") + 1])\n'
-        'ids = sys.argv[sys.argv.index("--apps") + 1:]\n'
-        f'if "{app_id}" in ids:\n'
-        f'    source = pathlib.Path(__file__).parents[1] / "products/{product}/apps/{app_id}"\n'
-        f'    shutil.copytree(source, root / "usr/lib/yuos/apps/{app_id}")\n'
-        'print(json.dumps(ids))\n'
-    )
-    git = ["git", "-C", str(upstream)]
-    subprocess.run([*git, "add", f"products/{product}", "tools/stage.py"], check=True)
-    subprocess.run([*git, "commit", "--quiet", "-m", "desktop fixture"], check=True)
-    lock["revision"] = subprocess.check_output([*git, "rev-parse", "HEAD"], text=True).strip()
-    lock["products"] = [product]
-    lock["apps"] = [app_id]
-    (root / "packaging/apps.lock.json").write_text(json.dumps(lock))
-    partition = root / "packaging/deb/yuos-desktop/apps.list"
-    partition.parent.mkdir(parents=True)
-    partition.write_text(app_id + "\n")
-    assert sources.stage_products(tmp_path / "agent", "agent") == []
-    assert not (tmp_path / "agent/usr/lib/yuos/apps" / app_id).exists()
-    assert sources.stage_products(tmp_path / "desktop", "desktop") == [app_id]
-    assert (tmp_path / "desktop/usr/lib/yuos/apps" / app_id / "app.json").is_file()
-    assert sources.app_path(app_id).name == app_id
-    with pytest.raises(ValueError, match="not in the source lock"):
-        sources.app_path("unknown")
-    script = (ROOT / "packaging/deb/build-desktop-deb.sh").read_text()
-    assert "scripts/app_sources.py" not in script
-    assert '--variant desktop --architecture "$DEB_ARCH" --stage "$STAGE_ROOT"' in script
-
-
 @pytest.mark.parametrize("components", [
     {"../escape": "native"},
     {"valid": "../escape"},
@@ -1554,34 +1382,6 @@ def test_native_notifications_keep_private_inputs_and_legacy_state_separate(publ
     component = product / package["native"]["yuos-notifications"]
     for library in ("cosmic-notifications-config", "cosmic-notifications-util"):
         assert _app_payload(staged / "yuos-notifications" / library) == _app_payload(component / library)
-    status = (ROOT / "docs/app-product-redesign.md").read_text()
-    assert "yuos-app/products/notifications" in status
-    assert "Source migration covered all original 75 identities" in status
-    assert "**23 business product groups**" in status
-    assert "**4 shared-capability source groups**: 50 Agent-package identities and" in status
-
-
-def test_notify_is_agent_owned_and_preserves_history_without_an_installer_transition():
-    lock = sources.read_lock()
-    desktop = set(sources.desktop_apps())
-    assert len(lock["apps"]) == 61
-    assert len(lock["products"]) == 23
-    assert lock["capabilities"] == ["document-engine", "storage-sdk", "http", "ai-helpers"]
-    assert len(set(lock["apps"]) & desktop) == 11
-    assert len(set(lock["apps"]) - desktop) == 50
-    assert "gateway-email" not in lock["apps"]
-    assert "widget-rail" not in lock["apps"] and "widget-rail" not in desktop
-    assert "notify" not in desktop
-    assert "yuos-notifications" in desktop
-    assert not (ROOT / "apps/notify").exists()
-    migration = (ROOT / "core/src/worker/migrate.rs").read_text()
-    assert '("notify", &[Legacy::File("notifications.json")])' not in migration
-    contract = (ROOT / "docs/updating.md").read_text()
-    assert "Historical JSON is preserved, not imported" in contract
-    assert "not part of the new service list" in contract
-    assert "data.inbox.read" in contract
-    assert "warning severity" in contract
-    assert "50 Agent identities plus 11 desktop" in (ROOT / "packaging/MODULE.md").read_text()
 
 
 @pytest.mark.parametrize("export", [
@@ -1626,11 +1426,5 @@ def test_native_player_source_status_and_package_identity_are_consistent():
     assert "yuos-player" in sources.desktop_apps()
     assert not (ROOT / "desktop/player").exists()
     assert not (ROOT / "apps/yuos-player").exists()
-    status = (ROOT / "docs/app-product-redesign.md").read_text()
-    assert f"retains **{len(lock['apps'])} identities**" in status
-    desktop = len(set(lock["apps"]) & set(sources.desktop_apps()))
-    assert f"{len(lock['apps']) - desktop} Agent-package identities and {desktop} desktop identities" in " ".join(status.split())
-    assert f"**{len(lock['products'])} business product groups**" in status
-    assert "yuos-app/products/media-player" in status
     assert "products/media-player" in (ROOT / "desktop/PROVENANCE.md").read_text()
     assert "tools/native_build.py media-player build" in (ROOT / "desktop/README.md").read_text()

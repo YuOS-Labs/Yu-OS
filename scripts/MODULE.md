@@ -28,7 +28,7 @@ shared build helpers.
 | `ci/import-signing-key.sh` | Require the configured signing identity and export its exact verification keyring through `GITHUB_ENV` |
 | `ci/pages_files.py` | Record and preserve exact published website and APT files; require the archive key's signature before restoring APT |
 | `ci/verify-package.sh` | Check package identity, payload-free OS ownership, authenticated App APT inputs and signed release manifest before upload or images |
-| `ci/test-agent-package.sh` | Agent TUI and Ubuntu install/reinstall, terminal/Web polkit/PAM, broker and cgroup checks; `installed-core` validates the exact `yuos-core`/`yuos-base` pair in one transaction |
+| `ci/test-core-package.sh` | Agent TUI and Ubuntu install/reinstall, terminal/Web polkit/PAM, broker and cgroup checks; `installed-core` validates the exact `yuos-core`/`yuos-base` pair in one transaction |
 | `ci/verify_official_app_store.py` | Disposable hosted-CI-only actual public signed Store/APT installation, protected exact-revision review, installed product Web/browser and Root MCP, using the newly installed `yuos-core` and a synthetic owner |
 | `app_packages.py` | Reauthenticate official fresh App APT indexes and final `.deb` bytes; select independent package closure and enforce one-owner OS staging |
 | `app_sources.py` | Prepare explicit immutable App test/development fixtures; never a production package fallback |

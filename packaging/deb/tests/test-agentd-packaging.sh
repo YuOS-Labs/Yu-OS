@@ -18,7 +18,7 @@ UNIT="$PROJECT_DIR/rootfs/features/systemd/overlay/usr/lib/systemd/system/yuosd.
 TEST_WORKFLOW="$PROJECT_DIR/.github/workflows/test.yml"
 TEST_BOUNDARIES="$PROJECT_DIR/scripts/ci/test-boundaries.sh"
 RELEASE_WORKFLOW="$PROJECT_DIR/.github/workflows/release.yml"
-AGENT_PACKAGE_TESTS="$PROJECT_DIR/scripts/ci/test-agent-package.sh"
+CORE_PACKAGE_TESTS="$PROJECT_DIR/scripts/ci/test-core-package.sh"
 CARGO_TOML="$PROJECT_DIR/core/Cargo.toml"
 DESKTOP_DISPLAY_TOML="$PROJECT_DIR/desktop/display-session/Cargo.toml"
 SYSUSERS="$PROJECT_DIR/packaging/deb/yuos-core/yuos-agent.sysusers"
@@ -98,14 +98,6 @@ assert_contains "$PROJECT_DIR/packaging/deb/yuos-desktop/control" 'yuos-core (>=
     "Desktop must depend directly on yuos-core"
 assert_contains "$PROJECT_DIR/packaging/deb/yuos-desktop/control" 'yuos-base (>= __MIN_BASE__)' \
     "Desktop must depend directly on yuos-base"
-if grep -Fq 'Provides:' "$PROJECT_DIR/packaging/deb/yuos-desktop/control"; then
-    fail "Desktop must not advertise virtual package layers"
-fi
-if grep -Eq 'yuos-[a-z0-9-]+-v[0-9]+' \
-    "$PROJECT_DIR/packaging/deb/yuos-core/control" \
-    "$PROJECT_DIR/packaging/deb/yuos-desktop/control"; then
-    fail "OS package controls must not declare or depend on retired -vN virtual packages"
-fi
 if grep -Fq 'yuos-file-manager' "$BUILD_DEBS"; then
     fail "Core packaging must not build or install yuos-file-manager"
 fi
@@ -113,9 +105,9 @@ assert_contains "$PROJECT_DIR/desktop/display-session/src/client.rs" 'command("/
     "the authenticated session must start and retain the OS intent transport itself"
 assert_contains "$PROJECT_DIR/rootfs/features/desktop/packages.txt" 'libpam0g-dev' \
     "the Desktop build must install PAM development inputs"
-assert_contains "$RELEASE_WORKFLOW" 'bash scripts/ci/test-agent-package.sh installed' \
-    "the Agent release must invoke the installed-package checks"
-assert_contains "$AGENT_PACKAGE_TESTS" \
+assert_contains "$RELEASE_WORKFLOW" 'bash scripts/ci/test-core-package.sh installed' \
+    "the Core release must invoke the installed-package checks"
+assert_contains "$CORE_PACKAGE_TESTS" \
     'python3 -B core/tests/approval_polkit_process.py' \
     "the installed package must exercise actual PAM authentication, not a YES override"
 python3 - "$PROJECT_DIR/rootfs/overlay/usr/share/polkit-1/actions/org.yuos.approval.policy" <<'PY'

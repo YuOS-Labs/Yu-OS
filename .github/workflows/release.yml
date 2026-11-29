@@ -132,7 +132,7 @@ jobs:
         run: bash packaging/deb/build-debs.sh core
 
       - name: Exercise the Yu OS-owned Agent TUI
-        run: bash scripts/ci/test-agent-package.sh tui
+        run: bash scripts/ci/test-core-package.sh tui
 
       - name: Verify Core ownership, App APT inputs and signed release manifest
         run: bash scripts/ci/verify-package.sh core
@@ -144,7 +144,7 @@ jobs:
           path: build/debs
 
       - name: Install and reinstall Core and Base together on Ubuntu
-        run: bash scripts/ci/test-agent-package.sh installed-core
+        run: bash scripts/ci/test-core-package.sh installed-core
 
       - name: Verify official App Store installation and real product Web MCP
         if: matrix.arch == 'amd64'

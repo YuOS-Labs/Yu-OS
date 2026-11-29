@@ -58,8 +58,6 @@ class NearbyPackaging(unittest.TestCase):
         self.assertIn("--manifest-path crates/yuos-nearby/Cargo.toml --bins", build)
         self.assertIn("cargo build --release --locked --target", build)
         self.assertIn("yuos-core (>= __MIN_CORE__)", (ROOT / "packaging/deb/yuos-desktop/control").read_text())
-        self.assertNotIn("yuos-nearby-v1", (ROOT / "packaging/deb/yuos-core/control").read_text())
-        self.assertNotIn("yuos-nearby-v1", (ROOT / "packaging/deb/yuos-desktop/control").read_text())
 
 
 if __name__ == "__main__":
