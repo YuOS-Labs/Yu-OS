@@ -36,7 +36,7 @@ def build_m1n1(source, work):
         shutil.copyfile(work / recipe / logo, tree / "data" / logo)
 
     env = rust_toolchain(work, "1.89.0", "--target", "aarch64-unknown-none-softfloat")
-    make = ["make", "-C", tree, "-j4", "EXTRA_CFLAGS=-Os", "RELEASE=1", "CHAINLOADING=1", "USE_CLANG=1",
+    make = ["make", "-C", tree, f"-j{os.cpu_count() or 1}", "EXTRA_CFLAGS=-Os", "RELEASE=1", "CHAINLOADING=1", "USE_CLANG=1",
             "CARGO_FLAGS=--locked --features chainload"]
     stage1 = work / "m1n1-stage1.bin"
     stage2 = tree / "build/m1n1.bin"
@@ -65,5 +65,5 @@ def build_uboot(source, work):
     subprocess.run([*make, "olddefconfig"], check=True)
     if "CONFIG_EFI_RT_VOLATILE_STORE=y" not in config.read_text().splitlines():
         raise ValueError("the Apple U-Boot build requires EFI runtime variable storage")
-    subprocess.run([*make, "-j8", "u-boot-nodtb.bin"], check=True)
+    subprocess.run([*make, f"-j{os.cpu_count() or 1}", "u-boot-nodtb.bin"], check=True)
     return build / "u-boot-nodtb.bin", tree / "Licenses/gpl-2.0.txt"

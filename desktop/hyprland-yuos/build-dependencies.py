@@ -2,6 +2,7 @@
 """Build the pinned native compositor dependencies into a private Linux cache."""
 
 import argparse
+from concurrent.futures import ThreadPoolExecutor
 import fcntl
 import hashlib
 import json
@@ -58,11 +59,11 @@ def checkout(source, cache):
     return destination
 
 
-def build(source, cache, prefix, environment, jobs):
+def prepare_source(source, cache):
     if "archive" in source:
         name = f"{source['name']}-{source['version']}"
         downloads = cache / "downloads"
-        downloads.mkdir(exist_ok=True)
+        downloads.mkdir(parents=True, exist_ok=True)
         archive = downloads / source["sha256"]
         if not archive.exists():
             with tempfile.TemporaryDirectory(dir=downloads) as temporary:
@@ -78,15 +79,17 @@ def build(source, cache, prefix, environment, jobs):
                 raise ValueError(f"{name} cached source digest mismatch")
         directory = cache / "sources" / name
         if not directory.exists():
-            directory.parent.mkdir(exist_ok=True)
+            directory.parent.mkdir(parents=True, exist_ok=True)
             with tempfile.TemporaryDirectory(dir=directory.parent) as temporary:
                 unpacked = Path(temporary) / "source"
                 unpacked.mkdir()
                 run(["tar", "-xf", archive, "-C", unpacked, "--strip-components=1", "--no-same-owner"])
                 unpacked.rename(directory)
-    else:
-        directory = checkout(source, cache)
-        name = f"{source['name']}-{source['revision']}"
+        return directory, name
+    return checkout(source, cache), f"{source['name']}-{source['revision']}"
+
+
+def build(source, directory, name, cache, prefix, environment, jobs):
     output = cache / "build" / name
     if source["build"] == "lua":
         run(["make", "-C", directory / "src", "-j", jobs, "linux", "MYCFLAGS=-fPIC"],
@@ -128,7 +131,8 @@ def build(source, cache, prefix, environment, jobs):
             "--buildtype=release", "-Dtests=false",
             *extra, *source.get("meson_args", []), output, directory,
         ], environment=environment)
-        run(["meson", "install", "-C", output], environment=environment)
+        run(["meson", "compile", "-C", output, "-j", str(jobs)], environment=environment)
+        run(["meson", "install", "-C", output, "--no-rebuild"], environment=environment)
     if "pkg_config" in source:
         actual = run(
             ["pkg-config", "--modversion", source["pkg_config"]],
@@ -142,7 +146,7 @@ def build(source, cache, prefix, environment, jobs):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--cache", type=Path, required=True)
-    parser.add_argument("--jobs", type=int, default=min(os.cpu_count() or 1, 4))
+    parser.add_argument("--jobs", type=int, default=os.cpu_count() or 1)
     options = parser.parse_args()
     if sys.platform != "linux" or options.jobs < 1:
         parser.error("Use Linux/WSL with a positive build job count")
@@ -190,8 +194,13 @@ def main():
     ])
     with (cache / ".build.lock").open("a") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
-        for source in sources:
-            build(source, cache, prefix, environment, options.jobs)
+        (cache / "downloads").mkdir(exist_ok=True)
+        (cache / "sources").mkdir(exist_ok=True)
+        with ThreadPoolExecutor(max_workers=min(8, len(sources) or 1)) as pool:
+            futures = [pool.submit(prepare_source, source, cache) for source in sources]
+            prepared = [future.result() for future in futures]
+        for source, (directory, name) in zip(sources, prepared):
+            build(source, directory, name, cache, prefix, environment, options.jobs)
     print(f"Native dependency prefix: {prefix}")
 
 

@@ -51,6 +51,10 @@ if [ -z "$DPKG_DEB" ]; then
     echo "error: dpkg-deb not found. Install it with: apt-get install dpkg-dev" >&2
     exit 1
 fi
+DPKG_DEB_THREADS=()
+if "$DPKG_DEB" --help 2>/dev/null | grep -q -- '--threads-max'; then
+    DPKG_DEB_THREADS=(--threads-max=0)
+fi
 RELEASE_SECURITY_DIR="$PROJECT_DIR/packaging/release-security"
 source "$RELEASE_SECURITY_DIR/sign-manifest.sh"
 # Reject an unusable requested key before fetching App inputs or changing staging.
@@ -387,26 +391,18 @@ render_control() {
 RELEASE_SECURITY_POLICY="$RELEASE_SECURITY_DIR/policy.json"
 MAKE_MANIFEST="$RELEASE_SECURITY_DIR/make-manifest.py"
 
-policy_field() {
-    python3 - "$RELEASE_SECURITY_POLICY" "$1" <<'PY'
-import json, sys
-document = json.load(open(sys.argv[1], encoding="utf-8"))
-cursor = document
-for key in sys.argv[2].split("."):
-    cursor = cursor[key]
-print(cursor)
-PY
-}
-
 if ! command -v python3 >/dev/null 2>&1; then
     echo "error: python3 is required to generate release-security metadata" >&2
     exit 1
 fi
-SECURITY_EPOCH="$(policy_field security_epoch)"
-SECURITY_ABI="$(policy_field abi)"
-MIN_CORE_VERSION="$(policy_field minimum_compatible.yuos-core)"
-MIN_BASE_VERSION="$(policy_field minimum_compatible.yuos-base)"
-MIN_DESKTOP_VERSION="$(policy_field minimum_compatible.yuos-desktop)"
+read -r SECURITY_EPOCH SECURITY_ABI MIN_CORE_VERSION MIN_BASE_VERSION MIN_DESKTOP_VERSION < <(
+    python3 - "$RELEASE_SECURITY_POLICY" <<'PY'
+import json, sys
+doc = json.load(open(sys.argv[1], encoding="utf-8"))
+mc = doc["minimum_compatible"]
+print(doc["security_epoch"], doc["abi"], mc["yuos-core"], mc["yuos-base"], mc["yuos-desktop"])
+PY
+)
 RELEASE_SECURITY_SUITE="${SUITE:-trixie}"
 # Reproducible timestamps: two builds of the same commit must produce
 # byte-identical manifests, so the embedded digests are stable.
@@ -686,18 +682,14 @@ cp -a "$PROJECT_DIR/desktop/agent/package/." "$CORE_STAGE/"
 if [ -d "$PROJECT_DIR/skills" ]; then
     cp -a "$PROJECT_DIR/skills/." "$CORE_STAGE/usr/lib/yuos/skills/"
     find "$CORE_STAGE/usr/lib/yuos/skills" -type d -exec chmod 0755 {} +
-    while IFS= read -r -d '' skill_file; do
-        relative_path="${skill_file#"$CORE_STAGE/usr/lib/yuos/skills/"}"
-        git_mode="$(
-            git -C "$PROJECT_DIR" ls-files --stage -- "skills/$relative_path" \
-                | awk 'NR == 1 { print $1 }'
-        )"
-        if [ "$git_mode" = "100755" ]; then
-            chmod 0755 "$skill_file"
-        else
-            chmod 0644 "$skill_file"
+    find "$CORE_STAGE/usr/lib/yuos/skills" -type f -exec chmod 0644 {} +
+    while IFS= read -r -d '' entry; do
+        git_mode="${entry%% *}"
+        git_path="${entry#*$'\t'}"
+        if [ "$git_mode" = "100755" ] && [ -f "$CORE_STAGE/usr/lib/yuos/$git_path" ]; then
+            chmod 0755 "$CORE_STAGE/usr/lib/yuos/$git_path"
         fi
-    done < <(find "$CORE_STAGE/usr/lib/yuos/skills" -type f -print0)
+    done < <(git_readonly -C "$PROJECT_DIR" ls-files -z --stage -- skills 2>/dev/null || true)
 fi
 
 echo "  :: dpkg-deb --build yuos-core"
@@ -714,7 +706,7 @@ mv "$CORE_STAGE/DEBIAN/preinst" "$CORE_STAGE/DEBIAN/preinst.security"
 } > "$CORE_STAGE/DEBIAN/preinst"
 rm -f "$CORE_STAGE/DEBIAN/preinst.security"
 chmod 0755 "$CORE_STAGE/DEBIAN/preinst"
-$FAKEROOT $DPKG_DEB --root-owner-group --build "$CORE_STAGE" \
+$FAKEROOT "$DPKG_DEB" --root-owner-group "${DPKG_DEB_THREADS[@]}" --build "$CORE_STAGE" \
     "$OUT_DIR/yuos-core_${FILE_VERSION}_${DEB_ARCH}.deb" >/dev/null
 fi
 
@@ -773,7 +765,7 @@ install -Dm0644 "$HARDWARE_SRC/omarchy.LICENSE" \
 echo "  :: dpkg-deb --build yuos-base"
 write_release_manifest yuos-base "$BASE_STAGE" all
 render_security_preinst yuos-base "$BASE_STAGE"
-$FAKEROOT $DPKG_DEB --root-owner-group --build "$BASE_STAGE" \
+$FAKEROOT "$DPKG_DEB" --root-owner-group "${DPKG_DEB_THREADS[@]}" --build "$BASE_STAGE" \
     "$OUT_DIR/yuos-base_${FILE_VERSION}_all.deb" >/dev/null
 fi
 

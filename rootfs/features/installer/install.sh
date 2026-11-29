@@ -15,6 +15,8 @@
 set -euo pipefail
 umask 022
 
+source "$PROJECT_DIR/scripts/lib/chroot-apt.sh"
+
 FEATURE_DIR="$SCRIPT_DIR/features/installer"
 
 # 1. Apply overlay.
@@ -48,13 +50,14 @@ if [ -x "$ROOTFS/usr/libexec/yuos-oobe" ]; then
     if [ "$DEB_ARCH" = amd64 ]; then
         hardware=$(mktemp -d "$ROOTFS/tmp/yuos-amd64-hardware.XXXXXX")
         trap 'rm -rf -- "$hardware"' EXIT
-        install -d "$hardware"/{scripts,packaging}
+        install -d "$hardware"/{scripts,packaging,cache} "$PROJECT_DIR/build/platform-kernels/cache"
+        cp -a "$PROJECT_DIR/build/platform-kernels/cache/." "$hardware/cache/" 2>/dev/null || true
         install -m0644 "$PROJECT_DIR"/scripts/{amd64_hardware,platform_kernels,surface_laptop7}.py "$hardware/scripts/"
         install -m0644 "$PROJECT_DIR/packaging/platform-kernels.json" "$hardware/packaging/"
         install -d "$hardware/packaging/"{camlink,ipu7}
         install -m0644 "$PROJECT_DIR"/packaging/camlink/* "$hardware/packaging/camlink/"
         install -m0644 "$PROJECT_DIR"/packaging/ipu7/* "$hardware/packaging/ipu7/"
-        chroot "$ROOTFS" apt-get -qq update
+        ensure_rootfs_apt_lists "$ROOTFS" -qq
         chroot "$ROOTFS" env DEBIAN_FRONTEND=noninteractive apt-get -o Dpkg::Use-Pty=0 \
             install -y --no-install-recommends --no-remove build-essential pkg-config autoconf automake libtool patch \
             libglib2.0-dev libxml2-dev libsystemd-dev libnl-3-dev libnl-genl-3-dev libupower-glib-dev \
@@ -62,9 +65,11 @@ if [ -x "$ROOTFS/usr/libexec/yuos-oobe" ]; then
             libjsoncpp-dev libdrm-dev libexpat1-dev libjpeg62-turbo-dev libyuv-dev \
             libgstreamer1.0-dev libgstreamer-plugins-base1.0-dev \
             "cargo/$SUITE-backports" "rustc/$SUITE-backports" libudev-dev libusb-1.0-0-dev </dev/null
+        chroot "$ROOTFS" apt-get clean
         inside=${hardware#"$ROOTFS"}
         chroot "$ROOTFS" env -u ARCH python3 -B "$inside/scripts/amd64_hardware.py" \
             --cache "$inside/cache" --output /usr/share/yuos/driver-cache
+        cp -a "$hardware/cache/." "$PROJECT_DIR/build/platform-kernels/cache/" 2>/dev/null || true
     fi
     chroot "$ROOTFS" /usr/lib/yuos/hw/yuos-driver-setup --stage-offline
 fi

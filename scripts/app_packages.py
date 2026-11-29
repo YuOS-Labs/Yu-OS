@@ -1,6 +1,7 @@
 """Consume the official signed App APT channel; never stage App source into OS packages."""
 
 import argparse
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone
 from email.utils import parsedate_to_datetime
 import hashlib
@@ -334,8 +335,7 @@ def package_files(path, envelopes=None):
 
 
 def verify_packages(directory, selected, preinstalled=None):
-    owners = {}
-    for record in selected:
+    def inspect_artifact(record):
         path = directory / "archives" / (record["Package"] + ".deb")
         if not path.is_file() or path.stat().st_size != int(record["Size"]) or sha256(path) != record["SHA256"]:
             raise ValueError(f"Missing or changed official App artifact: {record['Package']}")
@@ -346,12 +346,22 @@ def verify_packages(directory, selected, preinstalled=None):
                 raise ValueError(f"App artifact differs from its signed package metadata: {field}")
         envelopes = {} if preinstalled is not None and app_ids(record) else None
         inventory = package_files(path, envelopes)
-        if envelopes is not None:
-            if set(envelopes) != set(app_ids(record)) or any(
+        if envelopes is not None and (
+            set(envelopes) != set(app_ids(record)) or any(
                 f"usr/lib/yuos/apps/{app_path}/app.json" not in inventory
                 for app_path, _ in envelopes.values()
-            ):
-                raise ValueError("Preinstalled App provenance differs from the selected Debian identities")
+            )
+        ):
+            raise ValueError("Preinstalled App provenance differs from the selected Debian identities")
+        return record["Package"], inventory, envelopes
+
+    workers = min(os.cpu_count() or 4, len(selected) or 1)
+    with ThreadPoolExecutor(max_workers=workers) as pool:
+        futures = [pool.submit(inspect_artifact, record) for record in selected]
+        inspected = [future.result() for future in futures]
+    owners = {}
+    for package_name, inventory, envelopes in inspected:
+        if envelopes is not None:
             preinstalled.update(envelopes)
         for name in inventory:
             if name in owners:
@@ -361,7 +371,7 @@ def verify_packages(directory, selected, preinstalled=None):
                 DESKTOP_SHELL_ROOT, SYSTEM_DESKTOP_ROOT, PREINSTALLED_DIR,
             )):
                 raise ValueError("App package contains OS-owned SDK/runtime or Desktop Shell")
-            owners[name] = record["Package"]
+            owners[name] = package_name
     return owners
 
 
@@ -384,13 +394,19 @@ def prepare(variant, architecture, directory):
     )
     run(["apt-get", *apt_options(directory, architecture), "update", "--error-on=any", "-qq"])
     selected = selection(authenticated_records(directory, architecture, configuration), variant, configuration)
-    for record in selected:
+
+    def download_package(record):
         relative = PurePosixPath(record["Filename"])
         if not record["Filename"].startswith("pool/") or ".." in relative.parts or relative.is_absolute():
             raise ValueError("Invalid official App package URL")
         run(["curl", "--proto", "=https", "--proto-redir", "=https", "--fail", "--silent", "--show-error",
              "--location", "--max-filesize", record["Size"], configuration["url"] + relative.as_posix(),
              "--output", directory / "archives" / (record["Package"] + ".deb")])
+
+    with ThreadPoolExecutor(max_workers=min(16, len(selected) or 1)) as pool:
+        futures = [pool.submit(download_package, record) for record in selected]
+        for future in futures:
+            future.result()
     verify_packages(directory, selected)
     (directory / "selection.json").write_text(json.dumps(selected, sort_keys=True, indent=2) + "\n")
     return directory

@@ -2,6 +2,7 @@
 """Build and stage the Desktop Shell's pinned Qt runtime."""
 
 import argparse
+from concurrent.futures import ThreadPoolExecutor
 import fcntl
 import hashlib
 import json
@@ -67,28 +68,61 @@ def build(cache, jobs):
     work = (cache / f"qt-{version}-{digest}").resolve()
     downloads = cache / "downloads"
     downloads.mkdir(parents=True, exist_ok=True)
+    (work / "src").mkdir(parents=True, exist_ok=True)
     prefix = work / "prefix"
-    for module, expected in lock["modules"].items():
-        name = f"{module}-everywhere-src-{version}.tar.xz"
-        archive = fetch(downloads, f"{release}/{version}/submodules/{name}", name, expected)
+    pending_modules = [
+        (module, expected)
+        for module, expected in lock["modules"].items()
+        if not (work / "build" / module / "installed").is_file()
+    ]
+    if pending_modules:
+        fetch_tasks = [
+            (module, f"{release}/{version}/submodules/{module}-everywhere-src-{version}.tar.xz",
+             f"{module}-everywhere-src-{version}.tar.xz", expected)
+            for module, expected in pending_modules
+        ]
+        need_qtbase = any(m == "qtbase" and not (work / "src/qtbase").is_dir() for m, _ in pending_modules)
+        patch_tasks = [
+            (patch, f"{release}/{patch}", patch, sha)
+            for patch, sha in (lock["qtbase_corrections"].items() if need_qtbase else ())
+        ]
+        with ThreadPoolExecutor(max_workers=min(8, len(fetch_tasks) + len(patch_tasks))) as pool:
+            mod_futures = {
+                module: pool.submit(fetch, downloads, url, fname, expected)
+                for module, url, fname, expected in fetch_tasks
+            }
+            patch_futures = {
+                patch: pool.submit(fetch, downloads, url, fname, sha)
+                for patch, url, fname, sha in patch_tasks
+            }
+            archives = {module: fut.result() for module, fut in mod_futures.items()}
+            patches = {patch: fut.result() for patch, fut in patch_futures.items()}
+
+        def unpack_module(module):
+            source = work / "src" / module
+            if source.is_dir():
+                return
+            with tempfile.TemporaryDirectory(dir=work.parent) as incoming:
+                run("tar", "-xf", archives[module], "-C", incoming, "--strip-components=1",
+                    "--no-same-owner")
+                if module == "qtbase":
+                    for patch in lock["qtbase_corrections"]:
+                        # The advisory also patches upstream tests whose fixtures
+                        # postdate this archive. Apply every non-test hunk strictly.
+                        run("git", "apply", "--exclude=tests/**", patches[patch], cwd=incoming)
+                # The build tree persists after an interrupted compile, not a partial source extraction.
+                Path(incoming).rename(source)
+
+        with ThreadPoolExecutor(max_workers=min(os.cpu_count() or 4, len(pending_modules))) as pool:
+            for fut in [pool.submit(unpack_module, module) for module, _ in pending_modules]:
+                fut.result()
+
+    for module in lock["modules"]:
         source = work / "src" / module
         output = work / "build" / module
         complete = output / "installed"
         if complete.is_file():
             continue
-        if not source.is_dir():
-            with tempfile.TemporaryDirectory(dir=work.parent) as incoming:
-                run("tar", "-xf", archive, "-C", incoming, "--strip-components=1",
-                    "--no-same-owner")
-                if module == "qtbase":
-                    for patch, sha in lock["qtbase_corrections"].items():
-                        patch_file = fetch(downloads, f"{release}/{patch}", patch, sha)
-                        # The advisory also patches upstream tests whose fixtures
-                        # postdate this archive. Apply every non-test hunk strictly.
-                        run("git", "apply", "--exclude=tests/**", patch_file, cwd=incoming)
-                source.parent.mkdir(parents=True, exist_ok=True)
-                # The build tree persists after an interrupted compile, not a partial source extraction.
-                Path(incoming).rename(source)
         output.mkdir(parents=True, exist_ok=True)
         if module == "qtbase":
             run(source / "configure", "-prefix", prefix, *base_options,
@@ -147,6 +181,7 @@ def stage(prefix, destination):
         shutil.copytree(source / module / "LICENSES", notices / module)
 
     caelestia = base / "qml/Caelestia"
+    elf_tasks = []
     for resource in sorted(base.rglob("*")):
         if resource.is_symlink():
             raise ValueError(f"Native stage must contain owned files, not links: {resource}")
@@ -162,8 +197,17 @@ def stage(prefix, destination):
         search = ["$ORIGIN", f"$ORIGIN/{os.path.relpath(qt / 'lib', resource.parent)}"]
         if resource.is_relative_to(caelestia):
             search.append(f"$ORIGIN/{os.path.relpath(caelestia / 'lib', resource.parent)}")
-        run("patchelf", "--set-rpath", ":".join(search), resource)
+        elf_tasks.append((resource, ":".join(search)))
+
+    def finalize_elf(item):
+        resource, rpath = item
+        run("patchelf", "--set-rpath", rpath, resource)
         run("strip", "--strip-unneeded", resource)
+
+    if elf_tasks:
+        with ThreadPoolExecutor(max_workers=min(os.cpu_count() or 4, len(elf_tasks))) as pool:
+            for fut in [pool.submit(finalize_elf, item) for item in elf_tasks]:
+                fut.result()
     binary = destination / "usr/bin/yuos-desktop-shell"
     run("patchelf", "--set-rpath",
         "$ORIGIN/../resources/usr/share/yuos-desktop-shell/qt/lib", binary)

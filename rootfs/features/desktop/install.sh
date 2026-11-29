@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
+source "$PROJECT_DIR/scripts/lib/chroot-apt.sh"
+
 if ! APP_PACKAGE_INPUTS="$(python3 "$PROJECT_DIR/scripts/app_packages.py" check \
     --variant desktop --architecture "$DEB_ARCH" 2>/dev/null)"; then
     if [[ "${YUOS_PREBUILT_SYSTEM_PACKAGES:-0}" == 1 ]]; then
@@ -58,9 +60,11 @@ app_debs=()
 for app_deb in "$work"/apps/*.deb; do
     app_debs+=("${app_deb#"$ROOTFS"}")
 done
-chroot "$ROOTFS" apt-get update --error-on=any -qq
-chroot "$ROOTFS" env DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
-    "$inside/desktop.deb" "${app_debs[@]}"
+ensure_rootfs_apt_lists "$ROOTFS" --error-on=any -qq
+chroot "$ROOTFS" env DEBIAN_FRONTEND=noninteractive apt-get -o Dpkg::Use-Pty=0 \
+    install -y --no-install-recommends \
+    "$inside/desktop.deb" "${app_debs[@]}" < /dev/null
+chroot "$ROOTFS" apt-get clean
 test "$(chroot "$ROOTFS" dpkg-query -W -f='${db:Status-Status}' yuos-desktop)" = installed
 test "$(chroot "$ROOTFS" dpkg-query -S /usr/local/bin/yuos-agent-ui)" = "yuos-core: /usr/local/bin/yuos-agent-ui"
 test "$(chroot "$ROOTFS" dpkg-query -S /usr/lib/yuos/bin/yuos-file-manager)" = "yuos-desktop: /usr/lib/yuos/bin/yuos-file-manager"

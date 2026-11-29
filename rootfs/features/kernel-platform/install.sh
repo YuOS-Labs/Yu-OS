@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
+source "$PROJECT_DIR/scripts/lib/chroot-apt.sh"
+
 platform="${YUOS_PLATFORM:?kernel-platform requires YUOS_PLATFORM}"
 builder="$PROJECT_DIR/scripts/platform_kernels.py"
 mode=()
@@ -39,7 +41,7 @@ if [[ $platform == aarch64-qualcomm || $platform == aarch64-n1x || $platform == 
     elif [[ $platform == aarch64-n1x ]]; then
         build_packages+=(7zip)
     fi
-    chroot "$ROOTFS" apt-get update -qq
+    ensure_rootfs_apt_lists "$ROOTFS" -qq
     chroot "$ROOTFS" env DEBIAN_FRONTEND=noninteractive apt-get -o Dpkg::Use-Pty=0 \
         install -y --no-install-recommends "${build_packages[@]}" </dev/null
     chroot "$ROOTFS" env PYTHONDONTWRITEBYTECODE=1 python3 "${stage#"$ROOTFS"}/scripts/platform_kernels.py" \
@@ -54,7 +56,7 @@ elif [[ ${mode[0]:-} == --apple-tools ]]; then
     install -m0644 "$PROJECT_DIR/packaging/platform-kernels.json" "$stage/packaging/"
     install -m0644 "$apple"/{yuos-asahi-audio,yuos-asahi-fprintd,yuos-asahi-touch-id,yuos-asahi-touch-id.service} "$assets/"
     install -m0644 "$apple"/{70-yuos-asahi-fprintd.conf,80-yuos-asahi-touch-id.conf,70-yuos-asahi-touch-id.rules,99-yuos-asahi-neo.conf} "$assets/"
-    chroot "$ROOTFS" apt-get update -qq
+    ensure_rootfs_apt_lists "$ROOTFS" -qq
     chroot "$ROOTFS" env DEBIAN_FRONTEND=noninteractive apt-get -o Dpkg::Use-Pty=0 \
         install -y --no-install-recommends build-essential pkg-config zstd patch meson ninja-build \
         bc bison flex swig python3-pyelftools device-tree-compiler libgnutls28-dev \
@@ -85,7 +87,7 @@ elif [[ $platform == x86-surface-laptop-7-intel ]]; then
         cp -a "$PROJECT_DIR/build/platform-kernels/cache/." "$stage/cache/" 2>/dev/null || true
         install -m0644 "$PROJECT_DIR"/scripts/{platform_kernels,surface_laptop7}.py "$stage/scripts/"
         install -m0644 "$PROJECT_DIR/packaging/platform-kernels.json" "$stage/packaging/"
-        chroot "$ROOTFS" apt-get update -qq
+        ensure_rootfs_apt_lists "$ROOTFS" -qq
         chroot "$ROOTFS" env DEBIAN_FRONTEND=noninteractive apt-get -o Dpkg::Use-Pty=0 \
             install -y --no-install-recommends --no-remove \
             build-essential pkg-config meson ninja-build cmake bc flex bison pahole kmod \
@@ -158,7 +160,7 @@ if [[ $platform == aarch64-n1x ]]; then
     test -f "${audio[0]}"
     packages+=("$inside/${audio[0]##*/}")
 fi
-chroot "$ROOTFS" apt-get update -qq
+ensure_rootfs_apt_lists "$ROOTFS" -qq
 chroot "$ROOTFS" env DEBIAN_FRONTEND=noninteractive apt-get -o Dpkg::Use-Pty=0 \
     install -y --no-install-recommends --no-remove "${packages[@]}" </dev/null
 chroot "$ROOTFS" apt-get clean

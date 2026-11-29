@@ -4,7 +4,7 @@ set -euo pipefail
 project="${1:?source checkout required}"
 stage="${2:?package staging path required}"
 work="${3:?build directory required}"
-jobs="${CMAKE_BUILD_PARALLEL_LEVEL:-4}"
+jobs="${CMAKE_BUILD_PARALLEL_LEVEL:-$(nproc)}"
 
 export PATH="/root/.cargo/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
 export CARGO_TARGET_DIR="$work/cargo"

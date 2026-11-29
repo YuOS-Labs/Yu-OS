@@ -217,20 +217,28 @@ fi
 # so the publication step can refuse a set that regresses it. Which of
 # these must exist is decided by the *signed* Packages indexes below,
 # not by whether a fetch happened to succeed.
+fetch_pids=()
 for package in yuos-core yuos-base yuos-desktop; do
     for arch in amd64 arm64 all; do
         name="${package}_${arch}.json"
-        if [ "$baseline_field" = "1" ]; then
-            # A published package must have published metadata. The
-            # per-package requirement is checked after the indexes are
-            # read, so an architecture the repository simply does not
-            # carry is not treated as missing.
-            fetch_signed_artifact "$name" optional \
-                && echo "  :: preserved published release-security for $package ($arch)"
-        else
-            fetch_signed_artifact "$name" optional >/dev/null || true
-        fi
+        (
+            if [ "$baseline_field" = "1" ]; then
+                # A published package must have published metadata. The
+                # per-package requirement is checked after the indexes are
+                # read, so an architecture the repository simply does not
+                # carry is not treated as missing.
+                if fetch_signed_artifact "$name" optional; then
+                    echo "  :: preserved published release-security for $package ($arch)"
+                fi
+            else
+                fetch_signed_artifact "$name" optional >/dev/null || true
+            fi
+        ) &
+        fetch_pids+=("$!")
     done
+done
+for pid in "${fetch_pids[@]}"; do
+    wait "$pid"
 done
 
 prepare_arch() {

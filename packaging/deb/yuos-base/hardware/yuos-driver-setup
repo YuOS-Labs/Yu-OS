@@ -304,7 +304,7 @@ def fix_broadcom_package(archive):
             checksums.append(f"{digest}  {filename}\n")
         (metadata / "md5sums").write_text("".join(checksums))
         result = archive.with_name(f"{BROADCOM_DRIVER}_{BROADCOM_FIXED}_amd64.deb")
-        subprocess.run(["/usr/bin/dpkg-deb", "--root-owner-group", "--build", stage, work / result.name], check=True)
+        subprocess.run(["/usr/bin/dpkg-deb", "--root-owner-group", "--threads-max=0", "--build", stage, work / result.name], check=True)
         (work / result.name).replace(result)
     archive.unlink()
     return result
@@ -323,7 +323,11 @@ def needs_firmware(job):
 
 
 def stage_offline():
-    apt("update", "-qq", "-o", "APT::Update::Error-Mode=any")
+    if not (
+        Path("/var/cache/apt/.yuos-lists-fingerprint").is_file()
+        and any(Path("/var/lib/apt/lists").glob("*Release*"))
+    ):
+        apt("update", "-qq", "-o", "APT::Update::Error-Mode=any")
     arch = subprocess.check_output(["/usr/bin/dpkg", "--print-architecture"], text=True).strip()
     packs = [SNAPDRAGON, LAPTOP8, PRO11, QCOM_AUDIO] if arch == "arm64" else [
         "surface-laptop-7-intel", "lenovo-yoga-pro-7-14iah10", FRAMEWORK, DELL_HAPTICS, INTEL_POWER, ASUS_ROG,

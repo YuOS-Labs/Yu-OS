@@ -88,6 +88,10 @@ if [ -z "$DPKG_DEB" ]; then
     echo "error: dpkg-deb not found. Install it with: apt-get install dpkg-dev" >&2
     exit 1
 fi
+DPKG_DEB_THREADS=()
+if "$DPKG_DEB" --help 2>/dev/null | grep -q -- '--threads-max'; then
+    DPKG_DEB_THREADS=(--threads-max=0)
+fi
 
 if [ "$(id -u)" -eq 0 ]; then
     FAKEROOT=""
@@ -113,21 +117,14 @@ if ! command -v python3 >/dev/null 2>&1; then
     echo "error: python3 is required to generate release-security metadata" >&2
     exit 1
 fi
-policy_field() {
-    python3 - "$RELEASE_SECURITY_POLICY" "$1" <<'PY'
+read -r SECURITY_EPOCH SECURITY_ABI MIN_CORE_VERSION MIN_BASE_VERSION MIN_DESKTOP_VERSION < <(
+    python3 - "$RELEASE_SECURITY_POLICY" <<'PY'
 import json, sys
-document = json.load(open(sys.argv[1], encoding="utf-8"))
-cursor = document
-for key in sys.argv[2].split("."):
-    cursor = cursor[key]
-print(cursor)
+doc = json.load(open(sys.argv[1], encoding="utf-8"))
+mc = doc["minimum_compatible"]
+print(doc["security_epoch"], doc["abi"], mc["yuos-core"], mc["yuos-base"], mc["yuos-desktop"])
 PY
-}
-SECURITY_EPOCH="$(policy_field security_epoch)"
-SECURITY_ABI="$(policy_field abi)"
-MIN_CORE_VERSION="$(policy_field minimum_compatible.yuos-core)"
-MIN_BASE_VERSION="$(policy_field minimum_compatible.yuos-base)"
-MIN_DESKTOP_VERSION="$(policy_field minimum_compatible.yuos-desktop)"
+)
 source "$RELEASE_SECURITY_DIR/sign-manifest.sh"
 # The passphrase is needed by exactly one child command. Hold it in a
 # shell-local and drop it from the exported environment immediately, so
@@ -176,4 +173,4 @@ install -m 755 "$SCRIPT_DIR/yuos-desktop/prerm" "$STAGE_ROOT/DEBIAN/prerm"
 FILE_VERSION="${VERSION//:/%3a}"
 OUT="$OUT_DIR/yuos-desktop_${FILE_VERSION}_${DEB_ARCH}.deb"
 echo ":: dpkg-deb --build yuos-desktop -> $OUT"
-$FAKEROOT "$DPKG_DEB" --root-owner-group --build "$STAGE_ROOT" "$OUT" >/dev/null
+$FAKEROOT "$DPKG_DEB" --root-owner-group "${DPKG_DEB_THREADS[@]}" --build "$STAGE_ROOT" "$OUT" >/dev/null

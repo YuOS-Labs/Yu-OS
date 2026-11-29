@@ -2,6 +2,7 @@
 
 import argparse
 from collections import Counter
+from concurrent.futures import ThreadPoolExecutor
 import gzip
 import hashlib
 import json
@@ -40,12 +41,23 @@ def fetch(url, cache, stage, expected):
 
 
 def inputs(lock, names, cache, stage):
-    for name in names:
+    names = list(names)
+
+    def load_one(name):
         spec = lock["inputs"][name]
         path = fetch(spec["url"], cache, stage, spec["sha256"])
-        if not (cache / path.name).exists():
-            shutil.copyfile(path, cache / path.name)
-        yield name, path
+        cached = cache / path.name
+        if not cached.exists():
+            with tempfile.NamedTemporaryFile(dir=cache, delete=False) as temp:
+                temp_path = Path(temp.name)
+            shutil.copyfile(path, temp_path)
+            temp_path.replace(cached)
+        return name, path
+
+    with ThreadPoolExecutor(max_workers=min(8, len(names) or 1)) as pool:
+        futures = [pool.submit(load_one, name) for name in names]
+        results = [future.result() for future in futures]
+    yield from results
 
 
 def copy_required(source, target):
@@ -75,7 +87,7 @@ def package(stage, out, name, version, arch, depends, description, provenance, p
             path.write_text("#!/bin/sh\nset -e\n" + script, encoding="utf-8")
             path.chmod(0o755)
     result = out / f"{name}_{version}_{arch}.deb"
-    subprocess.run(["dpkg-deb", "--root-owner-group", "-Zxz", "--build", stage, result], check=True)
+    subprocess.run(["dpkg-deb", "--root-owner-group", "-Zxz", "--threads-max=0", "--build", stage, result], check=True)
 
 
 def kernel_hooks(release, phase):
@@ -130,7 +142,7 @@ def build_arm_kernel(release, tree, source, work, stage, *, board_tools):
         required.add("CONFIG_HIBERNATION=y")
     if actual_release != release or not required.issubset(config.read_text().splitlines()):
         raise ValueError(f"{release}: unexpected ARM kernel release or configuration")
-    subprocess.run([*make, "-j8", "Image", "modules"], env=env, check=True)
+    subprocess.run([*make, f"-j{os.cpu_count() or 1}", "Image", "modules"], env=env, check=True)
     subprocess.run([*make, f"INSTALL_MOD_PATH={stage / 'usr'}", "INSTALL_MOD_STRIP=1", "modules_install"],
                    env=env, check=True)
     (stage / f"usr/lib/modules/{release}/build").unlink(missing_ok=True)

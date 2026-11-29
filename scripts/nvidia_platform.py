@@ -28,7 +28,7 @@ def build_nvidia_modules(archive, version, release, tree, work, stage):
 
     cross = os.environ.get("CROSS_COMPILE", "")
     env = {key: value for key, value in os.environ.items() if key not in {"CFLAGS", "CXXFLAGS", "LDFLAGS"}}
-    subprocess.run(["make", "-C", driver, "-j8", f"SYSSRC={tree}", f"SYSOUT={tree}", "ARCH=arm64",
+    subprocess.run(["make", "-C", driver, f"-j{os.cpu_count() or 1}", f"SYSSRC={tree}", f"SYSOUT={tree}", "ARCH=arm64",
                     "TARGET_ARCH=aarch64", f"CC={cross}gcc", f"CXX={cross}g++", f"LD={cross}ld", f"AR={cross}ar",
                     f"OBJCOPY={cross}objcopy", "IGNORE_PREEMPT_RT_PRESENCE=1", "modules"], env=env, check=True)
     destination = stage / f"usr/lib/modules/{release}/extramodules"

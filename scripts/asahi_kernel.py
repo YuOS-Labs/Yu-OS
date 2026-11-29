@@ -27,7 +27,8 @@ def build_asahi_kernel(release, source, work, stage):
     env = rust_toolchain(work, "1.99.0", "--component", "rustfmt", llvm=18)
     rustfmt = Path(env["PATH"].split(os.pathsep)[0]) / "rustfmt"
     env.update(LIBCLANG_PATH=libclang, RUSTFMT=str(rustfmt))
-    subprocess.run([sys.executable, tree / "tools/aurora-bindgen/build.py", "--output-dir", tools, "--jobs", "2"],
+    jobs = str(os.cpu_count() or 1)
+    subprocess.run([sys.executable, tree / "tools/aurora-bindgen/build.py", "--output-dir", tools, "--jobs", jobs],
                    env=env, check=True)
     env = rust_toolchain(work, "1.85.0", "--component", "rust-src", llvm=18)
     env.update(LIBCLANG_PATH=libclang, RUSTFMT=str(rustfmt), KBUILD_BUILD_HOST="yuos", KBUILD_BUILD_USER="yuos",
@@ -49,7 +50,7 @@ def build_asahi_kernel(release, source, work, stage):
     if actual_release != release or not required.issubset(config.read_text().splitlines()):
         raise ValueError(f"{release}: unexpected Apple kernel release or driver configuration")
 
-    subprocess.run([*make, "-j8", "Image", "modules", "dtbs"], env=env, check=True)
+    subprocess.run([*make, f"-j{jobs}", "Image", "modules", "dtbs"], env=env, check=True)
     stage_asahi_kernel(release, tree, build, stage, make, env)
 
 

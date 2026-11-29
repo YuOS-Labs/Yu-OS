@@ -2,15 +2,21 @@ cmake_minimum_required(VERSION 3.25)
 project(yuos-desktop-shell LANGUAGES NONE)
 
 include(ExternalProject)
+include(ProcessorCount)
 find_package(Python3 REQUIRED COMPONENTS Interpreter)
 
 if(NOT CMAKE_BUILD_TYPE)
     set(CMAKE_BUILD_TYPE Release CACHE STRING "Native build type" FORCE)
 endif()
 
+ProcessorCount(default_qt_jobs)
+if(default_qt_jobs EQUAL 0)
+    set(default_qt_jobs 4)
+endif()
+
 set(GIT_REVISION "source" CACHE STRING "Desktop Shell source revision")
 set(YUOS_QT_CACHE "${CMAKE_CURRENT_BINARY_DIR}/qt-cache" CACHE PATH "Native Qt source/build cache")
-set(YUOS_QT_JOBS "2" CACHE STRING "Qt build jobs")
+set(YUOS_QT_JOBS "${default_qt_jobs}" CACHE STRING "Qt build jobs")
 set(qt_prefix_file "${CMAKE_CURRENT_BINARY_DIR}/qt-prefix")
 set(qt_builder "${CMAKE_CURRENT_SOURCE_DIR}/build-qt.py")
 execute_process(
@@ -41,7 +47,7 @@ ExternalProject_Add(desktop-shapes
         "-DCMAKE_INSTALL_PREFIX=${shapes_payload}/usr"
         "-DINSTALL_QMLDIR=${qml_directory}"
         -DM3SHAPES_BUILD_EXAMPLES=OFF
-    BUILD_COMMAND "${CMAKE_COMMAND}" --build <BINARY_DIR> --parallel 2
+    BUILD_COMMAND "${CMAKE_COMMAND}" --build <BINARY_DIR> --parallel "${YUOS_QT_JOBS}"
     BUILD_ALWAYS ON
     INSTALL_COMMAND "${CMAKE_COMMAND}" -E rm -rf "${shapes_payload}"
         COMMAND "${CMAKE_COMMAND}" --install <BINARY_DIR>
@@ -61,7 +67,7 @@ ExternalProject_Add(desktop-presentation
         "-DENABLE_MODULES=plugin|shell"
         "-DINSTALL_QMLDIR=${qml_directory}"
         -DINSTALL_QSCONFDIR=share/yuos-desktop-shell
-    BUILD_COMMAND "${CMAKE_COMMAND}" --build <BINARY_DIR> --parallel 2
+    BUILD_COMMAND "${CMAKE_COMMAND}" --build <BINARY_DIR> --parallel "${YUOS_QT_JOBS}"
     BUILD_ALWAYS ON
     INSTALL_COMMAND "${CMAKE_COMMAND}" -E rm -rf "${presentation_payload}"
         COMMAND "${CMAKE_COMMAND}" --install <BINARY_DIR>
@@ -82,7 +88,7 @@ ExternalProject_Add(desktop-engine
         -DBUILD_TESTING=OFF
         -DVENDOR_CPPTRACE=ON
         -DCPPTRACE_USE_EXTERNAL_ZSTD=ON
-    BUILD_COMMAND "${CMAKE_COMMAND}" --build <BINARY_DIR> --parallel 2 --target quickshell
+    BUILD_COMMAND "${CMAKE_COMMAND}" --build <BINARY_DIR> --parallel "${YUOS_QT_JOBS}" --target quickshell
     BUILD_BYPRODUCTS "${CMAKE_CURRENT_BINARY_DIR}/quickshell/src/quickshell"
     BUILD_ALWAYS ON
     INSTALL_COMMAND ""

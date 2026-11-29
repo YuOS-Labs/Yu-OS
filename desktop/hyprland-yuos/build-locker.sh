@@ -3,7 +3,7 @@ set -euo pipefail
 
 stage="${1:?desktop stage directory required}"
 work="${2:?native build directory required}"
-jobs="${CMAKE_BUILD_PARALLEL_LEVEL:-4}"
+jobs="${CMAKE_BUILD_PARALLEL_LEVEL:-$(nproc)}"
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 version=1.8.6
 digest=e7e4561aa04a2e94e04d301accac5b923322219bbbfc833de69be34cbd31ee77

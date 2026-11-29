@@ -34,7 +34,7 @@ def build_shader_tools(upstream, work, env):
     }
     subprocess.run(["meson", "setup", tools, upstream, *MESON_OPTIONS, *VULKAN_OPTIONS, "-Dllvm=enabled"],
                    env=env, check=True)
-    subprocess.run(["ninja", "-C", tools, "-j8", *shader_tools.values()], env=env, check=True)
+    subprocess.run(["ninja", "-C", tools, f"-j{os.cpu_count() or 1}", *shader_tools.values()], env=env, check=True)
     native = work / "mesa-tools.ini"
     native.write_text("[binaries]\n" + "".join(f"{name} = '{tools / path}'\n" for name, path in shader_tools.items()))
     return native
@@ -46,7 +46,7 @@ def build_vulkan_driver(upstream, work, native, env):
     subprocess.run(["meson", "setup", build, upstream, *MESON_OPTIONS, *VULKAN_OPTIONS, "--native-file", native,
                     "-Dllvm=disabled", *PRECOMPILED_SHADERS], env=env, check=True)
     driver = "src/asahi/vulkan/libvulkan_asahi.so"
-    subprocess.run(["ninja", "-C", build, "-j8", driver], env=env, check=True)
+    subprocess.run(["ninja", "-C", build, f"-j{os.cpu_count() or 1}", driver], env=env, check=True)
     return build / driver
 
 
@@ -60,7 +60,7 @@ def build_opengl_drivers(upstream, work, native, env):
                     "-Dllvm=enabled", "-Dshared-llvm=enabled", *PRECOMPILED_SHADERS,
                     f"-Ddri-drivers-path={GL_DRIVERS / 'dri'}", f"-Dgbm-backends-path={GL_DRIVERS / 'gbm'}"],
                    env=env, check=True)
-    subprocess.run(["ninja", "-C", build, "-j8"], env=env, check=True)
+    subprocess.run(["ninja", "-C", build, f"-j{os.cpu_count() or 1}"], env=env, check=True)
     subprocess.run(["meson", "install", "-C", build, "--no-rebuild", "--destdir", install], env=env, check=True)
     return install
 

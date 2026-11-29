@@ -32,6 +32,7 @@ Usage:
 from __future__ import annotations
 
 import argparse
+from concurrent.futures import ThreadPoolExecutor
 import datetime
 import hashlib
 import json
@@ -82,10 +83,11 @@ def rfc3339(moment: datetime.datetime) -> str:
 
 def build_manifest(args: argparse.Namespace, policy: dict) -> dict:
     stage = pathlib.Path(args.stage_dir).resolve()
-    components = []
-    for entry in policy["components"]:
-        if entry["package"] != args.package:
-            continue
+    matching = [entry for entry in policy["components"] if entry["package"] == args.package]
+    if not matching:
+        raise SystemExit(f"error: no components are declared for {args.package}")
+    staged_paths = []
+    for entry in matching:
         installed = entry["path"].lstrip("/")
         staged = stage / installed
         if not staged.is_file():
@@ -93,15 +95,13 @@ def build_manifest(args: argparse.Namespace, policy: dict) -> dict:
                 f"error: {args.package} declares component {entry['path']} "
                 f"but it is not staged at {staged}"
             )
-        components.append(
-            {
-                "name": entry["name"],
-                "path": entry["path"],
-                "sha256": sha256_file(staged),
-            }
-        )
-    if not components:
-        raise SystemExit(f"error: no components are declared for {args.package}")
+        staged_paths.append((entry, staged))
+    with ThreadPoolExecutor(max_workers=min(os.cpu_count() or 4, len(staged_paths))) as pool:
+        digests = list(pool.map(lambda item: sha256_file(item[1]), staged_paths))
+    components = [
+        {"name": entry["name"], "path": entry["path"], "sha256": digest}
+        for (entry, _), digest in zip(staged_paths, digests)
+    ]
 
     issued_at = resolve_issued_at(args.issued_at)
     valid_until = issued_at + datetime.timedelta(

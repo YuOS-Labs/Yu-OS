@@ -107,7 +107,7 @@ WORK_DIR="$REPO_DIR/.release-security-work"
 # once, at the end, and only describes what was actually produced — so
 # `Release` can never advertise a baseline this run did not publish.
 STATUS_FILE="$REPO_DIR/.release-security-status"
-rm -rf "$WORK_DIR" "$STATUS_FILE"
+rm -rf "$OUT_DIR" "$WORK_DIR" "$STATUS_FILE"
 mkdir -p "$OUT_DIR" "$WORK_DIR"
 
 write_status() {
@@ -127,17 +127,18 @@ if [ "${#debs[@]}" -eq 0 ]; then
     exit 1
 fi
 
-extracted=0
-for deb in "${debs[@]}"; do
+verify_one_deb() {
+    local deb="$1"
+    local package version arch stage manifest signature target
     package="$(dpkg-deb --field "$deb" Package)"
     version="$(dpkg-deb --field "$deb" Version)"
     arch="$(dpkg-deb --field "$deb" Architecture)"
     case "$package" in
         yuos-core|yuos-base|yuos-desktop) ;;
-        *) continue ;;
+        *) return 0 ;;
     esac
 
-    stage="$WORK_DIR/$package-$arch"
+    stage="$WORK_DIR/$package-$arch-$$-$BASHPID"
     mkdir -p "$stage"
     dpkg-deb --fsys-tarfile "$deb" \
         | tar -x -C "$stage" "./usr/lib/yuos/release-security/$package" 2>/dev/null || true
@@ -160,7 +161,7 @@ for deb in "${debs[@]}"; do
             exit 1
         fi
         echo "  :: note: $package $version ($arch) predates release-security metadata"
-        continue
+        return 0
     fi
     if [ ! -s "$signature" ]; then
         echo "error: $package $version carries an unsigned release manifest;" >&2
@@ -209,9 +210,19 @@ PY
     cp "$manifest" "$target"
     cp "$signature" "$target.asc"
     chmod 0644 "$target" "$target.asc"
-    extracted=$((extracted + 1))
     echo "  :: release-security $package $version ($arch) verified"
+}
+
+verify_pids=()
+for deb in "${debs[@]}"; do
+    verify_one_deb "$deb" &
+    verify_pids+=("$!")
 done
+for pid in "${verify_pids[@]}"; do
+    wait "$pid"
+done
+extracted_files=("$OUT_DIR"/*.json)
+extracted="${#extracted_files[@]}"
 
 if [ "$extracted" -eq 0 ]; then
     if [ "$baseline_established" = "1" ]; then

@@ -11,6 +11,8 @@
 
 set -euo pipefail
 
+source "$PROJECT_DIR/scripts/lib/chroot-apt.sh"
+
 DEBS_DIR="$PROJECT_DIR/build/debs"
 if ! APP_PACKAGE_INPUTS="$(python3 "$PROJECT_DIR/scripts/app_packages.py" check \
     --variant agent --architecture "$DEB_ARCH" 2>/dev/null)"; then
@@ -83,9 +85,9 @@ app_debs=()
 for app_deb in "$APP_PACKAGE_INPUTS"/archives/*.deb; do
     app_debs+=("/var/cache/yuos-debs/apps/$(basename "$app_deb")")
 done
-chroot "$ROOTFS" apt-get update --error-on=any -qq
-chroot "$ROOTFS" apt-get install -y --no-install-recommends \
-    "${system_debs[@]}" helium-bin "${app_debs[@]}"
+ensure_rootfs_apt_lists "$ROOTFS" --error-on=any -qq
+chroot "$ROOTFS" env DEBIAN_FRONTEND=noninteractive apt-get -o Dpkg::Use-Pty=0 \
+    install -y --no-install-recommends \
+    "${system_debs[@]}" helium-bin "${app_debs[@]}" < /dev/null
 chroot "$ROOTFS" apt-get clean
 rm -rf "$ROOTFS/var/cache/yuos-debs/apps"
-rm -rf "$ROOTFS/var/lib/apt/lists"/*

@@ -18,7 +18,7 @@ ASSETS = Path(__file__).resolve().parents[1] / "rootfs/features/kernel-platform/
 
 
 def build_guard(tree, work):
-    subprocess.run(["cargo", "build", "--locked", "--release", "--jobs", "4"],
+    subprocess.run(["cargo", "build", "--locked", "--release", "--jobs", str(os.cpu_count() or 1)],
                    cwd=tree, env=dict(os.environ, CARGO_HOME=str(work / "speaker-cargo"),
                                       CARGO_TARGET_DIR=str(tree / "target")), check=True)
 

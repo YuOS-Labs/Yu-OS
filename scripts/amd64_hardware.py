@@ -1,6 +1,7 @@
 """Build offline AMD64 hardware utility packs from pinned sources."""
 
 import argparse
+from concurrent.futures import ThreadPoolExecutor
 import json
 import os
 from pathlib import Path
@@ -35,7 +36,7 @@ def framework(source, provenance, work, out):
     name = "yuos-framework-qmk-hid"
     extract(source[QMK], tree)
     env = dict(os.environ, CARGO_TARGET_DIR=str(tree / "target"))
-    subprocess.run(["cargo", "build", "--locked", "--release", "--jobs", "4"], env=env, cwd=tree, check=True)
+    subprocess.run(["cargo", "build", "--locked", "--release", "--jobs", str(os.cpu_count() or 1)], env=env, cwd=tree, check=True)
     stage_file(tree / "target/release/qmk_hid", stage / "usr/bin/qmk_hid", 0o755)
     stage_file(tree / "LICENSE.md", stage / "usr/share/doc" / name / "copyright")
     package(stage, dest, name, "0.1.13-2+yuos1", "amd64", "libc6, libcap2, libgcc-s1, libudev1",
@@ -144,7 +145,7 @@ def build_relay(source, work):
         subprocess.run(["patch", "--batch", "--forward", "--fuzz=0", "-p0", "-i", relay / RELAY_RECIPE / path],
                        cwd=relay, check=True)
     subprocess.run([relay / "autogen.sh", "--prefix=/usr", "--sysconfdir=/etc"], cwd=relay, check=True)
-    subprocess.run(["make", "-j4", "src/v4l2-relayd"], cwd=relay, check=True)
+    subprocess.run(["make", f"-j{os.cpu_count() or 1}", "src/v4l2-relayd"], cwd=relay, check=True)
     return relay
 
 
@@ -268,7 +269,8 @@ def intel_ipu7(source, provenance, work, out, relay):
                     "-DCMAKE_INSTALL_PREFIX=/usr", "-DCMAKE_INSTALL_LIBDIR=lib", "-DBUILD_CAMHAL_ADAPTOR=ON",
                     "-DBUILD_CAMHAL_PLUGIN=ON", "-DIPU_VERSIONS=ipu7x;ipu75xa", "-DUSE_STATIC_GRAPH=ON",
                     "-DUSE_STATIC_GRAPH_AUTOGEN=ON", f"-DCMAKE_PREFIX_PATH={sdk}/usr"], env=env, check=True)
-    subprocess.run(["cmake", "--build", build, "--parallel", "4"], env=env, check=True)
+    jobs = str(os.cpu_count() or 1)
+    subprocess.run(["cmake", "--build", build, "--parallel", jobs], env=env, check=True)
     subprocess.run(["cmake", "--install", build], env=dict(env, DESTDIR=str(sdk)), check=True)
     pc = lib / "pkgconfig/libcamhal.pc"
     write_file(pc, re.sub(r"^prefix=.*$", f"prefix={sdk}/usr", (hal / pc.name).read_text(), flags=re.MULTILINE))
@@ -276,7 +278,7 @@ def intel_ipu7(source, provenance, work, out, relay):
     if not (gst / "configure").is_file():
         subprocess.run(["autoreconf", "-fi"], cwd=gst, env=env, check=True)
     subprocess.run([gst / "configure", "--prefix=/usr", "--libdir=/usr/lib"], cwd=gst, env=env, check=True)
-    subprocess.run(["make", "-j4"], cwd=gst, env=env, check=True)
+    subprocess.run(["make", f"-j{jobs}"], cwd=gst, env=env, check=True)
     subprocess.run(["make", "install"], cwd=gst, env=dict(env, DESTDIR=str(sdk)), check=True)
 
     runtime = stage / "usr/lib/yuos/ipu7"
@@ -373,7 +375,7 @@ def rog(source, provenance, work, out):
     name = "yuos-asus-rog"
     extract(source[ROG], tree)
     env = dict(os.environ, CARGO_TARGET_DIR=str(tree / "target"))
-    subprocess.run(["cargo", "build", "--locked", "--release", "--jobs", "4", "-p", "asusctl",
+    subprocess.run(["cargo", "build", "--locked", "--release", "--jobs", str(os.cpu_count() or 1), "-p", "asusctl",
                     "-p", "asusd", "-p", "asusd-user", "-p", "asus-shutdown"], env=env, cwd=tree, check=True)
     for binary in ("asusctl", "asusd", "asusd-user", "asus-shutdown"):
         stage_file(tree / "target/release" / binary, stage / "usr/bin" / binary, 0o755)
@@ -456,14 +458,23 @@ def main():
     with tempfile.TemporaryDirectory() as tmp:
         work = Path(tmp)
         source = dict(inputs(lock, keys, args.cache, work))
-        framework(source, lock["inputs"], work, args.output)
-        dell(source, lock["inputs"], work, args.output)
-        relay = build_relay(source, work)
-        camlink(source, lock["inputs"], work, args.output, relay)
-        intel_ipu7(source, lock["inputs"], work, args.output, relay)
-        intel_power(source, lock["inputs"], work, args.output)
-        rog(source, lock["inputs"], work, args.output)
-        tuxedo(source, lock["inputs"], work, args.output)
+
+        def build_camera_packs():
+            relay = build_relay(source, work)
+            camlink(source, lock["inputs"], work, args.output, relay)
+            intel_ipu7(source, lock["inputs"], work, args.output, relay)
+
+        tasks = (
+            lambda: framework(source, lock["inputs"], work, args.output),
+            lambda: dell(source, lock["inputs"], work, args.output),
+            build_camera_packs,
+            lambda: intel_power(source, lock["inputs"], work, args.output),
+            lambda: rog(source, lock["inputs"], work, args.output),
+            lambda: tuxedo(source, lock["inputs"], work, args.output),
+        )
+        with ThreadPoolExecutor(max_workers=min(4, os.cpu_count() or 1)) as pool:
+            for fut in [pool.submit(task) for task in tasks]:
+                fut.result()
 
 
 if __name__ == "__main__":

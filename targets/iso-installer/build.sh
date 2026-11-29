@@ -99,9 +99,9 @@ mkdir -p "$ISO_BUILD/live" "$ISO_BUILD/boot/grub"
 # target /boot tree. Calamares unpacks this squashfs onto disk before
 # running update-grub; excluding /boot produced an installed system with
 # no kernel and an empty GRUB menu.
-echo ":: mksquashfs (this takes a few minutes)"
+echo ":: mksquashfs"
 mksquashfs "$ROOTFS" "$ISO_BUILD/live/filesystem.squashfs" \
-    -comp zstd -Xcompression-level 19 \
+    -comp zstd -Xcompression-level 12 -processors "$(nproc)" \
     -noappend
 
 if [[ ,$ISO_FEATURES, == *,surface-drivers,* || ${YUOS_PLATFORM:-} == @(x86-surface-laptop-7-intel|aarch64-qualcomm) ]]; then

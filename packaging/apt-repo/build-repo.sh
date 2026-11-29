@@ -149,17 +149,18 @@ rm -f "$RELEASE_SECURITY_STATUS"
 # at install time.
 cd "$REPO_DIR"
 echo ":: generating Packages indexes"
-for a in "${binary_arches[@]}"; do
-    apt-ftparchive --arch "$a" packages "pool/$COMPONENT" \
-        > "dists/$SUITE/$COMPONENT/binary-$a/Packages"
-    gzip -fk9 "dists/$SUITE/$COMPONENT/binary-$a/Packages"
+index_pids=()
+for a in "${binary_arches[@]}" all; do
+    (
+        apt-ftparchive --arch "$a" packages "pool/$COMPONENT" \
+            > "dists/$SUITE/$COMPONENT/binary-$a/Packages"
+        gzip -fk9 "dists/$SUITE/$COMPONENT/binary-$a/Packages"
+    ) &
+    index_pids+=("$!")
 done
-
-# Architecture: all packages need an explicit binary-all index. We pass
-# `--arch all` so apt-ftparchive only picks up Architecture: all .debs.
-apt-ftparchive --arch all packages "pool/$COMPONENT" \
-    > "dists/$SUITE/$COMPONENT/binary-all/Packages"
-gzip -fk9 "dists/$SUITE/$COMPONENT/binary-all/Packages"
+for pid in "${index_pids[@]}"; do
+    wait "$pid"
+done
 
 # Generate the Release file. The Architectures: list determines which
 # binary-<arch>/ trees apt will fetch.

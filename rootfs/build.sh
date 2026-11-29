@@ -527,6 +527,9 @@ chroot_apt_get() {
     done
 }
 
+source "$PROJECT_DIR/scripts/lib/chroot-apt.sh"
+rm -f "$ROOTFS/var/cache/apt/.yuos-lists-fingerprint"
+
 # 3. Apply each feature in order.
 for f in "${FEATURE_LIST[@]}"; do
     feature_dir="$SCRIPT_DIR/features/$f"
@@ -555,7 +558,7 @@ for f in "${FEATURE_LIST[@]}"; do
         done < <(grep -vE '^\s*(#|$)' "$feature_dir/packages.txt" || true)
         if [ -n "${pkgs// /}" ]; then
             echo "  :: apt install$pkgs"
-            if ! chroot_apt_get update -qq; then
+            if ! ensure_rootfs_apt_lists "$ROOTFS" -qq; then
                 echo "error: feature '$f': apt-get update failed" >&2
                 exit 1
             fi
@@ -564,7 +567,6 @@ for f in "${FEATURE_LIST[@]}"; do
                 exit 1
             fi
             chroot_apt_get clean || true
-            rm -rf "$ROOTFS/var/lib/apt/lists"/*
         fi
     fi
 
@@ -578,6 +580,9 @@ for f in "${FEATURE_LIST[@]}"; do
         fi
     fi
 done
+
+chroot "$ROOTFS" apt-get clean >/dev/null 2>&1 || true
+rm -rf "$ROOTFS/var/lib/apt/lists"/* "$ROOTFS/var/cache/apt/.yuos-lists-fingerprint"
 
 if [[ ",$FEATURES," == *,desktop,* ]]; then
     if [ "$(chroot "$ROOTFS" dpkg-query -W -f='${db:Status-Status}' yuos-desktop 2>/dev/null || true)" != "installed" ] \

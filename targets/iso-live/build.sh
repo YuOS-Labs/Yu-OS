@@ -86,9 +86,9 @@ mkdir -p "$ISO_BUILD/live" "$ISO_BUILD/boot/grub"
 
 # 5. Build squashfs. Excluding /boot avoids double-shipping the kernel
 #    (it lives at /live/vmlinuz on the ISO, alongside filesystem.squashfs).
-echo ":: mksquashfs (this takes a few minutes)"
+echo ":: mksquashfs"
 mksquashfs "$ROOTFS" "$ISO_BUILD/live/filesystem.squashfs" \
-    -comp zstd -Xcompression-level 19 \
+    -comp zstd -Xcompression-level 12 -processors "$(nproc)" \
     -e boot \
     -noappend
 

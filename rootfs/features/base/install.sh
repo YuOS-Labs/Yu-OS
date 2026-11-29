@@ -7,30 +7,37 @@
 
 set -euo pipefail
 
+source "$PROJECT_DIR/scripts/lib/chroot-apt.sh"
+
 # Install Node.js 24 (required by yu apps).
 NODE_MAJOR=24
 echo "  :: installing Node.js $NODE_MAJOR"
+if ! chroot "$ROOTFS" bash -c 'command -v curl >/dev/null && command -v gpg >/dev/null'; then
+    ensure_rootfs_apt_lists "$ROOTFS" -qq
+    DEBIAN_FRONTEND=noninteractive chroot "$ROOTFS" apt-get -o Dpkg::Use-Pty=0 \
+        install -y --no-install-recommends ca-certificates curl gnupg < /dev/null
+fi
 chroot "$ROOTFS" bash -c "
     set -euo pipefail
-    apt-get update -qq
-    apt-get install -y --no-install-recommends ca-certificates curl gnupg
     install -d -m 0755 /etc/apt/keyrings
-    curl -fsSL https://deb.nodesource.com/gpgkey/nodesource-repo.gpg.key | gpg --dearmor -o /etc/apt/keyrings/nodesource.gpg
+    curl -fsSL https://deb.nodesource.com/gpgkey/nodesource-repo.gpg.key | gpg --dearmor --yes -o /etc/apt/keyrings/nodesource.gpg
     chmod 0644 /etc/apt/keyrings/nodesource.gpg
     echo \"deb [signed-by=/etc/apt/keyrings/nodesource.gpg] https://deb.nodesource.com/node_${NODE_MAJOR}.x nodistro main\" > /etc/apt/sources.list.d/nodesource.list
-    apt-get update -qq
-    apt-get install -y --no-install-recommends nodejs
+"
+ensure_rootfs_apt_lists "$ROOTFS" -qq
+chroot "$ROOTFS" bash -c '
+    set -euo pipefail
+    DEBIAN_FRONTEND=noninteractive apt-get -o Dpkg::Use-Pty=0 install -y --no-install-recommends nodejs < /dev/null
     corepack enable
     corepack prepare pnpm@latest --activate
-    npm install -g typescript tsx
+    npm install -g --no-audit --no-fund typescript tsx
     command -v node >/dev/null
     command -v npm >/dev/null
     command -v pnpm >/dev/null
     command -v tsc >/dev/null
     command -v tsx >/dev/null
     apt-get clean
-    rm -rf /var/lib/apt/lists/*
-"
+'
 
 # Install Python packages used by yu apps that are not available via apt.
 echo "  :: installing Python packages"

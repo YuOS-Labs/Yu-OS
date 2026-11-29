@@ -4,7 +4,7 @@ set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")/../.."
 scripts=(
     scripts/ci/*.sh
-    scripts/lib/image-identity.sh
+    scripts/lib/*.sh
     rootfs/features/yuos-mail-ai/install.sh
     tools/install-mail-ai.sh
     packaging/deb/build-debs.sh
