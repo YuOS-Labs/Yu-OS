@@ -51,7 +51,7 @@ sed -i "s/@YUOS_VERSION@/$YUOS_VERSION/g" \
     "$ROOTFS/etc/issue.net"
 
 # Runtime directories.
-mkdir -p "$ROOTFS/var/lib/yuos"
+mkdir -p "$ROOTFS/var/lib/yuos" "$ROOTFS/var/log/journal"
 
 # Source YU profile on every interactive login.
 if ! grep -q 'yuos/profile.sh' "$ROOTFS/etc/bash.bashrc" 2>/dev/null; then

@@ -98,6 +98,11 @@ if [ -f "$APT_DAILY_UPGRADE_TIMER" ]; then
         "$ROOTFS/etc/systemd/system/timers.target.wants/apt-daily-upgrade.timer"
 fi
 
+# Persist systemd journal logs across reboots so hardware/boot issues can be
+# inspected on installed machines.
+mkdir -p "$ROOTFS/var/log/journal"
+chroot "$ROOTFS" systemd-tmpfiles --create --prefix /var/log/journal >/dev/null 2>&1 || true
+
 # Wire fprintd into the PAM auth stack via the standard pam-auth-update
 # mechanism. The libpam-fprintd package ships /usr/share/pam-configs/
 # fprintd; pam-auth-update merges it into /etc/pam.d/common-auth. On

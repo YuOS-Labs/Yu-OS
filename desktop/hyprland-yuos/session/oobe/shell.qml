@@ -30,6 +30,8 @@ ShellRoot {
     property bool keyboardChosen: false
     property string zone: ""
     property bool light: true
+    property bool updateTimedOut: false
+    readonly property bool zh: language.startsWith("zh") || (Quickshell.env("LANG") ?? "").startsWith("zh")
     property var state: ({
         networkState: "checking", wifiState: "idle", wifiName: "", hasWifi: false, networks: [],
         driverPhase: "checking", softwarePhase: "waiting", updateRequest: false, updateError: "",
@@ -57,10 +59,16 @@ ShellRoot {
     readonly property bool accountFieldError: ["invalidUsername", "usernameTaken", "invalidPassword",
         "passwordRejected", "invalidAvatar"].includes(state.finishError)
     readonly property bool finishHere: last || (current === "account" && retryAccount)
+    readonly property bool updateBlocked: state.driverPhase.startsWith("required-")
+        || ["repair", "restart", "restarting"].includes(state.softwarePhase)
+    readonly property bool updateRunning: !updateBlocked
+        && (["checking", "installing"].includes(state.driverPhase)
+            || ["waiting", "checking", "downloading"].includes(state.softwarePhase))
     readonly property bool updateSettled: !state.updateRequest && !state.updateError
         && ["ready", "offline", "failed"].includes(state.driverPhase)
-    readonly property bool canFinish: updateSettled
-        && ["current", "installed", "offline", "failed", "restart-failed"].includes(state.softwarePhase)
+    readonly property bool canFinish: (updateSettled
+        && ["current", "installed", "offline", "failed", "restart-failed"].includes(state.softwarePhase))
+        || (updateTimedOut && !updateBlocked)
     readonly property bool canRestart: updateSettled && state.softwarePhase === "restart"
     readonly property bool restartStep: state.softwarePhase === "restart"
     readonly property bool networkIssue: ["offline", "required-offline"].includes(state.driverPhase)
@@ -278,6 +286,12 @@ ShellRoot {
     Component.onCompleted: Quickshell.watchFiles = false
 
     SystemClock { id: clock; precision: SystemClock.Minutes }
+    Timer {
+        interval: 60000
+        repeat: false
+        running: setup.current === "updates" && setup.updateRunning && !setup.updateTimedOut
+        onTriggered: setup.updateTimedOut = true
+    }
     Timer {
         interval: 30000
         repeat: true
@@ -556,7 +570,11 @@ ShellRoot {
                     text: setup.phase === "signIn" ? qsTr("Go to sign-in")
                         : setup.state.agentState === "saving" ? qsTr("Saving…")
                         : setup.current === "network" && !setup.connected ? qsTr("Continue offline")
-                        : setup.finishHere && setup.current !== "models" ? (setup.restartStep ? qsTr("Restart and update") : qsTr("Finish setup"))
+                        : setup.finishHere && setup.current !== "models"
+                            ? (setup.restartStep ? qsTr("Restart and update")
+                                : (setup.updateTimedOut && setup.updateRunning
+                                    ? (setup.zh ? "稍后在后台继续更新" : qsTr("Continue updates in background"))
+                                    : qsTr("Finish setup")))
                         : qsTr("Continue")
                     onClicked: setup.phase === "signIn" ? Qt.quit() : setup.continueSetup()
                 }
@@ -669,6 +687,8 @@ ShellRoot {
             driverPhase: setup.state.driverPhase
             softwarePhase: setup.phase === "rebooting" ? "restarting" : setup.state.softwarePhase
             unavailable: !!setup.state.updateError
+            timedOut: setup.updateTimedOut
+            zh: setup.zh
             canConnect: setup.networkIssue && setup.state.networkState !== "online" && !setup.state.updateRequest
             canRetry: setup.retryUpdate && !setup.state.updateRequest && setup.phase === "setup"
             reduceMotion: setup.reduced
@@ -678,6 +698,7 @@ ShellRoot {
             }
             onRetryRequested: {
                 setup.clearError();
+                setup.updateTimedOut = false;
                 setup.send("retryUpdates");
             }
         }

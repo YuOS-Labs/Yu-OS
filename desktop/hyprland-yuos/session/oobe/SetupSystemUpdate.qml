@@ -5,6 +5,8 @@ Column {
     required property string driverPhase
     required property string softwarePhase
     required property bool unavailable
+    property bool timedOut: false
+    property bool zh: false
     required property bool canConnect
     required property bool canRetry
     required property bool reduceMotion
@@ -17,6 +19,9 @@ Column {
     readonly property bool statusUnavailable: unavailable && !requiredDriver && softwarePhase !== "repair"
     readonly property bool driverError: requiredDriver || ["offline", "failed"].includes(driverPhase)
     readonly property bool softwareError: ["offline", "failed", "restart-failed", "repair"].includes(softwarePhase)
+    readonly property bool stillRunning: !requiredDriver && softwarePhase !== "repair"
+        && (["checking", "installing"].includes(driverPhase)
+            || ["waiting", "checking", "downloading"].includes(softwarePhase))
 
     SetupGroup {
         width: parent.width
@@ -91,6 +96,10 @@ Column {
                 return updates.driverPhase === "offline"
                     ? qsTr("Yu OS will retry optional driver updates when you reconnect.")
                     : qsTr("Optional driver updates weren't installed.")
+            if (updates.timedOut && updates.stillRunning)
+                return updates.zh
+                    ? "你可以先完成设置，稍后在后台继续更新。"
+                    : qsTr("You can finish setup now and continue updating in the background.")
             return "";
         }
     }

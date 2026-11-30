@@ -96,11 +96,19 @@ class Updates:
         self.request("start", started)
 
     def allows(self, restart):
-        if not self.selected or self.child is not None or DRIVER_RUNNING.is_dir():
+        if not self.selected or self.child is not None:
             return False
         self.poll()
-        return (self.view is not None and self.view[0] in {"ready", "offline", "failed"}
-                and (self.software == "restart" if restart else self.software in FINISH))
+        if restart:
+            return (not DRIVER_RUNNING.is_dir() and self.view is not None
+                    and self.view[0] in {"ready", "offline", "failed"}
+                    and self.software == "restart")
+        drivers, software = ("installing", "waiting") if DRIVER_RUNNING.is_dir() else (
+            self.view or ("checking", "waiting")
+        )
+        return (not str(drivers).startswith("required-")
+                and drivers in {"checking", "installing", "ready", "offline", "failed"}
+                and software in FINISH | {"waiting", "checking", "downloading"})
 
     def request(self, action, settled):
         if self.child is not None:

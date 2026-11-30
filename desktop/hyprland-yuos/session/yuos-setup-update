@@ -56,7 +56,7 @@ def main(action):
         session = active_desktop(uid)
     if action == "start":
         systemctl = "/usr/bin/systemctl"
-        os.execve(systemctl, [systemctl, "start", "yuos-update-setup.service"], ENV)
+        os.execve(systemctl, [systemctl, "start", "--no-block", "yuos-update-setup.service"], ENV)
     elif action == "finish":
         run(UPDATES, "setup-complete")
     else:
