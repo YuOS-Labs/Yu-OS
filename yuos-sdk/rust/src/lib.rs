@@ -26,7 +26,6 @@
 //! |---------------|-------------|---------------------------------|
 //! | [`app`]       | —           | `yu app <id> <command>` and `--gui` |
 //! | [`ai`]        | `ai`        | stable `yu ai chat`            |
-//! | [`applet`]    | data v1     | public OS App data services      |
 //! | [`mcp`]       | MCP         | App-hosted tools over JSON-RPC  |
 //! | [`tools`]     | `tool`      | `yu ai tool <name> --app <id>` |
 //! | [`envelope`]  | shared      | the common reply envelope       |
