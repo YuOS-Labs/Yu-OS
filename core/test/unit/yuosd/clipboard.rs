@@ -71,7 +71,6 @@ fn history_authority_is_exact_owner_session_bound_and_not_a_product_entitlement(
     let owner = unsafe { libc::geteuid() };
     let id = base64::engine::general_purpose::STANDARD.encode([1; 32]);
     for app in [
-        Some("panel-clipboard"),
         Some("clipboard-manager"),
         Some("independent-client"),
         None,

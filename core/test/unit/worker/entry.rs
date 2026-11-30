@@ -110,7 +110,6 @@ fn package_local_entries_do_not_require_a_product_name_or_vendor_origin() {
     for id in [
         "independent-editor",
         "mail-ai",
-        "panel-calendar",
     ] {
         let fixture = EntryFixture::new(id, true, true);
         assert!(matches!(

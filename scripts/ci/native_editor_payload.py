@@ -23,9 +23,7 @@ PRODUCTS = {
     "editor": ("yuos-edit", "com.yuos.Edit", ()),
     "files": ("yuos-files", "com.yuos.Files", ("bin/yuos-files-applet",)),
     "terminal": ("yuos-term", "com.yuos.Term", ()),
-    "calendar": ("panel-calendar", "com.yuos.PanelCalendarButton", ()),
     "store": ("yuos-store", "com.yuos.Store", ()),
-    "clipboard": ("panel-clipboard", "com.yuos.AppletClipboard", ()),
     "launcher": ("yuos-launcher", "com.yuos.Launcher", ()),
     "settings": ("yuos-settings", "com.yuos.Settings", ()),
     "capture": ("yuos-screenshot", "com.yuos.Screenshot", ()),
@@ -44,15 +42,6 @@ def product_layout(product):
             f"resources/usr/share/icons/hicolor/scalable/apps/{desktop_id}.svg",
             *(f"resources/usr/share/icons/hicolor/{size}x{size}/apps/{desktop_id}.png"
               for size in (16, 24, 32, 48, 64, 128, 256)),
-        )
-    if product == "clipboard":
-        return app, ["bin/yuos-applet-clipboard"], (
-            f"resources/usr/share/applications/{desktop_id}.desktop",
-        )
-    if product == "calendar":
-        return app, ["bin/yuos-applet-calendar"], (
-            f"resources/usr/share/applications/{desktop_id}.desktop",
-            f"resources/usr/share/icons/hicolor/scalable/actions/{desktop_id}-symbolic.svg",
         )
     resources = (
         f"resources/usr/share/applications/{desktop_id}.desktop",
@@ -132,9 +121,7 @@ def payload_record(source, payload, lock, product="editor"):
         manifest.get("entry") != entry
         or manifest.get("mcp", {}).get("entry") != entry
         or manifest.get("desktop", {}).get("entry", entry) != entry
-        or manifest.get("desktop", {}).get("exec") != (
-            "open" if product in ("calendar", "clipboard") else "--gui"
-        )
+        or manifest.get("desktop", {}).get("exec") != "--gui"
     ):
         raise ValueError("Native fixture must use its normal signed GUI/MCP entry")
     declared = manifest.get("desktop", {}).get("entries", {}).values()
@@ -143,7 +130,7 @@ def payload_record(source, payload, lock, product="editor"):
     if (payload / ".provenance.json").exists():
         raise ValueError("The private namespace, not preparation, signs this fixture")
     licenses = [(payload / "LICENSE", source / "products" / product / "native/LICENSE")]
-    if product not in ("calendar", "clipboard", "notifications"):
+    if product != "notifications":
         licenses.append((payload / "licenses/yuos-app-gui-argv/LICENSE", source / "LICENSE"))
     for path, original in licenses:
         if path.read_bytes() != original.read_bytes():

@@ -489,20 +489,10 @@ vendored Helium source. The OS admits both private headless rendering and
 attached tab actions through separate typed providers. Desktop and headless
 rendering use the same installed Helium browser without sharing a profile.
 
-Calendar and Clipboard own their native UI,
-localization and resources in App packages. The OS `cosmic-applets`
-dispatcher no longer links those libraries, injects product callbacks or
-generates their templates/aliases. Their unchanged panel desktop IDs select
-App-owned real binaries through common-Host compatibility launchers.
-Explicit immutable source fixtures can still prepare/build them under
+Explicit immutable source fixtures can still prepare/build native Apps under
 `build/native-apps`; production never mounts or fetches those sources.
-Calendar's private records stay with Calendar and its own panel, and System
+Calendar's private records stay with Calendar, and System
 Agent Jobs stay with OS Agent surfaces. The standalone Widget Rail is retired.
-`panel-calendar` and `panel-clipboard` remain independently
-App-owned, with original launcher identities and independent grants
-unchanged; installed updates remain signed APT packages.
-Current panel history clients use the actual OS clipboard
-broker below instead.
 The complete standalone native Launcher is also owned by
 `yuos-app/products/launcher` and built from `build/native-apps/yuos-launcher`.
 Its executable/resources and `yuos-launcher` descriptor stay in the desktop
@@ -693,7 +683,7 @@ grants separate, exact source-file read authority and explicit clear confirmatio
 Primary selection stays opt-in and MIME defaults remain OS-owned. Wayland session
 validation, wl-clipboard execution, bounded content transfer, source descriptors
 and write serialization remain here. No clipboard contents or history are copied.
-The complete native `panel-clipboard` popup, MCP tools, Web history workflow,
+The clipboard MCP tools, Web history workflow,
 resources and client tests are product-owned. Root's existing clipboard service
 owns the closed CopyQ scripts and actual history execution. It validates the
 authenticated owner/session, protected default endpoint and installed provider

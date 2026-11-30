@@ -42,7 +42,7 @@ elif [[ $# == 14 && "${13}" == --native-launcher-only ]]; then
     printf 'actual Launcher requires its compiled OS backend\n' >&2
     exit 64
 fi
-if [[ $# == 14 && ( "${13}" == --native-editor-only || "${13}" == --native-files-only || "${13}" == --native-terminal-only || "${13}" == --native-calendar-only || "${13}" == --native-store-only || "${13}" == --native-store-package-only || "${13}" == --native-clipboard-only || "${13}" == --native-launcher-only || "${13}" == --native-settings-only || "${13}" == --native-capture-only || "${13}" == --native-notifications-only || "${13}" == --native-media-player-only ) ]]; then
+if [[ $# == 14 && ( "${13}" == --native-editor-only || "${13}" == --native-files-only || "${13}" == --native-terminal-only || "${13}" == --native-store-only || "${13}" == --native-store-package-only || "${13}" == --native-launcher-only || "${13}" == --native-settings-only || "${13}" == --native-capture-only || "${13}" == --native-notifications-only || "${13}" == --native-media-player-only ) ]]; then
     if [[ "${13}" == --native-editor-only ]]; then
         native_product=editor
         native_app=yuos-edit
@@ -55,9 +55,6 @@ if [[ $# == 14 && ( "${13}" == --native-editor-only || "${13}" == --native-files
     elif [[ "${13}" == --native-store-only || "${13}" == --native-store-package-only ]]; then
         native_product=store
         native_app=yuos-store
-    elif [[ "${13}" == --native-clipboard-only ]]; then
-        native_product=clipboard
-        native_app=panel-clipboard
     elif [[ "${13}" == --native-launcher-only ]]; then
         native_product=launcher
         native_app=yuos-launcher
@@ -70,12 +67,9 @@ if [[ $# == 14 && ( "${13}" == --native-editor-only || "${13}" == --native-files
     elif [[ "${13}" == --native-notifications-only ]]; then
         native_product=notifications
         native_app=yuos-notifications
-    elif [[ "${13}" == --native-media-player-only ]]; then
+    else
         native_product=media-player
         native_app=yuos-player
-    else
-        native_product=calendar
-        native_app=panel-calendar
     fi
     selection="native-$native_product"
     if [[ "${13}" == --native-store-package-only ]]; then
@@ -352,7 +346,7 @@ BUS
         native-capture) fixture_test=yuosd::server::gui_fixture::native_products::private_native_capture ;;
         native-notifications) fixture_test=yuosd::server::gui_fixture::native_products::private_native_notifications ;;
         native-media-player) fixture_test=yuosd::server::gui_fixture::native_products::private_native_media_player ;;
-        native-calendar|native-clipboard|native-launcher) fixture_test=yuosd::server::gui_fixture::native_products::private_native_panel ;;
+        native-launcher) fixture_test=yuosd::server::gui_fixture::native_products::private_native_panel ;;
         native-store|native-store-package) fixture_test=yuosd::server::gui_fixture::native_products::private_native_store ;;
         native-package) fixture_test=yuosd::server::gui_fixture::package::private_native_package_self_handoff ;;
     esac

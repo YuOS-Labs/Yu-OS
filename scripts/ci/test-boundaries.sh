@@ -274,11 +274,8 @@ extensions() {
 
 display() {
     local selection="${1:-display}"
-    if [[ "$selection" == native-editor || "$selection" == native-files || "$selection" == native-terminal || "$selection" == native-calendar || "$selection" == native-store || "$selection" == native-clipboard || "$selection" == native-launcher || "$selection" == native-settings || "$selection" == native-capture || "$selection" == native-notifications || "$selection" == native-media-player ]]; then
+    if [[ "$selection" == native-editor || "$selection" == native-files || "$selection" == native-terminal || "$selection" == native-store || "$selection" == native-launcher || "$selection" == native-settings || "$selection" == native-capture || "$selection" == native-notifications || "$selection" == native-media-player ]]; then
         cargo test -p yu --lib --locked native_editor_readiness -- --test-threads=1
-        if [[ "$selection" == native-calendar ]]; then
-            cargo test -p yu --lib --locked native_calendar_readiness -- --test-threads=1
-        fi
         if [[ "$selection" == native-terminal ]]; then
             cargo test -p yu --lib --locked native_terminal_session_selection -- --test-threads=1
         fi
@@ -347,8 +344,6 @@ display() {
         local selectors=()
         if [[ "$fixture_mode" == native-fs ]]; then
             selectors=(--native-fs-only)
-        elif [[ "$fixture_mode" == native-calendar ]]; then
-            selectors=("--$fixture_mode-only" "$GITHUB_WORKSPACE/build/$fixture_mode-input")
         elif [[ "$fixture_mode" == native-launcher ]]; then
             selectors=("--$fixture_mode-only" "$GITHUB_WORKSPACE/build/$fixture_mode-input"
                 "$CARGO_TARGET_DIR/native-launcher-service/release/pop-launcher-bin")
@@ -361,7 +356,7 @@ display() {
                 "$CARGO_TARGET_DIR/debug/examples/notification-panel-fixture")
         elif [[ "$fixture_mode" == native-store-package ]]; then
             selectors=(--native-store-package-only "$GITHUB_WORKSPACE/build/native-store-input")
-        elif [[ "$fixture_mode" == native-editor || "$fixture_mode" == native-files || "$fixture_mode" == native-terminal || "$fixture_mode" == native-store || "$fixture_mode" == native-clipboard || "$fixture_mode" == native-settings || "$fixture_mode" == native-media-player ]]; then
+        elif [[ "$fixture_mode" == native-editor || "$fixture_mode" == native-files || "$fixture_mode" == native-terminal || "$fixture_mode" == native-store || "$fixture_mode" == native-settings || "$fixture_mode" == native-media-player ]]; then
             selectors=("--$fixture_mode-only" "$GITHUB_WORKSPACE/build/$fixture_mode-input")
         elif [[ "$fixture_mode" == file-manager ]]; then
             selectors=(--file-manager-only)
@@ -462,16 +457,14 @@ case "${1:-}" in
     native-editor) display native-editor ;;
     native-files) display native-files ;;
     native-terminal) display native-terminal ;;
-    native-calendar) display native-calendar ;;
     native-store) display native-store ;;
-    native-clipboard) display native-clipboard ;;
     native-launcher) display native-launcher ;;
     native-settings) display native-settings ;;
     native-capture) display native-capture ;;
     native-notifications) display native-notifications ;;
     native-media-player) display native-media-player ;;
     *)
-        echo "usage: $0 {app-apt|app-bind|capture|nearby|extensions|display|native-fs|file-manager|native-package|native-editor|native-files|native-terminal|native-calendar|native-store|native-clipboard|native-launcher|native-settings|native-capture|native-notifications|native-media-player}" >&2
+        echo "usage: $0 {app-apt|app-bind|capture|nearby|extensions|display|native-fs|file-manager|native-package|native-editor|native-files|native-terminal|native-store|native-launcher|native-settings|native-capture|native-notifications|native-media-player}" >&2
         exit 2
         ;;
 esac

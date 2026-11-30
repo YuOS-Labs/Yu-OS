@@ -217,12 +217,6 @@ mod store_catalog {
         "/test/unit/yuosd/server/gui_fixture/store_catalog.rs"
     ));
 }
-mod clipboard_history {
-    include!(concat!(
-        env!("CARGO_MANIFEST_DIR"),
-        "/test/unit/yuosd/server/gui_fixture/clipboard_history.rs"
-    ));
-}
 mod capture {
     include!(concat!(
         env!("CARGO_MANIFEST_DIR"),
@@ -296,19 +290,6 @@ pub(super) const TERMINAL: Product = Product {
     interactive_panel: false,
     observation: None,
 };
-pub(super) const CALENDAR: Product = Product {
-    name: "calendar",
-    app: "panel-calendar",
-    case: 28,
-    desktop_id: "com.yuos.PanelCalendarButton",
-    entries: &["bin/yuos-applet-calendar"],
-    ungranted: &[],
-    home_metadata: false,
-    selector: "open",
-    panel: true,
-    interactive_panel: false,
-    observation: None,
-};
 pub(super) const STORE: Product = Product {
     name: "store",
     app: "yuos-store",
@@ -321,19 +302,6 @@ pub(super) const STORE: Product = Product {
     panel: false,
     interactive_panel: false,
     observation: Some("packages"),
-};
-pub(super) const CLIPBOARD: Product = Product {
-    name: "clipboard",
-    app: "panel-clipboard",
-    case: 31,
-    desktop_id: "com.yuos.AppletClipboard",
-    entries: &["bin/yuos-applet-clipboard"],
-    ungranted: &[],
-    home_metadata: false,
-    selector: "open",
-    panel: true,
-    interactive_panel: false,
-    observation: None,
 };
 pub(super) const LAUNCHER: Product = Product {
     name: "launcher",
@@ -380,7 +348,7 @@ impl Product {
         if (34..=39).contains(&case) { return Some(Self { case, ..CAPTURE }); }
         if (42..=43).contains(&case) { return Some(Self { case, ..NOTIFICATIONS }); }
         if (40..=41).contains(&case) { return Some(Self { case, ..MEDIA }); }
-        [EDITOR, FILES, TERMINAL, CALENDAR, STORE, CLIPBOARD, LAUNCHER, SETTINGS]
+        [EDITOR, FILES, TERMINAL, STORE, LAUNCHER, SETTINGS]
             .into_iter().find(|product| product.case == case)
     }
 
@@ -405,19 +373,7 @@ impl Product {
         if self.interactive_panel {
             return vec![Cap::unscoped(Verb::UI_PANEL)];
         }
-        if self.name == "clipboard" {
-            return vec![
-                Cap::new(Verb::CLIPBOARD_READ, Scope::name("history")),
-                Cap::new(Verb::CLIPBOARD_WRITE, Scope::name("history")),
-                Cap::new(Verb::CLIPBOARD_WRITE, Scope::name("selection")),
-                Cap::unscoped(Verb::UI_PANEL),
-            ];
-        }
         let mut needs = Vec::new();
-        if self.panel {
-            needs.push(Cap::new(Verb::DATA_DB_READ, Scope::name("calendar")));
-            needs.push(Cap::unscoped(Verb::UI_PANEL));
-        }
         if let Some(domain) = self.observation {
             needs.push(Cap::new(Verb::SYS_OBSERVE, Scope::name(domain)));
         }
@@ -1122,11 +1078,6 @@ pub(super) async fn run(group: &std::fs::File, product: Product) {
     let editor = product.name == "editor";
     let package_owned = Path::new("/run/gui-fixture/native-store-package").exists();
     assert!(!package_owned || product.name == "store");
-    let mut clipboard_fixture = if product.name == "clipboard" {
-        Some(clipboard_history::Fixture::prepare().await)
-    } else {
-        None
-    };
     let mut notification_fixture = (product.name == "notifications")
         .then(|| notifications::Fixture::prepare(product.case));
     let media_fixture = (product.name == "media-player").then(media_player_fixture::Fixture::prepare);
@@ -1521,10 +1472,6 @@ pub(super) async fn run(group: &std::fs::File, product: Product) {
     } else {
         None
     };
-    if let Some(fixture) = &mut clipboard_fixture {
-        fixture.consume(&control, &mut pam, &retained, &process, &session).await;
-        assert_eq!(startup_authority(&session, &parent, product), original);
-    }
     if let Some(fixture) = &mut notification_fixture {
         fixture.consume(&control, &mut pam, &retained, &process, &session, &before).await;
         assert_eq!(startup_authority(&session, &parent, product), original);
@@ -1623,9 +1570,6 @@ pub(super) async fn run(group: &std::fs::File, product: Product) {
     if let Some(pty) = &pty {
         pty.verify_after_retirement();
     }
-    if let Some(fixture) = &calendar_fixture {
-        fixture.verify_after_retirement();
-    }
     if let Some(fixture) = &store_fixture {
         fixture.verify_after_retirement(package_applied.is_some());
     }
@@ -1696,9 +1640,6 @@ pub(super) async fn run(group: &std::fs::File, product: Product) {
             .lines()
             .any(|line| line == "populated 0")
     );
-    if let Some(fixture) = clipboard_fixture {
-        fixture.stop().await;
-    }
     if let Some(fixture) = notification_fixture {
         fixture.verify_after_retirement().await;
     }
@@ -1841,8 +1782,6 @@ fn private_native_panel() {
     assert!(metadata.is_file() && metadata.uid() == 0 && metadata.nlink() == 1
         && metadata.mode() & 0o077 == 0 && metadata.len() <= 32);
     let product = match std::fs::read(path).unwrap().as_slice() {
-        b"calendar" => CALENDAR,
-        b"clipboard" => CLIPBOARD,
         b"launcher" => LAUNCHER,
         _ => panic!("unknown protected native panel fixture selection"),
     };
@@ -1865,21 +1804,22 @@ fn private_native_store() {
 
 #[test]
 fn native_calendar_readiness_requires_typed_configured_panel_pixels_not_an_xdg_window() {
+    let namespace = "com.yuos.Notifications";
     let record = serde_json::json!({
         "schema": "yuos.private-native-panel/v1", "instance": "instance",
-        "role": "zwlr_layer_surface_v1", "namespace": CALENDAR.desktop_id, "layer": "Top",
+        "role": "zwlr_layer_surface_v1", "namespace": namespace, "layer": "Top",
         "layer_surfaces": 1, "toplevels": 0, "keyboard_interactivity": "None",
         "configure_acked": true, "configure_size": [40, 40], "closed": false,
         "pending_configures": 0,
         "buffer_commits": 1, "raster": {"width": 40, "height": 40, "nonuniform_pixels": true},
     });
-    assert!(buffered_panel(&record, "instance", CALENDAR.desktop_id));
+    assert!(buffered_panel(&record, "instance", namespace));
     assert!(!buffered_window(&record, "instance"));
-    assert!(!buffered_panel(&record, "foreign", CALENDAR.desktop_id));
+    assert!(!buffered_panel(&record, "foreign", namespace));
     let mut tall_calendar = record.clone();
     tall_calendar["configure_size"] = serde_json::json!([320, 620]);
     tall_calendar["raster"] = serde_json::json!({"width":320,"height":620,"nonuniform_pixels":true});
-    assert!(!buffered_panel(&tall_calendar, "instance", CALENDAR.desktop_id));
+    assert!(!buffered_panel(&tall_calendar, "instance", namespace));
     let mut palette = record.clone();
     palette["namespace"] = "launcher".into();
     palette["keyboard_interactivity"] = "Exclusive".into();
@@ -1910,7 +1850,7 @@ fn native_calendar_readiness_requires_typed_configured_panel_pixels_not_an_xdg_w
         let mut invalid_record = record.clone();
         invalid_record[field] = invalid;
         assert!(
-            !buffered_panel(&invalid_record, "instance", CALENDAR.desktop_id),
+            !buffered_panel(&invalid_record, "instance", namespace),
             "{field}"
         );
     }

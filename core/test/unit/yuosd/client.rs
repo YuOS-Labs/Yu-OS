@@ -215,7 +215,7 @@ async fn clipboard_typed_clients_use_the_launcher_owned_worker_proxy_and_preserv
     crate::worker::install_relay(&relay, Some("launcher-only-clipboard-relay".into()));
     let authority = BrokerAuthority::new(
         "clipboard-private-client",
-        Some("panel-clipboard".into()),
+        Some("clipboard-manager".into()),
         CapSet::from_caps([Cap::new(Verb::CLIPBOARD_READ, Scope::name("history"))]),
         relay,
     );

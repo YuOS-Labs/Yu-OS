@@ -48,7 +48,7 @@ hl.window_rule({
 
 hl.window_rule({
     name = "yuos-floating-apps",
-    match = { class = "^(com\\.yuos\\..*|YuOS-Agent|helium|helium-browser|chromium|thunderbird|org\\.mozilla\\.Thunderbird|Mail|soffice\\.bin|libreoffice-.*)$" },
+    match = { class = "^(com\\.yuos\\..*|YuOS-Agent|helium|helium-browser|chromium|Mail)$" },
     float = true,
     center = true,
     size = { 980, 640 },

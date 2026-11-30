@@ -39,16 +39,6 @@ def payload(tmp_path, request, monkeypatch):
     }
     if product == "terminal":
         manifest["desktop"] = {"exec": "--gui"}
-    elif product == "calendar":
-        manifest["desktop"] = {
-            "exec": "open", "panel_applet": True,
-            "needs": [
-                {"verb": "data.db.read", "scope": {
-                    "kind": "fixed", "scope": {"kind": "name", "value": "calendar"},
-                }},
-                {"verb": "ui.panel", "scope": {"kind": "fixed", "scope": {"kind": "wild"}}},
-            ],
-        }
     elif product == "store":
         manifest["desktop"] = {
             "exec": "--gui",
@@ -56,18 +46,6 @@ def payload(tmp_path, request, monkeypatch):
                 "kind": "fixed", "scope": {"kind": "name", "value": "packages"},
             }}],
             "optional_needs": [{"verb": "sys.package", "scope": {"kind": "wild"}}],
-        }
-    elif product == "clipboard":
-        manifest["desktop"] = {
-            "exec": "open", "panel_applet": True,
-            "needs": [
-                {"verb": verb, "scope": {
-                    "kind": "fixed", "scope": {"kind": "name", "value": name},
-                }} for verb, name in (
-                    ("clipboard.read", "history"), ("clipboard.write", "history"),
-                    ("clipboard.write", "selection"),
-                )
-            ] + [{"verb": "ui.panel", "scope": {"kind": "fixed", "scope": {"kind": "wild"}}}],
         }
     elif product == "launcher":
         manifest["desktop"] = {
@@ -84,7 +62,7 @@ def payload(tmp_path, request, monkeypatch):
         path = root / relative
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(content)
-    if product not in ("calendar", "clipboard", "notifications"):
+    if product != "notifications":
         support = prepared / "licenses/yuos-app-gui-argv/LICENSE"
         support.parent.mkdir(parents=True)
         support.write_text("synthetic support license\n")

@@ -156,8 +156,7 @@ subsequent staging reuses that snapshot rather than moving with the branch.
 Product-owned
 staging builds the Mail XPI and Python payload; OS packaging retains the native
 authority launcher and distributes these together in `yuos-core`.
-External desktop Apps are excluded from Agent staging. `panel-calendar` and
-`panel-clipboard` have App-owned native payloads. The desktop dependency
+External desktop Apps are excluded from Agent staging. The desktop dependency
 selection no longer includes Widget Rail.
 The complete standalone Launcher source/resources are composed from that pin
 too; `yuos-launcher` remains a desktop-package descriptor and executable.

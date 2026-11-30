@@ -54,8 +54,6 @@ and consent cutovers, or visual/installed-image acceptance.
 | `email` | Source remains in `yuos-app/products/mail/apps/email`; Thunderbird mailbox cutover preserves identity, declares separate account-scoped mail grants and leaves old provider state untouched |
 | `gateway-email` | Explicitly retired from App source and active OS selection; no fallback, credential deletion or installed-data migration |
 | `calendar` | Moved to `yuos-app/products/calendar/apps/calendar`; event storage and provider authority unchanged |
-| `panel-calendar` | Complete native UI, assets, manifest, tests and build inputs moved to `yuos-app/products/calendar`; OS shell injects a shared policy-gated provider and retains desktop package ownership |
-| `panel-clipboard` | Complete native popup, CopyQ adapter/scripts, resources, manifest, tests and build inputs moved to `yuos-app/products/clipboard`; OS host supplies history-only policy, with desktop package ownership preserved; CopyQ history/Wayland selection integration remains separate |
 | `fs` | Moved to `yuos-app/products/files/apps/fs`; all fourteen MCP tools and snapshot authority preserved |
 | `yuos-files` | Complete native UI/library/companion, resources and original locked build moved to Files; shared filesystem/Recoll/parser and SDK AI replace App calls; identities and existing UI/MCP data remain separate |
 | Previously completed native slices: `yuos-launcher`, `yuos-edit`, `yuos-term`, `yuos-store`, `yuos-settings` | Complete sources/resources/builds already moved to Launcher, Editor, Terminal, Store and Settings; source ownership remains distinct from backend/data/visual cutovers |
@@ -171,7 +169,7 @@ groups, not a proposal to merge App identities by source group.
 | Target | Starting App IDs | Implementation disposition |
 | --- | --- | --- |
 | Mail | `email`, `mail-ai` | One Thunderbird mailbox/account and sending implementation; UI, MCP and AI assistance belong to the product; legacy SMTP gateway retired. |
-| Calendar | `calendar`, `panel-calendar` | Calendar owns event identity, sync and reminder rules; the panel is a UI surface. |
+| Calendar | `calendar` | Calendar owns event identity, sync and reminder rules. |
 | Files | `yuos-files`, `fs`, `docs` | Files owns the file-management experience; filesystem and file indexing become reusable services, not required App-to-App dependencies. |
 | Editor | `yuos-edit` | UI and MCP share editing behavior and controlled filesystem/AI services. |
 | Browser | `web`, `browser-attached`, `search` | One product interface; isolated headless sessions and attached logged-in sessions are explicit, separately authorized modes, never automatic fallbacks. |
@@ -188,7 +186,7 @@ groups, not a proposal to merge App identities by source group.
 | --- | --- | --- |
 | Launcher | `yuos-launcher`, `launcher` | Shared application catalog, launch behavior and shell presentation. |
 | Notifications | `yuos-notifications`, `notify` | Core Notification Service is authoritative for new operations; both sources now belong to Notifications. The explicit state decision preserves historical JSON in place, excludes it from new lists and performs no import/replay. Producer identities and grants remain separate. |
-| Clipboard | `clipboard-manager`, `panel-clipboard` | One clipboard service and permission boundary, with panel presentation. |
+| Clipboard | `clipboard-manager` | One clipboard service and permission boundary. |
 | Settings | `yuos-settings`, `accessibility-manager`, `audio-manager`, `bluetooth-manager`, `camera-manager`, `display-manager`, `desktop-manager`, `location-manager`, `network-manager`, `power-manager`, `printer-manager`, `user-manager` | Settings organizes pages; independent system providers retain exact scopes. Do not create a super-privileged Settings process. |
 | Maintenance | `config-editor`, `systemd` | Typed configuration and service-management operations; no standalone forwarding Apps. |
 | Diagnostics | `hardware-center`, `crash-doctor`, `netdiag` | Hardware, crash and network diagnostics remain modular services consumed by diagnostics UI and Agent tools. |

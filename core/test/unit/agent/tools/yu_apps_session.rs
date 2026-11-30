@@ -1648,8 +1648,6 @@ const SHIPPED_NATIVE_MCP_APPS: &[&str] = &[
     "yuos-player",
     "yuos-screenshot",
     "yuos-notifications",
-    "panel-calendar",
-    "panel-clipboard",
 ];
 
 /// Shipped manifests resolved from their declared local or immutable product source.

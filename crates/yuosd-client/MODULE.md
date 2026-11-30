@@ -150,9 +150,7 @@ actions; any installation or activation result remains the owning operation's
 separate result.
 
 Terminal formatting is read-only and escapes control/bidi text. Native review
-presentation lives in
-[`yuos-applet-approval-gate`](../../desktop/applets/yuos-applet-approval-gate/src/lib.rs)
-and uses the same DTO and label keys, with matching English Fluent text.
+presentation uses the same DTO and label keys, with matching English Fluent text.
 Its per-request busy/error/stale/completed state is ephemeral presentation only.
 Every decision outcome is followed by a root-authenticated `show`; failed,
 ambiguous or missing requests are not silently treated as successful decisions.
@@ -165,8 +163,6 @@ From the OS repository root:
 ```bash
 cargo test -p yuosd-client --lib --locked
 cargo clippy -p yuosd-client --all-targets --locked -- -D warnings
-cargo test --manifest-path desktop/applets/Cargo.toml \
-  -p yuos-applet-approval-gate --lib --locked
 ```
 
 These checks cover DTO/label/model/transport and native widget construction,

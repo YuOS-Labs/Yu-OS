@@ -531,7 +531,7 @@ def test_os_installer_owns_shared_desktop_policy_without_app_sources():
     "usr/lib/yuos/python/canonical_argv.py",
     "usr/lib/yuos/python/yuos_files/document.py",
     "usr/share/applications/com.yuos.Files.desktop",
-    "usr/bin/yuos-applet-calendar",
+    "usr/bin/yuos-edit",
 ])
 def test_os_package_refuses_app_support_library_and_native_resource_ownership(tmp_path, relative):
     stage = tmp_path / "stage"
@@ -1188,18 +1188,18 @@ def test_native_inputs_follow_lock_updates_without_stale_files(locked_source):
         'import json, pathlib, shutil, sys\n'
         'root = pathlib.Path(sys.argv[sys.argv.index("--root") + 1])\n'
         'product = sys.argv[1]\n'
-        'shutil.copytree(pathlib.Path(__file__).parents[1] / "products" / product / "native", root / ("yuos-applet-" + product))\n'
-        'print(json.dumps(["yuos-applet-" + product]))\n'
+        'shutil.copytree(pathlib.Path(__file__).parents[1] / "products" / product / "native", root / ("yuos-" + product))\n'
+        'print(json.dumps(["yuos-" + product]))\n'
     )
-    lock["products"] = ["calendar", "clipboard"]
+    lock["products"] = ["editor", "files"]
     for product in lock["products"]:
         product_root = upstream / "products" / product
         (product_root / "native").mkdir(parents=True)
         (product_root / "native/Cargo.toml").write_text(product)
         (product_root / "package.json").write_text(json.dumps({
-            "native": {f"yuos-applet-{product}": "native"},
+            "native": {f"yuos-{product}": "native"},
         }))
-    native = upstream / "products/calendar/native"
+    native = upstream / "products/editor/native"
     (native / "Cargo.toml").write_text("first")
     (native / "removed.rs").write_text("old")
     git = ["git", "-C", str(upstream)]
@@ -1212,21 +1212,21 @@ def test_native_inputs_follow_lock_updates_without_stale_files(locked_source):
 
     publish()
     destination = sources.prepare_native()
-    assert (destination / "yuos-applet-clipboard/Cargo.toml").read_text() == "clipboard"
+    assert (destination / "yuos-files/Cargo.toml").read_text() == "files"
     (destination / "unrelated").mkdir()
     (destination / "unrelated/keep").write_text("preserve")
-    assert (destination / "yuos-applet-calendar/removed.rs").is_file()
+    assert (destination / "yuos-editor/removed.rs").is_file()
     (native / "removed.rs").unlink()
     (native / "Cargo.toml").write_text("second")
     publish()
     assert sources.prepare_native() == destination
-    assert (destination / "yuos-applet-calendar/Cargo.toml").read_text() == "second"
-    assert not (destination / "yuos-applet-calendar/removed.rs").exists()
+    assert (destination / "yuos-editor/Cargo.toml").read_text() == "second"
+    assert not (destination / "yuos-editor/removed.rs").exists()
     assert (destination / "unrelated/keep").read_text() == "preserve"
     assert (destination / "revision").read_text().strip() == lock["revision"]
     assert json.loads((destination / "source-lock.json").read_text()) == lock
     cached = sources.prepare_sources(lock)
-    (cached / "products/calendar/native/Cargo.toml").write_text("tampered")
+    (cached / "products/editor/native/Cargo.toml").write_text("tampered")
     with pytest.raises(RuntimeError, match="modified"):
         sources.prepare_native()
 

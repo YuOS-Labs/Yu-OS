@@ -131,47 +131,6 @@ This is a clean-GHA-only acceptance gate, not evidence that Terminal has passed
 or permission to publish/adopt another platform. Its public 0.2.1 ABI-1 input
 is restricted to the already approved archive digest.
 
-`--product calendar` prepares the original `yuos-applet-calendar` ELF for the
-distinct `panel-calendar` identity, including its original desktop entry,
-symbolic actions icon and GPL license; it neither invents metainfo nor copies
-an unused argv-adapter license. `test-boundaries.sh native-calendar` adds case
-28 through the same PAM/common Host and sandbox. The parent starts without
-target resource grants; normal exact-owner protected one-shot reviews
-settle `data.db.read:calendar` and `ui.panel:*`, without widening that parent.
-The panel must acknowledge its original applet-sized configure and submit
-nonuniform real SHM bytes through the live authenticated instance's Layer Shell
-role. No XDG window, Panel label, environment, bus, Home/FUSE, selection,
-capture, input or device grant can satisfy this separate predicate.
-Checked whole-cgroup, Wayland-role, runtime and PAM retirement remain mandatory.
-The consumer successor retains the original icon's 25-second startup gate,
-then permits one separately bounded 25-second original popup open/read/close
-phase. Its two closed pointer commands target the center of the actual
-authenticated, configured, nonuniform panel; neither keyboard focus nor global
-input authority is granted. The same-instance popup must acquire the real
-Layer parent, acknowledge its original geometry and commit real SHM pixels.
-Each click ends with ordinary pointer leave just outside the actual panel
-geometry. The published tooltip queues a 100 ms task on entry and checks its
-shared hover flag when that task fires; leaving cancels that hover without an
-App hook or arbitrary sleep. A persistent hover can otherwise make the toolkit
-destroy the agenda and create its sibling tooltip. The witness keeps its
-single agenda lifetime and never substitutes stale-generation pixels or ACKs.
-
-The same synthetic Calendar fixture also arms an instance-bound Root-owned
-passive snapshot selector before its original click. Existing popup SHM
-observation writes only visible rows from the current authenticated role,
-atomically pairing their real bytes with geometry, format, source/stored
-stride, configure serial, commit, timestamp and checksum. The last matching
-live frame is retained through close; later buffer attachments keep replacing
-it within finite limits, without another App command or a synthetic wait.
-The isolated bootstrap validates the final closed-instance metadata and
-container checksum before copying `native-calendar-agenda.shm` to mode0600
-workflow-owner evidence. A bounded export JSON explains skipped/limited
-captures; the existing artifact upload additionally includes that one file.
-Its first 12 bytes are `YUOSCALSHM1\0`, then a little-endian u32 JSON-header
-length, the immutable UTF-8 header, and the packed visible pixel bytes.
-No new dependency/encoder is used. Parent can convert that captured evidence
-after genuine GHA; it alone proves neither SDK decode nor an exact event title.
-
 Production package/release/rootfs paths consume `app_packages.py`, not
 `app_sources.py`. Saved APT evidence is signature/freshness/hash checked again,
 App support/named libraries have separate dpkg owners, and OS staging refuses

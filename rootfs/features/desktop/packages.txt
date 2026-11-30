@@ -398,7 +398,7 @@ gnome-system-monitor
 # in udisks2 (already in the list above) as the privileged backend.
 gnome-disk-utility
 # sound-theme-freedesktop: provides the default XDG sound theme
-# (/usr/share/sounds/freedesktop/). Without it cosmic-osd volume
+# (/usr/share/sounds/freedesktop/). Without it volume
 # changes, notification arrivals and other libcanberra-driven
 # events are silent. Tiny (~700KB) and harmless to ship by default.
 sound-theme-freedesktop
@@ -451,7 +451,7 @@ systemd-zram-generator
 # dialog appear) so the sound theme actually plays. With
 # sound-theme-freedesktop installed but no canberra GTK module
 # loaded, only apps that call canberra_play() directly produce
-# sound — the default cosmic-osd volume slider, file-roller error
+# sound — volume slider, file-roller error
 # beep, etc. stay silent. There is no libcanberra-gtk4-module
 # upstream; GTK4 apps using libadwaita drive sounds via the same
 # libcanberra0 library directly.
