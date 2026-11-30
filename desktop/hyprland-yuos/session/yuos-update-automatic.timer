@@ -2,6 +2,7 @@
 Description=Check daily for opted-in Yu OS updates
 
 [Timer]
+OnBootSec=3min
 OnCalendar=daily
 RandomizedDelaySec=30min
 Persistent=true

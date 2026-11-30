@@ -179,14 +179,23 @@ Column {
             stdinEnabled = false;
         }
     }
-    Controls.Label {
+    RowLayout {
+        width: parent.width
+        spacing: 8
         visible: ["loading", "unavailable"].includes(models.snapshot.agentState)
             || (models.snapshot.agentState === "saveFailed" && !models.snapshot.modelErrorModality)
-        text: models.snapshot.agentState === "loading" ? qsTr("Loading providers…") : models.snapshot.agentState === "unavailable"
-            ? qsTr("Model settings are unavailable. You can set them up later.") : qsTr("Couldn't apply model settings. Try again.")
-        width: parent.width
-        wrapMode: Text.Wrap
-        color: models.snapshot.agentState === "loading" ? "#667085" : "#c0321f"
+        Controls.Label {
+            Layout.fillWidth: true
+            text: models.snapshot.agentState === "loading" ? qsTr("Loading providers…") : models.snapshot.agentState === "unavailable"
+                ? qsTr("Model settings are unavailable. You can set them up later.") : qsTr("Couldn't apply model settings. Try again.")
+            wrapMode: Text.Wrap
+            color: models.snapshot.agentState === "loading" ? "#667085" : "#c0321f"
+        }
+        SetupButton {
+            visible: models.snapshot.agentState === "unavailable"
+            text: qsTr("Try again")
+            onClicked: models.request("models")
+        }
     }
     SetupGroup {
         width: parent.width

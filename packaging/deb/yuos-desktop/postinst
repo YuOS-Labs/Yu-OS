@@ -50,6 +50,11 @@ enable_desktop_links() {
         /etc/systemd/system/display-manager.service
     ln -sf /usr/lib/systemd/system/graphical.target \
         /etc/systemd/system/default.target
+    mkdir -p /etc/systemd/system/multi-user.target.wants /etc/systemd/system/timers.target.wants
+    ln -sf /usr/lib/systemd/system/yuos-driver-online.service \
+        /etc/systemd/system/multi-user.target.wants/yuos-driver-online.service
+    ln -sf /usr/lib/systemd/system/yuos-update-automatic.timer \
+        /etc/systemd/system/timers.target.wants/yuos-update-automatic.timer
 
     mkdir -p /etc/systemd/user/sockets.target.wants
     mkdir -p /etc/systemd/user/default.target.wants

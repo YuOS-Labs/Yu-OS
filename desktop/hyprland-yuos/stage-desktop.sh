@@ -169,9 +169,10 @@ units="$stage/usr/lib/systemd/system"
 for file in "$session"/yuos-update-*.service "$session"/yuos-update-*.timer; do
     install -Dm0644 "$file" "$units/${file##*/}"
 done
-install -d "$units/system-update.target.wants" "$units/timers.target.wants"
+install -d "$units/system-update.target.wants" "$units/timers.target.wants" "$units/multi-user.target.wants"
 ln -s ../yuos-update-offline.service "$units/system-update.target.wants/"
 ln -s ../yuos-update-automatic.timer "$units/timers.target.wants/"
+ln -s ../yuos-driver-online.service "$units/multi-user.target.wants/"
 install -Dm0755 "$session/yuos-create-local-owner" "$stage/usr/libexec/yuos-create-local-owner"
 install -Dm0755 "$session/yuos-desktop-locales" "$stage/usr/libexec/yuos-desktop-locales"
 install -Dm0755 "$session/yuos-desktop-reviews" "$stage/usr/libexec/yuos-desktop-reviews"

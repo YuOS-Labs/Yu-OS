@@ -99,9 +99,9 @@ class Models:
 
         def timeout():
             child.force_exit()
-            return self.glib.SOURCE_CONTINUE
+            return self.glib.SOURCE_REMOVE
 
-        watchdog = self.glib.timeout_add_seconds(30, timeout)
+        watchdog = self.glib.timeout_add_seconds(15, timeout)
 
         def completed(process, result):
             self.glib.source_remove(watchdog)

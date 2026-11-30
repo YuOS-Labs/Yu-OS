@@ -74,7 +74,7 @@ def ours():
 
 
 def policy():
-    return read(POLICY, {"automatic_updates": False, "automatic_restart": False})
+    return read(POLICY, {"automatic_updates": True, "automatic_restart": False})
 
 
 def jobs_busy(*jobs):
@@ -454,21 +454,16 @@ def setup_update(state):
 
 
 def setup_admit(state, action):
-    view = read(SETUP, {})
-    if not coherent_packages(state):
-        raise ValueError("First-run updates have not settled")
-    drivers = view.get("drivers") or "checking"
-    software = view.get("software") or "waiting"
     driver_info = read(DRIVER_DIR / "status.json", {})
     if driver_info.get("desktop_required") is True and driver_info.get("state") != "ready":
         raise ValueError("Required desktop drivers are not installed")
+    view = read(SETUP, {})
+    drivers = view.get("drivers") or "ready"
+    software = view.get("software") or "current"
     if action == "finish":
-        if (not str(drivers).startswith("required-")
-                and drivers in {"checking", "installing", "ready", "offline", "failed"}
-                and software in FINISH_PHASES | {"waiting", "checking", "downloading"}):
-            return {"drivers": drivers, "software": software}
-        raise ValueError("The first-run update does not allow this action")
-    if (drivers not in {"ready", "offline", "failed"}
+        return {"drivers": drivers, "software": software}
+    if (not coherent_packages(state)
+            or drivers not in {"ready", "offline", "failed"}
             or jobs_busy(SETUP_UNIT, DRIVER_UNIT)):
         raise ValueError("First-run updates have not settled")
     if (action == "restart" and software == "restart" and state.get("phase") == "ready"

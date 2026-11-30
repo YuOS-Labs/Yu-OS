@@ -52,7 +52,7 @@ cat > "$ROOTFS/etc/systemd/system/getty@tty1.service.d/autologin.conf" <<'EOF'
 After=live-config.service
 
 [Service]
-ExecStartPre=-/bin/sh -c 'id -u user >/dev/null 2>&1 || (useradd -m -u 1000 -G sudo -s /bin/bash user && printf "user:live\n" | chpasswd)'
+ExecStartPre=-/bin/sh -c 'id -u user >/dev/null 2>&1 || useradd -m -u 1000 -G sudo -s /bin/bash user; printf "user:live\n" | chpasswd'
 ExecStart=
 ExecStart=-/sbin/agetty --autologin user --noclear %I $TERM
 EOF

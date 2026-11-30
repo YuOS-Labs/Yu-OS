@@ -11,12 +11,11 @@ import Quickshell.Services.Greetd
 ShellRoot {
     id: setup
     readonly property bool local: Quickshell.env("YUOS_LOCAL_DESKTOP_SETUP") === "1"
-    readonly property bool managedUpdates: local || Quickshell.env("YUOS_SETUP_MODELS_ONLY") !== "1"
-    readonly property bool resumed: managedUpdates && !local && Quickshell.env("YUOS_SETUP_RESUME") === "1"
     readonly property bool reduced: !!state.reduceMotion
     property string current: local ? "language" : ""
     property string networkPage: "undecided"
     property bool returnToUpdates: false
+    property bool visitedDrivers: false
     property string phase: "setup"
     property bool passwordSubmitted: false
     property bool retryAccount: false
@@ -30,11 +29,10 @@ ShellRoot {
     property bool keyboardChosen: false
     property string zone: ""
     property bool light: true
-    property bool updateTimedOut: false
     readonly property bool zh: language.startsWith("zh") || (Quickshell.env("LANG") ?? "").startsWith("zh")
     property var state: ({
         networkState: "checking", wifiState: "idle", wifiName: "", hasWifi: false, networks: [],
-        driverPhase: "checking", softwarePhase: "waiting", updateRequest: false, updateError: "",
+        driverPhase: "ready", driverRequired: false, softwarePhase: "current", updateRequest: false, updateError: "",
         catalogue: {}, agentState: "idle", savedModels: {}, modelError: "", modelErrorModality: "",
         oauthState: "idle", userCode: "", signedIn: false, copilotModels: [],
         languages: [], keyboards: {}, inputMethods: [], zones: [], zoneClock: {},
@@ -42,12 +40,14 @@ ShellRoot {
     })
     readonly property bool connected: ["online", "wired"].includes(state.networkState)
     readonly property bool showsNetwork: networkPage === "shown" || (networkPage === "undecided" && !connected)
-    readonly property var steps: resumed ? [...(networkPage === "shown" ? ["network"] : []), "updates"] : [
+    readonly property bool needsRequiredDrivers: state.driverRequired === true
+    readonly property bool showsDrivers: visitedDrivers || needsRequiredDrivers
+    readonly property var steps: [
         ...(local ? ["language", "keyboard"] : []),
         ...(showsNetwork ? ["network"] : []),
         "models",
         ...(local ? ["account", "location", "appearance"] : []),
-        ...(managedUpdates ? ["updates"] : [])
+        ...(showsDrivers ? ["drivers"] : [])
     ]
     readonly property int index: steps.indexOf(current)
     readonly property bool last: index === steps.length - 1
@@ -59,32 +59,21 @@ ShellRoot {
     readonly property bool accountFieldError: ["invalidUsername", "usernameTaken", "invalidPassword",
         "passwordRejected", "invalidAvatar"].includes(state.finishError)
     readonly property bool finishHere: last || (current === "account" && retryAccount)
-    readonly property bool updateBlocked: state.driverPhase.startsWith("required-")
-        || ["repair", "restart", "restarting"].includes(state.softwarePhase)
-    readonly property bool updateRunning: !updateBlocked
-        && (["checking", "installing"].includes(state.driverPhase)
-            || ["waiting", "checking", "downloading"].includes(state.softwarePhase))
-    readonly property bool updateSettled: !state.updateRequest && !state.updateError
-        && ["ready", "offline", "failed"].includes(state.driverPhase)
-    readonly property bool canFinish: (updateSettled
-        && ["current", "installed", "offline", "failed", "restart-failed"].includes(state.softwarePhase))
-        || (updateTimedOut && !updateBlocked)
-    readonly property bool canRestart: updateSettled && state.softwarePhase === "restart"
-    readonly property bool restartStep: state.softwarePhase === "restart"
+    readonly property bool canFinish: !needsRequiredDrivers && state.driverPhase === "ready"
+    readonly property bool canRestart: false
+    readonly property bool restartStep: false
     readonly property bool networkIssue: ["offline", "required-offline"].includes(state.driverPhase)
-        || state.softwarePhase === "offline"
-    readonly property bool retryUpdate: !!state.updateError || state.finishError === "updateRestart"
+    readonly property bool retryUpdate: !!state.updateError
         || ["failed", "offline", "required-failed", "required-offline"].includes(state.driverPhase)
-        || ["offline", "failed", "restart-failed", "repair"].includes(state.softwarePhase)
     readonly property bool oauthBusy: ["starting", "authorizing", "loadingModels"].includes(state.oauthState)
     readonly property var titles: ({
         language: qsTr("Language"), keyboard: qsTr("Keyboard"), network: qsTr("Network"),
         models: qsTr("Models"), account: qsTr("Account"), location: qsTr("Time zone"),
-        appearance: qsTr("Appearance"), updates: qsTr("System update")
+        appearance: qsTr("Appearance"), drivers: zh ? "必需驱动" : qsTr("Required drivers")
     })
     readonly property var components: ({
         language: languagePage, keyboard: keyboardPage, network: wifiPage, models: modelPage,
-        account: accountPage, location: locationPage, appearance: appearancePage, updates: updatePage
+        account: accountPage, location: locationPage, appearance: appearancePage, drivers: updatePage
     })
     readonly property var languageChoices: {
         const names = {
@@ -159,8 +148,10 @@ ShellRoot {
             return;
         if (next === "network")
             networkPage = "shown";
-        if (next === "updates")
+        if (next === "drivers") {
+            visitedDrivers = true;
             returnToUpdates = false;
+        }
         current = next;
         scroll.contentY = 0;
         scroll.pinnedTop = -1;
@@ -170,16 +161,16 @@ ShellRoot {
             send("models");
         else if (next === "location")
             send("zone", {zone: zone});
-        else if (next === "updates")
-            send("openUpdates");
+        else if (next === "drivers")
+            send("openDrivers");
     }
     function advance() {
         if (current === "keyboard" && networkPage === "undecided" && connected)
             networkPage = "omitted";
-        if (current === "network" && returnToUpdates)
-            change("updates");
+        if (current === "network" && returnToUpdates && showsDrivers)
+            change("drivers");
         else if (finishHere)
-            finish(restartStep);
+            finish(false);
         else
             change(steps[index + 1]);
     }
@@ -208,7 +199,7 @@ ShellRoot {
         if (!local && current === "" && message.networkState) {
             if (connected)
                 networkPage = "omitted";
-            change(resumed ? "updates" : steps[0]);
+            change(steps[0]);
         }
         if (current === "network" && previousWifi === "connecting" && message.wifiState === "idle")
             page.item.password = "";
@@ -220,6 +211,7 @@ ShellRoot {
             advance();
         }
         if (message.finishError) {
+            authWindow.stop();
             phase = "setup";
             if (accountFieldError) {
                 retryAccount = true;
@@ -248,17 +240,17 @@ ShellRoot {
         }
     }
     function finish(restart) {
-        if (busy || (local && !validAccount) || (managedUpdates && !(restart ? canRestart : canFinish)))
+        if (busy || (local && !validAccount) || !canFinish)
             return;
         state = Object.assign({}, state, {finishError: ""});
-        phase = restart ? "requestingRestart" : "working";
-        const action = restart ? "restartToUpdate" : "finish";
+        phase = "working";
+        authWindow.restart();
         if (!local) {
-            send(action);
+            send("finish");
             return;
         }
         const ime = state.inputMethods.includes(keyboard);
-        send(action, {
+        send("finish", {
             username: username, password: password, avatar: avatar, locale: language,
             keyboard: ime ? "us" : keyboard, inputMethod: ime ? keyboard : "", zone: zone, light: light
         });
@@ -287,12 +279,6 @@ ShellRoot {
 
     SystemClock { id: clock; precision: SystemClock.Minutes }
     Timer {
-        interval: 60000
-        repeat: false
-        running: setup.current === "updates" && setup.updateRunning && !setup.updateTimedOut
-        onTriggered: setup.updateTimedOut = true
-    }
-    Timer {
         interval: 30000
         repeat: true
         running: setup.current === "network" && !setup.busy && setup.state.wifiState !== "connecting"
@@ -305,8 +291,13 @@ ShellRoot {
     }
     Timer {
         id: authWindow
-        interval: 30000
+        interval: 35000
         onTriggered: {
+            if (setup.phase === "working") {
+                setup.phase = "setup";
+                setup.state = Object.assign({}, setup.state, {finishError: "setupFailed"});
+                return;
+            }
             const wasAuthenticating = setup.phase === "authenticating";
             setup.failedSignIn();
             if (wasAuthenticating && Greetd.state !== GreetdState.Inactive)
@@ -513,7 +504,7 @@ ShellRoot {
 
                 SetupButton {
                     Layout.leftMargin: -6
-                    visible: (setup.index > 0 && !setup.resumed || setup.returnToUpdates) && setup.phase !== "signIn"
+                    visible: (setup.index > 0 || setup.returnToUpdates) && setup.phase !== "signIn"
                     enabled: !setup.busy
                     kind: "back"
                     symbol: "left"
@@ -522,8 +513,8 @@ ShellRoot {
                         if (setup.current === "models")
                             setup.send("discardModels");
                         setup.clearError();
-                        setup.change(setup.current === "network" && setup.returnToUpdates
-                                     ? "updates" : setup.steps[setup.index - 1]);
+                        setup.change(setup.current === "network" && setup.returnToUpdates && setup.showsDrivers
+                                     ? "drivers" : setup.steps[setup.index - 1]);
                     }
                 }
                 Item { Layout.fillWidth: true }
@@ -536,9 +527,7 @@ ShellRoot {
                         if (!error || setup.accountFieldError)
                             return "";
                         if (error === "updatesPending")
-                            return qsTr("Updates aren't ready. Check System update.");
-                        if (error === "updateRestart")
-                            return qsTr("Couldn't restart. Try again.");
+                            return setup.zh ? "请先安装启动桌面所需的驱动。" : qsTr("Install required drivers before continuing.");
                         return setup.local ? qsTr("Couldn't create your account. Try again.")
                                            : qsTr("Couldn't finish setup. Try again.");
                     }
@@ -565,16 +554,11 @@ ShellRoot {
                         && (setup.current !== "models" || (!setup.oauthBusy && setup.state.agentState !== "loading"))
                         && (setup.current !== "account" || setup.validAccount)
                         && (setup.current !== "location" || !!setup.zone)
-                        && (!setup.finishHere || !setup.managedUpdates
-                            || (setup.canFinish || setup.canRestart) && (!setup.local || setup.validAccount)))
+                        && (!setup.finishHere || (setup.canFinish && (!setup.local || setup.validAccount))))
                     text: setup.phase === "signIn" ? qsTr("Go to sign-in")
                         : setup.state.agentState === "saving" ? qsTr("Saving…")
                         : setup.current === "network" && !setup.connected ? qsTr("Continue offline")
-                        : setup.finishHere && setup.current !== "models"
-                            ? (setup.restartStep ? qsTr("Restart and update")
-                                : (setup.updateTimedOut && setup.updateRunning
-                                    ? (setup.zh ? "稍后在后台继续更新" : qsTr("Continue updates in background"))
-                                    : qsTr("Finish setup")))
+                        : setup.finishHere && setup.current !== "models" ? qsTr("Finish setup")
                         : qsTr("Continue")
                     onClicked: setup.phase === "signIn" ? Qt.quit() : setup.continueSetup()
                 }
@@ -685,9 +669,8 @@ ShellRoot {
         id: updatePage
         SetupSystemUpdate {
             driverPhase: setup.state.driverPhase
-            softwarePhase: setup.phase === "rebooting" ? "restarting" : setup.state.softwarePhase
+            softwarePhase: setup.state.softwarePhase
             unavailable: !!setup.state.updateError
-            timedOut: setup.updateTimedOut
             zh: setup.zh
             canConnect: setup.networkIssue && setup.state.networkState !== "online" && !setup.state.updateRequest
             canRetry: setup.retryUpdate && !setup.state.updateRequest && setup.phase === "setup"
@@ -698,8 +681,7 @@ ShellRoot {
             }
             onRetryRequested: {
                 setup.clearError();
-                setup.updateTimedOut = false;
-                setup.send("retryUpdates");
+                setup.send("retryDrivers");
             }
         }
     }

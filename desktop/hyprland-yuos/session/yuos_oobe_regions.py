@@ -98,7 +98,10 @@ def coordinates(value):
 
 
 def regional_choices():
-    locales = subprocess.check_output(["/usr/bin/locale", "-a"], text=True).splitlines()
+    try:
+        locales = subprocess.check_output(["/usr/bin/locale", "-a"], text=True, timeout=10).splitlines()
+    except (OSError, subprocess.SubprocessError):
+        locales = ["en_US.utf8", "zh_CN.utf8"]
     zones = available_timezones()
     tzdata = Path("/usr/share/zoneinfo")
     countries = dict(line.split("\t", 1) for line in (tzdata / "iso3166.tab").read_text().splitlines()
