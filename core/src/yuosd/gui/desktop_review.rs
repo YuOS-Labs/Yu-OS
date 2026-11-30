@@ -263,10 +263,10 @@ impl Window {
                     (Verb::DESKTOP_LAUNCH, desktop_id) => {
                         let resolved = find_signed_target(desktop_id)?;
                         let Some((target, _)) = resolved else {
-                            if desktop_id.starts_with("com.yuos.") && desktop_id != "com.yuos.Browser" {
+                            if desktop_id.starts_with("com.yuos.") && !is_browser_desktop_id(desktop_id) {
                                 return Err("no installed signed Yu OS App owns that desktop entry".into());
                             }
-                            let native_id = if desktop_id == "com.yuos.Browser" {
+                            let native_id = if is_browser_desktop_id(desktop_id) {
                                 "helium"
                             } else {
                                 desktop_id
@@ -336,6 +336,22 @@ impl Window {
                     );
                 }
                 let view = self.live(process, &cap)?;
+                if verb == Verb::DESKTOP_LAUNCH && is_browser_desktop_id(selection) && find_signed_target(selection)?.is_none() {
+                    let deadline = Instant::now() + view.expires_in.min(Duration::from_secs(2));
+                    let result = self.registration.control.launch_native("helium".to_owned(), deadline);
+                    crate::provenance::audit("desktop.menu_launch", json!({
+                        "owner_uid": self.registration.owner(),
+                        "source_app": self.registration.launch.app_id(),
+                        "epoch": self.registration.control.epoch.label(),
+                        "desktop_id": selection,
+                        "native": true,
+                        "submitted": result.is_ok(),
+                    }));
+                    result.map_err(|error| format!(
+                        "native desktop launch was not confirmed; do not retry automatically: {error}"
+                    ))?;
+                    return Ok(status("submitted"));
+                }
                 let (effect, prefix, reason) = if verb == Verb::DESKTOP_LAUNCH {
                     let (target, name) = resolve_target(selection)?;
                     (
@@ -534,6 +550,18 @@ fn selected_capability(verb: Verb, selection: &str) -> Result<Cap, String> {
         }
         _ => Err("invalid desktop AppID or power action".into()),
     }
+}
+
+fn is_browser_desktop_id(desktop_id: &str) -> bool {
+    matches!(
+        desktop_id,
+        "com.yuos.Browser"
+            | "com.yuos.Browser.desktop"
+            | "helium"
+            | "helium.desktop"
+            | "helium-browser"
+            | "helium-browser.desktop"
+    )
 }
 
 fn resolve_target(desktop_id: &str) -> Result<(LaunchTarget, String), String> {

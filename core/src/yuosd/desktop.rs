@@ -539,7 +539,15 @@ async fn launch_desktop_app(
 fn gtk4_launch_args(app_id: &str, uris: &[String]) -> Vec<String> {
     let mut args = Vec::with_capacity(uris.len() + 2);
     args.push("--".to_string());
-    args.push(app_id.to_string());
+    let resolved = if app_id == "com.yuos.Browser"
+        && !Path::new("/usr/share/applications/com.yuos.Browser.desktop").is_file()
+        && Path::new("/usr/share/applications/helium.desktop").is_file()
+    {
+        "helium"
+    } else {
+        app_id
+    };
+    args.push(resolved.to_string());
     args.extend(uris.iter().cloned());
     args
 }

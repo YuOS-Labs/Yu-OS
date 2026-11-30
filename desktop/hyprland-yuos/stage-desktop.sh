@@ -19,6 +19,7 @@ paths = [
     "Cargo.lock",
     "LICENSE",
     "desktop",
+    "rootfs/features/desktop/overlay",
     "crates/yuos-compositor",
     "crates/yuos-display-control",
     "crates/yuos-display-login",

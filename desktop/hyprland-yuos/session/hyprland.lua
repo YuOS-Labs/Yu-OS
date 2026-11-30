@@ -1,7 +1,7 @@
-if _G.__yuos_base_hyprland_loading then
+if _G.__yuos_etc_hyprland_loading then
     return
 end
-_G.__yuos_base_hyprland_loading = true
+_G.__yuos_etc_hyprland_loading = true
 
 hl.monitor({ output = "", mode = "preferred", position = "auto", scale = "auto" })
 
@@ -89,16 +89,17 @@ for workspace = 1, 9 do
     hl.bind("SUPER + SHIFT + " .. workspace, hl.dsp.window.move({ workspace = workspace }))
 end
 
-local home = os.getenv("HOME")
-if home and not _G.__yuos_user_hyprland_loaded then
-    _G.__yuos_user_hyprland_loaded = true
-    local user_cfg = home .. "/.config/hypr/hyprland.lua"
-    local f = io.open(user_cfg, "r")
-    if f then
-        f:close()
-        pcall(dofile, user_cfg)
+if not _G.__yuos_user_hyprland_loading then
+    local home = os.getenv("HOME")
+    if home and home ~= "" then
+        local user_cfg = home .. "/.config/hypr/hyprland.lua"
+        local f = io.open(user_cfg, "r")
+        if f then
+            f:close()
+            _G.__yuos_user_hyprland_loading = true
+            pcall(dofile, user_cfg)
+            _G.__yuos_user_hyprland_loading = false
+        end
     end
-    _G.__yuos_user_hyprland_loaded = false
 end
-
-_G.__yuos_base_hyprland_loading = false
+_G.__yuos_etc_hyprland_loading = false

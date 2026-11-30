@@ -143,9 +143,11 @@ binary_matches_arch() {
 
 find_bin() {
     local name="$1"
+    local preferred_target="${2:-}"
     local gnu_target="${RUST_TARGET/-musl/-gnu}"
     local candidate
     for candidate in \
+        ${preferred_target:+"$PROJECT_DIR/target/$preferred_target/release/$name"} \
         "$PROJECT_DIR/target/$RUST_TARGET/release/$name" \
         "$PROJECT_DIR/target/$gnu_target/release/$name" \
         "$PROJECT_DIR/target/release/$name" \
@@ -287,62 +289,94 @@ ensure_rust_target() {
 #   $1 = binary name to locate   $2 = cargo package to build if missing
 #   $3 = target triple (optional, default $RUST_TARGET)
 ###############################################################################
+BUILT_TARGETS_FILE="$STAGE_DIR/.built-targets"
+: > "$BUILT_TARGETS_FILE"
+
+target_already_built() {
+    grep -Fxq "$1" "$BUILT_TARGETS_FILE" 2>/dev/null
+}
+
+mark_target_built() {
+    printf '%s\n' "$1" >> "$BUILT_TARGETS_FILE"
+}
+
 ensure_bin() {
-    local bin="$1" pkg="$2" target="${3:-$RUST_TARGET}" path
-    if path="$(find_bin "$bin")"; then
+    local bin="$1" pkg="$2" target="${3:-$RUST_TARGET}" path key
+    key="pkg:$target:$pkg"
+    if [ "${YUOS_USE_PREBUILT_BINS:-0}" = 1 ] && path="$(find_bin "$bin" "$target")"; then
         echo "$path"
         return 0
     fi
-    ensure_rust_target "$target"
-    echo "  :: $bin not built — compiling (cargo build --release --target $target -p $pkg)" >&2
-    ( cd "$PROJECT_DIR" && cargo build --release --target "$target" -p "$pkg" ) >&2
-    find_bin "$bin"
+    if ! target_already_built "$key"; then
+        ensure_rust_target "$target"
+        echo "  :: building $pkg (cargo build --release --target $target -p $pkg)" >&2
+        ( cd "$PROJECT_DIR" && cargo build --release --target "$target" -p "$pkg" ) >&2
+        mark_target_built "$key"
+    fi
+    find_bin "$bin" "$target"
 }
 
 ensure_launcher_backend() {
-    local path target="${RUST_TARGET/-musl/-gnu}"
-    if path="$(find_bin pop-launcher-bin)"; then
+    local path target="${RUST_TARGET/-musl/-gnu}" key
+    key="launcher-backend:$target"
+    if [ "${YUOS_USE_PREBUILT_BINS:-0}" = 1 ] && path="$(find_bin pop-launcher-bin "$target")"; then
         echo "$path"
         return 0
     fi
-    ensure_rust_target "$target"
-    ( cd "$PROJECT_DIR" && cargo build --release --locked --target "$target" \
-        --target-dir "$PROJECT_DIR/target" \
-        --manifest-path desktop/launcher-backend/Cargo.toml -p pop-launcher-bin ) >&2
-    find_bin pop-launcher-bin
+    if ! target_already_built "$key"; then
+        ensure_rust_target "$target"
+        ( cd "$PROJECT_DIR" && cargo build --release --locked --target "$target" \
+            --target-dir "$PROJECT_DIR/target" \
+            --manifest-path desktop/launcher-backend/Cargo.toml -p pop-launcher-bin ) >&2
+        mark_target_built "$key"
+    fi
+    find_bin pop-launcher-bin "$target"
 }
 
 ensure_nearby_bin() {
-    local bin="$1" path target="${RUST_TARGET/-musl/-gnu}"
-    if path="$(find_bin "$bin")"; then
+    local bin="$1" path target="${RUST_TARGET/-musl/-gnu}" key
+    key="nearby:$target"
+    if [ "${YUOS_USE_PREBUILT_BINS:-0}" = 1 ] && path="$(find_bin "$bin" "$target")"; then
         echo "$path"
         return 0
     fi
-    ensure_rust_target "$target"
-    ( cd "$PROJECT_DIR" && cargo build --release --locked --target "$target" \
-        --target-dir "$PROJECT_DIR/target" \
-        --manifest-path crates/yuos-nearby/Cargo.toml --bins ) >&2
-    find_bin "$bin"
+    if ! target_already_built "$key"; then
+        ensure_rust_target "$target"
+        ( cd "$PROJECT_DIR" && cargo build --release --locked --target "$target" \
+            --target-dir "$PROJECT_DIR/target" \
+            --manifest-path crates/yuos-nearby/Cargo.toml --bins ) >&2
+        mark_target_built "$key"
+    fi
+    find_bin "$bin" "$target"
 }
 
 # The graphical Agent links the target's glibc and display libraries.
 ensure_agent_gui_bin() {
-    local bin="$1" path target="${RUST_TARGET/-musl/-gnu}"
-    if path="$(find_bin "$bin")"; then
+    local bin="$1" path target="${RUST_TARGET/-musl/-gnu}" key
+    if [ "${YUOS_USE_PREBUILT_BINS:-0}" = 1 ] && path="$(find_bin "$bin" "$target")"; then
         echo "$path"
         return 0
     fi
-    ensure_rust_target "$target"
     if [ "$bin" = yuos-ask-launcher ]; then
-        ( cd "$PROJECT_DIR" && cargo build --release --locked --target "$target" \
-            --target-dir "$PROJECT_DIR/target" \
-            --manifest-path yuos-sdk/rust/Cargo.toml --bin yuos-ask-launcher ) >&2
+        key="ask-launcher:$target"
+        if ! target_already_built "$key"; then
+            ensure_rust_target "$target"
+            ( cd "$PROJECT_DIR" && cargo build --release --locked --target "$target" \
+                --target-dir "$PROJECT_DIR/target" \
+                --manifest-path yuos-sdk/rust/Cargo.toml --bin yuos-ask-launcher ) >&2
+            mark_target_built "$key"
+        fi
     else
-        ( cd "$PROJECT_DIR" && cargo build --release --locked --target "$target" \
-            --target-dir "$PROJECT_DIR/target" \
-            --manifest-path desktop/agent/Cargo.toml --workspace ) >&2
+        key="agent-gui:$target"
+        if ! target_already_built "$key"; then
+            ensure_rust_target "$target"
+            ( cd "$PROJECT_DIR" && cargo build --release --locked --target "$target" \
+                --target-dir "$PROJECT_DIR/target" \
+                --manifest-path desktop/agent/Cargo.toml --workspace ) >&2
+            mark_target_built "$key"
+        fi
     fi
-    find_bin "$bin"
+    find_bin "$bin" "$target"
 }
 
 ###############################################################################

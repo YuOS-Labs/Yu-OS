@@ -845,19 +845,27 @@ fn spawn_desktop_process(
     const YU: &str = "/usr/local/bin/yu";
     const AGENT: &str = "/usr/local/bin/yuos-agent-ui";
     const BROWSER: &str = "/usr/lib/yuos/apps/yuos-browser/bin/yuos-browser";
-    const HELIUM: &str = "/opt/helium/helium";
+    const HELIUM_OPT: &str = "/opt/helium/helium";
+    const HELIUM_BIN: &str = "/usr/bin/helium";
     const TERM_APP: &str = "/usr/lib/yuos/apps/yuos-term/bin/yuos-term";
     const TERM_BIN: &str = "/usr/bin/yuos-term";
+    let resolved_helium = [HELIUM_OPT, HELIUM_BIN]
+        .into_iter()
+        .find_map(|p| std::fs::canonicalize(p).ok().and_then(|c| c.into_os_string().into_string().ok()));
     let direct_helium = matches!(
         &process,
-        DesktopProcess::Native(id) if (id == "helium" || id == "com.yuos.Browser") && Path::new(HELIUM).is_file()
+        DesktopProcess::Native(id)
+            if matches!(
+                id.as_str(),
+                "helium" | "helium.desktop" | "helium-browser" | "com.yuos.Browser" | "com.yuos.Browser.desktop"
+            ) && resolved_helium.is_some()
     );
     let executable = match &process {
         DesktopProcess::App { target, .. } if target.app_id == "yuos-browser" => {
             if Path::new(BROWSER).is_file() {
                 BROWSER
             } else {
-                HELIUM
+                resolved_helium.as_deref().unwrap_or(HELIUM_OPT)
             }
         }
         DesktopProcess::App { target, .. } if target.app_id == "yuos-term" => {
@@ -867,7 +875,7 @@ fn spawn_desktop_process(
                 TERM_BIN
             }
         }
-        DesktopProcess::Native(_) if direct_helium => HELIUM,
+        DesktopProcess::Native(_) if direct_helium => resolved_helium.as_deref().unwrap_or(HELIUM_OPT),
         DesktopProcess::Native(_) => "/usr/bin/gtk4-launch",
         DesktopProcess::Agent => AGENT,
         _ => YU,

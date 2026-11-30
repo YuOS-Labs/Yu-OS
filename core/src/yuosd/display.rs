@@ -379,9 +379,7 @@ async fn restore_display(
         }
         DisplayBackupState::MonitorConfig { path, previous } => {
             let (gid, _) = super::client_identity::owner_groups(owner_uid)?;
-            let restored_text = previous
-                .clone()
-                .unwrap_or_else(|| "dofile(\"/etc/xdg/hypr/hyprland.lua\")\n".to_string());
+            let restored_text = previous.clone().unwrap_or_else(default_user_hypr_header);
             write_owner_hypr_config(Path::new(path), &restored_text, owner_uid, gid)?;
         }
     }
@@ -392,6 +390,66 @@ async fn restore_display(
         "backup_token": token,
         "action": backup.action,
     }))
+}
+
+fn default_user_hypr_header() -> String {
+    "if not _G.__yuos_etc_hyprland_loading then\n    _G.__yuos_user_hyprland_loading = true\n    dofile(\"/etc/xdg/hypr/hyprland.lua\")\n    _G.__yuos_user_hyprland_loading = false\nend\n".to_string()
+}
+
+fn detect_drm_outputs() -> Vec<Value> {
+    let Ok(entries) = fs::read_dir("/sys/class/drm") else {
+        return Vec::new();
+    };
+    let mut outputs = Vec::new();
+    let mut seen = std::collections::BTreeSet::new();
+    let mut paths: Vec<PathBuf> = entries.flatten().map(|e| e.path()).collect();
+    paths.sort();
+    for path in paths {
+        let Some(dir_name) = path.file_name().and_then(|n| n.to_str()) else {
+            continue;
+        };
+        let Some((card_prefix, connector)) = dir_name.split_once('-') else {
+            continue;
+        };
+        if !card_prefix.starts_with("card")
+            || !card_prefix[4..].bytes().all(|b| b.is_ascii_digit())
+            || connector.is_empty()
+            || connector.starts_with("Writeback")
+        {
+            continue;
+        }
+        let status = fs::read_to_string(path.join("status")).unwrap_or_default();
+        if status.trim() != "connected" {
+            continue;
+        }
+        if !seen.insert(connector.to_string()) {
+            continue;
+        }
+        let (mut width, mut height) = (1920_i64, 1080_i64);
+        if let Ok(modes) = fs::read_to_string(path.join("modes")) {
+            if let Some(first) = modes.lines().next() {
+                if let Some((w_str, h_str)) = first.trim().split_once('x') {
+                    if let (Ok(w), Ok(h)) = (w_str.parse::<i64>(), h_str.parse::<i64>()) {
+                        if w > 0 && h > 0 {
+                            width = w;
+                            height = h;
+                        }
+                    }
+                }
+            }
+        }
+        outputs.push(json!({
+            "name": connector,
+            "enabled": true,
+            "width": width,
+            "height": height,
+            "refresh": 60.0,
+            "x": 0,
+            "y": 0,
+            "scale": 1.0,
+        }));
+    }
+    outputs
 }
 
 fn transform_to_hypr(transform: &str) -> i32 {
@@ -555,25 +613,31 @@ fn format_scale_kdl(scale: f64) -> String {
 }
 
 fn build_display_kdl(raw_outputs: &[Value], overrides: &[MonitorOverride]) -> (Vec<Value>, String) {
-    let mut base_outputs = if raw_outputs.is_empty() {
-        let default_name = overrides
-            .first()
-            .map(|o| o.output.as_str())
-            .unwrap_or("eDP-1");
-        vec![json!({
-            "name": default_name,
-            "enabled": true,
-            "width": 1920,
-            "height": 1080,
-            "refresh": 60.0,
-            "x": 0,
-            "y": 0,
-            "scale": 1.0,
-        })]
-    } else {
+    let mut base_outputs = if !raw_outputs.is_empty() {
         raw_outputs.to_vec()
+    } else {
+        let drm = detect_drm_outputs();
+        if !drm.is_empty() {
+            drm
+        } else {
+            let default_name = overrides
+                .first()
+                .map(|o| o.output.as_str())
+                .unwrap_or("eDP-1");
+            vec![json!({
+                "name": default_name,
+                "enabled": true,
+                "width": 1920,
+                "height": 1080,
+                "refresh": 60.0,
+                "x": 0,
+                "y": 0,
+                "scale": 1.0,
+            })]
+        }
     };
 
+    let single_display = base_outputs.len() == 1 && overrides.len() == 1;
     let mut out_values = Vec::with_capacity(base_outputs.len());
     let mut kdl = String::new();
 
@@ -601,7 +665,11 @@ fn build_display_kdl(raw_outputs: &[Value], overrides: &[MonitorOverride]) -> (V
         let mut transform = "normal".to_string();
         let mut mirroring: Option<String> = None;
 
-        if let Some(ov) = overrides.iter().find(|o| o.output == name) {
+        let matched_ov = overrides
+            .iter()
+            .find(|o| o.output == name)
+            .or_else(|| if single_display { overrides.first() } else { None });
+        if let Some(ov) = matched_ov {
             if let Some((mw, mh, mr)) = ov.mode {
                 width = mw;
                 height = mh;
@@ -679,24 +747,43 @@ fn build_display_kdl(raw_outputs: &[Value], overrides: &[MonitorOverride]) -> (V
 }
 
 fn render_hypr_config_with_overrides(existing: Option<&str>, overrides: &[MonitorOverride]) -> String {
-    let mut kept = Vec::new();
-    let mut has_dofile = false;
+    let mut kept = vec![
+        "if not _G.__yuos_etc_hyprland_loading then".to_string(),
+        "    _G.__yuos_user_hyprland_loading = true".to_string(),
+        "    dofile(\"/etc/xdg/hypr/hyprland.lua\")".to_string(),
+        "    _G.__yuos_user_hyprland_loading = false".to_string(),
+        "end".to_string(),
+    ];
     if let Some(text) = existing {
+        let mut in_header_guard = false;
         for line in text.lines() {
             let trimmed = line.trim();
-            if trimmed.starts_with("hl.monitor(") {
-                if extract_lua_field(trimmed, "output").is_some_and(|s| !s.is_empty()) {
-                    continue;
+            if trimmed == "if not _G.__yuos_etc_hyprland_loading then" {
+                in_header_guard = true;
+                continue;
+            }
+            if in_header_guard {
+                if trimmed == "end" {
+                    in_header_guard = false;
                 }
+                continue;
             }
-            if trimmed.contains("/etc/xdg/hypr/hyprland.lua") {
-                has_dofile = true;
+            if trimmed.contains("/etc/xdg/hypr/hyprland.lua")
+                || trimmed.starts_with("_G.__yuos_user_hyprland_loading")
+                || trimmed.starts_with("hl.monitor(")
+            {
+                continue;
             }
-            kept.push(line.to_string());
+            if !trimmed.is_empty() {
+                kept.push(line.to_string());
+            }
         }
     }
-    if !has_dofile {
-        kept.insert(0, "dofile(\"/etc/xdg/hypr/hyprland.lua\")".to_string());
+    if overrides.len() == 1 {
+        let mut wildcard = overrides[0].clone();
+        wildcard.output = String::new();
+        wildcard.position = None;
+        kept.push(format_monitor_override(&wildcard));
     }
     for ov in overrides {
         kept.push(format_monitor_override(ov));
@@ -727,21 +814,31 @@ fn write_owner_hypr_config(path: &Path, content: &str, uid: u32, gid: u32) -> Re
             }
         }
     }
-    crate::agent::util::atomic_write_with_fsync(path, content.as_bytes())
-        .map_err(|error| format!("write hypr config: {error}"))?;
+    {
+        let mut file = fs::OpenOptions::new()
+            .write(true)
+            .create(true)
+            .truncate(true)
+            .open(path)
+            .map_err(|error| format!("open hypr config {}: {error}", path.display()))?;
+        file.write_all(content.as_bytes())
+            .map_err(|error| format!("write hypr config {}: {error}", path.display()))?;
+        file.sync_all()
+            .map_err(|error| format!("sync hypr config {}: {error}", path.display()))?;
+    }
     if let Ok(c_path) = CString::new(path.as_os_str().as_bytes()) {
         unsafe {
             libc::chown(c_path.as_ptr(), uid, gid);
             libc::chmod(c_path.as_ptr(), 0o600);
         }
     }
+    // Re-open and close for write so IN_CLOSE_WRITE fires on the existing inode.
+    if let Ok(file) = fs::OpenOptions::new().write(true).append(true).open(path) {
+        let _ = file.sync_all();
+    }
     let system_cfg = Path::new("/etc/xdg/hypr/hyprland.lua");
     if system_cfg.is_file() {
-        if let Ok(c_sys) = CString::new(system_cfg.as_os_str().as_bytes()) {
-            unsafe {
-                libc::utimensat(libc::AT_FDCWD, c_sys.as_ptr(), std::ptr::null(), 0);
-            }
-        }
+        let _ = fs::OpenOptions::new().write(true).append(true).open(system_cfg);
     }
     Ok(())
 }
@@ -778,12 +875,19 @@ async fn apply_monitor_mutation(
         .as_deref()
         .map(parse_monitor_overrides)
         .unwrap_or_default();
-    let raw_outputs = super::desktop::output_state(client)
+    let mut raw_outputs = super::desktop::output_state(client)
         .await
         .unwrap_or_else(|_| json!([]));
+    if raw_outputs.as_array().is_none_or(Vec::is_empty) {
+        raw_outputs = json!(detect_drm_outputs());
+    }
     let live = raw_outputs
         .as_array()
-        .and_then(|list| list.iter().find(|o| o["name"].as_str() == Some(output_name)));
+        .and_then(|list| {
+            list.iter()
+                .find(|o| o["name"].as_str() == Some(output_name))
+                .or_else(|| if list.len() == 1 { list.first() } else { None })
+        });
 
     let idx = if let Some(i) = overrides.iter().position(|o| o.output == output_name) {
         i
