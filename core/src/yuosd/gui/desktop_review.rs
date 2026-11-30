@@ -263,12 +263,17 @@ impl Window {
                     (Verb::DESKTOP_LAUNCH, desktop_id) => {
                         let resolved = find_signed_target(desktop_id)?;
                         let Some((target, _)) = resolved else {
-                            if desktop_id.starts_with("com.yuos.") {
+                            if desktop_id.starts_with("com.yuos.") && desktop_id != "com.yuos.Browser" {
                                 return Err("no installed signed Yu OS App owns that desktop entry".into());
                             }
+                            let native_id = if desktop_id == "com.yuos.Browser" {
+                                "helium"
+                            } else {
+                                desktop_id
+                            };
                             let view = self.owner_menu(process, &cap)?;
                             let deadline = Instant::now() + view.expires_in.min(Duration::from_secs(2));
-                            let result = self.registration.control.launch_native(desktop_id.to_owned(), deadline);
+                            let result = self.registration.control.launch_native(native_id.to_owned(), deadline);
                             crate::provenance::audit("desktop.menu_launch", json!({
                                 "owner_uid": self.registration.owner(),
                                 "source_app": self.registration.launch.app_id(),

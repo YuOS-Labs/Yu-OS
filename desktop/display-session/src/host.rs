@@ -845,10 +845,21 @@ fn spawn_desktop_process(
     const YU: &str = "/usr/local/bin/yu";
     const AGENT: &str = "/usr/local/bin/yuos-agent-ui";
     const BROWSER: &str = "/usr/lib/yuos/apps/yuos-browser/bin/yuos-browser";
+    const HELIUM: &str = "/opt/helium/helium";
     const TERM_APP: &str = "/usr/lib/yuos/apps/yuos-term/bin/yuos-term";
     const TERM_BIN: &str = "/usr/bin/yuos-term";
+    let direct_helium = matches!(
+        &process,
+        DesktopProcess::Native(id) if (id == "helium" || id == "com.yuos.Browser") && Path::new(HELIUM).is_file()
+    );
     let executable = match &process {
-        DesktopProcess::App { target, .. } if target.app_id == "yuos-browser" => BROWSER,
+        DesktopProcess::App { target, .. } if target.app_id == "yuos-browser" => {
+            if Path::new(BROWSER).is_file() {
+                BROWSER
+            } else {
+                HELIUM
+            }
+        }
         DesktopProcess::App { target, .. } if target.app_id == "yuos-term" => {
             if Path::new(TERM_APP).is_file() {
                 TERM_APP
@@ -856,6 +867,7 @@ fn spawn_desktop_process(
                 TERM_BIN
             }
         }
+        DesktopProcess::Native(_) if direct_helium => HELIUM,
         DesktopProcess::Native(_) => "/usr/bin/gtk4-launch",
         DesktopProcess::Agent => AGENT,
         _ => YU,
@@ -912,6 +924,21 @@ fn spawn_desktop_process(
         DesktopProcess::Shell => {
             command.args(["app", "--system-desktop"])
                 .stdout(std::io::stderr().as_fd().try_clone_to_owned()?);
+        }
+        DesktopProcess::Native(_) if direct_helium => {
+            command
+                .env_remove("YUOS_APPS_DIR")
+                .env("DBUS_SESSION_BUS_ADDRESS", format!("unix:path={runtime}/bus"))
+                .env("XDG_DATA_DIRS", std::env::join_paths([
+                    home.join(".local/share/flatpak/exports/share"),
+                    "/usr/local/share".into(),
+                    "/usr/share".into(),
+                    "/var/lib/flatpak/exports/share".into(),
+                ]).map_err(|_| Error::Protocol("invalid desktop data path"))?);
+            let ext_dir = Path::new("/usr/share/yuos/extensions/yuos-agent-browser");
+            if ext_dir.join("manifest.json").is_file() {
+                command.arg(format!("--load-extension={}", ext_dir.display()));
+            }
         }
         DesktopProcess::Native(desktop_id) => {
             command.args(["--", &desktop_id])
