@@ -30,10 +30,8 @@ Debian packages and a signed multi-architecture APT repository.
 | `../scripts/app_sources.py` | Immutable test/development source fixtures only |
 | `../scripts/app_sources.py --stage-shared <root>` | Source-fixture common support staging; production common files belong to independent `yuos-app-support` |
 | External Files `python/yuos_files/` | Single App-owned named library export; production owner is `yuos-app-files`, not Agent |
-| `../tools/install-browser-agent.sh` | Native Messaging/policy registration for already installed Browser assets; never fetches or replaces product files |
-| `../tools/browser_native_host.py` | OS-owned owner-bound Native Messaging transport for the capability-gated Browser service |
 | `deb/tests/test_app_sources.py` | Immutable source/cache, payload identity, and OS native-launcher ownership |
-| `deb/build-desktop-deb.sh`, `deb/tests/test_applet_provider.py` | Require the actual native Applet provider ELF before assembling `yuos-desktop`; no App/GUI grant or publication cutover |
+| `deb/build-desktop-deb.sh` | Assemble `yuos-desktop` after verifying required native desktop ELFs |
 | `deb/*/control` | Package metadata, ABI generation, and runtime dependencies |
 | `deb/*/{preinst,postinst,prerm,postrm}` | Upgrade/install/remove behavior and the downgrade gates |
 | `deb/common/security-floor.preinst` | Shared pre-unpack refusal, rendered per package |
@@ -116,17 +114,6 @@ catalog discovery, index refresh and retained package operations directly;
 `yuos-desktop` and the independent Store App depend on `yuos-core` and
 `gir1.2-flatpak-1.0`. These are OS provider dependencies, not App UI authority.
 
-`yuos-core` installs the bounded
-Native Messaging transport at `/usr/lib/yuos/browser-native-host.py`. Root-peer
-admission, owner-only runtime/socket checks and message correlation remain
-OS-owned. Browser's independently owned extension and compatibility launchers
-depend on `yuos-core`; they do not supply a socket server, privileged policy
-or another App identity. The manual registration command checks installed
-protected assets rather than cloning or overwriting App package files.
-The `yuos-core` package supplies the separate `browser-chat-native-host` client for the
-existing desktop Agent service. The installer registers it for the same
-extension ID when it is installed.
-
 `yuos-core` depends on `pkexec` and `polkitd`, which provide the polkit runtime and
 password verifier used by the installed `yuos-approval-helper` and its
 administrator copy, `yuos-admin-approval-helper`. Headless/WSL Web
@@ -155,13 +142,6 @@ an unconditional CI `YES` rule is not authentication coverage.
 The same private fixture exercises browser password responses without a
 controlling terminal, stale review/prompt and cross-origin/Web-token refusal,
 and verifies that password failure/cancellation never creates a grant.
-
-`yuos-core` also builds/installs the independent `yuos-calendar-reader` from the
-OS-owned GPL Applet service library, with its original license. `yuos-desktop`
-depends directly on `yuos-core` rather than a separate virtual package.
-The reader is included in the existing signed update-component inventory;
-the public Applet helper remains Desktop-owned. No rootfs feature or target
-duplicates the reader payload.
 
 ### Historical source-fixture compatibility layout
 

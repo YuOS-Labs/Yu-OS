@@ -144,6 +144,12 @@ fn media_player_wire_deadlines_and_audit_exclude_endpoint_and_authority_inputs()
     let command = Command::SystemMediaPlayerControl;
     let valid = json!({"session":"media-session","action":"status","deadline_unix_ms":123456});
     (command.route().decode)(valid.clone()).unwrap();
+    let valid_with_app = json!({"session":"media-session","app":"custom-player","action":"status","deadline_unix_ms":123456});
+    (command.route().decode)(valid_with_app).unwrap();
+    let uid = unsafe { libc::geteuid() };
+    let custom_cap = required_cap_for(MediaPlayerAction::Play, "custom-player");
+    let custom_decision = decision(Some("custom-controller"), vec![custom_cap], Uses::Budget(1));
+    assert!(authorize_for(&custom_decision, MediaPlayerAction::Play, uid, "custom-player").is_ok());
     assert_eq!(
         command.route().authority.subject,
         crate::yuosd::authority::SubjectSource::Session

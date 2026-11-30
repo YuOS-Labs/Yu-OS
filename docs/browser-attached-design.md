@@ -63,11 +63,9 @@ CLI or Agent
   -> hidden yu __browser bridge
   -> typed system.browser.control route
   -> yuosd verifies:
-       live session of the verified installed Browser product component
        exact action capability
        owner uid and owner-only runtime/socket metadata
   -> $XDG_RUNTIME_DIR/yuos-browser.sock
-       OS browser_native_host.py accepts only a root peer
   -> Chromium Native Messaging
   -> background.js
        verifies daemon-injected expected_origin
@@ -163,15 +161,7 @@ origin-bound capability and frame identity.
 The App, transport launchers and MV3 extension source are owned by
 [`yuos-app/products/browser`](https://github.com/xiaoyu-work/yuos-app/tree/main/products/browser).
 Helium retains Chromium's Linux system Native Messaging path. Keep that
-compatible path and the `chrome.*` extension APIs unchanged. The Native
-Messaging/socket transport is OS-owned and installed directly by `yuos-core`.
-It is not another App, an App
-permission bypass or an App-owned privileged socket server.
-Native Messaging registration remains an explicit
-[`tools/install-browser-agent.sh`](../tools/install-browser-agent.sh) operation;
-it validates installed protected assets, without fetching source or copying
-another transport. The script configures an allowlist for a manually loaded
-unpacked extension, not automatic force-installation. Browser package upgrades
+compatible path and the `chrome.*` extension APIs unchanged. Browser package upgrades
 update the extension and launchers together; profile data, grants and OS
 registration remain unchanged. Reload the extension/browser explicitly.
 
@@ -182,7 +172,6 @@ registration remain unchanged. Reload the extension/browser explicitly.
 | `/etc/chromium/native-messaging-hosts/com.yuos.browser.json` | native-host registration pinned to the extension id |
 | `/etc/chromium/native-messaging-hosts/com.yuos.browser_chat.json` | separate chat registration, when Desktop chat host is installed |
 | `/usr/lib/yuos/yuos-browser-host` | fixed native-host launcher |
-| `/usr/lib/yuos/browser-native-host.py` | OS-owned Native Messaging/socket bridge |
 | `/usr/lib/yuos/browser-chat-native-host` | Agent-owned client for the existing local Agent bridge |
 | `$XDG_RUNTIME_DIR/yuos-browser.sock` | owner-owned mode-`0600` socket; root clients only |
 

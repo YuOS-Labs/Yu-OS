@@ -185,12 +185,6 @@ pub const COMPONENTS: &[Component] = &[
         critical: true,
     },
     Component {
-        name: "yuos-calendar-reader",
-        path: "/usr/lib/yuos/bin/yuos-calendar-reader",
-        package: "yuos-core",
-        critical: true,
-    },
-    Component {
         name: "yuos-nearby-worker",
         path: "/usr/lib/yuos/bin/yuos-nearby-worker",
         package: "yuos-core",

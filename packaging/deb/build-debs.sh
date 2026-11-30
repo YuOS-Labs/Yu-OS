@@ -299,20 +299,6 @@ ensure_bin() {
     find_bin "$bin"
 }
 
-ensure_calendar_reader() {
-    local path
-    if path="$(find_bin yuos-calendar-reader)"; then
-        echo "$path"
-        return 0
-    fi
-    ensure_rust_target "$RUST_TARGET"
-    ( cd "$PROJECT_DIR" && cargo build --release --locked --target "$RUST_TARGET" \
-        --target-dir "$PROJECT_DIR/target" \
-        --manifest-path desktop/services/yuos-applet-services/Cargo.toml \
-        --bin yuos-calendar-reader ) >&2
-    find_bin yuos-calendar-reader
-}
-
 ensure_launcher_backend() {
     local path target="${RUST_TARGET/-musl/-gnu}"
     if path="$(find_bin pop-launcher-bin)"; then
@@ -524,8 +510,6 @@ AGENTD_BIN="$(ensure_bin yuos-agentd yu)" || {
     echo "error: yuos-agentd binary not built" >&2; exit 1; }
 EXTENSION_HOST_BIN="$(ensure_bin yuos-extension-host yu)" || {
     echo "error: yuos-extension-host binary not built" >&2; exit 1; }
-CALENDAR_READER_BIN="$(ensure_calendar_reader)" || {
-    echo "error: yuos-calendar-reader binary not built" >&2; exit 1; }
 NEARBY_WORKER_BIN="$(ensure_nearby_bin yuos-nearby-worker)" || {
     echo "error: yuos-nearby-worker binary not built" >&2; exit 1; }
 NEARBY_RADIO_BIN="$(ensure_nearby_bin yuos-nearby-radio)" || {
@@ -562,7 +546,6 @@ install -m 755 "$YUOS_BIN" "$CORE_STAGE/usr/local/bin/yu"
 install -m 755 "$YUOSD_BIN" "$CORE_STAGE/usr/local/bin/yuosd"
 install -m 755 "$AGENTD_BIN" "$CORE_STAGE/usr/local/bin/yuos-agentd"
 install -m 755 "$EXTENSION_HOST_BIN" "$CORE_STAGE/usr/local/bin/yuos-extension-host"
-install -Dm0755 "$CALENDAR_READER_BIN" "$CORE_STAGE/usr/lib/yuos/bin/yuos-calendar-reader"
 install -Dm0755 "$NEARBY_WORKER_BIN" "$CORE_STAGE/usr/lib/yuos/bin/yuos-nearby-worker"
 install -Dm0755 "$NEARBY_RADIO_BIN" "$CORE_STAGE/usr/lib/yuos/bin/yuos-nearby-radio"
 install -Dm0644 "$PROJECT_DIR/crates/yuos-nearby/OWLY-LICENSE" \
@@ -573,8 +556,6 @@ install -Dm0644 "$PROJECT_DIR/crates/yuos-nearby/vendor/owlyd/PROVENANCE.md" \
     "$CORE_STAGE/usr/share/doc/yuos-core/vendor/owlyd/PROVENANCE.md"
 install -Dm0644 "$PROJECT_DIR/crates/yuos-nearby/vendor/owlyd/LICENSE" \
     "$CORE_STAGE/usr/share/doc/yuos-core/vendor/owlyd/LICENSE"
-install -Dm0644 "$PROJECT_DIR/desktop/services/yuos-applet-services/LICENSE" \
-    "$CORE_STAGE/usr/share/doc/yuos-core/calendar-reader.LICENSE"
 install -m 755 "$APPROVAL_HELPER_BIN" "$CORE_STAGE/usr/local/bin/yuos-approval-helper"
 # The administrator copy: polkit asks for an administrator's password before
 # running it, and the helper reports that authentication by its own path.
@@ -585,8 +566,6 @@ install -m 755 "$NOTIFICATION_PANEL_BIN" "$CORE_STAGE/usr/lib/yuos/bin/yuos-noti
 install -m 755 "$APP_APT_HOOK_BIN" "$CORE_STAGE/usr/lib/yuos/bin/yuos-app-apt-hook"
 install -Dm0644 "$PROJECT_DIR/tools/app_apt_metadata.py" \
     "$CORE_STAGE/usr/lib/yuos/app-apt-metadata.py"
-install -Dm0644 "$PROJECT_DIR/tools/browser_native_host.py" \
-    "$CORE_STAGE/usr/lib/yuos/browser-native-host.py"
 install -m 755 "$SECURITY_FLOOR_BIN" "$CORE_STAGE/usr/lib/yuos/bin/yuos-security-floor"
 install -m 755 "$SCRIPT_DIR/common/security-floor-hook" \
     "$CORE_STAGE/usr/lib/yuos/apt/security-floor-hook"

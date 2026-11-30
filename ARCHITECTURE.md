@@ -496,37 +496,13 @@ generates their templates/aliases. Their unchanged panel desktop IDs select
 App-owned real binaries through common-Host compatibility launchers.
 Explicit immutable source fixtures can still prepare/build them under
 `build/native-apps`; production never mounts or fetches those sources.
-Shared read-only Calendar,
-task-list and telemetry providers and policy checks live in
-`desktop/services/yuos-applet-services`, not in an App. Agent Activity shares
-only the task-list provider; task mutations and Agent execution remain OS-owned.
 Calendar's private records stay with Calendar and its own panel, and System
 Agent Jobs stay with OS Agent surfaces. The standalone Widget Rail is retired.
 `panel-calendar` and `panel-clipboard` remain independently
 App-owned, with original launcher identities and independent grants
 unchanged; installed updates remain signed APT packages.
-Standalone consumers use the public Rust SDK's versioned
-[`applet` pipe protocol](yuos-sdk/wire/v1/applet-services.md) and the OS-owned
-`/usr/libexec/yuos-applet-provider`, built independently from
-`desktop/services/yuos-applet-services`. Its Calendar, task and telemetry access
-checks the same separate resource scopes; its legacy Clipboard history checks
-are preflight only. Current panel history clients use the actual OS clipboard
-broker below instead. Provider/data/authority implementation is excluded from the public
-development export. This source interface does not release a new SDK, replace
-the current App pin, complete authenticated GUI/resource admission, or authorize
-CopyQ/Wayland access. The removed shell links are not a source fallback.
-
-The verified Calendar product uses `system.calendar.day` with the existing
-`data.db.read:calendar` grant. Other Apps cannot use that grant as access to
-Calendar's data. `yuosd` selects the authenticated owner's existing
-Calendar store and gives an unprivileged OS reader a private, descriptor-pinned,
-kernel-read-only/NOSYMFOLLOW directory view. Live sidecars retain SQLite's
-transaction and checkpoint semantics. The query/filter implementation stays
-in the existing GPL library; the Agent-owned `yuos-calendar-reader` executable
-keeps core free of a UI/GPL library dependency. Applet clients receive only
-bounded records through their unchanged public SDK protocol. Headless and
-desktop consumers use the same broker service; no App call, source checkout
-at runtime or second Calendar data store is introduced.
+Current panel history clients use the actual OS clipboard
+broker below instead.
 The complete standalone native Launcher is also owned by
 `yuos-app/products/launcher` and built from `build/native-apps/yuos-launcher`.
 Its executable/resources and `yuos-launcher` descriptor stay in the desktop
@@ -2265,7 +2241,7 @@ projection independently.
 The MCP-only `browser-attached` App never receives the browser socket. Its
 private runtime helper sends a bounded JSON body over stdin to the hidden
 `yu __browser` bridge, which calls typed `system.browser.control`. `yuosd`
-requires the authenticated `browser-attached` App identity, spends the exact
+spends the exact
 browser capability derived from the canonical URL host, verifies the owner's
 runtime directory/socket, and is the only accepted socket client. It injects
 the full `scheme://host:effective-port` `expected_origin`, `allow_secret`, and

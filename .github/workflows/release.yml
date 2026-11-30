@@ -113,10 +113,6 @@ jobs:
           source scripts/lib/arch.sh
           cargo build --release --locked -p yu --target "$RUST_TARGET"
           cargo build --release --locked \
-            --manifest-path desktop/services/yuos-applet-services/Cargo.toml \
-            --bin yuos-calendar-reader --target "$RUST_TARGET" \
-            --target-dir "$GITHUB_WORKSPACE/target"
-          cargo build --release --locked \
             --manifest-path crates/yuos-nearby/Cargo.toml --bins \
             --target "${RUST_TARGET/-musl/-gnu}" --target-dir "$GITHUB_WORKSPACE/target"
           cargo build --release --locked -p yuos-semantic --target "${RUST_TARGET/-musl/-gnu}"

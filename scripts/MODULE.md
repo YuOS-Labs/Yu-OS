@@ -156,29 +156,6 @@ App hook or arbitrary sleep. A persistent hover can otherwise make the toolkit
 destroy the agenda and create its sibling tooltip. The witness keeps its
 single agenda lifetime and never substitutes stale-generation pixels or ACKs.
 
-Only this lane builds the existing OS `yuos-calendar-reader` and stages it at
-its fixed service path inside the fresh isolated bootstrap. No provider enters
-the App payload. The Root fixture creates a synthetic canonical owner Calendar
-SQLite store (including one all-day event spanning the current real UTC day
-and its adjacent days), never calls another App and never changes the clock.
-The original App's installed SDK/Yu CLI must make `system.calendar.day`;
-existing Root audit must show exactly one successful same-owner/session day
-request and the independent exact `data.db.read:calendar` spend for
-`panel-calendar`. The real protected query directory must have been created
-and fully retired, the canonical DB remains byte-identical and no raw DB is
-visible inside the App sandbox. The ordinary original close click and checked
-whole-cgroup/Layer/popup/runtime/PAM retirement remain mandatory.
-`native-calendar-consumer.json` records that bounded evidence outside the App.
-Production audit deliberately omits response records and delivery acknowledgements;
-App reply decoding and exact returned/painted event text are explicitly
-**not asserted**. This is a Root-side service completion plus original-popup
-proof, not an instrumented claim about private App agenda state. No synthetic provider response,
-fake frame, App result hook, second identity or extra consent is introduced.
-Neither default GPU/physical display nor an actual popup/day success is
-established by compilation or pure tests. Run only on a clean disposable GHA
-runner after adopting the intended immutable App source. The App must retain
-its product-owned Layer Shell initializer; an XDG applet-runner surface refuses.
-
 The same synthetic Calendar fixture also arms an instance-bound Root-owned
 passive snapshot selector before its original click. Existing popup SHM
 observation writes only visible rows from the current authenticated role,

@@ -42,10 +42,9 @@ if [ -e "$STAGE_ROOT/usr/bin/pop-launcher" ] || [ -L "$STAGE_ROOT/usr/bin/pop-la
 fi
 compositor="$STAGE_ROOT/usr/libexec/yuos-hyprland/Hyprland"
 locker="$STAGE_ROOT/usr/libexec/yuos-hyprland/yuos-lockscreen"
-APPLET_PROVIDER="$STAGE_ROOT/usr/libexec/yuos-applet-provider"
 SHELL_BINARY="$STAGE_ROOT/usr/lib/yuos/system-desktop/bin/yuos-desktop-shell"
 FILE_MANAGER="$STAGE_ROOT/usr/lib/yuos/bin/yuos-file-manager"
-for executable in "$APPLET_PROVIDER" "$compositor" "$locker" "$SHELL_BINARY" "$FILE_MANAGER"; do
+for executable in "$compositor" "$locker" "$SHELL_BINARY" "$FILE_MANAGER"; do
 if [ ! -f "$executable" ] || [ ! -x "$executable" ] || [ -L "$executable" ]; then
     echo "error: required native desktop ELF is not a regular executable: $executable" >&2
     exit 1

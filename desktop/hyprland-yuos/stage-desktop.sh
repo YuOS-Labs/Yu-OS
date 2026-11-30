@@ -81,8 +81,6 @@ install -Dm0755 "$CARGO_TARGET_DIR/release/yuos-file-manager" \
 pam_multiarch="$(dpkg-architecture -qDEB_HOST_MULTIARCH)"
 install -Dm0644 "$CARGO_TARGET_DIR/release/libpam_yuos_display.so" \
     "$stage/usr/lib/$pam_multiarch/security/pam_yuos_display.so"
-cargo +stable build --manifest-path "$project/desktop/services/yuos-applet-services/Cargo.toml" \
-    --locked --release --features provider --bin yuos-applet-provider
 
 source_adapter="$project/desktop/hyprland-yuos"
 bash "$source_adapter/build-locker.sh" "$stage" "$cache_root"
@@ -148,10 +146,6 @@ for source in "$dependencies"/sources/*; do
         \( -iname 'license*' -o -iname 'copying*' -o -iname 'copyright*' \) -print0)
 done
 install -Dm0644 "$dependencies/sources/lua-5.5.1/doc/readme.html" "$license/hyprland/lua/LICENSE.html"
-
-install -Dm0755 "$CARGO_TARGET_DIR/release/yuos-applet-provider" \
-    "$stage/usr/libexec/yuos-applet-provider"
-install -Dm0644 "$project/desktop/services/yuos-applet-services/LICENSE" "$license/applet-services.LICENSE"
 
 session="$work/hyprland-yuos/session"
 install -Dm0644 "$session/yuos.desktop" "$stage/usr/share/wayland-sessions/yuos.desktop"
@@ -268,7 +262,7 @@ done | LC_ALL=C sort -u >debian/shlibs.local
 mkdir "$stage/DEBIAN"
 dpkg-shlibdeps -O -l"$native/lib" "${shell_libargs[@]}" -xyuos-desktop "$native/Hyprland" "${libraries[@]}" \
     "${shell_elfs[@]}" \
-    "$native/yuos-lockscreen" "$stage/usr/libexec/yuos-applet-provider" \
+    "$native/yuos-lockscreen" \
     "$stage/usr/lib/yuos/bin/yuos-display-host" "$stage/usr/local/bin/yuos-display-session" \
     "$stage/usr/lib/yuos/bin/yuos-file-manager" \
     "$stage/usr/lib/$pam_multiarch/security/pam_yuos_display.so" \

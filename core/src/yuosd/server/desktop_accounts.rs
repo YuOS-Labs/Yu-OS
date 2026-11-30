@@ -50,7 +50,6 @@ pub(super) fn permits(command: Command, params: &Value, client: &ClientIdentity)
         | SystemFilesystemWrite
         | SystemFileReplace
         | SystemAudioControl
-        | SystemCalendarDay
         | SystemMediaPlayerControl
         | SystemNotificationControl
         | SystemAppPermissions => true,

@@ -142,8 +142,6 @@ jobs:
       - name: Test nearby transport and owner-file boundaries without wireless hardware
         run: bash scripts/ci/test-boundaries.sh nearby
 
-      - name: Test owner-scoped Calendar reads
-        run: bash scripts/ci/test-boundaries.sh calendar
       - name: Test OS-owned Capture helpers and checked interactive portal retirement
         run: bash scripts/ci/test-boundaries.sh capture
 
@@ -163,20 +161,15 @@ jobs:
           YUOS_SECURITY_FLOOR_BIN="$GITHUB_WORKSPACE/target/debug/yuos-security-floor" \
             bash packaging/deb/tests/test-security-floor-install.sh
 
-      - name: Run App data SDK and provider contracts
-        run: bash scripts/ci/test-boundaries.sh applets
-
       - name: Install Python test dependencies
         run: python3 -m pip install --disable-pip-version-check pytest
 
       - name: Run Python tests
         env:
           PYTHONPATH: yuos-sdk/python/src
-          YUOS_APPLET_TEST_BINARY: ${{ github.workspace }}/target/debug/yuos-applet-provider
         run: >-
           python3 -m pytest -q yuos-sdk/python/src
           packaging/deb/tests/test_app_sources.py
-          packaging/deb/tests/test_applet_provider.py
           scripts/tests/test_native_editor_payload.py scripts/tests/test_system_desktop_tree.py
           core/tests/test_app_apt_metadata.py
 

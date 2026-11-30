@@ -27,10 +27,188 @@ mod terminal_pty {
 }
 
 mod calendar_popup {
-    include!(concat!(
-        env!("CARGO_MANIFEST_DIR"),
-        "/test/unit/yuosd/server/gui_fixture/calendar_popup.rs"
-    ));
+    use super::*;
+    use std::io::{Read, Seek, SeekFrom, Write};
+    use std::os::unix::fs::OpenOptionsExt;
+
+    const AUDIT_LIMIT: u64 = 2 * 1024 * 1024;
+
+    pub(super) fn buffered_popup_for(
+        record: &serde_json::Value, instance: &str, namespace: &str,
+    ) -> bool {
+        let popup = &record["popup"];
+        buffered_panel(record, instance, namespace)
+            && popup["role"] == "xdg_popup"
+            && popup["parent_role"] == "zwlr_layer_surface_v1"
+            && popup["parent_instance"] == instance
+            && popup["parent_bound"] == true
+            && popup["open"] == true
+            && popup["closed"] == false
+            && popup["configure_acked"] == true
+            && popup["buffer_commits"]
+                .as_u64()
+                .is_some_and(|count| count > 0)
+            && popup["raster"]["nonuniform_pixels"] == true
+            && popup["raster"]["width"]
+                .as_u64()
+                .is_some_and(|size| (100..=4096).contains(&size))
+            && popup["raster"]["height"]
+                .as_u64()
+                .is_some_and(|size| (100..=4096).contains(&size))
+            && popup["geometry"][2] == popup["raster"]["width"]
+            && popup["geometry"][3] == popup["raster"]["height"]
+    }
+
+    fn audit_file() -> std::fs::File {
+        let file = std::fs::OpenOptions::new()
+            .read(true)
+            .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
+            .open(crate::paths::data_dir().join("yuosd/audit.jsonl"))
+            .unwrap();
+        let metadata = file.metadata().unwrap();
+        assert!(
+            metadata.is_file()
+                && metadata.uid() == 0
+                && metadata.nlink() == 1
+                && metadata.mode() & 0o022 == 0
+                && metadata.len() <= AUDIT_LIMIT
+        );
+        file
+    }
+
+    pub(super) fn audit_since(offset: u64) -> Vec<serde_json::Value> {
+        let mut file = audit_file();
+        assert!(
+            file.metadata().unwrap().len() >= offset,
+            "audit rotated during a bounded private query"
+        );
+        file.seek(SeekFrom::Start(offset)).unwrap();
+        let mut bytes = Vec::new();
+        file.take(AUDIT_LIMIT + 1).read_to_end(&mut bytes).unwrap();
+        assert!(bytes.len() as u64 <= AUDIT_LIMIT);
+        bytes
+            .split_inclusive(|byte| *byte == b'\n')
+            .filter(|line| line.ends_with(b"\n"))
+            .map(|line| serde_json::from_slice(line).unwrap())
+            .collect()
+    }
+
+    pub(super) struct Driver<'a> {
+        control: &'a OwnedFd,
+        pam: &'a mut Child,
+        retained: &'a RetainedInstance,
+        process: &'a NativeProcess,
+        session: &'a str,
+        instance: String,
+        sequence: u64,
+        panel_clicks: u8,
+        popup_clicks: u8,
+        deadline: Instant,
+    }
+
+    impl<'a> Driver<'a> {
+        pub(super) fn new(
+            control: &'a OwnedFd, pam: &'a mut Child, retained: &'a RetainedInstance,
+            process: &'a NativeProcess, session: &'a str, deadline: Instant,
+        ) -> Self {
+            Self {
+                control, pam, retained, process, session, deadline, sequence: 0,
+                panel_clicks: 0, popup_clicks: 0,
+                instance: yuos_display_control::Epoch(retained.instance.0).label(),
+            }
+        }
+
+        pub(super) async fn live(&mut self, stage: &str) {
+            if let Err(error) = check_native_process(self.retained, self.process) {
+                self.fail(&format!("{stage}: {error}")).await;
+            }
+            if Instant::now() >= self.deadline {
+                self.fail(stage).await;
+            }
+        }
+
+        pub(super) async fn fail(&mut self, stage: &str) -> ! {
+            renderer_failure(
+                self.control,
+                self.pam,
+                self.retained,
+                self.process,
+                self.session,
+                stage,
+            )
+            .await
+        }
+
+        pub(super) async fn click(&mut self) {
+            self.panel_clicks += 1;
+            assert!(self.panel_clicks <= 2, "one open and one close only");
+            self.pointer("panel", "center-click".to_string()).await;
+        }
+
+        pub(super) async fn toast_click(&mut self) {
+            self.panel_clicks += 1;
+            assert_eq!(self.panel_clicks, 1, "one original toast acknowledgement only");
+            self.pointer("panel", "toast-center-click".to_string()).await;
+        }
+
+        pub(super) async fn popup_click(&mut self, x: u16, y: u16) -> u64 {
+            self.popup_clicks += 1;
+            assert!(self.popup_clicks <= 4, "one restore, one delete and one confirmed clear only");
+            self.pointer("popup", format!("{x},{y}")).await
+        }
+
+        async fn pointer(&mut self, surface: &str, value: String) -> u64 {
+            self.sequence += 1;
+            let directory = Path::new(OBSERVER).parent().unwrap();
+            let request = serde_json::json!({
+                "schema": "yuos.private-keyboard/v1", "sequence": self.sequence,
+                "instance": self.instance, "surface": surface,
+                "expires_ms": yuos_display_control::wire::monotonic_ms().unwrap() + 5_000,
+                "kind": "pointer", "value": value,
+            });
+            let next = directory.join("keyboard-command.next");
+            let mut file = std::fs::OpenOptions::new()
+                .write(true)
+                .create_new(true)
+                .mode(0o644)
+                .open(&next)
+                .unwrap();
+            file.set_permissions(std::fs::Permissions::from_mode(0o644))
+                .unwrap();
+            assert!(file.metadata().unwrap().uid() == 0 && file.metadata().unwrap().nlink() == 1);
+            file.write_all(&serde_json::to_vec(&request).unwrap())
+                .unwrap();
+            drop(file);
+            std::fs::rename(next, directory.join("keyboard-command.json")).unwrap();
+            let deadline = Instant::now() + Duration::from_secs(5);
+            loop {
+                self.live("native panel ordinary pointer delivery").await;
+                let ack = directory.join("keyboard-ack.json");
+                if let Ok(metadata) = std::fs::symlink_metadata(&ack) {
+                    assert!(
+                        metadata.is_file()
+                            && metadata.uid() == OWNER
+                            && metadata.mode() & 0o077 == 0
+                            && metadata.nlink() == 1
+                            && metadata.len() <= 1024
+                    );
+                    let record: serde_json::Value =
+                        serde_json::from_slice(&std::fs::read(ack).unwrap()).unwrap();
+                    if record["sequence"] == self.sequence {
+                        assert_eq!(record["instance"], self.instance);
+                        assert_eq!(record["surface"], surface);
+                        assert_eq!(record["pointer_events_sent"], true);
+                        assert!(record.get("keyboard_events_sent").is_none());
+                        return record["buffer_commits_at_delivery"].as_u64().unwrap();
+                    }
+                }
+                if Instant::now() >= deadline {
+                    self.fail("native panel pointer acknowledgement deadline").await;
+                }
+                tokio::time::sleep(Duration::from_millis(20)).await;
+            }
+        }
+    }
 }
 
 mod store_catalog {
@@ -944,7 +1122,6 @@ pub(super) async fn run(group: &std::fs::File, product: Product) {
     let editor = product.name == "editor";
     let package_owned = Path::new("/run/gui-fixture/native-store-package").exists();
     assert!(!package_owned || product.name == "store");
-    let calendar_fixture = (product.name == "calendar").then(calendar_popup::Fixture::prepare);
     let mut clipboard_fixture = if product.name == "clipboard" {
         Some(clipboard_history::Fixture::prepare().await)
     } else {
@@ -1344,10 +1521,6 @@ pub(super) async fn run(group: &std::fs::File, product: Product) {
     } else {
         None
     };
-    if let Some(fixture) = &calendar_fixture {
-        calendar_popup::run(&control, &mut pam, &retained, &process, &session, fixture).await;
-        assert_eq!(startup_authority(&session, &parent, product), original);
-    }
     if let Some(fixture) = &mut clipboard_fixture {
         fixture.consume(&control, &mut pam, &retained, &process, &session).await;
         assert_eq!(startup_authority(&session, &parent, product), original);

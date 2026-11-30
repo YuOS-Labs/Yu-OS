@@ -181,28 +181,6 @@ app_bind() {
     done
 }
 
-calendar() {
-    cargo build -p yu --bin yu --locked
-    cargo build --manifest-path desktop/services/yuos-applet-services/Cargo.toml \
-        --features provider --bins --locked --target-dir "$RUNNER_TEMP/calendar-target"
-    cargo test -p yu --lib --locked --no-run --message-format=json-render-diagnostics \
-        > "$RUNNER_TEMP/calendar-tests.jsonl"
-    test_binary="$(yu_test_binary "$RUNNER_TEMP/calendar-tests.jsonl")"
-    sudo --preserve-env=YUOS_APP_SOURCE_LOCK timeout 120 unshare --mount --net --fork \
-        env YUOS_CALENDAR_YU="$CARGO_TARGET_DIR/debug/yu" \
-            YUOS_CALENDAR_READER="$RUNNER_TEMP/calendar-target/debug/yuos-calendar-reader" \
-            YUOS_CALENDAR_PROVIDER="$RUNNER_TEMP/calendar-target/debug/yuos-applet-provider" \
-        bash --noprofile --norc -c '
-            set -euo pipefail
-            mount --make-rprivate /
-            exec "$1" --exact yuosd::calendar::tests::process::calendar_mcp_to_broker_reader_and_public_sdk \
-                --ignored --nocapture --test-threads=1
-        ' private-calendar "$test_binary"
-    sudo timeout 30 "$test_binary" \
-        --exact worker::migrate::tests::root_calendar_migration_uses_the_authenticated_owner_not_root_euid \
-        --ignored --nocapture --test-threads=1
-}
-
 extensions() {
     sudo apt-get install -y --no-install-recommends acl binutils
     cargo build -p yu --bin yuos-agentd --bin yuos-extension-host --bin yuos-app-runner
@@ -300,9 +278,6 @@ display() {
         cargo test -p yu --lib --locked native_editor_readiness -- --test-threads=1
         if [[ "$selection" == native-calendar ]]; then
             cargo test -p yu --lib --locked native_calendar_readiness -- --test-threads=1
-            cargo test -p yu --lib --locked native_calendar_popup -- --test-threads=1
-            cargo build --manifest-path desktop/services/yuos-applet-services/Cargo.toml \
-                --bin yuos-calendar-reader --locked --target-dir "$CARGO_TARGET_DIR/native-calendar-service"
         fi
         if [[ "$selection" == native-terminal ]]; then
             cargo test -p yu --lib --locked native_terminal_session_selection -- --test-threads=1
@@ -373,8 +348,7 @@ display() {
         if [[ "$fixture_mode" == native-fs ]]; then
             selectors=(--native-fs-only)
         elif [[ "$fixture_mode" == native-calendar ]]; then
-            selectors=("--$fixture_mode-only" "$GITHUB_WORKSPACE/build/$fixture_mode-input"
-                "$CARGO_TARGET_DIR/native-calendar-service/debug/yuos-calendar-reader")
+            selectors=("--$fixture_mode-only" "$GITHUB_WORKSPACE/build/$fixture_mode-input")
         elif [[ "$fixture_mode" == native-launcher ]]; then
             selectors=("--$fixture_mode-only" "$GITHUB_WORKSPACE/build/$fixture_mode-input"
                 "$CARGO_TARGET_DIR/native-launcher-service/release/pop-launcher-bin")
@@ -475,39 +449,11 @@ display() {
         ' private-task-app-data "$test_binary"
 }
 
-applets() {
-    manifest=desktop/services/yuos-applet-services/Cargo.toml
-    cargo test -p yuos-sdk --lib --locked -- --test-threads=1
-    cargo clippy -p yuos-sdk --all-targets --locked -- -D warnings
-    cargo test --manifest-path "$manifest" --lib --locked -- --test-threads=1
-    cargo test --manifest-path "$manifest" --features provider --locked -- --test-threads=1
-    cargo clippy --manifest-path "$manifest" --features provider --all-targets --locked -- -D warnings
-    cargo build -p yu --bin yu --locked
-    cargo test --manifest-path "$manifest" --features provider --test kernel_policy \
-        --no-run --locked --message-format=json-render-diagnostics > "$CARGO_TARGET_DIR/applet-kernel-tests.jsonl"
-    test_binary="$(python3 - "$CARGO_TARGET_DIR/applet-kernel-tests.jsonl" <<'PY'
-import json
-import sys
-
-with open(sys.argv[1], encoding="utf-8") as handle:
-    records = map(json.loads, handle)
-    print(next(row["executable"] for row in records
-               if row.get("executable") and row["target"]["name"] == "kernel_policy"))
-PY
-    )"
-    sudo python3 desktop/services/yuos-applet-services/test/support/run_kernel_fixture.py \
-        --kernel "$CARGO_TARGET_DIR/debug/yu" \
-        --provider "$CARGO_TARGET_DIR/debug/yuos-applet-provider" \
-        --test-binary "$test_binary" \
-        --work-dir "$CARGO_TARGET_DIR/applet-kernel-fixtures"
-}
-
 case "${1:-}" in
     app-apt) app_apt ;;
     app-bind) app_bind ;;
     capture) capture ;;
     nearby) nearby ;;
-    calendar) calendar ;;
     extensions) extensions ;;
     display) display ;;
     native-fs) display native-fs ;;
@@ -524,9 +470,8 @@ case "${1:-}" in
     native-capture) display native-capture ;;
     native-notifications) display native-notifications ;;
     native-media-player) display native-media-player ;;
-    applets) applets ;;
     *)
-        echo "usage: $0 {app-apt|app-bind|capture|nearby|calendar|extensions|display|native-fs|file-manager|native-package|native-editor|native-files|native-terminal|native-calendar|native-store|native-clipboard|native-launcher|native-settings|native-capture|native-notifications|native-media-player|applets}" >&2
+        echo "usage: $0 {app-apt|app-bind|capture|nearby|extensions|display|native-fs|file-manager|native-package|native-editor|native-files|native-terminal|native-calendar|native-store|native-clipboard|native-launcher|native-settings|native-capture|native-notifications|native-media-player}" >&2
         exit 2
         ;;
 esac

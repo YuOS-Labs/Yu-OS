@@ -30,8 +30,6 @@ case "$component" in
             usr/local/bin/yuosd
             usr/local/bin/yuos-agentd
             usr/local/bin/yuos-extension-host
-            usr/lib/yuos/bin/yuos-calendar-reader
-            usr/share/doc/yuos-core/calendar-reader.LICENSE
             usr/lib/yuos/bin/yuos-nearby-worker
             usr/lib/yuos/bin/yuos-nearby-radio
             usr/share/doc/yuos-core/nearby-owly.LICENSE

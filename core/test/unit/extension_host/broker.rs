@@ -48,8 +48,6 @@ fn child_proxy_is_an_explicit_session_route_allowlist() {
     assert!(!host_lifecycle_route(Command::SystemPackageQuery));
     assert!(child_route(Command::SystemFileReplace.route()));
     assert!(!host_lifecycle_route(Command::SystemFileReplace));
-    assert!(child_route(Command::SystemCalendarDay.route()));
-    assert!(!host_lifecycle_route(Command::SystemCalendarDay));
     assert!(child_route(Command::SystemObservationQuery.route()));
     assert!(!host_lifecycle_route(Command::SystemObservationQuery));
     assert!(!child_route(Command::TaskList.route()));

@@ -254,17 +254,6 @@ signed APT packages (`yuos-app-*`, `yuos-cap-*` and `yuos-app-support`) while
 replacement handles library ownership without moving user data, grants, review
 state or security floors. Installed systems never fetch App code from Git.
 
-The OS-owned Applet data helper is installed as
-`/usr/libexec/yuos-applet-provider`. Desktop package assembly rejects a missing,
-non-executable or wrong-architecture helper before emitting `yuos-desktop`. It updates
-through the existing signed OS APT package, never an SDK archive or runtime
-source download. The [public client contract](../yuos-sdk/wire/v1/applet-services.md)
-requires a later real SDK/platform release and explicit consumer pin; this
-source wiring neither publishes one nor cuts over linked shell/App payloads.
-No identity, grant, Calendar database, history, user namespace or GUI resource
-is moved. History preflight and package dependency satisfaction do not establish
-CopyQ/Wayland isolation or clear GUI publication gates.
-
 Text Editor's complete native source and descriptor are now built from the
 same immutable App repository pin. The signed `yuos-desktop` package still
 owns `/usr/bin/yuos-edit`, `/usr/lib/yuos/apps/yuos-edit` and the
@@ -770,13 +759,6 @@ package together. The Browser App depends directly on `yuos-core`.
 Existing per-user default overrides and Chromium profile data are not changed.
 Load the Yu OS extension in Helium to use the signed-in path.
 
-To enable the Yu OS Agent side panel on an existing Desktop installation, update
-the Desktop and Browser App, rerun `tools/install-browser-agent.sh` with the
-same `YUOS_EXT_ID`, and reload the extension. Pin the extension to open chat from
-the toolbar. If the local desktop Agent bridge is unavailable, open the
-desktop Agent once or sign out and back in; browser control on Agent-only
-installs does not require the Desktop chat client.
-
 The old Obscura binaries and raw CDP service on port 9222 are removed.
 The package stops an active system unit before upgrading; separately launched
 legacy browser processes should be stopped before the upgrade.
@@ -836,21 +818,6 @@ than the Root launcher's UID. Existing data is moved by the original bounded
 rename contract, not copied or chowned. Invalid, linked, foreign-owned or
 oversized migration markers fail explicitly; temporary marker publication no
 longer follows a predictable `.new` path.
-
-Calendar Applets now read the existing owner Calendar store through
-`system.calendar.day`, not their own private `YUOS_DATA_DIR`. `yuos-core` supplies
-`yuos-calendar-reader`; `yuos-desktop` depends directly on `yuos-core`
-while retaining the public Applet helper. The reader is a separately
-licensed GPL executable, tracked by the existing update-security component
-manifest and measured before launch. No epoch, protocol or package version is
-changed by this source unit.
-
-The reader receives a pinned view of only the Calendar database directory in
-a private read-only/NOSYMFOLLOW mount namespace. Sidecar entries remain live so
-SQLite handles its own transactions and checkpoints. Missing or unsafe services/files are errors; a genuinely
-missing Calendar database remains an empty event list. No old transient data
-is imported, and no App directory or raw file descriptor reaches the consumer.
-The public SDK wire format and existing named read grant are unchanged.
 
 The relocation of `net` to `yuos-app/capabilities/http/apps/net`
 installs `/usr/lib/yuos/apps/net` via the signed `yuos-cap-http` package. Its two MCP/CLI

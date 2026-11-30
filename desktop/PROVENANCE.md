@@ -59,8 +59,6 @@ They do not provide a compositor, login, or desktop session.
 | `launcher-backend/` | pop-os/launcher | `5b8685107166` | MPL-2.0; binary terms in its manifest |
 
 System76's trademark notice remains in [TRADEMARK.md](TRADEMARK.md).
-The [shared Applet services](services/yuos-applet-services/MODULE.md) were
-extracted from the former applet host under their original GPL terms.
 The installed Settings/AccountsService policy from the `703a934b096b`
 Settings fork retains its GPL-3.0-only license in the Desktop package.
 The relocated [Smithay protocol fixture](../crates/yuos-display-login/test/vendor/README.md)

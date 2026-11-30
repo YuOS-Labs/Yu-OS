@@ -141,6 +141,10 @@ impl Window {
         self.ready.load(Ordering::Acquire) && !self.stopped.load(Ordering::Acquire)
     }
 
+    pub(crate) fn app_id(&self) -> &str {
+        self.registration.launch.app_id()
+    }
+
     pub(crate) fn stop(&self) {
         self.stopped.store(true, Ordering::Release);
         if let Ok(mut state) = self.pending.lock() {

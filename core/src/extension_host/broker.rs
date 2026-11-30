@@ -60,7 +60,6 @@ const CHILD_PROVIDER_ROUTES: &[Command] = &[
     Command::SystemFileReplace,
     Command::SystemScreenshotCapture,
     Command::SystemMediaPlayerControl,
-    Command::SystemCalendarDay,
     Command::SystemObservationQuery,
     Command::SystemNotificationControl,
     Command::SystemDisplayControl,

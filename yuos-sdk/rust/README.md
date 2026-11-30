@@ -21,7 +21,6 @@ Live calls require the [Yu OS runtime](../quickstart.html#install).
 | `app`       | Command-line and desktop functions for the App.                                  |
 | `ai`        | `chat`, `embed`, `tts`, `stt`, `imagegen`, and `decide`. |
 | `mcp`       | Manifest-bound App MCP runtime, call context, and stdio transport.                |
-| `applet`    | Versioned OS Calendar/task/telemetry client and separate history-permission preflight. |
 | `tools`     | `yu ai tool <name>` — explicitly call a catalog operation.                   |
 | `gui`       | Desktop GUI bootstrap and kernel-provided launch context.                       |
 | `objects`   | Format and parse canonical App object references. |
@@ -39,26 +38,6 @@ outcome of an accepted mutation before retrying it.
 
 The `call`/`call_typed` transport serves authenticated owner CLI and desktop
 clients. Apps use their own capabilities for AI and OS services.
-
-## App data services
-
-`applet::Client::installed()` owns a private, bounded connection to
-`/usr/libexec/yuos-applet-provider`. It exposes `calendar_day`,
-`calendar_today`, `tasks`, `system` and `require_history`. Clones serialize
-requests on one connection; separate clients retain independent sampling and
-refresh state. Invalid replies, deadlines and cancellation discard the
-connection and stop its owned helper processes without automatically retrying.
-`with_binary` selects an explicit absolute development fixture, never a
-different identity or authority tier.
-
-See the [versioned App data contract](../wire/v1/applet-services.md) for exact
-records, limits and per-operation scopes. History checks are preflight, not a
-grant, CopyQ execution or evidence of resource isolation/revocation. Consumers
-still need authenticated OS admission and existing independent grants.
-This client is part of the unpublished development-platform 0.1.0 source.
-The earlier platform releases have been withdrawn. Consumers must not assume
-an artifact exists or fabricate a download pin; publication requires an explicit
-owner decision.
 
 ## Expose manifest-declared MCP tools
 

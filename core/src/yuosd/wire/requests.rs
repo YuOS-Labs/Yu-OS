@@ -1770,17 +1770,10 @@ pub struct ScreenshotRequest {
 #[serde(deny_unknown_fields)]
 pub struct MediaPlayerControl {
     pub session: Token,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub app: Option<Token>,
     pub action: MediaPlayerAction,
     pub deadline_unix_ms: u64,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct CalendarDay {
-    pub session: Token,
-    pub year: i16,
-    pub month: u8,
-    pub day: u8,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]

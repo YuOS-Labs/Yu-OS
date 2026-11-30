@@ -241,10 +241,6 @@ PYTHONPATH=yuos-sdk/python/src \
 
 # Browser broker.
 cargo test -p yu --lib yuosd::browser -- --test-threads=1
-
-# OS Applet providers build independently, without App sources or GUI inputs.
-cargo test --manifest-path desktop/services/yuos-applet-services/Cargo.toml --lib --locked -- --test-threads=1
-cargo test --manifest-path desktop/services/yuos-applet-services/Cargo.toml --features provider --locked -- --test-threads=1
 ```
 
 ### Project Structure

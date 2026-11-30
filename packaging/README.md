@@ -159,21 +159,6 @@ Actual Linux native builds and installed native/GUI acceptance remain
 required. Publishing the [SDK](https://github.com/xiaoyu-work/Yu-OS/releases)
 does not publish the separate App APT packages or verify an installed desktop.
 
-The Desktop source also installs `/usr/libexec/yuos-applet-provider`. Assembly
-refuses a missing, non-regular, non-executable, truncated or wrong-architecture
-helper before emitting `yuos-desktop`. The
-[public client contract](../yuos-sdk/wire/v1/applet-services.md)
-enters a later SDK release; provider implementation stays in the OS package.
-
-Calendar reads use `yuos-core`'s `system.calendar.day` service and the separately
-built `/usr/lib/yuos/bin/yuos-calendar-reader`. Its query code is GPL-3.0-only,
-with `calendar-reader.LICENSE` installed in `yuos-core`'s documentation directory.
-The binary is part of the signed component inventory and is measured before
-launch. `yuos-desktop` retains the public Applet helper and depends directly on
-`yuos-core`; neither package availability nor a consumer name grants Calendar access.
-This source wiring does not cut over existing App payloads, change grants or
-clear GUI/Clipboard resource-admission gates; see [updating](../docs/updating.md).
-
 ### Pre-cutover compatibility history (not production 0.2.1 ownership)
 
 The source-composition descriptions below record the earlier bundled layout.

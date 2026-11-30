@@ -184,10 +184,6 @@ GITHUB_WORKSPACE="$PWD" RUNNER_TEMP="$PWD/build" \
 # Browser broker and typed provider contract
 cargo test -p yu --lib yuosd::browser -- --test-threads=1
 
-# OS Applet providers (independent workspace; no App source preparation)
-cargo test --manifest-path desktop/services/yuos-applet-services/Cargo.toml --lib --locked -- --test-threads=1
-cargo test --manifest-path desktop/services/yuos-applet-services/Cargo.toml --features provider --locked -- --test-threads=1
-
 # OS-owned Python suite; external App tests run in yuos-app
 PYTHONPATH=yuos-sdk/python/src \
   python3 -m pytest -q yuos-sdk/python/src \

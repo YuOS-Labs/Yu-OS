@@ -63,7 +63,6 @@ use serde::de::DeserializeOwned;
 
 pub mod ai;
 pub mod app;
-pub mod applet;
 pub mod ask_yu;
 pub mod capture;
 pub mod channels;

@@ -45,12 +45,6 @@
     },
     {
       "critical": true,
-      "name": "yuos-calendar-reader",
-      "package": "yuos-core",
-      "path": "/usr/lib/yuos/bin/yuos-calendar-reader"
-    },
-    {
-      "critical": true,
       "name": "yuos-nearby-worker",
       "package": "yuos-core",
       "path": "/usr/lib/yuos/bin/yuos-nearby-worker"

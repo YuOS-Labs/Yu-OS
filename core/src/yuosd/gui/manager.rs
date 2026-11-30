@@ -255,13 +255,14 @@ impl Manager {
     }
 
     pub(crate) fn media_window(
-        &self, owner: u32, app: &str,
+        &self, owner: u32, app: Option<&str>,
     ) -> Result<Arc<crate::yuosd::media_player::gui::Window>, String> {
         let jobs = self.jobs.lock().map_err(|_| "GUI registry lock poisoned")?
             .values().cloned().collect::<Vec<_>>();
         let mut matches = Vec::new();
         for job in jobs {
-            if job.registration.owner() == owner && job.registration.launch.app_id() == app
+            if job.registration.owner() == owner
+                && app.is_none_or(|target| job.registration.launch.app_id() == target)
                 && !job.stopping() && job.media.ready()
                 && job.state.lock().map_err(|_| "GUI status lock poisoned")?.phase == Phase::Running
             {

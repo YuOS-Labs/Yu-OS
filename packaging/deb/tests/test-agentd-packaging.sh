@@ -160,18 +160,6 @@ assert_contains "$POSTINST" 'systemd-sysusers /usr/lib/sysusers.d/yuos-agent.con
     "postinst must create the extension execution group before starting yuosd"
 assert_contains "$BUILD_DEBS" 'yuos-core/preinst' \
     "yuos-core must ship an identity-provisioning preinst"
-assert_contains "$BUILD_DEBS" 'ensure_calendar_reader' \
-    "yuos-core must build the independent Calendar reader"
-assert_contains "$BUILD_DEBS" '--manifest-path desktop/services/yuos-applet-services/Cargo.toml' \
-    "Calendar query code must remain in its existing standalone workspace"
-assert_contains "$BUILD_DEBS" 'usr/lib/yuos/bin/yuos-calendar-reader' \
-    "yuos-core must own the Calendar reader executable"
-assert_contains "$BUILD_DEBS" 'usr/share/doc/yuos-core/calendar-reader.LICENSE' \
-    "yuos-core must carry the Calendar reader GPL license under /usr/share/doc/yuos-core"
-assert_contains "$TEST_WORKFLOW" 'bash scripts/ci/test-boundaries.sh calendar' \
-    "CI must invoke the owner-scoped Calendar checks"
-assert_contains "$TEST_BOUNDARIES" 'calendar_mcp_to_broker_reader_and_public_sdk' \
-    "CI must cover actual Calendar data reaching the public SDK"
 assert_contains "$BUILD_DEBS" 'extension-identities.sh' \
     "maintainer scripts must embed the shared identity policy"
 assert_contains "$POSTINST" 'identity_provision upgrade "$2"' \

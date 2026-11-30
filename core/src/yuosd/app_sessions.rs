@@ -61,29 +61,6 @@ use super::state::DaemonState;
 #[cfg(target_os = "linux")]
 pub(crate) mod gui;
 
-pub(super) fn require_product_component(
-    decision: &authority::Decision,
-    components: &[&str],
-) -> Result<(), String> {
-    use crate::provenance::{runtime::PackageRef, verify, PackageKind};
-
-    let refused = || "This data belongs to the verified owning product".to_string();
-    let app_id = decision.app_id().filter(|id| components.contains(id)).ok_or_else(refused)?;
-    let instance = live_app_instance(decision, app_id).map_err(|_| refused())?;
-    let trust = crate::provenance::trust_store();
-    let root = std::path::Path::new("/usr/lib/yuos/apps").join(app_id);
-    let installed = verify::verify_package(
-        &root,
-        &verify::VerifyOptions::new(PackageKind::App).expect_id(app_id).signature_only(),
-        &trust,
-    ).map_err(|_| refused())?;
-    if instance.package.as_ref() != Some(&PackageRef::of(&installed)) {
-        return Err(refused());
-    }
-    verify_vendor_app(&installed, &trust)?;
-    decision.ensure_current()
-}
-
 /// The live, bound App instance behind an authenticated App session.
 fn live_app_instance(
     decision: &authority::Decision,

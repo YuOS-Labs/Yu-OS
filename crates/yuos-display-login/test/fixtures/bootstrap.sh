@@ -10,7 +10,6 @@ fi
 native_product_input=
 native_product=
 native_app=
-native_calendar_reader=
 native_launcher_backend=
 native_capture_helper=
 native_notification_helper=
@@ -41,14 +40,6 @@ if [[ $# == 15 && "${13}" == --native-launcher-only ]]; then
     set -- "${@:1:14}"
 elif [[ $# == 14 && "${13}" == --native-launcher-only ]]; then
     printf 'actual Launcher requires its compiled OS backend\n' >&2
-    exit 64
-fi
-if [[ $# == 15 && "${13}" == --native-calendar-only ]]; then
-    native_calendar_reader=$(realpath -- "${15}")
-    [[ -f "$native_calendar_reader" && -x "$native_calendar_reader" && ! -L "$native_calendar_reader" ]] || exit 64
-    set -- "${@:1:14}"
-elif [[ $# == 14 && "${13}" == --native-calendar-only ]]; then
-    printf 'actual Calendar consumers require the existing compiled OS reader\n' >&2
     exit 64
 fi
 if [[ $# == 14 && ( "${13}" == --native-editor-only || "${13}" == --native-files-only || "${13}" == --native-terminal-only || "${13}" == --native-calendar-only || "${13}" == --native-store-only || "${13}" == --native-store-package-only || "${13}" == --native-clipboard-only || "${13}" == --native-launcher-only || "${13}" == --native-settings-only || "${13}" == --native-capture-only || "${13}" == --native-notifications-only || "${13}" == --native-media-player-only ) ]]; then
@@ -211,10 +202,6 @@ if [[ "$gui" == 1 ]]; then
             -o "ro,lowerdir=$private/native-runtime/usr/share/icons:/usr/share/icons" /usr/share/icons
         cp -a -- "$native_product_input/$native_app" "/usr/lib/yuos/apps/$native_app"
         chown -hR 0:0 "/usr/lib/yuos/apps/$native_app"
-    fi
-    if [[ "$native_product" == calendar ]]; then
-        [[ -n "$native_calendar_reader" ]] || exit 64
-        install -m0755 "$native_calendar_reader" /usr/lib/yuos/bin/yuos-calendar-reader
     fi
 fi
 printf '%s\n' \
