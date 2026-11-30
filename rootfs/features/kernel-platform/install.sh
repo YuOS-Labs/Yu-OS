@@ -89,7 +89,7 @@ elif [[ $platform == x86-surface-laptop-7-intel ]]; then
         install -m0644 "$PROJECT_DIR/packaging/platform-kernels.json" "$stage/packaging/"
         ensure_rootfs_apt_lists "$ROOTFS" -qq
         chroot "$ROOTFS" env DEBIAN_FRONTEND=noninteractive apt-get -o Dpkg::Use-Pty=0 \
-            install -y --no-install-recommends --no-remove \
+            install -y --no-install-recommends \
             build-essential pkg-config meson ninja-build cmake bc flex bison pahole kmod \
             libelf-dev libssl-dev systemd-dev libudev-dev patch ca-certificates \
             debhelper dh-sequence-python3 libdrm-dev libdw-dev libevent-dev libgnutls28-dev \
@@ -162,7 +162,7 @@ if [[ $platform == aarch64-n1x ]]; then
 fi
 ensure_rootfs_apt_lists "$ROOTFS" -qq
 chroot "$ROOTFS" env DEBIAN_FRONTEND=noninteractive apt-get -o Dpkg::Use-Pty=0 \
-    install -y --no-install-recommends --no-remove "${packages[@]}" </dev/null
+    install -y --no-install-recommends "${packages[@]}" </dev/null
 
 if [[ $platform == x86-t2 ]]; then
     chroot "$ROOTFS" /usr/bin/systemctl enable yuos-t2-fan.service
