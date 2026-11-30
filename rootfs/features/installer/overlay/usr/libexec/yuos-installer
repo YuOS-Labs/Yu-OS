@@ -68,6 +68,103 @@ def live_medium_disks():
     return excluded
 
 
+def partition_path(disk: str, number: int) -> str:
+    sep = "p" if disk[-1].isdigit() else ""
+    return f"{disk}{sep}{number}"
+
+
+def inspect_disk_layout(disk: str) -> dict:
+    esp_part = ""
+    has_windows = False
+    has_existing_os = False
+    free_regions = []
+    sector_size = 512
+    ptable = ""
+
+    lsblk_res = run_cmd(
+        ["lsblk", "-J", "-b", "-o", "NAME,PATH,PARTTYPE,FSTYPE,LABEL,PARTLABEL", disk],
+        check=False,
+    )
+    if lsblk_res.returncode == 0 and lsblk_res.stdout:
+        try:
+            bdevs = json.loads(lsblk_res.stdout).get("blockdevices", [])
+        except ValueError:
+            bdevs = []
+        for bdev in bdevs:
+            for child in bdev.get("children") or ():
+                cpath = child.get("path") or f"/dev/{child.get('name', '')}"
+                ptype = (child.get("parttype") or "").strip().lower()
+                fstype = (child.get("fstype") or "").strip().lower()
+                label = (child.get("label") or "").strip().lower()
+                plabel = (child.get("partlabel") or "").strip().lower()
+                if ptype in ("c12a7328-f81f-11d2-ba4b-00a0c93ec93b", "ef00", "0xef") and not esp_part:
+                    esp_part = cpath
+                if fstype in ("ntfs", "bitlocker") or "windows" in label or "windows" in plabel or "microsoft" in plabel:
+                    has_windows = True
+                    has_existing_os = True
+                elif fstype in ("ext4", "btrfs", "xfs", "apfs", "hfsplus"):
+                    has_existing_os = True
+
+    parted_res = run_cmd(["parted", "-m", "-s", disk, "unit", "B", "print", "free"], check=False)
+    if parted_res.returncode == 0 and parted_res.stdout:
+        for raw_line in parted_res.stdout.splitlines():
+            line = raw_line.strip().rstrip(";")
+            if not line or line == "BYT":
+                continue
+            fields = line.split(":")
+            if fields[0] == disk and len(fields) >= 6:
+                if fields[3].isdigit():
+                    sector_size = int(fields[3])
+                ptable = fields[5].lower()
+                continue
+            if len(fields) < 5:
+                continue
+            if not (fields[1].endswith("B") and fields[2].endswith("B") and fields[3].endswith("B")):
+                continue
+            try:
+                start_b = int(fields[1][:-1])
+                end_b = int(fields[2][:-1])
+                size_b = int(fields[3][:-1])
+            except ValueError:
+                continue
+            kind = fields[4].strip().lower()
+            if kind == "free":
+                if size_b >= 20 * (1024**3):
+                    free_regions.append({
+                        "start": start_b,
+                        "end": end_b,
+                        "size": size_b,
+                        "sizeGb": round(size_b / (1024**3), 1),
+                    })
+            else:
+                part_num = int(fields[0]) if fields[0].isdigit() else None
+                pname = fields[5].strip().lower() if len(fields) > 5 else ""
+                flags = [
+                    f.strip().lower()
+                    for f in (fields[6] if len(fields) > 6 else "").split(",")
+                    if f.strip()
+                ]
+                if "esp" in flags and part_num is not None and not esp_part:
+                    esp_part = partition_path(disk, part_num)
+                if kind in ("ntfs", "bitlocker") or "msftdata" in flags or "windows" in pname or "microsoft" in pname:
+                    has_windows = True
+                    has_existing_os = True
+                elif kind in ("ext4", "btrfs", "xfs", "apfs", "hfs+", "hfsplus"):
+                    has_existing_os = True
+
+    free_regions.sort(key=lambda r: r["size"], reverse=True)
+    return {
+        "ptable": ptable,
+        "sectorSize": sector_size,
+        "freeRegions": free_regions,
+        "hasFreeSpace": len(free_regions) > 0,
+        "freeSizeGb": free_regions[0]["sizeGb"] if free_regions else 0,
+        "espPartition": esp_part,
+        "hasWindows": has_windows,
+        "hasExistingOs": has_existing_os,
+    }
+
+
 def scan_disks():
     excluded = live_medium_disks()
     res = run_cmd(
@@ -105,19 +202,41 @@ def scan_disks():
         model = (dev.get("model") or "").strip() or (
             "VirtIO Disk" if badge == "VirtIO" else "NVMe SSD" if badge == "NVMe" else "Disk"
         )
+        layout = inspect_disk_layout(path)
         disks.append({
             "name": name,
             "path": path,
             "model": model,
             "badge": badge,
             "sizeGb": round(size / (1024**3), 1),
+            **layout,
         })
     return disks
 
 
-def partition_path(disk: str, number: int) -> str:
-    sep = "p" if disk[-1].isdigit() else ""
-    return f"{disk}{sep}{number}"
+def disk_partitions(disk: str) -> set[str]:
+    out = run_cmd(["lsblk", "-ln", "-o", "PATH", disk], check=False).stdout
+    return {line.strip() for line in out.splitlines() if line.strip() and line.strip() != disk}
+
+
+def create_gpt_partition(disk: str, start_sector: int, end_sector: int, typecode: str, label: str) -> str:
+    before = disk_partitions(disk)
+    run_cmd([
+        "sgdisk",
+        f"-n=0:{start_sector}:{end_sector}",
+        f"-t=0:{typecode}",
+        f"-c=0:{label}",
+        disk,
+    ])
+    for _ in range(10):
+        run_cmd(["partprobe", disk], check=False)
+        run_cmd(["udevadm", "settle"], check=False)
+        after = disk_partitions(disk)
+        added = sorted(after - before)
+        if added:
+            return added[0]
+        time.sleep(0.3)
+    raise RuntimeError(f"Failed to detect newly created partition on {disk}")
 
 
 def unmount_tree(path: Path):
@@ -126,52 +245,91 @@ def unmount_tree(path: Path):
     run_cmd(["umount", "-R", str(path)], check=False)
 
 
-def perform_install(disk: str):
+def perform_install(disk: str, mode: str = "erase"):
     try:
-        valid = {d["path"] for d in scan_disks()}
-        if disk not in valid:
+        disks_map = {d["path"]: d for d in scan_disks()}
+        if disk not in disks_map:
             send(error=f"Invalid or protected target disk: {disk}")
+            return
+        disk_info = disks_map[disk]
+        is_amd64 = platform.machine() in ("x86_64", "AMD64")
+        is_uefi = Path("/sys/firmware/efi").is_dir()
+
+        if mode == "free" and not is_uefi:
+            send(error="空闲空间安装需要 UEFI 模式启动，请改用 UEFI 启动安装盘 / Installing into free space requires UEFI boot mode.")
             return
 
         send(phase="partitioning", progress=0.05)
         unmount_tree(TARGET)
-        for line in run_cmd(["lsblk", "-ln", "-o", "PATH", disk], check=False).stdout.splitlines():
-            part = line.strip()
-            if part and part != disk:
+        reused_esp = False
+
+        if mode == "free":
+            free_regions = disk_info.get("freeRegions") or []
+            if not free_regions:
+                send(error="未找到 >= 20 GiB 的未分配空闲空间 / No unallocated free space >= 20 GiB found.")
+                return
+            region = free_regions[0]
+            sector_size = int(disk_info.get("sectorSize") or 512)
+            mib_sectors = max(1, (1024 * 1024) // sector_size)
+            start_sector = ((region["start"] + 1024 * 1024 - 1) // (1024 * 1024)) * mib_sectors
+            end_sector = region["end"] // sector_size
+
+            sgdisk_info = run_cmd(["sgdisk", "-p", disk], check=False).stdout
+            bounds = re.search(r"First usable sector is (\d+), last usable sector is (\d+)", sgdisk_info)
+            if bounds:
+                start_sector = max(start_sector, int(bounds.group(1)))
+                end_sector = min(end_sector, int(bounds.group(2)))
+
+            esp_existing = disk_info.get("espPartition") or ""
+            if esp_existing and Path(esp_existing).is_block_device():
+                efi_part = esp_existing
+                reused_esp = True
+                root_part = create_gpt_partition(disk, start_sector, end_sector, "8300", "YuOS")
+            else:
+                efi_sectors = (512 * 1024 * 1024) // sector_size
+                efi_end = start_sector + efi_sectors - 1
+                root_start = efi_end + 1
+                efi_part = create_gpt_partition(disk, start_sector, efi_end, "ef00", "EFI System Partition")
+                run_cmd(["mkfs.vfat", "-F", "32", "-n", "YUOS-EFI", efi_part])
+                root_part = create_gpt_partition(disk, root_start, end_sector, "8300", "YuOS")
+
+            send(phase="partitioning", progress=0.14)
+            run_cmd(["mkfs.ext4", "-F", "-L", "yuos-root", root_part])
+        else:
+            for part in disk_partitions(disk):
                 run_cmd(["umount", "-lf", part], check=False)
                 run_cmd(["swapoff", part], check=False)
 
-        is_amd64 = platform.machine() in ("x86_64", "AMD64")
-        run_cmd(["sgdisk", "--zap-all", disk])
-        if is_amd64:
-            run_cmd([
-                "parted", "-s", disk,
-                "mklabel", "gpt",
-                "mkpart", "EFI", "fat32", "1MiB", "513MiB",
-                "set", "1", "esp", "on",
-                "mkpart", "BIOS", "513MiB", "515MiB",
-                "set", "2", "bios_grub", "on",
-                "mkpart", "root", "ext4", "515MiB", "100%",
-            ])
-            efi_part = partition_path(disk, 1)
-            root_part = partition_path(disk, 3)
-        else:
-            run_cmd([
-                "parted", "-s", disk,
-                "mklabel", "gpt",
-                "mkpart", "EFI", "fat32", "1MiB", "513MiB",
-                "set", "1", "esp", "on",
-                "mkpart", "root", "ext4", "513MiB", "100%",
-            ])
-            efi_part = partition_path(disk, 1)
-            root_part = partition_path(disk, 2)
+            run_cmd(["sgdisk", "--zap-all", disk])
+            if is_amd64:
+                run_cmd([
+                    "parted", "-s", disk,
+                    "mklabel", "gpt",
+                    "mkpart", "EFI", "fat32", "1MiB", "513MiB",
+                    "set", "1", "esp", "on",
+                    "mkpart", "BIOS", "513MiB", "515MiB",
+                    "set", "2", "bios_grub", "on",
+                    "mkpart", "root", "ext4", "515MiB", "100%",
+                ])
+                efi_part = partition_path(disk, 1)
+                root_part = partition_path(disk, 3)
+            else:
+                run_cmd([
+                    "parted", "-s", disk,
+                    "mklabel", "gpt",
+                    "mkpart", "EFI", "fat32", "1MiB", "513MiB",
+                    "set", "1", "esp", "on",
+                    "mkpart", "root", "ext4", "513MiB", "100%",
+                ])
+                efi_part = partition_path(disk, 1)
+                root_part = partition_path(disk, 2)
 
-        run_cmd(["partprobe", disk], check=False)
-        run_cmd(["udevadm", "settle"], check=False)
-        send(phase="partitioning", progress=0.14)
+            run_cmd(["partprobe", disk], check=False)
+            run_cmd(["udevadm", "settle"], check=False)
+            send(phase="partitioning", progress=0.14)
 
-        run_cmd(["mkfs.vfat", "-F", "32", "-n", "YUOS-EFI", efi_part])
-        run_cmd(["mkfs.ext4", "-F", "-L", "yuos-root", root_part])
+            run_cmd(["mkfs.vfat", "-F", "32", "-n", "YUOS-EFI", efi_part])
+            run_cmd(["mkfs.ext4", "-F", "-L", "yuos-root", root_part])
 
         TARGET.mkdir(parents=True, exist_ok=True)
         run_cmd(["mount", "-o", "noatime", root_part, str(TARGET)])
@@ -229,6 +387,19 @@ def perform_install(disk: str):
             run_cmd(["chroot", str(TARGET), "/usr/lib/yuos/hw/yuos-driver-setup", "--install-offline"], check=False)
 
         efi_target = "x86_64-efi" if is_amd64 else "arm64-efi"
+        grub_dropin_dir = TARGET / "etc/default/grub.d"
+        grub_dropin_dir.mkdir(parents=True, exist_ok=True)
+        grub_cfg = grub_dropin_dir / "50-yuos.cfg"
+        if grub_cfg.is_file():
+            content = grub_cfg.read_text(encoding="utf-8")
+            if "GRUB_DISABLE_OS_PROBER=" in content:
+                content = re.sub(r"GRUB_DISABLE_OS_PROBER=\S+", "GRUB_DISABLE_OS_PROBER=false", content)
+            else:
+                content += "\nGRUB_DISABLE_OS_PROBER=false\n"
+            grub_cfg.write_text(content, encoding="utf-8")
+        else:
+            grub_cfg.write_text("GRUB_DISABLE_OS_PROBER=false\n", encoding="utf-8")
+
         if shutil.which("grub-install", path=str(TARGET / "usr/sbin") + ":" + str(TARGET / "usr/bin")):
             efi_res = run_cmd([
                 "chroot", str(TARGET),
@@ -241,13 +412,13 @@ def perform_install(disk: str):
                     "grub-install", f"--target={efi_target}",
                     "--efi-directory=/boot/efi", "--removable", "--no-nvram",
                 ])
-            else:
+            elif not reused_esp:
                 run_cmd([
                     "chroot", str(TARGET),
                     "grub-install", f"--target={efi_target}",
                     "--efi-directory=/boot/efi", "--removable", "--no-nvram",
                 ], check=False)
-            if is_amd64:
+            if is_amd64 and mode == "erase":
                 run_cmd([
                     "chroot", str(TARGET),
                     "grub-install", "--target=i386-pc", "--recheck", disk,
@@ -288,7 +459,8 @@ def backend_loop():
             if worker is not None and worker.is_alive():
                 continue
             disk = str(msg.get("disk") or "")
-            worker = threading.Thread(target=perform_install, args=(disk,), daemon=True)
+            mode = str(msg.get("mode") or "erase")
+            worker = threading.Thread(target=perform_install, args=(disk, mode), daemon=True)
             worker.start()
         elif action == "reboot":
             run_cmd(["systemctl", "reboot"], check=False)

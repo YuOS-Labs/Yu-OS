@@ -30,9 +30,8 @@ GRUB_TIMEOUT=2
 GRUB_TIMEOUT_STYLE=menu
 GRUB_CMDLINE_LINUX_DEFAULT="quiet splash"
 GRUB_CMDLINE_LINUX=""
-# Cleaner first-boot menu: don't probe for Windows / other Linux
-# installs on neighbouring partitions.
-GRUB_DISABLE_OS_PROBER=true
+# Enable os-prober so dual-boot Windows / Linux installations appear in GRUB.
+GRUB_DISABLE_OS_PROBER=false
 # Recordfail timeout: avoid the 30s pause when the previous boot
 # didn't shutdown cleanly (common in VMs after a forced power off).
 GRUB_RECORDFAIL_TIMEOUT=2

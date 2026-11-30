@@ -9,6 +9,7 @@ gdisk
 util-linux
 rsync
 squashfs-tools
+os-prober
 
 # Privilege elevation and service management.
 polkitd
