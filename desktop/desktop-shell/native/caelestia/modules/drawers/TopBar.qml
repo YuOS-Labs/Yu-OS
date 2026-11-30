@@ -43,36 +43,37 @@ StyledWindow {
         left: true
         right: true
     }
-    implicitHeight: 44
+    implicitHeight: 48
     exclusiveZone: implicitHeight
     WlrLayershell.layer: WlrLayer.Top
     WlrLayershell.keyboardFocus: WlrKeyboardFocus.None
 
     QuietSurface {
-        anchors.fill: parent
-        radius: 0
-        border.width: 0
-
-        Rectangle {
-            anchors.bottom: parent.bottom
-            width: parent.width
-            height: 1
-            color: Quiet.line
-        }
+        id: barSurface
+        anchors.left: parent.left
+        anchors.right: parent.right
+        anchors.top: parent.top
+        anchors.leftMargin: 10
+        anchors.rightMargin: 10
+        anchors.topMargin: 6
+        height: 38
+        radius: 12
+        border.width: 1
+        border.color: Quiet.floatingLine
     }
 
     Row {
         id: leading
 
-        anchors.left: parent.left
-        anchors.leftMargin: 8
-        anchors.verticalCenter: parent.verticalCenter
-        height: 36
+        anchors.left: barSurface.left
+        anchors.leftMargin: 6
+        anchors.verticalCenter: barSurface.verticalCenter
+        height: 34
         spacing: 5
 
         QuietButton {
-            width: 36
-            height: 36
+            width: 34
+            height: 34
             objectName: "taskbarLogo"
             Accessible.name: Tr.tr("Yu Agent")
             onClicked: {
@@ -83,8 +84,8 @@ StyledWindow {
             contentItem: Item {
                 Shape {
                     anchors.centerIn: parent
-                    width: 26
-                    height: 26
+                    width: 24
+                    height: 24
                     preferredRendererType: Shape.CurveRenderer
 
                     ShapePath {
@@ -96,12 +97,58 @@ StyledWindow {
                     }
                 }
                 Rectangle {
-                    x: (parent.width - 26) / 2 + 21.2
-                    y: (parent.height - 26) / 2 + 20.4
+                    x: (parent.width - 24) / 2 + 19.6
+                    y: (parent.height - 24) / 2 + 18.8
                     width: 3.2
                     height: width
                     radius: width / 2
-                    color: "#005cfe"
+                    color: Quiet.accent
+                }
+            }
+        }
+
+        Row {
+            id: workspacesRow
+            anchors.verticalCenter: parent.verticalCenter
+            spacing: 5
+            leftPadding: 4
+            rightPadding: 4
+
+            Repeater {
+                model: [1, 2, 3, 4, 5]
+
+                delegate: Item {
+                    id: wsPill
+                    required property int modelData
+                    readonly property bool active: Hypr.activeWsId === modelData
+                    readonly property bool occupied: Hypr.workspaces.values.some(
+                        ws => ws.id === modelData && ws.toplevels.values.length > 0
+                    )
+
+                    width: pillRect.width
+                    height: 20
+
+                    Rectangle {
+                        id: pillRect
+                        anchors.verticalCenter: parent.verticalCenter
+                        width: wsPill.active ? 22 : 8
+                        height: 8
+                        radius: 4
+                        color: wsPill.active ? Quiet.accent : (wsPill.occupied ? Quiet.ink : Quiet.dim)
+                        opacity: wsPill.active ? 1 : (wsPill.occupied ? 0.65 : 0.35)
+
+                        Behavior on width {
+                            Anim { type: Anim.FastEffects }
+                        }
+                        Behavior on color {
+                            ColorAnimation { duration: 150 }
+                        }
+                    }
+
+                    MouseArea {
+                        anchors.fill: parent
+                        onClicked: Hypr.focusWorkspace(wsPill.modelData)
+                    }
                 }
             }
         }
@@ -109,7 +156,7 @@ StyledWindow {
         Rectangle {
             anchors.verticalCenter: parent.verticalCenter
             width: 1
-            height: 24
+            height: 20
             color: Quiet.line
         }
 
@@ -117,8 +164,8 @@ StyledWindow {
             id: dock
 
             width: Math.min(Math.max(0, count * 38 - 3),
-                Math.max(0, status.x - leading.x - 56))
-            height: 36
+                Math.max(0, centerHub.x - leading.x - workspacesRow.width - 70))
+            height: 34
             orientation: ListView.Horizontal
             boundsBehavior: Flickable.StopAtBounds
             spacing: 3
@@ -149,13 +196,13 @@ StyledWindow {
                 required property string focusedOutput
                 property bool reordering: false
                 readonly property bool waiting: DesktopMenu.pendingDesktopId === desktopId || Quiet.pendingDockId === desktopId
-                readonly property real iconSize: 25
-                readonly property real hoverScale: 1.08
+                readonly property real iconSize: 24
+                readonly property real hoverScale: 1.12
                 // Qt applies the output's DPR to image-provider requests. Budget only for peak hover.
                 readonly property int iconLoadSize: Math.ceil(iconSize * hoverScale)
 
                 width: 35
-                height: 36
+                height: 34
                 padding: 3
                 z: reordering ? 10 : 0
                 down: dragArea.pressed && (dragArea.pressedButtons & Qt.LeftButton) && !reordering
@@ -186,7 +233,7 @@ StyledWindow {
                         source: Quiet.icon(app.desktopId)
                         fillMode: Image.PreserveAspectFit
                         asynchronous: true
-                        scale: app.reordering ? 1.15 : app.down ? 0.94 : app.hovered && !dock.moving ? app.hoverScale : 1
+                        scale: app.reordering ? 1.16 : app.down ? 0.94 : app.hovered && !dock.moving ? app.hoverScale : 1
 
                         Behavior on scale {
                             Anim { type: Anim.FastEffects }
@@ -196,7 +243,7 @@ StyledWindow {
                     Rectangle {
                         anchors.horizontalCenter: parent.horizontalCenter
                         anchors.bottom: parent.bottom
-                        width: app.highlighted ? 10 : app.waiting ? 8 : 4
+                        width: app.highlighted ? 12 : app.waiting ? 8 : 4
                         height: 3
                         radius: height / 2
                         color: app.highlighted ? Quiet.accent : app.waiting ? "transparent" : Quiet.dim
@@ -291,18 +338,16 @@ StyledWindow {
     }
 
     Row {
-        id: status
-
-        anchors.right: parent.right
-        anchors.rightMargin: 8
-        anchors.verticalCenter: parent.verticalCenter
-        height: 36
-        spacing: 2
+        id: centerHub
+        anchors.centerIn: barSurface
+        height: 32
+        spacing: 6
 
         QuietButton {
-            width: 60
-            height: 36
-            text: Time.format("hh:mm")
+            height: 32
+            leftPadding: 12
+            rightPadding: 12
+            text: Time.format("MM-dd  hh:mm")
             font.weight: Font.DemiBold
             highlighted: root.menuPage === "overview"
             Accessible.name: Tr.tr("Desktop overview")
@@ -310,9 +355,94 @@ StyledWindow {
         }
 
         QuietButton {
-            width: UPower.displayDevice.isLaptopBattery ? 108 : 56
-            height: 36
-            highlighted: root.menuPage === "control" || root.menuPage === "notifications"
+            visible: Players.active !== null
+            height: 32
+            leftPadding: 10
+            rightPadding: 12
+            highlighted: root.menuPage === "overview"
+            Accessible.name: Tr.tr("Now playing")
+            onClicked: root.menuRequested("overview")
+
+            contentItem: Row {
+                spacing: 7
+                Row {
+                    anchors.verticalCenter: parent.verticalCenter
+                    spacing: 2
+                    Repeater {
+                        model: [0.55, 1.0, 0.7]
+                        delegate: Rectangle {
+                            required property real modelData
+                            anchors.verticalCenter: parent.verticalCenter
+                            width: 2.4
+                            height: Players.active?.isPlaying ? Math.round(12 * modelData) : 4
+                            radius: 1.2
+                            color: Quiet.accent
+                            Behavior on height { Anim { type: Anim.FastEffects } }
+                        }
+                    }
+                }
+                Text {
+                    anchors.verticalCenter: parent.verticalCenter
+                    width: Math.min(140, implicitWidth)
+                    text: Players.active?.trackTitle || Players.active?.identity || ""
+                    color: Quiet.ink
+                    font.pixelSize: 12
+                    font.weight: Font.Medium
+                    elide: Text.ElideRight
+                    textFormat: Text.PlainText
+                }
+            }
+        }
+    }
+
+    Row {
+        id: status
+
+        anchors.right: barSurface.right
+        anchors.rightMargin: 6
+        anchors.verticalCenter: barSurface.verticalCenter
+        height: 34
+        spacing: 4
+
+        QuietButton {
+            width: Notifs.notClosed.length > 0 ? 48 : 34
+            height: 34
+            highlighted: root.menuPage === "notifications"
+            Accessible.name: Tr.tr("Notifications")
+            onClicked: root.menuRequested("notifications")
+
+            contentItem: Item {
+                Row {
+                    anchors.centerIn: parent
+                    spacing: 4
+                    StatusIcon {
+                        anchors.verticalCenter: parent.verticalCenter
+                        drawing: "M8 2.2 C5.6 2.2 4 4 4 6.5 V10 L2.6 11.6 H13.4 L12 10 V6.5 C12 4 10.4 2.2 8 2.2 Z M6.6 13.2 A1.5 1.5 0 0 0 9.4 13.2"
+                    }
+                    Rectangle {
+                        visible: Notifs.notClosed.length > 0
+                        anchors.verticalCenter: parent.verticalCenter
+                        width: Math.max(16, badgeCount.implicitWidth + 8)
+                        height: 16
+                        radius: 8
+                        color: Quiet.accent
+                        Text {
+                            id: badgeCount
+                            anchors.centerIn: parent
+                            text: String(Notifs.notClosed.length)
+                            color: "#ffffff"
+                            font.pixelSize: 10
+                            font.weight: Font.Bold
+                        }
+                    }
+                }
+            }
+        }
+
+        QuietButton {
+            width: UPower.displayDevice.isLaptopBattery ? 124 : 74
+            height: 34
+            highlighted: root.menuPage === "control"
             Accessible.name: Tr.tr("Control Center")
             onClicked: root.menuRequested("control")
 
@@ -321,18 +451,59 @@ StyledWindow {
                     anchors.centerIn: parent
                     spacing: 6
                     StatusIcon {
+                        anchors.verticalCenter: parent.verticalCenter
                         drawing: Nmcli.activeEthernet
-                            ? "M4 3 H12 V9 H4 Z M8 9 V13 M4 13 H12"
-                            : "M1.5 5 Q8 -0.5 14.5 5 M4 8 Q8 4.5 12 8 M6.5 11 Q8 9.5 9.5 11 M8 13.5 H8.1"
-                        opacity: Nmcli.activeEthernet || Nmcli.active ? 1 : 0.6
+                            ? "M3.5 3.5 H12.5 V9.5 H3.5 Z M8 9.5 V13 M4.5 13 H11.5"
+                            : "M1.8 5.4 Q8 0.2 14.2 5.4 M4.2 8.2 Q8 4.8 11.8 8.2 M6.5 11 Q8 9.6 9.5 11 M8 13.4 H8.1"
+                        opacity: Nmcli.activeEthernet || Nmcli.active ? 1 : 0.45
                     }
                     StatusIcon {
-                        drawing: "M8 1.5 L12 5.2 4 11.6 M8 14.5 L12 10.8 4 4.4 M8 1.5 V14.5"
-                        opacity: Bluetooth.defaultAdapter?.enabled ? 1 : 0.6
+                        anchors.verticalCenter: parent.verticalCenter
+                        drawing: "M8 1.8 L11.8 5.2 4.2 11.4 M8 14.2 L11.8 10.8 4.2 4.6 M8 1.8 V14.2"
+                        opacity: Bluetooth.defaultAdapter?.enabled ? 1 : 0.45
                     }
                     StatusIcon {
-                        drawing: "M1.5 4.5 H13 V11.5 H1.5 Z M14.5 6 V10"
+                        anchors.verticalCenter: parent.verticalCenter
+                        drawing: Audio.muted
+                            ? "M2.5 6.2 H5.2 L8.8 3.2 V12.8 L5.2 9.8 H2.5 Z M11.2 5.8 L14.4 10.2 M14.4 5.8 L11.2 10.2"
+                            : "M2.5 6.2 H5.2 L8.8 3.2 V12.8 L5.2 9.8 H2.5 Z M11.2 5.4 Q13 8 11.2 10.6"
+                        opacity: Audio.muted ? 0.45 : 1
+                    }
+                    Item {
+                        anchors.verticalCenter: parent.verticalCenter
                         visible: UPower.displayDevice.isLaptopBattery
+                        width: 18
+                        height: 11
+
+                        Rectangle {
+                            anchors.left: parent.left
+                            anchors.verticalCenter: parent.verticalCenter
+                            width: 15
+                            height: 10
+                            radius: 2.5
+                            color: "transparent"
+                            border.width: 1.2
+                            border.color: Quiet.ink
+
+                            Rectangle {
+                                x: 2
+                                y: 2
+                                width: Math.max(2, Math.round(UPower.displayDevice.percentage * 10))
+                                height: 6
+                                radius: 1.2
+                                color: UPower.displayDevice.state === UPowerDeviceState.Charging
+                                    ? "#32d74b"
+                                    : (UPower.displayDevice.percentage < 0.2 ? "#ff453a" : Quiet.ink)
+                            }
+                        }
+                        Rectangle {
+                            anchors.right: parent.right
+                            anchors.verticalCenter: parent.verticalCenter
+                            width: 1.8
+                            height: 4
+                            radius: 0.9
+                            color: Quiet.ink
+                        }
                     }
                     Text {
                         anchors.verticalCenter: parent.verticalCenter
@@ -340,15 +511,16 @@ StyledWindow {
                             ? `${Math.round(UPower.displayDevice.percentage * 100)}%` : ""
                         visible: text.length > 0
                         color: Quiet.ink
-                        font.pixelSize: 12
+                        font.pixelSize: 11
+                        font.weight: Font.Medium
                     }
                 }
             }
         }
 
         QuietButton {
-            width: 36
-            height: 36
+            width: 34
+            height: 34
             highlighted: root.menuPage === "power" || root.menuPage === "logout"
             Accessible.name: Tr.tr("Power menu")
             contentItem: Item {

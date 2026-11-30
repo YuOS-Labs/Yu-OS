@@ -26,14 +26,56 @@ StyledWindow {
     property string displayedPage
     property real reveal: opened ? 1 : 0
     readonly property bool pinMenu: displayedPage === "pin"
+    readonly property bool centerMenu: displayedPage === "overview"
     readonly property int slideDistance: pinMenu ? 0 : 4
     readonly property var backlight: screen ? Brightness.getMonitorForScreen(screen) : null
     property real virtualBrightness: 0.85
+    property int calYear: Time.date.getFullYear()
+    property int calMonth: Time.date.getMonth()
+
+    function shiftMonth(delta: int): void {
+        let m = calMonth + delta;
+        let y = calYear;
+        if (m < 0) {
+            m = 11;
+            y -= 1;
+        } else if (m > 11) {
+            m = 0;
+            y += 1;
+        }
+        calMonth = m;
+        calYear = y;
+    }
+
+    readonly property var calendarCells: {
+        const firstDay = new Date(calYear, calMonth, 1).getDay();
+        const daysInMonth = new Date(calYear, calMonth + 1, 0).getDate();
+        const prevDays = new Date(calYear, calMonth, 0).getDate();
+        const today = Time.date;
+        const isCurrentMonth = today.getFullYear() === calYear && today.getMonth() === calMonth;
+        const cells = [];
+        for (let i = 0; i < 42; ++i) {
+            const offset = i - firstDay + 1;
+            if (offset <= 0) {
+                cells.push({ day: prevDays + offset, current: false, today: false });
+            } else if (offset > daysInMonth) {
+                cells.push({ day: offset - daysInMonth, current: false, today: false });
+            } else {
+                cells.push({ day: offset, current: true, today: isCurrentMonth && offset === today.getDate() });
+            }
+        }
+        return cells;
+    }
 
     // Keep the last page and its anchor for the exit, but release input immediately.
     onPageChanged: {
-        if (page !== "")
+        if (page !== "") {
             displayedPage = page;
+            if (page === "overview") {
+                calYear = Time.date.getFullYear();
+                calMonth = Time.date.getMonth();
+            }
+        }
     }
     onOpenedChanged: {
         if (opened)
@@ -48,16 +90,18 @@ StyledWindow {
     visible: opened || reveal > 0
     anchors {
         top: true
-        left: root.pinMenu
-        right: !root.pinMenu
+        left: root.pinMenu || root.centerMenu
+        right: !root.pinMenu && !root.centerMenu
     }
     margins {
         top: root.pinMenu ? 0 : 6 - root.slideDistance
-        left: root.pinMenu ? Math.max(8, Math.min(root.pinX, root.screen.width - root.implicitWidth - 8)) : 0
-        right: root.pinMenu ? 0 : 8
+        left: root.pinMenu
+            ? Math.max(8, Math.min(root.pinX, root.screen.width - root.implicitWidth - 8))
+            : (root.centerMenu ? Math.max(8, Math.round((root.screen.width - root.implicitWidth) / 2)) : 0)
+        right: root.pinMenu || root.centerMenu ? 0 : 10
     }
     exclusiveZone: 0
-    implicitWidth: Math.min(pinMenu ? 168 : 336, screen.width - 16)
+    implicitWidth: Math.min(pinMenu ? 168 : centerMenu ? 520 : 348, screen.width - 16)
     implicitHeight: slideDistance
         + Math.max(1, Math.min(body.implicitHeight + (pinMenu ? 8 : 28), screen.height - bar.implicitHeight - 16))
     WlrLayershell.layer: WlrLayer.Overlay
@@ -170,6 +214,12 @@ StyledWindow {
                                 Bluetooth.defaultAdapter.enabled = !Bluetooth.defaultAdapter.enabled;
                         }
                     }
+
+                    QuietButton {
+                        visible: root.displayedPage === "notifications" && Notifs.notClosed.length > 0
+                        text: Tr.tr("Clear all")
+                        onClicked: Notifs.clear()
+                    }
                 }
 
                 Separator { visible: root.displayedPage === "wifi" || root.displayedPage === "bluetooth" || root.displayedPage === "notifications" }
@@ -217,10 +267,10 @@ StyledWindow {
                         }
                         ToggleTile {
                             Layout.fillWidth: true
-                            title: Tr.tr("Dark mode")
+                            title: Quiet.themeLabel
                             toggled: !Quiet.light
                             iconPath: "M8 2 A6 6 0 1 0 8 14 A6 6 0 1 0 8 2 Z M8 2.2 V13.8 M9.6 3.2 V12.8 M11.2 4.4 V11.6 M12.6 6 V10"
-                            onClicked: Quiet.toggleAppearance()
+                            onClicked: Quiet.cycleThemePreset()
                         }
                     }
 
@@ -318,6 +368,20 @@ StyledWindow {
                     Layout.fillWidth: true
                     spacing: 4
 
+                    Repeater {
+                        model: root.visible && root.displayedPage === "bluetooth" ? Bluetooth.devices : []
+                        delegate: QuietButton {
+                            required property var modelData
+                            Layout.fillWidth: true
+                            highlighted: modelData.connected
+                            text: {
+                                const label = modelData.name || modelData.deviceName || modelData.address;
+                                return modelData.connected ? `${label} \u00b7 ${Tr.tr("Connected")}` : label;
+                            }
+                            onClicked: modelData.connected = !modelData.connected
+                        }
+                    }
+
                     QuietButton {
                         Layout.fillWidth: true
                         text: Tr.tr("Bluetooth Settings…")
@@ -325,29 +389,191 @@ StyledWindow {
                     }
                 }
 
-                ColumnLayout {
+                RowLayout {
                     visible: root.displayedPage === "overview"
                     Layout.fillWidth: true
+                    spacing: 14
 
-                    Text {
-                        color: Quiet.ink
-                        font.pixelSize: 25
-                        text: Time.format("hh:mm")
+                    ColumnLayout {
+                        Layout.preferredWidth: 256
+                        spacing: 8
+
+                        RowLayout {
+                            Layout.fillWidth: true
+                            Text {
+                                Layout.fillWidth: true
+                                text: Qt.formatDate(new Date(root.calYear, root.calMonth, 1), "MMMM yyyy")
+                                color: Quiet.ink
+                                font.pixelSize: 14
+                                font.weight: Font.DemiBold
+                            }
+                            QuietButton {
+                                implicitWidth: 28
+                                implicitHeight: 28
+                                padding: 0
+                                text: "\u2039"
+                                onClicked: root.shiftMonth(-1)
+                            }
+                            QuietButton {
+                                implicitWidth: 28
+                                implicitHeight: 28
+                                padding: 0
+                                text: "\u203a"
+                                onClicked: root.shiftMonth(1)
+                            }
+                        }
+
+                        GridLayout {
+                            Layout.fillWidth: true
+                            columns: 7
+                            rowSpacing: 4
+                            columnSpacing: 4
+
+                            Repeater {
+                                model: ["Su", "Mo", "Tu", "We", "Th", "Fr", "Sa"]
+                                delegate: Text {
+                                    required property string modelData
+                                    Layout.fillWidth: true
+                                    horizontalAlignment: Text.AlignHCenter
+                                    text: modelData
+                                    color: Quiet.dim
+                                    font.pixelSize: 11
+                                    font.weight: Font.Medium
+                                }
+                            }
+
+                            Repeater {
+                                model: root.calendarCells
+                                delegate: Rectangle {
+                                    required property var modelData
+                                    Layout.fillWidth: true
+                                    implicitHeight: 28
+                                    radius: 7
+                                    color: modelData.today ? Quiet.accent : "transparent"
+
+                                    Text {
+                                        anchors.centerIn: parent
+                                        text: String(modelData.day)
+                                        color: modelData.today ? "#ffffff" : (modelData.current ? Quiet.ink : Quiet.dim)
+                                        opacity: modelData.current || modelData.today ? 1 : 0.4
+                                        font.pixelSize: 12
+                                        font.weight: modelData.today ? Font.Bold : Font.Normal
+                                    }
+                                }
+                            }
+                        }
                     }
-                    Text {
-                        color: Quiet.dim
-                        text: Time.format("dddd, MMMM d")
+
+                    Rectangle {
+                        width: 1
+                        Layout.fillHeight: true
+                        color: Quiet.line
                     }
-                    Separator {}
-                    QuietButton {
-                        text: Tr.tr("Settings")
-                        onClicked: root.settings()
+
+                    ColumnLayout {
+                        Layout.fillWidth: true
+                        Layout.fillHeight: true
+                        spacing: 10
+
+                        ColumnLayout {
+                            Layout.fillWidth: true
+                            spacing: 2
+                            Text {
+                                color: Quiet.ink
+                                font.pixelSize: 28
+                                font.weight: Font.DemiBold
+                                text: Time.format("hh:mm")
+                            }
+                            Text {
+                                color: Quiet.dim
+                                font.pixelSize: 12
+                                text: Time.format("dddd, MMMM d")
+                            }
+                        }
+
+                        Rectangle {
+                            Layout.fillWidth: true
+                            implicitHeight: 104
+                            radius: 10
+                            color: Quiet.field
+                            border.width: 1
+                            border.color: Quiet.line
+
+                            ColumnLayout {
+                                anchors.fill: parent
+                                anchors.margins: 12
+                                spacing: 6
+
+                                Text {
+                                    Layout.fillWidth: true
+                                    text: Players.active?.trackTitle || Tr.tr("No media playing")
+                                    color: Quiet.ink
+                                    font.pixelSize: 13
+                                    font.weight: Font.DemiBold
+                                    elide: Text.ElideRight
+                                    textFormat: Text.PlainText
+                                }
+                                Text {
+                                    Layout.fillWidth: true
+                                    text: Players.active?.trackArtist || Players.active?.identity || Tr.tr("Media Player")
+                                    color: Quiet.dim
+                                    font.pixelSize: 11
+                                    elide: Text.ElideRight
+                                    textFormat: Text.PlainText
+                                }
+                                Item { Layout.fillHeight: true }
+                                RowLayout {
+                                    Layout.fillWidth: true
+                                    spacing: 8
+                                    QuietButton {
+                                        Layout.fillWidth: true
+                                        text: "\u23ee"
+                                        enabled: Players.active?.canGoPrevious ?? false
+                                        onClicked: Players.previous()
+                                    }
+                                    QuietButton {
+                                        Layout.fillWidth: true
+                                        highlighted: Players.active?.isPlaying ?? false
+                                        text: (Players.active?.isPlaying ?? false) ? "\u23f8" : "\u25b6"
+                                        enabled: Players.active !== null
+                                        onClicked: Players.playPause()
+                                    }
+                                    QuietButton {
+                                        Layout.fillWidth: true
+                                        text: "\u23ed"
+                                        enabled: Players.active?.canGoNext ?? false
+                                        onClicked: Players.next()
+                                    }
+                                }
+                            }
+                        }
+
+                        Item { Layout.fillHeight: true }
+
+                        RowLayout {
+                            Layout.fillWidth: true
+                            spacing: 6
+                            QuietButton {
+                                Layout.fillWidth: true
+                                text: Tr.tr("Calendar")
+                                onClicked: {
+                                    root.page = "";
+                                    DesktopMenu.activate("com.yuos.Calendar");
+                                }
+                            }
+                            QuietButton {
+                                Layout.fillWidth: true
+                                text: Tr.tr("Settings")
+                                onClicked: root.settings()
+                            }
+                        }
                     }
                 }
 
                 ColumnLayout {
                     visible: root.displayedPage === "notifications"
                     Layout.fillWidth: true
+                    spacing: 8
 
                     Text {
                         visible: Notifs.notClosed.length === 0 || Notifs.unavailable
@@ -358,20 +584,65 @@ StyledWindow {
                     Repeater {
                         model: root.visible && root.displayedPage === "notifications" ? Notifs.notClosed : []
 
-                        delegate: ColumnLayout {
+                        delegate: Rectangle {
                             id: notification
 
                             required property var modelData
                             Layout.fillWidth: true
+                            implicitHeight: notifCol.implicitHeight + 20
+                            radius: 10
+                            color: Quiet.field
+                            border.width: 1
+                            border.color: Quiet.line
 
-                            SettingRow {
-                                title: notification.modelData.summary || notification.modelData.appName
-                                description: notification.modelData.body
-                                action: Tr.tr("Dismiss")
-                                actionEnabled: notification.modelData.confirmed && !notification.modelData.pending
-                                onClicked: notification.modelData.close()
+                            ColumnLayout {
+                                id: notifCol
+                                anchors.fill: parent
+                                anchors.margins: 10
+                                spacing: 4
+
+                                RowLayout {
+                                    Layout.fillWidth: true
+                                    Text {
+                                        Layout.fillWidth: true
+                                        text: notification.modelData.appName || Tr.tr("Notification")
+                                        color: Quiet.dim
+                                        font.pixelSize: 11
+                                        font.weight: Font.DemiBold
+                                        elide: Text.ElideRight
+                                        textFormat: Text.PlainText
+                                    }
+                                    QuietButton {
+                                        implicitWidth: 22
+                                        implicitHeight: 22
+                                        padding: 0
+                                        text: "\u00d7"
+                                        enabled: notification.modelData.confirmed && !notification.modelData.pending
+                                        onClicked: notification.modelData.close()
+                                    }
+                                }
+                                Text {
+                                    Layout.fillWidth: true
+                                    visible: text.length > 0
+                                    text: notification.modelData.summary
+                                    color: Quiet.ink
+                                    font.pixelSize: 13
+                                    font.weight: Font.DemiBold
+                                    elide: Text.ElideRight
+                                    textFormat: Text.PlainText
+                                }
+                                Text {
+                                    Layout.fillWidth: true
+                                    visible: text.length > 0
+                                    text: notification.modelData.body
+                                    color: Quiet.dim
+                                    font.pixelSize: 12
+                                    wrapMode: Text.WordWrap
+                                    maximumLineCount: 3
+                                    elide: Text.ElideRight
+                                    textFormat: Text.PlainText
+                                }
                             }
-                            Separator {}
                         }
                     }
                 }
@@ -379,34 +650,59 @@ StyledWindow {
                 ColumnLayout {
                     visible: root.displayedPage === "power"
                     Layout.fillWidth: true
+                    spacing: 4
 
-                    QuietButton {
-                        text: Tr.tr("Lock")
-                        onClicked: {
-                            root.page = "";
-                            ScreenLock.request();
-                        }
-                    }
                     Repeater {
                         model: [
-                            {label: Tr.tr("Sleep"), action: "suspend"},
-                            {label: Tr.tr("Restart"), action: "reboot"},
-                            {label: Tr.tr("Shut down"), action: "poweroff"}
+                            {label: Tr.tr("Lock"), badge: "Super+L", action: "lock"},
+                            {label: Tr.tr("Sleep"), badge: "S", action: "suspend"},
+                            {label: Tr.tr("Restart"), badge: "R", action: "reboot"},
+                            {label: Tr.tr("Log out / switch user"), badge: "E", action: "logout"},
+                            {label: Tr.tr("Shut down"), badge: "P", action: "poweroff"}
                         ]
-                        QuietButton {
+                        delegate: QuietButton {
+                            id: powerRow
                             required property var modelData
-
-                            text: modelData.label
-                            enabled: !Power.busy
+                            Layout.fillWidth: true
+                            enabled: modelData.action === "lock" || modelData.action === "logout" || !Power.busy
                             onClicked: {
-                                root.page = "";
-                                Power.request(modelData.action);
+                                if (modelData.action === "lock") {
+                                    root.page = "";
+                                    ScreenLock.request();
+                                } else if (modelData.action === "logout") {
+                                    root.page = "logout";
+                                } else {
+                                    root.page = "";
+                                    Power.request(modelData.action);
+                                }
+                            }
+                            contentItem: RowLayout {
+                                spacing: 8
+                                Text {
+                                    Layout.fillWidth: true
+                                    text: powerRow.modelData.label
+                                    color: Quiet.ink
+                                    font.pixelSize: 13
+                                    textFormat: Text.PlainText
+                                }
+                                Rectangle {
+                                    implicitWidth: shortcutLabel.implicitWidth + 10
+                                    implicitHeight: 20
+                                    radius: 5
+                                    color: Quiet.field
+                                    border.width: 1
+                                    border.color: Quiet.line
+                                    Text {
+                                        id: shortcutLabel
+                                        anchors.centerIn: parent
+                                        text: powerRow.modelData.badge
+                                        color: Quiet.dim
+                                        font.pixelSize: 10
+                                        font.weight: Font.Medium
+                                    }
+                                }
                             }
                         }
-                    }
-                    QuietButton {
-                        text: Tr.tr("Log out / switch user")
-                        onClicked: root.page = "logout"
                     }
                 }
 

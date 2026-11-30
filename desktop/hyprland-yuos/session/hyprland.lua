@@ -2,12 +2,27 @@ hl.monitor({ output = "", mode = "preferred", position = "auto", scale = "auto" 
 
 hl.config({
     general = {
-        border_size = 0,
+        gaps_in = 6,
+        gaps_out = 12,
+        border_size = 1,
+        col = {
+            active_border = "rgba(80b0ff55)",
+            inactive_border = "rgba(ffffff18)",
+        },
     },
     decoration = {
-        rounding = 12,
+        rounding = 14,
         shadow = {
-            enabled = false,
+            enabled = true,
+            range = 24,
+            render_power = 3,
+            color = 0x66050811,
+        },
+        blur = {
+            enabled = true,
+            size = 8,
+            passes = 3,
+            vibrancy = 0.22,
         },
     },
     misc = {
@@ -19,7 +34,7 @@ hl.config({
     },
 })
 
-hl.curve("yuos-ease", { type = "bezier", points = { {0.3, 0}, {0.7, 1} } })
+hl.curve("yuos-ease", { type = "bezier", points = { {0.22, 1}, {0.36, 1} } })
 
 hl.animation({ leaf = "windowsIn",   enabled = true, speed = 1.6, bezier = "yuos-ease", style = "popin 96%" })
 hl.animation({ leaf = "windowsOut",  enabled = true, speed = 1.6, bezier = "yuos-ease", style = "popin 96%" })

@@ -10,17 +10,84 @@ import Caelestia.I18n
 Singleton {
     id: root
 
-    readonly property bool light: preferences.appearance !== "dark"
-    readonly property color panel: light ? "#f8f7f8fa" : "#f814171c"
-    readonly property color panelTop: light ? "#ebfbfcfd" : "#eb0f1216"
-    readonly property color ink: light ? "#19202b" : "#eef2f7"
-    readonly property color dim: light ? "#5a6270" : "#b8c0cc"
-    readonly property color line: light ? "#dde2e8" : "#26ffffff"
-    readonly property color floatingLine: light ? "#cfd6df" : "#38ffffff"
-    readonly property color field: light ? "#eef1f5" : "#1affffff"
-    readonly property color selected: light ? "#e2e7ee" : "#26ffffff"
-    readonly property color pressed: light ? "#d5dce5" : "#38ffffff"
-    readonly property color accent: "#005cfe"
+    readonly property list<string> themeOrder: ["obsidian", "tokyonight", "catppuccin", "daylight"]
+    readonly property string themePreset: {
+        const preset = preferences.themePreset;
+        if (themeOrder.includes(preset))
+            return preset;
+        return preferences.appearance === "light" ? "daylight" : "obsidian";
+    }
+    readonly property var palettes: ({
+        obsidian: {
+            label: "Obsidian",
+            light: false,
+            panel: "#f211141c",
+            panelTop: "#eb0c0f15",
+            ink: "#eef2f7",
+            dim: "#9ea8b8",
+            line: "#24ffffff",
+            floatingLine: "#38ffffff",
+            field: "#1affffff",
+            selected: "#28ffffff",
+            pressed: "#38ffffff",
+            accent: "#005cfe"
+        },
+        tokyonight: {
+            label: "TokyoNight",
+            light: false,
+            panel: "#f21a1b26",
+            panelTop: "#eb16161e",
+            ink: "#c0caf5",
+            dim: "#7aa2f7",
+            line: "#26a9b1d6",
+            floatingLine: "#3b7aa2f7",
+            field: "#2224283b",
+            selected: "#33414868",
+            pressed: "#42565f89",
+            accent: "#7aa2f7"
+        },
+        catppuccin: {
+            label: "Catppuccin",
+            light: false,
+            panel: "#f21e1e2e",
+            panelTop: "#eb181825",
+            ink: "#cdd6f4",
+            dim: "#a6adc8",
+            line: "#26cdd6f4",
+            floatingLine: "#3b89b4fa",
+            field: "#22313244",
+            selected: "#3345475a",
+            pressed: "#42585b70",
+            accent: "#89b4fa"
+        },
+        daylight: {
+            label: "Daylight",
+            light: true,
+            panel: "#f8f7f8fa",
+            panelTop: "#ebfbfcfd",
+            ink: "#19202b",
+            dim: "#5a6270",
+            line: "#dde2e8",
+            floatingLine: "#cfd6df",
+            field: "#eef1f5",
+            selected: "#e2e7ee",
+            pressed: "#d5dce5",
+            accent: "#005cfe"
+        }
+    })
+    readonly property var activePalette: palettes[themePreset] ?? palettes.obsidian
+    readonly property string themeLabel: activePalette.label
+    readonly property bool light: activePalette.light
+    readonly property color panel: activePalette.panel
+    readonly property color panelTop: activePalette.panelTop
+    readonly property color ink: activePalette.ink
+    readonly property color dim: activePalette.dim
+    readonly property color line: activePalette.line
+    readonly property color floatingLine: activePalette.floatingLine
+    readonly property color field: activePalette.field
+    readonly property color selected: activePalette.selected
+    readonly property color pressed: activePalette.pressed
+    readonly property color accent: activePalette.accent
 
     property bool reordering: false
     readonly property list<string> defaultPins: [
@@ -227,6 +294,20 @@ Singleton {
 
     function setAppearance(light: bool): void {
         preferences.appearance = light ? "light" : "dark";
+        preferences.themePreset = light ? "daylight" : "obsidian";
+    }
+
+    function setThemePreset(name: string): void {
+        if (!themeOrder.includes(name))
+            return;
+        preferences.themePreset = name;
+        preferences.appearance = name === "daylight" ? "light" : "dark";
+    }
+
+    function cycleThemePreset(): void {
+        const idx = themeOrder.indexOf(themePreset);
+        const next = themeOrder[(idx + 1) % themeOrder.length];
+        setThemePreset(next);
     }
 
     FileView {
@@ -251,7 +332,8 @@ Singleton {
                 DesktopMenu.store,
                 DesktopMenu.launcher
             ]
-            property string appearance: ""
+            property string appearance: "dark"
+            property string themePreset: "obsidian"
         }
     }
 }
