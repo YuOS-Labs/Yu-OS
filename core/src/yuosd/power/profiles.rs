@@ -117,14 +117,13 @@ impl Backend {
         .await?;
         let bus = DBusProxy::new(&connection).await.map_err(unavailable)?;
         let daemon = BusName::try_from("org.freedesktop.DBus").map_err(unavailable)?;
-        if before(async {
+        let daemon_uid = before(async {
             bus.get_connection_unix_user(daemon)
                 .await
                 .map_err(Into::into)
         })
-        .await?
-            != 0
-        {
+        .await?;
+        if !crate::yuosd::client_identity::is_system_bus_uid(daemon_uid) {
             return Err(BrokerError::unavailable(
                 "power profiles require a root-owned system bus",
             ));

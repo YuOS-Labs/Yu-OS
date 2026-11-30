@@ -62,6 +62,17 @@ fn resolve_home_for_bogus_uid_returns_none() {
     assert!(resolve_home(4_000_000_001).is_none());
 }
 
+#[test]
+fn system_bus_uid_admits_root_and_messagebus_but_rejects_regular_users() {
+    assert!(is_system_bus_uid(0));
+    assert!(!is_system_bus_uid(1000));
+    assert!(!is_system_bus_uid(65534));
+    #[cfg(unix)]
+    if unsafe { libc::geteuid() } != 0 {
+        assert!(!is_system_bus_uid(unsafe { libc::geteuid() }));
+    }
+}
+
 #[cfg(target_os = "linux")]
 fn thread_credentials() -> (i32, i32, Vec<libc::gid_t>) {
     let count = unsafe { libc::getgroups(0, std::ptr::null_mut()) };

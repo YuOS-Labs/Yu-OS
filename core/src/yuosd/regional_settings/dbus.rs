@@ -42,7 +42,7 @@ impl Backend {
                 .map_err(Into::into)
         })
         .await?;
-        if uid != 0 {
+        if !crate::yuosd::client_identity::is_system_bus_uid(uid) {
             return Err(BrokerError::unavailable(
                 "regional settings require a root-owned system bus",
             ));

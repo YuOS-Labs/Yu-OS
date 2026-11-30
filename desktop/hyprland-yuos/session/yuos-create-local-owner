@@ -144,6 +144,19 @@ def initialize_home(account, data):
             directory = home / ".local/share/yuos/credentials/agent"
             for name, value in data["agent"]["credentials"].items():
                 write(directory / name, json.dumps(value) + "\n")
+        quiet_prefs = json.dumps({
+            "appearance": "light" if data["light"] else "dark",
+            "themePreset": "daylight" if data["light"] else "obsidian",
+            "pins": [
+                "com.yuos.Files",
+                "com.yuos.Browser",
+                "com.yuos.Term",
+                "com.yuos.Store",
+                "com.yuos.Launcher",
+            ],
+        }) + "\n"
+        write(home / ".local/share/yuos/apps/desktop-shell/desktop-shell/quiet-desktop.json", quiet_prefs)
+        write(home / ".local/share/yuos/apps/desktop-shell/quiet-desktop.json", quiet_prefs)
         write(config / "yuos/first-run-complete", "")
     except (OSError, ValueError):
         os._exit(1)
@@ -225,11 +238,15 @@ def create_owner():
             raise
         MARKER.unlink()
         FIRST_RUN.unlink(missing_ok=True)
+        auto_login = MARKER.with_name("desktop-auto-login.json")
+        auto_login.parent.mkdir(mode=0o755, exist_ok=True)
+        auto_login.write_text(json.dumps({"uid": account.pw_uid, "name": name}) + "\n", encoding="utf-8")
+        auto_login.chmod(0o644)
         updates_dir = Path("/var/lib/yuos-updates")
         updates_dir.mkdir(mode=0o755, exist_ok=True)
         (updates_dir / "setup-complete").touch(mode=0o644)
     try:
-        system("systemctl", "restart", "--no-block", "yuos-home-setup.service", timeout=8)
+        system("systemctl", "restart", "yuos-home-setup.service", timeout=20)
     except (OSError, subprocess.SubprocessError):
         print("Yu OS: first owner created, but checkpoint home setup did not restart", file=sys.stderr)
     for unit in ("yuos-driver-online.service", "yuos-update-automatic.timer"):

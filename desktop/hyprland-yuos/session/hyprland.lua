@@ -5,6 +5,9 @@ hl.config({
         gaps_in = 6,
         gaps_out = 12,
         border_size = 1,
+        resize_on_border = true,
+        extend_border_grab_area = 16,
+        hover_icon_on_border = true,
         col = {
             active_border = "rgba(80b0ff55)",
             inactive_border = "rgba(ffffff18)",
@@ -68,10 +71,11 @@ hl.window_rule({
     center = true,
     size = { 980, 640 },
     rounding = 12,
-    border_size = 0,
 })
 
 hl.bind("SUPER + Q", hl.dsp.window.close())
+hl.bind("SUPER + mouse:272", hl.dsp.window.drag(),   { mouse = true })
+hl.bind("SUPER + mouse:273", hl.dsp.window.resize(), { mouse = true })
 for _, direction in ipairs({ "left", "right", "up", "down" }) do
     hl.bind("SUPER + " .. direction, hl.dsp.focus({ direction = direction }))
 end

@@ -602,17 +602,25 @@ impl Backend {
         )
         .await?;
         let bus = DBusProxy::new(&connection).await.map_err(error)?;
-        for name in ["org.freedesktop.DBus", SERVICE] {
-            if query(async {
-                bus.get_connection_unix_user(BusName::try_from(name).map_err(zbus::Error::from)?)
-                    .await
-                    .map_err(Into::into)
-            })
-            .await?
-                != 0
-            {
-                return Err("NetworkManager and its system bus must be root-owned".into());
-            }
+        let bus_uid = query(async {
+            bus.get_connection_unix_user(
+                BusName::try_from("org.freedesktop.DBus").map_err(zbus::Error::from)?,
+            )
+            .await
+            .map_err(Into::into)
+        })
+        .await?;
+        if !crate::yuosd::client_identity::is_system_bus_uid(bus_uid) {
+            return Err("NetworkManager and its system bus must be root-owned".into());
+        }
+        let service_uid = query(async {
+            bus.get_connection_unix_user(BusName::try_from(SERVICE).map_err(zbus::Error::from)?)
+                .await
+                .map_err(Into::into)
+        })
+        .await?;
+        if service_uid != 0 {
+            return Err("NetworkManager and its system bus must be root-owned".into());
         }
         let owner = query(async {
             bus.get_name_owner(BusName::try_from(SERVICE).map_err(zbus::Error::from)?)

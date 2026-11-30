@@ -333,7 +333,7 @@ Singleton {
                 DesktopMenu.launcher
             ]
             property string appearance: "dark"
-            property string themePreset: "obsidian"
+            property string themePreset: ""
         }
     }
 }

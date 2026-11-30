@@ -306,7 +306,7 @@ ShellRoot {
     }
     Connections {
         target: setup.local ? Greetd : null
-        enabled: setup.phase === "authenticating" || setup.phase === "launching"
+        enabled: setup.phase === "authenticating" || setup.phase === "launching" || setup.phase === "welcomed"
 
         function onAuthMessage(message, error, responseRequired, echoResponse) {
             if (!responseRequired)
@@ -329,11 +329,6 @@ ShellRoot {
                 Greetd.cancelSession();
                 return;
             }
-            setup.phase = "launching";
-            Greetd.launch(["/usr/bin/systemd-cat", "--identifier=yuos-desktop",
-                           "/usr/local/bin/yuos-display-session", "--desktop"], ["XDG_SESSION_TYPE=wayland"], false);
-        }
-        function onLaunched() {
             authWindow.stop();
             setup.phase = "welcomed";
         }
@@ -575,7 +570,14 @@ ShellRoot {
             reduceMotion: setup.reduced
             greeting: setup.greeting
             clock: setup.localTime
-            onFinished: Qt.quit()
+            onFinished: {
+                if (setup.local && Greetd.available) {
+                    Greetd.launch(["/usr/bin/systemd-cat", "--identifier=yuos-desktop",
+                                   "/usr/local/bin/yuos-display-session", "--desktop"], ["XDG_SESSION_TYPE=wayland"], true);
+                } else {
+                    Qt.quit();
+                }
+            }
         }
     }
 

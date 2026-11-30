@@ -173,6 +173,18 @@ impl Supervised {
             home.mount(&self.job.registration)?;
             home.attach(&mut launch.policy, &self.job.registration)?;
         }
+        if self.job.registration.desktop_shell {
+            let system_bus = std::path::PathBuf::from("/run/dbus/system_bus_socket");
+            if std::fs::symlink_metadata(&system_bus)
+                .is_ok_and(|meta| !meta.file_type().is_symlink())
+            {
+                launch.policy.mounts.push(Mount::read_write(
+                    system_bus.clone(),
+                    system_bus,
+                    MountClass::Runtime,
+                ));
+            }
+        }
         if self.broker.picker().signed_app() {
             let path = self.runtime.socket(Socket::Broker).with_file_name("opened-files");
             let mount = self.picker_mount.insert(PickerMount::new(path));

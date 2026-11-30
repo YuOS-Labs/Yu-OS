@@ -845,8 +845,17 @@ fn spawn_desktop_process(
     const YU: &str = "/usr/local/bin/yu";
     const AGENT: &str = "/usr/local/bin/yuos-agent-ui";
     const BROWSER: &str = "/usr/lib/yuos/apps/yuos-browser/bin/yuos-browser";
+    const TERM_APP: &str = "/usr/lib/yuos/apps/yuos-term/bin/yuos-term";
+    const TERM_BIN: &str = "/usr/bin/yuos-term";
     let executable = match &process {
         DesktopProcess::App { target, .. } if target.app_id == "yuos-browser" => BROWSER,
+        DesktopProcess::App { target, .. } if target.app_id == "yuos-term" => {
+            if Path::new(TERM_APP).is_file() {
+                TERM_APP
+            } else {
+                TERM_BIN
+            }
+        }
         DesktopProcess::Native(_) => "/usr/bin/gtk4-launch",
         DesktopProcess::Agent => AGENT,
         _ => YU,
@@ -884,6 +893,12 @@ fn spawn_desktop_process(
             if ext_dir.join("manifest.json").is_file() {
                 command.arg(format!("--load-extension={}", ext_dir.display()));
             }
+        }
+        DesktopProcess::App { target, .. } if target.app_id == "yuos-term" => {
+            command
+                .env("SHELL", "/bin/bash")
+                .env("TERM", "xterm-256color")
+                .env("DBUS_SESSION_BUS_ADDRESS", format!("unix:path={runtime}/bus"));
         }
         DesktopProcess::App { target, owner_selected } => {
             if owner_selected {

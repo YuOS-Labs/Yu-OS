@@ -196,6 +196,36 @@ fn resolve_home(_uid: u32) -> Option<PathBuf> {
     None
 }
 
+#[cfg(unix)]
+pub(crate) fn is_system_bus_uid(uid: u32) -> bool {
+    if uid == 0 {
+        return true;
+    }
+    let mut buf = vec![0 as libc::c_char; 16 * 1024];
+    for name in [c"messagebus", c"dbus"] {
+        let mut pwd: libc::passwd = unsafe { std::mem::zeroed() };
+        let mut result = std::ptr::null_mut();
+        let rc = unsafe {
+            libc::getpwnam_r(
+                name.as_ptr(),
+                &mut pwd,
+                buf.as_mut_ptr(),
+                buf.len(),
+                &mut result,
+            )
+        };
+        if rc == 0 && !result.is_null() && pwd.pw_uid == uid {
+            return true;
+        }
+    }
+    uid < 1000 && uid != unsafe { libc::geteuid() }
+}
+
+#[cfg(not(unix))]
+pub(crate) fn is_system_bus_uid(uid: u32) -> bool {
+    uid == 0 || uid < 1000
+}
+
 /// Thread-local filesystem credentials. Never hold across an await or move to
 /// another thread. Broker-owned session stores must be accessed outside it.
 #[cfg(target_os = "linux")]
