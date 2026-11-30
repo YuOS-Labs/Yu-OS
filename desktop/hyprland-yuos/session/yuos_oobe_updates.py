@@ -3,6 +3,7 @@
 import json
 import os
 from pathlib import Path
+import subprocess
 import sys
 
 
@@ -11,12 +12,16 @@ STATUS = ROOT / "setup.json"
 COMPLETED = ROOT / "setup-complete"
 RESUME = ROOT / f"resume-{os.getuid()}"
 DRIVER_RUNNING = Path("/run/yuos-driver-online")
+SETUP_UNIT = "yuos-update-setup.service"
+DRIVER_UNIT = "yuos-driver-online.service"
 REQUEST = ("/usr/bin/pkexec", "--disable-internal-agent", "/usr/libexec/yuos-setup-update")
 DRIVERS = {"checking", "installing", "ready", "offline", "failed", "required-offline", "required-failed"}
 SOFTWARE = {"waiting", "checking", "downloading", "restart", "restarting", "current", "installed",
             "offline", "failed", "restart-failed", "repair"}
 FINISH = {"current", "installed", "offline", "failed", "restart-failed"}
 RUNNING = {"checking", "downloading"}
+ACTIVE_DRIVERS = {"checking", "installing"}
+ACTIVE_SOFTWARE = {"waiting", "checking", "downloading"}
 
 
 class Updates:
@@ -55,6 +60,27 @@ class Updates:
     def software(self):
         return self.view[1] if self.view else "waiting"
 
+    def services_running(self):
+        if DRIVER_RUNNING.is_dir():
+            return True
+        try:
+            lines = subprocess.run(
+                ["/usr/bin/systemctl", "show", SETUP_UNIT, DRIVER_UNIT, "-p", "ActiveState"],
+                stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+                text=True, timeout=4, check=True,
+            ).stdout.splitlines()
+        except (OSError, subprocess.SubprocessError):
+            return False
+        return any(line in {"ActiveState=active", "ActiveState=activating", "ActiveState=deactivating"}
+                   for line in lines)
+
+    def interrupted(self):
+        if self.view is None:
+            return False
+        drivers, software = self.view
+        in_progress = drivers in ACTIVE_DRIVERS or software in ACTIVE_SOFTWARE
+        return in_progress and not self.services_running()
+
     def enter(self):
         if self.selected:
             return
@@ -62,6 +88,7 @@ class Updates:
         self.poll()
         self.GLib.timeout_add(500, self.poll)
         if (self.view is None or self.software in RUNNING | {"restarting"}
+                or self.interrupted()
                 or self.online and self.can_retry_network()):
             self.start()
 

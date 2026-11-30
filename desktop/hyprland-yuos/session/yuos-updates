@@ -382,10 +382,32 @@ def setup_drivers():
     return "offline" if unavailable else "failed"
 
 
+def setup_in_progress(view):
+    return (view.get("drivers") in {"checking", "installing"}
+            or view.get("software") in {"waiting", "checking", "downloading"})
+
+
+def setup_services_active():
+    units = [DRIVER_UNIT, *(job for job in JOBS if job != SETUP_UNIT)]
+    if os.environ.get("INVOCATION_ID") is None:
+        units.append(SETUP_UNIT)
+    output = run("/usr/bin/systemctl", "show", *units, "-p", "ActiveState",
+                 capture=True, timeout=4).splitlines()
+    return any(line in {"ActiveState=active", "ActiveState=activating", "ActiveState=deactivating"}
+               for line in output)
+
+
 def setup_update(state):
     if SETUP_DONE.is_file():
         return
     previous = read(SETUP, {})
+    if setup_in_progress(previous) and not setup_services_active():
+        previous = {}
+        if state.get("phase") in {"checking", "downloading", "installing"}:
+            state["phase"] = "interrupted"
+            for key in ("setup_update", "setup_boot", "setup_mutating"):
+                state.pop(key, None)
+            write(STATE, state)
     if previous.get("software") == "restarting":
         if state.get("setup_boot") == BOOT_ID.read_text().strip() and ours():
             return
