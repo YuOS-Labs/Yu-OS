@@ -343,6 +343,33 @@ async fn open_settings(
 ) -> Result<Value, String> {
     let args = settings_launch_args(uris)?;
     let _authorized = authority.require(cap)?;
+    if args.is_empty() {
+        if let Ok(display) = windows::target(uid, peer_pid) {
+            if let Ok(state) = windows::list(&display, false).await {
+                if let Some(id) = state["windows"].as_array().and_then(|list| {
+                    list.iter().find_map(|w| {
+                        let app = w["app_id"].as_str().unwrap_or("");
+                        if app == "com.yuos.Settings"
+                            || app == "yuos-settings"
+                            || app.starts_with("com.yuos.Settings.")
+                        {
+                            w["identifier"]
+                                .as_str()
+                                .and_then(|s| windows::parse_identifier(s).ok().map(|(_, id)| id))
+                        } else {
+                            None
+                        }
+                    })
+                }) {
+                    let _ = display.desktop(
+                        yuos_display_control::desktop::Command::Focus { identifier: id },
+                        Instant::now() + Duration::from_secs(2),
+                    );
+                    return Ok(json!({"launched": true, "app_id": "com.yuos.Settings", "launcher": settings::PROGRAM}));
+                }
+            }
+        }
+    }
     let environment = DesktopEnvironment::for_user(uid, gid, home, peer_pid)?;
     settings::launch(args, environment).await?;
     Ok(json!({"launched": true, "app_id": "com.yuos.Settings", "launcher": settings::PROGRAM}))

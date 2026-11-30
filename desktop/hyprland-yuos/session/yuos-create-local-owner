@@ -118,10 +118,10 @@ def initialize_home(account, data):
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_text(content, encoding="utf-8")
 
+        hypr_cfg = 'dofile("/etc/xdg/hypr/hyprland.lua")\n'
         if data["keyboard"] != "us":
-            write(config / "hypr/hyprland.lua",
-                  'dofile("/etc/xdg/hypr/hyprland.lua")\n'
-                  f'hl.config({{input = {{kb_layout = "{data["keyboard"]}"}}}})\n')
+            hypr_cfg += f'hl.config({{input = {{kb_layout = "{data["keyboard"]}"}}}})\n'
+        write(config / "hypr/hyprland.lua", hypr_cfg)
         if data["inputMethod"]:
             write(config / "fcitx5/profile",
                   "[Groups/0]\nName=Default\nDefault Layout=us\n"

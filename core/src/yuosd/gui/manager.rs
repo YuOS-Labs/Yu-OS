@@ -239,6 +239,9 @@ impl Manager {
                 continue;
             }
             if state.phase != Phase::Running || job.stopping() {
+                if target.app_id == "yuos-settings" {
+                    return Ok(true);
+                }
                 return Err("The application is still starting or closing".into());
             }
             let package = job.registration.launch.package();
@@ -246,10 +249,42 @@ impl Manager {
                 || !matches!(package.source(), crate::provenance::TrustSource::Publisher { key_id } if key_id == &target.publisher)
                 || running.replace(job).is_some()
             {
+                if target.app_id == "yuos-settings" {
+                    return Ok(true);
+                }
                 return Err("The running application does not have one matching default GUI".into());
             }
         }
         let Some(job) = running else { return Ok(false); };
+        if target.app_id == "yuos-settings" {
+            let _ = job.reopen.send(());
+            let control = job.registration.control.clone();
+            drop(jobs);
+            if let Ok(value) = control.desktop(
+                yuos_display_control::desktop::Command::List,
+                Instant::now() + Duration::from_secs(2),
+            ) {
+                if let Some(id) = value["windows"].as_array().and_then(|windows| {
+                    windows.iter().find_map(|w| {
+                        let app_id = w["app_id"].as_str().unwrap_or("");
+                        if app_id == "com.yuos.Settings"
+                            || app_id == "yuos-settings"
+                            || app_id.starts_with("com.yuos.Settings.")
+                        {
+                            w["id"].as_u64()
+                        } else {
+                            None
+                        }
+                    })
+                }) {
+                    let _ = control.desktop(
+                        yuos_display_control::desktop::Command::Focus { identifier: id },
+                        Instant::now() + Duration::from_secs(2),
+                    );
+                }
+            }
+            return Ok(true);
+        }
         job.reopen.send(()).map_err(|_| "The running application does not support reopening from the Dock")?;
         Ok(true)
     }

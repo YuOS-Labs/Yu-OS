@@ -133,7 +133,7 @@ StyledWindow {
 
     function settings(): void {
         page = "";
-        DesktopMenu.launch("com.yuos.Settings");
+        Quiet.activate("com.yuos.Settings");
     }
 
     HyprlandFocusGrab {

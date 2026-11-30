@@ -252,6 +252,15 @@ Singleton {
             DesktopMenu.launch(DesktopMenu.agent);
             return;
         }
+        if (desktopId === "com.yuos.Settings" || desktopId.startsWith("com.yuos.Settings.")) {
+            for (const window of Hypr.toplevels.values) {
+                const cls = window.lastIpcObject.class;
+                if (cls === "com.yuos.Settings" || cls === "yuos-settings" || cls.startsWith("com.yuos.Settings.")) {
+                    Hypr.act("focus", window.identifier, "");
+                    return;
+                }
+            }
+        }
         // Resolve the current target even when the visible roles have not changed.
         const window = dockWindows.get(desktopId);
         if (window)

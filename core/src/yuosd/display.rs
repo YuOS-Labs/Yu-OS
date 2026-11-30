@@ -28,6 +28,21 @@ enum DisplayBackupState {
         applied: u64,
         maximum: u64,
     },
+    MonitorConfig {
+        path: String,
+        previous: Option<String>,
+    },
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+struct MonitorOverride {
+    output: String,
+    mode: Option<(i64, i64, u32)>,
+    position: Option<(i64, i64)>,
+    scale: Option<f64>,
+    transform: Option<String>,
+    disabled: Option<bool>,
+    mirror: Option<String>,
 }
 
 #[derive(Clone, Serialize, Deserialize)]
@@ -94,20 +109,43 @@ pub async fn control(
             token.as_deref(),
             confirm,
         )?;
-        if !matches!(action.as_str(), "status" | "brightness" | "restore") {
+        if !matches!(
+            action.as_str(),
+            "status"
+                | "brightness"
+                | "restore"
+                | "scale"
+                | "mode"
+                | "position"
+                | "enable"
+                | "disable"
+                | "mirror"
+        ) {
             return Err("The active desktop does not provide this output layout effect".to_string());
         }
         let requested = requested_caps(&action, None);
         let _authorized = authorize_session(authority, &requested)?;
         if action == "status" {
-            let outputs = super::desktop::output_state(client).await?;
+            let raw_outputs = super::desktop::output_state(client)
+                .await
+                .unwrap_or_else(|_| json!([]));
+            let overrides = client
+                .home_dir()
+                .and_then(|home| fs::read_to_string(home.join(".config/hypr/hyprland.lua")).ok())
+                .map(|text| parse_monitor_overrides(&text))
+                .unwrap_or_default();
+            let (outputs, kdl) = build_display_kdl(
+                raw_outputs.as_array().map_or(&[], Vec::as_slice),
+                &overrides,
+            );
             let backlights = backlights();
             return Ok(json!({
-                "output_count": outputs.as_array().map_or(0, Vec::len),
+                "output_count": outputs.len(),
                 "outputs": outputs,
+                "kdl": kdl,
                 "backlight_count": backlights.len(),
                 "backlights": backlights,
-                "layout_control_available": false,
+                "layout_control_available": true,
             }));
         }
         let _guard = tokio::time::timeout(
@@ -123,6 +161,23 @@ pub async fn control(
                 set_brightness(uid, backlight.as_deref().unwrap(), percent.unwrap()).await
             }
             "restore" => restore_display(uid, token.as_deref().unwrap()).await,
+            "scale" | "mode" | "position" | "enable" | "disable" | "mirror" => {
+                apply_monitor_mutation(
+                    client,
+                    uid,
+                    &action,
+                    output.as_deref().unwrap(),
+                    from.as_deref(),
+                    width,
+                    height,
+                    refresh,
+                    scale,
+                    x,
+                    y,
+                    transform.as_deref(),
+                )
+                .await
+            }
             _ => unreachable!("validated display action"),
         }
     }
@@ -216,7 +271,15 @@ async fn rollback_brightness_failure(
     mut backup: DisplayBackup,
     error: String,
 ) -> Result<Value, String> {
-    let DisplayBackupState::Brightness { device, before, maximum, .. } = &backup.state;
+    let DisplayBackupState::Brightness {
+        device,
+        before,
+        maximum,
+        ..
+    } = &backup.state
+    else {
+        return Err(error);
+    };
     let (device, before, maximum) = (device.clone(), *before, *maximum);
     let rollback = async {
         let command = run_root_command(
@@ -314,6 +377,13 @@ async fn restore_display(
                 return Err("display restore did not restore the backlight backup".to_string());
             }
         }
+        DisplayBackupState::MonitorConfig { path, previous } => {
+            let (gid, _) = super::client_identity::owner_groups(owner_uid)?;
+            let restored_text = previous
+                .clone()
+                .unwrap_or_else(|| "dofile(\"/etc/xdg/hypr/hyprland.lua\")\n".to_string());
+            write_owner_hypr_config(Path::new(path), &restored_text, owner_uid, gid)?;
+        }
     }
     backup.status = "restored".to_string();
     save_backup(&backup)?;
@@ -321,6 +391,490 @@ async fn restore_display(
         "restored": true,
         "backup_token": token,
         "action": backup.action,
+    }))
+}
+
+fn transform_to_hypr(transform: &str) -> i32 {
+    match transform {
+        "rotate90" => 1,
+        "rotate180" => 2,
+        "rotate270" => 3,
+        "flipped" => 4,
+        "flipped90" => 5,
+        "flipped180" => 6,
+        "flipped270" => 7,
+        _ => 0,
+    }
+}
+
+fn hypr_to_transform(code: i32) -> &'static str {
+    match code {
+        1 => "rotate90",
+        2 => "rotate180",
+        3 => "rotate270",
+        4 => "flipped",
+        5 => "flipped90",
+        6 => "flipped180",
+        7 => "flipped270",
+        _ => "normal",
+    }
+}
+
+fn extract_lua_field<'a>(line: &'a str, key: &str) -> Option<&'a str> {
+    for part in line.split(',') {
+        let part = part.trim().trim_start_matches("hl.monitor(").trim_start_matches('{').trim_end_matches(')').trim_end_matches('}').trim();
+        if let Some((k, v)) = part.split_once('=') {
+            if k.trim() == key {
+                return Some(v.trim().trim_matches('"'));
+            }
+        }
+    }
+    None
+}
+
+fn parse_mode_spec(spec: &str) -> Option<(i64, i64, u32)> {
+    if spec.is_empty() || spec == "preferred" || spec == "auto" {
+        return None;
+    }
+    let (res, rate_part) = match spec.split_once('@') {
+        Some((res, r)) => (res, Some(r)),
+        None => (spec, None),
+    };
+    let (w_str, h_str) = res.split_once('x')?;
+    let w = w_str.trim().parse::<i64>().ok().filter(|&v| v > 0)?;
+    let h = h_str.trim().parse::<i64>().ok().filter(|&v| v > 0)?;
+    let r_mhz = rate_part
+        .and_then(|r| r.trim().trim_end_matches("Hz").parse::<f64>().ok())
+        .filter(|&v| v > 0.0)
+        .map(|v| if v >= 1000.0 { v.round() as u32 } else { (v * 1000.0).round() as u32 })
+        .unwrap_or(60000);
+    Some((w, h, r_mhz))
+}
+
+fn parse_position_spec(spec: &str) -> Option<(i64, i64)> {
+    if spec.is_empty() || spec == "auto" {
+        return None;
+    }
+    let (x_str, y_str) = spec.split_once('x')?;
+    Some((x_str.trim().parse().ok()?, y_str.trim().parse().ok()?))
+}
+
+fn parse_monitor_overrides(content: &str) -> Vec<MonitorOverride> {
+    let mut overrides: Vec<MonitorOverride> = Vec::new();
+    for raw in content.lines() {
+        let line = raw.trim();
+        if !line.starts_with("hl.monitor(") {
+            continue;
+        }
+        let Some(output) = extract_lua_field(line, "output").filter(|s| !s.is_empty()) else {
+            continue;
+        };
+        let mut item = MonitorOverride {
+            output: output.to_string(),
+            mode: extract_lua_field(line, "mode").and_then(parse_mode_spec),
+            position: extract_lua_field(line, "position").and_then(parse_position_spec),
+            scale: extract_lua_field(line, "scale")
+                .and_then(|v| v.parse::<f64>().ok())
+                .filter(|&v| (0.5..=4.0).contains(&v)),
+            transform: extract_lua_field(line, "transform")
+                .and_then(|v| v.parse::<i32>().ok())
+                .map(|code| hypr_to_transform(code).to_string()),
+            disabled: extract_lua_field(line, "disabled").and_then(|v| match v {
+                "true" => Some(true),
+                "false" => Some(false),
+                _ => None,
+            }),
+            mirror: extract_lua_field(line, "mirror")
+                .filter(|s| !s.is_empty())
+                .map(str::to_string),
+        };
+        if let Some(existing) = overrides.iter_mut().find(|o| o.output == item.output) {
+            if item.mode.is_none() {
+                item.mode = existing.mode;
+            }
+            if item.position.is_none() {
+                item.position = existing.position;
+            }
+            if item.scale.is_none() {
+                item.scale = existing.scale;
+            }
+            if item.transform.is_none() {
+                item.transform = existing.transform.clone();
+            }
+            if item.disabled.is_none() {
+                item.disabled = existing.disabled;
+            }
+            if item.mirror.is_none() {
+                item.mirror = existing.mirror.clone();
+            }
+            *existing = item;
+        } else {
+            overrides.push(item);
+        }
+    }
+    overrides
+}
+
+fn format_monitor_override(ov: &MonitorOverride) -> String {
+    let mode = match ov.mode {
+        Some((w, h, r_mhz)) => format!("{w}x{h}@{:.3}", r_mhz as f64 / 1000.0),
+        None => "preferred".to_string(),
+    };
+    let pos = match ov.position {
+        Some((x, y)) => format!("{x}x{y}"),
+        None => "auto".to_string(),
+    };
+    let scale = match ov.scale {
+        Some(s) => format!("{s:.2}"),
+        None => "auto".to_string(),
+    };
+    let transform = ov.transform.as_deref().map(transform_to_hypr).unwrap_or(0);
+    let disabled = ov.disabled.unwrap_or(false);
+    let mut parts = vec![
+        format!("output = {:?}", ov.output),
+        format!("mode = {:?}", mode),
+        format!("position = {:?}", pos),
+        format!("scale = {:?}", scale),
+        format!("transform = {transform}"),
+        format!("disabled = {disabled}"),
+    ];
+    if let Some(mirror) = &ov.mirror {
+        parts.push(format!("mirror = {:?}", mirror));
+    }
+    format!("hl.monitor({{ {} }})", parts.join(", "))
+}
+
+fn format_scale_kdl(scale: f64) -> String {
+    let s = format!("{scale:.2}");
+    let trimmed = s.trim_end_matches('0').trim_end_matches('.');
+    if trimmed.contains('.') {
+        trimmed.to_string()
+    } else {
+        format!("{trimmed}.0")
+    }
+}
+
+fn build_display_kdl(raw_outputs: &[Value], overrides: &[MonitorOverride]) -> (Vec<Value>, String) {
+    let mut base_outputs = if raw_outputs.is_empty() {
+        let default_name = overrides
+            .first()
+            .map(|o| o.output.as_str())
+            .unwrap_or("eDP-1");
+        vec![json!({
+            "name": default_name,
+            "enabled": true,
+            "width": 1920,
+            "height": 1080,
+            "refresh": 60.0,
+            "x": 0,
+            "y": 0,
+            "scale": 1.0,
+        })]
+    } else {
+        raw_outputs.to_vec()
+    };
+
+    let mut out_values = Vec::with_capacity(base_outputs.len());
+    let mut kdl = String::new();
+
+    for item in &mut base_outputs {
+        let name = item["name"]
+            .as_str()
+            .filter(|s| !s.is_empty())
+            .unwrap_or("eDP-1")
+            .to_string();
+        let mut width = item["width"].as_i64().filter(|&v| v > 0).unwrap_or(1920);
+        let mut height = item["height"].as_i64().filter(|&v| v > 0).unwrap_or(1080);
+        let raw_refresh = item["refresh"].as_f64().filter(|&v| v > 0.0).unwrap_or(60.0);
+        let mut refresh_mhz = if raw_refresh >= 1000.0 {
+            raw_refresh.round() as u32
+        } else {
+            (raw_refresh * 1000.0).round() as u32
+        };
+        let mut x = item["x"].as_i64().unwrap_or(0);
+        let mut y = item["y"].as_i64().unwrap_or(0);
+        let mut scale = item["scale"]
+            .as_f64()
+            .filter(|&v| (0.5..=4.0).contains(&v))
+            .unwrap_or(1.0);
+        let mut enabled = item["enabled"].as_bool().unwrap_or(true);
+        let mut transform = "normal".to_string();
+        let mut mirroring: Option<String> = None;
+
+        if let Some(ov) = overrides.iter().find(|o| o.output == name) {
+            if let Some((mw, mh, mr)) = ov.mode {
+                width = mw;
+                height = mh;
+                refresh_mhz = mr;
+            }
+            if let Some((ox, oy)) = ov.position {
+                x = ox;
+                y = oy;
+            }
+            if let Some(s) = ov.scale {
+                scale = s;
+            }
+            if let Some(ref t) = ov.transform {
+                transform = t.clone();
+            }
+            if let Some(dis) = ov.disabled {
+                enabled = !dis;
+            }
+            if let Some(ref m) = ov.mirror {
+                mirroring = Some(m.clone());
+            }
+        }
+
+        out_values.push(json!({
+            "name": name,
+            "enabled": enabled,
+            "width": width,
+            "height": height,
+            "refresh": refresh_mhz as f64 / 1000.0,
+            "x": x,
+            "y": y,
+            "scale": scale,
+            "transform": transform,
+        }));
+
+        let enabled_kdl = if enabled { "#true" } else { "#false" };
+        let scale_kdl = format_scale_kdl(scale);
+        let mut modes = vec![(width as u32, height as u32, refresh_mhz, true)];
+        for &(mw, mh, mr) in &[
+            (3840, 2160, 60000),
+            (2880, 1920, 120000),
+            (2880, 1920, 60000),
+            (2560, 1600, 60000),
+            (2560, 1440, 60000),
+            (1920, 1200, 60000),
+            (1920, 1080, 60000),
+            (1680, 1050, 60000),
+            (1280, 720, 60000),
+        ] {
+            if !modes.iter().any(|&(w, h, r, _)| w == mw && h == mh && r == mr) {
+                modes.push((mw, mh, mr, false));
+            }
+        }
+        let mut modes_kdl = String::new();
+        for (mw, mh, mr, is_current) in modes {
+            if is_current {
+                modes_kdl.push_str(&format!(
+                    "        mode {mw} {mh} {mr} current=#true preferred=#true\n"
+                ));
+            } else {
+                modes_kdl.push_str(&format!("        mode {mw} {mh} {mr}\n"));
+            }
+        }
+        let mirror_kdl = mirroring
+            .as_ref()
+            .map(|m| format!("    mirroring {:?}\n", m))
+            .unwrap_or_default();
+        kdl.push_str(&format!(
+            "output {:?} enabled={enabled_kdl} {{\n    position {x} {y}\n    scale {scale_kdl}\n    transform {:?}\n{mirror_kdl}    modes {{\n{modes_kdl}    }}\n}}\n",
+            name, transform
+        ));
+    }
+
+    (out_values, kdl)
+}
+
+fn render_hypr_config_with_overrides(existing: Option<&str>, overrides: &[MonitorOverride]) -> String {
+    let mut kept = Vec::new();
+    let mut has_dofile = false;
+    if let Some(text) = existing {
+        for line in text.lines() {
+            let trimmed = line.trim();
+            if trimmed.starts_with("hl.monitor(") {
+                if extract_lua_field(trimmed, "output").is_some_and(|s| !s.is_empty()) {
+                    continue;
+                }
+            }
+            if trimmed.contains("/etc/xdg/hypr/hyprland.lua") {
+                has_dofile = true;
+            }
+            kept.push(line.to_string());
+        }
+    }
+    if !has_dofile {
+        kept.insert(0, "dofile(\"/etc/xdg/hypr/hyprland.lua\")".to_string());
+    }
+    for ov in overrides {
+        kept.push(format_monitor_override(ov));
+    }
+    kept.join("\n") + "\n"
+}
+
+#[cfg(target_os = "linux")]
+fn write_owner_hypr_config(path: &Path, content: &str, uid: u32, gid: u32) -> Result<(), String> {
+    use std::ffi::CString;
+    use std::os::unix::ffi::OsStrExt;
+    if let Some(parent) = path.parent() {
+        if let Some(config_dir) = parent.parent() {
+            let _ = fs::create_dir_all(config_dir);
+            if let Ok(c_cfg) = CString::new(config_dir.as_os_str().as_bytes()) {
+                unsafe {
+                    libc::chown(c_cfg.as_ptr(), uid, gid);
+                    libc::chmod(c_cfg.as_ptr(), 0o700);
+                }
+            }
+        }
+        fs::create_dir_all(parent)
+            .map_err(|error| format!("create hypr config directory: {error}"))?;
+        if let Ok(c_dir) = CString::new(parent.as_os_str().as_bytes()) {
+            unsafe {
+                libc::chown(c_dir.as_ptr(), uid, gid);
+                libc::chmod(c_dir.as_ptr(), 0o700);
+            }
+        }
+    }
+    crate::agent::util::atomic_write_with_fsync(path, content.as_bytes())
+        .map_err(|error| format!("write hypr config: {error}"))?;
+    if let Ok(c_path) = CString::new(path.as_os_str().as_bytes()) {
+        unsafe {
+            libc::chown(c_path.as_ptr(), uid, gid);
+            libc::chmod(c_path.as_ptr(), 0o600);
+        }
+    }
+    let system_cfg = Path::new("/etc/xdg/hypr/hyprland.lua");
+    if system_cfg.is_file() {
+        if let Ok(c_sys) = CString::new(system_cfg.as_os_str().as_bytes()) {
+            unsafe {
+                libc::utimensat(libc::AT_FDCWD, c_sys.as_ptr(), std::ptr::null(), 0);
+            }
+        }
+    }
+    Ok(())
+}
+
+#[cfg(not(target_os = "linux"))]
+fn write_owner_hypr_config(path: &Path, content: &str, _uid: u32, _gid: u32) -> Result<(), String> {
+    if let Some(parent) = path.parent() {
+        fs::create_dir_all(parent).map_err(|e| e.to_string())?;
+    }
+    fs::write(path, content.as_bytes()).map_err(|e| e.to_string())
+}
+
+#[cfg(target_os = "linux")]
+#[allow(clippy::too_many_arguments)]
+async fn apply_monitor_mutation(
+    client: &ClientIdentity,
+    uid: u32,
+    action: &str,
+    output_name: &str,
+    from: Option<&str>,
+    width: Option<i64>,
+    height: Option<i64>,
+    refresh: Option<f64>,
+    scale: Option<f64>,
+    x: Option<i64>,
+    y: Option<i64>,
+    transform: Option<&str>,
+) -> Result<Value, String> {
+    let home = client.require_home_dir()?;
+    let (gid, _) = super::client_identity::owner_groups(uid)?;
+    let hypr_cfg = home.join(".config/hypr/hyprland.lua");
+    let previous = fs::read_to_string(&hypr_cfg).ok();
+    let mut overrides = previous
+        .as_deref()
+        .map(parse_monitor_overrides)
+        .unwrap_or_default();
+    let raw_outputs = super::desktop::output_state(client)
+        .await
+        .unwrap_or_else(|_| json!([]));
+    let live = raw_outputs
+        .as_array()
+        .and_then(|list| list.iter().find(|o| o["name"].as_str() == Some(output_name)));
+
+    let idx = if let Some(i) = overrides.iter().position(|o| o.output == output_name) {
+        i
+    } else {
+        overrides.push(MonitorOverride {
+            output: output_name.to_string(),
+            mode: live.and_then(|o| {
+                let w = o["width"].as_i64().filter(|&v| v > 0)?;
+                let h = o["height"].as_i64().filter(|&v| v > 0)?;
+                let r = o["refresh"].as_f64().filter(|&v| v > 0.0).unwrap_or(60.0);
+                let r_mhz = if r >= 1000.0 {
+                    r.round() as u32
+                } else {
+                    (r * 1000.0).round() as u32
+                };
+                Some((w, h, r_mhz))
+            }),
+            position: live.map(|o| (o["x"].as_i64().unwrap_or(0), o["y"].as_i64().unwrap_or(0))),
+            scale: live
+                .and_then(|o| o["scale"].as_f64())
+                .filter(|&v| (0.5..=4.0).contains(&v)),
+            transform: Some("normal".to_string()),
+            disabled: Some(false),
+            mirror: None,
+        });
+        overrides.len() - 1
+    };
+
+    let entry = &mut overrides[idx];
+    match action {
+        "scale" => {
+            entry.scale = scale;
+        }
+        "mode" => {
+            let w = width.unwrap_or(1920);
+            let h = height.unwrap_or(1080);
+            let r_mhz = refresh
+                .map(|r| {
+                    if r >= 1000.0 {
+                        r.round() as u32
+                    } else {
+                        (r * 1000.0).round() as u32
+                    }
+                })
+                .or_else(|| entry.mode.map(|m| m.2))
+                .unwrap_or(60000);
+            entry.mode = Some((w, h, r_mhz));
+            if let Some(s) = scale {
+                entry.scale = Some(s);
+            }
+            if let (Some(px), Some(py)) = (x, y) {
+                entry.position = Some((px, py));
+            }
+            if let Some(t) = transform {
+                entry.transform = Some(t.to_string());
+            }
+        }
+        "position" => {
+            entry.position = Some((x.unwrap_or(0), y.unwrap_or(0)));
+        }
+        "enable" => {
+            entry.disabled = Some(false);
+            entry.mirror = None;
+        }
+        "disable" => {
+            entry.disabled = Some(true);
+        }
+        "mirror" => {
+            entry.mirror = from.map(str::to_string);
+        }
+        _ => {}
+    }
+
+    let rendered = render_hypr_config_with_overrides(previous.as_deref(), &overrides);
+    let backup = DisplayBackup {
+        token: uuid::Uuid::new_v4().simple().to_string(),
+        owner_uid: uid,
+        created_at: chrono::Utc::now().to_rfc3339(),
+        action: action.to_string(),
+        state: DisplayBackupState::MonitorConfig {
+            path: hypr_cfg.to_string_lossy().into_owned(),
+            previous,
+        },
+        status: "applied".to_string(),
+    };
+    save_backup(&backup)?;
+    write_owner_hypr_config(&hypr_cfg, &rendered, uid, gid)?;
+    Ok(json!({
+        "action": action,
+        "changed": true,
+        "backup_token": backup.token,
     }))
 }
 

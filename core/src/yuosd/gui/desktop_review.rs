@@ -286,7 +286,7 @@ impl Window {
                             return Err("the Launcher cannot open another copy of itself".into());
                         }
                         let view = self.owner_menu(process, &cap)?;
-                        if activate && super::Manager::get()?.reopen_desktop_app(
+                        if (activate || target.app_id == "yuos-settings") && super::Manager::get()?.reopen_desktop_app(
                             self.registration.owner(), self.registration.control.epoch, &target,
                         )? {
                             crate::provenance::audit("desktop.menu_reopen", json!({

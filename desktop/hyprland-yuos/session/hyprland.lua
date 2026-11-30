@@ -1,28 +1,33 @@
+if _G.__yuos_base_hyprland_loading then
+    return
+end
+_G.__yuos_base_hyprland_loading = true
+
 hl.monitor({ output = "", mode = "preferred", position = "auto", scale = "auto" })
 
 hl.config({
     general = {
         gaps_in = 6,
         gaps_out = 12,
-        border_size = 1,
+        border_size = 0,
         resize_on_border = true,
         extend_border_grab_area = 16,
         hover_icon_on_border = true,
         col = {
-            active_border = "rgba(80b0ff55)",
-            inactive_border = "rgba(ffffff18)",
+            active_border = "rgba(00000000)",
+            inactive_border = "rgba(00000000)",
         },
     },
     decoration = {
         rounding = 14,
         shadow = {
-            enabled = true,
-            range = 24,
+            enabled = false,
+            range = 0,
             render_power = 3,
-            color = 0x66050811,
+            color = 0x00000000,
         },
         blur = {
-            enabled = true,
+            enabled = false,
             size = 8,
             passes = 3,
             vibrancy = 0.22,
@@ -83,3 +88,17 @@ for workspace = 1, 9 do
     hl.bind("SUPER + " .. workspace, hl.dsp.focus({ workspace = workspace }))
     hl.bind("SUPER + SHIFT + " .. workspace, hl.dsp.window.move({ workspace = workspace }))
 end
+
+local home = os.getenv("HOME")
+if home and not _G.__yuos_user_hyprland_loaded then
+    _G.__yuos_user_hyprland_loaded = true
+    local user_cfg = home .. "/.config/hypr/hyprland.lua"
+    local f = io.open(user_cfg, "r")
+    if f then
+        f:close()
+        pcall(dofile, user_cfg)
+    end
+    _G.__yuos_user_hyprland_loaded = false
+end
+
+_G.__yuos_base_hyprland_loading = false
