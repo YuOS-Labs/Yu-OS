@@ -1,0 +1,308 @@
+#!/usr/bin/env python3
+"""Yu OS Quickshell frosted-glass disk installer backend and launcher."""
+
+import json
+import os
+from pathlib import Path
+import platform
+import re
+import shutil
+import subprocess
+import sys
+import threading
+
+
+SHELL = "/usr/bin/quickshell"
+QML_PATH = "/usr/share/yuos/oobe/installer.qml"
+SQUASHFS = Path("/run/live/medium/live/filesystem.squashfs")
+TARGET = Path("/tmp/yuos-install-target")
+
+
+def send(**payload):
+    print(json.dumps(payload), flush=True)
+
+
+def run_cmd(cmd, *, check=True):
+    return subprocess.run(
+        [str(x) for x in cmd],
+        check=check,
+        text=True,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+    )
+
+
+def live_medium_disks():
+    excluded = set()
+    for mount_point in ("/run/live/medium", "/lib/live/mount/medium", "/cdrom"):
+        res = run_cmd(["findmnt", "-n", "-o", "SOURCE", mount_point], check=False)
+        src = (res.stdout or "").strip()
+        if src.startswith("/dev/"):
+            excluded.add(src)
+            parent = run_cmd(["lsblk", "-no", "PKNAME", src], check=False).stdout.strip()
+            if parent:
+                excluded.add(f"/dev/{parent}")
+    tree = run_cmd(
+        ["lsblk", "-J", "-b", "-o", "NAME,PATH,PKNAME,MOUNTPOINT,MOUNTPOINTS,TYPE"],
+        check=False,
+    )
+    if tree.returncode == 0 and tree.stdout:
+        try:
+            data = json.loads(tree.stdout)
+        except ValueError:
+            data = {}
+
+        def walk(nodes, root_path=None):
+            for node in nodes or ():
+                path = node.get("path") or f"/dev/{node.get('name', '')}"
+                current_root = root_path or path
+                mounts = list(node.get("mountpoints") or [])
+                if node.get("mountpoint"):
+                    mounts.append(node["mountpoint"])
+                if any(m and m.startswith(("/run/live", "/lib/live", "/cdrom")) for m in mounts):
+                    excluded.add(current_root)
+                    excluded.add(path)
+                walk(node.get("children"), current_root)
+
+        walk(data.get("blockdevices"))
+    return excluded
+
+
+def scan_disks():
+    excluded = live_medium_disks()
+    res = run_cmd(
+        ["lsblk", "-J", "-b", "-d", "-o", "NAME,PATH,SIZE,MODEL,TRAN,RM,RO,TYPE"],
+        check=False,
+    )
+    if res.returncode != 0 or not res.stdout:
+        return []
+    try:
+        devices = json.loads(res.stdout).get("blockdevices", [])
+    except ValueError:
+        return []
+    disks = []
+    for dev in devices:
+        name = dev.get("name") or ""
+        path = dev.get("path") or f"/dev/{name}"
+        dtype = dev.get("type") or ""
+        ro = bool(dev.get("ro"))
+        size = int(dev.get("size") or 0)
+        if dtype != "disk" or ro or size < 4 * 1024**3:
+            continue
+        if name.startswith(("loop", "zram", "ram", "sr", "fd", "md", "dm-")):
+            continue
+        if path in excluded or any(ex.startswith(path) for ex in excluded):
+            continue
+        tran = (dev.get("tran") or "").lower()
+        if tran == "nvme" or name.startswith("nvme"):
+            badge = "NVMe"
+        elif tran == "virtio" or name.startswith("vd"):
+            badge = "VirtIO"
+        elif tran == "usb":
+            badge = "USB"
+        else:
+            badge = "SSD"
+        model = (dev.get("model") or "").strip() or (
+            "VirtIO Disk" if badge == "VirtIO" else "NVMe SSD" if badge == "NVMe" else "Disk"
+        )
+        disks.append({
+            "name": name,
+            "path": path,
+            "model": model,
+            "badge": badge,
+            "sizeGb": round(size / (1024**3), 1),
+        })
+    return disks
+
+
+def partition_path(disk: str, number: int) -> str:
+    sep = "p" if disk[-1].isdigit() else ""
+    return f"{disk}{sep}{number}"
+
+
+def unmount_tree(path: Path):
+    if not path.exists():
+        return
+    run_cmd(["umount", "-R", str(path)], check=False)
+
+
+def perform_install(disk: str):
+    try:
+        valid = {d["path"] for d in scan_disks()}
+        if disk not in valid:
+            send(error=f"Invalid or protected target disk: {disk}")
+            return
+
+        send(phase="partitioning", progress=0.05)
+        unmount_tree(TARGET)
+        for line in run_cmd(["lsblk", "-ln", "-o", "PATH", disk], check=False).stdout.splitlines():
+            part = line.strip()
+            if part and part != disk:
+                run_cmd(["umount", "-lf", part], check=False)
+                run_cmd(["swapoff", part], check=False)
+
+        is_amd64 = platform.machine() in ("x86_64", "AMD64")
+        run_cmd(["sgdisk", "--zap-all", disk])
+        if is_amd64:
+            run_cmd([
+                "parted", "-s", disk,
+                "mklabel", "gpt",
+                "mkpart", "EFI", "fat32", "1MiB", "513MiB",
+                "set", "1", "esp", "on",
+                "mkpart", "BIOS", "513MiB", "515MiB",
+                "set", "2", "bios_grub", "on",
+                "mkpart", "root", "ext4", "515MiB", "100%",
+            ])
+            efi_part = partition_path(disk, 1)
+            root_part = partition_path(disk, 3)
+        else:
+            run_cmd([
+                "parted", "-s", disk,
+                "mklabel", "gpt",
+                "mkpart", "EFI", "fat32", "1MiB", "513MiB",
+                "set", "1", "esp", "on",
+                "mkpart", "root", "ext4", "513MiB", "100%",
+            ])
+            efi_part = partition_path(disk, 1)
+            root_part = partition_path(disk, 2)
+
+        run_cmd(["partprobe", disk], check=False)
+        run_cmd(["udevadm", "settle"], check=False)
+        send(phase="partitioning", progress=0.14)
+
+        run_cmd(["mkfs.vfat", "-F", "32", "-n", "YUOS-EFI", efi_part])
+        run_cmd(["mkfs.ext4", "-F", "-L", "yuos-root", root_part])
+
+        TARGET.mkdir(parents=True, exist_ok=True)
+        run_cmd(["mount", "-o", "noatime", root_part, str(TARGET)])
+        efi_dir = TARGET / "boot/efi"
+        efi_dir.mkdir(parents=True, exist_ok=True)
+        run_cmd(["mount", efi_part, str(efi_dir)])
+
+        send(phase="unpacking", progress=0.20)
+        if not SQUASHFS.is_file():
+            raise RuntimeError(f"Live squashfs not found at {SQUASHFS}")
+
+        proc = subprocess.Popen(
+            ["unsquashfs", "-f", "-d", str(TARGET), str(SQUASHFS)],
+            stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT,
+            text=True,
+        )
+        buf = ""
+        assert proc.stdout is not None
+        while True:
+            ch = proc.stdout.read(256)
+            if not ch:
+                break
+            buf += ch
+            matches = re.findall(r"(\d{1,3})%", buf)
+            if matches:
+                pct = min(100, int(matches[-1]))
+                send(phase="unpacking", progress=round(0.20 + 0.55 * (pct / 100.0), 3))
+                buf = buf[-64:]
+        if proc.wait() != 0:
+            raise RuntimeError("Failed to unpack filesystem.squashfs")
+
+        send(phase="bootloader", progress=0.78)
+        root_uuid = run_cmd(["blkid", "-s", "UUID", "-o", "value", root_part]).stdout.strip()
+        efi_uuid = run_cmd(["blkid", "-s", "UUID", "-o", "value", efi_part]).stdout.strip()
+        fstab = (
+            f"UUID={root_uuid} / ext4 defaults,noatime,discard 0 1\n"
+            f"UUID={efi_uuid} /boot/efi vfat umask=0077 0 2\n"
+        )
+        (TARGET / "etc").mkdir(parents=True, exist_ok=True)
+        (TARGET / "etc/fstab").write_text(fstab, encoding="utf-8")
+        run_cmd(["systemd-machine-id-setup", f"--root={TARGET}"], check=False)
+
+        for fs in ("dev", "dev/pts", "proc", "sys", "run"):
+            dst = TARGET / fs
+            dst.mkdir(parents=True, exist_ok=True)
+            run_cmd(["mount", "--bind", f"/{fs}", str(dst)])
+        efivars = Path("/sys/firmware/efi/efivars")
+        if efivars.is_dir():
+            (TARGET / "sys/firmware/efi/efivars").mkdir(parents=True, exist_ok=True)
+            run_cmd(["mount", "--bind", str(efivars), str(TARGET / "sys/firmware/efi/efivars")], check=False)
+
+        send(phase="bootloader", progress=0.84)
+        if (TARGET / "usr/lib/yuos/hw/yuos-driver-setup").is_file():
+            run_cmd(["chroot", str(TARGET), "/usr/lib/yuos/hw/yuos-driver-setup", "--install-offline"], check=False)
+
+        efi_target = "x86_64-efi" if is_amd64 else "arm64-efi"
+        if shutil.which("grub-install", path=str(TARGET / "usr/sbin") + ":" + str(TARGET / "usr/bin")):
+            efi_res = run_cmd([
+                "chroot", str(TARGET),
+                "grub-install", f"--target={efi_target}",
+                "--efi-directory=/boot/efi", "--bootloader-id=YuOS", "--recheck",
+            ], check=False)
+            if efi_res.returncode != 0:
+                run_cmd([
+                    "chroot", str(TARGET),
+                    "grub-install", f"--target={efi_target}",
+                    "--efi-directory=/boot/efi", "--removable", "--no-nvram",
+                ])
+            else:
+                run_cmd([
+                    "chroot", str(TARGET),
+                    "grub-install", f"--target={efi_target}",
+                    "--efi-directory=/boot/efi", "--removable", "--no-nvram",
+                ], check=False)
+            if is_amd64:
+                run_cmd([
+                    "chroot", str(TARGET),
+                    "grub-install", "--target=i386-pc", "--recheck", disk,
+                ], check=False)
+            run_cmd(["chroot", str(TARGET), "update-grub"])
+
+        send(phase="cleanup", progress=0.95)
+        cleanup_script = TARGET / "usr/lib/yuos/init/cleanup-installer-target.sh"
+        if cleanup_script.is_file():
+            run_cmd(["chroot", str(TARGET), "/usr/lib/yuos/init/cleanup-installer-target.sh"])
+
+        unmount_tree(TARGET)
+        run_cmd(["sync"], check=False)
+        send(phase="cleanup", progress=1.0, finished=True)
+    except subprocess.CalledProcessError as exc:
+        unmount_tree(TARGET)
+        detail = (exc.stderr or exc.stdout or str(exc)).strip()
+        send(error=f"Install failed: {detail[:240]}")
+    except Exception as exc:
+        unmount_tree(TARGET)
+        send(error=str(exc))
+
+
+def backend_loop():
+    worker = None
+    for raw in sys.stdin:
+        line = raw.strip()
+        if not line:
+            continue
+        try:
+            msg = json.loads(line)
+            action = msg.get("action")
+        except ValueError:
+            continue
+        if action == "scan":
+            send(disks=scan_disks())
+        elif action == "install":
+            if worker is not None and worker.is_alive():
+                continue
+            disk = str(msg.get("disk") or "")
+            worker = threading.Thread(target=perform_install, args=(disk,), daemon=True)
+            worker.start()
+        elif action == "reboot":
+            run_cmd(["systemctl", "reboot"], check=False)
+
+
+def main():
+    if sys.argv[1:] == ["--backend"]:
+        backend_loop()
+        return 0
+    os.environ.setdefault("QT_QPA_PLATFORM", "wayland")
+    os.environ.setdefault("QT_QUICK_BACKEND", "software")
+    os.environ.setdefault("QS_NO_RELOAD_POPUP", "1")
+    os.execv(SHELL, [SHELL, "--path", QML_PATH])
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

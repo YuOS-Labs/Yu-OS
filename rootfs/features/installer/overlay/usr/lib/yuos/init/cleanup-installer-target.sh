@@ -39,16 +39,11 @@ fi
 
 rm -f \
     /etc/profile.d/yuos-installer.sh \
-    /etc/yuos/installer-xstartup \
+    /usr/libexec/yuos-installer \
     /etc/sudoers.d/yuos-installer \
     /etc/systemd/system/apt-daily.timer.d/skip-on-live.conf \
     /etc/systemd/system/apt-daily-upgrade.timer.d/skip-on-live.conf
 rmdir /etc/systemd/system/apt-daily.timer.d 2>/dev/null || true
 rmdir /etc/systemd/system/apt-daily-upgrade.timer.d 2>/dev/null || true
-
-rm -rf /etc/calamares
-rm -f \
-    /usr/share/applications/calamares.desktop \
-    /usr/share/applications/io.calamares.calamares.desktop
 
 rm -f /usr/lib/yuos/init/cleanup-installer-target.sh

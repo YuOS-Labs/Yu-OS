@@ -74,15 +74,14 @@ cat > "$ROOTFS/etc/issue" <<'EOF'
   Welcome to Yu OS Live — \n \l
 
   Default credentials: user / live
-  Run `sudo calamares` (or click "Install Yu OS") to install.
+  The Yu OS frosted-glass installer starts automatically on tty1.
 
 EOF
 
 cat > "$ROOTFS/etc/motd" <<'EOF'
 
   Yu OS Live — running from memory.
-  Changes are not preserved. Run `sudo calamares` (or click the
-  "Install Yu OS" icon on the desktop) to install permanently.
+  Changes are not preserved. Switch to tty1 to install Yu OS permanently.
 
 EOF
 

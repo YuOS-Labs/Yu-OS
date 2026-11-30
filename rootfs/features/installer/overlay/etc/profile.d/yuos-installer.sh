@@ -1,12 +1,16 @@
-# Auto-start X on tty1 once the live user has logged in. This avoids
-# pulling in a full display manager (lightdm / gdm pull ~200MB of deps).
-#
-# Only runs:
-#   - on tty1 (not on ttyS0 serial console, not on SSH, not on tty2+)
-#   - when DISPLAY is unset (so we don't recurse into another X session)
-#   - when XDG_VTNR is unset OR is "1" (covers consoles that don't set tty)
+# Auto-start the frosted-glass Quickshell installer on tty1 once the live
+# user has logged in.
 
-if [ -z "${DISPLAY:-}" ] && [ "$(tty 2>/dev/null)" = "/dev/tty1" ]; then
+if [ -z "${WAYLAND_DISPLAY:-}" ] && [ -z "${DISPLAY:-}" ] && [ "$(tty 2>/dev/null)" = "/dev/tty1" ]; then
     echo "Starting Yu OS installer..."
-    exec startx /etc/yuos/installer-xstartup -- vt1 >/dev/null 2>&1
+    sudo install -d -m 0700 /run/yuos-installer-runtime
+    exec sudo \
+        XDG_RUNTIME_DIR=/run/yuos-installer-runtime \
+        WLR_RENDERER=pixman \
+        WLR_NO_HARDWARE_CURSORS=1 \
+        QT_QPA_PLATFORM=wayland \
+        QT_QUICK_BACKEND=software \
+        QS_NO_RELOAD_POPUP=1 \
+        LANG="${LANG:-C.UTF-8}" \
+        cage -s -- /usr/libexec/yuos-installer >/dev/null 2>&1
 fi
