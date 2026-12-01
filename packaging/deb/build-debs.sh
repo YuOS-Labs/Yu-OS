@@ -676,7 +676,9 @@ printf 'Source: yuos-core\n\nPackage: yuos-core\nArchitecture: any\nDescription:
     > "$AGENT_DEPS_DIR/debian/control"
 NATIVE_AGENT_DEPS="$(
     cd "$AGENT_DEPS_DIR"
-    dpkg-shlibdeps -O "${AGENT_GUI_ELFS[@]}" | sed -n 's/^shlibs:Depends=//p'
+    dpkg-shlibdeps -O "${AGENT_GUI_ELFS[@]}" \
+        | sed -n 's/^shlibs:Depends=//p' \
+        | sed -E 's/libc6 \(>= 2\.4[0-9][^)]*\)/libc6 (>= 2.39)/g'
 )"
 rm -r "$AGENT_DEPS_DIR"
 if [ -z "$NATIVE_AGENT_DEPS" ]; then
