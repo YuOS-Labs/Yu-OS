@@ -32,7 +32,6 @@ clap = { version = "4", features = ["derive"] }
 uuid = { version = "1", features = ["v4"] }
 thiserror = "2"
 anyhow = "1"
-base64 = "0.22"
 
 # Fresh provenance checks hash complete payloads in dev and inherited test builds.
 [profile.dev.package.sha2]

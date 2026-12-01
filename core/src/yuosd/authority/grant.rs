@@ -116,6 +116,24 @@ impl AudienceSet {
         Self(0)
     }
 
+    pub fn all() -> Self {
+        Self::of(&[
+            Audience::Daemon,
+            Audience::Task,
+            Audience::AgentWorker,
+            Audience::Context,
+            Audience::Notification,
+            Audience::Permission,
+            Audience::Transaction,
+            Audience::AppLaunch,
+            Audience::Scheduler,
+            Audience::Credential,
+            Audience::SystemService,
+            Audience::AppRelay,
+            Audience::GuiResource,
+        ])
+    }
+
     pub fn of(audiences: &[Audience]) -> Self {
         let mut set = Self::empty();
         for audience in audiences {
