@@ -1115,6 +1115,28 @@ fn dispatch_with_stdin_impl(
         return Ok(Some(value.to_string()));
     }
 
+    if name == "__error-notify" {
+        let title = args
+            .get(1)
+            .cloned()
+            .filter(|s| !s.trim().is_empty())
+            .unwrap_or_else(|| "System Error".to_string());
+        let body = args.get(2).cloned().unwrap_or_default();
+        if !body.trim().is_empty() {
+            let _ = request_yuosd(
+                Command::NotificationPublish,
+                json!({
+                    "source": "system",
+                    "kind": "system.error",
+                    "severity": "error",
+                    "title": title,
+                    "body": body,
+                }),
+            );
+        }
+        return Ok(Some(json!({"ok": true}).to_string()));
+    }
+
     if name == "__notifications" {
         if args.len() != 5
             || args[1] != "request"

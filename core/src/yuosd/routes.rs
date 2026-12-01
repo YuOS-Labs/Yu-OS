@@ -1592,7 +1592,9 @@ routes! {
             let authority = c.authority()?;
             #[cfg(target_os = "linux")]
             if matches!(c.params["action"].as_str(), Some("show_choices" | "allow" | "deny"))
-                && authority.app_id() == Some("yuos-settings")
+                && (authority.app_id() == Some("yuos-settings")
+                    || (c.client.extension_host.is_none()
+                        && c.client.uid.is_some_and(|u| (1000..60_000).contains(&u))))
             {
                 let uid = c.client.require_uid().map_err(BrokerError::authorization)?;
                 let home = c.client.require_home_dir().map_err(BrokerError::authorization)?;
@@ -2890,8 +2892,7 @@ routes! {
             ("action", FieldRule::Token),
             ("packages", FieldRule::Size),
         ],
-        run: |_c| Err(BrokerError::authorization(
-            "package intents require the exact Root-held private GUI endpoint")),
+        run: |c| super::packages::host_package_intent(c.state, c.params, c.client).await,
     }
     SystemPackageControl {
         name: "system.package.control",

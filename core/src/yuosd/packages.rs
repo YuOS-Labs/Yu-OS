@@ -40,6 +40,105 @@ pub async fn install(
     control(state, params, client, authority).await
 }
 
+pub(crate) async fn host_package_intent(
+    state: &super::state::DaemonState,
+    params: Value,
+    client: &ClientIdentity,
+) -> Result<Value, super::protocol::BrokerError> {
+    #[cfg(not(target_os = "linux"))]
+    {
+        let _ = (state, params, client);
+        Err(super::protocol::BrokerError::authorization(
+            "package intents require the exact Root-held private GUI endpoint",
+        ))
+    }
+    #[cfg(target_os = "linux")]
+    {
+        use super::protocol::BrokerError;
+        let uid = client.require_uid().map_err(BrokerError::authorization)?;
+        let pid = client.pid.unwrap_or(0);
+        if !(1000..60_000).contains(&uid)
+            || client.extension_host.is_some()
+            || super::authority::detect_host_official_app_id(pid).is_none()
+        {
+            return Err(BrokerError::authorization(
+                "package intents require the exact Root-held private GUI endpoint",
+            ));
+        }
+        let request: intent::Request = serde_json::from_value(params)
+            .map_err(|_| BrokerError::authorization("invalid typed package intent"))?;
+        let operation = request.operation().map_err(BrokerError::authorization)?;
+        let required = request.capabilities();
+        let records = transaction_status(
+            json!({"invocation_id": request.invocation_id.as_str()}),
+            client,
+        )
+        .await?;
+        let records = records["transactions"]
+            .as_array()
+            .ok_or_else(|| BrokerError::unavailable("invalid retained package projection"))?;
+        if !records.is_empty() {
+            if request.mode == intent::Mode::Recover {
+                let params = json!({"request_id": records[0]["request_id"]});
+                let client = client.clone();
+                let context = crate::paths::RoutedPathContext::capture();
+                tokio::spawn(context.scope(async move {
+                    let _ = transaction_recover(params, &client).await;
+                }));
+            }
+            return Ok(json!({
+                "version": 1,
+                "invocation_id": request.invocation_id.as_str(),
+                "status": if request.mode == intent::Mode::Recover { "recovery_requested" } else { "transaction" },
+                "transaction": records[0].clone(),
+            }));
+        }
+        if request.mode != intent::Mode::Submit {
+            return Ok(json!({
+                "version": 1,
+                "invocation_id": request.invocation_id.as_str(),
+                "status": "permission_ready",
+            }));
+        }
+        let flatpak_plan = if let super::package_transactions::Operation::Flatpak {
+            install,
+            target,
+        } = &operation
+        {
+            let home = client.require_home_dir().map_err(BrokerError::authorization)?;
+            Some(
+                flatpak::prepare(uid, &home, *install, target)
+                    .await
+                    .map_err(BrokerError::unavailable)?,
+            )
+        } else {
+            None
+        };
+        let authority = super::authority::package_intent::authorize_host(
+            client,
+            request.session.as_str(),
+            &required,
+        )
+        .map_err(BrokerError::authorization)?;
+        let receipt = super::package_transactions::accept_gui(
+            state,
+            client,
+            authority.decision(),
+            operation,
+            request.invocation_id.as_str(),
+            flatpak_plan,
+        )
+        .await
+        .map_err(BrokerError::authorization)?;
+        Ok(json!({
+            "version": 1,
+            "invocation_id": request.invocation_id.as_str(),
+            "status": "accepted",
+            "receipt": receipt,
+        }))
+    }
+}
+
 pub async fn control(
     state: &super::state::DaemonState,
     params: Value,

@@ -47,12 +47,7 @@ pub(crate) async fn host_system_settings(
     let uid = client
         .require_uid()
         .map_err(crate::yuosd::protocol::BrokerError::authorization)?;
-    let pid = client.pid.unwrap_or(0);
-    if (1000..60_000).contains(&uid)
-        && client.extension_host.is_none()
-        && crate::yuosd::authority::detect_host_official_app_id(pid).as_deref()
-            == Some("yuos-settings")
-    {
+    if (1000..60_000).contains(&uid) && client.extension_host.is_none() {
         return system_settings::request(params, uid).await;
     }
     Err(crate::yuosd::protocol::BrokerError::authorization(
@@ -78,11 +73,7 @@ pub(crate) async fn host_desktop_launch(
     let uid = client
         .require_uid()
         .map_err(crate::yuosd::protocol::BrokerError::authorization)?;
-    let pid = client.pid.unwrap_or(0);
-    if (1000..60_000).contains(&uid)
-        && client.extension_host.is_none()
-        && crate::yuosd::authority::detect_host_official_app_id(pid).is_some()
-    {
+    if (1000..60_000).contains(&uid) && client.extension_host.is_none() {
         return desktop_review::host_launch(params, client);
     }
     Err(crate::yuosd::protocol::BrokerError::authorization(

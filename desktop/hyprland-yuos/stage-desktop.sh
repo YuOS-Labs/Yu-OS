@@ -157,7 +157,7 @@ install -Dm0644 "$session/yuos-desktop.pam" "$stage/etc/pam.d/yuos-desktop"
 install -Dm0644 "$session/desktop-session.env" "$stage/usr/share/yuos/desktop-session.env"
 install -Dm0755 "$session/yuos-greeter" "$stage/usr/libexec/yuos-greeter"
 install -Dm0755 "$session/yuos-desktop-login" "$stage/usr/libexec/yuos-desktop-login"
-for name in yuos-system-settings yuos-updates yuos-setup-update; do
+for name in yuos-system-settings yuos-updates yuos-setup-update yuos-error-notify yuos-bug-report; do
     install -Dm0755 "$session/$name" "$stage/usr/libexec/$name"
 done
 install -Dm0644 "$session/org.yuos.desktop.settings.policy" \

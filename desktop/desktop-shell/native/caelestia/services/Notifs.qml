@@ -191,6 +191,35 @@ Singleton {
         onPressed: PersistentState.doNotDisturb = !PersistentState.doNotDisturb
     }
 
+    function isError(notif: var): bool {
+        if (!notif)
+            return false;
+        if (notif.urgency === NotificationUrgency.Critical || notif.urgency >= 2)
+            return true;
+        const combined = `${notif.summary || ""} ${notif.body || ""}`;
+        return /(error|failed|exception|crash|denied|not_authorized|panic|fault)/i.test(combined);
+    }
+
+    function reportIssue(summary: string, body: string): void {
+        if (bugReporter.running)
+            return;
+        bugReporter.command = [
+            "/usr/libexec/yuos-bug-report",
+            "--title", summary || "System Error",
+            "--error", body || summary || "Unknown error"
+        ];
+        bugReporter.running = true;
+    }
+
+    Process {
+        id: bugReporter
+
+        onExited: exitCode => {
+            if (exitCode === 0)
+                DesktopMenu.launch(DesktopMenu.browser);
+        }
+    }
+
     Component { id: notification; NotifData {} }
 
     Component.onCompleted: preferences(null)

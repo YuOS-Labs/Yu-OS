@@ -38,6 +38,82 @@ pub(crate) fn authorize_official(
     Ok(decision)
 }
 
+pub(crate) fn authorize_host(
+    client: &crate::yuosd::client_identity::ClientIdentity,
+    session_id: &str,
+    required: &[crate::caps::Cap],
+) -> Result<PackageDecision, String> {
+    let owner = client.require_uid()?;
+    let pid = client.pid.ok_or("package intent peer PID is unavailable")?;
+    if !(1000..60_000).contains(&owner) || client.extension_host.is_some() {
+        return Err("host package intent requires an authenticated local user".into());
+    }
+    let principal =
+        Principal::of_process(owner, pid).ok_or("package intent host process identity changed")?;
+    let caps = crate::caps::CapSet::from_caps(required.iter().cloned());
+    let session = crate::proc::SessionInfo {
+        session_id: session_id.to_string(),
+        pid,
+        command: vec!["yuos-store".to_string()],
+        started_at: chrono::Utc::now().to_rfc3339(),
+        stdout_path: String::new(),
+        stderr_path: String::new(),
+        group: Some("gui".to_string()),
+        parent: None,
+        workdir: None,
+        exit_code: None,
+        ended_at: None,
+        tier: Some(0),
+        scope: None,
+        priority: None,
+        caps: Some(caps.clone()),
+        transient_caps: None,
+        role: Some("admin".to_string()),
+        app_id: Some("yuos-store".to_string()),
+        pending_bind: false,
+        start_time_ticks: principal.start_time_ticks,
+        client: crate::session::SessionClient::new(
+            crate::session::SessionSource::App,
+            true,
+            true,
+        ),
+    };
+    let lifetime = std::time::Duration::from_secs(60);
+    let subject = super::Subject::session(session_id).with_app(Some("yuos-store".to_string()));
+    let (_, view) = authority()
+        .issue(Issuance {
+            issuer: Issuer::TrustedSession,
+            principal,
+            binding: Binding::ProcessTree,
+            subject,
+            audience: AudienceSet::all(),
+            caps,
+            lifetime,
+            uses: Uses::Unbounded,
+            index_session: false,
+        })
+        .map_err(|error| error.to_string())?;
+    super::audit::record_issued(&view, None);
+    let grant = view.id;
+    let decision = Decision::new(
+        view,
+        "system.package.control",
+        Audience::SystemService,
+        Presentation {
+            uid: owner,
+            pid,
+            start_time_ticks: client.start_time_ticks,
+            audience: Audience::SystemService,
+            route: "system.package.control",
+            session_id: Some(session_id.to_string()),
+        },
+        None,
+        Some(session),
+        &Requirement::RouteDerived,
+    );
+    Ok(PackageDecision { decision, grant })
+}
+
 fn issue(
     crate::yuosd::packages::gui::IntentBinding {
         registration, process, gui, required, deadline, generation,

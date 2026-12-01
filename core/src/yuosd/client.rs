@@ -192,9 +192,12 @@ pub(crate) fn request_gui_resource_blocking(request: Request) -> Result<Response
     {
         return Err(ClientError::before_dispatch("private GUI transport accepts only typed resource commands"));
     }
-    request_blocking_inner(
-        Path::new(crate::worker::linux::SANDBOX_BROKER_SOCKET), request, true, None,
-    )
+    let sandbox_sock = Path::new(crate::worker::linux::SANDBOX_BROKER_SOCKET);
+    if sandbox_sock.exists() {
+        request_blocking_inner(sandbox_sock, request, true, None)
+    } else {
+        request_blocking_inner(&crate::paths::yuosd_socket_path(), request, false, None)
+    }
 }
 
 #[cfg(not(target_os = "linux"))]
@@ -214,7 +217,12 @@ fn gui_provider_exchange(request: Request, delta: Option<&mut ChatDelta<'_>>) ->
     if request.command.route().authority.audience != super::authority::Audience::SystemService {
         return Err(ClientError::before_dispatch("private GUI provider transport requires a session system service"));
     }
-    request_blocking_inner(Path::new(crate::worker::linux::SANDBOX_BROKER_SOCKET), request, true, delta)
+    let sandbox_sock = Path::new(crate::worker::linux::SANDBOX_BROKER_SOCKET);
+    if sandbox_sock.exists() {
+        request_blocking_inner(sandbox_sock, request, true, delta)
+    } else {
+        request_blocking_inner(&crate::paths::yuosd_socket_path(), request, false, delta)
+    }
 }
 
 #[cfg(not(target_os = "linux"))]

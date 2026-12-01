@@ -1,0 +1,10 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+msg="${1:-}"
+title="${2:-System Error}"
+if [[ -z "${msg//[[:space:]]/}" ]]; then
+    exit 0
+fi
+
+exec /usr/local/bin/yu __error-notify "$title" "$msg" >/dev/null 2>&1 || true

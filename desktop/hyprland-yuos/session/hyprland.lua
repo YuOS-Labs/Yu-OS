@@ -37,6 +37,9 @@ hl.config({
     cursor = {
         no_warps = true,
     },
+    debug = {
+        suppress_errors = true,
+    },
     misc = {
         disable_hyprland_logo = true,
         disable_splash_rendering = true,

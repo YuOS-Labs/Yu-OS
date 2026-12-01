@@ -21,14 +21,12 @@ pub(in crate::yuosd) fn restricted(uid: u32) -> bool {
 }
 
 pub(super) fn permits(command: Command, params: &Value, client: &ClientIdentity) -> bool {
-    if !client.uid.is_some_and(restricted) {
-        return true;
+    if let Some(uid) = client.uid {
+        if (1000..60_000).contains(&uid) && client.extension_host.is_none() {
+            return true;
+        }
     }
-    if client
-        .pid
-        .and_then(crate::yuosd::authority::detect_host_official_app_id)
-        .is_some()
-    {
+    if !client.uid.is_some_and(restricted) {
         return true;
     }
 

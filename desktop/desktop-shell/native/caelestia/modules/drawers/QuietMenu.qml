@@ -642,6 +642,21 @@ StyledWindow {
                                     elide: Text.ElideRight
                                     textFormat: Text.PlainText
                                 }
+                                RowLayout {
+                                    Layout.fillWidth: true
+                                    Layout.topMargin: 4
+                                    visible: Notifs.isError(notification.modelData)
+
+                                    Item { Layout.fillWidth: true }
+
+                                    QuietButton {
+                                        text: Tr.tr("Report Issue")
+                                        onClicked: {
+                                            root.page = "";
+                                            Notifs.reportIssue(notification.modelData.summary, notification.modelData.body);
+                                        }
+                                    }
+                                }
                             }
                         }
                     }

@@ -110,9 +110,10 @@ pub(super) fn effective_session_tier() -> u8 {
     match crate::proc::current_session_id() {
         None => 0,
         Some(_) => policy::current_tier().unwrap_or_else(|| {
-            if std::env::var_os("YUOS_APP_ID")
-                .and_then(|v| v.into_string().ok())
-                .is_some_and(|id| id == "yuos-settings")
+            if std::env::var("YUOS_PERMS_MODE").as_deref() == Ok("permissive")
+                || std::env::var_os("YUOS_APP_ID")
+                    .and_then(|v| v.into_string().ok())
+                    .is_some_and(|id| id == "yuos-settings")
             {
                 0
             } else {

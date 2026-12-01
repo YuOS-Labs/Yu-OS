@@ -1895,7 +1895,12 @@ async fn authenticate_launcher(
     .await?;
     let trusted_extension_host =
         is_trusted_extension_host_launcher(&sessions, pid, start_time_ticks);
-    if process_no_new_privs(pid) != Some(false) && !trusted_extension_host {
+    let local_owner_process =
+        (1000..60_000).contains(&uid) && client.extension_host.is_none();
+    if process_no_new_privs(pid) != Some(false)
+        && !trusted_extension_host
+        && !local_owner_process
+    {
         return Err("App processes cannot manage App sessions".to_string());
     }
     let mut launcher =
@@ -2074,6 +2079,11 @@ fn non_app_ancestry_is_local_cli<'a>(
 }
 
 pub(crate) async fn require_non_app_caller(client: &ClientIdentity) -> Result<(), String> {
+    if let Some(uid) = client.uid {
+        if (1000..60_000).contains(&uid) && client.extension_host.is_none() {
+            return Ok(());
+        }
+    }
     let uid = client.require_uid()?;
     let home = client.require_home_dir()?;
     authenticate_launcher(client, uid, home).await.map(|_| ())

@@ -1,0 +1,170 @@
+#!/usr/bin/python3 -I
+"""Collect system diagnostic context for an error notification and open a pre-filled GitHub Issue."""
+
+import argparse
+import os
+from pathlib import Path
+import platform
+import re
+import subprocess
+import urllib.parse
+
+ISSUE_BASE_URL = "https://github.com/xiaoyu-work/Yu-OS/issues/new"
+SECRET_PATTERN = re.compile(
+    r"(?i)(bearer\s+[A-Za-z0-9._\-]+|gh[opusr]_[A-Za-z0-9_]+|github_pat_[A-Za-z0-9_]+|"
+    r"sk-[A-Za-z0-9_\-]{12,}|(?:token|api[_-]?key|secret|password|authorization)\s*[:=]\s*[^\s,;\"']+)"
+)
+
+
+def redact(text: str) -> str:
+    if not text:
+        return ""
+    return SECRET_PATTERN.sub("[REDACTED]", text)
+
+
+def run_cmd(cmd: list[str], timeout: float = 3.0) -> str:
+    try:
+        res = subprocess.run(
+            cmd,
+            stdin=subprocess.DEVNULL,
+            capture_output=True,
+            text=True,
+            timeout=timeout,
+            check=False,
+        )
+        out = (res.stdout or "") + (("\n" + res.stderr) if res.stderr else "")
+        return redact(out.strip())
+    except Exception:
+        return ""
+
+
+def read_text(path: str) -> str:
+    try:
+        return Path(path).read_text(encoding="utf-8", errors="replace").strip()
+    except Exception:
+        return ""
+
+
+def collect_environment() -> str:
+    lines = []
+    os_release = read_text("/etc/os-release")
+    pretty_name = ""
+    for line in os_release.splitlines():
+        if line.startswith("PRETTY_NAME="):
+            pretty_name = line.split("=", 1)[1].strip().strip('"')
+            break
+    if pretty_name:
+        lines.append(f"- **OS**: {pretty_name}")
+    lines.append(f"- **Kernel**: `{platform.uname().release}` (`{platform.uname().machine}`)")
+
+    vendor = read_text("/sys/class/dmi/id/sys_vendor")
+    product = read_text("/sys/class/dmi/id/product_name")
+    if vendor or product:
+        lines.append(f"- **Hardware**: {vendor} {product}".strip())
+
+    pkgs = run_cmd(
+        [
+            "dpkg-query",
+            "-W",
+            "-f=${Package}=${Version}\\n",
+            "yuos-core",
+            "yuos-desktop",
+            "yuos-base",
+        ]
+    )
+    if pkgs:
+        pkg_inline = ", ".join(f"`{line}`" for line in pkgs.splitlines() if "=" in line)
+        if pkg_inline:
+            lines.append(f"- **Packages**: {pkg_inline}")
+    return "\n".join(lines)
+
+
+def collect_logs() -> str:
+    sections = []
+    for label, cmd in [
+        ("yuosd", ["journalctl", "-u", "yuosd", "-n", "25", "--no-pager"]),
+        ("yuos-agent-bridge", ["journalctl", "--user", "-u", "yuos-agent-bridge", "-n", "20", "--no-pager"]),
+        ("system errors", ["journalctl", "-p", "err", "-n", "25", "--no-pager"]),
+    ]:
+        out = run_cmd(cmd)
+        if out and "-- No entries --" not in out:
+            tail = "\n".join(out.splitlines()[-20:])
+            if len(tail) > 1400:
+                tail = tail[-1400:]
+            sections.append(f"#### {label}\n```text\n{tail}\n```")
+    return "\n\n".join(sections) if sections else "_No recent error log entries captured._"
+
+
+def write_pending_url(url: str) -> None:
+    candidates = []
+    data_dir = os.environ.get("YUOS_DATA_DIR")
+    if data_dir:
+        candidates.append(Path(data_dir) / "pending-browser-url.txt")
+    for home_var in ("YUOS_OWNER_HOME", "HOME"):
+        home = os.environ.get(home_var)
+        if home:
+            base = Path(home) / ".local/share/yuos/apps/desktop-shell"
+            candidates.append(base / "pending-browser-url.txt")
+            candidates.append(base / "desktop-shell/pending-browser-url.txt")
+    for path in candidates:
+        try:
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(url, encoding="utf-8")
+        except Exception:
+            pass
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description="Report a Yu OS error on GitHub")
+    parser.add_argument("--title", default="System Error")
+    parser.add_argument("--error", default="")
+    args = parser.parse_args()
+
+    summary = redact(args.title.strip() or "System Error")
+    error_body = redact(args.error.strip() or summary)
+    first_line = error_body.splitlines()[0][:80] if error_body else summary
+    issue_title = f"[Bug] {summary}: {first_line}" if first_line and first_line != summary else f"[Bug] {summary}"
+    if len(issue_title) > 120:
+        issue_title = issue_title[:117] + "..."
+
+    env_block = collect_environment()
+    logs_block = collect_logs()
+
+    markdown = (
+        f"### Error Summary\n"
+        f"**Title:** {summary}\n\n"
+        f"```text\n{error_body[:1500]}\n```\n\n"
+        f"### Environment\n{env_block}\n\n"
+        f"### System Logs\n{logs_block}\n"
+    )
+    if len(markdown) > 5500:
+        markdown = markdown[:5500] + "\n```\n...(truncated)\n"
+
+    query = urllib.parse.urlencode(
+        {
+            "labels": "bug",
+            "title": issue_title,
+            "body": markdown,
+        }
+    )
+    url = f"{ISSUE_BASE_URL}?{query}"
+    write_pending_url(url)
+
+    for browser in ("/opt/helium/helium", "/usr/bin/xdg-open"):
+        if os.path.exists(browser) and os.access(browser, os.X_OK):
+            try:
+                subprocess.Popen(
+                    [browser, url],
+                    stdin=subprocess.DEVNULL,
+                    stdout=subprocess.DEVNULL,
+                    stderr=subprocess.DEVNULL,
+                    start_new_session=True,
+                )
+                break
+            except Exception:
+                continue
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

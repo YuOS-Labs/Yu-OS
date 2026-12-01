@@ -779,8 +779,13 @@ fn next_command(
 fn present(handle: u32, entry: &Entry) -> Value {
     let record = &entry.record;
     let presentation = record.presentation.as_ref();
+    let default_app = if record.source == "system" {
+        "Yu OS System"
+    } else {
+        "Yu OS Agent"
+    };
     json!({"kind":"present","handle":handle,"token":entry.token,"replaces":entry.replaces,
-        "app_name":presentation.map_or("Yu OS Agent", |value| value.app_name.as_str()),
+        "app_name":presentation.map_or(default_app, |value| value.app_name.as_str()),
         "icon":presentation.map_or("com.yuos.Agent", |value| value.icon.as_str()),
         "summary":record.title,"body":record.body,
         "urgency":match record.severity { notifications::Severity::Critical | notifications::Severity::Error => 2,

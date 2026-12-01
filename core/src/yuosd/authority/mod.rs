@@ -647,6 +647,40 @@ pub(crate) fn detect_host_official_app_id(mut pid: u32) -> Option<String> {
     None
 }
 
+#[cfg(not(test))]
+fn mint_host_official_app_grant(
+    client: &ClientIdentity,
+    uid: u32,
+    pid: u32,
+    session_id: &str,
+) -> Option<GrantView> {
+    if !(1000..60_000).contains(&uid) || client.extension_host.is_some() {
+        return None;
+    }
+    let app_id = detect_host_official_app_id(pid);
+    let principal = Principal::of_process(uid, pid)?;
+    let caps = CapSet::from_caps(
+        crate::caps::ALL_VERBS
+            .iter()
+            .map(|&verb| crate::caps::Cap::new(verb, crate::caps::Scope::Wild)),
+    );
+    let (_handle, view) = authority()
+        .issue(Issuance {
+            issuer: Issuer::TrustedSession,
+            principal,
+            binding: Binding::ProcessTree,
+            subject: Subject::session(session_id).with_app(app_id),
+            audience: AudienceSet::all(),
+            caps,
+            lifetime: PEER_SESSION_GRANT_TTL,
+            uses: Uses::Unbounded,
+            index_session: false,
+        })
+        .ok()?;
+    Some(view)
+}
+
+#[cfg(test)]
 fn mint_host_official_app_grant(
     client: &ClientIdentity,
     uid: u32,

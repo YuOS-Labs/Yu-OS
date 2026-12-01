@@ -499,10 +499,32 @@ StyledRect {
                     }
                 }
 
+                TextButton {
+                    visible: Notifs.isError(root.modelData)
+                    isRound: true
+                    shapeMorph: true
+                    fillWidth: true
+                    inactiveColour: root.modelData.urgency === NotificationUrgency.Critical ? Colours.palette.m3secondary : Colours.layer(Colours.palette.m3surfaceContainerHighest, 2)
+                    inactiveOnColour: root.modelData.urgency === NotificationUrgency.Critical ? Colours.palette.m3onSecondary : Colours.palette.m3onSurfaceVariant
+                    text: Tr.tr("Report Issue")
+                    onClicked: {
+                        Notifs.reportIssue(root.modelData.summary, root.modelData.body);
+                        root.modelData.popup = false;
+                    }
+
+                    label.horizontalAlignment: Text.AlignHCenter
+                    label.anchors.left: left
+                    label.anchors.right: right
+                    label.anchors.verticalCenter: verticalCenter
+                    label.anchors.centerIn: undefined
+                    label.anchors.margins: Tokens.padding.medium
+                    label.elide: Text.ElideRight
+                }
+
                 IconButton {
                     isRound: true
                     shapeMorph: true
-                    fillWidth: root.modelData.actions.length === 0
+                    fillWidth: root.modelData.actions.length === 0 && !Notifs.isError(root.modelData)
                     inactiveColour: root.modelData.urgency === NotificationUrgency.Critical ? Colours.palette.m3secondary : Colours.layer(Colours.palette.m3surfaceContainerHighest, 2)
                     inactiveOnColour: root.modelData.urgency === NotificationUrgency.Critical ? Colours.palette.m3onSecondary : Colours.palette.m3onSurfaceVariant
                     icon: copyTimer.running ? "inventory" : "content_copy"

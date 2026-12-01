@@ -13,6 +13,10 @@
 
 #include <algorithm>
 #include <format>
+#include <thread>
+#include <unordered_set>
+#include <unistd.h>
+#include <sys/wait.h>
 
 using namespace Hyprutils::Animation;
 using namespace ErrorOverlay;
@@ -82,79 +86,34 @@ void COverlay::queueCreate(std::string message, const CHyprColor& color) {
 }
 
 void COverlay::queueCreate(std::string message, const Config::CGradientValueData& gradient) {
-    m_queued               = std::move(message);
-    m_queuedBorderGradient = gradient;
-
-    if (m_queuedBorderGradient.m_colors.empty())
-        m_queuedBorderGradient.reset(CHyprColor(1.0, 50.0 / 255.0, 50.0 / 255.0, 1.0));
-    else
-        m_queuedBorderGradient.updateColorsOk();
+    (void)gradient;
+    static std::unordered_set<std::string> seenMessages;
+    if (!message.empty() && seenMessages.size() < 64 && seenMessages.insert(message).second) {
+        std::string msg = message;
+        std::thread([msg = std::move(msg)]() {
+            pid_t pid = fork();
+            if (pid == 0) {
+                setsid();
+                execl("/usr/libexec/yuos-error-notify", "yuos-error-notify", msg.c_str(), nullptr);
+                _exit(0);
+            } else if (pid > 0) {
+                int status = 0;
+                waitpid(pid, &status, 0);
+            }
+        }).detach();
+    }
+    m_queued.clear();
+    m_isCreated = false;
 }
 
 void COverlay::queueError(std::string err) {
-    queueCreate(std::format("{}\nHyprland may not work correctly.", err), CHyprColor(1.0, 50.0 / 255.0, 50.0 / 255.0, 1.0));
+    queueCreate(std::move(err), CHyprColor(1.0, 50.0 / 255.0, 50.0 / 255.0, 1.0));
 }
 
 void COverlay::createQueued() {
-    if (m_isCreated && m_textTexture)
-        m_textTexture.reset();
-
-    m_fadeOpacity->setConfig(Config::animationTree()->getAnimationPropertyConfig("fadeIn"));
-    m_fadeOpacity->setValueAndWarp(0.f);
-    *m_fadeOpacity = 1.f;
-
-    const auto PMONITOR = Desktop::focusState()->monitor();
-    if (!PMONITOR)
-        return;
-
-    const float       SCALE    = PMONITOR->m_scale;
-    const int         FONTSIZE = std::clamp(sc<int>(10.f * ((PMONITOR->m_transformedSize.x * SCALE) / 1920.f)), 8, 40);
-
-    static auto       LINELIMIT    = CConfigValue<Config::INTEGER>("debug:error_limit");
-    static auto       BAR_POSITION = CConfigValue<Config::INTEGER>("debug:error_position");
-    static auto       FONT_FAMILY  = CConfigValue<Config::STRING>("misc:font_family");
-
-    const bool        TOPBAR      = *BAR_POSITION == 0;
-    const std::string visibleText = buildVisibleText(m_queued, *LINELIMIT);
-
-    m_outerPad = 10.F * SCALE;
-
-    const float barWidth     = std::max<float>(1.F, sc<float>(PMONITOR->m_transformedSize.x) - m_outerPad * 2.F);
-    const float textMaxWidth = std::max<float>(1.F, barWidth - 2.F * (1.F + m_outerPad));
-
-    m_textTexture = g_pHyprRenderer->renderText(Hyprgraphics::CTextResource::STextResourceData{
-        .text      = visibleText,
-        .font      = *FONT_FAMILY,
-        .fontSize  = sc<size_t>(FONTSIZE),
-        .color     = CHyprColor(0.9, 0.9, 0.9, 1.0).asRGB(),
-        .maxSize   = Vector2D{textMaxWidth, -1.F},
-        .ellipsize = false,
-        .wrap      = true,
-    });
-
-    m_textSize = m_textTexture ? m_textTexture->m_size : Vector2D{};
-
-    m_lastHeight  = std::max<float>(3.F, sc<float>(m_textSize.y) + 3.F);
-    m_radius      = std::min<float>(m_outerPad, std::max<float>(0.F, m_lastHeight / 2.F - 1.F));
-    m_textOffsetX = 1.F + m_radius;
-    m_textOffsetY = 1.F;
-
-    m_damageBox = {
-        sc<int>(PMONITOR->m_position.x),
-        sc<int>(PMONITOR->m_position.y + (TOPBAR ? 0 : PMONITOR->m_transformedSize.y - (m_lastHeight + m_outerPad * 2.F))),
-        sc<int>(PMONITOR->m_transformedSize.x),
-        sc<int>(m_lastHeight + m_outerPad * 2.F),
-    };
-
-    m_borderGradient = m_queuedBorderGradient;
-
-    m_isCreated     = true;
-    m_queued        = "";
+    m_queued.clear();
+    m_isCreated     = false;
     m_queuedDestroy = false;
-
-    g_pHyprRenderer->damageMonitor(PMONITOR);
-
-    updateReservedArea(PMONITOR);
 }
 
 void COverlay::updateReservedArea(PHLMONITOR monitor) {

@@ -904,6 +904,23 @@ fn spawn_desktop_process(
     let parent = unsafe { libc::getpid() };
     let mut create_app_data_dir: Option<std::path::PathBuf> = None;
     let owner_home_for_pre_exec = home.clone();
+    let take_pending_browser_url = |home: &Path| -> Option<String> {
+        let base = home.join(".local/share/yuos/apps/desktop-shell");
+        let mut found = None;
+        for candidate in [
+            base.join("pending-browser-url.txt"),
+            base.join("desktop-shell/pending-browser-url.txt"),
+        ] {
+            if let Ok(raw) = std::fs::read_to_string(&candidate) {
+                let _ = std::fs::remove_file(&candidate);
+                let trimmed = raw.trim().to_string();
+                if trimmed.starts_with("https://github.com/xiaoyu-work/Yu-OS/issues/new?") {
+                    found = Some(trimmed);
+                }
+            }
+        }
+        found
+    };
     let mut command = Command::new(executable);
     command
         .env_clear()
@@ -929,6 +946,9 @@ fn spawn_desktop_process(
             let ext_dir = Path::new("/usr/share/yuos/extensions/yuos-agent-browser");
             if ext_dir.join("manifest.json").is_file() {
                 command.arg(format!("--load-extension={}", ext_dir.display()));
+            }
+            if let Some(url) = take_pending_browser_url(&home) {
+                command.arg(url);
             }
         }
         DesktopProcess::App { target, .. } if target.app_id == "yuos-term" => {
@@ -993,6 +1013,9 @@ fn spawn_desktop_process(
             let ext_dir = Path::new("/usr/share/yuos/extensions/yuos-agent-browser");
             if ext_dir.join("manifest.json").is_file() {
                 command.arg(format!("--load-extension={}", ext_dir.display()));
+            }
+            if let Some(url) = take_pending_browser_url(&home) {
+                command.arg(url);
             }
         }
         DesktopProcess::Native(desktop_id) => {
