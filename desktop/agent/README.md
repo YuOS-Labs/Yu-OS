@@ -200,6 +200,10 @@ The overlay is a single-instance Wayland layer-shell surface:
   closes the surface and cancels an unfinished recording, but only detaches
   from a running task; it never stops that task.
 
+The standalone window binds `Ctrl+N` to a new conversation and `Ctrl+F` to
+conversation search. libcosmic's `a11y` feature publishes the widget tree
+through AccessKit for screen readers.
+
 Chat streams expose task identity, live text, reasoning summaries, tool
 lifecycle, warnings, cumulative per-turn usage, and final metadata. Markdown
 formatting is rendered as text arrives. Stop freezes reply text and waits for

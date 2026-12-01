@@ -128,9 +128,9 @@ pub(crate) fn level_bar(theme: &cosmic::Theme) -> cosmic::widget::container::Sty
     }
 }
 
-pub(crate) fn green_dot(_: &cosmic::Theme) -> cosmic::widget::container::Style {
+pub(crate) fn green_dot(theme: &cosmic::Theme) -> cosmic::widget::container::Style {
     cosmic::widget::container::Style {
-        background: Some(Background::Color(Color::from_rgb(0.22, 0.78, 0.36))),
+        background: Some(Background::Color(theme.cosmic().success_color().into())),
         border: Border {
             radius: 4.0.into(),
             ..Border::default()

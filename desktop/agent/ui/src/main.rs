@@ -108,6 +108,7 @@ pub enum Message {
         result: Result<(), String>,
     },
     EscapePressed,
+    FocusSessionSearch,
     LinkClicked(String),
     ToggleMic,
     CancelVoice,
@@ -523,6 +524,7 @@ impl Application for App {
                 };
                 Task::batch([action, self.close_overlay()])
             }
+            Message::FocusSessionSearch => operation::focus(SESSION_SEARCH_ID.clone()),
             Message::LinkClicked(uri) => {
                 if let Err(error) = open_uri(&uri) {
                     warn!("failed to open link {uri}: {error}");
@@ -980,6 +982,21 @@ impl Application for App {
                 cosmic::iced::Event::PlatformSpecific(PlatformSpecific::Wayland(
                     wayland::Event::Layer(layer, ..),
                 )) => Some(Message::Layer(layer)),
+                _ => None,
+            }));
+        } else {
+            subscriptions.push(event::listen_with(|event, _, _| match event {
+                cosmic::iced::Event::Keyboard(cosmic::iced::keyboard::Event::KeyPressed {
+                    key: Key::Character(key),
+                    modifiers,
+                    ..
+                }) if modifiers.command() && !modifiers.shift() && !modifiers.alt() => {
+                    match key.as_str() {
+                        "n" => Some(Message::NewSession),
+                        "f" => Some(Message::FocusSessionSearch),
+                        _ => None,
+                    }
+                }
                 _ => None,
             }));
         }
