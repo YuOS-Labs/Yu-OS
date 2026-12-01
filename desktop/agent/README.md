@@ -28,7 +28,7 @@ desktop/agent/
 ├── Cargo.toml              # workspace: bridge + ui
 ├── protocol/               # shared versioned HTTP/SSE presentation contract
 ├── docs/
-│   └── design-system.md    # shared dark-surface / brand-blue accent system
+│   └── design-system.md    # native libcosmic theme, layout and accessibility rules
 ├── bridge/                 # yuos-agent-bridge — HTTP+SSE daemon
 │   └── src/
 │       ├── main.rs         # 127.0.0.1 Axum server (/api only)
