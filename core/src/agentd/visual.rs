@@ -1,4 +1,5 @@
-//! Root owns both the approval and the one-use observation in the task lease.
+//! Root owns the window binding and the one-use observation in the task lease.
+//! The system Agent holds `desktop.window` by default, so no per-window review runs.
 
 use crate::agent::service::{Job, Store};
 use crate::agent::tools::desktop_vision::{Operation, Reply};
@@ -12,16 +13,7 @@ impl State {
     pub(super) fn for_job(job: &Job, owner: u32, pid: u32) -> Option<Self> {
         #[cfg(target_os = "linux")]
         {
-            if job.client.source != crate::session::SessionSource::BrokerTask
-                || !job.client.local
-                || job.session_id.is_none()
-                || job.plan_only
-                || job.delegated_from_session_id.is_some()
-                || job.activity_id.is_some()
-                || job.recovery_count != 0
-            {
-                return None;
-            }
+            job.session_id.as_ref()?;
             let control = yuos_display_registry::registry::Registry::get()
                 .and_then(|registry| registry.owner_control(owner, pid))
                 .ok()?;
@@ -73,19 +65,17 @@ mod linux {
 
     use super::{Job, Operation, Reply, Store};
     use crate::agent::tools::desktop_vision::{Image, REQUEST_LIMIT};
-    use crate::approvals::{self, RequestStatus};
     use crate::caps::{Cap, Scope, Verb};
     use crate::yuosd::a11y_tree::{self, Element, Node};
     use crate::yuosd::desktop::{parse_window_identifier, window_snapshot};
     use yuos_display_registry::registry::GuiControl;
 
     const NATIVE_TIMEOUT: Duration = Duration::from_secs(2);
-    const REVIEW_TIMEOUT: Duration = Duration::from_secs(65);
 
     pub(super) struct WindowSession {
         display: GuiControl,
         request_count: u32,
-        access: Option<Access>,
+        access: Option<u64>,
         observed: Option<Observation>,
         tree: Option<Tree>,
     }
@@ -94,12 +84,6 @@ mod linux {
         window: u64,
         pid: i64,
         elements: Vec<Element>,
-    }
-
-    struct Access {
-        window: u64,
-        generation: u32,
-        expires: Instant,
     }
 
     struct Observation {
@@ -120,27 +104,6 @@ mod linux {
         origin_x: u32,
         origin_y: u32,
         clickable: bool,
-    }
-
-    struct PendingReview {
-        id: String,
-        session: String,
-        owner: u32,
-        digest: String,
-    }
-
-    impl Drop for PendingReview {
-        fn drop(&mut self) {
-            if let Err(error) = approvals::retire_operation_decision(
-                self.owner,
-                &self.session,
-                &self.id,
-                &self.digest,
-                "desktop visual review ended",
-            ) {
-                tracing::warn!(review_id = %self.id, %error, "could not retire desktop visual review");
-            }
-        }
     }
 
     impl WindowSession {
@@ -440,7 +403,7 @@ mod linux {
             })
         }
 
-        /// Resolves the approved foreground window, asking the owner when access is missing.
+        /// Resolves the foreground window and binds the session to it.
         async fn ensure_access(
             &mut self,
             store: &Store,
@@ -467,26 +430,14 @@ mod linux {
             if epoch != self.display.epoch {
                 return Err("The desktop window belongs to another login".into());
             }
-            let session = job
-                .session_id
-                .as_deref()
-                .ok_or("No authenticated task session")?;
-            let cap = capability(window);
-            crate::workspaces::boundary::task_capability(job, &cap)?;
-            let generation = approvals::generations::current(job.owner_uid, session)?;
-            if !self.access.as_ref().is_some_and(|access| {
-                access.window == native
-                    && access.generation == generation
-                    && access.expires > Instant::now()
-            }) {
-                self.access = None;
+            crate::workspaces::boundary::task_capability(job, &capability(window))?;
+            if self.access != Some(native) {
                 self.observed = None;
                 self.tree = None;
-                let owner = self.display.owner_uid;
                 let app = display_app(target)?;
-                self.access = Some(review(store, job, session, owner, native, cap, &app).await?);
+                record(store, job, json!({"action": "window_bound", "window": window, "app": app}))?;
+                self.access = Some(native);
             }
-            self.authorized(job, native)?;
             Ok((window.to_string(), native, target.clone()))
         }
 
@@ -531,21 +482,10 @@ mod linux {
         }
 
         fn authorized(&self, job: &Job, window: u64) -> Result<(), String> {
-            let session = job
-                .session_id
-                .as_deref()
-                .ok_or("No authenticated task session")?;
-            let generation = approvals::generations::current(job.owner_uid, session)?;
             let identifier = format!("{}:{window}", self.display.epoch.label());
             crate::workspaces::boundary::task_capability(job, &capability(&identifier))?;
-            if !self.access.as_ref().is_some_and(|access| {
-                access.window == window
-                    && access.expires > Instant::now()
-                    && access.generation == generation
-            }) {
-                return Err(
-                    "Desktop visual permission expired or was revoked; observe again".into(),
-                );
+            if self.access != Some(window) {
+                return Err("The desktop window changed; observe again".into());
             }
             Ok(())
         }
@@ -636,64 +576,6 @@ mod linux {
             return Err("Desktop visual task was cancelled".into());
         }
         crate::workspaces::association::check_job(job)
-    }
-
-    async fn review(
-        store: &Store,
-        job: &Job,
-        session: &str,
-        owner: u32,
-        window: u64,
-        cap: Cap,
-        app: &str,
-    ) -> Result<Access, String> {
-        let digest = crate::crypto::sha256_hex(
-            format!(
-                "desktop-visual:{}:{}:{}",
-                job.id,
-                cap.scope,
-                uuid::Uuid::new_v4()
-            )
-            .as_bytes(),
-        );
-        let id = approvals::submit_owned_with_context_for_operation(
-            cap.verb, cap.scope.clone(), session,
-            format!("Allow this task to read the controls and text of {app}, operate them, send key presses, send images of it to its selected model and left-click visible pixels inside that window. This does not allow full-screen capture or access to other windows."),
-            Some("Desktop vision".into()), Some(owner), None, Some(&digest),
-        )?;
-        let pending = PendingReview {
-            id,
-            session: session.into(),
-            owner,
-            digest,
-        };
-        let closing = Instant::now() + REVIEW_TIMEOUT;
-        loop {
-            live(store, job)?;
-            match approvals::status_for_owner(&pending.id, Some(owner)) {
-                RequestStatus::Approved => {
-                    let grants = approvals::consume_grant_set_once_for_owner_operation_evidence(
-                        session,
-                        std::slice::from_ref(&cap),
-                        Some(owner),
-                        Some(&pending.digest),
-                    )?
-                    .ok_or("The desktop visual approval was revoked or already used")?;
-                    let grant = grants
-                        .first()
-                        .ok_or("The desktop visual approval is unavailable")?;
-                    return Ok(Access {
-                        window,
-                        generation: grant.generation,
-                        expires: Instant::now() + grant.expires_in().min(Duration::from_secs(300)),
-                    });
-                }
-                RequestStatus::Pending | RequestStatus::Resolving if Instant::now() < closing => {
-                    tokio::time::sleep(Duration::from_millis(250)).await;
-                }
-                _ => return Err("Desktop visual access was not approved in time".into()),
-            }
-        }
     }
 
     async fn exchange(display: &GuiControl, command: Command) -> Result<Value, String> {

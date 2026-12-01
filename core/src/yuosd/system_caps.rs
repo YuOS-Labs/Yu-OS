@@ -1,28 +1,25 @@
 //! Baseline authority of the first-party system Agent.
 //!
-//! A system Agent runs inside root `yuosd` on behalf of a user who is
-//! usually not root. Its default capability set is therefore the blast
-//! radius of every prompt injection, hostile document and compromised
-//! MCP server the Agent ever reads, and it must not be derived from
-//! anything the Agent — or the process that asked for it — can
-//! influence.
+//! The system Agent is the owner's first-party assistant and holds
+//! standing authority for routine work without per-use approval. Only
+//! sensitive operations still require the owner's consent.
 //!
 //! ## What the baseline is
 //!
-//! [`BASELINE`] records one explicit decision per catalog verb. It is
-//! *not* a function of [`Risk`]: a Low-risk verb that addresses an
-//! arbitrary host (`browser.nav`) or an arbitrary path (`fs.read`) is
-//! a bigger lever than a Medium-risk verb that addresses nothing.
-//! Every verb whose resource can name somebody else's data, another
-//! machine, a new process, a credential, or machine-wide state is
-//! [`Baseline::Denied`] and has to arrive through an authenticated
-//! task/session delegation or an exact, one-shot user approval.
+//! [`BASELINE`] records one explicit decision per catalog verb.
 //!
-//! The remainder is the smallest set an ordinary owner-scoped
-//! conversation needs: reading and writing the owner's own files, its
-//! own memory and process-registry rows, read-only system observation,
-//! the owner-partitioned App data stores, the model itself, and the
-//! handful of verbs that carry no resource at all.
+//! Routine, allowed by default: the owner's own files, network and
+//! browsing, programs run as the owner (the worker never runs as
+//! root), desktop windows, input, accessibility and clipboard, audio,
+//! display and other non-privacy devices, the owner's own schedules,
+//! sub-agents, every model surface except the budget bypass, and the
+//! owner-partitioned App stores.
+//!
+//! Sensitive, [`Baseline::Denied`] and approved by the owner: deleting
+//! files or data, credentials, package/service/system configuration,
+//! privilege and identity changes, camera, microphone, location and
+//! USB, secret browser input and page scripting, delegation of
+//! authority, cross-user IPC and overlays.
 //!
 //! ## What the baseline is not
 //!
@@ -55,6 +52,9 @@ enum Baseline {
     OwnerPaths,
     /// Name verbs bounded to an explicit list of resource names.
     Names(&'static [&'static str]),
+    /// Host verbs on any host: the system Agent browses and fetches on
+    /// the owner's behalf.
+    AnyHost,
     /// Name verbs whose resource is either owner-partitioned (the App
     /// key-value / database / inbox / log stores, all resolved under
     /// the owner's `HOME` for a routed job) or daemon-derived (the
@@ -79,8 +79,6 @@ enum Baseline {
 /// list is exhaustive and everything outside it needs an exact
 /// approval:
 ///
-/// * `desktop` lists the windows and shell state of whoever holds the
-///   session, which is other people's activity on a multi-seat host;
 /// * `identities` is the account database itself;
 /// * a systemd unit name reaches `user@<uid>.service` and any other
 ///   account's units;
@@ -93,6 +91,7 @@ const OBSERVABLE_DEVICE_DOMAINS: &[&str] = &[
     "audio",
     "bluetooth",
     "camera",
+    "desktop",
     "display",
     "hardware",
     "network",
@@ -116,25 +115,20 @@ const BASELINE: &[(Verb, Baseline)] = &[
     (Verb::FS_READ, Baseline::OwnerPaths),
     (Verb::FS_WRITE, Baseline::OwnerPaths),
     (Verb::FS_DELETE, Baseline::Denied),
-    // Executing a program is the whole escalation, whatever the path.
-    (Verb::FS_EXEC, Baseline::Denied),
+    (Verb::FS_EXEC, Baseline::OwnerPaths),
     (Verb::FS_WATCH, Baseline::OwnerPaths),
     (Verb::FS_META, Baseline::OwnerPaths),
     // -- Network -----------------------------------------------------
-    // Any host means link-local metadata services, the LAN, and every
-    // exfiltration endpoint. Hosts come from a delegation or approval.
-    (Verb::NET_DIAL, Baseline::Denied),
+    (Verb::NET_DIAL, Baseline::AnyHost),
     (Verb::NET_LISTEN, Baseline::Denied),
     (Verb::NET_RAW, Baseline::Denied),
-    // Resolution alone is a working exfiltration and discovery channel.
-    (Verb::NET_RESOLVE, Baseline::Denied),
-    // A probe reaches the named endpoint, even though no socket reaches the App.
-    (Verb::NET_PROBE, Baseline::Denied),
+    (Verb::NET_RESOLVE, Baseline::AnyHost),
+    (Verb::NET_PROBE, Baseline::AnyHost),
     (Verb::NET_MANAGE, Baseline::Denied),
     (Verb::NET_FIREWALL, Baseline::Denied),
     // -- Processes ---------------------------------------------------
-    (Verb::PROC_SPAWN, Baseline::Denied),
-    (Verb::PROC_SIGNAL, Baseline::Denied),
+    (Verb::PROC_SPAWN, Baseline::SelfScoped),
+    (Verb::PROC_SIGNAL, Baseline::SelfScoped),
     (Verb::PROC_OBSERVE, Baseline::SelfScoped),
     // -- System state ------------------------------------------------
     // Read-only status of the owner's own device. Every mutating
@@ -167,10 +161,8 @@ const BASELINE: &[(Verb, Baseline)] = &[
     (Verb::SECRET_WRITE, Baseline::Denied),
     (Verb::SECRET_GRANT, Baseline::Denied),
     // -- Agents ------------------------------------------------------
-    // Spawning or delegating hands authority to something the user
-    // never saw; invoking an installed App does not, because the App's
-    // capabilities are derived by intersecting this very set.
-    (Verb::AGENT_SPAWN, Baseline::Denied),
+    // Delegating authority to another principal stays sensitive.
+    (Verb::AGENT_SPAWN, Baseline::AnyName),
     (Verb::AGENT_OBSERVE, Baseline::AnyName),
     (Verb::AGENT_DELEGATE, Baseline::Denied),
     // -- Built-in data stores ----------------------------------------
@@ -200,56 +192,54 @@ const BASELINE: &[(Verb, Baseline)] = &[
     (Verb::UI_NOTIFY, Baseline::Resourceless),
     // Asking the owner a question is the mechanism consent runs on.
     (Verb::UI_PROMPT, Baseline::Resourceless),
-    (Verb::UI_WINDOW, Baseline::Denied),
+    (Verb::UI_WINDOW, Baseline::Resourceless),
     (Verb::UI_PANEL, Baseline::Denied),
-    (Verb::UI_INPUT, Baseline::Denied),
-    (Verb::CLIPBOARD_READ, Baseline::Denied),
-    (Verb::CLIPBOARD_WRITE, Baseline::Denied),
-    (Verb::UI_ACCESSIBILITY, Baseline::Denied),
+    (Verb::UI_INPUT, Baseline::Resourceless),
+    (Verb::CLIPBOARD_READ, Baseline::AnyName),
+    (Verb::CLIPBOARD_WRITE, Baseline::AnyName),
+    (Verb::UI_ACCESSIBILITY, Baseline::AnyName),
     // -- Devices -----------------------------------------------------
-    (Verb::DEVICE_AUDIO, Baseline::Denied),
-    (Verb::DEVICE_BLUETOOTH, Baseline::Denied),
-    (Verb::DEVICE_MEDIA_ROUTE, Baseline::Denied),
-    (Verb::DEVICE_PRINTER, Baseline::Denied),
-    (Verb::DEVICE_DISPLAY, Baseline::Denied),
+    (Verb::DEVICE_AUDIO, Baseline::AnyName),
+    (Verb::DEVICE_BLUETOOTH, Baseline::AnyName),
+    (Verb::DEVICE_MEDIA_ROUTE, Baseline::AnyName),
+    (Verb::DEVICE_PRINTER, Baseline::AnyName),
+    (Verb::DEVICE_DISPLAY, Baseline::AnyName),
     (Verb::DEVICE_CAMERA, Baseline::Denied),
     (Verb::DEVICE_MICROPHONE, Baseline::Denied),
     (Verb::DEVICE_LOCATION, Baseline::Denied),
-    (Verb::DEVICE_SENSOR, Baseline::Denied),
+    (Verb::DEVICE_SENSOR, Baseline::AnyName),
     (Verb::DEVICE_USB, Baseline::Denied),
     // -- Time --------------------------------------------------------
-    // A cron entry is authority that outlives the conversation.
-    (Verb::TIME_CRON, Baseline::Denied),
+    (Verb::TIME_CRON, Baseline::Resourceless),
     (Verb::TIME_DELAY, Baseline::Resourceless),
     // -- AI ----------------------------------------------------------
     // The model name is daemon configuration, and the provider, budget
     // and audit trail are owned by the system, so ordinary conversation
     // and owner-scoped media work stay available.
     (Verb::AI_CHAT, Baseline::AnyName),
-    (Verb::AI_CHAT_UNTRUSTED, Baseline::Denied),
+    (Verb::AI_CHAT_UNTRUSTED, Baseline::AnyName),
     (Verb::AI_EMBED, Baseline::AnyName),
-    (Verb::AI_DECIDE, Baseline::Denied),
+    (Verb::AI_DECIDE, Baseline::AnyName),
     (Verb::AI_IMAGE_GENERATE, Baseline::AnyName),
     (Verb::AI_IMAGE_ANALYZE, Baseline::AnyName),
     (Verb::AI_AUDIO_TTS, Baseline::AnyName),
     (Verb::AI_AUDIO_STT, Baseline::AnyName),
-    (Verb::AI_VISION_ANALYZE, Baseline::Denied),
+    (Verb::AI_VISION_ANALYZE, Baseline::AnyName),
     (Verb::AI_VIDEO_GENERATE, Baseline::AnyName),
-    (Verb::AI_VIDEO_ANALYZE, Baseline::Denied),
+    (Verb::AI_VIDEO_ANALYZE, Baseline::AnyName),
     (Verb::AI_BYPASS, Baseline::Denied),
     // -- Desktop -----------------------------------------------------
-    // Launching a desktop entry runs an arbitrary program.
-    (Verb::DESKTOP_LAUNCH, Baseline::Denied),
-    (Verb::DESKTOP_WINDOW, Baseline::Denied),
-    (Verb::DESKTOP_CAPTURE, Baseline::Denied),
-    (Verb::DESKTOP_MEDIA_OBSERVE, Baseline::Denied),
-    (Verb::DESKTOP_MEDIA_CONTROL, Baseline::Denied),
+    (Verb::DESKTOP_LAUNCH, Baseline::AnyName),
+    (Verb::DESKTOP_WINDOW, Baseline::AnyName),
+    (Verb::DESKTOP_CAPTURE, Baseline::AnyName),
+    (Verb::DESKTOP_MEDIA_OBSERVE, Baseline::AnyName),
+    (Verb::DESKTOP_MEDIA_CONTROL, Baseline::AnyName),
     // -- Browser -----------------------------------------------------
     (Verb::BROWSER_TABS_READ, Baseline::Resourceless),
-    // Navigation and DOM access are host-addressed fetches.
-    (Verb::BROWSER_NAV, Baseline::Denied),
-    (Verb::BROWSER_DOM_READ, Baseline::Denied),
-    (Verb::BROWSER_DOM_WRITE, Baseline::Denied),
+    // Secret input and page scripting stay sensitive.
+    (Verb::BROWSER_NAV, Baseline::AnyHost),
+    (Verb::BROWSER_DOM_READ, Baseline::AnyHost),
+    (Verb::BROWSER_DOM_WRITE, Baseline::AnyHost),
     (Verb::BROWSER_INPUT_SECRET, Baseline::Denied),
     (Verb::BROWSER_EVAL, Baseline::Denied),
 ];
@@ -294,6 +284,7 @@ fn baseline_scopes(verb: Verb, scope_kind: ScopeKind, roots: &[PathBuf]) -> Vec<
         (Baseline::Names(names), ScopeKind::Name) => {
             names.iter().map(|name| Scope::name(*name)).collect()
         }
+        (Baseline::AnyHost, ScopeKind::Host) => vec![Scope::host("**")],
         (Baseline::AnyName, ScopeKind::Name) => vec![Scope::name("**")],
         (Baseline::SelfScoped, ScopeKind::SelfRef) => vec![Scope::Wild],
         (Baseline::Resourceless, ScopeKind::None) => vec![Scope::Wild],

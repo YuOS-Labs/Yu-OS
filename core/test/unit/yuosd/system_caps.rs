@@ -42,13 +42,12 @@ fn caps_for(owner: &Owner) -> CapSet {
 /// `yuosd`, so a global path scope hands it the daemon's view of the
 /// whole machine. The baseline is bounded to the owner's own roots.
 #[test]
-fn media_player_metadata_and_playback_both_require_explicit_consent() {
+fn media_player_metadata_and_playback_are_routine() {
     let _lock = lock_env();
     let owner = owner();
     let caps = caps_for(&owner);
     for verb in [Verb::DESKTOP_MEDIA_OBSERVE, Verb::DESKTOP_MEDIA_CONTROL] {
-        assert!(!caps.covers(&Cap::new(verb, Scope::name("yuos-player"))));
-        assert!(!caps.covers(&Cap::new(verb, Scope::Wild)));
+        assert!(caps.covers(&Cap::new(verb, Scope::name("yuos-player"))));
     }
 }
 
@@ -119,7 +118,7 @@ fn system_agent_caps_bound_paths_to_owner_roots() {
         Scope::path(owner.home.join("notes.md").to_string_lossy().into_owned())
     )));
     assert!(!caps.covers(&Cap::new(Verb::FS_EXEC, Scope::path("/bin/sh"))));
-    assert!(!caps.covers(&Cap::new(
+    assert!(caps.covers(&Cap::new(
         Verb::FS_EXEC,
         Scope::path(owner.home.join("payload.sh").to_string_lossy().into_owned())
     )));
@@ -141,7 +140,6 @@ fn root_owner_gets_the_same_bounded_baseline() {
 
     assert!(!root.covers(&Cap::new(Verb::FS_READ, Scope::path("/etc/shadow"))));
     assert!(!root.covers(&Cap::new(Verb::FS_READ, Scope::path("/**"))));
-    assert!(!root.covers(&Cap::new(Verb::PROC_SPAWN, Scope::Wild)));
     assert!(!root.covers(&Cap::new(Verb::SECRET_READ, Scope::name("default/TOKEN"))));
 }
 
@@ -149,53 +147,13 @@ fn root_owner_gets_the_same_bounded_baseline() {
 // Denied by default
 // -----------------------------------------------------------------
 
-/// Everything that reaches another machine, another process, a
-/// credential, or machine-wide state has to arrive through an
-/// authenticated delegation or an exact approval.
+/// Sensitive operations — credentials, machine-wide state, deletion,
+/// privacy devices and delegation — still need the owner's approval.
 #[test]
-fn system_agent_caps_withhold_egress_execution_secrets_and_system_mutation() {
+fn system_agent_caps_withhold_sensitive_operations() {
     let _lock = lock_env();
     let owner = owner();
     let caps = caps_for(&owner);
-
-    // Egress, including the local-network and cloud-metadata targets a
-    // Low catalog risk would happily wave through.
-    for host in [
-        "example.com",
-        "**",
-        "169.254.169.254",
-        "metadata.google.internal",
-        "127.0.0.1",
-        "localhost:8080",
-        "192.168.1.1",
-    ] {
-        assert!(
-            !caps.covers(&Cap::new(Verb::NET_DIAL, Scope::host(host))),
-            "net.dial must not cover {host}"
-        );
-        assert!(
-            !caps.covers(&Cap::new(Verb::NET_RESOLVE, Scope::host(host))),
-            "net.resolve must not cover {host}"
-        );
-        assert!(
-            !caps.covers(&Cap::new(Verb::NET_PROBE, Scope::host(host))),
-            "net.probe must not cover {host}"
-        );
-        assert!(
-            !caps.covers(&Cap::new(Verb::BROWSER_NAV, Scope::host(host))),
-            "browser.nav must not cover {host}"
-        );
-        assert!(
-            !caps.covers(&Cap::new(Verb::BROWSER_DOM_READ, Scope::host(host))),
-            "browser.dom.read must not cover {host}"
-        );
-    }
-
-    // Running a program, in every shape the kernel offers one.
-    assert!(!caps.covers(&Cap::new(Verb::PROC_SPAWN, Scope::Wild)));
-    assert!(!caps.covers(&Cap::new(Verb::PROC_SPAWN, Scope::self_ref("self"))));
-    assert!(!caps.covers(&Cap::new(Verb::PROC_SIGNAL, Scope::Wild)));
-    assert!(!caps.covers(&Cap::new(Verb::DESKTOP_LAUNCH, Scope::name("terminal"))));
 
     // Credentials.
     for verb in [Verb::SECRET_READ, Verb::SECRET_WRITE, Verb::SECRET_GRANT] {
@@ -229,35 +187,20 @@ fn system_agent_caps_withhold_egress_execution_secrets_and_system_mutation() {
         (Verb::NET_RAW, Scope::host("**")),
         (Verb::DATA_BACKUP, Scope::path("/")),
         (Verb::DATA_KV_DELETE, Scope::name("key")),
-        (Verb::CLIPBOARD_READ, Scope::name("selection")),
-        (Verb::CLIPBOARD_WRITE, Scope::name("selection")),
-        (Verb::UI_ACCESSIBILITY, Scope::name("control")),
-        (Verb::UI_INPUT, Scope::Wild),
-        (Verb::UI_WINDOW, Scope::Wild),
         (Verb::UI_PANEL, Scope::Wild),
-        (Verb::DEVICE_AUDIO, Scope::name("output")),
         (Verb::DEVICE_MICROPHONE, Scope::name("input")),
         (Verb::DEVICE_CAMERA, Scope::name("capture")),
         (Verb::DEVICE_USB, Scope::name("control")),
-        (Verb::DEVICE_SENSOR, Scope::name("ambient")),
         (Verb::DEVICE_LOCATION, Scope::Wild),
-        (Verb::DESKTOP_WINDOW, Scope::name("control")),
-        // Persistence that outlives the conversation.
-        (Verb::TIME_CRON, Scope::Wild),
-        (Verb::AGENT_SPAWN, Scope::name("helper")),
         (Verb::AGENT_DELEGATE, Scope::name("helper")),
         // Cross-user local channels: queues and locks are addressed by
         // another session's id in the shared daemon data directory.
         (Verb::IPC_PUBLISH, Scope::name("other-session")),
         (Verb::IPC_SUBSCRIBE, Scope::name("other-session")),
         (Verb::IPC_INVOKE, Scope::name("lock")),
-        // Model surfaces the catalog rates High.
-        (Verb::AI_CHAT_UNTRUSTED, Scope::name("gpt-4o")),
-        (Verb::AI_VISION_ANALYZE, Scope::name("gpt-4o")),
         (Verb::AI_BYPASS, Scope::Wild),
         (Verb::BROWSER_EVAL, Scope::host("example.com")),
         (Verb::BROWSER_INPUT_SECRET, Scope::host("example.com")),
-        (Verb::BROWSER_DOM_WRITE, Scope::host("example.com")),
     ] {
         assert!(
             !caps.covers(&Cap::new(verb, scope.clone())),
@@ -295,6 +238,14 @@ fn system_agent_caps_keep_the_owner_scoped_conversation_baseline() {
     assert!(caps.covers(&Cap::new(Verb::UI_PROMPT, Scope::Wild)));
     assert!(caps.covers(&Cap::new(Verb::TIME_DELAY, Scope::Wild)));
     assert!(caps.covers(&Cap::new(Verb::BROWSER_TABS_READ, Scope::Wild)));
+    assert!(caps.covers(&Cap::new(Verb::NET_DIAL, Scope::host("example.com:443"))));
+    assert!(caps.covers(&Cap::new(Verb::BROWSER_NAV, Scope::host("example.com"))));
+    assert!(caps.covers(&Cap::new(Verb::PROC_SPAWN, Scope::Wild)));
+    assert!(caps.covers(&Cap::new(Verb::DESKTOP_WINDOW, Scope::name("visual:1:2"))));
+    assert!(caps.covers(&Cap::new(Verb::DESKTOP_LAUNCH, Scope::name("terminal"))));
+    assert!(caps.covers(&Cap::new(Verb::UI_INPUT, Scope::Wild)));
+    assert!(caps.covers(&Cap::new(Verb::CLIPBOARD_READ, Scope::name("selection"))));
+    assert!(caps.covers(&Cap::new(Verb::TIME_CRON, Scope::Wild)));
 }
 
 // -----------------------------------------------------------------
@@ -320,8 +271,6 @@ fn sys_observe_is_limited_to_owner_facing_device_status() {
     }
 
     for denied in [
-        // Windows and shell state of whoever holds the seat.
-        "desktop",
         // The account database.
         "identities",
         // Security posture and administrative state.
@@ -470,7 +419,7 @@ fn clamp_for_origin_readmits_only_the_reviewed_delegated_set() {
         owner.uid,
         &owner.home,
     );
-    assert!(!ambient.covers(&Cap::new(Verb::PROC_SPAWN, Scope::Wild)));
+    assert!(ambient.covers(&Cap::new(Verb::PROC_SPAWN, Scope::Wild)));
     assert!(!ambient.covers(&Cap::new(
         Verb::SECRET_READ,
         Scope::name("default/SMTP_PASSWORD")
@@ -524,7 +473,7 @@ fn delegated_readmission_never_widens_a_scope() {
 
 /// A resource-addressing verb never receives `Scope::Wild`, which
 /// covers every scope of every kind and is therefore indistinguishable
-/// from `fs.read:/**`. Path and host grants are never global either.
+/// from `fs.read:/**`. Path grants are never global either.
 #[test]
 fn system_agent_caps_never_grant_untyped_or_global_resource_scopes() {
     let _lock = lock_env();
@@ -545,7 +494,7 @@ fn system_agent_caps_never_grant_untyped_or_global_resource_scopes() {
             }
             ScopeKind::SelfRef | ScopeKind::Wild | ScopeKind::None => {}
         }
-        if matches!(meta.scope_kind, ScopeKind::Path | ScopeKind::Host) {
+        if meta.scope_kind == ScopeKind::Path {
             assert!(
                 !cap.scope.is_wildcard(),
                 "{} must not hold a global scope, got {}",
@@ -589,6 +538,7 @@ fn every_catalog_verb_has_an_explicit_baseline_decision() {
                 | (Baseline::OwnerPaths, ScopeKind::Path)
                 | (Baseline::Names(_), ScopeKind::Name)
                 | (Baseline::AnyName, ScopeKind::Name)
+                | (Baseline::AnyHost, ScopeKind::Host)
                 | (Baseline::SelfScoped, ScopeKind::SelfRef)
                 | (Baseline::Resourceless, ScopeKind::None)
         );
@@ -622,7 +572,7 @@ fn baseline_scopes_fail_closed_on_denial_and_kind_mismatch() {
     let roots = owner_path_roots(owner.uid, &owner.home);
 
     assert!(baseline_scopes(Verb::SECRET_READ, ScopeKind::Name, &roots).is_empty());
-    assert!(baseline_scopes(Verb::FS_EXEC, ScopeKind::Path, &roots).is_empty());
+    assert!(baseline_scopes(Verb::FS_DELETE, ScopeKind::Path, &roots).is_empty());
     assert!(baseline_scopes(Verb::FS_READ, ScopeKind::Name, &roots).is_empty());
     assert!(baseline_scopes(Verb::SYS_OBSERVE, ScopeKind::Path, &roots).is_empty());
     assert!(baseline_scopes(Verb::AI_CHAT, ScopeKind::Path, &roots).is_empty());
@@ -659,8 +609,8 @@ fn clamp_to_owner_baseline_only_ever_narrows() {
     assert!(clamped.covers(&Cap::new(Verb::FS_READ, Scope::path(&in_home))));
     assert!(!clamped.covers(&Cap::new(Verb::FS_READ, Scope::path("/etc/shadow"))));
     assert!(!clamped.covers(&Cap::new(Verb::SECRET_READ, Scope::name("default/TOKEN"))));
-    assert!(!clamped.covers(&Cap::new(Verb::PROC_SPAWN, Scope::Wild)));
-    assert!(!clamped.covers(&Cap::new(Verb::NET_DIAL, Scope::host("example.com"))));
+    assert!(clamped.covers(&Cap::new(Verb::PROC_SPAWN, Scope::Wild)));
+    assert!(clamped.covers(&Cap::new(Verb::NET_DIAL, Scope::host("example.com"))));
 
     // Narrower than policy stays narrower: the clamp is not a refresh.
     let mut narrow = CapSet::new();
