@@ -55,6 +55,7 @@ jobs:
 
   build-core:
     needs: [prepare]
+    if: contains(inputs.select, 'core')
     strategy:
       fail-fast: false
       matrix:
@@ -139,6 +140,7 @@ jobs:
 
   build-base:
     needs: [prepare]
+    if: contains(inputs.select, 'base')
     runs-on: ubuntu-latest
     env:
       YUOS_PACKAGE_VERSION: ${{ needs.prepare.outputs.version }}
@@ -216,6 +218,14 @@ jobs:
           YUOS_APT_SIGNING_PRIVATE_KEY: ${{ secrets.YUOS_APT_SIGNING_PRIVATE_KEY }}
         run: bash scripts/ci/import-signing-key.sh
 
+      - name: Cache Desktop toolchain, dependencies and cargo target
+        uses: actions/cache@v4
+        with:
+          path: build/desktop-cache/${{ matrix.arch }}
+          key: desktop-cache-${{ matrix.arch }}-${{ hashFiles('desktop/hyprland-yuos/toolchain.lock.json', 'desktop/hyprland-yuos/dependencies.lock.json', 'Cargo.lock') }}
+          restore-keys: |
+            desktop-cache-${{ matrix.arch }}-
+
       - name: Build Desktop package in its Debian rootfs
         env:
           GPG_PASSPHRASE: ${{ secrets.YUOS_APT_SIGNING_PASSPHRASE }}
@@ -239,7 +249,7 @@ jobs:
 
   publish-pages:
     needs: [build-core, build-base, build-desktop]
-    if: always() && github.ref == 'refs/heads/main' && needs.build-core.result == 'success' && needs.build-base.result == 'success' && (needs.build-desktop.result == 'success' || needs.build-desktop.result == 'skipped')
+    if: always() && github.ref == 'refs/heads/main' && (needs.build-core.result == 'success' || needs.build-core.result == 'skipped') && (needs.build-base.result == 'success' || needs.build-base.result == 'skipped') && (needs.build-desktop.result == 'success' || needs.build-desktop.result == 'skipped')
     runs-on: ubuntu-latest
     concurrency:
       group: yuos-apt-pages
@@ -257,6 +267,7 @@ jobs:
       - uses: actions/checkout@v5
 
       - name: Download new Core packages
+        if: needs.build-core.result == 'success'
         uses: actions/download-artifact@v4
         with:
           pattern: yuos-core-*
@@ -264,6 +275,7 @@ jobs:
           merge-multiple: true
 
       - name: Download new Base package
+        if: needs.build-base.result == 'success'
         uses: actions/download-artifact@v4
         with:
           name: yuos-base

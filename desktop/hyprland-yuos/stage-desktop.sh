@@ -69,10 +69,8 @@ if ! rustup toolchain list 2>/dev/null | grep -q '^stable'; then
     rustup toolchain install stable --profile minimal
 fi
 
-cargo +stable build --manifest-path "$project/Cargo.toml" --locked --release -p yuos-compositor
 cargo +stable build --manifest-path "$project/Cargo.toml" --locked --release \
-    -p yuos-display-session --bins
-cargo +stable build --manifest-path "$project/Cargo.toml" --locked --release -p yuos-display-login
+    -p yuos-compositor -p yuos-display-session -p yuos-display-login
 install -Dm0755 "$CARGO_TARGET_DIR/release/yuos-display-host" \
     "$stage/usr/lib/yuos/bin/yuos-display-host"
 install -Dm0755 "$CARGO_TARGET_DIR/release/yuos-display-session" \
