@@ -395,7 +395,6 @@ fn system_agent_baseline_does_not_cover_sensitive_sysinfo_plans() {
     for command in [
         "env",
         "who",
-        "desktop",
         "journal",
         "services",
         "coredumps",

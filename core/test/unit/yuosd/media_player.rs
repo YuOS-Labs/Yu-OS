@@ -91,7 +91,7 @@ fn media_player_authority_preserves_exact_scopes_and_existing_launch_policy() {
     let control = required_cap(MediaPlayerAction::Play);
     for action in ACTIONS {
         let cap = required_cap(action);
-        assert!(!crate::yuosd::system_caps::system_agent_caps(uid, &home).covers(&cap));
+        assert!(crate::yuosd::system_caps::system_agent_caps(uid, &home).covers(&cap));
         assert!(crate::yuosd::system_caps::local_launcher_ceiling(&home).covers(&cap));
         let other = if action == MediaPlayerAction::Status {
             control.clone()

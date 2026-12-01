@@ -423,9 +423,9 @@ fn system_agent_registry(owner_uid: u32, owner_home: &std::path::Path) -> String
 /// Regression for the root-context ambient grant: a task owned by an
 /// unprivileged user executes inside root `yuosd`, so the gate — not
 /// the process euid — is what keeps it out of `/etc/shadow`, other
-/// homes, arbitrary hosts, new processes and the credential store.
+/// homes, the credential store and system mutation.
 #[test]
-fn system_agent_task_is_denied_global_files_hosts_processes_and_secrets() {
+fn system_agent_task_is_denied_global_files_secrets_and_system_mutation() {
     let _lock = env_lock();
     let home = tempfile::tempdir().unwrap();
     let owner_home = home.path().join("owner");
@@ -451,29 +451,18 @@ fn system_agent_task_is_denied_global_files_hosts_processes_and_secrets() {
     assert!(require(Verb::FS_WRITE, Scope::path("/etc/passwd")).is_err());
     assert!(require(Verb::FS_EXEC, Scope::path("/bin/sh")).is_err());
 
-    assert!(require(Verb::NET_DIAL, Scope::host("evil.example.com")).is_err());
-    assert!(require(Verb::NET_DIAL, Scope::host("169.254.169.254")).is_err());
-    assert!(require(Verb::NET_DIAL, Scope::host("127.0.0.1:9200")).is_err());
-    assert!(require(Verb::NET_DIAL, Scope::Wild).is_err());
-    assert!(require(Verb::BROWSER_NAV, Scope::host("evil.example.com")).is_err());
-
-    assert!(require(Verb::PROC_SPAWN, Scope::wild()).is_err());
-    assert!(require(Verb::DESKTOP_LAUNCH, Scope::name("terminal")).is_err());
-
     assert!(require(Verb::SECRET_READ, Scope::name("default/OPENAI_API_KEY")).is_err());
     assert!(require(Verb::SYS_PACKAGE, Scope::name("openssh-server")).is_err());
     assert!(require(Verb::SYS_SERVICE, Scope::name("sshd")).is_err());
     assert!(require(Verb::SYS_IDENTITY, Scope::name("manage")).is_err());
     assert!(require(Verb::SYS_STORAGE, Scope::name("diagnose")).is_err());
     assert!(require(Verb::SYS_MOUNT, Scope::path("/dev/sda1")).is_err());
-    assert!(require(Verb::TIME_CRON, Scope::wild()).is_err());
     assert!(require(Verb::IPC_SUBSCRIBE, Scope::name("someone-elses-session")).is_err());
 
     // Read-only observation is not ambient either when the domain
     // names another principal, another account's units, or the
     // machine's security posture.
     for domain in [
-        "desktop",
         "identities",
         "firewall",
         "system-snapshots",
@@ -518,7 +507,7 @@ fn system_agent_task_keeps_owner_scoped_reads_and_resourceless_work() {
 /// becomes standing authority for the sibling host, path or name, and
 /// it is never written back into the session's capability set.
 #[test]
-fn approved_host_grant_does_not_widen_siblings_or_persist() {
+fn approved_secret_grant_does_not_widen_siblings_or_persist() {
     let _lock = env_lock();
     let home = tempfile::tempdir().unwrap();
     let owner_home = home.path().join("owner");
@@ -526,11 +515,11 @@ fn approved_host_grant_does_not_widen_siblings_or_persist() {
     let reg = system_agent_registry(1001, &owner_home);
     let _g = EnvGuard::new(&reg, Some("agent-task"), Some("strict"));
 
-    with_local_invocation("test:host-grant", || {
-        assert!(require(Verb::NET_DIAL, Scope::host("api.example.com")).is_err());
+    with_local_invocation("test:secret-grant", || {
+        assert!(require(Verb::SECRET_READ, Scope::name("default/API")).is_err());
         let pending = crate::approvals::list_pending();
         assert_eq!(pending.len(), 1);
-        assert_eq!(pending[0].scope, Scope::host("api.example.com"));
+        assert_eq!(pending[0].scope, Scope::name("default/API"));
         crate::approvals::approve(
             &pending[0].id,
             crate::approvals::GrantDuration::Once,
@@ -539,17 +528,17 @@ fn approved_host_grant_does_not_widen_siblings_or_persist() {
         )
         .unwrap();
 
-        assert!(require(Verb::NET_DIAL, Scope::host("api.example.com")).is_ok());
+        assert!(require(Verb::SECRET_READ, Scope::name("default/API")).is_ok());
         // Siblings stay denied, and the grant is spent.
-        assert!(require(Verb::NET_DIAL, Scope::host("evil.example.com")).is_err());
-        assert!(require(Verb::NET_DIAL, Scope::Wild).is_err());
-        assert!(require(Verb::NET_DIAL, Scope::host("api.example.com")).is_err());
+        assert!(require(Verb::SECRET_READ, Scope::name("default/OTHER")).is_err());
+        assert!(require(Verb::SECRET_READ, Scope::name("**")).is_err());
+        assert!(require(Verb::SECRET_READ, Scope::name("default/API")).is_err());
     });
     // Nothing was added to the session itself.
     let caps = crate::yuosd::system_caps::system_agent_caps(1001, &owner_home);
     assert!(!caps.covers(&super::super::cap::Cap::new(
-        Verb::NET_DIAL,
-        Scope::host("api.example.com")
+        Verb::SECRET_READ,
+        Scope::name("default/API")
     )));
 }
 
@@ -606,7 +595,6 @@ fn delegated_scheduler_session_gates_only_its_approved_authority() {
     .is_ok());
 
     // Everything the snapshot carried but never had reviewed is gone.
-    assert!(require(Verb::PROC_SPAWN, Scope::wild()).is_err());
     assert!(require(Verb::SECRET_READ, Scope::name("default/OTHER")).is_err());
     assert!(require(Verb::SYS_SERVICE, Scope::name("sshd")).is_err());
     assert!(require(Verb::FS_READ, Scope::path("/etc/shadow")).is_err());

@@ -11,14 +11,15 @@
 //! Routine, allowed by default: the owner's own files, network and
 //! browsing, programs run as the owner (the worker never runs as
 //! root), desktop windows, input, accessibility and clipboard, audio,
-//! display and other non-privacy devices, the owner's own schedules,
+//! display, camera, microphone, location, USB and other devices, the
+//! owner's own schedules,
 //! sub-agents, every model surface except the budget bypass, and the
 //! owner-partitioned App stores.
 //!
 //! Sensitive, [`Baseline::Denied`] and approved by the owner: deleting
 //! files or data, credentials, package/service/system configuration,
-//! privilege and identity changes, camera, microphone, location and
-//! USB, secret browser input and page scripting, delegation of
+//! privilege and identity changes, secret browser input and page
+//! scripting, delegation of
 //! authority, cross-user IPC and overlays.
 //!
 //! ## What the baseline is not
@@ -204,11 +205,11 @@ const BASELINE: &[(Verb, Baseline)] = &[
     (Verb::DEVICE_MEDIA_ROUTE, Baseline::AnyName),
     (Verb::DEVICE_PRINTER, Baseline::AnyName),
     (Verb::DEVICE_DISPLAY, Baseline::AnyName),
-    (Verb::DEVICE_CAMERA, Baseline::Denied),
-    (Verb::DEVICE_MICROPHONE, Baseline::Denied),
-    (Verb::DEVICE_LOCATION, Baseline::Denied),
+    (Verb::DEVICE_CAMERA, Baseline::AnyName),
+    (Verb::DEVICE_MICROPHONE, Baseline::AnyName),
+    (Verb::DEVICE_LOCATION, Baseline::Resourceless),
     (Verb::DEVICE_SENSOR, Baseline::AnyName),
-    (Verb::DEVICE_USB, Baseline::Denied),
+    (Verb::DEVICE_USB, Baseline::AnyName),
     // -- Time --------------------------------------------------------
     (Verb::TIME_CRON, Baseline::Resourceless),
     (Verb::TIME_DELAY, Baseline::Resourceless),

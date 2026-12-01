@@ -188,10 +188,6 @@ fn system_agent_caps_withhold_sensitive_operations() {
         (Verb::DATA_BACKUP, Scope::path("/")),
         (Verb::DATA_KV_DELETE, Scope::name("key")),
         (Verb::UI_PANEL, Scope::Wild),
-        (Verb::DEVICE_MICROPHONE, Scope::name("input")),
-        (Verb::DEVICE_CAMERA, Scope::name("capture")),
-        (Verb::DEVICE_USB, Scope::name("control")),
-        (Verb::DEVICE_LOCATION, Scope::Wild),
         (Verb::AGENT_DELEGATE, Scope::name("helper")),
         // Cross-user local channels: queues and locks are addressed by
         // another session's id in the shared daemon data directory.
