@@ -3,11 +3,11 @@ use yuos_agent_protocol::{
     BridgeEndpoint, MemoryEntry, MemoryForgetRequest, MemoryInspectRequest, MemoryInventory,
     MemoryKind, MemoryReadRequest, MemoryReference, MemoryUpdateRequest,
 };
-use cosmic::iced::widget::text_editor;
+use cosmic::iced::{Alignment, Length, widget::text_editor};
 use cosmic::{
     Element,
     app::Task,
-    widget::{self, Column, Row, button, scrollable, text},
+    widget::{self, Column, Row, button, container, scrollable, text},
 };
 
 #[derive(Clone, Debug)]
@@ -290,6 +290,7 @@ impl MemoryCenter {
         }
     }
     pub fn view(&self) -> Element<'_, AppMessage> {
+        let spacing = cosmic::theme::active().cosmic().spacing;
         let control = |label: String, message: Message| {
             let mut button = button::text(label);
             if !self.busy {
@@ -297,44 +298,82 @@ impl MemoryCenter {
             }
             button
         };
+        let item = |label: String, selected: bool, message: Message| {
+            button::custom(
+                text(label)
+                    .size(13.0)
+                    .wrapping(cosmic::iced::widget::text::Wrapping::None),
+            )
+            .width(Length::Fill)
+            .padding([spacing.space_xxs, spacing.space_s])
+            .class(if selected {
+                cosmic::theme::Button::Standard
+            } else {
+                cosmic::theme::Button::MenuItem
+            })
+            .on_press_maybe((!self.busy).then_some(AppMessage::Memory(message)))
+        };
         let mut content = Column::new()
-            .spacing(12)
+            .spacing(spacing.space_s)
             .push(
                 Row::new()
-                    .spacing(8)
-                    .push(text(fl!("memory-center")).size(20.0))
+                    .spacing(spacing.space_xs)
+                    .align_y(Alignment::Center)
+                    .push(text(fl!("memory-center")).size(24.0))
+                    .push(widget::space::horizontal())
                     .push(control(fl!("memory-refresh"), Message::Refresh))
                     .push(control(fl!("memory-close"), Message::Close)),
             )
             .push(text(fl!("memory-caveat")).size(12.0));
-        let mut tabs = Row::new().spacing(8);
+        let mut tabs = Row::new().spacing(spacing.space_xxs);
         for (kind, label) in [
             (MemoryKind::Notes, fl!("memory-notes")),
             (MemoryKind::Apps, fl!("memory-apps")),
             (MemoryKind::Conversations, fl!("memory-interactions")),
             (MemoryKind::Semantic, fl!("memory-semantic")),
         ] {
-            tabs = tabs.push(control(label, Message::Kind(kind)));
+            let mut tab = button::text(label).class(if self.kind == kind {
+                cosmic::theme::Button::Suggested
+            } else {
+                cosmic::theme::Button::Text
+            });
+            if !self.busy {
+                tab = tab.on_press(AppMessage::Memory(Message::Kind(kind)));
+            }
+            tabs = tabs.push(tab);
+        }
+        let mut search = widget::text_input(fl!("memory-search"), &self.query)
+            .on_input(|value| AppMessage::Memory(Message::Query(value)));
+        if !self.busy {
+            search = search.on_submit(|_| AppMessage::Memory(Message::Refresh));
         }
         content = content
             .push(tabs)
             .push(
-                widget::text_input(fl!("memory-search"), &self.query)
-                    .on_input(|value| AppMessage::Memory(Message::Query(value))),
+                Row::new()
+                    .spacing(spacing.space_xs)
+                    .align_y(Alignment::Center)
+                    .push(search)
+                    .push(control(fl!("memory-search"), Message::Refresh)),
             )
-            .push(control(fl!("memory-search"), Message::Refresh))
             .push(text(&self.inventory.coverage).size(11.0));
         if let Some(error) = &self.error {
             content = content.push(text(error).size(12.0));
         }
-        if self.inventory.has_more {
-            content = content.push(text(fl!("memory-more")).size(11.0));
-        }
+        let mut list = Column::new().spacing(2);
         for entry in &self.inventory.entries {
-            content = content.push(control(
-                format!("{}: {}", entry.source, entry.content),
+            let preview = entry.content.lines().next().unwrap_or_default();
+            list = list.push(item(
+                format!("{}: {preview}", entry.source),
+                self.selected
+                    .as_ref()
+                    .is_some_and(|selected| selected.reference == entry.reference),
                 Message::Open(entry.reference.clone()),
             ));
+        }
+        content = content.push(list);
+        if self.inventory.has_more {
+            content = content.push(text(fl!("memory-more")).size(11.0));
         }
         if self.kind == MemoryKind::Notes {
             content = content.push(control(fl!("memory-new"), Message::New));
@@ -383,7 +422,11 @@ impl MemoryCenter {
                 )
                 .push(control(fl!("memory-save"), Message::Save));
         }
-        scrollable(content).into()
+        container(scrollable(content))
+            .width(Length::Fill)
+            .height(Length::Fill)
+            .padding(spacing.space_l)
+            .into()
     }
 }
 

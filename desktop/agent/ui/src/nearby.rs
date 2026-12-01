@@ -273,7 +273,9 @@ impl Nearby {
             .push(
                 Row::new()
                     .spacing(8)
-                    .push(text(fl!("nearby-title")).size(22.0))
+                    .align_y(cosmic::iced::Alignment::Center)
+                    .push(text(fl!("nearby-title")).size(24.0))
+                    .push(widget::space::horizontal())
                     .push(control(fl!("nearby-refresh"), Message::Refresh, true))
                     .push(
                         button::text(fl!("nearby-close"))
@@ -480,7 +482,7 @@ impl Nearby {
                 .push(text(fl!("nearby-inbox")).size(14.0))
                 .push(text(&view.inbox).size(12.0));
         }
-        scrollable(widget::container(content).padding(20)).into()
+        scrollable(widget::container(content).padding(cosmic::theme::active().cosmic().spacing.space_l)).into()
     }
 }
 

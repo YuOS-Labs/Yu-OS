@@ -620,7 +620,9 @@ impl Workspaces {
             .push(
                 Row::new()
                     .spacing(8)
-                    .push(text(fl!("spaces-title")).size(22.0))
+                    .align_y(cosmic::iced::Alignment::Center)
+                    .push(text(fl!("spaces-title")).size(24.0))
+                    .push(widget::space::horizontal())
                     .push(control(fl!("spaces-refresh"), Message::Refresh, true))
                     .push(
                         button::text(fl!("spaces-close"))
@@ -1014,7 +1016,7 @@ impl Workspaces {
                         .push(control(fl!("spaces-keep"), Message::CancelDelete, true)),
                 );
         }
-        scrollable(content.padding(20)).into()
+        scrollable(content.padding(cosmic::theme::active().cosmic().spacing.space_l)).into()
     }
 }
 
