@@ -2182,8 +2182,20 @@ fn attention_notification_view(
             .push(text(&notification.title).size(13.0))
             .push(
                 text(format!(
-                    "{} · {:?} · {:?}",
-                    notification.source, notification.severity, notification.state
+                    "{} · {} · {}",
+                    notification.source,
+                    match notification.severity {
+                        yuos_agent_protocol::ActivityNotificationSeverity::Info => fl!("activity-severity-info"),
+                        yuos_agent_protocol::ActivityNotificationSeverity::Warning => fl!("warning"),
+                        yuos_agent_protocol::ActivityNotificationSeverity::Error => fl!("activity-severity-error"),
+                        yuos_agent_protocol::ActivityNotificationSeverity::Critical => fl!("activity-severity-critical"),
+                    },
+                    match notification.state {
+                        yuos_agent_protocol::ActivityNotificationState::Unread => fl!("activity-notification-unread"),
+                        yuos_agent_protocol::ActivityNotificationState::Read => fl!("activity-notification-read"),
+                        yuos_agent_protocol::ActivityNotificationState::Acknowledged => fl!("activity-notification-acknowledged"),
+                        yuos_agent_protocol::ActivityNotificationState::Dismissed => fl!("activity-notification-dismissed"),
+                    }
                 ))
                 .size(11.0),
             )

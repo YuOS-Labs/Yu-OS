@@ -833,7 +833,7 @@ pub(crate) fn relative_time_label(timestamp_ms: i64, current_ms: i64) -> String 
     }
 }
 
-fn now_ms() -> i64 {
+pub(crate) fn now_ms() -> i64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .unwrap_or_default()

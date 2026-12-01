@@ -295,8 +295,8 @@ impl Nearby {
                     fl!("nearby-unavailable")
                 }))
                 .push(text(format!(
-                    "{:?} · {}",
-                    view.probe.mode,
+                    "{} · {}",
+                    view.probe.mode.map_or_else(|| fl!("nearby-mode-none"), mode_label),
                     view.probe.driver.as_deref().unwrap_or("-")
                 )));
             for diagnostic in &view.probe.diagnostics {
@@ -356,8 +356,9 @@ impl Nearby {
             }
             if let Some(session) = &view.session {
                 content = content.push(text(format!(
-                    "{:?} · {}",
-                    session.phase, session.expires_at
+                    "{} · {}",
+                    session_label(session.phase),
+                    fl!("nearby-expires", time = session.expires_at.as_str())
                 )));
                 if let Some(message) = &session.message {
                     content = content.push(text(message).size(12.0));
@@ -383,7 +384,7 @@ impl Nearby {
                         format!(
                             "{} {} · {}",
                             if self.peer.as_ref() == Some(&peer.id) {
-                                ">"
+                                "✓"
                             } else {
                                 ""
                             },
@@ -409,8 +410,10 @@ impl Nearby {
                     .push(text(fl!("nearby-offers")).size(18.0));
                 for offer in &session.offers {
                     content = content.push(text(format!(
-                        "{} · {:?} · {}",
-                        offer.sender, offer.phase, offer.expires_at
+                        "{} · {} · {}",
+                        offer.sender,
+                        transfer_label(offer.phase),
+                        fl!("nearby-expires", time = offer.expires_at.as_str())
                     )));
                     for file in &offer.files {
                         content = content.push(text(&file.name).size(12.0));
@@ -443,9 +446,9 @@ impl Nearby {
                 content = content.push(text(fl!("nearby-transfers")).size(18.0));
                 for transfer in &session.transfers {
                     content = content.push(text(format!(
-                        "{} · {:?} · {} / {}",
+                        "{} · {} · {} / {}",
                         transfer.peer,
-                        transfer.phase,
+                        transfer_label(transfer.phase),
                         transfer.bytes,
                         transfer
                             .total_bytes
@@ -484,4 +487,37 @@ impl Nearby {
 #[cfg(test)]
 mod tests {
     include!(concat!(env!("CARGO_MANIFEST_DIR"), "/test/unit/nearby.rs"));
+}
+
+fn mode_label(mode: RadioMode) -> String {
+    match mode {
+        RadioMode::Shared => fl!("nearby-mode-shared"),
+        RadioMode::Exclusive => fl!("nearby-mode-exclusive"),
+        RadioMode::ActiveMonitor => fl!("nearby-mode-monitor"),
+    }
+}
+
+fn session_label(phase: SessionPhase) -> String {
+    match phase {
+        SessionPhase::Starting => fl!("nearby-phase-starting"),
+        SessionPhase::Ready => fl!("nearby-phase-ready"),
+        SessionPhase::Stopping => fl!("nearby-phase-stopping"),
+        SessionPhase::Ended => fl!("nearby-phase-ended"),
+        SessionPhase::Failed => fl!("nearby-phase-failed"),
+        SessionPhase::Interrupted => fl!("nearby-phase-interrupted"),
+    }
+}
+
+fn transfer_label(phase: TransferPhase) -> String {
+    match phase {
+        TransferPhase::Offered => fl!("nearby-transfer-offered"),
+        TransferPhase::Accepted => fl!("nearby-transfer-accepted"),
+        TransferPhase::Sending => fl!("nearby-transfer-sending"),
+        TransferPhase::Received => fl!("nearby-transfer-received"),
+        TransferPhase::Delivered => fl!("nearby-transfer-delivered"),
+        TransferPhase::Declined => fl!("nearby-transfer-declined"),
+        TransferPhase::Failed => fl!("nearby-transfer-failed"),
+        TransferPhase::Expired => fl!("nearby-transfer-expired"),
+        TransferPhase::Interrupted => fl!("nearby-transfer-interrupted"),
+    }
 }

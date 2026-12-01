@@ -481,10 +481,12 @@ impl Activities {
                             .push(
                                 text(fl!(
                                     "activity-auto-work-status",
-                                    phase = if work.phase == AutoWorkPhase::Running {
-                                        fl!("activity-auto-work-inflight")
-                                    } else {
-                                        format!("{:?}", work.phase)
+                                    phase = match work.phase {
+                                        AutoWorkPhase::Running => fl!("activity-auto-work-inflight"),
+                                        AutoWorkPhase::Ready => fl!("activity-auto-work-ready"),
+                                        AutoWorkPhase::Waiting => fl!("activity-auto-work-waiting"),
+                                        AutoWorkPhase::Review => fl!("activity-auto-work-phase-review"),
+                                        AutoWorkPhase::Held => fl!("activity-auto-work-held"),
                                     },
                                     enabled = work.enabled.to_string(),
                                     revision = work.revision.to_string()

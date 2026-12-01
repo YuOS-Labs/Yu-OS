@@ -415,7 +415,7 @@ impl App {
             .spacing(spacing.space_s)
             .align_x(Alignment::Center);
         if !compact {
-            column = column.push(text("Yu OS").size(40.0));
+            column = column.push(text(fl!("brand-name")).size(40.0));
         }
         column = column
             .push(

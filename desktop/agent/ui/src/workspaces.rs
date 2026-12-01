@@ -637,7 +637,7 @@ impl Workspaces {
         }
         for workspace in &self.records {
             content = content.push(control(
-                format!("{} · {:?}", workspace.name, workspace.state),
+                format!("{} · {}", workspace.name, state_label(workspace.state)),
                 Message::Select(workspace.id.clone()),
                 true,
             ));
@@ -660,8 +660,10 @@ impl Workspaces {
             content = content
                 .push(
                     text(format!(
-                        "{} · {:?} · revision {}",
-                        workspace.name, workspace.state, workspace.revision
+                        "{} · {} · {}",
+                        workspace.name,
+                        state_label(workspace.state),
+                        fl!("spaces-revision", revision = workspace.revision)
                     ))
                     .size(18.0),
                 )
@@ -682,7 +684,7 @@ impl Workspaces {
                     &self.draft.context,
                     Message::Context,
                 ))
-                .push(text(format!("Draft revision {:?}", self.draft_revision)).size(11.0));
+                .push(text(self.draft_revision.map_or_else(|| fl!("spaces-draft-unreviewed"), |revision| fl!("spaces-draft-revision", revision = revision))).size(11.0));
             if self.draft_revision != Some(workspace.revision) {
                 content = content.push(control(
                     fl!("spaces-review-revision"),
@@ -719,14 +721,17 @@ impl Workspaces {
                 content = content
                     .push(
                         text(format!(
-                            "{} · {:?} · {} · revision {}",
-                            note.title, note.source, note.id, note.revision
+                            "{} · {} · {} · {}",
+                            note.title,
+                            note_source_label(&note.source),
+                            note.id,
+                            fl!("spaces-revision", revision = note.revision)
                         ))
                         .size(13.0),
                     )
                     .push(text(&note.content).size(12.0));
                 if let Some(job) = &note.source_job_id {
-                    content = content.push(text(format!("Agent report Job {job}")).size(11.0));
+                    content = content.push(text(fl!("spaces-agent-report-job", job = job.as_str())).size(11.0));
                 }
                 content = content.push(control(
                     fl!("spaces-forget-note"),
@@ -781,7 +786,7 @@ impl Workspaces {
                 ));
             for tag in &view.tags {
                 content = content
-                    .push(text(format!("{} · {:?} · {}", tag.path, tag.kind, tag.id)).size(12.0))
+                    .push(text(format!("{} · {} · {}", tag.path, kind_label(&tag.kind), tag.id)).size(12.0))
                     .push(
                         Row::new()
                             .spacing(8)
@@ -908,19 +913,21 @@ impl Workspaces {
             }
             if let Some(source) = &self.origin {
                 content = content
-                    .push(text(format!("Source Workspace {}", source.workspace.id)).size(12.0));
+                    .push(text(fl!("spaces-source-workspace", id = source.workspace.id.as_str())).size(12.0));
                 for note in &source.notes {
                     content = content.push(
                         text(format!(
-                            "Note {} · {:?} · {}",
-                            note.id, note.source, note.title
+                            "{} · {} · {}",
+                            note.id,
+                            note_source_label(&note.source),
+                            note.title
                         ))
                         .size(12.0),
                     );
                 }
                 for tag in &source.tags {
                     content = content.push(
-                        text(format!("Tag {} · {:?} · {}", tag.id, tag.kind, tag.path)).size(12.0),
+                        text(format!("{} · {} · {}", tag.id, kind_label(&tag.kind), tag.path)).size(12.0),
                     );
                 }
             }
@@ -939,8 +946,11 @@ impl Workspaces {
                 content = content
                     .push(
                         text(format!(
-                            "{} · from {} · {:?} · expires {}",
-                            link.id, link.source_workspace_id, link.target, link.expires_at
+                            "{} · {} · {} · {}",
+                            link.id,
+                            fl!("spaces-from", id = link.source_workspace_id.as_str()),
+                            target_label(&link.target),
+                            fl!("spaces-expires", time = link.expires_at.as_str())
                         ))
                         .size(12.0),
                     )
@@ -968,11 +978,11 @@ impl Workspaces {
                 content = content
                     .push(
                         text(format!(
-                            "{} · {} · {:?} · revision {}",
+                            "{} · {} · {} · {}",
                             fl!("spaces-imported-note"),
                             preview.source_workspace_id,
-                            preview.note.source,
-                            preview.note.revision
+                            note_source_label(&preview.note.source),
+                            fl!("spaces-revision", revision = preview.note.revision)
                         ))
                         .size(12.0),
                     )
@@ -1005,5 +1015,34 @@ impl Workspaces {
                 );
         }
         scrollable(content.padding(20)).into()
+    }
+}
+
+fn state_label(state: WorkspaceState) -> String {
+    match state {
+        WorkspaceState::Active => fl!("spaces-state-active"),
+        WorkspaceState::Archived => fl!("spaces-state-archived"),
+        WorkspaceState::Deleted => fl!("spaces-state-deleted"),
+    }
+}
+
+fn note_source_label(source: &NoteSource) -> String {
+    match source {
+        NoteSource::OwnerNote => fl!("spaces-owner-note"),
+        NoteSource::AgentReport => fl!("spaces-agent-report"),
+    }
+}
+
+fn kind_label(kind: &ResourceKind) -> String {
+    match kind {
+        ResourceKind::File => fl!("spaces-kind-file"),
+        ResourceKind::Directory => fl!("spaces-kind-folder"),
+    }
+}
+
+fn target_label(target: &ReadTarget) -> String {
+    match target {
+        ReadTarget::Job { id } => fl!("spaces-target-job", id = id.as_str()),
+        ReadTarget::Conversation { id } => fl!("spaces-target-conversation", id = id.as_str()),
     }
 }

@@ -349,7 +349,7 @@ impl MemoryCenter {
                         fl!("memory-record-time"),
                         entry
                             .recorded_at_ms
-                            .map(|time| time.to_string())
+                            .map(|time| crate::session::relative_time_label(time, crate::session::now_ms()))
                             .unwrap_or_else(|| fl!("memory-time-unknown"))
                     ))
                     .size(10.0),
