@@ -209,12 +209,26 @@ def roots(records, variant, configuration, desktop_ids):
     headless = configuration["headless_set"]
     if variant == "agent":
         return [headless]
+    records = list(records)
+    by_name = {record["Package"]: record for record in records}
     owners = {app: set() for app in desktop_ids}
     for record in records:
         for app in desktop_ids.intersection(app_ids(record)):
             owners[app].add(record["Package"])
-    packages = {headless, *configuration["desktop_extras"]}
+    extras = set()
+    for name in configuration.get("desktop_extras", []):
+        if name in by_name:
+            extras.add(name)
+        elif name.removesuffix("-desktop") in by_name:
+            extras.add(name.removesuffix("-desktop"))
+        else:
+            extras.add(name)
+    packages = {headless, *extras}
     for app, candidates in sorted(owners.items()):
+        if len(candidates) > 1:
+            non_split = {c for c in candidates if not c.endswith("-desktop")}
+            if len(non_split) == 1:
+                candidates = non_split
         if len(candidates) != 1:
             raise ValueError(f"Missing or ambiguous official desktop App owner: {app}")
         packages.update(candidates)
@@ -297,15 +311,17 @@ def selection(records, variant, configuration):
         if len(core_deps) != 1:
             raise ValueError(f"Official App package lacks the required yuos-core dependency: {record['Package']}")
     expected = set(json.loads((ROOT / "packaging/apps.lock.json").read_text())["apps"])
-    if variant == "agent":
-        expected -= desktop_ids
     owners = {}
     for record in selected.values():
         for app in app_ids(record):
             if app in owners:
                 raise ValueError(f"Multiple App package owners: {app}")
             owners[app] = record["Package"]
-    if set(owners) != expected:
+    if variant == "agent":
+        expected_agent = expected - desktop_ids
+        if not expected_agent.issubset(owners) or not set(owners).issubset(expected):
+            raise ValueError("Official App packages do not cover the retained identity selection")
+    elif set(owners) != expected:
         raise ValueError("Official App packages do not cover the retained identity selection")
     return sorted(selected.values(), key=lambda record: record["Package"])
 
@@ -436,7 +452,7 @@ def check(variant, architecture, directory, stage=None, preinstall_policy=None):
         check_stage(stage, owners)
     if preinstalled is not None:
         # Desktop includes the headless closure for installation, but Agent owns that policy.
-        ids = desktop_app_ids() if variant == "desktop" else preinstalled
+        ids = desktop_app_ids() if variant == "desktop" else (set(preinstalled) - desktop_app_ids())
         contents = "".join(f"{digest} {path}\n" for path, digest in sorted(preinstalled[app] for app in ids))
         target = stage / PREINSTALLED_DIR / f"{variant}.list"
         if preinstall_policy == "stage":

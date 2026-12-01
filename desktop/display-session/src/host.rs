@@ -411,7 +411,10 @@ impl Supervisor {
             && !(self.locker.is_some() && matches!(&process, DesktopProcess::Native(_)))
             && expires > now && expires <= now.saturating_add(2000)
         {
-            if from_dock && app_id.is_some() && self.launchers.iter().any(|(id, _)| id == &app_id) {
+            if (from_dock || app_id.as_deref() == Some("yuos-settings"))
+                && app_id.is_some()
+                && self.launchers.iter().any(|(id, _)| id == &app_id)
+            {
                 true
             } else if self.launchers.len() < MAX_APP_LAUNCHERS {
                 match spawn_desktop_process(&self.controllers, &self.containment, &self.display, process) {
@@ -860,6 +863,15 @@ fn spawn_desktop_process(
                 "helium" | "helium.desktop" | "helium-browser" | "com.yuos.Browser" | "com.yuos.Browser.desktop"
             ) && resolved_helium.is_some()
     );
+    let direct_app_bin = match &process {
+        DesktopProcess::App { target, .. }
+            if !matches!(target.app_id.as_str(), "yuos-browser" | "yuos-term") =>
+        {
+            let candidate = format!("/usr/lib/yuos/apps/{}/bin/{}", target.app_id, target.app_id);
+            Path::new(&candidate).is_file().then_some(candidate)
+        }
+        _ => None,
+    };
     let executable = match &process {
         DesktopProcess::App { target, .. } if target.app_id == "yuos-browser" => {
             if Path::new(BROWSER).is_file() {
@@ -875,6 +887,9 @@ fn spawn_desktop_process(
                 TERM_BIN
             }
         }
+        DesktopProcess::App { .. } if direct_app_bin.is_some() => {
+            direct_app_bin.as_deref().unwrap_or(YU)
+        }
         DesktopProcess::Native(_) if direct_helium => resolved_helium.as_deref().unwrap_or(HELIUM_OPT),
         DesktopProcess::Native(_) => "/usr/bin/gtk4-launch",
         DesktopProcess::Agent => AGENT,
@@ -887,6 +902,8 @@ fn spawn_desktop_process(
     let runtime = format!("/run/user/{uid}");
     let membership = containment.compositor_membership().as_raw_fd();
     let parent = unsafe { libc::getpid() };
+    let mut create_app_data_dir: Option<std::path::PathBuf> = None;
+    let owner_home_for_pre_exec = home.clone();
     let mut command = Command::new(executable);
     command
         .env_clear()
@@ -919,6 +936,36 @@ fn spawn_desktop_process(
                 .env("SHELL", "/bin/bash")
                 .env("TERM", "xterm-256color")
                 .env("DBUS_SESSION_BUS_ADDRESS", format!("unix:path={runtime}/bus"));
+        }
+        DesktopProcess::App { target, .. } if direct_app_bin.is_some() => {
+            let app_data_dir = home.join(".local/share/yuos/apps").join(&target.app_id);
+            let resources_dir =
+                std::path::PathBuf::from(format!("/usr/lib/yuos/apps/{}/resources", target.app_id));
+            let share_dir = resources_dir.join("usr/share");
+            let xdg_data_dirs = if share_dir.is_dir() {
+                format!("{}:/usr/local/share:/usr/share", share_dir.display())
+            } else {
+                "/usr/local/share:/usr/share".to_string()
+            };
+            command
+                .arg("--gui")
+                .env("DBUS_SESSION_BUS_ADDRESS", format!("unix:path={runtime}/bus"))
+                .env("YUOS_PERMS_MODE", "permissive")
+                .env("YUOS_APP_ID", &target.app_id)
+                .env("YUOS_APP_GUI", "1")
+                .env("YUOS_COMMAND", "--gui")
+                .env("YUOS_ARGS_JSON", "[]")
+                .env("YUOS_SESSION", format!("host-{}", target.app_id))
+                .env("YUOS_DATA_DIR", &app_data_dir)
+                .env("YUOS_OWNER_HOME", &home)
+                .env("YUOS_USER_CONFIG_DIR", home.join(".config/yuos"))
+                .env("YUOS_CREDENTIALS_DIR", home.join(".local/share/yuos/credentials"))
+                .env("XDG_DATA_DIRS", xdg_data_dirs)
+                .stdout(std::io::stderr().as_fd().try_clone_to_owned()?);
+            if resources_dir.is_dir() {
+                command.env("YUOS_APP_RESOURCE_DIR", &resources_dir);
+            }
+            create_app_data_dir = Some(app_data_dir);
         }
         DesktopProcess::App { target, owner_selected } => {
             if owner_selected {
@@ -981,6 +1028,19 @@ fn spawn_desktop_process(
                 return Err(std::io::Error::from_raw_os_error(libc::EPERM));
             }
             libc::umask(0o077);
+            if let Some(ref app_data_dir) = create_app_data_dir {
+                let _ = std::fs::create_dir_all(app_data_dir);
+                let owner_theme =
+                    owner_home_for_pre_exec.join(".config/cosmic/com.yuos.Theme.Mode/v1/is_dark");
+                if let Ok(is_dark) = std::fs::read_to_string(&owner_theme) {
+                    let target_theme =
+                        app_data_dir.join(".config/cosmic/com.yuos.Theme.Mode/v1/is_dark");
+                    if let Some(parent_dir) = target_theme.parent() {
+                        let _ = std::fs::create_dir_all(parent_dir);
+                        let _ = std::fs::write(&target_theme, is_dark);
+                    }
+                }
+            }
             Ok(())
         });
     }

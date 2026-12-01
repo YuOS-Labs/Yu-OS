@@ -1590,6 +1590,16 @@ routes! {
         audit: &[("session", FieldRule::Token), ("action", FieldRule::Token), ("app_id", FieldRule::Token), ("permission_id", FieldRule::Token)],
         run: |c| {
             let authority = c.authority()?;
+            #[cfg(target_os = "linux")]
+            if matches!(c.params["action"].as_str(), Some("show_choices" | "allow" | "deny"))
+                && authority.app_id() == Some("yuos-settings")
+            {
+                let uid = c.client.require_uid().map_err(BrokerError::authorization)?;
+                let home = c.client.require_home_dir().map_err(BrokerError::authorization)?;
+                return super::app_permissions::owner_settings(c.params, uid, &home, &c.state)
+                    .await
+                    .map_err(BrokerError::authorization);
+            }
             super::app_permissions::control(c.params, c.client, Some(authority)).await.map_err(BrokerError::from)
         },
     }
@@ -2547,8 +2557,7 @@ routes! {
             ("app_id", FieldRule::Token),
             ("review_id", FieldRule::Token),
         ],
-        run: |_c| Err(BrokerError::authorization(
-            "desktop menu launches require the exact Root-held private GUI endpoint")),
+        run: |c| super::gui::host_desktop_launch(c.params, c.client).await,
     }
     GuiPowerReview {
         name: "gui.power.review",
@@ -2596,8 +2605,7 @@ routes! {
         authority: peer(Audience::GuiResource),
         body: body::SystemSettings,
         audit: &[("session", FieldRule::Token), ("action", FieldRule::Token)],
-        run: |_c| Err(BrokerError::authorization(
-            "machine settings require the exact OS-started Settings window")),
+        run: |c| super::gui::host_system_settings(c.params, c.client).await,
     }
     SystemDesktopControl {
         name: "system.desktop.control",

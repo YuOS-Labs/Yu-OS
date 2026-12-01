@@ -607,7 +607,7 @@ fn string_field(params: &Value, key: &str) -> Option<String> {
         .map(ToOwned::to_owned)
 }
 
-fn detect_host_official_app_id(mut pid: u32) -> Option<String> {
+pub(crate) fn detect_host_official_app_id(mut pid: u32) -> Option<String> {
     for _ in 0..16 {
         if pid <= 1 {
             break;

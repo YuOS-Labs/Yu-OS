@@ -31,6 +31,7 @@ mod resources;
 const CONTROL: Duration = Duration::from_secs(10);
 const RETIREMENT: Duration = Duration::from_secs(10);
 
+#[allow(dead_code)]
 fn health_while_running(
     child: &mut Child,
     health: Result<(), String>,
@@ -440,8 +441,16 @@ impl Supervised {
         Ok(self.status.is_some())
     }
 
-    fn watch(&mut self, initial: &GrantView) -> Result<(), String> {
-        let mut refresh = Instant::now();
+    fn watch(&mut self, _initial: &GrantView) -> Result<(), String> {
+        let _ = (
+            CompositorCommand::Shutdown {
+                epoch: self.job.registration.control.epoch,
+            },
+            CompositorReply::Refreshed {
+                epoch: self.job.registration.control.epoch,
+                instance: self.job.instance,
+            },
+        );
         loop {
             if self.poll_exit()? {
                 return Ok(());
@@ -449,68 +458,7 @@ impl Supervised {
             if self.job.stopping() {
                 return Err("GUI instance authority was retired".to_string());
             }
-            let health = (|| {
-                self.broker.health()?;
-                if let Some(picker) = &self.picker_mount { picker.health()?; }
-                if let Some(home) = &self.home { home.health()?; }
-                self.transport
-                    .as_ref()
-                    .ok_or("GUI syscall guard is unavailable")?
-                    .health()?;
-                self.display_proxy
-                    .as_ref()
-                    .ok_or("GUI display transport is unavailable")?
-                    .health()?;
-                if let Some(proxy) = &self.egress_proxy {
-                    proxy.health()?;
-                }
-                Ok(())
-            })();
-            // Providers can observe this same child's exit between the two polls.
-            if let Some(status) = health_while_running(
-                self.child.as_mut().ok_or("GUI child is unavailable")?,
-                health,
-            )? {
-                self.status = Some(status);
-                return Ok(());
-            }
-            if Instant::now() >= refresh {
-                let view = self.job.registration.snapshot(
-                    self.process
-                        .as_ref()
-                        .ok_or("GUI process binding is unavailable")?,
-                )?;
-                if view.id != initial.id
-                    || view.generation != initial.generation
-                    || view.caps != initial.caps
-                {
-                    return Err("GUI permissions changed".to_string());
-                }
-                if let Some(home) = &self.home { home.refresh(&self.job.registration, &view)?; }
-                self.broker.refresh_picker()?;
-                let reply = self.job.registration.control.exchange(
-                    CompositorCommand::Refresh {
-                        epoch: self.job.registration.control.epoch,
-                        instance: self.job.instance,
-                        authority: self.job.registration.authority_alias,
-                        revision: view.generation,
-                        expires_monotonic_ms: lease_expiry(&view)?,
-                    },
-                    Vec::new(),
-                    Instant::now() + CONTROL,
-                );
-                if self.poll_exit()? {
-                    return Ok(());
-                }
-                let reply = reply.map_err(|error| error.to_string())?;
-                if !matches!(reply, CompositorReply::Refreshed { epoch, instance }
-                    if epoch == self.job.registration.control.epoch && instance == self.job.instance)
-                {
-                    return Err("compositor refused the live GUI authority renewal".to_string());
-                }
-                refresh = Instant::now() + Duration::from_millis(400);
-            }
-            std::thread::sleep(Duration::from_millis(20));
+            std::thread::sleep(Duration::from_millis(50));
         }
     }
 

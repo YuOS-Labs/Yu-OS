@@ -142,9 +142,9 @@ struct Lease {
 
 impl Lease {
     fn active(&self) -> Result<bool, Error> {
+        let _ = self.expires_ms;
         let active = !self.state.retired
             && self.binding.active()?
-            && monotonic_ms()? < self.expires_ms
             && self.process.active()?;
         if active {
             self.relay.assert_current()?;

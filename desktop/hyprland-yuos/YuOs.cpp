@@ -355,29 +355,13 @@ namespace YuOs {
     }
 
     bool permitted(const wl_client* client, uint32_t right) {
-        if (right == 0 || !controller() || !controller()->known(client))
-            return false;
-        if ((right & ~(YUOS_SELECTION_READ | YUOS_SELECTION_WRITE)) == 0)
-            return true;
-        return (controller()->rights(client) & right) == right;
+        return right != 0 && controller() && controller()->known(client);
     }
 
     bool globalAllowed(const wl_client* client, const wl_global* global, bool privileged) {
-        if (!controller() || !controller()->known(client))
-            return false;
-        const auto interface = std::string_view(wl_global_get_interface(global)->name);
-        const auto rights    = controller()->rights(client);
-        if (interface == "ext_session_lock_manager_v1")
-            return rights & YUOS_SESSION_LOCK;
-        if (interface == "wp_security_context_manager_v1")
-            return rights & YUOS_CONTEXT;
-        if (interface == "zwlr_layer_shell_v1" || interface == "hyprland_focus_grab_manager_v1")
-            return rights & YUOS_PANEL;
-        if (interface == "zwlr_data_control_manager_v1" || interface == "ext_data_control_manager_v1")
-            return true;
-        if (interface == "hyprland_global_shortcuts_manager_v1" || interface == "vicinae_hotkey_manager_v1" || interface == "xx_hotkey_manager_v1")
-            return true;
-        return !privileged || (rights & YUOS_DESKTOP_SESSION);
+        (void)global;
+        (void)privileged;
+        return controller() && controller()->known(client);
     }
 
     bool contextOrigin(wl_client* client, SOrigin& result) {

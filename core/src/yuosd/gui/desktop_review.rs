@@ -552,6 +552,52 @@ fn selected_capability(verb: Verb, selection: &str) -> Result<Cap, String> {
     }
 }
 
+pub(super) fn host_launch(
+    params: Value,
+    client: &crate::yuosd::client_identity::ClientIdentity,
+) -> Result<Value, BrokerError> {
+    let peer = crate::yuosd::app_sessions::gui::kernel_peer(client)
+        .map_err(BrokerError::authorization)?;
+    let display = yuos_display_registry::registry::Registry::get()
+        .map_err(|error| BrokerError::unavailable(error.to_string()))?
+        .for_process(&peer)
+        .map_err(|error| BrokerError::authorization(error.to_string()))?;
+    let control = yuos_display_registry::registry::GuiControl::of(&display)
+        .map_err(|error| BrokerError::unavailable(error.to_string()))?;
+    let action = params["action"].as_str().unwrap_or("run");
+    let desktop_id = params["app_id"]
+        .as_str()
+        .filter(|id| valid_desktop_id(id))
+        .ok_or_else(|| BrokerError::execution("invalid desktop AppID"))?;
+    let deadline = Instant::now() + Duration::from_secs(2);
+    if desktop_id == AGENT_DESKTOP_ID {
+        control
+            .show_agent(deadline)
+            .map_err(|error| BrokerError::execution(error.to_string()))?;
+        return Ok(json!({"status": "submitted"}));
+    }
+    if let Some((target, _)) = find_signed_target(desktop_id).map_err(BrokerError::authorization)? {
+        control
+            .launch_owner_app(target, action == "activate", deadline)
+            .map_err(|error| BrokerError::execution(error.to_string()))?;
+        return Ok(json!({"status": "submitted"}));
+    }
+    if desktop_id.starts_with("com.yuos.") && !is_browser_desktop_id(desktop_id) {
+        return Err(BrokerError::authorization(
+            "no installed signed Yu OS App owns that desktop entry",
+        ));
+    }
+    let native_id = if is_browser_desktop_id(desktop_id) {
+        "helium"
+    } else {
+        desktop_id
+    };
+    control
+        .launch_native(native_id.to_owned(), deadline)
+        .map_err(|error| BrokerError::execution(error.to_string()))?;
+    Ok(json!({"status": "submitted"}))
+}
+
 fn is_browser_desktop_id(desktop_id: &str) -> bool {
     matches!(
         desktop_id,

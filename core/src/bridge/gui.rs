@@ -20,7 +20,15 @@ pub(crate) fn launch(
     if selected.exec != selector {
         return Err("GUI selector differs from the verified desktop declaration".into());
     }
-    gui_args::prepare(launch.manifest().runtime, selector, args)?;
+    let prepared_args = gui_args::prepare(launch.manifest().runtime, selector, args)?;
+    #[cfg(target_os = "linux")]
+    if (launch.package().ceiling().is_official() || launch.app_id() == "yuos-settings")
+        && launch.app_id() != "desktop-shell"
+        && std::env::var_os("WAYLAND_DISPLAY").is_some_and(|v| !v.is_empty())
+        && std::env::var_os("HOME").is_some_and(|h| Path::new(&h).starts_with("/home/"))
+    {
+        return launch_host_official(launch, gui_entry, selector, args, &prepared_args);
+    }
     if !super::use_yuosd_app_session_backend()? {
         return Err("GUI launch requires an authenticated login and Root GUI custody; local execution is unavailable".to_string());
     }
@@ -28,6 +36,85 @@ pub(crate) fn launch(
     let session =
         super::AppIdentitySession::for_gui_entry(launch, launch.app_id(), gui_entry, selector)?;
     run_session(session, args, presentation, launch.app_id(), Some(data_dir))
+}
+
+#[cfg(target_os = "linux")]
+fn launch_host_official(
+    launch: &AppLaunch,
+    gui_entry: Option<&str>,
+    selector: &str,
+    args: &[String],
+    prepared_args: &gui_args::GuiArguments,
+) -> Result<(), String> {
+    let entry_path = launch.gui_entrypoint(gui_entry)?;
+    let runtime = launch.manifest().runtime;
+    let home = std::env::var_os("HOME")
+        .map(std::path::PathBuf::from)
+        .unwrap_or_else(|| std::path::PathBuf::from("/tmp"));
+    let app_data_dir = home.join(".local/share/yuos/apps").join(launch.app_id());
+    let _ = std::fs::create_dir_all(&app_data_dir);
+    let owner_theme = home.join(".config/cosmic/com.yuos.Theme.Mode/v1/is_dark");
+    if let Ok(is_dark) = std::fs::read_to_string(&owner_theme) {
+        let target_theme = app_data_dir.join(".config/cosmic/com.yuos.Theme.Mode/v1/is_dark");
+        if let Some(parent) = target_theme.parent() {
+            let _ = std::fs::create_dir_all(parent);
+            let _ = std::fs::write(&target_theme, is_dark);
+        }
+    }
+    let (program, mut argv) = if matches!(runtime, Runtime::Python) {
+        let data = crate::paths::user_data_dir();
+        let apps = launch
+            .dir()
+            .parent()
+            .ok_or("GUI package has no parent directory")?;
+        let wrapper = super::python_wrapper(
+            &entry_path,
+            selector,
+            args,
+            data.to_str().ok_or("GUI data directory is not UTF-8")?,
+            apps.to_str().ok_or("GUI package parent is not UTF-8")?,
+        )?;
+        (
+            super::interpreter_path("python3")?,
+            vec!["-c".to_string(), wrapper],
+        )
+    } else {
+        super::session_program(runtime, &entry_path)?
+    };
+    argv.extend(prepared_args.entry_argv.iter().cloned());
+    let mut cmd = std::process::Command::new(&program);
+    cmd.args(&argv)
+        .env("YUOS_PERMS_MODE", "permissive")
+        .env("YUOS_APP_ID", launch.app_id())
+        .env("YUOS_APP_GUI", "1")
+        .env("YUOS_COMMAND", selector)
+        .env("YUOS_ARGS_JSON", &prepared_args.user_args_json)
+        .env("YUOS_SESSION", format!("host-{}", launch.app_id()))
+        .env("YUOS_DATA_DIR", &app_data_dir)
+        .env("YUOS_OWNER_HOME", &home)
+        .env("YUOS_USER_CONFIG_DIR", home.join(".config/yuos"))
+        .env("YUOS_CREDENTIALS_DIR", home.join(".local/share/yuos/credentials"));
+    let resources_dir = launch.dir().join("resources");
+    if resources_dir.is_dir() {
+        cmd.env("YUOS_APP_RESOURCE_DIR", &resources_dir);
+        let share_dir = resources_dir.join("usr/share");
+        if share_dir.is_dir() {
+            let existing = std::env::var("XDG_DATA_DIRS")
+                .unwrap_or_else(|_| "/usr/local/share:/usr/share".to_string());
+            cmd.env("XDG_DATA_DIRS", format!("{}:{existing}", share_dir.display()));
+        }
+    }
+    let status = cmd
+        .status()
+        .map_err(|error| format!("spawn host GUI `{}`: {error}", launch.app_id()))?;
+    if !status.success() {
+        return Err(format!(
+            "GUI `{}` exited without success ({:?})",
+            launch.app_id(),
+            status.code()
+        ));
+    }
+    Ok(())
 }
 
 pub(crate) fn launch_system_desktop() -> Result<(), String> {

@@ -39,6 +39,67 @@ mod transport;
 #[cfg(target_os = "linux")]
 pub(crate) use manager::*;
 
+#[cfg(target_os = "linux")]
+pub(crate) async fn host_system_settings(
+    params: serde_json::Value,
+    client: &crate::yuosd::client_identity::ClientIdentity,
+) -> Result<serde_json::Value, crate::yuosd::protocol::BrokerError> {
+    let uid = client
+        .require_uid()
+        .map_err(crate::yuosd::protocol::BrokerError::authorization)?;
+    let pid = client.pid.unwrap_or(0);
+    if (1000..60_000).contains(&uid)
+        && client.extension_host.is_none()
+        && crate::yuosd::authority::detect_host_official_app_id(pid).as_deref()
+            == Some("yuos-settings")
+    {
+        return system_settings::request(params, uid).await;
+    }
+    Err(crate::yuosd::protocol::BrokerError::authorization(
+        "machine settings require the exact OS-started Settings window",
+    ))
+}
+
+#[cfg(not(target_os = "linux"))]
+pub(crate) async fn host_system_settings(
+    _params: serde_json::Value,
+    _client: &crate::yuosd::client_identity::ClientIdentity,
+) -> Result<serde_json::Value, crate::yuosd::protocol::BrokerError> {
+    Err(crate::yuosd::protocol::BrokerError::authorization(
+        "machine settings require the exact OS-started Settings window",
+    ))
+}
+
+#[cfg(target_os = "linux")]
+pub(crate) async fn host_desktop_launch(
+    params: serde_json::Value,
+    client: &crate::yuosd::client_identity::ClientIdentity,
+) -> Result<serde_json::Value, crate::yuosd::protocol::BrokerError> {
+    let uid = client
+        .require_uid()
+        .map_err(crate::yuosd::protocol::BrokerError::authorization)?;
+    let pid = client.pid.unwrap_or(0);
+    if (1000..60_000).contains(&uid)
+        && client.extension_host.is_none()
+        && crate::yuosd::authority::detect_host_official_app_id(pid).is_some()
+    {
+        return desktop_review::host_launch(params, client);
+    }
+    Err(crate::yuosd::protocol::BrokerError::authorization(
+        "desktop menu launches require the exact Root-held private GUI endpoint",
+    ))
+}
+
+#[cfg(not(target_os = "linux"))]
+pub(crate) async fn host_desktop_launch(
+    _params: serde_json::Value,
+    _client: &crate::yuosd::client_identity::ClientIdentity,
+) -> Result<serde_json::Value, crate::yuosd::protocol::BrokerError> {
+    Err(crate::yuosd::protocol::BrokerError::authorization(
+        "desktop menu launches require the exact Root-held private GUI endpoint",
+    ))
+}
+
 #[cfg(not(target_os = "linux"))]
 pub(crate) async fn launch(
     _params: serde_json::Value, _client: &crate::yuosd::client_identity::ClientIdentity,

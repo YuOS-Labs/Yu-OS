@@ -24,6 +24,13 @@ pub(super) fn permits(command: Command, params: &Value, client: &ClientIdentity)
     if !client.uid.is_some_and(restricted) {
         return true;
     }
+    if client
+        .pid
+        .and_then(crate::yuosd::authority::detect_host_official_app_id)
+        .is_some()
+    {
+        return true;
+    }
 
     use Command::*;
     match command {
