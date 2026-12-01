@@ -138,7 +138,8 @@ ShellRoot {
         backend.write(JSON.stringify(Object.assign({action: action}, values ?? {})) + "\n");
     }
     function formatZoneTime(offsetMinutes) {
-        const shifted = new Date(clock.date.getTime() + offsetMinutes * 60000);
+        const baseMs = state.zoneClock.utcMs || clock.date.getTime();
+        const shifted = new Date(baseMs + offsetMinutes * 60000);
         const hour = shifted.getUTCHours();
         const minute = String(shifted.getUTCMinutes()).padStart(2, "0");
         if (language === "en_US.utf8")

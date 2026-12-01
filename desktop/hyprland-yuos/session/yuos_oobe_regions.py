@@ -133,6 +133,7 @@ def clock_at(zone, instant):
         "id": zone,
         "abbr": now.tzname(),
         "offsetMinutes": int(now.utcoffset().total_seconds() // 60),
+        "utcMs": int(instant.timestamp() * 1000),
         "time24": now.strftime("%H:%M"),
         "time12": f"{now.hour % 12 or 12}:{now.minute:02d} {'PM' if now.hour >= 12 else 'AM'}",
     }

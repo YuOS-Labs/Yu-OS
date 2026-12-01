@@ -2,7 +2,16 @@
 
 case "$2" in
     up|connectivity-change)
-        /usr/bin/systemctl --no-block restart systemd-timesyncd.service >/dev/null 2>&1 || true
+        (
+            /usr/bin/systemctl --no-block restart systemd-timesyncd.service >/dev/null 2>&1 || true
+            sleep 2
+            if [ "$(/usr/bin/timedatectl show -p NTPSynchronized --value 2>/dev/null)" != "yes" ]; then
+                http_date="$(/usr/bin/curl -fsSI --max-time 4 https://deb.debian.org 2>/dev/null | sed -n 's/^[Dd]ate:[[:space:]]*//p' | tr -d '\r' | head -n 1)"
+                if [ -n "$http_date" ]; then
+                    /bin/date -u -s "$http_date" >/dev/null 2>&1 || true
+                fi
+            fi
+        ) >/dev/null 2>&1 &
         ;;
 esac
 
