@@ -36,7 +36,7 @@ OPENER = build_opener(NoRedirect())
 
 def valid_path(section, name):
     return all(
-        re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._+~:-]*", part) for part in name.split("/")
+        re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._+~:%-]*", part) for part in name.split("/")
     ) and (name in REQUIRED[section] or name.startswith(PREFIXES[section]))
 
 

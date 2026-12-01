@@ -92,12 +92,13 @@ mkdir -p "$REPO_DIR/dists/$SUITE/$COMPONENT/binary-all"
 # Move each .deb into pool/main/c/<package-name>/.
 for deb in "$DEBS_DIR"/*.deb; do
     name="$(basename "$deb")"
+    pool_name="$(printf '%s\n' "$name" | sed 's/_[0-9][0-9]*%3a/_/')"
     # yuos-core_0.1.0_amd64.deb -> yuos-core
     pkg="${name%%_*}"
     pool_dir="$REPO_DIR/pool/$COMPONENT/c/$pkg"
     mkdir -p "$pool_dir"
-    cp "$deb" "$pool_dir/"
-    echo "  :: pool/$COMPONENT/c/$pkg/$name"
+    cp "$deb" "$pool_dir/$pool_name"
+    echo "  :: pool/$COMPONENT/c/$pkg/$pool_name"
 done
 
 # Export the publishing key before anything is validated with it: the
