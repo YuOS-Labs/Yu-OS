@@ -241,6 +241,12 @@ fn bootstrap_client(args: &[String], interactive_terminal: bool) -> SessionClien
 }
 
 fn is_safe_noninteractive_app_launcher(args: &[String]) -> bool {
+    if args.first().map(String::as_str) == Some("agent")
+        && args.get(1).map(String::as_str) == Some("setup")
+        && !args.iter().any(|arg| arg == "--desktop-setup")
+    {
+        return true;
+    }
     if args.first().map(String::as_str) != Some("app") {
         return false;
     }
