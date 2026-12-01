@@ -81,6 +81,8 @@ Item {
         opacity: modelData.closed || previewHidden ? 0 : 1
         scale: modelData.closed || previewHidden ? 0.7 : 1
 
+        width: toastInner.implicitWidth
+
         anchors.bottomMargin: {
             root.flag; // Force update
             let y = 0;
@@ -92,7 +94,6 @@ Item {
             return y;
         }
 
-        anchors.left: parent.left
         anchors.right: parent.right
         anchors.bottom: parent.bottom
         implicitHeight: toastInner.implicitHeight
@@ -134,6 +135,7 @@ Item {
         ToastItem {
             id: toastInner
 
+            anchors.fill: parent
             modelData: toast.modelData
         }
 
