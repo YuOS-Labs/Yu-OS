@@ -190,6 +190,7 @@ close-hint = Esc to close
 listening = Listening
 transcribing = Transcribing
 recording = Recording
+stop-recording = Stop recording and transcribe
 processing = Processing
 streaming = Responding
 stopping = Stopping…

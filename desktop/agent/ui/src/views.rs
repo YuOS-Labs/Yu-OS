@@ -118,7 +118,7 @@ impl App {
             inner = inner.push(
                 container(self.active_chat_body(true))
                     .width(Length::Fill)
-                    .height(Length::Fixed(300.0))
+                    .max_height(300.0)
                     .padding([0u16, spacing.space_xs]),
             );
         }
@@ -176,7 +176,7 @@ impl App {
             } else {
                 Self::symbolic_button(
                     "media-playback-stop-symbolic",
-                    fl!("stop-current-task"),
+                    fl!("stop-recording"),
                     Some(Message::ToggleMic),
                     true,
                 )
@@ -870,7 +870,7 @@ impl App {
         let mic = if self.voice.is_recording() {
             Self::symbolic_button(
                 "media-playback-stop-symbolic",
-                fl!("stop"),
+                fl!("stop-recording"),
                 Some(Message::ToggleMic),
                 true,
             )
@@ -891,7 +891,7 @@ impl App {
         };
         let attach = Self::symbolic_button(
             "mail-attachment-symbolic",
-            fl!("attach-file"),
+            format!("{}\n{}", fl!("attach-file"), fl!("image-attachment-limits")),
             (!self.voice.is_active() && !self.queue_pending).then_some(Message::AttachFile),
             false,
         );
@@ -908,7 +908,7 @@ impl App {
             actions
                 .push(Self::symbolic_button(
                     "media-playback-stop-symbolic",
-                    fl!("stop"),
+                    fl!("stop-current-task"),
                     Some(Message::StopStream),
                     true,
                 ))
@@ -916,16 +916,17 @@ impl App {
         } else if self.stream.is_cancelling() {
             Self::symbolic_button("process-stop-symbolic", fl!("stopping"), None, true)
         } else {
-            Self::symbolic_button(
-                "mail-send-symbolic",
-                fl!("send"),
-                (!self.input.text().trim().is_empty()
-                    && !self.voice.is_active()
-                    && !self.queue_pending
-                    && self.active_history_ready())
-                .then_some(Message::Submit),
-                false,
-            )
+            let mut send = button::custom(widget::icon::from_name("mail-send-symbolic").size(18))
+                .padding(8)
+                .class(theme::Button::Suggested);
+            if !self.input.text().trim().is_empty()
+                && !self.voice.is_active()
+                && !self.queue_pending
+                && self.active_history_ready()
+            {
+                send = send.on_press(Message::Submit);
+            }
+            widget::tooltip(send, text(fl!("send")), widget::tooltip::Position::Top).into()
         };
         let bottom = Row::new()
             .push(status)
@@ -964,14 +965,21 @@ impl App {
             );
         }
         content = content.push(editor).push(bottom);
-        content = content.push(text(fl!("image-attachment-limits")).size(10.0));
-        if self.stream.is_active() || self.stream.is_cancelling() {
-            content = content.push(self.queue.view());
+        if !self.attachments.is_empty() {
+            content = content.push(text(fl!("image-attachment-limits")).size(10.0));
         }
-        container(content)
+        let card = container(content)
             .padding(spacing.space_s)
-            .class(theme::Container::custom(styles::input_card))
-            .into()
+            .class(theme::Container::custom(styles::input_card));
+        if self.stream.is_active() || self.stream.is_cancelling() {
+            Column::new()
+                .push(self.queue.view())
+                .push(card)
+                .spacing(spacing.space_xs)
+                .into()
+        } else {
+            card.into()
+        }
     }
 
     fn connection_status(&self) -> Element<'_, Message> {
