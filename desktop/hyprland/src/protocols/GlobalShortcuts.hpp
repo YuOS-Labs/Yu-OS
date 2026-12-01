@@ -2,12 +2,24 @@
 #include "../defines.hpp"
 #include "hyprland-global-shortcuts-v1.hpp"
 #include "../protocols/WaylandProtocol.hpp"
+#include "../helpers/signal/Signal.hpp"
 #include <vector>
+
+namespace Hotkeys {
+    class CHotkey;
+}
+
+struct SDynamicShortcutHotkey {
+    SP<Hotkeys::CHotkey> hotkey;
+    CHyprSignalListener  triggered;
+    CHyprSignalListener  released;
+};
 
 struct SShortcut {
     SP<CHyprlandGlobalShortcutV1> resource;
-    std::string                   id, description, appid;
+    std::string                   id, description, appid, triggerDescription;
     uint32_t                      shortcut = 0;
+    SP<SDynamicShortcutHotkey>    dynamicHotkey;
 };
 
 class CShortcutClient {

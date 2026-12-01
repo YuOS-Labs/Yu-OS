@@ -374,7 +374,9 @@ namespace YuOs {
         if (interface == "zwlr_layer_shell_v1" || interface == "hyprland_focus_grab_manager_v1")
             return rights & YUOS_PANEL;
         if (interface == "zwlr_data_control_manager_v1" || interface == "ext_data_control_manager_v1")
-            return rights & (YUOS_SELECTION_READ | YUOS_SELECTION_WRITE);
+            return true;
+        if (interface == "hyprland_global_shortcuts_manager_v1" || interface == "vicinae_hotkey_manager_v1" || interface == "xx_hotkey_manager_v1")
+            return true;
         return !privileged || (rights & YUOS_DESKTOP_SESSION);
     }
 
