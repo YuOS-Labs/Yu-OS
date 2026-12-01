@@ -105,6 +105,15 @@ hl.window_rule({
 hl.bind("SUPER + Q", hl.dsp.window.close())
 hl.bind("SUPER + mouse:272", hl.dsp.window.drag(),   { mouse = true })
 hl.bind("SUPER + mouse:273", hl.dsp.window.resize(), { mouse = true })
+hl.bind("SUPER + Z", hl.dsp.layout("snap menu"))
+hl.bind("SUPER + SHIFT + left",  hl.dsp.layout("snap left"))
+hl.bind("SUPER + SHIFT + right", hl.dsp.layout("snap right"))
+hl.bind("SUPER + SHIFT + up",    hl.dsp.layout("snap tl"))
+hl.bind("SUPER + SHIFT + down",  hl.dsp.layout("snap bl"))
+hl.bind("SUPER + CTRL + 1",      hl.dsp.layout("snap tl"))
+hl.bind("SUPER + CTRL + 2",      hl.dsp.layout("snap tr"))
+hl.bind("SUPER + CTRL + 3",      hl.dsp.layout("snap bl"))
+hl.bind("SUPER + CTRL + 4",      hl.dsp.layout("snap br"))
 for _, direction in ipairs({ "left", "right", "up", "down" }) do
     hl.bind("SUPER + " .. direction, hl.dsp.focus({ direction = direction }))
 end

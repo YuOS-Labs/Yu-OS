@@ -2428,6 +2428,8 @@ void IHyprRenderer::renderMonitor(PHLMONITOR pMonitor, bool commit) {
                 Notification::overlay()->draw(ctx, pMonitor);
                 ErrorOverlay::overlay()->draw(ctx);
             }
+            if (g_layoutManager && g_layoutManager->dragController())
+                g_layoutManager->dragController()->drawSnapOverlay(ctx, pMonitor);
 
             // for drawing the debug overlay
             if (!State::monitorState()->monitors().empty() && pMonitor == State::monitorState()->monitors().front() && *PDEBUGOVERLAY == 1) {

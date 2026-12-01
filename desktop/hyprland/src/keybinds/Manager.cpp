@@ -208,8 +208,13 @@ bool CKeybindManager::onKeyEvent(std::any event, SP<IKeyboard> keyboard) {
     const auto KEYSYM    = xkb_state_key_get_one_sym(keyboard->m_resolveBindsBySym ? keyboard->m_xkbSymState : m_xkbTranslationState, KEYCODE);
     const auto INTERNAL  = xkb_state_key_get_one_sym(keyboard->m_xkbState, KEYCODE);
 
-    if (KEYSYM == XKB_KEY_Escape || INTERNAL == XKB_KEY_Escape)
+    if (KEYSYM == XKB_KEY_Escape || INTERNAL == XKB_KEY_Escape) {
         PROTO::data->abortDndIfPresent();
+        if (KEY_EVENT.state == WL_KEYBOARD_KEY_STATE_PRESSED && g_layoutManager->dragController()->snapAssistActive()) {
+            g_layoutManager->dragController()->dismissSnapAssist();
+            return false;
+        }
+    }
 
     if (!PROTO::inputCapture->isCaptured() && handleInternalKeybinds(INTERNAL))
         return false;
@@ -352,6 +357,11 @@ bool CKeybindManager::onMouseEvent(const IPointer::SButtonEvent& event, SP<IPoin
     Config::Actions::state()->m_lastMouseCode = event.button;
     Config::Actions::state()->m_lastCode      = 0;
     Config::Actions::state()->m_timeLastMs    = event.timeMs;
+
+    if (!captured && event.state == WL_POINTER_BUTTON_STATE_PRESSED && g_layoutManager->dragController()->snapAssistActive()) {
+        if (g_layoutManager->dragController()->onSnapAssistClick(g_pInputManager->getMouseCoordsInternal(), event.button))
+            return false;
+    }
 
     const bool DRAG_WAS_ACTIVE = captured ? false : g_layoutManager->endDragTarget();
     cancelTimedBinds();

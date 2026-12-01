@@ -1,6 +1,7 @@
 #include "DragController.hpp"
 #include "../../desktop/view/window/WindowEffectsController.hpp"
 #include "../../desktop/view/window/WindowGroupMembership.hpp"
+#include "../../desktop/view/window/WindowMetadata.hpp"
 #include "../../desktop/view/window/WindowPresentation.hpp"
 
 #include "../LayoutManager.hpp"
@@ -16,9 +17,17 @@
 #include "../../desktop/state/WindowState.hpp"
 #include "../../desktop/view/Group.hpp"
 #include "../../render/Renderer.hpp"
+#include "../../render/pass/BorderPassElement.hpp"
+#include "../../render/pass/RectPassElement.hpp"
+#include "../../render/pass/TexPassElement.hpp"
 #include "../../state/MonitorState.hpp"
 
 #include <hyprutils/utils/ScopeGuard.hpp>
+#include <algorithm>
+#include <cstdlib>
+#include <filesystem>
+#include <format>
+#include <fstream>
 #include <string_view>
 
 using namespace Layout;
@@ -157,6 +166,8 @@ bool CDragStateController::updateDragWindow() {
 }
 
 void CDragStateController::dragBegin(SP<ITarget> target, eMouseBindMode mode, std::optional<eRectCorner> forcedEdge, bool exclusiveDeviceGrab) {
+    dismissSnapAssist();
+    clearSnapPreview();
     m_target              = target;
     m_dragMode            = mode;
     m_draggingTiled       = false;
@@ -291,6 +302,26 @@ bool CDragStateController::dragEnd() {
     Pointer::Cursor::overrideController->unsetOverride(Pointer::Cursor::CURSOR_OVERRIDE_SPECIAL_ACTION);
     m_target.reset();
     m_wasDraggingWindow = true;
+
+    const auto snappedMonitor = m_snapMonitor.lock();
+    const auto snappedLayout  = m_activeSnapLayout;
+    const int  snappedZone    = m_activeSnapZone;
+    const bool hasSnapTarget  = (m_dragMode == MBIND_MOVE && snappedMonitor && snappedLayout != SNAP_LAYOUT_NONE && snappedZone >= 0);
+    clearSnapPreview();
+
+    if (hasSnapTarget && draggingTarget->window()) {
+        if (const auto W = draggingTarget->window(); W) {
+            W->effects().resetMotionBlur();
+            W->presentation().clearFloatingOffset();
+        }
+        m_wasDraggingWindow   = false;
+        m_dragMode            = MBIND_INVALID;
+        m_exclusiveDeviceGrab = false;
+        m_draggingTiled       = false;
+        m_forcedGrabbedCorner.reset();
+        applySnapAndStartAssist(draggingTarget, snappedMonitor, snappedLayout, snappedZone);
+        return true;
+    }
 
     if (m_dragMode == MBIND_MOVE && draggingTarget->window()) {
         draggingTarget->damageEntire();
@@ -428,6 +459,7 @@ void CDragStateController::mouseMove(const Vector2D& mousePos) {
 
         DRAGGINGTARGET->setPositionGlobal({newPos, newSize});
         DRAGGINGTARGET->warpPositionSize();
+        updateSnapPreview(mousePos);
     } else if (isResizeMode(m_dragMode)) {
         if (DRAGGINGTARGET->floating()) {
 
@@ -511,3 +543,735 @@ void CDragStateController::mouseMove(const Vector2D& mousePos) {
     DRAGGINGTARGET->damageEntire();
     m_events.motion.emit();
 }
+
+CBox CDragStateController::workAreaForMonitor(PHLMONITOR monitor) {
+    if (!monitor)
+        return {};
+    return monitor->logicalBoxMinusReserved();
+}
+
+std::vector<CBox> CDragStateController::zonesForLayout(eSnapLayout layout, const CBox& workArea) {
+    constexpr double PAD = 8.0;
+    constexpr double GAP = 8.0;
+    const double     x   = workArea.x + PAD;
+    const double     y   = workArea.y + PAD;
+    const double     w   = std::max(64.0, workArea.w - PAD * 2.0);
+    const double     h   = std::max(64.0, workArea.h - PAD * 2.0);
+
+    switch (layout) {
+        case SNAP_LAYOUT_HALF: {
+            const double halfW = std::floor((w - GAP) / 2.0);
+            return {
+                CBox{x, y, halfW, h}.round(),
+                CBox{x + halfW + GAP, y, w - halfW - GAP, h}.round(),
+            };
+        }
+        case SNAP_LAYOUT_PRIMARY_SECONDARY: {
+            const double leftW  = std::floor((w - GAP) * 0.65);
+            const double rightW = w - leftW - GAP;
+            return {
+                CBox{x, y, leftW, h}.round(),
+                CBox{x + leftW + GAP, y, rightW, h}.round(),
+            };
+        }
+        case SNAP_LAYOUT_THREE_COLUMNS: {
+            const double colW  = std::floor((w - GAP * 2.0) / 3.0);
+            const double lastW = w - (colW + GAP) * 2.0;
+            return {
+                CBox{x, y, colW, h}.round(),
+                CBox{x + colW + GAP, y, colW, h}.round(),
+                CBox{x + (colW + GAP) * 2.0, y, lastW, h}.round(),
+            };
+        }
+        case SNAP_LAYOUT_GRID_2X2: {
+            const double halfW = std::floor((w - GAP) / 2.0);
+            const double remW  = w - halfW - GAP;
+            const double halfH = std::floor((h - GAP) / 2.0);
+            const double remH  = h - halfH - GAP;
+            return {
+                CBox{x, y, halfW, halfH}.round(),
+                CBox{x + halfW + GAP, y, remW, halfH}.round(),
+                CBox{x, y + halfH + GAP, halfW, remH}.round(),
+                CBox{x + halfW + GAP, y + halfH + GAP, remW, remH}.round(),
+            };
+        }
+        default: return {};
+    }
+}
+
+CBox CDragStateController::topSnapBarBox(const CBox& workArea) {
+    constexpr double BAR_W = 432.0;
+    constexpr double BAR_H = 68.0;
+    const double     x     = workArea.x + (workArea.w - BAR_W) / 2.0;
+    const double     y     = workArea.y + 8.0;
+    return CBox{x, y, BAR_W, BAR_H}.round();
+}
+
+std::vector<CBox> CDragStateController::thumbnailZonesForLayout(eSnapLayout layout, const CBox& barBox) {
+    constexpr double PAD_X   = 12.0;
+    constexpr double PAD_Y   = 10.0;
+    constexpr double THUMB_W = 90.0;
+    constexpr double THUMB_H = 48.0;
+    constexpr double GAP_X   = 16.0;
+    constexpr double INNER   = 3.0;
+
+    const int        idx = sc<int>(layout);
+    if (idx < 0 || idx >= SNAP_LAYOUT_COUNT)
+        return {};
+
+    const double tx = barBox.x + PAD_X + idx * (THUMB_W + GAP_X);
+    const double ty = barBox.y + PAD_Y;
+
+    switch (layout) {
+        case SNAP_LAYOUT_HALF: {
+            const double hw = std::floor((THUMB_W - INNER) / 2.0);
+            return {
+                CBox{tx, ty, hw, THUMB_H}.round(),
+                CBox{tx + hw + INNER, ty, THUMB_W - hw - INNER, THUMB_H}.round(),
+            };
+        }
+        case SNAP_LAYOUT_PRIMARY_SECONDARY: {
+            const double lw = std::floor((THUMB_W - INNER) * 0.65);
+            return {
+                CBox{tx, ty, lw, THUMB_H}.round(),
+                CBox{tx + lw + INNER, ty, THUMB_W - lw - INNER, THUMB_H}.round(),
+            };
+        }
+        case SNAP_LAYOUT_THREE_COLUMNS: {
+            const double cw = std::floor((THUMB_W - INNER * 2.0) / 3.0);
+            return {
+                CBox{tx, ty, cw, THUMB_H}.round(),
+                CBox{tx + cw + INNER, ty, cw, THUMB_H}.round(),
+                CBox{tx + (cw + INNER) * 2.0, ty, THUMB_W - (cw + INNER) * 2.0, THUMB_H}.round(),
+            };
+        }
+        case SNAP_LAYOUT_GRID_2X2: {
+            const double hw = std::floor((THUMB_W - INNER) / 2.0);
+            const double hh = std::floor((THUMB_H - INNER) / 2.0);
+            return {
+                CBox{tx, ty, hw, hh}.round(),
+                CBox{tx + hw + INNER, ty, THUMB_W - hw - INNER, hh}.round(),
+                CBox{tx, ty + hh + INNER, hw, THUMB_H - hh - INNER}.round(),
+                CBox{tx + hw + INNER, ty + hh + INNER, THUMB_W - hw - INNER, THUMB_H - hh - INNER}.round(),
+            };
+        }
+        default: return {};
+    }
+}
+
+void CDragStateController::clearSnapPreview() {
+    const auto prevMon = m_snapMonitor.lock();
+    const bool changed = m_snapBarVisible || m_activeSnapLayout != SNAP_LAYOUT_NONE || m_activeSnapZone != -1 || m_snapMenuStandalone;
+    m_snapBarVisible     = false;
+    m_snapMenuStandalone = false;
+    m_snapMenuTargetWindow.reset();
+    m_activeSnapLayout   = SNAP_LAYOUT_NONE;
+    m_activeSnapZone     = -1;
+    m_snapMonitor.reset();
+    if (changed) {
+        if (prevMon)
+            g_pHyprRenderer->damageMonitor(prevMon);
+        writeSnapStateJson();
+    }
+}
+
+void CDragStateController::updateSnapPreview(const Vector2D& mousePos) {
+    const auto PMONITOR = State::monitorState()->query().vec(mousePos).run();
+    if (!PMONITOR) {
+        clearSnapPreview();
+        return;
+    }
+
+    const auto prevMon    = m_snapMonitor.lock();
+    const bool prevBar    = m_snapBarVisible;
+    const auto prevLayout = m_activeSnapLayout;
+    const int  prevZone   = m_activeSnapZone;
+
+    m_snapMonitor         = PMONITOR;
+    const CBox monBox     = PMONITOR->logicalBox();
+    const CBox workArea   = workAreaForMonitor(PMONITOR);
+    const CBox barBox     = topSnapBarBox(workArea);
+    const CBox barHover   = barBox.copy().expand(24.0);
+
+    bool       barVis     = m_snapBarVisible;
+    if (mousePos.y <= workArea.y + 32.0 && mousePos.x >= workArea.x + 64.0 && mousePos.x <= workArea.x + workArea.w - 64.0)
+        barVis = true;
+    else if (barVis && !barHover.containsPoint(mousePos) && mousePos.y > workArea.y + 44.0)
+        barVis = false;
+
+    eSnapLayout newLayout = SNAP_LAYOUT_NONE;
+    int         newZone   = -1;
+
+    if (barVis) {
+        for (int l = 0; l < SNAP_LAYOUT_COUNT; ++l) {
+            const auto layout = sc<eSnapLayout>(l);
+            const auto thumbs = thumbnailZonesForLayout(layout, barBox);
+            for (size_t z = 0; z < thumbs.size(); ++z) {
+                if (thumbs[z].copy().expand(2.0).containsPoint(mousePos)) {
+                    newLayout = layout;
+                    newZone   = sc<int>(z);
+                    break;
+                }
+            }
+            if (newLayout != SNAP_LAYOUT_NONE)
+                break;
+        }
+    }
+
+    if (newLayout == SNAP_LAYOUT_NONE) {
+        constexpr double CORNER_X = 44.0;
+        constexpr double CORNER_Y = 56.0;
+        constexpr double EDGE_X   = 18.0;
+
+        const bool nearLeft   = mousePos.x <= monBox.x + CORNER_X;
+        const bool nearRight  = mousePos.x >= monBox.x + monBox.w - CORNER_X;
+        const bool nearTop    = mousePos.y <= workArea.y + CORNER_Y;
+        const bool nearBottom = mousePos.y >= monBox.y + monBox.h - CORNER_Y;
+
+        if (nearLeft && nearTop) {
+            newLayout = SNAP_LAYOUT_GRID_2X2;
+            newZone   = 0;
+        } else if (nearRight && nearTop) {
+            newLayout = SNAP_LAYOUT_GRID_2X2;
+            newZone   = 1;
+        } else if (nearLeft && nearBottom) {
+            newLayout = SNAP_LAYOUT_GRID_2X2;
+            newZone   = 2;
+        } else if (nearRight && nearBottom) {
+            newLayout = SNAP_LAYOUT_GRID_2X2;
+            newZone   = 3;
+        } else if (mousePos.x <= monBox.x + EDGE_X) {
+            newLayout = SNAP_LAYOUT_HALF;
+            newZone   = 0;
+        } else if (mousePos.x >= monBox.x + monBox.w - EDGE_X) {
+            newLayout = SNAP_LAYOUT_HALF;
+            newZone   = 1;
+        }
+    }
+
+    m_snapBarVisible   = barVis;
+    m_activeSnapLayout = newLayout;
+    m_activeSnapZone   = newZone;
+
+    if (prevMon != PMONITOR || prevBar != m_snapBarVisible || prevLayout != m_activeSnapLayout || prevZone != m_activeSnapZone) {
+        if (prevMon && prevMon != PMONITOR)
+            g_pHyprRenderer->damageMonitor(prevMon);
+        g_pHyprRenderer->damageMonitor(PMONITOR);
+        writeSnapStateJson();
+    }
+}
+
+void CDragStateController::applySnapAndStartAssist(SP<ITarget> snappedTarget, PHLMONITOR monitor, eSnapLayout layout, int zoneIdx) {
+    if (!snappedTarget || !snappedTarget->window() || !monitor)
+        return;
+
+    const CBox workArea = workAreaForMonitor(monitor);
+    const auto zones    = zonesForLayout(layout, workArea);
+    if (zoneIdx < 0 || sc<size_t>(zoneIdx) >= zones.size())
+        return;
+
+    const auto window = snappedTarget->window();
+    if (Fullscreen::controller()->isFullscreen(window))
+        Fullscreen::controller()->setFullscreenMode(window, Fullscreen::FSMODE_NONE);
+
+    if (!snappedTarget->floating())
+        g_layoutManager->changeFloatingMode(snappedTarget);
+
+    const CBox targetBox = zones[zoneIdx];
+    snappedTarget->setPositionGlobal(targetBox);
+    snappedTarget->warpPositionSize();
+    g_layoutManager->setTargetGeom(targetBox, snappedTarget);
+
+    Desktop::focusState()->fullWindowFocus(window, Desktop::FOCUS_REASON_DESKTOP_STATE_CHANGE);
+    Desktop::windowState()->raise(window);
+    snappedTarget->damageEntire();
+
+    m_assistActive = false;
+    m_assistPendingZones.clear();
+    m_assistSnappedWindows.clear();
+    m_assistCards.clear();
+    m_assistHoveredCard = -1;
+    m_snapMonitor       = monitor;
+    m_assistLayout      = layout;
+    m_assistSnappedWindows.push_back(window);
+
+    for (size_t z = 0; z < zones.size(); ++z) {
+        if (sc<int>(z) != zoneIdx)
+            m_assistPendingZones.push_back(sc<int>(z));
+    }
+
+    rebuildSnapAssistCards();
+    g_pHyprRenderer->damageMonitor(monitor);
+    writeSnapStateJson();
+}
+
+void CDragStateController::rebuildSnapAssistCards() {
+    m_assistCards.clear();
+    m_assistHoveredCard = -1;
+    m_assistHeaderTex.reset();
+
+    const auto monitor = m_snapMonitor.lock();
+    if (!monitor || m_assistPendingZones.empty() || m_assistLayout == SNAP_LAYOUT_NONE) {
+        m_assistActive = false;
+        return;
+    }
+
+    const auto ws = monitor->m_activeSpecialWorkspace ? monitor->m_activeSpecialWorkspace : monitor->m_activeWorkspace;
+    if (!ws) {
+        m_assistActive = false;
+        return;
+    }
+
+    std::vector<PHLWINDOW> candidates;
+    for (const auto& w : Desktop::windowState()->windows()) {
+        if (!w || !w->mapped() || w->isHidden() || w->backend().traits().overrideRedirect)
+            continue;
+        if (w->m_workspace != ws)
+            continue;
+        const bool alreadySnapped = std::ranges::any_of(m_assistSnappedWindows, [&](const auto& ref) { return ref.lock() == w; });
+        if (alreadySnapped)
+            continue;
+        candidates.push_back(w);
+        if (candidates.size() >= 6)
+            break;
+    }
+
+    if (candidates.empty()) {
+        m_assistActive = false;
+        m_assistPendingZones.clear();
+        return;
+    }
+
+    const CBox workArea = workAreaForMonitor(monitor);
+    const auto zones    = zonesForLayout(m_assistLayout, workArea);
+    const int  nextZone = m_assistPendingZones.front();
+    if (nextZone < 0 || sc<size_t>(nextZone) >= zones.size()) {
+        m_assistActive = false;
+        m_assistPendingZones.clear();
+        return;
+    }
+
+    m_assistActive           = true;
+    const CBox  zoneBox      = zones[nextZone];
+    const float scale        = monitor->m_scale > 0.f ? monitor->m_scale : 1.f;
+    static auto FONT_FAMILY  = CConfigValue<Config::STRING>("misc:font_family");
+
+    const std::string header = "Select a window to fill this space  (Esc to close)";
+    m_assistHeaderTex        = g_pHyprRenderer->renderText(Hyprgraphics::CTextResource::STextResourceData{
+        .text      = header,
+        .font      = *FONT_FAMILY,
+        .fontSize  = sc<size_t>(std::round(13.f * scale)),
+        .color     = CHyprColor(0.92, 0.95, 1.0, 1.0).asRGB(),
+        .maxSize   = Vector2D{std::max(60.0, (zoneBox.w - 40.0) * scale), -1.F},
+        .ellipsize = true,
+        .wrap      = false,
+    });
+    m_assistHeaderSize       = m_assistHeaderTex ? m_assistHeaderTex->m_size : Vector2D{};
+
+    const int    cols        = (zoneBox.w >= 520.0 && candidates.size() > 1) ? 2 : 1;
+    const int    rows        = sc<int>((candidates.size() + cols - 1) / cols);
+    const double padX        = 20.0;
+    const double topY        = zoneBox.y + 54.0;
+    const double availW      = std::max(120.0, zoneBox.w - padX * 2.0);
+    const double availH      = std::max(80.0, zoneBox.h - 74.0);
+    const double gap         = 12.0;
+    const double cardW       = std::floor((availW - gap * (cols - 1)) / cols);
+    const double cardH       = std::clamp(std::floor((availH - gap * (rows - 1)) / std::max(1, rows)), 56.0, 92.0);
+
+    for (size_t i = 0; i < candidates.size(); ++i) {
+        const int   r       = sc<int>(i) / cols;
+        const int   c       = sc<int>(i) % cols;
+        const CBox  cbox    = CBox{zoneBox.x + padX + c * (cardW + gap), topY + r * (cardH + gap), cardW, cardH}.round();
+        const auto& win     = candidates[i];
+        std::string title   = win->metadata().title();
+        std::string appId   = win->metadata().appID();
+        if (title.empty())
+            title = appId.empty() ? "Window" : appId;
+        if (appId.empty())
+            appId = "Application";
+
+        auto titleTex = g_pHyprRenderer->renderText(Hyprgraphics::CTextResource::STextResourceData{
+            .text      = title,
+            .font      = *FONT_FAMILY,
+            .fontSize  = sc<size_t>(std::round(13.f * scale)),
+            .color     = CHyprColor(0.96, 0.97, 1.0, 1.0).asRGB(),
+            .maxSize   = Vector2D{std::max(40.0, (cardW - 28.0) * scale), sc<double>(std::round(20.f * scale))},
+            .ellipsize = true,
+            .wrap      = false,
+        });
+        auto subTex = g_pHyprRenderer->renderText(Hyprgraphics::CTextResource::STextResourceData{
+            .text      = appId,
+            .font      = *FONT_FAMILY,
+            .fontSize  = sc<size_t>(std::round(11.f * scale)),
+            .color     = CHyprColor(0.68, 0.74, 0.84, 1.0).asRGB(),
+            .maxSize   = Vector2D{std::max(40.0, (cardW - 28.0) * scale), sc<double>(std::round(18.f * scale))},
+            .ellipsize = true,
+            .wrap      = false,
+        });
+
+        m_assistCards.push_back(SSnapAssistCard{
+            .window    = win,
+            .box       = cbox,
+            .title     = std::move(title),
+            .appId     = std::move(appId),
+            .titleTex  = titleTex,
+            .titleSize = titleTex ? titleTex->m_size : Vector2D{},
+            .subTex    = subTex,
+            .subSize   = subTex ? subTex->m_size : Vector2D{},
+        });
+    }
+}
+
+bool CDragStateController::snapAssistActive() const {
+    return m_assistActive || m_snapMenuStandalone;
+}
+
+void CDragStateController::onSnapAssistHover(const Vector2D& mousePos) {
+    const auto monitor = m_snapMonitor.lock();
+    if (!monitor)
+        return;
+
+    if (m_snapMenuStandalone) {
+        const CBox workArea = workAreaForMonitor(monitor);
+        const CBox barBox   = topSnapBarBox(workArea);
+        eSnapLayout hoveredLayout = SNAP_LAYOUT_NONE;
+        int         hoveredZone   = -1;
+        for (int l = 0; l < SNAP_LAYOUT_COUNT; ++l) {
+            const auto layout = sc<eSnapLayout>(l);
+            const auto thumbs = thumbnailZonesForLayout(layout, barBox);
+            for (size_t z = 0; z < thumbs.size(); ++z) {
+                if (thumbs[z].copy().expand(2.0).containsPoint(mousePos)) {
+                    hoveredLayout = layout;
+                    hoveredZone   = sc<int>(z);
+                    break;
+                }
+            }
+            if (hoveredLayout != SNAP_LAYOUT_NONE)
+                break;
+        }
+        if (hoveredLayout != m_activeSnapLayout || hoveredZone != m_activeSnapZone) {
+            m_activeSnapLayout = hoveredLayout;
+            m_activeSnapZone   = hoveredZone;
+            g_pHyprRenderer->damageMonitor(monitor);
+            writeSnapStateJson();
+        }
+        return;
+    }
+
+    if (!m_assistActive)
+        return;
+
+    int hovered = -1;
+    for (size_t i = 0; i < m_assistCards.size(); ++i) {
+        if (m_assistCards[i].box.containsPoint(mousePos)) {
+            hovered = sc<int>(i);
+            break;
+        }
+    }
+    if (hovered != m_assistHoveredCard) {
+        m_assistHoveredCard = hovered;
+        g_pHyprRenderer->damageMonitor(monitor);
+    }
+}
+
+bool CDragStateController::onSnapAssistClick(const Vector2D& mousePos, uint32_t button) {
+    const auto monitor = m_snapMonitor.lock();
+    if (!monitor) {
+        dismissSnapAssist();
+        return false;
+    }
+
+    if (m_snapMenuStandalone) {
+        if (button == 272 && m_activeSnapLayout != SNAP_LAYOUT_NONE && m_activeSnapZone >= 0) {
+            const auto win    = m_snapMenuTargetWindow.lock();
+            const auto layout = m_activeSnapLayout;
+            const int  zone   = m_activeSnapZone;
+            clearSnapPreview();
+            if (win && validMapped(win)) {
+                applySnapAndStartAssist(win->layoutTarget(), monitor, layout, zone);
+                return true;
+            }
+        }
+        clearSnapPreview();
+        return true;
+    }
+
+    if (!m_assistActive)
+        return false;
+
+    if (button != 272) {
+        dismissSnapAssist();
+        return true;
+    }
+
+    for (size_t i = 0; i < m_assistCards.size(); ++i) {
+        if (m_assistCards[i].box.containsPoint(mousePos)) {
+            const auto chosen = m_assistCards[i].window.lock();
+            const CBox workArea = workAreaForMonitor(monitor);
+            const auto zones    = zonesForLayout(m_assistLayout, workArea);
+            const int  zoneIdx  = m_assistPendingZones.front();
+            m_assistPendingZones.erase(m_assistPendingZones.begin());
+
+            if (chosen && validMapped(chosen) && zoneIdx >= 0 && sc<size_t>(zoneIdx) < zones.size()) {
+                if (Fullscreen::controller()->isFullscreen(chosen))
+                    Fullscreen::controller()->setFullscreenMode(chosen, Fullscreen::FSMODE_NONE);
+                if (!chosen->isFloating())
+                    g_layoutManager->changeFloatingMode(chosen->layoutTarget());
+                const CBox targetBox = zones[zoneIdx];
+                chosen->layoutTarget()->setPositionGlobal(targetBox);
+                chosen->layoutTarget()->warpPositionSize();
+                g_layoutManager->setTargetGeom(targetBox, chosen->layoutTarget());
+                Desktop::windowState()->raise(chosen);
+                Desktop::focusState()->fullWindowFocus(chosen, Desktop::FOCUS_REASON_DESKTOP_STATE_CHANGE);
+                chosen->layoutTarget()->damageEntire();
+                m_assistSnappedWindows.push_back(chosen);
+            }
+
+            if (m_assistPendingZones.empty()) {
+                dismissSnapAssist();
+            } else {
+                rebuildSnapAssistCards();
+                g_pHyprRenderer->damageMonitor(monitor);
+                writeSnapStateJson();
+            }
+            return true;
+        }
+    }
+
+    dismissSnapAssist();
+    return false;
+}
+
+void CDragStateController::dismissSnapAssist() {
+    const auto monitor = m_snapMonitor.lock();
+    const bool wasActive = m_assistActive || m_snapMenuStandalone;
+    m_assistActive       = false;
+    m_assistLayout       = SNAP_LAYOUT_NONE;
+    m_assistPendingZones.clear();
+    m_assistSnappedWindows.clear();
+    m_assistCards.clear();
+    m_assistHoveredCard = -1;
+    m_assistHeaderTex.reset();
+    if (m_snapMenuStandalone)
+        clearSnapPreview();
+    if (wasActive) {
+        if (monitor)
+            g_pHyprRenderer->damageMonitor(monitor);
+        writeSnapStateJson();
+    }
+}
+
+bool CDragStateController::handleSnapCommand(std::string_view cmd) {
+    const auto window  = Desktop::focusState()->window();
+    const auto monitor = Desktop::focusState()->monitor();
+    if (!window || !validMapped(window) || !monitor)
+        return false;
+
+    if (cmd == "menu") {
+        dismissSnapAssist();
+        m_snapMonitor          = monitor;
+        m_snapBarVisible       = true;
+        m_snapMenuStandalone   = true;
+        m_snapMenuTargetWindow = window;
+        m_activeSnapLayout     = SNAP_LAYOUT_HALF;
+        m_activeSnapZone       = 0;
+        g_pHyprRenderer->damageMonitor(monitor);
+        writeSnapStateJson();
+        return true;
+    }
+
+    eSnapLayout layout  = SNAP_LAYOUT_NONE;
+    int         zoneIdx = -1;
+    if (cmd == "left") {
+        layout  = SNAP_LAYOUT_HALF;
+        zoneIdx = 0;
+    } else if (cmd == "right") {
+        layout  = SNAP_LAYOUT_HALF;
+        zoneIdx = 1;
+    } else if (cmd == "primary") {
+        layout  = SNAP_LAYOUT_PRIMARY_SECONDARY;
+        zoneIdx = 0;
+    } else if (cmd == "secondary") {
+        layout  = SNAP_LAYOUT_PRIMARY_SECONDARY;
+        zoneIdx = 1;
+    } else if (cmd == "col1") {
+        layout  = SNAP_LAYOUT_THREE_COLUMNS;
+        zoneIdx = 0;
+    } else if (cmd == "col2") {
+        layout  = SNAP_LAYOUT_THREE_COLUMNS;
+        zoneIdx = 1;
+    } else if (cmd == "col3") {
+        layout  = SNAP_LAYOUT_THREE_COLUMNS;
+        zoneIdx = 2;
+    } else if (cmd == "tl") {
+        layout  = SNAP_LAYOUT_GRID_2X2;
+        zoneIdx = 0;
+    } else if (cmd == "tr") {
+        layout  = SNAP_LAYOUT_GRID_2X2;
+        zoneIdx = 1;
+    } else if (cmd == "bl") {
+        layout  = SNAP_LAYOUT_GRID_2X2;
+        zoneIdx = 2;
+    } else if (cmd == "br") {
+        layout  = SNAP_LAYOUT_GRID_2X2;
+        zoneIdx = 3;
+    } else if (cmd == "escape") {
+        dismissSnapAssist();
+        return true;
+    } else {
+        return false;
+    }
+
+    dismissSnapAssist();
+    applySnapAndStartAssist(window->layoutTarget(), monitor, layout, zoneIdx);
+    return true;
+}
+
+void CDragStateController::writeSnapStateJson() const {
+    const char* home = std::getenv("HOME");
+    if (!home || !*home)
+        return;
+    std::error_code ec;
+    std::filesystem::path dir = std::filesystem::path(home) / ".local/share/yuos/apps/desktop-shell";
+    std::filesystem::create_directories(dir, ec);
+    std::filesystem::path file = dir / "snap-state.json";
+    std::ofstream out(file, std::ios::trunc);
+    if (!out.is_open())
+        return;
+    out << std::format(
+        "{{\"barVisible\":{},\"activeLayout\":{},\"activeZone\":{},\"assistActive\":{},\"pendingZones\":{}}}\n",
+        m_snapBarVisible ? "true" : "false",
+        sc<int>(m_activeSnapLayout),
+        m_activeSnapZone,
+        m_assistActive ? "true" : "false",
+        m_assistPendingZones.size());
+}
+
+void CDragStateController::drawSnapOverlay(Render::CRenderContext& ctx, PHLMONITOR monitor) {
+    if (!monitor || monitor != m_snapMonitor.lock())
+        return;
+
+    const float scale    = monitor->m_scale > 0.f ? monitor->m_scale : 1.f;
+    const CBox  workArea = workAreaForMonitor(monitor);
+
+    auto toPixelBox = [&](const CBox& logical) -> CBox {
+        return logical.copy().translate(-monitor->m_position).scale(scale).round();
+    };
+
+    auto drawRect = [&](const CBox& logical, const CHyprColor& fill, int roundLogical, const CHyprColor& border = CHyprColor{0, 0, 0, 0}, int borderPx = 0) {
+        const CBox pxBox   = toPixelBox(logical);
+        const int  roundPx = sc<int>(std::round(roundLogical * scale));
+
+        CRectPassElement::SRectData rectData;
+        rectData.box   = pxBox;
+        rectData.color = fill;
+        rectData.round = roundPx;
+        ctx.m_pass.add(makeUnique<CRectPassElement>(std::move(rectData)));
+
+        if (borderPx > 0 && border.a > 0.f) {
+            CBorderPassElement::SBorderData borderData;
+            borderData.box        = pxBox;
+            borderData.grad1      = Config::CGradientValueData{border};
+            borderData.round      = roundPx;
+            borderData.outerRound = roundPx;
+            borderData.borderSize = borderPx;
+            borderData.a          = 1.f;
+            ctx.m_pass.add(makeUnique<CBorderPassElement>(std::move(borderData)));
+        }
+    };
+
+    // 1. Draw target zone preview on screen while dragging or hovering Snap Layouts bar
+    if (m_activeSnapLayout != SNAP_LAYOUT_NONE && m_activeSnapZone >= 0) {
+        const auto zones = zonesForLayout(m_activeSnapLayout, workArea);
+        if (sc<size_t>(m_activeSnapZone) < zones.size()) {
+            drawRect(
+                zones[m_activeSnapZone],
+                CHyprColor(0.0, 0.36, 1.0, 0.22),
+                12,
+                CHyprColor(0.0, 0.45, 1.0, 0.82),
+                sc<int>(std::max(2.f, std::round(2.f * scale)))
+            );
+        }
+    }
+
+    // 2. Draw Top Snap Layouts Pill (1:1, 2:1, 1:1:1, 2x2 Grid)
+    if (m_snapBarVisible) {
+        const CBox barBox = topSnapBarBox(workArea);
+        drawRect(
+            barBox,
+            CHyprColor(0.07, 0.08, 0.12, 0.94),
+            14,
+            CHyprColor(1.0, 1.0, 1.0, 0.18),
+            sc<int>(std::max(1.f, std::round(1.f * scale)))
+        );
+
+        for (int l = 0; l < SNAP_LAYOUT_COUNT; ++l) {
+            const auto layout = sc<eSnapLayout>(l);
+            const auto thumbs = thumbnailZonesForLayout(layout, barBox);
+            for (size_t z = 0; z < thumbs.size(); ++z) {
+                const bool active = (m_activeSnapLayout == layout && m_activeSnapZone == sc<int>(z));
+                drawRect(
+                    thumbs[z],
+                    active ? CHyprColor(0.0, 0.36, 1.0, 0.90) : CHyprColor(1.0, 1.0, 1.0, 0.14),
+                    5,
+                    active ? CHyprColor(0.45, 0.72, 1.0, 0.95) : CHyprColor(1.0, 1.0, 1.0, 0.26),
+                    sc<int>(std::max(1.f, std::round(1.f * scale)))
+                );
+            }
+        }
+    }
+
+    // 3. Draw Snap Assist Window Picker inside the next remaining empty zone
+    if (m_assistActive && !m_assistPendingZones.empty() && m_assistLayout != SNAP_LAYOUT_NONE) {
+        const auto zones   = zonesForLayout(m_assistLayout, workArea);
+        const int  zoneIdx = m_assistPendingZones.front();
+        if (zoneIdx >= 0 && sc<size_t>(zoneIdx) < zones.size()) {
+            const CBox zoneBox = zones[zoneIdx];
+            drawRect(
+                zoneBox,
+                CHyprColor(0.06, 0.08, 0.12, 0.88),
+                14,
+                CHyprColor(0.0, 0.42, 1.0, 0.76),
+                sc<int>(std::max(2.f, std::round(2.f * scale)))
+            );
+
+            if (m_assistHeaderTex) {
+                const CBox pxZone = toPixelBox(zoneBox);
+                CTexPassElement::SRenderData headerData;
+                headerData.tex = m_assistHeaderTex;
+                headerData.box = {Vector2D{pxZone.x + 20.0 * scale, pxZone.y + 18.0 * scale}.round(), m_assistHeaderSize};
+                headerData.a   = 1.f;
+                ctx.m_pass.add(makeUnique<CTexPassElement>(std::move(headerData)));
+            }
+
+            for (size_t i = 0; i < m_assistCards.size(); ++i) {
+                const auto& card    = m_assistCards[i];
+                const bool  hovered = (sc<int>(i) == m_assistHoveredCard);
+                drawRect(
+                    card.box,
+                    hovered ? CHyprColor(0.0, 0.36, 1.0, 0.86) : CHyprColor(1.0, 1.0, 1.0, 0.10),
+                    10,
+                    hovered ? CHyprColor(0.55, 0.78, 1.0, 0.96) : CHyprColor(1.0, 1.0, 1.0, 0.22),
+                    sc<int>(std::max(1.f, std::round(1.f * scale)))
+                );
+
+                const CBox pxCard = toPixelBox(card.box);
+                if (card.titleTex) {
+                    CTexPassElement::SRenderData titleData;
+                    titleData.tex = card.titleTex;
+                    titleData.box = {Vector2D{pxCard.x + 14.0 * scale, pxCard.y + 12.0 * scale}.round(), card.titleSize};
+                    titleData.a   = 1.f;
+                    ctx.m_pass.add(makeUnique<CTexPassElement>(std::move(titleData)));
+                }
+                if (card.subTex) {
+                    CTexPassElement::SRenderData subData;
+                    subData.tex = card.subTex;
+                    subData.box = {Vector2D{pxCard.x + 14.0 * scale, pxCard.y + 34.0 * scale}.round(), card.subSize};
+                    subData.a   = 0.9f;
+                    ctx.m_pass.add(makeUnique<CTexPassElement>(std::move(subData)));
+                }
+            }
+        }
+    }
+}
+

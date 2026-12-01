@@ -426,8 +426,11 @@ void CInputManager::mouseMoveUnified(uint32_t time, bool refocus, bool mouse, st
         }
     }
 
-    if (!pointerOnly)
+    if (!pointerOnly) {
         g_layoutManager->moveMouse(getMouseCoordsInternal());
+        if (g_layoutManager->dragController()->snapAssistActive())
+            g_layoutManager->dragController()->onSnapAssistHover(getMouseCoordsInternal());
+    }
 
     if (g_layoutManager->dragController()->exclusiveDeviceGrab()) {
         if (!visualHit)

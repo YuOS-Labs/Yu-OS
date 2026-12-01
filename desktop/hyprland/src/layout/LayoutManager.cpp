@@ -89,6 +89,10 @@ void CLayoutManager::setTargetGeom(const CBox& box, SP<ITarget> target) {
 }
 
 Config::ErrorResult CLayoutManager::layoutMsg(const std::string_view& sv) {
+    if (sv.starts_with("snap ") && m_dragStateController) {
+        m_dragStateController->handleSnapCommand(sv.substr(5));
+        return {};
+    }
 
     const auto MONITOR = Desktop::focusState()->monitor();
     // forward to the active workspace
