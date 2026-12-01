@@ -29,6 +29,7 @@ hl.config({
         },
         blur = {
             enabled = true,
+            xray = true,
             size = 8,
             passes = 3,
             vibrancy = 0.22,
@@ -72,6 +73,7 @@ hl.window_rule({
     name = "yuos-all-floating",
     match = { class = "^.*$" },
     float = true,
+    no_blur = true,
     rounding = 12,
 })
 

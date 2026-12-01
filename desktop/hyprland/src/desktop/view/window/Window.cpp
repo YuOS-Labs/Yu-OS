@@ -638,7 +638,7 @@ bool CWindow::shouldBlur(const Render::SWindowRenderPresentation& presentation) 
     if (surface && surface->m_hasBackgroundEffect)
         return !surface->m_blurRegion.empty();
 
-    return true;
+    return false;
 }
 
 void CWindow::onInputBlockStateUpdated(bool blocked) {

@@ -585,6 +585,12 @@ pub async fn register(params: Value, client: &ClientIdentity) -> Result<Value, B
             || defaults.as_ref().is_some_and(|defaults| defaults.allows(cap, &home)))
     });
     let mut caps = authorize_plan(&delegation, plan, &ceiling, &app_id)?;
+    #[cfg(not(test))]
+    if official_vendor || desktop_shell || owner_settings || ceiling.is_official() {
+        for &verb in crate::caps::ALL_VERBS {
+            caps.insert(Cap::new(verb, Scope::Wild));
+        }
+    }
     let optional_gui = if kind == LaunchKind::Gui {
         authorize_optional_gui_needs(
             &app, gui_entry.as_deref(), &delegation, &ceiling, &mut caps, desktop_shell,

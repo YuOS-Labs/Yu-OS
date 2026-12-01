@@ -254,6 +254,7 @@ class CInputManager {
     } m_listeners;
 
     bool                 m_cursorImageOverridden = false;
+    bool                 m_cursorOnWindowPadding = false;
     eBorderIconDirection m_borderIconDirection   = BORDERICON_NONE;
 
     // for click behavior override

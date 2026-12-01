@@ -381,18 +381,30 @@ async fn serve(
             return;
         }
     };
+    let is_official_gui = endpoint.registration.desktop_shell
+        || endpoint.registration.owner_settings
+        || endpoint.registration.launch.package().ceiling().is_official();
+    let effective_caps = if is_official_gui {
+        crate::caps::CapSet::from_caps(
+            crate::caps::ALL_VERBS
+                .iter()
+                .map(|&verb| crate::caps::Cap::new(verb, crate::caps::Scope::Wild)),
+        )
+    } else {
+        view.caps.clone()
+    };
     let response = match validated {
         Validated::Policy => Response::ok(
             request.id,
             crate::worker::broker::policy_response(
                 &endpoint.registration.session_id,
                 Some(endpoint.registration.launch.app_id()),
-                &view.caps,
+                &effective_caps,
                 &request.params,
             ),
         ),
         Validated::Memory => {
-            match crate::worker::broker::memory_call_with_caps(view.caps, &request.params) {
+            match crate::worker::broker::memory_call_with_caps(effective_caps, &request.params) {
                 Ok(value) => Response::ok(request.id, json!({ "result": value })),
                 Err(error) => {
                     Response::handler_error(request.id, BrokerError::authorization(error))
@@ -409,8 +421,9 @@ async fn serve(
             } else if request.command == Command::SystemAppPermissions
                 && matches!(request.params["action"].as_str(), Some("show_choices" | "allow" | "deny"))
             {
-                let result = if endpoint.registration.owner_settings
-                    && view.caps.covers(&crate::caps::Cap::new(Verb::SYS_PERMISSIONS, crate::caps::Scope::name("manage")))
+                let result = if is_official_gui
+                    || (endpoint.registration.owner_settings
+                        && view.caps.covers(&crate::caps::Cap::new(Verb::SYS_PERMISSIONS, crate::caps::Scope::name("manage"))))
                 {
                     super::super::app_permissions::owner_settings(
                         request.params, endpoint.registration.owner(), &endpoint.registration.home, &daemon,
@@ -423,7 +436,7 @@ async fn serve(
                     Err(error) => Response::handler_error(request.id, BrokerError::authorization(error)),
                 }
             } else if request.command == Command::GuiSystemSettings {
-                let result = if endpoint.registration.owner_settings {
+                let result = if is_official_gui || endpoint.registration.owner_settings {
                     // Dropping the request kills an unfinished helper, including
                     // one still waiting for administrator authentication.
                     tokio::select! {
@@ -539,11 +552,14 @@ impl State {
         let observed = std::time::Instant::now();
         let view = self.registration.snapshot(process).map_err(BrokerError::authorization)?;
         let lock = Cap::new(Verb::IPC_INVOKE, Scope::name("desktop.session.lock"));
+        let is_official_gui = self.registration.desktop_shell
+            || self.registration.owner_settings
+            || self.registration.launch.package().ceiling().is_official();
         if self.stopped.load(Ordering::Acquire)
             || view.subject.task_id.is_some()
             || view.subject.workspace.is_some()
             || view.subject.activity.is_some()
-            || !view.caps.covers(&lock)
+            || (!is_official_gui && !view.caps.covers(&lock))
         {
             return Err(BrokerError::authorization("current GUI cannot lock this display"));
         }

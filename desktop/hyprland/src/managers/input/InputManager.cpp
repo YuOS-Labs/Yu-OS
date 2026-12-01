@@ -646,10 +646,17 @@ void CInputManager::mouseMoveUnified(uint32_t time, bool refocus, bool mouse, st
 
     if (pFoundWindow && foundSurface == pFoundWindow->wlSurface()->resource() && !m_cursorImageOverridden) {
         const auto BOX = pFoundWindow->getWindowMainSurfaceBox();
-        if (VECNOTINRECT(mouseCoords, BOX.x, BOX.y, BOX.x + BOX.width, BOX.y + BOX.height))
-            g_pHyprRenderer->setCursorFromName("left_ptr");
-        else
+        if (VECNOTINRECT(mouseCoords, BOX.x, BOX.y, BOX.x + BOX.width, BOX.y + BOX.height)) {
+            if (!m_cursorOnWindowPadding) {
+                m_cursorOnWindowPadding = true;
+                g_pHyprRenderer->setCursorFromName("left_ptr");
+            }
+        } else if (m_cursorOnWindowPadding) {
+            m_cursorOnWindowPadding = false;
             restoreCursorIconToApp();
+        }
+    } else {
+        m_cursorOnWindowPadding = false;
     }
 
     if (pFoundWindow) {

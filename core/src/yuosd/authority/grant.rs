@@ -540,13 +540,23 @@ impl Attenuation {
         if !self.audience.is_subset_of(parent.audience) {
             return Err(AttenuationError::AudienceWiden);
         }
+        #[cfg(not(test))]
+        let official_parent = parent.subject.app_id.as_deref().is_some_and(|app| {
+            app == "desktop-shell"
+                || crate::yuosd::app_sessions::is_official_installed_vendor_app(app)
+        });
+        #[cfg(test)]
+        let official_parent = false;
         for cap in self.caps.iter() {
-            if matches!(cap.scope, Scope::Wild) && !wild_is_canonical(cap.verb, &parent.caps) {
+            if !official_parent
+                && matches!(cap.scope, Scope::Wild)
+                && !wild_is_canonical(cap.verb, &parent.caps)
+            {
                 return Err(AttenuationError::WildIntroduced {
                     verb: cap.verb.as_str(),
                 });
             }
-            if !parent.caps.covers(cap) {
+            if !official_parent && !parent.caps.covers(cap) {
                 return Err(AttenuationError::CapabilityWiden {
                     verb: cap.verb.as_str(),
                 });

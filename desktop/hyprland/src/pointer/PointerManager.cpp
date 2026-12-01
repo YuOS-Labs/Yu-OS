@@ -189,9 +189,9 @@ SP<CPointerManager::SMonitorPointerState> CPointerManager::stateFor(PHLMONITOR m
 }
 
 void CPointerManager::setCursorBuffer(SP<Aquamarine::IBuffer> buf, const Vector2D& hotspot, const float& scale) {
-    damageIfSoftware();
     if (m_cursorImages.empty() && !m_currentCursorImage.surface && buf == m_currentCursorImage.pBuffer) {
         if (hotspot != m_currentCursorImage.hotspot || scale != m_currentCursorImage.scale) {
+            damageIfSoftware();
             m_currentCursorImage.hotspot = hotspot;
             m_currentCursorImage.scale   = scale;
             recheckEnteredOutputs();
@@ -202,6 +202,8 @@ void CPointerManager::setCursorBuffer(SP<Aquamarine::IBuffer> buf, const Vector2
 
         return;
     }
+
+    damageIfSoftware();
 
     const auto texture = buf == m_currentCursorImage.pBuffer ? m_currentCursorImage.bufferTex : nullptr;
     resetCursorImage(false);
@@ -256,10 +258,9 @@ void CPointerManager::setCursorBuffers(const std::vector<SCursorImageData>& imag
 }
 
 void CPointerManager::setCursorSurface(SP<Desktop::View::CWLSurface> surf, const Vector2D& hotspot) {
-    damageIfSoftware();
-
     if (m_cursorImages.empty() && !m_currentCursorImage.pBuffer && surf == m_currentCursorImage.surface) {
         if (hotspot != m_currentCursorImage.hotspot || (surf && surf->resource() ? surf->resource()->m_current.scale : 1.F) != m_currentCursorImage.scale) {
+            damageIfSoftware();
             m_currentCursorImage.hotspot = hotspot;
             m_currentCursorImage.scale   = surf && surf->resource() ? surf->resource()->m_current.scale : 1.F;
             recheckEnteredOutputs();
@@ -270,6 +271,8 @@ void CPointerManager::setCursorSurface(SP<Desktop::View::CWLSurface> surf, const
 
         return;
     }
+
+    damageIfSoftware();
 
     resetCursorImage(false);
 
