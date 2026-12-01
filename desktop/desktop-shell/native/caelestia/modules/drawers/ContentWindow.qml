@@ -69,9 +69,11 @@ StyledWindow {
         id: dockLabel
 
         // Keep the label out of the input mask so it cannot intercept clicks.
-        visible: root.topBar.dockTooltip !== ""
+        visible: root.topBar.dockTooltip !== "" && !Quiet.barVertical
         x: Math.max(6, Math.min(parent.width - width - 6, Math.round(root.topBar.dockTooltipX - width / 2)))
-        y: root.topInset + 6
+        y: Quiet.barPosition === "bottom"
+            ? Math.max(6, parent.height - root.topBar.implicitHeight - height - 6)
+            : root.topInset + 6
         width: Math.min(label.implicitWidth + 16, 176, Math.max(0, parent.width - 12))
         height: label.implicitHeight + 8
         radius: 5

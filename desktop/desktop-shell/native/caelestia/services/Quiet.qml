@@ -88,6 +88,11 @@ Singleton {
     readonly property color selected: activePalette.selected
     readonly property color pressed: activePalette.pressed
     readonly property color accent: activePalette.accent
+    readonly property string barPosition: {
+        const pos = (preferences.barPosition || "top").toLowerCase();
+        return (pos === "bottom" || pos === "left" || pos === "right") ? pos : "top";
+    }
+    readonly property bool barVertical: barPosition === "left" || barPosition === "right"
 
     property bool reordering: false
     readonly property list<string> defaultPins: [
@@ -324,6 +329,8 @@ Singleton {
 
         readonly property string directory: Quickshell.env("YUOS_DATA_DIR") || ""
         path: directory ? `${directory}/quiet-desktop.json` : ""
+        watchChanges: true
+        onFileChanged: reload()
         onAdapterUpdated: {
             if (directory)
                 writeAdapter();
@@ -343,6 +350,7 @@ Singleton {
             ]
             property string appearance: "dark"
             property string themePreset: ""
+            property string barPosition: "top"
         }
     }
 }

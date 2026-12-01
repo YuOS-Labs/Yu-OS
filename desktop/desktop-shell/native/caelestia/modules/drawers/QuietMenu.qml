@@ -89,16 +89,18 @@ StyledWindow {
     name: "yuos-top-menu"
     visible: opened || reveal > 0
     anchors {
-        top: true
-        left: root.pinMenu || root.centerMenu
-        right: !root.pinMenu && !root.centerMenu
+        top: Quiet.barPosition !== "bottom"
+        bottom: Quiet.barPosition === "bottom"
+        left: Quiet.barPosition === "left" || (!Quiet.barVertical && (root.pinMenu || root.centerMenu))
+        right: Quiet.barPosition === "right" || (!Quiet.barVertical && !root.pinMenu && !root.centerMenu)
     }
     margins {
-        top: root.pinMenu ? 0 : 6 - root.slideDistance
-        left: root.pinMenu
+        top: Quiet.barPosition === "bottom" ? 0 : (root.pinMenu && !Quiet.barVertical ? 0 : 6 - root.slideDistance)
+        bottom: Quiet.barPosition === "bottom" ? (root.pinMenu ? 0 : 6) : 0
+        left: Quiet.barPosition === "left" ? 6 : (root.pinMenu
             ? Math.max(8, Math.min(root.pinX, root.screen.width - root.implicitWidth - 8))
-            : (root.centerMenu ? Math.max(8, Math.round((root.screen.width - root.implicitWidth) / 2)) : 0)
-        right: root.pinMenu || root.centerMenu ? 0 : 10
+            : (root.centerMenu ? Math.max(8, Math.round((root.screen.width - root.implicitWidth) / 2)) : 0))
+        right: Quiet.barPosition === "right" ? 6 : (root.pinMenu || root.centerMenu ? 0 : 10)
     }
     exclusiveZone: 0
     implicitWidth: Math.min(pinMenu ? 168 : centerMenu ? 520 : 348, screen.width - 16)

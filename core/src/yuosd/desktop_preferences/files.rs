@@ -258,6 +258,18 @@ impl PreferenceStore for OwnerFiles {
                 self.sync_theme_mode(entry.value.trim() == "true");
             }
         }
+        if matches!(namespace, Namespace::Panel | Namespace::Dock)
+            && self.home.starts_with("/home/")
+        {
+            if let Some(entry) = entries.iter().find(|entry| entry.key == "anchor") {
+                self.sync_panel_anchor(&entry.value);
+            }
+        }
+        if matches!(namespace, Namespace::Background | Namespace::BackgroundState)
+            && self.home.starts_with("/home/")
+        {
+            self.sync_background(entries);
+        }
         if matches!(namespace, Namespace::Idle) && self.home.starts_with("/home/") {
             self.sync_idle_config(&directory);
         }
@@ -266,6 +278,110 @@ impl PreferenceStore for OwnerFiles {
 }
 
 impl OwnerFiles {
+    fn sync_background(&self, entries: &[Entry]) {
+        let extract_path = |raw: &str| -> Option<String> {
+            if let Some(idx) = raw.find("Path(\"") {
+                let after = &raw[idx + 6..];
+                if let Some(end) = after.find("\")") {
+                    let candidate = after[..end].trim();
+                    if candidate.starts_with('/') && !candidate.contains('\0') {
+                        return Some(candidate.to_string());
+                    }
+                }
+            }
+            let trimmed = raw.trim().trim_matches('"');
+            if trimmed.starts_with('/') && !trimmed.contains('\0') {
+                Some(trimmed.to_string())
+            } else {
+                None
+            }
+        };
+
+        let Some(selected_path) = entries
+            .iter()
+            .find(|e| e.key == "all" || e.key.starts_with("output."))
+            .and_then(|e| extract_path(&e.value))
+            .or_else(|| entries.iter().find_map(|e| extract_path(&e.value)))
+        else {
+            return;
+        };
+
+        let mut shell_visible_path = selected_path.clone();
+        if selected_path.starts_with("/home/") {
+            let src = std::path::Path::new(&selected_path);
+            if let Some(fname) = src.file_name().and_then(|n| n.to_str()) {
+                let dest_rel = format!(
+                    ".local/share/yuos/apps/desktop-shell/desktop-shell/.local/state/caelestia/wallpaper/{fname}"
+                );
+                let dest = self.home.join(&dest_rel);
+                if let Some(parent) = dest.parent() {
+                    let _ = std::fs::create_dir_all(parent);
+                }
+                if std::fs::copy(src, &dest).is_ok() {
+                    shell_visible_path = format!("/home/yuos/.local/state/caelestia/wallpaper/{fname}");
+                }
+            }
+        }
+
+        for (rel, content) in [
+            (
+                ".local/share/yuos/apps/desktop-shell/desktop-shell/.local/state/caelestia/wallpaper/path.txt",
+                &shell_visible_path,
+            ),
+            (
+                ".local/share/yuos/apps/desktop-shell/.local/state/caelestia/wallpaper/path.txt",
+                &selected_path,
+            ),
+            (
+                ".local/state/caelestia/wallpaper/path.txt",
+                &selected_path,
+            ),
+        ] {
+            let path = self.home.join(rel);
+            if let Some(parent) = path.parent() {
+                let _ = std::fs::create_dir_all(parent);
+                let _ = std::fs::write(&path, format!("{content}\n"));
+            }
+        }
+    }
+
+    fn sync_panel_anchor(&self, raw_anchor: &str) {
+        let lower = raw_anchor.trim().trim_matches('"').to_ascii_lowercase();
+        let pos = match lower.as_str() {
+            "bottom" => "bottom",
+            "left" => "left",
+            "right" => "right",
+            _ => "top",
+        };
+        for rel in [
+            ".local/share/yuos/apps/desktop-shell/desktop-shell/quiet-desktop.json",
+            ".local/share/yuos/apps/desktop-shell/quiet-desktop.json",
+        ] {
+            let path = self.home.join(rel);
+            let mut obj = std::fs::read_to_string(&path)
+                .ok()
+                .and_then(|raw| serde_json::from_str::<serde_json::Value>(&raw).ok())
+                .and_then(|val| val.as_object().cloned())
+                .unwrap_or_default();
+            obj.insert("barPosition".into(), serde_json::Value::String(pos.into()));
+            obj.entry("pins").or_insert_with(|| {
+                serde_json::json!([
+                    "com.yuos.Files",
+                    "com.yuos.Browser",
+                    "com.yuos.Term",
+                    "com.yuos.Store",
+                    "com.yuos.Launcher"
+                ])
+            });
+            if let Some(parent) = path.parent() {
+                let _ = std::fs::create_dir_all(parent);
+                if let Ok(serialized) = serde_json::to_string(&serde_json::Value::Object(obj)) {
+                    let _ = std::fs::write(&path, format!("{serialized}\n"));
+                }
+            }
+        }
+    }
+
     fn sync_idle_config(&self, directory: &File) {
         let parse_ron_ms = |raw: Option<String>| -> Option<Option<u64>> {
             let trimmed = raw?.trim().to_string();

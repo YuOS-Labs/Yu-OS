@@ -21,6 +21,7 @@ StyledWindow {
 
     property string menuPage
     property Item hoveredApp
+    readonly property bool isVertical: Quiet.barVertical
     readonly property string dockTooltip: {
         if (!hoveredApp || hoverDelay.running || dock.moving)
             return "";
@@ -39,12 +40,14 @@ StyledWindow {
 
     name: "yuos-top-bar"
     anchors {
-        top: true
-        left: true
-        right: true
+        top: Quiet.barPosition !== "bottom"
+        bottom: Quiet.barPosition !== "top"
+        left: Quiet.barPosition !== "right"
+        right: Quiet.barPosition !== "left"
     }
-    implicitHeight: 48
-    exclusiveZone: implicitHeight
+    implicitWidth: isVertical ? 54 : (screen ? screen.width : 1280)
+    implicitHeight: isVertical ? (screen ? screen.height : 800) : 48
+    exclusiveZone: isVertical ? implicitWidth : implicitHeight
     WlrLayershell.layer: WlrLayer.Top
     WlrLayershell.keyboardFocus: WlrKeyboardFocus.None
 
@@ -53,17 +56,206 @@ StyledWindow {
         anchors.left: parent.left
         anchors.right: parent.right
         anchors.top: parent.top
-        anchors.leftMargin: 10
-        anchors.rightMargin: 10
-        anchors.topMargin: 6
-        height: 38
+        anchors.bottom: parent.bottom
+        anchors.leftMargin: root.isVertical ? (Quiet.barPosition === "left" ? 6 : 4) : 10
+        anchors.rightMargin: root.isVertical ? (Quiet.barPosition === "right" ? 6 : 4) : 10
+        anchors.topMargin: root.isVertical ? 10 : (Quiet.barPosition === "top" ? 6 : 4)
+        anchors.bottomMargin: root.isVertical ? 10 : (Quiet.barPosition === "bottom" ? 6 : 4)
         radius: 12
         border.width: 1
         border.color: Quiet.floatingLine
     }
 
+    Column {
+        id: verticalLeading
+        visible: root.isVertical
+        anchors.top: barSurface.top
+        anchors.topMargin: 6
+        anchors.horizontalCenter: barSurface.horizontalCenter
+        spacing: 6
+
+        QuietButton {
+            width: 34
+            height: 34
+            anchors.horizontalCenter: parent.horizontalCenter
+            Accessible.name: Tr.tr("Yu Agent")
+            onClicked: {
+                root.launched();
+                Quiet.activate(DesktopMenu.agent);
+            }
+
+            contentItem: Item {
+                Shape {
+                    anchors.centerIn: parent
+                    width: 24
+                    height: 24
+                    preferredRendererType: Shape.CurveRenderer
+
+                    ShapePath {
+                        strokeColor: Quiet.ink
+                        strokeWidth: 2.8
+                        capStyle: ShapePath.RoundCap
+                        fillColor: "transparent"
+                        PathSvg { path: "M12.5 3.8 3.1 21.7 M15.9 10.2 9.7 21.7 M20 14.4 16.1 21.7" }
+                    }
+                }
+                Rectangle {
+                    x: (parent.width - 24) / 2 + 19.6
+                    y: (parent.height - 24) / 2 + 18.8
+                    width: 3.2
+                    height: width
+                    radius: width / 2
+                    color: Quiet.accent
+                }
+            }
+        }
+
+        Column {
+            anchors.horizontalCenter: parent.horizontalCenter
+            spacing: 5
+            topPadding: 2
+            bottomPadding: 2
+
+            Repeater {
+                model: [1, 2, 3, 4, 5]
+
+                delegate: Item {
+                    id: vWsPill
+                    required property int modelData
+                    readonly property bool active: Hypr.activeWsId === modelData
+                    readonly property bool occupied: Hypr.workspaces.values.some(
+                        ws => ws.id === modelData && ws.toplevels.values.length > 0
+                    )
+
+                    width: 20
+                    height: vPillRect.height
+
+                    Rectangle {
+                        id: vPillRect
+                        anchors.horizontalCenter: parent.horizontalCenter
+                        width: 8
+                        height: vWsPill.active ? 20 : 8
+                        radius: 4
+                        color: vWsPill.active ? Quiet.accent : (vWsPill.occupied ? Quiet.ink : Quiet.dim)
+                        opacity: vWsPill.active ? 1 : (vWsPill.occupied ? 0.65 : 0.35)
+                    }
+
+                    MouseArea {
+                        anchors.fill: parent
+                        onClicked: Hypr.focusWorkspace(vWsPill.modelData)
+                    }
+                }
+            }
+        }
+
+        Rectangle {
+            anchors.horizontalCenter: parent.horizontalCenter
+            width: 20
+            height: 1
+            color: Quiet.line
+        }
+
+        ListView {
+            id: vDock
+            width: 36
+            height: Math.min(Math.max(0, count * 38 - 3), Math.max(0, barSurface.height - 290))
+            orientation: ListView.Vertical
+            boundsBehavior: Flickable.StopAtBounds
+            spacing: 4
+            clip: true
+            model: Quiet.dock
+
+            delegate: QuietButton {
+                required property string desktopId
+                required property string focusedOutput
+                width: 35
+                height: 34
+                padding: 3
+                highlighted: focusedOutput !== "" && focusedOutput === root.screen?.name
+                onClicked: {
+                    root.launched();
+                    Quiet.activate(desktopId);
+                }
+                contentItem: Item {
+                    Image {
+                        anchors.centerIn: parent
+                        width: 24
+                        height: 24
+                        sourceSize: Qt.size(28, 28)
+                        source: Quiet.icon(desktopId)
+                        fillMode: Image.PreserveAspectFit
+                        asynchronous: true
+                    }
+                }
+            }
+        }
+    }
+
+    Column {
+        id: verticalStatus
+        visible: root.isVertical
+        anchors.bottom: barSurface.bottom
+        anchors.bottomMargin: 6
+        anchors.horizontalCenter: barSurface.horizontalCenter
+        spacing: 6
+
+        QuietButton {
+            width: 36
+            height: 32
+            padding: 2
+            text: Time.format("hh:mm")
+            font.pixelSize: 10
+            font.weight: Font.DemiBold
+            highlighted: root.menuPage === "overview"
+            onClicked: root.menuRequested("overview")
+        }
+
+        QuietButton {
+            width: 34
+            height: 34
+            anchors.horizontalCenter: parent.horizontalCenter
+            highlighted: root.menuPage === "notifications"
+            onClicked: root.menuRequested("notifications")
+            contentItem: Item {
+                StatusIcon {
+                    anchors.centerIn: parent
+                    drawing: "M8 2.2 C5.6 2.2 4 4 4 6.5 V10 L2.6 11.6 H13.4 L12 10 V6.5 C12 4 10.4 2.2 8 2.2 Z M6.6 13.2 A1.5 1.5 0 0 0 9.4 13.2"
+                }
+            }
+        }
+
+        QuietButton {
+            width: 34
+            height: 34
+            anchors.horizontalCenter: parent.horizontalCenter
+            highlighted: root.menuPage === "control"
+            onClicked: root.menuRequested("control")
+            contentItem: Item {
+                StatusIcon {
+                    anchors.centerIn: parent
+                    drawing: "M1.8 5.4 Q8 0.2 14.2 5.4 M4.2 8.2 Q8 4.8 11.8 8.2 M6.5 11 Q8 9.6 9.5 11 M8 13.4 H8.1"
+                }
+            }
+        }
+
+        QuietButton {
+            width: 34
+            height: 34
+            anchors.horizontalCenter: parent.horizontalCenter
+            highlighted: root.menuPage === "power" || root.menuPage === "logout"
+            onClicked: root.menuRequested("power")
+            contentItem: Item {
+                StatusIcon {
+                    anchors.centerIn: parent
+                    drawing: "M8 1.5 V7 M4.3 4.2 A5.4 5.4 0 1 0 11.7 4.2"
+                }
+            }
+        }
+    }
+
     Row {
         id: leading
+        visible: !root.isVertical
 
         anchors.left: barSurface.left
         anchors.leftMargin: 6
@@ -339,6 +531,7 @@ StyledWindow {
 
     Row {
         id: centerHub
+        visible: !root.isVertical
         anchors.centerIn: barSurface
         height: 32
         spacing: 6
@@ -397,6 +590,7 @@ StyledWindow {
 
     Row {
         id: status
+        visible: !root.isVertical
 
         anchors.right: barSurface.right
         anchors.rightMargin: 6
