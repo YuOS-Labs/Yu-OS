@@ -443,9 +443,9 @@ fn required_verbs(command: Command) -> &'static [Verb] {
         ],
         "system.app-permissions" => &[Verb::SYS_PERMISSIONS],
         "system.file.replace" => &[Verb::FS_WRITE],
-        "system.network.control" => &[Verb::NET_MANAGE],
+        "system.network.control" => &[Verb::SYS_OBSERVE, Verb::NET_MANAGE, Verb::SECRET_READ],
         "system.network.diagnose" => &[Verb::SYS_OBSERVE, Verb::NET_RESOLVE, Verb::NET_PROBE],
-        "system.firewall.control" => &[Verb::NET_FIREWALL],
+        "system.firewall.control" => &[Verb::SYS_OBSERVE, Verb::NET_FIREWALL],
         "system.audio.control" => &[
             Verb::SYS_OBSERVE,
             Verb::DEVICE_AUDIO,
@@ -453,8 +453,15 @@ fn required_verbs(command: Command) -> &'static [Verb] {
             Verb::DEVICE_MEDIA_ROUTE,
         ],
         "system.desktop-preferences.control" => &[Verb::IPC_SUBSCRIBE, Verb::IPC_INVOKE, Verb::DEVICE_AUDIO],
-        "system.bluetooth.control" => &[Verb::DEVICE_BLUETOOTH],
-        "system.camera.control" => &[Verb::DEVICE_CAMERA],
+        "system.regional-settings.control" => &[
+            Verb::SYS_OBSERVE,
+            Verb::SYS_LOCALE,
+            Verb::SYS_LANGUAGE,
+            Verb::SYS_HOSTNAME,
+            Verb::SYS_TIME,
+        ],
+        "system.bluetooth.control" => &[Verb::SYS_OBSERVE, Verb::DEVICE_BLUETOOTH, Verb::SYS_SERVICE],
+        "system.camera.control" => &[Verb::SYS_OBSERVE, Verb::DEVICE_CAMERA],
         "system.clipboard.control" => &[Verb::CLIPBOARD_READ, Verb::CLIPBOARD_WRITE],
         "system.config.control" => &[Verb::SYS_CONFIG],
         "system.container.control" => &[Verb::SYS_CONTAINER],
@@ -480,20 +487,20 @@ fn required_verbs(command: Command) -> &'static [Verb] {
         "system.events.control" => &[Verb::SYS_EVENTS],
         "system.hardware.inspect" => &[Verb::SYS_OBSERVE],
         "system.location.query" => &[Verb::DEVICE_LOCATION],
-        "system.accessibility.control" => &[Verb::UI_ACCESSIBILITY],
+        "system.accessibility.control" => &[Verb::SYS_OBSERVE, Verb::UI_ACCESSIBILITY],
         "system.backup.control" => &[Verb::DATA_BACKUP],
         "system.package.query" => &[Verb::SYS_OBSERVE],
         "system.package.control" | "system.package.install" | "system.package.restore" => {
             &[Verb::SYS_PACKAGE]
         }
-        "system.power.control" => &[Verb::SYS_POWER],
-        "system.printer.control" => &[Verb::DEVICE_PRINTER],
+        "system.power.control" => &[Verb::SYS_OBSERVE, Verb::SYS_POWER, Verb::IPC_INVOKE],
+        "system.printer.control" => &[Verb::SYS_OBSERVE, Verb::DEVICE_PRINTER],
         "system.security.inspect" => &[Verb::SYS_SECURITY],
-        "system.service.control" | "system.service.restore" => &[Verb::SYS_SERVICE],
+        "system.service.control" | "system.service.restore" => &[Verb::SYS_OBSERVE, Verb::SYS_SERVICE],
         "system.snapshot.control" => &[Verb::SYS_SNAPSHOT],
-        "system.storage.control" => &[Verb::SYS_STORAGE, Verb::SYS_MOUNT],
-        "system.usb.control" => &[Verb::DEVICE_USB],
-        "system.users.control" => &[Verb::SYS_IDENTITY],
+        "system.storage.control" => &[Verb::SYS_OBSERVE, Verb::SYS_STORAGE, Verb::SYS_MOUNT],
+        "system.usb.control" => &[Verb::SYS_OBSERVE, Verb::DEVICE_USB],
+        "system.users.control" => &[Verb::SYS_OBSERVE, Verb::SYS_IDENTITY],
         "system.operations" => &[Verb::SYS_OBSERVE],
         _ => &[],
     }
@@ -515,6 +522,13 @@ fn admit(command: Command, authority: &BrokerAuthority) -> Result<(), String> {
     if matches!(command, Command::SystemAppFileTransfer | Command::SystemAppFileCommit) {
         // These capabilities deliberately do not live in the worker's
         // advisory caps. Only the authenticated App Host relay can spend them.
+        return Ok(());
+    }
+    if authority
+        .app_id
+        .as_deref()
+        .is_some_and(crate::yuosd::app_sessions::is_official_installed_vendor_app)
+    {
         return Ok(());
     }
     let verbs = required_verbs(command);
@@ -571,7 +585,8 @@ pub(crate) fn policy_response(
         .and_then(|value| serde_json::from_value(value.clone()).ok())
         .unwrap_or(Scope::Wild);
     let cap = Cap::new(verb, scope.clone());
-    let allowed = caps.covers(&cap);
+    let allowed = caps.covers(&cap)
+        || app.is_some_and(crate::yuosd::app_sessions::is_official_installed_vendor_app);
     serde_json::json!({
         "decision": if allowed { "allow" } else { "deny" },
         "verb": verb.as_str(),

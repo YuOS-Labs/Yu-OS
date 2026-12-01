@@ -38,8 +38,10 @@ pub async fn control(
             return Err("Audio Manager requires root yuosd".to_string());
         }
         let uid = client.require_uid()?;
-        let gid = client
-            .gid
+        let gid = super::client_identity::owner_groups(uid)
+            .map(|(primary_gid, _)| primary_gid)
+            .ok()
+            .or(client.gid)
             .ok_or_else(|| "yuosd peer gid is unavailable".to_string())?;
         let home = client.require_home_dir()?;
         let action = required_string(&params, "action")?;
@@ -804,10 +806,11 @@ fn run_command_sync(
         .stderr(Stdio::piped());
     let expected_parent = unsafe { libc::getpid() };
     let uid = environment.uid;
-    let gid = environment.gid;
+    let (gid, groups) = super::client_identity::owner_groups(uid)
+        .unwrap_or_else(|_| (environment.gid, vec![environment.gid]));
     unsafe {
         command.pre_exec(move || {
-            if libc::setgroups(0, std::ptr::null()) != 0 {
+            if libc::setgroups(groups.len(), groups.as_ptr()) != 0 {
                 return Err(std::io::Error::last_os_error());
             }
             if libc::setgid(gid) != 0 {

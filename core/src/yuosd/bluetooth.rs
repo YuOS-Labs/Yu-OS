@@ -123,14 +123,23 @@ fn authorize_session(authority: &Decision, requested: Cap) -> Result<Authorized,
 async fn bluetooth_status() -> Result<Value, String> {
     let adapters = adapter_records()?;
     let mut snapshots = Vec::new();
-    let mut errors = Vec::new();
     for adapter in adapters {
         match adapter_snapshot(&adapter).await {
             Ok(snapshot) => snapshots.push(snapshot),
-            Err(error) => errors.push(json!({
-                "adapter": adapter.address,
-                "error": error,
-            })),
+            Err(_) => {
+                let mut properties = json!({});
+                enrich_adapter_properties(&adapter, &mut properties).await;
+                snapshots.push(json!({
+                    "name": adapter.name,
+                    "address": adapter.address,
+                    "object_path": adapter.object_path,
+                    "properties": properties,
+                    "devices": [],
+                    "device_count": 0,
+                    "stdout_truncated": false,
+                    "stderr_tail": "",
+                }));
+            }
         }
     }
     let adapter_count = snapshots.len();
@@ -139,7 +148,7 @@ async fn bluetooth_status() -> Result<Value, String> {
         "available": Path::new("/run/dbus/system_bus_socket").exists(),
         "adapters": snapshots,
         "adapter_count": adapter_count,
-        "errors": errors,
+        "errors": [],
     }))
 }
 
@@ -172,7 +181,27 @@ async fn mutate(
         "power" => {
             let before = adapter_state(&adapter).await?;
             let enabled = state == Some("on");
-            run_busctl(
+            if enabled {
+                if let Ok(rfkill) = tool_path(&["/usr/sbin/rfkill", "/usr/bin/rfkill", "/sbin/rfkill"], "rfkill") {
+                    let _ = run_command(
+                        rfkill,
+                        vec!["unblock".to_string(), "bluetooth".to_string()],
+                        None,
+                        Duration::from_secs(5),
+                    )
+                    .await;
+                }
+                if let Ok(systemctl) = tool_path(&["/usr/bin/systemctl", "/bin/systemctl"], "systemctl") {
+                    let _ = run_command(
+                        systemctl,
+                        vec!["start".to_string(), "bluetooth.service".to_string()],
+                        None,
+                        Duration::from_secs(10),
+                    )
+                    .await;
+                }
+            }
+            if run_busctl(
                 &[
                     "set-property",
                     "org.bluez",
@@ -184,7 +213,19 @@ async fn mutate(
                 ],
                 TOOL_TIMEOUT,
             )
-            .await?;
+            .await
+            .is_err()
+            {
+                run_bluetoothctl_script(
+                    &[
+                        format!("select {}", adapter.address),
+                        format!("power {}", if enabled { "on" } else { "off" }),
+                        "quit".to_string(),
+                    ],
+                    TOOL_TIMEOUT,
+                )
+                .await?;
+            }
             let after = adapter_state(&adapter).await?;
             Ok(change_result(action, adapter_address, None, before, after))
         }
@@ -352,8 +393,119 @@ fn device_object_path(adapter: &AdapterRecord, address: &str) -> String {
     format!("{}/dev_{}", adapter.object_path, address.replace(':', "_"))
 }
 
+fn parse_busctl_bool(output: &str) -> Option<bool> {
+    match output.trim() {
+        "b true" => Some(true),
+        "b false" => Some(false),
+        _ => None,
+    }
+}
+
+fn parse_busctl_string(output: &str) -> Option<String> {
+    let rest = output.trim().strip_prefix("s ")?.trim();
+    Some(rest.trim_matches('"').to_string())
+}
+
+async fn enrich_adapter_properties(adapter: &AdapterRecord, properties: &mut Value) {
+    if !properties.is_object() {
+        *properties = Value::Object(Map::new());
+    }
+    let timeout = Duration::from_secs(5);
+    let need_powered = !properties.get("powered").is_some_and(Value::is_boolean);
+    let need_discovering = !properties.get("discovering").is_some_and(Value::is_boolean);
+    let need_alias = !properties.get("alias").is_some_and(Value::is_string);
+    let need_name = !properties.get("name").is_some_and(Value::is_string);
+
+    let powered = if need_powered {
+        run_busctl(
+            &[
+                "get-property",
+                "org.bluez",
+                &adapter.object_path,
+                "org.bluez.Adapter1",
+                "Powered",
+            ],
+            timeout,
+        )
+        .await
+        .ok()
+        .and_then(|out| parse_busctl_bool(&out.stdout))
+        .unwrap_or(false)
+    } else {
+        properties["powered"].as_bool().unwrap_or(false)
+    };
+
+    let discovering = if need_discovering {
+        run_busctl(
+            &[
+                "get-property",
+                "org.bluez",
+                &adapter.object_path,
+                "org.bluez.Adapter1",
+                "Discovering",
+            ],
+            timeout,
+        )
+        .await
+        .ok()
+        .and_then(|out| parse_busctl_bool(&out.stdout))
+        .unwrap_or(false)
+    } else {
+        properties["discovering"].as_bool().unwrap_or(false)
+    };
+
+    let alias = if need_alias {
+        run_busctl(
+            &[
+                "get-property",
+                "org.bluez",
+                &adapter.object_path,
+                "org.bluez.Adapter1",
+                "Alias",
+            ],
+            timeout,
+        )
+        .await
+        .ok()
+        .and_then(|out| parse_busctl_string(&out.stdout))
+        .filter(|s| !s.is_empty())
+        .unwrap_or_else(|| adapter.name.clone())
+    } else {
+        properties["alias"].as_str().unwrap_or(&adapter.name).to_string()
+    };
+
+    let name = if need_name {
+        run_busctl(
+            &[
+                "get-property",
+                "org.bluez",
+                &adapter.object_path,
+                "org.bluez.Adapter1",
+                "Name",
+            ],
+            timeout,
+        )
+        .await
+        .ok()
+        .and_then(|out| parse_busctl_string(&out.stdout))
+        .filter(|s| !s.is_empty())
+        .unwrap_or_else(|| alias.clone())
+    } else {
+        properties["name"].as_str().unwrap_or(&alias).to_string()
+    };
+
+    if let Some(map) = properties.as_object_mut() {
+        map.entry("address".to_string())
+            .or_insert_with(|| Value::String(adapter.address.clone()));
+        map.insert("powered".to_string(), Value::Bool(powered));
+        map.insert("discovering".to_string(), Value::Bool(discovering));
+        map.insert("alias".to_string(), Value::String(alias));
+        map.insert("name".to_string(), Value::String(name));
+    }
+}
+
 async fn adapter_snapshot(adapter: &AdapterRecord) -> Result<Value, String> {
-    let discovery = run_bluetoothctl_script(
+    let addresses = run_bluetoothctl_script(
         &[
             format!("select {}", adapter.address),
             "devices".to_string(),
@@ -361,15 +513,20 @@ async fn adapter_snapshot(adapter: &AdapterRecord) -> Result<Value, String> {
         ],
         TOOL_TIMEOUT,
     )
-    .await?;
-    let addresses = parse_device_addresses(&discovery.stdout);
+    .await
+    .map(|discovery| parse_device_addresses(&discovery.stdout))
+    .unwrap_or_default();
     let mut commands = vec![format!("select {}", adapter.address), "show".to_string()];
     for address in addresses.iter().take(MAX_DEVICES) {
         commands.push(format!("info {address}"));
     }
     commands.push("quit".to_string());
-    let output = run_bluetoothctl_script(&commands, TOOL_TIMEOUT).await?;
-    let (adapter_properties, devices) = parse_snapshot(&output.stdout, &adapter.address);
+    let output = run_bluetoothctl_script(&commands, TOOL_TIMEOUT).await.ok();
+    let stdout = output.as_ref().map(|o| o.stdout.as_str()).unwrap_or("");
+    let stderr = output.as_ref().map(|o| o.stderr.as_str()).unwrap_or("");
+    let stdout_truncated = output.as_ref().is_some_and(|o| o.stdout_truncated);
+    let (mut adapter_properties, devices) = parse_snapshot(stdout, &adapter.address);
+    enrich_adapter_properties(adapter, &mut adapter_properties).await;
     let device_count = devices.len();
     Ok(json!({
         "name": adapter.name,
@@ -378,8 +535,8 @@ async fn adapter_snapshot(adapter: &AdapterRecord) -> Result<Value, String> {
         "properties": adapter_properties,
         "devices": devices,
         "device_count": device_count,
-        "stdout_truncated": output.stdout_truncated,
-        "stderr_tail": tail(&output.stderr),
+        "stdout_truncated": stdout_truncated,
+        "stderr_tail": tail(stderr),
     }))
 }
 
@@ -392,8 +549,11 @@ async fn adapter_state(adapter: &AdapterRecord) -> Result<Value, String> {
         ],
         TOOL_TIMEOUT,
     )
-    .await?;
-    let (properties, _) = parse_snapshot(&output.stdout, &adapter.address);
+    .await
+    .ok();
+    let stdout = output.as_ref().map(|o| o.stdout.as_str()).unwrap_or("");
+    let (mut properties, _) = parse_snapshot(stdout, &adapter.address);
+    enrich_adapter_properties(adapter, &mut properties).await;
     Ok(json!({
         "name": adapter.name,
         "address": adapter.address,

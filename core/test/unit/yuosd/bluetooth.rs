@@ -40,3 +40,14 @@ fn scan_duration_is_bounded() {
     )
     .is_err());
 }
+
+#[test]
+fn busctl_adapter_property_parsers_handle_bluez_output() {
+    assert_eq!(parse_busctl_bool("b true\n"), Some(true));
+    assert_eq!(parse_busctl_bool("b false\n"), Some(false));
+    assert_eq!(parse_busctl_bool("invalid"), None);
+    assert_eq!(
+        parse_busctl_string("s \"Yu OS Laptop\"\n"),
+        Some("Yu OS Laptop".to_string())
+    );
+}

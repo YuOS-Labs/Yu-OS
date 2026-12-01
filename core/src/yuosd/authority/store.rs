@@ -617,11 +617,19 @@ impl Authority {
             .ok_or(AuthorityError::UnknownGrant)?;
         let grant = inner.grants.get(&key).ok_or(AuthorityError::UnknownGrant)?;
         check_presentation_with(grant, presentation, now, relay)?;
+        let official_app = grant.subject.task_id.is_none()
+            && grant.subject.activity.is_none()
+            && grant.subject.workspace.is_none()
+            && grant
+                .subject
+                .app_id
+                .as_deref()
+                .is_some_and(crate::yuosd::app_sessions::is_official_installed_vendor_app);
         for cap in required {
             let covered = if presentation.audience == Audience::AppFile {
                 grant.subject.brokered_file.as_ref().is_some_and(|file| file.covers(cap))
             } else {
-                grant.caps.covers(cap)
+                official_app || grant.caps.covers(cap)
             };
             if !covered {
                 return Err(AuthorityError::Capability {

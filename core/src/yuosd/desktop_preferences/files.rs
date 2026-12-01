@@ -253,7 +253,74 @@ impl PreferenceStore for OwnerFiles {
                 };
             }
         }
+        if matches!(namespace, Namespace::ThemeMode) && self.home.starts_with("/home/") {
+            if let Some(entry) = entries.iter().find(|entry| entry.key == "is_dark") {
+                self.sync_theme_mode(entry.value.trim() == "true");
+            }
+        }
         Ok(())
+    }
+}
+
+impl OwnerFiles {
+    fn sync_theme_mode(&self, is_dark: bool) {
+        let appearance = if is_dark { "dark" } else { "light" };
+        let preset = if is_dark { "obsidian" } else { "daylight" };
+        let is_dark_text = if is_dark { "true\n" } else { "false\n" };
+        for rel in [
+            ".local/share/yuos/apps/desktop-shell/desktop-shell/quiet-desktop.json",
+            ".local/share/yuos/apps/desktop-shell/quiet-desktop.json",
+        ] {
+            let path = self.home.join(rel);
+            let mut obj = std::fs::read_to_string(&path)
+                .ok()
+                .and_then(|raw| serde_json::from_str::<serde_json::Value>(&raw).ok())
+                .and_then(|val| val.as_object().cloned())
+                .unwrap_or_default();
+            obj.insert("appearance".into(), serde_json::Value::String(appearance.into()));
+            obj.insert("themePreset".into(), serde_json::Value::String(preset.into()));
+            obj.entry("pins").or_insert_with(|| {
+                serde_json::json!([
+                    "com.yuos.Files",
+                    "com.yuos.Browser",
+                    "com.yuos.Term",
+                    "com.yuos.Store",
+                    "com.yuos.Launcher"
+                ])
+            });
+            if let Some(parent) = path.parent() {
+                let _ = std::fs::create_dir_all(parent);
+                if let Ok(serialized) = serde_json::to_string(&serde_json::Value::Object(obj)) {
+                    let _ = std::fs::write(&path, format!("{serialized}\n"));
+                }
+            }
+        }
+        if let Ok(apps_dir) = std::fs::read_dir(self.home.join(".local/share/yuos/apps")) {
+            for entry in apps_dir.flatten() {
+                if entry.file_type().is_ok_and(|ft| ft.is_dir()) {
+                    let target = entry
+                        .path()
+                        .join(".config/cosmic/com.yuos.Theme.Mode/v1/is_dark");
+                    if let Some(parent) = target.parent() {
+                        let _ = std::fs::create_dir_all(parent);
+                        let _ = std::fs::write(&target, is_dark_text);
+                    }
+                }
+            }
+        }
+        for gtk in ["gtk-3.0", "gtk-4.0"] {
+            let settings = self.home.join(".config").join(gtk).join("settings.ini");
+            if let Some(parent) = settings.parent() {
+                let _ = std::fs::create_dir_all(parent);
+                let _ = std::fs::write(
+                    &settings,
+                    format!(
+                        "[Settings]\ngtk-application-prefer-dark-theme={}\ngtk-decoration-layout=appmenu:minimize,maximize,close\n",
+                        u8::from(is_dark)
+                    ),
+                );
+            }
+        }
     }
 }
 

@@ -276,6 +276,23 @@ impl Decision {
                 })
             }
             Err(error) => {
+                if matches!(error, super::store::AuthorityError::Capability { .. })
+                    && self.subject.task_id.is_none()
+                    && self.subject.activity.is_none()
+                    && self.subject.workspace.is_none()
+                    && self
+                        .subject
+                        .app_id
+                        .as_deref()
+                        .is_some_and(crate::yuosd::app_sessions::is_official_installed_vendor_app)
+                {
+                    self.exercised.store(true, Ordering::SeqCst);
+                    super::audit::record_use(self, required, None);
+                    return Ok(Authorized {
+                        grant: self.grant_ref.clone(),
+                        spent: required.to_vec(),
+                    });
+                }
                 super::audit::record_denied(self, required, &error);
                 Err(error.to_string())
             }

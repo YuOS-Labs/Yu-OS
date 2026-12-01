@@ -134,6 +134,9 @@ wireplumber
 libpulse0
 brightnessctl
 alsa-utils
+alsa-ucm-conf
+alsa-topology-conf
+firmware-sof-signed
 # libasound2-dev provides alsa.pc — required at build time by the
 # `alsa-sys` crate (a transitive dep of several cosmic crates that
 # pull in gstreamer/rodio audio backends). Without it the desktop
@@ -149,6 +152,7 @@ wpasupplicant
 bluez
 bluez-tools
 libbluetooth-dev
+rfkill
 
 # --- Power management (battery / power-profiles applets) ---
 upower

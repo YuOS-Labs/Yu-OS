@@ -492,10 +492,11 @@ fn run_user_command_sync(
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
     let uid = user.uid;
-    let gid = user.gid;
+    let (gid, groups) = super::client_identity::owner_groups(uid)
+        .unwrap_or_else(|_| (user.gid, vec![user.gid]));
     unsafe {
         command.pre_exec(move || {
-            if libc::setgroups(0, std::ptr::null()) != 0 {
+            if libc::setgroups(groups.len(), groups.as_ptr()) != 0 {
                 return Err(std::io::Error::last_os_error());
             }
             if libc::setgid(gid) != 0 {

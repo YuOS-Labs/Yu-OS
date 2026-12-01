@@ -110,7 +110,9 @@ def detect_board(sysfs, arch):
         return None
     if arch != "amd64":
         return None
-    if (sysfs / "bus/acpi/devices/MSHW0551:00").exists():
+    if (sysfs / "bus/acpi/devices/MSHW0551:00").exists() or any(
+        (sysfs / "bus/acpi/devices").glob("MSHW0551*")
+    ):
         return "surface-laptop-7-intel"
     dmi = sysfs / "class/dmi/id"
     try:
@@ -119,6 +121,8 @@ def detect_board(sysfs, arch):
         model = (dmi / "product_name").read_text().strip()
     except FileNotFoundError:
         return None
+    if vendor == "Microsoft Corporation" and "Surface Laptop 7" in (model, family):
+        return "surface-laptop-7-intel"
     if vendor == "LENOVO" and "Yoga Pro 7 14IAH10" in (model, family):
         return "lenovo-yoga-pro-7-14iah10"
     return None

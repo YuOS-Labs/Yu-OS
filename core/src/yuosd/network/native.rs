@@ -670,19 +670,26 @@ impl Backend {
         let proxy = self
             .proxy(SETTINGS, "org.freedesktop.NetworkManager.Settings")
             .await?;
-        let paths: Vec<OwnedObjectPath> = query(proxy.call("ListConnections", &())).await?;
+        let paths: Vec<OwnedObjectPath> = query(proxy.call("ListConnections", &()))
+            .await
+            .unwrap_or_default();
         if paths.len() > 256 {
             return Err("network profile inventory exceeds its bound".into());
         }
         let mut values = Vec::new();
         for path in paths {
-            let proxy = self
+            let Ok(proxy) = self
                 .proxy(
                     path.as_str(),
                     "org.freedesktop.NetworkManager.Settings.Connection",
                 )
-                .await?;
-            let raw: Settings = query(proxy.call("GetSettings", &())).await?;
+                .await
+            else {
+                continue;
+            };
+            let Ok(raw): Result<Settings, _> = query(proxy.call("GetSettings", &())).await else {
+                continue;
+            };
             if string(&raw, "connection", "type")
                 .as_deref()
                 .and_then(Kind::parse)
@@ -745,46 +752,70 @@ impl Backend {
     }
     async fn snapshot(&self) -> Result<Value, String> {
         let nm = self.proxy(BASE, SERVICE).await?;
-        let wifi: bool = query(nm.get_property("WirelessEnabled")).await?;
-        let wwan: bool = query(nm.get_property("WwanEnabled")).await?;
-        let connectivity: u32 = query(nm.get_property("Connectivity")).await?;
-        let profiles = self.profiles().await?;
+        let wifi: bool = query(nm.get_property("WirelessEnabled"))
+            .await
+            .unwrap_or(true);
+        let wwan: bool = query(nm.get_property("WwanEnabled"))
+            .await
+            .unwrap_or(false);
+        let connectivity: u32 = query(nm.get_property("Connectivity"))
+            .await
+            .unwrap_or(4);
+        let profiles = self.profiles().await.unwrap_or_default();
         let mut projected = Vec::new();
         for (path, raw) in &profiles {
-            let mut profile = metadata(raw)?;
+            let Ok(mut profile) = metadata(raw) else {
+                continue;
+            };
             profile["path"] = json!(path);
             if let Some(data) = raw.get("vpn").and_then(|values| values.get("data")) {
-                let data = HashMap::<String, String>::try_from(data.try_clone().map_err(error)?)
-                    .map_err(error)?;
-                profile["password_required"] = json!(data
-                    .get("connection-type")
-                    .is_some_and(|value| value.starts_with("password")));
-                profile["password_flag"] = json!(data
-                    .get("password-flags")
-                    .and_then(|value| value.parse::<u32>().ok())
-                    .unwrap_or(0));
+                if let Ok(cloned) = data.try_clone() {
+                    if let Ok(data) = HashMap::<String, String>::try_from(cloned) {
+                        profile["password_required"] = json!(data
+                            .get("connection-type")
+                            .is_some_and(|value| value.starts_with("password")));
+                        profile["password_flag"] = json!(data
+                            .get("password-flags")
+                            .and_then(|value| value.parse::<u32>().ok())
+                            .unwrap_or(0));
+                    }
+                }
             }
             projected.push(profile);
         }
-        let paths: Vec<OwnedObjectPath> = query(nm.call("GetDevices", &())).await?;
+        let paths: Vec<OwnedObjectPath> = query(nm.call("GetDevices", &()))
+            .await
+            .unwrap_or_default();
         if paths.len() > 32 {
             return Err("network device inventory exceeds its bound".into());
         }
         let mut devices = Vec::new();
         let mut aps = Vec::new();
         for path in paths {
-            let device = self
+            let Ok(device) = self
                 .proxy(path.as_str(), "org.freedesktop.NetworkManager.Device")
-                .await?;
-            let kind: u32 = query(device.get_property("DeviceType")).await?;
+                .await
+            else {
+                continue;
+            };
+            let Ok(kind): Result<u32, _> = query(device.get_property("DeviceType")).await else {
+                continue;
+            };
             if !matches!(kind, 1 | 2 | 29) {
                 continue;
             }
-            let interface: String = query(device.get_property("Interface")).await?;
-            let state: u32 = query(device.get_property("State")).await?;
-            let active: OwnedObjectPath = query(device.get_property("ActiveConnection")).await?;
+            let Ok(interface): Result<String, _> = query(device.get_property("Interface")).await
+            else {
+                continue;
+            };
+            let state: u32 = query(device.get_property("State")).await.unwrap_or(0);
+            let active: OwnedObjectPath = query(device.get_property("ActiveConnection"))
+                .await
+                .unwrap_or_else(|_| OwnedObjectPath::try_from("/").unwrap());
             let available: Vec<OwnedObjectPath> =
-                query(device.get_property("AvailableConnections")).await?;
+                query(device.get_property("AvailableConnections"))
+                    .await
+                    .unwrap_or_default();
             if available.len() > 256 {
                 return Err("available profile inventory exceeds its bound".into());
             }
@@ -793,38 +824,57 @@ impl Backend {
                 2 => "Wireless",
                 _ => "WireGuard",
             };
-            let specialized = self
+            let Ok(specialized) = self
                 .proxy(
                     path.as_str(),
                     &format!("org.freedesktop.NetworkManager.Device.{subtype}"),
                 )
-                .await?;
+                .await
+            else {
+                continue;
+            };
             let hw: String = if kind == 29 {
                 String::new()
             } else {
-                query(specialized.get_property("HwAddress")).await?
+                match query(device.get_property("HwAddress")).await {
+                    Ok(addr) => addr,
+                    Err(_) => query(specialized.get_property("HwAddress"))
+                        .await
+                        .unwrap_or_default(),
+                }
             };
             let speed: u32 = if kind == 1 {
-                query(specialized.get_property("Speed")).await?
+                query(specialized.get_property("Speed")).await.unwrap_or(0)
             } else {
                 0
             };
             devices.push(json!({"path":path,"kind":kind,"interface":interface,"state":state,"active":active,"available":available,"hw_address":hw,"speed":speed}));
             if kind == 2 {
                 let paths: Vec<OwnedObjectPath> =
-                    query(specialized.call("GetAllAccessPoints", &())).await?;
+                    query(specialized.call("GetAllAccessPoints", &()))
+                        .await
+                        .unwrap_or_default();
                 if paths.len() + aps.len() > 512 {
                     return Err("Wi-Fi access point inventory exceeds its bound".into());
                 }
                 for ap in paths {
-                    let proxy = self
+                    let Ok(proxy) = self
                         .proxy(ap.as_str(), "org.freedesktop.NetworkManager.AccessPoint")
-                        .await?;
-                    let ssid: Vec<u8> = query(proxy.get_property("Ssid")).await?;
-                    let strength: u8 = query(proxy.get_property("Strength")).await?;
-                    let flags: u32 = query(proxy.get_property("Flags")).await?;
-                    let rsn: u32 = query(proxy.get_property("RsnFlags")).await?;
-                    let wpa: u32 = query(proxy.get_property("WpaFlags")).await?;
+                        .await
+                    else {
+                        continue;
+                    };
+                    let Ok(ssid): Result<Vec<u8>, _> = query(proxy.get_property("Ssid")).await
+                    else {
+                        continue;
+                    };
+                    let Ok(strength): Result<u8, _> = query(proxy.get_property("Strength")).await
+                    else {
+                        continue;
+                    };
+                    let flags: u32 = query(proxy.get_property("Flags")).await.unwrap_or(0);
+                    let rsn: u32 = query(proxy.get_property("RsnFlags")).await.unwrap_or(0);
+                    let wpa: u32 = query(proxy.get_property("WpaFlags")).await.unwrap_or(0);
                     let security = if rsn & 0x200 != 0 {
                         "eap"
                     } else if (rsn | wpa) & (0x100 | 0x400) != 0 {
@@ -838,34 +888,49 @@ impl Backend {
                 }
             }
         }
-        let paths: Vec<OwnedObjectPath> = query(nm.get_property("ActiveConnections")).await?;
+        let paths: Vec<OwnedObjectPath> = query(nm.get_property("ActiveConnections"))
+            .await
+            .unwrap_or_default();
         if paths.len() > 128 {
             return Err("active network inventory exceeds its bound".into());
         }
         let mut active = Vec::new();
         for path in paths {
-            let proxy = self
+            let Ok(proxy) = self
                 .proxy(
                     path.as_str(),
                     "org.freedesktop.NetworkManager.Connection.Active",
                 )
-                .await?;
-            let uuid: String = query(proxy.get_property("Uuid")).await?;
-            let name: String = query(proxy.get_property("Id")).await?;
-            let kind: String = query(proxy.get_property("Type")).await?;
+                .await
+            else {
+                continue;
+            };
+            let Ok(uuid): Result<String, _> = query(proxy.get_property("Uuid")).await else {
+                continue;
+            };
+            let Ok(name): Result<String, _> = query(proxy.get_property("Id")).await else {
+                continue;
+            };
+            let Ok(kind): Result<String, _> = query(proxy.get_property("Type")).await else {
+                continue;
+            };
             if Kind::parse(&kind).is_none() {
                 continue;
             }
-            let state: u32 = query(proxy.get_property("State")).await?;
-            let ip4: OwnedObjectPath = query(proxy.get_property("Ip4Config")).await?;
+            let state: u32 = query(proxy.get_property("State")).await.unwrap_or(0);
+            let ip4: OwnedObjectPath = query(proxy.get_property("Ip4Config"))
+                .await
+                .unwrap_or_else(|_| OwnedObjectPath::try_from("/").unwrap());
             let addresses = if ip4.as_str() == "/" {
                 Vec::new()
-            } else {
-                let proxy = self
-                    .proxy(ip4.as_str(), "org.freedesktop.NetworkManager.IP4Config")
-                    .await?;
+            } else if let Ok(proxy) = self
+                .proxy(ip4.as_str(), "org.freedesktop.NetworkManager.IP4Config")
+                .await
+            {
                 let data: Vec<HashMap<String, OwnedValue>> =
-                    query(proxy.get_property("AddressData")).await?;
+                    query(proxy.get_property("AddressData"))
+                        .await
+                        .unwrap_or_default();
                 if data.len() > 32 {
                     return Err("network address inventory exceeds its bound".into());
                 }
@@ -877,6 +942,8 @@ impl Backend {
                             .map(str::to_string)
                     })
                     .collect::<Vec<_>>()
+            } else {
+                Vec::new()
             };
             active.push(json!({"path":path,"uuid":uuid,"name":name,"kind":Kind::parse(&kind),"state":state,"ip_addresses":addresses}));
         }

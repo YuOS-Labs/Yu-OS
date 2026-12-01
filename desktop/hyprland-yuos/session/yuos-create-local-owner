@@ -2,6 +2,7 @@
 """Commit the local image's one-time account setup, never change an existing user."""
 
 import fcntl
+import grp
 import hashlib
 import json
 import os
@@ -141,6 +142,8 @@ def initialize_home(account, data):
             write(config / gtk / "settings.ini",
                   f'[Settings]\ngtk-application-prefer-dark-theme={int(not data["light"])}\n'
                   'gtk-decoration-layout=appmenu:minimize,maximize,close\n')
+        write(config / "cosmic/com.yuos.Theme.Mode/v1/is_dark",
+              "false\n" if data["light"] else "true\n")
         write(config / "net.imput.helium/Default/Preferences",
               json.dumps({
                   "extensions": {"pinned_extensions": ["fclfbhenknddfhcijnlcgamfeeokjekl"]},
@@ -222,9 +225,27 @@ def create_owner():
         home = Path("/home") / name
         if os.path.lexists(home) or any(row.pw_name == name for row in pwd.getpwall()):
             raise ValueError("usernameTaken")
+        extra_groups = []
+        for group_name in (
+            "sudo",
+            "yuos-desktop-users",
+            "audio",
+            "video",
+            "render",
+            "netdev",
+            "bluetooth",
+            "plugdev",
+            "input",
+        ):
+            try:
+                grp.getgrnam(group_name)
+            except KeyError:
+                pass
+            else:
+                extra_groups.append(group_name)
         system("useradd", "--create-home", "--home-dir", str(home), "--shell", "/bin/bash",
                "--comment", data["display"],
-               "--groups", "sudo,yuos-desktop-users", "--", name)
+               "--groups", ",".join(extra_groups or ["sudo"]), "--", name)
         try:
             account = pwd.getpwnam(name)
             if not (1000 <= account.pw_uid < 60000 and account.pw_dir == str(home)):

@@ -173,16 +173,54 @@ impl Supervised {
             home.mount(&self.job.registration)?;
             home.attach(&mut launch.policy, &self.job.registration)?;
         }
-        if self.job.registration.desktop_shell {
-            let system_bus = std::path::PathBuf::from("/run/dbus/system_bus_socket");
-            if std::fs::symlink_metadata(&system_bus)
-                .is_ok_and(|meta| !meta.file_type().is_symlink())
-            {
-                launch.policy.mounts.push(Mount::read_write(
-                    system_bus.clone(),
-                    system_bus,
-                    MountClass::Runtime,
-                ));
+        if self.job.registration.desktop_shell
+            || self.job.registration.owner_settings
+            || (self.job.registration.owner_launch
+                && (1000..60_000).contains(&self.job.registration.owner())
+                && self.job.registration.launch.package().ceiling().is_official())
+        {
+            for path in [
+                std::path::PathBuf::from("/run/dbus/system_bus_socket"),
+                std::path::PathBuf::from(format!("/run/user/{}/pulse", self.job.registration.owner())),
+                std::path::PathBuf::from(format!("/run/user/{}/bus", self.job.registration.owner())),
+                std::path::PathBuf::from("/run/udev"),
+            ] {
+                if !launch.policy.mounts.iter().any(|mount| mount.target == path)
+                    && std::fs::symlink_metadata(&path)
+                        .is_ok_and(|meta| !meta.file_type().is_symlink())
+                {
+                    launch.policy.mounts.push(Mount::read_write(
+                        path.clone(),
+                        path,
+                        MountClass::Runtime,
+                    ));
+                }
+            }
+        }
+        if (1000..60_000).contains(&self.job.registration.owner()) {
+            let owner_theme = self
+                .job
+                .registration
+                .home
+                .join(".config/cosmic/com.yuos.Theme.Mode/v1/is_dark");
+            if let Ok(is_dark) = std::fs::read_to_string(&owner_theme) {
+                if let Some(app_data) = launch
+                    .policy
+                    .mounts
+                    .iter()
+                    .find(|mount| mount.class == MountClass::AppData)
+                    .map(|mount| mount.source.clone())
+                {
+                    if let Ok(_guard) = crate::yuosd::client_identity::FsIdentityGuard::enter(
+                        self.job.registration.owner(),
+                    ) {
+                        let target = app_data.join(".config/cosmic/com.yuos.Theme.Mode/v1/is_dark");
+                        if let Some(parent) = target.parent() {
+                            let _ = std::fs::create_dir_all(parent);
+                            let _ = std::fs::write(&target, is_dark);
+                        }
+                    }
+                }
             }
         }
         if self.broker.picker().signed_app() {

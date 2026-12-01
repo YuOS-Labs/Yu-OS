@@ -600,7 +600,7 @@ impl AccountsBackend {
             let stream = tokio::net::UnixStream::connect("/run/dbus/system_bus_socket").await?;
             // Debian's systemd listener is Root-owned even when dbus-daemon
             // drops to messagebus. Authenticate the actual connected socket.
-            if stream.peer_cred()?.uid() != 0 {
+            if !crate::yuosd::client_identity::is_system_bus_uid(stream.peer_cred()?.uid()) {
                 return Err(std::io::Error::new(
                     std::io::ErrorKind::PermissionDenied,
                     "identity provider requires the root-owned system bus listener",

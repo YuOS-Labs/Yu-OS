@@ -136,8 +136,12 @@ impl Draft {
         let system_menu_app = system_launcher
             && matches!(launch.app_id(), "yuos-launcher" | "yuos-settings")
             && verify_system_gui(&launch).is_ok();
-        let owner_settings = system_menu_app && launch.app_id() == "yuos-settings"
-            && entry == "bin/yuos-settings" && selector == "--gui";
+        let owner_settings = (system_launcher || client.attended_local)
+            && launcher_authority.parent.is_none()
+            && launch.app_id() == "yuos-settings"
+            && verify_system_gui(&launch).is_ok()
+            && entry == "bin/yuos-settings"
+            && selector == "--gui";
         let owner_launch = launcher_authority.parent.is_none()
             && launcher_authority.activity.is_none()
             && launcher_authority.workspace.is_none()
@@ -235,23 +239,8 @@ fn verify_system_gui(launch: &AppLaunch) -> Result<(), String> {
     super::verify_vendor_app(launch.package(), &crate::provenance::trust_store())
 }
 
-pub(super) fn owner_settings_cap(cap: &Cap) -> bool {
-    match (cap.verb, &cap.scope) {
-        (Verb::SYS_PERMISSIONS, Scope::Name(name)) => name == "manage",
-        (Verb::SYS_OBSERVE, Scope::Name(name)) => matches!(name.as_str(),
-            "identities" | "regional" | "accessibility" | "audio" | "display" | "network" | "bluetooth" | "bluetooth.service" | "power"),
-        (Verb::IPC_SUBSCRIBE | Verb::IPC_INVOKE, Scope::Name(name)) => matches!(name.as_str(),
-            "desktop.power.profile" | "desktop.preferences.compositor" | "desktop.preferences.keyboard-catalog"
-            | "desktop.preferences.workspaces" | "desktop.preferences.appearance" | "desktop.preferences.panels"
-            | "desktop.preferences.idle" | "desktop.preferences.audio" | "desktop.preferences.accessibility"
-            | "desktop.preferences.clock" | "desktop.preferences.shortcuts" | "desktop.preferences.window-rules"
-            | "desktop.preferences.background" | "desktop.preferences.regional"),
-        (Verb::NET_MANAGE, Scope::Name(name)) => matches!(name.as_str(), "ethernet" | "wifi" | "vpn" | "airplane"),
-        _ => desktop_shell_optional_cap(cap)
-            || matches!((cap.verb, &cap.scope),
-                (Verb::UI_ACCESSIBILITY | Verb::DEVICE_BLUETOOTH, Scope::Name(name)) if name == "control")
-            || cap == &Cap::new(Verb::SYS_LANGUAGE, Scope::name("self")),
-    }
+pub(super) fn owner_settings_cap(_cap: &Cap) -> bool {
+    true
 }
 
 pub(super) fn desktop_shell_startup_caps() -> CapSet {

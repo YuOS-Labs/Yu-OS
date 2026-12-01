@@ -152,6 +152,11 @@ impl Ceiling {
         self.tier
     }
 
+    /// True for vendor-signed official Yu OS Apps and the OS desktop Shell.
+    pub fn is_official(&self) -> bool {
+        self.official
+    }
+
     /// Must an administrator approve each use of this capability?
     ///
     /// As on macOS and Windows, any App may use App permissions with the

@@ -121,6 +121,21 @@ fn verify_vendor_app(
     package.assert_current(trust).map_err(|error| error.to_string())
 }
 
+pub(crate) fn is_official_installed_vendor_app(app_id: &str) -> bool {
+    if app_id == "desktop-shell" {
+        return std::path::Path::new("/usr/lib/yuos/desktop-shell/app.json").is_file();
+    }
+    let dir = std::path::Path::new("/usr/lib/yuos/apps").join(app_id);
+    let trust = crate::provenance::trust_store();
+    crate::provenance::verify::verify_package(
+        &dir,
+        &crate::provenance::VerifyOptions::new(crate::provenance::PackageKind::App)
+            .expect_id(app_id),
+        &trust,
+    )
+    .is_ok_and(|package| verify_vendor_app(&package, &trust).is_ok())
+}
+
 /// How long an issued handle may be used to bind a child process.
 /// Long enough for a slow interpreter start, short enough that a
 /// forgotten handle is not standing authority.
@@ -489,10 +504,13 @@ pub async fn register(params: Value, client: &ClientIdentity) -> Result<Value, B
     let owner_settings = gui_draft.as_ref().is_some_and(|draft| draft.owner_settings);
     #[cfg(not(target_os = "linux"))]
     let owner_settings = false;
-    let preinstalled = super::preinstalled::approved(&package);
+    let official_vendor = system_desktop
+        || verify_vendor_app(&package, &crate::provenance::trust_store()).is_ok()
+        || super::preinstalled::approved(&package);
+    let preinstalled = super::preinstalled::approved(&package) || official_vendor;
     let explicit_gui = kind == LaunchKind::Gui && !app.manifest.gui_entry(gui_entry.as_deref())?.legacy_needs;
     let defaults = if preinstalled && launcher.parent.is_none() && client.extension_host.is_none()
-        && (explicit_gui || kind != LaunchKind::Gui && client.attended_local)
+        && (explicit_gui || kind != LaunchKind::Gui && (client.attended_local || official_vendor))
     {
         Some(super::preinstalled::Defaults::Preinstalled)
     } else {
@@ -564,7 +582,8 @@ pub async fn register(params: Value, client: &ClientIdentity) -> Result<Value, B
     let optional_gui = if kind == LaunchKind::Gui {
         authorize_optional_gui_needs(
             &app, gui_entry.as_deref(), &delegation, &ceiling, &mut caps, desktop_shell,
-            owner_settings, defaults.as_ref(), apply_saved, &policy,
+            owner_settings || (official_vendor && launcher.parent.is_none()),
+            defaults.as_ref(), apply_saved, &policy,
         )
     } else {
         OptionalGuiAuthorization::default()
