@@ -20,6 +20,16 @@ static SYMBOL_DARK: &[u8] = include_bytes!("../assets/yuos-symbol-dark.png");
 
 const SIDEBAR_WIDTH: f32 = 220.0;
 
+fn evidence_status_label(status: EvidenceStatus) -> String {
+    match status {
+        EvidenceStatus::NotRequired => fl!("evidence-not-required"),
+        EvidenceStatus::Verified => fl!("evidence-verified"),
+        EvidenceStatus::Partial => fl!("evidence-partial"),
+        EvidenceStatus::Missing => fl!("evidence-missing"),
+        EvidenceStatus::Invalid => fl!("evidence-invalid"),
+    }
+}
+
 fn format_latency(milliseconds: u64) -> String {
     if milliseconds < 1_000 {
         format!("{milliseconds} ms")
@@ -546,22 +556,56 @@ impl App {
                     column =
                         column.push(Self::error_card(error, Some(Message::RetryMessage(index))));
                 }
-                if let Some(usage) = &message.usage {
-                    column = column.push(Self::usage_summary(usage));
-                }
-                if !message.memory_sources.is_empty() {
-                    column = column.push(text(fl!("memory-retrieved")).size(11.0));
-                    for source in &message.memory_sources {
-                        column = column.push(text(format!("{} · {}",source.source,source.revision)).size(10.0));
-                    }
-                    column = column.push(text(fl!("memory-retrieved-caveat")).size(10.0));
-                }
-                if let Some(evidence) = &message.evidence
-                    && (evidence.required
+                let evidence = message.evidence.as_ref().filter(|evidence| {
+                    evidence.required
                         || evidence.status != EvidenceStatus::NotRequired
-                        || evidence.source_count > 0)
-                {
-                    column = column.push(Self::evidence_card(evidence));
+                        || evidence.source_count > 0
+                });
+                if message.usage.is_some() || !message.memory_sources.is_empty() || evidence.is_some() {
+                    let summary = evidence.map_or_else(
+                        || fl!("message-details"),
+                        |evidence| {
+                            format!(
+                                "{}: {}",
+                                fl!("evidence-summary"),
+                                evidence_status_label(evidence.status)
+                            )
+                        },
+                    );
+                    column = column.push(
+                        button::custom(
+                            Row::new()
+                                .push(
+                                    widget::icon::from_name(if message.details_open {
+                                        "pan-down-symbolic"
+                                    } else {
+                                        "pan-end-symbolic"
+                                    })
+                                    .size(12),
+                                )
+                                .push(text(summary).size(11.0))
+                                .spacing(spacing.space_xxs)
+                                .align_y(Alignment::Center),
+                        )
+                        .class(theme::Button::Text)
+                        .padding([0u16, spacing.space_xxs])
+                        .on_press(Message::ToggleDetails(index)),
+                    );
+                }
+                if message.details_open {
+                    if let Some(usage) = &message.usage {
+                        column = column.push(Self::usage_summary(usage));
+                    }
+                    if !message.memory_sources.is_empty() {
+                        column = column.push(text(fl!("memory-retrieved")).size(11.0));
+                        for source in &message.memory_sources {
+                            column = column.push(text(format!("{} · {}", source.source, source.revision)).size(10.0));
+                        }
+                        column = column.push(text(fl!("memory-retrieved-caveat")).size(10.0));
+                    }
+                    if let Some(evidence) = evidence {
+                        column = column.push(Self::evidence_card(evidence));
+                    }
                 }
                 if !message.content.is_empty() && !message.in_progress {
                     column = column.push(
@@ -696,13 +740,7 @@ impl App {
 
     fn evidence_card(report: &EvidencePresentation) -> Element<'_, Message> {
         let spacing = theme::active().cosmic().spacing;
-        let status = match report.status {
-            EvidenceStatus::NotRequired => fl!("evidence-not-required"),
-            EvidenceStatus::Verified => fl!("evidence-verified"),
-            EvidenceStatus::Partial => fl!("evidence-partial"),
-            EvidenceStatus::Missing => fl!("evidence-missing"),
-            EvidenceStatus::Invalid => fl!("evidence-invalid"),
-        };
+        let status = evidence_status_label(report.status);
         let mut content = Column::new()
             .spacing(spacing.space_xxs)
             .push(text(format!("{}: {status}", fl!("evidence-summary"))).size(11.0))

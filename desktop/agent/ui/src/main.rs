@@ -96,6 +96,7 @@ pub enum Message {
     StopStream,
     RetryMessage(usize),
     CopyAssistant(usize),
+    ToggleDetails(usize),
     AttachFile,
     FileAttached(Result<Option<ChatAttachment>, String>),
     ClearAttachments,
@@ -372,6 +373,16 @@ impl Application for App {
                     return Task::none();
                 };
                 cosmic::iced::clipboard::write(content)
+            }
+            Message::ToggleDetails(index) => {
+                if let Some(message) = self
+                    .sessions
+                    .active_mut()
+                    .and_then(|session| session.messages.get_mut(index))
+                {
+                    message.details_open = !message.details_open;
+                }
+                Task::none()
             }
             Message::AttachFile => {
                 if self.queue_pending {

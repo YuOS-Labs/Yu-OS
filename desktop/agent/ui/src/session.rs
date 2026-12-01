@@ -41,6 +41,7 @@ pub(crate) struct ChatMessage {
     pub(crate) error: Option<String>,
     pub(crate) parsed_markdown: Option<Vec<widget::markdown::Item>>,
     pub(crate) in_progress: bool,
+    pub(crate) details_open: bool,
     interrupted: bool,
 }
 

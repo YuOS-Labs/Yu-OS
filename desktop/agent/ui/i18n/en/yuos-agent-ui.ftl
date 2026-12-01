@@ -228,6 +228,7 @@ tool-result = Tool result
 tool-error = Tool error
 reasoning-summary = Reasoning summary
 evidence-summary = Evidence provenance
+message-details = Usage and memory sources
 evidence-not-required = No live-system evidence required
 evidence-verified = Source binding verified
 evidence-partial = Source binding partial
