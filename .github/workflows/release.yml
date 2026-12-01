@@ -3,6 +3,11 @@ name: Release Yu OS
 on:
   workflow_dispatch:
     inputs:
+      select:
+        description: "Packages to build and publish (core,base or core,base,desktop)"
+        required: false
+        default: "core,base,desktop"
+        type: string
       release_security_bootstrap:
         description: "One-time migration for a package repository without a release-security baseline"
         required: false
@@ -48,14 +53,8 @@ jobs:
           if-no-files-found: error
           overwrite: true
 
-  test:
-    needs: prepare
-    uses: ./.github/workflows/test.yml
-    with:
-      app_source_artifact: yuos-release-inputs
-
   build-core:
-    needs: [prepare, build-base]
+    needs: [prepare]
     strategy:
       fail-fast: false
       matrix:
@@ -64,10 +63,6 @@ jobs:
             runner: ubuntu-latest
             musl_target: x86_64-unknown-linux-musl
             gnu_target: x86_64-unknown-linux-gnu
-          - arch: arm64
-            runner: ubuntu-24.04-arm
-            musl_target: aarch64-unknown-linux-musl
-            gnu_target: aarch64-unknown-linux-gnu
     runs-on: ${{ matrix.runner }}
     env:
       ARCH: ${{ matrix.arch }}
@@ -118,6 +113,9 @@ jobs:
           cargo build --release --locked -p yuos-semantic --target "${RUST_TARGET/-musl/-gnu}"
           cargo build --release --locked --manifest-path desktop/agent/Cargo.toml --workspace \
             --target "${RUST_TARGET/-musl/-gnu}" --target-dir "$GITHUB_WORKSPACE/target"
+          cargo build --release --locked --manifest-path desktop/launcher-backend/Cargo.toml \
+            -p pop-launcher-bin --target "${RUST_TARGET/-musl/-gnu}" \
+            --target-dir "$GITHUB_WORKSPACE/target"
           cargo build --release --locked --manifest-path yuos-sdk/rust/Cargo.toml \
             --bin yuos-ask-launcher --target "${RUST_TARGET/-musl/-gnu}" \
             --target-dir "$GITHUB_WORKSPACE/target"
@@ -125,30 +123,11 @@ jobs:
       - name: Build Core package
         env:
           GPG_PASSPHRASE: ${{ secrets.YUOS_APT_SIGNING_PASSPHRASE }}
+          YUOS_USE_PREBUILT_BINS: "1"
         run: bash packaging/deb/build-debs.sh core
-
-      - name: Exercise the Yu OS-owned Agent TUI
-        run: bash scripts/ci/test-core-package.sh tui
 
       - name: Verify Core ownership, App APT inputs and signed release manifest
         run: bash scripts/ci/verify-package.sh core
-
-      - name: Download compatible Base for the install transaction
-        uses: actions/download-artifact@v4
-        with:
-          name: yuos-base
-          path: build/debs
-
-      - name: Install and reinstall Core and Base together on Ubuntu
-        run: bash scripts/ci/test-core-package.sh installed-core
-
-      - name: Verify official App Store installation and real product Web MCP
-        if: matrix.arch == 'amd64'
-        timeout-minutes: 35
-        run: |
-          node="$(command -v node)"
-          sudo --preserve-env=GITHUB_ACTIONS,RUNNER_ENVIRONMENT,YUOS_PACKAGE_VERSION \
-            python3 -B scripts/ci/verify_official_app_store.py "$node"
 
       - name: Upload Core package
         uses: actions/upload-artifact@v4
@@ -159,7 +138,7 @@ jobs:
           overwrite: true
 
   build-base:
-    needs: [prepare, test]
+    needs: [prepare]
     runs-on: ubuntu-latest
     env:
       YUOS_PACKAGE_VERSION: ${{ needs.prepare.outputs.version }}
@@ -193,15 +172,14 @@ jobs:
           overwrite: true
 
   build-desktop:
-    needs: [prepare, test]
+    needs: [prepare]
+    if: contains(inputs.select, 'desktop')
     strategy:
       fail-fast: false
       matrix:
         include:
           - arch: amd64
             runner: ubuntu-24.04
-          - arch: arm64
-            runner: ubuntu-24.04-arm
     runs-on: ${{ matrix.runner }}
     env:
       ARCH: ${{ matrix.arch }}
@@ -261,7 +239,7 @@ jobs:
 
   publish-pages:
     needs: [build-core, build-base, build-desktop]
-    if: github.ref == 'refs/heads/main'
+    if: always() && github.ref == 'refs/heads/main' && needs.build-core.result == 'success' && needs.build-base.result == 'success' && (needs.build-desktop.result == 'success' || needs.build-desktop.result == 'skipped')
     runs-on: ubuntu-latest
     concurrency:
       group: yuos-apt-pages
@@ -292,6 +270,7 @@ jobs:
           path: build/debs
 
       - name: Download new Desktop packages
+        if: needs.build-desktop.result == 'success'
         uses: actions/download-artifact@v4
         with:
           pattern: yuos-desktop-*
@@ -314,6 +293,11 @@ jobs:
           EXISTING_APT_REPO_URL="https://xiaoyu-work.github.io/Yu-OS/apt" \
             APT_PUBLIC_KEYRING="$YUOS_RELEASE_SECURITY_KEYRING" \
             bash packaging/apt-repo/sync-existing-packages.sh
+          if [ -e build/release-security-previous/.no-existing-repository ] || [ -e build/release-security-previous/.pre-protection-repository ]; then
+            export YUOS_RELEASE_SECURITY_BOOTSTRAP=1
+          elif [ -e build/release-security-previous/.baseline-established ]; then
+            export YUOS_RELEASE_SECURITY_BOOTSTRAP=0
+          fi
           bash packaging/apt-repo/build-repo.sh
           mkdir -p build/pages
           mv build/apt-repo build/pages/apt

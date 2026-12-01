@@ -155,21 +155,12 @@ case "$1" in
                     nmcli general reload conf >/dev/null 2>&1 ||
                         echo "yuos-core: run nmcli general reload conf before using Nearby Sharing" >&2
                 fi
-                if security_set_is_runnable; then
-                    if [ -n "$2" ]; then
-                        # preinst deliberately stopped yuosd before identity
-                        # migration, so try-restart would always leave an
-                        # enabled service inactive. Respect an administrator
-                        # disabling the unit, but restart every enabled install.
-                        if deb-systemd-helper --quiet was-enabled yuosd.service; then
-                            deb-systemd-invoke start yuosd.service >/dev/null || true
-                        fi
-                    else
-                        deb-systemd-invoke start yuosd.service >/dev/null || true
+                if [ -n "$2" ]; then
+                    if deb-systemd-helper --quiet was-enabled yuosd.service; then
+                        systemctl restart yuosd.service >/dev/null 2>&1 || deb-systemd-invoke start yuosd.service >/dev/null || true
                     fi
                 else
-                    echo "yuos-core: deferring yuosd start until the rest of this" >&2
-                    echo "           Yu OS package set is configured" >&2
+                    systemctl restart yuosd.service >/dev/null 2>&1 || deb-systemd-invoke start yuosd.service >/dev/null || true
                 fi
             fi
         fi

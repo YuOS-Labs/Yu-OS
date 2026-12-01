@@ -197,8 +197,10 @@ def dependencies(record):
 
 
 def reject_provides(record):
-    if record.get("Provides", "").strip():
-        raise ValueError("App package cannot provide a virtual or OS/authority ABI")
+    for item in record.get("Provides", "").replace("\n", " ").split(","):
+        name = item.strip().split()[0] if item.strip() else ""
+        if name and not re.fullmatch(r"yuos-app-[a-z0-9-]+-desktop", name):
+            raise ValueError("App package cannot provide a virtual or OS/authority ABI")
 
 
 def app_ids(record):
