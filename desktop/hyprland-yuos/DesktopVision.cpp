@@ -4,16 +4,22 @@
 #include "../hyprland/src/desktop/state/FocusState.hpp"
 #include "../hyprland/src/desktop/view/window/Window.hpp"
 #include "../hyprland/src/desktop/view/window/WindowMetadata.hpp"
+#include "../hyprland/src/devices/IKeyboard.hpp"
 #include "../hyprland/src/event/EventBus.hpp"
+#include "../hyprland/src/helpers/time/Time.hpp"
+#include "../hyprland/src/managers/SeatManager.hpp"
 #include "../hyprland/src/managers/SessionLockManager.hpp"
 #include "../hyprland/src/managers/input/InputManager.hpp"
 #include "../hyprland/src/output/Monitor.hpp"
+#include "../hyprland/src/protocols/core/Compositor.hpp"
 #include "../hyprland/src/render/OpenGL.hpp"
 #include "../hyprland/src/render/Renderer.hpp"
 #include "../hyprland/src/render/gl/GLFramebuffer.hpp"
 #include <algorithm>
 #include <array>
+#include <cctype>
 #include <cmath>
+#include <cstring>
 #include <ctime>
 #include <glaze/json.hpp>
 #include <memory>
@@ -55,6 +61,7 @@ namespace YuOs {
             uint32_t    origin_y      = 0;
             bool        clickable     = false;
             bool        clicked       = false;
+            bool        pressed       = false;
         };
 
         std::optional<Frame> current;
@@ -157,6 +164,79 @@ namespace YuOs {
                 return {};
             return base64(png);
         }
+
+        // Sends one key chord to the focused client only; physical keys and grabs win.
+        bool pressKeys(const PHLWINDOW& window, const std::string& chord) {
+            const auto focus = g_pSeatManager->m_state.keyboardFocus.lock();
+            if (g_pSessionLockManager->isSessionLocked() || g_pInputManager->m_forcedFocus || !g_pInputManager->getKeysFromAllKBs().empty() ||
+                g_pSeatManager->m_seatGrab || !focus || !g_pSeatManager->m_state.keyboardFocusResource ||
+                focus->client() != window->wlSurface()->resource()->client())
+                return false;
+            SP<IKeyboard> keyboard;
+            for (const auto& candidate : g_pInputManager->m_keyboards) {
+                if (candidate->m_active && candidate->m_xkbKeymap && candidate->m_xkbState) {
+                    keyboard = candidate;
+                    break;
+                }
+            }
+            if (!keyboard)
+                return false;
+            const auto               keymap = keyboard->m_xkbKeymap;
+            std::vector<std::string> tokens;
+            for (size_t start = 0;;) {
+                const auto end = chord.find('+', start);
+                tokens.push_back(chord.substr(start, end - start));
+                if (end == std::string::npos)
+                    break;
+                start = end + 1;
+            }
+            xkb_mod_mask_t mods = 0;
+            const auto     modifier = [&](const char* name) {
+                const auto index = xkb_keymap_mod_get_index(keymap, name);
+                if (index == XKB_MOD_INVALID)
+                    return false;
+                mods |= 1U << index;
+                return true;
+            };
+            for (size_t i = 0; i + 1 < tokens.size(); ++i) {
+                auto token = tokens[i];
+                std::ranges::transform(token, token.begin(), [](unsigned char c) { return std::tolower(c); });
+                const char* name = token == "ctrl" || token == "control" ? XKB_MOD_NAME_CTRL :
+                    token == "shift"                                     ? XKB_MOD_NAME_SHIFT :
+                    token == "alt"                                       ? XKB_MOD_NAME_ALT :
+                    token == "super" || token == "meta" || token == "logo" ? XKB_MOD_NAME_LOGO :
+                                                                           nullptr;
+                if (!name || !modifier(name))
+                    return false;
+            }
+            auto sym = xkb_keysym_from_name(tokens.back().c_str(), XKB_KEYSYM_NO_FLAGS);
+            if (sym == XKB_KEY_NoSymbol)
+                sym = xkb_keysym_from_name(tokens.back().c_str(), XKB_KEYSYM_CASE_INSENSITIVE);
+            if (sym == XKB_KEY_NoSymbol)
+                return false;
+            const auto    layout  = xkb_state_serialize_layout(keyboard->m_xkbState, XKB_STATE_LAYOUT_EFFECTIVE);
+            xkb_keycode_t keycode = 0;
+            bool          shifted = false;
+            for (auto code = xkb_keymap_min_keycode(keymap); code <= xkb_keymap_max_keycode(keymap) && !keycode; ++code) {
+                for (xkb_level_index_t level = 0; level < std::min<xkb_level_index_t>(2, xkb_keymap_num_levels_for_key(keymap, code, layout)) && !keycode; ++level) {
+                    const xkb_keysym_t* syms  = nullptr;
+                    const auto          count = xkb_keymap_key_get_syms_by_level(keymap, code, layout, level, &syms);
+                    if (std::find(syms, syms + std::max(count, 0), sym) != syms + std::max(count, 0)) {
+                        keycode = code;
+                        shifted = level == 1;
+                    }
+                }
+            }
+            if (!keycode || (shifted && !modifier(XKB_MOD_NAME_SHIFT)))
+                return false;
+            const auto previous = keyboard->m_modifiersState;
+            const auto time     = Time::millis(Time::steadyNow());
+            g_pSeatManager->sendKeyboardMods(mods, 0, previous.locked, previous.group);
+            g_pSeatManager->sendKeyboardKey(time, keycode - 8, WL_KEYBOARD_KEY_STATE_PRESSED);
+            g_pSeatManager->sendKeyboardKey(time, keycode - 8, WL_KEYBOARD_KEY_STATE_RELEASED);
+            g_pSeatManager->sendKeyboardMods(previous.depressed, previous.latched, previous.locked, previous.group);
+            return true;
+        }
     }
 
     bool visualReady(const PHLWINDOW& window) {
@@ -167,6 +247,12 @@ namespace YuOs {
         watchFocus();
         if (!visualReady(window))
             return reply({.error = "The selected window is not active or permits no visual access"});
+        if (request.kind == YUOS_DESKTOP_VISUAL_KEY) {
+            const std::string keys(reinterpret_cast<const char*>(request.keys), strnlen(reinterpret_cast<const char*>(request.keys), sizeof(request.keys)));
+            if (nowMs() >= request.expires_ms || !pressKeys(window, keys))
+                return reply({.error = "The window does not hold keyboard focus, input is busy, or the key is unknown; no key was sent"});
+            return reply({.ok = true, .pressed = true});
+        }
         const auto monitor  = window->m_monitor.lock();
         const auto geometry = window->getWindowMainSurfaceBox();
         if (!monitor || !monitor->m_output || monitor->isMirror() || monitor->m_cursorZoom->value() != 1.F ||

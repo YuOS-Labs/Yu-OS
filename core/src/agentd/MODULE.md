@@ -60,7 +60,7 @@ wire representation.
 | `protocol.rs` | Frames, route allowlist, protocol version, bounded framing, lease-renewal and permission-mediation types |
 | `receipts.rs` | Reporting-only Activity receipt association from the authenticated lease and broker-owned Job |
 | `context.rs`, `../yuosd/workspaces/reads.rs` | Root current-domain context gateway, scoped memory/source retrieval and sourced reporting; no management or authority selectors |
-| `visual.rs` | Exact desktop window review, bounded image custody and single-use click dispatch |
+| `visual.rs` | Exact desktop window review, accessibility-tree refs, key chords, bounded image custody and single-use click dispatch |
 | `supervisor.rs` | Broker-side claim → spawn → lease → pump → finish, permission mediation, reconciliation |
 | `worker.rs` | Worker-side handshake, dedicated channel thread, sinks, audit forwarding, approval gateway, cancellation |
 | `../extension_host/` | Dynamic App/MCP host, task-bound control, route-filtered broker proxy, cleanup |

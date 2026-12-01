@@ -38,6 +38,8 @@ struct Window {
     floating: bool,
     xwayland: bool,
     manageable: bool,
+    #[serde(default)]
+    pid: i64,
 }
 
 impl Window {
@@ -59,6 +61,7 @@ impl Window {
             "floating": self.floating,
             "xwayland": self.xwayland,
             "manageable": self.manageable,
+            "pid": self.pid,
         })
     }
 }

@@ -83,6 +83,20 @@ pub enum Command {
         x: u32,
         y: u32,
     },
+    VisualKey {
+        identifier: u64,
+        keys: String,
+    },
+}
+
+/// One XKB key chord such as `ctrl+shift+Tab`: up to four modifiers and one key name.
+pub fn valid_keys(value: &str) -> bool {
+    let tokens: Vec<&str> = value.split('+').collect();
+    value.len() < 64
+        && tokens.len() <= 5
+        && tokens.iter().all(|token| {
+            !token.is_empty() && token.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_')
+        })
 }
 
 pub fn valid_workspace(value: &str) -> bool {
@@ -126,7 +140,8 @@ impl Command {
             } if valid_observation(observation) && *x < MAX_VISUAL_EDGE && *y < MAX_VISUAL_EDGE => {
                 *identifier
             }
-            Self::VisualCapture { .. } | Self::VisualClick { .. } => {
+            Self::VisualKey { identifier, keys } if valid_keys(keys) => *identifier,
+            Self::VisualCapture { .. } | Self::VisualClick { .. } | Self::VisualKey { .. } => {
                 return Err(Error::Protocol("invalid desktop visual request"));
             }
             Self::FocusWorkspace { workspace } if valid_workspace(workspace) => return Ok(()),

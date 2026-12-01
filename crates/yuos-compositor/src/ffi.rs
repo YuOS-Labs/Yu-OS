@@ -45,6 +45,7 @@ struct YuOsDesktopRequest {
     y: u32,
     width: u32,
     height: u32,
+    keys: [u8; 64],
 }
 
 impl Default for YuOsDesktopRequest {
@@ -60,6 +61,7 @@ impl Default for YuOsDesktopRequest {
             y: 0,
             width: 0,
             height: 0,
+            keys: [0; 64],
         }
     }
 }
@@ -266,6 +268,11 @@ unsafe extern "C" fn yuos_compositor_take_desktop(
                     output.observation[..32].copy_from_slice(observation.as_bytes());
                     output.x = x;
                     output.y = y;
+                }
+                DesktopCommand::VisualKey { identifier, keys } => {
+                    output.kind = 13;
+                    output.identifier = identifier;
+                    output.keys[..keys.len()].copy_from_slice(keys.as_bytes());
                 }
             }
             Ok(())

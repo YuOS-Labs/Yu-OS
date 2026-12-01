@@ -46,6 +46,7 @@ namespace YuOs {
         bool                     floating;
         bool                     xwayland;
         bool                     manageable = true;
+        int64_t                  pid        = 0;
     };
 
     struct SWorkspace {
@@ -172,6 +173,7 @@ namespace YuOs {
             .monitor         = window->monitorID(),
             .floating        = window->isFloating(),
             .xwayland        = window->backend().isX11(),
+            .pid             = window->backend().pid(),
         };
         if (Desktop::focusState()->isWindowActive(window))
             result.states.emplace_back("activated");
@@ -219,7 +221,7 @@ namespace YuOs {
             applied(Action::toggleSpecial(special == workspaces.end() ? nullptr : *special));
         } else {
             const auto selected = std::ranges::find_if(windows, [&](const auto& window) { return managed(window) && window->metadata().stableID() == request.identifier; });
-            if (request.kind == YUOS_DESKTOP_VISUAL_CAPTURE || request.kind == YUOS_DESKTOP_VISUAL_CLICK)
+            if (request.kind == YUOS_DESKTOP_VISUAL_CAPTURE || request.kind == YUOS_DESKTOP_VISUAL_CLICK || request.kind == YUOS_DESKTOP_VISUAL_KEY)
                 return desktopVisual(request, selected == windows.end() ? nullptr : *selected);
             if (selected == windows.end()) {
                 result.ok    = false;

@@ -38,6 +38,27 @@ pub enum Operation {
         x: u32,
         y: u32,
     },
+    Snapshot {
+        #[serde(default)]
+        window: Option<String>,
+    },
+    Get {
+        #[serde(rename = "ref")]
+        element: String,
+    },
+    Act {
+        #[serde(rename = "ref")]
+        element: String,
+        operation: String,
+        #[serde(default)]
+        text: Option<String>,
+    },
+    Press {
+        keys: String,
+    },
+    Focus {
+        window: String,
+    },
 }
 
 #[derive(Clone, Deserialize, Serialize)]
@@ -159,7 +180,13 @@ impl Tool for DesktopVision {
 
     fn description(&self) -> &str {
         "Operate one foreground Yu OS window with the user's local approval. Prefer structured \
-         App or browser DOM tools when available. List returns application IDs and active state. \
+         App or browser DOM tools when available. List returns application IDs and active state; \
+         focus brings a listed window forward. Prefer snapshot: it returns the window's \
+         accessibility tree as lines role \"name\" @eN [states]. Get reads one ref's text and \
+         value. Act runs operation click|focus|set_text|append_text|set_value|scroll_to|toggle|\
+         expand|collapse on a ref; snapshot again after it, refs expire on every snapshot. Press \
+         sends a key chord such as Return, ctrl+s or shift+Tab to the approved foreground window. \
+         Use observe/click only when the window has no usable tree. \
          Observe sends only the selected active window to this model. A reduced preview cannot \
          be clicked: use observe with a region in the full window's physical pixels for a \
          native-resolution crop. Click takes zero-based pixels in the returned image, not the \
@@ -170,7 +197,11 @@ impl Tool for DesktopVision {
 
     fn input_schema(&self) -> Value {
         json!({"type":"object","additionalProperties":false,"required":["action"],"properties":{
-            "action":{"enum":["list","observe","click"]},
+            "action":{"enum":["list","focus","snapshot","get","act","press","observe","click"]},
+            "ref":{"type":"string","description":"Element ref such as @e3 from the latest snapshot."},
+            "operation":{"enum":["click","focus","set_text","append_text","set_value","scroll_to","toggle","expand","collapse"]},
+            "text":{"type":"string","maxLength":4000,"description":"Text for set_text/append_text, or a number for set_value."},
+            "keys":{"type":"string","maxLength":63,"description":"Key chord: up to four modifiers (ctrl, shift, alt, super) and one key name joined by +."},
             "window":{"type":"string","description":"Window identifier from list. Omit to select the active window."},
             "region":{"type":"object","additionalProperties":false,"required":["x","y","width","height"],"properties":{
                 "x":{"type":"integer","minimum":0,"maximum":4095},"y":{"type":"integer","minimum":0,"maximum":4095},
@@ -191,12 +222,13 @@ impl Tool for DesktopVision {
     }
 
     async fn exec(&self, input: Value) -> ToolResult {
-        let Ok(Some(model)) = VISION_MODEL.try_with(Clone::clone) else {
-            return ToolResult::err("Desktop vision requires an image-capable model");
-        };
         let Ok(operation) = serde_json::from_value::<Operation>(input) else {
             return ToolResult::err("Invalid desktop visual action");
         };
+        let model = VISION_MODEL.try_with(Clone::clone).ok().flatten();
+        if model.is_none() && matches!(operation, Operation::Observe { .. }) {
+            return ToolResult::err("Observe requires an image-capable model; use snapshot");
+        }
         let gateway =
             ACTIVE.try_with(|runtime| runtime.as_ref().map(|runtime| runtime.gateway.clone()));
         let Ok(Some(gateway)) = gateway else {
@@ -205,7 +237,9 @@ impl Tool for DesktopVision {
         match gateway.request(operation).await {
             Ok(Reply::Data { value }) => ToolResult::ok(value.to_string()),
             Ok(Reply::Frame { value, image }) => {
-                stage(model, image);
+                if let Some(model) = model {
+                    stage(model, image);
+                }
                 ToolResult::ok(value.to_string())
             }
             Ok(Reply::Refused { message }) | Err(message) => ToolResult::err(message),

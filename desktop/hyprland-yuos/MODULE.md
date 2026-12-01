@@ -62,7 +62,10 @@ events it marks the view as changed, without opening a second socket.
 `DesktopVision.cpp` uses that same channel to capture the exact foreground
 window in an isolated GL framebuffer. On click it re-renders the crop,
 checks the window and frame, then uses the compositor's normal hit test
-before delivering one button pair to the target surface. No temporary
+before delivering one button pair to the target surface. A key chord is sent
+only when the approved window already holds keyboard focus, no physical key
+or seat grab is active and the session is unlocked; the previous modifier
+state is restored afterwards. No temporary
 capture file or global input interface is created.
 Neither the App nor the Agent receives a raw
 Hyprland control socket. The existing display supervisor forwards authenticated

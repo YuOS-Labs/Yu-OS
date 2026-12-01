@@ -51,6 +51,7 @@ enum YuOsDesktopKind {
     YUOS_DESKTOP_OBSERVE         = 10,
     YUOS_DESKTOP_VISUAL_CAPTURE  = 11,
     YUOS_DESKTOP_VISUAL_CLICK    = 12,
+    YUOS_DESKTOP_VISUAL_KEY      = 13,
 };
 
 typedef struct YuOsDesktopRequest {
@@ -64,6 +65,7 @@ typedef struct YuOsDesktopRequest {
     uint32_t y;
     uint32_t width;
     uint32_t height;
+    uint8_t  keys[64];
 } YuOsDesktopRequest;
 
 typedef struct YuOsCommand {

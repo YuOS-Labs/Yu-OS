@@ -64,7 +64,7 @@ impl State {
 mod linux {
     use base64::{engine::general_purpose::STANDARD, Engine};
     use yuos_display_control::desktop::{
-        valid_observation, Command, PixelRegion, MAX_RESPONSE_BYTES, MAX_VISUAL_EDGE,
+        valid_keys, valid_observation, Command, PixelRegion, MAX_RESPONSE_BYTES, MAX_VISUAL_EDGE,
         MAX_WINDOW_EDGE, VISUAL_FRAME_TTL_MS,
     };
     use serde::Deserialize;
@@ -75,6 +75,7 @@ mod linux {
     use crate::agent::tools::desktop_vision::{Image, REQUEST_LIMIT};
     use crate::approvals::{self, RequestStatus};
     use crate::caps::{Cap, Scope, Verb};
+    use crate::yuosd::a11y_tree::{self, Element, Node};
     use crate::yuosd::desktop::{parse_window_identifier, window_snapshot};
     use yuos_display_registry::registry::GuiControl;
 
@@ -86,6 +87,13 @@ mod linux {
         request_count: u32,
         access: Option<Access>,
         observed: Option<Observation>,
+        tree: Option<Tree>,
+    }
+
+    struct Tree {
+        window: u64,
+        pid: i64,
+        elements: Vec<Element>,
     }
 
     struct Access {
@@ -142,6 +150,7 @@ mod linux {
                 request_count: 0,
                 access: None,
                 observed: None,
+                tree: None,
             }
         }
 
@@ -196,6 +205,26 @@ mod linux {
                     x,
                     y,
                 } => self.click(store, job, &observation_id, x, y).await?,
+                Operation::Snapshot { window } => {
+                    self.snapshot(store, job, window.as_deref()).await?
+                }
+                Operation::Get { element } => self.get(store, job, &element).await?,
+                Operation::Act {
+                    element,
+                    operation,
+                    text,
+                } => self.act(store, job, &element, operation, text).await?,
+                Operation::Press { keys } => self.press(store, job, keys).await?,
+                Operation::Focus { window } => {
+                    let (epoch, native) = parse_window_identifier(&window)?;
+                    if epoch != self.display.epoch {
+                        return Err("The desktop window belongs to another login".into());
+                    }
+                    exchange(&self.display, Command::Focus { identifier: native }).await?;
+                    Reply::Data {
+                        value: json!({"focused": window}),
+                    }
+                }
             };
             live(store, job)?;
             Ok(outcome)
@@ -208,45 +237,8 @@ mod linux {
             selected: Option<&str>,
             region: Option<PixelRegion>,
         ) -> Result<Reply, String> {
-            let snapshot = window_snapshot(&self.display, false).await?;
-            let target = snapshot["windows"]
-                .as_array()
-                .and_then(|windows| {
-                    windows.iter().find(|window| {
-                        active(window) && selected.is_none_or(|id| window["identifier"] == id)
-                    })
-                })
-                .ok_or("Bring the intended window to the foreground before observing")?;
-            // Older compositors must never receive an unrecognized control command.
-            if !has_state(target, "visual-ready") {
-                return Err("The foreground window is protected or the installed compositor does not support desktop vision".into());
-            }
-            let window = target["identifier"]
-                .as_str()
-                .ok_or("Invalid foreground window")?;
-            let (epoch, native) = parse_window_identifier(window)?;
-            if epoch != self.display.epoch {
-                return Err("The desktop window belongs to another login".into());
-            }
-            let session = job
-                .session_id
-                .as_deref()
-                .ok_or("No authenticated task session")?;
-            let cap = capability(window);
-            crate::workspaces::boundary::task_capability(job, &cap)?;
-            let generation = approvals::generations::current(job.owner_uid, session)?;
-            if !self.access.as_ref().is_some_and(|access| {
-                access.window == native
-                    && access.generation == generation
-                    && access.expires > Instant::now()
-            }) {
-                self.access = None;
-                self.observed = None;
-                let owner = self.display.owner_uid;
-                let app = display_app(target)?;
-                self.access = Some(review(store, job, session, owner, native, cap, &app).await?);
-            }
-            self.authorized(job, native)?;
+            let (window, native, _) = self.ensure_access(store, job, selected).await?;
+            let window = window.as_str();
             self.observed = None;
             let observation = uuid::Uuid::new_v4().simple().to_string();
             live(store, job)?;
@@ -274,16 +266,15 @@ mod linux {
                 "origin_x": frame.origin_x, "origin_y": frame.origin_y,
                 "clickable": frame.clickable,
             });
-            store
-                .append_stream_progress(
-                    &job.id,
-                    json!({
-                        "kind": "desktop_visual", "action": "observe", "window": window,
-                        "width": frame.width, "height": frame.height, "clickable": frame.clickable,
-                        "bytes": bytes, "sha256": sha256,
-                    }),
-                )
-                .map_err(|_| "Could not record the desktop observation")?;
+            record(
+                store,
+                job,
+                json!({
+                    "action": "observe", "window": window,
+                    "width": frame.width, "height": frame.height, "clickable": frame.clickable,
+                    "bytes": bytes, "sha256": sha256,
+                }),
+            )?;
             if frame.clickable {
                 self.observed = Some(Observation {
                     id: observation,
@@ -297,6 +288,206 @@ mod linux {
                 value,
                 image: Image(frame.image),
             })
+        }
+
+        async fn snapshot(
+            &mut self,
+            store: &Store,
+            job: &Job,
+            selected: Option<&str>,
+        ) -> Result<Reply, String> {
+            let (window, native, target) = self.ensure_access(store, job, selected).await?;
+            let pid = target["pid"]
+                .as_i64()
+                .filter(|pid| *pid > 0)
+                .ok_or("The installed compositor does not report the window process")?;
+            self.tree = None;
+            record(store, job, json!({"action": "snapshot", "window": window}))?;
+            live(store, job)?;
+            let result =
+                a11y_tree::run(self.display.owner_uid, &a11y_tree::Request::Snapshot { pid })
+                    .await?;
+            self.authorized(job, native)?;
+            let nodes: Vec<Node> = serde_json::from_value(result["nodes"].clone())
+                .map_err(|_| "The accessibility helper returned an invalid tree")?;
+            let mut lines = String::new();
+            for (index, node) in nodes.iter().enumerate() {
+                let mut tags = node.states.clone();
+                tags.extend(node.editable.then(|| "editable-text".to_string()));
+                tags.extend(node.value.then(|| "value".to_string()));
+                tags.extend(node.actions.iter().take(4).map(|name| format!("action:{name}")));
+                lines.push_str(&format!(
+                    "{}{} {:?} @e{}{}\n",
+                    "  ".repeat(node.depth),
+                    node.element.role,
+                    node.element.name,
+                    index + 1,
+                    if tags.is_empty() {
+                        String::new()
+                    } else {
+                        format!(" [{}]", tags.join(","))
+                    },
+                ));
+            }
+            self.tree = Some(Tree {
+                window: native,
+                pid,
+                elements: nodes.into_iter().map(|node| node.element).collect(),
+            });
+            Ok(Reply::Data {
+                value: json!({"window": window, "tree": lines, "truncated": result["truncated"]}),
+            })
+        }
+
+        fn element(&self, job: &Job, reference: &str) -> Result<(u64, i64, Element), String> {
+            let tree = self
+                .tree
+                .as_ref()
+                .ok_or("Take a snapshot before using element refs")?;
+            let element = reference
+                .strip_prefix("@e")
+                .and_then(|index| index.parse::<usize>().ok())
+                .and_then(|index| index.checked_sub(1))
+                .and_then(|index| tree.elements.get(index))
+                .ok_or("Unknown element ref; take a new snapshot")?;
+            self.authorized(job, tree.window)?;
+            Ok((tree.window, tree.pid, element.clone()))
+        }
+
+        async fn get(&mut self, store: &Store, job: &Job, reference: &str) -> Result<Reply, String> {
+            let (window, pid, element) = self.element(job, reference)?;
+            live(store, job)?;
+            let value =
+                a11y_tree::run(self.display.owner_uid, &a11y_tree::Request::Get { pid, element })
+                    .await?;
+            self.authorized(job, window)?;
+            Ok(Reply::Data { value })
+        }
+
+        async fn act(
+            &mut self,
+            store: &Store,
+            job: &Job,
+            reference: &str,
+            action: String,
+            text: Option<String>,
+        ) -> Result<Reply, String> {
+            if text.as_ref().is_some_and(|text| text.chars().count() > 4000) {
+                return Err("Text is limited to 4000 characters".into());
+            }
+            let (window, pid, element) = self.element(job, reference)?;
+            let label = format!("{}:{window}", self.display.epoch.label());
+            record(
+                store,
+                job,
+                json!({
+                    "action": "element_requested", "window": label, "operation": action,
+                    "role": element.role, "name": element.name,
+                }),
+            )?;
+            live(store, job)?;
+            a11y_tree::run(
+                self.display.owner_uid,
+                &a11y_tree::Request::Act {
+                    pid,
+                    element,
+                    action: action.clone(),
+                    text,
+                },
+            )
+            .await?;
+            record(
+                store,
+                job,
+                json!({"action": "element_sent", "window": label, "operation": action}),
+            )?;
+            Ok(Reply::Data {
+                value: json!({"done": true, "verified_effect": false, "next": "snapshot"}),
+            })
+        }
+
+        async fn press(&mut self, store: &Store, job: &Job, keys: String) -> Result<Reply, String> {
+            if !valid_keys(&keys) {
+                return Err("Use a key chord such as Return, ctrl+s or shift+Tab".into());
+            }
+            let (window, native, _) = self.ensure_access(store, job, None).await?;
+            record(
+                store,
+                job,
+                json!({"action": "key_requested", "window": window, "keys": keys}),
+            )?;
+            live(store, job)?;
+            let result = exchange(
+                &self.display,
+                Command::VisualKey {
+                    identifier: native,
+                    keys: keys.clone(),
+                },
+            )
+            .await?;
+            if result["pressed"] != true {
+                return Err(
+                    "The key press is unconfirmed; snapshot again and do not replay it".into(),
+                );
+            }
+            record(
+                store,
+                job,
+                json!({"action": "key_sent", "window": window, "keys": keys}),
+            )?;
+            Ok(Reply::Data {
+                value: json!({"pressed": true, "verified_effect": false, "next": "snapshot"}),
+            })
+        }
+
+        /// Resolves the approved foreground window, asking the owner when access is missing.
+        async fn ensure_access(
+            &mut self,
+            store: &Store,
+            job: &Job,
+            selected: Option<&str>,
+        ) -> Result<(String, u64, Value), String> {
+            let snapshot = window_snapshot(&self.display, false).await?;
+            let target = snapshot["windows"]
+                .as_array()
+                .and_then(|windows| {
+                    windows.iter().find(|window| {
+                        active(window) && selected.is_none_or(|id| window["identifier"] == id)
+                    })
+                })
+                .ok_or("Bring the intended window to the foreground first")?;
+            // Older compositors must never receive an unrecognized control command.
+            if !has_state(target, "visual-ready") {
+                return Err("The foreground window is protected or the installed compositor does not support desktop vision".into());
+            }
+            let window = target["identifier"]
+                .as_str()
+                .ok_or("Invalid foreground window")?;
+            let (epoch, native) = parse_window_identifier(window)?;
+            if epoch != self.display.epoch {
+                return Err("The desktop window belongs to another login".into());
+            }
+            let session = job
+                .session_id
+                .as_deref()
+                .ok_or("No authenticated task session")?;
+            let cap = capability(window);
+            crate::workspaces::boundary::task_capability(job, &cap)?;
+            let generation = approvals::generations::current(job.owner_uid, session)?;
+            if !self.access.as_ref().is_some_and(|access| {
+                access.window == native
+                    && access.generation == generation
+                    && access.expires > Instant::now()
+            }) {
+                self.access = None;
+                self.observed = None;
+                self.tree = None;
+                let owner = self.display.owner_uid;
+                let app = display_app(target)?;
+                self.access = Some(review(store, job, session, owner, native, cap, &app).await?);
+            }
+            self.authorized(job, native)?;
+            Ok((window.to_string(), native, target.clone()))
         }
 
         async fn click(
@@ -430,6 +621,13 @@ mod linux {
         )
     }
 
+    fn record(store: &Store, job: &Job, mut event: Value) -> Result<(), String> {
+        event["kind"] = json!("desktop_visual");
+        store
+            .append_stream_progress(&job.id, event)
+            .map_err(|_| "Could not record the desktop action".into())
+    }
+
     fn live(store: &Store, job: &Job) -> Result<(), String> {
         if store
             .cancellation_requested(&job.id)
@@ -460,7 +658,7 @@ mod linux {
         );
         let id = approvals::submit_owned_with_context_for_operation(
             cap.verb, cap.scope.clone(), session,
-            format!("Allow this task to send images of {app} to its selected model and left-click visible pixels inside that window. This does not allow full-screen capture, typing or access to other windows."),
+            format!("Allow this task to read the controls and text of {app}, operate them, send key presses, send images of it to its selected model and left-click visible pixels inside that window. This does not allow full-screen capture or access to other windows."),
             Some("Desktop vision".into()), Some(owner), None, Some(&digest),
         )?;
         let pending = PendingReview {

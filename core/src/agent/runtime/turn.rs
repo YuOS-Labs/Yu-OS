@@ -311,7 +311,7 @@ async fn run_turn_inner(request: TurnRequest<'_>) -> Result<TurnReport, super::l
         messages: messages.clone(),
         system: Some(system.to_string()),
         tools: if allow_tools {
-            llm_tools.iter().filter(|tool| visual_model.is_some() || tool.name != desktop_vision::TOOL).cloned().collect()
+            llm_tools.to_vec()
         } else {
             Vec::new()
         },

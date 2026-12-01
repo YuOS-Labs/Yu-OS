@@ -224,7 +224,7 @@ fn validate_action(action: &str, value: Option<&str>) -> Result<(), String> {
 }
 
 #[derive(Clone)]
-struct A11yEnvironment {
+pub(crate) struct A11yEnvironment {
     uid: u32,
     gid: u32,
     home: PathBuf,
@@ -233,7 +233,7 @@ struct A11yEnvironment {
 }
 
 impl A11yEnvironment {
-    fn new(uid: u32, gid: u32, home: PathBuf) -> Result<Self, String> {
+    pub(crate) fn new(uid: u32, gid: u32, home: PathBuf) -> Result<Self, String> {
         let metadata = fs::metadata(&home)
             .map_err(|error| format!("inspect accessibility home {}: {error}", home.display()))?;
         if metadata.uid() != uid {
@@ -286,7 +286,7 @@ fn username_for_uid(uid: u32) -> Result<String, String> {
         .map_err(|_| format!("username is not UTF-8 for uid {uid}"))
 }
 
-async fn run_user_command<P>(
+pub(crate) async fn run_user_command<P>(
     program: P,
     args: Vec<String>,
     environment: A11yEnvironment,
@@ -406,10 +406,10 @@ fn run_user_command_sync(
     })
 }
 
-struct CommandOutput {
-    status: ExitStatus,
-    stdout: String,
-    stderr: String,
+pub(crate) struct CommandOutput {
+    pub(crate) status: ExitStatus,
+    pub(crate) stdout: String,
+    pub(crate) stderr: String,
 }
 
 fn read_bounded(mut reader: impl Read) -> Result<(Vec<u8>, bool), String> {
