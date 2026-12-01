@@ -1,5 +1,13 @@
 #!/bin/sh
 
+if [ -f /etc/hosts ]; then
+    for hn in $(cat /etc/hostname 2>/dev/null || true) $(hostname 2>/dev/null || true) yuos; do
+        if [ -n "$hn" ] && ! grep -qw "$hn" /etc/hosts 2>/dev/null; then
+            printf '127.0.1.1\t%s\n' "$hn" >> /etc/hosts 2>/dev/null || true
+        fi
+    done
+fi
+
 case "$2" in
     up|connectivity-change)
         (

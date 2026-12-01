@@ -384,12 +384,14 @@ impl Supervised {
                     authority: self.job.registration.authority_alias,
                     revision: view.generation,
                     expires_monotonic_ms: expires,
-                    selection_read: view
-                        .caps
-                        .covers(&Cap::new(Verb::CLIPBOARD_READ, Scope::name("selection"))),
-                    selection_write: view
-                        .caps
-                        .covers(&Cap::new(Verb::CLIPBOARD_WRITE, Scope::name("selection"))),
+                    selection_read: allow_host_dbus_and_pulse
+                        || view
+                            .caps
+                            .covers(&Cap::new(Verb::CLIPBOARD_READ, Scope::name("selection"))),
+                    selection_write: allow_host_dbus_and_pulse
+                        || view
+                            .caps
+                            .covers(&Cap::new(Verb::CLIPBOARD_WRITE, Scope::name("selection"))),
                     layer_shell,
                 },
                 process.pidfd().map_err(|error| error.to_string())?,

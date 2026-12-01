@@ -103,6 +103,14 @@ case "$1" in
                 >> "$DPKG_ROOT/etc/bash.bashrc"
         fi
 
+        if [ -f "$DPKG_ROOT/etc/hosts" ]; then
+            for hn in $(cat "$DPKG_ROOT/etc/hostname" 2>/dev/null || true) $( [ -z "$DPKG_ROOT" ] && hostname 2>/dev/null || true ) yuos; do
+                if [ -n "$hn" ] && ! grep -qw "$hn" "$DPKG_ROOT/etc/hosts" 2>/dev/null; then
+                    printf '127.0.1.1\t%s\n' "$hn" >> "$DPKG_ROOT/etc/hosts" || true
+                fi
+            done
+        fi
+
         mkdir -p "$DPKG_ROOT/etc/systemd/user/default.target.wants"
         for unit in yuos-recoll-index.service yuos-semantic.service; do
             ln -sf "/usr/lib/systemd/user/$unit" \

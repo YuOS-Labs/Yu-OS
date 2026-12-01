@@ -112,7 +112,12 @@ async fn audio_status(environment: &AudioEnvironment) -> Result<Value, String> {
         .collect::<Vec<_>>();
     let sinks = objects
         .iter()
-        .filter(|object| object["media_class"] == "Audio/Sink")
+        .filter(|object| {
+            object["media_class"] == "Audio/Sink"
+                && object["name"].as_str() != Some("auto_null")
+                && object["description"].as_str() != Some("Dummy Output")
+                && object["nick"].as_str() != Some("Dummy Output")
+        })
         .cloned()
         .collect::<Vec<_>>();
     let sources = objects

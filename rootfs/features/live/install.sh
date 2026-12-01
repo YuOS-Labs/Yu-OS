@@ -61,13 +61,20 @@ EOF
 # Hostname + login banners.
 # -----------------------------------------------------------------------------
 
-for path in etc/hostname etc/issue etc/motd; do
+for path in etc/issue etc/motd; do
     if [ -e "$ROOTFS/$path" ]; then
         cp -a "$ROOTFS/$path" "$ROOTFS/$path.yuos-installed"
     fi
 done
 
 echo "yuos-live" > "$ROOTFS/etc/hostname"
+cat > "$ROOTFS/etc/hosts" <<'EOF'
+127.0.0.1	localhost
+127.0.1.1	yuos-live yuos
+::1		localhost ip6-localhost ip6-loopback
+ff02::1		ip6-allnodes
+ff02::2		ip6-allrouters
+EOF
 
 cat > "$ROOTFS/etc/issue" <<'EOF'
 

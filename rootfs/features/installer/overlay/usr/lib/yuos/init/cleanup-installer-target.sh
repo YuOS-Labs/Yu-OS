@@ -16,7 +16,15 @@ rmdir /etc/systemd/system/getty@tty1.service.d 2>/dev/null || true
 
 restore_or_remove /etc/issue
 restore_or_remove /etc/motd
-restore_or_remove /etc/hostname
+rm -f /etc/hostname.yuos-installed
+echo "yuos" > /etc/hostname
+cat > /etc/hosts <<'EOF'
+127.0.0.1	localhost
+127.0.1.1	yuos
+::1		localhost ip6-localhost ip6-loopback
+ff02::1		ip6-allnodes
+ff02::2		ip6-allrouters
+EOF
 
 if id -u user >/dev/null 2>&1; then
     userdel -r user 2>/dev/null || true

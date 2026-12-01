@@ -10,7 +10,7 @@ fn origin_class_never_inherits_another_origins_rights() {
     };
     assert_eq!(
         state.permissions(Origin::Login, true),
-        OS_SESSION | PANEL | CONTEXT
+        OS_SESSION | PANEL | CONTEXT | READ | WRITE
     );
     assert_eq!(state.permissions(Origin::Creator(1), true), CONTEXT);
     assert_eq!(

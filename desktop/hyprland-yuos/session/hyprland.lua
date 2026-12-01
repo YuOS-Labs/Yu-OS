@@ -9,22 +9,23 @@ hl.config({
     general = {
         gaps_in = 6,
         gaps_out = 12,
-        border_size = 0,
+        border_size = 1,
         resize_on_border = true,
         extend_border_grab_area = 16,
         hover_icon_on_border = true,
         col = {
-            active_border = "rgba(00000000)",
-            inactive_border = "rgba(00000000)",
+            active_border = "rgba(00000018)",
+            inactive_border = "rgba(00000010)",
         },
     },
     decoration = {
         rounding = 14,
         shadow = {
-            enabled = false,
-            range = 0,
+            enabled = true,
+            range = 18,
             render_power = 3,
-            color = 0x00000000,
+            color = "rgba(00000022)",
+            color_inactive = "rgba(00000012)",
         },
         blur = {
             enabled = true,
@@ -32,6 +33,9 @@ hl.config({
             passes = 3,
             vibrancy = 0.22,
         },
+    },
+    cursor = {
+        no_warps = true,
     },
     misc = {
         disable_hyprland_logo = true,

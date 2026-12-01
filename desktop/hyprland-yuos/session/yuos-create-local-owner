@@ -215,6 +215,41 @@ def check_required_drivers():
         raise ValueError("updatesPending")
 
 
+def ensure_hostname_in_hosts():
+    hosts_path = Path("/etc/hosts")
+    try:
+        hosts_text = hosts_path.read_text(encoding="utf-8") if hosts_path.is_file() else "127.0.0.1\tlocalhost\n"
+    except OSError:
+        hosts_text = "127.0.0.1\tlocalhost\n"
+    names = []
+    try:
+        hn_file = Path("/etc/hostname").read_text(encoding="utf-8").strip()
+        if hn_file:
+            names.append(hn_file)
+    except OSError:
+        pass
+    try:
+        nodename = os.uname().nodename.strip()
+        if nodename and nodename not in names:
+            names.append(nodename)
+    except OSError:
+        pass
+    if "yuos" not in names:
+        names.append("yuos")
+    changed = False
+    for hn in names:
+        if hn and hn not in hosts_text.split():
+            if not hosts_text.endswith("\n"):
+                hosts_text += "\n"
+            hosts_text += f"127.0.1.1\t{hn}\n"
+            changed = True
+    if changed:
+        try:
+            hosts_path.write_text(hosts_text, encoding="utf-8")
+        except OSError:
+            pass
+
+
 def apply_timezone(zone):
     target = Path("/usr/share/zoneinfo") / zone
     if target.is_file():
@@ -277,6 +312,7 @@ def create_owner():
             if not (1000 <= account.pw_uid < 60000 and account.pw_dir == str(home)):
                 raise OSError("unexpected local account")
             initialize_home(account, data)
+            ensure_hostname_in_hosts()
             locale = data["locale"].removesuffix(".utf8") + ".UTF-8"
             system("/usr/sbin/update-locale", "LANG=" + locale)
             apply_timezone(data["zone"])

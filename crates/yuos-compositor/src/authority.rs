@@ -69,7 +69,7 @@ impl GrantState {
             return 0;
         }
         match origin {
-            Origin::Login => OS_SESSION | PANEL | CONTEXT,
+            Origin::Login => OS_SESSION | PANEL | CONTEXT | READ | WRITE,
             Origin::Locker => SESSION_LOCK,
             Origin::Creator(_) => {
                 if self.context_used {

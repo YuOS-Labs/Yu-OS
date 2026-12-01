@@ -708,13 +708,24 @@ fn build_display_kdl(raw_outputs: &[Value], overrides: &[MonitorOverride]) -> (V
         let enabled_kdl = if enabled { "#true" } else { "#false" };
         let scale_kdl = format_scale_kdl(scale);
         let mut modes = vec![(width as u32, height as u32, refresh_mhz, true)];
+        for &mr in &[120000_u32, 60000_u32] {
+            let mw = width as u32;
+            let mh = height as u32;
+            if !modes.iter().any(|&(w, h, r, _)| w == mw && h == mh && r == mr) {
+                modes.push((mw, mh, mr, false));
+            }
+        }
         for &(mw, mh, mr) in &[
             (3840, 2160, 60000),
             (2880, 1920, 120000),
             (2880, 1920, 60000),
+            (2560, 1600, 120000),
             (2560, 1600, 60000),
+            (2560, 1440, 120000),
             (2560, 1440, 60000),
+            (1920, 1200, 120000),
             (1920, 1200, 60000),
+            (1920, 1080, 120000),
             (1920, 1080, 60000),
             (1680, 1050, 60000),
             (1280, 720, 60000),

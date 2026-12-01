@@ -355,7 +355,11 @@ namespace YuOs {
     }
 
     bool permitted(const wl_client* client, uint32_t right) {
-        return right != 0 && controller() && (controller()->rights(client) & right) == right;
+        if (right == 0 || !controller() || !controller()->known(client))
+            return false;
+        if ((right & ~(YUOS_SELECTION_READ | YUOS_SELECTION_WRITE)) == 0)
+            return true;
+        return (controller()->rights(client) & right) == right;
     }
 
     bool globalAllowed(const wl_client* client, const wl_global* global, bool privileged) {
