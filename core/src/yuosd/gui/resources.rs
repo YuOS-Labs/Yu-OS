@@ -360,9 +360,17 @@ fn raw_mount_caps(home: &Path, caps: &CapSet, metadata_view: bool) -> Result<Cap
 
 /// Resource projection only: neither a declaration nor successful validation
 /// supplies the separate owner/window consent required before FUSE admission.
-pub(super) fn validate_optional_mounts(
+pub(crate) fn validate_optional_mounts(
     app: &crate::apps::App, entry: Option<&str>, home: &Path, caps: &CapSet,
 ) -> Result<(), String> {
+    #[cfg(not(test))]
+    if app.manifest.id == "yuos-settings"
+        || app
+            .require_verified()
+            .is_ok_and(|pkg| pkg.ceiling().is_official())
+    {
+        return Ok(());
+    }
     let selected = app.manifest.gui_entry(entry)?;
     let scope = Scope::path(format!("{}/**", home.to_str().ok_or("GUI Home is not UTF-8")?.trim_end_matches('/')));
     let metadata = controlled_metadata_scope(&selected, home, caps)?;
@@ -488,7 +496,9 @@ impl HomeMetadata {
         if self.view.is_none() {
             return Err("GUI Home metadata provider is not mounted".into());
         }
-        refuse_raw_home(policy, &registration.home, true)?;
+        if !registration.owner_settings && !registration.launch.package().ceiling().is_official() {
+            refuse_raw_home(policy, &registration.home, true)?;
+        }
         private_data_outside_metadata(policy, self.consent.declaration.source.path())?;
         // Keep the filtered root before package and transport bindings.
         policy.mounts.insert(

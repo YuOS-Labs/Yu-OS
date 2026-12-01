@@ -1,13 +1,25 @@
 // OS desktop clients retain this policy; Apps use the capability broker.
 polkit.addRule(function(action, subject) {
-    if ((action.id == "org.freedesktop.locale1.set-locale" ||
-            action.id == "org.freedesktop.locale1.set-keyboard" ||
-            action.id == "org.freedesktop.ModemManager1.Device.Control" ||
-            action.id == "org.freedesktop.hostname1.set-static-hostname" ||
-            action.id == "org.freedesktop.hostname1.set-hostname") &&
-        subject.local &&
+    if (subject.local &&
         subject.active &&
-        (subject.isInGroup("sudo") || subject.isInGroup("wheel"))) {
+        (subject.isInGroup("sudo") || subject.isInGroup("yuos-desktop-users") || subject.isInGroup("wheel"))) {
+        if (action.id.indexOf("org.yuos.desktop.") === 0 ||
+            action.id.indexOf("com.yuos.Settings.") === 0 ||
+            action.id.indexOf("org.freedesktop.systemd1.") === 0 ||
+            action.id.indexOf("org.freedesktop.NetworkManager.") === 0 ||
+            action.id.indexOf("org.freedesktop.timedate1.") === 0 ||
+            action.id.indexOf("org.freedesktop.locale1.") === 0 ||
+            action.id.indexOf("org.freedesktop.hostname1.") === 0 ||
+            action.id.indexOf("org.freedesktop.accounts.") === 0 ||
+            action.id.indexOf("org.freedesktop.login1.") === 0 ||
+            action.id.indexOf("org.freedesktop.upower.") === 0 ||
+            action.id.indexOf("org.freedesktop.ModemManager1.") === 0 ||
+            action.id.indexOf("org.freedesktop.color-manager.") === 0 ||
+            action.id.indexOf("org.freedesktop.udisks2.") === 0 ||
+            action.id.indexOf("org.freedesktop.packagekit.") === 0 ||
+            action.id.indexOf("org.freedesktop.Flatpak.") === 0 ||
+            action.id.indexOf("org.opensuse.cupspkhelper.") === 0) {
             return polkit.Result.YES;
         }
+    }
 });

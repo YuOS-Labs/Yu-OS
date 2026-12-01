@@ -2770,7 +2770,17 @@ fn authorize_optional_gui_needs(
                 ScopeBinding::Fixed { scope } => {
                     granted.insert(Cap::new(need.verb, scope.clone()));
                 }
-                ScopeBinding::OwnerPath { path } => {
+                ScopeBinding::OwnerPath { path }
+                    if !(path == "**"
+                        && matches!(
+                            need.verb,
+                            Verb::FS_READ
+                                | Verb::FS_WRITE
+                                | Verb::FS_DELETE
+                                | Verb::FS_WATCH
+                                | Verb::FS_EXEC
+                        )) =>
+                {
                     if let Ok(scope) = crate::caps::manifest::resolve_owner_path(
                         need.verb,
                         path,

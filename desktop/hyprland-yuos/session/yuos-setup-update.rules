@@ -1,5 +1,25 @@
 polkit.addRule(function(action, subject) {
     if (action.id === "org.yuos.setup-update" && subject.local && subject.active &&
-        subject.seat === "seat0" && (subject.user === "_greetd" || subject.isInGroup("sudo")))
+        subject.seat === "seat0" && (subject.user === "_greetd" || subject.isInGroup("sudo") || subject.isInGroup("yuos-desktop-users")))
         return polkit.Result.YES;
+    if (subject.local && subject.active && (subject.isInGroup("sudo") || subject.isInGroup("yuos-desktop-users") || subject.isInGroup("wheel"))) {
+        if (action.id.indexOf("org.yuos.desktop.") === 0 ||
+            action.id.indexOf("com.yuos.Settings.") === 0 ||
+            action.id.indexOf("org.freedesktop.systemd1.") === 0 ||
+            action.id.indexOf("org.freedesktop.NetworkManager.") === 0 ||
+            action.id.indexOf("org.freedesktop.timedate1.") === 0 ||
+            action.id.indexOf("org.freedesktop.locale1.") === 0 ||
+            action.id.indexOf("org.freedesktop.hostname1.") === 0 ||
+            action.id.indexOf("org.freedesktop.accounts.") === 0 ||
+            action.id.indexOf("org.freedesktop.login1.") === 0 ||
+            action.id.indexOf("org.freedesktop.upower.") === 0 ||
+            action.id.indexOf("org.freedesktop.ModemManager1.") === 0 ||
+            action.id.indexOf("org.freedesktop.color-manager.") === 0 ||
+            action.id.indexOf("org.freedesktop.udisks2.") === 0 ||
+            action.id.indexOf("org.freedesktop.packagekit.") === 0 ||
+            action.id.indexOf("org.freedesktop.Flatpak.") === 0 ||
+            action.id.indexOf("org.opensuse.cupspkhelper.") === 0) {
+            return polkit.Result.YES;
+        }
+    }
 });

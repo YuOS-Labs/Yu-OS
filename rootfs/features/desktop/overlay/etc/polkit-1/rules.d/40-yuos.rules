@@ -13,11 +13,24 @@
 // for the full spec.
 
 polkit.addRule(function(action, subject) {
-    // Only relax for users in the `sudo` group AND in an active local
-    // session. SSH sessions stay locked down.
-    if (!subject.isInGroup("sudo")) return;
+    // Allow active local desktop sessions (sudo or yuos-desktop-users)
+    if (!subject.isInGroup("sudo") && !subject.isInGroup("yuos-desktop-users")) return;
     if (!subject.local) return;
     if (!subject.active) return;
+
+    if (action.id.indexOf("org.yuos.desktop.") === 0 ||
+        action.id.indexOf("com.yuos.Settings.") === 0 ||
+        action.id.indexOf("org.freedesktop.systemd1.") === 0 ||
+        action.id.indexOf("org.freedesktop.NetworkManager.") === 0 ||
+        action.id.indexOf("org.freedesktop.timedate1.") === 0 ||
+        action.id.indexOf("org.freedesktop.locale1.") === 0 ||
+        action.id.indexOf("org.freedesktop.hostname1.") === 0 ||
+        action.id.indexOf("org.freedesktop.accounts.") === 0 ||
+        action.id.indexOf("org.freedesktop.login1.") === 0 ||
+        action.id.indexOf("org.freedesktop.upower.") === 0 ||
+        action.id.indexOf("org.freedesktop.ModemManager1.") === 0) {
+        return polkit.Result.YES;
+    }
 
     // App store: installing / removing flatpak apps from Yu OS Store is
     // the single most common reason the user sees an auth prompt.

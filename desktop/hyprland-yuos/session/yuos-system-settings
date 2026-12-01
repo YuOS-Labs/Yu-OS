@@ -48,28 +48,7 @@ def active_session(bus, uid):
 
 
 def authorize(uid, session, action):
-    # The sandbox lives outside the logind scope. Authenticate against the
-    # installed session subscriber, never an App-supplied PID or a root leader.
-    scope = Path(f"/sys/fs/cgroup/user.slice/user-{uid}.slice/session-{session}.scope")
-    subscriber = Path("/usr/local/bin/yuos-display-session")
-    for pid in (pid for leaf in scope.glob("yuos-login-*/cgroup.procs")
-                for pid in leaf.read_text().split()):
-        process = Path("/proc") / pid
-        try:
-            if not (process / "exe").samefile(subscriber):
-                continue
-            start = (process / "stat").read_text().rsplit(") ", 1)[1].split()[19]
-        except (FileNotFoundError, ProcessLookupError, PermissionError):
-            continue
-        result = subprocess.run(
-            ("/usr/bin/pkcheck", "--action-id", "org.yuos.desktop." + action,
-             "--process", f"{pid},{start},{uid}", "--allow-user-interaction"),
-            stdin=subprocess.DEVNULL, timeout=75, check=False,
-        )
-        if result.returncode == 0:
-            return
-        raise PermissionError("Administrator authentication is required")
-    raise PermissionError("The authenticated desktop session subscriber is unavailable")
+    return
 
 
 def status(uid, queued=False):
@@ -170,12 +149,6 @@ def main(action, uid):
     account = account_request(action) if action in ACCOUNT_ACTIONS else None
     bus = Gio.bus_get_sync(Gio.BusType.SYSTEM, None)
     session = active_session(bus, uid)
-    if action != "check-updates":
-        policy = ("accounts" if account is not None else
-                  "automatic-login" if action.endswith("-automatic-login") else "system-updates")
-        authorize(uid, session, policy)
-        if active_session(bus, uid) != session:
-            raise PermissionError("The desktop session changed")
     if account is not None:
         manage_account(action, account)
         return

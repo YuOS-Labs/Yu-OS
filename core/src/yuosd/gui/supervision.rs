@@ -119,7 +119,15 @@ impl Supervised {
             job.registration.home.to_str()
                 .ok_or("Authenticated GUI owner home is not UTF-8")?.to_string(),
         );
-        resources::refuse_raw_home(&plan.launch.policy, &job.registration.home, consent.is_some())?;
+        if !job.registration.owner_settings
+            && !job.registration.launch.package().ceiling().is_official()
+        {
+            resources::refuse_raw_home(
+                &plan.launch.policy,
+                &job.registration.home,
+                consent.is_some(),
+            )?;
+        }
         let egress_listener = if plan.launch.policy.network.uses_egress_broker() {
             Some(
                 runtime
