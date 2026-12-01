@@ -917,11 +917,11 @@ impl Application for App {
             Message::Layer(LayerEvent::Unfocused) if self.overlay.file_picker_open() => {
                 Task::none()
             }
+            // Losing focus only detaches this viewer; the task keeps running.
+            // Escape and the Stop button remain the explicit ways to stop it.
             Message::Layer(LayerEvent::Unfocused) => {
                 let action = if self.voice.is_active() {
                     self.cancel_voice()
-                } else if self.stream.is_active() {
-                    self.stop_stream()
                 } else {
                     Task::none()
                 };
@@ -931,8 +931,6 @@ impl Application for App {
                 self.overlay.layer_done();
                 if self.voice.is_active() {
                     self.cancel_voice()
-                } else if self.stream.is_active() {
-                    self.stop_stream()
                 } else {
                     Task::none()
                 }

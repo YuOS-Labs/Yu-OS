@@ -196,7 +196,9 @@ The overlay is a single-instance Wayland layer-shell surface:
 - Re-invoking either shortcut reuses the existing overlay process.
 - App-provided private context opens a separate transient overlay so its
   activation is never forwarded through the well-known D-Bus name.
-- Escape stops/cancels active work before closing the surface.
+- Escape stops/cancels active work before closing the surface. Losing focus
+  closes the surface and cancels an unfinished recording, but only detaches
+  from a running task; it never stops that task.
 
 Chat streams expose task identity, live text, reasoning summaries, tool
 lifecycle, warnings, cumulative per-turn usage, and final metadata. Markdown
