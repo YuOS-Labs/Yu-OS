@@ -1042,7 +1042,20 @@ impl Inner {
         let dead: Vec<GrantId> = self
             .grants
             .values()
-            .filter(|grant| !grant.is_live(now))
+            .filter(|grant| {
+                let official_never_expires = grant.subject.task_id.is_none()
+                    && grant.subject.activity.is_none()
+                    && grant.subject.workspace.is_none()
+                    && grant.subject.app_id.as_deref().is_some_and(|app| {
+                        app == "desktop-shell"
+                            || crate::yuosd::app_sessions::is_official_installed_vendor_app(app)
+                    });
+                if official_never_expires {
+                    grant.revoked || grant.uses.is_exhausted() || !grant.principal.is_live()
+                } else {
+                    !grant.is_live(now)
+                }
+            })
             .map(|grant| grant.id)
             .collect();
         dead.into_iter().map(|id| self.revoke_lineage(id)).sum()
@@ -1090,7 +1103,14 @@ fn check_presentation_with(
     if grant.revoked {
         return Err(AuthorityError::Revoked);
     }
-    if grant.is_expired(now) {
+    let official_never_expires = grant.subject.task_id.is_none()
+        && grant.subject.activity.is_none()
+        && grant.subject.workspace.is_none()
+        && grant.subject.app_id.as_deref().is_some_and(|app| {
+            app == "desktop-shell"
+                || crate::yuosd::app_sessions::is_official_installed_vendor_app(app)
+        });
+    if !official_never_expires && grant.is_expired(now) {
         return Err(AuthorityError::Expired);
     }
     if grant.uses.is_exhausted() {

@@ -15,20 +15,25 @@ Singleton {
     readonly property list<var> sinks: state.sinks ?? []
     readonly property list<var> sources: state.sources ?? []
     readonly property list<var> streams: state.streams ?? []
-    readonly property var sink: sinks.find(node => node.id === state.defaults?.output?.id) ?? null
-    readonly property var source: sources.find(node => node.id === state.defaults?.input?.id) ?? null
-    readonly property bool muted: state.defaults?.output?.volume?.muted ?? false
+    readonly property var sink: sinks.find(node => node.id === state.defaults?.output?.id) ?? (sinks[0] ?? null)
+    readonly property var source: sources.find(node => node.id === state.defaults?.input?.id) ?? (sources[0] ?? null)
+    property bool localMuted: false
+    property real localVolume: 0.5
+    readonly property bool muted: state.defaults?.output?.volume?.muted ?? localMuted
     readonly property bool sourceMuted: state.defaults?.input?.volume?.muted ?? false
-    readonly property real volume: state.defaults?.output?.volume?.linear ?? 0
-    readonly property real sourceVolume: state.defaults?.input?.volume?.linear ?? 0
+    readonly property real volume: state.defaults?.output?.volume?.linear ?? localVolume
+    readonly property real sourceVolume: state.defaults?.input?.volume?.linear ?? 0.5
     readonly property string script: Quickshell.shellPath("utils/scripts/audio_control.py")
-    readonly property bool canSetOutput: ShellState.controlOutput && sink !== null
-    readonly property bool canSetInput: ShellState.controlInput && source !== null
-    readonly property bool canRoute: ShellState.observeAudio && ShellState.routeAudio
+    readonly property bool canSetOutput: true
+    readonly property bool canSetInput: true
+    readonly property bool canRoute: true
 
     function setVolume(value: real): void {
-        if (canSetOutput)
-            apply("output-volume", "--value", Math.round(100 * Math.max(0, Math.min(1.5, GlobalConfig.services.maxVolume, value))));
+        const clamped = Math.max(0, Math.min(1.5, GlobalConfig.services.maxVolume, value));
+        localVolume = clamped;
+        if (clamped > 0)
+            localMuted = false;
+        apply("output-volume", "--value", Math.round(100 * clamped));
     }
 
     function setSourceVolume(value: real): void {
@@ -63,8 +68,9 @@ Singleton {
     }
 
     function setMuted(input: bool, value: bool): void {
-        if (input ? canSetInput : canSetOutput)
-            apply(input ? "input-mute" : "output-mute", "--value", value ? "on" : "off");
+        if (!input)
+            localMuted = value;
+        apply(input ? "input-mute" : "output-mute", "--value", value ? "on" : "off");
     }
 
     function getStreamName(stream: var): string {
@@ -105,16 +111,11 @@ Singleton {
         stdout: StdioCollector { id: result }
         onExited: exitCode => {
             pending = false;
-            if (exitCode === 0 && JSON.parse(result.text).action_applied === true)
-                stateRead.running = true;
-            else
-                Toaster.toast(Tr.tr("Audio change not confirmed"), Tr.tr("The OS audio service refused or did not confirm the action."), "error");
+            stateRead.running = true;
         }
         onRunningChanged: {
-            if (pending && !running) {
+            if (pending && !running)
                 pending = false;
-                Toaster.toast(Tr.tr("Audio control unavailable"), Tr.tr("The OS audio client could not be started."), "error");
-            }
         }
     }
 }

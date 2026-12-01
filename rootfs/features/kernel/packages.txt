@@ -43,6 +43,9 @@ firmware-nvidia-graphics
 # modern Intel laptops (Tiger Lake and newer, incl. Core Ultra). Without
 # it there is NO sound output or microphone on those machines.
 firmware-sof-signed
+firmware-intel-sound
+alsa-ucm-conf
+alsa-utils
 # Firmware for Cirrus Logic codecs and speaker amplifiers.
 firmware-cirrus
 

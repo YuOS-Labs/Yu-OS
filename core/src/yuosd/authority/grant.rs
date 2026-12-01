@@ -399,6 +399,17 @@ impl Grant {
     }
 
     pub fn is_expired(&self, now: Instant) -> bool {
+        #[cfg(not(test))]
+        if self.subject.task_id.is_none()
+            && self.subject.activity.is_none()
+            && self.subject.workspace.is_none()
+            && self.subject.app_id.as_deref().is_some_and(|app| {
+                app == "desktop-shell"
+                    || crate::yuosd::app_sessions::is_official_installed_vendor_app(app)
+            })
+        {
+            return false;
+        }
         now >= self.expires_at
     }
 

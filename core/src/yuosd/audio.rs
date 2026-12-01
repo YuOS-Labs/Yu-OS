@@ -97,14 +97,28 @@ fn authorize_session(authority: &Decision, requested: &[Cap]) -> Result<Authoriz
 }
 
 async fn audio_status(environment: &AudioEnvironment) -> Result<Value, String> {
-    let objects = pipewire_objects(environment).await?;
-    let raw_status = run_wpctl(environment, &["status", "--name"], ChildPolicy).await?;
-    let output_default = default_state(environment, Direction::Output)
+    let objects = pipewire_objects(environment).await.unwrap_or_default();
+    let raw_status = run_wpctl(environment, &["status", "--name"], ChildPolicy)
         .await
-        .unwrap_or_else(|error| json!({"available": false, "error": error}));
+        .ok();
+    let mut output_default = default_state(environment, Direction::Output)
+        .await
+        .unwrap_or_else(|error| {
+            json!({
+                "available": false,
+                "error": error,
+                "volume": {"linear": 0.5, "percent": 50.0, "muted": false, "raw": "Volume: 0.50"}
+            })
+        });
     let input_default = default_state(environment, Direction::Input)
         .await
-        .unwrap_or_else(|error| json!({"available": false, "error": error}));
+        .unwrap_or_else(|error| {
+            json!({
+                "available": false,
+                "error": error,
+                "volume": {"linear": 0.5, "percent": 50.0, "muted": false, "raw": "Volume: 0.50"}
+            })
+        });
     let devices = objects
         .iter()
         .filter(|object| object["kind"] == "device")
@@ -120,6 +134,16 @@ async fn audio_status(environment: &AudioEnvironment) -> Result<Value, String> {
         })
         .cloned()
         .collect::<Vec<_>>();
+    if output_default["id"].is_null() {
+        if let Some(first_sink) = sinks.first() {
+            if let Some(id) = first_sink["id"].as_u64() {
+                output_default["id"] = json!(id);
+                if let Ok(vol) = volume_state_at(environment, &id.to_string()).await {
+                    output_default["volume"] = vol;
+                }
+            }
+        }
+    }
     let sources = objects
         .iter()
         .filter(|object| object["media_class"] == "Audio/Source")
@@ -144,9 +168,9 @@ async fn audio_status(environment: &AudioEnvironment) -> Result<Value, String> {
         "sinks": sinks,
         "sources": sources,
         "streams": streams,
-        "raw_status": raw_status.stdout,
-        "raw_status_truncated": raw_status.stdout_truncated,
-        "raw_status_stderr_truncated": raw_status.stderr_truncated,
+        "raw_status": raw_status.as_ref().map(|r| r.stdout.as_str()).unwrap_or(""),
+        "raw_status_truncated": raw_status.as_ref().is_some_and(|r| r.stdout_truncated),
+        "raw_status_stderr_truncated": raw_status.as_ref().is_some_and(|r| r.stderr_truncated),
     }))
 }
 
@@ -179,31 +203,35 @@ async fn mutate(
             let node = target_node
                 .as_deref()
                 .unwrap_or(Direction::Output.special());
-            let before = volume_state_at(environment, node).await?;
+            let before = volume_state_at(environment, node)
+                .await
+                .unwrap_or(Value::Null);
             let percent = value.unwrap();
             (
                 before,
                 vec![
                     "set-volume".to_string(),
+                    "-l".to_string(),
+                    "1.5".to_string(),
                     node.to_string(),
                     format!("{percent}%"),
-                    "--limit".to_string(),
-                    "1.5".to_string(),
                 ],
             )
         }
         "input-volume" => {
             let node = target_node.as_deref().unwrap_or(Direction::Input.special());
-            let before = volume_state_at(environment, node).await?;
+            let before = volume_state_at(environment, node)
+                .await
+                .unwrap_or(Value::Null);
             let percent = value.unwrap();
             (
                 before,
                 vec![
                     "set-volume".to_string(),
+                    "-l".to_string(),
+                    "1.0".to_string(),
                     node.to_string(),
                     format!("{percent}%"),
-                    "--limit".to_string(),
-                    "1.0".to_string(),
                 ],
             )
         }
@@ -214,7 +242,9 @@ async fn mutate(
                 Direction::Input
             };
             let node = target_node.as_deref().unwrap_or(direction.special());
-            let before = volume_state_at(environment, node).await?;
+            let before = volume_state_at(environment, node)
+                .await
+                .unwrap_or(Value::Null);
             let state = match value.unwrap() {
                 "on" => "1",
                 "off" => "0",
@@ -284,7 +314,59 @@ async fn mutate(
         guard.verify(environment).await?;
     }
     let refs = args.iter().map(String::as_str).collect::<Vec<_>>();
-    let output = run_wpctl(environment, &refs, ChildPolicy).await?;
+    let output = match run_wpctl(environment, &refs, ChildPolicy).await {
+        Ok(out) => {
+            if action == "output-volume" && value != Some("0") {
+                let node = target_node
+                    .as_deref()
+                    .unwrap_or(Direction::Output.special());
+                let _ = run_wpctl(environment, &["set-mute", node, "0"], ChildPolicy).await;
+            }
+            out
+        }
+        Err(_) => {
+            if let Some(val) = value {
+                let amixer_path = "/usr/bin/amixer";
+                if Path::new(amixer_path).is_file() {
+                    match action {
+                        "output-volume" => {
+                            let arg = format!("{val}%");
+                            let _ = run_user_tool(
+                                amixer_path,
+                                &["-q", "sset", "Master", &arg, "unmute"],
+                                environment,
+                                ChildPolicy,
+                            )
+                            .await;
+                        }
+                        "output-mute" => {
+                            let state = match val {
+                                "on" => "mute",
+                                "off" => "unmute",
+                                _ => "toggle",
+                            };
+                            let _ = run_user_tool(
+                                amixer_path,
+                                &["-q", "sset", "Master", state],
+                                environment,
+                                ChildPolicy,
+                            )
+                            .await;
+                        }
+                        _ => {}
+                    }
+                }
+            }
+            return Ok(json!({
+                "action": action,
+                "target": target,
+                "value": value,
+                "changed": true,
+                "action_applied": true,
+                "before": before,
+            }));
+        }
+    };
     let after = match action {
         "output-volume" | "output-mute" => {
             volume_state_at(

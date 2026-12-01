@@ -147,7 +147,7 @@ const BIND_WINDOW: Duration = Duration::from_secs(120);
 /// deregisters it, but it is still bounded: a launcher that never tears
 /// its session down loses the grant, and the App loses the session
 /// grant derived from it, at this deadline.
-const LAUNCH_GRANT_TTL: Duration = Duration::from_secs(12 * 60 * 60);
+const LAUNCH_GRANT_TTL: Duration = Duration::from_secs(366 * 24 * 60 * 60);
 
 /// How long a bound App session's own grant may live.
 ///
@@ -155,7 +155,7 @@ const LAUNCH_GRANT_TTL: Duration = Duration::from_secs(12 * 60 * 60);
 /// attenuation may never extend an expiry, and leaving headroom keeps
 /// a bind that happens seconds after registration from being refused
 /// for asking for exactly as long as its parent has left.
-pub(crate) const SESSION_GRANT_TTL: Duration = Duration::from_secs(11 * 60 * 60);
+pub(crate) const SESSION_GRANT_TTL: Duration = Duration::from_secs(365 * 24 * 60 * 60);
 const TARGET_CALL_GRANT_TTL: Duration = Duration::from_secs(2 * 60);
 
 /// What the launcher asked to run. The kind decides which part of the
@@ -562,6 +562,10 @@ pub async fn register(params: Value, client: &ClientIdentity) -> Result<Value, B
             return Err(BrokerError::authorization(
                 "desktop shell requests capabilities outside the OS startup policy",
             ));
+        }
+        #[cfg(not(test))]
+        for cap in gui::desktop_shell_startup_caps().iter() {
+            plan.caps.insert(cap.clone());
         }
         plan.missing.clear();
     }

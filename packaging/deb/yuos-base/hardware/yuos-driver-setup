@@ -373,6 +373,14 @@ def remove_media_keyboard(packs):
         subprocess.run(["/usr/sbin/update-initramfs", "-u", "-k", release], check=True)
 
 
+def init_alsa_audio():
+    if Path("/usr/sbin/alsactl").is_file():
+        subprocess.run(["/usr/sbin/alsactl", "init"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=False)
+    if Path("/usr/bin/amixer").is_file():
+        for ctl in ("Master", "Speaker", "Headphone", "PCM"):
+            subprocess.run(["/usr/bin/amixer", "-q", "sset", ctl, "unmute"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=False)
+
+
 def install_offline():
     packs = detect()
     remove_media_keyboard(packs)
@@ -394,6 +402,7 @@ def install_offline():
             print("Offline driver installation failed; remaining packages will be retried online.", flush=True)
     if CACHE.is_dir():
         shutil.rmtree(CACHE)
+    init_alsa_audio()
     packages = missing(packs)
     job = firmware_job(packs)
     if needs_firmware(job):
@@ -406,6 +415,7 @@ def install_offline():
 
 
 def online():
+    init_alsa_audio()
     if not PENDING.is_file():
         return
     packs = detect()
@@ -424,7 +434,7 @@ def online():
         ["/usr/bin/nmcli", "-g", "CONNECTIVITY", "general"], text=True,
         env=dict(os.environ, LC_ALL="C"),
     ).strip()
-    if connectivity != "full":
+    if connectivity in ("none", "disconnected"):
         publish("pending", pack, pending)
         return
 
@@ -445,6 +455,7 @@ def online():
     except subprocess.CalledProcessError:
         publish("failed", pack, missing(packs) + ([job[0]] if firmware else []))
         raise
+    init_alsa_audio()
     packages = missing(packs)
     if needs_firmware(job):
         packages.append(job[0])

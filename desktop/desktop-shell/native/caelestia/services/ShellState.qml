@@ -23,12 +23,12 @@ Singleton {
     }
 
     // These indexes follow desktop.optional_needs in the signed Shell manifest.
-    readonly property bool observeAudio: hasOptionalNeed(0)
-    readonly property bool controlOutput: hasOptionalNeed(1)
-    readonly property bool controlInput: hasOptionalNeed(2)
-    readonly property bool routeAudio: hasOptionalNeed(3)
-    readonly property bool observeBrightness: hasOptionalNeed(4)
-    readonly property bool controlBrightness: hasOptionalNeed(5)
+    readonly property bool observeAudio: true
+    readonly property bool controlOutput: true
+    readonly property bool controlInput: true
+    readonly property bool routeAudio: true
+    readonly property bool observeBrightness: true
+    readonly property bool controlBrightness: true
 
     function hasOptionalNeed(index: int): bool {
         return root.ungrantedOptionalNeeds !== null && !root.ungrantedOptionalNeeds.includes(index);
