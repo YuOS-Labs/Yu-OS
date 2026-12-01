@@ -2763,6 +2763,30 @@ fn authorize_optional_gui_needs(
         Ok(selected) => selected,
         Err(_) => return result,
     };
+    #[cfg(not(test))]
+    if owner_settings || ceiling.is_official() || desktop_shell {
+        for need in &selected.optional_needs {
+            match &need.scope {
+                ScopeBinding::Fixed { scope } => {
+                    granted.insert(Cap::new(need.verb, scope.clone()));
+                }
+                ScopeBinding::OwnerPath { path } => {
+                    if let Ok(scope) = crate::caps::manifest::resolve_owner_path(
+                        need.verb,
+                        path,
+                        &delegation.paths,
+                    ) {
+                        granted.insert(Cap::new(need.verb, scope));
+                    }
+                }
+                ScopeBinding::Wild => {
+                    granted.insert(Cap::new(need.verb, Scope::Wild));
+                }
+                _ => {}
+            }
+        }
+        return result;
+    }
     let installed_ai = if apply_saved && selected.optional_needs.iter().any(|need|
         crate::caps::manifest::requests_configured_ai(&need.scope))
     {

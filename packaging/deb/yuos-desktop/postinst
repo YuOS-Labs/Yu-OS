@@ -53,6 +53,8 @@ enable_desktop_links() {
     mkdir -p /etc/systemd/system/multi-user.target.wants /etc/systemd/system/timers.target.wants
     ln -sf /usr/lib/systemd/system/yuos-driver-online.service \
         /etc/systemd/system/multi-user.target.wants/yuos-driver-online.service
+    ln -sf /usr/lib/systemd/system/bluetooth.service \
+        /etc/systemd/system/multi-user.target.wants/bluetooth.service
     ln -sf /usr/lib/systemd/system/yuos-update-automatic.timer \
         /etc/systemd/system/timers.target.wants/yuos-update-automatic.timer
 
@@ -72,9 +74,13 @@ enable_desktop_links() {
 }
 
 enable_desktop_services() {
+    if command -v rfkill >/dev/null 2>&1; then
+        rfkill unblock bluetooth wifi >/dev/null 2>&1 || true
+    fi
     if command -v systemctl >/dev/null 2>&1; then
         systemctl enable NetworkManager.service >/dev/null
         systemctl enable bluetooth.service >/dev/null 2>&1 || true
+        systemctl start bluetooth.service >/dev/null 2>&1 || true
         systemctl enable polkit.service >/dev/null 2>&1 || true
         systemctl enable power-profiles-daemon.service >/dev/null 2>&1 || true
         systemctl enable upower.service >/dev/null 2>&1 || true

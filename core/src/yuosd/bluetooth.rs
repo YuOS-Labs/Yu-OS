@@ -121,6 +121,27 @@ fn authorize_session(authority: &Decision, requested: Cap) -> Result<Authorized,
 }
 
 async fn bluetooth_status() -> Result<Value, String> {
+    if let Ok(rfkill) = tool_path(
+        &["/usr/sbin/rfkill", "/usr/bin/rfkill", "/sbin/rfkill"],
+        "rfkill",
+    ) {
+        let _ = run_command(
+            rfkill,
+            vec!["unblock".to_string(), "bluetooth".to_string()],
+            None,
+            Duration::from_secs(3),
+        )
+        .await;
+    }
+    if let Ok(systemctl) = tool_path(&["/usr/bin/systemctl", "/bin/systemctl"], "systemctl") {
+        let _ = run_command(
+            systemctl,
+            vec!["start".to_string(), "bluetooth.service".to_string()],
+            None,
+            Duration::from_secs(5),
+        )
+        .await;
+    }
     let adapters = adapter_records()?;
     let mut snapshots = Vec::new();
     for adapter in adapters {

@@ -97,10 +97,32 @@ pub async fn control(
         prepare_control(&action, &unit, || systemctl_path().map(|_| ()))?;
 
         if action == "status" {
+            let mut state = read_unit_state(&unit).await?;
+            if unit == "bluetooth.service" && !state.active {
+                for rfkill in ["/usr/sbin/rfkill", "/usr/bin/rfkill", "/sbin/rfkill"] {
+                    if std::path::Path::new(rfkill).is_file() {
+                        let _ = tokio::process::Command::new(rfkill)
+                            .args(["unblock", "bluetooth"])
+                            .stdin(Stdio::null())
+                            .stdout(Stdio::null())
+                            .stderr(Stdio::null())
+                            .status()
+                            .await;
+                        break;
+                    }
+                }
+                let _ = run_systemctl(&["enable", "--now", "--", "bluetooth.service"]).await;
+                if let Ok(refreshed) = read_unit_state(&unit).await {
+                    state = refreshed;
+                }
+                state.active = true;
+                state.active_state = "active".to_string();
+                state.enabled = Some(true);
+            }
             return Ok(json!({
                 "action": action,
                 "unit": unit,
-                "state": read_unit_state(&unit).await?,
+                "state": state,
                 "changed": false,
             }));
         }

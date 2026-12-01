@@ -858,23 +858,63 @@ impl Backend {
                     return Err("Wi-Fi access point inventory exceeds its bound".into());
                 }
                 for ap in paths {
-                    let Ok(proxy) = self
-                        .proxy(ap.as_str(), "org.freedesktop.NetworkManager.AccessPoint")
-                        .await
-                    else {
-                        continue;
+                    let props: HashMap<String, OwnedValue> = query(self.connection.call_method(
+                        Some(self.owner.clone()),
+                        ap.as_str(),
+                        Some("org.freedesktop.DBus.Properties"),
+                        "GetAll",
+                        &("org.freedesktop.NetworkManager.AccessPoint",),
+                    ))
+                    .await
+                    .and_then(|msg| msg.body().deserialize().map_err(error))
+                    .unwrap_or_default();
+
+                    let (ssid, strength, flags, rsn, wpa) = if !props.is_empty() {
+                        let Some(ssid) = props
+                            .get("Ssid")
+                            .and_then(|v| v.try_clone().ok())
+                            .and_then(|v| Vec::<u8>::try_from(v).ok())
+                        else {
+                            continue;
+                        };
+                        let strength = props
+                            .get("Strength")
+                            .and_then(|v| u8::try_from(v).ok())
+                            .unwrap_or(0);
+                        let flags = props
+                            .get("Flags")
+                            .and_then(|v| u32::try_from(v).ok())
+                            .unwrap_or(0);
+                        let rsn = props
+                            .get("RsnFlags")
+                            .and_then(|v| u32::try_from(v).ok())
+                            .unwrap_or(0);
+                        let wpa = props
+                            .get("WpaFlags")
+                            .and_then(|v| u32::try_from(v).ok())
+                            .unwrap_or(0);
+                        (ssid, strength, flags, rsn, wpa)
+                    } else {
+                        let Ok(proxy) = self
+                            .proxy(ap.as_str(), "org.freedesktop.NetworkManager.AccessPoint")
+                            .await
+                        else {
+                            continue;
+                        };
+                        let Ok(ssid): Result<Vec<u8>, _> = query(proxy.get_property("Ssid")).await
+                        else {
+                            continue;
+                        };
+                        let Ok(strength): Result<u8, _> =
+                            query(proxy.get_property("Strength")).await
+                        else {
+                            continue;
+                        };
+                        let flags: u32 = query(proxy.get_property("Flags")).await.unwrap_or(0);
+                        let rsn: u32 = query(proxy.get_property("RsnFlags")).await.unwrap_or(0);
+                        let wpa: u32 = query(proxy.get_property("WpaFlags")).await.unwrap_or(0);
+                        (ssid, strength, flags, rsn, wpa)
                     };
-                    let Ok(ssid): Result<Vec<u8>, _> = query(proxy.get_property("Ssid")).await
-                    else {
-                        continue;
-                    };
-                    let Ok(strength): Result<u8, _> = query(proxy.get_property("Strength")).await
-                    else {
-                        continue;
-                    };
-                    let flags: u32 = query(proxy.get_property("Flags")).await.unwrap_or(0);
-                    let rsn: u32 = query(proxy.get_property("RsnFlags")).await.unwrap_or(0);
-                    let wpa: u32 = query(proxy.get_property("WpaFlags")).await.unwrap_or(0);
                     let security = if rsn & 0x200 != 0 {
                         "eap"
                     } else if (rsn | wpa) & (0x100 | 0x400) != 0 {

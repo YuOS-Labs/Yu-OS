@@ -973,6 +973,7 @@ fn spawn_desktop_process(
                 .env("YUOS_PERMS_MODE", "permissive")
                 .env("YUOS_APP_ID", &target.app_id)
                 .env("YUOS_APP_GUI", "1")
+                .env("YUOS_APP_OPTIONAL_NEEDS_UNGRANTED_JSON", "[]")
                 .env("YUOS_COMMAND", "--gui")
                 .env("YUOS_ARGS_JSON", "[]")
                 .env("YUOS_SESSION", format!("host-{}", target.app_id))

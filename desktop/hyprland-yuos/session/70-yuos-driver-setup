@@ -8,6 +8,13 @@ if [ -f /etc/hosts ]; then
     done
 fi
 
+if [ -x /usr/sbin/rfkill ]; then
+    /usr/sbin/rfkill unblock bluetooth wifi >/dev/null 2>&1 || true
+elif [ -x /usr/bin/rfkill ]; then
+    /usr/bin/rfkill unblock bluetooth wifi >/dev/null 2>&1 || true
+fi
+/usr/bin/systemctl --no-block enable --now bluetooth.service >/dev/null 2>&1 || true
+
 if [ -x /usr/sbin/alsactl ]; then
     /usr/sbin/alsactl init >/dev/null 2>&1 || true
 fi

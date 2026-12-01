@@ -273,11 +273,177 @@ impl PreferenceStore for OwnerFiles {
         if matches!(namespace, Namespace::Idle) && self.home.starts_with("/home/") {
             self.sync_idle_config(&directory);
         }
+        if matches!(namespace, Namespace::Compositor) && self.home.starts_with("/home/") {
+            self.sync_compositor_config(&directory);
+        }
         Ok(())
     }
 }
 
 impl OwnerFiles {
+    fn sync_compositor_config(&self, directory: &File) {
+        let parse_number_after = |text: &str, marker: &str| -> Option<f64> {
+            let idx = text.find(marker)?;
+            let rest = text[idx + marker.len()..].trim_start();
+            let rest = rest.strip_prefix("Some(").unwrap_or(rest).trim_start();
+            let num_str: String = rest
+                .chars()
+                .take_while(|c| c.is_ascii_digit() || matches!(c, '.' | '-' | '+'))
+                .collect();
+            num_str.parse::<f64>().ok()
+        };
+        let parse_bool_after = |text: &str, marker: &str| -> Option<bool> {
+            let idx = text.find(marker)?;
+            let rest = text[idx + marker.len()..].trim_start();
+            let rest = rest.strip_prefix("Some(").unwrap_or(rest).trim_start();
+            if rest.starts_with("true") {
+                Some(true)
+            } else if rest.starts_with("false") {
+                Some(false)
+            } else {
+                None
+            }
+        };
+
+        let focus_follows = self
+            .read_key(directory, "focus_follows_cursor")
+            .ok()
+            .flatten()
+            .map(|v| v.trim() != "false")
+            .unwrap_or(true);
+        let cursor_follows = self
+            .read_key(directory, "cursor_follows_focus")
+            .ok()
+            .flatten()
+            .map(|v| v.trim() == "true")
+            .unwrap_or(false);
+        let input_default = self
+            .read_key(directory, "input_default")
+            .ok()
+            .flatten()
+            .unwrap_or_default();
+        let input_touchpad = self
+            .read_key(directory, "input_touchpad")
+            .ok()
+            .flatten()
+            .unwrap_or_default();
+
+        let sensitivity = parse_number_after(&input_default, "speed:")
+            .unwrap_or(0.0)
+            .clamp(-1.0, 1.0);
+        let accel_profile = if input_default.contains("Flat") {
+            "flat"
+        } else {
+            "adaptive"
+        };
+        let left_handed = parse_bool_after(&input_default, "left_handed:").unwrap_or(false);
+        let natural_scroll = parse_bool_after(&input_default, "natural_scroll:").unwrap_or(false);
+        let scroll_factor = parse_number_after(&input_default, "scroll_factor:")
+            .unwrap_or(1.0)
+            .clamp(0.1, 10.0);
+        let follow_mouse = if focus_follows { 1 } else { 2 };
+        let no_warps = !cursor_follows;
+
+        let tp_disable_while_typing =
+            parse_bool_after(&input_touchpad, "disable_while_typing:").unwrap_or(true);
+        let tp_natural_scroll =
+            parse_bool_after(&input_touchpad, "natural_scroll:").unwrap_or(false);
+        let tp_scroll_factor = parse_number_after(&input_touchpad, "scroll_factor:")
+            .unwrap_or(1.0)
+            .clamp(0.1, 10.0);
+        let tp_clickfinger = input_touchpad.contains("Clickfinger");
+        let tp_tap_to_click = parse_bool_after(&input_touchpad, "enabled:").unwrap_or(true);
+
+        let block = format!(
+            "-- yuos-input-config-begin\n\
+             hl.config({{\n\
+             \x20   input = {{\n\
+             \x20       sensitivity = {sensitivity:.2},\n\
+             \x20       accel_profile = \"{accel_profile}\",\n\
+             \x20       left_handed = {left_handed},\n\
+             \x20       natural_scroll = {natural_scroll},\n\
+             \x20       scroll_factor = {scroll_factor:.2},\n\
+             \x20       follow_mouse = {follow_mouse},\n\
+             \x20       touchpad = {{\n\
+             \x20           disable_while_typing = {tp_disable_while_typing},\n\
+             \x20           natural_scroll = {tp_natural_scroll},\n\
+             \x20           scroll_factor = {tp_scroll_factor:.2},\n\
+             \x20           clickfinger_behavior = {tp_clickfinger},\n\
+             \x20           [\"tap-to-click\"] = {tp_tap_to_click},\n\
+             \x20       }},\n\
+             \x20   }},\n\
+             \x20   cursor = {{\n\
+             \x20       no_warps = {no_warps},\n\
+             \x20   }},\n\
+             }})\n\
+             -- yuos-input-config-end"
+        );
+
+        let hypr_path = self.home.join(".config/hypr/hyprland.lua");
+        let existing = std::fs::read_to_string(&hypr_path).ok();
+        let mut kept = vec![
+            "if not _G.__yuos_etc_hyprland_loading then".to_string(),
+            "    _G.__yuos_user_hyprland_loading = true".to_string(),
+            "    dofile(\"/etc/xdg/hypr/hyprland.lua\")".to_string(),
+            "    _G.__yuos_user_hyprland_loading = false".to_string(),
+            "end".to_string(),
+        ];
+        if let Some(text) = existing {
+            let mut in_header = false;
+            let mut in_input_block = false;
+            for line in text.lines() {
+                let trimmed = line.trim();
+                if trimmed == "if not _G.__yuos_etc_hyprland_loading then" {
+                    in_header = true;
+                    continue;
+                }
+                if in_header {
+                    if trimmed == "end" {
+                        in_header = false;
+                    }
+                    continue;
+                }
+                if trimmed == "-- yuos-input-config-begin" {
+                    in_input_block = true;
+                    continue;
+                }
+                if in_input_block {
+                    if trimmed == "-- yuos-input-config-end" {
+                        in_input_block = false;
+                    }
+                    continue;
+                }
+                if trimmed.contains("/etc/xdg/hypr/hyprland.lua")
+                    || trimmed.starts_with("_G.__yuos_user_hyprland_loading")
+                {
+                    continue;
+                }
+                if !trimmed.is_empty() {
+                    kept.push(line.to_string());
+                }
+            }
+        }
+        kept.push(block);
+        let content = kept.join("\n") + "\n";
+        if let Some(parent) = hypr_path.parent() {
+            let _ = std::fs::create_dir_all(parent);
+            let _ = std::fs::write(&hypr_path, content);
+        }
+        #[cfg(target_os = "linux")]
+        {
+            use std::os::unix::net::UnixStream;
+            let hypr_dir = PathBuf::from(format!("/run/user/{}/hypr", self.owner));
+            if let Ok(entries) = std::fs::read_dir(hypr_dir) {
+                for entry in entries.flatten() {
+                    let sock = entry.path().join(".socket.sock");
+                    if let Ok(mut stream) = UnixStream::connect(sock) {
+                        let _ = stream.write_all(b"reload");
+                    }
+                }
+            }
+        }
+    }
+
     fn sync_background(&self, entries: &[Entry]) {
         let extract_path = |raw: &str| -> Option<String> {
             if let Some(idx) = raw.find("Path(\"") {

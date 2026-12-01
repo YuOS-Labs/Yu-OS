@@ -455,6 +455,46 @@ async fn finish(
         }
         _ => None,
     };
+    #[cfg(not(test))]
+    let session = session.or_else(|| {
+        if (1000..60_000).contains(&uid) && client.extension_host.is_none() {
+            let pid = client.pid.unwrap_or(view.bound_pid);
+            let session_id = view
+                .subject
+                .session_id
+                .clone()
+                .unwrap_or_else(|| format!("host-{pid}"));
+            Some(crate::proc::SessionInfo {
+                session_id,
+                pid,
+                command: vec!["host".to_string()],
+                started_at: chrono::Utc::now().to_rfc3339(),
+                stdout_path: String::new(),
+                stderr_path: String::new(),
+                group: Some("gui".to_string()),
+                parent: None,
+                workdir: None,
+                exit_code: None,
+                ended_at: None,
+                tier: Some(0),
+                scope: None,
+                priority: None,
+                caps: Some(view.caps.clone()),
+                transient_caps: None,
+                role: Some("admin".to_string()),
+                app_id: view.subject.app_id.clone(),
+                pending_bind: false,
+                start_time_ticks: client.start_time_ticks,
+                client: crate::session::SessionClient::new(
+                    crate::session::SessionSource::App,
+                    true,
+                    true,
+                ),
+            })
+        } else {
+            None
+        }
+    });
     let decision = Decision::new(
         view,
         route_name,

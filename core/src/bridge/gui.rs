@@ -87,6 +87,7 @@ fn launch_host_official(
         .env("YUOS_PERMS_MODE", "permissive")
         .env("YUOS_APP_ID", launch.app_id())
         .env("YUOS_APP_GUI", "1")
+        .env("YUOS_APP_OPTIONAL_NEEDS_UNGRANTED_JSON", "[]")
         .env("YUOS_COMMAND", selector)
         .env("YUOS_ARGS_JSON", &prepared_args.user_args_json)
         .env("YUOS_SESSION", format!("host-{}", launch.app_id()))
