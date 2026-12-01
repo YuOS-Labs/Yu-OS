@@ -122,7 +122,9 @@ ShellRoot {
             offsetMinutes: row.offsetMinutes, point: row.point};
     }).sort((a, b) => a.title.localeCompare(b.title))
     readonly property string localTime: state.zoneClock.id === zone
-        ? formatZoneTime(state.zoneClock.offsetMinutes) : Qt.formatTime(clock.date, Qt.DefaultLocaleShortDate)
+        ? ((language === "en_US.utf8" ? state.zoneClock.time12 : state.zoneClock.time24)
+           || formatZoneTime(state.zoneClock.offsetMinutes))
+        : Qt.formatTime(clock.date, Qt.DefaultLocaleShortDate)
     readonly property string greeting: {
         const messages = {
             zh_CN: "欢迎，%1", zh_TW: "歡迎，%1", ja_JP: "ようこそ、%1 さん", ko_KR: "%1님, 환영합니다",
@@ -284,6 +286,12 @@ ShellRoot {
         running: setup.current === "network" && !setup.busy && setup.state.wifiState !== "connecting"
         onTriggered: setup.send("scan")
     }
+    Timer {
+        interval: 2000
+        repeat: true
+        running: setup.current === "location" && setup.zone !== "" && !setup.busy
+        onTriggered: setup.send("zone", {zone: setup.zone})
+    }
     Connections {
         target: clock
         enabled: setup.local && setup.zone !== ""
@@ -329,6 +337,11 @@ ShellRoot {
                 Greetd.cancelSession();
                 return;
             }
+            setup.phase = "launching";
+            Greetd.launch(["/usr/bin/systemd-cat", "--identifier=yuos-desktop",
+                           "/usr/local/bin/yuos-display-session", "--desktop"], ["XDG_SESSION_TYPE=wayland"], false);
+        }
+        function onLaunched() {
             authWindow.stop();
             setup.phase = "welcomed";
         }
@@ -362,7 +375,7 @@ ShellRoot {
         font.pixelSize: 15
         font.letterSpacing: -0.09
         font.hintingPreference: Font.PreferNoHinting
-        onClosing: event => event.accepted = !setup.local || setup.phase === "signIn"
+        onClosing: event => event.accepted = !setup.local || ["signIn", "launching", "welcomed"].includes(setup.phase)
 
         readonly property real edge: Math.max(24, Math.min(80, width * 0.0625))
         readonly property real vEdge: Math.max(18, Math.min(48, height * 0.06))
@@ -570,14 +583,7 @@ ShellRoot {
             reduceMotion: setup.reduced
             greeting: setup.greeting
             clock: setup.localTime
-            onFinished: {
-                if (setup.local && Greetd.available) {
-                    Greetd.launch(["/usr/bin/systemd-cat", "--identifier=yuos-desktop",
-                                   "/usr/local/bin/yuos-display-session", "--desktop"], ["XDG_SESSION_TYPE=wayland"], true);
-                } else {
-                    Qt.quit();
-                }
-            }
+            onFinished: Qt.quit()
         }
     }
 

@@ -142,8 +142,10 @@ def initialize_home(account, data):
             write(config / gtk / "settings.ini",
                   f'[Settings]\ngtk-application-prefer-dark-theme={int(not data["light"])}\n'
                   'gtk-decoration-layout=appmenu:minimize,maximize,close\n')
-        write(config / "cosmic/com.yuos.Theme.Mode/v1/is_dark",
-              "false\n" if data["light"] else "true\n")
+        is_dark_val = "false\n" if data["light"] else "true\n"
+        write(config / "cosmic/com.yuos.Theme.Mode/v1/is_dark", is_dark_val)
+        for app_id in ("yuos-settings", "yuos-files", "yuos-edit", "yuos-store", "yuos-media-player", "yuos-launcher"):
+            write(home / f".local/share/yuos/apps/{app_id}/.config/cosmic/com.yuos.Theme.Mode/v1/is_dark", is_dark_val)
         write(config / "net.imput.helium/Default/Preferences",
               json.dumps({
                   "extensions": {"pinned_extensions": ["fclfbhenknddfhcijnlcgamfeeokjekl"]},
@@ -196,15 +198,21 @@ def check_required_drivers():
 
 
 def apply_timezone(zone):
-    try:
-        system("timedatectl", "set-timezone", zone, timeout=8)
-    except (OSError, subprocess.SubprocessError):
-        target = Path("/usr/share/zoneinfo") / zone
-        if target.is_file():
-            localtime = Path("/etc/localtime")
-            localtime.unlink(missing_ok=True)
-            localtime.symlink_to(target)
-            Path("/etc/timezone").write_text(zone + "\n", encoding="utf-8")
+    target = Path("/usr/share/zoneinfo") / zone
+    if target.is_file():
+        localtime = Path("/etc/localtime")
+        localtime.unlink(missing_ok=True)
+        localtime.symlink_to(target)
+        Path("/etc/timezone").write_text(zone + "\n", encoding="utf-8")
+    for cmd in (
+        ("timedatectl", "set-timezone", zone),
+        ("timedatectl", "set-ntp", "true"),
+        ("/usr/bin/systemctl", "--no-block", "restart", "systemd-timesyncd.service"),
+    ):
+        try:
+            system(*cmd, timeout=8)
+        except (OSError, subprocess.SubprocessError):
+            pass
 
 
 def create_owner():

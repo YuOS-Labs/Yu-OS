@@ -1,5 +1,11 @@
 #!/bin/sh
 
+case "$2" in
+    up|connectivity-change)
+        /usr/bin/systemctl --no-block restart systemd-timesyncd.service >/dev/null 2>&1 || true
+        ;;
+esac
+
 [ -f /var/lib/yuos/driver-setup/pending ] || exit 0
 case "$2" in
     up|connectivity-change) /usr/bin/systemctl --no-block start yuos-driver-online.service ;;

@@ -123,7 +123,8 @@ fn verify_vendor_app(
 
 pub(crate) fn is_official_installed_vendor_app(app_id: &str) -> bool {
     if app_id == "desktop-shell" {
-        return std::path::Path::new("/usr/lib/yuos/desktop-shell/app.json").is_file();
+        return std::path::Path::new("/usr/lib/yuos/system-desktop/app.json").is_file()
+            || std::path::Path::new("/usr/lib/yuos/desktop-shell/app.json").is_file();
     }
     let dir = std::path::Path::new("/usr/lib/yuos/apps").join(app_id);
     let trust = crate::provenance::trust_store();
@@ -504,19 +505,19 @@ pub async fn register(params: Value, client: &ClientIdentity) -> Result<Value, B
     let owner_settings = gui_draft.as_ref().is_some_and(|draft| draft.owner_settings);
     #[cfg(not(target_os = "linux"))]
     let owner_settings = false;
-    let official_vendor = system_desktop
-        || verify_vendor_app(&package, &crate::provenance::trust_store()).is_ok()
-        || super::preinstalled::approved(&package);
-    let preinstalled = super::preinstalled::approved(&package) || official_vendor;
+    let preinstalled = super::preinstalled::approved(&package);
+    let official_vendor = !system_desktop
+        && (preinstalled
+            || verify_vendor_app(&package, &crate::provenance::trust_store()).is_ok());
     let explicit_gui = kind == LaunchKind::Gui && !app.manifest.gui_entry(gui_entry.as_deref())?.legacy_needs;
-    let defaults = if preinstalled && launcher.parent.is_none() && client.extension_host.is_none()
+    let defaults = if !desktop_shell && preinstalled && launcher.parent.is_none() && client.extension_host.is_none()
         && (explicit_gui || kind != LaunchKind::Gui && (client.attended_local || official_vendor))
     {
         Some(super::preinstalled::Defaults::Preinstalled)
     } else {
         #[cfg(target_os = "linux")]
         {
-            if explicit_gui && gui_draft.as_ref().is_some_and(|draft| draft.owner_launch) {
+            if !desktop_shell && explicit_gui && gui_draft.as_ref().is_some_and(|draft| draft.owner_launch) {
                 super::preinstalled::official_desktop(uid, &package)
                     .map_err(BrokerError::authorization)?
             } else {
@@ -564,7 +565,7 @@ pub async fn register(params: Value, client: &ClientIdentity) -> Result<Value, B
         }
         plan.missing.clear();
     }
-    if !desktop_shell && !preinstalled {
+    if !desktop_shell && !preinstalled && !official_vendor {
         super::system_review::require_app_review(uid, &app, &delegation.requester)?;
     }
     let policy = crate::approvals::app_policy::InstalledPolicy::from_app(uid, &app, &home)
@@ -575,7 +576,8 @@ pub async fn register(params: Value, client: &ClientIdentity) -> Result<Value, B
     #[cfg(not(target_os = "linux"))]
     let apply_saved = false;
     plan.missing.retain(|cap| {
-        !(apply_saved && policy.allows(cap)
+        !(official_vendor
+            || apply_saved && policy.allows(cap)
             || defaults.as_ref().is_some_and(|defaults| defaults.allows(cap, &home)))
     });
     let mut caps = authorize_plan(&delegation, plan, &ceiling, &app_id)?;

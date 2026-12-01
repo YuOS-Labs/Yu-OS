@@ -613,7 +613,9 @@ fn detect_host_official_app_id(mut pid: u32) -> Option<String> {
             break;
         }
         if let Ok(exe) = std::fs::read_link(format!("/proc/{pid}/exe")) {
-            if exe.starts_with("/usr/lib/yuos/desktop-shell") {
+            if exe.starts_with("/usr/lib/yuos/system-desktop")
+                || exe.starts_with("/usr/lib/yuos/desktop-shell")
+            {
                 return Some("desktop-shell".to_string());
             }
             if let Ok(rel) = exe.strip_prefix("/usr/lib/yuos/apps") {

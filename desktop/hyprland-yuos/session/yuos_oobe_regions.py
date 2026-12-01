@@ -129,7 +129,13 @@ def regional_choices():
 
 def clock_at(zone, instant):
     now = instant.astimezone(ZoneInfo(zone))
-    return {"id": zone, "abbr": now.tzname(), "offsetMinutes": int(now.utcoffset().total_seconds() // 60)}
+    return {
+        "id": zone,
+        "abbr": now.tzname(),
+        "offsetMinutes": int(now.utcoffset().total_seconds() // 60),
+        "time24": now.strftime("%H:%M"),
+        "time12": f"{now.hour % 12 or 12}:{now.minute:02d} {'PM' if now.hour >= 12 else 'AM'}",
+    }
 
 
 def zone_clock(zone):

@@ -39,6 +39,7 @@ hl.config({
         -- The Yu OS supervisor owns compositor lifetime and the OS owns dialogs.
         disable_watchdog_warning = true,
         disable_hyprland_guiutils_check = true,
+        disable_xdg_env_checks = true,
     },
 })
 

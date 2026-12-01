@@ -283,10 +283,16 @@ impl Registration {
     }
 
     pub(crate) fn default_permission(&self, cap: &Cap) -> bool {
-        self.caps.covers(cap) && self.defaults.as_ref().is_some_and(|defaults| {
-            defaults.allows(cap, &self.home)
-                && defaults.is_current(self.owner(), self.launch.package()).is_ok_and(|current| current)
-        })
+        self.caps.covers(cap)
+            && (self.desktop_shell
+                || self.owner_settings
+                || self.launch.package().ceiling().is_official()
+                || self.defaults.as_ref().is_some_and(|defaults| {
+                    defaults.allows(cap, &self.home)
+                        && defaults
+                            .is_current(self.owner(), self.launch.package())
+                            .is_ok_and(|current| current)
+                }))
     }
 
     pub fn belongs_to_session(&self, session: &str) -> bool {
@@ -462,10 +468,15 @@ impl Registration {
         self.require_client(client)?;
         self.require_delegation()?;
         crate::yuosd::trust_withdrawal::check_package(self.owner(), self.launch.package())?;
-        if let Some(defaults) = &self.defaults {
-            let package = self.launch.package();
-            if !defaults.is_current(self.owner(), package)? || !preinstalled::protected_app(package) {
-                return Err("OS App defaults changed; fresh registration is required".into());
+        if !self.desktop_shell
+            && !self.owner_settings
+            && !self.launch.package().ceiling().is_official()
+        {
+            if let Some(defaults) = &self.defaults {
+                let package = self.launch.package();
+                if !defaults.is_current(self.owner(), package)? || !preinstalled::protected_app(package) {
+                    return Err("OS App defaults changed; fresh registration is required".into());
+                }
             }
         }
         let selected = self.launch.manifest().gui_entry(self.gui_entry.as_deref())?;
@@ -538,9 +549,14 @@ impl Registration {
             .assert_current()
             .map_err(|error| error.to_string())?;
         self.require_delegation()?;
-        if let Some(defaults) = &self.defaults {
-            if !defaults.is_current(self.owner(), self.launch.package())? {
-                return Err("OS App defaults changed; fresh registration is required".into());
+        if !self.desktop_shell
+            && !self.owner_settings
+            && !self.launch.package().ceiling().is_official()
+        {
+            if let Some(defaults) = &self.defaults {
+                if !defaults.is_current(self.owner(), self.launch.package())? {
+                    return Err("OS App defaults changed; fresh registration is required".into());
+                }
             }
         }
         crate::yuosd::trust_withdrawal::check_session(self.owner(), &self.session_id)?;

@@ -51,14 +51,22 @@ impl Binding {
     }
 }
 
+#[derive(Clone, Debug)]
+enum Destination {
+    Redirect(PathBuf),
+    ContinueInChild,
+}
+
 pub(super) struct Targets {
     pub wayland: PathBuf,
     pub broker: PathBuf,
     pub egress: Option<PathBuf>,
+    pub allow_host_dbus_and_pulse: bool,
+    pub owner_uid: u32,
 }
 
 impl Targets {
-    fn resolve(&self, address: &[u8]) -> Result<&std::path::Path, i32> {
+    fn resolve(&self, address: &[u8]) -> Result<Destination, i32> {
         let name = address.get(2..).ok_or(libc::EINVAL)?;
         if name.first() == Some(&0) {
             return Err(libc::EACCES);
@@ -70,14 +78,28 @@ impl Targets {
         if name[end..].iter().any(|byte| *byte != 0) {
             return Err(libc::EINVAL);
         }
-        match &name[..end] {
-            name if name == GUI_WAYLAND_SOCKET.as_bytes() => Ok(&self.wayland),
-            name if name == SANDBOX_BROKER_SOCKET.as_bytes() => Ok(&self.broker),
-            name if name == SANDBOX_EGRESS_SOCKET.as_bytes() => {
-                self.egress.as_deref().ok_or(libc::EACCES)
-            }
-            _ => Err(libc::EACCES),
+        let raw = &name[..end];
+        if raw == GUI_WAYLAND_SOCKET.as_bytes() {
+            return Ok(Destination::Redirect(self.wayland.clone()));
         }
+        if raw == SANDBOX_BROKER_SOCKET.as_bytes() {
+            return Ok(Destination::Redirect(self.broker.clone()));
+        }
+        if raw == SANDBOX_EGRESS_SOCKET.as_bytes() {
+            return self
+                .egress
+                .as_ref()
+                .cloned()
+                .map(Destination::Redirect)
+                .ok_or(libc::EACCES);
+        }
+        if self.allow_host_dbus_and_pulse {
+            let pulse_native = format!("/run/user/{}/pulse/native", self.owner_uid);
+            if raw == b"/run/dbus/system_bus_socket" || raw == pulse_native.as_bytes() {
+                return Ok(Destination::ContinueInChild);
+            }
+        }
+        Err(libc::EACCES)
     }
 }
 
@@ -250,7 +272,7 @@ fn operation(
     notice: &kernel::Notice,
     binding: &Binding,
     targets: &Targets,
-) -> Result<(), i32> {
+) -> Result<kernel::ReplyOutcome, i32> {
     if notice.data.architecture != crate::worker::seccomp::gui::architecture() {
         return Err(libc::EPERM);
     }
@@ -291,11 +313,16 @@ fn operation(
         if binding.stopping() {
             return Err(libc::EPERM);
         }
-        kernel::connect(socket.as_fd(), destination).map_err(errno)?;
-        if destination == targets.broker.as_path() {
-            kernel::require_root_broker(socket.as_fd()).map_err(errno)?;
+        match destination {
+            Destination::ContinueInChild => Ok(kernel::ReplyOutcome::ContinueInChild),
+            Destination::Redirect(destination) => {
+                kernel::connect(socket.as_fd(), &destination).map_err(errno)?;
+                if destination == targets.broker.as_path() {
+                    kernel::require_root_broker(socket.as_fd()).map_err(errno)?;
+                }
+                Ok(kernel::ReplyOutcome::Done)
+            }
         }
-        Ok(())
     } else {
         let target = ProcessIdentity::from_pidfd(descriptor.as_fd()).map_err(|_| libc::ESRCH)?;
         if !binding.accepts(&target).map_err(|_| libc::EPERM)? {
@@ -314,7 +341,7 @@ fn operation(
         if result != 0 {
             return Err(errno(io::Error::last_os_error()));
         }
-        Ok(())
+        Ok(kernel::ReplyOutcome::Done)
     }
 }
 

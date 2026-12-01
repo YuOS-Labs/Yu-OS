@@ -42,6 +42,13 @@ struct Sizes {
 const RECV: libc::Ioctl = (0xc000_2100_u32 | (size_of::<Notice>() as u32) << 16) as libc::Ioctl;
 const SEND: libc::Ioctl = (0xc000_2101_u32 | (size_of::<Response>() as u32) << 16) as libc::Ioctl;
 const VALID: libc::Ioctl = 0x4008_2102_u32 as libc::Ioctl;
+const SECCOMP_USER_NOTIF_FLAG_CONTINUE: u32 = 1;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum ReplyOutcome {
+    Done,
+    ContinueInChild,
+}
 
 pub(crate) struct Listener {
     descriptor: OwnedFd,
@@ -118,12 +125,26 @@ impl Listener {
         Ok(())
     }
 
-    pub fn reply(&self, id: u64, result: Result<(), i32>) -> io::Result<()> {
-        let response = Response {
-            id,
-            value: 0,
-            error: result.err().map_or(0, |errno| -errno),
-            flags: 0,
+    pub fn reply(&self, id: u64, result: Result<ReplyOutcome, i32>) -> io::Result<()> {
+        let response = match result {
+            Ok(ReplyOutcome::Done) => Response {
+                id,
+                value: 0,
+                error: 0,
+                flags: 0,
+            },
+            Ok(ReplyOutcome::ContinueInChild) => Response {
+                id,
+                value: 0,
+                error: 0,
+                flags: SECCOMP_USER_NOTIF_FLAG_CONTINUE,
+            },
+            Err(errno) => Response {
+                id,
+                value: 0,
+                error: -errno,
+                flags: 0,
+            },
         };
         if unsafe { libc::ioctl(self.descriptor.as_raw_fd(), SEND, &response) } != 0 {
             return Err(io::Error::last_os_error());

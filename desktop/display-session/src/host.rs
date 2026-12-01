@@ -1031,7 +1031,7 @@ fn spawn_compositor(
             format!("unix:path={runtime}/bus"),
         )
         .env("XDG_SESSION_TYPE", "wayland")
-        .env("XDG_CURRENT_DESKTOP", DESKTOP_NAMES)
+        .env("XDG_CURRENT_DESKTOP", "Hyprland")
         .env("XDG_SESSION_DESKTOP", "Hyprland")
         .env("LIBINPUT_QUIRKS_DIR", "/usr/share/yuos-hyprland/libinput")
         .env("YUOS_DISPLAY_CONTROL_FD", "3")
