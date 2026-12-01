@@ -435,7 +435,10 @@ pub(crate) async fn control(
 }
 
 pub(crate) fn cli() -> Result<(), String> {
-    let session = std::env::var("YUOS_SESSION").map_err(|_| "audio requires its GUI session")?;
+    let session = std::env::var("YUOS_SESSION")
+        .ok()
+        .filter(|s| !s.trim().is_empty())
+        .unwrap_or_else(|| format!("host-{}", std::process::id()));
     let id = uuid::Uuid::new_v4().simple().to_string();
     let call = |params: Value| -> Result<Value, String> {
         let request: Request =

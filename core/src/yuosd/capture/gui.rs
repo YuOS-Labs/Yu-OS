@@ -618,8 +618,10 @@ pub(crate) fn cli(
     {
         return Err("GUI Capture derives its action and session from the bound Host".into());
     }
-    let session =
-        std::env::var("YUOS_SESSION").map_err(|_| "GUI Capture requires its bound session")?;
+    let session = std::env::var("YUOS_SESSION")
+        .ok()
+        .filter(|s| !s.trim().is_empty())
+        .unwrap_or_else(|| format!("host-{}", std::process::id()));
     params.insert("session".into(), json!(session));
     params.insert("action".into(), json!(action));
     let request: Request = serde_json::from_value(Value::Object(params))

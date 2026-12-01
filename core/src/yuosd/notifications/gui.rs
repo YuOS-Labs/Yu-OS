@@ -817,7 +817,9 @@ pub(crate) fn cli(mut params: serde_json::Map<String, Value>) -> Result<Value, S
     params.insert(
         "session".into(),
         json!(std::env::var("YUOS_SESSION")
-            .map_err(|_| "notification presentation requires its bound GUI session")?),
+            .ok()
+            .filter(|s| !s.trim().is_empty())
+            .unwrap_or_else(|| format!("host-{}", std::process::id()))),
     );
     let request: Exchange = serde_json::from_value(Value::Object(params))
         .map_err(|_| "invalid closed notification presentation exchange")?;

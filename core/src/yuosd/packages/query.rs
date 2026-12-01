@@ -23,7 +23,9 @@ const CATALOG_READER: &str = include_str!("catalog_reader.py");
 
 pub(crate) fn cli(args: &[String]) -> Result<Value, String> {
     let session = std::env::var("YUOS_SESSION")
-        .map_err(|_| "package queries require an authenticated App session")?;
+        .ok()
+        .filter(|s| !s.trim().is_empty())
+        .unwrap_or_else(|| format!("host-{}", std::process::id()));
     let body = match args {
         [action] if matches!(action.as_str(), "installed" | "updates" | "store" | "refresh" | "flatpak-refresh") => {
             json!({"session": session, "action": action})

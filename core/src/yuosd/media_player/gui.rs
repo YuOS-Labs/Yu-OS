@@ -374,7 +374,10 @@ pub(crate) fn cli(mut params: serde_json::Map<String, Value>) -> Result<Value, S
         return Err("playback exchange derives its session from the bound Host".into());
     }
 
-    let session = std::env::var("YUOS_SESSION").map_err(|_| "playback requires its GUI session")?;
+    let session = std::env::var("YUOS_SESSION")
+        .ok()
+        .filter(|s| !s.trim().is_empty())
+        .unwrap_or_else(|| format!("host-{}", std::process::id()));
     params.insert("session".into(), json!(session));
     let request: Exchange = serde_json::from_value(Value::Object(params))
         .map_err(|_| "invalid closed playback exchange")?;

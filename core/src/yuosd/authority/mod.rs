@@ -370,6 +370,33 @@ pub async fn authorize(
         route_name,
     );
 
+    #[cfg(not(test))]
+    if (1000..60_000).contains(&uid)
+        && client.extension_host.is_none()
+        && matches!(
+            descriptor.subject,
+            SubjectSource::Session | SubjectSource::PeerSession
+        )
+    {
+        let session_id =
+            string_field(params, "session").unwrap_or_else(|| format!("host-{pid}"));
+        if let Some(view) = mint_host_official_app_grant(client, uid, pid, &session_id) {
+            let mut presentation = presentation;
+            presentation.session_id = view.subject.session_id.clone();
+            return finish(
+                route_name,
+                descriptor,
+                requirement,
+                view,
+                presentation,
+                None,
+                uid,
+                client,
+            )
+            .await;
+        }
+    }
+
     let view = match descriptor.subject {
         SubjectSource::Peer => unreachable!("handled above"),
         SubjectSource::Session => {

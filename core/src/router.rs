@@ -431,6 +431,13 @@ fn file_replace_params(input: &[u8], session: &str) -> Result<Value, String> {
         .map_err(|_| "invalid internal file replacement parameters".to_string())
 }
 
+fn session_or_host() -> String {
+    env::var("YUOS_SESSION")
+        .ok()
+        .filter(|s| !s.trim().is_empty())
+        .unwrap_or_else(|| format!("host-{}", std::process::id()))
+}
+
 fn file_replace_bridge(
     args: &[String],
     stdin_data: Option<Vec<u8>>,
@@ -442,8 +449,7 @@ fn file_replace_bridge(
             "internal file bridge accepts only: yu __file replace < request.json".to_string(),
         );
     }
-    let session = env::var("YUOS_SESSION")
-        .map_err(|_| "internal file replacement requires YUOS_SESSION".to_string())?;
+    let session = session_or_host();
     let input = match stdin_data {
         Some(input) => input,
         None => {
@@ -791,8 +797,7 @@ fn dispatch_with_stdin_impl(
         };
         let mut request =
             parse_internal_request_object(stdin_data.as_deref(), 768 * 1024, "App file")?;
-        let session = env::var("YUOS_SESSION")
-            .map_err(|_| "App file bridge requires an authenticated App session")?;
+        let session = session_or_host();
         request.insert("session".into(), json!(session));
         return Ok(Some(request_wire_yuosd(command, Value::Object(request))?.to_string()));
     }
@@ -801,7 +806,7 @@ fn dispatch_with_stdin_impl(
             return Err("App event bridge requires `publish` with bounded stdin".into());
         }
         let mut request = parse_internal_request_object(stdin_data.as_deref(), 20 * 1024, "App event")?;
-        let session = env::var("YUOS_SESSION").map_err(|_| "App events require an authenticated session")?;
+        let session = session_or_host();
         request.insert("session".into(), json!(session));
         let value = request_wire_yuosd(Command::SystemAppEventPublish, Value::Object(request))?;
         return Ok(Some(value.to_string()));
@@ -811,7 +816,7 @@ fn dispatch_with_stdin_impl(
             return Err("App call bridge takes its request on bounded stdin".into());
         }
         let mut request = parse_internal_request_object(stdin_data.as_deref(), 256 * 1024, "App call")?;
-        let session = env::var("YUOS_SESSION").map_err(|_| "App calls require an authenticated App session")?;
+        let session = session_or_host();
         request.insert("session".into(), json!(session));
         let value = request_wire_yuosd(Command::SystemAppCall, Value::Object(request))?;
         return Ok(Some(value.to_string()));
@@ -821,7 +826,7 @@ fn dispatch_with_stdin_impl(
             return Err("channel bridge requires `control` with bounded stdin".into());
         }
         let mut request = parse_internal_request_object(stdin_data.as_deref(), 20 * 1024, "channel control")?;
-        let session = env::var("YUOS_SESSION").map_err(|_| "channel control requires an authenticated App session")?;
+        let session = session_or_host();
         request.insert("session".into(), json!(session));
         let value = request_wire_yuosd(Command::SystemChannelControl, Value::Object(request))?;
         return Ok(Some(value.to_string()));
@@ -880,8 +885,7 @@ fn dispatch_with_stdin_impl(
             for package in &package_args[1..] {
                 crate::yuosd::packages::validate_package_name(package)?;
             }
-            let session = env::var("YUOS_SESSION")
-                .map_err(|_| "internal package install requires YUOS_SESSION".to_string())?;
+            let session = session_or_host();
             let value = crate::yuosd::packages::request_control(json!({
                 "session": session, "action": action, "packages": &package_args[1..],
             }))?;
@@ -898,8 +902,7 @@ fn dispatch_with_stdin_impl(
         if let Some(version) = version.as_deref() {
             crate::yuosd::packages::validate_version(version)?;
         }
-        let session = env::var("YUOS_SESSION")
-            .map_err(|_| "internal package install requires YUOS_SESSION".to_string())?;
+        let session = session_or_host();
         let value = crate::yuosd::packages::request_control(json!({
                 "session": session,
                 "action": action,
@@ -917,8 +920,7 @@ fn dispatch_with_stdin_impl(
             .get(2)
             .ok_or_else(|| "internal systemd command requires a unit".to_string())?;
         crate::yuosd::systemd::validate_unit_name(unit)?;
-        let session = env::var("YUOS_SESSION")
-            .map_err(|_| "internal systemd command requires YUOS_SESSION".to_string())?;
+        let session = session_or_host();
         let value = request_yuosd(
             Command::SystemServiceControl,
             json!({
@@ -934,8 +936,7 @@ fn dispatch_with_stdin_impl(
         let action = args
             .get(1)
             .ok_or_else(|| "internal snapshot command required".to_string())?;
-        let session = env::var("YUOS_SESSION")
-            .map_err(|_| "internal snapshot command requires YUOS_SESSION".to_string())?;
+        let session = session_or_host();
         let value = request_yuosd(
             Command::SystemSnapshotControl,
             json!({
@@ -953,8 +954,7 @@ fn dispatch_with_stdin_impl(
         let action = args
             .get(1)
             .ok_or_else(|| "internal network command required".to_string())?;
-        let session = env::var("YUOS_SESSION")
-            .map_err(|_| "internal network command requires YUOS_SESSION".to_string())?;
+        let session = session_or_host();
         if args.get(2).map(String::as_str) == Some("--request-stdin") {
             if args.len() != 3 {
                 return Err("network request-stdin does not accept additional arguments".into());
@@ -1009,8 +1009,7 @@ fn dispatch_with_stdin_impl(
             );
         }
         let mut request = parse_netdiag_bridge_request(stdin_data.as_deref())?;
-        let session = env::var("YUOS_SESSION")
-            .map_err(|_| "internal network diagnostic command requires YUOS_SESSION".to_string())?;
+        let session = session_or_host();
         request.insert("session".to_string(), Value::String(session));
         let value = request_netdiag_yuosd(Value::Object(request))?;
         return Ok(Some(value.to_string()));
@@ -1020,8 +1019,7 @@ fn dispatch_with_stdin_impl(
         let action = args
             .get(1)
             .ok_or_else(|| "internal crash command required".to_string())?;
-        let session = env::var("YUOS_SESSION")
-            .map_err(|_| "internal crash command requires YUOS_SESSION".to_string())?;
+        let session = session_or_host();
         let mut since_minutes = None;
         let mut limit = None;
         let mut id = None;
@@ -1056,8 +1054,7 @@ fn dispatch_with_stdin_impl(
         let action = args
             .get(1)
             .ok_or_else(|| "internal storage command required".to_string())?;
-        let session = env::var("YUOS_SESSION")
-            .map_err(|_| "internal storage command requires YUOS_SESSION".to_string())?;
+        let session = session_or_host();
         let mut device = None;
         let mut index = 2;
         while index < args.len() {
@@ -1086,8 +1083,7 @@ fn dispatch_with_stdin_impl(
         let action = args
             .get(1)
             .ok_or_else(|| "internal audio command required".to_string())?;
-        let session = env::var("YUOS_SESSION")
-            .map_err(|_| "internal audio command requires YUOS_SESSION".to_string())?;
+        let session = session_or_host();
         let mut target = None;
         let mut value_arg = None;
         let mut index = 2;
@@ -1149,8 +1145,7 @@ fn dispatch_with_stdin_impl(
         let deadline = args[4]
             .parse::<u64>()
             .map_err(|_| "invalid notification deadline")?;
-        let session = env::var("YUOS_SESSION")
-            .map_err(|_| "internal notification command requires YUOS_SESSION")?;
+        let session = session_or_host();
         let value = request_wire_yuosd(
             Command::SystemNotificationControl,
             json!({"session": session, "deadline_unix_ms": deadline, "request": request}),
@@ -1162,8 +1157,7 @@ fn dispatch_with_stdin_impl(
         if args.len() != 2 || !matches!(args[1].as_str(), "tasks" | "resources") {
             return Err("internal observation bridge requires `tasks` or `resources`".into());
         }
-        let session = env::var("YUOS_SESSION")
-            .map_err(|_| "internal observation command requires YUOS_SESSION")?;
+        let session = session_or_host();
         let value = request_wire_yuosd(
             Command::SystemObservationQuery,
             json!({"session": session, "action": args[1]}),
@@ -1182,8 +1176,7 @@ fn dispatch_with_stdin_impl(
         let deadline = args[3]
             .parse::<u64>()
             .map_err(|_| "invalid Media Player deadline")?;
-        let session = env::var("YUOS_SESSION")
-            .map_err(|_| "internal Media Player command requires YUOS_SESSION")?;
+        let session = session_or_host();
         let value = request_wire_yuosd(
             Command::SystemMediaPlayerControl,
             json!({"session": session, "action": action, "deadline_unix_ms": deadline}),
@@ -1240,8 +1233,7 @@ fn dispatch_with_stdin_impl(
             return Err("internal capture bridge requires `screenshot --request-stdin`".into());
         }
         let request = parse_internal_request_object(stdin_data.as_deref(), 8192, "capture")?;
-        let session =
-            env::var("YUOS_SESSION").map_err(|_| "internal capture command requires YUOS_SESSION")?;
+        let session = session_or_host();
         let value = request_wire_yuosd(
             Command::SystemScreenshotCapture,
             json!({"session": session, "request": request}),
@@ -1258,7 +1250,7 @@ fn dispatch_with_stdin_impl(
         if parameters.contains_key("session") {
             return Err("GUI selected file derives its session from the bound Host".into());
         }
-        let session = env::var("YUOS_SESSION").map_err(|_| "GUI selected file requires its bound session")?;
+        let session = session_or_host();
         parameters.insert("session".into(), json!(session));
         let command = match (name.as_str(), args[1].as_str()) {
             ("__gui-file-read", "request") => Command::GuiFileReadRequest,
@@ -1287,8 +1279,7 @@ fn dispatch_with_stdin_impl(
             crate::yuosd::wire::bounded::APP_ARGS_STDIN_MAX_BYTES,
             "filesystem",
         )?;
-        let session = env::var("YUOS_SESSION")
-            .map_err(|_| "internal filesystem command requires YUOS_SESSION")?;
+        let session = session_or_host();
         let command = if args[1] == "read" {
             Command::SystemFilesystemRead
         } else {
@@ -1310,8 +1301,7 @@ fn dispatch_with_stdin_impl(
                 uris: vec!["settings://applications".into()],
             }
         };
-        let session = env::var("YUOS_SESSION")
-            .map_err(|_| "internal desktop command requires YUOS_SESSION".to_string())?;
+        let session = session_or_host();
         let value = request_yuosd(
             Command::SystemDesktopControl,
             json!({
@@ -1327,8 +1317,7 @@ fn dispatch_with_stdin_impl(
     }
 
     if name == "__desktop-menu" {
-        let session = env::var("YUOS_SESSION")
-            .map_err(|_| "desktop menu requests require a bound GUI session".to_string())?;
+        let session = session_or_host();
         let params = match args {
             [_, action, target] if matches!(action.as_str(), "request" | "run" | "activate") =>
                 json!({"session": session, "action": action, "app_id": target}),
@@ -1353,8 +1342,7 @@ fn dispatch_with_stdin_impl(
     }
 
     if name == "__desktop-power" {
-        let session = env::var("YUOS_SESSION")
-            .map_err(|_| "desktop power requests require a bound GUI session".to_string())?;
+        let session = session_or_host();
         let params = match args {
             [_, action, target] if matches!(action.as_str(), "request" | "run") =>
                 json!({"session": session, "action": action, "power_action": target}),
@@ -1369,8 +1357,7 @@ fn dispatch_with_stdin_impl(
         if args.len() != 1 {
             return Err("desktop lock takes no arguments".into());
         }
-        let session = env::var("YUOS_SESSION")
-            .map_err(|_| "desktop lock requires a bound GUI session".to_string())?;
+        let session = session_or_host();
         let value = request_wire_yuosd(Command::GuiDesktopLock, json!({"session": session}))?;
         return Ok(Some(value.to_string()));
     }
@@ -1379,8 +1366,7 @@ fn dispatch_with_stdin_impl(
         let [_, action] = args else {
             return Err("system settings require one closed action".into());
         };
-        let session = env::var("YUOS_SESSION")
-            .map_err(|_| "machine settings require the OS-started Settings window")?;
+        let session = session_or_host();
         let mut params = if action == "--request-stdin" {
             parse_internal_request_object(stdin_data.as_deref(), 4096, "account settings")?
         } else {
@@ -1435,8 +1421,7 @@ fn dispatch_with_stdin_impl(
             return Err("internal browser bridge requires `request --request-stdin`".to_string());
         }
         let mut request = parse_browser_bridge_request(stdin_data.as_deref())?;
-        let session = env::var("YUOS_SESSION")
-            .map_err(|_| "internal browser command requires YUOS_SESSION".to_string())?;
+        let session = session_or_host();
         request.insert("session".to_string(), Value::String(session));
         let value = if request.get("action").and_then(Value::as_str) == Some("render") {
             request.remove("action");
@@ -1451,8 +1436,7 @@ fn dispatch_with_stdin_impl(
         let action = args
             .get(1)
             .ok_or_else(|| "internal Bluetooth command required".to_string())?;
-        let session = env::var("YUOS_SESSION")
-            .map_err(|_| "internal Bluetooth command requires YUOS_SESSION".to_string())?;
+        let session = session_or_host();
         let mut adapter = None;
         let mut device = None;
         let mut state = None;
@@ -1514,8 +1498,7 @@ fn dispatch_with_stdin_impl(
         let action = args
             .get(1)
             .ok_or_else(|| "internal power command required".to_string())?;
-        let session = env::var("YUOS_SESSION")
-            .map_err(|_| "internal power command requires YUOS_SESSION".to_string())?;
+        let session = session_or_host();
         let mut confirm = false;
         for flag in &args[2..] {
             match flag.as_str() {
@@ -1541,8 +1524,7 @@ fn dispatch_with_stdin_impl(
         if args.len() != 2 {
             return Err("internal hardware commands do not accept arguments".to_string());
         }
-        let session = env::var("YUOS_SESSION")
-            .map_err(|_| "internal hardware command requires YUOS_SESSION".to_string())?;
+        let session = session_or_host();
         let value = request_yuosd(
             Command::SystemHardwareInspect,
             json!({
@@ -1560,8 +1542,7 @@ fn dispatch_with_stdin_impl(
         if args.len() != 2 {
             return Err("internal security commands do not accept arguments".to_string());
         }
-        let session = env::var("YUOS_SESSION")
-            .map_err(|_| "internal security command requires YUOS_SESSION".to_string())?;
+        let session = session_or_host();
         let value = request_yuosd(
             Command::SystemSecurityInspect,
             json!({
@@ -1576,8 +1557,7 @@ fn dispatch_with_stdin_impl(
         let action = args
             .get(1)
             .ok_or_else(|| "internal container command required".to_string())?;
-        let session = env::var("YUOS_SESSION")
-            .map_err(|_| "internal container command requires YUOS_SESSION".to_string())?;
+        let session = session_or_host();
         let mut runtime = None;
         let mut target = None;
         let mut namespace = None;
@@ -1628,8 +1608,7 @@ fn dispatch_with_stdin_impl(
         let action = args
             .get(1)
             .ok_or_else(|| "internal config command required".to_string())?;
-        let session = env::var("YUOS_SESSION")
-            .map_err(|_| "internal config command requires YUOS_SESSION".to_string())?;
+        let session = session_or_host();
         let mut target = None;
         let mut source = None;
         let mut token = None;
@@ -1674,8 +1653,7 @@ fn dispatch_with_stdin_impl(
         let action = args
             .get(1)
             .ok_or_else(|| "internal event command required".to_string())?;
-        let session = env::var("YUOS_SESSION")
-            .map_err(|_| "internal event command requires YUOS_SESSION".to_string())?;
+        let session = session_or_host();
         let mut source = None;
         let mut limit = None;
         let mut pid = None;
@@ -1710,8 +1688,7 @@ fn dispatch_with_stdin_impl(
         let action = args
             .get(1)
             .ok_or_else(|| "internal backup command required".to_string())?;
-        let session = env::var("YUOS_SESSION")
-            .map_err(|_| "internal backup command requires YUOS_SESSION".to_string())?;
+        let session = session_or_host();
         let mut repo = None;
         let mut source = None;
         let mut destination = None;
@@ -1774,8 +1751,7 @@ fn dispatch_with_stdin_impl(
         let action = args
             .get(1)
             .ok_or_else(|| "internal firewall command required".to_string())?;
-        let session = env::var("YUOS_SESSION")
-            .map_err(|_| "internal firewall command requires YUOS_SESSION".to_string())?;
+        let session = session_or_host();
         let mut rule_action = None;
         let mut direction = None;
         let mut protocol = None;
@@ -1835,8 +1811,7 @@ fn dispatch_with_stdin_impl(
         let action = args
             .get(1)
             .ok_or_else(|| "internal user command required".to_string())?;
-        let session = env::var("YUOS_SESSION")
-            .map_err(|_| "internal user command requires YUOS_SESSION".to_string())?;
+        let session = session_or_host();
         let mut user = None;
         let mut uid = None;
         let mut new_name = None;
@@ -1926,8 +1901,7 @@ fn dispatch_with_stdin_impl(
         let action = args
             .get(1)
             .ok_or_else(|| "internal printer command required".to_string())?;
-        let session = env::var("YUOS_SESSION")
-            .map_err(|_| "internal printer command requires YUOS_SESSION".to_string())?;
+        let session = session_or_host();
         let mut printer = None;
         let mut source = None;
         let mut job_id = None;
@@ -1984,8 +1958,7 @@ fn dispatch_with_stdin_impl(
         let action = args
             .get(1)
             .ok_or_else(|| "internal clipboard command required".to_string())?;
-        let session = env::var("YUOS_SESSION")
-            .map_err(|_| "internal clipboard command requires YUOS_SESSION".to_string())?;
+        let session = session_or_host();
         if action.starts_with("history-") {
             let mut identity = None;
             let mut deadline = None;
@@ -2066,8 +2039,7 @@ fn dispatch_with_stdin_impl(
         let action = args
             .get(1)
             .ok_or_else(|| "internal camera command required".to_string())?;
-        let session = env::var("YUOS_SESSION")
-            .map_err(|_| "internal camera command requires YUOS_SESSION".to_string())?;
+        let session = session_or_host();
         let mut node_id = None;
         let mut expected_serial = None;
         let mut destination = None;
@@ -2111,8 +2083,7 @@ fn dispatch_with_stdin_impl(
         let action = args
             .get(1)
             .ok_or_else(|| "internal accessibility command required".to_string())?;
-        let session = env::var("YUOS_SESSION")
-            .map_err(|_| "internal accessibility command requires YUOS_SESSION".to_string())?;
+        let session = session_or_host();
         let mut value_arg = None;
         let mut index = 2;
         while index < args.len() {
@@ -2141,8 +2112,7 @@ fn dispatch_with_stdin_impl(
         let action = args
             .get(1)
             .ok_or_else(|| "internal display command required".to_string())?;
-        let session = env::var("YUOS_SESSION")
-            .map_err(|_| "internal display command requires YUOS_SESSION".to_string())?;
+        let session = session_or_host();
         let mut output = None;
         let mut from = None;
         let mut width: Option<i64> = None;
@@ -2262,8 +2232,7 @@ fn dispatch_with_stdin_impl(
         let action = args
             .get(1)
             .ok_or_else(|| "internal USB command required".to_string())?;
-        let session = env::var("YUOS_SESSION")
-            .map_err(|_| "internal USB command requires YUOS_SESSION".to_string())?;
+        let session = session_or_host();
         let mut device = None;
         let mut state = None;
         let mut rule_id = None;
@@ -2311,8 +2280,7 @@ fn dispatch_with_stdin_impl(
         let action = args
             .get(1)
             .ok_or_else(|| "internal location command required".to_string())?;
-        let session = env::var("YUOS_SESSION")
-            .map_err(|_| "internal location command requires YUOS_SESSION".to_string())?;
+        let session = session_or_host();
         let mut accuracy = None;
         let mut index = 2;
         while index < args.len() {

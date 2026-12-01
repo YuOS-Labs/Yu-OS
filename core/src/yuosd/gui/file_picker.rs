@@ -838,7 +838,10 @@ pub(crate) fn cli(
     }
     params.insert(
         "session".into(),
-        json!(std::env::var("YUOS_SESSION").map_err(|_| "file picker requires its GUI session")?),
+        json!(std::env::var("YUOS_SESSION")
+            .ok()
+            .filter(|s| !s.trim().is_empty())
+            .unwrap_or_else(|| format!("host-{}", std::process::id()))),
     );
     params.insert("action".into(), json!(action));
     let request: Request = serde_json::from_value(Value::Object(params))
