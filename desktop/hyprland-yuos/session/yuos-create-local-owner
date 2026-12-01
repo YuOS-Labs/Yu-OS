@@ -169,6 +169,22 @@ def initialize_home(account, data):
         }) + "\n"
         write(home / ".local/share/yuos/apps/desktop-shell/desktop-shell/quiet-desktop.json", quiet_prefs)
         write(home / ".local/share/yuos/apps/desktop-shell/quiet-desktop.json", quiet_prefs)
+        write(config / "cosmic/com.yuos.Idle/v1/screen_off_time", "Some(900000)\n")
+        shell_cfg = json.dumps({
+            "general": {
+                "idle": {
+                    "timeouts": [
+                        {"enabled": True, "timeout": 900, "idleAction": "lock"},
+                        {"enabled": True, "timeout": 1200, "idleAction": "dpms off", "returnAction": "dpms on"},
+                        {"enabled": True, "timeout": 1800, "idleAction": ["suspendThenHibernate"]},
+                    ]
+                }
+            },
+            "utilities": {"toasts": {"configLoaded": False}},
+        }) + "\n"
+        write(home / ".local/share/yuos/apps/desktop-shell/desktop-shell/.config/caelestia/shell.json", shell_cfg)
+        write(home / ".local/share/yuos/apps/desktop-shell/.config/caelestia/shell.json", shell_cfg)
+        write(config / "caelestia/shell.json", shell_cfg)
         write(config / "yuos/first-run-complete", "")
     except (OSError, ValueError):
         os._exit(1)

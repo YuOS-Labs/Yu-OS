@@ -840,6 +840,15 @@ fn write_owner_hypr_config(path: &Path, content: &str, uid: u32, gid: u32) -> Re
     if system_cfg.is_file() {
         let _ = fs::OpenOptions::new().write(true).append(true).open(system_cfg);
     }
+    if let Ok(entries) = fs::read_dir(format!("/run/user/{uid}/hypr")) {
+        for entry in entries.flatten() {
+            let sock = entry.path().join(".socket.sock");
+            if let Ok(mut stream) = std::os::unix::net::UnixStream::connect(&sock) {
+                let _ = stream.set_write_timeout(Some(Duration::from_millis(200)));
+                let _ = stream.write_all(b"reload");
+            }
+        }
+    }
     Ok(())
 }
 

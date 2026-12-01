@@ -2123,17 +2123,17 @@ fn dispatch_with_stdin_impl(
             .map_err(|_| "internal display command requires YUOS_SESSION".to_string())?;
         let mut output = None;
         let mut from = None;
-        let mut width = None;
-        let mut height = None;
-        let mut refresh = None;
-        let mut scale = None;
-        let mut x = None;
-        let mut y = None;
+        let mut width: Option<i64> = None;
+        let mut height: Option<i64> = None;
+        let mut refresh: Option<f64> = None;
+        let mut scale: Option<f64> = None;
+        let mut x: Option<i64> = None;
+        let mut y: Option<i64> = None;
         let mut transform = None;
         let mut adaptive_sync = None;
         let mut source = None;
         let mut backlight = None;
-        let mut percent = None;
+        let mut percent: Option<u64> = None;
         let mut token = None;
         let mut confirm = false;
         let mut index = 2;
@@ -2153,17 +2153,59 @@ fn dispatch_with_stdin_impl(
             match args[index].as_str() {
                 "--output" => output = Some(value),
                 "--from" => from = Some(value),
-                "--width" => width = Some(value),
-                "--height" => height = Some(value),
-                "--refresh" => refresh = Some(value),
-                "--scale" => scale = Some(value),
-                "--x" => x = Some(value),
-                "--y" => y = Some(value),
+                "--width" => {
+                    width = Some(
+                        value
+                            .parse::<i64>()
+                            .map_err(|_| format!("invalid --width value: {value}"))?,
+                    )
+                }
+                "--height" => {
+                    height = Some(
+                        value
+                            .parse::<i64>()
+                            .map_err(|_| format!("invalid --height value: {value}"))?,
+                    )
+                }
+                "--refresh" => {
+                    refresh = Some(
+                        value
+                            .parse::<f64>()
+                            .map_err(|_| format!("invalid --refresh value: {value}"))?,
+                    )
+                }
+                "--scale" => {
+                    scale = Some(
+                        value
+                            .parse::<f64>()
+                            .map_err(|_| format!("invalid --scale value: {value}"))?,
+                    )
+                }
+                "--x" => {
+                    x = Some(
+                        value
+                            .parse::<i64>()
+                            .map_err(|_| format!("invalid --x value: {value}"))?,
+                    )
+                }
+                "--y" => {
+                    y = Some(
+                        value
+                            .parse::<i64>()
+                            .map_err(|_| format!("invalid --y value: {value}"))?,
+                    )
+                }
                 "--transform" => transform = Some(value),
                 "--adaptive-sync" => adaptive_sync = Some(value),
                 "--source" => source = Some(value),
                 "--backlight" => backlight = Some(value),
-                "--percent" => percent = Some(value),
+                "--percent" => {
+                    percent = Some(
+                        value
+                            .parse::<u64>()
+                            .map_err(|_| format!("invalid --percent value: {value}"))?,
+                    )
+                }
                 "--token" => token = Some(value),
                 other => return Err(format!("unknown internal display flag: {other}")),
             }

@@ -62,6 +62,13 @@ hl.layer_rule({
 })
 
 hl.window_rule({
+    name = "yuos-all-floating",
+    match = { class = "^.*$" },
+    float = true,
+    rounding = 12,
+})
+
+hl.window_rule({
     name = "yuos-permission-request",
     match = { class = "^yuos-desktop-reviews$" },
     float = true,
@@ -72,10 +79,19 @@ hl.window_rule({
 
 hl.window_rule({
     name = "yuos-floating-apps",
-    match = { class = "^(com\\.yuos\\..*|YuOS-Agent|helium|helium-browser|chromium|Mail)$" },
+    match = { class = "^(com\\.yuos\\..*|YuOS-Agent|Mail)$" },
     float = true,
     center = true,
     size = { 980, 640 },
+    rounding = 12,
+})
+
+hl.window_rule({
+    name = "yuos-floating-browser",
+    match = { class = "^(Helium|helium|net\\.imput\\.helium|helium-browser|chromium|firefox|com\\.yuos\\.Browser).*$" },
+    float = true,
+    center = true,
+    size = { 1280, 820 },
     rounding = 12,
 })
 
