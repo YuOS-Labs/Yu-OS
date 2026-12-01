@@ -148,16 +148,18 @@ impl Draft {
             && client.extension_host.is_none()
             && (system_launcher || client.attended_local);
         let owner_public_egress = !desktop_shell
-            && !system_menu_app
-            && !selected.needs.iter().chain(&selected.optional_needs)
-                .any(|need| need.verb == Verb::NET_DIAL)
-            && match supervised_launcher {
-                Some(origin) => origin == GuiLauncher::OwnerSelection,
-                None => client.attended_local,
-            }
-            && super::allows_owner_public_egress(
-                client, launcher_authority, launch.package().envelope_sha256().is_some(),
-            );
+            && (owner_settings
+                || launch.package().ceiling().is_official()
+                || (!system_menu_app
+                    && !selected.needs.iter().chain(&selected.optional_needs)
+                        .any(|need| need.verb == Verb::NET_DIAL)
+                    && match supervised_launcher {
+                        Some(origin) => origin == GuiLauncher::OwnerSelection,
+                        None => client.attended_local,
+                    }
+                    && super::allows_owner_public_egress(
+                        client, launcher_authority, launch.package().envelope_sha256().is_some(),
+                    )));
         let control = GuiControl::of(&display).map_err(|error| error.to_string())?;
         let home = crate::paths::verified_home_for_uid(control.owner_uid)?;
         let generation =

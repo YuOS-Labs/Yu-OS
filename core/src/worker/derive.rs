@@ -279,7 +279,7 @@ fn app_operation_with_egress(
     let exact = egress_from_caps(input.caps);
     let network = if input.developer {
         NetworkPolicy::Denied
-    } else if owner_public_egress && exact == NetworkPolicy::Denied {
+    } else if owner_public_egress {
         NetworkPolicy::PublicInternet
     } else {
         exact

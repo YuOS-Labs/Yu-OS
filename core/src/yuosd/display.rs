@@ -903,18 +903,26 @@ async fn apply_monitor_mutation(
     } else {
         overrides.push(MonitorOverride {
             output: output_name.to_string(),
-            mode: live.and_then(|o| {
-                let w = o["width"].as_i64().filter(|&v| v > 0)?;
-                let h = o["height"].as_i64().filter(|&v| v > 0)?;
-                let r = o["refresh"].as_f64().filter(|&v| v > 0.0).unwrap_or(60.0);
-                let r_mhz = if r >= 1000.0 {
-                    r.round() as u32
-                } else {
-                    (r * 1000.0).round() as u32
-                };
-                Some((w, h, r_mhz))
-            }),
-            position: live.map(|o| (o["x"].as_i64().unwrap_or(0), o["y"].as_i64().unwrap_or(0))),
+            mode: if action == "mode" {
+                live.and_then(|o| {
+                    let w = o["width"].as_i64().filter(|&v| v > 0)?;
+                    let h = o["height"].as_i64().filter(|&v| v > 0)?;
+                    let r = o["refresh"].as_f64().filter(|&v| v > 0.0).unwrap_or(60.0);
+                    let r_mhz = if r >= 1000.0 {
+                        r.round() as u32
+                    } else {
+                        (r * 1000.0).round() as u32
+                    };
+                    Some((w, h, r_mhz))
+                })
+            } else {
+                None
+            },
+            position: if action == "position" {
+                live.map(|o| (o["x"].as_i64().unwrap_or(0), o["y"].as_i64().unwrap_or(0)))
+            } else {
+                None
+            },
             scale: live
                 .and_then(|o| o["scale"].as_f64())
                 .filter(|&v| (0.5..=4.0).contains(&v)),

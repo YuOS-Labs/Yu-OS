@@ -151,6 +151,8 @@ def initialize_home(account, data):
                   "extensions": {"pinned_extensions": ["fclfbhenknddfhcijnlcgamfeeokjekl"]},
                   "helium": {"browser": {"rounded_frame": False}},
               }) + "\n")
+        (config / "yuos").mkdir(parents=True, exist_ok=True)
+        (home / ".local/share/yuos/credentials/agent").mkdir(parents=True, exist_ok=True)
         if data["agent"] is not None:
             write(config / "yuos/config.json", json.dumps(data["agent"]["config"]) + "\n")
             directory = home / ".local/share/yuos/credentials/agent"

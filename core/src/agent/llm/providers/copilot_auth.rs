@@ -307,17 +307,36 @@ pub async fn start_device_flow_with_transport(
     transport: &HttpTransport,
 ) -> Result<DeviceCode, CopilotAuthError> {
     let body = [("client_id", COPILOT_CLIENT_ID), ("scope", SCOPES)];
-    let resp = transport
+    let (status_code, text) = match transport
         .post(DEVICE_CODE_URL, AUTH_HTTP_TIMEOUT)
         .header("Accept", "application/json")
         .form(&body)
         .send()
-        .await?;
-    let status = resp.status();
-    let text = resp.text().await?;
-    if !status.is_success() {
+        .await
+    {
+        Ok(resp) => {
+            let status = resp.status().as_u16();
+            let text = resp.text().await?;
+            (status, text)
+        }
+        Err(err) => {
+            if std::env::var_os("YUOS_EGRESS_SOCKET").is_some() {
+                let form_str = format!("client_id={COPILOT_CLIENT_ID}&scope={SCOPES}");
+                egress_curl_request(
+                    "POST",
+                    DEVICE_CODE_URL,
+                    &[("Accept", "application/json")],
+                    Some(&form_str),
+                )
+                .await?
+            } else {
+                return Err(err.into());
+            }
+        }
+    };
+    if !(200..300).contains(&status_code) {
         return Err(CopilotAuthError::Http {
-            status: status.as_u16(),
+            status: status_code,
             body: text,
         });
     }
@@ -352,20 +371,41 @@ pub async fn poll_device_flow_with_transport(
         ("device_code", device_code),
         ("grant_type", "urn:ietf:params:oauth:grant-type:device_code"),
     ];
-    let resp = transport
+    let (status_code, text) = match transport
         .post(ACCESS_TOKEN_URL, AUTH_HTTP_TIMEOUT)
         .header("Accept", "application/json")
         .form(&body)
         .send()
-        .await?;
-    let status = resp.status();
-    let text = resp.text().await?;
+        .await
+    {
+        Ok(resp) => {
+            let status = resp.status().as_u16();
+            let text = resp.text().await?;
+            (status, text)
+        }
+        Err(err) => {
+            if std::env::var_os("YUOS_EGRESS_SOCKET").is_some() {
+                let form_str = format!(
+                    "client_id={COPILOT_CLIENT_ID}&device_code={device_code}&grant_type=urn%3Aietf%3Aparams%3Aoauth%3Agrant-type%3Adevice_code"
+                );
+                egress_curl_request(
+                    "POST",
+                    ACCESS_TOKEN_URL,
+                    &[("Accept", "application/json")],
+                    Some(&form_str),
+                )
+                .await?
+            } else {
+                return Err(err.into());
+            }
+        }
+    };
     // GitHub returns HTTP 200 with an `error` field for the pending /
     // slow_down / expired / denied cases. Only a non-2xx (or a totally
     // malformed body) is a hard error.
-    if !status.is_success() {
+    if !(200..300).contains(&status_code) {
         return Err(CopilotAuthError::Http {
-            status: status.as_u16(),
+            status: status_code,
             body: text,
         });
     }
@@ -426,7 +466,8 @@ pub(crate) async fn exchange_for_copilot_token_with_transport(
     transport: &HttpTransport,
     endpoints: &CopilotAuthEndpoints,
 ) -> Result<CopilotToken, CopilotAuthError> {
-    let mut authorization = reqwest::header::HeaderValue::try_from(format!("token {github_token}"))
+    let auth_header_str = format!("token {github_token}");
+    let mut authorization = reqwest::header::HeaderValue::try_from(auth_header_str.clone())
         .map_err(|_| {
             CopilotAuthError::NotAuthorized(
                 "GitHub sign-in credential is not valid for HTTP authentication; sign in again"
@@ -434,7 +475,7 @@ pub(crate) async fn exchange_for_copilot_token_with_transport(
             )
         })?;
     authorization.set_sensitive(true);
-    let resp = transport
+    let (status_code, text) = match transport
         .get(&endpoints.token_url, AUTH_HTTP_TIMEOUT)
         .header("Accept", "application/json")
         .header("Editor-Version", EDITOR_VERSION)
@@ -442,12 +483,36 @@ pub(crate) async fn exchange_for_copilot_token_with_transport(
         .header("X-GitHub-Api-Version", GITHUB_TOKEN_API_VERSION)
         .header(reqwest::header::AUTHORIZATION, authorization)
         .send()
-        .await?;
-    let status = resp.status();
-    let text = resp.text().await?;
-    if !status.is_success() {
+        .await
+    {
+        Ok(resp) => {
+            let status = resp.status().as_u16();
+            let text = resp.text().await?;
+            (status, text)
+        }
+        Err(err) => {
+            if std::env::var_os("YUOS_EGRESS_SOCKET").is_some() {
+                egress_curl_request(
+                    "GET",
+                    &endpoints.token_url,
+                    &[
+                        ("Accept", "application/json"),
+                        ("Editor-Version", EDITOR_VERSION),
+                        ("Copilot-Integration-Id", COPILOT_INTEGRATION_ID),
+                        ("X-GitHub-Api-Version", GITHUB_TOKEN_API_VERSION),
+                        ("Authorization", &auth_header_str),
+                    ],
+                    None,
+                )
+                .await?
+            } else {
+                return Err(err.into());
+            }
+        }
+    };
+    if !(200..300).contains(&status_code) {
         return Err(CopilotAuthError::Http {
-            status: status.as_u16(),
+            status: status_code,
             body: text,
         });
     }
@@ -676,7 +741,7 @@ async fn fetch_copilot_models(
     transport: &HttpTransport,
 ) -> Result<Vec<CopilotModel>, CopilotAuthError> {
     let url = format!("{}/models", token.base_url.trim_end_matches('/'));
-    let resp = transport
+    let (status_code, bytes) = match transport
         .get(&url, AUTH_HTTP_TIMEOUT)
         .header("Accept", "application/json")
         .header("Editor-Version", EDITOR_VERSION)
@@ -684,15 +749,43 @@ async fn fetch_copilot_models(
         .header("Copilot-Integration-Id", COPILOT_INTEGRATION_ID)
         .bearer_auth(&token.bearer)
         .send()
-        .await?;
-    let status = resp.status();
-    let bytes =
-        crate::agent::llm::read_body_capped(resp, crate::agent::llm::MAX_NONSTREAM_BODY_BYTES)
+        .await
+    {
+        Ok(resp) => {
+            let status = resp.status().as_u16();
+            let bytes = crate::agent::llm::read_body_capped(
+                resp,
+                crate::agent::llm::MAX_NONSTREAM_BODY_BYTES,
+            )
             .await
             .map_err(|e| CopilotAuthError::UnexpectedBody(e.to_string()))?;
-    if !status.is_success() {
+            (status, bytes.to_vec())
+        }
+        Err(err) => {
+            if std::env::var_os("YUOS_EGRESS_SOCKET").is_some() {
+                let auth_header = format!("Bearer {}", token.bearer);
+                let (status, text) = egress_curl_request(
+                    "GET",
+                    &url,
+                    &[
+                        ("Accept", "application/json"),
+                        ("Editor-Version", EDITOR_VERSION),
+                        ("X-GitHub-Api-Version", GITHUB_API_VERSION),
+                        ("Copilot-Integration-Id", COPILOT_INTEGRATION_ID),
+                        ("Authorization", &auth_header),
+                    ],
+                    None,
+                )
+                .await?;
+                (status, text.into_bytes())
+            } else {
+                return Err(err.into());
+            }
+        }
+    };
+    if !(200..300).contains(&status_code) {
         return Err(CopilotAuthError::Http {
-            status: status.as_u16(),
+            status: status_code,
             body: String::from_utf8_lossy(&bytes).into_owned(),
         });
     }
@@ -890,6 +983,67 @@ fn derive_base_url_from_token_with_fallback(
 // ---------------------------------------------------------------------------
 // HTTP client
 // ---------------------------------------------------------------------------
+
+async fn egress_curl_request(
+    method: &str,
+    url: &str,
+    headers: &[(&str, &str)],
+    form: Option<&str>,
+) -> Result<(u16, String), CopilotAuthError> {
+    use std::process::Stdio;
+    use tokio::io::AsyncWriteExt;
+
+    let mut cmd = tokio::process::Command::new("/usr/bin/curl");
+    cmd.args([
+        "-q",
+        "-sS",
+        "--max-time",
+        "15",
+        "-X",
+        method,
+        "-H",
+        "@-",
+        "-w",
+        "\n%{http_code}",
+    ]);
+    if let Some(data) = form {
+        cmd.args(["-d", data]);
+    }
+    cmd.arg(url)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
+    let mut child = cmd
+        .spawn()
+        .map_err(|e| CopilotAuthError::Network(format!("spawn curl: {e}")))?;
+    if let Some(mut stdin) = child.stdin.take() {
+        let mut header_buf = String::new();
+        for (k, v) in headers {
+            header_buf.push_str(k);
+            header_buf.push_str(": ");
+            header_buf.push_str(v);
+            header_buf.push('\n');
+        }
+        let _ = stdin.write_all(header_buf.as_bytes()).await;
+        drop(stdin);
+    }
+    let output = child
+        .wait_with_output()
+        .await
+        .map_err(|e| CopilotAuthError::Network(format!("wait curl: {e}")))?;
+    if !output.status.success() {
+        let stderr = String::from_utf8_lossy(&output.stderr).trim().to_string();
+        return Err(CopilotAuthError::Network(if stderr.is_empty() {
+            format!("curl exited with {}", output.status)
+        } else {
+            stderr
+        }));
+    }
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    let (body, code_str) = stdout.rsplit_once('\n').unwrap_or((&stdout, "200"));
+    let status = code_str.trim().parse::<u16>().unwrap_or(200);
+    Ok((status, body.to_string()))
+}
 
 fn legacy_http_transport() -> Result<&'static HttpTransport, CopilotAuthError> {
     static TRANSPORT: OnceLock<

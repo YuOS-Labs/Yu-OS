@@ -206,6 +206,38 @@ impl Supervised {
                     ));
                 }
             }
+            if self.job.registration.owner_settings
+                && (1000..60_000).contains(&self.job.registration.owner())
+            {
+                let yuos_cfg = self.job.registration.home.join(".config/yuos");
+                if !launch.policy.mounts.iter().any(|mount| mount.target == yuos_cfg)
+                    && std::fs::symlink_metadata(&yuos_cfg)
+                        .is_ok_and(|meta| meta.is_dir() && !meta.file_type().is_symlink())
+                {
+                    launch.policy.mounts.push(Mount::read_write(
+                        yuos_cfg.clone(),
+                        yuos_cfg.clone(),
+                        MountClass::Runtime,
+                    ));
+                    if let Some(s) = yuos_cfg.to_str() {
+                        launch.policy.env.insert("YUOS_USER_CONFIG_DIR".to_string(), s.to_string());
+                    }
+                }
+                let yuos_creds = self.job.registration.home.join(".local/share/yuos/credentials");
+                if !launch.policy.mounts.iter().any(|mount| mount.target == yuos_creds)
+                    && std::fs::symlink_metadata(&yuos_creds)
+                        .is_ok_and(|meta| meta.is_dir() && !meta.file_type().is_symlink())
+                {
+                    launch.policy.mounts.push(Mount::read_write(
+                        yuos_creds.clone(),
+                        yuos_creds.clone(),
+                        MountClass::Runtime,
+                    ));
+                    if let Some(s) = yuos_creds.to_str() {
+                        launch.policy.env.insert("YUOS_CREDENTIALS_DIR".to_string(), s.to_string());
+                    }
+                }
+            }
         }
         if self.broker.picker().signed_app() {
             let path = self.runtime.socket(Socket::Broker).with_file_name("opened-files");
