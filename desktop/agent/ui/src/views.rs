@@ -13,7 +13,7 @@ use crate::bridge::{
 use crate::fl;
 use crate::session::{ChatMessage, ChatRole, HistoryState, LocalSession, TokenUsage};
 use crate::styles;
-use crate::{App, CHAT_SCROLL_ID, EDITOR_ID, Message};
+use crate::{App, CHAT_SCROLL_ID, EDITOR_ID, Message, SESSION_SEARCH_ID};
 
 static SYMBOL_LIGHT: &[u8] = include_bytes!("../assets/yuos-symbol.png");
 static SYMBOL_DARK: &[u8] = include_bytes!("../assets/yuos-symbol-dark.png");
@@ -343,12 +343,19 @@ impl App {
         } else {
             session.relative_label()
         };
-        let row = Row::new()
-            .push(text(session.display_title()).size(13.0).width(Length::Fill))
-            .push(Self::status_dot(responding))
-            .push(text(details).size(10.0))
+        let mut meta = Row::new()
+            .push(text(details).size(11.0))
             .spacing(spacing.space_xxs)
             .align_y(Alignment::Center);
+        if responding {
+            meta = meta
+                .push(Self::status_dot(true))
+                .push(text(fl!("streaming")).size(11.0));
+        }
+        let row = Column::new()
+            .push(text(session.display_title()).size(13.0).wrapping(cosmic::iced::widget::text::Wrapping::None))
+            .push(meta)
+            .spacing(2);
         let class = if active {
             cosmic::theme::Button::Custom {
                 active: Box::new(|_, _| styles::selected_session()),
@@ -365,10 +372,12 @@ impl App {
             .class(class)
             .on_press(Message::SelectSession(index))
             .into();
-        let mut controls = Row::new().push(select).align_y(Alignment::Center);
+        let mut controls = Column::new().push(select);
         if active && session.manageable && !responding {
-            controls = controls
-                .push(Self::symbolic_button(
+            controls = controls.push(
+                Row::new()
+                    .push(widget::space::horizontal())
+                    .push(Self::symbolic_button(
                     "document-edit-symbolic",
                     fl!("rename-session"),
                     Some(Message::BeginRenameSession(index)),
@@ -393,7 +402,9 @@ impl App {
                     },
                     Some(Message::ArchiveSession(index)),
                     false,
-                ));
+                ))
+                .align_y(Alignment::Center),
+            );
         }
         controls.into()
     }
@@ -953,53 +964,123 @@ impl App {
         text(label).size(11.0).into()
     }
 
+    fn page_open(&self) -> bool {
+        self.activities.is_visible()
+            || self.nearby.is_visible()
+            || self.spaces.is_visible()
+            || self.memory.is_visible()
+    }
+
     pub(super) fn breadcrumb(&self) -> Element<'_, Message> {
         let spacing = theme::active().cosmic().spacing;
-        Row::new()
+        let workspace = self
+            .active_session()
+            .and_then(|session| session.workspace_id.as_deref())
+            .map_or_else(|| fl!("workspace-personal"), |id| self.spaces.name_of(id).to_string());
+        let mut row = Row::new()
             .push(Self::brand_symbol(16.0))
             .push(text(fl!("app-name")).size(13.0))
             .push(text("/").size(13.0))
-            .push(text(self.active_session().and_then(|session|session.workspace_id.as_deref()).unwrap_or("Personal")).size(11.0))
-            .push(text(if self.spaces.is_visible(){
+            .push(text(workspace).size(11.0))
+            .push(text("/").size(13.0))
+            .push(text(if self.spaces.is_visible() {
                 fl!("spaces-title")
-            }else if self.nearby.is_visible() {
+            } else if self.nearby.is_visible() {
                 fl!("nearby-title")
             } else if self.activities.is_visible() {
                 fl!("activities")
+            } else if self.memory.is_visible() {
+                fl!("memory-center")
             } else {
                 self.active_session()
                     .map(LocalSession::display_title)
                     .unwrap_or_else(|| fl!("new-session"))
-            }))
-            .push(Self::status_dot(self.stream.is_active()))
-            .spacing(spacing.space_xxs)
+            }).size(13.0));
+        if self.stream.is_active() {
+            row = row
+                .push(Self::status_dot(true))
+                .push(text(fl!("streaming")).size(11.0));
+        }
+        row.spacing(spacing.space_xxs)
             .align_y(Alignment::Center)
             .into()
     }
 
-    fn sidebar_view(&self) -> Element<'_, Message> {
+    fn nav_item(
+        icon: &'static str,
+        label: String,
+        selected: bool,
+        on_press: Option<Message>,
+    ) -> Element<'static, Message> {
         let spacing = theme::active().cosmic().spacing;
-        let mut activities = button::custom(
+        button::custom(
             Row::new()
-                .push(widget::icon::from_name("view-list-symbolic").size(18))
-                .push(text(fl!("activities")).size(14.0))
+                .push(widget::icon::from_name(icon).size(16))
+                .push(text(label).size(14.0))
                 .spacing(spacing.space_xs)
                 .align_y(Alignment::Center),
         )
         .width(Length::Fill)
-        .padding([spacing.space_xs, spacing.space_s])
-        .class(if self.activities.is_visible() {
+        .padding([spacing.space_xxs, spacing.space_s])
+        .class(if selected {
             theme::Button::Standard
         } else {
             theme::Button::MenuItem
-        });
-        if !self.stream.is_active() && !self.voice.is_active() {
-            activities = activities.on_press(Message::Activities(crate::activities::Message::Show));
-        }
+        })
+        .on_press_maybe(on_press)
+        .into()
+    }
+
+    fn sidebar_view(&self) -> Element<'_, Message> {
+        let spacing = theme::active().cosmic().spacing;
+        let idle = !self.stream.is_active() && !self.voice.is_active();
+        let nav = Column::new()
+            .push(Self::nav_item(
+                "view-list-symbolic",
+                fl!("activities"),
+                self.activities.is_visible(),
+                idle.then_some(Message::Activities(crate::activities::Message::Show)),
+            ))
+            .push(Self::nav_item(
+                "folder-symbolic",
+                fl!("spaces-title"),
+                self.spaces.is_visible(),
+                Some(Message::Workspaces(crate::workspaces::Message::Show)),
+            ))
+            .push(Self::nav_item(
+                "document-open-recent-symbolic",
+                fl!("memory-center"),
+                self.memory.is_visible(),
+                Some(Message::Memory(crate::memory_center::Message::Show)),
+            ))
+            .push(Self::nav_item(
+                "network-wireless-symbolic",
+                fl!("nearby-title"),
+                self.nearby.is_visible(),
+                Some(Message::Nearby(crate::nearby::Message::Show)),
+            ))
+            .spacing(2);
         let header = Row::new()
-            .push(text(fl!("sessions").to_uppercase()).size(11.0))
-            .push(button::text(fl!("memory-center")).on_press(Message::Memory(crate::memory_center::Message::Show)))
+            .push(text(if self.show_archived_sessions {
+                fl!("show-archived-sessions")
+            } else {
+                fl!("sessions")
+            }).size(11.0))
             .push(widget::space::horizontal())
+            .push(Self::symbolic_button(
+                if self.show_archived_sessions {
+                    "go-previous-symbolic"
+                } else {
+                    "mail-archive-symbolic"
+                },
+                if self.show_archived_sessions {
+                    fl!("show-active-sessions")
+                } else {
+                    fl!("show-archived-sessions")
+                },
+                Some(Message::ToggleArchivedSessions),
+                false,
+            ))
             .push(Self::symbolic_button(
                 "list-add-symbolic",
                 fl!("new-session"),
@@ -1008,13 +1089,8 @@ impl App {
             ))
             .align_y(Alignment::Center);
         let search = widget::text_input(fl!("search-sessions"), &self.session_filter)
+            .id(SESSION_SEARCH_ID.clone())
             .on_input(Message::SessionFilterChanged);
-        let archive_toggle = button::text(if self.show_archived_sessions {
-            fl!("show-active-sessions")
-        } else {
-            fl!("show-archived-sessions")
-        })
-        .on_press(Message::ToggleArchivedSessions);
         let mut list = Column::new().spacing(2);
         for (index, session) in self.sessions.iter().enumerate() {
             let query = self.session_filter.trim().to_lowercase();
@@ -1032,7 +1108,7 @@ impl App {
             }
             list = list.push(Self::session_row(
                 session,
-                !self.activities.is_visible() && !self.nearby.is_visible() && !self.spaces.is_visible() && index == self.sessions.active_index(),
+                !self.page_open() && index == self.sessions.active_index(),
                 index,
                 self.stream.is_active() && self.stream.session_index() == Some(index),
             ));
@@ -1040,19 +1116,23 @@ impl App {
         if let Some(error) = self.sessions.error() {
             list = list.push(text(error).size(11.0));
         }
-        let mut sidebar = Column::new()
-            .push(activities)
-            .push(button::text(fl!("spaces-title")).on_press(Message::Workspaces(crate::workspaces::Message::Show)))
-            .push(button::text(fl!("spaces-personal")).on_press(Message::NewWorkspaceConversation(None)))
-            .push(button::text(fl!("nearby-title")).on_press(Message::Nearby(crate::nearby::Message::Show)))
+        let mut sidebar = Column::new().push(nav);
+        if self.spaces.selected().is_some() {
+            sidebar = sidebar.push(Self::nav_item(
+                "user-home-symbolic",
+                fl!("spaces-personal"),
+                false,
+                Some(Message::NewWorkspaceConversation(None)),
+            ));
+        }
+        sidebar = sidebar
             .push(container(header).padding([
+                spacing.space_xs,
+                spacing.space_xs,
                 0u16,
                 spacing.space_xs,
-                spacing.space_xs,
-                spacing.space_xs,
             ]))
-            .push(search)
-            .push(archive_toggle);
+            .push(search);
         if self.renaming_session.is_some() {
             let mut save = button::text(fl!("save"));
             if !self.rename_session_title.trim().is_empty() {

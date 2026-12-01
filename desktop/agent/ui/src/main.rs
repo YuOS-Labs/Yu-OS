@@ -51,6 +51,8 @@ use crate::voice::{VoiceState, VoiceTick};
 
 static EDITOR_ID: LazyLock<widget::Id> = LazyLock::new(|| widget::Id::new("agent-composer"));
 static CHAT_SCROLL_ID: LazyLock<widget::Id> = LazyLock::new(|| widget::Id::new("agent-transcript"));
+static SESSION_SEARCH_ID: LazyLock<widget::Id> =
+    LazyLock::new(|| widget::Id::new("agent-session-search"));
 static OVERLAY_ID: LazyLock<SurfaceId> = LazyLock::new(SurfaceId::unique);
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
