@@ -51,7 +51,7 @@ use super::wire::{
 
 #[cfg(target_os = "linux")]
 pub(super) mod desktop_accounts;
-use super::{audit, context, event_center, firewall, journal, system_journal, usb_guard};
+use super::{audit, context, journal, system_journal};
 
 #[derive(Debug, Clone)]
 pub struct ServerOptions {
@@ -134,18 +134,11 @@ pub async fn run(options: ServerOptions) -> Result<(), DaemonError> {
         message,
         source: None,
     })?;
-    // Establish the delegated subtree before Event Center or any other
+    // Establish the delegated subtree before any other
     // long-lived helper can inherit the systemd service cgroup.
     app_host.prime_extension_containment();
     #[cfg(target_os = "linux")]
     let _ = app_host.initialize_app_custody();
-    let _event_center = event_center::start();
-    if let Err(error) = firewall::reconcile_on_start().await {
-        tracing::error!(error = %error, "failed to reconcile managed firewall state");
-    }
-    if let Err(error) = usb_guard::reconcile_on_start().await {
-        tracing::error!(error = %error, "failed to reconcile managed USB policy");
-    }
 
     tracing::info!(
         socket = %options.socket_path.display(),

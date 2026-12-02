@@ -35,8 +35,6 @@ const BROWSER_VALUE_BYTES: usize = 64 * 1024;
 
 pub type NoBody = NoParams;
 pub(crate) use crate::yuosd::capture::gui::Request as GuiCaptureControl;
-pub(crate) use crate::yuosd::media_player::gui::Exchange as GuiMediaExchange;
-pub(crate) use crate::yuosd::gui::audio::Request as GuiAudioControl;
 pub(crate) use crate::yuosd::gui::file_picker::Request as GuiFilePicker;
 pub(crate) use crate::yuosd::notifications::gui::{Exchange as GuiNotificationExchange, PanelRequest as NotificationPresentationControl};
 
@@ -47,17 +45,6 @@ pub struct DesktopMenuLaunch {
     pub action: Token,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub app_id: Option<Name>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub review_id: Option<Token>,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct DesktopPowerReview {
-    pub session: Token,
-    pub action: Token,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub power_action: Option<Name>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub review_id: Option<Token>,
 }
@@ -123,7 +110,6 @@ impl std::fmt::Debug for SystemSettingsAccount {
     }
 }
 
-pub use crate::yuosd::desktop_preferences::Request as DesktopPreferencesControl;
 pub use crate::yuosd::gui::inputs::{FileReadRequest as GuiFileReadRequest, FileReadStatusRequest as GuiFileReadStatusRequest};
 pub use crate::yuosd::gui::inputs::{
     FileWriteRequest as GuiFileWriteRequest, FileWriteStatusRequest as GuiFileWriteStatusRequest,
@@ -197,8 +183,6 @@ pub use yuosd_client::workspaces::IndexRequest as WorkspaceIndexSource;
 pub struct WorkspaceGet {
     pub id: Token,
 }
-
-pub use crate::yuosd::regional_settings::Request as RegionalSettingsControl;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -1532,91 +1516,6 @@ pub(crate) struct AppFileCommit {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
-pub struct AudioControl {
-    pub session: Token,
-    pub action: Token,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub target: Option<Name>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub value: Option<Name>,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct AccessibilityControl {
-    pub session: Token,
-    pub action: Token,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub value: Option<Text<LABEL_BYTES>>,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct BackupControl {
-    pub session: Token,
-    pub action: Token,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub repo: Option<Text<PATH_BYTES>>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub credential: Option<Name>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub source: Option<Text<PATH_BYTES>>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub destination: Option<Text<PATH_BYTES>>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub snapshot: Option<Name>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub tag: Option<Name>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub keep_daily: Option<u64>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub keep_weekly: Option<u64>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub keep_monthly: Option<u64>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub confirm: Option<bool>,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct BluetoothControl {
-    pub session: Token,
-    pub action: Token,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub adapter: Option<Name>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub device: Option<Name>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub pairing_id: Option<Token>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub response: Option<Text<LABEL_BYTES>>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub state: Option<Token>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub seconds: Option<u64>,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct CameraControl {
-    pub session: Token,
-    pub action: Token,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub destination: Option<Text<PATH_BYTES>>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub format: Option<Name>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub width: Option<u64>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub height: Option<u64>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub node_id: Option<u64>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub expected_serial: Option<u64>,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
 pub struct ClipboardControl {
     pub session: Token,
     pub action: Token,
@@ -1632,53 +1531,6 @@ pub struct ClipboardControl {
     pub identity: Option<Text<64>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub deadline_unix_ms: Option<u64>,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct ContainerControl {
-    pub session: Token,
-    pub action: Token,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub target: Option<Name>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub namespace: Option<Name>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub runtime: Option<Name>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub signal: Option<Token>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub lines: Option<u64>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub confirm: Option<bool>,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct ConfigControl {
-    pub session: Token,
-    pub action: Token,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub source: Option<Text<PATH_BYTES>>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub target: Option<Text<PATH_BYTES>>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub token: Option<Token>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub confirm: Option<bool>,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct CrashInspect {
-    pub session: Token,
-    pub action: Token,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub id: Option<Token>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub limit: Option<u64>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub since_minutes: Option<u64>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -1768,42 +1620,6 @@ pub struct ScreenshotRequest {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
-pub struct MediaPlayerControl {
-    pub session: Token,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub app: Option<Token>,
-    pub action: MediaPlayerAction,
-    pub deadline_unix_ms: u64,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum MediaPlayerAction {
-    Status,
-    Play,
-    Pause,
-    Stop,
-    Next,
-    Previous,
-    Toggle,
-}
-
-impl MediaPlayerAction {
-    pub fn as_str(self) -> &'static str {
-        match self {
-            Self::Status => "status",
-            Self::Play => "play",
-            Self::Pause => "pause",
-            Self::Stop => "stop",
-            Self::Next => "next",
-            Self::Previous => "previous",
-            Self::Toggle => "toggle",
-        }
-    }
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
 pub struct AiTextChat {
     pub session: Token,
     pub app_id: Name,
@@ -1856,112 +1672,6 @@ pub enum FilesystemOperation {
         find: super::bounded::FileText,
         replace: super::bounded::FileText,
     },
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct DisplayControl {
-    pub session: Token,
-    pub action: Token,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub output: Option<Name>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub from: Option<Name>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub transform: Option<Token>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub adaptive_sync: Option<Token>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub backlight: Option<Name>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub source: Option<Text<PATH_BYTES>>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub token: Option<Token>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub x: Option<i64>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub y: Option<i64>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub width: Option<i64>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub height: Option<i64>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub percent: Option<u64>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub refresh: Option<f64>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub scale: Option<f64>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub confirm: Option<bool>,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct EventsControl {
-    pub session: Token,
-    pub action: Token,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub source: Option<Name>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub limit: Option<u64>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub pid: Option<u64>,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct FirewallControl {
-    pub session: Token,
-    pub action: Token,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub direction: Option<Token>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub interface: Option<Name>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub protocol: Option<Token>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub remote: Option<Name>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub rule_action: Option<Token>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub rule_id: Option<Token>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub token: Option<Token>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub port: Option<u64>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub confirm: Option<bool>,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct SessionAction {
-    pub session: Token,
-    pub action: Token,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct LocationQuery {
-    pub session: Token,
-    pub action: Token,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub accuracy: Option<Token>,
-}
-
-pub type NetworkControl = super::super::network::Request;
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct NetworkDiagnose {
-    pub session: Token,
-    pub action: Token,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub target: Option<Text<LABEL_BYTES>>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub attempts: Option<u8>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub timeout_ms: Option<u64>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -2050,47 +1760,6 @@ pub struct PackageTransactionRecover {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
-pub struct PowerControl {
-    pub session: Token,
-    pub action: Token,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub confirm: Option<bool>,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct PrinterControl {
-    pub session: Token,
-    pub action: Token,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub printer: Option<Name>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub job_id: Option<Token>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub media: Option<Name>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub sides: Option<Name>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub source: Option<Text<PATH_BYTES>>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub title: Option<Text<LABEL_BYTES>>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub copies: Option<u64>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub confirm: Option<bool>,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct ServiceControl {
-    pub session: Token,
-    pub action: Token,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub unit: Option<Name>,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
 pub struct ServiceRestore {
     pub session: Token,
     pub mutation_session: Token,
@@ -2099,76 +1768,6 @@ pub struct ServiceRestore {
     pub active: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub enabled: Option<bool>,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct SnapshotControl {
-    pub session: Token,
-    pub action: Token,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub id: Option<Token>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub description: Option<Text<LABEL_BYTES>>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub confirm: Option<bool>,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct StorageControl {
-    pub session: Token,
-    pub action: Token,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub device: Option<Name>,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct UsbControl {
-    pub session: Token,
-    pub action: Token,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub device: Option<Name>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub rule_id: Option<Token>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub state: Option<Token>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub token: Option<Token>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub confirm: Option<bool>,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct UsersControl {
-    pub session: Token,
-    pub action: Token,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub user: Option<Name>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub uid: Option<u32>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub new_name: Option<Name>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub icon: Option<Text<PATH_BYTES>>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub account_type: Option<Token>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub full_name: Option<Text<LABEL_BYTES>>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub shell: Option<Text<PATH_BYTES>>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub group: Option<Name>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub groups: Option<Text<LABEL_BYTES>>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub credential: Option<Name>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub token: Option<Token>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub confirm: Option<bool>,
 }
 
 #[cfg(test)]

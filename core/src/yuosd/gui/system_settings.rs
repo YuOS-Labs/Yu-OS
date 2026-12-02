@@ -58,11 +58,6 @@ pub(super) async fn request(params: Value, owner: u32) -> Result<Value, BrokerEr
     if request.account.is_some() != has_account || request.decision_model.is_some() {
         return Err(BrokerError::execution("Invalid account settings request"));
     }
-    let _identity = if has_account {
-        Some(crate::yuosd::users::lock_mutations().await?)
-    } else {
-        None
-    };
     let _change = if matches!(action, SystemSettingsAction::Status) {
         None
     } else {

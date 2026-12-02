@@ -20,7 +20,7 @@ use crate::yuosd::wire::{
     Fault, InboundRequest, Request, RequestId, MAX_REQUEST_BYTES, MAX_RESPONSE_BYTES,
     PROTOCOL_VERSION,
 };
-use crate::yuosd::wire::requests::{DesktopMenuLaunch, DesktopPowerReview};
+use crate::yuosd::wire::requests::DesktopMenuLaunch;
 
 use super::desktop_review::{Reply as DesktopReply, Window as DesktopReview};
 
@@ -37,8 +37,6 @@ struct State {
     registration: Arc<Registration>,
     package_intents: Arc<crate::yuosd::packages::gui::WindowIntents>,
     capture: Arc<crate::yuosd::capture::gui::Window>,
-    media: Arc<crate::yuosd::media_player::gui::Window>,
-    audio: Arc<super::audio::Window>,
     picker: Arc<super::file_picker::Window>,
     notifications: Arc<crate::yuosd::notifications::gui::Window>,
     desktop_review: Arc<DesktopReview>,
@@ -79,8 +77,6 @@ impl Broker {
         let state = Arc::new(State {
             package_intents: crate::yuosd::packages::gui::WindowIntents::new(registration.clone()),
             capture: crate::yuosd::capture::gui::Window::new(registration.clone()),
-            media: job.media.clone(),
-            audio: super::audio::Window::new(registration.clone()),
             picker: super::file_picker::Window::new(registration.clone()),
             notifications: crate::yuosd::notifications::gui::Window::new(registration.clone()),
             desktop_review: Arc::new(DesktopReview::new(registration.clone())),
@@ -152,8 +148,6 @@ impl Broker {
             .map_or(Ok(()), |_| Err("GUI broker process was already bound".to_string()))?;
         self.state.package_intents.bind(process.clone(), resources.gui_cgroup()?)?;
         self.state.capture.bind(process.clone())?;
-        self.state.media.bind(process.clone())?;
-        self.state.audio.bind(process.clone())?;
         self.state.picker.bind(process.clone())?;
         self.state.notifications.bind(process.clone())?;
         self.state
@@ -169,8 +163,6 @@ impl Broker {
         self.state.stopped.store(true, Ordering::Release);
         self.state.package_intents.stop();
         self.state.capture.stop();
-        self.state.media.stop();
-        self.state.audio.stop();
         self.state.picker.stop();
         self.state.notifications.stop();
         self.state.desktop_review.stop();
@@ -192,7 +184,6 @@ impl Broker {
         self.state.listener_done.load(Ordering::Acquire)
             && self.state.inflight.load(Ordering::Acquire) == 0
             && self.state.capture.quiescent()
-            && self.state.audio.quiescent()
             && self.state.picker.quiescent()
     }
 
@@ -480,14 +471,10 @@ async fn serve(
                     Ok(value) => Response::ok(request.id, value),
                     Err(error) => Response::handler_error(request.id, error),
                 }
-            } else if matches!(request.command, Command::GuiDesktopLaunch | Command::GuiPowerReview) {
+            } else if request.command == Command::GuiDesktopLaunch {
                 let id = request.id;
-                let selection = match request.command {
-                    Command::GuiDesktopLaunch => serde_json::from_value::<DesktopMenuLaunch>(request.params)
-                        .map(|r| (Verb::DESKTOP_LAUNCH, r.session, r.action, r.app_id, r.review_id)),
-                    _ => serde_json::from_value::<DesktopPowerReview>(request.params)
-                        .map(|r| (Verb::SYS_POWER, r.session, r.action, r.power_action, r.review_id)),
-                };
+                let selection = serde_json::from_value::<DesktopMenuLaunch>(request.params)
+                    .map(|r| (Verb::DESKTOP_LAUNCH, r.session, r.action, r.app_id, r.review_id));
                 match selection {
                     Ok((verb, session, action, selected, review_id)) => {
                         let process = endpoint.process.get().expect("authenticated bound GUI process").process.clone();
@@ -505,12 +492,6 @@ async fn serve(
                         }).await;
                         match result {
                             Ok(Ok(DesktopReply::Message(reply))) => Response::ok(id, reply),
-                            Ok(Ok(DesktopReply::Power(effect))) => {
-                                match Box::pin(effect.dispatch(window, process, context)).await {
-                                    Ok(reply) => Response::ok(id, reply),
-                                    Err(error) => Response::handler_error(id, error),
-                                }
-                            }
                             Ok(Err(error)) => Response::handler_error(id, BrokerError::authorization(error)),
                             Err(_) => Response::handler_error(id, BrokerError::unavailable("desktop request ended without a confirmed outcome")),
                         }
@@ -528,11 +509,6 @@ async fn serve(
                     Ok(Err(error)) => Response::handler_error(id, error),
                     Err(_) => Response::handler_error(id, BrokerError::unavailable("native lock result is unavailable")),
                 }
-            } else if request.command == Command::GuiMediaExchange {
-                match endpoint.media.exchange(request.params, &client).await {
-                    Ok(value) => Response::ok(request.id, value),
-                    Err(error) => Response::handler_error(request.id, error),
-                }
             } else if endpoint.home_metadata && matches!(request.command,
                 Command::SystemFilesystemRead | Command::SystemFilesystemWrite | Command::SystemFileReplace)
             {
@@ -544,8 +520,7 @@ async fn serve(
                 ));
                 crate::yuosd::notifications::gui::within(endpoint.notifications.clone(),
                     super::file_picker::within(endpoint.picker.clone(),
-                        super::audio::within(endpoint.audio.clone(),
-                            crate::yuosd::capture::gui::within(endpoint.capture.clone(), dispatch)))).await
+                        crate::yuosd::capture::gui::within(endpoint.capture.clone(), dispatch))).await
             }
         }
     };

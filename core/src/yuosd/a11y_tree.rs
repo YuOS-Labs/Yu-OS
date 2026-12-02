@@ -75,19 +75,29 @@ pub enum Request {
 /// Root side: run one helper request as the window owner.
 pub async fn run(uid: u32, request: &Request) -> Result<Value, String> {
     let (gid, home) = passwd(uid)?;
-    let environment = super::accessibility::A11yEnvironment::new(uid, gid, home)?;
     let request = serde_json::to_string(request).map_err(|error| error.to_string())?;
-    let output = super::accessibility::run_user_command(
-        "/proc/self/exe",
-        vec!["--a11y-helper".into(), request],
-        environment,
-        HELPER_TIMEOUT,
-    )
-    .await?;
+    let runtime_dir = format!("/run/user/{uid}");
+    let bus_address = format!("unix:path={runtime_dir}/bus");
+    let mut cmd = tokio::process::Command::new("/proc/self/exe");
+    cmd.args(["--a11y-helper", &request])
+        .env_clear()
+        .env("HOME", &home)
+        .env("XDG_RUNTIME_DIR", &runtime_dir)
+        .env("DBUS_SESSION_BUS_ADDRESS", &bus_address)
+        .env("PATH", "/usr/local/bin:/usr/bin:/bin")
+        .stdin( std::process::Stdio::null())
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::piped())
+        .uid(uid)
+        .gid(gid);
+    let output = tokio::time::timeout(HELPER_TIMEOUT, cmd.output())
+        .await
+        .map_err(|_| "accessibility helper timed out".to_string())?
+        .map_err(|error| error.to_string())?;
     if !output.status.success() {
-        return Err(output.stderr.trim().chars().take(400).collect());
+        return Err(String::from_utf8_lossy(&output.stderr).trim().chars().take(400).collect());
     }
-    serde_json::from_str(output.stdout.trim())
+    serde_json::from_slice(&output.stdout)
         .map_err(|_| "The accessibility helper returned invalid data".into())
 }
 

@@ -44,13 +44,13 @@ use super::wire::bounded::MAX_WAIT_MS;
 use super::wire::requests as body;
 use super::wire::{Fault, RequestId};
 use super::{
-    accessibility, activities, activity_attention, activity_object_state, activity_objects,
-    activity_receipts, agent_account, agent_hooks, app_events, app_services, app_sessions, audio, backup,
-    bluetooth, browser, camera, channels, clipboard, config_editor, containers, context, context_events,
-    conversations, crash, credentials, desktop, display, event_center, file_changes, firewall, hardware,
-    journal as journal_ops, location, memory, network, network_diagnostics, notifications,
-    operation_previews, packages, permissions, power, printer, scheduler, security, snapshots,
-    storage, system_journal, systemd, tasks, transactions, usage, usb_guard, users,
+    activities, activity_attention, activity_object_state, activity_objects,
+    activity_receipts, agent_account, agent_hooks, app_events, app_services, app_sessions,
+    browser, channels, clipboard, context, context_events,
+    conversations, credentials, desktop, file_changes,
+    journal as journal_ops, memory, notifications,
+    operation_previews, packages, permissions, scheduler,
+    system_journal, systemd, tasks, transactions, usage,
     workspaces,
 };
 
@@ -2072,102 +2072,6 @@ routes! {
     // -----------------------------------------------------------------
     // System services
     // -----------------------------------------------------------------
-    SystemAudioControl {
-        name: "system.audio.control",
-        access: Access::User,
-        kind: Kind::Mutation,
-        budget: Budget::mutation(),
-        authority: session(Audience::SystemService),
-        body: body::AudioControl,
-        audit: &[
-            ("session", FieldRule::Token),
-            ("action", FieldRule::Token),
-            ("target", FieldRule::Token),
-        ],
-        run: |c| {
-            let authority = c.authority()?;
-    audio::control(c.params, c.client, authority).await.map_err(BrokerError::from)
-        },
-    }
-    SystemAccessibilityControl {
-        name: "system.accessibility.control",
-        access: Access::User,
-        kind: Kind::Mutation,
-        budget: Budget::mutation(),
-        authority: session(Audience::SystemService),
-        body: body::AccessibilityControl,
-        audit: &[
-            ("session", FieldRule::Token),
-            ("action", FieldRule::Token),
-        ],
-        run: |c| {
-            let authority = c.authority()?;
-    accessibility::control(c.params, c.client, authority).await
-        },
-    }
-    SystemBackupControl {
-        name: "system.backup.control",
-        access: Access::User,
-        kind: Kind::Mutation,
-        budget: Budget::heavy(),
-        authority: session(Audience::SystemService),
-        body: body::BackupControl,
-        audit: &[
-            ("session", FieldRule::Token),
-            ("action", FieldRule::Token),
-            ("snapshot", FieldRule::Token),
-            ("keep_daily", FieldRule::Count),
-            ("keep_weekly", FieldRule::Count),
-            ("keep_monthly", FieldRule::Count),
-        ],
-        run: |c| {
-            let authority = c.authority()?;
-    backup::control(c.params, c.client, authority).await.map_err(BrokerError::from)
-        },
-    }
-    SystemBluetoothControl {
-        name: "system.bluetooth.control",
-        access: Access::User,
-        kind: Kind::Mutation,
-        budget: Budget::mutation(),
-        authority: session(Audience::SystemService),
-        body: body::BluetoothControl,
-        audit: &[
-            ("session", FieldRule::Token),
-            ("action", FieldRule::Token),
-            ("adapter", FieldRule::Token),
-            ("device", FieldRule::Token),
-            ("pairing_id", FieldRule::Token),
-            ("state", FieldRule::Token),
-            ("seconds", FieldRule::Count),
-        ],
-        run: |c| {
-            let authority = c.authority()?;
-        bluetooth::control(c.params, c.client, authority)
-            .await
-            .map_err(BrokerError::from)
-        },
-    }
-    SystemCameraControl {
-        name: "system.camera.control",
-        access: Access::User,
-        kind: Kind::Mutation,
-        budget: Budget::mutation(),
-        authority: session(Audience::SystemService),
-        body: body::CameraControl,
-        audit: &[
-            ("session", FieldRule::Token),
-            ("action", FieldRule::Token),
-            ("node_id", FieldRule::Token),
-            ("format", FieldRule::Token),
-            ("width", FieldRule::Count),
-            ("height", FieldRule::Count),
-        ],
-        run: |c| {
-            let authority = c.authority()?;
-    camera::control(c.params, c.client, authority).await.map_err(BrokerError::from)
-        },
-    }
     SystemClipboardControl {
         name: "system.clipboard.control",
         access: Access::User,
@@ -2185,68 +2089,6 @@ routes! {
             let authority = c.authority()?;
         clipboard::control(c.params, c.client, authority)
             .await
-        },
-    }
-    SystemContainerControl {
-        name: "system.container.control",
-        access: Access::User,
-        kind: Kind::Mutation,
-        budget: Budget::heavy(),
-        authority: session(Audience::SystemService),
-        body: body::ContainerControl,
-        audit: &[
-            ("session", FieldRule::Token),
-            ("action", FieldRule::Token),
-            ("runtime", FieldRule::Token),
-            ("namespace", FieldRule::Token),
-            ("target", FieldRule::Identifier),
-            ("signal", FieldRule::Token),
-            ("lines", FieldRule::Count),
-        ],
-        run: |c| {
-            let authority = c.authority()?;
-        containers::control(c.params, c.client, authority)
-            .await
-            .map_err(BrokerError::from)
-        },
-    }
-    SystemConfigControl {
-        name: "system.config.control",
-        access: Access::User,
-        kind: Kind::Mutation,
-        budget: Budget::mutation(),
-        authority: session(Audience::SystemService),
-        body: body::ConfigControl,
-        audit: &[
-            ("session", FieldRule::Token),
-            ("action", FieldRule::Token),
-            ("target", FieldRule::Identifier),
-            ("confirm", FieldRule::Flag),
-        ],
-        run: |c| {
-            let authority = c.authority()?;
-        config_editor::control(c.params, c.client, authority)
-            .await
-            .map_err(BrokerError::from)
-        },
-    }
-    SystemCrashInspect {
-        name: "system.crash.inspect",
-        access: Access::User,
-        kind: Kind::Query,
-        budget: Budget::query(),
-        authority: session(Audience::SystemService),
-        body: body::CrashInspect,
-        audit: &[
-            ("session", FieldRule::Token),
-            ("action", FieldRule::Token),
-            ("id", FieldRule::Token),
-            ("limit", FieldRule::Count),
-            ("since_minutes", FieldRule::Count),
-        ],
-        run: |c| {
-            let authority = c.authority()?;
-    crash::inspect(c.params, authority).await.map_err(BrokerError::from)
         },
     }
     AiChat {
@@ -2418,30 +2260,6 @@ routes! {
             super::capture::gui::control(c.params, c.client, authority).await
         },
     }
-    GuiMediaExchange {
-        name: "gui.media.exchange",
-        access: Access::User,
-        kind: Kind::Mutation,
-        budget: Budget::mutation(),
-        authority: peer(Audience::GuiResource),
-        body: body::GuiMediaExchange,
-        audit: &[("session", FieldRule::Token)],
-        run: |c| super::media_player::gui::host_exchange(c.params, c.client).await,
-    }
-    GuiAudioControl {
-        name: "gui.audio.control",
-        access: Access::User,
-        kind: Kind::Mutation,
-        budget: Budget::mutation(),
-        authority: session(Audience::GuiResource),
-        body: body::GuiAudioControl,
-        audit: &[("session", FieldRule::Token), ("stream_id", FieldRule::Token),
-            ("action", FieldRule::Token), ("sequence", FieldRule::Count)],
-        run: |c| {
-            let authority = c.authority()?;
-            super::gui::audio::control(c.params, c.client, authority).await
-        },
-    }
     GuiFilePicker {
         name: "gui.file.picker",
         access: Access::User,
@@ -2482,20 +2300,6 @@ routes! {
         audit: &[("action", FieldRule::Token), ("generation", FieldRule::Token)],
         run: |c| super::notifications::gui::panel_control(c.params, c.client).await,
     }
-    SystemDesktopPreferencesControl {
-        name: "system.desktop-preferences.control",
-        access: Access::User,
-        kind: Kind::Mutation,
-        budget: Budget::mutation(),
-        authority: session(Audience::SystemService),
-        body: body::DesktopPreferencesControl,
-        audit: &[("session", FieldRule::Token), ("action", FieldRule::Token),
-            ("namespace", FieldRule::Token), ("version", FieldRule::Count)],
-        run: |c| {
-            let authority = c.authority()?;
-            super::desktop_preferences::control(c.params, c.client, authority).await
-        },
-    }
     SystemScreenshotCapture {
         name: "system.screenshot.capture",
         access: Access::User,
@@ -2526,36 +2330,6 @@ routes! {
             super::app_notifications::control(c.params, c.client, authority)
         },
     }
-    SystemObservationQuery {
-        name: "system.observation.query",
-        access: Access::User,
-        kind: Kind::Query,
-        budget: Budget::query(),
-        authority: session(Audience::SystemService),
-        body: body::SessionAction,
-        audit: &[("session", FieldRule::Token), ("action", FieldRule::Enum(&["tasks", "resources"]))],
-        run: |c| {
-            let authority = c.authority()?;
-            super::observations::query(c.params, c.client, authority).await
-        },
-    }
-    SystemMediaPlayerControl {
-        name: "system.media-player.control",
-        access: Access::User,
-        kind: Kind::Mutation,
-        budget: Budget { max_in_flight: 4, deadline: Deadline::Uninterruptible },
-        authority: session(Audience::SystemService),
-        body: body::MediaPlayerControl,
-        audit: &[
-            ("session", FieldRule::Token),
-            ("action", FieldRule::Enum(&["status", "play", "pause", "stop", "next", "previous", "toggle"])),
-            ("deadline_unix_ms", FieldRule::Count),
-        ],
-        run: |c| {
-            let authority = c.authority()?;
-            super::media_player::control(c.params, c.client, authority).await.map_err(BrokerError::from)
-        },
-    }
     GuiDesktopLaunch {
         name: "gui.desktop.launch",
         access: Access::User,
@@ -2570,21 +2344,6 @@ routes! {
             ("review_id", FieldRule::Token),
         ],
         run: |c| super::gui::host_desktop_launch(c.params, c.client).await,
-    }
-    GuiPowerReview {
-        name: "gui.power.review",
-        access: Access::User,
-        kind: Kind::Mutation,
-        budget: Budget::mutation(),
-        authority: peer(Audience::GuiResource),
-        body: body::DesktopPowerReview,
-        audit: &[
-            ("session", FieldRule::Token),
-            ("action", FieldRule::Token),
-            ("power_action", FieldRule::Enum(&["poweroff", "reboot", "suspend", "hibernate", "hybrid-sleep", "suspend-then-hibernate"])),
-            ("review_id", FieldRule::Token),
-        ],
-        run: |c| super::gui::host_power_review(c.params, c.client).await,
     }
     GuiDesktopLock {
         name: "gui.desktop.lock",
@@ -2666,48 +2425,6 @@ routes! {
             browser::render(c.params, authority, c.state).await
         },
     }
-    SystemDisplayControl {
-        name: "system.display.control",
-        access: Access::User,
-        kind: Kind::Mutation,
-        budget: Budget::mutation(),
-        authority: session(Audience::SystemService),
-        body: body::DisplayControl,
-        audit: &[
-            ("session", FieldRule::Token),
-            ("action", FieldRule::Token),
-            ("output", FieldRule::Token),
-            ("transform", FieldRule::Token),
-            ("percent", FieldRule::Count),
-            ("adaptive_sync", FieldRule::Token),
-            ("backlight", FieldRule::Token),
-        ],
-        run: |c| {
-            let authority = c.authority()?;
-    display::control(c.params, c.client, authority).await.map_err(BrokerError::from)
-        },
-    }
-    SystemEventsControl {
-        name: "system.events.control",
-        access: Access::User,
-        kind: Kind::Mutation,
-        budget: Budget::mutation(),
-        authority: session(Audience::SystemService),
-        body: body::EventsControl,
-        audit: &[
-            ("session", FieldRule::Token),
-            ("action", FieldRule::Token),
-            ("source", FieldRule::Token),
-            ("limit", FieldRule::Count),
-            ("pid", FieldRule::Count),
-        ],
-        run: |c| {
-            let authority = c.authority()?;
-        event_center::control(c.params, authority)
-            .await
-            .map_err(BrokerError::from)
-        },
-    }
     SystemFileReplace {
         name: "system.file.replace",
         access: Access::User,
@@ -2745,99 +2462,6 @@ routes! {
         run: |c| {
             let authority = c.authority()?;
             super::brokered_file::commit(c.params, authority).await
-        },
-    }
-    SystemFirewallControl {
-        name: "system.firewall.control",
-        access: Access::User,
-        kind: Kind::Mutation,
-        budget: Budget::mutation(),
-        authority: session(Audience::SystemService),
-        body: body::FirewallControl,
-        audit: &[
-            ("session", FieldRule::Token),
-            ("action", FieldRule::Token),
-            ("direction", FieldRule::Token),
-            ("interface", FieldRule::Token),
-            ("port", FieldRule::Token),
-            ("protocol", FieldRule::Token),
-            ("rule_action", FieldRule::Token),
-            ("rule_id", FieldRule::Token),
-        ],
-        run: |c| {
-            let authority = c.authority()?;
-    firewall::control(c.params, c.client, authority).await.map_err(BrokerError::from)
-        },
-    }
-    SystemHardwareInspect {
-        name: "system.hardware.inspect",
-        access: Access::User,
-        kind: Kind::Query,
-        budget: Budget::query(),
-        authority: session(Audience::SystemService),
-        body: body::SessionAction,
-        audit: &[
-            ("session", FieldRule::Token),
-            ("action", FieldRule::Token),
-        ],
-        run: |c| {
-            let authority = c.authority()?;
-    hardware::inspect(c.params, authority).await.map_err(BrokerError::from)
-        },
-    }
-    SystemLocationQuery {
-        name: "system.location.query",
-        access: Access::User,
-        kind: Kind::Query,
-        budget: Budget::query(),
-        authority: session(Audience::SystemService),
-        body: body::LocationQuery,
-        audit: &[
-            ("session", FieldRule::Token),
-            ("action", FieldRule::Token),
-            ("accuracy", FieldRule::Token),
-        ],
-        run: |c| {
-            let authority = c.authority()?;
-    location::query(c.params, c.client, authority).await.map_err(BrokerError::from)
-        },
-    }
-    SystemNetworkControl {
-        name: "system.network.control",
-        access: Access::User,
-        kind: Kind::Mutation,
-        budget: Budget::mutation(),
-        authority: session(Audience::SystemService),
-        body: body::NetworkControl,
-        audit: &[
-            ("session", FieldRule::Token),
-            ("action", FieldRule::Token),
-            ("state", FieldRule::Token),
-        ],
-        run: |c| {
-            let authority = c.authority()?;
-    network::control(c.params, c.client, authority).await
-        },
-    }
-    SystemNetworkDiagnose {
-        name: "system.network.diagnose",
-        access: Access::User,
-        kind: Kind::Query,
-        budget: Budget {
-            max_in_flight: 8,
-            deadline: Deadline::Interruptible(Duration::from_secs(30)),
-        },
-        authority: session(Audience::SystemService),
-        body: body::NetworkDiagnose,
-        audit: &[
-            ("session", FieldRule::Token),
-            ("action", FieldRule::Token),
-            ("attempts", FieldRule::Count),
-            ("timeout_ms", FieldRule::Count),
-        ],
-        run: |c| {
-            let authority = c.authority()?;
-    network_diagnostics::diagnose(c.params, authority).await
         },
     }
     SystemPackageQuery {
@@ -2960,77 +2584,6 @@ routes! {
         audit: &[("request_id", FieldRule::Token)],
         run: |c| packages::transaction_recover(c.params, c.client).await,
     }
-    SystemPowerControl {
-        name: "system.power.control",
-        access: Access::User,
-        kind: Kind::Mutation,
-        budget: Budget::mutation(),
-        authority: session(Audience::SystemService),
-        body: body::PowerControl,
-        audit: &[
-            ("session", FieldRule::Token),
-            ("action", FieldRule::Token),
-        ],
-        run: |c| {
-            let authority = c.authority()?;
-    power::control(c.params, c.client, authority).await
-        },
-    }
-    SystemPrinterControl {
-        name: "system.printer.control",
-        access: Access::User,
-        kind: Kind::Mutation,
-        budget: Budget::mutation(),
-        authority: session(Audience::SystemService),
-        body: body::PrinterControl,
-        audit: &[
-            ("session", FieldRule::Token),
-            ("action", FieldRule::Token),
-            ("printer", FieldRule::Token),
-            ("job_id", FieldRule::Token),
-            ("media", FieldRule::Token),
-            ("sides", FieldRule::Token),
-            ("copies", FieldRule::Count),
-        ],
-        run: |c| {
-            let authority = c.authority()?;
-    printer::control(c.params, c.client, authority).await.map_err(BrokerError::from)
-        },
-    }
-    SystemSecurityInspect {
-        name: "system.security.inspect",
-        access: Access::User,
-        kind: Kind::Query,
-        budget: Budget::query(),
-        authority: session(Audience::SystemService),
-        body: body::SessionAction,
-        audit: &[
-            ("session", FieldRule::Token),
-            ("action", FieldRule::Token),
-        ],
-        run: |c| {
-            let authority = c.authority()?;
-    security::inspect(c.params, authority).await.map_err(BrokerError::from)
-        },
-    }
-    SystemServiceControl {
-        name: "system.service.control",
-        access: Access::User,
-        kind: Kind::Mutation,
-        budget: Budget::mutation(),
-        authority: session(Audience::SystemService),
-        body: body::ServiceControl,
-        audit: &[
-            ("session", FieldRule::Token),
-            ("mutation_session", FieldRule::Token),
-            ("action", FieldRule::Token),
-            ("unit", FieldRule::Identifier),
-        ],
-        run: |c| {
-            let authority = c.authority()?;
-    systemd::control(c.params, c.client, authority).await
-        },
-    }
     SystemServiceRestore {
         name: "system.service.restore",
         access: Access::User,
@@ -3049,106 +2602,6 @@ routes! {
         run: |c| {
             let authority = c.authority()?;
     systemd::restore(c.params, authority).await
-        },
-    }
-    SystemSnapshotControl {
-        name: "system.snapshot.control",
-        access: Access::User,
-        kind: Kind::Mutation,
-        budget: Budget::heavy(),
-        authority: session(Audience::SystemService),
-        body: body::SnapshotControl,
-        audit: &[
-            ("session", FieldRule::Token),
-            ("action", FieldRule::Token),
-            ("id", FieldRule::Token),
-        ],
-        run: |c| {
-            let authority = c.authority()?;
-    snapshots::control(c.params, authority).await.map_err(BrokerError::from)
-        },
-    }
-    SystemStorageControl {
-        name: "system.storage.control",
-        access: Access::User,
-        kind: Kind::Mutation,
-        budget: Budget::heavy(),
-        authority: session(Audience::SystemService),
-        body: body::StorageControl,
-        audit: &[
-            ("session", FieldRule::Token),
-            ("action", FieldRule::Token),
-            ("device", FieldRule::Identifier),
-        ],
-        run: |c| {
-            let authority = c.authority()?;
-    storage::control(c.params, c.client, authority).await.map_err(BrokerError::from)
-        },
-    }
-    SystemUsbControl {
-        name: "system.usb.control",
-        access: Access::User,
-        kind: Kind::Mutation,
-        budget: Budget::mutation(),
-        authority: session(Audience::SystemService),
-        body: body::UsbControl,
-        audit: &[
-            ("session", FieldRule::Token),
-            ("action", FieldRule::Token),
-            ("device", FieldRule::Token),
-            ("rule_id", FieldRule::Token),
-            ("state", FieldRule::Token),
-        ],
-        run: |c| {
-            let authority = c.authority()?;
-    usb_guard::control(c.params, c.client, authority).await.map_err(BrokerError::from)
-        },
-    }
-    SystemRegionalSettingsControl {
-        name: "system.regional-settings.control",
-        access: Access::User,
-        kind: Kind::Mutation,
-        budget: Budget::mutation(),
-        authority: session(Audience::SystemService),
-        body: body::RegionalSettingsControl,
-        audit: &[
-            ("session", FieldRule::Token),
-            ("action", FieldRule::Token),
-            ("lang", FieldRule::Identifier),
-            ("region", FieldRule::Identifier),
-            ("languages", FieldRule::Identifier),
-            ("hostname", FieldRule::Identifier),
-            ("timezone", FieldRule::Identifier),
-            ("enabled", FieldRule::Flag),
-            ("layout", FieldRule::Identifier),
-            ("model", FieldRule::Identifier),
-            ("variant", FieldRule::Identifier),
-            ("options", FieldRule::Size),
-        ],
-        run: |c| {
-            let authority = c.authority()?;
-            super::regional_settings::control(c.params, c.client, authority).await
-        },
-    }
-    SystemUsersControl {
-        name: "system.users.control",
-        access: Access::User,
-        kind: Kind::Mutation,
-        budget: Budget::mutation(),
-        authority: session(Audience::SystemService),
-        body: body::UsersControl,
-        audit: &[
-            ("session", FieldRule::Token),
-            ("action", FieldRule::Token),
-            ("user", FieldRule::Token),
-            ("uid", FieldRule::Count),
-            ("new_name", FieldRule::Token),
-            ("account_type", FieldRule::Enum(&["standard", "administrator"])),
-            ("group", FieldRule::Token),
-        ],
-        run: |c| {
-            let authority = c.authority()?;
-            users::control(c.params, c.client, authority).await
         },
     }
 }

@@ -95,26 +95,18 @@ and agent tasks.
 | `app_notifications.rs` | Capability-gated App post/close/send and own-source list, sealed App/owner attribution, no business-name entitlement or user-bus access |
 | `notifications/gui.rs` | Exact signed-GUI presentation resource, single owner desktop consumer, publication/attempt-bound receipts and private shell descriptor projection; never an App inbox or name entitlement |
 | `browser.rs` | Attached-browser provider: exact action capabilities, expected-origin injection, owner socket validation, and bounded Native Messaging frames |
-| `network_diagnostics.rs` | Host-network diagnostic provider: interface/route inspection, bounded DNS resolution, and DNS-pinned TCP probes for the `netdiag` App |
 | `filesystem.rs` | Exact-scope bounded text reads and atomic writes/replacements for App workers; pinned paths, task-owned inverse snapshots, no App dispatch |
 | `capture.rs`, `capture/` | Exact-output non-interactive screenshots and Root-held per-GUI interactive portal custody; authenticated OS helpers, live screen spend, metadata-only GUI results and checked portal/helper retirement; no App program or raw App bus |
-| `media_player.rs`, `media_player/gui.rs` | Capability-gated media clients and the exact managed native GUI exchange; separate caller grants, current package/instance binding, live UI commands/status and deadlines, without owner-bus or compatibility-executable discovery |
 | `clipboard.rs`, `clipboard/history.rs` | Independent selection/history capabilities; owner/session-bound legacy selection and private CopyQ data relay, with no App-name entitlement. History Restore extracts the matched standard MIME data and writes through the authenticated Root display, not CopyQ's unverified clipboard target |
 | `desktop.rs` | Owner desktop service; Files reveals only its fixed target; Terminal, Store and Settings open only their fixed binaries with an optional directory/package/page under their original independent process-spawn grants |
 | `desktop/windows.rs` | Capability-gated window, output and workspace state and closed actions through the authenticated Root display channel; epoch-bound window IDs and read-only effect observation, with no owner compositor socket |
 | `desktop/settings.rs` | Fixed Settings user-service activation; authenticated owner manager, closed GUI environment, independent lifetime and startup acknowledgement without weakening daemon/worker NoNewPrivileges |
 | `desktop/helper.rs` | Descriptor-pinned protected installed `yuosd` launcher and authenticated pre-fork Root-parent helper socket, shared by owner portal adapters; no caller executable or runtime test override |
 | `client_identity.rs` | Peer/owner identity and synchronous thread-local filesystem credentials; trusted owner primary/supplementary groups, distinct from extension execution GID, with restoration on every exit |
-| `users.rs` | User Manager provider: status requires `sys.observe:identities`; mutations require `sys.identity:manage`, with exact secret reads for passwords; OS-owned account state and rollback |
-| `regional_settings/` | Closed locale, owner language, hostname, system-keyboard and time service; separate exact grants, authenticated owner, root-owned backends and confirmed/indeterminate outcomes |
-| `network.rs`, `network/native.rs` | Existing category-scoped network control plus bounded native metadata/profile/import operations; authenticated system bus and pinned NetworkManager owner, revision-checked closed edits and reference-only credential use |
-| `power.rs`, `power/profiles.rs` | Aggregate UPower observation, existing critical power operations and separately named desktop profile control; pinned Root backends and confirmed readback |
-| `desktop_preferences/` | Bounded existing-owner desktop config and read-only custom XKB catalog resources; exact named IPC read/write scopes, pinned owner files and no owner-tree mount or permission store |
 | `packages.rs`, `packages/query.rs` | System-wide package effects under Critical `sys.package`; separate bounded catalog/installed-state/update and named package/command availability reads under exact `sys.observe` scopes, with no fixed client identity, raw bus, package-state mount or requested-command execution |
 | `packages/catalog_reader.py` | Bounded, revision-paged standard system AppStream metadata under `sys.observe:packages`; unprivileged Metadata parsing preserves XML/YAML/localization for product-owned UI conversion, without Pool refresh, persistent cache writes, caller paths or authority-bearing cursors |
 | `system_caps.rs` | System capability derivation |
 | `session_scope.rs` | Trusted-session override and its owner-policy clamp |
-| Service modules | One privileged capability provider per domain |
 
 Verified conversation bindings also scope retained Job presentation. The
 shared projector reads bounded stream snapshots for summaries, aggregate

@@ -108,13 +108,10 @@ fn requires_root_peer(command: super::routes::Command) -> bool {
             | super::routes::Command::GuiFileCreateReserve
             | super::routes::Command::GuiPackageIntent
             | super::routes::Command::GuiCaptureControl
-            | super::routes::Command::GuiMediaExchange
-            | super::routes::Command::GuiAudioControl
             | super::routes::Command::GuiFilePicker
             | super::routes::Command::GuiNotificationExchange
             | super::routes::Command::GuiSystemSettings
             | super::routes::Command::NotificationPresentationControl)
-        || command == super::routes::Command::SystemRegionalSettingsControl
         || command.as_str().starts_with("system.review.")
 }
 
@@ -127,8 +124,7 @@ fn requires_root_exchange(request: &Request) -> bool {
         || (request.command == Command::AppSessionRelay
             && matches!(
                 request.params.get("command").and_then(serde_json::Value::as_str),
-                Some("system.package.install" | "system.package.control" | "system.package.restore"
-                    | "system.desktop-preferences.control")
+                Some("system.package.install" | "system.package.control" | "system.package.restore")
             ))
 }
 
@@ -186,8 +182,8 @@ pub(crate) fn request_gui_resource_blocking(request: Request) -> Result<Response
         Command::GuiFileReadRequest | Command::GuiFileReadStatus
         | Command::GuiFileWriteRequest | Command::GuiFileWriteStatus | Command::GuiFileSaveReserve
         | Command::GuiFileCreateRequest | Command::GuiFileCreateStatus | Command::GuiFileCreateReserve
-        | Command::GuiPackageIntent | Command::GuiCaptureControl | Command::GuiMediaExchange
-        | Command::GuiAudioControl | Command::GuiFilePicker | Command::GuiNotificationExchange
+        | Command::GuiPackageIntent | Command::GuiCaptureControl
+        | Command::GuiFilePicker | Command::GuiNotificationExchange
         | Command::GuiSystemSettings)
     {
         return Err(ClientError::before_dispatch("private GUI transport accepts only typed resource commands"));

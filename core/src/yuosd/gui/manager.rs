@@ -42,7 +42,6 @@ pub(super) struct Job {
     pub stopped: AtomicBool,
     pub state: Mutex<JobState>,
     pub selected_reads: OnceLock<Arc<super::selected_read::SelectedReads>>,
-    pub media: Arc<crate::yuosd::media_player::gui::Window>,
     pub(super) desktop_ids: Vec<String>,
     pub(super) desktop_feed: AtomicBool,
     pub(super) reopen: tokio::sync::watch::Sender<()>,
@@ -169,7 +168,6 @@ impl Manager {
         let session = registration.session_id.clone();
         let instance = InstanceId::random().map_err(|error| error.to_string())?;
         let registration = Arc::new(registration);
-        let media = crate::yuosd::media_player::gui::Window::new(registration.clone());
         let desktop_ids = registration.launch.package().resources().iter()
             .filter_map(|path| super::desktop_review::exported_desktop_id(path))
             .map(str::to_owned)
@@ -181,7 +179,6 @@ impl Manager {
                 instance,
                 stopped: AtomicBool::new(false),
                 selected_reads: OnceLock::new(),
-                media,
                 desktop_ids,
                 desktop_feed: AtomicBool::new(false),
                 reopen: tokio::sync::watch::channel(()).0,
@@ -287,28 +284,6 @@ impl Manager {
         }
         job.reopen.send(()).map_err(|_| "The running application does not support reopening from the Dock")?;
         Ok(true)
-    }
-
-    pub(crate) fn media_window(
-        &self, owner: u32, app: Option<&str>,
-    ) -> Result<Arc<crate::yuosd::media_player::gui::Window>, String> {
-        let jobs = self.jobs.lock().map_err(|_| "GUI registry lock poisoned")?
-            .values().cloned().collect::<Vec<_>>();
-        let mut matches = Vec::new();
-        for job in jobs {
-            if job.registration.owner() == owner
-                && app.is_none_or(|target| job.registration.launch.app_id() == target)
-                && !job.stopping() && job.media.ready()
-                && job.state.lock().map_err(|_| "GUI status lock poisoned")?.phase == Phase::Running
-            {
-                matches.push(job.media.clone());
-            }
-        }
-        match matches.as_slice() {
-            [window] => Ok(window.clone()),
-            [] => Err("no managed native Media Player is running for this owner".into()),
-            _ => Err("multiple native Media Player instances are running; selection is ambiguous".into()),
-        }
     }
 
     fn lookup(&self, session: &str, client: &ClientIdentity) -> Result<Arc<Job>, BrokerError> {

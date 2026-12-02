@@ -33,11 +33,6 @@ pub(super) fn permits(command: Command, params: &Value, client: &ClientIdentity)
     use Command::*;
     match command {
         AppSessionRegister => params["kind"].as_str() == Some("gui"),
-        SystemUsersControl => matches!(params["action"].as_str(), Some("status" | "show-user")),
-        SystemRegionalSettingsControl => matches!(
-            params["action"].as_str(),
-            Some("status" | "time_status" | "owner_language")
-        ),
         DaemonHealth
         | AppGuiLaunch
         | AppGuiWait
@@ -50,12 +45,9 @@ pub(super) fn permits(command: Command, params: &Value, client: &ClientIdentity)
         | PermissionPending
         | PermissionStatus
         | SystemDesktopControl
-        | SystemDesktopPreferencesControl
         | SystemFilesystemRead
         | SystemFilesystemWrite
         | SystemFileReplace
-        | SystemAudioControl
-        | SystemMediaPlayerControl
         | SystemNotificationControl
         | SystemAppPermissions => true,
         _ => false,

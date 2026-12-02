@@ -52,36 +52,6 @@ fn main() {
             }
         }
     }
-    if raw_args
-        .first()
-        .is_some_and(|arg| arg == "--media-player-helper")
-    {
-        match yu::yuosd::media_player::helper(&raw_args[1..]) {
-            Ok(value) => {
-                println!("{value}");
-                return;
-            }
-            Err(error) => {
-                eprintln!("{error}");
-                std::process::exit(1);
-            }
-        }
-    }
-    if raw_args
-        .first()
-        .is_some_and(|arg| arg == "--location-helper")
-    {
-        match yu::yuosd::location::helper(&raw_args[1..]) {
-            Ok(value) => {
-                println!("{value}");
-                return;
-            }
-            Err(error) => {
-                eprintln!("{error}");
-                std::process::exit(1);
-            }
-        }
-    }
     if raw_args.first().is_some_and(|arg| arg == "--a11y-helper") {
         match yu::yuosd::a11y_tree::helper(&raw_args[1..]) {
             Ok(value) => {

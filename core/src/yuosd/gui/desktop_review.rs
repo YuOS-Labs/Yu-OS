@@ -10,14 +10,13 @@ use serde::Serialize;
 use serde_json::{Value, json};
 
 use crate::approvals::{
-    self, DESKTOP_LAUNCH_APPROVAL, DESKTOP_POWER_APPROVAL, GrantDuration, RequestStatus,
+    self, DESKTOP_LAUNCH_APPROVAL, GrantDuration, RequestStatus,
 };
 use crate::caps::manifest::ScopeBinding;
 use crate::caps::{Cap, CapSet, Scope, Verb};
 use crate::yuosd::app_sessions::gui::Registration;
 use crate::yuosd::authority::GrantView;
-use crate::yuosd::{power, protocol::BrokerError};
-use crate::paths::RoutedPathContext;
+use crate::yuosd::protocol::BrokerError;
 use crate::provenance::{PackageKind, TrustSource, VerifyOptions};
 
 const REVIEW_LIFETIME: Duration = Duration::from_secs(120);
@@ -40,7 +39,6 @@ enum Effect {
         desktop_id: String,
         target: LaunchTarget,
     },
-    Power(String),
 }
 
 impl Effect {
@@ -49,78 +47,16 @@ impl Effect {
             Self::Launch { desktop_id, .. } => {
                 Cap::new(Verb::DESKTOP_LAUNCH, Scope::name(desktop_id))
             }
-            Self::Power(_) => Cap::new(Verb::SYS_POWER, Scope::Wild),
         }
     }
 }
 
 pub(super) enum Reply {
     Message(Value),
-    Power(PowerDispatch),
 }
 
 fn status(state: &'static str) -> Reply {
     Reply::Message(json!({"status": state}))
-}
-
-pub(super) struct PowerDispatch {
-    action: String,
-    deadline: Instant,
-    review: Option<(Box<Review>, u32)>,
-}
-
-impl PowerDispatch {
-    pub(super) async fn dispatch(
-        self,
-        window: Arc<Window>,
-        process: ProcessIdentity,
-        context: RoutedPathContext,
-    ) -> Result<Value, BrokerError> {
-        let action = self.action;
-        let locks_before_dispatch = matches!(
-            action.as_str(),
-            "suspend" | "hibernate" | "hybrid-sleep" | "suspend-then-hibernate"
-        );
-        let id = self.review.as_ref().map(|(review, _)| review.id.clone());
-        let lock_review = id.clone();
-        let owner = window.registration.owner();
-        let session = window.registration.session_id.clone();
-        power::request_power_action(&action, owner, &session, id.as_deref(), move || {
-            context.scope_sync(|| {
-                let authorize = || {
-                    if Instant::now() >= self.deadline {
-                        return Err(BrokerError::authorization("desktop power request expired"));
-                    }
-                    match &self.review {
-                        Some((review, generation)) => window.require_live_confirmation(&process, review, *generation),
-                        None => window.owner_menu(&process, &Cap::unscoped(Verb::SYS_POWER)).map(|_| ()),
-                    }.map_err(BrokerError::authorization)
-                };
-                authorize()?;
-                if locks_before_dispatch {
-                    let control = &window.registration.control;
-                    let deadline = self.deadline.min(Instant::now() + Duration::from_secs(8));
-                    control.lock(deadline).map_err(|error| {
-                        BrokerError::execution(format!(
-                            "Desktop sleep requires a confirmed native lock: {error}"
-                        ))
-                    })?;
-                    authorize()?;
-                    crate::provenance::audit(
-                        "desktop.sleep_lock",
-                        json!({
-                            "owner_uid": owner,
-                            "epoch": control.epoch.label(),
-                            "review_id": lock_review,
-                        }),
-                    );
-                }
-                Ok(())
-            })
-        })
-        .await?;
-        Ok(json!({"status": "submitted"}))
-    }
 }
 
 pub(super) struct Window {
@@ -243,11 +179,6 @@ impl Window {
                     return Err("Dock activation requires a desktop App selected in the system Shell".into());
                 }
                 match (verb, selection) {
-                    (Verb::SYS_POWER, action) => Ok(Reply::Power(PowerDispatch {
-                        action: action.to_owned(),
-                        deadline: Instant::now() + view.expires_in.min(Duration::from_secs(12)),
-                        review: None,
-                    })),
                     (Verb::DESKTOP_LAUNCH, AGENT_DESKTOP_ID) => {
                         let deadline = Instant::now() + view.expires_in.min(Duration::from_secs(2));
                         let result = self.registration.control.show_agent(deadline);
@@ -355,11 +286,6 @@ impl Window {
                 }
                 if self.registration.official || self.registration.desktop_launcher {
                     return match (verb, selection) {
-                        (Verb::SYS_POWER, action) => Ok(Reply::Power(PowerDispatch {
-                            action: action.to_owned(),
-                            deadline: Instant::now() + view.expires_in.min(Duration::from_secs(12)),
-                            review: None,
-                        })),
                         (Verb::DESKTOP_LAUNCH, AGENT_DESKTOP_ID) => {
                             let deadline = Instant::now() + view.expires_in.min(Duration::from_secs(2));
                             self.registration
@@ -393,20 +319,7 @@ impl Window {
                         format!("Open {name}?"),
                     )
                 } else {
-                    let question = match selection {
-                        "suspend" => "Put this computer to sleep?",
-                        "hibernate" => "Hibernate this computer?",
-                        "hybrid-sleep" => "Put this computer into hybrid sleep?",
-                        "suspend-then-hibernate" => "Put this computer to sleep, then hibernate?",
-                        "reboot" => "Restart this computer?",
-                        "poweroff" => "Shut down this computer?",
-                        _ => return Err("invalid desktop power action".into()),
-                    };
-                    (
-                        Effect::Power(selection.to_owned()),
-                        DESKTOP_POWER_APPROVAL,
-                        question.to_owned(),
-                    )
+                    return Err("invalid desktop action".into());
                 };
                 let nonce = Epoch::random().map_err(|e| e.to_string())?.label();
                 let digest = crate::crypto::sha256_hex(
@@ -477,21 +390,17 @@ impl Window {
                     RequestStatus::Approved => {}
                     _ => return Err("the desktop decision is no longer available".into()),
                 }
-                let installed = if let Effect::Launch { desktop_id, target } = &record.effect {
-                    let (installed, _) = resolve_target(desktop_id)?;
-                    if installed.app_id != target.app_id
-                        || installed.digest != target.digest
-                        || installed.publisher != target.publisher
-                    {
-                        self.retire_review(&mut review)?;
-                        return Err(
-                            "the signed desktop launch target changed; select it again".into()
-                        );
-                    }
-                    Some(installed)
-                } else {
-                    None
-                };
+                let Effect::Launch { desktop_id, target } = &record.effect;
+                let (installed, _) = resolve_target(desktop_id)?;
+                if installed.app_id != target.app_id
+                    || installed.digest != target.digest
+                    || installed.publisher != target.publisher
+                {
+                    self.retire_review(&mut review)?;
+                    return Err(
+                        "the signed desktop launch target changed; select it again".into()
+                    );
+                }
                 let evidence = approvals::consume_grant_set_once_for_owner_operation_evidence(
                     &record.session,
                     &[cap],
@@ -507,18 +416,7 @@ impl Window {
                     return Err("desktop confirmation must be single-use".into());
                 }
                 self.require_live_confirmation(process, &record, approval.generation)?;
-                if let Effect::Power(action) = &record.effect {
-                    return Ok(Reply::Power(PowerDispatch {
-                        action: action.clone(),
-                        deadline: record.deadline,
-                        review: Some((Box::new(record), approval.generation)),
-                    }));
-                }
-                let (Some(installed), Effect::Launch { desktop_id, target }) =
-                    (installed, &record.effect)
-                else {
-                    return Err("expected the verified desktop launch target".into());
-                };
+                let Effect::Launch { desktop_id, target } = &record.effect;
                 let deadline = record.deadline.min(Instant::now() + Duration::from_secs(2));
                 let result = self.registration.control.launch_reviewed_app(installed, deadline);
                 crate::provenance::audit(
@@ -575,10 +473,7 @@ fn selected_capability(verb: Verb, selection: &str) -> Result<Cap, String> {
         Verb::DESKTOP_LAUNCH if valid_desktop_id(selection) => {
             Ok(Cap::new(verb, Scope::name(selection)))
         }
-        Verb::SYS_POWER if power::power_methods(selection).is_some() => {
-            Ok(Cap::new(verb, Scope::Wild))
-        }
-        _ => Err("invalid desktop AppID or power action".into()),
+        _ => Err("invalid desktop AppID".into()),
     }
 }
 

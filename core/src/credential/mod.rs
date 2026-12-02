@@ -64,7 +64,6 @@ use {
 
 pub use cli::{run, run_typed};
 pub(crate) use master_key::os_random_bytes;
-pub(crate) use store::load_for_broker;
 pub use store::{
     is_configured, is_configured_typed, load_for_scheduler, load_for_scheduler_typed,
     load_optional_for_scheduler, load_optional_for_scheduler_typed, rollback_delete,

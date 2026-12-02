@@ -11,8 +11,6 @@ pub(crate) use desktop_review::open_notification_source;
 #[cfg(target_os = "linux")]
 mod system_settings;
 #[cfg(target_os = "linux")]
-pub(crate) mod audio;
-#[cfg(target_os = "linux")]
 pub(crate) mod file_picker;
 #[cfg(target_os = "linux")]
 pub use file_picker::helper as file_picker_helper;
@@ -87,42 +85,6 @@ pub(crate) async fn host_desktop_launch(
 ) -> Result<serde_json::Value, crate::yuosd::protocol::BrokerError> {
     Err(crate::yuosd::protocol::BrokerError::authorization(
         "desktop menu launches require the exact Root-held private GUI endpoint",
-    ))
-}
-
-#[cfg(target_os = "linux")]
-pub(crate) async fn host_power_review(
-    params: serde_json::Value,
-    client: &crate::yuosd::client_identity::ClientIdentity,
-) -> Result<serde_json::Value, crate::yuosd::protocol::BrokerError> {
-    let uid = client
-        .require_uid()
-        .map_err(crate::yuosd::protocol::BrokerError::authorization)?;
-    if crate::yuosd::authority::is_official_caller(client) {
-        let power_action = params["power_action"]
-            .as_str()
-            .unwrap_or("poweroff")
-            .to_string();
-        let session = params["session"]
-            .as_str()
-            .unwrap_or("host")
-            .to_string();
-        crate::yuosd::power::request_power_action(&power_action, uid, &session, None, || Ok(()))
-            .await?;
-        return Ok(serde_json::json!({"status": "submitted"}));
-    }
-    Err(crate::yuosd::protocol::BrokerError::authorization(
-        "desktop power reviews require the exact Root-held private GUI endpoint",
-    ))
-}
-
-#[cfg(not(target_os = "linux"))]
-pub(crate) async fn host_power_review(
-    _params: serde_json::Value,
-    _client: &crate::yuosd::client_identity::ClientIdentity,
-) -> Result<serde_json::Value, crate::yuosd::protocol::BrokerError> {
-    Err(crate::yuosd::protocol::BrokerError::authorization(
-        "desktop power reviews require the exact Root-held private GUI endpoint",
     ))
 }
 
