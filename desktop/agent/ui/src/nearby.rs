@@ -3,8 +3,13 @@ use yuos_agent_protocol::{BridgeEndpoint, nearby::*};
 use cosmic::{
     Element,
     app::Task,
-    widget::{self, Column, Row, button, scrollable, text},
+    iced::{Alignment, Length, widget::text::LineHeight},
+    theme,
+    widget::{self, Column, Row, Space, container, scrollable, text},
 };
+use crate::pages::{hrule, md_button, text_field};
+use crate::styles::{self, Btn};
+use crate::views::{colored, medium, muted, semibold};
 
 #[derive(Debug, Clone)]
 pub enum Message {
@@ -20,6 +25,8 @@ pub enum Message {
     Open(bool),
     Send,
     Action(NearbyAction),
+    RemoveFile(String),
+    Upload(String),
     FileChosen(u64, Result<Option<String>, String>),
     Fetched(u64, Result<Box<NearbyView>, String>),
 }
@@ -33,6 +40,7 @@ pub struct Nearby {
     seconds: String,
     disruption: bool,
     files: Vec<String>,
+    uploads: Vec<String>,
     peer: Option<String>,
 }
 impl Default for Nearby {
@@ -46,6 +54,7 @@ impl Default for Nearby {
             seconds: "300".into(),
             disruption: false,
             files: Vec::new(),
+            uploads: Vec::new(),
             peer: None,
         }
     }
@@ -104,6 +113,7 @@ impl Nearby {
                         {
                             self.peer = None;
                         }
+                        self.uploads.retain(|id| view.uploads.iter().any(|item| &item.id == id && item.ready));
                         self.view = Some(*view);
                         self.error = None;
                     }
@@ -134,6 +144,18 @@ impl Nearby {
             }
             Message::ClearFiles if !self.busy => {
                 self.files.clear();
+                return Task::none();
+            }
+            Message::RemoveFile(path) if !self.busy => {
+                self.files.retain(|file| file != &path);
+                return Task::none();
+            }
+            Message::Upload(id) if !self.busy => {
+                if let Some(index) = self.uploads.iter().position(|item| item == &id) {
+                    self.uploads.remove(index);
+                } else {
+                    self.uploads.push(id);
+                }
                 return Task::none();
             }
             Message::Peer(id) if !self.busy => {
@@ -224,8 +246,8 @@ impl Nearby {
                 Some(NearbyAction::Send {
                     session_id: session.id.clone(),
                     peer_id: peer.clone(),
-                    paths: self.files.clone(),
-                    uploads: Vec::new(),
+                    paths: if self.uploads.is_empty() { self.files.clone() } else { Vec::new() },
+                    uploads: self.uploads.clone(),
                 })
             }
             Message::Action(action) => Some(action),
@@ -259,267 +281,274 @@ impl Nearby {
     }
 
     pub fn view(&self) -> Element<'_, AppMessage> {
-        let control = |label: String, message: Message, enabled: bool| {
-            let button = button::text(label);
-            if enabled && !self.busy {
-                button.on_press(AppMessage::Nearby(message))
-            } else {
-                button
-            }
-        };
-        let usable = self.error.is_none();
+        let on = |message: Message, enabled: bool| enabled.then_some(AppMessage::Nearby(message));
+        let sm = |value: String| -> Element<'_, AppMessage> { text(value).size(14.0).into() };
+        let xs = |value: &'static str| -> Element<'_, AppMessage> { muted(value, 12.0).into() };
         let mut content = Column::new()
-            .spacing(12)
+            .spacing(16)
+            .max_width(896)
             .push(
                 Row::new()
-                    .spacing(8)
-                    .align_y(cosmic::iced::Alignment::Center)
-                    .push(text(fl!("nearby-title")).size(24.0))
+                    .align_y(Alignment::Center)
+                    .push(text("Nearby Sharing").size(20.0).font(semibold()))
                     .push(widget::space::horizontal())
-                    .push(control(fl!("nearby-refresh"), Message::Refresh, true))
-                    .push(
-                        button::text(fl!("nearby-close"))
-                            .on_press(AppMessage::Nearby(Message::Close)),
-                    ),
+                    .push(md_button(None, "Refresh nearby sharing", Btn::Outline, on(Message::Refresh, !self.busy))),
             )
-            .push(text(fl!("nearby-description")).size(13.0))
-            .push(text(fl!("nearby-caveat")).size(12.0));
+            .push(muted("AirDrop files with an iPhone using its built-in share sheet. No phone App, Agent task or Activity is needed. Set the iPhone to Everyone for 10 minutes.", 14.0))
+            .push(xs("Device names are unverified. Files and names are untrusted; receiving never opens, executes or uploads them to a model. Interrupted sends are not automatically retried."));
         if let Some(error) = &self.error {
-            content = content
-                .push(text(error))
-                .push(text(fl!("nearby-uncertain")).size(12.0));
+            content = content.push(colored(format!("{error} Permission requests can be reviewed in Approvals; retry only the action you intend."), 16.0, styles::active().destructive));
         }
-        if let Some(view) = &self.view {
-            content = content
-                .push(text(if view.probe.available {
-                    fl!("nearby-available")
-                } else {
-                    fl!("nearby-unavailable")
-                }))
-                .push(text(format!(
-                    "{} · {}",
-                    view.probe.mode.map_or_else(|| fl!("nearby-mode-none"), mode_label),
-                    view.probe.driver.as_deref().unwrap_or("-")
-                )));
-            for diagnostic in &view.probe.diagnostics {
-                content = content.push(text(diagnostic).size(12.0));
+        let Some(view) = &self.view else {
+            return page(content.push(text("Loading nearby sharing...").size(16.0)));
+        };
+        let session = view.session.as_ref();
+        let active = session.is_some_and(|s| matches!(s.phase, SessionPhase::Starting | SessionPhase::Ready | SessionPhase::Stopping));
+        let ready = session.is_some_and(|s| s.phase == SessionPhase::Ready);
+        let disabled = self.busy || self.error.is_some();
+        let disruptive = view.probe.mode.is_some_and(|mode| mode != RadioMode::Shared);
+        let can_open = view.probe.available
+            && !active
+            && (!disruptive || self.disruption)
+            && self.seconds.parse::<u32>().is_ok_and(|s| (30..=600).contains(&s));
+
+        let mut radio = Column::new().push(sm(format!(
+            "Backend: {} · Mode: {} · Driver: {}",
+            if view.probe.available { "available" } else { "unavailable" },
+            view.probe.mode.map_or("unsupported", mode_label),
+            view.probe.driver.as_deref().unwrap_or("unknown")
+        )));
+        for diagnostic in &view.probe.diagnostics {
+            radio = radio.push(sm(diagnostic.clone()));
+        }
+        if disruptive {
+            radio = radio.push(colored("This radio mode can disconnect Wi-Fi and interrupt remote access or cloud model requests.", 14.0, cosmic::iced::Color::from_rgb8(0xd9, 0x77, 0x06)));
+        }
+        let mut acknowledge = widget::checkbox(self.disruption).label("I acknowledge possible Wi-Fi interruption").size(13.0).text_size(14.0);
+        if !self.busy && !active {
+            acknowledge = acknowledge.on_toggle(|_| AppMessage::Nearby(Message::ToggleDisruption));
+        }
+        let mut seconds = text_field("", &self.seconds).width(Length::Fill);
+        if !self.busy && !active {
+            seconds = seconds.on_input(|value| AppMessage::Nearby(Message::Seconds(value)));
+        }
+        let mut buttons = Row::new()
+            .spacing(8)
+            .push(md_button(None, "Open send window", Btn::Primary, on(Message::Open(false), !disabled && can_open)))
+            .push(md_button(None, "Receive files for this window", Btn::Primary, on(Message::Open(true), !disabled && can_open)));
+        if let Some(session) = session.filter(|_| active) {
+            buttons = buttons.push(md_button(None, "Stop sharing and restore radio", Btn::Outline, on(Message::Action(NearbyAction::Stop { session_id: session.id.clone() }), !self.busy && session.phase != SessionPhase::Stopping)));
+        }
+        radio = radio
+            .push(acknowledge)
+            .push(Column::new().spacing(4).push(text("Window duration in seconds (30-600)").size(14.0)).push(seconds))
+            .push(buttons);
+        if let Some(session) = session {
+            radio = radio.push(sm(format!(
+                "Window {} · expires {}{}",
+                session_label(session.phase),
+                session.expires_at,
+                if session.receive { " · receiving with per-offer confirmation" } else { "" }
+            )));
+            if let Some(message) = &session.message {
+                radio = radio.push(sm(message.clone()));
             }
-            if view.probe.mode.is_some_and(RadioMode::disrupts_wifi) {
-                content = content.push(text(fl!("nearby-disruption")).size(13.0));
+        }
+        content = content.push(card("Radio and receive window", radio));
+
+        let chosen = match self.files.len() {
+            0 => "No file chosen".to_string(),
+            1 => self.files[0].rsplit('/').next().unwrap_or_default().to_string(),
+            count => format!("{count} files"),
+        };
+        let picker = widget::button::custom(
+            container(
+                Row::new()
+                    .spacing(4)
+                    .align_y(Alignment::Center)
+                    .push(text("Choose Files").size(14.0).font(medium()))
+                    .push(text(chosen).size(14.0)),
+            )
+            .center_y(Length::Fill),
+        )
+        .width(Length::Fill)
+        .height(Length::Fixed(36.0))
+        .padding([0, 12])
+        .class(styles::btn(Btn::Outline))
+        .on_press_maybe(on(Message::PickFile, !self.busy));
+        let mut stage = Column::new()
+            .push(xs("Up to 16 regular files, 128 MiB each and 512 MiB total. Directories and automatic link opening are not supported."))
+            .push(picker);
+        for path in &self.files {
+            stage = stage.push(
+                Row::new()
+                    .spacing(8)
+                    .align_y(Alignment::Center)
+                    .push(sm(path.clone()))
+                    .push(owned(format!("Remove {}", path.rsplit('/').next().unwrap_or_default()), Btn::Ghost, on(Message::RemoveFile(path.clone()), !self.busy))),
+            );
+        }
+        for item in &view.uploads {
+            let mut check = widget::checkbox(self.uploads.contains(&item.id))
+                .label(format!("{} · {}/{} bytes · {}", item.name, item.written, item.bytes, if item.ready { "ready" } else { "partial" }))
+                .size(13.0)
+                .text_size(14.0);
+            if !self.busy && item.ready {
+                let id = item.id.clone();
+                check = check.on_toggle(move |_| AppMessage::Nearby(Message::Upload(id.clone())));
             }
-            let active = view.session.as_ref().is_some_and(|session| {
-                matches!(
-                    session.phase,
-                    SessionPhase::Starting | SessionPhase::Ready | SessionPhase::Stopping
-                )
-            });
-            content = content
-                .push(control(
-                    if self.disruption {
-                        fl!("nearby-disruption-yes")
-                    } else {
-                        fl!("nearby-disruption-no")
-                    },
-                    Message::ToggleDisruption,
-                    !active,
-                ))
-                .push(
-                    widget::text_input(fl!("nearby-duration"), &self.seconds)
-                        .on_input(|value| AppMessage::Nearby(Message::Seconds(value))),
-                );
-            let can_open = usable
-                && view.probe.available
-                && !active
-                && view
-                    .probe
-                    .mode
-                    .is_some_and(|mode| !mode.disrupts_wifi() || self.disruption);
-            content = content
-                .push(
+            stage = stage.push(
+                Row::new()
+                    .spacing(8)
+                    .align_y(Alignment::Center)
+                    .push(check)
+                    .push(owned(format!("Delete staged {}", item.name), Btn::Ghost, on(Message::Action(NearbyAction::UploadDelete { upload_id: item.id.clone() }), !self.busy))),
+            );
+        }
+        content = content.push(card("Stage files before activating a disruptive radio", stage));
+
+        let mut receivers = Column::new().push(owned(
+            if session.is_some_and(|s| s.discovering) { "Discovering receivers...".into() } else { "Discover nearby receivers".into() },
+            Btn::Outline,
+            session.and_then(|s| on(Message::Action(NearbyAction::Discover { session_id: s.id.clone() }), !disabled && ready && !s.discovering)),
+        ));
+        let selected = !self.uploads.is_empty() || !self.files.is_empty();
+        for peer in session.map(|s| s.peers.as_slice()).unwrap_or_default() {
+            let checked = self.peer.as_ref() == Some(&peer.id);
+            let dot = container(if checked { container(Space::new()).width(7).height(7).class(theme::Container::custom(styles::radio_dot)) } else { container(Space::new()) })
+                .center(Length::Fixed(13.0))
+                .class(theme::Container::custom(styles::radio_ring));
+            receivers = receivers.push(
+                widget::mouse_area(
                     Row::new()
                         .spacing(8)
-                        .push(control(fl!("nearby-open"), Message::Open(false), can_open))
-                        .push(control(
-                            fl!("nearby-receive"),
-                            Message::Open(true),
-                            can_open,
-                        )),
+                        .align_y(Alignment::Center)
+                        .push(dot)
+                        .push(sm(peer.name.clone()))
+                        .push(text(peer.id.clone()).size(12.0).font(cosmic::iced::Font::MONOSPACE)),
                 )
-                .push(text(fl!("nearby-files")).size(18.0))
-                .push(text(fl!("nearby-limits")).size(12.0))
-                .push(
+                .on_press(AppMessage::Nearby(Message::Peer(peer.id.clone()))),
+            );
+        }
+        let peer_ok = session.is_some_and(|s| self.peer.as_ref().is_some_and(|id| s.peers.iter().any(|peer| &peer.id == id)));
+        receivers = receivers.push(owned("Send selected files to selected device".into(), Btn::Primary, on(Message::Send, !disabled && ready && peer_ok && selected)));
+        content = content.push(card("Nearby receivers", receivers));
+
+        let mut offers = Column::new().push(xs("Confirm each exact offer before its protocol deadline. Timeout declines it; no auto-accept preference exists."));
+        if let Some(session) = session {
+            for offer in &session.offers {
+                let mut block = Column::new().spacing(8).push(sm(format!("{} · {} · expires {}", offer.sender, transfer_label(offer.phase), offer.expires_at)));
+                for file in &offer.files {
+                    block = block.push(sm(format!("{} · {} bytes", file.name, file.bytes.map_or("unknown".into(), |b| b.to_string()))));
+                }
+                let pending = offer.phase == TransferPhase::Offered;
+                let decide = |accept| Message::Action(NearbyAction::Decide { session_id: session.id.clone(), offer_id: offer.id.clone(), accept });
+                block = block.push(
                     Row::new()
                         .spacing(8)
-                        .push(control(fl!("nearby-pick"), Message::PickFile, true))
-                        .push(control(fl!("nearby-clear"), Message::ClearFiles, true)),
+                        .push(owned(format!("Accept from {}", offer.sender), Btn::Primary, on(decide(true), !disabled && ready && pending)))
+                        .push(owned(format!("Decline from {}", offer.sender), Btn::Outline, on(decide(false), !self.busy && pending))),
                 );
-            for file in &self.files {
-                content = content.push(text(file).size(12.0));
+                offers = offers.push(Column::new().spacing(8).push(hrule()).push(block));
             }
-            if let Some(session) = &view.session {
-                content = content.push(text(format!(
-                    "{} · {}",
-                    session_label(session.phase),
-                    fl!("nearby-expires", time = session.expires_at.as_str())
-                )));
-                if let Some(message) = &session.message {
-                    content = content.push(text(message).size(12.0));
-                }
-                content = content
-                    .push(control(
-                        fl!("nearby-stop"),
-                        Message::Action(NearbyAction::Stop {
-                            session_id: session.id.clone(),
-                        }),
-                        active && session.phase != SessionPhase::Stopping,
-                    ))
-                    .push(text(fl!("nearby-peers")).size(18.0))
-                    .push(control(
-                        fl!("nearby-discover"),
-                        Message::Action(NearbyAction::Discover {
-                            session_id: session.id.clone(),
-                        }),
-                        usable && session.phase == SessionPhase::Ready && !session.discovering,
-                    ));
-                for peer in &session.peers {
-                    content = content.push(control(
-                        format!(
-                            "{} {} · {}",
-                            if self.peer.as_ref() == Some(&peer.id) {
-                                "✓"
-                            } else {
-                                ""
-                            },
-                            peer.name,
-                            peer.id
-                        ),
-                        Message::Peer(peer.id.clone()),
-                        usable,
-                    ));
-                }
-                content = content
-                    .push(control(
-                        fl!("nearby-send"),
-                        Message::Send,
-                        usable
-                            && session.phase == SessionPhase::Ready
-                            && !self.files.is_empty()
-                            && self
-                                .peer
-                                .as_ref()
-                                .is_some_and(|id| session.peers.iter().any(|peer| &peer.id == id)),
-                    ))
-                    .push(text(fl!("nearby-offers")).size(18.0));
-                for offer in &session.offers {
-                    content = content.push(text(format!(
-                        "{} · {} · {}",
-                        offer.sender,
-                        transfer_label(offer.phase),
-                        fl!("nearby-expires", time = offer.expires_at.as_str())
-                    )));
-                    for file in &offer.files {
-                        content = content.push(text(&file.name).size(12.0));
-                    }
-                    let pending = offer.phase == TransferPhase::Offered
-                        && session.phase == SessionPhase::Ready;
-                    content = content.push(
-                        Row::new()
-                            .spacing(8)
-                            .push(control(
-                                fl!("nearby-accept"),
-                                Message::Action(NearbyAction::Decide {
-                                    session_id: session.id.clone(),
-                                    offer_id: offer.id.clone(),
-                                    accept: true,
-                                }),
-                                usable && pending,
-                            ))
-                            .push(control(
-                                fl!("nearby-decline"),
-                                Message::Action(NearbyAction::Decide {
-                                    session_id: session.id.clone(),
-                                    offer_id: offer.id.clone(),
-                                    accept: false,
-                                }),
-                                pending,
-                            )),
-                    );
-                }
-                content = content.push(text(fl!("nearby-transfers")).size(18.0));
-                for transfer in &session.transfers {
-                    content = content.push(text(format!(
-                        "{} · {} · {} / {}",
-                        transfer.peer,
-                        transfer_label(transfer.phase),
-                        transfer.bytes,
-                        transfer
-                            .total_bytes
-                            .map(|bytes| bytes.to_string())
-                            .unwrap_or_else(|| fl!("nearby-progress-unknown"))
-                    )));
-                    for file in &transfer.files {
-                        content = content.push(text(&file.name).size(12.0));
-                    }
-                    for path in &transfer.received_paths {
-                        content = content.push(text(path).size(12.0));
-                    }
-                    if let Some(message) = &transfer.message {
-                        content = content.push(text(message).size(12.0));
-                    }
-                    if !transfer.incoming && !transfer.phase.terminal() {
-                        content = content.push(control(
-                            fl!("nearby-cancel"),
-                            Message::Action(NearbyAction::Cancel {
-                                session_id: session.id.clone(),
-                                transfer_id: transfer.id.clone(),
-                            }),
-                            session.phase == SessionPhase::Ready,
-                        ));
-                    }
-                }
-            }
-            content = content
-                .push(text(fl!("nearby-inbox")).size(14.0))
-                .push(text(&view.inbox).size(12.0));
         }
-        scrollable(widget::container(content).padding(cosmic::theme::active().cosmic().spacing.space_l)).into()
+        content = content.push(card("Incoming offers", offers));
+
+        let mut transfers = Column::new().push(
+            Row::new()
+                .push(muted("Inbox: ", 12.0))
+                .push(text(view.inbox.clone()).size(12.0).font(cosmic::iced::Font::MONOSPACE).class(theme::Text::Custom(|t| cosmic::iced::widget::text::Style { color: Some(styles::palette(t).muted_foreground) })))
+                .push(muted(". Delivered means protocol acknowledgement, not proof a person read the file.", 12.0)),
+        );
+        if let Some(session) = session {
+            for transfer in &session.transfers {
+                let mut block = Column::new().spacing(4).push(sm(format!(
+                    "{} {} · {} · {}/{} {}",
+                    if transfer.incoming { "From" } else { "To" },
+                    transfer.peer,
+                    transfer_label(transfer.phase),
+                    transfer.bytes,
+                    transfer.total_bytes.map_or("unknown".into(), |b| b.to_string()),
+                    if transfer.incoming { "persisted file bytes (live receive progress unavailable)" } else { "wire bytes" }
+                )));
+                for file in &transfer.files {
+                    block = block.push(sm(file.name.clone()));
+                }
+                for path in &transfer.received_paths {
+                    block = block.push(text(path.clone()).size(14.0).font(cosmic::iced::Font::MONOSPACE));
+                }
+                if let Some(message) = &transfer.message {
+                    block = block.push(sm(message.clone()));
+                }
+                if !transfer.incoming && transfer.phase == TransferPhase::Sending {
+                    block = block.push(owned(
+                        format!("Interrupt send to {}", transfer.peer),
+                        Btn::Outline,
+                        on(Message::Action(NearbyAction::Cancel { session_id: session.id.clone(), transfer_id: transfer.id.clone() }), !self.busy && ready),
+                    ));
+                }
+                transfers = transfers.push(Column::new().spacing(8).push(hrule()).push(block));
+            }
+        }
+        content = content.push(card("Transfers", transfers));
+        page(content)
     }
 }
 
+fn card<'a>(heading: &'static str, body: Column<'a, AppMessage, cosmic::Theme>) -> Element<'a, AppMessage> {
+    container(Column::new().spacing(12).push(text(heading).size(16.0).font(medium()).line_height(LineHeight::Absolute(24.0.into()))).push(body.spacing(12)))
+        .padding(16)
+        .width(Length::Fill)
+        .class(theme::Container::custom(styles::card))
+        .into()
+}
+
+fn page(content: Column<'_, AppMessage, cosmic::Theme>) -> Element<'_, AppMessage> {
+    scrollable(container(content).padding(16).center_x(Length::Fill)).into()
+}
+
+fn owned<'a>(label: String, kind: Btn, on: Option<AppMessage>) -> Element<'a, AppMessage> {
+    widget::button::custom(container(text(label).size(14.0).font(medium())).center_y(Length::Fill))
+        .height(Length::Fixed(36.0))
+        .padding([0, 16])
+        .class(styles::btn(kind))
+        .on_press_maybe(on)
+        .into()
+}
 #[cfg(test)]
 mod tests {
     include!(concat!(env!("CARGO_MANIFEST_DIR"), "/test/unit/nearby.rs"));
 }
 
-fn mode_label(mode: RadioMode) -> String {
+fn mode_label(mode: RadioMode) -> &'static str {
     match mode {
-        RadioMode::Shared => fl!("nearby-mode-shared"),
-        RadioMode::Exclusive => fl!("nearby-mode-exclusive"),
-        RadioMode::ActiveMonitor => fl!("nearby-mode-monitor"),
+        RadioMode::Shared => "shared",
+        RadioMode::Exclusive => "exclusive",
+        RadioMode::ActiveMonitor => "active_monitor",
     }
 }
 
-fn session_label(phase: SessionPhase) -> String {
+fn session_label(phase: SessionPhase) -> &'static str {
     match phase {
-        SessionPhase::Starting => fl!("nearby-phase-starting"),
-        SessionPhase::Ready => fl!("nearby-phase-ready"),
-        SessionPhase::Stopping => fl!("nearby-phase-stopping"),
-        SessionPhase::Ended => fl!("nearby-phase-ended"),
-        SessionPhase::Failed => fl!("nearby-phase-failed"),
-        SessionPhase::Interrupted => fl!("nearby-phase-interrupted"),
+        SessionPhase::Starting => "starting",
+        SessionPhase::Ready => "ready",
+        SessionPhase::Stopping => "stopping",
+        SessionPhase::Ended => "ended",
+        SessionPhase::Failed => "failed",
+        SessionPhase::Interrupted => "interrupted",
     }
 }
 
-fn transfer_label(phase: TransferPhase) -> String {
+fn transfer_label(phase: TransferPhase) -> &'static str {
     match phase {
-        TransferPhase::Offered => fl!("nearby-transfer-offered"),
-        TransferPhase::Accepted => fl!("nearby-transfer-accepted"),
-        TransferPhase::Sending => fl!("nearby-transfer-sending"),
-        TransferPhase::Received => fl!("nearby-transfer-received"),
-        TransferPhase::Delivered => fl!("nearby-transfer-delivered"),
-        TransferPhase::Declined => fl!("nearby-transfer-declined"),
-        TransferPhase::Failed => fl!("nearby-transfer-failed"),
-        TransferPhase::Expired => fl!("nearby-transfer-expired"),
-        TransferPhase::Interrupted => fl!("nearby-transfer-interrupted"),
+        TransferPhase::Offered => "offered",
+        TransferPhase::Accepted => "accepted",
+        TransferPhase::Sending => "sending",
+        TransferPhase::Received => "received",
+        TransferPhase::Delivered => "delivered",
+        TransferPhase::Declined => "declined",
+        TransferPhase::Failed => "failed",
+        TransferPhase::Expired => "expired",
+        TransferPhase::Interrupted => "interrupted",
     }
 }

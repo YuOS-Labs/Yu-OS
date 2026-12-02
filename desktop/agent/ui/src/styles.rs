@@ -194,6 +194,16 @@ pub(crate) fn idle_dot(_: &Theme) -> container::Style {
     surface(Some(rgb(0xeab308)), rgb(0xeab308), Border { radius: 999.0.into(), ..Border::default() })
 }
 
+pub(crate) fn radio_ring(theme: &Theme) -> container::Style {
+    let p = palette(theme);
+    surface(Some(p.background), p.foreground, bordered(p.muted_foreground, 999.0))
+}
+
+pub(crate) fn radio_dot(theme: &Theme) -> container::Style {
+    let p = palette(theme);
+    surface(Some(p.foreground), p.foreground, Border { radius: 999.0.into(), ..Border::default() })
+}
+
 pub(crate) fn level_bar(theme: &Theme) -> container::Style {
     let p = palette(theme);
     surface(Some(p.foreground), p.foreground, Border { radius: 3.0.into(), ..Border::default() })
