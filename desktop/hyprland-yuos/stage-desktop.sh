@@ -57,9 +57,30 @@ if [[ -d "$cached_stage" && -s "$cached_deps" \
     echo "  :: reusing cached desktop binaries and refreshing session overlay ($desktop_input_hash)"
     cp -a "$cached_stage/." "$stage/"
     rm -rf "$stage/usr/lib/yuos/release-security"
+    export CARGO_HOME="$cache_root/cargo-home"
+    export RUSTUP_HOME="$cache_root/rustup"
+    export PATH="$CARGO_HOME/bin:/root/.cargo/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
+    export CARGO_TARGET_DIR="$cache_root/cargo"
+    install -d "$CARGO_HOME" "$RUSTUP_HOME" "$CARGO_TARGET_DIR"
+    if ! rustup toolchain list 2>/dev/null | grep -q '^stable'; then
+        rustup toolchain install stable --profile minimal
+    fi
+    cargo +stable build --manifest-path "$project/Cargo.toml" --locked --release \
+        -p yuos-display-session -p yuos-display-login
+    install -Dm0755 "$CARGO_TARGET_DIR/release/yuos-display-host" \
+        "$stage/usr/lib/yuos/bin/yuos-display-host"
+    install -Dm0755 "$CARGO_TARGET_DIR/release/yuos-display-session" \
+        "$stage/usr/local/bin/yuos-display-session"
+    install -Dm0755 "$CARGO_TARGET_DIR/release/yuos-file-manager" \
+        "$stage/usr/lib/yuos/bin/yuos-file-manager"
+    pam_multiarch="$(dpkg-architecture -qDEB_HOST_MULTIARCH)"
+    install -Dm0644 "$CARGO_TARGET_DIR/release/libpam_yuos_display.so" \
+        "$stage/usr/lib/$pam_multiarch/security/pam_yuos_display.so"
     session="$project/desktop/hyprland-yuos/session"
     install -Dm0644 "$session/yuos.desktop" "$stage/usr/share/wayland-sessions/yuos.desktop"
     install -Dm0644 "$session/hyprland.lua" "$stage/etc/xdg/hypr/hyprland.lua"
+    install -Dm0644 "$session/greetd.toml" "$stage/etc/greetd/yuos-desktop.toml"
+    install -Dm0644 "$session/greetd.conf" "$stage/usr/lib/systemd/system/greetd.service.d/yuos-desktop.conf"
     install -Dm0644 "$session/yuos-desktop-session.target" "$stage/usr/lib/systemd/user/yuos-desktop-session.target"
     install -Dm0644 "$session/yuos-screen-reader.service" "$stage/usr/lib/systemd/user/yuos-screen-reader.service"
     install -Dm0644 "$session/yuos-input-method.service" "$stage/usr/lib/systemd/user/yuos-input-method.service"

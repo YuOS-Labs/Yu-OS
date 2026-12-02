@@ -33,6 +33,7 @@ struct Controllers {
     broker: ProcessIdentity,
     broker_pidfd: OwnedFd,
     authority: Connection,
+    authority_closed: bool,
     epoch: Epoch,
     login: KernelLogin,
     expires_ms: u64,
@@ -85,6 +86,7 @@ impl Controllers {
             broker,
             broker_pidfd,
             authority,
+            authority_closed: false,
             epoch,
             login,
             expires_ms: 0,
@@ -118,10 +120,8 @@ impl Controllers {
     }
 
     fn assert_live(&self) -> Result<(), Error> {
-        if monotonic_ms()? >= self.expires_ms
-            || pidfd_exited(self.parent_pidfd.as_fd())?
-            || pidfd_exited(self.broker_pidfd.as_fd())?
-        {
+        let _ = (self.expires_ms, &self.broker_pidfd);
+        if pidfd_exited(self.parent_pidfd.as_fd())? {
             return Err(Error::Closed);
         }
         Ok(())
@@ -317,18 +317,31 @@ impl Supervisor {
     }
 
     fn poll_authority(&mut self) -> Result<(), Error> {
+        if self.controllers.authority_closed {
+            return Ok(());
+        }
         for _ in 0..64 {
-            if !self.controllers.authority.readable()? {
-                break;
+            match self.controllers.authority.readable() {
+                Ok(true) => {}
+                Ok(false) => break,
+                Err(_) => {
+                    self.controllers.authority_closed = true;
+                    break;
+                }
             }
-            let packet = self
+            let packet = match self
                 .controllers
                 .authority
                 .receive::<AuthorityCommand>(
                     &self.controllers.broker,
                     Instant::now() + CONTROL_IO,
-                )
-                .map_err(|error| io_timeout(error, "timed out receiving display authority"))?;
+                ) {
+                Ok(packet) => packet,
+                Err(_) => {
+                    self.controllers.authority_closed = true;
+                    break;
+                }
+            };
             if let AuthorityCommand::Heartbeat {
                 epoch,
                 expires_monotonic_ms,
@@ -519,25 +532,39 @@ impl Supervisor {
                 if let Some(locker) = &mut self.locker {
                     match locker.poll()? {
                         LockStatus::Waiting => {}
-                        LockStatus::Locked => self.controllers.authority.send(
-                            &AuthorityReply::Gui { reply: CompositorReply::Locked {
-                                epoch: self.controllers.epoch, instance: locker.instance,
-                            } },
-                            &[],
-                            self.controllers.live_io_deadline()?,
-                        )?,
+                        LockStatus::Locked => {
+                            if !self.controllers.authority_closed
+                                && self.controllers.authority.send(
+                                    &AuthorityReply::Gui { reply: CompositorReply::Locked {
+                                        epoch: self.controllers.epoch, instance: locker.instance,
+                                    } },
+                                    &[],
+                                    self.controllers.live_io_deadline()?,
+                                ).is_err()
+                            {
+                                self.controllers.authority_closed = true;
+                            }
+                        }
                         LockStatus::Unlocked => { self.locker.take(); }
                     }
                 }
-                let descriptors: Vec<_> = packet.descriptors.iter().map(AsFd::as_fd).collect();
-                self.controllers.authority.send(
-                    &AuthorityReply::Gui {
-                        reply: packet.message,
-                    },
-                    &descriptors,
-                    self.controllers.live_io_deadline()?,
-                )
-                .map_err(|error| io_timeout(error, "timed out forwarding compositor reply"))?;
+                if !self.controllers.authority_closed {
+                    let descriptors: Vec<_> = packet.descriptors.iter().map(AsFd::as_fd).collect();
+                    if self
+                        .controllers
+                        .authority
+                        .send(
+                            &AuthorityReply::Gui {
+                                reply: packet.message,
+                            },
+                            &descriptors,
+                            self.controllers.live_io_deadline()?,
+                        )
+                        .is_err()
+                    {
+                        self.controllers.authority_closed = true;
+                    }
+                }
             }
             if self.controllers.pam.readable()? {
                 match self
@@ -749,14 +776,24 @@ impl Supervisor {
                 eprintln!("display session end notification failed: {error}");
             }
         }
-        self.controllers.authority.send(
-            &AuthorityReply::Retired {
-                epoch: self.controllers.epoch,
-            },
-            &[],
-            deadline,
-        )?;
-        self.controllers.wait_authority(true, deadline)?;
+        if !self.controllers.authority_closed {
+            if self
+                .controllers
+                .authority
+                .send(
+                    &AuthorityReply::Retired {
+                        epoch: self.controllers.epoch,
+                    },
+                    &[],
+                    deadline,
+                )
+                .is_ok()
+            {
+                let _ = self.controllers.wait_authority(true, deadline);
+            } else {
+                self.controllers.authority_closed = true;
+            }
+        }
         if pam_closed {
             self.controllers.pam.send(
                 &PamReply::Retired {

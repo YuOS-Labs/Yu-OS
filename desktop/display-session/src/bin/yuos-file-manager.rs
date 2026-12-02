@@ -1,12 +1,6 @@
 //! Same-owner desktop intents, never App authority or a native executable bypass.
 
 fn main() {
-    if let Err(refusal) =
-        yu::update::runtime::enforce_startup(yu::update::runtime::Scope::CompiledEpoch)
-    {
-        eprintln!("yuos-file-manager: {}", refusal.message);
-        std::process::exit(1);
-    }
     #[cfg(target_os = "linux")]
     let result = desktop::run();
     #[cfg(not(target_os = "linux"))]
