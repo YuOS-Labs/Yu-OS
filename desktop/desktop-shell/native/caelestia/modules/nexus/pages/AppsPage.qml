@@ -70,7 +70,7 @@ PageBase {
             last: true
             icon: "apps"
             text: Tr.tr("All apps")
-            subtext: Tr.tr("Browse installed apps and pin them to the top bar")
+            subtext: Tr.tr("Browse installed apps and pin them to the panel")
             onClicked: root.nState.openSubPage(1)
         }
     }

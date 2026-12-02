@@ -770,8 +770,8 @@ StyledWindow {
 
                     PinMenuItem {
                         label: Quiet.pins.includes(root.pinId)
-                            ? Tr.tr("Unpin from top bar")
-                            : Tr.tr("Pin to top bar")
+                            ? Tr.tr("Unpin from panel")
+                            : Tr.tr("Pin to panel")
                         drawing: Quiet.pins.includes(root.pinId)
                             ? "M2 2 L14 14 M9.5 2.5 L13.5 6.5 L12 8 L10.2 6.8 L7.5 9.5 M6.5 8.5 L4.5 7.5 L3.3 8.7 L7.3 12.7 L8.5 11.5 M5.3 10.7 L2.5 13.5"
                             : "M9.5 2.5 L13.5 6.5 L12 8 L10.2 6.8 L7.5 9.5 L8.5 11.5 L7.3 12.7 L5.2 10.6 L2.5 13.3 M5.2 10.6 L3.3 8.7 L4.5 7.5 L6.5 8.5 L9.2 5.8 L8 4 Z"

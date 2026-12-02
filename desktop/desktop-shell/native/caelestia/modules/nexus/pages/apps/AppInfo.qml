@@ -66,13 +66,13 @@ PageBase {
 
         SectionHeader {
             first: true
-            text: Tr.tr("Top bar")
+            text: Tr.tr("Panel")
         }
 
         ToggleRow {
             first: true
             last: true
-            text: Tr.tr("Pin to top bar")
+            text: Tr.tr("Pin to panel")
             enabled: !!root.app && root.app.id !== DesktopMenu.launcher
                 && (checked || Quiet.pins.length < 24)
             checked: !!root.app && Quiet.pins.includes(root.app.id)

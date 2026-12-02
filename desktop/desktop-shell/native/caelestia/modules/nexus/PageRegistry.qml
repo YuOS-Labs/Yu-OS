@@ -67,7 +67,7 @@ QtObject {
         {
             label: Tr.tr("Apps"),
             icon: "apps",
-            description: Tr.tr("Default apps and top bar pins"),
+            description: Tr.tr("Default apps and panel pins"),
             category: "shell"
         },
         {
