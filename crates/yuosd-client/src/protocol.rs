@@ -160,6 +160,18 @@ pub enum Command {
     NotificationAcknowledge,
     #[serde(rename = "notification.dismiss")]
     NotificationDismiss,
+    #[serde(rename = "app_store.installed")]
+    AppStoreInstalled,
+    #[serde(rename = "notification.list")]
+    NotificationList,
+    #[serde(rename = "notification.read")]
+    NotificationRead,
+    #[serde(rename = "permission.recent")]
+    PermissionRecent,
+    #[serde(rename = "permission.decide")]
+    PermissionDecide,
+    #[serde(rename = "context.event.query")]
+    ContextEventQuery,
 }
 
 impl Command {
@@ -179,7 +191,7 @@ impl Command {
         )
     }
 
-    pub const ALL: [Self; 72] = [
+    pub const ALL: [Self; 78] = [
         Self::WorkspaceList,
         Self::WorkspaceGet,
         Self::WorkspaceControl,
@@ -252,6 +264,12 @@ impl Command {
         Self::NotificationDeliveryComplete,
         Self::NotificationAcknowledge,
         Self::NotificationDismiss,
+        Self::AppStoreInstalled,
+        Self::NotificationList,
+        Self::NotificationRead,
+        Self::PermissionRecent,
+        Self::PermissionDecide,
+        Self::ContextEventQuery,
     ];
 
     pub const fn as_str(self) -> &'static str {
@@ -328,6 +346,12 @@ impl Command {
             Self::NotificationDeliveryComplete => "notification.delivery.complete",
             Self::NotificationAcknowledge => "notification.acknowledge",
             Self::NotificationDismiss => "notification.dismiss",
+            Self::AppStoreInstalled => "app_store.installed",
+            Self::NotificationList => "notification.list",
+            Self::NotificationRead => "notification.read",
+            Self::PermissionRecent => "permission.recent",
+            Self::PermissionDecide => "permission.decide",
+            Self::ContextEventQuery => "context.event.query",
         }
     }
 }

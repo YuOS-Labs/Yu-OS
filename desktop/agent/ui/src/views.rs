@@ -192,7 +192,8 @@ impl App {
         } else if self.activities.is_visible() {
             self.activities.view(self.bridge.endpoint().is_some())
         } else if self.page != Page::Chat {
-            self.placeholder_page()
+            let (provider, model) = self.bridge.models().map_or(("", ""), |m| (m.provider.as_str(), m.model.as_str()));
+            self.pages.view(self.page, provider, model, &self.hostname)
         } else {
             self.chat_page()
         };
@@ -242,13 +243,6 @@ impl App {
             .height(Length::Fixed(48.0))
             .width(Length::Fill)
             .padding([0, 12])
-            .into()
-    }
-
-    fn placeholder_page(&self) -> Element<'_, Message> {
-        container(muted(self.route_title(), 14.0))
-            .center_x(Length::Fill)
-            .center_y(Length::Fill)
             .into()
     }
 

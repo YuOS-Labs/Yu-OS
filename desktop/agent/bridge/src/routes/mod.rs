@@ -20,6 +20,7 @@ mod memory;
 mod nearby;
 mod workspaces;
 mod sessions;
+mod system;
 mod voice;
 
 /// Voice uploads carry raw audio (e.g. `audio/webm`); a few minutes of speech
@@ -38,6 +39,7 @@ pub fn api() -> Router<AppState> {
         .route("/workspaces/:id",get(workspaces::get))
         .route("/workspaces/:id/read",post(workspaces::read))
         .route("/workspaces/index-source",post(workspaces::index_source))
+        .route("/system/:command", post(system::call))
         .route("/memory/inspect", post(memory::inspect))
         .route("/memory/read", post(memory::read))
         .route("/memory/update", post(memory::update))

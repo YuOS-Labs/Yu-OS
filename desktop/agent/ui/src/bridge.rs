@@ -565,6 +565,21 @@ pub async fn memory_request<T: serde::Serialize, R: serde::de::DeserializeOwned>
     response.json().await.context("decoding owner memory")
 }
 
+pub async fn system_request(
+    endpoint: BridgeEndpoint,
+    command: &str,
+    body: serde_json::Value,
+) -> Result<serde_json::Value> {
+    let (request, selected) =
+        activity_request(&endpoint, reqwest::Method::POST, &["system", command])?;
+    let response = request.json(&body).send().await.with_context(|| format!("requesting {command}"))?;
+    validate_response_protocol(&response, selected)?;
+    if !response.status().is_success() {
+        return Err(response_error(response, command).await);
+    }
+    response.json().await.with_context(|| format!("decoding {command}"))
+}
+
 pub async fn nearby_request(endpoint:BridgeEndpoint,action:Option<yuos_agent_protocol::nearby::NearbyAction>)
     ->Result<yuos_agent_protocol::nearby::NearbyView> {
     use yuos_agent_protocol::nearby::*;

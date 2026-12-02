@@ -274,7 +274,7 @@ fn main_routes_survive_activity_inventory_merge() {
         (Command::WorkspaceRead,"workspace.read"),
         (Command::WorkspaceIndexSource,"workspace.index_source"),
     ];
-    assert_eq!(Command::ALL.len(), 72);
+    assert_eq!(Command::ALL.len(), 78);
     let mut names = std::collections::HashSet::new();
     for command in Command::ALL {
         assert!(names.insert(command.as_str()), "duplicate {command}");

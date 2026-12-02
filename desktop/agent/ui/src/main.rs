@@ -32,6 +32,7 @@ mod nearby;
 mod workspaces;
 mod queue_panel;
 mod overlay;
+mod pages;
 mod recorder;
 mod session;
 mod sse;
@@ -90,6 +91,7 @@ pub enum Page {
 #[derive(Debug, Clone)]
 pub enum Message {
     Navigate(Page),
+    Pages(pages::Message),
     ToggleTheme,
     ToggleSidebar,
     ToggleNavSection,
@@ -178,6 +180,7 @@ pub struct App {
     bridge: BridgeState,
     activities: activities::Activities,
     memory: memory_center::MemoryCenter,
+    pages: pages::Pages,
     nearby: nearby::Nearby,
     spaces: workspaces::Workspaces,
     workspace_create_pending:bool,
@@ -222,6 +225,7 @@ impl Application for App {
 
     fn init(mut core: Core, flags: Flags) -> (Self, Task<Message>) {
         core.window.show_headerbar = false;
+        core.window.content_container = false;
         core.window.show_close = false;
         core.window.show_maximize = false;
         core.window.show_minimize = false;
@@ -232,6 +236,7 @@ impl Application for App {
             bridge: BridgeState::connecting(),
             activities: activities::Activities::default(),
             memory: memory_center::MemoryCenter::default(),
+            pages: pages::Pages::default(),
             nearby: nearby::Nearby::default(),
             spaces: workspaces::Workspaces::default(),
             workspace_create_pending:false,
@@ -326,8 +331,9 @@ impl Application for App {
                 self.spaces.hide();
                 self.session_menu = None;
                 self.page = page;
-                Task::none()
+                self.pages.load(page, self.bridge.endpoint().cloned())
             }
+            Message::Pages(message) => self.pages.update(message, self.bridge.endpoint().cloned()),
             Message::ToggleTheme => cosmic::command::set_theme(if theme::active().theme_type.is_dark() {
                 cosmic::Theme::light()
             } else {
@@ -1003,6 +1009,9 @@ impl Application for App {
             Message::BridgeConnected(Ok(endpoint)) => {
                 self.bridge.connected(endpoint.clone());
                 let mut tasks = vec![effects::fetch_models_task(endpoint.clone())];
+                if self.page != Page::Settings {
+                    tasks.push(self.pages.load(self.page, Some(endpoint.clone())));
+                }
                 if self.nearby.is_visible() {
                     tasks.push(self.nearby.update(nearby::Message::Refresh,Some(endpoint.clone())));
                 }
