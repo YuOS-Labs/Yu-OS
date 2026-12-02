@@ -209,7 +209,6 @@ impl WindowIntents {
             .ok_or("package intent is not retained by this window")?;
         eligible(&self.registration, &entry.targets.iter().map(|target|
             target.capability.clone()).collect::<Vec<_>>())?;
-        #[cfg(not(test))]
         if self.registration.launch.package().ceiling().is_official()
             || self.registration.launch.app_id() == "yuos-store"
         {
@@ -353,7 +352,6 @@ fn lock_until<T>(lock: &Mutex<T>, deadline: Instant) -> Result<MutexGuard<'_, T>
 }
 
 fn eligible(registration: &Registration, required: &[Cap]) -> Result<(), String> {
-    #[cfg(not(test))]
     if registration.launch.package().ceiling().is_official()
         || registration.launch.app_id() == "yuos-store"
     {
@@ -595,7 +593,6 @@ pub(crate) async fn request(
     let _admission = crate::yuosd::app_mutation::admit_for_owner(
         registration.launch.app_id(), registration.owner()).map_err(BrokerError::authorization)?;
     window.open().map_err(BrokerError::authorization)?;
-    #[cfg(not(test))]
     if registration.launch.package().ceiling().is_official()
         || registration.launch.app_id() == "yuos-store"
     {

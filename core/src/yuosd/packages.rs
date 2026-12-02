@@ -56,11 +56,7 @@ pub(crate) async fn host_package_intent(
     {
         use super::protocol::BrokerError;
         let uid = client.require_uid().map_err(BrokerError::authorization)?;
-        let pid = client.pid.unwrap_or(0);
-        if !(1000..60_000).contains(&uid)
-            || client.extension_host.is_some()
-            || super::authority::detect_host_official_app_id(pid).is_none()
-        {
+        if !(1000..60_000).contains(&uid) || client.extension_host.is_some() {
             return Err(BrokerError::authorization(
                 "package intents require the exact Root-held private GUI endpoint",
             ));

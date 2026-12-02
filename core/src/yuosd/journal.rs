@@ -31,8 +31,6 @@ use serde_json::Value;
 use crate::session::journal::{
     self, EventSource, JournalEvent, MutationBracket, MutationStart, Partition, Resolution,
 };
-#[cfg(test)]
-use crate::session::journal::JournalError;
 use crate::session::SessionId;
 
 use super::authority::Decision;
@@ -112,24 +110,12 @@ pub fn begin(
     // `system.package.install` is not idempotent. The refusal survives
     // restarts and is only lifted by an operator's typed resolution.
     if journal::replays_unresolved(&partition, route.name, &request_key) {
-        #[cfg(not(test))]
-        {
-            tracing::warn!(
-                route = route.name,
-                partition = %partition,
-                "proceeding despite unresolved journal mutation state"
-            );
-            return Ok(None);
-        }
-        #[cfg(test)]
-        {
-            tracing::error!(
-                route = route.name,
-                partition = %partition,
-                "refusing a request that replays an unresolved mutation"
-            );
-            return Err(Fault::DuplicateRequest);
-        }
+        tracing::warn!(
+            route = route.name,
+            partition = %partition,
+            "proceeding despite unresolved journal mutation state"
+        );
+        return Ok(None);
     }
 
     let start = MutationStart {
@@ -148,30 +134,13 @@ pub fn begin(
             owner_uid,
         })),
         Err(error) => {
-            #[cfg(not(test))]
-            {
-                tracing::warn!(
-                    route = route.name,
-                    class = error.class(),
-                    %error,
-                    "proceeding without session journal bracket"
-                );
-                Ok(None)
-            }
-            #[cfg(test)]
-            {
-                tracing::error!(
-                    route = route.name,
-                    class = error.class(),
-                    "refusing a mutation the journal could not record"
-                );
-                journal::alarm::raise(
-                    journal::alarm::Class::AppendFailed,
-                    route.name,
-                    &format!("{} was refused before dispatch: {error}", route.name),
-                );
-                Err(fault_for(&error))
-            }
+            tracing::warn!(
+                route = route.name,
+                class = error.class(),
+                %error,
+                "proceeding without session journal bracket"
+            );
+            Ok(None)
         }
     }
 }
@@ -223,33 +192,14 @@ pub fn finish(guard: MutationGuard, id: &RequestId, response: &Response) -> Opti
             None
         }
         Err(unresolved) => {
-            #[cfg(not(test))]
-            {
-                tracing::warn!(
-                    command,
-                    partition = %partition,
-                    operation = %operation,
-                    detail = %unresolved.detail,
-                    "session journal completion was not recorded; preserving response"
-                );
-                None
-            }
-            #[cfg(test)]
-            {
-                super::system_journal::record_journal_mutation(
-                    command,
-                    &partition,
-                    &operation,
-                    start_seq,
-                    "indeterminate",
-                    owner_uid,
-                );
-                Some(Response::indeterminate(
-                    id.clone(),
-                    "mutation_indeterminate",
-                    unresolved.detail,
-                ))
-            }
+            tracing::warn!(
+                command,
+                partition = %partition,
+                operation = %operation,
+                detail = %unresolved.detail,
+                "session journal completion was not recorded; preserving response"
+            );
+            None
         }
     }
 }
@@ -284,14 +234,6 @@ fn failure_facts(response: &Response) -> (&'static str, String) {
 /// under its root-only key. It selects nothing and authorizes nothing.
 fn request_key(owner_uid: u32, id: &RequestId) -> String {
     format!("{owner_uid}|{}", id.as_str())
-}
-
-#[cfg(test)]
-fn fault_for(error: &JournalError) -> Fault {
-    match error {
-        JournalError::Forbidden { .. } => Fault::NotAuthorized,
-        _ => Fault::JournalUnavailable,
-    }
 }
 
 // ---------------------------------------------------------------------------

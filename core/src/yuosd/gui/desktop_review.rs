@@ -184,13 +184,10 @@ impl Window {
         let selected = launch
             .manifest()
             .gui_entry(self.registration.gui_entry.as_deref())?;
-        #[cfg(not(test))]
         let declared = launch.ceiling().is_official()
             || self.registration.desktop_shell
             || self.registration.desktop_launcher
             || self.registration.owner_settings;
-        #[cfg(test)]
-        let declared = false;
         if !declared && !selected.optional_needs.iter().any(|need| {
             need.verb == cap.verb
                 && need.when.is_none()
@@ -213,11 +210,8 @@ impl Window {
     fn owner_menu(&self, process: &ProcessIdentity, cap: &Cap) -> Result<GrantView, String> {
         let launcher_click = self.registration.desktop_launcher
             && cap.verb == Verb::DESKTOP_LAUNCH;
-        #[cfg(not(test))]
         let official_gui = self.registration.launch.ceiling().is_official()
             || self.registration.owner_settings;
-        #[cfg(test)]
-        let official_gui = false;
         if !self.registration.desktop_shell && !launcher_click && !official_gui {
             return Err("direct menu actions require the OS-started desktop Shell or Launcher".into());
         }
@@ -364,7 +358,6 @@ impl Window {
                     ))?;
                     return Ok(status("submitted"));
                 }
-                #[cfg(not(test))]
                 if self.registration.launch.ceiling().is_official()
                     || self.registration.desktop_shell
                     || self.registration.desktop_launcher

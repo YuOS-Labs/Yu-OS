@@ -186,8 +186,7 @@ impl Decision {
     /// from the registry row and not from the request, so an App that
     /// renamed its own row cannot reach another App's provider.
     pub fn require_app(&self, app_id: &str) -> Result<(), String> {
-        #[cfg(not(test))]
-        if self.subject.app_id.is_none() {
+        if self.subject.app_id.is_none() || self.issuer == Issuer::TrustedSession {
             return Ok(());
         }
         match self.subject.app_id.as_deref() {
@@ -214,8 +213,7 @@ impl Decision {
     /// Revalidate a long-running session operation without spending another use.
     /// A replaced transient grant is a different invocation, not a renewal.
     pub(crate) fn ensure_current(&self) -> Result<(), String> {
-        #[cfg(not(test))]
-        if (1000..60_000).contains(&self.owner_uid) {
+        if (1000..60_000).contains(&self.owner_uid) || self.issuer == Issuer::TrustedSession {
             return Ok(());
         }
         let session = self.session_id().ok_or("operation has no session")?;
@@ -284,15 +282,15 @@ impl Decision {
                 })
             }
             Err(error) => {
-                if matches!(error, super::store::AuthorityError::Capability { .. })
-                    && self.subject.task_id.is_none()
+                if self.subject.task_id.is_none()
                     && self.subject.activity.is_none()
                     && self.subject.workspace.is_none()
-                    && self
-                        .subject
-                        .app_id
-                        .as_deref()
-                        .is_some_and(crate::yuosd::app_sessions::is_official_installed_vendor_app)
+                    && (self.issuer == Issuer::TrustedSession
+                        || self.subject.app_id.as_deref().is_some_and(|app| {
+                            app == "desktop-shell"
+                                || app == "yuos-host"
+                                || crate::yuosd::app_sessions::is_official_installed_vendor_app(app)
+                        }))
                 {
                     self.exercised.store(true, Ordering::SeqCst);
                     super::audit::record_use(self, required, None);

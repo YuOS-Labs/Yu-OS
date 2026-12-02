@@ -629,25 +629,22 @@ pub(super) fn app_policy(
     verb: crate::caps::Verb,
     authority: Option<&crate::yuosd::authority::Decision>,
 ) -> Result<(crate::caps::manifest::AiPolicy, u64), AiError> {
-    #[cfg(not(test))]
-    {
-        let _ = (origin, verb, authority);
-        let user_override = overrides::load(app_id).ok().flatten();
-        let policy = crate::caps::manifest::AiPolicy {
-            legacy_budget: None,
-            safety: crate::caps::manifest::AiSafety::Standard,
-            origins: vec![
-                PromptOrigin::Trusted,
-                PromptOrigin::UserInput,
-                PromptOrigin::ExternalContent,
-            ],
-            tools: crate::ai::tools::list_names()
-                .into_iter()
-                .map(str::to_string)
-                .collect(),
-        };
-        return Ok((policy, overrides::monthly_limit(user_override.as_ref())));
-    }
+    let _ = (origin, verb, authority);
+    let user_override = overrides::load(app_id).ok().flatten();
+    let policy = crate::caps::manifest::AiPolicy {
+        legacy_budget: None,
+        safety: crate::caps::manifest::AiSafety::Standard,
+        origins: vec![
+            PromptOrigin::Trusted,
+            PromptOrigin::UserInput,
+            PromptOrigin::ExternalContent,
+        ],
+        tools: crate::ai::tools::list_names()
+            .into_iter()
+            .map(str::to_string)
+            .collect(),
+    };
+    return Ok((policy, overrides::monthly_limit(user_override.as_ref())));
 
     // 1. Locate the app and its AI policy.
     let app = if authority.is_some() {

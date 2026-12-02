@@ -596,14 +596,189 @@ pub(crate) async fn control(
     client: &ClientIdentity,
     authority: &Decision,
 ) -> Result<Value, BrokerError> {
-    let window = WINDOW.try_with(Arc::clone).map_err(|_| {
-        BrokerError::authorization(
-            "interactive capture requires the exact Root-held private GUI endpoint",
-        )
-    })?;
-    let request = serde_json::from_value(params)
+    let request: Request = serde_json::from_value(params)
         .map_err(|_| BrokerError::execution("invalid closed Capture request"))?;
-    window.control(request, client, authority)
+    if let Ok(window) = WINDOW.try_with(Arc::clone) {
+        return window.control(request, client, authority);
+    }
+    let uid = client.require_uid().map_err(BrokerError::authorization)?;
+    if (1000..60_000).contains(&uid) && client.extension_host.is_none() {
+        return host_control(request, client, authority);
+    }
+    Err(BrokerError::authorization(
+        "interactive capture requires the exact Root-held private GUI endpoint",
+    ))
+}
+
+static HOST_CAPTURES: OnceLock<Mutex< std::collections::HashMap<String, Entry>>> = OnceLock::new();
+
+fn host_control(
+    request: Request,
+    client: &ClientIdentity,
+    authority: &Decision,
+) -> Result<Value, BrokerError> {
+    let uid = client.require_uid().map_err(BrokerError::authorization)?;
+    let gid = client
+        .gid
+        .ok_or_else(|| BrokerError::authorization("Capture peer gid is unavailable"))?;
+    let pid = client
+        .pid
+        .ok_or_else(|| BrokerError::authorization("Capture peer pid is unavailable"))?;
+    let home = client
+        .require_home_dir()
+        .map_err(BrokerError::authorization)?;
+    let (_, id) = request.identity().map_err(BrokerError::execution)?;
+    let id = id.to_string();
+    let _authorized = authority
+        .require(Cap::new(Verb::DESKTOP_CAPTURE, Scope::name("screen")))
+        .map_err(BrokerError::authorization)?;
+    let mut entries = HOST_CAPTURES
+        .get_or_init(Default::default)
+        .lock()
+        .map_err(|_| BrokerError::unavailable("Capture custody lock is poisoned"))?;
+    if let Some(retained) = entries.get(&id) {
+        if let Request::ReadImage { offset, .. } = request {
+            let bytes = retained
+                .bytes
+                .as_ref()
+                .filter(|_| retained.retired && !retained.active)
+                .ok_or_else(|| BrokerError::unavailable("Capture PNG is not ready"))?;
+            let offset = usize::try_from(offset)
+                .map_err(|_| BrokerError::execution("invalid PNG offset"))?;
+            if offset > bytes.len() {
+                return Err(BrokerError::execution("invalid PNG offset"));
+            }
+            let end = offset.saturating_add(128 * 1024).min(bytes.len());
+            return Ok(json!({
+                "version": 1,
+                "request_id": retained.id,
+                "offset": offset,
+                "done": end == bytes.len(),
+                "bytes": &bytes[offset..end],
+            }));
+        }
+        return Ok(projection(retained, false));
+    }
+    let (modal, image) = match request {
+        Request::Start { modal, .. } => (modal, false),
+        Request::Image { modal, .. } => (modal, true),
+        _ => {
+            return Err(BrokerError::execution(
+                "Capture correlation is not retained by this window",
+            ))
+        }
+    };
+    let slot = SLOTS
+        .try_acquire()
+        .map_err(|_| BrokerError::unavailable("interactive Capture is at its bounded capacity"))?;
+    let environment = DesktopEnvironment::for_user(uid, gid, home, pid)
+        .map_err(BrokerError::execution)?;
+    let (gate, peer) = UnixStream::pair().map_err(|e| BrokerError::execution(e.to_string()))?;
+    gate.set_nonblocking(true)
+        .map_err(|e| BrokerError::execution(e.to_string()))?;
+    let mut dispatch = gate
+        .try_clone()
+        .map_err(|e| BrokerError::execution(e.to_string()))?;
+    let gate = tokio::net::UnixStream::from_std(gate)
+        .map_err(|e| BrokerError::execution(e.to_string()))?;
+    let fd = peer.as_raw_fd();
+    let mut command = super::helper_command(
+        &[
+            if image {
+                "--capture-image-helper"
+            } else {
+                "--capture-gui-helper"
+            }
+            .into(),
+            modal.to_string(),
+            fd.to_string(),
+        ],
+        &environment,
+    )
+    .map_err(BrokerError::execution)?;
+    command
+        .process_group(0)
+        .stdout(Stdio::null())
+        .stderr(Stdio::null());
+    for key in ["WAYLAND_DISPLAY", "DISPLAY", "XAUTHORITY"] {
+        command.env_remove(key);
+    }
+    unsafe {
+        command.pre_exec(move || {
+            if libc::fcntl(fd, libc::F_SETFD, 0) < 0 {
+                return Err(std::io::Error::last_os_error());
+            }
+            Ok(())
+        });
+    }
+    let mut command = tokio::process::Command::from(command);
+    command.kill_on_drop(true);
+    let mut child = command
+        .spawn()
+        .map_err(|e| BrokerError::execution(format!("start OS Capture helper: {e}")))?;
+    drop(peer);
+    let dispatched = dispatch.write_all(&[1]).is_ok();
+    entries.insert(
+        id.clone(),
+        Entry {
+            id: id.clone(),
+            modal,
+            image,
+            bytes: None,
+            active: true,
+            retired: false,
+            report: None,
+            slot: Some(slot),
+        },
+    );
+    let initial = projection(entries.get(&id).expect("inserted capture entry"), false);
+    drop(entries);
+    tokio::spawn(async move {
+        let (mut input, _control) = gate.into_split();
+        let (report, png) = if !dispatched {
+            (Report::failed("Capture was not dispatched", true), None)
+        } else {
+            let read = async {
+                let length = input.read_u32().await.map_err(|e| e.to_string())? as usize;
+                if length == 0 || length > REPORT_BYTES {
+                    return Err("invalid Capture helper report bound".to_string());
+                }
+                let mut bytes = vec![0; length];
+                input.read_exact(&mut bytes).await.map_err(|e| e.to_string())?;
+                let report: Report = serde_json::from_slice(&bytes).map_err(|e| e.to_string())?;
+                if let Outcome::Image { length } = report.outcome {
+                    let length = usize::try_from(length).map_err(|_| "Capture PNG length overflow")?;
+                    if length == 0 || length > super::MAX_PNG_BYTES {
+                        return Ok((Report::failed("Capture PNG exceeds its bound", true), None));
+                    }
+                    let mut png = vec![0; length];
+                    if input.read_exact(&mut png).await.is_err()
+                        || !png.starts_with(b"\x89PNG\r\n\x1a\n")
+                    {
+                        return Ok((Report::failed("Capture PNG transfer was incomplete", true), None));
+                    }
+                    Ok((report, Some(png)))
+                } else {
+                    Ok((report, None))
+                }
+            };
+            read.await.unwrap_or_else(|_| (Report::failed("OS Capture helper ended without a report", true), None))
+        };
+        let _ = child.start_kill();
+        let _ = child.wait().await;
+        if let Ok(mut entries) = HOST_CAPTURES.get_or_init(Default::default).lock() {
+            if let Some(entry) = entries.get_mut(&id) {
+                entry.active = false;
+                entry.retired = true;
+                entry.report = Some(report);
+                entry.bytes = png;
+                if entry.bytes.is_none() {
+                    entry.slot.take();
+                }
+            }
+        }
+    });
+    Ok(initial)
 }
 
 pub(crate) fn cli(

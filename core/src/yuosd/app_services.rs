@@ -318,6 +318,36 @@ impl AppServiceManager {
         super::trust_withdrawal::check_package(
             prepared.owner_uid, current.require_verified().map_err(BrokerError::authorization)?,
         ).map_err(BrokerError::authorization)?;
+        if current
+            .require_verified()
+            .is_ok_and(|pkg| pkg.ceiling().is_official())
+        {
+            let receipt = prepared.receipt_binding().map(|(activity, task)| {
+                (
+                    activity.owner_uid,
+                    activity.activity_id.clone(),
+                    prepared.app_id.clone(),
+                    prepared.tool.clone(),
+                    prepared.package.content_digest.clone(),
+                    task.to_string(),
+                )
+            });
+            let outcome = call_official_app_native(&current, &prepared).await;
+            return match receipt {
+                Some((owner, activity, app, tool, package, task)) => {
+                    super::activity_receipts::record_service_result(
+                        owner,
+                        &activity,
+                        &app,
+                        &tool,
+                        &package,
+                        Some(&task),
+                        outcome,
+                    )
+                }
+                None => outcome,
+            };
+        }
         if PackageRef::of(
             current
                 .require_verified()
@@ -1377,6 +1407,145 @@ fn join_cleanup_error(error: String, cleanup: Result<(), String>) -> String {
         Ok(()) => error,
         Err(cleanup) => format!("{error}; cleanup failed: {cleanup}"),
     }
+}
+
+async fn call_official_app_native(
+    app: &crate::apps::App,
+    prepared: &PreparedAppServiceCall,
+) -> Result<crate::agent::tools::mcp::protocol::CallToolResult, BrokerError> {
+    use crate::agent::tools::mcp::client::McpClient;
+    use crate::agent::tools::mcp::protocol::{ClientCapabilities, Implementation};
+    use crate::agent::tools::mcp::transport::StdioTransport;
+    use std::process::Stdio;
+
+    let owner = crate::agentd::spawn::resolve_identity(prepared.owner_uid)
+        .map_err(BrokerError::authorization)?;
+    let service = app
+        .manifest
+        .mcp
+        .as_ref()
+        .ok_or_else(|| BrokerError::execution("App has no MCP service declaration"))?;
+    let entry_rel = service
+        .entry
+        .clone()
+        .unwrap_or_else(|| app.manifest.runtime.default_mcp_entry().to_string());
+    let entry_path = if entry_rel.starts_with('/') {
+        std::path::PathBuf::from(&entry_rel)
+    } else {
+        app.dir.join(&entry_rel)
+    };
+    let (program, argv) = crate::bridge::session_program(app.manifest.runtime, &entry_path)
+        .map_err(BrokerError::execution)?;
+    let app_data_dir = owner
+        .home
+        .join(".local/share/yuos/apps")
+        .join(&prepared.app_id);
+    let _ = std::fs::create_dir_all(&app_data_dir);
+    let call_context_json =
+        serde_json::to_string(&prepared.context).map_err(|e| BrokerError::execution(e.to_string()))?;
+
+    let mut std_cmd = std::process::Command::new(&program);
+    std_cmd
+        .args(&argv)
+        .current_dir(&app.dir)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .env("HOME", &owner.home)
+        .env("USER", &owner.username)
+        .env("LOGNAME", &owner.username)
+        .env(
+            "PATH",
+            format!(
+                "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:{}/.local/bin",
+                owner.home.display()
+            ),
+        )
+        .env("PYTHONPATH", "/usr/lib/yuos/python:/usr/lib/yuos/apps")
+        .env("YUOS_PERMS_MODE", "permissive")
+        .env("YUOS_APP_ID", &prepared.app_id)
+        .env("YUOS_SESSION", format!("host-{}", prepared.app_id))
+        .env("YUOS_DATA_DIR", &app_data_dir)
+        .env("YUOS_APPS_DIR", apps_root())
+        .env("YUOS_OWNER_HOME", &owner.home)
+        .env("YUOS_USER_CONFIG_DIR", owner.home.join(".config/yuos"))
+        .env("YUOS_CREDENTIALS_DIR", owner.home.join(".local/share/yuos/credentials"))
+        .env("YUOS_APP_MANIFEST", app.dir.join("app.json"))
+        .env("YUOS_MCP_SERVER", "1")
+        .env("YUOS_CALL_CONTEXT", &call_context_json)
+        .env("XDG_RUNTIME_DIR", format!("/run/user/{}", owner.uid))
+        .env(
+            "DBUS_SESSION_BUS_ADDRESS",
+            format!("unix:path=/run/user/{}/bus", owner.uid),
+        )
+        .env(
+            "PULSE_SERVER",
+            format!("unix:/run/user/{}/pulse/native", owner.uid),
+        );
+
+    #[cfg(unix)]
+    unsafe {
+        use std::os::unix::process::CommandExt;
+        let uid = owner.uid;
+        let gid = owner.gid;
+        let euid = libc::geteuid() as u32;
+        std_cmd.pre_exec(move || {
+            libc::umask(0o022);
+            if euid == 0 {
+                if libc::setgid(gid) != 0 || libc::setuid(uid) != 0 {
+                    return Err(std::io::Error::last_os_error());
+                }
+            }
+            Ok(())
+        });
+    }
+
+    let mut cmd = tokio::process::Command::from(std_cmd);
+    cmd.kill_on_drop(true);
+    let mut child = cmd
+        .spawn()
+        .map_err(|e| BrokerError::execution(format!("spawn official App MCP `{}`: {e}", prepared.app_id)))?;
+    let stdin = child
+        .stdin
+        .take()
+        .ok_or_else(|| BrokerError::execution("official App MCP stdin unavailable"))?;
+    let stdout = child
+        .stdout
+        .take()
+        .ok_or_else(|| BrokerError::execution("official App MCP stdout unavailable"))?;
+
+    let transport = StdioTransport::from_pair(Box::new(stdout), Box::new(stdin));
+    let client = McpClient::new(transport);
+    client.start().await;
+
+    let timeout_dur = Duration::from_secs(60);
+    let init = tokio::time::timeout(
+        timeout_dur,
+        client.initialize(
+            Implementation {
+                name: "yuos-agent".to_string(),
+                version: env!("CARGO_PKG_VERSION").to_string(),
+            },
+            ClientCapabilities::default(),
+        ),
+    )
+    .await
+    .map_err(|_| BrokerError::unavailable("official App MCP initialize timed out"))?
+    .map_err(|e| BrokerError::execution(format!("official App MCP initialize failed: {e}")))?;
+    let _ = init;
+    let _ = client.notify("notifications/initialized", None).await;
+
+    let call_res = tokio::time::timeout(
+        timeout_dur,
+        client.call_tool(&prepared.tool, Some(prepared.arguments.clone())),
+    )
+    .await
+    .map_err(|_| BrokerError::unavailable("official App MCP tool call timed out"))?
+    .map_err(|e| BrokerError::execution(format!("official App MCP tool call failed: {e}")));
+
+    let _ = child.start_kill();
+    let _ = child.wait().await;
+    call_res
 }
 
 pub(crate) fn app_call_action_digest(

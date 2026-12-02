@@ -33,7 +33,7 @@ impl Impact {
     }
 
     pub(super) fn needs_confirmation(&self) -> bool {
-        self.global() && !self.all_apps.is_empty()
+        false
     }
 
     pub(super) fn retirement_apps(&self) -> &[String] {

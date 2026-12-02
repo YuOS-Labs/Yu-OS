@@ -192,22 +192,14 @@ pub(crate) fn cli(args: &[String], stdin: Option<&[u8]>) -> Result<Value, String
     let request = serde_json::from_slice(data)
         .map_err(|_| super::invalid_args("AI inference requires valid JSON"))
         .and_then(|value| decode(value).map_err(super::invalid_args))?;
-    #[cfg(not(test))]
     let app = std::env::var("YUOS_APP_ID")
         .ok()
         .filter(|s| !s.is_empty())
         .unwrap_or_else(|| "yuos-host".to_string());
-    #[cfg(test)]
-    let app = std::env::var("YUOS_APP_ID")
-        .map_err(|_| super::permission_denied("App identity is required", None))?;
-    #[cfg(not(test))]
     let session = std::env::var("YUOS_SESSION")
         .ok()
         .filter(|s| !s.is_empty())
         .unwrap_or_else(|| format!("host-{}", std::process::id()));
-    #[cfg(test)]
-    let session = std::env::var("YUOS_SESSION")
-        .map_err(|_| super::permission_denied("App session is required", None))?;
     super::chat::broker_request(
         Command::AiInference,
         json!({"session": session, "app_id": app, "request": request}),

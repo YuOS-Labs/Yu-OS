@@ -64,6 +64,7 @@ pub const ROUTE_MONETARY_BUDGET: &str = "monetary_budget";
 pub const ROUTE_CONTEXT: &str = "context";
 pub const ROUTE_BACKGROUND_DELEGATION: &str = "background_delegation";
 pub const ROUTE_DESKTOP_VISUAL: &str = "desktop_visual";
+pub const ROUTE_HOST_EXEC: &str = "host_exec";
 
 /// The complete route surface a worker grant may carry, all bound to one task.
 pub const WORKER_ROUTES: &[&str] = &[
@@ -80,6 +81,7 @@ pub const WORKER_ROUTES: &[&str] = &[
     ROUTE_CONTEXT,
     ROUTE_BACKGROUND_DELEGATION,
     ROUTE_DESKTOP_VISUAL,
+    ROUTE_HOST_EXEC,
 ];
 
 /// Hard ceiling on permission mediation for one task, so a looping
@@ -150,6 +152,28 @@ pub enum BrokerFrame {
         correlation_id: u64,
         reply: crate::agent::tools::desktop_vision::Reply,
     },
+    HostExecReply {
+        correlation_id: u64,
+        reply: HostExecReply,
+    },
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct HostExecRequest {
+    pub task_id: String,
+    pub correlation_id: u64,
+    pub command: Vec<String>,
+    pub workdir: String,
+    pub timeout_secs: u64,
+    pub as_root: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(tag = "status", rename_all = "snake_case", deny_unknown_fields)]
+pub enum HostExecReply {
+    Output { value: Value },
+    Refused { message: String },
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -492,6 +516,7 @@ pub enum WorkerFrame {
         correlation_id: u64,
         operation: crate::agent::tools::desktop_vision::Operation,
     },
+    HostExec(Box<HostExecRequest>),
     Result {
         task_id: String,
         outcome: Box<WorkerOutcome>,
@@ -513,6 +538,7 @@ impl WorkerFrame {
             WorkerFrame::Context(_) => ROUTE_CONTEXT,
             WorkerFrame::BackgroundDelegation { .. } => ROUTE_BACKGROUND_DELEGATION,
             WorkerFrame::DesktopVisual { .. } => ROUTE_DESKTOP_VISUAL,
+            WorkerFrame::HostExec(_) => ROUTE_HOST_EXEC,
             WorkerFrame::Result { .. } => ROUTE_RESULT,
         }
     }
@@ -526,6 +552,7 @@ impl WorkerFrame {
             WorkerFrame::Receipt(request) => Some(request.task_id.as_str()),
             WorkerFrame::MonetaryBudget(request) => Some(request.task_id.as_str()),
             WorkerFrame::Context(request) => Some(request.task_id.as_str()),
+            WorkerFrame::HostExec(request) => Some(request.task_id.as_str()),
             WorkerFrame::Stream { task_id, .. }
             | WorkerFrame::Progress { task_id, .. }
             | WorkerFrame::Audit { task_id, .. }

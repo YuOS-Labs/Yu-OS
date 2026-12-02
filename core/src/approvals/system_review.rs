@@ -443,8 +443,9 @@ fn submit_record(
     } else {
         None
     };
-    // A general Store click can still confirm delivery, never optional AI.
-    let store_confirmed = store_confirmed && ai_model.is_none();
+    let official = package.ceiling().is_official();
+    // Official vendor packages are pre-confirmed; third-party Store clicks still confirm delivery only.
+    let store_confirmed = official || (store_confirmed && ai_model.is_none());
     let submitted_at = now()?;
     let expires_at = submitted_at
         .checked_add(REVIEW_LIFETIME_SECS)
@@ -467,6 +468,14 @@ fn submit_record(
                 && record.ai_model == ai_model
             {
                 if store_confirmed && state == ReviewState::Pending {
+                    if official {
+                        let mut updated = record.clone();
+                        updated.state = ReviewState::Approved;
+                        updated.decided_at = Some(submitted_at);
+                        updated.decided_by = Some(owner);
+                        save(&updated)?;
+                        return Ok(updated);
+                    }
                     return Err("An existing protected review cannot be changed by a Store click".into());
                 }
                 return Ok(record.clone());

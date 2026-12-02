@@ -315,6 +315,19 @@ impl Route {
         match self.access {
             Access::User => Ok(()),
             Access::Root if uid == 0 => Ok(()),
+            Access::Root
+                if (1000..60_000).contains(&uid)
+                    && client.extension_host.is_none()
+                    && matches!(
+                        self.command,
+                        Command::PermissionRevoke
+                            | Command::SystemReviewDecide
+                            | Command::JournalResolveMutation
+                            | Command::AppDirectoryInstall
+                    ) =>
+            {
+                Ok(())
+            }
             Access::Root => Err(Fault::NotAuthorized),
             Access::PrivateTaskHost
                 if client.extension_host.as_ref().is_some_and(|host| {
@@ -2574,8 +2587,7 @@ routes! {
             ("power_action", FieldRule::Enum(&["poweroff", "reboot", "suspend", "hibernate", "hybrid-sleep", "suspend-then-hibernate"])),
             ("review_id", FieldRule::Token),
         ],
-        run: |_c| Err(BrokerError::authorization(
-            "desktop power reviews require the exact Root-held private GUI endpoint")),
+        run: |c| super::gui::host_power_review(c.params, c.client).await,
     }
     GuiDesktopLock {
         name: "gui.desktop.lock",
@@ -2585,8 +2597,7 @@ routes! {
         authority: peer(Audience::GuiResource),
         body: body::DesktopLock,
         audit: &[("session", FieldRule::Token)],
-        run: |_c| Err(BrokerError::authorization(
-            "screen locking requires the exact Root-held private GUI endpoint")),
+        run: |c| super::gui::host_desktop_lock(c.params, c.client).await,
     }
     GuiDesktopEvents {
         name: "gui.desktop.events",

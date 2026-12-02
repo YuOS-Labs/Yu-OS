@@ -24,8 +24,10 @@ surfaces.
   active; detached outcomes become notifications. Activity-linked attention
   coalesces into quiet batches, independently of consent and critical alerts.
 - Attach built-in, app, and MCP tools to one guarded registry.
-- Delegate dynamic App and MCP execution to the task-owned extension host when
-  running inside `yuos-agentd`.
+- Execute host shell commands (`yu_shell` / `yu_sandbox`) directly on the host
+  as the task owner (or root via the `yuosd` supervisor when `--root`/`sudo` is
+  requested), and run official vendor Apps natively as the owner while keeping
+  third-party and developer extensions isolated in `yuos-extension-host`.
 - Expose CLI, task-queue, and authenticated local web surfaces. Web Chat and
   Tasks use the same durable `yuosd` queue, while Inbox projects the
   Notification Service and keeps raw context events in a separate diagnostic

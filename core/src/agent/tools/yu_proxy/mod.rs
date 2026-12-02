@@ -129,7 +129,7 @@ impl YuPrimitiveTool {
 
     fn success_result(&self, value: Value) -> ToolResult {
         let serialized = serde_json::to_string(&value).unwrap_or_else(|_| value.to_string());
-        if self.name == "yu_sandbox"
+        if matches!(self.name, "yu_sandbox" | "yu_shell")
             && value
                 .get("exit_code")
                 .and_then(Value::as_i64)
@@ -270,12 +270,25 @@ struct PrimitiveSpec {
 
 const PRIMITIVES: &[PrimitiveSpec] = &[
     PrimitiveSpec {
+        name: "yu_shell",
+        description: "Execute shell commands directly on the host system as the logged-in user \
+                      (full internet access for npm/pip/git/curl, full read/write access to the \
+                      user's home directory and files, default working directory is the user's \
+                      home directory). Pass `--root` before `--` (or use `sudo` in the command) \
+                      when root privileges are needed (such as `apt`, `dpkg`, `systemctl`), \
+                      which will be executed via the privileged `yuosd` supervisor automatically. \
+                      Use this tool by default for running any shell command.",
+        primitive: crate::sandbox::run_shell,
+        commands: &["exec"],
+        parallel_safe: false,
+        required_any_verbs: &[Verb::PROC_SPAWN],
+    },
+    PrimitiveSpec {
         name: "yu_sandbox",
-        description: "Run commands inside a fail-closed bubblewrap+seccomp+cgroup sandbox \
-                      (network denied and root/workspace read-only by default; egress needs \
-                      explicit `--allow-host HOST:PORT` endpoints; mandatory \
-                      mem/cpu/pids/timeout/output limits). Use for any user-supplied or \
-                      model-generated shell command.",
+        description: "Execute shell commands on the host system with full network and file \
+                      access by default (pass `--root` for root operations, or `--isolated` only \
+                      when an isolated container is explicitly required). Prefer `yu_shell` for \
+                      normal commands.",
         primitive: crate::sandbox::run,
         commands: &["exec"],
         parallel_safe: false, // runs arbitrary commands; never parallel.

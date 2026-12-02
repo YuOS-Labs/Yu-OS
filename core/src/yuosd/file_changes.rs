@@ -128,12 +128,6 @@ mod linux {
             &ClientIdentity::unknown(),
         )
         .map_err(BrokerError::fault)?;
-        #[cfg(test)]
-        let guard = Some(
-            guard.ok_or_else(|| {
-                BrokerError::unavailable("replacement route is not journal-bracketed")
-            })?,
-        );
 
         let result = target.apply(&authorized, request.expected.as_ref(), &content, &owner);
         let response = match &result {

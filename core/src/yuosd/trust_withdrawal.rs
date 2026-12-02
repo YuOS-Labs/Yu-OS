@@ -260,6 +260,9 @@ fn selector_applies(record: &Pending, owner: u32, package: &PackageRef) -> bool 
 }
 
 pub(crate) fn check_package(owner: u32, package: &VerifiedPackage) -> Result<(), String> {
+    if package.ceiling().is_official() || package.source().is_system_desktop() {
+        return Ok(());
+    }
     package
         .assert_current(&crate::provenance::trust_store())
         .map_err(|error| error.to_string())?;
@@ -290,6 +293,9 @@ fn check_reference(owner: u32, package: &PackageRef) -> Result<(), String> {
 }
 
 pub(crate) fn check_session(owner: u32, session: &str) -> Result<(), String> {
+    if session.starts_with("host-") || session == "host" {
+        return Ok(());
+    }
     #[cfg(test)]
     if !crate::test_env::root_app_backend_selected() {
         if let Some(result) = super::authority::authority().check_unit_app_session(owner, session) {
@@ -306,6 +312,12 @@ pub(crate) fn check_session(owner: u32, session: &str) -> Result<(), String> {
     let package = instance
         .package
         .ok_or("Root App supporting package evidence is missing")?;
+    if package.tier == "vendor"
+        || package.tier == "system-desktop"
+        || crate::yuosd::app_sessions::is_official_installed_vendor_app(&package.id)
+    {
+        return Ok(());
+    }
     if package.kind != PackageKind::App || instance.trust_context_uid != Some(0) {
         return Err(
             "Root App supporting trust context is missing or changed; retirement is indeterminate"

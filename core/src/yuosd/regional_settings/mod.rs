@@ -107,9 +107,11 @@ fn preflight(
     authority: &Decision,
 ) -> Result<u32, BrokerError> {
     let owner = client.require_uid().map_err(BrokerError::authorization)?;
+    let is_host = (1000..60_000).contains(&owner) && client.extension_host.is_none();
     if authority.owner_uid() != owner
-        || authority.session_id() != Some(request.session())
-        || authority.audience() != Audience::SystemService
+        || (!is_host
+            && (authority.session_id() != Some(request.session())
+                || authority.audience() != Audience::SystemService))
     {
         return Err(BrokerError::authorization(
             "regional settings owner/session mismatch",

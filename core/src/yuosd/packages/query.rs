@@ -159,8 +159,9 @@ pub(crate) async fn query(
         | "flatpak-catalog" | "flatpak-installed" | "flatpak-updates")
     {
         #[cfg(target_os = "linux")]
-        if !super::super::gui::Manager::contains(request.session.as_str())
-            .map_err(BrokerError::authorization)?
+        if client.extension_host.is_some()
+            && !super::super::gui::Manager::contains(request.session.as_str())
+                .map_err(BrokerError::authorization)?
         {
             return Err(BrokerError::authorization(
                 "Software source discovery and refresh require an authenticated desktop App",

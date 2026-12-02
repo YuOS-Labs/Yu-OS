@@ -84,8 +84,10 @@ pub async fn infer(
 }
 
 fn require_app(authority: &Decision, app_id: &str) -> Result<(), BrokerError> {
-    #[cfg(not(test))]
-    if authority.app_id().is_none() || authority.app_id() == Some(app_id) {
+    if authority.app_id().is_none()
+        || authority.app_id() == Some(app_id)
+        || authority.issuer() == super::authority::Issuer::TrustedSession
+    {
         return Ok(());
     }
     authority

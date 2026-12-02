@@ -707,12 +707,173 @@ pub(crate) async fn control(
     client: &ClientIdentity,
     authority: &Decision,
 ) -> Result<Value, BrokerError> {
-    let window = WINDOW.try_with(Arc::clone).map_err(|_| {
-        BrokerError::authorization("file picker requires the exact private GUI endpoint")
-    })?;
-    let request = serde_json::from_value(params)
+    let request: Request = serde_json::from_value(params)
         .map_err(|_| BrokerError::execution("invalid closed file picker request"))?;
-    window.request(request, client, authority)
+    if let Ok(window) = WINDOW.try_with(Arc::clone) {
+        return window.request(request, client, authority);
+    }
+    let uid = client.require_uid().map_err(BrokerError::authorization)?;
+    if (1000..60_000).contains(&uid) && client.extension_host.is_none() {
+        return host_request(request, client);
+    }
+    Err(BrokerError::authorization(
+        "file picker requires the exact private GUI endpoint",
+    ))
+}
+
+static HOST_PICKERS: OnceLock<Mutex<HashMap<String, Entry>>> = OnceLock::new();
+
+fn host_request(request: Request, client: &ClientIdentity) -> Result<Value, BrokerError> {
+    let uid = client.require_uid().map_err(BrokerError::authorization)?;
+    let gid = client
+        .gid
+        .ok_or_else(|| BrokerError::authorization("file picker peer gid is unavailable"))?;
+    let pid = client
+        .pid
+        .ok_or_else(|| BrokerError::authorization("file picker peer pid is unavailable"))?;
+    let home = client
+        .require_home_dir()
+        .map_err(BrokerError::authorization)?;
+    let (_, id) = request.identity();
+    let id = id.to_string();
+    if id.len() != 32
+        || !id
+            .bytes()
+            .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
+    {
+        return Err(BrokerError::execution("file picker correlation is invalid"));
+    }
+    let mut entries = HOST_PICKERS
+        .get_or_init(Default::default)
+        .lock()
+        .map_err(|_| BrokerError::unavailable("file picker custody is poisoned"))?;
+    if let Some(retained) = entries.get(&id) {
+        if matches!(request, Request::Cancel { .. }) {
+            retained.cancelled.store(true, Ordering::Release);
+        }
+        return Ok(projection(retained));
+    }
+    let Request::Open {
+        title,
+        modal,
+        mode,
+        name,
+        filter,
+        ..
+    } = request
+    else {
+        return Err(BrokerError::execution(
+            "file picker correlation is not retained",
+        ));
+    };
+    let slot = PICKERS
+        .try_acquire()
+        .map_err(|_| BrokerError::unavailable("file picker is at capacity"))?;
+    let options = Options {
+        title,
+        modal,
+        mode,
+        name,
+        filter,
+    };
+    let environment = DesktopEnvironment::for_user(uid, gid, home, pid)
+        .map_err(BrokerError::execution)?;
+    let (gate, peer) =
+        UnixStream::pair().map_err(|error| BrokerError::execution(error.to_string()))?;
+    gate.set_nonblocking(true)
+        .map_err(|error| BrokerError::execution(error.to_string()))?;
+    let mut dispatch = gate
+        .try_clone()
+        .map_err(|error| BrokerError::execution(error.to_string()))?;
+    let gate = tokio::net::UnixStream::from_std(gate)
+        .map_err(|error| BrokerError::execution(error.to_string()))?;
+    let fd = peer.as_raw_fd();
+    let mut command = protected_helper_command(
+        &["--file-picker-helper".into(), fd.to_string()],
+        &environment,
+    )
+    .map_err(BrokerError::execution)?;
+    command.stdout(Stdio::null()).stderr(Stdio::null());
+    unsafe {
+        command.pre_exec(move || {
+            if libc::fcntl(fd, libc::F_SETFD, 0) < 0 {
+                return Err(std::io::Error::last_os_error());
+            }
+            Ok(())
+        });
+    }
+    let mut command = tokio::process::Command::from(command);
+    command.kill_on_drop(true);
+    let mut child = command
+        .spawn()
+        .map_err(|error| BrokerError::execution(error.to_string()))?;
+    drop(peer);
+    let bytes = serde_json::to_vec(&options).expect("bounded picker options");
+    let dispatched = dispatch
+        .write_all(&[1])
+        .and_then(|_| dispatch.write_all(&(bytes.len() as u32).to_be_bytes()))
+        .and_then(|_| dispatch.write_all(&bytes))
+        .is_ok();
+    let cancelled = Arc::new(AtomicBool::new(false));
+    entries.insert(
+        id.clone(),
+        Entry {
+            id: id.clone(),
+            options,
+            active: true,
+            retired: false,
+            report: None,
+            open_access: None,
+            selection: None,
+            cancelled: cancelled.clone(),
+            slot: Some(slot),
+        },
+    );
+    let initial = projection(entries.get(&id).expect("inserted picker entry"));
+    drop(entries);
+    tokio::spawn(async move {
+        let (mut output, mut control) = gate.into_split();
+        let report = if !dispatched {
+            Report::failed("file picker was not dispatched", true)
+        } else {
+            let read = async {
+                let length = output.read_u32().await.map_err(|e| e.to_string())? as usize;
+                if length == 0 || length > REPORT_BYTES {
+                    return Err("invalid picker report bound".to_string());
+                }
+                let mut buf = vec![0; length];
+                output.read_exact(&mut buf).await.map_err(|e| e.to_string())?;
+                serde_json::from_slice::<Report>(&buf).map_err(|e| e.to_string())
+            };
+            tokio::pin!(read);
+            let mut tick = tokio::time::interval(Duration::from_millis(200));
+            loop {
+                if cancelled.load(Ordering::Acquire) {
+                    let _ = tokio::time::timeout(Duration::from_secs(2), control.write_u8(2)).await;
+                    break Report::failed("file picker cancelled", true);
+                }
+                tokio::select! {
+                    res = &mut read => break res.unwrap_or_else(|_| Report::failed("file picker helper ended without a portal report", true)),
+                    _ = tick.tick() => {},
+                }
+            }
+        };
+        drop(control);
+        let _ = child.start_kill();
+        let _ = child.wait().await;
+        if let Ok(mut entries) = HOST_PICKERS.get_or_init(Default::default).lock() {
+            if let Some(entry) = entries.get_mut(&id) {
+                entry.active = false;
+                entry.retired = true;
+                entry.open_access = (mode == Mode::File
+                    && matches!(report.outcome, Outcome::Selected { .. }))
+                .then_some(OpenAccess::NativeRead);
+                entry.report = Some(report);
+                entry.slot.take();
+            }
+        }
+    });
+    Ok(initial)
 }
 
 pub fn helper(args: &[String]) -> Result<(), String> {

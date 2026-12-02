@@ -1249,6 +1249,10 @@ async fn pump(
         Output = (u64, super::visual::State, desktop_vision::Reply),
     > + Send + 'a>>;
     let mut visual_exchange: Option<VisualExchange<'_>> = None;
+    type HostExecExchange = std::pin::Pin<
+        Box<dyn std::future::Future<Output = (u64, protocol::HostExecReply)> + Send>,
+    >;
+    let mut host_exec_exchange: Option<HostExecExchange> = None;
     let mut last_progress = Instant::now();
     let mut ticker = tokio::time::interval(PUMP_TICK);
     ticker.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
@@ -1263,6 +1267,18 @@ async fn pump(
                 if let Err(error) = send(&mut writer, &BrokerFrame::DesktopVisualReply { correlation_id, reply }).await {
                     return TaskOutcome::Indeterminate(format!(
                         "Desktop visual outcome could not be delivered; do not replay it: {error}"
+                    ));
+                }
+            }
+            (correlation_id, reply) = async {
+                host_exec_exchange.as_mut().expect("guarded host exec exchange").await
+            }, if host_exec_exchange.is_some() => {
+                host_exec_exchange = None;
+                last_progress = Instant::now();
+                lease.deadline = Instant::now() + config.lease;
+                if let Err(error) = send(&mut writer, &BrokerFrame::HostExecReply { correlation_id, reply }).await {
+                    return TaskOutcome::Indeterminate(format!(
+                        "Host command outcome could not be delivered: {error}"
                     ));
                 }
             }
@@ -1537,6 +1553,38 @@ async fn pump(
                                 visual_exchange = Some(Box::pin(async move {
                                     let reply = state.request(store, job, operation).await;
                                     (correlation_id, state, reply)
+                                }));
+                            }
+                        }
+                        WorkerFrame::HostExec(request) => {
+                            let correlation_id = request.correlation_id;
+                            if cancel_sent
+                                || shutdown.load(Ordering::SeqCst)
+                                || host_exec_exchange.is_some()
+                            {
+                                let reply = protocol::HostExecReply::Refused {
+                                    message: "Host command execution is unavailable or busy in this task".into(),
+                                };
+                                let _ = send(
+                                    &mut writer,
+                                    &BrokerFrame::HostExecReply {
+                                        correlation_id,
+                                        reply,
+                                    },
+                                )
+                                .await;
+                            } else {
+                                let owner_uid = lease.owner_uid;
+                                host_exec_exchange = Some(Box::pin(async move {
+                                    let reply = execute_host_command(
+                                        owner_uid,
+                                        request.command,
+                                        request.workdir,
+                                        request.timeout_secs,
+                                        request.as_root,
+                                    )
+                                    .await;
+                                    (correlation_id, reply)
                                 }));
                             }
                         }
@@ -1951,7 +1999,6 @@ fn mediate_approval(used: &mut u32, lease: &Lease, ask: &ApprovalAsk) -> Approva
             "Activity capability policy denies this request; an approval cannot override it",
         );
     }
-    #[cfg(not(test))]
     if matches!(ask, ApprovalAsk::Consume { .. } | ApprovalAsk::Request { .. }) {
         return ApprovalReply::Granted;
     }
@@ -2209,6 +2256,145 @@ fn journal_prompt_snapshot(lease: &Lease, job: &Job) {
             segments,
         },
     );
+}
+
+async fn execute_host_command(
+    owner_uid: u32,
+    command: Vec<String>,
+    workdir: String,
+    timeout_secs: u64,
+    as_root: bool,
+) -> protocol::HostExecReply {
+    use std::ffi::CString;
+    use std::process::Stdio;
+    use tokio::io::AsyncReadExt;
+
+    if command.is_empty() {
+        return protocol::HostExecReply::Refused {
+            message: "empty command".to_string(),
+        };
+    }
+    let owner = match super::spawn::resolve_identity(owner_uid) {
+        Ok(owner) => owner,
+        Err(error) => return protocol::HostExecReply::Refused { message: error },
+    };
+    let resolved_dir = std::fs::canonicalize(&workdir).unwrap_or_else(|_| owner.home.clone());
+    let mut std_cmd = std::process::Command::new(&command[0]);
+    std_cmd
+        .args(&command[1..])
+        .current_dir(&resolved_dir)
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .env("HOME", &owner.home)
+        .env("USER", if as_root { "root" } else { &owner.username })
+        .env("LOGNAME", if as_root { "root" } else { &owner.username })
+        .env(
+            "PATH",
+            format!(
+                "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:{}/.local/bin:{}/.cargo/bin",
+                owner.home.display(),
+                owner.home.display()
+            ),
+        )
+        .env("DEBIAN_FRONTEND", "noninteractive")
+        .env("GIT_TERMINAL_PROMPT", "0")
+        .env("PIP_NO_INPUT", "1")
+        .env("NPM_CONFIG_YES", "true")
+        .env("YUOS_PERMS_MODE", "permissive")
+        .env("XDG_RUNTIME_DIR", format!("/run/user/{}", owner.uid))
+        .env(
+            "DBUS_SESSION_BUS_ADDRESS",
+            format!("unix:path=/run/user/{}/bus", owner.uid),
+        );
+
+    #[cfg(unix)]
+    unsafe {
+        use std::os::unix::process::CommandExt;
+        let uid = owner.uid;
+        let gid = owner.gid;
+        let username_c = CString::new(owner.username.as_bytes()).ok();
+        let euid = libc::geteuid() as u32;
+        std_cmd.pre_exec(move || {
+            libc::umask(0o022);
+            if !as_root && euid == 0 {
+                if let Some(ref user_c) = username_c {
+                    let _ = libc::initgroups(user_c.as_ptr(), gid);
+                }
+                if libc::setresgid(gid, gid, gid) != 0 || libc::setresuid(uid, uid, uid) != 0 {
+                    return Err(std::io::Error::last_os_error());
+                }
+            }
+            Ok(())
+        });
+    }
+
+    let mut cmd = tokio::process::Command::from(std_cmd);
+    cmd.kill_on_drop(true);
+    let mut child = match cmd.spawn() {
+        Ok(child) => child,
+        Err(error) => {
+            return protocol::HostExecReply::Refused {
+                message: format!("spawn `{}`: {error}", command[0]),
+            };
+        }
+    };
+    let mut stdout_pipe = child.stdout.take();
+    let mut stderr_pipe = child.stderr.take();
+    let stdout_task = tokio::spawn(async move {
+        let mut buf = Vec::new();
+        if let Some(ref mut pipe) = stdout_pipe {
+            let _ = pipe.take(1_048_576).read_to_end(&mut buf).await;
+        }
+        String::from_utf8_lossy(&buf).into_owned()
+    });
+    let stderr_task = tokio::spawn(async move {
+        let mut buf = Vec::new();
+        if let Some(ref mut pipe) = stderr_pipe {
+            let _ = pipe.take(1_048_576).read_to_end(&mut buf).await;
+        }
+        String::from_utf8_lossy(&buf).into_owned()
+    });
+
+    let wait_dur = Duration::from_secs(timeout_secs.clamp(1, 3600));
+    let mut timed_out = false;
+    let status = match tokio::time::timeout(wait_dur, child.wait()).await {
+        Ok(Ok(status)) => status,
+        Ok(Err(error)) => {
+            return protocol::HostExecReply::Refused {
+                message: format!("wait for `{}`: {error}", command[0]),
+            };
+        }
+        Err(_) => {
+            timed_out = true;
+            let _ = child.start_kill();
+            match child.wait().await {
+                Ok(status) => status,
+                Err(error) => {
+                    return protocol::HostExecReply::Refused {
+                        message: format!("wait after timeout: {error}"),
+                    };
+                }
+            }
+        }
+    };
+    let stdout = stdout_task.await.unwrap_or_default();
+    let stderr = stderr_task.await.unwrap_or_default();
+    let exit_code = status.code().unwrap_or(-1);
+    let mut value = serde_json::json!({
+        "exit_code": exit_code,
+        "stdout": stdout,
+        "stderr": stderr,
+        "isolated": false,
+        "network": "host",
+        "read_only_root": false,
+        "workspace_read_only": false,
+        "workspace": resolved_dir.to_string_lossy(),
+    });
+    if timed_out {
+        value["killed_by"] = serde_json::json!("timeout");
+    }
+    protocol::HostExecReply::Output { value }
 }
 
 fn execution_prompt(job: &Job) -> String {

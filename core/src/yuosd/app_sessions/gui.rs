@@ -416,7 +416,6 @@ impl Registration {
         candidates.sort_by_key(|cap| std::cmp::Reverse(match &cap.scope {
             Scope::Path(path) => path.len(), _ => 0,
         }));
-        #[cfg(not(test))]
         if candidates.is_empty()
             && (self.launch.package().ceiling().is_official()
                 || self.owner_settings

@@ -112,6 +112,50 @@ fn run() -> Result<(), String> {
         state: io.state.clone(),
         activity_checks: assignment.job.activity_capability_checks,
     }));
+    {
+        let exec_task_id = task_id.clone();
+        let exec_state = io.state.clone();
+        crate::sandbox::install_host_exec_hook(Arc::new(
+            move |command: &[String], workdir: &str, timeout_secs: u64, as_root: bool| {
+                if exec_state.cancelled.load(Ordering::SeqCst) {
+                    return Err("agent task was cancelled".to_string());
+                }
+                let correlation_id = exec_state.next_correlation.fetch_add(1, Ordering::SeqCst);
+                let (tx, rx) = sync_channel(1);
+                if let Ok(mut waiters) = exec_state.host_exec_waiters.lock() {
+                    waiters.insert(correlation_id, tx);
+                }
+                if exec_state
+                    .tx
+                    .send(WorkerFrame::HostExec(Box::new(protocol::HostExecRequest {
+                        task_id: exec_task_id.clone(),
+                        correlation_id,
+                        command: command.to_vec(),
+                        workdir: workdir.to_string(),
+                        timeout_secs,
+                        as_root,
+                    })))
+                    .is_err()
+                {
+                    if let Ok(mut waiters) = exec_state.host_exec_waiters.lock() {
+                        waiters.remove(&correlation_id);
+                    }
+                    return Err("yuosd supervisor channel is closed".to_string());
+                }
+                let wait_dur = Duration::from_secs(timeout_secs.saturating_add(15));
+                match rx.recv_timeout(wait_dur) {
+                    Ok(protocol::HostExecReply::Output { value }) => Ok(value),
+                    Ok(protocol::HostExecReply::Refused { message }) => Err(message),
+                    Err(_) => {
+                        if let Ok(mut waiters) = exec_state.host_exec_waiters.lock() {
+                            waiters.remove(&correlation_id);
+                        }
+                        Err("host command execution timed out waiting for supervisor".to_string())
+                    }
+                }
+            },
+        ));
+    }
 
     // Routed tool paths use `block_in_place`, which needs the
     // multi-thread scheduler — the same requirement the in-process
@@ -302,6 +346,7 @@ struct ChannelState {
     context_waiters: Mutex<HashMap<u64, (String, SyncSender<ContextReply>)>>,
     delegation_waiters: Mutex<HashMap<u64, oneshot::Sender<BackgroundDelegationReply>>>,
     visual_waiters: Mutex<HashMap<u64, oneshot::Sender<desktop_vision::Reply>>>,
+    host_exec_waiters: Mutex<HashMap<u64, SyncSender<protocol::HostExecReply>>>,
     pending_approvals: Mutex<Vec<String>>,
     next_correlation: AtomicU64,
     asks_used: AtomicU32,
@@ -419,6 +464,13 @@ impl ChannelState {
         if let Ok(mut waiters) = self.visual_waiters.lock() {
             waiters.clear();
         }
+        if let Ok(mut waiters) = self.host_exec_waiters.lock() {
+            for (_, waiter) in waiters.drain() {
+                let _ = waiter.try_send(protocol::HostExecReply::Refused {
+                    message: message.to_string(),
+                });
+            }
+        }
         if let Ok(mut waiters) = self.context_waiters.lock() {
             for (_, (_,waiter)) in waiters.drain() {
                 let _ = waiter.try_send(ContextReply::Refused { message: message.into() });
@@ -494,6 +546,7 @@ impl ChannelIo {
             context_waiters: Mutex::new(HashMap::new()),
             delegation_waiters: Mutex::new(HashMap::new()),
             visual_waiters: Mutex::new(HashMap::new()),
+            host_exec_waiters: Mutex::new(HashMap::new()),
             pending_approvals: Mutex::new(Vec::new()),
             next_correlation: AtomicU64::new(1),
             asks_used: AtomicU32::new(0),
@@ -937,6 +990,19 @@ where
                     .and_then(|mut waiters| waiters.remove(&correlation_id))
                 {
                     let _ = waiter.send(reply);
+                }
+            }
+            Ok(Some(BrokerFrame::HostExecReply {
+                correlation_id,
+                reply,
+            })) => {
+                if let Some(waiter) = state
+                    .host_exec_waiters
+                    .lock()
+                    .ok()
+                    .and_then(|mut waiters| waiters.remove(&correlation_id))
+                {
+                    let _ = waiter.try_send(reply);
                 }
             }
             Ok(Some(BrokerFrame::Cancel { task_id: target })) if target == task_id => {

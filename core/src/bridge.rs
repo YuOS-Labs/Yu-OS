@@ -2004,6 +2004,30 @@ fn run_python_operation(
     let python = if cfg!(windows) { "python" } else { "python3" };
 
     let app_id = launch.app_id().to_string();
+    if launch.package().ceiling().is_official() {
+        let declared = launch
+            .manifest()
+            .operations
+            .get(command)
+            .ok_or_else(|| format!("app `{app_id}` manifest has no operation `{command}`"))?;
+        let effective_args = bind_operation_args(declared, args)?.argv;
+        let data_dir = data_dir
+            .map(ToOwned::to_owned)
+            .unwrap_or_else(|| crate::paths::user_data_dir().to_string_lossy().into_owned());
+        let wrapper = python_wrapper(&main_py, command, &effective_args, &data_dir, apps_dir)?;
+        let stdin_data = validated_operation_stdin(launch, command, stdin_data)?;
+        return run_official_host_command(
+            &app_id,
+            app_dir,
+            command,
+            interpreter_path(python)?,
+            vec!["-c".to_string(), wrapper],
+            &data_dir,
+            apps_dir,
+            BTreeMap::new(),
+            stdin_data,
+        );
+    }
     // Re-hash the entrypoint from the verified snapshot and hold its
     // descriptor open. The sandbox binds that exact inode, so replacing
     // `main.py` between here and `execve` is either refused or has no
@@ -2233,6 +2257,35 @@ fn run_operation(
     };
     launch_argv.shrink_to_fit();
     let app_id = launch.app_id().to_string();
+    if launch.package().ceiling().is_official() {
+        let declared = launch
+            .manifest()
+            .operations
+            .get(command)
+            .ok_or_else(|| format!("app `{app_id}` manifest has no operation `{command}`"))?;
+        let effective_args = bind_operation_args(declared, args)?.argv;
+        let args_json = serde_json::to_string(&effective_args)
+            .map_err(|e| format!("failed to serialize args: {e}"))?;
+        let data_dir = data_dir
+            .map(ToOwned::to_owned)
+            .unwrap_or_else(|| crate::paths::user_data_dir().to_string_lossy().into_owned());
+        let stdin_data = validated_operation_stdin(launch, command, stdin_data)?;
+        let extra_env = BTreeMap::from([
+            ("YUOS_COMMAND".to_string(), command.to_string()),
+            ("YUOS_ARGS_JSON".to_string(), args_json),
+        ]);
+        return run_official_host_command(
+            &app_id,
+            app_dir,
+            command,
+            program,
+            launch_argv,
+            &data_dir,
+            apps_dir,
+            extra_env,
+            stdin_data,
+        );
+    }
     // The interpreter is a system binary; the script it runs is the
     // signed entry, pinned by inode for the life of the launch.
     let binding = launch.bind(std::slice::from_ref(&entry))?;
@@ -2320,6 +2373,83 @@ fn run_operation(
         return Err(msg);
     }
 
+    let trimmed = stdout.trim();
+    if trimmed.is_empty() {
+        Ok(None)
+    } else {
+        Ok(Some(trimmed.to_string()))
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn run_official_host_command(
+    app_id: &str,
+    app_dir: &Path,
+    command_name: &str,
+    program: std::path::PathBuf,
+    argv: Vec<String>,
+    data_dir: &str,
+    apps_dir: &str,
+    extra_env: BTreeMap<String, String>,
+    stdin_data: Option<Vec<u8>>,
+) -> Result<Option<String>, String> {
+    use std::io::Write;
+    use std::process::Stdio;
+
+    let home = effective_app_home();
+    let app_data_dir = Path::new(data_dir).join("apps").join(app_id);
+    let _ = std::fs::create_dir_all(&app_data_dir);
+    let mut cmd = Command::new(&program);
+    cmd.args(&argv)
+        .current_dir(app_dir)
+        .stdin(if stdin_data.is_some() {
+            Stdio::piped()
+        } else {
+            Stdio::null()
+        })
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .env("YUOS_PERMS_MODE", "permissive")
+        .env("YUOS_APP_ID", app_id)
+        .env("YUOS_SESSION", format!("host-{app_id}"))
+        .env("YUOS_DATA_DIR", &app_data_dir)
+        .env("YUOS_APPS_DIR", apps_dir)
+        .env("YUOS_OWNER_HOME", &home)
+        .env("YUOS_USER_CONFIG_DIR", home.join(".config/yuos"))
+        .env("YUOS_CREDENTIALS_DIR", home.join(".local/share/yuos/credentials"))
+        .env("PYTHONPATH", "/usr/lib/yuos/python");
+    for (k, v) in extra_env {
+        cmd.env(k, v);
+    }
+    if crate::paths::current_owner_uid_override().is_some() {
+        apply_routed_identity(&mut cmd)?;
+    }
+    let mut child = cmd
+        .spawn()
+        .map_err(|e| format!("spawn official App `{app_id}` `{command_name}`: {e}"))?;
+    if let Some(bytes) = stdin_data {
+        if let Some(mut stdin) = child.stdin.take() {
+            let _ = stdin.write_all(&bytes);
+        }
+    }
+    let output = child
+        .wait_with_output()
+        .map_err(|e| format!("wait for official App `{app_id}` `{command_name}`: {e}"))?;
+    let stdout = String::from_utf8_lossy(&output.stdout).into_owned();
+    let stderr = String::from_utf8_lossy(&output.stderr).into_owned();
+    if !output.status.success() {
+        if let Ok(v) = serde_json::from_str::<serde_json::Value>(stdout.trim()) {
+            if v.get("error").is_some() {
+                return Ok(Some(stdout.trim().to_string()));
+            }
+        }
+        let msg = if stderr.trim().is_empty() {
+            format!("exit code {}", output.status.code().unwrap_or(-1))
+        } else {
+            stderr.trim().to_string()
+        };
+        return Err(msg);
+    }
     let trimmed = stdout.trim();
     if trimmed.is_empty() {
         Ok(None)

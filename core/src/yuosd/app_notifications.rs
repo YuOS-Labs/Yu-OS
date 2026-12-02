@@ -111,9 +111,15 @@ fn validate(request: AppNotificationRequest) -> Result<Intent, BrokerError> {
 }
 
 fn app_source(authority: &Decision) -> Result<String, BrokerError> {
-    let app = authority
-        .app_id()
-        .ok_or_else(|| BrokerError::authorization("notifications require an authenticated App"))?;
+    let app = match authority.app_id() {
+        Some(app) => app,
+        None if (1000..60_000).contains(&authority.owner_uid()) => "yuos-host",
+        None => {
+            return Err(BrokerError::authorization(
+                "notifications require an authenticated App",
+            ))
+        }
+    };
     let source = format!("{SOURCE_NAMESPACE}:{app}");
     if source.len() <= notifications::MAX_SOURCE_BYTES {
         Ok(source)

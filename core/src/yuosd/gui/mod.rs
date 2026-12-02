@@ -93,6 +93,79 @@ pub(crate) async fn host_desktop_launch(
     ))
 }
 
+#[cfg(target_os = "linux")]
+pub(crate) async fn host_power_review(
+    params: serde_json::Value,
+    client: &crate::yuosd::client_identity::ClientIdentity,
+) -> Result<serde_json::Value, crate::yuosd::protocol::BrokerError> {
+    let uid = client
+        .require_uid()
+        .map_err(crate::yuosd::protocol::BrokerError::authorization)?;
+    if (1000..60_000).contains(&uid) && client.extension_host.is_none() {
+        let power_action = params["power_action"]
+            .as_str()
+            .unwrap_or("poweroff")
+            .to_string();
+        let session = params["session"]
+            .as_str()
+            .unwrap_or("host")
+            .to_string();
+        crate::yuosd::power::request_power_action(&power_action, uid, &session, None, || Ok(()))
+            .await?;
+        return Ok(serde_json::json!({"status": "submitted"}));
+    }
+    Err(crate::yuosd::protocol::BrokerError::authorization(
+        "desktop power reviews require the exact Root-held private GUI endpoint",
+    ))
+}
+
+#[cfg(not(target_os = "linux"))]
+pub(crate) async fn host_power_review(
+    _params: serde_json::Value,
+    _client: &crate::yuosd::client_identity::ClientIdentity,
+) -> Result<serde_json::Value, crate::yuosd::protocol::BrokerError> {
+    Err(crate::yuosd::protocol::BrokerError::authorization(
+        "desktop power reviews require the exact Root-held private GUI endpoint",
+    ))
+}
+
+#[cfg(target_os = "linux")]
+pub(crate) async fn host_desktop_lock(
+    _params: serde_json::Value,
+    client: &crate::yuosd::client_identity::ClientIdentity,
+) -> Result<serde_json::Value, crate::yuosd::protocol::BrokerError> {
+    let uid = client
+        .require_uid()
+        .map_err(crate::yuosd::protocol::BrokerError::authorization)?;
+    if (1000..60_000).contains(&uid) && client.extension_host.is_none() {
+        let peer = crate::yuosd::app_sessions::gui::kernel_peer(client)
+            .map_err(crate::yuosd::protocol::BrokerError::authorization)?;
+        let display = yuos_display_registry::registry::Registry::get()
+            .map_err(|error| crate::yuosd::protocol::BrokerError::unavailable(error.to_string()))?
+            .for_process(&peer)
+            .map_err(|error| crate::yuosd::protocol::BrokerError::authorization(error.to_string()))?;
+        let control = yuos_display_registry::registry::GuiControl::of(&display)
+            .map_err(|error| crate::yuosd::protocol::BrokerError::unavailable(error.to_string()))?;
+        control
+            .lock(std::time::Instant::now() + std::time::Duration::from_secs(8))
+            .map_err(|error| crate::yuosd::protocol::BrokerError::execution(error.to_string()))?;
+        return Ok(serde_json::json!({"status": "locked"}));
+    }
+    Err(crate::yuosd::protocol::BrokerError::authorization(
+        "screen locking requires the exact Root-held private GUI endpoint",
+    ))
+}
+
+#[cfg(not(target_os = "linux"))]
+pub(crate) async fn host_desktop_lock(
+    _params: serde_json::Value,
+    _client: &crate::yuosd::client_identity::ClientIdentity,
+) -> Result<serde_json::Value, crate::yuosd::protocol::BrokerError> {
+    Err(crate::yuosd::protocol::BrokerError::authorization(
+        "screen locking requires the exact Root-held private GUI endpoint",
+    ))
+}
+
 #[cfg(not(target_os = "linux"))]
 pub(crate) async fn launch(
     _params: serde_json::Value, _client: &crate::yuosd::client_identity::ClientIdentity,

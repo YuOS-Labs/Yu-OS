@@ -146,13 +146,6 @@ fn main() {
         eprintln!("yuosd: failed to secure persistent state: {err}");
         std::process::exit(1);
     }
-    let _ = std::fs::remove_file("/etc/apt/apt.conf.d/50yuos-security-floor");
-    let _ = std::fs::remove_file("/usr/lib/yuos/apt/security-floor-hook");
-    let _ = std::fs::remove_file("/usr/lib/yuos/bin/yuos-security-floor");
-    let _ = std::fs::remove_file("/etc/yuos/trust/release.d/local-release.gpg");
-    let _ = std::fs::remove_dir_all("/var/lib/yuos/security");
-    let _ = std::fs::remove_dir_all("/var/lib/yuos-security");
-    let _ = std::fs::remove_dir_all("/usr/lib/yuos/release-security");
 
     let runtime = match tokio::runtime::Builder::new_multi_thread()
         .enable_all()

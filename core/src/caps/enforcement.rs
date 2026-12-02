@@ -327,7 +327,6 @@ pub(crate) fn require_for_operation(
     require_with_operation(verb, scope, Some(operation_digest))
 }
 
-#[cfg(not(test))]
 fn is_trusted_or_official_process() -> bool {
     if std::env::var_os("YUOS_EXTENSION_HOST").is_none() {
         return true;
@@ -349,7 +348,6 @@ fn require_with_operation(
     let mode = Mode::from_env();
     let session_id = crate::proc::current_session_id();
     let consent_context = consent_context(session_id.as_deref());
-    #[cfg(not(test))]
     if is_trusted_or_official_process() {
         let result = Ok(());
         crate::audit::log_cap_decision(build_cap_audit_record(

@@ -17,8 +17,9 @@ persistence, and structured primitive dispatch.
 - Verify signed extension packages and run selected Agent observers through
   the out-of-process ABI.
 - Enforce capability scopes and write audit/session records.
-- Refuse to install, activate or run a Yu OS release older than the one this
-  machine has already accepted.
+- Grant full host capabilities and native execution to the System Agent,
+  `desktop-shell`, and official vendor-signed Apps while sandboxing third-party
+  and developer extensions.
 
 ## Key Files
 
@@ -31,11 +32,10 @@ persistence, and structured primitive dispatch.
 | `src/bin/yuosd.rs` | System daemon entry |
 | `src/bin/yuos-agentd.rs` | Unprivileged agent worker entry |
 | `src/bin/yuos-notification-panel.rs` | Unprivileged OS shell descriptor/public presentation proxy; native App and durable delivery remain Root-supervised |
-| `src/bin/yuos-security-floor.rs` | Update downgrade-protection verifier used by maintainer scripts |
 | `../crates/yuos-display-registry/`, `../desktop/display-session/` | Root PAM/display activation registry, private compositor control, session subscriber and checked display teardown |
 | `src/yuosd/gui/` | Verified native GUI argv, instance-bound transport/authority and checked resource/process retirement |
 | `src/yuosd/capture.rs`, `src/yuosd/capture/` | Exact-scope non-interactive screenshots, per-window interactive custody and private OS-owned portal helpers; no App-executable or raw App-bus dependency |
-| `src/update/` | Signed release manifest, monotonic security floor, recovery authorizations, runtime gates |
+| `src/update/` | Debian version comparison helpers |
 | `src/yuosd/server.rs` | IPC broker, identity checks, RPC dispatch, audit hook |
 | `src/agentd/` | Broker/runtime process split: privilege drop, job grants, worker supervision, consent mediation |
 | `src/extension_host/` | Isolated App/MCP process host, task-bound control channel, route-filtered broker proxy, cleanup |

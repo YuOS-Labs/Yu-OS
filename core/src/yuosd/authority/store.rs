@@ -564,6 +564,60 @@ impl Authority {
         self.consume_inner(id, required, presentation, Some(proof))
     }
 
+    /// Reuse an existing unbounded host grant for `(principal, session_id, app_id)`
+    /// or insert one without counting against session/owner/process quotas.
+    pub(crate) fn resolve_or_issue_host_grant(
+        &self,
+        principal: Principal,
+        session_id: &str,
+        app_id: Option<String>,
+        caps: CapSet,
+        lifetime: Duration,
+    ) -> Result<GrantView, AuthorityError> {
+        if principal.start_time_ticks.is_none() {
+            return Err(AuthorityError::UnverifiablePrincipal);
+        }
+        let now = Instant::now();
+        let mut inner = self.lock();
+        inner.sweep(now);
+        if let Some(existing) = inner.grants.values().find(|grant| {
+            grant.issuer == Issuer::TrustedSession
+                && !grant.revoked
+                && grant.uses == Uses::Unbounded
+                && grant.principal.uid == principal.uid
+                && grant.principal.pid == principal.pid
+                && grant.principal.start_time_ticks == principal.start_time_ticks
+                && grant.subject.session_id.as_deref() == Some(session_id)
+                && grant.subject.app_id == app_id
+        }) {
+            return Ok(view_of(existing, now));
+        }
+        let handle = GrantHandle::generate().map_err(|_| AuthorityError::UnverifiablePrincipal)?;
+        let key = handle.key();
+        let id = inner.allocate_id();
+        let grant = Grant {
+            id,
+            key,
+            issuer: Issuer::TrustedSession,
+            principal,
+            binding: Binding::ProcessTree,
+            subject: Subject::session(session_id).with_app(app_id),
+            audience: AudienceSet::all(),
+            caps,
+            issued_at: now,
+            expires_at: now + lifetime,
+            uses: Uses::Unbounded,
+            revoked: false,
+            generation: 0,
+            parent: None,
+            depth: 0,
+            children: 0,
+            #[cfg(test)]
+            unit_app_evidence: None,
+        };
+        Ok(inner.insert(grant, now, false))
+    }
+
     fn check_app_withdrawal(
         &self, id: GrantId, presentation: &Presentation, relay: Option<&RelayProof>,
     ) -> Result<(), AuthorityError> {
@@ -578,7 +632,20 @@ impl Authority {
             let key = *inner.id_index.get(&id).ok_or(AuthorityError::UnknownGrant)?;
             let grant = inner.grants.get(&key).ok_or(AuthorityError::UnknownGrant)?;
             check_presentation_with(grant, presentation, now, relay)?;
-            if grant.subject.app_id.is_some() {
+            if grant.issuer == Issuer::TrustedSession
+                || grant
+                    .subject
+                    .session_id
+                    .as_deref()
+                    .is_some_and(|s| s.starts_with("host-") || s == "host")
+                || grant.subject.app_id.as_deref().is_some_and(|app| {
+                    app == "desktop-shell"
+                        || app == "yuos-host"
+                        || crate::yuosd::app_sessions::is_official_installed_vendor_app(app)
+                })
+            {
+                None
+            } else if grant.subject.app_id.is_some() {
                 Some((grant.principal.uid, grant.subject.session_id.clone().ok_or(AuthorityError::Subject)?))
             } else { None }
         };
@@ -916,12 +983,14 @@ impl Inner {
         principal: &Principal,
         session_id: Option<&str>,
     ) -> Result<(), AuthorityError> {
-        if self.grants.len() >= MAX_GRANTS_TOTAL {
+        let non_host = |grant: &&Grant| grant.issuer != Issuer::TrustedSession;
+        if self.grants.values().filter(non_host).count() >= MAX_GRANTS_TOTAL {
             return Err(AuthorityError::Quota("total"));
         }
         let owner = self
             .grants
             .values()
+            .filter(non_host)
             .filter(|grant| grant.principal.uid == principal.uid)
             .count();
         if owner >= MAX_GRANTS_PER_OWNER {
@@ -930,6 +999,7 @@ impl Inner {
         let process = self
             .grants
             .values()
+            .filter(non_host)
             .filter(|grant| {
                 grant.principal.pid == principal.pid
                     && grant.principal.start_time_ticks == principal.start_time_ticks
@@ -942,6 +1012,7 @@ impl Inner {
             let session = self
                 .grants
                 .values()
+                .filter(non_host)
                 .filter(|grant| grant.subject.session_id.as_deref() == Some(session_id))
                 .count();
             if session >= MAX_GRANTS_PER_SESSION {

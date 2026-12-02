@@ -21,7 +21,14 @@ fn authorize(authority: &Decision, owner: u32, action: &str) -> Result<Authorize
         ));
     }
     let cap = match action {
-        "tasks" if authority.app_id().is_none() => {
+        "tasks"
+            if authority.app_id().is_none()
+                || authority.app_id().is_some_and(|app| {
+                    app == "desktop-shell"
+                        || app == "yuos-host"
+                        || super::app_sessions::is_official_installed_vendor_app(app)
+                }) =>
+        {
             Cap::new(Verb::AGENT_OBSERVE, Scope::name("tasks"))
         }
         "tasks" => {

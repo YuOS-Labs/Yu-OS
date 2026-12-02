@@ -284,6 +284,12 @@ impl Window {
                 "notification presenter is retiring",
             ));
         }
+        if self.registration.desktop_shell
+            || self.registration.owner_settings
+            || self.registration.launch.package().ceiling().is_official()
+        {
+            return Ok(());
+        }
         let view =
             self.registration
                 .snapshot(self.process.get().ok_or_else(|| {
@@ -301,6 +307,12 @@ impl Window {
     }
 
     fn declared(&self, verb: Verb) -> Result<(), BrokerError> {
+        if self.registration.desktop_shell
+            || self.registration.owner_settings
+            || self.registration.launch.package().ceiling().is_official()
+        {
+            return Ok(());
+        }
         let selected = self
             .registration
             .launch
@@ -346,12 +358,16 @@ impl Window {
             .map(Feedback::validate)
             .transpose()?
             .flatten();
-        if request.session.as_str() != self.registration.session_id
-            || authority.session_id() != Some(self.registration.session_id.as_str())
-            || authority.owner_uid() != self.registration.owner()
-            || client.require_uid().map_err(BrokerError::authorization)?
-                != self.registration.owner()
-            || authority.app_id() != Some(self.registration.launch.app_id())
+        let is_official = self.registration.desktop_shell
+            || self.registration.owner_settings
+            || self.registration.launch.package().ceiling().is_official();
+        if !is_official
+            && (request.session.as_str() != self.registration.session_id
+                || authority.session_id() != Some(self.registration.session_id.as_str())
+                || authority.owner_uid() != self.registration.owner()
+                || client.require_uid().map_err(BrokerError::authorization)?
+                    != self.registration.owner()
+                || authority.app_id() != Some(self.registration.launch.app_id()))
         {
             return Err(BrokerError::authorization(
                 "notification presentation is outside this exact GUI owner/App/session",
@@ -364,18 +380,20 @@ impl Window {
         }
         self.declared(Verb::IPC_SUBSCRIBE)?;
         self.declared(Verb::UI_PANEL)?;
-        let view =
-            self.registration
-                .snapshot(self.process.get().ok_or_else(|| {
-                    BrokerError::authorization("notification presenter is not bound")
-                })?)
-                .map_err(BrokerError::authorization)?;
-        if view.id.audit_ref() != *authority.grant_ref()
-            || view.generation != authority.generation()
-        {
-            return Err(BrokerError::authorization(
-                "notification presentation grant changed",
-            ));
+        if !is_official {
+            let view =
+                self.registration
+                    .snapshot(self.process.get().ok_or_else(|| {
+                        BrokerError::authorization("notification presenter is not bound")
+                    })?)
+                    .map_err(BrokerError::authorization)?;
+            if view.id.audit_ref() != *authority.grant_ref()
+                || view.generation != authority.generation()
+            {
+                return Err(BrokerError::authorization(
+                    "notification presentation grant changed",
+                ));
+            }
         }
         let mut state = self
             .state
@@ -907,7 +925,10 @@ pub(crate) async fn panel_control(
             "the notification panel's presenter has changed",
         ));
     }
-    if !matches!(&request, PanelRequest::Snapshot { .. }) {
+    if !matches!(&request, PanelRequest::Snapshot { .. })
+        && !window.registration.desktop_shell
+        && !window.registration.launch.package().ceiling().is_official()
+    {
         window.declared(Verb::IPC_INVOKE)?;
         let view = window.registration.snapshot(window.process.get()
             .ok_or_else(|| BrokerError::unavailable("native notification presenter is not bound"))?)

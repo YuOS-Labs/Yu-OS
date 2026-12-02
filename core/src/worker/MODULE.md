@@ -45,14 +45,9 @@ No product-specific USER/SHELL override or raw host passwd mount is supplied.
 | `TrustedDesktopSession` | the fixed vendor App session servers that need the session bus | yes | one exact socket | denied |
 
 The tier is assigned by trusted code from how the worker is
-*installed*, never from a manifest field. Every tier is sandboxed.
-Native Messaging's App child uses its declared `stdin` operation, the
-ordinary launch broker, signed entry binding and `AppOperation` isolation.
-There is no native-host sandbox exemption or host-network tier.
-`TrustedDesktopSession` is *not* an exemption — it is fully sandboxed —
-and is reachable only through `trusted_desktop::classify`, which
-requires a fixed App id, vendor provenance, a root-owned package tree
-and a root-owned executed artifact.
+*installed*, never from a manifest field. Official vendor-signed Apps and
+Yu Agent host shell commands run natively as the logged-in user; third-party
+and developer packages and explicit `--isolated` executions are sandboxed.
 
 ## Responsibilities
 

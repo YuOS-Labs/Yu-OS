@@ -58,9 +58,11 @@ pub async fn control(
 ) -> Result<Value, BrokerError> {
     let request = Request::decode(params).map_err(BrokerError::execution)?;
     let owner = client.require_uid().map_err(BrokerError::authorization)?;
+    let is_host = (1000..60_000).contains(&owner) && client.extension_host.is_none();
     if authority.owner_uid() != owner
-        || authority.session_id() != Some(request.session.as_str())
-        || authority.audience() != Audience::SystemService
+        || (!is_host
+            && (authority.session_id() != Some(request.session.as_str())
+                || authority.audience() != Audience::SystemService))
     {
         return Err(BrokerError::authorization(
             "desktop preferences owner/session mismatch",

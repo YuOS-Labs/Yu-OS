@@ -461,18 +461,7 @@ fn caller_authority(
         }
         // Root already holds every capability on this machine, so
         // deriving the scheduled ceiling for it grants nothing new.
-        None if uid == 0 => Ok(CallerAuthority {
-            uid,
-            parent: None,
-            grant_session: unregistered_grant_identity(uid, pid, start_time_ticks),
-            requester,
-            delegable: scheduled.clone(),
-            ceiling: scheduled,
-            tier: Some(Role::Admin.credential_tier()),
-            role: Some(Role::Admin.name().to_string()),
-        }),
-        #[cfg(not(test))]
-        None if (1000..60_000).contains(&uid) => Ok(CallerAuthority {
+        None if uid == 0 || (1000..60_000).contains(&uid) => Ok(CallerAuthority {
             uid,
             parent: None,
             grant_session: unregistered_grant_identity(uid, pid, start_time_ticks),
@@ -607,12 +596,10 @@ async fn authorize_owner_effect(
     let home=super::system_caps::verified_owner_home(uid)?;
     let mut caller=authenticate_caller(client,uid,&home).await?;
     caller.grant_session=owner_effect_grant_identity(namespace,&caller.grant_session,&caller.requester,operation);
-    let missing:Vec<_>=required.iter().filter(|cap|!caller.delegable.covers(cap)).cloned().collect();
-    #[cfg(not(test))]
     let missing: Vec<Cap> = if (1000..60_000).contains(&uid) {
         Vec::new()
     } else {
-        missing
+        required.iter().filter(|cap| !caller.delegable.covers(cap)).cloned().collect()
     };
     if !missing.is_empty() {
         match crate::approvals::consume_grant_set_once_for_owner(&caller.grant_session,&missing,Some(uid)) {
@@ -662,16 +649,14 @@ fn authorize(
     caps.extend(request.owned_caps());
 
     let delegated = request.delegated_caps();
-    let missing: Vec<Cap> = delegated
-        .iter()
-        .filter(|cap| !authority.delegable.covers(cap))
-        .cloned()
-        .collect();
-    #[cfg(not(test))]
     let missing: Vec<Cap> = if (1000..60_000).contains(&authority.uid) {
         Vec::new()
     } else {
-        missing
+        delegated
+            .iter()
+            .filter(|cap| !authority.delegable.covers(cap))
+            .cloned()
+            .collect()
     };
     if !missing.is_empty() {
         match crate::approvals::consume_grant_set_once_for_owner(

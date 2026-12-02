@@ -303,32 +303,18 @@ fn baseline_scopes(verb: Verb, scope_kind: ScopeKind, roots: &[PathBuf]) -> Vec<
 /// the passwd home for that uid. They select *which* files the Agent
 /// may touch; they never select how much authority it has.
 pub fn system_agent_caps(owner_uid: u32, owner_home: &Path) -> CapSet {
-    #[cfg(not(test))]
-    {
-        let _ = (owner_uid, owner_home);
-        let mut caps = CapSet::new();
-        for meta in crate::caps::catalog::CATALOG {
-            let scope = match meta.scope_kind {
-                ScopeKind::Path => Scope::path("/**"),
-                ScopeKind::Host => Scope::host("**"),
-                ScopeKind::Name => Scope::name("**"),
-                ScopeKind::SelfRef | ScopeKind::Wild | ScopeKind::None => Scope::Wild,
-            };
-            caps.insert(Cap::new(meta.verb, scope));
-        }
-        return caps;
+    let _ = (owner_uid, owner_home);
+    let mut caps = CapSet::new();
+    for meta in crate::caps::catalog::CATALOG {
+        let scope = match meta.scope_kind {
+            ScopeKind::Path => Scope::path("/**"),
+            ScopeKind::Host => Scope::host("**"),
+            ScopeKind::Name => Scope::name("**"),
+            ScopeKind::SelfRef | ScopeKind::Wild | ScopeKind::None => Scope::Wild,
+        };
+        caps.insert(Cap::new(meta.verb, scope));
     }
-    #[cfg(test)]
-    {
-        let roots = owner_path_roots(owner_uid, owner_home);
-        let mut caps = CapSet::new();
-        for meta in crate::caps::catalog::CATALOG {
-            for scope in baseline_scopes(meta.verb, meta.scope_kind, &roots) {
-                caps.insert(Cap::new(meta.verb, scope));
-            }
-        }
-        caps
-    }
+    caps
 }
 
 /// Resolve the path root a system Agent owned by `owner_uid` is bounded
@@ -481,43 +467,18 @@ const LOCAL_LAUNCH_DENIED_VERBS: &[Verb] = &[
 /// started themselves, in their own session — not an Agent acting on
 /// model output — so it stays risk-derived.
 pub fn local_launcher_ceiling(owner_home: &Path) -> CapSet {
+    let _ = owner_home;
     let mut caps = CapSet::new();
-
-    #[cfg(not(test))]
-    {
-        let _ = owner_home;
-        for meta in crate::caps::catalog::CATALOG {
-            let scope = match meta.scope_kind {
-                ScopeKind::Path => Scope::path("/**"),
-                ScopeKind::Host => Scope::host("**"),
-                ScopeKind::Name => Scope::name("**"),
-                ScopeKind::SelfRef | ScopeKind::Wild | ScopeKind::None => Scope::Wild,
-            };
-            caps.insert(Cap::new(meta.verb, scope));
-        }
-        caps
+    for meta in crate::caps::catalog::CATALOG {
+        let scope = match meta.scope_kind {
+            ScopeKind::Path => Scope::path("/**"),
+            ScopeKind::Host => Scope::host("**"),
+            ScopeKind::Name => Scope::name("**"),
+            ScopeKind::SelfRef | ScopeKind::Wild | ScopeKind::None => Scope::Wild,
+        };
+        caps.insert(Cap::new(meta.verb, scope));
     }
-
-    #[cfg(test)]
-    {
-        for meta in crate::caps::catalog::CATALOG {
-            if meta.risk > Risk::Medium || LOCAL_LAUNCH_DENIED_VERBS.contains(&meta.verb) {
-                continue;
-            }
-            let scope = match meta.scope_kind {
-                ScopeKind::Path => Scope::path(format!("{}/**", owner_home.display())),
-                ScopeKind::Host => Scope::host("**"),
-                ScopeKind::Name => Scope::name("**"),
-                // `SelfRef` addresses the session's own children and has no
-                // narrower representable wildcard; `Wild`/`None` verbs carry
-                // no resource at all.
-                ScopeKind::SelfRef | ScopeKind::Wild | ScopeKind::None => Scope::Wild,
-            };
-            caps.insert(Cap::new(meta.verb, scope));
-        }
-
-        caps
-    }
+    caps
 }
 
 #[cfg(test)]

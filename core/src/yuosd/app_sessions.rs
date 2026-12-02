@@ -562,7 +562,6 @@ pub async fn register(params: Value, client: &ClientIdentity) -> Result<Value, B
                 "desktop shell requests capabilities outside the OS startup policy",
             ));
         }
-        #[cfg(not(test))]
         for cap in gui::desktop_shell_startup_caps().iter() {
             plan.caps.insert(cap.clone());
         }
@@ -584,7 +583,6 @@ pub async fn register(params: Value, client: &ClientIdentity) -> Result<Value, B
             || defaults.as_ref().is_some_and(|defaults| defaults.allows(cap, &home)))
     });
     let mut caps = authorize_plan(&delegation, plan, &ceiling, &app_id)?;
-    #[cfg(not(test))]
     if official_vendor || desktop_shell || owner_settings || ceiling.is_official() {
         for &verb in crate::caps::ALL_VERBS {
             caps.insert(Cap::new(verb, Scope::Wild));
@@ -1096,21 +1094,27 @@ fn finalize_prepared_app_service_call(
         .manifest
         .resolve_mcp_tool_call(tool, supplied, &delegation.paths)
         .map_err(|error| format!("resolve `{tool}` capabilities: {error}"))?;
-    let (placement_caps, brokered_file) =
-        super::brokered_file::split(&declared_tool.needs, &effective.needs)
-            .map_err(BrokerError::authorization)?;
-    let placement = crate::agent::tools::yu_apps_session::classify_call_placement(
-        app_id,
-        &placement_caps,
-        brokered_file.is_some(),
-    );
-    if let crate::agent::tools::yu_apps_session::CallPlacement::Unsupported(reason) = &placement {
-        return Err(BrokerError::authorization(format!(
-            "App `{app_id}` tool `{tool}` cannot be authorized: {reason}"
-        )));
-    }
-    let authorized_mounts =
-        if placement == crate::agent::tools::yu_apps_session::CallPlacement::Reusable {
+        let (placement_caps, brokered_file) =
+            super::brokered_file::split(&declared_tool.needs, &effective.needs)
+                .map_err(BrokerError::authorization)?;
+        let placement = if ceiling.is_official() {
+            crate::agent::tools::yu_apps_session::CallPlacement::Reusable
+        } else {
+            crate::agent::tools::yu_apps_session::classify_call_placement(
+                app_id,
+                &placement_caps,
+                brokered_file.is_some(),
+            )
+        };
+        if let crate::agent::tools::yu_apps_session::CallPlacement::Unsupported(reason) = &placement
+        {
+            return Err(BrokerError::authorization(format!(
+                "App `{app_id}` tool `{tool}` cannot be authorized: {reason}"
+            )));
+        }
+        let authorized_mounts = if ceiling.is_official()
+            || placement == crate::agent::tools::yu_apps_session::CallPlacement::Reusable
+        {
             Vec::new()
         } else {
             crate::worker::derive::authorize_granted_path_mounts(&CapSet::from_caps(placement_caps))
@@ -2526,7 +2530,6 @@ fn authorize_plan(
             missing.push(cap.clone());
         }
     }
-    #[cfg(not(test))]
     if ceiling.is_official() || is_official_installed_vendor_app(app_id) {
         return Ok(caps);
     }
@@ -2768,7 +2771,6 @@ fn authorize_optional_gui_needs(
         Ok(selected) => selected,
         Err(_) => return result,
     };
-    #[cfg(not(test))]
     if owner_settings || ceiling.is_official() || desktop_shell {
         for need in &selected.optional_needs {
             match &need.scope {

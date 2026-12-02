@@ -232,7 +232,6 @@ fn declaration(
 /// Run before the manager changes Reserved to Starting. No grant is consumed
 /// until the same immutable registration actually prepares its one window.
 pub(super) fn admit(registration: &Registration, instance: InstanceId) -> Result<(), BrokerError> {
-    #[cfg(not(test))]
     if registration.launch.package().ceiling().is_official()
         || registration.owner_settings
         || registration.desktop_shell
@@ -291,7 +290,6 @@ pub(super) struct Consent {
 }
 
 fn metadata_allowed(registration: &Registration, cap: &Cap) -> Result<bool, String> {
-    #[cfg(not(test))]
     if registration.launch.package().ceiling().is_official()
         || registration.owner_settings
         || registration.desktop_shell
@@ -377,7 +375,6 @@ fn raw_mount_caps(home: &Path, caps: &CapSet, metadata_view: bool) -> Result<Cap
 pub(crate) fn validate_optional_mounts(
     app: &crate::apps::App, entry: Option<&str>, home: &Path, caps: &CapSet,
 ) -> Result<(), String> {
-    #[cfg(not(test))]
     if app.manifest.id == "yuos-settings"
         || app
             .require_verified()
@@ -416,7 +413,6 @@ pub(super) fn refuse_raw_home(
     home: &Path,
     metadata: bool,
 ) -> Result<(), String> {
-    #[cfg(not(test))]
     if policy
         .env
         .get("YUOS_APP_ID")

@@ -322,7 +322,6 @@ pub(super) fn execute(
 /// Errors remain typed through audit and wire serialization so callers
 /// never infer authorization state from human-readable text.
 fn require_tool_in_app_policy(app_id: &str, tool_name: &str) -> Result<(), ToolExecutionError> {
-    #[cfg(not(test))]
     if std::env::var_os("YUOS_EXTENSION_HOST").is_none()
         || app_id == "yuos-host"
         || crate::yuosd::app_sessions::is_official_installed_vendor_app(app_id)

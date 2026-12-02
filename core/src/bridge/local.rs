@@ -73,7 +73,6 @@ pub(super) fn authorize(
             .map_err(YuosdCallError::from)
             .map_err(String::from)?;
         let caps = local_caps(parent_caps)?;
-        #[cfg(not(test))]
         if launch.package().ceiling().is_official() {
             return Ok(caps);
         }

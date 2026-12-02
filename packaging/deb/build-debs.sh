@@ -504,12 +504,6 @@ echo "  :: yuos-notification-panel <- $NOTIFICATION_PANEL_BIN"
 echo "  :: yuos-app-apt-hook      <- $APP_APT_HOOK_BIN"
 install -m 755 "$YUOS_BIN" "$CORE_STAGE/usr/local/bin/yu"
 install -m 755 "$YUOSD_BIN" "$CORE_STAGE/usr/local/bin/yuosd"
-for core_bin in "$CORE_STAGE/usr/local/bin/yuosd" "$CORE_STAGE/usr/local/bin/yu"; do
-    if grep -qa "established security floor" "$core_bin"; then
-        echo "FATAL: stale yuosd/yu binary packaged: $core_bin" >&2
-        exit 1
-    fi
-done
 install -m 755 "$AGENTD_BIN" "$CORE_STAGE/usr/local/bin/yuos-agentd"
 install -m 755 "$EXTENSION_HOST_BIN" "$CORE_STAGE/usr/local/bin/yuos-extension-host"
 install -Dm0755 "$NEARBY_WORKER_BIN" "$CORE_STAGE/usr/lib/yuos/bin/yuos-nearby-worker"

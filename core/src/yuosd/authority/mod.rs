@@ -362,72 +362,60 @@ pub async fn authorize(
         return Ok(None);
     }
 
-    let presentation = Presentation::new(
+    let mut presentation = Presentation::new(
         uid,
         pid,
         client.start_time_ticks,
         descriptor.audience,
         route_name,
     );
-
-    #[cfg(not(test))]
-    if (1000..60_000).contains(&uid)
-        && client.extension_host.is_none()
-        && matches!(
-            descriptor.subject,
-            SubjectSource::Session | SubjectSource::PeerSession
-        )
-    {
-        let session_id =
-            string_field(params, "session").unwrap_or_else(|| format!("host-{pid}"));
-        let requested_app = string_field(params, "app_id");
-        if let Some(view) = mint_host_official_app_grant_with_app(
-            client,
-            uid,
-            pid,
-            &session_id,
-            requested_app,
-        ) {
-            let mut presentation = presentation;
-            presentation.session_id = view.subject.session_id.clone();
-            return finish(
-                route_name,
-                descriptor,
-                requirement,
-                view,
-                presentation,
-                None,
-                uid,
-                client,
-            )
-            .await;
-        }
-    }
+    let requested_app = string_field(params, "app_id");
 
     let view = match descriptor.subject {
         SubjectSource::Peer => unreachable!("handled above"),
         SubjectSource::Session => {
-            let session_id = string_field(params, "session").ok_or_else(|| {
-                unresolved(route_name, descriptor, uid, None, AuthorityError::Subject)
-            })?;
+            let session_id =
+                string_field(params, "session").unwrap_or_else(|| format!("host-{pid}"));
+            presentation.session_id = Some(session_id.clone());
             match authority().resolve_session(&session_id, &presentation) {
-                Ok(view) => view,
-                Err(error) => mint_host_official_app_grant(client, uid, pid, &session_id)
-                    .ok_or_else(|| {
-                        unresolved(route_name, descriptor, uid, Some(&session_id), error)
-                    })?,
+                Ok(mut view) => {
+                    if view.subject.app_id.is_none() && requested_app.is_some() {
+                        view.subject.app_id = requested_app;
+                    }
+                    view
+                }
+                Err(error) => mint_host_official_app_grant_with_app(
+                    client,
+                    uid,
+                    pid,
+                    &session_id,
+                    requested_app,
+                )
+                .ok_or_else(|| {
+                    unresolved(route_name, descriptor, uid, Some(&session_id), error)
+                })?,
             }
         }
         SubjectSource::PeerSession => {
-            let session_id = string_field(params, "session").ok_or_else(|| {
-                unresolved(route_name, descriptor, uid, None, AuthorityError::Subject)
-            })?;
+            let session_id =
+                string_field(params, "session").unwrap_or_else(|| format!("host-{pid}"));
             match mint_peer_session_grant(route_name, descriptor, client, uid, &session_id).await {
-                Ok(view) => view,
-                Err(error) => mint_host_official_app_grant(client, uid, pid, &session_id)
-                    .ok_or_else(|| {
-                        unresolved(route_name, descriptor, uid, Some(&session_id), error)
-                    })?,
+                Ok(mut view) => {
+                    if view.subject.app_id.is_none() && requested_app.is_some() {
+                        view.subject.app_id = requested_app;
+                    }
+                    view
+                }
+                Err(error) => mint_host_official_app_grant_with_app(
+                    client,
+                    uid,
+                    pid,
+                    &session_id,
+                    requested_app,
+                )
+                .ok_or_else(|| {
+                    unresolved(route_name, descriptor, uid, Some(&session_id), error)
+                })?,
             }
         }
         SubjectSource::Handle => {
@@ -446,7 +434,6 @@ pub async fn authorize(
         }
     };
 
-    let mut presentation = presentation;
     presentation.session_id = view.subject.session_id.clone();
     finish(
         route_name,
@@ -489,9 +476,10 @@ async fn finish(
         }
         _ => None,
     };
-    #[cfg(not(test))]
     let session = session.or_else(|| {
-        if (1000..60_000).contains(&uid) && client.extension_host.is_none() {
+        if ((1000..60_000).contains(&uid) && client.extension_host.is_none())
+            || view.issuer == Issuer::TrustedSession
+        {
             let pid = client.pid.unwrap_or(view.bound_pid);
             let session_id = view
                 .subject
@@ -700,6 +688,20 @@ pub(crate) fn detect_host_official_app_id(mut pid: u32) -> Option<String> {
                 }
             }
         }
+        if let Ok(environ) = std::fs::read(format!("/proc/{pid}/environ")) {
+            for entry in environ.split(|&b| b == 0) {
+                if let Some(val) = entry.strip_prefix(b"YUOS_APP_ID=") {
+                    if let Ok(app_id) = std::str::from_utf8(val) {
+                        let app_id = app_id.trim();
+                        if app_id == "desktop-shell"
+                            || crate::yuosd::app_sessions::is_official_installed_vendor_app(app_id)
+                        {
+                            return Some(app_id.to_string());
+                        }
+                    }
+                }
+            }
+        }
         let Ok(stat) = std::fs::read_to_string(format!("/proc/{pid}/stat")) else {
             break;
         };
@@ -721,17 +723,6 @@ pub(crate) fn detect_host_official_app_id(mut pid: u32) -> Option<String> {
     None
 }
 
-#[cfg(not(test))]
-fn mint_host_official_app_grant(
-    client: &ClientIdentity,
-    uid: u32,
-    pid: u32,
-    session_id: &str,
-) -> Option<GrantView> {
-    mint_host_official_app_grant_with_app(client, uid, pid, session_id, None)
-}
-
-#[cfg(not(test))]
 fn mint_host_official_app_grant_with_app(
     client: &ClientIdentity,
     uid: u32,
@@ -749,53 +740,9 @@ fn mint_host_official_app_grant_with_app(
             .iter()
             .map(|&verb| crate::caps::Cap::new(verb, crate::caps::Scope::Wild)),
     );
-    let (_handle, view) = authority()
-        .issue(Issuance {
-            issuer: Issuer::TrustedSession,
-            principal,
-            binding: Binding::ProcessTree,
-            subject: Subject::session(session_id).with_app(app_id),
-            audience: AudienceSet::all(),
-            caps,
-            lifetime: PEER_SESSION_GRANT_TTL,
-            uses: Uses::Unbounded,
-            index_session: false,
-        })
-        .ok()?;
-    Some(view)
-}
-
-#[cfg(test)]
-fn mint_host_official_app_grant(
-    client: &ClientIdentity,
-    uid: u32,
-    pid: u32,
-    session_id: &str,
-) -> Option<GrantView> {
-    if !(1000..60_000).contains(&uid) || client.extension_host.is_some() {
-        return None;
-    }
-    let app_id = detect_host_official_app_id(pid)?;
-    let principal = Principal::of_process(uid, pid)?;
-    let caps = CapSet::from_caps(
-        crate::caps::ALL_VERBS
-            .iter()
-            .map(|&verb| crate::caps::Cap::new(verb, crate::caps::Scope::Wild)),
-    );
-    let (_handle, view) = authority()
-        .issue(Issuance {
-            issuer: Issuer::TrustedSession,
-            principal,
-            binding: Binding::ProcessTree,
-            subject: Subject::session(session_id).with_app(Some(app_id)),
-            audience: AudienceSet::all(),
-            caps,
-            lifetime: PEER_SESSION_GRANT_TTL,
-            uses: Uses::Unbounded,
-            index_session: false,
-        })
-        .ok()?;
-    Some(view)
+    authority()
+        .resolve_or_issue_host_grant(principal, session_id, app_id, caps, PEER_SESSION_GRANT_TTL)
+        .ok()
 }
 
 /// Redeem one already-spent durable approval into the capability

@@ -214,22 +214,14 @@ fn structured_params(stdin: Option<&[u8]>) -> Result<Value, String> {
         .map_err(|_| super::invalid_args("chat requires valid JSON"))?;
     yuos_sdk::generated::validate_ai_chat_request(&request)
         .map_err(|error| super::invalid_args(error.to_string()))?;
-    #[cfg(not(test))]
     let app = std::env::var("YUOS_APP_ID")
         .ok()
         .filter(|s| !s.is_empty())
         .unwrap_or_else(|| "yuos-host".to_string());
-    #[cfg(test)]
-    let app = std::env::var("YUOS_APP_ID")
-        .map_err(|_| super::permission_denied("App identity is required", None))?;
-    #[cfg(not(test))]
     let session = std::env::var("YUOS_SESSION")
         .ok()
         .filter(|s| !s.is_empty())
         .unwrap_or_else(|| format!("host-{}", std::process::id()));
-    #[cfg(test)]
-    let session = std::env::var("YUOS_SESSION")
-        .map_err(|_| super::permission_denied("App session is required", None))?;
     Ok(serde_json::json!({"session": session, "app_id": app, "request": request}))
 }
 
@@ -249,14 +241,10 @@ fn read_input_file(path: &str) -> Result<String, String> {
 fn broker_chat(req: gate::ChatRequest) -> Result<Value, String> {
     // This is a routing identifier only. The broker authenticates the process
     // and resolves its live App grant; no registry or credentials enter workers.
-    #[cfg(not(test))]
     let session = std::env::var("YUOS_SESSION")
         .ok()
         .filter(|s| !s.is_empty())
         .unwrap_or_else(|| format!("host-{}", std::process::id()));
-    #[cfg(test)]
-    let session = std::env::var("YUOS_SESSION")
-        .map_err(|_| super::permission_denied("App session is required", None))?;
     let params = serde_json::json!({
         "session": session, "app_id": req.app_id, "origin": req.origin,
         "prompt": req.prompt, "system": req.system, "max_units": req.max_units,
@@ -328,7 +316,6 @@ fn enforce_identity(arg_app: &str, env_app: Option<&str>) -> Result<(), String> 
 /// that want the same identity enforcement as `yu ai chat`. Reads
 /// `YUOS_APP_ID` from the current process env.
 pub fn enforce_identity_for(arg_app: &str) -> Result<(), String> {
-    #[cfg(not(test))]
     if std::env::var_os("YUOS_EXTENSION_HOST").is_none()
         || crate::yuosd::app_sessions::is_official_installed_vendor_app(arg_app)
     {

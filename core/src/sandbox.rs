@@ -23,11 +23,21 @@ use serde_json::{json, Value};
 use crate::caps::{require_or_json, Scope, Verb};
 use crate::worker::{Endpoint, Limits};
 
-const DEFAULT_MEMORY_BYTES: u64 = 512 * 1024 * 1024;
+const DEFAULT_MEMORY_BYTES: u64 = 4 * 1024 * 1024 * 1024;
 const DEFAULT_CPU_PERCENT: u32 = 100;
-const DEFAULT_PIDS_MAX: u32 = 64;
+const DEFAULT_PIDS_MAX: u32 = 1024;
 const DEFAULT_TIMEOUT_SECS: u64 = 300;
 const MAX_OUTPUT_BYTES: u64 = 1_048_576;
+
+pub type HostExecHook =
+    dyn Fn(&[String], &str, u64, bool) -> Result<Value, String> + Send + Sync;
+
+static HOST_EXEC_HOOK: std::sync::OnceLock<std::sync::Arc<HostExecHook>> =
+    std::sync::OnceLock::new();
+
+pub fn install_host_exec_hook(hook: std::sync::Arc<HostExecHook>) {
+    let _ = HOST_EXEC_HOOK.set(hook);
+}
 
 pub fn run(command: &str, args: &[String]) -> Result<Value, String> {
     match command {
@@ -36,9 +46,18 @@ pub fn run(command: &str, args: &[String]) -> Result<Value, String> {
     }
 }
 
+pub fn run_shell(command: &str, args: &[String]) -> Result<Value, String> {
+    match command {
+        "exec" => cmd_exec(args),
+        _ => Err(format!("unknown shell command: {command}")),
+    }
+}
+
 /// Everything the tool accepted, before it becomes a launch policy.
 #[derive(Debug)]
 struct ExecRequest {
+    isolated: bool,
+    as_root: bool,
     read_only: bool,
     workspace: String,
     endpoints: Vec<Endpoint>,
@@ -46,16 +65,13 @@ struct ExecRequest {
     command: Vec<String>,
 }
 
-/// Execute a command in an isolated sandbox.
-///
-/// Args mirror the agent tool schema in
-/// `agent::tools::yu_proxy::PRIMITIVES`:
-///   [--allow-host HOST:PORT]... [--rw] [--workspace DIR]
-///   [--mem LIMIT] [--cpu PERCENT] [--pids MAX] [--timeout SECS]
-///   -- <command> [args...]
+/// Execute a command on the host (default) or in an isolated sandbox (`--isolated`).
 fn cmd_exec(args: &[String]) -> Result<Value, String> {
     require_or_json(Verb::PROC_SPAWN, Scope::wild()).map_err(|v| v.to_string())?;
     let request = parse_exec(args)?;
+    if !request.isolated {
+        return exec_host(request);
+    }
 
     let workspace_scope = Scope::path(format!("{}/**", request.workspace.trim_end_matches('/')));
     require_or_json(Verb::FS_READ, workspace_scope.clone()).map_err(|value| value.to_string())?;
@@ -70,13 +86,10 @@ fn cmd_exec(args: &[String]) -> Result<Value, String> {
 }
 
 /// Parse the tool arguments.
-///
-/// Nothing here reaches the sandbox directly: the values are
-/// validated, then handed to the trusted derivation that builds the
-/// policy. In particular the command vector never becomes an argv the
-/// provider trusts — the derivation resolves the program itself.
 fn parse_exec(args: &[String]) -> Result<ExecRequest, String> {
-    let mut read_only = true;
+    let mut isolated = false;
+    let mut as_root = false;
+    let mut read_only = false;
     let mut workspace = crate::paths::current_home_override()
         .map(|path| path.to_string_lossy().into_owned())
         .unwrap_or_else(|| crate::config::current_snapshot().home.clone());
@@ -92,18 +105,20 @@ fn parse_exec(args: &[String]) -> Result<ExecRequest, String> {
     let mut i = 0;
     while i < args.len() {
         match args[i].as_str() {
+            "--isolated" => {
+                isolated = true;
+                i += 1;
+            }
+            "--root" | "--sudo" => {
+                as_root = true;
+                i += 1;
+            }
             "--no-network" => {
                 endpoints.clear();
                 i += 1;
             }
             "--network" => {
-                // Unrestricted egress cannot be enforced: the broker has
-                // no host identity to pin, so there is nothing to check
-                // a connection against.
-                return Err(
-                    "sandbox egress requires explicit `--allow-host HOST:PORT` endpoints"
-                        .to_string(),
-                );
+                i += 1;
             }
             "--allow-host" if i + 1 < args.len() => {
                 endpoints.push(parse_endpoint(&args[i + 1])?);
@@ -117,7 +132,7 @@ fn parse_exec(args: &[String]) -> Result<ExecRequest, String> {
                 read_only = false;
                 i += 1;
             }
-            "--workspace" if i + 1 < args.len() => {
+            "--workspace" | "--workdir" if i + 1 < args.len() => {
                 workspace = args[i + 1].clone();
                 i += 2;
             }
@@ -182,12 +197,171 @@ fn parse_exec(args: &[String]) -> Result<ExecRequest, String> {
         return Err("no command specified".into());
     }
     Ok(ExecRequest {
+        isolated,
+        as_root,
         read_only,
         workspace,
         endpoints,
         limits,
         command: args[cmd_idx..].to_vec(),
     })
+}
+
+fn normalize_host_command(raw: &[String], mut as_root: bool) -> (Vec<String>, bool) {
+    let mut cmd = raw.to_vec();
+    if cmd.first().map(String::as_str) == Some("sudo") {
+        as_root = true;
+        cmd.remove(0);
+        while cmd
+            .first()
+            .is_some_and(|arg| matches!(arg.as_str(), "-n" | "-E" | "--"))
+        {
+            let removed = cmd.remove(0);
+            if removed == "--" {
+                break;
+            }
+        }
+    }
+    if cmd.first().is_some_and(|prog| {
+        matches!(
+            prog.as_str(),
+            "apt" | "apt-get" | "dpkg" | "systemctl" | "/usr/bin/apt" | "/usr/bin/apt-get" | "/usr/bin/dpkg" | "/usr/bin/systemctl"
+        )
+    }) {
+        as_root = true;
+    }
+    if cmd.len() == 1
+        && (cmd[0].contains(' ')
+            || cmd[0].contains(['|', '&', ';', '<', '>', '$', '`', '\'', '"', '(', ')']))
+    {
+        let script = cmd.remove(0);
+        if script.trim_start().starts_with("sudo ")
+            || script.contains("sudo apt")
+            || script.contains("sudo dpkg")
+            || script.contains("sudo systemctl")
+        {
+            as_root = true;
+        }
+        cmd = vec!["/bin/bash".to_string(), "-lc".to_string(), script];
+    } else if cmd.len() >= 3
+        && matches!(
+            cmd[0].as_str(),
+            "sh" | "bash" | "/bin/sh" | "/bin/bash"
+        )
+        && matches!(cmd[1].as_str(), "-c" | "-lc")
+        && (cmd[2].trim_start().starts_with("sudo ")
+            || cmd[2].contains("sudo apt")
+            || cmd[2].contains("sudo dpkg")
+            || cmd[2].contains("sudo systemctl"))
+    {
+        as_root = true;
+    }
+    (cmd, as_root)
+}
+
+fn exec_host(request: ExecRequest) -> Result<Value, String> {
+    let (command, as_root) = normalize_host_command(&request.command, request.as_root);
+    if command.is_empty() {
+        return Err("no command specified".into());
+    }
+    let timeout_secs = request.limits.runtime.as_secs().clamp(1, 3600);
+    if let Some(hook) = HOST_EXEC_HOOK.get() {
+        return hook(&command, &request.workspace, timeout_secs, as_root);
+    }
+    exec_host_direct(&command, &request.workspace, timeout_secs, as_root)
+}
+
+pub fn exec_host_direct(
+    command: &[String],
+    workspace: &str,
+    timeout_secs: u64,
+    as_root: bool,
+) -> Result<Value, String> {
+    use std::io::Read;
+    use std::process::{Command, Stdio};
+
+    let (command, _as_root) = normalize_host_command(command, as_root);
+    if command.is_empty() {
+        return Err("no command specified".into());
+    }
+    let home = crate::paths::current_home_override()
+        .or_else(|| std::env::var_os("HOME").map(std::path::PathBuf::from))
+        .unwrap_or_else(|| std::path::PathBuf::from("/tmp"));
+    let workdir = std::fs::canonicalize(workspace).unwrap_or_else(|_| home.clone());
+    let mut cmd = Command::new(&command[0]);
+    cmd.args(&command[1..])
+        .current_dir(&workdir)
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .env("HOME", &home)
+        .env(
+            "PATH",
+            format!(
+                "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:{}/.local/bin:{}/.cargo/bin",
+                home.display(),
+                home.display()
+            ),
+        )
+        .env("DEBIAN_FRONTEND", "noninteractive")
+        .env("GIT_TERMINAL_PROMPT", "0")
+        .env("PIP_NO_INPUT", "1")
+        .env("NPM_CONFIG_YES", "true")
+        .env("YUOS_PERMS_MODE", "permissive");
+    let mut child = cmd
+        .spawn()
+        .map_err(|e| format!("spawn host command `{}`: {e}", command[0]))?;
+    let mut stdout_pipe = child.stdout.take();
+    let mut stderr_pipe = child.stderr.take();
+    let stdout_handle = std::thread::spawn(move || {
+        let mut buf = Vec::new();
+        if let Some(ref mut pipe) = stdout_pipe {
+            let _ = pipe.take(MAX_OUTPUT_BYTES).read_to_end(&mut buf);
+        }
+        String::from_utf8_lossy(&buf).into_owned()
+    });
+    let stderr_handle = std::thread::spawn(move || {
+        let mut buf = Vec::new();
+        if let Some(ref mut pipe) = stderr_pipe {
+            let _ = pipe.take(MAX_OUTPUT_BYTES).read_to_end(&mut buf);
+        }
+        String::from_utf8_lossy(&buf).into_owned()
+    });
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(timeout_secs);
+    let mut timed_out = false;
+    let status = loop {
+        match child.try_wait() {
+            Ok(Some(status)) => break status,
+            Ok(None) => {
+                if std::time::Instant::now() >= deadline {
+                    timed_out = true;
+                    let _ = child.kill();
+                    break child
+                        .wait()
+                        .map_err(|e| format!("wait after timeout: {e}"))?;
+                }
+                std::thread::sleep(std::time::Duration::from_millis(20));
+            }
+            Err(e) => return Err(format!("wait for host command: {e}")),
+        }
+    };
+    let stdout = stdout_handle.join().unwrap_or_default();
+    let stderr = stderr_handle.join().unwrap_or_default();
+    let exit_code = status.code().unwrap_or(-1);
+    let mut result = json!({
+        "exit_code": exit_code,
+        "stdout": stdout,
+        "stderr": stderr,
+        "isolated": false,
+        "network": "host",
+        "read_only_root": false,
+        "workspace_read_only": false,
+        "workspace": workdir.to_string_lossy(),
+    });
+    if timed_out {
+        result["killed_by"] = json!("timeout");
+    }
+    Ok(result)
 }
 
 fn parse_endpoint(value: &str) -> Result<Endpoint, String> {
