@@ -151,6 +151,7 @@ install -Dm0644 "$session/yuos.desktop" "$stage/usr/share/wayland-sessions/yuos.
 install -Dm0644 "$session/hyprland.lua" "$stage/etc/xdg/hypr/hyprland.lua"
 install -Dm0644 "$session/yuos-desktop-session.target" "$stage/usr/lib/systemd/user/yuos-desktop-session.target"
 install -Dm0644 "$session/yuos-screen-reader.service" "$stage/usr/lib/systemd/user/yuos-screen-reader.service"
+install -Dm0644 "$session/yuos-input-method.service" "$stage/usr/lib/systemd/user/yuos-input-method.service"
 install -Dm0644 "$session/yuos-desktop.pam" "$stage/etc/pam.d/yuos-desktop"
 install -Dm0644 "$session/desktop-session.env" "$stage/usr/share/yuos/desktop-session.env"
 install -Dm0755 "$session/yuos-greeter" "$stage/usr/libexec/yuos-greeter"

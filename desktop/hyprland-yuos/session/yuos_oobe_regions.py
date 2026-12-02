@@ -9,7 +9,7 @@ from zoneinfo import ZoneInfo, available_timezones
 
 
 XKB_LAYOUTS = ("us", "gb", "de", "fr", "es", "it", "br", "jp", "ru")
-INPUT_METHODS = ("pinyin", "mozc", "hangul")
+INPUT_METHODS = ("rime", "mozc", "hangul")
 
 
 def input_methods():

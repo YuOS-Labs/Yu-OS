@@ -224,18 +224,17 @@ xkb-data
 locales
 
 # --- Input methods (CJK + extensible framework) ---
-# fcitx5 is the modern multi-language IME framework. Yu OS ships
-# zh / ja / ko locale data, fonts and dictionaries, so users on real
-# hardware can switch to Pinyin / Mozc / Hangul out of the box without
-# touching apt. Hyprland implements Wayland input and
-# text-input-v3, so libcosmic apps consume fcitx5 natively. The Gtk /
-# Qt frontends + /etc/environment exports handle legacy apps.
+# English (US) and Rime simplified pinyin are enabled by default. Keep
+# the other bundled engines available for optional use and existing profiles.
 fcitx5
 fcitx5-config-qt
 fcitx5-frontend-gtk3
 fcitx5-frontend-gtk4
 fcitx5-frontend-qt5
 fcitx5-frontend-qt6
+fcitx5-rime
+rime-data-luna-pinyin
+rime-data-stroke
 fcitx5-chinese-addons
 fcitx5-mozc
 fcitx5-hangul

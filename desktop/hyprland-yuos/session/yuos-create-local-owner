@@ -24,7 +24,7 @@ MAX_REQUEST = 256 * 1024
 ENV = {"PATH": "/usr/sbin:/usr/bin", "LANG": "C.UTF-8"}
 ACCOUNT = re.compile(r"[a-z][a-z0-9_-]{0,30}")
 RESERVED = {"root", "daemon", "bin", "sys", "sync", "nobody", "greeter", "_greetd"}
-INPUT_METHODS = {"pinyin", "mozc", "hangul"}
+INPUT_METHODS = {"rime", "mozc", "hangul"}
 FIELD = re.compile(r"[a-zA-Z0-9_-]{1,80}\.json")
 
 
@@ -130,13 +130,15 @@ def initialize_home(account, data):
             hypr_cfg += f'hl.config({{input = {{kb_layout = "{data["keyboard"]}"}}}})\n'
         write(config / "hypr/hyprland.lua", hypr_cfg)
         (config / "hypr/hyprland.lua").chmod(0o600)
-        if data["inputMethod"]:
+        method = data["inputMethod"] or "rime"
+        layout = data["keyboard"]
+        if layout != "us" or method != "rime":
+            extra = f"\n[Groups/0/Items/2]\nName={method}\nLayout=\n" if method != "rime" else ""
             write(config / "fcitx5/profile",
-                  "[Groups/0]\nName=Default\nDefault Layout=us\n"
-                  f'DefaultIM={data["inputMethod"]}\n\n'
-                  "[Groups/0/Items/0]\nName=keyboard-us\nLayout=\n\n"
-                  f'[Groups/0/Items/1]\nName={data["inputMethod"]}\nLayout=\n\n'
-                  "[GroupOrder]\n0=Default\n")
+                  f"[Groups/0]\nName=Default\nDefault Layout={layout}\nDefaultIM={method}\n\n"
+                  f"[Groups/0/Items/0]\nName=keyboard-{layout}\nLayout=\n\n"
+                  "[Groups/0/Items/1]\nName=rime\nLayout=\n"
+                  f"{extra}\n[GroupOrder]\n0=Default\n")
         # Set the application theme and full window controls (minimize, maximize, close).
         for gtk in ("gtk-3.0", "gtk-4.0"):
             write(config / gtk / "settings.ini",

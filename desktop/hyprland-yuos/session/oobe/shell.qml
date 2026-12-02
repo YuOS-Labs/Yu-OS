@@ -101,9 +101,9 @@ ShellRoot {
             ru: [qsTr("Russian"), "ЙЦУКЕН"]
         };
         const input = {
-            pinyin: qsTr("Chinese (Pinyin)"), mozc: qsTr("Japanese (Mozc)"), hangul: qsTr("Korean (Hangul)")
+            rime: qsTr("Chinese (Pinyin)"), mozc: qsTr("Japanese (Mozc)"), hangul: qsTr("Korean (Hangul)")
         };
-        return ["us", "gb", "pinyin", "mozc", "hangul", "de", "fr", "es", "it", "br", "ru", "jp"]
+        return ["us", "gb", "rime", "mozc", "hangul", "de", "fr", "es", "it", "br", "ru", "jp"]
             .map(id => state.keyboards[id]
                 ? {id: id, title: labels[id][0], meta: labels[id][1], keys: state.keyboards[id]}
                 : state.keyboards.us && state.inputMethods.includes(id) && input[id]
@@ -111,7 +111,7 @@ ShellRoot {
             .filter(row => row !== null);
     }
     readonly property string suggestedKeyboard: ({
-        en_US: "us", en_GB: "gb", zh_CN: "pinyin", zh_TW: "us", ja_JP: "mozc", ko_KR: "hangul",
+        en_US: "us", en_GB: "gb", zh_CN: "rime", zh_TW: "us", ja_JP: "mozc", ko_KR: "hangul",
         de_DE: "de", fr_FR: "fr", es_ES: "es", it_IT: "it", pt_BR: "br", ru_RU: "ru"
     })[language.split(".")[0]] ?? "us"
     readonly property var zoneChoices: state.zones.map(row => {

@@ -60,6 +60,12 @@ your time zone and appearance. If matching driver packages are still pending,
 **Finish setup** to sign in and see the welcome animation before the desktop
 opens. There is no separate review step.
 
+Fcitx 5 starts with the desktop. The default profile has English (US) and
+Rime simplified pinyin, with Mellow Graphite candidates. Press **Ctrl+Space**
+in a text field to switch, or open **Input Method Settings** from the app
+launcher to change input methods, shortcuts, or appearance. Existing user
+profiles take precedence over the system defaults.
+
 After logout or reboot, sign in with that account and password. Sign-in,
 lock, and the Desktop Shell share the default wallpaper at
 `/usr/share/backgrounds/yuos/yuos-default.jpg`: the centered Yu OS mark on

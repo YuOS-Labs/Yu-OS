@@ -1,0 +1,8 @@
+[Unit]
+Description=Yu OS input method
+PartOf=yuos-desktop-session.target
+
+[Service]
+Type=exec
+ExecStart=/usr/bin/fcitx5 --replace
+Restart=on-failure

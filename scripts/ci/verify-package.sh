@@ -110,6 +110,7 @@ case "$component" in
         test -z "$(dpkg-deb -f "$deb" Provides)"
         dpkg-deb -f "$deb" Depends | grep -Eq '(^|[ ,])yuos-core([ (,]|$)'
         dpkg-deb -f "$deb" Depends | grep -Eq '(^|[ ,])yuos-base([ (,]|$)'
+        dpkg-deb -f "$deb" Depends | grep -Eq '(^|[ ,])fcitx5-rime([ (,]|$)'
         if dpkg-deb -f "$deb" Provides Depends | grep -Eq '(^|[ ,])yuos-[a-z0-9-]+-v[0-9]+([ ,(]|$)'; then
             echo "error: Desktop advertises or depends on a retired virtual package" >&2
             exit 1
@@ -133,6 +134,7 @@ case "$component" in
             usr/libexec/yuos-setup-update
             usr/lib/systemd/system/yuos-update-setup.service
             usr/lib/systemd/system/yuos-driver-online.service
+            usr/lib/systemd/user/yuos-input-method.service
             usr/lib/NetworkManager/dispatcher.d/70-yuos-driver-setup
             usr/share/yuos/oobe/greeter.qml
             usr/share/yuos/oobe/shell.qml
@@ -145,11 +147,18 @@ case "$component" in
             usr/share/yuos/oobe/WorldDots.js
             usr/share/yuos/oobe/wallpaper-blurred.jpg
             usr/share/backgrounds/yuos/yuos-default.jpg
+            usr/share/applications/org.yuos.InputMethodSettings.desktop
+            usr/share/doc/yuos-desktop/mellow.LICENSE
+            usr/share/fcitx5/themes/mellow-graphite/theme.conf
+            usr/share/fcitx5/themes/mellow-graphite-dark/theme.conf
+            usr/share/rime-data/default.custom.yaml
             usr/share/polkit-1/actions/org.yuos.local-desktop-setup.policy
             usr/share/polkit-1/rules.d/yuos-local-desktop-setup.rules
             usr/share/polkit-1/actions/org.yuos.setup-update.policy
             usr/share/polkit-1/rules.d/yuos-setup-update.rules
             etc/xdg/hypr/hyprland.lua
+            etc/xdg/fcitx5/profile
+            etc/xdg/fcitx5/conf/classicui.conf
             usr/share/wayland-sessions/yuos.desktop
             etc/pam.d/yuos-desktop
             etc/greetd/yuos-desktop.toml
