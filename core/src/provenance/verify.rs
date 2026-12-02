@@ -597,7 +597,7 @@ impl VerifiedPackage {
     /// verified and that the trust store has not moved on. Callers
     /// invoke this immediately before launching or disclosing.
     pub fn assert_current(&self, trust: &TrustStore) -> Result<(), ProvenanceError> {
-        if self.source.is_system_desktop() || self.ceiling().is_official() {
+        if self.source.is_system_desktop() || self.tier == TrustTier::Vendor {
             return Ok(());
         }
         #[cfg(target_os = "linux")]

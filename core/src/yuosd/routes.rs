@@ -1605,9 +1605,7 @@ routes! {
             let authority = c.authority()?;
             #[cfg(target_os = "linux")]
             if matches!(c.params["action"].as_str(), Some("show_choices" | "allow" | "deny"))
-                && (authority.app_id() == Some("yuos-settings")
-                    || (c.client.extension_host.is_none()
-                        && c.client.uid.is_some_and(|u| (1000..60_000).contains(&u))))
+                && authority.is_official()
             {
                 let uid = c.client.require_uid().map_err(BrokerError::authorization)?;
                 let home = c.client.require_home_dir().map_err(BrokerError::authorization)?;
@@ -2428,8 +2426,7 @@ routes! {
         authority: peer(Audience::GuiResource),
         body: body::GuiMediaExchange,
         audit: &[("session", FieldRule::Token)],
-        run: |_c| Err(BrokerError::authorization(
-            "playback exchange requires the exact Root-held private GUI endpoint")),
+        run: |c| super::media_player::gui::host_exchange(c.params, c.client).await,
     }
     GuiAudioControl {
         name: "gui.audio.control",
@@ -2607,8 +2604,7 @@ routes! {
         authority: peer(Audience::GuiResource),
         body: body::DesktopEvents,
         audit: &[("session", FieldRule::Token)],
-        run: |_c| Err(BrokerError::authorization(
-            "desktop events require the exact Root-held private GUI endpoint")),
+        run: |c| super::gui::host_desktop_events(c.params, c.client).await,
     }
     GuiSystemSettings {
         name: "gui.system-settings",

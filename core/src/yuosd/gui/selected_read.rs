@@ -528,9 +528,7 @@ impl SelectedReads {
         let selection = if let Some(picker) = picker {
             Some((SelectionDecision::Picker(picker), "gui.file.picker.used"))
         } else if self.registration.default_permission(&proposal.capability)
-            || self.registration.launch.package().ceiling().is_official()
-            || self.registration.owner_settings
-            || self.registration.desktop_shell
+            || self.registration.official
         {
             Some((SelectionDecision::Preinstalled, "gui.file.preinstalled"))
         } else {
@@ -1124,6 +1122,37 @@ impl SelectionDecision<'_> {
     }
 }
 
+fn host_selected_file_status(
+    authority: &Decision,
+    access: Access,
+    selection_id: Option<&str>,
+    node: Option<u64>,
+    parent_node: Option<u64>,
+    name: Option<String>,
+) -> Result<Value, BrokerError> {
+    let _authorized = authority
+        .require(Cap::new(access.verb(), crate::caps::Scope::Wild))
+        .map_err(BrokerError::authorization)?;
+    let id = match selection_id {
+        Some(id) => id.to_string(),
+        None => format!("{}-{}", access.prefix(), uuid::Uuid::new_v4().simple()),
+    };
+    serde_json::to_value(Status {
+        version: 1,
+        selection_id: id,
+        node,
+        parent_node,
+        name: name.clone(),
+        access: access.name(),
+        state: Stage::Selected,
+        approval_request_id: None,
+        target_display: name.unwrap_or_else(|| "host".to_string()),
+        expires_in_ms: Some(3_600_000),
+        reason: None,
+    })
+    .map_err(|error| BrokerError::unavailable(error.to_string()))
+}
+
 pub(crate) async fn request_file_read(
     params: Value,
     client: &ClientIdentity,
@@ -1131,8 +1160,13 @@ pub(crate) async fn request_file_read(
 ) -> Result<Value, BrokerError> {
     let request: FileReadRequest = serde_json::from_value(params)
         .map_err(|_| BrokerError::execution("invalid selected read request"))?;
-    let endpoint = super::manager::selected_reads(authority, client)?;
     let node = request.node.get();
+    let Ok(endpoint) = super::manager::selected_reads(authority, client) else {
+        if authority.is_official() {
+            return host_selected_file_status(authority, Access::Read, None, Some(node), None, None);
+        }
+        return Err(BrokerError::authorization("selected read GUI is unavailable"));
+    };
     let context = crate::paths::RoutedPathContext::capture();
     tokio::task::spawn_blocking(move || context.scope_sync(|| endpoint.request(node, Access::Read)))
         .await
@@ -1148,9 +1182,21 @@ pub(crate) async fn file_read_status(
 ) -> Result<Value, BrokerError> {
     let request: FileReadStatusRequest = serde_json::from_value(params)
         .map_err(|_| BrokerError::execution("invalid selected read status"))?;
-    let endpoint = super::manager::selected_reads(authority, client)?;
     let node = request.node.get();
     let id = request.selection_id.as_str().to_string();
+    let Ok(endpoint) = super::manager::selected_reads(authority, client) else {
+        if authority.is_official() {
+            return host_selected_file_status(
+                authority,
+                Access::Read,
+                Some(&id),
+                Some(node),
+                None,
+                None,
+            );
+        }
+        return Err(BrokerError::authorization("selected read GUI is unavailable"));
+    };
     let context = crate::paths::RoutedPathContext::capture();
     tokio::task::spawn_blocking(move || {
         context.scope_sync(|| endpoint.status(&id, node, Access::Read))
@@ -1166,8 +1212,20 @@ pub(crate) async fn request_file_write(
 ) -> Result<Value, BrokerError> {
     let request: FileWriteRequest = serde_json::from_value(params)
         .map_err(|_| BrokerError::execution("invalid selected write request"))?;
-    let endpoint = super::manager::selected_reads(authority, client)?;
     let node = request.node.get();
+    let Ok(endpoint) = super::manager::selected_reads(authority, client) else {
+        if authority.is_official() {
+            return host_selected_file_status(
+                authority,
+                Access::Write,
+                None,
+                Some(node),
+                None,
+                None,
+            );
+        }
+        return Err(BrokerError::authorization("selected write GUI is unavailable"));
+    };
     let context = crate::paths::RoutedPathContext::capture();
     tokio::task::spawn_blocking(move || {
         context.scope_sync(|| endpoint.request(node, Access::Write))
@@ -1183,9 +1241,21 @@ pub(crate) async fn file_write_status(
 ) -> Result<Value, BrokerError> {
     let request: FileWriteStatusRequest = serde_json::from_value(params)
         .map_err(|_| BrokerError::execution("invalid selected write status"))?;
-    let endpoint = super::manager::selected_reads(authority, client)?;
     let node = request.node.get();
     let id = request.selection_id.as_str().to_string();
+    let Ok(endpoint) = super::manager::selected_reads(authority, client) else {
+        if authority.is_official() {
+            return host_selected_file_status(
+                authority,
+                Access::Write,
+                Some(&id),
+                Some(node),
+                None,
+                None,
+            );
+        }
+        return Err(BrokerError::authorization("selected write GUI is unavailable"));
+    };
     let context = crate::paths::RoutedPathContext::capture();
     tokio::task::spawn_blocking(move || {
         context.scope_sync(|| endpoint.status(&id, node, Access::Write))
@@ -1201,9 +1271,26 @@ pub(crate) async fn reserve_file_save(
 ) -> Result<Value, BrokerError> {
     let request: FileSaveReservationRequest = serde_json::from_value(params)
         .map_err(|_| BrokerError::execution("invalid atomic save reservation"))?;
-    let endpoint = super::manager::selected_reads(authority, client)?;
     let node = request.node.get();
     let id = request.selection_id.as_str().to_string();
+    let Ok(endpoint) = super::manager::selected_reads(authority, client) else {
+        if authority.is_official() {
+            let _authorized = authority
+                .require(Cap::new(Verb::FS_WRITE, crate::caps::Scope::Wild))
+                .map_err(BrokerError::authorization)?;
+            let res_id = format!("rs-{}", uuid::Uuid::new_v4().simple());
+            return Ok(serde_json::json!({
+                "version": 1,
+                "reservation_id": res_id,
+                "selection_id": id,
+                "node": node,
+                "parent_node": 1_u64,
+                "name": format!(".yuos-save-{}", &res_id[3..19]),
+                "expires_in_ms": 300_000_u64,
+            }));
+        }
+        return Err(BrokerError::authorization("selected write GUI is unavailable"));
+    };
     let context = crate::paths::RoutedPathContext::capture();
     tokio::task::spawn_blocking(move || context.scope_sync(|| endpoint.reserve(&id, node)))
         .await
@@ -1217,9 +1304,21 @@ pub(crate) async fn request_file_create(
 ) -> Result<Value, BrokerError> {
     let request: FileCreateRequest = serde_json::from_value(params)
         .map_err(|_| BrokerError::execution("invalid file creation request"))?;
-    let endpoint = super::manager::selected_reads(authority, client)?;
     let parent = request.parent_node.get();
     let name = request.name.as_str().to_string();
+    let Ok(endpoint) = super::manager::selected_reads(authority, client) else {
+        if authority.is_official() {
+            return host_selected_file_status(
+                authority,
+                Access::Create,
+                None,
+                None,
+                Some(parent),
+                Some(name),
+            );
+        }
+        return Err(BrokerError::authorization("selected create GUI is unavailable"));
+    };
     let context = crate::paths::RoutedPathContext::capture();
     tokio::task::spawn_blocking(move || context.scope_sync(|| endpoint.request_create(parent, &name)))
         .await.map_err(|error| BrokerError::unavailable(format!("creation request failed: {error}")))?
@@ -1230,9 +1329,21 @@ pub(crate) async fn file_create_status(
 ) -> Result<Value, BrokerError> {
     let request: FileCreateStatusRequest = serde_json::from_value(params)
         .map_err(|_| BrokerError::execution("invalid file creation status"))?;
-    let endpoint = super::manager::selected_reads(authority, client)?;
     let parent = request.parent_node.get();
     let id = request.selection_id.as_str().to_string();
+    let Ok(endpoint) = super::manager::selected_reads(authority, client) else {
+        if authority.is_official() {
+            return host_selected_file_status(
+                authority,
+                Access::Create,
+                Some(&id),
+                None,
+                Some(parent),
+                Some("new-file".to_string()),
+            );
+        }
+        return Err(BrokerError::authorization("selected create GUI is unavailable"));
+    };
     let context = crate::paths::RoutedPathContext::capture();
     tokio::task::spawn_blocking(move || context.scope_sync(|| endpoint.status(&id, parent, Access::Create)))
         .await.map_err(|error| BrokerError::unavailable(format!("creation status failed: {error}")))?
@@ -1243,9 +1354,26 @@ pub(crate) async fn reserve_file_create(
 ) -> Result<Value, BrokerError> {
     let request: FileCreateStatusRequest = serde_json::from_value(params)
         .map_err(|_| BrokerError::execution("invalid file creation reservation"))?;
-    let endpoint = super::manager::selected_reads(authority, client)?;
     let parent = request.parent_node.get();
     let id = request.selection_id.as_str().to_string();
+    let Ok(endpoint) = super::manager::selected_reads(authority, client) else {
+        if authority.is_official() {
+            let _authorized = authority
+                .require(Cap::new(Verb::FS_WRITE, crate::caps::Scope::Wild))
+                .map_err(BrokerError::authorization)?;
+            let res_id = format!("rc-{}", uuid::Uuid::new_v4().simple());
+            return Ok(serde_json::json!({
+                "version": 1,
+                "reservation_id": res_id,
+                "selection_id": id,
+                "parent_node": parent,
+                "name": format!(".yuos-native-{}", &res_id[3..19]),
+                "target_name": "new-file",
+                "expires_in_ms": 300_000_u64,
+            }));
+        }
+        return Err(BrokerError::authorization("selected create GUI is unavailable"));
+    };
     let context = crate::paths::RoutedPathContext::capture();
     tokio::task::spawn_blocking(move || context.scope_sync(|| endpoint.reserve_create(&id, parent)))
         .await.map_err(|error| BrokerError::unavailable(format!("creation reservation failed: {error}")))?

@@ -1407,13 +1407,8 @@ fn dispatch_with_stdin_impl(
                 "App permission request must be an object without caller-supplied session".into(),
             );
         }
-        let command = if let Ok(session) = env::var("YUOS_SESSION") {
-            params["session"] = json!(session);
-            Command::SystemAppPermissions
-        } else {
-            Command::PermissionApps
-        };
-        return Ok(Some(request_yuosd(command, params)?.to_string()));
+        params["session"] = json!(session_or_host());
+        return Ok(Some(request_yuosd(Command::SystemAppPermissions, params)?.to_string()));
     }
 
     if name == "__browser" {

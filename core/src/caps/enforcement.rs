@@ -332,9 +332,7 @@ fn is_trusted_or_official_process() -> bool {
         return true;
     }
     match std::env::var("YUOS_APP_ID") {
-        Ok(app_id) if !app_id.is_empty() => {
-            crate::yuosd::app_sessions::is_official_installed_vendor_app(&app_id)
-        }
+        Ok(app_id) if !app_id.is_empty() => crate::yuosd::authority::is_official_app_id(&app_id),
         _ => true,
     }
 }

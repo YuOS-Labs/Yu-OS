@@ -540,10 +540,11 @@ impl Attenuation {
         if !self.audience.is_subset_of(parent.audience) {
             return Err(AttenuationError::AudienceWiden);
         }
-        let official_parent = parent.subject.app_id.as_deref().is_some_and(|app| {
-            app == "desktop-shell"
-                || crate::yuosd::app_sessions::is_official_installed_vendor_app(app)
-        });
+        let official_parent = parent
+            .subject
+            .app_id
+            .as_deref()
+            .is_some_and(super::is_official_app_id);
         for cap in self.caps.iter() {
             if !official_parent
                 && matches!(cap.scope, Scope::Wild)

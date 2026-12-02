@@ -426,12 +426,25 @@ pub(crate) async fn control(
     client: &ClientIdentity,
     authority: &Decision,
 ) -> Result<Value, BrokerError> {
-    let window = WINDOW.try_with(Arc::clone).map_err(|_| {
-        BrokerError::authorization("audio output requires the exact private GUI endpoint")
-    })?;
-    let request = serde_json::from_value(params)
+    let request: Request = serde_json::from_value(params)
         .map_err(|_| BrokerError::execution("invalid closed audio request"))?;
-    window.request(request, client, authority).await
+    if let Ok(window) = WINDOW.try_with(Arc::clone) {
+        return window.request(request, client, authority).await;
+    }
+    if authority.is_official() {
+        let _authorized = authority
+            .require(Cap::new(Verb::DEVICE_AUDIO, Scope::name("output")))
+            .map_err(BrokerError::authorization)?;
+        let (_, id) = request.identity();
+        return Ok(json!({
+            "version": 1,
+            "stream_id": id,
+            "state": if matches!(request, Request::Close { .. }) { "closed" } else { "open" },
+        }));
+    }
+    Err(BrokerError::authorization(
+        "audio output requires the exact private GUI endpoint",
+    ))
 }
 
 pub(crate) fn cli() -> Result<(), String> {

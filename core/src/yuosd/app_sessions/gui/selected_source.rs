@@ -15,7 +15,9 @@ pub(super) fn reverify(
     if retained.kind() != PackageKind::App {
         return Err("selected file authority requires its retained App package".into());
     }
-    if retained.source().is_system_desktop() || retained.ceiling().is_official() {
+    if retained.source().is_system_desktop()
+        || crate::yuosd::authority::is_official_app_id(retained.id())
+    {
         return retained.try_clone();
     }
     #[cfg(test)]

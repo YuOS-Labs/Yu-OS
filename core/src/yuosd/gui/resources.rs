@@ -232,10 +232,7 @@ fn declaration(
 /// Run before the manager changes Reserved to Starting. No grant is consumed
 /// until the same immutable registration actually prepares its one window.
 pub(super) fn admit(registration: &Registration, instance: InstanceId) -> Result<(), BrokerError> {
-    if registration.launch.package().ceiling().is_official()
-        || registration.owner_settings
-        || registration.desktop_shell
-    {
+    if registration.official {
         return Ok(());
     }
     let Some(declaration) =
@@ -290,10 +287,7 @@ pub(super) struct Consent {
 }
 
 fn metadata_allowed(registration: &Registration, cap: &Cap) -> Result<bool, String> {
-    if registration.launch.package().ceiling().is_official()
-        || registration.owner_settings
-        || registration.desktop_shell
-    {
+    if registration.official {
         return Ok(true);
     }
     let policy = crate::approvals::app_policy::InstalledPolicy::from_package(
@@ -375,11 +369,7 @@ fn raw_mount_caps(home: &Path, caps: &CapSet, metadata_view: bool) -> Result<Cap
 pub(crate) fn validate_optional_mounts(
     app: &crate::apps::App, entry: Option<&str>, home: &Path, caps: &CapSet,
 ) -> Result<(), String> {
-    if app.manifest.id == "yuos-settings"
-        || app
-            .require_verified()
-            .is_ok_and(|pkg| pkg.ceiling().is_official())
-    {
+    if crate::yuosd::authority::is_official_app_id(&app.manifest.id) {
         return Ok(());
     }
     let selected = app.manifest.gui_entry(entry)?;
@@ -416,7 +406,7 @@ pub(super) fn refuse_raw_home(
     if policy
         .env
         .get("YUOS_APP_ID")
-        .is_some_and(|id| crate::yuosd::app_sessions::is_official_installed_vendor_app(id))
+        .is_some_and(|id| crate::yuosd::authority::is_official_app_id(id))
     {
         return Ok(());
     }
@@ -514,7 +504,7 @@ impl HomeMetadata {
         if self.view.is_none() {
             return Err("GUI Home metadata provider is not mounted".into());
         }
-        if !registration.owner_settings && !registration.launch.package().ceiling().is_official() {
+        if !registration.official {
             refuse_raw_home(policy, &registration.home, true)?;
         }
         private_data_outside_metadata(policy, self.consent.declaration.source.path())?;

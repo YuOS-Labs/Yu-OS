@@ -443,7 +443,7 @@ fn submit_record(
     } else {
         None
     };
-    let official = package.ceiling().is_official();
+    let official = crate::yuosd::authority::is_official_app_id(package.id());
     // Official vendor packages are pre-confirmed; third-party Store clicks still confirm delivery only.
     let store_confirmed = official || (store_confirmed && ai_model.is_none());
     let submitted_at = now()?;

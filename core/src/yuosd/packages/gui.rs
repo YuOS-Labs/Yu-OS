@@ -209,9 +209,7 @@ impl WindowIntents {
             .ok_or("package intent is not retained by this window")?;
         eligible(&self.registration, &entry.targets.iter().map(|target|
             target.capability.clone()).collect::<Vec<_>>())?;
-        if self.registration.launch.package().ceiling().is_official()
-            || self.registration.launch.app_id() == "yuos-store"
-        {
+        if self.registration.official || self.registration.launch.app_id() == "yuos-store" {
             return Ok(reply(request, "permission_ready"));
         }
         let mut ids = Vec::new();
@@ -352,9 +350,7 @@ fn lock_until<T>(lock: &Mutex<T>, deadline: Instant) -> Result<MutexGuard<'_, T>
 }
 
 fn eligible(registration: &Registration, required: &[Cap]) -> Result<(), String> {
-    if registration.launch.package().ceiling().is_official()
-        || registration.launch.app_id() == "yuos-store"
-    {
+    if registration.official || registration.launch.app_id() == "yuos-store" {
         return Ok(());
     }
     use crate::caps::manifest::ScopeBinding;
@@ -593,9 +589,7 @@ pub(crate) async fn request(
     let _admission = crate::yuosd::app_mutation::admit_for_owner(
         registration.launch.app_id(), registration.owner()).map_err(BrokerError::authorization)?;
     window.open().map_err(BrokerError::authorization)?;
-    if registration.launch.package().ceiling().is_official()
-        || registration.launch.app_id() == "yuos-store"
-    {
+    if registration.official || registration.launch.app_id() == "yuos-store" {
         let flatpak_plan = window
             .entry(request.invocation_id.as_str())
             .ok()

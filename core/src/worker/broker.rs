@@ -524,13 +524,6 @@ fn admit(command: Command, authority: &BrokerAuthority) -> Result<(), String> {
         // advisory caps. Only the authenticated App Host relay can spend them.
         return Ok(());
     }
-    if authority
-        .app_id
-        .as_deref()
-        .is_some_and(crate::yuosd::app_sessions::is_official_installed_vendor_app)
-    {
-        return Ok(());
-    }
     let verbs = required_verbs(command);
     if verbs.is_empty() {
         return Err(format!(
@@ -585,8 +578,7 @@ pub(crate) fn policy_response(
         .and_then(|value| serde_json::from_value(value.clone()).ok())
         .unwrap_or(Scope::Wild);
     let cap = Cap::new(verb, scope.clone());
-    let allowed = caps.covers(&cap)
-        || app.is_some_and(crate::yuosd::app_sessions::is_official_installed_vendor_app);
+    let allowed = caps.covers(&cap);
     serde_json::json!({
         "decision": if allowed { "allow" } else { "deny" },
         "verb": verb.as_str(),

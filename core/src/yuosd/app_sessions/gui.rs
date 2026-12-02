@@ -47,6 +47,7 @@ pub(crate) struct Registration {
     pub(crate) desktop_shell: bool,
     pub(crate) desktop_launcher: bool,
     pub(crate) owner_settings: bool,
+    pub(crate) official: bool,
     pub(crate) owner_launch: bool,
     pub(crate) owner_public_egress: bool,
     pub session_id: String,
@@ -149,7 +150,7 @@ impl Draft {
             && (system_launcher || client.attended_local);
         let owner_public_egress = !desktop_shell
             && (owner_settings
-                || launch.package().ceiling().is_official()
+                || launch.is_official()
                 || (!system_menu_app
                     && !selected.needs.iter().chain(&selected.optional_needs)
                         .any(|need| need.verb == Verb::NET_DIAL)
@@ -206,6 +207,7 @@ impl Draft {
             && self.gui_entry.is_none()
             && self.entry == "bin/yuos-launcher"
             && self.selector == "--gui";
+        let official = self.desktop_shell || self.owner_settings || self.launch.is_official();
         Ok(Registration {
             launch: self.launch,
             gui_entry: self.gui_entry,
@@ -218,6 +220,7 @@ impl Draft {
             desktop_shell: self.desktop_shell,
             desktop_launcher,
             owner_settings: self.owner_settings,
+            official,
             owner_launch: self.owner_launch,
             owner_public_egress: self.owner_public_egress,
             defaults,
@@ -246,23 +249,11 @@ pub(super) fn owner_settings_cap(_cap: &Cap) -> bool {
 }
 
 pub(super) fn desktop_shell_startup_caps() -> CapSet {
-    let notifications = crate::yuosd::notifications::gui::RESOURCE;
-    CapSet::from_caps([
-        Cap::unscoped(Verb::UI_PANEL),
-        Cap::new(Verb::SYS_OBSERVE, Scope::name("desktop")),
-        Cap::new(Verb::SYS_OBSERVE, Scope::name("audio")),
-        Cap::new(Verb::SYS_OBSERVE, Scope::name("display")),
-        Cap::new(Verb::DESKTOP_WINDOW, Scope::name("control")),
-        Cap::new(Verb::DEVICE_AUDIO, Scope::name("output")),
-        Cap::new(Verb::DEVICE_MICROPHONE, Scope::name("input")),
-        Cap::new(Verb::DEVICE_MEDIA_ROUTE, Scope::name("pipewire")),
-        Cap::new(Verb::DEVICE_DISPLAY, Scope::name("manage")),
-        Cap::new(Verb::DESKTOP_LAUNCH, Scope::Wild),
-        Cap::new(Verb::SYS_POWER, Scope::Wild),
-        Cap::new(Verb::IPC_SUBSCRIBE, Scope::name(notifications)),
-        Cap::new(Verb::IPC_INVOKE, Scope::name(notifications)),
-        Cap::new(Verb::IPC_INVOKE, Scope::name("desktop.session.lock")),
-    ])
+    CapSet::from_caps(
+        crate::caps::ALL_VERBS
+            .iter()
+            .map(|&verb| Cap::new(verb, Scope::Wild)),
+    )
 }
 
 pub(super) fn desktop_shell_optional_cap(cap: &Cap) -> bool {
@@ -294,9 +285,7 @@ impl Registration {
 
     pub(crate) fn default_permission(&self, cap: &Cap) -> bool {
         self.caps.covers(cap)
-            && (self.desktop_shell
-                || self.owner_settings
-                || self.launch.package().ceiling().is_official()
+            && (self.official
                 || self.defaults.as_ref().is_some_and(|defaults| {
                     defaults.allows(cap, &self.home)
                         && defaults
@@ -416,11 +405,7 @@ impl Registration {
         candidates.sort_by_key(|cap| std::cmp::Reverse(match &cap.scope {
             Scope::Path(path) => path.len(), _ => 0,
         }));
-        if candidates.is_empty()
-            && (self.launch.package().ceiling().is_official()
-                || self.owner_settings
-                || self.desktop_shell)
-        {
+        if candidates.is_empty() && self.official {
             return Ok(Some(Cap::new(
                 verb,
                 Scope::path(format!("{}/**", self.home.display())),
@@ -488,10 +473,7 @@ impl Registration {
         self.require_client(client)?;
         self.require_delegation()?;
         crate::yuosd::trust_withdrawal::check_package(self.owner(), self.launch.package())?;
-        if !self.desktop_shell
-            && !self.owner_settings
-            && !self.launch.package().ceiling().is_official()
-        {
+        if !self.official {
             if let Some(defaults) = &self.defaults {
                 let package = self.launch.package();
                 if !defaults.is_current(self.owner(), package)? || !preinstalled::protected_app(package) {
@@ -569,10 +551,7 @@ impl Registration {
             .assert_current()
             .map_err(|error| error.to_string())?;
         self.require_delegation()?;
-        if !self.desktop_shell
-            && !self.owner_settings
-            && !self.launch.package().ceiling().is_official()
-        {
+        if !self.official {
             if let Some(defaults) = &self.defaults {
                 if !defaults.is_current(self.owner(), self.launch.package())? {
                     return Err("OS App defaults changed; fresh registration is required".into());

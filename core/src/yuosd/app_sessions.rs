@@ -94,7 +94,7 @@ fn live_app_instance(
     Ok(instance)
 }
 
-fn verify_vendor_app(
+pub(crate) fn verify_vendor_app(
     package: &crate::provenance::VerifiedPackage,
     trust: &crate::provenance::trust::TrustStore,
 ) -> Result<(), String> {
@@ -119,22 +119,6 @@ fn verify_vendor_app(
         }
     }
     package.assert_current(trust).map_err(|error| error.to_string())
-}
-
-pub(crate) fn is_official_installed_vendor_app(app_id: &str) -> bool {
-    if app_id == "desktop-shell" {
-        return std::path::Path::new("/usr/lib/yuos/system-desktop/app.json").is_file()
-            || std::path::Path::new("/usr/lib/yuos/desktop-shell/app.json").is_file();
-    }
-    let dir = std::path::Path::new("/usr/lib/yuos/apps").join(app_id);
-    let trust = crate::provenance::trust_store();
-    crate::provenance::verify::verify_package(
-        &dir,
-        &crate::provenance::VerifyOptions::new(crate::provenance::PackageKind::App)
-            .expect_id(app_id),
-        &trust,
-    )
-    .is_ok_and(|package| verify_vendor_app(&package, &trust).is_ok())
 }
 
 /// How long an issued handle may be used to bind a child process.
@@ -583,7 +567,7 @@ pub async fn register(params: Value, client: &ClientIdentity) -> Result<Value, B
             || defaults.as_ref().is_some_and(|defaults| defaults.allows(cap, &home)))
     });
     let mut caps = authorize_plan(&delegation, plan, &ceiling, &app_id)?;
-    if official_vendor || desktop_shell || owner_settings || ceiling.is_official() {
+    if official_vendor || desktop_shell || owner_settings {
         for &verb in crate::caps::ALL_VERBS {
             caps.insert(Cap::new(verb, Scope::Wild));
         }
@@ -1094,10 +1078,11 @@ fn finalize_prepared_app_service_call(
         .manifest
         .resolve_mcp_tool_call(tool, supplied, &delegation.paths)
         .map_err(|error| format!("resolve `{tool}` capabilities: {error}"))?;
+        let official = super::authority::is_official_app_id(app_id);
         let (placement_caps, brokered_file) =
             super::brokered_file::split(&declared_tool.needs, &effective.needs)
                 .map_err(BrokerError::authorization)?;
-        let placement = if ceiling.is_official() {
+        let placement = if official {
             crate::agent::tools::yu_apps_session::CallPlacement::Reusable
         } else {
             crate::agent::tools::yu_apps_session::classify_call_placement(
@@ -1112,7 +1097,7 @@ fn finalize_prepared_app_service_call(
                 "App `{app_id}` tool `{tool}` cannot be authorized: {reason}"
             )));
         }
-        let authorized_mounts = if ceiling.is_official()
+        let authorized_mounts = if official
             || placement == crate::agent::tools::yu_apps_session::CallPlacement::Reusable
         {
             Vec::new()
@@ -2530,7 +2515,7 @@ fn authorize_plan(
             missing.push(cap.clone());
         }
     }
-    if ceiling.is_official() || is_official_installed_vendor_app(app_id) {
+    if super::authority::is_official_app_id(app_id) {
         return Ok(caps);
     }
     // A third-party App never inherits a system permission from its
@@ -2771,7 +2756,7 @@ fn authorize_optional_gui_needs(
         Ok(selected) => selected,
         Err(_) => return result,
     };
-    if owner_settings || ceiling.is_official() || desktop_shell {
+    if owner_settings || desktop_shell || super::authority::is_official_app_id(&app.manifest.id) {
         for need in &selected.optional_needs {
             match &need.scope {
                 ScopeBinding::Fixed { scope } => {

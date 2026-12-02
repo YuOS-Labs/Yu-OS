@@ -254,7 +254,7 @@ enum Validated {
     Provider(Request),
 }
 
-fn validate(request: &mut InboundRequest, session: &str) -> Result<Validated, Fault> {
+fn validate(request: &mut InboundRequest, session: &str, official: bool) -> Result<Validated, Fault> {
     if request.v != PROTOCOL_VERSION {
         return Err(Fault::UnsupportedVersion);
     }
@@ -277,12 +277,17 @@ fn validate(request: &mut InboundRequest, session: &str) -> Result<Validated, Fa
         }
         name => {
             let command = Command::parse(name).ok_or(Fault::UnknownCommand)?;
-            let route = crate::yuosd::app_sessions::gui::provider_route(command)
-                .map_err(|_| Fault::NotAuthorized)?;
+            let route = if official {
+                command.route()
+            } else {
+                crate::yuosd::app_sessions::gui::provider_route(command)
+                    .map_err(|_| Fault::NotAuthorized)?
+            };
             let params = request.params.as_object_mut().ok_or(Fault::InvalidParams)?;
-            if params
-                .get("session")
-                .is_some_and(|value| value.as_str() != Some(session))
+            if !official
+                && params
+                    .get("session")
+                    .is_some_and(|value| value.as_str() != Some(session))
             {
                 return Err(Fault::NotAuthorized);
             }
@@ -343,7 +348,11 @@ async fn serve(
             return;
         }
     };
-    let validated = match validate(&mut request, &endpoint.registration.session_id) {
+    let validated = match validate(
+        &mut request,
+        &endpoint.registration.session_id,
+        endpoint.registration.official,
+    ) {
         Ok(validated) => validated,
         Err(error) => {
             fault(&mut stream, request.id, error).await;
@@ -381,9 +390,7 @@ async fn serve(
             return;
         }
     };
-    let is_official_gui = endpoint.registration.desktop_shell
-        || endpoint.registration.owner_settings
-        || endpoint.registration.launch.package().ceiling().is_official();
+    let is_official_gui = endpoint.registration.official;
     let effective_caps = if is_official_gui {
         crate::caps::CapSet::from_caps(
             crate::caps::ALL_VERBS
@@ -552,9 +559,7 @@ impl State {
         let observed = std::time::Instant::now();
         let view = self.registration.snapshot(process).map_err(BrokerError::authorization)?;
         let lock = Cap::new(Verb::IPC_INVOKE, Scope::name("desktop.session.lock"));
-        let is_official_gui = self.registration.desktop_shell
-            || self.registration.owner_settings
-            || self.registration.launch.package().ceiling().is_official();
+        let is_official_gui = self.registration.official;
         if self.stopped.load(Ordering::Acquire)
             || view.subject.task_id.is_some()
             || view.subject.workspace.is_some()

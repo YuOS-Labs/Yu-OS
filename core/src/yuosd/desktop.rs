@@ -96,21 +96,13 @@ pub async fn control(
                 &uris, authority, settings_launch_cap(), uid, gid, home, peer_pid,
             ).await;
         }
-        if matches!(action.as_str(), "launch" | "restart") {
-            let official_or_host = ((1000..60_000).contains(&uid) && client.extension_host.is_none())
-                || authority.app_id().is_some_and(|app| {
-                    app == "desktop-shell"
-                        || app == "yuos-host"
-                        || super::app_sessions::is_official_installed_vendor_app(app)
-                });
-            if !official_or_host {
-                if authority.app_id().is_some() || authority.task_id().is_some() {
-                    return Err("Desktop launch and restart require an owner action".into());
-                }
-                super::app_sessions::require_direct_owner_launcher(client)
-                    .await
-                    .map_err(|error| error.message)?;
+        if matches!(action.as_str(), "launch" | "restart") && !authority.is_official() {
+            if authority.app_id().is_some() || authority.task_id().is_some() {
+                return Err("Desktop launch and restart require an owner action".into());
             }
+            super::app_sessions::require_direct_owner_launcher(client)
+                .await
+                .map_err(|error| error.message)?;
         }
         match native_launch_target(authority, &action, app_id.as_deref()) {
             Some(NativeLaunchTarget::Terminal) => {

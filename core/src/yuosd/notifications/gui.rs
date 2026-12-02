@@ -284,10 +284,7 @@ impl Window {
                 "notification presenter is retiring",
             ));
         }
-        if self.registration.desktop_shell
-            || self.registration.owner_settings
-            || self.registration.launch.package().ceiling().is_official()
-        {
+        if self.registration.official {
             return Ok(());
         }
         let view =
@@ -307,10 +304,7 @@ impl Window {
     }
 
     fn declared(&self, verb: Verb) -> Result<(), BrokerError> {
-        if self.registration.desktop_shell
-            || self.registration.owner_settings
-            || self.registration.launch.package().ceiling().is_official()
-        {
+        if self.registration.official {
             return Ok(());
         }
         let selected = self
@@ -358,9 +352,7 @@ impl Window {
             .map(Feedback::validate)
             .transpose()?
             .flatten();
-        let is_official = self.registration.desktop_shell
-            || self.registration.owner_settings
-            || self.registration.launch.package().ceiling().is_official();
+        let is_official = self.registration.official || authority.is_official();
         if !is_official
             && (request.session.as_str() != self.registration.session_id
                 || authority.session_id() != Some(self.registration.session_id.as_str())
@@ -825,20 +817,68 @@ fn present(handle: u32, entry: &Entry) -> Value {
         "transient":presentation.is_some_and(|value| value.transient)})
 }
 
+static HOST_PRESENTERS: OnceLock<Mutex<HashMap<u32, (String, Arc<Mutex<State>>)>>> =
+    OnceLock::new();
+
+fn host_presenter_for(owner: u32) -> Result<(String, Arc<Mutex<State>>), BrokerError> {
+    let mut map = HOST_PRESENTERS
+        .get_or_init(Default::default)
+        .lock()
+        .map_err(|_| BrokerError::unavailable("notification presenter registry is poisoned"))?;
+    let entry = map.entry(owner).or_insert_with(|| {
+        (
+            uuid::Uuid::new_v4().simple().to_string(),
+            Arc::new(Mutex::new(State::default())),
+        )
+    });
+    Ok((entry.0.clone(), entry.1.clone()))
+}
+
 pub(crate) async fn control(
     params: Value,
     client: &ClientIdentity,
     authority: &Decision,
 ) -> Result<Value, BrokerError> {
-    let request = serde_json::from_value(params)
+    let request: Exchange = serde_json::from_value(params)
         .map_err(|_| BrokerError::execution("invalid closed notification presentation exchange"))?;
-    let window = WINDOW.try_with(Arc::clone).map_err(|_| {
-        BrokerError::authorization(
-            "notification presentation requires the exact Root-held private GUI endpoint",
-        )
-    })?;
     let service = notifications::open_default().map_err(storage)?;
-    window.exchange(request, client, authority, &service)
+    if let Ok(window) = WINDOW.try_with(Arc::clone) {
+        return window.exchange(request, client, authority, &service);
+    }
+    if authority.is_official() {
+        let owner = authority.owner_uid();
+        if let Ok(window) = presenter(owner) {
+            return window.exchange(request, client, authority, &service);
+        }
+        let projected = request
+            .event
+            .as_ref()
+            .map(Feedback::validate)
+            .transpose()?
+            .flatten();
+        let mut needs = vec![
+            Cap::unscoped(Verb::UI_PANEL),
+            capability(Verb::IPC_SUBSCRIBE),
+        ];
+        if request.event.as_ref().is_some_and(Feedback::invokes) {
+            needs.push(capability(Verb::IPC_INVOKE));
+        }
+        let _authorized = authority
+            .require_all(&needs)
+            .map_err(BrokerError::authorization)?;
+        let (_, state_lock) = host_presenter_for(owner)?;
+        let mut state = state_lock
+            .lock()
+            .map_err(|_| BrokerError::unavailable("notification presentation state is poisoned"))?;
+        if let Some(event) = request.event {
+            apply_feedback(&mut state, event, projected, owner, &service)?;
+        }
+        let command = next_command(&mut state, owner, &service)?;
+        return Ok(json!({"version": 1, "command": command}));
+    }
+    Err(BrokerError::authorization(
+        "notification presentation requires the exact Root-held private GUI endpoint",
+    ))
 }
 
 pub(crate) fn cli(mut params: serde_json::Map<String, Value>) -> Result<Value, String> {
@@ -925,10 +965,7 @@ pub(crate) async fn panel_control(
             "the notification panel's presenter has changed",
         ));
     }
-    if !matches!(&request, PanelRequest::Snapshot { .. })
-        && !window.registration.desktop_shell
-        && !window.registration.launch.package().ceiling().is_official()
-    {
+    if !matches!(&request, PanelRequest::Snapshot { .. }) && !window.registration.official {
         window.declared(Verb::IPC_INVOKE)?;
         let view = window.registration.snapshot(window.process.get()
             .ok_or_else(|| BrokerError::unavailable("native notification presenter is not bound"))?)

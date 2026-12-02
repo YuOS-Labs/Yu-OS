@@ -73,7 +73,7 @@ pub(super) fn authorize(
             .map_err(YuosdCallError::from)
             .map_err(String::from)?;
         let caps = local_caps(parent_caps)?;
-        if launch.package().ceiling().is_official() {
+        if launch.is_official() {
             return Ok(caps);
         }
         crate::approvals::app_policy::require(owner, launch.app_id(), &caps)?;

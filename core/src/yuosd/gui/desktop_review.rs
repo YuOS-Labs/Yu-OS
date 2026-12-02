@@ -184,10 +184,7 @@ impl Window {
         let selected = launch
             .manifest()
             .gui_entry(self.registration.gui_entry.as_deref())?;
-        let declared = launch.ceiling().is_official()
-            || self.registration.desktop_shell
-            || self.registration.desktop_launcher
-            || self.registration.owner_settings;
+        let declared = self.registration.official || self.registration.desktop_launcher;
         if !declared && !selected.optional_needs.iter().any(|need| {
             need.verb == cap.verb
                 && need.when.is_none()
@@ -210,9 +207,7 @@ impl Window {
     fn owner_menu(&self, process: &ProcessIdentity, cap: &Cap) -> Result<GrantView, String> {
         let launcher_click = self.registration.desktop_launcher
             && cap.verb == Verb::DESKTOP_LAUNCH;
-        let official_gui = self.registration.launch.ceiling().is_official()
-            || self.registration.owner_settings;
-        if !self.registration.desktop_shell && !launcher_click && !official_gui {
+        if !self.registration.official && !launcher_click {
             return Err("direct menu actions require the OS-started desktop Shell or Launcher".into());
         }
         self.live(process, cap)
@@ -358,11 +353,7 @@ impl Window {
                     ))?;
                     return Ok(status("submitted"));
                 }
-                if self.registration.launch.ceiling().is_official()
-                    || self.registration.desktop_shell
-                    || self.registration.desktop_launcher
-                    || self.registration.owner_settings
-                {
+                if self.registration.official || self.registration.desktop_launcher {
                     return match (verb, selection) {
                         (Verb::SYS_POWER, action) => Ok(Reply::Power(PowerDispatch {
                             action: action.to_owned(),

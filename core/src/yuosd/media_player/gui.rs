@@ -369,6 +369,196 @@ impl Drop for InvocationGuard {
     }
 }
 
+pub(crate) struct HostWindow {
+    ready: AtomicBool,
+    pending: Mutex<Pending>,
+    serial: tokio::sync::Mutex<()>,
+    changed: tokio::sync::Notify,
+    capacity: Arc<tokio::sync::Semaphore>,
+}
+
+static HOST_MEDIA_WINDOWS: OnceLock<Mutex<std::collections::HashMap<u32, Arc<HostWindow>>>> =
+    OnceLock::new();
+
+pub(crate) fn host_window(owner: u32) -> Option<Arc<HostWindow>> {
+    HOST_MEDIA_WINDOWS
+        .get()?
+        .lock()
+        .ok()?
+        .get(&owner)
+        .filter(|w| w.ready.load(Ordering::Acquire))
+        .cloned()
+}
+
+fn get_or_create_host_window(owner: u32) -> Result<Arc<HostWindow>, BrokerError> {
+    let mut map = HOST_MEDIA_WINDOWS
+        .get_or_init(Default::default)
+        .lock()
+        .map_err(|_| BrokerError::unavailable("playback queue is poisoned"))?;
+    Ok(map
+        .entry(owner)
+        .or_insert_with(|| {
+            Arc::new(HostWindow {
+                ready: AtomicBool::new(false),
+                pending: Mutex::new(Pending::default()),
+                serial: tokio::sync::Mutex::new(()),
+                changed: tokio::sync::Notify::new(),
+                capacity: Arc::new(tokio::sync::Semaphore::new(8)),
+            })
+        })
+        .clone())
+}
+
+impl HostWindow {
+    pub(crate) async fn execute(
+        self: &Arc<Self>,
+        action: MediaPlayerAction,
+        timeout: Duration,
+    ) -> Result<Value, String> {
+        let _slot = self
+            .capacity
+            .clone()
+            .try_acquire_owned()
+            .map_err(|_| "playback window is at its bounded command capacity")?;
+        let (dispatch, proposed) = oneshot::channel();
+        let (result, completed) = oneshot::channel();
+        let request = Arc::new(Invocation {
+            id: uuid::Uuid::new_v4().simple().to_string(),
+            action,
+            deadline: Instant::now()
+                .checked_add(timeout)
+                .ok_or("playback deadline overflow")?,
+            cancelled: AtomicBool::new(false),
+            dispatch: Mutex::new(Some(dispatch)),
+            result: Mutex::new(Some(result)),
+        });
+        {
+            let mut state = self
+                .pending
+                .lock()
+                .map_err(|_| "playback queue is poisoned")?;
+            state.queue.push_back(request.clone());
+        }
+        self.changed.notify_one();
+        tokio::time::timeout(timeout, async {
+            let permit: oneshot::Sender<bool> = proposed
+                .await
+                .map_err(|_| "playback window ended before dispatch")?;
+            let _ = permit.send(true);
+            let reply = completed
+                .await
+                .map_err(|_| "playback result is unconfirmed; do not replay")??;
+            reply.project(action)
+        })
+        .await
+        .map_err(|_| "playback result timed out; do not automatically replay".to_string())?
+    }
+
+    async fn exchange(&self, params: Value) -> Result<Value, BrokerError> {
+        let request: Exchange = serde_json::from_value(params)
+            .map_err(|_| BrokerError::execution("invalid closed playback exchange"))?;
+        let _serial = self
+            .serial
+            .try_lock()
+            .map_err(|_| BrokerError::unavailable("this window already has a playback exchange"))?;
+        if let Some(reply) = request.reply {
+            let mut state = self
+                .pending
+                .lock()
+                .map_err(|_| BrokerError::unavailable("playback queue is poisoned"))?;
+            if state
+                .active
+                .as_ref()
+                .is_some_and(|entry| entry.id == reply.request_id.as_str())
+            {
+                let active = state.active.take().expect("matched playback invocation");
+                state.last = Some(active.id.clone());
+                let result = active
+                    .result
+                    .lock()
+                    .map_err(|_| BrokerError::unavailable("playback reply is poisoned"))?
+                    .take();
+                if let Some(result) = result {
+                    let _ = result.send(Ok(reply.result));
+                }
+            } else if state.last.as_deref() != Some(reply.request_id.as_str()) {
+                return Err(BrokerError::execution(
+                    "playback reply is not this window's admitted invocation",
+                ));
+            }
+        }
+        self.ready.store(true, Ordering::Release);
+        let wait_until = tokio::time::Instant::now() + Duration::from_millis(1500);
+        loop {
+            let next = {
+                let mut state = self
+                    .pending
+                    .lock()
+                    .map_err(|_| BrokerError::unavailable("playback queue is poisoned"))?;
+                if state.active.is_some() {
+                    return Err(BrokerError::execution(
+                        "the active playback invocation requires its exact reply",
+                    ));
+                }
+                state.queue.pop_front()
+            };
+            if let Some(next) = next {
+                if next.cancelled.load(Ordering::Acquire) || Instant::now() >= next.deadline {
+                    continue;
+                }
+                let dispatch = next
+                    .dispatch
+                    .lock()
+                    .map_err(|_| BrokerError::unavailable("playback dispatch is poisoned"))?
+                    .take()
+                    .ok_or_else(|| {
+                        BrokerError::execution("playback invocation was already dispatched")
+                    })?;
+                let (permit, approved) = oneshot::channel();
+                if dispatch.send(permit).is_err() {
+                    continue;
+                }
+                let allowed = tokio::time::timeout_at(next.deadline.into(), approved)
+                    .await
+                    .is_ok_and(|result| result == Ok(true));
+                if !allowed {
+                    continue;
+                }
+                let mut state = self
+                    .pending
+                    .lock()
+                    .map_err(|_| BrokerError::unavailable("playback queue is poisoned"))?;
+                if next.cancelled.load(Ordering::Acquire) || Instant::now() >= next.deadline {
+                    continue;
+                }
+                let command = json!({"request_id": next.id, "action": next.action});
+                state.active = Some(next.clone());
+                return Ok(json!({"version": 1, "command": command}));
+            }
+            if tokio::time::timeout_at(wait_until, self.changed.notified())
+                .await
+                .is_err()
+            {
+                return Ok(json!({"version": 1, "command": null}));
+            }
+        }
+    }
+}
+
+pub(crate) async fn host_exchange(
+    params: Value,
+    client: &ClientIdentity,
+) -> Result<Value, BrokerError> {
+    if !crate::yuosd::authority::is_official_caller(client) {
+        return Err(BrokerError::authorization(
+            "playback exchange requires the exact Root-held private GUI endpoint",
+        ));
+    }
+    let owner = client.require_uid().map_err(BrokerError::authorization)?;
+    let window = get_or_create_host_window(owner)?;
+    window.exchange(params).await
+}
+
 pub(crate) fn cli(mut params: serde_json::Map<String, Value>) -> Result<Value, String> {
     if params.contains_key("session") {
         return Err("playback exchange derives its session from the bound Host".into());

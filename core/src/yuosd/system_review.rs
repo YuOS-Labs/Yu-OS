@@ -65,7 +65,7 @@ fn view(record: &ReviewRecord) -> Result<Value, String> {
 }
 
 pub(super) fn app_activation_confirmed(owner: u32, package: &VerifiedPackage) -> Result<bool, String> {
-    if package.ceiling().is_official() {
+    if super::authority::is_official_app_id(package.id()) {
         return Ok(true);
     }
     if super::preinstalled::approved(package) {

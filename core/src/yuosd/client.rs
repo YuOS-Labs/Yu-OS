@@ -236,8 +236,13 @@ pub(crate) fn desktop_events() -> Result<(), String> {
     use std::os::unix::net::UnixStream as StdUnixStream;
     use std::time::Duration;
 
-    let socket = crate::worker::linux::SANDBOX_BROKER_SOCKET;
-    let mut stream = StdUnixStream::connect(socket).map_err(|error| error.to_string())?;
+    let sandbox_sock = Path::new(crate::worker::linux::SANDBOX_BROKER_SOCKET);
+    let socket = if sandbox_sock.exists() {
+        sandbox_sock.to_path_buf()
+    } else {
+        crate::paths::yuosd_socket_path()
+    };
+    let mut stream = StdUnixStream::connect(&socket).map_err(|error| error.to_string())?;
     stream.set_write_timeout(Some(Duration::from_secs(5))).map_err(|error| error.to_string())?;
     let request = Request::build(super::routes::Command::GuiDesktopEvents, serde_json::json!({}));
     let body = encode_request(&request).map_err(|error| error.to_string())?;

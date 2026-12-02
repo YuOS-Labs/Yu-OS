@@ -119,9 +119,7 @@ impl Supervised {
             job.registration.home.to_str()
                 .ok_or("Authenticated GUI owner home is not UTF-8")?.to_string(),
         );
-        if !job.registration.owner_settings
-            && !job.registration.launch.package().ceiling().is_official()
-        {
+        if !job.registration.official {
             resources::refuse_raw_home(
                 &plan.launch.policy,
                 &job.registration.home,
@@ -182,12 +180,7 @@ impl Supervised {
             home.mount(&self.job.registration)?;
             home.attach(&mut launch.policy, &self.job.registration)?;
         }
-        if self.job.registration.desktop_shell
-            || self.job.registration.owner_settings
-            || (self.job.registration.owner_launch
-                && (1000..60_000).contains(&self.job.registration.owner())
-                && self.job.registration.launch.package().ceiling().is_official())
-        {
+        if self.job.registration.official {
             let system_bus = std::path::PathBuf::from("/run/dbus/system_bus_socket");
             if !launch.policy.mounts.iter().any(|mount| mount.target == system_bus)
                 && std::fs::symlink_metadata(&system_bus)
@@ -358,11 +351,7 @@ impl Supervised {
                 false,
             )?);
         }
-        let allow_host_dbus_and_pulse = self.job.registration.desktop_shell
-            || self.job.registration.owner_settings
-            || (self.job.registration.owner_launch
-                && (1000..60_000).contains(&self.job.registration.owner())
-                && self.job.registration.launch.package().ceiling().is_official());
+        let allow_host_dbus_and_pulse = self.job.registration.official;
         let (guard, mut input) = bootstrap.accept(
             binding,
             Targets {

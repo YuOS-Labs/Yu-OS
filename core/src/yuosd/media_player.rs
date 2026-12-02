@@ -101,13 +101,18 @@ pub async fn control(
     if unsafe { libc::geteuid() } != 0 || uid == 0 {
         return Err("Media Player requires root yuosd and a non-root owner session".into());
     }
-    let window = super::gui::Manager::get()?.media_window(uid, Some(&target_app))?;
-    let window_app = window.app_id().to_string();
-    window
-        .execute(request.action, timeout, || {
-            authorize_for(authority, request.action, uid, &window_app).map(|_| ())
-        })
-        .await
+    if let Ok(window) = super::gui::Manager::get().and_then(|m| m.media_window(uid, Some(&target_app))) {
+        let window_app = window.app_id().to_string();
+        return window
+            .execute(request.action, timeout, || {
+                authorize_for(authority, request.action, uid, &window_app).map(|_| ())
+            })
+            .await;
+    }
+    if let Some(host) = gui::host_window(uid) {
+        return host.execute(request.action, timeout).await;
+    }
+    Err("no running Media Player GUI".into())
 }
 
 pub fn helper(_args: &[String]) -> Result<Value, String> {

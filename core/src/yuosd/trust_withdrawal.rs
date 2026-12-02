@@ -260,7 +260,9 @@ fn selector_applies(record: &Pending, owner: u32, package: &PackageRef) -> bool 
 }
 
 pub(crate) fn check_package(owner: u32, package: &VerifiedPackage) -> Result<(), String> {
-    if package.ceiling().is_official() || package.source().is_system_desktop() {
+    if package.source().is_system_desktop()
+        || super::authority::is_official_app_id(package.id())
+    {
         return Ok(());
     }
     package
@@ -314,7 +316,7 @@ pub(crate) fn check_session(owner: u32, session: &str) -> Result<(), String> {
         .ok_or("Root App supporting package evidence is missing")?;
     if package.tier == "vendor"
         || package.tier == "system-desktop"
-        || crate::yuosd::app_sessions::is_official_installed_vendor_app(&package.id)
+        || super::authority::is_official_app_id(&package.id)
     {
         return Ok(());
     }

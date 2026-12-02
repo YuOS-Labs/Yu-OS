@@ -66,6 +66,7 @@ pub struct Decision {
     grant_id: GrantId,
     grant_ref: GrantRef,
     issuer: Issuer,
+    official: bool,
     audience: Audience,
     gui_session: bool,
     route: &'static str,
@@ -95,10 +96,17 @@ impl Decision {
         session: Option<SessionInfo>,
         requirement: &Requirement,
     ) -> Self {
+        let official = view.issuer == Issuer::TrustedSession
+            || view
+                .subject
+                .app_id
+                .as_deref()
+                .is_some_and(super::is_official_app_id);
         Self {
             grant_id: view.id,
             grant_ref: view.id.audit_ref(),
             issuer: view.issuer,
+            official,
             audience,
             gui_session: view.audience.contains(Audience::GuiResource),
             route,
@@ -113,6 +121,15 @@ impl Decision {
             obligation: requirement.is_route_derived(),
             exercised: AtomicBool::new(false),
         }
+    }
+
+    pub(super) fn with_official(mut self, official: bool) -> Self {
+        self.official |= official;
+        self
+    }
+
+    pub fn is_official(&self) -> bool {
+        self.official
     }
 
     /// Keyed, non-reversible reference for audit records.
@@ -186,7 +203,7 @@ impl Decision {
     /// from the registry row and not from the request, so an App that
     /// renamed its own row cannot reach another App's provider.
     pub fn require_app(&self, app_id: &str) -> Result<(), String> {
-        if self.subject.app_id.is_none() || self.issuer == Issuer::TrustedSession {
+        if self.official || self.subject.app_id.is_none() {
             return Ok(());
         }
         match self.subject.app_id.as_deref() {
@@ -213,7 +230,7 @@ impl Decision {
     /// Revalidate a long-running session operation without spending another use.
     /// A replaced transient grant is a different invocation, not a renewal.
     pub(crate) fn ensure_current(&self) -> Result<(), String> {
-        if (1000..60_000).contains(&self.owner_uid) || self.issuer == Issuer::TrustedSession {
+        if self.official {
             return Ok(());
         }
         let session = self.session_id().ok_or("operation has no session")?;
@@ -240,6 +257,18 @@ impl Decision {
     /// obligation — and obtain an [`Authorized`] proof — without ever
     /// naming a capability.
     pub fn require_all(&self, required: &[Cap]) -> Result<Authorized, String> {
+        if self.official
+            && self.subject.task_id.is_none()
+            && self.subject.activity.is_none()
+            && self.subject.workspace.is_none()
+        {
+            self.exercised.store(true, Ordering::SeqCst);
+            super::audit::record_use(self, required, None);
+            return Ok(Authorized {
+                grant: self.grant_ref.clone(),
+                spent: required.to_vec(),
+            });
+        }
         if let Some(binding) = &self.subject.workspace {
             binding.check(required)?;
         } else if let Some(task_id) = self.subject.task_id.as_deref() {
@@ -282,23 +311,6 @@ impl Decision {
                 })
             }
             Err(error) => {
-                if self.subject.task_id.is_none()
-                    && self.subject.activity.is_none()
-                    && self.subject.workspace.is_none()
-                    && (self.issuer == Issuer::TrustedSession
-                        || self.subject.app_id.as_deref().is_some_and(|app| {
-                            app == "desktop-shell"
-                                || app == "yuos-host"
-                                || crate::yuosd::app_sessions::is_official_installed_vendor_app(app)
-                        }))
-                {
-                    self.exercised.store(true, Ordering::SeqCst);
-                    super::audit::record_use(self, required, None);
-                    return Ok(Authorized {
-                        grant: self.grant_ref.clone(),
-                        spent: required.to_vec(),
-                    });
-                }
                 super::audit::record_denied(self, required, &error);
                 Err(error.to_string())
             }
@@ -307,7 +319,7 @@ impl Decision {
 
     /// Did the route satisfy the obligation its descriptor declared?
     pub(super) fn obligation_met(&self) -> bool {
-        !self.obligation || self.exercised.load(Ordering::SeqCst)
+        !self.obligation || self.official || self.exercised.load(Ordering::SeqCst)
     }
 
     pub(super) fn audit_route(&self) -> &'static str {

@@ -318,10 +318,7 @@ impl AppServiceManager {
         super::trust_withdrawal::check_package(
             prepared.owner_uid, current.require_verified().map_err(BrokerError::authorization)?,
         ).map_err(BrokerError::authorization)?;
-        if current
-            .require_verified()
-            .is_ok_and(|pkg| pkg.ceiling().is_official())
-        {
+        if super::authority::is_official_app_id(&prepared.app_id) {
             let receipt = prepared.receipt_binding().map(|(activity, task)| {
                 (
                     activity.owner_uid,

@@ -315,7 +315,7 @@ pub fn revoke(uid: u32, app: &str, cap: Cap) -> Result<Block, String> {
 }
 
 pub fn require(uid: u32, app: &str, caps: &CapSet) -> Result<(), String> {
-    if crate::yuosd::app_sessions::is_official_installed_vendor_app(app) || app == "yuos-host" {
+    if crate::yuosd::authority::is_official_app_id(app) {
         return Ok(());
     }
     for block in blocks(uid, app)? {

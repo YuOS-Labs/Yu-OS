@@ -22,7 +22,7 @@ pub(crate) fn launch(
     }
     let prepared_args = gui_args::prepare(launch.manifest().runtime, selector, args)?;
     #[cfg(target_os = "linux")]
-    if (launch.package().ceiling().is_official() || launch.app_id() == "yuos-settings")
+    if (launch.is_official() || launch.app_id() == "yuos-settings")
         && launch.app_id() != "desktop-shell"
         && std::env::var_os("WAYLAND_DISPLAY").is_some_and(|v| !v.is_empty())
         && std::env::var_os("HOME").is_some_and(|h| Path::new(&h).starts_with("/home/"))

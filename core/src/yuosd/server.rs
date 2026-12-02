@@ -735,8 +735,12 @@ pub(crate) async fn dispatch(
     client: &ClientIdentity,
 ) -> Response {
     #[cfg(target_os = "linux")]
-    let mut provider = match decision.filter(|decision|
-        decision.app_id().is_some() && route.name != "app_session.deregister")
+    let mut provider = match decision
+        .filter(|decision| {
+            !decision.is_official()
+                && decision.app_id().is_some()
+                && route.name != "app_session.deregister"
+        })
         .and_then(|decision| decision.session_id().map(|session| (session, decision.owner_uid())))
     {
         Some((session, owner)) => match super::app_execution::provider(session, owner) {
@@ -885,6 +889,11 @@ async fn prepare_socket(socket_path: &Path) -> Result<(), DaemonError> {
                 path: parent.to_path_buf(),
                 source,
             })?;
+    }
+
+    if std::env::var_os("YUOSD_REPLACE_SOCKET").is_some_and(|v| v == "1") {
+        let _ = tokio::fs::remove_file(socket_path).await;
+        return Ok(());
     }
 
     match UnixStream::connect(socket_path).await {

@@ -712,8 +712,7 @@ pub(crate) async fn control(
     if let Ok(window) = WINDOW.try_with(Arc::clone) {
         return window.request(request, client, authority);
     }
-    let uid = client.require_uid().map_err(BrokerError::authorization)?;
-    if (1000..60_000).contains(&uid) && client.extension_host.is_none() {
+    if authority.is_official() {
         return host_request(request, client);
     }
     Err(BrokerError::authorization(

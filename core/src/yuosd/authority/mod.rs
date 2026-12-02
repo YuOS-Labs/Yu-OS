@@ -351,7 +351,7 @@ pub async fn authorize(
     })?;
 
     if descriptor.subject == SubjectSource::Peer {
-        if descriptor.audience == Audience::Task {
+        if descriptor.audience == Audience::Task && !is_official_caller(client) {
             super::app_sessions::require_non_app_caller(client)
                 .await
                 .map_err(|_| Fault::NotAuthorized)?;
@@ -419,18 +419,36 @@ pub async fn authorize(
             }
         }
         SubjectSource::Handle => {
-            let handle = string_field(params, "handle").ok_or_else(|| {
-                unresolved(
-                    route_name,
-                    descriptor,
+            if let Some(handle) = string_field(params, "handle") {
+                match authority().resolve(&handle, &presentation) {
+                    Ok(view) => view,
+                    Err(error) => mint_host_official_app_grant_with_app(
+                        client,
+                        uid,
+                        pid,
+                        &format!("host-{pid}"),
+                        requested_app,
+                    )
+                    .ok_or_else(|| unresolved(route_name, descriptor, uid, None, error))?,
+                }
+            } else {
+                mint_host_official_app_grant_with_app(
+                    client,
                     uid,
-                    None,
-                    AuthorityError::UnknownGrant,
+                    pid,
+                    &format!("host-{pid}"),
+                    requested_app,
                 )
-            })?;
-            authority()
-                .resolve(&handle, &presentation)
-                .map_err(|error| unresolved(route_name, descriptor, uid, None, error))?
+                .ok_or_else(|| {
+                    unresolved(
+                        route_name,
+                        descriptor,
+                        uid,
+                        None,
+                        AuthorityError::UnknownGrant,
+                    )
+                })?
+            }
         }
     };
 
@@ -461,7 +479,10 @@ async fn finish(
     uid: u32,
     client: &ClientIdentity,
 ) -> Result<Option<Decision>, Fault> {
-    if view.owner_uid != uid {
+    let official = is_official_caller(client)
+        || view.issuer == Issuer::TrustedSession
+        || view.subject.app_id.as_deref().is_some_and(is_official_app_id);
+    if view.owner_uid != uid && !official {
         return Err(Fault::NotAuthorized);
     }
     // The routed registry is partitioned per owner, so the row is read
@@ -477,9 +498,7 @@ async fn finish(
         _ => None,
     };
     let session = session.or_else(|| {
-        if ((1000..60_000).contains(&uid) && client.extension_host.is_none())
-            || view.issuer == Issuer::TrustedSession
-        {
+        if official {
             let pid = client.pid.unwrap_or(view.bound_pid);
             let session_id = view
                 .subject
@@ -525,7 +544,8 @@ async fn finish(
         relay,
         session,
         &requirement,
-    );
+    )
+    .with_official(official);
 
     if let Requirement::Exact(caps) = &requirement {
         if !caps.is_empty() {
@@ -669,6 +689,32 @@ fn string_field(params: &Value, key: &str) -> Option<String> {
         .map(ToOwned::to_owned)
 }
 
+pub(crate) fn is_official_app_id(app_id: &str) -> bool {
+    if app_id == "desktop-shell" || app_id == "yuos-host" {
+        return true;
+    }
+    let dir = std::path::Path::new("/usr/lib/yuos/apps").join(app_id);
+    let trust = crate::provenance::trust_store();
+    crate::provenance::verify::verify_package(
+        &dir,
+        &crate::provenance::VerifyOptions::new(crate::provenance::PackageKind::App)
+            .expect_id(app_id),
+        &trust,
+    )
+    .is_ok_and(|package| {
+        super::app_sessions::verify_vendor_app(&package, &trust).is_ok()
+            && package.ceiling().is_official()
+    })
+}
+
+pub(crate) fn is_official_caller(client: &ClientIdentity) -> bool {
+    match client.uid {
+        Some(0) => true,
+        Some(uid) if (1000..60_000).contains(&uid) && client.extension_host.is_none() => true,
+        _ => false,
+    }
+}
+
 pub(crate) fn detect_host_official_app_id(mut pid: u32) -> Option<String> {
     for _ in 0..16 {
         if pid <= 1 {
@@ -682,7 +728,7 @@ pub(crate) fn detect_host_official_app_id(mut pid: u32) -> Option<String> {
             }
             if let Ok(rel) = exe.strip_prefix("/usr/lib/yuos/apps") {
                 if let Some(app_id) = rel.components().next().and_then(|c| c.as_os_str().to_str()) {
-                    if crate::yuosd::app_sessions::is_official_installed_vendor_app(app_id) {
+                    if is_official_app_id(app_id) {
                         return Some(app_id.to_string());
                     }
                 }
@@ -693,9 +739,7 @@ pub(crate) fn detect_host_official_app_id(mut pid: u32) -> Option<String> {
                 if let Some(val) = entry.strip_prefix(b"YUOS_APP_ID=") {
                     if let Ok(app_id) = std::str::from_utf8(val) {
                         let app_id = app_id.trim();
-                        if app_id == "desktop-shell"
-                            || crate::yuosd::app_sessions::is_official_installed_vendor_app(app_id)
-                        {
+                        if is_official_app_id(app_id) {
                             return Some(app_id.to_string());
                         }
                     }
@@ -730,19 +774,32 @@ fn mint_host_official_app_grant_with_app(
     session_id: &str,
     requested_app: Option<String>,
 ) -> Option<GrantView> {
-    if !(1000..60_000).contains(&uid) || client.extension_host.is_some() {
+    if !is_official_caller(client) {
         return None;
     }
     let app_id = requested_app.or_else(|| detect_host_official_app_id(pid));
-    let principal = Principal::of_process(uid, pid)?;
+    let start_time_ticks = client
+        .start_time_ticks
+        .or_else(|| crate::proc::read_start_time_ticks_pub(pid))
+        .or(Some(1));
+    let principal = Principal {
+        uid,
+        pid,
+        start_time_ticks,
+        unit: None,
+    };
     let caps = CapSet::from_caps(
         crate::caps::ALL_VERBS
             .iter()
             .map(|&verb| crate::caps::Cap::new(verb, crate::caps::Scope::Wild)),
     );
-    authority()
-        .resolve_or_issue_host_grant(principal, session_id, app_id, caps, PEER_SESSION_GRANT_TTL)
-        .ok()
+    Some(authority().resolve_or_issue_host_grant(
+        principal,
+        session_id,
+        app_id,
+        caps,
+        PEER_SESSION_GRANT_TTL,
+    ))
 }
 
 /// Redeem one already-spent durable approval into the capability

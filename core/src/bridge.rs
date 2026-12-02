@@ -113,6 +113,10 @@ impl AppLaunch {
         self.package.ceiling()
     }
 
+    pub fn is_official(&self) -> bool {
+        self.package.ceiling().is_official()
+    }
+
     pub fn package_ref(&self) -> crate::provenance::runtime::PackageRef {
         crate::provenance::runtime::PackageRef::of(&self.package)
     }
@@ -2004,7 +2008,7 @@ fn run_python_operation(
     let python = if cfg!(windows) { "python" } else { "python3" };
 
     let app_id = launch.app_id().to_string();
-    if launch.package().ceiling().is_official() {
+    if launch.is_official() {
         let declared = launch
             .manifest()
             .operations
@@ -2257,7 +2261,7 @@ fn run_operation(
     };
     launch_argv.shrink_to_fit();
     let app_id = launch.app_id().to_string();
-    if launch.package().ceiling().is_official() {
+    if launch.is_official() {
         let declared = launch
             .manifest()
             .operations

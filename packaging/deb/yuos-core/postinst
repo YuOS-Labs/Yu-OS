@@ -106,10 +106,34 @@ case "$1" in
                     nmcli general reload conf >/dev/null 2>&1 ||
                         echo "yuos-core: run nmcli general reload conf before using Nearby Sharing" >&2
                 fi
-                if pgrep -x Hyprland >/dev/null 2>&1 || pgrep -x yuos-display-host >/dev/null 2>&1; then
-                    deb-systemd-invoke start yuosd.service >/dev/null 2>&1 || true
+                systemctl stop yuosd-live.service >/dev/null 2>&1 || true
+                systemctl reset-failed yuosd-live.service >/dev/null 2>&1 || true
+                if pgrep -x yuos-gui-runner >/dev/null 2>&1; then
+                    rm -f /run/yuos/yuosd.sock
+                    systemd-run --unit=yuosd-live.service --service-type=simple \
+                        --property=Restart=on-failure --property=RestartSec=1 \
+                        --property=KillMode=process \
+                        --setenv=YUOSD_REPLACE_SOCKET=1 \
+                        --setenv=YUOS_BIN=/usr/local/bin/yu \
+                        --setenv=YUOS_DATA_DIR=/var/lib/yuos \
+                        --setenv=YUOS_RUNTIME_DIR=/run/yuos \
+                        --setenv=YUOS_LOG_DIR=/var/log/yuos \
+                        --setenv=YUOSD_SOCKET=/run/yuos/yuosd.sock \
+                        --setenv=YUOSD_SOCKET_MODE=0660 \
+                        --setenv=YUOSD_SOCKET_GROUP=sudo \
+                        --setenv=YUOSD_DESKTOP_ACCOUNTS=1 \
+                        --setenv=YUOSD_AGENTD=on \
+                        --setenv=YUOS_AGENTD_BIN=/usr/local/bin/yuos-agentd \
+                        --setenv=YUOS_EXTENSION_HOST_BIN=/usr/local/bin/yuos-extension-host \
+                        --setenv=YUOS_EXTENSION_EXEC_GROUP=yuos-extension \
+                        --setenv=YUOSD_EXTENSION_HOST_NAMESPACES=on \
+                        --setenv=YUOSD_AGENTD_MAX_WORKERS=4 \
+                        --setenv=YUOSD_AGENTD_LEASE_SECS=900 \
+                        --setenv=YUOSD_HEARTBEAT=on \
+                        --setenv=YUOSD_HEARTBEAT_INTERVAL_SECS=60 \
+                        /usr/local/bin/yuosd --socket /run/yuos/yuosd.sock >/dev/null 2>&1 || true
                 else
-                    systemctl try-restart yuosd.service >/dev/null 2>&1 || deb-systemd-invoke start yuosd.service >/dev/null 2>&1 || true
+                    systemctl restart yuosd.service >/dev/null 2>&1 || deb-systemd-invoke start yuosd.service >/dev/null 2>&1 || true
                 fi
             fi
         fi

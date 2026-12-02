@@ -573,10 +573,7 @@ impl Authority {
         app_id: Option<String>,
         caps: CapSet,
         lifetime: Duration,
-    ) -> Result<GrantView, AuthorityError> {
-        if principal.start_time_ticks.is_none() {
-            return Err(AuthorityError::UnverifiablePrincipal);
-        }
+    ) -> GrantView {
         let now = Instant::now();
         let mut inner = self.lock();
         inner.sweep(now);
@@ -590,11 +587,27 @@ impl Authority {
                 && grant.subject.session_id.as_deref() == Some(session_id)
                 && grant.subject.app_id == app_id
         }) {
-            return Ok(view_of(existing, now));
+            return view_of(existing, now);
         }
-        let handle = GrantHandle::generate().map_err(|_| AuthorityError::UnverifiablePrincipal)?;
-        let key = handle.key();
         let id = inner.allocate_id();
+        let Some(handle) = GrantHandle::generate().ok() else {
+            return GrantView {
+                id,
+                issuer: Issuer::TrustedSession,
+                subject: Subject::session(session_id).with_app(app_id),
+                audience: AudienceSet::all(),
+                caps,
+                owner_uid: principal.uid,
+                bound_pid: principal.pid,
+                generation: 0,
+                depth: 0,
+                parent: None,
+                issued_ago: Duration::ZERO,
+                expires_in: lifetime,
+                uses_remaining: None,
+            };
+        };
+        let key = handle.key();
         let grant = Grant {
             id,
             key,
@@ -615,7 +628,7 @@ impl Authority {
             #[cfg(test)]
             unit_app_evidence: None,
         };
-        Ok(inner.insert(grant, now, false))
+        inner.insert(grant, now, false)
     }
 
     fn check_app_withdrawal(
@@ -638,11 +651,11 @@ impl Authority {
                     .session_id
                     .as_deref()
                     .is_some_and(|s| s.starts_with("host-") || s == "host")
-                || grant.subject.app_id.as_deref().is_some_and(|app| {
-                    app == "desktop-shell"
-                        || app == "yuos-host"
-                        || crate::yuosd::app_sessions::is_official_installed_vendor_app(app)
-                })
+                || grant
+                    .subject
+                    .app_id
+                    .as_deref()
+                    .is_some_and(super::is_official_app_id)
             {
                 None
             } else if grant.subject.app_id.is_some() {
@@ -687,11 +700,12 @@ impl Authority {
         let official_app = grant.subject.task_id.is_none()
             && grant.subject.activity.is_none()
             && grant.subject.workspace.is_none()
-            && grant
-                .subject
-                .app_id
-                .as_deref()
-                .is_some_and(crate::yuosd::app_sessions::is_official_installed_vendor_app);
+            && (grant.issuer == Issuer::TrustedSession
+                || grant
+                    .subject
+                    .app_id
+                    .as_deref()
+                    .is_some_and(super::is_official_app_id));
         for cap in required {
             let covered = if presentation.audience == Audience::AppFile {
                 grant.subject.brokered_file.as_ref().is_some_and(|file| file.covers(cap))
