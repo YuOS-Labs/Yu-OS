@@ -369,7 +369,7 @@ impl OwnerFiles {
              \x20           natural_scroll = {tp_natural_scroll},\n\
              \x20           scroll_factor = {tp_scroll_factor:.2},\n\
              \x20           clickfinger_behavior = {tp_clickfinger},\n\
-             \x20           [\"tap-to-click\"] = {tp_tap_to_click},\n\
+             \x20           tap_to_click = {tp_tap_to_click},\n\
              \x20       }},\n\
              \x20   }},\n\
              \x20   cursor = {{\n\

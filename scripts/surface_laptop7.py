@@ -274,6 +274,7 @@ def configs(fixes, stage):
     stage_file(source / "iptsd.d/99-surface-laptop-7-touchpad.conf",
                stage / "etc/iptsd.d/99-surface-laptop-7-touchpad.conf")
     stage_file(source / "libinput/local-overrides.quirks", stage / "usr/share/libinput/65-yuos-surface.quirks")
+    stage_file(source / "libinput/local-overrides.quirks", stage / "usr/share/yuos-hyprland/libinput/65-yuos-surface.quirks")
     stage_file(source / "wireplumber/wireplumber.conf.d/50-surface-sl7-hide-ipu7-raw.conf",
                stage / "usr/share/wireplumber/wireplumber.conf.d/50-yuos-surface.conf")
     model = "/sys/bus/acpi/devices/MSHW0551:00"

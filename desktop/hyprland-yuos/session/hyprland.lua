@@ -38,6 +38,9 @@ hl.config({
     cursor = {
         no_warps = true,
     },
+    binds = {
+        hide_special_on_workspace_change = true,
+    },
     gestures = {
         workspace_swipe_distance = 300,
         workspace_swipe_invert = true,
@@ -158,15 +161,21 @@ for workspace = 1, 9 do
 end
 
 -- macOS-style multi-finger touchpad gestures:
--- 4-finger horizontal swipe switches workspaces;
+-- 3-finger / 4-finger horizontal swipe switches workspaces;
 -- 3-finger / 4-finger swipe up minimizes all windows on the active workspace (show desktop);
 -- 3-finger / 4-finger swipe down restores minimized windows back to the active workspace.
 _G.__yuos_minimized_by_ws = _G.__yuos_minimized_by_ws or {}
+_G.__yuos_gestures_v2 = true
 
 local function yuos_minimize_active_workspace()
     local ws = hl.get_active_workspace()
     if not ws then
         return
+    end
+    local mon = hl.get_active_monitor()
+    local special = hl.get_active_special_workspace()
+    if special and special.addressable_name == "special:minimized" and mon then
+        mon:set_special_workspace(nil)
     end
     local wins = ws:get_windows()
     if not wins or #wins == 0 then
@@ -192,38 +201,60 @@ local function yuos_restore_active_workspace()
     end
     local ws_key = tostring(ws.id or ws.name or "default")
     local target = ws.id or ws.addressable_name or ws.name
+    local to_restore = {}
     local saved = _G.__yuos_minimized_by_ws[ws_key]
-    local restored = false
     if saved and #saved > 0 then
         _G.__yuos_minimized_by_ws[ws_key] = {}
         for _, win in ipairs(saved) do
-            if pcall(function() return win.active end) then
-                hl.dispatch(hl.dsp.window.move({
-                    workspace = target,
-                    follow = false,
-                    window = win,
-                }))
-                restored = true
+            local ok, wws = pcall(function() return win.workspace end)
+            if ok and wws and wws.addressable_name == "special:minimized" then
+                table.insert(to_restore, win)
             end
         end
     end
-    if not restored then
+    if #to_restore == 0 then
         local special = hl.get_workspace("special:minimized")
         if special then
-            local wins = special:get_windows()
-            if wins then
-                for _, win in ipairs(wins) do
-                    hl.dispatch(hl.dsp.window.move({
-                        workspace = target,
-                        follow = false,
-                        window = win,
-                    }))
-                end
-            end
+            to_restore = special:get_windows() or {}
         end
+    end
+    for i, win in ipairs(to_restore) do
+        hl.dispatch(hl.dsp.window.move({
+            workspace = target,
+            follow = (i == #to_restore),
+            window = win,
+        }))
+    end
+    local mon = hl.get_active_monitor()
+    local special = hl.get_active_special_workspace()
+    if special and special.addressable_name == "special:minimized" and mon then
+        mon:set_special_workspace(nil)
     end
 end
 
+-- Unminimize windows activated from the dock/toplevel switcher instead of leaving
+-- them trapped on an open special:minimized overlay.
+hl.on("window.active", function(win)
+    if not win then
+        return
+    end
+    local win_ws = win.workspace
+    if not win_ws or win_ws.addressable_name ~= "special:minimized" then
+        return
+    end
+    local ws = hl.get_active_workspace()
+    if not ws then
+        return
+    end
+    local target = ws.id or ws.addressable_name or ws.name
+    hl.dispatch(hl.dsp.window.move({
+        workspace = target,
+        follow = true,
+        window = win,
+    }))
+end)
+
+hl.gesture({ fingers = 3, direction = "horizontal", action = "workspace" })
 hl.gesture({ fingers = 4, direction = "horizontal", action = "workspace" })
 hl.gesture({ fingers = 3, direction = "up",   action = yuos_minimize_active_workspace })
 hl.gesture({ fingers = 3, direction = "down", action = yuos_restore_active_workspace })

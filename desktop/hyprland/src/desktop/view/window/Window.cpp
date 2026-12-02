@@ -827,6 +827,11 @@ void CWindow::activate(bool force) {
         return;
     }
 
+    if (m_workspace && m_workspace->addressableName() == "special:minimized") {
+        if (const auto monitor = Desktop::focusState()->monitor(); monitor && monitor->m_activeWorkspace)
+            Config::Actions::moveToWorkspace(monitor->m_activeWorkspace, false, m_self.lock());
+    }
+
     if (m_target->floating())
         Desktop::windowState()->raise(m_self.lock());
 
