@@ -396,6 +396,10 @@ impl Window {
             .require_all(&needs)
             .map_err(BrokerError::authorization)?;
         self.claim_presenter()?;
+        let activated = match &request.event {
+            Some(Feedback::Activated { handle, .. }) => Some(*handle),
+            _ => None,
+        };
         if let Some(event) = request.event {
             apply_feedback(
                 &mut state,
@@ -405,7 +409,16 @@ impl Window {
                 service,
             )?;
         }
+        let opened = activated
+            .and_then(|handle| state.entries.get(&handle))
+            .map(|entry| entry.record.source.clone());
         let command = next_command(&mut state, self.registration.owner(), service)?;
+        drop(state);
+        if let Some(source) = opened {
+            if let Err(error) = crate::yuosd::gui::open_notification_source(&self.registration, &source) {
+                tracing::warn!(%error, %source, "notification click did not open its App");
+            }
+        }
         Ok(json!({"version":1,"command":command}))
     }
 

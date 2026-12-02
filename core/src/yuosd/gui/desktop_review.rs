@@ -688,44 +688,73 @@ fn find_signed_target(desktop_id: &str) -> Result<Option<(LaunchTarget, String)>
             .file_name()
             .into_string()
             .map_err(|_| "invalid installed AppID")?;
-        let package = crate::provenance::verify::verify_package(
-            &entry.path(),
-            &VerifyOptions::new(PackageKind::App).expect_id(&id),
-            &trust,
-        )
-        .map_err(|error| error.to_string())?;
-        let TrustSource::Publisher { key_id } = package.source() else {
-            return Err("the selected desktop entry is not publisher-signed".into());
-        };
-        if !package.resources().iter().any(|path| path == &resource) {
-            return Err("the installed desktop entry is not a signed App resource".into());
-        }
-        let Some(manifest) = package
-            .manifest_text()
-            .ok()
-            .and_then(|text| crate::caps::manifest::Manifest::from_json(&text).ok())
-            .filter(|manifest| {
-                manifest.id == id
-                    && manifest.desktop.is_some()
-                    && manifest.gui_entry(None).is_ok()
-            })
-        else {
-            return Err("the selected signed App has no authenticated default GUI".into());
-        };
+        let signed = signed_app(&entry.path(), &id, Some(&resource), &trust)?;
         if found.is_some() {
             return Err("more than one signed App owns the selected desktop entry".into());
         }
-        let name = match manifest.name.current().trim() {
-            "" => id.clone(),
-            name => name.to_owned(),
-        };
-        let target = LaunchTarget {
-            app_id: id,
-            digest: package.content_digest().to_owned(),
-            publisher: key_id.to_owned(),
-        };
-        target.validate().map_err(|error| error.to_string())?;
-        found = Some((target, name));
+        found = Some(signed);
     }
     Ok(found)
+}
+
+fn signed_app(
+    path: &Path,
+    id: &str,
+    resource: Option<&str>,
+    trust: &crate::provenance::TrustStore,
+) -> Result<(LaunchTarget, String), String> {
+    let package = crate::provenance::verify::verify_package(
+        path,
+        &VerifyOptions::new(PackageKind::App).expect_id(id),
+        trust,
+    )
+    .map_err(|error| error.to_string())?;
+    let TrustSource::Publisher { key_id } = package.source() else {
+        return Err("the selected desktop entry is not publisher-signed".into());
+    };
+    if resource.is_some_and(|resource| !package.resources().iter().any(|path| path == resource)) {
+        return Err("the installed desktop entry is not a signed App resource".into());
+    }
+    let Some(manifest) = package
+        .manifest_text()
+        .ok()
+        .and_then(|text| crate::caps::manifest::Manifest::from_json(&text).ok())
+        .filter(|manifest| {
+            manifest.id == id && manifest.desktop.is_some() && manifest.gui_entry(None).is_ok()
+        })
+    else {
+        return Err("the selected signed App has no authenticated default GUI".into());
+    };
+    let name = match manifest.name.current().trim() {
+        "" => id.to_owned(),
+        name => name.to_owned(),
+    };
+    let target = LaunchTarget {
+        app_id: id.to_owned(),
+        digest: package.content_digest().to_owned(),
+        publisher: key_id.to_owned(),
+    };
+    target.validate().map_err(|error| error.to_string())?;
+    Ok((target, name))
+}
+
+/// Opens the App that published an activated notification; everything else opens the Agent.
+pub(crate) fn open_notification_source(registration: &Registration, source: &str) -> Result<(), String> {
+    let deadline = Instant::now() + Duration::from_secs(2);
+    let Some(app_id) = source.strip_prefix("app:").filter(|id| {
+        !id.starts_with('.') && id.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'_' | b'-'))
+    }) else {
+        return registration.control.show_agent(deadline).map_err(|error| error.to_string());
+    };
+    let trust = crate::provenance::trust_store();
+    let (target, _) = signed_app(&Path::new(INSTALLED_APPS).join(app_id), app_id, None, &trust)?;
+    if super::Manager::get()?.reopen_desktop_app(
+        registration.owner(), registration.control.epoch, &target,
+    )? {
+        return Ok(());
+    }
+    registration
+        .control
+        .launch_owner_app(target, true, deadline)
+        .map_err(|error| error.to_string())
 }

@@ -27,7 +27,7 @@ QtObject {
     readonly property bool resident: false
     readonly property bool hasActionIcons: false
     readonly property list<var> actions: [{
-        identifier: "default", text: Tr.tr("Acknowledge"),
+        identifier: "default", text: Tr.tr("Open"),
         invoke: () => Notifs.feedback(notif, "activated", { action: "default" })
     }]
 
