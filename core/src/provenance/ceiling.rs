@@ -70,9 +70,6 @@ pub const DEVELOPER_ALLOWED: &[Verb] = &[
     Verb::DATA_KV_WRITE,
     Verb::DATA_LOG_READ,
     Verb::DATA_LOG_WRITE,
-    // Own agent memory.
-    Verb::MEMORY_READ,
-    Verb::MEMORY_WRITE,
     // Harmless output.
     Verb::UI_NOTIFY,
 ];

@@ -30,7 +30,7 @@ Live calls require the [Yu OS runtime](../quickstart.html#install).
 | MCP service   | `LoadMCPApp`, `(*MCPApp).Bind`, `Serve`, `ServeStdio`               | App Host private stdio transport  |
 | GUI           | `Context`, `(*GuiContext).OpenAgentOverlay`                        | launched via `yu app <id> --gui` |
 | Objects       | `FormatReference`, `ParseReference`                               | Pure identifiers; no transport |
-| Manifest, events, and channels | Manifest path helpers, `PublishEvent`, and channel controls | —                   |
+| Manifest      | Manifest path helpers                                              | —                              |
 | Transport     | `YuBinary`, error types (advanced)                                | —                                 |
 | (generated)   | Typed structs from `wire/v1/*.schema.json` (`generated.go`)        | —                                 |
 

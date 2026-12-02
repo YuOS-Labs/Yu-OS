@@ -21,8 +21,6 @@ const EXPECTED_DEVELOPER_VERBS: &[&str] = &[
     "data.kv.write",
     "data.log.read",
     "data.log.write",
-    "memory.read",
-    "memory.write",
     "ui.notify",
 ];
 

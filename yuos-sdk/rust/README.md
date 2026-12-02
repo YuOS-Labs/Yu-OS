@@ -24,7 +24,7 @@ Live calls require the [Yu OS runtime](../quickstart.html#install).
 | `tools`     | `yu ai tool <name>` — explicitly call a catalog operation.                   |
 | `gui`       | Desktop GUI bootstrap and kernel-provided launch context.                       |
 | `objects`   | Format and parse canonical App object references. |
-| `manifest`, `events`, `channels` | Manifest path validation, App events, and authorized App-owned channel controls. |
+| `manifest`  | Manifest path validation. |
 | `envelope`  | Strict CLI wire-v1 envelope decoder. |
 | `generated` | Typed structs generated from `wire/v1/*.schema.json`.                          |
 

@@ -30,7 +30,6 @@ Live calls require the [Yu OS runtime](../quickstart.html#install).
 | `gui`        | Desktop GUI bootstrap (kernel context, agent overlay)          | launched via `yu app <id> --gui`    |
 | `objects`    | Pure canonical App object identifiers                        | No transport or dispatch           |
 | `manifest`   | Pure manifest path validation and preview                        | No transport or grants             |
-| `events`, `channels` | Report App events and control authorized App-owned channels | —                               |
 | `transport`  | The subprocess transport + error types (advanced)              | —                                    |
 | (root)       | Typed structs generated from `wire/v1/*.schema.json`           | —                                    |
 

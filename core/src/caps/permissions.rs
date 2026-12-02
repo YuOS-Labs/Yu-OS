@@ -532,7 +532,6 @@ pub fn always_allowed_caps(app_id: &str, home: &Path) -> CapSet {
         Cap::new(Verb::SECRET_WRITE, own_prefix),
         Cap::new(Verb::SECRET_READ, own_exact.clone()),
         Cap::new(Verb::SECRET_WRITE, own_exact.clone()),
-        Cap::new(Verb::IPC_PUBLISH, Scope::name(format!("app:{app_id}"))),
         Cap::new(Verb::UI_WINDOW, Scope::Wild),
         Cap::new(Verb::UI_PROMPT, Scope::Wild),
         Cap::new(Verb::CLIPBOARD_WRITE, Scope::Wild),
@@ -555,5 +554,18 @@ pub fn is_forbidden_for_third_party(verb: Verb) -> bool {
                 | Verb::UI_PANEL
                 | Verb::AGENT_SPAWN
                 | Verb::AGENT_DELEGATE
+                | Verb::MEMORY_READ
+                | Verb::MEMORY_WRITE
+                | Verb::IPC_PUBLISH
+                | Verb::IPC_SUBSCRIBE
+                | Verb::IPC_INVOKE
         )
+}
+
+impl AppPermission {
+    /// True when this coarse permission belongs to system-level OS capabilities
+    /// reserved for official Apps and never granted to third-party Apps.
+    pub const fn is_forbidden_for_third_party(self) -> bool {
+        matches!(self, Self::Memory)
+    }
 }

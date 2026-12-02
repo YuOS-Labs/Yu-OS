@@ -131,7 +131,7 @@
           <tr><td><code>desktop.capture</code></td><td><code>wild</code></td><td>Capture screenshots or screen recordings.</td></tr>
           <tr><td><code>desktop.media.observe</code>, <code>desktop.media.control</code></td><td><code>wild</code></td><td>Observe or control active media playback.</td></tr>
           <tr><td><code>clipboard.read</code>, <code>clipboard.write</code></td><td><code>name</code> (<code>selection</code> / <code>history</code>)</td><td>Read or write the clipboard.</td></tr>
-          <tr><td><code>data.kv.*</code>, <code>data.log.write</code>, <code>ipc.publish</code></td><td><code>app:&lt;id&gt;</code></td><td>Access App-owned KV storage, structured logs, and domain event publishing.</td></tr>
+          <tr><td><code>data.kv.*</code>, <code>data.log.write</code></td><td><code>app:&lt;id&gt;</code></td><td>Access App-owned KV storage and structured logs.</td></tr>
         </tbody>
       </table>
 
@@ -150,10 +150,9 @@
       <h2 id="app-owned-tools">App-Owned AI Functions (Tool Calling)</h2>
       <p>Pass function schemas in <code>functions</code> to <code>chat</code>. The model proposes a tool call in <code>reply.output.tool_calls</code>; your App validates and executes the function under its own permissions and sends the result back in <code>tool_turns</code>.</p>
 
-      <h2 id="app-object-references">Object References &amp; Domain Events</h2>
+      <h2 id="app-object-references">Object References</h2>
       <ul>
         <li><strong>Object references (<code>objects</code>)</strong>: Format and parse canonical <code>app://&lt;app-id&gt;/&lt;type&gt;?id=&lt;id&gt;</code> URIs using <code>format_reference</code> / <code>parse_reference</code>.</li>
-        <li><strong>App events (<code>events</code>)</strong>: Publish structured domain events under <code>ipc.publish</code> (<code>app:&lt;id&gt;</code>) using <code>events.publish(event_type, idempotency_key, entity_id=..., payload=...)</code>.</li>
       </ul>
 
       <h2 id="cli-commands">Developer CLI Commands</h2>

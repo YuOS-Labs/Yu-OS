@@ -1421,6 +1421,16 @@ pub(super) fn dev_cmd(args: &[String], stdin_data: Option<Vec<u8>>) -> Result<Op
     manifest
         .validate_tools_against_catalog(&catalog)
         .map_err(|e| format!("manifest catalog check: {e}"))?;
+    if let Some(forbidden) = manifest
+        .permissions
+        .iter()
+        .find(|perm| perm.is_forbidden_for_third_party())
+    {
+        return Err(format!(
+            "permission `{}` is reserved for official Yu OS Apps and cannot be declared by third-party Apps",
+            forbidden.as_str()
+        ));
+    }
     let app_probe = apps::App {
         manifest: manifest.clone(),
         dir: dir.to_path_buf(),
