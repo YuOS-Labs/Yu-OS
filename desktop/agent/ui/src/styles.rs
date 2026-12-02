@@ -172,6 +172,36 @@ pub(crate) fn secondary_badge(theme: &Theme) -> container::Style {
     surface(Some(p.secondary), p.foreground, Border { radius: 6.0.into(), ..Border::default() })
 }
 
+pub(crate) fn pill(theme: &Theme) -> container::Style {
+    let p = palette(theme);
+    surface(None, p.foreground, bordered(p.border, 999.0))
+}
+
+/// Selectable list card: `rounded-xl border bg-card hover:bg-accent`, selected `border-primary bg-accent`.
+pub(crate) fn select_card(selected: bool) -> theme::Button {
+    let style = move |t: &Theme, hovered: bool| {
+        let p = palette(t);
+        button::Style {
+            shadow_offset: Vector::ZERO,
+            background: Some(Background::Color(if selected || hovered { p.accent } else { p.card })),
+            overlay: None,
+            border_radius: (RADIUS + 4.0).into(),
+            border_width: 1.0,
+            border_color: if selected { p.primary } else { p.border },
+            outline_width: 0.0,
+            outline_color: Color::TRANSPARENT,
+            icon_color: Some(p.foreground),
+            text_color: Some(p.foreground),
+        }
+    };
+    theme::Button::Custom {
+        active: Box::new(move |_, t| style(t, false)),
+        disabled: Box::new(move |t| style(t, false)),
+        hovered: Box::new(move |_, t| style(t, true)),
+        pressed: Box::new(move |_, t| style(t, true)),
+    }
+}
+
 pub(crate) fn outline_badge(theme: &Theme) -> container::Style {
     let p = palette(theme);
     surface(None, p.foreground, bordered(p.border, 6.0))

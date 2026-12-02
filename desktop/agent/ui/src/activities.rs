@@ -25,7 +25,7 @@ use yuos_agent_protocol::{
     AppDeclaredEffect, AppEffectKind, AppEffectRecovery, AppEffectTargetKind, AppEffectTargetState,
     AppObjectDescription, ReceiptDeclaredEffect, ReceiptResultKind,
 };
-use cosmic::iced::{Alignment, Length};
+use cosmic::iced::{Alignment, Length, widget::text::LineHeight};
 use cosmic::widget::{Column, Row, button, container, scrollable, text};
 use cosmic::{Element, theme, widget};
 
@@ -43,7 +43,10 @@ use crate::bridge::{
     ActivityTransitionRequest, ActivityUpdateRequest, ActivityView, ActivityWorkResponse,
     CancelResponse, ObjectStateEntry,
 };
-use crate::{Message as AppMessage, fl, styles};
+use crate::{Message as AppMessage, fl, icons, styles};
+use crate::pages::{dropdown, sm_button};
+use crate::styles::Btn;
+use crate::views::{colored, medium, muted, semibold};
 
 #[derive(Debug, Clone, Copy)]
 pub enum Field {
@@ -81,6 +84,7 @@ pub enum Message {
     ObjectState(ObjectStateMessage),
     Tick,
     Filter(Option<ActivityState>),
+    FilterMenu(bool),
     Open(String),
     New,
     Edit,
@@ -236,6 +240,7 @@ pub(crate) struct Activities {
     pending: Option<Action>,
     list: Vec<ActivityView>,
     filter: Option<ActivityState>,
+    filter_open: bool,
     selected: Option<String>,
     detail: Option<ActivityDetailResponse>,
     detail_tab: DetailTab,
@@ -705,7 +710,9 @@ impl Activities {
                 self.refresh_objects_after_detail = true;
                 return self.begin(action, connected);
             }
+            Message::FilterMenu(open) => self.filter_open = open,
             Message::Filter(filter) => {
+                self.filter_open = false;
                 self.filter = filter;
                 return self.refresh(connected);
             }
@@ -1145,117 +1152,150 @@ impl Activities {
     }
 
     pub(crate) fn view(&self, connected: bool) -> Element<'_, AppMessage> {
-        let spacing = theme::active().cosmic().spacing;
         let available = connected && self.pending.is_none();
-        let mut header = Row::new()
-            .spacing(spacing.space_xs)
-            .align_y(Alignment::Center);
-        if self.selected.is_some() || self.form.is_some() {
-            header = header.push(control(fl!("activity-back"), Message::Back, true));
-        }
-        header = header
-            .push(text(fl!("activities")).size(24.0))
-            .push(widget::space::horizontal());
-        if self.form.is_none()
+        let idle = self.form.is_none()
             && self.object_form.is_none()
             && self.object_state.form.is_none()
             && self.execution_limits.form.is_none()
             && self.monetary_budget.form.is_none()
             && self.scheduling_priority.form.is_none()
-            && self.capability_policy.form.is_none()
-        {
-            header = header
-                .push(control(
-                    fl!("activity-refresh"),
-                    Message::Refresh,
-                    available,
-                ))
-                .push(control(
-                    fl!("activity-new"),
-                    Message::New,
-                    self.pending.is_none(),
-                ));
-        }
+            && self.capability_policy.form.is_none();
+        let mut header = Row::new().spacing(12).align_y(Alignment::Center).push(
+            Column::new()
+                .push(text("Activities").size(20.0).font(semibold()).line_height(LineHeight::Absolute(28.0.into())))
+                .push(muted("Persistent goals, shared with the terminal and native desktop.", 12.0)),
+        ).push(widget::space::horizontal());
         if !connected || self.error.is_some() {
-            header = header.push(button::text(fl!("reconnect")).on_press(AppMessage::Reconnect));
+            header = header.push(sm_button(None, "Reconnect", Btn::Outline, Some(AppMessage::Reconnect)));
         }
-        let mut content = Column::new().spacing(spacing.space_s).push(header);
+        header = header.push(sm_button(
+            Some(icons::PLUS),
+            "New activity",
+            Btn::Primary,
+            (idle && self.pending.is_none()).then_some(AppMessage::Activities(Message::New)),
+        ));
+        let mut content = Column::new().spacing(20).max_width(1232).push(header);
         if !connected {
-            content = content.push(text(fl!("bridge-offline")));
-        }
-        if let Some(error) = &self.error {
-            content = content.push(error_card(error));
+            content = content.push(muted(fl!("bridge-offline"), 14.0));
         }
         if let Some(notice) = &self.notice {
-            content = content.push(text(notice).size(12.0));
+            content = content.push(muted(notice.as_str(), 14.0));
         }
-        if self.pending.is_some() {
-            content = content.push(text(fl!("activity-loading")).size(12.0));
-        }
-        let body = if let Some(form) = &self.form {
-            self.form_view(form, available)
+        content = content.push(self.continuity_import_view(available));
+        let side: Element<'_, AppMessage> = if let Some(form) = &self.form {
+            panel(self.form_view(form, available))
         } else if let Some(form) = &self.object_form {
-            self.object_form_view(form, available)
+            panel(self.object_form_view(form, available))
         } else if let Some(detail) = &self.detail {
-            self.detail_view(detail, available)
-        } else if self.selected.is_none() {
-            self.list_view(available)
+            panel(self.detail_view(detail, available))
+        } else if self.selected.is_some() {
+            panel(muted(fl!("activity-loading"), 14.0).into())
         } else {
-            widget::Space::new().into()
-        };
-        container(content.push(scrollable(body).height(Length::Fill)))
+            let icon = icons::lucide(icons::TARGET, 32).class(theme::Svg::Custom(std::rc::Rc::new(|t: &cosmic::Theme| {
+                cosmic::iced::widget::svg::Style { color: Some(styles::palette(t).muted_foreground) }
+            })));
+            container(
+                Column::new()
+                    .spacing(12)
+                    .align_x(Alignment::Center)
+                    .push(icon)
+                    .push(text("Choose an Activity").size(16.0).font(medium()))
+                    .push(
+                        container(
+                            muted("Keep a goal, completion criteria, planning boundaries, and references together. Submit durable background work, then review the results before confirming completion.", 14.0)
+                                .align_x(Alignment::Center)
+                                .line_height(LineHeight::Absolute(20.0.into())),
+                        )
+                        .max_width(448),
+                    ),
+            )
+            .padding(32)
             .width(Length::Fill)
+            .center_x(Length::Fill)
+            .class(theme::Container::custom(styles::card))
+            .into()
+        };
+        content = content.push(
+            Row::new()
+                .spacing(16)
+                .push(container(self.list_view(available)).width(Length::Fixed(288.0)))
+                .push(container(side).width(Length::Fill)),
+        );
+        scrollable(container(content).padding(24).center_x(Length::Fill))
             .height(Length::Fill)
-            .padding(spacing.space_l)
             .into()
     }
 
     fn list_view(&self, available: bool) -> Element<'_, AppMessage> {
-        let mut filters = Row::new().spacing(4).push(control(
-            fl!("activity-all"),
-            Message::Filter(None),
-            available && self.filter.is_some(),
-        ));
+        let mut options = vec![("All states".to_string(), AppMessage::Activities(Message::Filter(None)))];
         for state in [
             ActivityState::Active,
             ActivityState::Paused,
             ActivityState::Completed,
             ActivityState::Cancelled,
         ] {
-            filters = filters.push(control(
-                state_label(state),
-                Message::Filter(Some(state)),
-                available && self.filter != Some(state),
-            ));
+            options.push((state_label(state), AppMessage::Activities(Message::Filter(Some(state)))));
         }
-        let mut list = Column::new()
-            .spacing(12)
-            .push(text(fl!("activities-hint")).size(13.0))
-            .push(filters)
-            .push(self.continuity_import_view(available));
+        let filter = dropdown(
+            self.filter.map(state_label),
+            "All states",
+            options,
+            self.filter_open,
+            available.then_some(AppMessage::Activities(Message::FilterMenu(!self.filter_open))),
+            AppMessage::Activities(Message::FilterMenu(false)),
+            200.0,
+            true,
+        );
+        let mut list = Column::new().spacing(12).push(
+            Row::new()
+                .spacing(8)
+                .align_y(Alignment::Center)
+                .push(container(filter).width(Length::Fill))
+                .push(sm_button(None, "Refresh", Btn::Outline, available.then_some(AppMessage::Activities(Message::Refresh)))),
+        );
+        if let Some(error) = &self.error {
+            list = list.push(colored(error.as_str(), 14.0, styles::active().destructive));
+        }
+        if self.pending.is_some() && self.list.is_empty() {
+            list = list.push(muted("Loading activities…", 14.0));
+        }
         if self.list.is_empty() && self.pending.is_none() {
-            list = list.push(text(fl!("activities-empty")));
-        }
-        for activity in &self.list {
-            let summary = Column::new()
-                .spacing(4)
-                .push(text(&activity.title).size(16.0))
-                .push(text(state_label(activity.state)).size(12.0))
-                .push(text(activity.goal.chars().take(180).collect::<String>()).size(13.0));
             list = list.push(
+                container(muted(
+                    if self.filter.is_some() {
+                        "No activities in this state."
+                    } else {
+                        "No activities yet. Create a goal to get started."
+                    },
+                    14.0,
+                ))
+                .padding(16)
+                .width(Length::Fill)
+                .class(theme::Container::custom(styles::card)),
+            );
+        }
+        let mut cards = Column::new().spacing(8);
+        for activity in &self.list {
+            let goal: String = activity.goal.chars().take(90).collect();
+            let summary = Column::new()
+                .spacing(8)
+                .push(text(&activity.title).size(14.0).font(medium()))
+                .push(muted(goal, 12.0).line_height(LineHeight::Absolute(16.0.into())))
+                .push(state_badge(activity.state));
+            cards = cards.push(
                 button::custom(summary)
                     .width(Length::Fill)
-                    .padding(12)
-                    .class(theme::Button::Standard)
+                    .padding(16)
+                    .class(styles::select_card(self.selected.as_deref() == Some(activity.id.as_str())))
                     .on_press(AppMessage::Activities(Message::Open(activity.id.clone()))),
             );
         }
+        list = list.push(cards);
         if self.list.len() >= 100 {
-            list = list.push(text(fl!("activity-list-limit")).size(12.0));
+            list = list.push(muted("Showing up to 100 activities. Filter by state to narrow the list.", 12.0));
         }
         list.into()
     }
-
     fn form_view<'a>(
         &'a self,
         form: &'a ActivityCreateRequest,
@@ -1988,6 +2028,33 @@ fn object_field(label: String, value: &str, field: ObjectField) -> Element<'_, A
         .into()
 }
 
+fn panel(body: Element<'_, AppMessage>) -> Element<'_, AppMessage> {
+    container(body)
+        .padding(20)
+        .width(Length::Fill)
+        .class(theme::Container::custom(styles::card))
+        .into()
+}
+
+fn state_badge(state: ActivityState) -> Element<'static, AppMessage> {
+    let dark = styles::active().dark;
+    let color = match state {
+        ActivityState::Active => if dark { 0x60a5fa } else { 0x2563eb },
+        ActivityState::Paused => if dark { 0xfbbf24 } else { 0xd97706 },
+        ActivityState::Completed => if dark { 0x34d399 } else { 0x059669 },
+        ActivityState::Cancelled => 0,
+    };
+    let color = if color == 0 {
+        styles::active().muted_foreground
+    } else {
+        cosmic::iced::Color::from_rgb8((color >> 16) as u8, (color >> 8 & 0xff) as u8, (color & 0xff) as u8)
+    };
+    container(colored(state_label(state), 11.0, color).font(medium()).line_height(LineHeight::Absolute(16.0.into())))
+        .padding([2, 8])
+        .class(theme::Container::custom(styles::pill))
+        .into()
+}
+
 fn editable(state: ActivityState) -> bool {
     matches!(state, ActivityState::Active | ActivityState::Paused)
 }
@@ -2020,20 +2087,21 @@ fn section(label: String, value: &str) -> Element<'_, AppMessage> {
         .into()
 }
 
+fn sized(label: String, kind: Btn, message: Message, enabled: bool) -> Element<'static, AppMessage> {
+    button::custom(container(text(label).size(14.0).font(medium())).center_y(Length::Fill))
+        .height(Length::Fixed(32.0))
+        .padding([0, 12])
+        .class(styles::btn(kind))
+        .on_press_maybe(enabled.then_some(AppMessage::Activities(message)))
+        .into()
+}
+
 fn control(label: String, message: Message, enabled: bool) -> Element<'static, AppMessage> {
-    let mut button = button::text(label);
-    if enabled {
-        button = button.on_press(AppMessage::Activities(message));
-    }
-    button.into()
+    sized(label, Btn::Outline, message, enabled)
 }
 
 fn destructive(label: String, message: Message, enabled: bool) -> Element<'static, AppMessage> {
-    let mut button = button::text(label).class(theme::Button::Destructive);
-    if enabled {
-        button = button.on_press(AppMessage::Activities(message));
-    }
-    button.into()
+    sized(label, Btn::Destructive, message, enabled)
 }
 
 fn error_card(error: &str) -> Element<'_, AppMessage> {

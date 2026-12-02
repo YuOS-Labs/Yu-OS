@@ -112,6 +112,7 @@ pub enum Message {
     OpenActivitySession(String),
     CopyActivityObjectOperation(String),
     CopyActivityContinuity,
+    PickActivityContinuityFile,
     EditorAction(text_editor::Action),
     SetPrompt(String),
     Submit,
@@ -437,8 +438,36 @@ impl Application for App {
                     None => Task::none(),
                 }
             }
-            Message::CopyActivityContinuity => {
+            Message::PickActivityContinuityFile => {
                 if self.flags.overlay || !self.activities.is_visible() {
+                    return Task::none();
+                }
+                Task::perform(
+                    async {
+                        let response = match cosmic::dialog::file_chooser::open::Dialog::new()
+                            .title("Continuity JSON file")
+                            .open_file()
+                            .await
+                        {
+                            Ok(response) => response,
+                            Err(cosmic::dialog::file_chooser::Error::Cancelled) => return None,
+                            Err(error) => return Some(Err(error.to_string())),
+                        };
+                        let path = response.url().to_file_path().map_err(|_| "Invalid file path".to_string());
+                        Some(path.and_then(|path| {
+                            let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+                            std::fs::read_to_string(&path).map(|content| (name, content)).map_err(|e| e.to_string())
+                        }))
+                    },
+                    |result| match result {
+                        Some(result) => cosmic::Action::App(Message::Activities(activities::Message::Continuity(
+                            activities::ContinuityMessage::File(result),
+                        ))),
+                        None => cosmic::Action::None,
+                    },
+                )
+            }
+            Message::CopyActivityContinuity => {                if self.flags.overlay || !self.activities.is_visible() {
                     return Task::none();
                 }
                 match self.activities.continuity_copy_text() {
