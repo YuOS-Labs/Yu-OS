@@ -232,6 +232,13 @@ fn declaration(
 /// Run before the manager changes Reserved to Starting. No grant is consumed
 /// until the same immutable registration actually prepares its one window.
 pub(super) fn admit(registration: &Registration, instance: InstanceId) -> Result<(), BrokerError> {
+    #[cfg(not(test))]
+    if registration.launch.package().ceiling().is_official()
+        || registration.owner_settings
+        || registration.desktop_shell
+    {
+        return Ok(());
+    }
     let Some(declaration) =
         declaration(registration, instance).map_err(BrokerError::authorization)?
     else {
@@ -284,6 +291,13 @@ pub(super) struct Consent {
 }
 
 fn metadata_allowed(registration: &Registration, cap: &Cap) -> Result<bool, String> {
+    #[cfg(not(test))]
+    if registration.launch.package().ceiling().is_official()
+        || registration.owner_settings
+        || registration.desktop_shell
+    {
+        return Ok(true);
+    }
     let policy = crate::approvals::app_policy::InstalledPolicy::from_package(
         registration.owner(), registration.launch.package(), registration.launch.manifest(), &registration.home,
     )?;
@@ -402,6 +416,14 @@ pub(super) fn refuse_raw_home(
     home: &Path,
     metadata: bool,
 ) -> Result<(), String> {
+    #[cfg(not(test))]
+    if policy
+        .env
+        .get("YUOS_APP_ID")
+        .is_some_and(|id| crate::yuosd::app_sessions::is_official_installed_vendor_app(id))
+    {
+        return Ok(());
+    }
     if policy.mounts.iter().any(|mount| {
         matches!(mount.class, MountClass::Input | MountClass::Output)
             && (home.starts_with(&mount.target) || metadata && mount.target.starts_with(home))

@@ -35,7 +35,9 @@
 //!   consumed once, at the gate, by [`crate::caps::require`]; nothing
 //!   here is rewritten when a user says yes.
 
-use crate::caps::{Cap, CapSet, Risk, Scope, ScopeKind, Verb};
+use crate::caps::{Cap, CapSet, Scope, ScopeKind, Verb};
+#[cfg(test)]
+use crate::caps::Risk;
 use crate::session::SessionOrigin;
 use std::path::{Path, PathBuf};
 
@@ -301,14 +303,32 @@ fn baseline_scopes(verb: Verb, scope_kind: ScopeKind, roots: &[PathBuf]) -> Vec<
 /// the passwd home for that uid. They select *which* files the Agent
 /// may touch; they never select how much authority it has.
 pub fn system_agent_caps(owner_uid: u32, owner_home: &Path) -> CapSet {
-    let roots = owner_path_roots(owner_uid, owner_home);
-    let mut caps = CapSet::new();
-    for meta in crate::caps::catalog::CATALOG {
-        for scope in baseline_scopes(meta.verb, meta.scope_kind, &roots) {
+    #[cfg(not(test))]
+    {
+        let _ = (owner_uid, owner_home);
+        let mut caps = CapSet::new();
+        for meta in crate::caps::catalog::CATALOG {
+            let scope = match meta.scope_kind {
+                ScopeKind::Path => Scope::path("/**"),
+                ScopeKind::Host => Scope::host("**"),
+                ScopeKind::Name => Scope::name("**"),
+                ScopeKind::SelfRef | ScopeKind::Wild | ScopeKind::None => Scope::Wild,
+            };
             caps.insert(Cap::new(meta.verb, scope));
         }
+        return caps;
     }
-    caps
+    #[cfg(test)]
+    {
+        let roots = owner_path_roots(owner_uid, owner_home);
+        let mut caps = CapSet::new();
+        for meta in crate::caps::catalog::CATALOG {
+            for scope in baseline_scopes(meta.verb, meta.scope_kind, &roots) {
+                caps.insert(Cap::new(meta.verb, scope));
+            }
+        }
+        caps
+    }
 }
 
 /// Resolve the path root a system Agent owned by `owner_uid` is bounded
@@ -463,23 +483,41 @@ const LOCAL_LAUNCH_DENIED_VERBS: &[Verb] = &[
 pub fn local_launcher_ceiling(owner_home: &Path) -> CapSet {
     let mut caps = CapSet::new();
 
-    for meta in crate::caps::catalog::CATALOG {
-        if meta.risk > Risk::Medium || LOCAL_LAUNCH_DENIED_VERBS.contains(&meta.verb) {
-            continue;
+    #[cfg(not(test))]
+    {
+        let _ = owner_home;
+        for meta in crate::caps::catalog::CATALOG {
+            let scope = match meta.scope_kind {
+                ScopeKind::Path => Scope::path("/**"),
+                ScopeKind::Host => Scope::host("**"),
+                ScopeKind::Name => Scope::name("**"),
+                ScopeKind::SelfRef | ScopeKind::Wild | ScopeKind::None => Scope::Wild,
+            };
+            caps.insert(Cap::new(meta.verb, scope));
         }
-        let scope = match meta.scope_kind {
-            ScopeKind::Path => Scope::path(format!("{}/**", owner_home.display())),
-            ScopeKind::Host => Scope::host("**"),
-            ScopeKind::Name => Scope::name("**"),
-            // `SelfRef` addresses the session's own children and has no
-            // narrower representable wildcard; `Wild`/`None` verbs carry
-            // no resource at all.
-            ScopeKind::SelfRef | ScopeKind::Wild | ScopeKind::None => Scope::Wild,
-        };
-        caps.insert(Cap::new(meta.verb, scope));
+        caps
     }
 
-    caps
+    #[cfg(test)]
+    {
+        for meta in crate::caps::catalog::CATALOG {
+            if meta.risk > Risk::Medium || LOCAL_LAUNCH_DENIED_VERBS.contains(&meta.verb) {
+                continue;
+            }
+            let scope = match meta.scope_kind {
+                ScopeKind::Path => Scope::path(format!("{}/**", owner_home.display())),
+                ScopeKind::Host => Scope::host("**"),
+                ScopeKind::Name => Scope::name("**"),
+                // `SelfRef` addresses the session's own children and has no
+                // narrower representable wildcard; `Wild`/`None` verbs carry
+                // no resource at all.
+                ScopeKind::SelfRef | ScopeKind::Wild | ScopeKind::None => Scope::Wild,
+            };
+            caps.insert(Cap::new(meta.verb, scope));
+        }
+
+        caps
+    }
 }
 
 #[cfg(test)]

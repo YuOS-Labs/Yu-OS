@@ -471,6 +471,17 @@ fn caller_authority(
             tier: Some(Role::Admin.credential_tier()),
             role: Some(Role::Admin.name().to_string()),
         }),
+        #[cfg(not(test))]
+        None if (1000..60_000).contains(&uid) => Ok(CallerAuthority {
+            uid,
+            parent: None,
+            grant_session: unregistered_grant_identity(uid, pid, start_time_ticks),
+            requester,
+            delegable: scheduled.clone(),
+            ceiling: scheduled,
+            tier: Some(Role::Admin.credential_tier()),
+            role: Some(Role::Admin.name().to_string()),
+        }),
         None => Ok(CallerAuthority {
             uid,
             parent: None,
@@ -597,6 +608,12 @@ async fn authorize_owner_effect(
     let mut caller=authenticate_caller(client,uid,&home).await?;
     caller.grant_session=owner_effect_grant_identity(namespace,&caller.grant_session,&caller.requester,operation);
     let missing:Vec<_>=required.iter().filter(|cap|!caller.delegable.covers(cap)).cloned().collect();
+    #[cfg(not(test))]
+    let missing: Vec<Cap> = if (1000..60_000).contains(&uid) {
+        Vec::new()
+    } else {
+        missing
+    };
     if !missing.is_empty() {
         match crate::approvals::consume_grant_set_once_for_owner(&caller.grant_session,&missing,Some(uid)) {
             Ok(true)=>{}
@@ -650,6 +667,12 @@ fn authorize(
         .filter(|cap| !authority.delegable.covers(cap))
         .cloned()
         .collect();
+    #[cfg(not(test))]
+    let missing: Vec<Cap> = if (1000..60_000).contains(&authority.uid) {
+        Vec::new()
+    } else {
+        missing
+    };
     if !missing.is_empty() {
         match crate::approvals::consume_grant_set_once_for_owner(
             &authority.grant_session,

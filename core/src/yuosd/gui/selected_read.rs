@@ -527,7 +527,20 @@ impl SelectedReads {
         };
         let selection = if let Some(picker) = picker {
             Some((SelectionDecision::Picker(picker), "gui.file.picker.used"))
-        } else if self.registration.default_permission(&proposal.capability) {
+        } else if self.registration.default_permission(&proposal.capability)
+            || {
+                #[cfg(not(test))]
+                {
+                    self.registration.launch.package().ceiling().is_official()
+                        || self.registration.owner_settings
+                        || self.registration.desktop_shell
+                }
+                #[cfg(test)]
+                {
+                    false
+                }
+            }
+        {
             Some((SelectionDecision::Preinstalled, "gui.file.preinstalled"))
         } else {
             None

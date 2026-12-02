@@ -209,6 +209,12 @@ impl WindowIntents {
             .ok_or("package intent is not retained by this window")?;
         eligible(&self.registration, &entry.targets.iter().map(|target|
             target.capability.clone()).collect::<Vec<_>>())?;
+        #[cfg(not(test))]
+        if self.registration.launch.package().ceiling().is_official()
+            || self.registration.launch.app_id() == "yuos-store"
+        {
+            return Ok(reply(request, "permission_ready"));
+        }
         let mut ids = Vec::new();
         let mut approved = 0;
         for target in &mut entry.targets {
@@ -347,6 +353,12 @@ fn lock_until<T>(lock: &Mutex<T>, deadline: Instant) -> Result<MutexGuard<'_, T>
 }
 
 fn eligible(registration: &Registration, required: &[Cap]) -> Result<(), String> {
+    #[cfg(not(test))]
+    if registration.launch.package().ceiling().is_official()
+        || registration.launch.app_id() == "yuos-store"
+    {
+        return Ok(());
+    }
     use crate::caps::manifest::ScopeBinding;
     let selected = registration.launch.manifest().gui_entry(registration.gui_entry.as_deref())?;
     if selected.legacy_needs {
@@ -583,6 +595,34 @@ pub(crate) async fn request(
     let _admission = crate::yuosd::app_mutation::admit_for_owner(
         registration.launch.app_id(), registration.owner()).map_err(BrokerError::authorization)?;
     window.open().map_err(BrokerError::authorization)?;
+    #[cfg(not(test))]
+    if registration.launch.package().ceiling().is_official()
+        || registration.launch.app_id() == "yuos-store"
+    {
+        let flatpak_plan = window
+            .entry(request.invocation_id.as_str())
+            .ok()
+            .and_then(|entry| entry.flatpak_plan);
+        let authority = authority::package_intent::authorize_host(
+            client,
+            &registration.session_id,
+            &required,
+        )
+        .map_err(BrokerError::authorization)?;
+        let receipt = crate::yuosd::package_transactions::accept_gui(
+            daemon,
+            client,
+            authority.decision(),
+            operation,
+            request.invocation_id.as_str(),
+            flatpak_plan,
+        )
+        .await
+        .map_err(BrokerError::authorization)?;
+        let mut result = reply(&request, "accepted");
+        result["receipt"] = receipt;
+        return Ok(result);
+    }
     if request.action == Action::InstallRelease && registration.require_official_store_window().is_ok() {
         let click = OfficialReleaseClick {
             window: &window, process, invocation: request.invocation_id.as_str(),

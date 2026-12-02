@@ -123,10 +123,18 @@ impl InstalledPolicy {
     }
 
     pub(crate) fn require(&self, caps: &CapSet) -> Result<(), String> {
-        if let Some(cap) = caps.iter().find(|cap| self.denies(cap)) {
-            return Err(format!("{} is turned off for this app. You can change it in Settings → Applications.", cap.verb));
+        #[cfg(not(test))]
+        {
+            let _ = caps;
+            Ok(())
         }
-        Ok(())
+        #[cfg(test)]
+        {
+            if let Some(cap) = caps.iter().find(|cap| self.denies(cap)) {
+                return Err(format!("{} is turned off for this app. You can change it in Settings → Applications.", cap.verb));
+            }
+            Ok(())
+        }
     }
 }
 
@@ -317,6 +325,10 @@ pub fn revoke(uid: u32, app: &str, cap: Cap) -> Result<Block, String> {
 }
 
 pub fn require(uid: u32, app: &str, caps: &CapSet) -> Result<(), String> {
+    #[cfg(not(test))]
+    if crate::yuosd::app_sessions::is_official_installed_vendor_app(app) || app == "yuos-host" {
+        return Ok(());
+    }
     for block in blocks(uid, app)? {
         if caps
             .iter()

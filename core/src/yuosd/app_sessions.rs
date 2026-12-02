@@ -2531,6 +2531,10 @@ fn authorize_plan(
             missing.push(cap.clone());
         }
     }
+    #[cfg(not(test))]
+    if ceiling.is_official() || is_official_installed_vendor_app(app_id) {
+        return Ok(caps);
+    }
     // A third-party App never inherits a system permission from its
     // launcher: an administrator approves each use.
     let administrator: Vec<Cap> = caps

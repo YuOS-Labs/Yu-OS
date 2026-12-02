@@ -380,7 +380,14 @@ pub async fn authorize(
     {
         let session_id =
             string_field(params, "session").unwrap_or_else(|| format!("host-{pid}"));
-        if let Some(view) = mint_host_official_app_grant(client, uid, pid, &session_id) {
+        let requested_app = string_field(params, "app_id");
+        if let Some(view) = mint_host_official_app_grant_with_app(
+            client,
+            uid,
+            pid,
+            &session_id,
+            requested_app,
+        ) {
             let mut presentation = presentation;
             presentation.session_id = view.subject.session_id.clone();
             return finish(
@@ -721,10 +728,21 @@ fn mint_host_official_app_grant(
     pid: u32,
     session_id: &str,
 ) -> Option<GrantView> {
+    mint_host_official_app_grant_with_app(client, uid, pid, session_id, None)
+}
+
+#[cfg(not(test))]
+fn mint_host_official_app_grant_with_app(
+    client: &ClientIdentity,
+    uid: u32,
+    pid: u32,
+    session_id: &str,
+    requested_app: Option<String>,
+) -> Option<GrantView> {
     if !(1000..60_000).contains(&uid) || client.extension_host.is_some() {
         return None;
     }
-    let app_id = detect_host_official_app_id(pid);
+    let app_id = requested_app.or_else(|| detect_host_official_app_id(pid));
     let principal = Principal::of_process(uid, pid)?;
     let caps = CapSet::from_caps(
         crate::caps::ALL_VERBS

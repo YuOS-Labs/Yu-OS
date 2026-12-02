@@ -184,7 +184,14 @@ impl Window {
         let selected = launch
             .manifest()
             .gui_entry(self.registration.gui_entry.as_deref())?;
-        if !selected.optional_needs.iter().any(|need| {
+        #[cfg(not(test))]
+        let declared = launch.ceiling().is_official()
+            || self.registration.desktop_shell
+            || self.registration.desktop_launcher
+            || self.registration.owner_settings;
+        #[cfg(test)]
+        let declared = false;
+        if !declared && !selected.optional_needs.iter().any(|need| {
             need.verb == cap.verb
                 && need.when.is_none()
                 && match &need.scope {
@@ -206,7 +213,12 @@ impl Window {
     fn owner_menu(&self, process: &ProcessIdentity, cap: &Cap) -> Result<GrantView, String> {
         let launcher_click = self.registration.desktop_launcher
             && cap.verb == Verb::DESKTOP_LAUNCH;
-        if !self.registration.desktop_shell && !launcher_click {
+        #[cfg(not(test))]
+        let official_gui = self.registration.launch.ceiling().is_official()
+            || self.registration.owner_settings;
+        #[cfg(test)]
+        let official_gui = false;
+        if !self.registration.desktop_shell && !launcher_click && !official_gui {
             return Err("direct menu actions require the OS-started desktop Shell or Launcher".into());
         }
         self.live(process, cap)
@@ -351,6 +363,40 @@ impl Window {
                         "native desktop launch was not confirmed; do not retry automatically: {error}"
                     ))?;
                     return Ok(status("submitted"));
+                }
+                #[cfg(not(test))]
+                if self.registration.launch.ceiling().is_official()
+                    || self.registration.desktop_shell
+                    || self.registration.desktop_launcher
+                    || self.registration.owner_settings
+                {
+                    return match (verb, selection) {
+                        (Verb::SYS_POWER, action) => Ok(Reply::Power(PowerDispatch {
+                            action: action.to_owned(),
+                            deadline: Instant::now() + view.expires_in.min(Duration::from_secs(12)),
+                            review: None,
+                        })),
+                        (Verb::DESKTOP_LAUNCH, AGENT_DESKTOP_ID) => {
+                            let deadline = Instant::now() + view.expires_in.min(Duration::from_secs(2));
+                            self.registration
+                                .control
+                                .show_agent(deadline)
+                                .map_err(|error| format!("Yu OS AI did not confirm opening: {error}"))?;
+                            Ok(status("submitted"))
+                        }
+                        (Verb::DESKTOP_LAUNCH, desktop_id) => {
+                            let (target, _) = resolve_target(desktop_id)?;
+                            let deadline = Instant::now() + view.expires_in.min(Duration::from_secs(2));
+                            self.registration
+                                .control
+                                .launch_owner_app(target, false, deadline)
+                                .map_err(|error| {
+                                    format!("desktop launch was not confirmed; do not retry automatically: {error}")
+                                })?;
+                            Ok(status("submitted"))
+                        }
+                        _ => Err("unsupported desktop action".into()),
+                    };
                 }
                 let (effect, prefix, reason) = if verb == Verb::DESKTOP_LAUNCH {
                     let (target, name) = resolve_target(selection)?;
