@@ -87,6 +87,13 @@ Singleton {
         }
         const n = list.find(entry => entry.handle === command.handle && entry.token === command.token);
         if (command.kind === "present" && !n) {
+            if (!root.isError(command) && root.isSourceAppOpen(command)) {
+                enqueue({
+                    kind: "closed", handle: command.handle, token: command.token,
+                    reason: "dismissed"
+                }, true);
+                return;
+            }
             const popup = !PersistentState.doNotDisturb && !ShellState.anySidebarOpen()
                 && (GlobalConfig.notifs.fullscreen !== NotifsFullscreen.Off || !hasFullscreen());
             const entry = notification.createObject(root, {
@@ -188,13 +195,57 @@ Singleton {
         onPressed: PersistentState.doNotDisturb = !PersistentState.doNotDisturb
     }
 
+    function normalizeAppToken(raw: string): string {
+        return `${raw || ""}`
+            .trim()
+            .toLowerCase()
+            .replace(/^app:/, "")
+            .replace(/\.desktop$/, "");
+    }
+
+    function isSourceAppOpen(command: var): bool {
+        if (!command)
+            return false;
+        const appName = root.normalizeAppToken(command.app_name);
+        const iconName = root.normalizeAppToken(command.icon);
+        const sourceName = root.normalizeAppToken(command.source);
+        const summaryText = `${command.summary || ""}`.toLowerCase();
+        const isAgentNotif = appName === "agent" || appName === "yu os agent" || appName === "yu agent"
+            || appName === "com.yuos.agent" || iconName === "com.yuos.agent" || sourceName === "agent"
+            || /^agent task /i.test(summaryText);
+
+        return Hypr.toplevels.values.some(w => {
+            const rawCls = `${w.lastIpcObject?.class ?? ""}`;
+            if (!rawCls)
+                return false;
+            const cls = root.normalizeAppToken(rawCls);
+            const dockId = root.normalizeAppToken(Quiet.dockId(rawCls));
+            const title = root.normalizeAppToken(Quiet.title(Quiet.dockId(rawCls)));
+            const shortId = dockId.startsWith("com.yuos.") ? dockId.slice("com.yuos.".length) : cls;
+            const yuosHyphen = shortId ? `yuos-${shortId}` : "";
+
+            if (isAgentNotif && (cls === "com.yuos.agent" || cls === "yuos-agent" || cls === "yuos-agent-ui" || dockId === "com.yuos.agent"))
+                return true;
+
+            for (const candidate of [appName, iconName, sourceName]) {
+                if (!candidate)
+                    continue;
+                if (candidate === cls || candidate === dockId || candidate === title || candidate === shortId || (yuosHyphen && candidate === yuosHyphen))
+                    return true;
+            }
+            return false;
+        });
+    }
+
     function isError(notif: var): bool {
         if (!notif)
             return false;
+        const summary = `${notif.summary || ""}`;
+        if (/(completed|succeeded|finished successfully)/i.test(summary))
+            return false;
         if (notif.urgency === NotificationUrgency.Critical || notif.urgency >= 2)
             return true;
-        const combined = `${notif.summary || ""} ${notif.body || ""}`;
-        return /(error|failed|exception|crash|denied|not_authorized|panic|fault)/i.test(combined);
+        return /(failed|error|unavailable|denied|refused|crash|panic|fault)/i.test(summary);
     }
 
     function reportIssue(summary: string, body: string): void {

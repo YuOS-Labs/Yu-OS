@@ -543,6 +543,96 @@ pub fn register_all(registry: &mut ToolRegistry) {
     );
 }
 
+pub struct YuOpenAppTool;
+
+#[async_trait]
+impl Tool for YuOpenAppTool {
+    fn name(&self) -> &str {
+        "yu_open_app"
+    }
+
+    fn description(&self) -> &str {
+        "Launch any installed desktop application (built-in Yu OS Apps such as Terminal, \
+         Files, Settings, Browser, App Store, Mail, Calendar, Media Player, Text Editor, \
+         or any third-party .desktop / Flatpak / Linux GUI application) or list all \
+         installed applications using the cached system-wide desktop index (<1ms). \
+         Supports English names, Chinese names (e.g. 终端, 文件, 设置, 浏览器, 应用商店), \
+         App IDs (e.g. com.yuos.Term), or executable names."
+    }
+
+    fn input_schema(&self) -> Value {
+        json!({
+            "type": "object",
+            "properties": {
+                "command": {
+                    "type": "string",
+                    "description": "Action to perform: `open` (default) launches an application; `list` returns all indexed desktop applications.",
+                    "enum": ["open", "list"],
+                    "default": "open",
+                },
+                "query": {
+                    "type": "string",
+                    "description": "Application name (English or Chinese, e.g. 'Terminal', '终端', 'Settings', '设置', 'Files', 'Browser'), App ID (e.g. 'com.yuos.Term'), or binary name to open.",
+                },
+                "args": {
+                    "type": "array",
+                    "description": "Optional arguments (such as a file path or URL) to pass to the application.",
+                    "items": { "type": "string" },
+                    "default": [],
+                }
+            },
+            "additionalProperties": false,
+        })
+    }
+
+    fn exposure(&self) -> ToolExposure {
+        ToolExposure::always()
+    }
+
+    async fn exec(&self, input: Value) -> ToolResult {
+        let command = input
+            .get("command")
+            .and_then(Value::as_str)
+            .unwrap_or("open")
+            .to_string();
+        let mut call_args = Vec::new();
+        if let Some(q) = input
+            .get("query")
+            .and_then(Value::as_str)
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+        {
+            call_args.push(q.to_string());
+        }
+        if let Some(arr) = input.get("args").and_then(Value::as_array) {
+            for item in arr {
+                if let Some(s) = item.as_str() {
+                    call_args.push(s.to_string());
+                }
+            }
+        }
+        let res = if crate::paths::is_routed_job()
+            || crate::paths::current_owner_uid_override().is_some()
+            || crate::paths::current_home_override().is_some()
+        {
+            tokio::task::block_in_place(|| crate::apps::desktop_index::run(&command, &call_args))
+        } else {
+            tokio::task::spawn_blocking(move || {
+                crate::apps::desktop_index::run(&command, &call_args)
+            })
+            .await
+            .map_err(|e| format!("yu_open_app task panicked: {e}"))
+            .and_then(|r| r)
+        };
+        match res {
+            Ok(val) => ToolResult::ok(
+                serde_json::to_string(&val).unwrap_or_else(|_| val.to_string()),
+            ),
+            Err(err) => ToolResult::err(err),
+        }
+    }
+}
+
 pub fn register_all_with_notes(
     registry: &mut ToolRegistry,
     notes: crate::agent::memory::notes::NotesStore,
@@ -570,6 +660,7 @@ pub fn register_all_with_notes(
         }
         registry.register(Arc::new(tool));
     }
+    registry.register(Arc::new(YuOpenAppTool));
     registry.register(Arc::new(oauth_login::YuOauthLoginTool::new()));
     registry.register(Arc::new(memory::YuMemoryTool::with_store(notes)));
 }
@@ -618,7 +709,7 @@ pub const fn count() -> usize {
 /// + OAuth login + yu_memory). yu_recall is registered separately by
 /// `register_recall`.
 pub const fn total_count() -> usize {
-    PRIMITIVES.len() + 2
+    PRIMITIVES.len() + 3
 }
 
 #[cfg(test)]

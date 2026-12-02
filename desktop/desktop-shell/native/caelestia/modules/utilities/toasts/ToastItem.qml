@@ -68,6 +68,25 @@ StyledRect {
                 elide: Text.ElideRight
             }
         }
+
+        Item {
+            visible: root.modelData.type === Toast.Error
+            Layout.preferredWidth: 20
+            Layout.preferredHeight: 20
+
+            StateLayer {
+                radius: Tokens.rounding.full
+                color: root.accentColour
+                onClicked: Notifs.reportIssue(root.modelData.title, root.modelData.message || root.modelData.title)
+            }
+
+            MaterialIcon {
+                anchors.centerIn: parent
+                text: "error_outline"
+                color: root.accentColour
+                fontStyle: Tokens.font.icon.small
+            }
+        }
     }
 
     Rectangle {

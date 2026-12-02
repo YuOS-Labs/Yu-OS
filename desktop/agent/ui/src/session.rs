@@ -25,6 +25,12 @@ pub(crate) struct TokenUsage {
     pub(crate) cache_write_tokens: u64,
 }
 
+#[derive(Debug, Clone)]
+pub(crate) enum MessageSegment {
+    Prose(Vec<widget::markdown::Item>),
+    Code { lang: String, code: String },
+}
+
 #[derive(Debug, Clone, Default)]
 pub(crate) struct ChatMessage {
     pub(crate) role: Option<ChatRole>,
@@ -39,6 +45,7 @@ pub(crate) struct ChatMessage {
     pub(crate) warnings: Vec<String>,
     pub(crate) error: Option<String>,
     pub(crate) parsed_markdown: Option<Vec<widget::markdown::Item>>,
+    pub(crate) segments: Vec<MessageSegment>,
     pub(crate) in_progress: bool,
     pub(crate) details_open: bool,
     interrupted: bool,
@@ -66,12 +73,14 @@ impl ChatMessage {
     }
 
     pub(crate) fn refresh_markdown(&mut self) {
-        self.parsed_markdown = if self.content.trim().is_empty() {
-            None
+        if self.content.trim().is_empty() {
+            self.parsed_markdown = None;
+            self.segments.clear();
         } else {
             let items = widget::markdown::parse(&self.content).collect::<Vec<_>>();
-            (!items.is_empty()).then_some(items)
-        };
+            self.parsed_markdown = (!items.is_empty()).then_some(items);
+            self.segments = parse_message_segments(&self.content);
+        }
     }
 
     fn is_visibly_empty(&self) -> bool {
@@ -860,6 +869,57 @@ fn title_from_prompt(prompt: &str) -> String {
     } else {
         title
     }
+}
+
+fn parse_message_segments(content: &str) -> Vec<MessageSegment> {
+    let mut segments = Vec::new();
+    let mut prose = String::new();
+    let mut in_code = false;
+    let mut code_lang = String::new();
+    let mut code_buf = String::new();
+
+    for line in content.lines() {
+        let trimmed = line.trim_start();
+        if let Some(rest) = trimmed.strip_prefix("```") {
+            if in_code {
+                segments.push(MessageSegment::Code {
+                    lang: std::mem::take(&mut code_lang),
+                    code: code_buf.trim_end_matches('\n').to_string(),
+                });
+                code_buf.clear();
+                in_code = false;
+            } else {
+                if !prose.trim().is_empty() {
+                    let items = widget::markdown::parse(&prose).collect::<Vec<_>>();
+                    if !items.is_empty() {
+                        segments.push(MessageSegment::Prose(items));
+                    }
+                }
+                prose.clear();
+                code_lang = rest.trim().to_string();
+                in_code = true;
+            }
+        } else if in_code {
+            code_buf.push_str(line);
+            code_buf.push('\n');
+        } else {
+            prose.push_str(line);
+            prose.push('\n');
+        }
+    }
+
+    if in_code {
+        segments.push(MessageSegment::Code {
+            lang: code_lang,
+            code: code_buf.trim_end_matches('\n').to_string(),
+        });
+    } else if !prose.trim().is_empty() {
+        let items = widget::markdown::parse(&prose).collect::<Vec<_>>();
+        if !items.is_empty() {
+            segments.push(MessageSegment::Prose(items));
+        }
+    }
+    segments
 }
 
 #[cfg(test)]

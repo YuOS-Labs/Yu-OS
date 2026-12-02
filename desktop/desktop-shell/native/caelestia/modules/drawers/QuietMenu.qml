@@ -611,6 +611,7 @@ StyledWindow {
 
                                 RowLayout {
                                     Layout.fillWidth: true
+                                    spacing: 4
                                     Text {
                                         Layout.fillWidth: true
                                         text: notification.modelData.appName || Tr.tr("Notification")
@@ -619,6 +620,17 @@ StyledWindow {
                                         font.weight: Font.DemiBold
                                         elide: Text.ElideRight
                                         textFormat: Text.PlainText
+                                    }
+                                    QuietButton {
+                                        visible: Notifs.isError(notification.modelData)
+                                        implicitWidth: 20
+                                        implicitHeight: 20
+                                        padding: 0
+                                        text: "!"
+                                        onClicked: {
+                                            root.page = "";
+                                            Notifs.reportIssue(notification.modelData.summary, notification.modelData.body);
+                                        }
                                     }
                                     QuietButton {
                                         implicitWidth: 22
@@ -649,21 +661,6 @@ StyledWindow {
                                     maximumLineCount: 3
                                     elide: Text.ElideRight
                                     textFormat: Text.PlainText
-                                }
-                                RowLayout {
-                                    Layout.fillWidth: true
-                                    Layout.topMargin: 4
-                                    visible: Notifs.isError(notification.modelData)
-
-                                    Item { Layout.fillWidth: true }
-
-                                    QuietButton {
-                                        text: Tr.tr("Report Issue")
-                                        onClicked: {
-                                            root.page = "";
-                                            Notifs.reportIssue(notification.modelData.summary, notification.modelData.body);
-                                        }
-                                    }
                                 }
                             }
                         }

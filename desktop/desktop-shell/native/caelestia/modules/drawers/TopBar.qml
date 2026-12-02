@@ -21,9 +21,15 @@ StyledWindow {
 
     property string menuPage
     property DockItem hoveredApp
+    property string previewDesktopId: ""
+    property real previewAnchorPos: 0
+    property bool previewPopupHovered: false
     readonly property bool isVertical: Quiet.barVertical
+    readonly property var previewWindows: Quiet.windowsFor(previewDesktopId)
     readonly property string dockTooltip: {
-        if (!hoveredApp || hoverDelay.running || hoveredApp.view.moving)
+        if (!hoveredApp || hoverDelay.running || hoveredApp.view.moving || previewDesktopId !== "")
+            return "";
+        if (Quiet.windowsFor(hoveredApp.desktopId).length > 0)
             return "";
         const { name, description } = hoveredApp.Accessible;
         return description ? `${name} \u00b7 ${description}` : name;
@@ -33,11 +39,68 @@ StyledWindow {
         ? verticalLeading.y + vDock.y + hoveredApp.y - vDock.contentY + hoveredApp.height / 2
         : leading.x + dock.x + hoveredApp.x - dock.contentX + hoveredApp.width / 2
 
-    onHoveredAppChanged: hoveredApp ? hoverDelay.restart() : hoverDelay.stop()
+    function closePreview(): void {
+        previewOpenTimer.stop();
+        previewCloseTimer.stop();
+        previewDesktopId = "";
+        previewPopupHovered = false;
+    }
+
+    onHoveredAppChanged: {
+        if (hoveredApp) {
+            previewCloseTimer.stop();
+            hoverDelay.restart();
+            const wins = Quiet.windowsFor(hoveredApp.desktopId);
+            if (wins.length > 0) {
+                if (previewDesktopId !== "") {
+                    previewDesktopId = hoveredApp.desktopId;
+                    previewAnchorPos = dockTooltipPos;
+                } else {
+                    previewOpenTimer.restart();
+                }
+            } else {
+                previewOpenTimer.stop();
+                if (!previewPopupHovered)
+                    previewCloseTimer.restart();
+            }
+        } else {
+            hoverDelay.stop();
+            previewOpenTimer.stop();
+            if (!previewPopupHovered)
+                previewCloseTimer.restart();
+        }
+    }
+
+    onPreviewPopupHoveredChanged: {
+        if (previewPopupHovered)
+            previewCloseTimer.stop();
+        else if (!hoveredApp)
+            previewCloseTimer.restart();
+    }
 
     Timer {
         id: hoverDelay
         interval: 450
+    }
+
+    Timer {
+        id: previewOpenTimer
+        interval: 220
+        onTriggered: {
+            if (root.hoveredApp && Quiet.windowsFor(root.hoveredApp.desktopId).length > 0) {
+                root.previewDesktopId = root.hoveredApp.desktopId;
+                root.previewAnchorPos = root.dockTooltipPos;
+            }
+        }
+    }
+
+    Timer {
+        id: previewCloseTimer
+        interval: 240
+        onTriggered: {
+            if (!root.previewPopupHovered && (!root.hoveredApp || Quiet.windowsFor(root.hoveredApp.desktopId).length === 0))
+                root.previewDesktopId = "";
+        }
     }
 
     name: "yuos-top-bar"
@@ -675,13 +738,13 @@ StyledWindow {
         }
         ListView.onPooled: clearHover()
 
-        // The icon sits away from the screen edge and the running line on the panel's inner side.
         contentItem: Item {
+            readonly property bool isRunning: app.appRunning || Quiet.windowsFor(app.desktopId).length > 0
+
             Image {
                 x: !app.vertical ? (parent.width - width) / 2
-                    : Quiet.barPosition === "left" ? 1 : parent.width - width - 1
-                y: app.vertical ? (parent.height - height) / 2
-                    : Quiet.barPosition === "bottom" ? parent.height - height - 1 : 1
+                    : Quiet.barPosition === "left" ? parent.width - width - 1 : 1
+                y: app.vertical ? (parent.height - height) / 2 : 1
                 width: app.iconSize
                 height: app.iconSize
                 sourceSize: Qt.size(app.iconLoadSize, app.iconLoadSize)
@@ -696,19 +759,20 @@ StyledWindow {
             }
 
             Rectangle {
-                readonly property real length: app.highlighted ? 12 : app.waiting ? 8 : 4
+                readonly property real length: app.highlighted ? 14 : app.waiting ? 8 : 6
 
+                z: 2
                 x: !app.vertical ? (parent.width - width) / 2
-                    : Quiet.barPosition === "left" ? parent.width - width : 0
-                y: app.vertical ? (parent.height - height) / 2
-                    : Quiet.barPosition === "bottom" ? 0 : parent.height - height
+                    : Quiet.barPosition === "left" ? 0 : parent.width - width
+                y: app.vertical ? (parent.height - height) / 2 : parent.height - height
                 width: app.vertical ? 3 : length
                 height: app.vertical ? length : 3
                 radius: 1.5
-                color: app.highlighted ? Quiet.accent : app.waiting ? "transparent" : Quiet.dim
+                color: app.highlighted ? Quiet.accent : app.waiting ? "transparent" : Quiet.ink
+                opacity: app.highlighted || app.waiting ? 1.0 : 0.78
                 border.color: Quiet.accent
                 border.width: app.waiting && !app.highlighted ? 1 : 0
-                visible: app.appRunning || app.waiting
+                visible: parent.isRunning || app.waiting
 
                 Behavior on width {
                     Anim { type: Anim.FastEffects }

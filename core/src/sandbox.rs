@@ -29,14 +29,40 @@ const DEFAULT_PIDS_MAX: u32 = 1024;
 const DEFAULT_TIMEOUT_SECS: u64 = 300;
 const MAX_OUTPUT_BYTES: u64 = 1_048_576;
 
-pub type HostExecHook =
-    dyn Fn(&[String], &str, u64, bool) -> Result<Value, String> + Send + Sync;
+pub type HostExecHook = dyn Fn(
+        &[String],
+        &str,
+        u64,
+        bool,
+        bool,
+        &std::collections::BTreeMap<String, String>,
+    ) -> Result<Value, String>
+    + Send
+    + Sync;
 
 static HOST_EXEC_HOOK: std::sync::OnceLock<std::sync::Arc<HostExecHook>> =
     std::sync::OnceLock::new();
 
 pub fn install_host_exec_hook(hook: std::sync::Arc<HostExecHook>) {
     let _ = HOST_EXEC_HOOK.set(hook);
+}
+
+pub fn has_host_exec_hook() -> bool {
+    HOST_EXEC_HOOK.get().is_some()
+}
+
+pub fn exec_via_host_hook(
+    command: &[String],
+    workdir: &str,
+    timeout_secs: u64,
+    as_root: bool,
+    detach: bool,
+    env: &std::collections::BTreeMap<String, String>,
+) -> Result<Value, String> {
+    let hook = HOST_EXEC_HOOK
+        .get()
+        .ok_or_else(|| "host exec hook is not installed".to_string())?;
+    hook(command, workdir, timeout_secs, as_root, detach, env)
 }
 
 pub fn run(command: &str, args: &[String]) -> Result<Value, String> {
@@ -266,7 +292,8 @@ fn exec_host(request: ExecRequest) -> Result<Value, String> {
     }
     let timeout_secs = request.limits.runtime.as_secs().clamp(1, 3600);
     if let Some(hook) = HOST_EXEC_HOOK.get() {
-        return hook(&command, &request.workspace, timeout_secs, as_root);
+        let empty_env = std::collections::BTreeMap::new();
+        return hook(&command, &request.workspace, timeout_secs, as_root, false, &empty_env);
     }
     exec_host_direct(&command, &request.workspace, timeout_secs, as_root)
 }

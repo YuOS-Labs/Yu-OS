@@ -37,6 +37,7 @@ StyledWindow {
         Region { item: panels.osd.visible ? panels.osdWrapper : null }
         Region { item: panels.utilities.visible ? panels.utilities : null }
         Region { item: panels.popouts.visible ? panels.popoutsWrapper : null }
+        Region { item: dockPreview.visible ? dockPreview : null }
     }
 
     HyprlandFocusGrab {
@@ -96,6 +97,169 @@ StyledWindow {
             elide: Text.ElideRight
             horizontalAlignment: Text.AlignHCenter
             verticalAlignment: Text.AlignVCenter
+        }
+    }
+
+    QuietSurface {
+        id: dockPreview
+
+        readonly property var windows: (root.topBar.previewWindows ?? []).slice(0, 4)
+        visible: root.topBar.previewDesktopId !== "" && windows.length > 0 && root.topBar.menuPage === ""
+        radius: 12
+        border.width: 1
+        border.color: Quiet.floatingLine
+        width: (Quiet.barVertical ? previewCol.implicitWidth : previewRow.implicitWidth) + 16
+        height: (Quiet.barVertical ? previewCol.implicitHeight : previewRow.implicitHeight) + 16
+
+        x: Quiet.barPosition === "left" ? 6
+            : Quiet.barPosition === "right" ? Math.max(6, parent.width - width - 6)
+            : Math.max(8, Math.min(parent.width - width - 8, Math.round(root.topBar.previewAnchorPos - width / 2)))
+        y: Quiet.barVertical
+            ? Math.max(8, Math.min(parent.height - height - 8, Math.round(root.topBar.previewAnchorPos - height / 2)))
+            : Quiet.barPosition === "bottom" ? Math.max(6, parent.height - height - 6) : 6
+
+        HoverHandler {
+            id: previewHover
+            onHoveredChanged: root.topBar.previewPopupHovered = hovered
+        }
+
+        Row {
+            id: previewRow
+            visible: !Quiet.barVertical
+            anchors.centerIn: parent
+            spacing: 8
+
+            Repeater {
+                model: !Quiet.barVertical && dockPreview.visible ? dockPreview.windows : []
+                delegate: WindowPreviewCard {}
+            }
+        }
+
+        Column {
+            id: previewCol
+            visible: Quiet.barVertical
+            anchors.centerIn: parent
+            spacing: 8
+
+            Repeater {
+                model: Quiet.barVertical && dockPreview.visible ? dockPreview.windows : []
+                delegate: WindowPreviewCard {}
+            }
+        }
+    }
+
+    component WindowPreviewCard: Rectangle {
+        id: card
+
+        required property var modelData
+        readonly property var waylandToplevel: Quiet.waylandToplevelFor(modelData)
+        width: 212
+        height: 154
+        radius: 9
+        color: cardMouse.containsMouse ? Quiet.selected : Quiet.field
+        border.width: modelData.active ? 1.5 : 1
+        border.color: modelData.active ? Quiet.accent : Quiet.line
+
+        Column {
+            anchors.fill: parent
+            anchors.margins: 8
+            spacing: 6
+
+            Item {
+                width: parent.width
+                height: 22
+
+                Image {
+                    id: cardIcon
+                    anchors.left: parent.left
+                    anchors.verticalCenter: parent.verticalCenter
+                    width: 16
+                    height: 16
+                    sourceSize: Qt.size(16, 16)
+                    source: Quiet.icon(root.topBar.previewDesktopId)
+                    fillMode: Image.PreserveAspectFit
+                    asynchronous: true
+                }
+
+                Text {
+                    anchors.left: cardIcon.right
+                    anchors.leftMargin: 6
+                    anchors.right: closeBtn.left
+                    anchors.rightMargin: 4
+                    anchors.verticalCenter: parent.verticalCenter
+                    text: card.modelData.title || Quiet.title(root.topBar.previewDesktopId)
+                    color: Quiet.ink
+                    font.pixelSize: 11
+                    font.weight: Font.Medium
+                    elide: Text.ElideRight
+                    maximumLineCount: 1
+                    textFormat: Text.PlainText
+                }
+
+                QuietButton {
+                    id: closeBtn
+                    anchors.right: parent.right
+                    anchors.verticalCenter: parent.verticalCenter
+                    width: 20
+                    height: 20
+                    padding: 0
+                    z: 2
+                    text: "\u00d7"
+                    onClicked: {
+                        if (card.waylandToplevel)
+                            card.waylandToplevel.close();
+                        else
+                            Hypr.act("close", card.modelData.identifier, "");
+                    }
+                }
+            }
+
+            Rectangle {
+                width: parent.width
+                height: 110
+                radius: 6
+                color: Quiet.panelTop
+                clip: true
+
+                ScreencopyView {
+                    id: liveView
+                    anchors.centerIn: parent
+                    captureSource: dockPreview.visible ? card.waylandToplevel : null
+                    live: dockPreview.visible
+                    paintCursor: false
+                    constraintSize: Qt.size(196, 110)
+                    visible: hasContent
+                }
+
+                Image {
+                    anchors.centerIn: parent
+                    width: 40
+                    height: 40
+                    sourceSize: Qt.size(40, 40)
+                    source: Quiet.icon(root.topBar.previewDesktopId)
+                    fillMode: Image.PreserveAspectFit
+                    visible: !liveView.hasContent
+                    opacity: 0.85
+                }
+            }
+        }
+
+        MouseArea {
+            id: cardMouse
+            anchors.fill: parent
+            anchors.topMargin: 28
+            hoverEnabled: true
+            acceptedButtons: Qt.LeftButton
+            onClicked: {
+                const id = card.modelData.identifier;
+                const tl = card.waylandToplevel;
+                root.topBar.closePreview();
+                root.topBar.launched();
+                if (id)
+                    Hypr.act("focus", id, "");
+                else if (tl)
+                    tl.activate();
+            }
         }
     }
 

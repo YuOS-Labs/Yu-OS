@@ -11,7 +11,7 @@ use crate::agent_mark;
 use crate::bridge::{ModelsResponse, ToolCallView, ToolPhase, ToolResultView};
 use crate::fl;
 use crate::icons::{self, lucide};
-use crate::session::{ChatMessage, ChatRole, HistoryState, LocalSession, TokenUsage};
+use crate::session::{ChatMessage, ChatRole, HistoryState, LocalSession, MessageSegment, TokenUsage};
 use crate::styles::{self, Btn};
 use crate::{App, CHAT_SCROLL_ID, EDITOR_ID, Message, Page, SESSION_SEARCH_ID};
 
@@ -520,15 +520,29 @@ impl App {
                     if !message.content.trim().is_empty() {
                         pill = pill.push(text(message.content.clone()).size(body_size));
                     }
+                    let mut user_row = Row::new()
+                        .spacing(6)
+                        .align_y(Alignment::Center)
+                        .push(widget::space::horizontal());
+                    if !message.content.trim().is_empty() {
+                        user_row = user_row.push(icon_button(
+                            icons::COPY,
+                            12,
+                            24.0,
+                            Btn::Ghost,
+                            Some(Message::CopyText(message.content.clone())),
+                        ));
+                    }
+                    user_row = user_row.push(
+                        container(pill)
+                            .padding([8, 16])
+                            .max_width(CONTENT_WIDTH * 0.8)
+                            .class(theme::Container::custom(styles::user_pill)),
+                    );
                     column = column.push(
-                        container(
-                            container(pill)
-                                .padding([8, 16])
-                                .max_width(CONTENT_WIDTH * 0.8)
-                                .class(theme::Container::custom(styles::user_pill)),
-                        )
-                        .width(Length::Fill)
-                        .align_x(Alignment::End),
+                        container(user_row)
+                            .width(Length::Fill)
+                            .align_x(Alignment::End),
                     );
                 }
                 for result in &message.tool_results {
@@ -559,7 +573,61 @@ impl App {
                 for warning in &message.warnings {
                     column = column.push(Self::warning_card(warning));
                 }
-                if let Some(items) = message.parsed_markdown.as_ref() {
+                if !message.segments.is_empty() {
+                    let palette = if Self::is_dark() {
+                        cosmic::iced::theme::Palette::DARK
+                    } else {
+                        cosmic::iced::theme::Palette::LIGHT
+                    };
+                    let mut seg_col = Column::new().spacing(10).width(Length::Fill);
+                    for seg in &message.segments {
+                        match seg {
+                            MessageSegment::Prose(items) => {
+                                let mut settings = widget::markdown::Settings::with_text_size(
+                                    body_size,
+                                    widget::markdown::Style::from_palette(palette),
+                                );
+                                settings.spacing = 8.0.into();
+                                seg_col = seg_col.push(
+                                    widget::markdown::view(items, settings)
+                                        .map(|uri| Message::LinkClicked(uri.to_string())),
+                                );
+                            }
+                            MessageSegment::Code { lang, code } => {
+                                let lang_label = if lang.is_empty() { "code" } else { lang.as_str() };
+                                let header = Row::new()
+                                    .push(muted(lang_label, 11.0))
+                                    .push(widget::space::horizontal())
+                                    .push(text_button(
+                                        Some(icons::COPY),
+                                        "Copy",
+                                        Btn::Ghost,
+                                        24.0,
+                                        Some(Message::CopyText(code.clone())),
+                                    ))
+                                    .align_y(Alignment::Center);
+                                let block = Column::new()
+                                    .push(container(header).padding([4, 10]))
+                                    .push(hrule())
+                                    .push(
+                                        container(
+                                            text(code.clone())
+                                                .size(12.0)
+                                                .font(cosmic::font::mono()),
+                                        )
+                                        .padding([8, 12])
+                                        .width(Length::Fill),
+                                    );
+                                seg_col = seg_col.push(
+                                    container(block)
+                                        .width(Length::Fill)
+                                        .class(theme::Container::custom(styles::code_block)),
+                                );
+                            }
+                        }
+                    }
+                    column = column.push(container(seg_col).padding([12, 0, 0, 0]));
+                } else if let Some(items) = message.parsed_markdown.as_ref() {
                     let palette = if Self::is_dark() {
                         cosmic::iced::theme::Palette::DARK
                     } else {
@@ -579,6 +647,20 @@ impl App {
                     );
                 } else if !message.content.is_empty() {
                     column = column.push(text(message.content.clone()).size(body_size));
+                }
+                if !message.content.trim().is_empty() && !message.in_progress {
+                    column = column.push(
+                        Row::new()
+                            .push(text_button(
+                                Some(icons::COPY),
+                                "Copy",
+                                Btn::Ghost,
+                                24.0,
+                                Some(Message::CopyText(message.content.clone())),
+                            ))
+                            .spacing(6)
+                            .align_y(Alignment::Center),
+                    );
                 }
                 if message.in_progress {
                     let row = if self.stream.is_cancelling() {
@@ -738,7 +820,19 @@ impl App {
         if let Some(preview) = result.and_then(|result| result.error_preview.as_deref()) {
             column = column
                 .push(hrule())
-                .push(colored("Error details", 12.0, p.destructive))
+                .push(
+                    Row::new()
+                        .push(colored("Error details", 12.0, p.destructive))
+                        .push(widget::space::horizontal())
+                        .push(icon_button(
+                            icons::COPY,
+                            12,
+                            22.0,
+                            Btn::Ghost,
+                            Some(Message::CopyText(preview.to_string())),
+                        ))
+                        .align_y(Alignment::Center),
+                )
                 .push(
                     container(text(preview).size(11.0))
                         .padding(8)
@@ -1323,17 +1417,31 @@ impl App {
             .hostname
             .chars()
             .next()
-            .map_or("C".to_string(), |ch| ch.to_uppercase().to_string());
+            .map_or("U".to_string(), |ch| ch.to_uppercase().to_string());
+        let avatar_badge: Element<'_, Message> = if let Some(avatar) = &self.user_avatar {
+            container(
+                cosmic::widget::image(avatar.clone())
+                    .width(Length::Fixed(28.0))
+                    .height(Length::Fixed(28.0)),
+            )
+            .width(Length::Fixed(28.0))
+            .height(Length::Fixed(28.0))
+            .center_x(Length::Fixed(28.0))
+            .center_y(Length::Fixed(28.0))
+            .class(theme::Container::custom(styles::avatar))
+            .into()
+        } else {
+            container(text(initial).size(12.0))
+                .width(Length::Fixed(28.0))
+                .height(Length::Fixed(28.0))
+                .center_x(Length::Fixed(28.0))
+                .center_y(Length::Fixed(28.0))
+                .class(theme::Container::custom(styles::avatar))
+                .into()
+        };
         let footer = button::custom(
             Row::new()
-                .push(
-                    container(text(initial).size(12.0))
-                        .width(Length::Fixed(28.0))
-                        .height(Length::Fixed(28.0))
-                        .center_x(Length::Fixed(28.0))
-                        .center_y(Length::Fixed(28.0))
-                        .class(theme::Container::custom(styles::avatar)),
-                )
+                .push(avatar_badge)
                 .push(
                     Column::new()
                         .push(text(self.hostname.as_str()).size(12.0).font(medium()))

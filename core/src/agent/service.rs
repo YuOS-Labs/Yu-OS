@@ -3124,6 +3124,41 @@ fn publish_task_notification(job: &Job, phase: &str) {
     }
 }
 
+#[cfg(target_os = "linux")]
+fn agent_ui_is_open(owner_uid: u32) -> bool {
+    use std::os::unix::fs::MetadataExt;
+    let Ok(entries) = std::fs::read_dir("/proc") else {
+        return false;
+    };
+    for entry in entries.flatten() {
+        let path = entry.path();
+        let Some(name) = path.file_name().and_then(|n| n.to_str()) else {
+            continue;
+        };
+        if !name.bytes().all(|b| b.is_ascii_digit()) {
+            continue;
+        }
+        let Ok(meta) = std::fs::metadata(&path) else {
+            continue;
+        };
+        if meta.uid() != owner_uid {
+            continue;
+        }
+        if let Ok(comm) = std::fs::read_to_string(path.join("comm")) {
+            let trimmed = comm.trim();
+            if trimmed == "yuos-agent-ui" || trimmed == "yuos-agent" {
+                return true;
+            }
+        }
+    }
+    false
+}
+
+#[cfg(not(target_os = "linux"))]
+fn agent_ui_is_open(_owner_uid: u32) -> bool {
+    false
+}
+
 fn task_notification_draft(
     job: &Job,
     phase: &str,
@@ -3133,6 +3168,9 @@ fn task_notification_draft(
         return None;
     }
     if matches!(phase, "completed" | "cancelled" | "failed") {
+        if agent_ui_is_open(owner_uid) {
+            return None;
+        }
         if let Some(session_id) = job.session_id.as_deref() {
             match crate::notifications::conversation_is_viewed(owner_uid, session_id) {
                 Ok(true) => return None,

@@ -1081,6 +1081,14 @@ fn dispatch_with_stdin_impl(
 
     // Built-in OS primitives
     match name.as_str() {
+        "open" => {
+            if args.len() <= 1 || matches!(args[1].as_str(), "--list" | "list") {
+                return crate::apps::desktop_index::run("list", &[])
+                    .map(|value| Some(value.to_string()));
+            }
+            crate::apps::desktop_index::run("open", &args[1..])
+                .map(|value| Some(value.to_string()))
+        }
         "activity" => dispatch_builtin(args, "activity", crate::activity::run),
         "workspace" => dispatch_builtin(args, "workspace", crate::workspaces::cli::run),
         "share" => dispatch_builtin(args, "share", crate::nearby::run),

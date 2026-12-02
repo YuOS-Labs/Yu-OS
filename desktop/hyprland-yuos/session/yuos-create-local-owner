@@ -131,14 +131,13 @@ def initialize_home(account, data):
         write(config / "hypr/hyprland.lua", hypr_cfg)
         (config / "hypr/hyprland.lua").chmod(0o600)
         method = data["inputMethod"] or "rime"
-        layout = data["keyboard"]
-        if layout != "us" or method != "rime":
-            extra = f"\n[Groups/0/Items/2]\nName={method}\nLayout=\n" if method != "rime" else ""
-            write(config / "fcitx5/profile",
-                  f"[Groups/0]\nName=Default\nDefault Layout={layout}\nDefaultIM={method}\n\n"
-                  f"[Groups/0/Items/0]\nName=keyboard-{layout}\nLayout=\n\n"
-                  "[Groups/0/Items/1]\nName=rime\nLayout=\n"
-                  f"{extra}\n[GroupOrder]\n0=Default\n")
+        layout = data["keyboard"] or "us"
+        extra = f"\n[Groups/0/Items/2]\nName={method}\nLayout=\n" if method != "rime" else ""
+        write(config / "fcitx5/profile",
+              f"[Groups/0]\nName=Default\nDefault Layout={layout}\nDefaultIM={method}\n\n"
+              f"[Groups/0/Items/0]\nName=keyboard-{layout}\nLayout=\n\n"
+              "[Groups/0/Items/1]\nName=rime\nLayout=\n"
+              f"{extra}\n[GroupOrder]\n0=Default\n")
         # Set the application theme and full window controls (minimize, maximize, close).
         for gtk in ("gtk-3.0", "gtk-4.0"):
             write(config / gtk / "settings.ini",

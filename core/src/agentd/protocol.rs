@@ -166,6 +166,10 @@ pub struct HostExecRequest {
     pub workdir: String,
     pub timeout_secs: u64,
     pub as_root: bool,
+    #[serde(default)]
+    pub detach: bool,
+    #[serde(default)]
+    pub env: std::collections::BTreeMap<String, String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

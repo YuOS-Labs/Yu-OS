@@ -1441,6 +1441,7 @@ async fn call_official_app_native(
     let call_context_json =
         serde_json::to_string(&prepared.context).map_err(|e| BrokerError::execution(e.to_string()))?;
 
+    let desktop_env = crate::apps::desktop_index::collect_owner_desktop_env(owner.uid, &owner.home);
     let mut std_cmd = std::process::Command::new(&program);
     std_cmd
         .args(&argv)
@@ -1448,6 +1449,7 @@ async fn call_official_app_native(
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::null())
+        .envs(&desktop_env)
         .env("HOME", &owner.home)
         .env("USER", &owner.username)
         .env("LOGNAME", &owner.username)
@@ -1469,16 +1471,7 @@ async fn call_official_app_native(
         .env("YUOS_CREDENTIALS_DIR", owner.home.join(".local/share/yuos/credentials"))
         .env("YUOS_APP_MANIFEST", app.dir.join("app.json"))
         .env("YUOS_MCP_SERVER", "1")
-        .env("YUOS_CALL_CONTEXT", &call_context_json)
-        .env("XDG_RUNTIME_DIR", format!("/run/user/{}", owner.uid))
-        .env(
-            "DBUS_SESSION_BUS_ADDRESS",
-            format!("unix:path=/run/user/{}/bus", owner.uid),
-        )
-        .env(
-            "PULSE_SERVER",
-            format!("unix:/run/user/{}/pulse/native", owner.uid),
-        );
+        .env("YUOS_CALL_CONTEXT", &call_context_json);
 
     #[cfg(unix)]
     unsafe {

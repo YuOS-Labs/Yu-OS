@@ -4,6 +4,7 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import Quickshell
 import Quickshell.Io
+import Quickshell.Wayland
 import Caelestia
 import Caelestia.I18n
 
@@ -195,6 +196,34 @@ Singleton {
     function desktopEntry(desktopId: string): DesktopEntry {
         // The index notifies when the initial scan or a later App install adds an entry.
         return byDesktopId.get(desktopId) ?? DesktopEntries.byId(desktopId);
+    }
+
+    function windowsFor(desktopId: string): list<var> {
+        if (!desktopId)
+            return [];
+        return Hypr.toplevels.values.filter(w => dockId(w.lastIpcObject?.class ?? "") === desktopId);
+    }
+
+    function waylandToplevelFor(window: var): var {
+        if (!window)
+            return null;
+        const winCls = `${window.lastIpcObject?.class ?? ""}`.toLowerCase();
+        const winDock = dockId(window.lastIpcObject?.class ?? "").toLowerCase();
+        const winTitle = `${window.title ?? ""}`;
+        const list = ToplevelManager.toplevels?.values ?? [];
+        for (const tl of list) {
+            const tlCls = `${tl.appId ?? ""}`.toLowerCase();
+            const tlDock = dockId(tl.appId ?? "").toLowerCase();
+            if ((tlCls === winCls || (winDock && tlDock === winDock)) && tl.title === winTitle)
+                return tl;
+        }
+        for (const tl of list) {
+            const tlCls = `${tl.appId ?? ""}`.toLowerCase();
+            const tlDock = dockId(tl.appId ?? "").toLowerCase();
+            if (tlCls === winCls || (winDock && tlDock === winDock))
+                return tl;
+        }
+        return null;
     }
 
     function title(desktopId: string): string {

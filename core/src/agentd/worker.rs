@@ -116,7 +116,12 @@ fn run() -> Result<(), String> {
         let exec_task_id = task_id.clone();
         let exec_state = io.state.clone();
         crate::sandbox::install_host_exec_hook(Arc::new(
-            move |command: &[String], workdir: &str, timeout_secs: u64, as_root: bool| {
+            move |command: &[String],
+                  workdir: &str,
+                  timeout_secs: u64,
+                  as_root: bool,
+                  detach: bool,
+                  env: &std::collections::BTreeMap<String, String>| {
                 if exec_state.cancelled.load(Ordering::SeqCst) {
                     return Err("agent task was cancelled".to_string());
                 }
@@ -134,6 +139,8 @@ fn run() -> Result<(), String> {
                         workdir: workdir.to_string(),
                         timeout_secs,
                         as_root,
+                        detach,
+                        env: env.clone(),
                     })))
                     .is_err()
                 {

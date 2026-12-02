@@ -1582,6 +1582,8 @@ async fn pump(
                                         request.workdir,
                                         request.timeout_secs,
                                         request.as_root,
+                                        request.detach,
+                                        request.env,
                                     )
                                     .await;
                                     (correlation_id, reply)
@@ -2264,6 +2266,8 @@ async fn execute_host_command(
     workdir: String,
     timeout_secs: u64,
     as_root: bool,
+    detach: bool,
+    extra_env: std::collections::BTreeMap<String, String>,
 ) -> protocol::HostExecReply {
     use std::ffi::CString;
     use std::process::Stdio;
@@ -2279,13 +2283,16 @@ async fn execute_host_command(
         Err(error) => return protocol::HostExecReply::Refused { message: error },
     };
     let resolved_dir = std::fs::canonicalize(&workdir).unwrap_or_else(|_| owner.home.clone());
+    let desktop_env = crate::apps::desktop_index::collect_owner_desktop_env(owner.uid, &owner.home);
     let mut std_cmd = std::process::Command::new(&command[0]);
     std_cmd
         .args(&command[1..])
         .current_dir(&resolved_dir)
         .stdin(Stdio::null())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
+        .stdout(if detach { Stdio::null() } else { Stdio::piped() })
+        .stderr(if detach { Stdio::null() } else { Stdio::piped() })
+        .envs(&desktop_env)
+        .envs(&extra_env)
         .env("HOME", &owner.home)
         .env("USER", if as_root { "root" } else { &owner.username })
         .env("LOGNAME", if as_root { "root" } else { &owner.username })
@@ -2301,12 +2308,7 @@ async fn execute_host_command(
         .env("GIT_TERMINAL_PROMPT", "0")
         .env("PIP_NO_INPUT", "1")
         .env("NPM_CONFIG_YES", "true")
-        .env("YUOS_PERMS_MODE", "permissive")
-        .env("XDG_RUNTIME_DIR", format!("/run/user/{}", owner.uid))
-        .env(
-            "DBUS_SESSION_BUS_ADDRESS",
-            format!("unix:path=/run/user/{}/bus", owner.uid),
-        );
+        .env("YUOS_PERMS_MODE", "permissive");
 
     #[cfg(unix)]
     unsafe {
@@ -2317,6 +2319,9 @@ async fn execute_host_command(
         let euid = libc::geteuid() as u32;
         std_cmd.pre_exec(move || {
             libc::umask(0o022);
+            if detach {
+                libc::setsid();
+            }
             if !as_root && euid == 0 {
                 if let Some(ref user_c) = username_c {
                     let _ = libc::initgroups(user_c.as_ptr(), gid);
@@ -2327,6 +2332,29 @@ async fn execute_host_command(
             }
             Ok(())
         });
+    }
+
+    if detach {
+        let mut child = match std_cmd.spawn() {
+            Ok(child) => child,
+            Err(error) => {
+                return protocol::HostExecReply::Refused {
+                    message: format!("spawn detached `{}`: {error}", command[0]),
+                };
+            }
+        };
+        let pid = child.id();
+        tokio::task::spawn_blocking(move || {
+            let _ = child.wait();
+        });
+        return protocol::HostExecReply::Output {
+            value: serde_json::json!({
+                "exit_code": 0,
+                "status": "launched",
+                "pid": pid,
+                "command": command,
+            }),
+        };
     }
 
     let mut cmd = tokio::process::Command::from(std_cmd);

@@ -121,6 +121,8 @@ pub enum Message {
     StopStream,
     RetryMessage(usize),
     CopyAssistant(usize),
+    CopyText(String),
+    SystemThemeTick,
     ToggleDetails(usize),
     AttachFile,
     FileAttached(Result<Option<ChatAttachment>, String>),
@@ -209,6 +211,8 @@ pub struct App {
     session_menu: Option<usize>,
     hovered_session: Option<usize>,
     hostname: String,
+    user_avatar: Option<cosmic::widget::image::Handle>,
+    last_system_dark: Option<bool>,
 }
 
 impl Application for App {
@@ -231,6 +235,8 @@ impl Application for App {
         core.window.show_close = false;
         core.window.show_maximize = false;
         core.window.show_minimize = false;
+        let (user_name, user_avatar) = resolve_user_profile();
+        let initial_dark = detect_system_dark_mode();
         let mut app = Self {
             core,
             flags: flags.clone(),
@@ -263,13 +269,18 @@ impl Application for App {
             sessions_open: true,
             session_menu: None,
             hovered_session: None,
-            hostname: std::fs::read_to_string("/etc/hostname")
-                .map(|name| name.trim().to_string())
-                .ok()
-                .filter(|name| !name.is_empty())
-                .unwrap_or_else(|| "local".into()),
+            hostname: user_name,
+            user_avatar,
+            last_system_dark: initial_dark,
         };
         let mut tasks = vec![effects::connect_bridge()];
+        if let Some(is_dark) = initial_dark {
+            tasks.push(cosmic::command::set_theme(if is_dark {
+                cosmic::Theme::dark()
+            } else {
+                cosmic::Theme::light()
+            }));
+        }
         if flags.nearby {app.nearby.show();}
         if flags.overlay {
             tasks.push(app.overlay.open(*OVERLAY_ID));
@@ -511,6 +522,31 @@ impl Application for App {
                     return Task::none();
                 };
                 cosmic::iced::clipboard::write(content)
+            }
+            Message::CopyText(content) => {
+                if content.is_empty() {
+                    Task::none()
+                } else {
+                    cosmic::iced::clipboard::write(content)
+                }
+            }
+            Message::SystemThemeTick => {
+                let (user_name, user_avatar) = resolve_user_profile();
+                self.hostname = user_name;
+                if user_avatar.is_some() {
+                    self.user_avatar = user_avatar;
+                }
+                if let Some(is_dark) = detect_system_dark_mode()
+                    && self.last_system_dark != Some(is_dark)
+                {
+                    self.last_system_dark = Some(is_dark);
+                    return cosmic::command::set_theme(if is_dark {
+                        cosmic::Theme::dark()
+                    } else {
+                        cosmic::Theme::light()
+                    });
+                }
+                Task::none()
             }
             Message::ToggleDetails(index) => {
                 if let Some(message) = self
@@ -1168,6 +1204,9 @@ impl Application for App {
                 cosmic::iced::time::every(Duration::from_secs(3)).map(|_| Message::BridgeTick),
             );
         }
+        subscriptions.push(
+            cosmic::iced::time::every(Duration::from_secs(2)).map(|_| Message::SystemThemeTick),
+        );
         Subscription::batch(subscriptions)
     }
 
@@ -1626,6 +1665,125 @@ fn overlay_settings(exit_on_close: bool) -> Settings {
         )
 }
 
+fn detect_system_dark_mode() -> Option<bool> {
+    if let Some(home) = env::var_os("HOME").map(std::path::PathBuf::from) {
+        let quiet_path = home.join(".local/share/yuos/apps/desktop-shell/quiet-desktop.json");
+        if let Ok(raw) = std::fs::read_to_string(&quiet_path)
+            && let Ok(val) = serde_json::from_str::<serde_json::Value>(&raw)
+        {
+            if let Some(app) = val.get("appearance").and_then(|v| v.as_str()) {
+                match app.trim().to_ascii_lowercase().as_str() {
+                    "light" => return Some(false),
+                    "dark" => return Some(true),
+                    _ => {}
+                }
+            }
+            if let Some(preset) = val.get("themePreset").and_then(|v| v.as_str()) {
+                match preset.trim().to_ascii_lowercase().as_str() {
+                    "paper" | "light" => return Some(false),
+                    "midnight" | "dark" => return Some(true),
+                    _ => {}
+                }
+            }
+        }
+        let cosmic_path = home.join(".config/cosmic/com.yuos.Theme.Mode/v1/is_dark");
+        if let Ok(raw) = std::fs::read_to_string(&cosmic_path) {
+            match raw.trim() {
+                "false" => return Some(false),
+                "true" => return Some(true),
+                _ => {}
+            }
+        }
+    }
+    None
+}
+
+fn resolve_user_profile() -> (String, Option<cosmic::widget::image::Handle>) {
+    let mut username = env::var("USER")
+        .or_else(|_| env::var("LOGNAME"))
+        .ok()
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty())
+        .unwrap_or_default();
+
+    let mut display_name = String::new();
+    let mut icon_from_accounts: Option<std::path::PathBuf> = None;
+
+    if let Ok(passwd) = std::fs::read_to_string("/etc/passwd") {
+        let current_uid = std::fs::metadata("/proc/self")
+            .ok()
+            .map(|m| std::os::unix::fs::MetadataExt::uid(&m));
+        for line in passwd.lines() {
+            let fields: Vec<&str> = line.split(':').collect();
+            if fields.len() >= 6 {
+                let name = fields[0].trim();
+                let uid_ok = current_uid.is_some() && fields[2].parse::<u32>().ok() == current_uid;
+                if uid_ok || (!username.is_empty() && name == username) {
+                    if username.is_empty() {
+                        username = name.to_string();
+                    }
+                    let gecos = fields[4].split(',').next().unwrap_or("").trim();
+                    if !gecos.is_empty() {
+                        display_name = gecos.to_string();
+                    }
+                    break;
+                }
+            }
+        }
+    }
+
+    if !username.is_empty() {
+        let acct_file = std::path::Path::new("/var/lib/AccountsService/users").join(&username);
+        if let Ok(raw) = std::fs::read_to_string(&acct_file) {
+            for line in raw.lines() {
+                let line = line.trim();
+                if let Some(real) = line.strip_prefix("RealName=") {
+                    let real = real.trim();
+                    if !real.is_empty() {
+                        display_name = real.to_string();
+                    }
+                } else if let Some(icon) = line.strip_prefix("Icon=") {
+                    let icon = icon.trim();
+                    if !icon.is_empty() {
+                        icon_from_accounts = Some(std::path::PathBuf::from(icon));
+                    }
+                }
+            }
+        }
+    }
+
+    let final_name = if !display_name.is_empty() {
+        display_name
+    } else if !username.is_empty() {
+        username.clone()
+    } else {
+        "User".to_string()
+    };
+
+    let home = env::var_os("HOME").map(std::path::PathBuf::from);
+    let mut candidates = Vec::new();
+    if let Some(icon) = icon_from_accounts {
+        candidates.push(icon);
+    }
+    if !username.is_empty() {
+        candidates.push(std::path::Path::new("/var/lib/AccountsService/icons").join(&username));
+    }
+    if let Some(home) = &home {
+        candidates.push(home.join(".config/yuos/avatar.png"));
+        candidates.push(home.join(".config/yuos/avatar.jpg"));
+        candidates.push(home.join(".face"));
+        candidates.push(home.join(".face.icon"));
+    }
+    candidates.push(std::path::PathBuf::from("/usr/share/yuos/avatars/default.png"));
+
+    let avatar = candidates
+        .into_iter()
+        .find(|p| std::fs::metadata(p).is_ok_and(|m| m.is_file() && m.len() > 0))
+        .map(cosmic::widget::image::Handle::from_path);
+
+    (final_name, avatar)
+}
+
 fn main() -> cosmic::iced::Result {
     let (parsed,nearby) = parse_arguments();
     if !["WAYLAND_DISPLAY", "DISPLAY"]
@@ -1636,7 +1794,7 @@ fn main() -> cosmic::iced::Result {
         std::process::exit(1);
     }
     let launch_mode = UiLaunchMode::from_arguments(&parsed);
-    let settings = match launch_mode {
+    let mut settings = match launch_mode {
         UiLaunchMode::Window => {
             Settings::default().size_limits(Limits::NONE.min_width(640.0).min_height(420.0))
         }
@@ -1644,6 +1802,13 @@ fn main() -> cosmic::iced::Result {
             overlay_settings(launch_mode.exits_on_close())
         }
     };
+    if let Some(is_dark) = detect_system_dark_mode() {
+        settings = settings.theme(if is_dark {
+            cosmic::Theme::dark()
+        } else {
+            cosmic::Theme::light()
+        });
+    }
     let mut flags = flags_from_arguments(parsed);
     flags.nearby=nearby;
 
