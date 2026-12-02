@@ -69,7 +69,7 @@ pub(crate) fn build_request_body(
                 },
             );
         }
-        if let Some(max_tokens) = request.max_tokens {
+        if let Some(max_tokens) = request.max_tokens.filter(|&v| v > 0) {
             object.insert("max_output_tokens".into(), serde_json::json!(max_tokens));
         }
         if let Some(effort) = request

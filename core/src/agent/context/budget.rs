@@ -50,19 +50,19 @@ impl ContextBudget {
         let input_tokens = match model_window_tokens {
             Some(window) => config
                 .compress_target_tokens
-                .min(window.saturating_sub(config.max_tokens.saturating_add(1024))),
+                .min(window.saturating_sub(1024)),
             None => config.compress_target_tokens,
         };
         if input_tokens == 0 {
             return Err(ContextError::InvalidBudget(
-                "the configured response and safety reserve exhaust the model window".into(),
+                "the configured safety reserve exhausts the model window".into(),
             ));
         }
         Ok(Self {
             input_tokens,
             memory_tokens: (input_tokens / 8).min(2048),
             model_window_tokens,
-            output_tokens: config.max_tokens,
+            output_tokens: 0,
         })
     }
 

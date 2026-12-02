@@ -38,6 +38,11 @@ hl.config({
     cursor = {
         no_warps = true,
     },
+    gestures = {
+        workspace_swipe_distance = 300,
+        workspace_swipe_invert = true,
+        workspace_swipe_create_new = true,
+    },
     debug = {
         suppress_errors = true,
     },
@@ -117,6 +122,7 @@ hl.bind("SUPER + I", hl.dsp.exec_cmd("/usr/lib/yuos/apps/yuos-settings/bin/yuos-
 hl.bind("SUPER + Space", hl.dsp.exec_cmd("/usr/lib/yuos/apps/yuos-launcher/bin/yuos-launcher --gui"))
 hl.bind("Print", hl.dsp.exec_cmd("/usr/lib/yuos/apps/yuos-screenshot/bin/yuos-screenshot --gui"))
 hl.bind("SUPER + SHIFT + S", hl.dsp.exec_cmd("/usr/lib/yuos/apps/yuos-screenshot/bin/yuos-screenshot --gui"))
+hl.bind("CTRL + SUPER + S", hl.dsp.exec_cmd("/usr/lib/yuos/apps/yuos-screenshot/bin/yuos-screenshot --gui"))
 hl.bind("SUPER + mouse:272", hl.dsp.window.drag(),   { mouse = true })
 hl.bind("SUPER + mouse:273", hl.dsp.window.resize(), { mouse = true })
 hl.bind("XF86AudioRaiseVolume",  hl.dsp.exec_cmd("wpctl set-volume -l 1.5 @DEFAULT_AUDIO_SINK@ 5%+ && wpctl set-mute @DEFAULT_AUDIO_SINK@ 0 || amixer -q sset Master 5%+ unmute"))
@@ -151,6 +157,79 @@ for workspace = 1, 9 do
     hl.bind("SUPER + " .. workspace, hl.dsp.focus({ workspace = workspace }))
     hl.bind("SUPER + SHIFT + " .. workspace, hl.dsp.window.move({ workspace = workspace }))
 end
+
+-- macOS-style multi-finger touchpad gestures:
+-- 4-finger horizontal swipe switches workspaces;
+-- 3-finger / 4-finger swipe up minimizes all windows on the active workspace (show desktop);
+-- 3-finger / 4-finger swipe down restores minimized windows back to the active workspace.
+_G.__yuos_minimized_by_ws = _G.__yuos_minimized_by_ws or {}
+
+local function yuos_minimize_active_workspace()
+    local ws = hl.get_active_workspace()
+    if not ws then
+        return
+    end
+    local wins = ws:get_windows()
+    if not wins or #wins == 0 then
+        return
+    end
+    local ws_key = tostring(ws.id or ws.name or "default")
+    local saved = _G.__yuos_minimized_by_ws[ws_key] or {}
+    for _, win in ipairs(wins) do
+        table.insert(saved, win)
+        hl.dispatch(hl.dsp.window.move({
+            workspace = "special:minimized",
+            follow = false,
+            window = win,
+        }))
+    end
+    _G.__yuos_minimized_by_ws[ws_key] = saved
+end
+
+local function yuos_restore_active_workspace()
+    local ws = hl.get_active_workspace()
+    if not ws then
+        return
+    end
+    local ws_key = tostring(ws.id or ws.name or "default")
+    local target = ws.id or ws.addressable_name or ws.name
+    local saved = _G.__yuos_minimized_by_ws[ws_key]
+    local restored = false
+    if saved and #saved > 0 then
+        _G.__yuos_minimized_by_ws[ws_key] = {}
+        for _, win in ipairs(saved) do
+            if pcall(function() return win.active end) then
+                hl.dispatch(hl.dsp.window.move({
+                    workspace = target,
+                    follow = false,
+                    window = win,
+                }))
+                restored = true
+            end
+        end
+    end
+    if not restored then
+        local special = hl.get_workspace("special:minimized")
+        if special then
+            local wins = special:get_windows()
+            if wins then
+                for _, win in ipairs(wins) do
+                    hl.dispatch(hl.dsp.window.move({
+                        workspace = target,
+                        follow = false,
+                        window = win,
+                    }))
+                end
+            end
+        end
+    end
+end
+
+hl.gesture({ fingers = 4, direction = "horizontal", action = "workspace" })
+hl.gesture({ fingers = 3, direction = "up",   action = yuos_minimize_active_workspace })
+hl.gesture({ fingers = 3, direction = "down", action = yuos_restore_active_workspace })
+hl.gesture({ fingers = 4, direction = "up",   action = yuos_minimize_active_workspace })
+hl.gesture({ fingers = 4, direction = "down", action = yuos_restore_active_workspace })
 
 if not _G.__yuos_user_hyprland_loading then
     local home = os.getenv("HOME")

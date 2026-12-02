@@ -320,7 +320,7 @@ async fn run_turn_inner(request: TurnRequest<'_>) -> Result<TurnReport, super::l
         } else {
             ToolChoice::None
         },
-        max_tokens: Some(max_tokens),
+        max_tokens: None,
         temperature: Some(temperature),
         top_p: None,
         stop_sequences: vec![],
@@ -363,7 +363,7 @@ async fn run_turn_inner(request: TurnRequest<'_>) -> Result<TurnReport, super::l
                 session_id: session_id.map(str::to_string),
                 turn_index: hook_ctx.map(|context| context.turn_index).unwrap_or(0),
                 input_upper_bound_tokens,
-                requested_max_output_tokens: max_tokens,
+                requested_max_output_tokens: if max_tokens > 0 { max_tokens } else { 64_000 },
             })
             .map_err(super::loop_::AgentError::Internal)?;
         if let Some(reservation) = &reservation {
@@ -582,19 +582,18 @@ async fn run_turn_inner(request: TurnRequest<'_>) -> Result<TurnReport, super::l
         }
     }
 
-    // If the provider explicitly said Stop despite producing tool_use blocks,
-    // honour that — but typical providers signal `ToolUse` here.
+    // We executed tool calls and appended their ToolResult blocks above.
+    // Always send tool results back to the model unless the provider refused
+    // or triggered a content filter — some providers emit `Stop`, `Length`, or
+    // `Other` alongside `tool_calls`.
     let outcome = match response.finish_reason {
-        FinishReason::Stop
-        | FinishReason::Length
-        | FinishReason::Refusal
-        | FinishReason::ContentFilter
-        | FinishReason::Other => {
-            // Loop will terminate even though tools ran — the provider has
-            // declared it's done.
+        FinishReason::Refusal | FinishReason::ContentFilter => {
             TurnOutcome::Final(extract_text(&response))
         }
-        FinishReason::ToolUse => TurnOutcome::ContinueWithTools,
+        FinishReason::ToolUse
+        | FinishReason::Stop
+        | FinishReason::Length
+        | FinishReason::Other => TurnOutcome::ContinueWithTools,
     };
     Ok(TurnReport { outcome, usage })
 }

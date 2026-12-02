@@ -125,6 +125,7 @@ pub enum Message {
     SystemThemeTick,
     UserProfileLoaded(String, Option<(std::path::PathBuf, Option<std::time::SystemTime>)>),
     ToggleDetails(usize),
+    ToggleToolGroup(usize, String),
     AttachFile,
     FileAttached(Result<Option<ChatAttachment>, String>),
     ClearAttachments,
@@ -580,6 +581,18 @@ impl Application for App {
                     .and_then(|session| session.messages.get_mut(index))
                 {
                     message.details_open = !message.details_open;
+                }
+                Task::none()
+            }
+            Message::ToggleToolGroup(index, name) => {
+                if let Some(message) = self
+                    .sessions
+                    .active_mut()
+                    .and_then(|session| session.messages.get_mut(index))
+                {
+                    if !message.expanded_tool_groups.remove(&name) {
+                        message.expanded_tool_groups.insert(name);
+                    }
                 }
                 Task::none()
             }

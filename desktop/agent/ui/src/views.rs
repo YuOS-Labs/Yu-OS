@@ -545,8 +545,16 @@ impl App {
                             .align_x(Alignment::End),
                     );
                 }
-                for result in &message.tool_results {
-                    column = column.push(Self::tool_card(None, Some(result)));
+                if !message.tool_results.is_empty() {
+                    let entries: Vec<(Option<&ToolCallView>, Option<&ToolResultView>)> = message
+                        .tool_results
+                        .iter()
+                        .map(|result| (None, Some(result)))
+                        .collect();
+                    for (name, items) in Self::group_tool_entries(entries) {
+                        let expanded = message.expanded_tool_groups.contains(&name);
+                        column = column.push(Self::tool_group_card(index, name, items, expanded));
+                    }
                 }
                 column.into()
             }
@@ -555,11 +563,12 @@ impl App {
                 if !message.reasoning.is_empty() {
                     column = column.push(Self::reasoning_card(&message.reasoning, index, message.details_open));
                 }
+                let mut entries: Vec<(Option<&ToolCallView>, Option<&ToolResultView>)> = Vec::new();
                 for call in &message.tool_calls {
                     let result = message.tool_results.iter().find(|result| {
                         !call.id.is_empty() && result.id.as_str() == call.id.as_str()
                     });
-                    column = column.push(Self::tool_card(Some(call), result));
+                    entries.push((Some(call), result));
                 }
                 for result in message.tool_results.iter().filter(|result| {
                     result.id.is_empty()
@@ -568,7 +577,11 @@ impl App {
                             .iter()
                             .any(|call| !call.id.is_empty() && call.id == result.id)
                 }) {
-                    column = column.push(Self::tool_card(None, Some(result)));
+                    entries.push((None, Some(result)));
+                }
+                for (name, items) in Self::group_tool_entries(entries) {
+                    let expanded = message.expanded_tool_groups.contains(&name);
+                    column = column.push(Self::tool_group_card(index, name, items, expanded));
                 }
                 for warning in &message.warnings {
                     column = column.push(Self::warning_card(warning));
@@ -752,6 +765,210 @@ impl App {
         )
         .on_press(Message::ToggleDetails(index))
         .into()
+    }
+
+    fn group_tool_entries<'a>(
+        entries: Vec<(Option<&'a ToolCallView>, Option<&'a ToolResultView>)>,
+    ) -> Vec<(String, Vec<(Option<&'a ToolCallView>, Option<&'a ToolResultView>)>)> {
+        let mut groups: Vec<(String, Vec<(Option<&'a ToolCallView>, Option<&'a ToolResultView>)>)> =
+            Vec::new();
+        for (call, result) in entries {
+            let name = result
+                .map(|r| r.name.as_str())
+                .filter(|n| !n.is_empty())
+                .or_else(|| call.map(|c| c.name.as_str()).filter(|n| !n.is_empty()))
+                .map(ToOwned::to_owned)
+                .unwrap_or_else(|| fl!("tool-unnamed"));
+            if let Some((_, list)) = groups.iter_mut().find(|(existing, _)| *existing == name) {
+                list.push((call, result));
+            } else {
+                groups.push((name, vec![(call, result)]));
+            }
+        }
+        groups
+    }
+
+    fn tool_group_card<'a>(
+        msg_index: usize,
+        name: String,
+        items: Vec<(Option<&'a ToolCallView>, Option<&'a ToolResultView>)>,
+        expanded: bool,
+    ) -> Element<'a, Message> {
+        if items.len() == 1 {
+            let (call, result) = items[0];
+            return Self::tool_card(call, result);
+        }
+        let p = styles::active();
+        let total = items.len();
+        let mut completed = 0usize;
+        let mut failed = 0usize;
+        let mut running = 0usize;
+        let mut total_latency_ms = 0u64;
+        let mut has_latency = false;
+        let mut total_bytes = 0u64;
+        let mut has_bytes = false;
+        let mut first_error_preview: Option<&str> = None;
+
+        for (call, result) in &items {
+            let phase = result
+                .map(|r| if r.is_error { ToolPhase::Failed } else { ToolPhase::Completed })
+                .or_else(|| call.and_then(|c| c.phase))
+                .unwrap_or(ToolPhase::Unconfirmed);
+            match phase {
+                ToolPhase::Completed => completed += 1,
+                ToolPhase::Failed => failed += 1,
+                ToolPhase::Preparing | ToolPhase::Running | ToolPhase::Unconfirmed => running += 1,
+            }
+            if let Some(ms) = result.and_then(|r| r.latency_ms) {
+                total_latency_ms = total_latency_ms.saturating_add(ms);
+                has_latency = true;
+            }
+            if let Some(bytes) = result.and_then(|r| r.bytes_returned) {
+                total_bytes = total_bytes.saturating_add(bytes);
+                has_bytes = true;
+            }
+            if first_error_preview.is_none() {
+                first_error_preview = result.and_then(|r| r.error_preview.as_deref());
+            }
+        }
+
+        let is_error = failed > 0;
+        let wrench: Element<'_, Message> = if is_error {
+            container(lucide(icons::WRENCH, 14))
+                .class(theme::Container::custom(move |_| cosmic::widget::container::Style {
+                    icon_color: Some(p.destructive),
+                    ..Default::default()
+                }))
+                .into()
+        } else {
+            lucide(icons::WRENCH, 14).into()
+        };
+        let status_label = if running > 0 {
+            format!("({}/{total} running…)", completed + failed)
+        } else if failed > 0 {
+            format!("{failed}/{total} failed")
+        } else {
+            "completed".to_string()
+        };
+        let mut metrics = Vec::new();
+        if has_latency {
+            metrics.push(format_latency(total_latency_ms));
+        }
+        if has_bytes {
+            metrics.push(format_bytes(total_bytes));
+        }
+
+        let mut header_row = Row::new()
+            .push(wrench)
+            .push(text(format!("{name} × {total}")).size(12.0).font(semibold()))
+            .push(muted(status_label, 12.0))
+            .push(widget::space::horizontal())
+            .spacing(8)
+            .align_y(Alignment::Center);
+        if !metrics.is_empty() {
+            header_row = header_row.push(muted(metrics.join(" · "), 12.0));
+        }
+        if running > 0 {
+            header_row = header_row.push(lucide(icons::LOADER_CIRCLE, 12));
+        }
+        header_row = header_row.push(lucide(
+            if expanded { icons::CHEVRON_DOWN } else { icons::CHEVRON_RIGHT },
+            12,
+        ));
+
+        let mut column = Column::new()
+            .push(
+                widget::mouse_area(header_row)
+                    .on_press(Message::ToggleToolGroup(msg_index, name)),
+            )
+            .spacing(8);
+
+        if expanded {
+            for (i, (call, result)) in items.iter().enumerate() {
+                let phase = result
+                    .map(|r| if r.is_error { ToolPhase::Failed } else { ToolPhase::Completed })
+                    .or_else(|| call.and_then(|c| c.phase))
+                    .unwrap_or(ToolPhase::Unconfirmed);
+                let item_status = match phase {
+                    ToolPhase::Preparing => "preparing",
+                    ToolPhase::Running => "running",
+                    ToolPhase::Completed => "completed",
+                    ToolPhase::Failed => "failed",
+                    ToolPhase::Unconfirmed => "running…",
+                };
+                let mut item_metrics = Vec::new();
+                if let Some(ms) = result.and_then(|r| r.latency_ms) {
+                    item_metrics.push(format_latency(ms));
+                }
+                if let Some(bytes) = result.and_then(|r| r.bytes_returned) {
+                    item_metrics.push(format_bytes(bytes));
+                }
+                let mut detail_row = Row::new()
+                    .push(muted(format!("#{}", i + 1), 11.0))
+                    .push(if matches!(phase, ToolPhase::Failed) {
+                        colored(item_status, 11.0, p.destructive)
+                    } else {
+                        muted(item_status, 11.0)
+                    })
+                    .push(widget::space::horizontal())
+                    .spacing(8)
+                    .align_y(Alignment::Center);
+                if !item_metrics.is_empty() {
+                    detail_row = detail_row.push(muted(item_metrics.join(" · "), 11.0));
+                }
+                column = column.push(hrule()).push(detail_row);
+                if let Some(preview) = result.and_then(|r| r.error_preview.as_deref()) {
+                    column = column
+                        .push(
+                            Row::new()
+                                .push(colored("Error details", 11.0, p.destructive))
+                                .push(widget::space::horizontal())
+                                .push(icon_button(
+                                    icons::COPY,
+                                    12,
+                                    22.0,
+                                    Btn::Ghost,
+                                    Some(Message::CopyText(preview.to_string())),
+                                ))
+                                .align_y(Alignment::Center),
+                        )
+                        .push(
+                            container(text(preview).size(11.0))
+                                .padding(8)
+                                .width(Length::Fill)
+                                .class(theme::Container::custom(styles::code_block)),
+                        );
+                }
+            }
+        } else if let Some(preview) = first_error_preview {
+            column = column
+                .push(hrule())
+                .push(
+                    Row::new()
+                        .push(colored("Error details", 11.0, p.destructive))
+                        .push(widget::space::horizontal())
+                        .push(icon_button(
+                            icons::COPY,
+                            12,
+                            22.0,
+                            Btn::Ghost,
+                            Some(Message::CopyText(preview.to_string())),
+                        ))
+                        .align_y(Alignment::Center),
+                )
+                .push(
+                    container(text(preview).size(11.0))
+                        .padding(8)
+                        .width(Length::Fill)
+                        .class(theme::Container::custom(styles::code_block)),
+                );
+        }
+
+        container(column)
+            .padding([8, 12])
+            .class(theme::Container::custom(styles::tool_card))
+            .width(Length::Fill)
+            .into()
     }
 
     fn tool_card<'a>(

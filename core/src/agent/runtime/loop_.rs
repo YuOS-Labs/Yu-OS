@@ -2190,6 +2190,8 @@ async fn ask_inner_scoped(request: LifecycleRequest<'_>) -> Result<AskResult, Ag
     };
 
     let turn_limit = cfg.max_turns.max(1);
+    let mut ran_tools = false;
+    let mut retried_empty = false;
     for turn in 1..=turn_limit {
         let force_finalize = turn == turn_limit;
         let finalization_prompt = if activity_work.is_some() {
@@ -2463,6 +2465,22 @@ async fn ask_inner_scoped(request: LifecycleRequest<'_>) -> Result<AskResult, Ag
             ));
         }
         let outcome = match outcome {
+            super::turn::TurnOutcome::ContinueWithTools => {
+                ran_tools = true;
+                super::turn::TurnOutcome::ContinueWithTools
+            }
+            super::turn::TurnOutcome::Final(answer)
+                if !force_finalize
+                    && ran_tools
+                    && !retried_empty
+                    && answer.trim().is_empty() =>
+            {
+                retried_empty = true;
+                messages.push(llm::Message::user_text(
+                    "Please continue and provide your response based on the tool results above.",
+                ));
+                super::turn::TurnOutcome::ContinueWithTools
+            }
             super::turn::TurnOutcome::Final(answer)
                 if force_finalize && answer.trim().is_empty() =>
             {

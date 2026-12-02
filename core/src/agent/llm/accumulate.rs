@@ -257,8 +257,10 @@ impl Accumulator {
         }
 
         // If the stream had tool_use blocks but the provider didn't
-        // emit Done with ToolUse finish reason, upgrade.
-        let finish = if !tool_calls.is_empty() && matches!(self.finish, FinishReason::Stop) {
+        // emit Done with ToolUse finish reason, upgrade unless refused/filtered.
+        let finish = if !tool_calls.is_empty()
+            && !matches!(self.finish, FinishReason::Refusal | FinishReason::ContentFilter)
+        {
             FinishReason::ToolUse
         } else {
             self.finish

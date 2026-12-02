@@ -448,9 +448,17 @@ pub(crate) mod wire {
         });
 
         if let Some(obj) = body.as_object_mut() {
-            if let Some(max_tokens) = working.max_tokens {
-                obj.insert("max_tokens".into(), serde_json::json!(max_tokens));
-            }
+            // Anthropic Messages API requires `max_tokens` in the JSON payload.
+            // When unset/0 (unlimited), send the model's full advertised output limit.
+            let max_tokens = working
+                .max_tokens
+                .filter(|&v| v > 0)
+                .unwrap_or_else(|| {
+                    crate::agent::llm::metadata::lookup(model)
+                        .map(|m| m.max_output_tokens)
+                        .unwrap_or(64_000)
+                });
+            obj.insert("max_tokens".into(), serde_json::json!(max_tokens));
             if let Some(sys) = &working.system {
                 if !sys.is_empty() {
                     if markers.cache_system {
@@ -705,13 +713,21 @@ pub(crate) mod wire {
             }
         }
 
-        let finish_reason = match resp.stop_reason.as_deref() {
+        let mut finish_reason = match resp.stop_reason.as_deref() {
             Some("end_turn") | Some("stop_sequence") | None => FinishReason::Stop,
             Some("max_tokens") => FinishReason::Length,
             Some("tool_use") => FinishReason::ToolUse,
             Some("refusal") => FinishReason::Refusal,
             Some(_) => FinishReason::Other,
         };
+        if !tool_calls.is_empty()
+            && !matches!(
+                finish_reason,
+                FinishReason::Refusal | FinishReason::ContentFilter
+            )
+        {
+            finish_reason = FinishReason::ToolUse;
+        }
 
         let usage = resp
             .usage

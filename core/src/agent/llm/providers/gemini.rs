@@ -374,7 +374,7 @@ pub(crate) mod wire {
 
             // Generation knobs go under generationConfig, not body root.
             let mut gen_cfg = serde_json::Map::new();
-            if let Some(max_tokens) = request.max_tokens {
+            if let Some(max_tokens) = request.max_tokens.filter(|&v| v > 0) {
                 gen_cfg.insert("maxOutputTokens".into(), serde_json::json!(max_tokens));
             }
             if let Some(v) = request.temperature {

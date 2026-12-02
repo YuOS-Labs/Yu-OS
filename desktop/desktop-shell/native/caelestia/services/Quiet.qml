@@ -104,8 +104,10 @@ Singleton {
         DesktopMenu.launcher
     ]
     readonly property list<string> pins: {
-        const valid = preferences.pins.filter(id => typeof id === "string" && id.trim().length > 0 && id.length <= 255);
-        return [...new Set(valid)].slice(0, 24);
+        const raw = preferences.pins ?? [];
+        const valid = raw.filter(id => typeof id === "string" && id.trim().length > 0 && id.length <= 255);
+        const deduped = [...new Set(valid)].slice(0, 24);
+        return deduped.length > 0 ? deduped : defaultPins;
     }
     readonly property var byDesktopId: new Map(DesktopEntries.applications.values
         .map(entry => [entry.id, entry]))
@@ -119,19 +121,26 @@ Singleton {
 
     readonly property var dockWindows: {
         // Track activeToplevel so bindings re-evaluate immediately when focus changes.
-        const active = ToplevelManager.activeToplevel;
+        const active = (typeof ToplevelManager !== "undefined" && ToplevelManager) ? ToplevelManager.activeToplevel : null;
         const windows = new Map();
-        const list = ToplevelManager.toplevels?.values ?? [];
-        for (const tl of list) {
+        const wlList = (typeof ToplevelManager !== "undefined" && ToplevelManager?.toplevels?.values) ? ToplevelManager.toplevels.values : [];
+        for (const tl of wlList) {
             const id = toplevelDockId(tl);
             if (id && (!windows.has(id) || tl.activated || tl === active))
                 windows.set(id, tl);
+        }
+        const hyprList = Hypr.toplevels?.values ?? [];
+        for (const w of hyprList) {
+            const cls = w?.lastIpcObject?.class ?? "";
+            const id = cls ? dockId(cls) : (w?.title ? dockId(w.title) : "");
+            if (id && !windows.has(id))
+                windows.set(id, { appId: cls, title: w.title ?? "", activated: !!w.active, _hyprId: w.identifier ?? "" });
         }
         return windows;
     }
 
     readonly property var dockRows: {
-        const active = ToplevelManager.activeToplevel;
+        const active = (typeof ToplevelManager !== "undefined" && ToplevelManager) ? ToplevelManager.activeToplevel : null;
         const activeId = toplevelDockId(active);
         const rows = new Map();
         for (const id of new Set([...pins, ...dockWindows.keys()])) {
@@ -140,7 +149,7 @@ Singleton {
                 rows.set(id, {
                     desktopId: id,
                     appRunning: !!tl,
-                    appActive: !!tl && (tl.activated || id === activeId)
+                    appActive: !!tl && (!!tl.activated || id === activeId)
                 });
             }
         }
@@ -177,8 +186,10 @@ Singleton {
                 if (existing !== index)
                     dock.move(existing, index, 1);
                 const current = dock.get(index);
-                if (current.appRunning !== row.appRunning || current.appActive !== row.appActive)
-                    dock.set(index, { appRunning: row.appRunning, appActive: row.appActive });
+                if (current.appRunning !== row.appRunning)
+                    dock.setProperty(index, "appRunning", row.appRunning);
+                if (current.appActive !== row.appActive)
+                    dock.setProperty(index, "appActive", row.appActive);
             }
             ++index;
         }
@@ -251,7 +262,7 @@ Singleton {
     function windowsFor(desktopId: string): list<var> {
         if (!desktopId)
             return [];
-        const list = ToplevelManager.toplevels?.values ?? [];
+        const list = (typeof ToplevelManager !== "undefined" && ToplevelManager?.toplevels?.values) ? ToplevelManager.toplevels.values : [];
         return list.filter(tl => toplevelDockId(tl) === desktopId);
     }
 
@@ -325,8 +336,10 @@ Singleton {
         }
         const normalized = dockId(desktopId) || desktopId;
         const tl = dockWindows.get(normalized);
-        if (tl)
+        if (tl && typeof tl.activate === "function")
             tl.activate();
+        else if (tl && tl._hyprId)
+            Hypr.act("focus", tl._hyprId, "");
         else
             DesktopMenu.activate(normalized);
     }
@@ -387,6 +400,7 @@ Singleton {
         readonly property string directory: Quickshell.env("YUOS_DATA_DIR") || ""
         path: directory ? `${directory}/quiet-desktop.json` : ""
         watchChanges: true
+        onLoaded: Qt.callLater(root.syncDock)
         onFileChanged: reload()
         onAdapterUpdated: {
             if (directory)

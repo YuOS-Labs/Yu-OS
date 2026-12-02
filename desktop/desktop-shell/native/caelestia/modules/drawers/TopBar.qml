@@ -700,15 +700,16 @@ StyledWindow {
         // Inline components do not see the window's ids.
         required property var bar
         required property int index
-        required property string desktopId
-        required property bool appRunning
-        required property bool appActive
+        required property var model
+        readonly property string desktopId: model.desktopId ?? ""
+        readonly property bool appRunning: Boolean(model.appRunning)
+        readonly property bool appActive: Boolean(model.appActive)
         property bool reordering: false
         readonly property bool vertical: view.orientation === ListView.Vertical
         readonly property bool waiting: DesktopMenu.pendingDesktopId === desktopId || Quiet.pendingDockId === desktopId
         readonly property bool isRunning: appRunning || Quiet.windowsFor(desktopId).length > 0
         readonly property bool isActive: {
-            const active = ToplevelManager.activeToplevel;
+            const active = (typeof ToplevelManager !== "undefined" && ToplevelManager) ? ToplevelManager.activeToplevel : null;
             if (active && Quiet.toplevelDockId(active) === desktopId)
                 return true;
             return appActive || Quiet.windowsFor(desktopId).some(tl => tl.activated);

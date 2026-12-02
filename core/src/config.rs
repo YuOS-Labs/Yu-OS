@@ -731,10 +731,10 @@ fn default_agent_model() -> String {
     String::new()
 }
 fn default_agent_max_turns() -> u32 {
-    50
+    200
 }
 fn default_agent_max_tokens() -> u32 {
-    4096
+    0
 }
 fn default_agent_temperature() -> f32 {
     0.7

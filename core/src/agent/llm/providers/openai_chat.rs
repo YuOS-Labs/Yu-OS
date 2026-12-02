@@ -136,7 +136,7 @@ fn build_request_body_inner(
                 tool_choice_to_json(&request.tool_choice),
             );
         }
-        if let Some(v) = request.max_tokens {
+        if let Some(v) = request.max_tokens.filter(|&v| v > 0) {
             let key = if modern {
                 "max_completion_tokens"
             } else {
@@ -468,13 +468,21 @@ pub(crate) fn response_to_chat(resp: Response, fallback_model: &str) -> Result<C
         });
     }
 
-    let finish_reason = match choice.finish_reason.as_deref() {
+    let mut finish_reason = match choice.finish_reason.as_deref() {
         Some("stop") | Some("end_turn") | None => FinishReason::Stop,
         Some("length") | Some("max_tokens") => FinishReason::Length,
         Some("tool_calls") | Some("function_call") => FinishReason::ToolUse,
         Some("content_filter") => FinishReason::ContentFilter,
         Some(_) => FinishReason::Other,
     };
+    if !tool_calls.is_empty()
+        && !matches!(
+            finish_reason,
+            FinishReason::Refusal | FinishReason::ContentFilter
+        )
+    {
+        finish_reason = FinishReason::ToolUse;
+    }
 
     let usage = resp
         .usage

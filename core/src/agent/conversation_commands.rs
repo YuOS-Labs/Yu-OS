@@ -188,7 +188,7 @@ async fn stream_cmd_async(
         system: Some(system),
         tools: Vec::new(),
         tool_choice: ToolChoice::Auto,
-        max_tokens: Some(cfg.max_tokens),
+        max_tokens: None,
         temperature: Some(cfg.temperature),
         top_p: None,
         stop_sequences: Vec::new(),

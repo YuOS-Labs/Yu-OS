@@ -48,6 +48,7 @@ pub(crate) struct ChatMessage {
     pub(crate) segments: Vec<MessageSegment>,
     pub(crate) in_progress: bool,
     pub(crate) details_open: bool,
+    pub(crate) expanded_tool_groups: std::collections::BTreeSet<String>,
     interrupted: bool,
 }
 

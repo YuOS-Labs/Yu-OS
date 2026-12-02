@@ -63,7 +63,7 @@ impl LlamaLocalProvider {
             n_ctx: 0,
             n_threads: 0,
             n_gpu_layers: 0,
-            max_tokens: agent_cfg.max_tokens,
+            max_tokens: if agent_cfg.max_tokens == 0 { 16_384 } else { agent_cfg.max_tokens },
             temperature: agent_cfg.temperature,
         };
         Self {
