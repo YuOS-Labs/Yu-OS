@@ -180,8 +180,12 @@ StyledWindow {
             model: Quiet.dock
 
             delegate: QuietButton {
+                id: vApp
+
                 required property string desktopId
+                required property bool appRunning
                 required property string focusedOutput
+                readonly property bool waiting: DesktopMenu.pendingDesktopId === desktopId || Quiet.pendingDockId === desktopId
                 width: 35
                 height: 34
                 padding: 3
@@ -192,13 +196,30 @@ StyledWindow {
                 }
                 contentItem: Item {
                     Image {
-                        anchors.centerIn: parent
+                        anchors.verticalCenter: parent.verticalCenter
+                        x: Quiet.barPosition === "left" ? 1 : parent.width - width - 1
                         width: 24
                         height: 24
                         sourceSize: Qt.size(28, 28)
-                        source: Quiet.icon(desktopId)
+                        source: Quiet.icon(vApp.desktopId)
                         fillMode: Image.PreserveAspectFit
                         asynchronous: true
+                    }
+
+                    Rectangle {
+                        anchors.verticalCenter: parent.verticalCenter
+                        x: Quiet.barPosition === "left" ? parent.width - width : 0
+                        width: 3
+                        height: vApp.highlighted ? 12 : vApp.waiting ? 8 : 4
+                        radius: width / 2
+                        color: vApp.highlighted ? Quiet.accent : vApp.waiting ? "transparent" : Quiet.dim
+                        border.color: Quiet.accent
+                        border.width: vApp.waiting && !vApp.highlighted ? 1 : 0
+                        visible: vApp.appRunning || vApp.waiting
+
+                        Behavior on height {
+                            Anim { type: Anim.FastEffects }
+                        }
                     }
                 }
             }
@@ -445,8 +466,7 @@ StyledWindow {
                 contentItem: Item {
                     Image {
                         anchors.horizontalCenter: parent.horizontalCenter
-                        anchors.top: parent.top
-                        anchors.topMargin: 1
+                        y: Quiet.barPosition === "bottom" ? parent.height - height - 1 : 1
                         width: app.iconSize
                         height: app.iconSize
                         sourceSize: Qt.size(app.iconLoadSize, app.iconLoadSize)
@@ -462,7 +482,7 @@ StyledWindow {
 
                     Rectangle {
                         anchors.horizontalCenter: parent.horizontalCenter
-                        anchors.bottom: parent.bottom
+                        y: Quiet.barPosition === "bottom" ? 0 : parent.height - height
                         width: app.highlighted ? 12 : app.waiting ? 8 : 4
                         height: 3
                         radius: height / 2
