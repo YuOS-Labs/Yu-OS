@@ -99,7 +99,9 @@ pub enum Message {
     DragWindow,
     SessionMenu(Option<usize>),
     HoverSession(usize, bool),
-    TogglePicker,
+    MinimizeWindow,
+    ToggleMaximizeWindow,
+    CloseWindow,
     Activities(activities::Message),
     Memory(memory_center::Message),
     Nearby(nearby::Message),
@@ -206,7 +208,6 @@ pub struct App {
     sessions_open: bool,
     session_menu: Option<usize>,
     hovered_session: Option<usize>,
-    picker_open: bool,
     hostname: String,
 }
 
@@ -262,7 +263,6 @@ impl Application for App {
             sessions_open: true,
             session_menu: None,
             hovered_session: None,
-            picker_open: false,
             hostname: std::fs::read_to_string("/etc/hostname")
                 .map(|name| name.trim().to_string())
                 .ok()
@@ -316,7 +316,6 @@ impl Application for App {
         ) {
             self.page = Page::Chat;
             self.session_menu = None;
-            self.picker_open = false;
         }
         if matches!(
             message,
@@ -356,16 +355,21 @@ impl Application for App {
                 Some(id) => cosmic::command::drag(id),
                 None => Task::none(),
             },
+            Message::MinimizeWindow => match self.core.main_window_id() {
+                Some(id) => cosmic::command::minimize(id),
+                None => Task::none(),
+            },
+            Message::ToggleMaximizeWindow => match self.core.main_window_id() {
+                Some(id) => cosmic::command::toggle_maximize(id),
+                None => Task::none(),
+            },
+            Message::CloseWindow => Task::done(cosmic::Action::Cosmic(cosmic::app::Action::Close)),
             Message::HoverSession(index, inside) => {
                 if inside {
                     self.hovered_session = Some(index);
                 } else if self.hovered_session == Some(index) {
                     self.hovered_session = None;
                 }
-                Task::none()
-            }
-            Message::TogglePicker => {
-                self.picker_open = !self.picker_open;
                 Task::none()
             }
             Message::SessionMenu(index) => {
@@ -753,7 +757,6 @@ impl Application for App {
                 }
                 self.activities.hide();
                 self.sessions.new_session();
-                if let Some(session)=self.sessions.active_mut(){session.workspace_id=self.spaces.selected().map(str::to_string);}
                 self.input = text_editor::Content::new();
                 self.attachments.clear();
                 self.renaming_session = None;

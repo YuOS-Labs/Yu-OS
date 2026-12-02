@@ -186,21 +186,6 @@ impl Workspaces {
     pub(crate) fn is_visible(&self) -> bool {
         self.visible
     }
-    pub(crate) fn selected(&self) -> Option<&str> {
-        self.selected.as_deref()
-    }
-    pub(crate) fn name_of<'a>(&'a self, id: &'a str) -> &'a str {
-        self.records
-            .iter()
-            .find(|workspace| workspace.id == id)
-            .map_or(id, |workspace| workspace.name.as_str())
-    }
-    pub(crate) fn active_records(&self) -> impl Iterator<Item = (&str, &str)> {
-        self.records
-            .iter()
-            .filter(|workspace| workspace.state == WorkspaceState::Active)
-            .map(|workspace| (workspace.id.as_str(), workspace.name.as_str()))
-    }
     pub(crate) fn select_for_chat(&mut self, id: Option<String>) {
         self.selected = id;
         if self.selected.is_none() {

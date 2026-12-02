@@ -170,9 +170,10 @@ same-account programs, unmanaged App internals or manual terminal edits.
   Its picker, context/notes, tags, local search/readiness and Activity assignment
   use owned asynchronous requests. Enter starts another bound conversation.
   Protected approvals retain focus; closing a center does not replay or stop work.
-- **Agent Web:** Workspaces navigation and the new-conversation picker use the
-  same backend. Revisions are decimal strings, stale selections are ignored,
-  and mutations are never automatically retried.
+- **Agent Web:** the Workspaces page selects a Workspace and starts its bound
+  conversations; the sidebar's New chat starts a personal conversation. Both
+  use the same backend. Revisions are decimal strings, stale selections are
+  ignored, and mutations are never automatically retried.
 - **Native Agent:** the Fluent Workspace center, file/folder picker, sourced
   notes, source/search diagnostics and conversation controls use the shared
   DTOs through the authenticated bridge. UI/bridge presentation protocol v4

@@ -33,7 +33,7 @@ import {
 import { useCallback, useEffect, useMemo, useState } from "react";
 
 import { api } from "@/lib/api";
-import { workspaceApi, selectWorkspace, useWorkspaceSelection, type Workspace } from "@/lib/workspaces";
+import { workspaceApi } from "@/lib/workspaces";
 import { useNotifications } from "@/lib/notifications";
 import { isActive, navigate, useRoute } from "@/lib/router";
 import { setTheme, useTheme, type Theme } from "@/lib/theme";
@@ -111,8 +111,6 @@ type SessionList = {
 
 export function YuSidebar({ meta }: { meta: any }) {
   const current = useRoute();
-  const selectedWorkspace = useWorkspaceSelection();
-  const [workspaces, setWorkspaces] = useState<Workspace[]>([]);
   const { unreadCount } = useNotifications();
   const [sessions, setSessions] = useState<Session[]>([]);
   const [navOpen, setNavOpen] = useState(true);
@@ -124,13 +122,6 @@ export function YuSidebar({ meta }: { meta: any }) {
   const [busySession, setBusySession] = useState<string | null>(null);
   const [renameSession, setRenameSession] = useState<Session | null>(null);
   const [renameTitle, setRenameTitle] = useState("");
-  useEffect(() => {
-    let cancelled = false;
-    const load = () => { void workspaceApi.list().then((records) => { if (!cancelled) setWorkspaces(records); })
-      .catch((error: unknown) => { if (!cancelled) setSessionError(error instanceof Error ? error.message : "Workspace picker failed"); }); };
-    load(); window.addEventListener("yuos:workspaces-changed", load);
-    return () => { cancelled = true; window.removeEventListener("yuos:workspaces-changed", load); };
-  }, []);
 
   const fetchSessions = useCallback(async (archived: boolean) => {
     const suffix = archived ? "?archived=true" : "";
@@ -173,12 +164,11 @@ export function YuSidebar({ meta }: { meta: any }) {
 
   const filteredSessions = useMemo(() => {
     const query = sessionSearch.trim().toLowerCase();
-    const scoped = sessions.filter((session) => (session.workspace_id ?? null) === selectedWorkspace);
-    if (!query) return scoped;
-    return scoped.filter((session) =>
+    if (!query) return sessions;
+    return sessions.filter((session) =>
       `${session.title || ""} ${session.id}`.toLowerCase().includes(query),
     );
-  }, [sessionSearch, sessions, selectedWorkspace]);
+  }, [sessionSearch, sessions]);
   const grouped = useMemo(() => {
     const sorted = filteredSessions.slice().sort(
       (left, right) =>
@@ -246,7 +236,7 @@ export function YuSidebar({ meta }: { meta: any }) {
     if (busySession) return;
     setBusySession("new");
     try {
-      const id = await workspaceApi.conversation(selectedWorkspace);
+      const id = await workspaceApi.conversation(null);
       window.dispatchEvent(new CustomEvent("yuos:sessions-changed"));
       navigate(`/chat/${id}`);
     } catch (cause) { setSessionError(`${cause instanceof Error ? cause.message : "Conversation creation failed"}. Creation is not replayed automatically.`); }
@@ -278,11 +268,6 @@ export function YuSidebar({ meta }: { meta: any }) {
           <Plus className="h-3.5 w-3.5" />
           New chat
         </Button>
-        <select aria-label="Workspace for new conversations" className="mx-2 rounded-md border bg-sidebar p-2 text-xs"
-          value={selectedWorkspace ?? ""} onChange={(event) => selectWorkspace(event.target.value || null)}>
-          <option value="">Personal / unassigned conversations</option>
-          {workspaces.filter((workspace) => workspace.state === "active").map((workspace) => <option key={workspace.id} value={workspace.id}>{workspace.name}</option>)}
-        </select>
       </SidebarHeader>
 
       <SidebarContent>

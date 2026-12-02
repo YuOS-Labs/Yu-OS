@@ -256,8 +256,6 @@ pub(crate) enum Btn {
     Destructive,
     /// Sidebar menu row (hover/active = sidebar-accent).
     Nav { active: bool },
-    /// Native `<select>`: border bg-sidebar rounded-md.
-    Picker,
     /// Muted text that brightens on hover (group labels, links).
     Subtle,
 }
@@ -276,7 +274,6 @@ fn button_style(kind: Btn, theme: &Theme, hovered: bool, disabled: bool) -> butt
         Btn::Destructive => (Some(if p.dark { alpha(p.destructive, 0.6) } else { p.destructive }), rgb(0xffffff), None),
         Btn::Nav { active } => ((active || hovered).then_some(p.sidebar_accent), p.foreground, None),
         Btn::Subtle => (None, if hovered { p.foreground } else { alpha(p.foreground, 0.7) }, None),
-        Btn::Picker => (Some(p.sidebar), p.foreground, Some(p.border)),
     };
     if hovered && matches!(kind, Btn::Primary | Btn::Secondary | Btn::Destructive) {
         bg = bg.map(|c| alpha(c, 0.9));

@@ -234,32 +234,21 @@ impl App {
                     .on_press(Message::DragWindow),
             )
             .push(bell)
+            .push(container(vrule()).padding([0, 4]).height(Length::Fill))
+            .push(icon_button(icons::MINUS, 14, 32.0, Btn::Ghost, Some(Message::MinimizeWindow)))
+            .push(icon_button(icons::SQUARE, 13, 32.0, Btn::Ghost, Some(Message::ToggleMaximizeWindow)))
+            .push(icon_button(icons::X, 15, 32.0, Btn::Ghost, Some(Message::CloseWindow)))
             .spacing(8)
             .align_y(Alignment::Center);
         container(row)
             .height(Length::Fixed(48.0))
             .width(Length::Fill)
-            .padding([0, 12])
+            .padding([0, 8, 0, 12])
             .into()
     }
 
     fn chat_page(&self) -> Element<'_, Message> {
-        let workspace = self
-            .spaces
-            .selected()
-            .map_or("Personal / unassigned", |id| self.spaces.name_of(id));
-        let mut page = Column::new()
-            .push(
-                container(muted(
-                    format!(
-                        "Context domain: {workspace}. Changing the Workspace picker starts another conversation; existing history does not move."
-                    ),
-                    12.0,
-                ))
-                .padding([4, 16])
-                .width(Length::Fill),
-            )
-            .push(hrule());
+        let mut page = Column::new();
         if let Some(status) = self.connection_banner() {
             page = page.push(status).push(hrule());
         }
@@ -1161,64 +1150,6 @@ impl App {
             .into()
     }
 
-    fn workspace_picker(&self) -> Element<'_, Message> {
-        let mut labels = vec!["Personal / unassigned conversations".to_string()];
-        let mut ids: Vec<Option<String>> = vec![None];
-        for (id, name) in self.spaces.active_records() {
-            labels.push(name.to_string());
-            ids.push(Some(id.to_string()));
-        }
-        let selected = ids
-            .iter()
-            .position(|id| id.as_deref() == self.spaces.selected())
-            .or(Some(0));
-        let current = selected.unwrap_or(0);
-        let field = button::custom(
-            Row::new()
-                .push(
-                    text(labels[current].clone())
-                        .size(13.0)
-                        .font(medium())
-                        .width(Length::Fill)
-                        .ellipsize(cosmic::iced::core::text::Ellipsize::End(
-                            cosmic::iced::core::text::EllipsizeHeightLimit::Lines(1),
-                        )),
-                )
-                .push(lucide(icons::CHEVRON_DOWN, 14))
-                .spacing(4)
-                .height(Length::Fill)
-                .align_y(Alignment::Center),
-        )
-        .width(Length::Fill)
-        .height(Length::Fixed(36.0))
-        .padding([0, 8])
-        .class(styles::btn(Btn::Picker))
-        .on_press(Message::TogglePicker);
-        if !self.picker_open {
-            return field.into();
-        }
-        let mut menu = Column::new().spacing(2);
-        for (index, label) in labels.into_iter().enumerate() {
-            menu = menu.push(
-                button::custom(text(label).size(12.0))
-                    .width(Length::Fill)
-                    .padding([6, 8])
-                    .class(styles::btn(Btn::Nav { active: index == current }))
-                    .on_press(Message::NewWorkspaceConversation(ids[index].clone())),
-            );
-        }
-        widget::popover(field)
-            .popup(
-                container(menu)
-                    .width(Length::Fixed(224.0))
-                    .padding(4)
-                    .class(theme::Container::custom(styles::card)),
-            )
-            .position(widget::popover::Position::Bottom)
-            .on_close(Message::TogglePicker)
-            .into()
-    }
-
     fn sidebar_view(&self) -> Element<'_, Message> {
         let p = styles::active();
         let idle = !self.stream.is_active() && !self.voice.is_active();
@@ -1260,7 +1191,6 @@ impl App {
                 )
                 .padding([0, 8]),
             )
-            .push(container(self.workspace_picker()).padding([0, 8]))
             .spacing(8)
             .padding(8);
 
@@ -1320,7 +1250,6 @@ impl App {
             .enumerate()
             .filter(|(_, session)| {
                 session.archived == self.show_archived_sessions
-                    && session.workspace_id.as_deref() == self.spaces.selected()
                     && (session.remote_id.is_some() || !session.messages.is_empty())
             })
             .collect::<Vec<_>>();
