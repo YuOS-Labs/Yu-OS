@@ -224,7 +224,7 @@ const EMERALD_500: Color = Color { r: 0x10 as f32 / 255.0, g: 0xb9 as f32 / 255.
 const AMBER_500: Color = Color { r: 0xf5 as f32 / 255.0, g: 0x9e as f32 / 255.0, b: 0x0b as f32 / 255.0, a: 1.0 };
 const YELLOW_500: Color = Color { r: 0xea as f32 / 255.0, g: 0xb3 as f32 / 255.0, b: 0x08 as f32 / 255.0, a: 1.0 };
 
-fn boxed(fill: Option<Color>, fg: Color, border: Option<Color>, radius: f32) -> container::Style {
+pub(crate) fn boxed(fill: Option<Color>, fg: Color, border: Option<Color>, radius: f32) -> container::Style {
     container::Style {
         text_color: Some(fg),
         background: fill.map(Background::Color),
@@ -235,11 +235,11 @@ fn boxed(fill: Option<Color>, fg: Color, border: Option<Color>, radius: f32) -> 
     }
 }
 
-fn style(f: impl Fn(&styles::Palette) -> container::Style + 'static) -> theme::Container<'static> {
+pub(crate) fn style(f: impl Fn(&styles::Palette) -> container::Style + 'static) -> theme::Container<'static> {
     theme::Container::custom(move |t: &Theme| f(&styles::palette(t)))
 }
 
-fn hrule<'a>() -> Element<'a, AppMessage> {
+pub(crate) fn hrule<'a>() -> Element<'a, AppMessage> {
     container(widget::Space::new().height(Length::Fixed(1.0)))
         .width(Length::Fill)
         .height(Length::Fixed(1.0))
@@ -259,7 +259,7 @@ fn pages(message: Message) -> Option<AppMessage> {
     Some(AppMessage::Pages(message))
 }
 
-fn title<'a>(label: impl Into<std::borrow::Cow<'a, str>> + 'a) -> widget::Text<'a, Theme> {
+pub(crate) fn title<'a>(label: impl Into<std::borrow::Cow<'a, str>> + 'a) -> widget::Text<'a, Theme> {
     text(label).size(20.0).font(semibold())
 }
 
@@ -268,7 +268,7 @@ fn mono() -> Font {
 }
 
 /// `sm`-sized shadcn button (h-8, px-3, text-sm).
-fn sm_button<'a>(icon: Option<&'static [u8]>, label: &'a str, kind: Btn, on: Option<AppMessage>) -> Element<'a, AppMessage> {
+pub(crate) fn sm_button<'a>(icon: Option<&'static [u8]>, label: &'a str, kind: Btn, on: Option<AppMessage>) -> Element<'a, AppMessage> {
     let mut row = Row::new().spacing(6).align_y(Alignment::Center);
     if let Some(icon) = icon {
         row = row.push(lucide(icon, 14));
@@ -283,7 +283,7 @@ fn sm_button<'a>(icon: Option<&'static [u8]>, label: &'a str, kind: Btn, on: Opt
 }
 
 /// Default shadcn button (h-9, px-4, text-sm).
-fn md_button<'a>(icon: Option<&'static [u8]>, label: &'a str, kind: Btn, on: Option<AppMessage>) -> button::Button<'a, AppMessage> {
+pub(crate) fn md_button<'a>(icon: Option<&'static [u8]>, label: &'a str, kind: Btn, on: Option<AppMessage>) -> button::Button<'a, AppMessage> {
     let mut row = Row::new().spacing(8).align_y(Alignment::Center);
     if let Some(icon) = icon {
         row = row.push(lucide(icon, 16));
@@ -296,6 +296,23 @@ fn md_button<'a>(icon: Option<&'static [u8]>, label: &'a str, kind: Btn, on: Opt
         .on_press_maybe(on)
 }
 
+/// Web page header: `text-xl font-semibold` title, `text-xs` muted subtitle, optional right action.
+pub(crate) fn page_header<'a>(heading: &'a str, subtitle: Option<&'a str>, right: Option<Element<'a, AppMessage>>) -> Element<'a, AppMessage> {
+    let mut left = Column::new().push(title(heading)).width(Length::Fill);
+    if let Some(subtitle) = subtitle {
+        left = left.push(muted(subtitle, 12.0));
+    }
+    let mut row = Row::new().push(left).align_y(Alignment::Center);
+    if let Some(right) = right {
+        row = row.push(right);
+    }
+    row.into()
+}
+
+/// shadcn `Input` (h-9, px-3, text-sm).
+pub(crate) fn text_field<'a>(placeholder: impl Into<String>, value: &'a str) -> widget::TextInput<'a, AppMessage> {
+    widget::text_input(placeholder.into(), value).size(14.0).padding([8, 12]).style(styles::input())
+}
 // ---------- time formatting ----------
 
 const MONTHS: [&str; 12] = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
@@ -328,7 +345,7 @@ fn relative(ms: i64) -> String {
     }
 }
 
-fn locale(ms: i64) -> String {
+pub(crate) fn locale(ms: i64) -> String {
     let (y, m, d, secs) = civil(ms);
     let (h, min, s) = (secs / 3600, secs / 60 % 60, secs % 60);
     let (h12, ampm) = match h { 0 => (12, "AM"), 1..=11 => (h, "AM"), 12 => (12, "PM"), _ => (h - 12, "PM") };

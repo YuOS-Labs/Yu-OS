@@ -3,12 +3,17 @@ use yuos_agent_protocol::{
     BridgeEndpoint, MemoryEntry, MemoryForgetRequest, MemoryInspectRequest, MemoryInventory,
     MemoryKind, MemoryReadRequest, MemoryReference, MemoryUpdateRequest,
 };
-use cosmic::iced::{Alignment, Length, widget::text_editor};
+use cosmic::iced::{Alignment, Background, Length, widget::text_editor};
 use cosmic::{
     Element,
     app::Task,
+    theme,
     widget::{self, Column, Row, button, container, scrollable, text},
 };
+
+use crate::pages::{hrule, page_header, sm_button, text_field};
+use crate::styles::{self, Btn};
+use crate::views::{colored, medium, muted, semibold};
 
 #[derive(Clone, Debug)]
 pub enum Message {
@@ -23,6 +28,7 @@ pub enum Message {
     New,
     Correction,
     Edit,
+    CancelEdit,
     Name(String),
     Content(text_editor::Action),
     Save,
@@ -194,6 +200,10 @@ impl MemoryCenter {
                 }
                 return Task::none();
             }
+            Message::CancelEdit => {
+                self.editor = None;
+                return Task::none();
+            }
             Message::AskForget if !self.busy => {
                 self.confirm = true;
                 return Task::none();
@@ -290,146 +300,152 @@ impl MemoryCenter {
         }
     }
     pub fn view(&self) -> Element<'_, AppMessage> {
-        let spacing = cosmic::theme::active().cosmic().spacing;
-        let control = |label: String, message: Message| {
-            let mut button = button::text(label);
-            if !self.busy {
-                button = button.on_press(AppMessage::Memory(message));
-            }
-            button
-        };
-        let item = |label: String, selected: bool, message: Message| {
-            button::custom(
-                text(label)
-                    .size(13.0)
-                    .wrapping(cosmic::iced::widget::text::Wrapping::None),
-            )
-            .width(Length::Fill)
-            .padding([spacing.space_xxs, spacing.space_s])
-            .class(if selected {
-                cosmic::theme::Button::Standard
-            } else {
-                cosmic::theme::Button::MenuItem
-            })
-            .on_press_maybe((!self.busy).then_some(AppMessage::Memory(message)))
-        };
-        let mut content = Column::new()
-            .spacing(spacing.space_s)
-            .push(
-                Row::new()
-                    .spacing(spacing.space_xs)
-                    .align_y(Alignment::Center)
-                    .push(text(fl!("memory-center")).size(24.0))
-                    .push(widget::space::horizontal())
-                    .push(control(fl!("memory-refresh"), Message::Refresh))
-                    .push(control(fl!("memory-close"), Message::Close)),
-            )
-            .push(text(fl!("memory-caveat")).size(12.0));
-        let mut tabs = Row::new().spacing(spacing.space_xxs);
+        let on = |message: Message| (!self.busy).then_some(AppMessage::Memory(message));
+        let p = styles::active();
+        let mut content = Column::new().spacing(16).push(page_header(
+            "Memory",
+            Some("Owner-scoped remembered data, not system authority or proof of current state."),
+            Some(sm_button(None, "Refresh memory", Btn::Outline, on(Message::Refresh))),
+        ));
+        let mut tabs = Row::new().spacing(8);
         for (kind, label) in [
-            (MemoryKind::Notes, fl!("memory-notes")),
-            (MemoryKind::Apps, fl!("memory-apps")),
-            (MemoryKind::Conversations, fl!("memory-interactions")),
-            (MemoryKind::Semantic, fl!("memory-semantic")),
+            (MemoryKind::Notes, "Notes: user, system understanding and Agent experience"),
+            (MemoryKind::Apps, "App-reported memory"),
+            (MemoryKind::Conversations, "Recorded interactions"),
+            (MemoryKind::Semantic, "Derived semantic index"),
         ] {
-            let mut tab = button::text(label).class(if self.kind == kind {
-                cosmic::theme::Button::Suggested
-            } else {
-                cosmic::theme::Button::Text
-            });
-            if !self.busy {
-                tab = tab.on_press(AppMessage::Memory(Message::Kind(kind)));
-            }
-            tabs = tabs.push(tab);
+            tabs = tabs.push(sm_button(None, label, if self.kind == kind { Btn::Secondary } else { Btn::Outline }, on(Message::Kind(kind))));
         }
-        let mut search = widget::text_input(fl!("memory-search"), &self.query)
-            .on_input(|value| AppMessage::Memory(Message::Query(value)));
+        let mut search = text_field("Search remembered text or source...", &self.query).width(Length::Fill);
         if !self.busy {
-            search = search.on_submit(|_| AppMessage::Memory(Message::Refresh));
+            search = search.on_input(|value| AppMessage::Memory(Message::Query(value))).on_submit(|_| AppMessage::Memory(Message::Refresh));
+        }
+        let mut coverage = self.inventory.coverage.clone();
+        if self.inventory.has_more {
+            coverage.push_str(" More matches exist; refine the query.");
         }
         content = content
             .push(tabs)
-            .push(
-                Row::new()
-                    .spacing(spacing.space_xs)
-                    .align_y(Alignment::Center)
-                    .push(search)
-                    .push(control(fl!("memory-search"), Message::Refresh)),
-            )
-            .push(text(&self.inventory.coverage).size(11.0));
+            .push(Row::new().spacing(8).align_y(Alignment::Center).push(search).push(sm_button(None, "Search", Btn::Primary, on(Message::Refresh))))
+            .push(if coverage.is_empty() { Element::from(widget::Space::new().height(0)) } else { muted(coverage, 12.0).into() });
+        let gap = if self.inventory.coverage.is_empty() { 16 } else { 0 };
         if let Some(error) = &self.error {
-            content = content.push(text(error).size(12.0));
+            content = content.push(container(colored(format!("{error} No edit was retried. Refresh before deciding again."), 14.0, p.destructive)).padding([gap, 0, 0, 0]));
         }
-        let mut list = Column::new().spacing(2);
-        for entry in &self.inventory.entries {
-            let preview = entry.content.lines().next().unwrap_or_default();
-            list = list.push(item(
-                format!("{}: {preview}", entry.source),
-                self.selected
-                    .as_ref()
-                    .is_some_and(|selected| selected.reference == entry.reference),
-                Message::Open(entry.reference.clone()),
-            ));
-        }
-        content = content.push(list);
-        if self.inventory.has_more {
-            content = content.push(text(fl!("memory-more")).size(11.0));
-        }
+        let mut left = Column::new().spacing(8).width(Length::Fill);
         if self.kind == MemoryKind::Notes {
-            content = content.push(control(fl!("memory-new"), Message::New));
+            left = left.push(
+                button::custom(container(text("New memory note").size(14.0).font(medium())).center(Length::Fill))
+                    .width(Length::Fill)
+                    .height(Length::Fixed(36.0))
+                    .class(styles::btn(Btn::Outline))
+                    .on_press_maybe(on(Message::New)),
+            );
         }
+        for entry in &self.inventory.entries {
+            let selected = self.selected.as_ref().is_some_and(|s| s.reference == entry.reference);
+            let time = entry.recorded_at_ms.map_or_else(|| "Time unavailable".to_string(), crate::pages::locale);
+            let body = Column::new()
+                .push(text(&entry.source).size(14.0).font(medium()))
+                .push(muted(format!("{} · {time}", entry.category), 11.0))
+                .push(container(text(&entry.content).size(12.0)).padding([4, 0, 0, 0]));
+            left = left.push(
+                button::custom(body)
+                    .width(Length::Fill)
+                    .padding(12)
+                    .class(entry_style(selected))
+                    .on_press_maybe(on(Message::Open(entry.reference.clone()))),
+            );
+        }
+        if self.inventory.entries.is_empty() && self.error.is_none() {
+            left = left.push(muted("No remembered entries in this bounded view.", 14.0));
+        }
+        let mut right = Column::new().spacing(12).width(Length::Fill);
         if let Some(entry) = &self.selected {
-            content = content
-                .push(text(&entry.source).size(16.0))
-                .push(text(&entry.provenance).size(11.0))
-                .push(
-                    text(format!(
-                        "{}: {}",
-                        fl!("memory-record-time"),
-                        entry
-                            .recorded_at_ms
-                            .map(|time| crate::session::relative_time_label(time, crate::session::now_ms()))
-                            .unwrap_or_else(|| fl!("memory-time-unknown"))
-                    ))
-                    .size(10.0),
-                )
-                .push(text(format!("{}: {}", fl!("memory-revision"), entry.revision)).size(10.0))
+            let mut card = Column::new()
+                .spacing(8)
+                .push(text(&entry.source).size(14.0).font(semibold()))
+                .push(muted(&entry.provenance, 12.0))
+                .push(muted(format!("Source revision: {}", entry.revision), 11.0))
                 .push(text(&entry.content).size(12.0));
-            if entry.editable {
-                content = content.push(control(fl!("memory-edit"), Message::Edit));
-            } else {
-                content = content.push(control(fl!("memory-correction"), Message::Correction));
+            let mut actions = Row::new().spacing(8);
+            if entry.editable && matches!(entry.reference, MemoryReference::Note { .. }) {
+                actions = actions.push(sm_button(None, "Edit memory note", Btn::Primary, on(Message::Edit)));
+            }
+            if !entry.editable {
+                actions = actions.push(sm_button(None, "Add owner correction", Btn::Outline, on(Message::Correction)));
             }
             if entry.deletable {
-                content = content.push(control(fl!("memory-forget"), Message::AskForget));
+                actions = actions.push(sm_button(None, "Forget learned entry", Btn::Outline, on(Message::AskForget)));
             }
+            card = card.push(actions);
             if self.confirm {
-                content = content
-                    .push(text(fl!("memory-forget-caveat")).size(11.0))
-                    .push(control(fl!("memory-confirm-forget"), Message::Forget))
-                    .push(control(fl!("memory-keep"), Message::Keep));
+                card = card.push(hrule()).push(
+                    Column::new()
+                        .spacing(8)
+                        .push(text("Forget this exact learned source? Conversation and execution evidence will be preserved. This does not undo any OS/App effects.").size(12.0))
+                        .push(
+                            Row::new()
+                                .spacing(8)
+                                .push(sm_button(None, "Confirm forget", Btn::Destructive, on(Message::Forget)))
+                                .push(sm_button(None, "Keep entry", Btn::Outline, Some(AppMessage::Memory(Message::Keep)))),
+                        ),
+                );
             }
+            right = right.push(container(card).padding(12).width(Length::Fill).class(theme::Container::custom(styles::card)));
         }
         if let Some(editor) = &self.editor {
-            content = content
+            let mut name = text_field("", &editor.name);
+            if !self.busy && editor.revision == "new" {
+                name = name.on_input(|value| AppMessage::Memory(Message::Name(value)));
+            }
+            let card = Column::new()
+                .spacing(8)
+                .push(muted("Owner/Agent note only. This cannot change system policy, capabilities or another source's provenance.", 12.0))
+                .push(Column::new().spacing(4).push(text("Memory note name").size(12.0)).push(name))
                 .push(
-                    widget::text_input(fl!("memory-name"), &editor.name)
-                        .on_input(|value| AppMessage::Memory(Message::Name(value))),
+                    Column::new().spacing(4).push(text("Memory note content").size(12.0)).push(
+                        widget::text_editor(&editor.content)
+                            .height(Length::Fixed(264.0))
+                            .padding([8, 12])
+                            .size(14.0)
+                            .class(cosmic::theme::iced::TextEditor::Custom(Box::new(styles::editor)))
+                            .on_action(|action| AppMessage::Memory(Message::Content(action))),
+                    ),
                 )
                 .push(
-                    widget::text_editor(&editor.content)
-                        .on_action(|action| AppMessage::Memory(Message::Content(action))),
-                )
-                .push(control(fl!("memory-save"), Message::Save));
+                    Row::new()
+                        .spacing(8)
+                        .push(sm_button(None, "Save memory note", Btn::Primary, on(Message::Save)))
+                        .push(sm_button(None, "Cancel edit", Btn::Outline, on(Message::CancelEdit))),
+                );
+            right = right.push(container(card).padding(12).width(Length::Fill).class(theme::Container::custom(styles::card)));
         }
-        container(scrollable(content))
-            .width(Length::Fill)
-            .height(Length::Fill)
-            .padding(spacing.space_l)
-            .into()
+        content = content.push(Row::new().spacing(12).push(left).push(right));
+        scrollable(container(content).padding(24).width(Length::Fill)).height(Length::Fill).into()
     }
 }
 
+fn entry_style(selected: bool) -> theme::Button {
+    let style = move |t: &cosmic::Theme, hovered: bool| {
+        let p = styles::palette(t);
+        button::Style {
+            background: (selected || hovered).then(|| Background::Color(p.secondary)),
+            border_radius: 4.0.into(),
+            border_width: 1.0,
+            border_color: p.border,
+            text_color: Some(p.foreground),
+            icon_color: Some(p.foreground),
+            ..button::Style::new()
+        }
+    };
+    theme::Button::Custom {
+        active: Box::new(move |_, t| style(t, false)),
+        disabled: Box::new(move |t| style(t, false)),
+        hovered: Box::new(move |_, t| style(t, true)),
+        pressed: Box::new(move |_, t| style(t, true)),
+    }
+}
 #[cfg(test)]
 mod tests {
     include!(concat!(env!("CARGO_MANIFEST_DIR"), "/test/unit/memory_center.rs"));

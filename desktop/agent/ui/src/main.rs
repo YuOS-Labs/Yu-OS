@@ -1012,6 +1012,9 @@ impl Application for App {
                 if self.page != Page::Settings {
                     tasks.push(self.pages.load(self.page, Some(endpoint.clone())));
                 }
+                if self.memory.is_visible() {
+                    tasks.push(self.memory.update(memory_center::Message::Refresh, Some(endpoint.clone())));
+                }
                 if self.nearby.is_visible() {
                     tasks.push(self.nearby.update(nearby::Message::Refresh,Some(endpoint.clone())));
                 }
