@@ -88,15 +88,20 @@ StyledWindow {
 
     name: "yuos-top-menu"
     visible: opened || reveal > 0
+    // Menus open next to the buttons that requested them: status buttons sit at the
+    // bottom of a vertical panel, while its dock pins open beside the pressed icon.
+    readonly property bool fromBottom: Quiet.barPosition === "bottom" || (Quiet.barVertical && !pinMenu)
     anchors {
-        top: Quiet.barPosition !== "bottom"
-        bottom: Quiet.barPosition === "bottom"
+        top: !root.fromBottom
+        bottom: root.fromBottom
         left: Quiet.barPosition === "left" || (!Quiet.barVertical && (root.pinMenu || root.centerMenu))
         right: Quiet.barPosition === "right" || (!Quiet.barVertical && !root.pinMenu && !root.centerMenu)
     }
     margins {
-        top: Quiet.barPosition === "bottom" ? 0 : (root.pinMenu && !Quiet.barVertical ? 0 : 6 - root.slideDistance)
-        bottom: Quiet.barPosition === "bottom" ? (root.pinMenu ? 0 : 6) : 0
+        top: root.fromBottom ? 0 : Quiet.barVertical
+            ? Math.max(8, Math.min(root.pinX, root.screen.height - root.implicitHeight - 8))
+            : (root.pinMenu ? 0 : 6 - root.slideDistance)
+        bottom: !root.fromBottom ? 0 : (root.pinMenu ? 0 : (Quiet.barVertical ? 10 : 6) - root.slideDistance)
         left: Quiet.barPosition === "left" ? 6 : (root.pinMenu
             ? Math.max(8, Math.min(root.pinX, root.screen.width - root.implicitWidth - 8))
             : (root.centerMenu ? Math.max(8, Math.round((root.screen.width - root.implicitWidth) / 2)) : 0))
@@ -105,15 +110,16 @@ StyledWindow {
     exclusiveZone: 0
     implicitWidth: Math.min(pinMenu ? 168 : centerMenu ? 520 : 348, screen.width - 16)
     implicitHeight: slideDistance
-        + Math.max(1, Math.min(body.implicitHeight + (pinMenu ? 8 : 28), screen.height - bar.implicitHeight - 16))
+        + Math.max(1, Math.min(body.implicitHeight + (pinMenu ? 8 : 28),
+            screen.height - (Quiet.barVertical ? 0 : bar.implicitHeight) - 16))
     WlrLayershell.layer: WlrLayer.Overlay
     WlrLayershell.keyboardFocus: opened ? WlrKeyboardFocus.OnDemand : WlrKeyboardFocus.None
 
     mask: Region {
         // Fixed bounds avoid updating the compositor's input region on every animation frame.
-        y: root.slideDistance
+        y: root.fromBottom ? 0 : root.slideDistance
         width: root.opened ? root.width : 0
-        height: root.opened ? Math.max(0, root.height - y) : 0
+        height: root.opened ? Math.max(0, root.height - root.slideDistance) : 0
         radius: surface.radius
     }
 
@@ -149,7 +155,7 @@ StyledWindow {
 
         width: parent.width
         height: Math.max(0, parent.height - root.slideDistance)
-        y: root.slideDistance * root.reveal
+        y: root.slideDistance * (root.fromBottom ? 1 - root.reveal : root.reveal)
         opacity: root.reveal
         radius: root.pinMenu ? 8 : 12
         border.color: Quiet.floatingLine

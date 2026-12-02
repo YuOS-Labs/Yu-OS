@@ -20,16 +20,18 @@ StyledWindow {
     signal launched()
 
     property string menuPage
-    property Item hoveredApp
+    property DockItem hoveredApp
     readonly property bool isVertical: Quiet.barVertical
     readonly property string dockTooltip: {
-        if (!hoveredApp || hoverDelay.running || dock.moving)
+        if (!hoveredApp || hoverDelay.running || hoveredApp.view.moving)
             return "";
         const { name, description } = hoveredApp.Accessible;
         return description ? `${name} \u00b7 ${description}` : name;
     }
-    readonly property real dockTooltipX: hoveredApp
-        ? leading.x + dock.x + hoveredApp.x - dock.contentX + hoveredApp.width / 2 : 0
+    // Center of the hovered icon along the panel axis, in screen coordinates.
+    readonly property real dockTooltipPos: !hoveredApp ? 0 : isVertical
+        ? verticalLeading.y + vDock.y + hoveredApp.y - vDock.contentY + hoveredApp.height / 2
+        : leading.x + dock.x + hoveredApp.x - dock.contentX + hoveredApp.width / 2
 
     onHoveredAppChanged: hoveredApp ? hoverDelay.restart() : hoverDelay.stop()
 
@@ -177,51 +179,20 @@ StyledWindow {
             boundsBehavior: Flickable.StopAtBounds
             spacing: 4
             clip: true
+            reuseItems: true
             model: Quiet.dock
 
-            delegate: QuietButton {
-                id: vApp
-
-                required property string desktopId
-                required property bool appRunning
-                required property string focusedOutput
-                readonly property bool waiting: DesktopMenu.pendingDesktopId === desktopId || Quiet.pendingDockId === desktopId
-                width: 35
-                height: 34
-                padding: 3
-                highlighted: focusedOutput !== "" && focusedOutput === root.screen?.name
-                onClicked: {
-                    root.launched();
-                    Quiet.activate(desktopId);
+            moveDisplaced: Transition {
+                NumberAnimation {
+                    properties: "y"
+                    duration: 130
+                    easing.type: Easing.OutCubic
                 }
-                contentItem: Item {
-                    Image {
-                        anchors.verticalCenter: parent.verticalCenter
-                        x: Quiet.barPosition === "left" ? 1 : parent.width - width - 1
-                        width: 24
-                        height: 24
-                        sourceSize: Qt.size(28, 28)
-                        source: Quiet.icon(vApp.desktopId)
-                        fillMode: Image.PreserveAspectFit
-                        asynchronous: true
-                    }
+            }
 
-                    Rectangle {
-                        anchors.verticalCenter: parent.verticalCenter
-                        x: Quiet.barPosition === "left" ? parent.width - width : 0
-                        width: 3
-                        height: vApp.highlighted ? 12 : vApp.waiting ? 8 : 4
-                        radius: width / 2
-                        color: vApp.highlighted ? Quiet.accent : vApp.waiting ? "transparent" : Quiet.dim
-                        border.color: Quiet.accent
-                        border.width: vApp.waiting && !vApp.highlighted ? 1 : 0
-                        visible: vApp.appRunning || vApp.waiting
-
-                        Behavior on height {
-                            Anim { type: Anim.FastEffects }
-                        }
-                    }
-                }
+            delegate: DockItem {
+                view: vDock
+                bar: root
             }
         }
     }
@@ -238,10 +209,12 @@ StyledWindow {
             width: 36
             height: 32
             padding: 2
+            anchors.horizontalCenter: parent.horizontalCenter
             text: Time.format("hh:mm")
             font.pixelSize: 10
             font.weight: Font.DemiBold
             highlighted: root.menuPage === "overview"
+            Accessible.name: Tr.tr("Desktop overview")
             onClicked: root.menuRequested("overview")
         }
 
@@ -250,11 +223,29 @@ StyledWindow {
             height: 34
             anchors.horizontalCenter: parent.horizontalCenter
             highlighted: root.menuPage === "notifications"
+            Accessible.name: Tr.tr("Notifications")
             onClicked: root.menuRequested("notifications")
             contentItem: Item {
                 StatusIcon {
                     anchors.centerIn: parent
                     drawing: "M8 2.2 C5.6 2.2 4 4 4 6.5 V10 L2.6 11.6 H13.4 L12 10 V6.5 C12 4 10.4 2.2 8 2.2 Z M6.6 13.2 A1.5 1.5 0 0 0 9.4 13.2"
+                }
+                Rectangle {
+                    visible: Notifs.notClosed.length > 0
+                    anchors.right: parent.right
+                    anchors.top: parent.top
+                    width: Math.max(14, vBadgeCount.implicitWidth + 6)
+                    height: 14
+                    radius: 7
+                    color: Quiet.accent
+                    Text {
+                        id: vBadgeCount
+                        anchors.centerIn: parent
+                        text: String(Notifs.notClosed.length)
+                        color: "#ffffff"
+                        font.pixelSize: 9
+                        font.weight: Font.Bold
+                    }
                 }
             }
         }
@@ -264,11 +255,15 @@ StyledWindow {
             height: 34
             anchors.horizontalCenter: parent.horizontalCenter
             highlighted: root.menuPage === "control"
+            Accessible.name: Tr.tr("Control Center")
             onClicked: root.menuRequested("control")
             contentItem: Item {
                 StatusIcon {
                     anchors.centerIn: parent
-                    drawing: "M1.8 5.4 Q8 0.2 14.2 5.4 M4.2 8.2 Q8 4.8 11.8 8.2 M6.5 11 Q8 9.6 9.5 11 M8 13.4 H8.1"
+                    drawing: Nmcli.activeEthernet
+                        ? "M3.5 3.5 H12.5 V9.5 H3.5 Z M8 9.5 V13 M4.5 13 H11.5"
+                        : "M1.8 5.4 Q8 0.2 14.2 5.4 M4.2 8.2 Q8 4.8 11.8 8.2 M6.5 11 Q8 9.6 9.5 11 M8 13.4 H8.1"
+                    opacity: Nmcli.activeEthernet || Nmcli.active ? 1 : 0.45
                 }
             }
         }
@@ -278,6 +273,7 @@ StyledWindow {
             height: 34
             anchors.horizontalCenter: parent.horizontalCenter
             highlighted: root.menuPage === "power" || root.menuPage === "logout"
+            Accessible.name: Tr.tr("Power menu")
             onClicked: root.menuRequested("power")
             contentItem: Item {
                 StatusIcon {
@@ -428,150 +424,9 @@ StyledWindow {
                     Math.min(dock.contentWidth - dock.width, dock.contentX - event.angleDelta.y))
             }
 
-            delegate: QuietButton {
-                id: app
-
-                required property int index
-                required property string desktopId
-                required property bool appRunning
-                required property string focusedOutput
-                property bool reordering: false
-                readonly property bool waiting: DesktopMenu.pendingDesktopId === desktopId || Quiet.pendingDockId === desktopId
-                readonly property real iconSize: 24
-                readonly property real hoverScale: 1.12
-                // Qt applies the output's DPR to image-provider requests. Budget only for peak hover.
-                readonly property int iconLoadSize: Math.ceil(iconSize * hoverScale)
-
-                width: 35
-                height: 34
-                padding: 3
-                z: reordering ? 10 : 0
-                down: dragArea.pressed && (dragArea.pressedButtons & Qt.LeftButton) && !reordering
-                highlighted: reordering || (focusedOutput !== "" && focusedOutput === root.screen?.name)
-                Accessible.name: Quiet.title(desktopId)
-                Accessible.description: waiting ? Tr.tr("Waiting for Yu OS") : ""
-                onHoveredChanged: {
-                    if (hovered && !reordering)
-                        root.hoveredApp = app;
-                    else
-                        clearHover();
-                }
-                ListView.onPooled: clearHover()
-
-                function clearHover(): void {
-                    if (root.hoveredApp === app)
-                        root.hoveredApp = null;
-                }
-
-                contentItem: Item {
-                    Image {
-                        anchors.horizontalCenter: parent.horizontalCenter
-                        y: Quiet.barPosition === "bottom" ? parent.height - height - 1 : 1
-                        width: app.iconSize
-                        height: app.iconSize
-                        sourceSize: Qt.size(app.iconLoadSize, app.iconLoadSize)
-                        source: Quiet.icon(app.desktopId)
-                        fillMode: Image.PreserveAspectFit
-                        asynchronous: true
-                        scale: app.reordering ? 1.16 : app.down ? 0.94 : app.hovered && !dock.moving ? app.hoverScale : 1
-
-                        Behavior on scale {
-                            Anim { type: Anim.FastEffects }
-                        }
-                    }
-
-                    Rectangle {
-                        anchors.horizontalCenter: parent.horizontalCenter
-                        y: Quiet.barPosition === "bottom" ? 0 : parent.height - height
-                        width: app.highlighted ? 12 : app.waiting ? 8 : 4
-                        height: 3
-                        radius: height / 2
-                        color: app.highlighted ? Quiet.accent : app.waiting ? "transparent" : Quiet.dim
-                        border.color: Quiet.accent
-                        border.width: app.waiting && !app.highlighted ? 1 : 0
-                        visible: app.appRunning || app.waiting
-
-                        Behavior on width {
-                            Anim { type: Anim.FastEffects }
-                        }
-                    }
-                }
-
-                MouseArea {
-                    id: dragArea
-
-                    property real pressX: 0
-                    property bool moved: false
-
-                    anchors.fill: parent
-                    acceptedButtons: Qt.LeftButton | Qt.RightButton
-                    pressAndHoldInterval: 220
-
-                    onPressed: mouse => {
-                        if (mouse.button === Qt.RightButton) {
-                            app.clearHover();
-                            root.pinMenuRequested(app.desktopId, app.mapToItem(leading, 0, 0).x + leading.x);
-                            return;
-                        }
-                        pressX = app.mapToItem(dock, mouse.x, mouse.y).x + dock.contentX;
-                        moved = false;
-                        app.reordering = false;
-                    }
-
-                    onPressAndHold: mouse => {
-                        if (mouse.button === Qt.LeftButton) {
-                            app.clearHover();
-                            app.reordering = true;
-                            Quiet.reordering = true;
-                            dock.interactive = false;
-                        }
-                    }
-
-                    onPositionChanged: mouse => {
-                        if (!(dragArea.pressedButtons & Qt.LeftButton))
-                            return;
-                        const xInDock = app.mapToItem(dock, mouse.x, mouse.y).x + dock.contentX;
-                        if (!app.reordering && Math.abs(xInDock - dragArea.pressX) > 7) {
-                            app.clearHover();
-                            app.reordering = true;
-                            Quiet.reordering = true;
-                            dock.interactive = false;
-                        }
-                        if (app.reordering) {
-                            const target = Math.max(0, Math.min(dock.count - 1, Math.floor(xInDock / 38)));
-                            if (target !== app.index) {
-                                Quiet.moveItem(app.index, target);
-                                dragArea.moved = true;
-                            }
-                        }
-                    }
-
-                    onReleased: mouse => {
-                        if (mouse.button !== Qt.LeftButton)
-                            return;
-                        dock.interactive = true;
-                        if (app.reordering || dragArea.moved) {
-                            app.reordering = false;
-                            Quiet.reordering = false;
-                            Quiet.commitOrder(app.desktopId);
-                        } else if (dragArea.containsMouse) {
-                            app.clearHover();
-                            root.launched();
-                            Quiet.activate(app.desktopId);
-                        }
-                        dragArea.moved = false;
-                    }
-
-                    onCanceled: {
-                        dock.interactive = true;
-                        if (app.reordering || dragArea.moved) {
-                            app.reordering = false;
-                            Quiet.reordering = false;
-                            Quiet.commitOrder(app.desktopId);
-                        }
-                        dragArea.moved = false;
-                    }
-                }
+            delegate: DockItem {
+                view: dock
+                bar: root
             }
         }
 
@@ -772,6 +627,173 @@ StyledWindow {
                 }
             }
             onClicked: root.menuRequested("power")
+        }
+    }
+
+    component DockItem: QuietButton {
+        id: app
+
+        required property ListView view
+        // Inline components do not see the window's ids.
+        required property var bar
+        required property int index
+        required property string desktopId
+        required property bool appRunning
+        required property string focusedOutput
+        property bool reordering: false
+        readonly property bool vertical: view.orientation === ListView.Vertical
+        readonly property bool waiting: DesktopMenu.pendingDesktopId === desktopId || Quiet.pendingDockId === desktopId
+        readonly property real iconSize: 24
+        readonly property real hoverScale: 1.12
+        // Qt applies the output's DPR to image-provider requests. Budget only for peak hover.
+        readonly property int iconLoadSize: Math.ceil(iconSize * hoverScale)
+
+        function clearHover(): void {
+            if (app.bar.hoveredApp === app)
+                app.bar.hoveredApp = null;
+        }
+
+        // Distance along the dock axis, in content coordinates.
+        function along(mouse): real {
+            const p = app.mapToItem(app.view, mouse.x, mouse.y);
+            return app.vertical ? p.y + app.view.contentY : p.x + app.view.contentX;
+        }
+
+        width: 35
+        height: 34
+        padding: 3
+        z: reordering ? 10 : 0
+        down: dragArea.pressed && (dragArea.pressedButtons & Qt.LeftButton) && !reordering
+        highlighted: reordering || (focusedOutput !== "" && focusedOutput === app.bar.screen?.name)
+        Accessible.name: Quiet.title(desktopId)
+        Accessible.description: waiting ? Tr.tr("Waiting for Yu OS") : ""
+        onHoveredChanged: {
+            if (hovered && !reordering)
+                app.bar.hoveredApp = app;
+            else
+                clearHover();
+        }
+        ListView.onPooled: clearHover()
+
+        // The icon sits away from the screen edge and the running line on the panel's inner side.
+        contentItem: Item {
+            Image {
+                x: !app.vertical ? (parent.width - width) / 2
+                    : Quiet.barPosition === "left" ? 1 : parent.width - width - 1
+                y: app.vertical ? (parent.height - height) / 2
+                    : Quiet.barPosition === "bottom" ? parent.height - height - 1 : 1
+                width: app.iconSize
+                height: app.iconSize
+                sourceSize: Qt.size(app.iconLoadSize, app.iconLoadSize)
+                source: Quiet.icon(app.desktopId)
+                fillMode: Image.PreserveAspectFit
+                asynchronous: true
+                scale: app.reordering ? 1.16 : app.down ? 0.94 : app.hovered && !app.view.moving ? app.hoverScale : 1
+
+                Behavior on scale {
+                    Anim { type: Anim.FastEffects }
+                }
+            }
+
+            Rectangle {
+                readonly property real length: app.highlighted ? 12 : app.waiting ? 8 : 4
+
+                x: !app.vertical ? (parent.width - width) / 2
+                    : Quiet.barPosition === "left" ? parent.width - width : 0
+                y: app.vertical ? (parent.height - height) / 2
+                    : Quiet.barPosition === "bottom" ? 0 : parent.height - height
+                width: app.vertical ? 3 : length
+                height: app.vertical ? length : 3
+                radius: 1.5
+                color: app.highlighted ? Quiet.accent : app.waiting ? "transparent" : Quiet.dim
+                border.color: Quiet.accent
+                border.width: app.waiting && !app.highlighted ? 1 : 0
+                visible: app.appRunning || app.waiting
+
+                Behavior on width {
+                    Anim { type: Anim.FastEffects }
+                }
+                Behavior on height {
+                    Anim { type: Anim.FastEffects }
+                }
+            }
+        }
+
+        MouseArea {
+            id: dragArea
+
+            property real pressPos: 0
+            property bool moved: false
+
+            anchors.fill: parent
+            acceptedButtons: Qt.LeftButton | Qt.RightButton
+            pressAndHoldInterval: 220
+
+            onPressed: mouse => {
+                if (mouse.button === Qt.RightButton) {
+                    app.clearHover();
+                    const p = app.mapToItem(null, 0, 0);
+                    app.bar.pinMenuRequested(app.desktopId, app.vertical ? p.y : p.x);
+                    return;
+                }
+                pressPos = app.along(mouse);
+                moved = false;
+                app.reordering = false;
+            }
+
+            onPressAndHold: mouse => {
+                if (mouse.button === Qt.LeftButton) {
+                    app.clearHover();
+                    app.reordering = true;
+                    Quiet.reordering = true;
+                    app.view.interactive = false;
+                }
+            }
+
+            onPositionChanged: mouse => {
+                if (!(dragArea.pressedButtons & Qt.LeftButton))
+                    return;
+                const pos = app.along(mouse);
+                if (!app.reordering && Math.abs(pos - dragArea.pressPos) > 7) {
+                    app.clearHover();
+                    app.reordering = true;
+                    Quiet.reordering = true;
+                    app.view.interactive = false;
+                }
+                if (app.reordering) {
+                    const target = Math.max(0, Math.min(app.view.count - 1, Math.floor(pos / 38)));
+                    if (target !== app.index) {
+                        Quiet.moveItem(app.index, target);
+                        dragArea.moved = true;
+                    }
+                }
+            }
+
+            onReleased: mouse => {
+                if (mouse.button !== Qt.LeftButton)
+                    return;
+                app.view.interactive = true;
+                if (app.reordering || dragArea.moved) {
+                    app.reordering = false;
+                    Quiet.reordering = false;
+                    Quiet.commitOrder(app.desktopId);
+                } else if (dragArea.containsMouse) {
+                    app.clearHover();
+                    app.bar.launched();
+                    Quiet.activate(app.desktopId);
+                }
+                dragArea.moved = false;
+            }
+
+            onCanceled: {
+                app.view.interactive = true;
+                if (app.reordering || dragArea.moved) {
+                    app.reordering = false;
+                    Quiet.reordering = false;
+                    Quiet.commitOrder(app.desktopId);
+                }
+                dragArea.moved = false;
+            }
         }
     }
 

@@ -33,7 +33,6 @@ Variants {
             id: content
 
             screen: scope.modelData
-            topInset: Quiet.barPosition === "top" ? top.implicitHeight : 0
             topBar: top
         }
     }

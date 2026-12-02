@@ -17,7 +17,6 @@ Item {
     required property ShellScreen screen
     required property ScreenState screenState
     required property real borderThickness
-    required property real topInset
 
     readonly property alias osd: osd
     readonly property alias osdWrapper: osdWrapper
@@ -33,7 +32,6 @@ Item {
 
     anchors.fill: parent
     anchors.margins: borderThickness
-    anchors.topMargin: topInset + borderThickness
 
     Item {
         id: osdWrapper

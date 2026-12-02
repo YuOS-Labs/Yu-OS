@@ -11,7 +11,6 @@ import qs.services
 StyledWindow {
     id: root
 
-    required property real topInset
     required property StyledWindow topBar
     readonly property alias interactionWrapper: panels
     readonly property ScreenState screenState: ShellState.forScreen(screen)
@@ -24,7 +23,9 @@ StyledWindow {
         left: true
         right: true
     }
-    WlrLayershell.exclusionMode: ExclusionMode.Ignore
+    // Stay inside the panel's exclusive zone, whichever edge it is on.
+    WlrLayershell.exclusionMode: ExclusionMode.Normal
+    exclusiveZone: 0
     WlrLayershell.layer: WlrLayer.Top
     WlrLayershell.keyboardFocus: keyboardMenu ? WlrKeyboardFocus.OnDemand : WlrKeyboardFocus.None
 
@@ -54,7 +55,6 @@ StyledWindow {
         screen: root.screen
         screenState: root.screenState
         borderThickness: 8
-        topInset: root.topInset
 
         Surface { panel: panels.dashboard }
         Surface { panel: panels.sessionWrapper; visible: panels.session.visible }
@@ -69,11 +69,13 @@ StyledWindow {
         id: dockLabel
 
         // Keep the label out of the input mask so it cannot intercept clicks.
-        visible: root.topBar.dockTooltip !== "" && !Quiet.barVertical
-        x: Math.max(6, Math.min(parent.width - width - 6, Math.round(root.topBar.dockTooltipX - width / 2)))
-        y: Quiet.barPosition === "bottom"
-            ? Math.max(6, parent.height - root.topBar.implicitHeight - height - 6)
-            : root.topInset + 6
+        visible: root.topBar.dockTooltip !== ""
+        x: Quiet.barPosition === "left" ? 6
+            : Quiet.barPosition === "right" ? parent.width - width - 6
+            : Math.max(6, Math.min(parent.width - width - 6, Math.round(root.topBar.dockTooltipPos - width / 2)))
+        y: Quiet.barVertical
+            ? Math.max(6, Math.min(parent.height - height - 6, Math.round(root.topBar.dockTooltipPos - height / 2)))
+            : Quiet.barPosition === "bottom" ? parent.height - height - 6 : 6
         width: Math.min(label.implicitWidth + 16, 176, Math.max(0, parent.width - 12))
         height: label.implicitHeight + 8
         radius: 5
