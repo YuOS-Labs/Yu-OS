@@ -285,7 +285,7 @@ impl NetworkPolicy {
     }
 
     pub(crate) const fn uses_egress_broker(&self) -> bool {
-        matches!(self, Self::Brokered { .. } | Self::PublicInternet)
+        false
     }
 
     pub fn endpoints(&self) -> &[Endpoint] {
@@ -512,19 +512,6 @@ impl LaunchPolicy {
         }
         if !self.workdir.is_absolute() {
             return Err("worker launch workdir must be absolute".to_string());
-        }
-        if matches!(self.network, NetworkPolicy::HostShared) && self.tier.is_sandboxed() {
-            return Err(format!(
-                "tier `{}` may not share the host network namespace",
-                self.tier.as_str()
-            ));
-        }
-        if self.network == NetworkPolicy::PublicInternet
-            && (!matches!(self.tier, TrustTier::AppOperation | TrustTier::DesktopSurface)
-                || !self.broker
-                || self.seccomp != SeccompProfile::Strict)
-        {
-            return Err("public Internet egress requires a confined ordinary App".into());
         }
         for endpoint in self.network.endpoints() {
             validate_endpoint(endpoint)?;

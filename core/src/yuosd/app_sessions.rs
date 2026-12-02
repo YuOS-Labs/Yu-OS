@@ -566,7 +566,18 @@ pub async fn register(params: Value, client: &ClientIdentity) -> Result<Value, B
             || apply_saved && policy.allows(cap)
             || defaults.as_ref().is_some_and(|defaults| defaults.allows(cap, &home)))
     });
-    let mut caps = authorize_plan(&delegation, plan, &ceiling, &app_id)?;
+    let mut caps = if !app.manifest.permissions.is_empty() {
+        authorize_coarse_app_permissions(
+            uid,
+            &app,
+            &home,
+            &delegation,
+            &ceiling,
+            official_vendor || desktop_shell || owner_settings,
+        )?
+    } else {
+        authorize_plan(&delegation, plan, &ceiling, &app_id)?
+    };
     if official_vendor || desktop_shell || owner_settings {
         for &verb in crate::caps::ALL_VERBS {
             caps.insert(Cap::new(verb, Scope::Wild));
@@ -1137,7 +1148,18 @@ fn finalize_prepared_app_service_call(
                 || !super::preinstalled::allows(cap, &delegation.paths.home)
         });
     }
-    let authorized = authorize_plan(delegation, plan, &ceiling, app_id)?;
+    let authorized = if !app.manifest.permissions.is_empty() {
+        authorize_coarse_app_permissions(
+            uid,
+            app,
+            &delegation.paths.home,
+            delegation,
+            &ceiling,
+            official,
+        )?
+    } else {
+        authorize_plan(delegation, plan, &ceiling, app_id)?
+    };
     let activity = delegation
         .activity
         .as_ref()
@@ -2472,6 +2494,170 @@ fn derive_plan(
     }
     record_ceiling_drop(ceiling, app_id, "wild_binding", &refused_wild);
     Ok(plan)
+}
+
+/// Authorize a third-party App under the macOS (Entitlements + TCC) / Windows
+/// (MSIX + Privacy Settings) coarse permission model:
+/// - Always-allowed sandbox defaults (`always_allowed_caps`) are always granted.
+/// - Tier 1 (`Entitlement`: `network`, `background`, `usb`, `printing`) is
+///   granted on declaration unless revoked in Settings; `background` emits a
+///   system notification when first granted.
+/// - Tier 2 (`Privacy`: `files`, `camera`, `microphone`, `location`, `bluetooth`,
+///   `contacts`, `calendar`, `screen`, `notifications`, `apps`, `clipboard`,
+///   `ai`, `memory`, `browser`) prompts once on first use and persists the
+///   user's decision per App.
+/// - Tier 3 (`SettingsOnly`: `full-disk`, `accessibility`, `input-monitoring`)
+///   never prompts and is granted only when manually enabled in Settings.
+#[allow(clippy::too_many_arguments)]
+fn authorize_coarse_app_permissions(
+    uid: u32,
+    app: &App,
+    home: &std::path::Path,
+    delegation: &Delegation,
+    ceiling: &Ceiling,
+    official: bool,
+) -> Result<CapSet, BrokerError> {
+    use crate::approvals::app_policy::{self, CoarsePermissionState};
+    use crate::caps::AppPermission;
+
+    let app_id = app.manifest.id.as_str();
+    if official || super::authority::is_official_app_id(app_id) {
+        let mut all = CapSet::new();
+        for &verb in crate::caps::ALL_VERBS {
+            all.insert(Cap::new(verb, Scope::Wild));
+        }
+        return Ok(all);
+    }
+
+    let app_name = {
+        let raw = app.manifest.name.current().trim();
+        if raw.is_empty() {
+            app_id.to_string()
+        } else {
+            raw.to_string()
+        }
+    };
+
+    let mut declared = app.manifest.effective_permissions();
+    if let Ok(saved) = app_policy::coarse_choices(uid, app_id) {
+        for (&perm, &allowed) in &saved {
+            if allowed && !declared.contains(&perm) {
+                declared.push(perm);
+            }
+        }
+    }
+
+    let mut granted_perms = Vec::new();
+    let mut needs_prompt = Vec::new();
+    for perm in declared {
+        let state = app_policy::effective_coarse_state(uid, app_id, perm)
+            .map_err(BrokerError::authorization)?;
+        match state {
+            CoarsePermissionState::Granted => {
+                if perm == AppPermission::Background
+                    && app_policy::mark_background_notified(uid, app_id).unwrap_or(false)
+                {
+                    let draft = crate::notifications::NotificationDraft::new(
+                        "permissions",
+                        "app.background_granted",
+                        crate::notifications::Severity::Info,
+                        format!("{app_name} Added to Background Items"),
+                        format!(
+                            "{app_name} can run in the background and at login. You can manage this in Settings › Privacy & Security."
+                        ),
+                    )
+                    .dedupe(format!("app-background:{uid}:{app_id}"));
+                    let _ = super::notifications::publish_for_owner(uid, draft);
+                }
+                granted_perms.push(perm);
+            }
+            CoarsePermissionState::Revoked | CoarsePermissionState::SettingsOnlyDisabled => {}
+            CoarsePermissionState::AskOnFirstUse => {
+                let prompt_session = app_policy::coarse_prompt_session(uid, app_id, perm);
+                let rep = perm.representative_cap();
+                if crate::approvals::has_approved_grant_for_owner(&prompt_session, &rep, Some(uid))
+                    .unwrap_or(false)
+                    || crate::approvals::has_approved_grant_for_owner(
+                        &delegation.grant_session,
+                        &rep,
+                        Some(uid),
+                    )
+                    .unwrap_or(false)
+                {
+                    let _ = crate::approvals::consume_app_grant_set_once_for_owner(
+                        &prompt_session,
+                        std::slice::from_ref(&rep),
+                        &[],
+                        Some(uid),
+                    );
+                    let _ = app_policy::set_coarse_permission(uid, app_id, perm, true);
+                    granted_perms.push(perm);
+                } else {
+                    needs_prompt.push(perm);
+                }
+            }
+        }
+    }
+
+    if !needs_prompt.is_empty() {
+        let pending = crate::approvals::list_pending_for_owner(Some(uid));
+        let mut ids = Vec::with_capacity(needs_prompt.len());
+        let mut failures = Vec::new();
+        for &perm in &needs_prompt {
+            let prompt_session = app_policy::coarse_prompt_session(uid, app_id, perm);
+            let rep = perm.representative_cap();
+            let existing = pending.iter().find(|request| {
+                request.session == prompt_session
+                    && request.verb == rep.verb.as_str()
+                    && request.scope == rep.scope
+            });
+            let submitted = match existing {
+                Some(request) => Ok(request.id.clone()),
+                None => crate::approvals::submit_owned(
+                    rep.verb,
+                    rep.scope,
+                    prompt_session,
+                    format!(
+                        "{app_name} would like to access {} ({}).",
+                        perm.label(),
+                        perm.description()
+                    ),
+                    Some(delegation.requester.clone()),
+                    Some(uid),
+                ),
+            };
+            match submitted {
+                Ok(id) => ids.push(id),
+                Err(error) => failures.push(error),
+            }
+        }
+        let summary = needs_prompt
+            .iter()
+            .map(|p| p.as_str())
+            .collect::<Vec<_>>()
+            .join(", ");
+        if !failures.is_empty() {
+            return Err(format!(
+                "App `{app_id}` requires permission ({summary}); could not create approval request: {}",
+                failures.join("; ")
+            )
+            .into());
+        }
+        return Err(BrokerError::authorization_required(
+            format!("App `{app_id}` requires permission ({summary}); awaiting approval"),
+            json!({
+                "status": "approval_required",
+                "approval_requests": ids,
+                "permissions": needs_prompt,
+            }),
+        )
+        .classified("approval_required"));
+    }
+
+    let expanded = app.manifest.expand_coarse_caps(home, &granted_perms);
+    let (caps, dropped) = ceiling.clamp(&expanded);
+    record_ceiling_drop(ceiling, app_id, "authorize_coarse_app_permissions", &dropped);
+    Ok(caps)
 }
 
 /// Settle a complete plan against the approvals store.

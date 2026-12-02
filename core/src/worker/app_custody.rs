@@ -150,9 +150,6 @@ impl Custody {
         if let Some(broker) = held.broker.as_mut() {
             broker.retire(deadline)?;
         }
-        if let Some(egress) = held.egress.as_mut() {
-            egress.retire(deadline)?;
-        }
         if let Some(directory) = held.runtime_dir.as_ref() {
             directory.remove_checked()?;
         }

@@ -283,16 +283,23 @@ pub(super) fn legacy(owner: u32, review: LegacyReview) -> Result<SystemReview, S
         .session
         .starts_with(approvals::app_policy::SESSION_PREFIX);
     let administrator = approvals::requires_administrator(&request);
+    let coarse_prompt = approvals::app_policy::parse_coarse_prompt_session(&request.session);
+    let coarse_perm = coarse_prompt
+        .map(|(_, _, perm)| perm)
+        .or_else(|| crate::caps::AppPermission::from_verb_scope(verb, &request.scope));
     let mut subject = ReviewSubject {
-        app_id: None,
-        name: if restoration {
-            "App permission restoration"
+        app_id: coarse_prompt.map(|(_, app_id, _)| app_id.to_string()),
+        name: if let Some((_, app_id, _)) = coarse_prompt {
+            super::super::app_sessions::installed_app(app_id)
+                .map(|app| app.manifest.name.current().to_string())
+                .unwrap_or_else(|_| app_id.to_string())
+        } else if restoration {
+            "App permission restoration".into()
         } else if request.context.is_some() {
-            "Yu OS Agent"
+            "Yu OS Agent".into()
         } else {
-            "System capability request"
-        }
-        .into(),
+            "System capability request".into()
+        },
         version: None,
         publisher: None,
     };
@@ -473,13 +480,23 @@ pub(super) fn legacy(owner: u32, review: LegacyReview) -> Result<SystemReview, S
             context,
             permissions: vec![ReviewPermission {
                 id: request.id,
-                verb: request.verb,
-                label: meta.label.current().to_string(),
-                blurb: meta.blurb.current().to_string(),
-                risk: risk(current_risk),
+                verb: coarse_perm
+                    .map(|perm| perm.as_str().to_string())
+                    .unwrap_or(request.verb),
+                label: coarse_perm
+                    .map(|perm| perm.label().to_string())
+                    .unwrap_or_else(|| meta.label.current().to_string()),
+                blurb: coarse_perm
+                    .map(|perm| perm.description().to_string())
+                    .unwrap_or_else(|| meta.blurb.current().to_string()),
+                risk: coarse_perm
+                    .map(|perm| risk(perm.risk()))
+                    .unwrap_or_else(|| risk(current_risk)),
                 scope: ReviewScope {
                     kind: ScopeKind::Fixed,
-                    description: capability.scope.human_target(),
+                    description: coarse_perm
+                        .map(|perm| perm.label().to_string())
+                        .unwrap_or_else(|| capability.scope.human_target()),
                 },
                 condition: None,
                 uses,

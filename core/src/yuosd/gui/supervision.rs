@@ -75,9 +75,7 @@ struct Supervised {
     creator_attempted: bool,
     creator_retired: bool,
     display_listener: Option<std::os::unix::net::UnixListener>,
-    egress_listener: Option<std::os::unix::net::UnixListener>,
     display_proxy: Option<Proxy>,
-    egress_proxy: Option<Proxy>,
     transport: Option<Guard>,
     binding: crate::bridge::LaunchBindingRef,
     digest: String,
@@ -126,15 +124,6 @@ impl Supervised {
                 consent.is_some(),
             )?;
         }
-        let egress_listener = if plan.launch.policy.network.uses_egress_broker() {
-            Some(
-                runtime
-                    .bind(Socket::EgressTransport, job.registration.owner())
-                    .map_err(|error| error.to_string())?,
-            )
-        } else {
-            None
-        };
         let broker = Broker::start(
             broker_listener,
             job.clone(),
@@ -165,9 +154,7 @@ impl Supervised {
             creator_attempted: false,
             creator_retired: false,
             display_listener: Some(display_listener),
-            egress_listener,
             display_proxy: None,
-            egress_proxy: None,
             transport: None,
             binding: plan.binding,
             digest: "unprepared".into(),
@@ -343,24 +330,12 @@ impl Supervised {
             binding.clone(),
             true,
         )?);
-        if let Some(listener) = self.egress_listener.take() {
-            self.egress_proxy = Some(Proxy::start(
-                listener,
-                self.runtime.socket(Socket::Egress),
-                binding.clone(),
-                false,
-            )?);
-        }
         let allow_host_dbus_and_pulse = self.job.registration.official;
         let (guard, mut input) = bootstrap.accept(
             binding,
             Targets {
                 wayland: self.runtime.socket(Socket::WaylandTransport),
                 broker: self.runtime.socket(Socket::Broker),
-                egress: self
-                    .egress_proxy
-                    .as_ref()
-                    .map(|_| self.runtime.socket(Socket::EgressTransport)),
                 allow_host_dbus_and_pulse,
                 owner_uid: self.job.registration.owner(),
             },
@@ -466,14 +441,10 @@ impl Supervised {
         if let Some(guard) = &self.transport {
             guard.stop();
         }
-        for proxy in [&self.display_proxy, &self.egress_proxy]
-            .into_iter()
-            .flatten()
-        {
+        if let Some(proxy) = &self.display_proxy {
             proxy.stop();
         }
         self.display_listener.take();
-        self.egress_listener.take();
         let service_error = self
             .resources
             .as_ref()
@@ -507,10 +478,7 @@ impl Supervised {
         if let Some(guard) = &mut self.transport {
             guard.finish(deadline)?;
         }
-        for proxy in [&mut self.display_proxy, &mut self.egress_proxy]
-            .into_iter()
-            .flatten()
-        {
+        if let Some(proxy) = &mut self.display_proxy {
             proxy.finish(deadline)?;
         }
         if let Some(resources) = &mut self.resources {

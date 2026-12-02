@@ -186,6 +186,13 @@ def copy_for(review, action, permission):
         summary = f"This removes your block on \"{effect}\". It doesn't give the app new access."
         return f"Remove this block for {name}?", summary, literal(target), ""
 
+    session = context.get("Session", "")
+    if session.startswith("app-coarse:"):
+        effect = literal(permission["label"]).rstrip(".?")
+        question = f"Allow {name} to access {effect}?"
+        summary = f"{literal(permission['blurb'])} You can change this anytime in Settings › Privacy & Security."
+        return question, summary, "", ""
+
     specific = RESOURCE_COPY.get((verb, target))
     if specific:
         question, summary = specific
@@ -356,6 +363,13 @@ class Reviews:
         for child in self.options_box.get_children():
             self.options_box.remove(child)
         limits = {row["label"]: literal(row["value"]) for row in review["disclosures"]}
+        is_coarse_prompt = any(
+            row["label"] == "Session" and row["value"].startswith("app-coarse:")
+            for row in review["context"]
+        )
+        if is_coarse_prompt and "allow_forever" in choices:
+            self.primary_choice = "allow_forever"
+            choices = ["allow_forever"]
         for choice in choices[1:]:
             limit = limits.get(LIMIT_LABELS.get(choice))
             button = Gtk.Button(label=CHOICES[choice], halign=Gtk.Align.START)
@@ -366,8 +380,9 @@ class Reviews:
                 hint.set_text(limit)
                 self.options_box.pack_start(hint, False, False, 0)
         confirm_label = (
-            CHOICES.get(self.primary_choice, "") if self.permission
-            else CONFIRMATIONS[self.action][1]
+            "Allow" if is_coarse_prompt
+            else (CHOICES.get(self.primary_choice, "") if self.permission
+                  else CONFIRMATIONS[self.action][1])
         )
         if (self.primary_choice == "allow_once" and self.permission["verb"] == "desktop.launch"
                 and exact_action):

@@ -1604,8 +1604,10 @@ routes! {
         run: |c| {
             let authority = c.authority()?;
             #[cfg(target_os = "linux")]
-            if matches!(c.params["action"].as_str(), Some("show_choices" | "allow" | "deny"))
-                && authority.is_official()
+            if matches!(
+                c.params["action"].as_str(),
+                Some("show_choices" | "allow" | "deny" | "grant" | "revoke" | "enable" | "disable" | "set" | "overview" | "by_permission")
+            ) && authority.is_official()
             {
                 let uid = c.client.require_uid().map_err(BrokerError::authorization)?;
                 let home = c.client.require_home_dir().map_err(BrokerError::authorization)?;

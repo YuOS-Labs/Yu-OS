@@ -417,7 +417,10 @@ async fn serve(
                 )).await;
                 return;
             } else if request.command == Command::SystemAppPermissions
-                && matches!(request.params["action"].as_str(), Some("show_choices" | "allow" | "deny"))
+                && matches!(
+                    request.params["action"].as_str(),
+                    Some("show_choices" | "allow" | "deny" | "grant" | "revoke" | "enable" | "disable" | "set" | "overview" | "by_permission")
+                )
             {
                 let result = if is_official_gui
                     || (endpoint.registration.owner_settings

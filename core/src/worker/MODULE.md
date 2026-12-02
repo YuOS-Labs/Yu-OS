@@ -56,8 +56,9 @@ and developer packages and explicit `--isolated` executions are sandboxed.
   and runtime data (`derive.rs`).
 - Enforce it on Linux with bubblewrap, seccomp and a resource governor
   (`provider.rs`, `linux.rs`, `seccomp.rs`, `cgroup.rs`).
-- Serve the worker's only route to authority (`broker.rs`) and its only
-  route to the network (`net_broker.rs`).
+- Serve the worker's only route to authority (`broker.rs`). When `network` is
+  granted, the worker shares the host network directly with `AF_INET`/`AF_INET6`
+  enabled in seccomp.
 - Run the worker under bounded output, deadline and process-group
   cleanup (`exec.rs`), and record what was enforced (`audit.rs`).
 
@@ -78,8 +79,6 @@ and developer packages and explicit `--isolated` executions are sandboxed.
 | `gui_transport/` | Mandatory inherited GUI syscall mediation and trusted runner bootstrap |
 | `native_fs/` | Filtered Home metadata, independent selected file reads/writes and target-only reserved save; private test-only watches/faults, bound PID/cgroup, canonical effects and checked retirement, never a completed filesystem |
 | `broker.rs` | Per-launch narrow broker endpoint |
-| `net_broker.rs` | Per-launch HTTP `CONNECT` egress broker |
-| `net_broker/resolver.rs` | Fixed system NSS lookup process, bounded output/deadline, endpoint cancellation and checked child reaping |
 | `exec.rs` | Bounded run, bind-gated App startup, input/output limits and descendant cleanup |
 | `runtime.rs` | Private per-launch runtime directory |
 | `audit.rs` | Typed, path-free and secret-free launch records |

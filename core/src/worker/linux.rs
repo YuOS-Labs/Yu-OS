@@ -230,9 +230,6 @@ fn open_path_nofollow(path: &Path) -> Result<std::fs::File, String> {
 /// socket is *shadowed* rather than merely absent.
 pub const SANDBOX_BROKER_SOCKET: &str = "/run/yuos/yuosd.sock";
 
-/// Path the egress broker appears at inside the sandbox.
-pub const SANDBOX_EGRESS_SOCKET: &str = "/run/yuos/worker-egress.sock";
-
 /// Read-only host paths every worker needs to run an interpreter.
 /// `-try` semantics: a host that does not have one simply does not get
 /// it bound, which is a smaller sandbox, never a larger one.
@@ -398,9 +395,6 @@ impl LinuxSandbox {
         if policy.tier == super::policy::TrustTier::DesktopSurface && gui.is_none() {
             return Err("desktop surfaces require checked Root GUI custody".to_string());
         }
-        if policy.network == NetworkPolicy::PublicInternet && gui.is_none() && !launch.root_custody {
-            return Err("public Internet egress requires checked Root App custody".into());
-        }
         let bwrap = which("bwrap")
             .ok_or_else(|| "worker isolation unavailable: `bwrap` is missing".to_string())?;
         let (uid, gid) = worker_identity()?;
@@ -410,7 +404,7 @@ impl LinuxSandbox {
         let mut resources = RetainedResources::new(destination);
         let mut mounts = policy.mounts.clone();
 
-        if launch.root_custody || policy.broker || policy.network.uses_egress_broker() {
+        if launch.root_custody || policy.broker {
             let legacy_dir = if gui.is_none() {
                 Some(super::runtime::LaunchDir::create(&id, Some((uid, gid)))?)
             } else {
@@ -443,37 +437,6 @@ impl LinuxSandbox {
                     ));
                     resources.broker = Some(endpoint);
                 }
-            }
-            if policy.network.uses_egress_broker() {
-                let socket = if let Some(gui) = &gui {
-                    gui.runtime
-                        .socket(yuos_display_registry::runtime::Socket::Egress)
-                } else {
-                    legacy_dir
-                        .as_ref()
-                        .ok_or("worker runtime directory is unavailable")?
-                        .child("egress.sock")
-                };
-                let egress = if gui.is_some() {
-                    super::net_broker::EgressEndpoint::start_gui(socket, policy.network.clone())?
-                } else {
-                    super::net_broker::EgressEndpoint::start_worker(socket, policy.network.clone(), uid)?
-                };
-                if let Some(gui) = &mut gui {
-                    gui.runtime
-                        .adopt(yuos_display_registry::runtime::Socket::Egress, uid)
-                        .map_err(|error| error.to_string())?;
-                }
-                mounts.push(super::policy::Mount::read_write(
-                    if let Some(gui) = &gui {
-                        gui.runtime.socket(yuos_display_registry::runtime::Socket::EgressTransport)
-                    } else {
-                        egress.socket_path().to_path_buf()
-                    },
-                    PathBuf::from(SANDBOX_EGRESS_SOCKET),
-                    MountClass::BrokerIpc,
-                ));
-                resources.egress = Some(egress);
             }
             resources.runtime_dir = legacy_dir;
         }

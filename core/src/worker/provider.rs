@@ -266,8 +266,6 @@ pub struct LaunchResources {
     #[allow(dead_code)]
     pub(crate) broker: Option<super::broker::BrokerEndpoint>,
     #[allow(dead_code)]
-    pub(crate) egress: Option<super::net_broker::EgressEndpoint>,
-    #[allow(dead_code)]
     pub(crate) runtime_dir: Option<super::runtime::LaunchDir>,
     #[allow(dead_code)]
     pub(crate) seccomp: Option<std::fs::File>,
@@ -289,7 +287,6 @@ impl LaunchResources {
             #[cfg(target_os = "linux")]
             app_custody: None,
             broker: None,
-            egress: None,
             runtime_dir: None,
             seccomp: None,
             #[cfg(target_os = "linux")]
@@ -380,17 +377,11 @@ impl LaunchResources {
 
     #[cfg(target_os = "linux")]
     pub(crate) fn stop_gui_services(&self) -> Result<(), String> {
-        if let Some(egress) = &self.egress {
-            egress.stop()?;
-        }
         Ok(())
     }
 
     #[cfg(target_os = "linux")]
-    pub(crate) fn retire_gui_services(&mut self, deadline: std::time::Instant) -> Result<(), String> {
-        if let Some(egress) = &mut self.egress {
-            egress.retire(deadline)?;
-        }
+    pub(crate) fn retire_gui_services(&mut self, _deadline: std::time::Instant) -> Result<(), String> {
         Ok(())
     }
 

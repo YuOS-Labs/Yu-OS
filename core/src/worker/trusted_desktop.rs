@@ -560,7 +560,6 @@ fn verify_bus_socket(
     for reserved in [
         crate::paths::yuosd_socket_path(),
         crate::paths::runtime_dir(),
-        PathBuf::from(super::linux_egress_socket()),
         PathBuf::from("/run/systemd"),
     ] {
         if declared == reserved || declared.starts_with(&reserved) {

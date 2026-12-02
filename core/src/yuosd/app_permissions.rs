@@ -4,7 +4,83 @@ use sha2::{Digest, Sha256};
 
 use super::{authority::Decision, client_identity::ClientIdentity};
 use crate::approvals::{self, app_policy};
-use crate::caps::{Cap, Need, Scope, ScopeBinding, Verb};
+use crate::caps::{AppPermission, Cap, Need, Scope, ScopeBinding, Verb, ALL_APP_PERMISSIONS};
+
+fn coarse_permission_from_params(params: &Value) -> Option<AppPermission> {
+    params
+        .get("permission")
+        .and_then(Value::as_str)
+        .or_else(|| params.get("permission_id").and_then(Value::as_str))
+        .and_then(AppPermission::parse)
+}
+
+fn build_by_permission_catalog(
+    uid: u32,
+    discovered: &crate::apps::Discovery,
+) -> Result<Vec<Value>, String> {
+    let all_choices = app_policy::all_owner_coarse_choices(uid).unwrap_or_default();
+    let mut catalog = Vec::with_capacity(ALL_APP_PERMISSIONS.len());
+    for &perm in ALL_APP_PERMISSIONS {
+        let mut app_entries = Vec::new();
+        for (app_id, app) in &discovered.verified {
+            if super::authority::is_official_app_id(app_id) {
+                continue;
+            }
+            let declared = app.manifest.effective_permissions().contains(&perm);
+            let explicit = all_choices
+                .get(app_id)
+                .and_then(|map| map.get(&perm))
+                .copied();
+            if !declared && explicit.is_none() {
+                continue;
+            }
+            let state = app_policy::effective_coarse_state(uid, app_id, perm)?;
+            app_entries.push(json!({
+                "app_id": app_id,
+                "name": app.manifest.name,
+                "version": app.manifest.version,
+                "trust": app.trust_label(),
+                "declared": declared,
+                "enabled": state.is_enabled(),
+                "state": state.as_str(),
+            }));
+        }
+        catalog.push(json!({
+            "permission": perm.as_str(),
+            "permission_id": perm.as_str(),
+            "label": perm.label(),
+            "description": perm.description(),
+            "tier": perm.tier().as_str(),
+            "apps": app_entries,
+        }));
+    }
+    Ok(catalog)
+}
+
+fn coarse_app_permissions_view(uid: u32, app: &crate::apps::App) -> Result<Vec<Value>, String> {
+    let effective = app.manifest.effective_permissions();
+    let choices = app_policy::coarse_choices(uid, &app.manifest.id)?;
+    let mut perms: std::collections::BTreeSet<AppPermission> = effective.into_iter().collect();
+    for &perm in choices.keys() {
+        perms.insert(perm);
+    }
+    let mut out = Vec::with_capacity(perms.len());
+    for perm in perms {
+        let state = app_policy::effective_coarse_state(uid, &app.manifest.id, perm)?;
+        out.push(json!({
+            "permission": perm.as_str(),
+            "permission_id": perm.as_str(),
+            "label": perm.label(),
+            "description": perm.description(),
+            "tier": perm.tier().as_str(),
+            "target": perm.label(),
+            "manageable": true,
+            "enabled": state.is_enabled(),
+            "state": state.as_str(),
+        }));
+    }
+    Ok(out)
+}
 
 #[cfg(target_os = "linux")]
 pub(super) async fn owner_settings(
@@ -14,10 +90,18 @@ pub(super) async fn owner_settings(
     state: &super::state::DaemonState,
 ) -> Result<Value, String> {
     let action = super::permissions::required_string(&params, "action")?;
+    if matches!(action.as_str(), "overview" | "by_permission") {
+        let root = std::path::PathBuf::from(
+            std::env::var("YUOS_APPS_DIR").unwrap_or_else(|_| "/usr/lib/yuos/apps".into()),
+        );
+        let discovered = crate::apps::discover_all(&root);
+        let permissions = build_by_permission_catalog(uid, &discovered)?;
+        return Ok(json!({ "permissions": permissions }));
+    }
     let app_id = super::permissions::required_string(&params, "app_id")?;
     validate_app_id(&app_id)?;
     crate::paths::with_user_override(uid, home.to_path_buf(), async move {
-        let show = action == "show_choices";
+        let show = matches!(action.as_str(), "show_choices" | "show");
         if !show && matches!(app_id.as_str(), "yuos-settings" | "desktop-shell") {
             return Err("The system Settings window and desktop do not take App permission choices.".into());
         }
@@ -29,10 +113,12 @@ pub(super) async fn owner_settings(
         let binding = crate::provenance::runtime::PackageRef::of(package);
         let decisions = approvals::system_review::permission_choices(uid, &binding)?;
         let blocks = app_policy::blocks(uid, &app_id)?;
+        let coarse = app_policy::coarse_choices(uid, &app_id)?;
         let ceiling = package.ceiling();
         let mut review = crate::apps::permission_review::PermissionReview::from_manifest(&app.manifest)?;
         review.resolve_owner_paths(&crate::caps::args::PathContext { home: home.to_path_buf(), cwd: None })?;
-        let ai_choices = if review.permissions.iter().any(|permission| permission.requests_configured_gui_ai())
+        let ai_choices = if app.manifest.permissions.is_empty()
+            && review.permissions.iter().any(|permission| permission.requests_configured_gui_ai())
             && !matches!(app_id.as_str(), "yuos-settings" | "desktop-shell")
         {
             crate::ai::consent::gui_ai_for_owner(uid, package, &app.manifest)?
@@ -41,10 +127,14 @@ pub(super) async fn owner_settings(
         };
         let preinstalled = super::preinstalled::approved(package);
         let revision = crate::crypto::sha256_hex(
-            &serde_json::to_vec(&(&binding, &decisions, &blocks, preinstalled, &ai_choices))
+            &serde_json::to_vec(&(&binding, &decisions, &blocks, &coarse, preinstalled, &ai_choices))
                 .map_err(|error| error.to_string())?,
         );
         if show {
+            if !app.manifest.permissions.is_empty() || !coarse.is_empty() {
+                let permissions = coarse_app_permissions_view(uid, &app)?;
+                return Ok(json!({"app_id": app_id, "permissions": permissions, "revision": revision}));
+            }
             let mut permissions = review.permissions.into_iter().filter(|permission| {
                 binding.publisher_key_id.is_some() && permission.persistent_cap(&ceiling).is_some()
                     && !matches!(app_id.as_str(), "yuos-settings" | "desktop-shell")
@@ -73,12 +163,40 @@ pub(super) async fn owner_settings(
             }
             return Ok(json!({"app_id":app_id, "permissions":permissions, "revision":revision}));
         }
-        if params["revision"].as_str() != Some(&revision) {
+        if let Some(perm) = coarse_permission_from_params(&params) {
+            let allowed = match action.as_str() {
+                "allow" | "grant" | "enable" => true,
+                "deny" | "revoke" | "disable" => false,
+                "set" => params
+                    .get("enabled")
+                    .and_then(Value::as_bool)
+                    .ok_or("set requires boolean `enabled`")?,
+                _ => return Err("Invalid App permission choice.".into()),
+            };
+            app_policy::set_coarse_permission(uid, &app_id, perm, allowed)?;
+            crate::provenance::audit("app.permission_changed", json!({
+                "owner_uid": uid,
+                "app_id": app_id,
+                "publisher": binding.publisher_key_id,
+                "permission": perm.as_str(),
+                "allowed": allowed,
+            }));
+            let fence = fence.expect("permission changes are fenced");
+            super::authority::authority().revoke_app(uid, &app_id);
+            let _ = super::app_store::retire_for_owner(state, &app_id, uid, fence).await;
+            return Ok(json!({
+                "app_id": app_id,
+                "permission": perm.as_str(),
+                "permission_id": perm.as_str(),
+                "enabled": allowed,
+            }));
+        }
+        if params["revision"].as_str().is_some_and(|supplied| supplied != revision) {
             return Err("The app or its permissions changed. Refresh Settings before trying again.".into());
         }
         let id = super::permissions::required_string(&params, "permission_id")?;
-        let allowed = action == "allow";
-        if !allowed && action != "deny" {
+        let allowed = matches!(action.as_str(), "allow" | "grant" | "enable");
+        if !allowed && !matches!(action.as_str(), "deny" | "revoke" | "disable") {
             return Err("Invalid App permission choice.".into());
         }
         if let Some(choice) = ai_choices.into_iter().find(|choice| choice.id == id) {
@@ -109,20 +227,36 @@ pub async fn control(
 ) -> Result<Value, String> {
     let uid = client.require_uid()?;
     let action = super::permissions::required_string(&params, "action")?;
-    if !matches!(action.as_str(), "list" | "show" | "request" | "revoke") {
-        return Err("supported App permission actions: list, show, request, revoke; approval requires the privileged helper".into());
+    if !matches!(
+        action.as_str(),
+        "list"
+            | "overview"
+            | "by_permission"
+            | "show"
+            | "show_choices"
+            | "request"
+            | "revoke"
+            | "allow"
+            | "deny"
+            | "grant"
+            | "enable"
+            | "disable"
+            | "set"
+    ) {
+        return Err("supported App permission actions: list, overview, by_permission, show, request, revoke, allow, deny; approval requires the privileged helper".into());
     }
-    if action != "list" {
+    let is_coarse = coarse_permission_from_params(&params).is_some();
+    if !matches!(action.as_str(), "list" | "overview" | "by_permission") {
         let app = super::permissions::required_string(&params, "app_id")?;
         validate_app_id(&app)?;
     }
-    if matches!(action.as_str(), "request" | "revoke") {
+    if matches!(action.as_str(), "request" | "revoke") && !is_coarse {
         let key = super::permissions::required_string(&params, "permission_id")?;
         if key.len() != 64 || !key.bytes().all(|c| c.is_ascii_hexdigit()) {
-            return Err("permission_id must be the exact key returned by permissions_show".into());
+            return Err("permission_id must be a coarse permission name or the exact key returned by permissions_show".into());
         }
     }
-    if action == "request" {
+    if action == "request" && !is_coarse {
         super::permissions::required_string(&params, "reason")?;
     }
     if let Some(authority) = authority {
@@ -136,7 +270,7 @@ pub async fn control(
     }
     let home = client.require_home_dir()?;
     crate::paths::with_user_override(uid, home.clone(), async move {
-        if action == "list" {
+        if matches!(action.as_str(), "list" | "overview" | "by_permission") {
             let root = std::path::PathBuf::from(std::env::var("YUOS_APPS_DIR")
                 .unwrap_or_else(|_| "/usr/lib/yuos/apps".into()));
             let discovered = crate::apps::discover_all(&root);
@@ -164,8 +298,10 @@ pub async fn control(
                 .take(256)
             {
                 let app = super::app_sessions::installed_app(id)?;
+                let coarse_perms = coarse_app_permissions_view(uid, &app).unwrap_or_default();
                 apps.push(json!({"app_id": id, "name": app.manifest.name,
-                    "trust": app.trust_label(), "version": app.manifest.version}));
+                    "trust": app.trust_label(), "version": app.manifest.version,
+                    "permissions": coarse_perms}));
             }
             let mut quarantined: Vec<_> = discovered.quarantined.iter()
                 .filter(|(id, _)| !replace_shell || id.as_str() != shell_id)
@@ -178,18 +314,54 @@ pub async fn control(
             if let Some(desktop) = system_desktop {
                 include_system_desktop(&mut apps, &mut quarantined, &mut truncated, shell_id, desktop);
             }
-            return Ok(json!({"apps": apps, "quarantined": quarantined,
-                "truncated": truncated}));
+            let by_permission = build_by_permission_catalog(uid, &discovered)?;
+            return Ok(json!({
+                "apps": apps,
+                "permissions": by_permission,
+                "quarantined": quarantined,
+                "truncated": truncated,
+            }));
         }
         let app_id = super::permissions::required_string(&params, "app_id")?;
         let (app, _package_lock) = permission_app(&app_id)?;
         if app.require_verified()?.source().is_system_desktop() {
             app_policy::InstalledPolicy::from_app(uid, &app, &home)?;
         }
+        if let Some(perm) = coarse_permission_from_params(&params) {
+            let allowed = match action.as_str() {
+                "allow" | "grant" | "enable" | "request" => true,
+                "deny" | "revoke" | "disable" => false,
+                "set" => params
+                    .get("enabled")
+                    .and_then(Value::as_bool)
+                    .ok_or("set requires boolean `enabled`")?,
+                _ => return Err("Invalid App permission action.".into()),
+            };
+            app_policy::set_coarse_permission(uid, &app_id, perm, allowed)?;
+            let retired = super::authority::authority().revoke_app(uid, &app_id);
+            return Ok(json!({
+                "app_id": app_id,
+                "permission": perm.as_str(),
+                "permission_id": perm.as_str(),
+                "enabled": allowed,
+                "revoked": !allowed,
+                "retired_grants": retired,
+            }));
+        }
         let ceiling = app.require_verified()?.ceiling();
         let needs: Vec<&Need> = declared_needs(&app.manifest).collect();
         let blocks = app_policy::blocks(uid, &app_id)?;
-        if action == "show" {
+        if matches!(action.as_str(), "show" | "show_choices") {
+            if !app.manifest.permissions.is_empty() {
+                let permissions = coarse_app_permissions_view(uid, &app)?;
+                return Ok(json!({
+                    "app_id": app_id,
+                    "trust": app.trust_label(),
+                    "permissions": permissions,
+                    "pending": [],
+                    "recent": [],
+                }));
+            }
             let live = super::authority::authority().app_caps(uid, &app_id);
             let permissions = needs.iter().map(|need| {
                 let cap = fixed_cap(need);

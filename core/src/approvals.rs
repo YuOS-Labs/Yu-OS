@@ -1580,6 +1580,8 @@ fn resolve_locked(
     // scratch file is harmless.
     let _ = fs::remove_file(&scratch);
 
+    app_policy::record_coarse_prompt_decision_locked(&resolved);
+
     journal_decision(&resolved)?;
 
     Ok(resolved)

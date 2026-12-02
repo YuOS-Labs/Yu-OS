@@ -22,6 +22,7 @@ separate description from system authority.
 | Path | Role |
 | --- | --- |
 | `catalog.rs` | Known capability verbs and metadata; the App permission list |
+| `permissions.rs` | 21 coarse App permissions across 3 tiers (Entitlement, Privacy/TCC, Settings-Only) and `CapSet` expansion |
 | `consent.rs` | Attended versus unattended consent context |
 | `scope.rs` | Scope kinds, normalization, containment |
 | `manifest.rs` | `app.json` schema and validation |

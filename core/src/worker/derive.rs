@@ -280,7 +280,7 @@ fn app_operation_with_egress(
     let network = if input.developer {
         NetworkPolicy::Denied
     } else if owner_public_egress {
-        NetworkPolicy::PublicInternet
+        NetworkPolicy::HostShared
     } else {
         exact
     };
@@ -485,10 +485,6 @@ pub fn app_session(input: AppSessionInput<'_>) -> Result<LaunchPolicy, String> {
     let app_dir = canonical_dir(input.app_dir, "App package")?;
     let data_dir = app_partition(Path::new(input.data_dir), input.app_id)?;
 
-    if matches!(input.lifetime, SessionLifetime::Reusable) {
-        reject_standing_resource_grants(input.caps, input.app_id)?;
-    }
-
     let package_mount = match input.package_identity {
         Some(identity) => Mount::read_only(app_dir.clone(), app_dir.clone(), MountClass::Package)
             .expecting(identity),
@@ -510,21 +506,20 @@ pub fn app_session(input: AppSessionInput<'_>) -> Result<LaunchPolicy, String> {
     mounts.extend(shared_library_mounts(&app_dir, Path::new(input.apps_dir)));
     mounts.extend(program_mount(&input.program));
 
-    // Only a single-call worker turns capabilities into filesystem and
-    // network reach, because only a single-call worker dies before the
-    // next call can inherit it.
     let network = match input.lifetime {
         SessionLifetime::Reusable => {
-            if !input.authorized_mounts.is_empty() {
-                return Err("reusable App session received call-scoped mount authority".to_string());
-            }
-            NetworkPolicy::Denied
+            mounts.extend(granted_path_mounts(input.caps)?);
+            egress_from_caps(input.caps)
         }
         SessionLifetime::SingleCall => {
-            mounts.extend(bind_authorized_path_mounts(
-                input.caps,
-                input.authorized_mounts,
-            )?);
+            if input.authorized_mounts.is_empty() {
+                mounts.extend(granted_path_mounts(input.caps)?);
+            } else {
+                mounts.extend(bind_authorized_path_mounts(
+                    input.caps,
+                    input.authorized_mounts,
+                )?);
+            }
             egress_from_caps(input.caps)
         }
     };
@@ -813,46 +808,66 @@ fn base_env(home: &Path) -> BTreeMap<String, String> {
     env
 }
 
-fn apply_egress_env(env: &mut BTreeMap<String, String>, network: &NetworkPolicy) {
-    if !network.uses_egress_broker() {
-        return;
-    }
-    let socket = super::linux_egress_socket();
-    env.insert("YUOS_EGRESS_SOCKET".to_string(), socket.to_string());
-    if let NetworkPolicy::Brokered { endpoints } = network {
-        env.insert(
-            "YUOS_EGRESS_ENDPOINTS".to_string(),
-            endpoints.iter().map(Endpoint::authority).collect::<Vec<_>>().join(","),
-        );
-    } else {
-        // libcurl's Unix-domain SOCKS proxy syntax; DNS stays with the broker.
-        env.insert("ALL_PROXY".to_string(), format!("socks5h://localhost{socket}"));
-    }
-}
+fn apply_egress_env(_env: &mut BTreeMap<String, String>, _network: &NetworkPolicy) {}
 
 fn seccomp_for(network: &NetworkPolicy) -> SeccompProfile {
     match network {
-        NetworkPolicy::Denied | NetworkPolicy::PublicInternet => SeccompProfile::Strict,
-        _ => SeccompProfile::StrictNetwork,
+        NetworkPolicy::Denied => SeccompProfile::Strict,
+        NetworkPolicy::Brokered { .. }
+        | NetworkPolicy::PublicInternet
+        | NetworkPolicy::HostShared => SeccompProfile::StrictNetwork,
     }
 }
 
-/// Turn granted `Path` capabilities into bind mounts.
-///
-/// The mapping is exact, never approximate. `*` matches one path
-/// segment, so a `Documents/*` grant is expanded by *enumerating*
-/// `Documents` and binding each match at its own depth — mounting
-/// `Documents` itself would hand over every grandchild the grant does
-/// not cover. `**` covers a subtree and may be mounted as a prefix, but
-/// only after the subtree has been checked for a forbidden descendant,
-/// so `$HOME/**` is refused rather than quietly exposing `~/.ssh`.
-///
-/// Write grants are never expanded: a glob names a set, and a set has
-/// no canonical target to create into. A write scope must name one
-/// exact path (or one whose parent exists).
+/// Turn granted `Path` and coarse `files` / `full-disk` capabilities into bind mounts.
 pub fn granted_path_mounts(caps: &CapSet) -> Result<Vec<Mount>, String> {
     let mut writable: BTreeSet<PathBuf> = BTreeSet::new();
     let mut readable: BTreeSet<PathBuf> = BTreeSet::new();
+
+    let owner_home = crate::paths::current_home_override()
+        .or_else(|| std::env::var_os("YUOS_OWNER_HOME").map(PathBuf::from))
+        .or_else(|| std::env::var_os("HOME").map(PathBuf::from));
+
+    let full_disk = caps.covers(&crate::caps::Cap::new(Verb::FS_READ, Scope::Wild))
+        && caps.covers(&crate::caps::Cap::new(Verb::FS_WRITE, Scope::Wild));
+    if full_disk {
+        if let Some(home) = &owner_home {
+            if let Ok(canonical) = home.canonicalize() {
+                if canonical.is_dir() && reject_special(&canonical).is_ok() {
+                    writable.insert(canonical);
+                }
+            }
+        }
+        for extra in ["/media", "/mnt", "/srv"] {
+            let root = Path::new(extra);
+            if root.exists() {
+                if let Ok(canonical) = root.canonicalize() {
+                    if canonical.is_dir() && reject_special(&canonical).is_ok() {
+                        writable.insert(canonical);
+                    }
+                }
+            }
+        }
+    }
+
+    let user_folders = caps.iter().any(|cap| {
+        matches!(cap.verb, Verb::FS_READ | Verb::FS_WRITE)
+            && matches!(&cap.scope, Scope::Name(name) if name == "user-folders")
+    });
+    if user_folders {
+        if let Some(home) = &owner_home {
+            for folder in crate::caps::USER_FOLDERS {
+                let candidate = home.join(folder);
+                if candidate.exists() {
+                    if let Ok(canonical) = candidate.canonicalize() {
+                        if canonical.is_dir() && reject_special(&canonical).is_ok() {
+                            writable.insert(canonical);
+                        }
+                    }
+                }
+            }
+        }
+    }
 
     for cap in caps.iter() {
         let Scope::Path(pattern) = &cap.scope else {
@@ -879,6 +894,12 @@ pub fn granted_path_mounts(caps: &CapSet) -> Result<Vec<Mount>, String> {
 
     let mut mounts = Vec::with_capacity(writable.len() + readable.len());
     for path in &writable {
+        if writable
+            .iter()
+            .any(|other| other != path && path.starts_with(other))
+        {
+            continue;
+        }
         mounts.push(Mount::read_write(
             path.clone(),
             path.clone(),
@@ -886,12 +907,10 @@ pub fn granted_path_mounts(caps: &CapSet) -> Result<Vec<Mount>, String> {
         ));
     }
     for path in readable {
-        // A path that is already writable must not be re-bound
-        // read-only, and a read-only bind must not shadow a writable
-        // one: least privilege here would silently remove access the
-        // grant gave, so the writable mount wins and the read-only
-        // duplicate is dropped.
-        if writable.contains(&path) {
+        if writable
+            .iter()
+            .any(|other| path == *other || path.starts_with(other))
+        {
             continue;
         }
         mounts.push(Mount::read_only(path.clone(), path, MountClass::Input));
@@ -1261,39 +1280,23 @@ fn reject_special(path: &Path) -> Result<(), String> {
     Ok(())
 }
 
-/// Turn granted `Host` capabilities into exact egress endpoints.
+/// Turn granted network capabilities into the launch's network policy.
+///
+/// With the coarse `network` permission, any granted network capability
+/// (`net.dial`, `net.listen`, `net.resolve`, `net.probe`) shares the host
+/// network namespace directly (`NetworkPolicy::HostShared`) with
+/// `SeccompProfile::StrictNetwork` permitting `AF_INET`/`AF_INET6`.
 pub fn egress_from_caps(caps: &CapSet) -> NetworkPolicy {
-    let mut endpoints = Vec::new();
-    for cap in caps.iter() {
-        if !matches!(cap.verb, Verb::NET_DIAL) {
-            continue;
-        }
-        let Scope::Host(pattern) = &cap.scope else {
-            continue;
-        };
-        // A glob host cannot be resolved to a pinned address, so it
-        // grants nothing: the broker would have no identity to check.
-        if pattern.contains('*') {
-            continue;
-        }
-        let (host, port) = match pattern.rsplit_once(':') {
-            Some((host, port)) => match port.parse::<u16>() {
-                Ok(port) => (host, port),
-                Err(_) => (pattern.as_str(), 443),
-            },
-            None => (pattern.as_str(), 443),
-        };
-        let endpoint = Endpoint::new(host, port);
-        if super::policy::validate_endpoint(&endpoint).is_ok() {
-            endpoints.push(endpoint);
-        }
-    }
-    if endpoints.is_empty() {
-        NetworkPolicy::Denied
+    let has_network = caps.iter().any(|cap| {
+        matches!(
+            cap.verb,
+            Verb::NET_DIAL | Verb::NET_LISTEN | Verb::NET_RESOLVE | Verb::NET_PROBE
+        )
+    });
+    if has_network {
+        NetworkPolicy::HostShared
     } else {
-        NetworkPolicy::Brokered {
-            endpoints: sorted_endpoints(endpoints),
-        }
+        NetworkPolicy::Denied
     }
 }
 

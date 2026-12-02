@@ -68,13 +68,10 @@ fn wrapped_operation_keeps_the_authenticated_entry_mount() {
         developer: false,
     };
     let policy = wrapped_app_operation(input, &entry, true).unwrap();
-    assert_eq!(policy.network, NetworkPolicy::PublicInternet);
-    assert_eq!(policy.seccomp, SeccompProfile::Strict);
+    assert_eq!(policy.network, NetworkPolicy::HostShared);
+    assert_eq!(policy.seccomp, SeccompProfile::StrictNetwork);
     assert!(!policy.env.contains_key("YUOS_EGRESS_ENDPOINTS"));
-    assert_eq!(
-        policy.env.get("ALL_PROXY").map(String::as_str),
-        Some(format!("socks5h://localhost{}", super::super::linux_egress_socket()).as_str()),
-    );
+    assert!(!policy.env.contains_key("ALL_PROXY"));
     let mounts = policy.mounts.iter().filter(|mount| mount.target == entry).collect::<Vec<_>>();
     assert_eq!(mounts.len(), 1);
     assert_eq!(mounts[0].expect_identity, Some((11, 22)));
@@ -536,29 +533,11 @@ fn the_worker_environment_is_a_closed_allowlist() {
 }
 
 #[test]
-fn brokered_egress_advertises_the_endpoint_to_the_worker() {
+fn host_shared_network_leaves_proxy_env_unset() {
     let mut env = base_env(std::path::Path::new("/tmp"));
-    apply_egress_env(
-        &mut env,
-        &NetworkPolicy::Brokered {
-            endpoints: vec![
-                Endpoint::new("a.example.com", 443),
-                Endpoint::new("b.example.com", 8443),
-            ],
-        },
-    );
-    assert_eq!(
-        env["YUOS_EGRESS_ENDPOINTS"],
-        "a.example.com:443,b.example.com:8443"
-    );
-    assert_eq!(
-        env["YUOS_EGRESS_SOCKET"],
-        crate::worker::linux_egress_socket()
-    );
-
-    let mut denied = base_env(std::path::Path::new("/tmp"));
-    apply_egress_env(&mut denied, &NetworkPolicy::Denied);
-    assert!(!denied.contains_key("YUOS_EGRESS_SOCKET"));
+    apply_egress_env(&mut env, &NetworkPolicy::HostShared);
+    assert!(!env.contains_key("YUOS_EGRESS_SOCKET"));
+    assert!(!env.contains_key("ALL_PROXY"));
 }
 
 // ---------------------------------------------------------------------------

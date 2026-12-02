@@ -18,7 +18,37 @@ use crate::yuosd::protocol::BrokerError;
 use crate::yuosd::state::DaemonState;
 use crate::yuosd::wire::requests::{BrowserRender, BrowserRenderOutput};
 use crate::extension_host::spawn::{attach_current_process, ResourceGroup};
-use crate::worker::net_broker::is_globally_routable;
+
+pub fn is_globally_routable(ip: std::net::IpAddr) -> bool {
+    match ip {
+        std::net::IpAddr::V4(v4) => {
+            let octets = v4.octets();
+            !(v4.is_loopback()
+                || v4.is_private()
+                || v4.is_link_local()
+                || v4.is_broadcast()
+                || v4.is_documentation()
+                || v4.is_multicast()
+                || v4.is_unspecified()
+                || (octets[0] == 100 && (64..128).contains(&octets[1]))
+                || octets[0] == 0
+                || (octets[0] == 192 && octets[1] == 0 && octets[2] == 0)
+                || (octets[0] == 198 && (18..20).contains(&octets[1]))
+                || octets[0] >= 240)
+        }
+        std::net::IpAddr::V6(v6) => {
+            let segments = v6.segments();
+            !(v6.is_loopback()
+                || v6.is_unspecified()
+                || v6.is_multicast()
+                || (segments[0] & 0xffc0) == 0xfe80
+                || (segments[0] & 0xfe00) == 0xfc00
+                || v6
+                    .to_ipv4_mapped()
+                    .is_some_and(|v4| !is_globally_routable(std::net::IpAddr::V4(v4))))
+        }
+    }
+}
 
 const HELIUM: &str = "/opt/helium/helium";
 const BWRAP: &str = "/usr/bin/bwrap";

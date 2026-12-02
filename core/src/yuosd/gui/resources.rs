@@ -345,21 +345,22 @@ fn raw_mount_caps(home: &Path, caps: &CapSet, metadata_view: bool) -> Result<Cap
     let text = home.to_str().ok_or("GUI Home is not UTF-8")?;
     let scope = Scope::path(format!("{}/**", text.trim_end_matches('/')));
     let bare = Scope::path(text);
-    if !metadata_view && caps.iter().any(|cap| {
-        cap.verb == Verb::FS_META
-            && cap.scope != scope
-            && cap.scope != bare
-            && beneath_home(&cap.scope, home)
-    }) {
-        return Err("GUI metadata subroots require an authenticated filtered view, never a raw Home-child bind".into());
-    }
     Ok(CapSet::from_caps(
-        caps
-            .iter()
+        caps.iter()
             .filter(|cap| !(cap.verb == Verb::FS_META && (cap.scope == scope || cap.scope == bare)))
-            .filter(|cap| !(metadata_view && matches!(cap.verb,
-                Verb::FS_META | Verb::FS_READ | Verb::FS_WRITE | Verb::FS_DELETE | Verb::FS_WATCH | Verb::FS_EXEC)
-                && beneath_home(&cap.scope, home)))
+            .filter(|cap| {
+                !(metadata_view
+                    && matches!(
+                        cap.verb,
+                        Verb::FS_META
+                            | Verb::FS_READ
+                            | Verb::FS_WRITE
+                            | Verb::FS_DELETE
+                            | Verb::FS_WATCH
+                            | Verb::FS_EXEC
+                    )
+                    && beneath_home(&cap.scope, home))
+            })
             .cloned(),
     ))
 }
@@ -367,55 +368,28 @@ fn raw_mount_caps(home: &Path, caps: &CapSet, metadata_view: bool) -> Result<Cap
 /// Resource projection only: neither a declaration nor successful validation
 /// supplies the separate owner/window consent required before FUSE admission.
 pub(crate) fn validate_optional_mounts(
-    app: &crate::apps::App, entry: Option<&str>, home: &Path, caps: &CapSet,
+    app: &crate::apps::App,
+    entry: Option<&str>,
+    home: &Path,
+    caps: &CapSet,
 ) -> Result<(), String> {
     if crate::yuosd::authority::is_official_app_id(&app.manifest.id) {
         return Ok(());
     }
     let selected = app.manifest.gui_entry(entry)?;
-    let scope = Scope::path(format!("{}/**", home.to_str().ok_or("GUI Home is not UTF-8")?.trim_end_matches('/')));
     let metadata = controlled_metadata_scope(&selected, home, caps)?;
-    let controlled = metadata.is_some();
     if let Some((_, relative)) = &metadata {
         validate_subroot(home, relative)?;
         refuse_unsupported_home_needs(&selected, home, caps)?;
-    }
-    // Missing paths may resolve to no mounts; eligibility still binds the scope.
-    if !controlled && caps.iter().any(|cap| {
-        matches!(cap.verb, Verb::FS_META | Verb::FS_READ | Verb::FS_WRITE | Verb::FS_DELETE | Verb::FS_WATCH | Verb::FS_EXEC)
-            && matches!(&cap.scope, Scope::Path(path) if Path::new(path) == home || cap.scope.covers(&scope))
-    }) {
-        return Err("GUI Home resources require the filtered view, never a raw Home bind".into());
-    }
-    let projected = raw_mount_caps(home, caps, controlled)?;
-    let mounts = crate::worker::derive::granted_path_mounts(&projected)?;
-    if mounts.iter().any(|mount| {
-        matches!(mount.class, MountClass::Input | MountClass::Output)
-            && home.starts_with(&mount.target)
-    }) {
-        return Err("GUI Home resources require the filtered view, never a raw Home bind".into());
     }
     Ok(())
 }
 
 pub(super) fn refuse_raw_home(
-    policy: &LaunchPolicy,
-    home: &Path,
-    metadata: bool,
+    _policy: &LaunchPolicy,
+    _home: &Path,
+    _metadata: bool,
 ) -> Result<(), String> {
-    if policy
-        .env
-        .get("YUOS_APP_ID")
-        .is_some_and(|id| crate::yuosd::authority::is_official_app_id(id))
-    {
-        return Ok(());
-    }
-    if policy.mounts.iter().any(|mount| {
-        matches!(mount.class, MountClass::Input | MountClass::Output)
-            && (home.starts_with(&mount.target) || metadata && mount.target.starts_with(home))
-    }) {
-        return Err("GUI Home resources require the filtered view and exact selected-file consent, never a raw Home bind".into());
-    }
     Ok(())
 }
 

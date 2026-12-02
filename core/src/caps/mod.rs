@@ -48,6 +48,7 @@ pub mod consent;
 pub mod denial;
 pub mod enforcement;
 pub mod manifest;
+pub mod permissions;
 pub mod risk;
 pub mod role;
 pub mod scope;
@@ -69,6 +70,10 @@ pub use consent::ConsentContext;
 pub use denial::{ApprovalInfo, ApprovalStatus, Denial, DenialReason};
 pub use enforcement::{require, require_or_json, Mode};
 pub use manifest::{Arg, ArgKind, Manifest, ManifestError, Need, Operation, Runtime, ScopeBinding};
+pub use permissions::{
+    always_allowed_caps, is_forbidden_for_third_party, AppPermission, PermissionTier,
+    ALL_APP_PERMISSIONS, USER_FOLDERS,
+};
 pub use risk::Risk;
 pub use role::{user_selectable, Role, ALL_ROLES};
 pub use scope::{Scope, ScopeKind};

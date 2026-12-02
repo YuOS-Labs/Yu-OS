@@ -121,24 +121,53 @@ impl PermissionReview {
 
     pub fn from_manifest(manifest: &Manifest) -> Result<Self, String> {
         let mut requested = BTreeMap::new();
-        for (name, operation) in &manifest.operations {
-            collect(
-                &mut requested,
-                &format!("operation:{name}"),
-                &operation.args,
-                &operation.needs,
-                false,
-            )?;
-        }
-        if let Some(service) = &manifest.mcp {
-            for tool in &service.tools {
+        if !manifest.permissions.is_empty() {
+            for &perm in &manifest.permissions {
+                let rep = perm.representative_cap();
+                requested.insert(
+                    (
+                        format!("{}:{}", rep.verb.as_str(), perm.as_str()),
+                        perm.tier() != crate::caps::PermissionTier::Entitlement,
+                    ),
+                    RequestedPermission {
+                        verb: rep.verb,
+                        label: perm.label().to_string(),
+                        description: perm.description().to_string(),
+                        risk: perm.risk(),
+                        scope: ScopeBinding::Fixed {
+                            scope: rep.scope.clone(),
+                        },
+                        resolved_scope: Some(rep.scope),
+                        when: None,
+                        uses: vec![PermissionUse {
+                            entry: perm.tier().as_str().to_string(),
+                            purpose: LocalizedText::en(perm.description()),
+                            arguments: Vec::new(),
+                            optional: perm.tier() != crate::caps::PermissionTier::Entitlement,
+                        }],
+                    },
+                );
+            }
+        } else {
+            for (name, operation) in &manifest.operations {
                 collect(
                     &mut requested,
-                    &format!("mcp:{}", tool.name),
-                    &tool.args,
-                    &tool.needs,
+                    &format!("operation:{name}"),
+                    &operation.args,
+                    &operation.needs,
                     false,
                 )?;
+            }
+            if let Some(service) = &manifest.mcp {
+                for tool in &service.tools {
+                    collect(
+                        &mut requested,
+                        &format!("mcp:{}", tool.name),
+                        &tool.args,
+                        &tool.needs,
+                        false,
+                    )?;
+                }
             }
         }
         let mut gui_entries = Vec::new();
@@ -146,7 +175,7 @@ impl PermissionReview {
             for name in std::iter::once(None).chain(desktop.entries.keys().map(|name| Some(name.as_str()))) {
                 let selected = manifest.gui_entry(name)?;
                 let needs: Vec<Need> = selected.needs.iter().map(|need| (**need).clone()).collect();
-                if !selected.legacy_needs {
+                if manifest.permissions.is_empty() && !selected.legacy_needs {
                     let usage = match name {
                         Some(name) => format!("gui:{name}"),
                         None => "gui".to_string(),
@@ -154,11 +183,13 @@ impl PermissionReview {
                     collect(&mut requested, &usage, &[], &needs, false)?;
                 }
                 let optional_needs: Vec<Need> = selected.optional_needs.iter().map(|need| (**need).clone()).collect();
-                let optional_usage = match name {
-                    Some(name) => format!("gui:{name}:optional"),
-                    None => "gui:(default):optional".to_string(),
-                };
-                collect(&mut requested, &optional_usage, &[], &optional_needs, true)?;
+                if manifest.permissions.is_empty() {
+                    let optional_usage = match name {
+                        Some(name) => format!("gui:{name}:optional"),
+                        None => "gui:(default):optional".to_string(),
+                    };
+                    collect(&mut requested, &optional_usage, &[], &optional_needs, true)?;
+                }
                 gui_entries.push(GuiDisclosure {
                     name: selected.name.map(str::to_string),
                     label: selected.label.clone(),

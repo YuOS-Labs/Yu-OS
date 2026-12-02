@@ -120,6 +120,11 @@ pub struct Manifest {
     #[serde(default)]
     pub entry: Option<String>,
 
+    /// Coarse permissions requested by the app (`network`, `files`, `ai`, ...).
+    /// Replaces per-operation and per-tool `needs`.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub permissions: Vec<super::permissions::AppPermission>,
+
     /// Operations the app exposes, keyed by command name. The key is
     /// the verb the agent sees; the body describes its inputs and
     /// capability needs.
@@ -1534,11 +1539,74 @@ impl Manifest {
         Ok(())
     }
 
+    /// Effective coarse permissions for this manifest.
+    ///
+    /// Uses top-level `permissions` when declared; otherwise infers coarse
+    /// permissions from any legacy `needs`/`optional_needs` entries.
+    pub fn effective_permissions(&self) -> Vec<super::permissions::AppPermission> {
+        let mut set = std::collections::BTreeSet::new();
+        for &perm in &self.permissions {
+            set.insert(perm);
+        }
+        if set.is_empty() {
+            let legacy_needs = self
+                .operations
+                .values()
+                .flat_map(|op| op.needs.iter())
+                .chain(
+                    self.mcp
+                        .iter()
+                        .flat_map(|mcp| mcp.tools.iter())
+                        .flat_map(|tool| tool.needs.iter()),
+                )
+                .chain(self.declared_gui_needs());
+            for need in legacy_needs {
+                let probe_scope = match &need.scope {
+                    ScopeBinding::Fixed { scope } => scope.clone(),
+                    ScopeBinding::Wild => Scope::Wild,
+                    ScopeBinding::OwnerPath { path } => Scope::path(path.clone()),
+                    _ => Scope::Wild,
+                };
+                if let Some(perm) =
+                    super::permissions::AppPermission::from_verb_scope(need.verb, &probe_scope)
+                {
+                    set.insert(perm);
+                }
+            }
+        }
+        set.into_iter().collect()
+    }
+
+    /// Expand the always-allowed sandbox defaults plus `granted` coarse permissions
+    /// into the concrete internal [`super::cap::CapSet`] for `home`.
+    pub fn expand_coarse_caps(
+        &self,
+        home: &std::path::Path,
+        granted: &[super::permissions::AppPermission],
+    ) -> super::cap::CapSet {
+        let mut caps = super::permissions::always_allowed_caps(&self.id, home);
+        for &perm in granted {
+            for cap in perm.expand_caps(home) {
+                caps.insert(cap);
+            }
+        }
+        caps
+    }
+
     /// Validate the manifest's invariants. Called automatically by
     /// [`from_json`].
     pub fn validate(&self) -> Result<(), ManifestError> {
         if !is_valid_id(&self.id) {
             return Err(ManifestError::InvalidId(self.id.clone()));
+        }
+        let mut seen_permissions = std::collections::BTreeSet::new();
+        for &perm in &self.permissions {
+            if !seen_permissions.insert(perm) {
+                return Err(ManifestError::TopLevelTextInvalid {
+                    field: "permissions",
+                    detail: format!("permission `{perm}` declared twice"),
+                });
+            }
         }
         if self.mcp.is_some() && self.schema_version != Some(2) {
             return Err(ManifestError::McpSchemaVersion);

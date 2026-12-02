@@ -8,10 +8,198 @@ use sha2::{Digest, Sha256};
 use crate::caps::{Cap, CapSet, Verb};
 
 pub const SESSION_PREFIX: &str = "app-permission:";
+pub const COARSE_SESSION_PREFIX: &str = "app-coarse:";
 
 use crate::apps::permission_review::{PermissionReview, RequestedPermission};
-use crate::caps::{Scope, ScopeBinding};
+use crate::caps::{AppPermission, PermissionTier, Scope, ScopeBinding};
 use crate::provenance::{Ceiling, runtime::PackageRef};
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum CoarsePermissionState {
+    Granted,
+    Revoked,
+    AskOnFirstUse,
+    SettingsOnlyDisabled,
+}
+
+impl CoarsePermissionState {
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Granted => "granted",
+            Self::Revoked => "revoked",
+            Self::AskOnFirstUse => "ask",
+            Self::SettingsOnlyDisabled => "disabled",
+        }
+    }
+
+    pub const fn is_enabled(self) -> bool {
+        matches!(self, Self::Granted)
+    }
+}
+
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+struct OwnerCoarseStore {
+    #[serde(default)]
+    apps: BTreeMap<String, BTreeMap<String, bool>>,
+    #[serde(default)]
+    background_notified: Vec<String>,
+}
+
+fn coarse_store_path(owner: u32) -> std::path::PathBuf {
+    super::approved_dir()
+        .parent()
+        .unwrap_or_else(|| std::path::Path::new("/var/lib/yuos/approvals"))
+        .join("coarse_permissions")
+        .join(format!("{owner}.json"))
+}
+
+fn read_coarse_store_unlocked(owner: u32) -> Result<OwnerCoarseStore, String> {
+    let path = coarse_store_path(owner);
+    match std::fs::read_to_string(&path) {
+        Ok(text) => serde_json::from_str(&text)
+            .map_err(|error| format!("parse coarse App permissions {}: {error}", path.display())),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(OwnerCoarseStore::default()),
+        Err(error) => Err(format!("read coarse App permissions {}: {error}", path.display())),
+    }
+}
+
+fn write_coarse_store_unlocked(owner: u32, store: &OwnerCoarseStore) -> Result<(), String> {
+    let path = coarse_store_path(owner);
+    if let Some(parent) = path.parent() {
+        std::fs::create_dir_all(parent)
+            .map_err(|error| format!("create coarse App permissions dir: {error}"))?;
+    }
+    let payload = serde_json::to_vec_pretty(store)
+        .map_err(|error| format!("serialize coarse App permissions: {error}"))?;
+    super::write_atomic(&path, &payload)
+        .map_err(|error| format!("write coarse App permissions {}: {error}", path.display()))
+}
+
+pub fn coarse_prompt_session(uid: u32, app_id: &str, perm: AppPermission) -> String {
+    format!("{COARSE_SESSION_PREFIX}{uid}:{app_id}:{}", perm.as_str())
+}
+
+pub fn parse_coarse_prompt_session(session: &str) -> Option<(u32, &str, AppPermission)> {
+    let rest = session.strip_prefix(COARSE_SESSION_PREFIX)?;
+    let mut parts = rest.splitn(3, ':');
+    let uid = parts.next()?.parse::<u32>().ok()?;
+    let app_id = parts.next()?;
+    let perm = AppPermission::parse(parts.next()?)?;
+    Some((uid, app_id, perm))
+}
+
+pub fn coarse_choices(uid: u32, app_id: &str) -> Result<BTreeMap<AppPermission, bool>, String> {
+    super::ensure_dirs().map_err(|error| error.to_string())?;
+    crate::filelock::with_exclusive_path_lock(&super::grant_lock_path(), || {
+        let store = read_coarse_store_unlocked(uid)?;
+        let mut out = BTreeMap::new();
+        if let Some(entries) = store.apps.get(app_id) {
+            for (name, &allowed) in entries {
+                if let Some(perm) = AppPermission::parse(name) {
+                    out.insert(perm, allowed);
+                }
+            }
+        }
+        Ok(out)
+    })
+}
+
+pub fn all_owner_coarse_choices(
+    uid: u32,
+) -> Result<BTreeMap<String, BTreeMap<AppPermission, bool>>, String> {
+    super::ensure_dirs().map_err(|error| error.to_string())?;
+    crate::filelock::with_exclusive_path_lock(&super::grant_lock_path(), || {
+        let store = read_coarse_store_unlocked(uid)?;
+        let mut out = BTreeMap::new();
+        for (app_id, entries) in store.apps {
+            let mut app_map = BTreeMap::new();
+            for (name, allowed) in entries {
+                if let Some(perm) = AppPermission::parse(&name) {
+                    app_map.insert(perm, allowed);
+                }
+            }
+            out.insert(app_id, app_map);
+        }
+        Ok(out)
+    })
+}
+
+pub(super) fn set_coarse_permission_locked(
+    uid: u32,
+    app_id: &str,
+    perm: AppPermission,
+    allowed: bool,
+) -> Result<(), String> {
+    let mut store = read_coarse_store_unlocked(uid)?;
+    store
+        .apps
+        .entry(app_id.to_string())
+        .or_default()
+        .insert(perm.as_str().to_string(), allowed);
+    write_coarse_store_unlocked(uid, &store)
+}
+
+pub fn set_coarse_permission(
+    uid: u32,
+    app_id: &str,
+    perm: AppPermission,
+    allowed: bool,
+) -> Result<(), String> {
+    super::ensure_dirs().map_err(|error| error.to_string())?;
+    crate::filelock::with_exclusive_path_lock(&super::grant_lock_path(), || {
+        set_coarse_permission_locked(uid, app_id, perm, allowed)
+    })
+}
+
+pub(super) fn record_coarse_prompt_decision_locked(resolved: &super::Resolved) {
+    if let Some((uid, app_id, perm)) = parse_coarse_prompt_session(&resolved.request.session) {
+        let allowed = resolved.decision.outcome == super::Outcome::Approved;
+        let _ = set_coarse_permission_locked(uid, app_id, perm, allowed);
+    }
+}
+
+pub fn mark_background_notified(uid: u32, app_id: &str) -> Result<bool, String> {
+    super::ensure_dirs().map_err(|error| error.to_string())?;
+    crate::filelock::with_exclusive_path_lock(&super::grant_lock_path(), || {
+        let mut store = read_coarse_store_unlocked(uid)?;
+        if store.background_notified.iter().any(|entry| entry == app_id) {
+            return Ok(false);
+        }
+        store.background_notified.push(app_id.to_string());
+        write_coarse_store_unlocked(uid, &store)?;
+        Ok(true)
+    })
+}
+
+pub fn effective_coarse_state(
+    uid: u32,
+    app_id: &str,
+    perm: AppPermission,
+) -> Result<CoarsePermissionState, String> {
+    if crate::yuosd::authority::is_official_app_id(app_id) {
+        return Ok(CoarsePermissionState::Granted);
+    }
+    let choices = coarse_choices(uid, app_id)?;
+    if let Some(&allowed) = choices.get(&perm) {
+        return Ok(if allowed {
+            CoarsePermissionState::Granted
+        } else {
+            CoarsePermissionState::Revoked
+        });
+    }
+    let rep = perm.representative_cap();
+    for block in blocks(uid, app_id)? {
+        if (block.cap.covers(&rep) || rep.covers(&block.cap)) && !block.enabled(uid, app_id)? {
+            return Ok(CoarsePermissionState::Revoked);
+        }
+    }
+    Ok(match perm.tier() {
+        PermissionTier::Entitlement => CoarsePermissionState::Granted,
+        PermissionTier::Privacy => CoarsePermissionState::AskOnFirstUse,
+        PermissionTier::SettingsOnly => CoarsePermissionState::SettingsOnlyDisabled,
+    })
+}
 
 pub(crate) type Choices = BTreeMap<String, bool>;
 
@@ -278,29 +466,9 @@ pub(crate) fn validate_request(request: &super::Request) -> Result<(u32, String)
     Ok((uid, app.to_string()))
 }
 
-/// Only broker-mediated verbs are controllable. Filesystem mounts, native
-/// D-Bus authority and direct egress require process containment, not this gate.
+/// Every non-system App permission verb is manageable through the coarse permission store.
 pub fn supported(verb: Verb) -> bool {
-    matches!(
-        verb,
-        Verb::SYS_OBSERVE
-            | Verb::UI_ACCESSIBILITY
-            | Verb::DEVICE_AUDIO
-            | Verb::DEVICE_MICROPHONE
-            | Verb::DEVICE_MEDIA_ROUTE
-            | Verb::DEVICE_BLUETOOTH
-            | Verb::DEVICE_CAMERA
-            | Verb::DEVICE_DISPLAY
-            | Verb::DESKTOP_WINDOW
-            | Verb::DESKTOP_CAPTURE
-            | Verb::DESKTOP_MEDIA_OBSERVE
-            | Verb::DESKTOP_MEDIA_CONTROL
-            | Verb::DEVICE_LOCATION
-            | Verb::NET_MANAGE
-            | Verb::SYS_POWER
-            | Verb::DEVICE_PRINTER
-            | Verb::SYS_IDENTITY
-    )
+    !crate::caps::is_forbidden_for_third_party(verb)
 }
 
 pub fn blocks(uid: u32, app: &str) -> Result<Vec<Block>, String> {
@@ -311,12 +479,31 @@ pub fn revoke(uid: u32, app: &str, cap: Cap) -> Result<Block, String> {
     if !supported(cap.verb) {
         return Err("this permission requires containment of direct resources and cannot yet be managed".into());
     }
+    if let Some(perm) = AppPermission::from_verb_scope(cap.verb, &cap.scope) {
+        let _ = set_coarse_permission(uid, app, perm, false);
+    }
     super::generations::block_app_cap(uid, app, cap)
 }
 
 pub fn require(uid: u32, app: &str, caps: &CapSet) -> Result<(), String> {
     if crate::yuosd::authority::is_official_app_id(app) {
         return Ok(());
+    }
+    let choices = coarse_choices(uid, app)?;
+    for (perm, &allowed) in &choices {
+        if !allowed {
+            let rep = perm.representative_cap();
+            if caps
+                .iter()
+                .any(|cap| AppPermission::from_verb_scope(cap.verb, &cap.scope) == Some(*perm) || rep.covers(cap))
+            {
+                return Err(format!(
+                    "App `{app}` permission `{}` ({}) is revoked; enable it in Settings › Privacy & Security",
+                    perm.as_str(),
+                    perm.label()
+                ));
+            }
+        }
     }
     for block in blocks(uid, app)? {
         if caps

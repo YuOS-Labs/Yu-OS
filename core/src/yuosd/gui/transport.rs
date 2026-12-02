@@ -9,7 +9,7 @@ use std::time::Instant;
 use yuos_display_control::{workload::InstanceProcess, ProcessIdentity};
 
 use crate::worker::gui_transport::{bootstrap, kernel};
-use crate::worker::linux::{GUI_WAYLAND_SOCKET, SANDBOX_BROKER_SOCKET, SANDBOX_EGRESS_SOCKET};
+use crate::worker::linux::{GUI_WAYLAND_SOCKET, SANDBOX_BROKER_SOCKET};
 
 pub(super) struct Binding {
     process: InstanceProcess,
@@ -60,13 +60,18 @@ enum Destination {
 pub(super) struct Targets {
     pub wayland: PathBuf,
     pub broker: PathBuf,
-    pub egress: Option<PathBuf>,
     pub allow_host_dbus_and_pulse: bool,
     pub owner_uid: u32,
 }
 
 impl Targets {
     fn resolve(&self, address: &[u8]) -> Result<Destination, i32> {
+        if address.len() >= 2 {
+            let family = u16::from_ne_bytes([address[0], address[1]]);
+            if family == libc::AF_INET as u16 || family == libc::AF_INET6 as u16 {
+                return Ok(Destination::ContinueInChild);
+            }
+        }
         let name = address.get(2..).ok_or(libc::EINVAL)?;
         if name.first() == Some(&0) {
             return Err(libc::EACCES);
@@ -84,14 +89,6 @@ impl Targets {
         }
         if raw == SANDBOX_BROKER_SOCKET.as_bytes() {
             return Ok(Destination::Redirect(self.broker.clone()));
-        }
-        if raw == SANDBOX_EGRESS_SOCKET.as_bytes() {
-            return self
-                .egress
-                .as_ref()
-                .cloned()
-                .map(Destination::Redirect)
-                .ok_or(libc::EACCES);
         }
         if self.allow_host_dbus_and_pulse {
             let pulse_native = format!("/run/user/{}/pulse/native", self.owner_uid);

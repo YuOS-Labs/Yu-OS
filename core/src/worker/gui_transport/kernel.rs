@@ -231,7 +231,11 @@ impl Subject {
         if count as usize != length {
             return Err(io::Error::from_raw_os_error(libc::EFAULT));
         }
-        if u16::from_ne_bytes([bytes[0], bytes[1]]) != libc::AF_UNIX as u16 {
+        let family = u16::from_ne_bytes([bytes[0], bytes[1]]);
+        if family != libc::AF_UNIX as u16
+            && family != libc::AF_INET as u16
+            && family != libc::AF_INET6 as u16
+        {
             return Err(io::Error::from_raw_os_error(libc::EAFNOSUPPORT));
         }
         Ok(bytes)

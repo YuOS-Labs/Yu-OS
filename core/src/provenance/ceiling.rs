@@ -193,6 +193,12 @@ impl Ceiling {
 
     /// May a package at this tier hold `verb` at all?
     pub fn allows_verb(&self, verb: Verb) -> bool {
+        if self.official {
+            return true;
+        }
+        if crate::caps::permissions::is_forbidden_for_third_party(verb) {
+            return false;
+        }
         if !self.is_developer() {
             return true;
         }
@@ -209,6 +215,12 @@ impl Ceiling {
     /// form than [`Scope::Wild`], so for them it is the canonical
     /// scope rather than unbounded authority.
     pub fn allows_cap(&self, cap: &Cap) -> bool {
+        if self.official {
+            return true;
+        }
+        if crate::caps::permissions::is_forbidden_for_third_party(cap.verb) {
+            return false;
+        }
         if !self.is_developer() {
             return true;
         }

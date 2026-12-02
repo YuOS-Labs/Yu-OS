@@ -45,7 +45,6 @@ pub mod linux;
 #[cfg(target_os = "linux")]
 pub(crate) mod native_fs;
 pub(crate) mod migrate;
-pub mod net_broker;
 pub mod policy;
 pub mod provider;
 pub mod runtime;
@@ -71,18 +70,6 @@ pub use provider::{
 /// makes its own advisory checks fail closed. The real boundary is the
 /// mount, network and syscall policy around it.
 pub const SANDBOX_MARKER_ENV: &str = "YUOS_WORKER_SANDBOX";
-
-/// Path the brokered egress endpoint appears at inside the sandbox.
-pub fn linux_egress_socket() -> &'static str {
-    #[cfg(target_os = "linux")]
-    {
-        linux::SANDBOX_EGRESS_SOCKET
-    }
-    #[cfg(not(target_os = "linux"))]
-    {
-        "/run/yuos/worker-egress.sock"
-    }
-}
 
 /// Authenticated uid of a unix-socket peer.
 ///

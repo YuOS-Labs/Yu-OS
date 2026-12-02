@@ -289,10 +289,6 @@ fn only_an_owner_owned_socket_named_bus_inside_the_runtime_dir_resolves() {
     // Yu OS's own endpoints are named explicitly, so a future
     // runtime-directory change cannot quietly make one reachable.
     assert!(refused(&crate::paths::yuosd_socket_path()).contains("kernel-owned endpoint"));
-    assert!(
-        refused(std::path::Path::new(crate::worker::linux_egress_socket()))
-            .contains("kernel-owned endpoint")
-    );
     assert!(refused(std::path::Path::new("/run/systemd/private")).contains("kernel-owned endpoint"));
 
     let _ = std::fs::remove_dir_all(&dir);

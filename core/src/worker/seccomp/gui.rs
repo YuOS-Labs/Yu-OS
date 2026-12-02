@@ -59,7 +59,6 @@ pub(crate) fn program() -> Vec<Instruction> {
         branch(&mut result, number as u32, Some(3), None);
     }
     for number in [
-        libc::SYS_bind,
         libc::SYS_seccomp,
         libc::SYS_process_madvise,
         libc::SYS_process_mrelease,
@@ -75,6 +74,8 @@ pub(crate) fn program() -> Vec<Instruction> {
     result.push(ld(OFFSET_ARG0_HIGH));
     branch(&mut result, 0, None, Some(1));
     result.push(ld(OFFSET_ARG0_LOW));
+    branch(&mut result, libc::AF_INET as u32, Some(0), None);
+    branch(&mut result, libc::AF_INET6 as u32, Some(0), None);
     branch(&mut result, libc::AF_UNIX as u32, None, Some(1));
     result.push(ld(OFFSET_ARG0_HIGH + 8));
     branch(&mut result, 0, None, Some(1));

@@ -23,7 +23,7 @@ use crate::i18n::LocalizedStr;
 
 use super::cap::Cap;
 use super::risk::Risk;
-use super::scope::{Scope, ScopeKind};
+use super::scope::ScopeKind;
 use super::verb::{Verb, ALL_VERBS};
 
 /// Per-verb UI and policy metadata.
@@ -921,30 +921,45 @@ pub const APP_PERMISSIONS: &[Verb] = &[
     Verb::FS_READ,
     Verb::FS_WRITE,
     Verb::FS_DELETE,
+    Verb::FS_EXEC,
     Verb::FS_WATCH,
     Verb::FS_META,
     Verb::NET_DIAL,
     Verb::NET_LISTEN,
     Verb::NET_RESOLVE,
     Verb::NET_PROBE,
+    Verb::PROC_SPAWN,
+    Verb::PROC_OBSERVE,
     Verb::DATA_KV_READ,
     Verb::DATA_KV_WRITE,
     Verb::DATA_KV_DELETE,
+    Verb::DATA_DB_READ,
+    Verb::DATA_DB_WRITE,
+    Verb::DATA_LOG_READ,
     Verb::DATA_LOG_WRITE,
+    Verb::SECRET_READ,
+    Verb::SECRET_WRITE,
+    Verb::IPC_PUBLISH,
+    Verb::IPC_SUBSCRIBE,
+    Verb::IPC_INVOKE,
     Verb::MEMORY_WRITE,
     Verb::MEMORY_READ,
     Verb::UI_NOTIFY,
     Verb::UI_PROMPT,
     Verb::UI_WINDOW,
+    Verb::UI_INPUT,
+    Verb::UI_ACCESSIBILITY,
     Verb::CLIPBOARD_READ,
     Verb::CLIPBOARD_WRITE,
     Verb::DEVICE_AUDIO,
     Verb::DEVICE_BLUETOOTH,
+    Verb::DEVICE_USB,
     Verb::DEVICE_PRINTER,
     Verb::DEVICE_CAMERA,
     Verb::DEVICE_MICROPHONE,
     Verb::DEVICE_LOCATION,
     Verb::DEVICE_SENSOR,
+    Verb::DEVICE_DISPLAY,
     Verb::TIME_CRON,
     Verb::TIME_DELAY,
     Verb::AI_CHAT,
@@ -958,18 +973,23 @@ pub const APP_PERMISSIONS: &[Verb] = &[
     Verb::AI_VISION_ANALYZE,
     Verb::AI_VIDEO_GENERATE,
     Verb::AI_VIDEO_ANALYZE,
+    Verb::DESKTOP_LAUNCH,
+    Verb::DESKTOP_WINDOW,
     Verb::DESKTOP_CAPTURE,
     Verb::DESKTOP_MEDIA_OBSERVE,
     Verb::DESKTOP_MEDIA_CONTROL,
+    Verb::BROWSER_TABS_READ,
+    Verb::BROWSER_NAV,
+    Verb::BROWSER_DOM_READ,
+    Verb::BROWSER_DOM_WRITE,
+    Verb::BROWSER_INPUT_SECRET,
+    Verb::BROWSER_EVAL,
 ];
 
-/// Is `cap` an App permission for the App `app_id`? Publishing the App's
-/// own events (`ipc.publish` on `app:<id>`) counts; other topics do not.
-pub fn is_app_permission(cap: &Cap, app_id: Option<&str>) -> bool {
-    APP_PERMISSIONS.contains(&cap.verb)
-        || app_id.is_some_and(|id| {
-            cap.verb == Verb::IPC_PUBLISH && cap.scope == Scope::name(format!("app:{id}"))
-        })
+/// Is `cap` an App permission for the App `app_id`?
+pub fn is_app_permission(cap: &Cap, _app_id: Option<&str>) -> bool {
+    !super::permissions::is_forbidden_for_third_party(cap.verb)
+        && APP_PERMISSIONS.contains(&cap.verb)
 }
 
 /// Look up the metadata for a verb. Returns `None` only if the verb

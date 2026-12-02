@@ -195,6 +195,10 @@ pub struct AppPermissions {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub permission_id: Option<Token>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub permission: Option<Name>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub enabled: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub reason: Option<Text<4096>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub revision: Option<Token>,
