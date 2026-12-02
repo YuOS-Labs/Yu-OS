@@ -63,7 +63,7 @@ if [ -n "$YUOS_APT_PUBLIC_KEY_FINGERPRINT" ]; then
     fi
 fi
 
-echo "  :: writing /etc/apt/sources.list.d/yuos.list"
+echo "  :: writing Yu OS APT source configuration"
 mkdir -p "$ROOTFS/etc/apt/sources.list.d" "$ROOTFS/etc/apt/apt.conf.d"
 install -Dm0644 "$YUOS_APT_PUBLIC_KEY_FILE" \
     "$ROOTFS/usr/share/keyrings/yuos-archive-keyring.gpg"
@@ -76,11 +76,15 @@ install -Dm0644 "$YUOS_APT_PUBLIC_KEY_FILE" \
 # the packages and in /var/lib/yuos/security — these only stop the
 # repository layer from handing an old snapshot over in the first
 # place.
-cat > "$ROOTFS/etc/apt/sources.list.d/yuos.list" <<EOF
+if [ -f "$ROOTFS/etc/apt/sources.list.d/yuos.sources" ]; then
+    rm -f "$ROOTFS/etc/apt/sources.list.d/yuos.list"
+else
+    cat > "$ROOTFS/etc/apt/sources.list.d/yuos.list" <<EOF
 # Yu OS — official package repository.
 # Source: https://github.com/xiaoyu-work/Yu-OS
 deb [signed-by=/usr/share/keyrings/yuos-archive-keyring.gpg check-valid-until=yes allow-insecure=no allow-weak=no allow-downgrade-to-insecure=no by-hash=yes] $YUOS_APT_REPO_URL $YUOS_APT_REPO_SUITE main
 EOF
+fi
 
 cat > "$ROOTFS/etc/apt/apt.conf.d/50yuos-repository" <<'EOF'
 // Yu OS repository freshness.

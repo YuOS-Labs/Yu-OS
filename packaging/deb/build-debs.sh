@@ -510,6 +510,10 @@ if [ -d "$VENDOR_TRUST_SRC" ]; then
 fi
 
 install -m 644 "$SCRIPT_DIR/yuos-core/conffiles" "$CORE_STAGE/DEBIAN/conffiles"
+install -Dm0644 "$PROJECT_DIR/packaging/apt-repo/yuos-archive-keyring.gpg" \
+    "$CORE_STAGE/usr/share/keyrings/yuos-archive-keyring.gpg"
+install -Dm0644 "$SCRIPT_DIR/yuos-core/yuos.sources" \
+    "$CORE_STAGE/etc/apt/sources.list.d/yuos.sources"
 install -Dm0644 "$PROJECT_DIR/core/assets/app-store-archive-key.asc" \
     "$CORE_STAGE/usr/share/keyrings/yuos-apps-archive-key.asc"
 install -Dm0644 "$SCRIPT_DIR/yuos-core/yuos-apps.sources" \
