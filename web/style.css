@@ -72,7 +72,7 @@ h1, h2 { font-family: var(--display); font-weight: 700; }
 }
 .agent h2 { font-size: clamp(62px, 10.4cqw, 150px); line-height: .86; letter-spacing: -.045em; }
 .meter { width: clamp(82px, 8.4cqw, 120px); height: auto; }
-.meter line { fill: none; stroke: var(--ink); stroke-width: 66; stroke-linecap: round; stroke-dasharray: 100 100; }
+.meter line { fill: none; stroke: var(--ink); stroke-linecap: round; stroke-dasharray: 100 100; }
 .meter circle { fill: var(--blue); }
 .speaking .meter line { animation: level .9s ease-in-out infinite; }
 .speaking .meter line:nth-of-type(2) { animation-duration: .7s; animation-delay: -.25s; }

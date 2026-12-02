@@ -445,7 +445,6 @@
 .yu-agent-mark line {
   fill: none;
   stroke: currentColor;
-  stroke-width: 66;
   stroke-linecap: round;
   stroke-dasharray: 100 100;
 }

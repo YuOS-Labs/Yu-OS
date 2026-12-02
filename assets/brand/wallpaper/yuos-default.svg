@@ -1,8 +1,12 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="3840" height="2160" viewBox="0 0 3840 2160" role="img">
 <title>Yu OS</title>
 <rect width="3840" height="2160" fill="#f3f5f7"/>
-<g transform="translate(1920 1080) scale(0.72) translate(-310.5 -297)">
-  <path d="M64 514 298 70M230 514 381 226M388 514 483 334" fill="none" stroke="#1e1e1e" stroke-width="70" stroke-linecap="round"/>
-  <circle cx="553" cy="520" r="39" fill="#005cfe"/>
+<g transform="translate(1920 1080) scale(7.1) translate(-32 -32)">
+  <g fill="none" stroke="#1e1e1e" stroke-linecap="round">
+    <line x1="30.873" y1="9.456" x2="7.524" y2="53.369" stroke-width="7.049"/>
+    <line x1="39.048" y1="25.016" x2="23.972" y2="53.369" stroke-width="6.657"/>
+    <line x1="49.197" y1="35.389" x2="39.636" y2="53.369" stroke-width="6.266"/>
+  </g>
+  <circle cx="56.084" cy="54.152" r="3.916" fill="#005cfe"/>
 </g>
 </svg>

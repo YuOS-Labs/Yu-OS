@@ -4,11 +4,11 @@ import { cn } from "@/lib/utils";
 // voice level; the blue dot stays still.
 export function YuAgentMark({ speaking = false, className }: { speaking?: boolean; className?: string }) {
   return (
-    <svg viewBox="0 0 620 600" aria-hidden="true" className={cn("yu-agent-mark", speaking && "is-speaking", className)}>
-      <line x1="64" y1="514" x2="298" y2="70" pathLength={100} />
-      <line x1="230" y1="514" x2="381" y2="226" pathLength={100} />
-      <line x1="388" y1="514" x2="483" y2="334" pathLength={100} />
-      <circle cx="553" cy="520" r="39" />
+    <svg viewBox="0 0 64 64" aria-hidden="true" className={cn("yu-agent-mark", speaking && "is-speaking", className)}>
+      <line x1="7.524" y1="53.369" x2="30.873" y2="9.456" strokeWidth={7.049} pathLength={100} />
+      <line x1="23.972" y1="53.369" x2="39.048" y2="25.016" strokeWidth={6.657} pathLength={100} />
+      <line x1="39.636" y1="53.369" x2="49.197" y2="35.389" strokeWidth={6.266} pathLength={100} />
+      <circle cx="56.084" cy="54.152" r="3.916" />
     </svg>
   );
 }

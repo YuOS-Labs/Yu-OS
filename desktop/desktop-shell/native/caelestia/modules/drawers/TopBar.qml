@@ -93,19 +93,33 @@ StyledWindow {
 
                     ShapePath {
                         strokeColor: Quiet.ink
-                        strokeWidth: 2.8
+                        strokeWidth: 2.643
                         capStyle: ShapePath.RoundCap
                         fillColor: "transparent"
-                        PathSvg { path: "M12.5 3.8 3.1 21.7 M15.9 10.2 9.7 21.7 M20 14.4 16.1 21.7" }
+                        PathSvg { path: "M11.577 3.546 2.822 20.013" }
+                    }
+                    ShapePath {
+                        strokeColor: Quiet.ink
+                        strokeWidth: 2.496
+                        capStyle: ShapePath.RoundCap
+                        fillColor: "transparent"
+                        PathSvg { path: "M14.643 9.381 8.990 20.013" }
+                    }
+                    ShapePath {
+                        strokeColor: Quiet.ink
+                        strokeWidth: 2.35
+                        capStyle: ShapePath.RoundCap
+                        fillColor: "transparent"
+                        PathSvg { path: "M18.449 13.271 14.864 20.013" }
                     }
                 }
                 Rectangle {
-                    x: (parent.width - 24) / 2 + 19.6
-                    y: (parent.height - 24) / 2 + 18.8
-                    width: 3.2
+                    x: (parent.width - 24) / 2 + 19.563
+                    y: (parent.height - 24) / 2 + 18.838
+                    width: 2.937
                     height: width
                     radius: width / 2
-                    color: Quiet.accent
+                    color: "#005CFE"
                 }
             }
         }
@@ -282,19 +296,33 @@ StyledWindow {
 
                     ShapePath {
                         strokeColor: Quiet.ink
-                        strokeWidth: 2.8
+                        strokeWidth: 2.643
                         capStyle: ShapePath.RoundCap
                         fillColor: "transparent"
-                        PathSvg { path: "M12.5 3.8 3.1 21.7 M15.9 10.2 9.7 21.7 M20 14.4 16.1 21.7" }
+                        PathSvg { path: "M11.577 3.546 2.822 20.013" }
+                    }
+                    ShapePath {
+                        strokeColor: Quiet.ink
+                        strokeWidth: 2.496
+                        capStyle: ShapePath.RoundCap
+                        fillColor: "transparent"
+                        PathSvg { path: "M14.643 9.381 8.990 20.013" }
+                    }
+                    ShapePath {
+                        strokeColor: Quiet.ink
+                        strokeWidth: 2.35
+                        capStyle: ShapePath.RoundCap
+                        fillColor: "transparent"
+                        PathSvg { path: "M18.449 13.271 14.864 20.013" }
                     }
                 }
                 Rectangle {
-                    x: (parent.width - 24) / 2 + 19.6
-                    y: (parent.height - 24) / 2 + 18.8
-                    width: 3.2
+                    x: (parent.width - 24) / 2 + 19.563
+                    y: (parent.height - 24) / 2 + 18.838
+                    width: 2.937
                     height: width
                     radius: width / 2
-                    color: Quiet.accent
+                    color: "#005CFE"
                 }
             }
         }
