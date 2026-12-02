@@ -1052,6 +1052,7 @@ fn spawn_desktop_process(
         .env("WAYLAND_DISPLAY", display)
         .env("XDG_SESSION_TYPE", "wayland")
         .env("XDG_CURRENT_DESKTOP", DESKTOP_NAMES)
+        .env("BROWSER", "/usr/local/bin/yuos-open-browser")
         .env("GTK_IM_MODULE", "fcitx")
         .env("QT_IM_MODULE", "fcitx")
         .env("XMODIFIERS", "@im=fcitx")

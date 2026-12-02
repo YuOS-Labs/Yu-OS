@@ -85,6 +85,7 @@ fn desktop_session(subscription: &Subscription) -> Result<(), Error> {
             .env("GDK_BACKEND", "wayland")
             .env("QT_QPA_PLATFORM", "wayland")
             .env("MOZ_ENABLE_WAYLAND", "1")
+            .env("BROWSER", "/usr/local/bin/yuos-open-browser")
             .env_remove("YUOS_SESSION");
         command
     };
@@ -95,6 +96,7 @@ fn desktop_session(subscription: &Subscription) -> Result<(), Error> {
             "XDG_CURRENT_DESKTOP",
             "XDG_SESSION_DESKTOP",
             "XDG_SESSION_TYPE",
+            "BROWSER",
         ])
         .status()?
         .success()

@@ -1,0 +1,12 @@
+#!/bin/sh
+unset LD_LIBRARY_PATH APPIMAGE APPDIR ARGV0 OWNING_APPIMAGE GDK_PIXBUF_MODULE_FILE GTK_PATH GIO_MODULE_DIR
+if [ -x /opt/helium/helium ]; then
+    exec /opt/helium/helium "$@"
+elif [ -x /usr/bin/helium ]; then
+    exec /usr/bin/helium "$@"
+elif [ -x /usr/lib/yuos/apps/yuos-browser/bin/yuos-browser ]; then
+    exec /usr/lib/yuos/apps/yuos-browser/bin/yuos-browser --gui "$@"
+else
+    echo "yuos-open-browser: no supported browser binary found" >&2
+    exit 1
+fi

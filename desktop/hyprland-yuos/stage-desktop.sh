@@ -105,6 +105,9 @@ if [[ -d "$cached_stage" && -s "$cached_deps" \
     install -Dm0644 "$session/yuos-input-method.service" "$stage/usr/lib/systemd/user/yuos-input-method.service"
     install -Dm0644 "$session/yuos-desktop.pam" "$stage/etc/pam.d/yuos-desktop"
     install -Dm0644 "$session/desktop-session.env" "$stage/usr/share/yuos/desktop-session.env"
+    install -Dm0644 "$session/hyprland-portals.conf" "$stage/usr/share/xdg-desktop-portal/hyprland-portals.conf"
+    install -Dm0755 "$session/yuos-open-browser" "$stage/usr/local/bin/yuos-open-browser"
+    install -Dm0644 "$session/helium.desktop" "$stage/usr/local/share/applications/helium.desktop"
     install -Dm0755 "$session/yuos-greeter" "$stage/usr/libexec/yuos-greeter"
     install -Dm0755 "$session/yuos-desktop-login" "$stage/usr/libexec/yuos-desktop-login"
     install -Dm0755 "$session/yuos-create-local-owner" "$stage/usr/libexec/yuos-create-local-owner"
@@ -274,6 +277,8 @@ install -Dm0644 "$session/yuos-desktop-accounts.conf" \
     "$units/yuosd.service.d/yuos-desktop-accounts.conf"
 install -Dm0644 "$session/yuos-desktop-users.conf" "$stage/usr/lib/sysusers.d/yuos-desktop-users.conf"
 install -Dm0644 "$session/hyprland-portals.conf" "$stage/usr/share/xdg-desktop-portal/hyprland-portals.conf"
+install -Dm0755 "$session/yuos-open-browser" "$stage/usr/local/bin/yuos-open-browser"
+install -Dm0644 "$session/helium.desktop" "$stage/usr/local/share/applications/helium.desktop"
 install -Dm0755 "$session/yuos-oobe" "$stage/usr/libexec/yuos-oobe"
 for module in models regions updates; do
     install -Dm0644 "$session/yuos_oobe_${module}.py" "$stage/usr/libexec/yuos_oobe_${module}.py"

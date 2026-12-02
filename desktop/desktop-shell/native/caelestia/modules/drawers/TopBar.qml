@@ -709,7 +709,7 @@ StyledWindow {
         readonly property bool isRunning: appRunning || Quiet.windowsFor(desktopId).length > 0
         readonly property bool isActive: {
             const active = ToplevelManager.activeToplevel;
-            if (active && Quiet.dockId(active.appId) === desktopId)
+            if (active && Quiet.toplevelDockId(active) === desktopId)
                 return true;
             return appActive || Quiet.windowsFor(desktopId).some(tl => tl.activated);
         }

@@ -104,7 +104,7 @@ Singleton {
         DesktopMenu.launcher
     ]
     readonly property list<string> pins: {
-        const valid = preferences.pins.filter(id => /^[A-Za-z0-9][A-Za-z0-9._-]{0,254}$/.test(id));
+        const valid = preferences.pins.filter(id => typeof id === "string" && id.trim().length > 0 && id.length <= 255);
         return [...new Set(valid)].slice(0, 24);
     }
     readonly property var byDesktopId: new Map(DesktopEntries.applications.values
@@ -123,7 +123,7 @@ Singleton {
         const windows = new Map();
         const list = ToplevelManager.toplevels?.values ?? [];
         for (const tl of list) {
-            const id = dockId(tl.appId);
+            const id = toplevelDockId(tl);
             if (id && (!windows.has(id) || tl.activated || tl === active))
                 windows.set(id, tl);
         }
@@ -132,7 +132,7 @@ Singleton {
 
     readonly property var dockRows: {
         const active = ToplevelManager.activeToplevel;
-        const activeId = active ? dockId(active.appId) : "";
+        const activeId = toplevelDockId(active);
         const rows = new Map();
         for (const id of new Set([...pins, ...dockWindows.keys()])) {
             const tl = dockWindows.get(id);
@@ -230,7 +230,17 @@ Singleton {
         return desktopEntry(trimmed)?.id
             ?? byLowerId.get(lower)?.id
             ?? byStartupClass.get(lower)?.id
-            ?? (/^[A-Za-z0-9][A-Za-z0-9._-]{0,254}$/.test(trimmed) ? trimmed : "");
+            ?? trimmed;
+    }
+
+    function toplevelDockId(tl: var): string {
+        if (!tl)
+            return "";
+        const rawApp = `${tl.appId ?? ""}`.trim();
+        if (rawApp)
+            return dockId(rawApp);
+        const rawTitle = `${tl.title ?? ""}`.trim();
+        return rawTitle ? dockId(rawTitle) : "";
     }
 
     function desktopEntry(desktopId: string): DesktopEntry {
@@ -242,7 +252,7 @@ Singleton {
         if (!desktopId)
             return [];
         const list = ToplevelManager.toplevels?.values ?? [];
-        return list.filter(tl => dockId(tl.appId) === desktopId);
+        return list.filter(tl => toplevelDockId(tl) === desktopId);
     }
 
     function title(desktopId: string): string {
@@ -290,7 +300,14 @@ Singleton {
         const entry = desktopEntry(desktopId);
         if (entry?.icon)
             return Quickshell.iconPath(entry.icon, "application-x-executable");
-        return Quickshell.iconPath(desktopId, "application-x-executable");
+        const direct = Quickshell.iconPath(desktopId, true);
+        if (direct)
+            return direct;
+        const slug = `${desktopId || ""}`.trim().toLowerCase().replace(/\s+/g, "-");
+        const slugIcon = slug ? Quickshell.iconPath(slug, true) : "";
+        if (slugIcon)
+            return slugIcon;
+        return Quickshell.iconPath("application-x-executable");
     }
 
     function activate(desktopId: string): void {

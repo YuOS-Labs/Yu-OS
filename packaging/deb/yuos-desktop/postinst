@@ -179,6 +179,16 @@ if [ "$1" = "configure" ]; then
         ensure_line /etc/environment "XMODIFIERS=@im=fcitx"
         ensure_line /etc/environment "SDL_IM_MODULE=fcitx"
         ensure_line /etc/environment "GLFW_IM_MODULE=ibus"
+        ensure_line /etc/environment "BROWSER=/usr/local/bin/yuos-open-browser"
+        if [ -x /usr/local/bin/yuos-open-browser ] && command -v update-alternatives >/dev/null 2>&1; then
+            update-alternatives --install /usr/bin/x-www-browser x-www-browser /usr/local/bin/yuos-open-browser 200 >/dev/null 2>&1 || true
+            update-alternatives --set x-www-browser /usr/local/bin/yuos-open-browser >/dev/null 2>&1 || true
+            update-alternatives --install /usr/bin/gnome-www-browser gnome-www-browser /usr/local/bin/yuos-open-browser 200 >/dev/null 2>&1 || true
+            update-alternatives --set gnome-www-browser /usr/local/bin/yuos-open-browser >/dev/null 2>&1 || true
+        fi
+        if command -v update-desktop-database >/dev/null 2>&1; then
+            update-desktop-database /usr/share/applications /usr/local/share/applications >/dev/null 2>&1 || true
+        fi
         if [ -d /usr/share/glib-2.0/schemas ] && command -v glib-compile-schemas >/dev/null 2>&1; then
             printf "[org.gnome.desktop.wm.preferences]\nbutton-layout='appmenu:minimize,maximize,close'\n" \
                 > /usr/share/glib-2.0/schemas/90-yuos-desktop.gschema.override
