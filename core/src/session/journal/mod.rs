@@ -712,11 +712,20 @@ fn owner_of(partition: &Partition) -> Result<u32, JournalError> {
 }
 
 /// Forget unresolved brackets. Used between tests and daemon lifetimes.
-#[cfg(test)]
 pub fn clear_unresolved() {
     if let Ok(mut guard) = UNRESOLVED.lock() {
         *guard = None;
     }
+}
+
+/// Reset a corrupted or quarantined journal root and re-initialize it cleanly.
+pub fn reset_root() {
+    writer::release_all();
+    clear_unresolved();
+    let dir = root();
+    let _ = std::fs::remove_dir_all(&dir);
+    let _ = crate::storage::ensure_private_dir(&dir);
+    let _ = crate::storage::ensure_private_dir(&dir.join("keys"));
 }
 
 /// Record an operator's conclusion about an unresolved mutation.

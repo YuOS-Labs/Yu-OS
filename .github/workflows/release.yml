@@ -62,7 +62,6 @@ jobs:
         include:
           - arch: amd64
             runner: ubuntu-24.04
-            musl_target: x86_64-unknown-linux-musl
             gnu_target: x86_64-unknown-linux-gnu
     runs-on: ${{ matrix.runner }}
     env:
@@ -98,18 +97,17 @@ jobs:
             ~/.cargo/registry
             ~/.cargo/git
             target
-          key: ${{ runner.os }}-${{ runner.arch }}-release-${{ hashFiles('**/Cargo.lock', '**/Cargo.toml') }}
+          key: ${{ runner.os }}-${{ runner.arch }}-release-gnu-v2-${{ hashFiles('**/Cargo.lock', '**/Cargo.toml') }}
           restore-keys: |
-            ${{ runner.os }}-${{ runner.arch }}-release-
-            ${{ runner.os }}-${{ runner.arch }}-agent-
-            ${{ runner.os }}-${{ runner.arch }}-cargo-build-
+            ${{ runner.os }}-${{ runner.arch }}-release-gnu-v2-
 
       - name: Build shared Core binaries
         env:
           RUSTFLAGS: "-C link-arg=-fuse-ld=mold"
         run: |
+          rm -rf target/*-unknown-linux-musl target/release/yu* target/*-unknown-linux-gnu/release/yu*
           source scripts/lib/arch.sh
-          gnu_target="${RUST_TARGET/-musl/-gnu}"
+          gnu_target="$RUST_TARGET"
           cargo build --release --locked -p yu -p yuos-semantic --target "$gnu_target"
           cargo build --release --locked -p yuos-sdk --bin yuos-ask-launcher --target "$gnu_target"
           cargo build --release --locked \

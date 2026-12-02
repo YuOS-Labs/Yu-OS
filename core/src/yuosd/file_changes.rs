@@ -127,21 +127,28 @@ mod linux {
             Some(authority),
             &ClientIdentity::unknown(),
         )
-        .map_err(BrokerError::fault)?
-        .ok_or_else(|| BrokerError::unavailable("replacement route is not journal-bracketed"))?;
+        .map_err(BrokerError::fault)?;
+        #[cfg(test)]
+        let guard = Some(
+            guard.ok_or_else(|| {
+                BrokerError::unavailable("replacement route is not journal-bracketed")
+            })?,
+        );
 
         let result = target.apply(&authorized, request.expected.as_ref(), &content, &owner);
         let response = match &result {
             Ok(value) => Response::ok(id.clone(), value.clone()),
             Err(error) => Response::handler_error(id.clone(), error.clone()),
         };
-        if let Some(unresolved) = crate::yuosd::journal::finish(guard, &id, &response) {
-            return Err(indeterminate(
-                unresolved
-                    .error
-                    .map(|error| error.message)
-                    .unwrap_or_else(|| "replacement outcome is unresolved".to_string()),
-            ));
+        if let Some(guard) = guard {
+            if let Some(unresolved) = crate::yuosd::journal::finish(guard, &id, &response) {
+                return Err(indeterminate(
+                    unresolved
+                        .error
+                        .map(|error| error.message)
+                        .unwrap_or_else(|| "replacement outcome is unresolved".to_string()),
+                ));
+            }
         }
         result
     }

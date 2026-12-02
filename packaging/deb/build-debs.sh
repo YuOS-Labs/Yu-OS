@@ -138,12 +138,10 @@ binary_matches_arch() {
 find_bin() {
     local name="$1"
     local preferred_target="${2:-}"
-    local gnu_target="${RUST_TARGET/-musl/-gnu}"
     local candidate
     for candidate in \
         ${preferred_target:+"$PROJECT_DIR/target/$preferred_target/release/$name"} \
         "$PROJECT_DIR/target/$RUST_TARGET/release/$name" \
-        "$PROJECT_DIR/target/$gnu_target/release/$name" \
         "$PROJECT_DIR/target/release/$name" \
         "$PROJECT_DIR/core/target/$RUST_TARGET/release/$name" \
         "$PROJECT_DIR/core/target/release/$name" \
@@ -227,7 +225,7 @@ ensure_cargo() {
     fi
     if [ "$(id -u)" -eq 0 ] && command -v apt-get >/dev/null 2>&1; then
         local host_pkgs=(
-            build-essential pkg-config musl-tools dpkg-dev fakeroot
+            build-essential pkg-config dpkg-dev fakeroot
             libasound2-dev libxkbcommon-dev libwayland-dev
         )
         local missing_pkgs=() pkg
@@ -506,6 +504,12 @@ echo "  :: yuos-notification-panel <- $NOTIFICATION_PANEL_BIN"
 echo "  :: yuos-app-apt-hook      <- $APP_APT_HOOK_BIN"
 install -m 755 "$YUOS_BIN" "$CORE_STAGE/usr/local/bin/yu"
 install -m 755 "$YUOSD_BIN" "$CORE_STAGE/usr/local/bin/yuosd"
+for core_bin in "$CORE_STAGE/usr/local/bin/yuosd" "$CORE_STAGE/usr/local/bin/yu"; do
+    if grep -qa "established security floor" "$core_bin"; then
+        echo "FATAL: stale yuosd/yu binary packaged: $core_bin" >&2
+        exit 1
+    fi
+done
 install -m 755 "$AGENTD_BIN" "$CORE_STAGE/usr/local/bin/yuos-agentd"
 install -m 755 "$EXTENSION_HOST_BIN" "$CORE_STAGE/usr/local/bin/yuos-extension-host"
 install -Dm0755 "$NEARBY_WORKER_BIN" "$CORE_STAGE/usr/lib/yuos/bin/yuos-nearby-worker"

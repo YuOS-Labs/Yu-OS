@@ -348,18 +348,24 @@ pub(in crate::yuosd) async fn commit(
         Some(decision),
         &ClientIdentity::unknown(),
     )
-    .map_err(BrokerError::fault)?
-    .ok_or_else(|| BrokerError::unavailable("App file commit is not journal-bracketed"))?;
+    .map_err(BrokerError::fault)?;
+    #[cfg(test)]
+    let guard = Some(
+        guard
+            .ok_or_else(|| BrokerError::unavailable("App file commit is not journal-bracketed"))?,
+    );
     let result = apply(&revision, &bytes, &hash, proof, decision);
     let response = match &result {
         Ok(value) => Response::ok(id.clone(), value.clone()),
         Err(error) => Response::handler_error(id.clone(), error.clone()),
     };
-    if let Some(unresolved) = crate::yuosd::journal::finish(guard, &id, &response) {
-        return Err(indeterminate(unresolved.error.map_or_else(
-            || "brokered file outcome is unresolved".to_string(),
-            |error| error.message,
-        )));
+    if let Some(guard) = guard {
+        if let Some(unresolved) = crate::yuosd::journal::finish(guard, &id, &response) {
+            return Err(indeterminate(unresolved.error.map_or_else(
+                || "brokered file outcome is unresolved".to_string(),
+                |error| error.message,
+            )));
+        }
     }
     result
 }

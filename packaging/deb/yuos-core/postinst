@@ -112,8 +112,9 @@ case "$1" in
                     deb-systemd-invoke start yuosd.service >/dev/null 2>&1 || true
                 else
                     systemctl restart yuosd.service >/dev/null 2>&1 || deb-systemd-invoke start yuosd.service >/dev/null 2>&1 || true
-                    if systemctl is-enabled greetd.service >/dev/null 2>&1 && ! systemctl --quiet is-active greetd.service; then
-                        systemctl start greetd.service >/dev/null 2>&1 || true
+                    if systemctl is-enabled greetd.service >/dev/null 2>&1; then
+                        rm -f /run/yuos-desktop-auto-login-attempted /run/greetd.run
+                        systemctl restart greetd.service >/dev/null 2>&1 || true
                     fi
                 fi
             fi

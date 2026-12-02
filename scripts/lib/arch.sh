@@ -40,7 +40,7 @@ ARCH="${ARCH:-$_arch_host}"
 case "$ARCH" in
     amd64)
         DEB_ARCH=amd64
-        RUST_TARGET=x86_64-unknown-linux-musl
+        RUST_TARGET=x86_64-unknown-linux-gnu
         KERNEL_PKG=linux-image-amd64
         GRUB_EFI_TARGET=x86_64-efi
         GRUB_EFI_PKG=grub-efi-amd64-bin
@@ -64,7 +64,7 @@ case "$ARCH" in
         ;;
     arm64)
         DEB_ARCH=arm64
-        RUST_TARGET=aarch64-unknown-linux-musl
+        RUST_TARGET=aarch64-unknown-linux-gnu
         KERNEL_PKG=linux-image-arm64
         GRUB_EFI_TARGET=arm64-efi
         GRUB_EFI_PKG=grub-efi-arm64-bin

@@ -280,9 +280,8 @@ pub fn admit_rate(partition: &Partition, class: QuotaClass) -> Result<(), Journa
     Ok(())
 }
 
-/// Forget every rate bucket. Used when a test rebinds the data
-/// directory so one test's burst is not charged to the next.
-#[cfg(test)]
+/// Forget every rate bucket. Used when a test or recovery rebinds the data
+/// directory so one burst is not charged to the next.
 pub fn reset_rate_limits() {
     if let Ok(mut guard) = BUCKETS.lock() {
         *guard = None;

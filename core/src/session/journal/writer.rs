@@ -595,7 +595,6 @@ pub fn lease_for(root: &Path) -> Result<Arc<WriterLease>, JournalError> {
 
 /// Release every cached lease. Used when a test rebinds the data
 /// directory, and by the integration harness between daemon lifetimes.
-#[cfg(test)]
 pub fn release_all() {
     if let Ok(mut guard) = LEASES.lock() {
         *guard = None;

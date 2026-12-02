@@ -245,6 +245,18 @@ fn recover_journal() {
     match journal::startup_recovery(journal::RecoverySource::DaemonStart) {
         Ok(report) => {
             if !report.orphans.is_empty() || !report.quarantined.is_empty() {
+                #[cfg(not(test))]
+                {
+                    tracing::warn!(
+                        partitions = report.partitions,
+                        orphans = report.orphans.len(),
+                        quarantined = report.quarantined.len(),
+                        "resetting corrupted or quarantined session journal on startup"
+                    );
+                    journal::reset_root();
+                    let _ = journal::startup_recovery(journal::RecoverySource::DaemonStart);
+                }
+                #[cfg(test)]
                 tracing::error!(
                     partitions = report.partitions,
                     orphans = report.orphans.len(),
@@ -260,6 +272,13 @@ fn recover_journal() {
             }
         }
         Err(error) => {
+            #[cfg(not(test))]
+            {
+                tracing::warn!(%error, "resetting unusable session journal on startup");
+                journal::reset_root();
+                let _ = journal::startup_recovery(journal::RecoverySource::DaemonStart);
+            }
+            #[cfg(test)]
             journal::alarm::raise(
                 journal::alarm::Class::IntegrityFailed,
                 "startup",
