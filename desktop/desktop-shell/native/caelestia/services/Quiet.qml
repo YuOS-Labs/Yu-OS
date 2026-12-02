@@ -118,6 +118,7 @@ Singleton {
         .map(entry => [entry.startupClass.toLowerCase(), entry]))
 
     readonly property ListModel dock: ListModel {}
+    property var runtimeIcons: ({})
 
     readonly property var dockWindows: {
         // Track activeToplevel so bindings re-evaluate immediately when focus changes.
@@ -164,8 +165,33 @@ Singleton {
         return window ? dockId(window.lastIpcObject.class) : "";
     }
 
+    onDockWindowsChanged: Qt.callLater(refreshRuntimeIcons)
     onDockRowsChanged: Qt.callLater(syncDock)
-    Component.onCompleted: Qt.callLater(syncDock)
+    Component.onCompleted: {
+        Qt.callLater(syncDock);
+        Qt.callLater(refreshRuntimeIcons);
+    }
+
+    function refreshRuntimeIcons(): void {
+        if (!runtimeIconsProc.running)
+            runtimeIconsProc.running = true;
+    }
+
+    Process {
+        id: runtimeIconsProc
+
+        command: ["/usr/bin/python3", Quickshell.shellPath("utils/scripts/runtime_icons.py")]
+        stdout: StdioCollector { id: runtimeIconsOut }
+        onExited: exitCode => {
+            if (exitCode !== 0)
+                return;
+            try {
+                const parsed = JSON.parse(runtimeIconsOut.text);
+                if (parsed && typeof parsed === "object")
+                    root.runtimeIcons = parsed;
+            } catch (error) {}
+        }
+    }
 
     function syncDock(): void {
         if (reordering)
@@ -314,10 +340,18 @@ Singleton {
         const direct = Quickshell.iconPath(desktopId, true);
         if (direct)
             return direct;
-        const slug = `${desktopId || ""}`.trim().toLowerCase().replace(/\s+/g, "-");
+        const lower = `${desktopId || ""}`.trim().toLowerCase().replace(/\.desktop$/i, "");
+        const slug = lower.replace(/\s+/g, "-");
         const slugIcon = slug ? Quickshell.iconPath(slug, true) : "";
         if (slugIcon)
             return slugIcon;
+        const rt = root.runtimeIcons;
+        if (rt && lower) {
+            const compact = lower.replace(/[^a-z0-9]+/g, "");
+            const found = rt[lower] || (slug ? rt[slug] : "") || (compact ? rt[compact] : "");
+            if (found)
+                return found;
+        }
         return Quickshell.iconPath("application-x-executable");
     }
 
