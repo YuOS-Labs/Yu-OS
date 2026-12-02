@@ -13,7 +13,7 @@ use cosmic::iced::runtime::core::event::{PlatformSpecific, wayland};
 use cosmic::iced::widget::{operation, text_editor};
 use cosmic::iced::window::Id as SurfaceId;
 use cosmic::iced::{Limits, Subscription, event};
-use cosmic::widget::{container, text};
+use cosmic::widget::container;
 use cosmic::{Application, Element, executor, theme, widget};
 use futures::future::AbortHandle;
 use serde::{Deserialize, Serialize};
@@ -25,6 +25,7 @@ mod agent_mark;
 mod bridge;
 mod bridge_state;
 mod effects;
+mod icons;
 mod localize;
 mod memory_center;
 mod nearby;
@@ -76,8 +77,27 @@ impl CosmicFlags for Flags {
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Page {
+    Chat,
+    Apps,
+    Approvals,
+    Inbox,
+    Events,
+    Settings,
+}
+
 #[derive(Debug, Clone)]
 pub enum Message {
+    Navigate(Page),
+    ToggleTheme,
+    ToggleSidebar,
+    ToggleNavSection,
+    ToggleSessionsSection,
+    DragWindow,
+    SessionMenu(Option<usize>),
+    HoverSession(usize, bool),
+    TogglePicker,
     Activities(activities::Message),
     Memory(memory_center::Message),
     Nearby(nearby::Message),
@@ -176,6 +196,14 @@ pub struct App {
     queue_pending: bool,
     error: Option<String>,
     voice: VoiceState,
+    page: Page,
+    sidebar_open: bool,
+    nav_open: bool,
+    sessions_open: bool,
+    session_menu: Option<usize>,
+    hovered_session: Option<usize>,
+    picker_open: bool,
+    hostname: String,
 }
 
 impl Application for App {
@@ -193,12 +221,10 @@ impl Application for App {
     }
 
     fn init(mut core: Core, flags: Flags) -> (Self, Task<Message>) {
-        if flags.overlay {
-            core.window.show_headerbar = false;
-            core.window.show_close = false;
-            core.window.show_maximize = false;
-            core.window.show_minimize = false;
-        }
+        core.window.show_headerbar = false;
+        core.window.show_close = false;
+        core.window.show_maximize = false;
+        core.window.show_minimize = false;
         let mut app = Self {
             core,
             flags: flags.clone(),
@@ -224,6 +250,18 @@ impl Application for App {
             queue_pending: false,
             error: None,
             voice: VoiceState::default(),
+            page: Page::Chat,
+            sidebar_open: true,
+            nav_open: true,
+            sessions_open: true,
+            session_menu: None,
+            hovered_session: None,
+            picker_open: false,
+            hostname: std::fs::read_to_string("/etc/hostname")
+                .map(|name| name.trim().to_string())
+                .ok()
+                .filter(|name| !name.is_empty())
+                .unwrap_or_else(|| "local".into()),
         };
         let mut tasks = vec![effects::connect_bridge()];
         if flags.nearby {app.nearby.show();}
@@ -235,38 +273,98 @@ impl Application for App {
         if flags.voice {
             tasks.push(Task::done(cosmic::Action::App(Message::ToggleMic)));
         }
+        #[cfg(debug_assertions)]
+        {
+            if env::var("YUOS_SHOT_SCHEME").as_deref() == Ok("light") {
+                tasks.push(cosmic::command::set_theme(cosmic::Theme::light()));
+            }
+            let shot_page = match env::var("YUOS_SHOT_PAGE").unwrap_or_default().as_str() {
+                "apps" => Some(Message::Navigate(Page::Apps)),
+                "approvals" => Some(Message::Navigate(Page::Approvals)),
+                "inbox" => Some(Message::Navigate(Page::Inbox)),
+                "events" => Some(Message::Navigate(Page::Events)),
+                "settings" => Some(Message::Navigate(Page::Settings)),
+                "activities" => Some(Message::Activities(activities::Message::Show)),
+                "memory" => Some(Message::Memory(memory_center::Message::Show)),
+                "nearby" => Some(Message::Nearby(nearby::Message::Show)),
+                "workspaces" => Some(Message::Workspaces(workspaces::Message::Show)),
+                _ => None,
+            };
+            if let Some(message) = shot_page {
+                tasks.push(Task::done(cosmic::Action::App(message)));
+            }
+        }
         (app, Task::batch(tasks))
     }
 
-    fn header_start(&self) -> Vec<Element<'_, Message>> {
-        if self.flags.overlay {
-            Vec::new()
-        } else {
-            vec![self.breadcrumb()]
-        }
-    }
-
-    fn header_end(&self) -> Vec<Element<'_, Message>> {
-        if self.flags.overlay || !self.stream.is_active() {
-            Vec::new()
-        } else {
-            vec![
-                container(
-                    widget::Row::new()
-                        .push(agent_mark::speaking(14.0))
-                        .push(text(fl!("streaming")).size(11.0))
-                        .spacing(6.0)
-                        .align_y(cosmic::iced::Alignment::Center),
-                )
-                .padding([0u16, 10u16])
-                .class(theme::Container::custom(styles::active_pill))
-                .into(),
-            ]
-        }
-    }
-
     fn update(&mut self, message: Message) -> Task<Message> {
+        if matches!(
+            message,
+            Message::SelectSession(_)
+                | Message::NewSession
+                | Message::NewWorkspaceConversation(_)
+                | Message::Activities(activities::Message::Show)
+                | Message::Memory(memory_center::Message::Show)
+                | Message::Nearby(nearby::Message::Show)
+                | Message::Workspaces(workspaces::Message::Show)
+        ) {
+            self.page = Page::Chat;
+            self.session_menu = None;
+            self.picker_open = false;
+        }
+        if matches!(
+            message,
+            Message::BeginRenameSession(_) | Message::ArchiveSession(_) | Message::ForkSession(_)
+        ) {
+            self.session_menu = None;
+        }
         match message {
+            Message::Navigate(page) => {
+                self.activities.hide();
+                self.memory.hide();
+                self.nearby.hide();
+                self.spaces.hide();
+                self.session_menu = None;
+                self.page = page;
+                Task::none()
+            }
+            Message::ToggleTheme => cosmic::command::set_theme(if theme::active().theme_type.is_dark() {
+                cosmic::Theme::light()
+            } else {
+                cosmic::Theme::dark()
+            }),
+            Message::ToggleSidebar => {
+                self.sidebar_open = !self.sidebar_open;
+                Task::none()
+            }
+            Message::ToggleNavSection => {
+                self.nav_open = !self.nav_open;
+                Task::none()
+            }
+            Message::ToggleSessionsSection => {
+                self.sessions_open = !self.sessions_open;
+                Task::none()
+            }
+            Message::DragWindow => match self.core.main_window_id() {
+                Some(id) => cosmic::command::drag(id),
+                None => Task::none(),
+            },
+            Message::HoverSession(index, inside) => {
+                if inside {
+                    self.hovered_session = Some(index);
+                } else if self.hovered_session == Some(index) {
+                    self.hovered_session = None;
+                }
+                Task::none()
+            }
+            Message::TogglePicker => {
+                self.picker_open = !self.picker_open;
+                Task::none()
+            }
+            Message::SessionMenu(index) => {
+                self.session_menu = if self.session_menu == index { None } else { index };
+                Task::none()
+            }
             Message::Workspaces(message)=>{
                 if self.flags.overlay{return Task::none();}
                 if matches!(message,workspaces::Message::Show){self.activities.hide();self.memory.hide();self.nearby.hide();}
@@ -804,6 +902,15 @@ impl Application for App {
             Message::SessionsFetched(Ok(summaries)) => {
                 self.sessions.set_error(None);
                 self.sessions.merge_remote(summaries);
+                // Debug builds can open a session directly for UI parity screenshots.
+                #[cfg(debug_assertions)]
+                if let Ok(target) = env::var("YUOS_SHOT_SESSION") {
+                    if let Some(index) = self.sessions.iter().position(|s| s.remote_id.as_deref() == Some(target.as_str())) {
+                        if self.sessions.active_index() != index {
+                            return Task::done(cosmic::Action::App(Message::SelectSession(index)));
+                        }
+                    }
+                }
                 scroll_to_bottom()
             }
             Message::SessionsFetched(Err(error)) => {

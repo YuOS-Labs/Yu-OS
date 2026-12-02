@@ -142,6 +142,12 @@ impl Workspaces {
             .find(|workspace| workspace.id == id)
             .map_or(id, |workspace| workspace.name.as_str())
     }
+    pub(crate) fn active_records(&self) -> impl Iterator<Item = (&str, &str)> {
+        self.records
+            .iter()
+            .filter(|workspace| workspace.state == WorkspaceState::Active)
+            .map(|workspace| (workspace.id.as_str(), workspace.name.as_str()))
+    }
     pub(crate) fn select_for_chat(&mut self, id: Option<String>) {
         self.selected = id;
         if self.selected.is_none() {
