@@ -671,6 +671,8 @@ install -m 644 "$SYSTEM_UNITS_SRC/yuos-home-setup.service" \
     "$BASE_STAGE/usr/lib/systemd/system/yuos-home-setup.service"
 install -m 644 "$PROJECT_DIR/rootfs/features/systemd/overlay/etc/default/yuos-home" \
     "$BASE_STAGE/etc/default/yuos-home"
+install -Dm0644 "$SCRIPT_DIR/yuos-base/90-backports-hardware-enablement" \
+    "$BASE_STAGE/etc/apt/preferences.d/90-backports-hardware-enablement"
 
 HARDWARE_SRC="$SCRIPT_DIR/yuos-base/hardware"
 install -Dm0755 "$HARDWARE_SRC/yuos-hardware-setup" "$BASE_STAGE/usr/sbin/yuos-hardware-setup"

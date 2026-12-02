@@ -24,12 +24,7 @@ enable_if_previously_enabled() {
 case "$1" in
     configure)
         rm -f "$DPKG_ROOT/etc/apt/apt.conf.d/50yuos-security-floor" \
-            "$DPKG_ROOT/usr/lib/yuos/apt/security-floor-hook" \
-            "$DPKG_ROOT/usr/lib/yuos/bin/yuos-security-floor" \
-            "$DPKG_ROOT/etc/yuos/trust/release.d/local-release.gpg"
-        rm -rf "$DPKG_ROOT/var/lib/yuos/security" \
-            "$DPKG_ROOT/var/lib/yuos-security" \
-            "$DPKG_ROOT/usr/lib/yuos/release-security"
+            "$DPKG_ROOT/usr/lib/yuos/apt/security-floor-hook"
         if [ -z "$DPKG_ROOT" ]; then
             command -v identity_finalize >/dev/null 2>&1 || {
                 echo "error: yuos-core identity policy is unavailable" >&2
@@ -113,10 +108,10 @@ case "$1" in
                     nmcli general reload conf >/dev/null 2>&1 ||
                         echo "yuos-core: run nmcli general reload conf before using Nearby Sharing" >&2
                 fi
-                if pgrep -x yuos-display-host >/dev/null 2>&1; then
+                if pgrep -x Hyprland >/dev/null 2>&1; then
                     deb-systemd-invoke start yuosd.service >/dev/null 2>&1 || true
                 else
-                    systemctl try-restart yuosd.service >/dev/null 2>&1 || deb-systemd-invoke start yuosd.service >/dev/null 2>&1 || true
+                    systemctl restart yuosd.service >/dev/null 2>&1 || deb-systemd-invoke start yuosd.service >/dev/null 2>&1 || true
                     if systemctl is-enabled greetd.service >/dev/null 2>&1 && ! systemctl --quiet is-active greetd.service; then
                         systemctl start greetd.service >/dev/null 2>&1 || true
                     fi

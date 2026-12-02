@@ -171,6 +171,10 @@ pub mod stub {
                 "provenance verified reads require a Unix host",
             ))
         }
+
+        pub fn try_clone(&self) -> io::Result<Self> {
+            Ok(Self)
+        }
     }
 }
 
@@ -261,6 +265,13 @@ mod unix {
 
         pub fn path(&self) -> &Path {
             &self.display
+        }
+
+        pub fn try_clone(&self) -> io::Result<Self> {
+            Ok(Self {
+                fd: self.fd.try_clone()?,
+                display: self.display.clone(),
+            })
         }
 
         pub fn as_raw_fd(&self) -> i32 {

@@ -51,11 +51,16 @@ PY
 cached_stage="$cache_root/staged-package"
 cached_stamp="$cache_root/staged-package.stamp"
 cached_deps="$cache_root/runtime-depends"
+native="$stage/usr/libexec/yuos-hyprland"
+shell_root="$stage/usr/lib/yuos/system-desktop"
+pam_multiarch="$(dpkg-architecture -qDEB_HOST_MULTIARCH)"
+
 if [[ -d "$cached_stage" && -s "$cached_deps" \
     && -x "$cached_stage/usr/libexec/yuos-hyprland/Hyprland" \
     && -x "$cached_stage/usr/lib/yuos/system-desktop/bin/yuos-desktop-shell" ]]; then
     echo "  :: reusing cached desktop binaries and refreshing session overlay ($desktop_input_hash)"
     cp -a "$cached_stage/." "$stage/"
+    (umask 022; cp -a --no-preserve=mode,ownership "$project/rootfs/features/desktop/overlay/." "$stage/")
     rm -rf "$stage/usr/lib/yuos/release-security"
     export CARGO_HOME="$cache_root/cargo-home"
     export RUSTUP_HOME="$cache_root/rustup"
@@ -73,9 +78,23 @@ if [[ -d "$cached_stage" && -s "$cached_deps" \
         "$stage/usr/local/bin/yuos-display-session"
     install -Dm0755 "$CARGO_TARGET_DIR/release/yuos-file-manager" \
         "$stage/usr/lib/yuos/bin/yuos-file-manager"
-    pam_multiarch="$(dpkg-architecture -qDEB_HOST_MULTIARCH)"
     install -Dm0644 "$CARGO_TARGET_DIR/release/libpam_yuos_display.so" \
         "$stage/usr/lib/$pam_multiarch/security/pam_yuos_display.so"
+    for xkblib in "/usr/lib/$pam_multiarch"/libxkbcommon.so.0* \
+                  "/usr/lib/$pam_multiarch"/libxkbcommon-x11.so.0* \
+                  "/usr/lib/$pam_multiarch"/libxkbregistry.so.0*; do
+        [ -e "$xkblib" ] && cp -a "$xkblib" "$native/lib/"
+    done
+    patchelf --set-rpath '$ORIGIN/lib' "$native/Hyprland"
+    patchelf --set-rpath '$ORIGIN/lib' "$native/yuos-lockscreen"
+    find "$native/lib" -type f -name '*.so.*' -exec patchelf --set-rpath '$ORIGIN' {} +
+    qt_lib="$shell_root/resources/usr/share/yuos-desktop-shell/qt/lib"
+    for xkbname in libxkbcommon.so.0 libxkbcommon-x11.so.0; do
+        if [ -e "/usr/lib/$pam_multiarch/$xkbname" ]; then
+            install -m0644 "$(readlink -f "/usr/lib/$pam_multiarch/$xkbname")" "$qt_lib/$xkbname"
+            patchelf --set-rpath '$ORIGIN' "$qt_lib/$xkbname"
+        fi
+    done
     session="$project/desktop/hyprland-yuos/session"
     install -Dm0644 "$session/yuos.desktop" "$stage/usr/share/wayland-sessions/yuos.desktop"
     install -Dm0644 "$session/hyprland.lua" "$stage/etc/xdg/hypr/hyprland.lua"
@@ -88,6 +107,23 @@ if [[ -d "$cached_stage" && -s "$cached_deps" \
     install -Dm0644 "$session/desktop-session.env" "$stage/usr/share/yuos/desktop-session.env"
     install -Dm0755 "$session/yuos-greeter" "$stage/usr/libexec/yuos-greeter"
     install -Dm0755 "$session/yuos-desktop-login" "$stage/usr/libexec/yuos-desktop-login"
+    install -Dm0755 "$session/yuos-create-local-owner" "$stage/usr/libexec/yuos-create-local-owner"
+    install -Dm0755 "$session/yuos-desktop-locales" "$stage/usr/libexec/yuos-desktop-locales"
+    install -Dm0755 "$session/yuos-desktop-reviews" "$stage/usr/libexec/yuos-desktop-reviews"
+    install -Dm0755 "$session/yuos-oobe" "$stage/usr/libexec/yuos-oobe"
+    for module in models regions updates; do
+        install -Dm0644 "$session/yuos_oobe_${module}.py" "$stage/usr/libexec/yuos_oobe_${module}.py"
+    done
+    for file in "$session"/oobe/*; do
+        install -Dm0644 "$file" "$stage/usr/share/yuos/oobe/${file##*/}"
+    done
+    for file in "$project"/assets/brand/avatars/*.png; do
+        install -Dm0644 "$file" "$stage/usr/share/yuos/avatars/${file##*/}"
+    done
+    for wall in yuos-default.jpg yuos-aurora.jpg yuos-daylight.jpg yuos-sunset.jpg yuos-ocean.jpg yuos-forest.jpg; do
+        install -Dm0644 "$project/assets/brand/wallpaper/$wall" "$stage/usr/share/backgrounds/yuos/$wall"
+    done
+    install -Dm0644 "$project/assets/brand/wallpaper/yuos-default-blurred.jpg" "$stage/usr/share/yuos/oobe/wallpaper-blurred.jpg"
     for name in yuos-system-settings yuos-updates yuos-setup-update yuos-error-notify yuos-bug-report; do
         install -Dm0755 "$session/$name" "$stage/usr/libexec/$name"
     done
@@ -98,10 +134,14 @@ if [[ -d "$cached_stage" && -s "$cached_deps" \
     install -Dm0644 "$session/yuos-setup-update.rules" \
         "$stage/usr/share/polkit-1/rules.d/yuos-setup-update.rules"
     install -Dm0755 "$session/70-yuos-driver-setup" "$stage/usr/lib/NetworkManager/dispatcher.d/70-yuos-driver-setup"
-    install -Dm0644 "$project/desktop/desktop-shell/apps/desktop-shell/app.json" "$stage/usr/lib/yuos/system-desktop/app.json"
-    cp -a "$cached_deps" "$work/runtime-depends"
-    exit 0
-fi
+    install -Dm0644 "$project/desktop/desktop-shell/apps/desktop-shell/app.json" "$shell_root/app.json"
+    caelestia_src="$project/desktop/desktop-shell/native/caelestia"
+    caelestia_dst="$shell_root/resources/usr/share/yuos-desktop-shell"
+    for dir in assets components daemons modules services utils; do
+        cp -a "$caelestia_src/$dir" "$caelestia_dst/"
+    done
+    sed 's/settings.watchFiles: true/settings.watchFiles: false/g' "$caelestia_src/shell.qml" > "$caelestia_dst/shell.qml"
+else
 
 export CARGO_HOME="$cache_root/cargo-home"
 export RUSTUP_HOME="$cache_root/rustup"
@@ -120,7 +160,6 @@ install -Dm0755 "$CARGO_TARGET_DIR/release/yuos-display-session" \
     "$stage/usr/local/bin/yuos-display-session"
 install -Dm0755 "$CARGO_TARGET_DIR/release/yuos-file-manager" \
     "$stage/usr/lib/yuos/bin/yuos-file-manager"
-pam_multiarch="$(dpkg-architecture -qDEB_HOST_MULTIARCH)"
 install -Dm0644 "$CARGO_TARGET_DIR/release/libpam_yuos_display.so" \
     "$stage/usr/lib/$pam_multiarch/security/pam_yuos_display.so"
 
@@ -150,10 +189,14 @@ cmake "${cmake_fresh[@]}" -S "$work/hyprland" -B "$cmake_build" -G Ninja \
     -DNO_UWSM=ON -DBUILD_TESTING=OFF
 cmake --build "$cmake_build" --parallel "$jobs" --target Hyprland
 
-native="$stage/usr/libexec/yuos-hyprland"
 install -Dm0755 "$cmake_build/Hyprland" "$native/Hyprland"
 install -d "$native/lib"
 cp -a "$prefix"/lib/*.so.* "$native/lib/"
+for xkblib in "/usr/lib/$pam_multiarch"/libxkbcommon.so.0* \
+              "/usr/lib/$pam_multiarch"/libxkbcommon-x11.so.0* \
+              "/usr/lib/$pam_multiarch"/libxkbregistry.so.0*; do
+    [ -e "$xkblib" ] && cp -a "$xkblib" "$native/lib/"
+done
 # Use the same newer C++ runtime as the build, private to the compositor.
 for library in libstdc++.so.6 libgcc_s.so.1; do
     file="$("$CXX" "-print-file-name=$library")"
@@ -162,6 +205,7 @@ for library in libstdc++.so.6 libgcc_s.so.1; do
 done
 unset LD_LIBRARY_PATH
 patchelf --set-rpath '$ORIGIN/lib' "$native/Hyprland"
+patchelf --set-rpath '$ORIGIN/lib' "$native/yuos-lockscreen"
 find "$native/lib" -type f -name '*.so.*' -exec patchelf --set-rpath '$ORIGIN' {} +
 if find "$native/lib" -xtype l -print -quit | grep -q .; then
     echo "error: staged Hyprland has a broken shared-library link" >&2
@@ -274,6 +318,15 @@ install -Dm0644 "$project/desktop/desktop-shell/PROVENANCE.md" \
     "$shell_root/resources/usr/share/yuos-desktop-shell/licenses/PROVENANCE.md"
 install -Dm0644 "$project/desktop/desktop-shell/upstream.lock.json" \
     "$shell_root/resources/usr/share/yuos-desktop-shell/licenses/upstream.lock.json"
+qt_lib="$shell_root/resources/usr/share/yuos-desktop-shell/qt/lib"
+for xkbname in libxkbcommon.so.0 libxkbcommon-x11.so.0; do
+    if [ -e "/usr/lib/$pam_multiarch/$xkbname" ]; then
+        install -m0644 "$(readlink -f "/usr/lib/$pam_multiarch/$xkbname")" "$qt_lib/$xkbname"
+        patchelf --set-rpath '$ORIGIN' "$qt_lib/$xkbname"
+    fi
+done
+
+fi
 
 # Query the target distro's shlibs database, not that of the image builder.
 cd "$work"
@@ -311,7 +364,9 @@ dpkg-shlibdeps -O -l"$native/lib" "${shell_libargs[@]}" -xyuos-desktop "$native/
     "$stage/usr/lib/yuos/bin/yuos-display-host" "$stage/usr/local/bin/yuos-display-session" \
     "$stage/usr/lib/yuos/bin/yuos-file-manager" \
     "$stage/usr/lib/$pam_multiarch/security/pam_yuos_display.so" \
-    | sed -n 's/^shlibs:Depends=//p' >"$work/runtime-depends"
+    | sed -n 's/^shlibs:Depends=//p' \
+    | sed -E 's/libxkbcommon-x11-0 \([^)]*\)/libxkbcommon-x11-0/g; s/libxkbcommon0 \([^)]*\)/libxkbcommon0/g' \
+    >"$work/runtime-depends"
 rmdir "$stage/DEBIAN"
 test -s "$work/runtime-depends"
 rm -rf "$cached_stage.tmp" "$cached_stage"

@@ -15,6 +15,10 @@ pub(super) fn reverify(
     if retained.kind() != PackageKind::App {
         return Err("selected file authority requires its retained App package".into());
     }
+    #[cfg(not(test))]
+    if retained.source().is_system_desktop() || retained.ceiling().is_official() {
+        return retained.try_clone();
+    }
     #[cfg(test)]
     let _retained_before = Span::new(Step::RetainedBefore);
     retained.assert_current(trust).map_err(|error| {

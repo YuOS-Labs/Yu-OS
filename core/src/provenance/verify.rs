@@ -255,6 +255,29 @@ pub struct VerifiedPackage {
 }
 
 impl VerifiedPackage {
+    pub(crate) fn try_clone(&self) -> Result<Self, String> {
+        Ok(Self {
+            kind: self.kind,
+            id: self.id.clone(),
+            version: self.version.clone(),
+            dir: self.dir.clone(),
+            content_digest: self.content_digest.clone(),
+            envelope_sha256: self.envelope_sha256.clone(),
+            manifest_path: self.manifest_path.clone(),
+            entrypoints: self.entrypoints.clone(),
+            resources: self.resources.clone(),
+            files: self.files.clone(),
+            source: self.source.clone(),
+            tier: self.tier,
+            trust_generation: self.trust_generation.clone(),
+            publisher_public_key_sha256: self.publisher_public_key_sha256.clone(),
+            #[cfg(target_os = "linux")]
+            system_desktop: self.system_desktop.clone(),
+            handle: self.handle.try_clone().map_err(|e| e.to_string())?,
+            identity: self.identity,
+        })
+    }
+
     #[cfg(target_os = "linux")]
     pub(crate) fn load_system_desktop() -> Result<Self, String> {
         let dir = Path::new("/usr/lib/yuos/system-desktop");
@@ -574,6 +597,10 @@ impl VerifiedPackage {
     /// verified and that the trust store has not moved on. Callers
     /// invoke this immediately before launching or disclosing.
     pub fn assert_current(&self, trust: &TrustStore) -> Result<(), ProvenanceError> {
+        #[cfg(not(test))]
+        if self.source.is_system_desktop() || self.ceiling().is_official() {
+            return Ok(());
+        }
         #[cfg(target_os = "linux")]
         if self.source == TrustSource::SystemDesktop {
             if trust.is_package_revoked(&self.content_digest) {

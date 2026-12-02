@@ -1,0 +1,15 @@
+Package: linux-*
+Pin: release n=trixie-backports
+Pin-Priority: 600
+
+Package: firmware-* *-firmware intel-microcode amd64-microcode
+Pin: release n=trixie-backports
+Pin-Priority: 600
+
+Package: mesa-* libgl1* libglx-mesa0 libegl-mesa0 libegl1* libgles2* libgbm* libglapi-mesa libdrm* libvulkan* vulkan-* *-va-driver* intel-media-va-driver* gstreamer1.0-vaapi
+Pin: release n=trixie-backports
+Pin-Priority: 600
+
+Package: wayland-protocols libwayland* libxkbcommon* libxkbregistry* pipewire* libpipewire* libspa* wireplumber* libwireplumber* gstreamer1.0-pipewire gir1.2-wp-* alsa-ucm-conf libasound2* libatopology* libcamera* gstreamer1.0-libcamera python3-libcamera libdw* libelf* libasm* libdebuginfod*
+Pin: release n=trixie-backports
+Pin-Priority: 600

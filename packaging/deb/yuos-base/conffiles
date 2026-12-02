@@ -1,2 +1,3 @@
+/etc/apt/preferences.d/90-backports-hardware-enablement
 /etc/default/yuos-home
 /etc/grub.d/09_yuos_qualcomm
