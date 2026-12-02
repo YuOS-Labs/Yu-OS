@@ -1,4 +1,5 @@
 use super::*;
+use std::sync::Mutex;
 use crate::agent::llm::{ChatResponse, FinishReason, ToolCall, Usage};
 
 #[derive(Default)]
@@ -34,35 +35,6 @@ impl ProgressSink for CapturingProgressSink {
     ) {
         *self.preview.lock().unwrap() = Some(content_preview.to_string());
     }
-}
-
-#[test]
-fn split_evidence_markers_are_removed_from_visible_text() {
-    let captured = Arc::new(CapturingStreamSink::default());
-    let sink = user_visible_stream_sink(captured.clone());
-
-    sink.on_event(&StreamEvent::TextDelta {
-        text: "Network is fast [evi".into(),
-    });
-    sink.on_event(&StreamEvent::TextDelta {
-        text: "dence:call-1 confidence=0.99] and stable.".into(),
-    });
-    sink.on_event(&StreamEvent::Done {
-        finish: FinishReason::Stop,
-        usage: Usage::default(),
-    });
-
-    let text = captured
-        .events
-        .lock()
-        .unwrap()
-        .iter()
-        .filter_map(|event| match event {
-            StreamEvent::TextDelta { text } => Some(text.as_str()),
-            _ => None,
-        })
-        .collect::<String>();
-    assert_eq!(text, "Network is fast and stable.");
 }
 
 #[test]
@@ -225,11 +197,4 @@ fn buffered_message_projects_text_once_and_preserves_terminal_metadata() {
         }
         other => panic!("expected Done, got {other:?}"),
     }
-}
-
-#[test]
-fn malformed_marker_is_hidden_when_stream_finishes() {
-    let mut filter = EvidenceMarkerFilter::default();
-    assert_eq!(filter.push("literal [evidence:unfinished"), "literal");
-    assert_eq!(filter.finish(), "");
 }

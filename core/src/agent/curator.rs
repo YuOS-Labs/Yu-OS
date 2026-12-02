@@ -287,7 +287,6 @@ pub fn extract_tool_calls_from_content(content: &str) -> Vec<String> {
 /// `user_acceptance` is left to the caller to set — sentiment
 /// detection isn't this module's job.
 pub fn message_to_turn(role: &str, content: &str) -> Option<ConversationTurn> {
-    let content = crate::agent::memory::history::sanitize_stored_content(role, content);
     let role = match role {
         "user" => TurnRole::User,
         "assistant" => TurnRole::Assistant,
@@ -296,13 +295,13 @@ pub fn message_to_turn(role: &str, content: &str) -> Option<ConversationTurn> {
         _ => return None,
     };
     let tool_calls = if matches!(role, TurnRole::Assistant) {
-        extract_tool_calls_from_content(&content)
+        extract_tool_calls_from_content(content)
     } else {
         Vec::new()
     };
     Some(ConversationTurn {
         role,
-        content,
+        content: content.to_string(),
         tool_calls,
         user_acceptance: false,
     })

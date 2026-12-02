@@ -61,7 +61,6 @@ through model turns, tools, hooks, progress, and final records.
 | `hooks.rs` | Pre/post tool and turn hooks |
 | `progress.rs` | Tool progress and heartbeat contract |
 | `background.rs` | Background agent task handling |
-| `evidence.rs` | Evidence capture and presentation metadata |
 
 ## Dependencies
 

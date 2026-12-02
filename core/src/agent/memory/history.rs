@@ -79,14 +79,6 @@ pub struct HistoryMessage {
     pub ts_ms: i64,
 }
 
-pub(crate) fn sanitize_stored_content(role: &str, content: &str) -> String {
-    if role == "assistant" {
-        crate::agent::runtime::evidence::strip_markers(content)
-    } else {
-        content.to_string()
-    }
-}
-
 /// Load the most recent `limit` rows for `session_id` from `db` and
 /// decode each via [`parse_stored_content`].
 pub fn load_history(
@@ -102,11 +94,10 @@ pub fn load_history(
     Ok(rows
         .into_iter()
         .map(|r| {
-            let content = sanitize_stored_content(&r.role, &r.content);
-            let parsed = parse_stored_content(&r.role, &content);
+            let parsed = parse_stored_content(&r.content);
             HistoryMessage {
                 role: r.role,
-                content,
+                content: r.content,
                 text: parsed.text,
                 tool_calls: parsed.tool_calls,
                 tool_results: parsed.tool_results,
@@ -127,8 +118,7 @@ pub fn load_history(
 /// Note the marker recognition runs regardless of role: Anthropic puts
 /// ToolResult blocks inside `role="user"` messages, so we'd otherwise
 /// see the raw `[tool_result] ...` text on the user side of the chat.
-pub fn parse_stored_content(role: &str, content: &str) -> ParsedRow {
-    let content = sanitize_stored_content(role, content);
+pub fn parse_stored_content(content: &str) -> ParsedRow {
     let mut out = ParsedRow::default();
     let mut text_buf: Vec<&str> = Vec::new();
     let mut active_result: Option<(bool, String)> = None;

@@ -375,8 +375,7 @@ fn task_result_to_ask_response(job: Value) -> Result<Value, String> {
         .unwrap_or("unknown");
     match status {
         "ok" => Ok(json!({
-            "answer": presented_answer(&job),
-            "evidence": job.get("evidence").cloned().unwrap_or(Value::Null),
+            "answer": job.get("response").cloned().unwrap_or(Value::Null),
             "turns": job.get("turns_used").cloned().unwrap_or(Value::Null),
             "provider": job.get("provider").cloned().unwrap_or(Value::Null),
             "model": job.get("model").cloned().unwrap_or(Value::Null),
@@ -392,13 +391,6 @@ fn task_result_to_ask_response(job: Value) -> Result<Value, String> {
             .to_string()),
         "cancelled" => Err("agent task cancelled".to_string()),
         other => Err(format!("agent task did not finish (status={other})")),
-    }
-}
-
-fn presented_answer(job: &Value) -> Value {
-    match job.get("response").and_then(Value::as_str) {
-        Some(answer) => Value::String(crate::agent::runtime::evidence::strip_markers(answer)),
-        None => Value::Null,
     }
 }
 

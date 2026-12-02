@@ -82,8 +82,6 @@ reported-source corrections are new owner notes. Conversation evidence stays
 read-only, and background tasks prevent mutations rather than being cancelled.
 Provider tool announcements mean Preparing; only runtime `tool_start` means
 Running. Missing results, transport loss and detachment cannot infer completion.
-Evidence cards describe source bindings and result digests only, not semantic
-truth, confirmed effects, capabilities or goal achievement.
 
 Progress prioritizes pending decisions and blockers; History retains the other
 attention records and groups evidence by Job. Settings holds policy and

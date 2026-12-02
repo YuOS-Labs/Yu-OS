@@ -30,7 +30,6 @@ import { useCallback, useEffect, useRef, useState } from "react";
 
 import { api } from "@/lib/api";
 import { applyFrame, markToolsUnconfirmed } from "@/lib/chat-presentation";
-import { ChatEvidence } from "@/components/chat-evidence";
 import { ApprovalViews } from "@/components/chat-approvals";
 import { FollowUpQueuePanel } from "@/components/followup-queue";
 import { YuAgentMark } from "@/components/yu-agent-mark";
@@ -844,7 +843,6 @@ function Message({ m }: { m: Msg }) {
         <p className="text-xs text-destructive">{m.error}</p>
       )}
       {m.usage && <UsageSummary usage={m.usage} />}
-      {m.evidence && <ChatEvidence evidence={m.evidence} />}
       {!!m.memorySources?.length && <details className="rounded border border-muted px-3 py-2 text-xs">
         <summary className="cursor-pointer">Memory retrieved by this task ({m.memorySources.length})</summary>
         <div className="mt-2 grid gap-2">

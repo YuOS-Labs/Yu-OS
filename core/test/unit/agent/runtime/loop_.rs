@@ -116,7 +116,7 @@ fn rows_to_messages_skips_empty_payloads_and_maps_roles() {
         row("assistant", ""),
         row("assistant", "[tool_use:yu_sysinfo] {}"),
         row("user", "[tool_result] ok"),
-        row("assistant", "all done [evidence:stale_call confidence=0.9]"),
+        row("assistant", "all done"),
     ];
     let msgs = rows_to_messages(&rows);
     assert_eq!(msgs.len(), 4, "empty assistant row should be dropped");
@@ -2452,7 +2452,7 @@ fn scripted_lifecycle_provider(cfg: &AgentConfig) -> Arc<MockProvider> {
         input: serde_json::json!({"text": "lifecycle-result"}),
     }]));
     provider.push_response(MockResponse::Text(
-        "Lifecycle complete. [evidence:lifecycle-call confidence=0.95]".into(),
+        "Lifecycle complete.".into(),
     ));
     provider
 }
@@ -2576,7 +2576,6 @@ async fn buffered_and_streaming_share_success_lifecycle_side_effects() {
     assert_eq!(buffered.provider, streaming.provider);
     assert_eq!(buffered.model, streaming.model);
     assert_eq!(buffered.session_id, streaming.session_id);
-    assert_eq!(buffered.evidence, streaming.evidence);
     assert_eq!(
         persisted_snapshot(&buffered_db, session_id),
         persisted_snapshot(&streaming_db, session_id)
@@ -2604,7 +2603,6 @@ async fn buffered_and_streaming_share_success_lifecycle_side_effects() {
         .map(stream_event_name)
         .collect();
     assert_eq!(stream_order, ["message", "done", "message", "done"]);
-    assert!(!format!("{:?}", sink.events.lock().unwrap()).contains("[evidence:"));
 }
 
 #[tokio::test]
@@ -2679,35 +2677,6 @@ async fn ask_with_stream_text_response_calls_sink_and_returns_answer() {
         events.iter().any(|e| matches!(e, StreamEvent::Done { .. })),
         "sink missing Done event; got {events:?}"
     );
-}
-
-#[tokio::test]
-async fn ask_with_stream_hides_evidence_markers_from_sink() {
-    let cfg = cfg();
-    let mock = MockProvider::new(&cfg.model, &cfg);
-    mock.push_response(MockResponse::Text(
-        "Network is stable. [evidence:call-1 confidence=0.99]".into(),
-    ));
-    let provider: Arc<dyn Provider> = Arc::new(mock);
-    let tools = builtin_only_registry();
-    let sink: Arc<CapturingSink> = Arc::default();
-
-    let result = ask_with_stream(
-        provider,
-        &cfg,
-        "check the network",
-        &tools,
-        None,
-        sink.clone(),
-        progress::null_progress(),
-    )
-    .await
-    .unwrap();
-
-    assert_eq!(result.answer, "Network is stable.");
-    let serialized = format!("{:?}", sink.events.lock().unwrap());
-    assert!(serialized.contains("Network is stable."));
-    assert!(!serialized.contains("[evidence:"));
 }
 
 #[tokio::test]

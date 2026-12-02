@@ -216,10 +216,7 @@ impl Tool for YuRecallTool {
                         .ok_or_else(|| {
                             "source message not found in the requested scope".to_string()
                         })?;
-                    let text = crate::agent::memory::history::sanitize_stored_content(
-                        &row.role,
-                        &row.content,
-                    );
+                    let text = row.content.clone();
                     let page = window.page_with_revision(&text, &row.provenance().digest)?;
                     Ok((
                         json!({ "message": row_page_to_json(&row, &page) }),
@@ -313,8 +310,7 @@ fn preview_chars(count: usize) -> usize {
 }
 
 fn row_to_json(row: &MessageRow, max_chars: usize) -> Value {
-    let content = crate::agent::memory::history::sanitize_stored_content(&row.role, &row.content);
-    let mut page = crate::agent::memory::history::text_page(&content, 0, max_chars)
+    let mut page = crate::agent::memory::history::text_page(&row.content, 0, max_chars)
         .expect("a zero offset and fixed positive excerpt length are valid");
     page.revision = row.provenance().digest;
     row_page_to_json(row, &page)

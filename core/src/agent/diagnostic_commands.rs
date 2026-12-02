@@ -1,4 +1,4 @@
-use super::{insights, memory};
+use super::insights;
 use serde_json::{json, Value};
 
 /// `yu agent insights [overall|recent|sessions] [n]` — aggregate
@@ -574,8 +574,7 @@ fn display_transcript_with(
     let lines: Vec<String> = rows
         .iter()
         .map(|row| {
-            let content = memory::history::sanitize_stored_content(&row.role, &row.content);
-            crate::agent::display::render_message(role_from_str(&row.role), &content, &cfg)
+            crate::agent::display::render_message(role_from_str(&row.role), &row.content, &cfg)
         })
         .collect();
     let transcript = lines.join("\n");

@@ -98,8 +98,7 @@ fn row_value(
     if revision.is_some_and(|id| id != source_revision) {
         return Err("memory source changed; restart the read".into());
     }
-    let text = super::history::sanitize_stored_content(&row.role, &row.content);
-    let page = super::history::text_page(&text, offset, chars)?;
+    let page = super::history::text_page(&row.content, offset, chars)?;
     Ok(
         json!({"id":row.id,"session_id":row.session_id,"role":row.role,
         "content":page.content,"revision":source_revision,"ts_ms":row.ts_ms,

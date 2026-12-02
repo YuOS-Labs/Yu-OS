@@ -343,7 +343,6 @@ fn finished_job_with_stream(store: &Store) -> Job {
                 turns_used: 1,
                 provider: "m".into(),
                 model: "m".into(),
-                evidence: Box::new(None),
                 fallback: Box::new(None),
             },
         )
@@ -381,7 +380,6 @@ fn durable_queue_claims_a_task_only_after_its_predecessor_is_terminal() {
                 turns_used: 1,
                 provider: "test".into(),
                 model: "test".into(),
-                evidence: Box::new(None),
                 fallback: Box::new(None),
             },
         )
@@ -1076,7 +1074,6 @@ fn activity_recovery_refreshes_transient_context_and_success_never_completes_goa
                 turns_used: 1,
                 provider: "mock".to_string(),
                 model: "mock".to_string(),
-                evidence: Box::new(None),
                 fallback: Box::new(None),
             },
         )
@@ -1562,7 +1559,6 @@ fn success_without_commit_is_rejected() {
                 turns_used: 1,
                 provider: "mock".into(),
                 model: "mock".into(),
-                evidence: Box::new(None),
                 fallback: Box::new(None),
             },
         )
@@ -2065,7 +2061,6 @@ fn finish_ok_moves_running_to_done_with_response() {
                 turns_used: 2,
                 provider: "mock".into(),
                 model: "mock-model".into(),
-                evidence: Box::new(None),
                 fallback: Box::new(None),
             },
         )
@@ -2246,7 +2241,6 @@ fn counts_reflect_per_bucket_state() {
                 turns_used: 1,
                 provider: "m".into(),
                 model: "m".into(),
-                evidence: Box::new(None),
                 fallback: Box::new(None),
             },
         )
@@ -2279,7 +2273,6 @@ fn prune_drops_aged_files_beyond_keep_last() {
                     turns_used: 1,
                     provider: "m".into(),
                     model: "m".into(),
-                    evidence: Box::new(None),
                     fallback: Box::new(None),
                 },
             )
@@ -2532,7 +2525,6 @@ fn cmd_result_returns_done_job() {
                 turns_used: 1,
                 provider: "mock".into(),
                 model: "mock-model".into(),
-                evidence: Box::new(None),
                 fallback: Box::new(None),
             },
         )
@@ -2566,7 +2558,6 @@ fn cmd_prune_returns_removed_count() {
                     turns_used: 1,
                     provider: "m".into(),
                     model: "m".into(),
-                    evidence: Box::new(None),
                     fallback: Box::new(None),
                 },
             )
@@ -2636,7 +2627,6 @@ fn cmd_list_orders_union_by_created_at_desc() {
                 turns_used: 1,
                 provider: "m".into(),
                 model: "m".into(),
-                evidence: Box::new(None),
                 fallback: Box::new(None),
             },
         )

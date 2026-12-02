@@ -58,14 +58,13 @@ fn task_list_summary_omits_heavy_and_private_fields() {
         "activity_id": "activity-a",
         "created_at": "2026-01-01T00:00:00Z",
         "response": "large response",
-        "evidence": {"large": true},
         "owner_home": "/home/alice",
         "owner_uid": 1000,
     }));
     assert_eq!(summary["title"], "summarize this report");
     assert_eq!(summary["session_id"], "session-a");
     assert_eq!(summary["activity_id"], "activity-a");
-    for hidden in ["prompt", "response", "evidence", "owner_home", "owner_uid"] {
+    for hidden in ["prompt", "response", "owner_home", "owner_uid"] {
         assert!(
             summary.get(hidden).is_none(),
             "{hidden} leaked into summary"

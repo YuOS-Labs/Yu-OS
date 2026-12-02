@@ -207,21 +207,6 @@ async fn search_finds_inserted_message() {
 }
 
 #[tokio::test]
-async fn search_hides_legacy_assistant_evidence_markers() {
-    let t = tool();
-    t.db.record_message(
-        "s",
-        "assistant",
-        "Network is idle. [evidence:call_1 confidence=0.95]",
-    )
-    .unwrap();
-    let result = exec(&t, json!({ "command": "search", "query": "Network" })).await;
-    assert!(!result.is_error, "{}", result.content);
-    assert!(result.content.contains("Network is idle."));
-    assert!(!result.content.contains("[evidence:"));
-}
-
-#[tokio::test]
 async fn search_without_query_errors() {
     let t = tool();
     let r = t.exec(json!({ "command": "search" })).await;

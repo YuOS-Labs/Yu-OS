@@ -90,14 +90,6 @@ fn scaffold_requires_recursive_cli_discovery_before_claiming_unsupported() {
 }
 
 #[test]
-fn scaffold_requires_runtime_evidence_citations() {
-    let prompt = build_system_prompt(None);
-    assert!(prompt.contains("[evidence:<tool_call_id>"));
-    assert!(prompt.contains("confidence=<0.00-1.00>"));
-    assert!(prompt.contains("Use only tool call IDs from this trajectory"));
-}
-
-#[test]
 fn scaffold_requires_follow_up_when_memory_is_insufficient_or_unreliable() {
     let prompt = build_system_prompt(None);
     for rule in [

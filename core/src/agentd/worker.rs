@@ -1530,14 +1530,12 @@ async fn execute(
             turns_used,
             provider,
             model,
-            evidence,
             fallback,
         } => WorkerOutcome::Ok(Box::new(crate::agentd::protocol::CompletedRun {
             response,
             turns_used,
             provider,
             model,
-            evidence: *evidence,
             fallback: *fallback,
             work_checkpoint: match work.as_ref().map(|slot| slot.checkpoint()).transpose() {
                 Ok(checkpoint) => checkpoint.flatten(),

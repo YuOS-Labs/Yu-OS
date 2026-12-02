@@ -255,16 +255,6 @@ fn message_to_turn_assistant_extracts_tool_calls() {
 }
 
 #[test]
-fn message_to_turn_hides_legacy_evidence_markers() {
-    let turn = message_to_turn(
-        "assistant",
-        "Network is idle. [evidence:call_1 confidence=0.95]",
-    )
-    .unwrap();
-    assert_eq!(turn.content, "Network is idle.");
-}
-
-#[test]
 fn message_to_turn_user_does_not_scan_for_tool_use() {
     // Even if a user message contains the marker text, it should
     // be ignored — only assistants emit tool calls.

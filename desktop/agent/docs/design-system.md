@@ -35,7 +35,7 @@ color and appears in the logo assets, not in controls.
   against `Button::MenuItem` for idle rows.
 - The primary action in a group uses `Button::Suggested`; destructive or stop
   actions use `Button::Destructive`.
-- Secondary details (usage, memory sources, evidence) stay collapsed behind a
+- Secondary details (usage, memory sources) stay collapsed behind a
   disclosure until requested.
 
 ## Text

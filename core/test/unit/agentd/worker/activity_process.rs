@@ -151,7 +151,6 @@ fn activity_extension_worker_child() {
                             turns_used: 1,
                             provider: "real-host-fixture".into(),
                             model: "no-model".into(),
-                            evidence: None,
                             fallback: None,
                             work_checkpoint: None,
                         }))
@@ -202,7 +201,6 @@ fn activity_extension_worker_child() {
                             turns_used: 1,
                             provider: "real-service-fixture".into(),
                             model: "no-model".into(),
-                            evidence: None,
                             fallback: None,
                             work_checkpoint: None,
                         }))

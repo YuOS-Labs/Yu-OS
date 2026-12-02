@@ -59,8 +59,7 @@ web UI.
   summaries separate from matched App declarations and OS-confirmed evidence.
 - Stream text, tools, reasoning presentation, usage, and terminal state.
 - Keep provider preparation distinct from runtime dispatch and unconfirmed
-  outcomes; display bounded evidence provenance without treating it as effect
-  verification or goal completion.
+  outcomes.
 - Present generic tool lifecycle, latency and result size; only failed tools
   may expose a bounded, redacted error preview, never successful result bodies.
 - Reattach Chat to an owner-scoped durable task stream after navigation or
@@ -122,7 +121,7 @@ web UI.
 | `ui/src/pages/notifications.tsx`, `ui/src/components/notification-settings.tsx` | Notification-first bounded Inbox, compact browser controls and grouped delivery-settings dialog; original permission and preference contracts remain unchanged |
 | `ui/src/lib/chat-stream.ts` | Terminal-event validation and bounded same-Job transport recovery through verified history replay |
 | `ui/src/lib/conversation-view.ts` | Focus/visibility leases, initial submission viewer metadata and detach-only cleanup; no consent, cancellation or replay |
-| `ui/src/lib/chat-presentation.ts`, `ui/src/components/chat-evidence.tsx` | Truthful tool-phase reduction and inert evidence/source presentation |
+| `ui/src/lib/chat-presentation.ts` | Truthful tool-phase reduction |
 | `ui/src/pages/activities.tsx`, `ui/src/components/activity-*.tsx` | Fixed Activity list, planning forms, detail cards, and existing task/approval/session navigation |
 | `ui/src/lib/activities.ts`, `ui/src/hooks/use-activities.ts` | Validated fetched views and abortable, selection-safe refreshes |
 | `ui/src/components/activity-objects.tsx` | Typed object attachment, declaration-only status, inert references, and structured invocation metadata |

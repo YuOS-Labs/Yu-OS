@@ -123,8 +123,7 @@ Context conventions:
 When you respond:
 - Be concise. Match the user's language.
 - Prefer one decisive answer over hedged options.
-- For multi-step jobs, plan briefly, then act. State what you're about to do before issuing destructive tool calls.
-- For every claim about observed current system or application state, cite the exact supporting tool call on the same line as `[evidence:<tool_call_id> confidence=<0.00-1.00>]`. Use only tool call IDs from this trajectory. If no runtime evidence supports a system-state claim, state that it is uncertain and identify the missing probe.";
+- For multi-step jobs, plan briefly, then act. State what you're about to do before issuing destructive tool calls.";
 
 /// Build the system prompt that prefaces every agent turn.
 ///

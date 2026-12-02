@@ -2,24 +2,6 @@ use super::*;
 use crate::agent::run;
 
 #[test]
-fn interactive_chat_hides_evidence_warnings() {
-    use crate::agent::runtime::evidence::EvidenceStatus;
-
-    assert!(!should_render_evidence_warning(
-        true,
-        &EvidenceStatus::Missing
-    ));
-    assert!(should_render_evidence_warning(
-        false,
-        &EvidenceStatus::Missing
-    ));
-    assert!(!should_render_evidence_warning(
-        false,
-        &EvidenceStatus::Verified
-    ));
-}
-
-#[test]
 fn terminal_tool_line_has_no_surrounding_blank_lines() {
     let mut state = TerminalOutputState::default();
     let mut out = Vec::new();
@@ -393,7 +375,6 @@ async fn live_cmd_async(
             let finish = mlock(&sink_obj.last_finish).take();
             Ok(json!({
                 "answer": ask_result.answer,
-                "evidence": ask_result.evidence,
                 "fallback": ask_result.fallback,
                 "turns": ask_result.turns,
                 "provider": ask_result.provider,

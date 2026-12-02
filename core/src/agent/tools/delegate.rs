@@ -430,11 +430,10 @@ fn build_child_registry(
 
 fn format_result(result: &AskResult) -> String {
     format!(
-        "delegate finished (provider={}, model={}, turns={}, evidence={}, degraded={})\n---\n{}",
+        "delegate finished (provider={}, model={}, turns={}, degraded={})\n---\n{}",
         result.provider,
         result.model,
         result.turns,
-        result.evidence.status.as_str(),
         result
             .fallback
             .as_ref()

@@ -223,8 +223,6 @@ pub struct Job {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub model: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub evidence: Option<crate::agent::runtime::evidence::EvidenceReport>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub fallback: Option<crate::agent::llm::ProviderFallbackState>,
     /// uid of the user who submitted the task (via `SO_PEERCRED` on
     /// the yuosd unix socket). Used to load the requesting user's
@@ -351,7 +349,6 @@ impl Job {
             turns_used: None,
             provider: None,
             model: None,
-            evidence: None,
             fallback: None,
             owner_uid,
             owner_home,
@@ -1928,7 +1925,6 @@ impl Store {
                 turns_used,
                 provider,
                 model,
-                evidence,
                 fallback,
             } => {
                 if job.execution_phase != ExecutionPhase::Committed {
@@ -1944,7 +1940,6 @@ impl Store {
                     job.turns_used = Some(turns_used);
                     job.provider = Some(provider);
                     job.model = Some(model);
-                    job.evidence = *evidence;
                     job.fallback = *fallback;
                 }
             }
@@ -2918,7 +2913,6 @@ pub enum FinishOutcome {
         turns_used: u32,
         provider: String,
         model: String,
-        evidence: Box<Option<crate::agent::runtime::evidence::EvidenceReport>>,
         fallback: Box<Option<crate::agent::llm::ProviderFallbackState>>,
     },
     Error(String),
@@ -4235,7 +4229,6 @@ pub(crate) async fn execute_job_with_worker_tools(
             turns_used: r.turns,
             provider: r.provider,
             model: r.model,
-            evidence: Box::new(Some(r.evidence)),
             fallback: Box::new(r.fallback),
         },
         Err(e) => FinishOutcome::Error(e.to_string()),

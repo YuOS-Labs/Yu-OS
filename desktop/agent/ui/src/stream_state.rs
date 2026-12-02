@@ -150,12 +150,6 @@ impl StreamState {
                 }
                 StreamReduction::Applied
             }
-            StreamEvent::Evidence(report) => {
-                if let Some(message) = sessions.streaming_assistant_mut(session_index) {
-                    message.evidence = Some(report);
-                }
-                StreamReduction::Applied
-            }
             StreamEvent::MemorySources(payload) => {
                 if let Some(message) = sessions.streaming_assistant_mut(session_index) {
                     for source in payload.sources {
@@ -294,9 +288,6 @@ impl StreamState {
                 if let Some(message) = sessions.streaming_assistant_mut(session_index) {
                     if let Some(tail) = active.pending_stop.take() {
                         message.content.push_str(&tail);
-                    }
-                    if done.evidence.is_some() {
-                        message.evidence = done.evidence.clone();
                     }
                 }
                 sessions.capture_remote(session_index, done.session_id.as_deref());

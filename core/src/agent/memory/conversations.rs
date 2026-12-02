@@ -9,7 +9,7 @@ use rusqlite::{params, Connection, OptionalExtension, TransactionBehavior};
 use sha2::{Digest, Sha256};
 
 use super::conversation_bindings::{self, BindingState};
-use super::history::{parse_stored_content, sanitize_stored_content, HistoryMessage};
+use super::history::{parse_stored_content, HistoryMessage};
 use super::sqlite_fts::{row_to_message, MemoryDb, MemoryError, MessageRow, INJECTED_ROLE};
 
 pub const MAX_HISTORY_BYTES: usize = 8 * 1024 * 1024;
@@ -147,13 +147,12 @@ impl MemoryDb {
         let mut response_bytes = 2usize;
         for row in stmt.query_map(params![session_id, INJECTED_ROLE, limit], row_to_message)? {
             let row = row?;
-            let content = sanitize_stored_content(&row.role, &row.content);
-            let parsed = parse_stored_content(&row.role, &content);
+            let parsed = parse_stored_content(&row.content);
             let message = ConversationMessage {
                 id: row.id,
                 message: HistoryMessage {
                     role: row.role,
-                    content,
+                    content: row.content,
                     text: parsed.text,
                     tool_calls: parsed.tool_calls,
                     tool_results: parsed.tool_results,

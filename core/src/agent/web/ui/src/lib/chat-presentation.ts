@@ -1,5 +1,4 @@
 import { record } from "./api-shapes";
-import { readEvidence } from "./chat-evidence";
 import { readMemorySources } from "./memory";
 import { accumulateTurnUsage, appendReasoningSummary, type ChatMessage, type ToolCall } from "./chat-history";
 
@@ -27,15 +26,6 @@ function tool(message: ChatMessage, data: unknown): ToolCall | null {
   const created: ToolCall = { id: data.id, name, finished: false, phase: "preparing" };
   message.tools.push(created);
   return created;
-}
-
-function evidence(message: ChatMessage, data: unknown) {
-  try {
-    message.evidence = readEvidence(data);
-  } catch (error: unknown) {
-    delete message.evidence;
-    warning(message, error instanceof Error ? error.message : "Evidence metadata is unavailable.");
-  }
 }
 
 export function applyFrame(message: ChatMessage, event: string, data: unknown) {
@@ -83,7 +73,6 @@ export function applyFrame(message: ChatMessage, event: string, data: unknown) {
     }
     case "reasoning": appendReasoningSummary(message, data); break;
     case "turn_done": accumulateTurnUsage(message, data); break;
-    case "evidence": evidence(message, data); break;
     case "memory_sources":
       try {
         const existing = message.memorySources || [];
@@ -95,7 +84,6 @@ export function applyFrame(message: ChatMessage, event: string, data: unknown) {
       break;
     case "warning": warning(message, stringifyServerMessage(data, "warning")); break;
     case "done":
-      if (payload.evidence != null) evidence(message, payload.evidence);
       delete message.frozenText;
       message.status = "done";
       markToolsUnconfirmed(message);

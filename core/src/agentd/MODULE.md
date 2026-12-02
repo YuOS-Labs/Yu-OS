@@ -49,8 +49,7 @@ retains the 32-MiB frame ceiling for verified image assignments, bounded
 content-free memory references and safe tool metrics. Tasks accept at most
 four originals totalling 20 MiB decoded.
 The paired broker/worker must upgrade together; release-security policy tracks
-the same version. Evidence confidence remains a finite decimal-string private
-wire representation.
+the same version.
 
 | Path | Role |
 | --- | --- |
@@ -377,11 +376,6 @@ first claim.
 `YUOSD_AGENTD=off` disables supervision only; every other `yuosd` primitive
 keeps working.
 
-Final-result evidence confidence uses finite decimal strings on the private
-worker wire and is restored to the shared `f64` evidence model after decoding.
-This avoids `serde_json` arbitrary-precision tagged-enum buffering turning
-otherwise valid JSON floats into maps; malformed or non-finite decimals fail
-the task as protocol faults.
 
 ## Configuration
 

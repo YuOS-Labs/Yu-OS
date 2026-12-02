@@ -10,7 +10,6 @@ use serde_json::Value;
 use super::{Job, Store};
 use crate::agent::attachments::{AttachmentMetadata, ImageAttachment};
 use crate::agent::llm::{ContentBlock, StreamEvent, Usage};
-use crate::agent::runtime::evidence::{EvidenceReport, EvidenceSource, EvidenceStatus};
 use crate::agent::safety::redact::Redactor;
 
 pub(crate) const MAX_SCAN_BYTES: usize = 32 * 1024 * 1024;
@@ -18,47 +17,6 @@ const MAX_TASK_BYTES: usize = 8 * 1024 * 1024;
 const MAX_SUMMARY_BYTES: usize = 16 * 1024;
 const MAX_TOOLS: usize = 128;
 static REDACTOR: OnceLock<Redactor> = OnceLock::new();
-
-#[derive(Clone, Debug, Deserialize, Serialize)]
-pub struct EvidencePresentation {
-    pub status: EvidenceStatus,
-    pub required: bool,
-    pub verified_claims: usize,
-    pub total_claims: usize,
-    pub source_count: usize,
-    pub sources: Vec<EvidenceSource>,
-    pub warnings: Vec<String>,
-    pub interpretation: String,
-    pub truncated: bool,
-}
-
-impl From<&EvidenceReport> for EvidencePresentation {
-    fn from(report: &EvidenceReport) -> Self {
-        let redactor = REDACTOR.get_or_init(Redactor::default_set);
-        let preview = |text: &str| {
-            crate::agent::runtime::progress::preview_with_limit(
-                &redactor.redact(text),
-                crate::agent::runtime::progress::DEFAULT_PREVIEW_BYTES,
-            )
-        };
-        Self {
-            status: report.status,
-            required: report.required,
-            verified_claims: report.verified_claims,
-            total_claims: report.total_claims,
-            source_count: report.sources.len(),
-            sources: report.sources.iter().take(MAX_TOOLS).cloned().collect(),
-            warnings: report
-                .warnings
-                .iter()
-                .take(32)
-                .map(|warning| preview(warning))
-                .collect(),
-            interpretation: preview(&report.interpretation),
-            truncated: report.sources.len() > MAX_TOOLS || report.warnings.len() > 32,
-        }
-    }
-}
 
 #[derive(Clone, Debug, Default, Deserialize, Serialize)]
 pub struct UsageTotals {
@@ -89,8 +47,6 @@ pub struct TaskPresentation {
     #[serde(default)]
     pub memory_sources: Vec<crate::agent::memory::access::MemoryAccess>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub evidence: Option<EvidencePresentation>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub diagnostic: Option<String>,
 }
 
@@ -102,7 +58,6 @@ impl TaskPresentation {
                 .iter()
                 .map(ImageAttachment::metadata)
                 .collect(),
-            evidence: job.evidence.as_ref().map(EvidencePresentation::from),
             diagnostic,
             ..Self::default()
         }

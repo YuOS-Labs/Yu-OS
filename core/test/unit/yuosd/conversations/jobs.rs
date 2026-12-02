@@ -58,7 +58,6 @@ fn conversation_jobs_are_owner_and_session_scoped_actual_records() {
         "branch_context",
         "worker_pid",
         "response",
-        "evidence",
     ] {
         assert!(
             value.get(hidden).is_none(),

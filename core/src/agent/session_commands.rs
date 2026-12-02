@@ -13,12 +13,11 @@ pub(super) fn recall_cmd(args: &[String]) -> Result<Value, String> {
             .ok_or_else(|| "usage: yu agent recall --message <positive-id>".to_string())?;
         let db = memory::sqlite_fts::MemoryDb::open_default()
             .map_err(|error| format!("memory db unavailable: {error}"))?;
-        let mut row = db
+        let row = db
             .message(id)
             .map_err(|error| error.to_string())?
             .filter(|row| row.role != memory::sqlite_fts::INJECTED_ROLE)
             .ok_or_else(|| "source message not found".to_string())?;
-        row.content = memory::history::sanitize_stored_content(&row.role, &row.content);
         return Ok(json!({ "message": row }));
     }
     let query = args.first().cloned().unwrap_or_default();
@@ -34,12 +33,11 @@ pub(super) fn recall_cmd(args: &[String]) -> Result<Value, String> {
     let rendered: Vec<Value> = hits
         .iter()
         .map(|h| {
-            let content = memory::history::sanitize_stored_content(&h.row.role, &h.row.content);
             json!({
                 "id": h.row.id,
                 "session_id": h.row.session_id,
                 "role": h.row.role,
-                "content": content,
+                "content": h.row.content,
                 "ts_ms": h.row.ts_ms,
                 "rank": h.rank,
             })

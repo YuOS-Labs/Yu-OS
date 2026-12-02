@@ -107,8 +107,6 @@ impl Default for CompressionRetryPolicy {
 pub struct AskResult {
     /// Final answer text from the model.
     pub answer: String,
-    /// Structural binding between answer citations and exact runtime tool results.
-    pub evidence: super::evidence::EvidenceReport,
     /// Cross-provider fallback state when a chain was configured.
     pub fallback: Option<llm::ProviderFallbackState>,
     /// Number of turns consumed.
@@ -717,10 +715,10 @@ fn replay_persisted_content(
         _ => Role::User,
     };
     let historical_external = !matches!(stored_role, "user" | "assistant")
-        || !crate::agent::memory::history::parse_stored_content(stored_role, content)
+        || !crate::agent::memory::history::parse_stored_content(content)
             .tool_results
             .is_empty();
-    let text = super::evidence::strip_markers(&flatten_stored_content_for_replay(content));
+    let text = flatten_stored_content_for_replay(content);
     if text.trim().is_empty() {
         return None;
     }
@@ -1637,7 +1635,7 @@ async fn maybe_compress_messages_with_policy(
                 "summary generation failed for session {session_id}: {failure}"
             )));
         };
-        let mut summary_text = super::evidence::strip_markers(&projection.summary_text);
+        let mut summary_text = projection.summary_text.clone();
         if let Some(redactor) = redactor {
             summary_text = redactor.redact(&summary_text);
         }
@@ -1703,8 +1701,7 @@ async fn maybe_compress_messages_with_policy(
 /// collapses to `[tool: NAME]` and `[tool_result] body` becomes
 /// `[tool result]\n<truncated body>` because the goal is replay
 /// context, not exact reconstruction. Long tool-result bodies are
-/// truncated to keep the replayed prompt cheap. Runtime evidence markers are
-/// stripped so stale call ids cannot be cited in a later invocation.
+/// truncated to keep the replayed prompt cheap.
 fn flatten_stored_content(content: &str) -> String {
     const MAX_RESULT_PREVIEW_CHARS: usize = 1500;
     flatten_stored_content_with_limit(content, Some(MAX_RESULT_PREVIEW_CHARS))
@@ -1941,7 +1938,7 @@ fn record_projection(recorder: Option<(&MemoryDb, &str)>, projection: &trust::Pr
 }
 
 /// The provider-response adapter for the shared ask lifecycle. All recording,
-/// hooks, compression, evidence, and terminal transitions stay in
+/// hooks, compression, and terminal transitions stay in
 /// [`ask_inner`].
 enum LifecycleOutput {
     Buffered,
@@ -2191,7 +2188,6 @@ async fn ask_inner_scoped(request: LifecycleRequest<'_>) -> Result<AskResult, Ag
     } else {
         session_id.clone()
     };
-    let mut evidence_ledger = super::evidence::EvidenceLedger::default();
 
     let turn_limit = cfg.max_turns.max(1);
     for turn in 1..=turn_limit {
@@ -2476,7 +2472,6 @@ async fn ask_inner_scoped(request: LifecycleRequest<'_>) -> Result<AskResult, Ag
             }
             other => other,
         };
-        evidence_ledger.observe(&messages[len_before..]);
 
         // Persist any messages appended by this turn (assistant message and
         // any tool-result message). When `redact_memory_enabled`, scrub the
@@ -2489,11 +2484,6 @@ async fn ask_inner_scoped(request: LifecycleRequest<'_>) -> Result<AskResult, Ag
             for new_msg in &messages[len_before..] {
                 let role = sqlite_fts::role_str(new_msg.role);
                 let content = sqlite_fts::render_message_content(new_msg);
-                let content = if role == "assistant" {
-                    super::evidence::strip_markers(&content)
-                } else {
-                    content
-                };
                 if content.is_empty() {
                     appended_origins.push(MessageOrigin::Ephemeral);
                     continue;
@@ -2545,8 +2535,6 @@ async fn ask_inner_scoped(request: LifecycleRequest<'_>) -> Result<AskResult, Ag
         origins.extend(appended_origins);
 
         if let super::turn::TurnOutcome::Final(answer) = outcome {
-            let evidence = evidence_ledger.verify(user_prompt, &answer);
-            let answer = super::evidence::strip_markers(&answer);
             let fallback = provider.fallback_state();
             // Generate + persist a session title on the first
             // successful turn that produces a final answer. We guard
@@ -2580,7 +2568,6 @@ async fn ask_inner_scoped(request: LifecycleRequest<'_>) -> Result<AskResult, Ag
             }
             return Ok(AskResult {
                 answer,
-                evidence,
                 fallback,
                 turns: turn,
                 provider: provider.effective_provider_name(),

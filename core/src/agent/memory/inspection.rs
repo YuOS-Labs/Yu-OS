@@ -197,7 +197,7 @@ pub fn read_at(state: &Path, reference: MemoryReference) -> Result<MemoryEntry, 
             if row.role != "user" && row.role != "assistant" {
                 return Err("this row is not a visible conversation message".into());
             }
-            let text = super::history::parse_stored_content(&row.role, &row.content).text;
+            let text = super::history::parse_stored_content(&row.content).text;
             entry(
                 MemoryReference::Message { id },
                 format!("conversation/{}", row.session_id),

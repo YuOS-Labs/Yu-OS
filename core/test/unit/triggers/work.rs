@@ -98,7 +98,6 @@ fn automatic_activity_work_advances_exactly_once_from_a_durable_handoff() {
                 turns_used: 1,
                 provider: "mock".into(),
                 model: "mock".into(),
-                evidence: Box::new(None),
                 fallback: Box::new(None),
             },
         )
@@ -157,7 +156,6 @@ fn automatic_handoff_refuses_a_mismatched_scheduler_session() {
                     turns_used: 1,
                     provider: "mock".into(),
                     model: "mock".into(),
-                    evidence: Box::new(None),
                     fallback: Box::new(None),
                 },
             )
@@ -300,7 +298,6 @@ fn an_existing_owner_event_wakes_a_wait_but_old_events_do_not_replay() {
                 turns_used: 1,
                 provider: "mock".into(),
                 model: "mock".into(),
-                evidence: Box::new(None),
                 fallback: Box::new(None),
             },
         )

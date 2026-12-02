@@ -1553,7 +1553,7 @@ CLI / web UI / bridge
   -> check the complete input budget, including projected tool definitions
   -> Provider::chat or Provider::chat_stream
   -> StreamEvent accumulation
-  -> user-visible stream projection (tool identity only; evidence markers hidden)
+  -> user-visible stream projection (tool identity only)
   -> session-stable tool projection:
        core tools stay direct
        App schemas become yu_tool_search / yu_tool_describe / yu_tool_call
@@ -1689,7 +1689,7 @@ retain compatibility contexts, but production CLI, web, and worker flows use
 `runtime::loop_::run_with_deps`.
 The projection in `core/src/agent/runtime/presentation.rs` affects display
 events only; complete tool inputs/results remain in the runtime trajectory,
-session memory, audit records, and evidence verifier. Canonical prompt snapshots
+session memory, and audit records. Canonical prompt snapshots
 live in content-addressed memory tables and are restored byte-for-byte across
 continuations. Canonical version 4 does not freeze memory notes into system
 instructions. `context/packet.rs` and `runtime/context.rs` compose each request
@@ -1820,10 +1820,8 @@ redacts and bounds again.
 Provider tool announcements are preparation rather than execution. Web/native
 presentations mark Running only from runtime dispatch, require an explicit
 tool outcome to mark completion, and show unmatched or disconnected outcomes
-as unconfirmed. Bounded evidence cards use the core verifier's source binding
-status and result digests. Model confidence and claim prose are not promoted
-into these cards, and neither binding verification nor Job completion proves
-semantic truth, effects or Activity goal achievement.
+as unconfirmed. Job completion does not prove semantic truth, effects or
+Activity goal achievement.
 
 `task.workspace.resolve` is the only presentation-facing workspace resolver.
 `yuosd` derives the owner from peer credentials, resolves relative paths under

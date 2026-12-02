@@ -3,7 +3,7 @@ use std::time::{Instant, SystemTime, UNIX_EPOCH};
 use cosmic::widget;
 
 use crate::bridge::{
-    ConversationJob, EvidencePresentation, HistoryMessage, HistoryResponse, SessionSummary,
+    ConversationJob, HistoryMessage, HistoryResponse, SessionSummary,
     ToolCallView, ToolPhase, ToolResultView, Usage,
 };
 use crate::fl;
@@ -35,7 +35,6 @@ pub(crate) struct ChatMessage {
     pub(crate) usage: Option<TokenUsage>,
     pub(crate) task_id: Option<String>,
     pub(crate) attachments: Vec<yuos_agent_protocol::AttachmentMetadata>,
-    pub(crate) evidence: Option<EvidencePresentation>,
     pub(crate) memory_sources: Vec<yuos_agent_protocol::MemoryAccess>,
     pub(crate) warnings: Vec<String>,
     pub(crate) error: Option<String>,
@@ -82,7 +81,6 @@ impl ChatMessage {
             && self.reasoning.is_empty()
             && self.usage.is_none()
             && self.attachments.is_empty()
-            && self.evidence.is_none()
             && self.memory_sources.is_empty()
             && self.warnings.is_empty()
             && self.error.is_none()
@@ -536,7 +534,6 @@ impl SessionState {
             if let Some(diagnostic) = &presentation.diagnostic {
                 messages[index].warnings.push(diagnostic.clone());
             }
-            messages[index].evidence = presentation.evidence.clone();
             messages[index].memory_sources = presentation.memory_sources.clone();
             if !presentation.available {
                 if presentation.diagnostic.is_none() {

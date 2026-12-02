@@ -98,18 +98,6 @@ fn mlock<T>(m: &std::sync::Mutex<T>) -> std::sync::MutexGuard<'_, T> {
     m.lock().unwrap_or_else(|p| p.into_inner())
 }
 
-fn should_render_evidence_warning(
-    stdout_is_tty: bool,
-    status: &crate::agent::runtime::evidence::EvidenceStatus,
-) -> bool {
-    !stdout_is_tty
-        && !matches!(
-            status,
-            crate::agent::runtime::evidence::EvidenceStatus::Verified
-                | crate::agent::runtime::evidence::EvidenceStatus::NotRequired
-        )
-}
-
 fn format_tool_failure(name: &str, latency_ms: u64, content_preview: &str) -> String {
     let elapsed =
         crate::agent::display::format_duration(std::time::Duration::from_millis(latency_ms));

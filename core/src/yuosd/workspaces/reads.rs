@@ -787,10 +787,7 @@ async fn semantic_recall(job: &Job, input: SemanticInput) -> Result<Value, Strin
                     .map_err(|e| e.to_string())?
                     .filter(|source| source.session_id == sid)
                     .ok_or("canonical scoped source was removed")?;
-                crate::agent::memory::history::sanitize_stored_content(
-                    &source.role,
-                    &source.content,
-                )
+                source.content.clone()
             } else {
                 row.text
             };
@@ -869,10 +866,7 @@ async fn semantic_recall(job: &Job, input: SemanticInput) -> Result<Value, Strin
                         .map_err(|e| e.to_string())?
                         .filter(|source| source.session_id == sid)
                         .ok_or("canonical scoped source was removed")?;
-                    hit.text = crate::agent::memory::history::sanitize_stored_content(
-                        &source.role,
-                        &source.content,
-                    );
+                    hit.text = source.content.clone();
                 }
             }
             Ok(

@@ -94,7 +94,6 @@ fn done_is_terminal_and_finalizes_the_assistant() {
             turns_used: None,
             provider: None,
             model: None,
-            evidence: None,
         }),
         &mut sessions,
     );

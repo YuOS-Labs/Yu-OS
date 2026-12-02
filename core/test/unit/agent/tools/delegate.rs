@@ -442,7 +442,6 @@ async fn run_delegate_zero_timeout_panics_no_just_kidding_it_returns_timeout() {
 fn format_result_includes_metadata_block() {
     let r = AskResult {
         answer: "the moon".into(),
-        evidence: Default::default(),
         fallback: None,
         turns: 4,
         provider: "anthropic".into(),

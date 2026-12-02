@@ -8,9 +8,7 @@ use cosmic::widget::{Column, Row, button, container, scrollable, text};
 use cosmic::{Element, theme, widget};
 
 use crate::agent_mark;
-use crate::bridge::{
-    EvidencePresentation, EvidenceStatus, ModelsResponse, ToolCallView, ToolPhase, ToolResultView,
-};
+use crate::bridge::{ModelsResponse, ToolCallView, ToolPhase, ToolResultView};
 use crate::fl;
 use crate::icons::{self, lucide};
 use crate::session::{ChatMessage, ChatRole, HistoryState, LocalSession, TokenUsage};
@@ -19,16 +17,6 @@ use crate::{App, CHAT_SCROLL_ID, EDITOR_ID, Message, Page, SESSION_SEARCH_ID};
 
 const SIDEBAR_WIDTH: f32 = 256.0;
 const CONTENT_WIDTH: f32 = 768.0;
-
-fn evidence_status_label(status: EvidenceStatus) -> String {
-    match status {
-        EvidenceStatus::NotRequired => fl!("evidence-not-required"),
-        EvidenceStatus::Verified => fl!("evidence-verified"),
-        EvidenceStatus::Partial => fl!("evidence-partial"),
-        EvidenceStatus::Missing => fl!("evidence-missing"),
-        EvidenceStatus::Invalid => fl!("evidence-invalid"),
-    }
-}
 
 fn format_latency(milliseconds: u64) -> String {
     if milliseconds < 1_000 {
@@ -46,10 +34,6 @@ fn format_bytes(bytes: u64) -> String {
     } else {
         format!("{:.1} MiB", bytes as f64 / (1_024.0 * 1_024.0))
     }
-}
-
-fn fluent_count(value: u64) -> i64 {
-    i64::try_from(value).unwrap_or(i64::MAX)
 }
 
 fn thousands(value: u64) -> String {
@@ -626,14 +610,6 @@ impl App {
                 if let Some(usage) = &message.usage {
                     column = column.push(container(Self::usage_summary(usage)).padding([10, 0, 0, 0]));
                 }
-                let evidence = message.evidence.as_ref().filter(|evidence| {
-                    evidence.required
-                        || evidence.status != EvidenceStatus::NotRequired
-                        || evidence.source_count > 0
-                });
-                if let Some(evidence) = evidence {
-                    column = column.push(Self::evidence_card(evidence));
-                }
                 if !message.memory_sources.is_empty() {
                     let mut memory = Column::new().push(
                         widget::mouse_area(text(format!(
@@ -801,39 +777,6 @@ impl App {
             ..Default::default()
         }))
         .into()
-    }
-
-    fn evidence_card(report: &EvidencePresentation) -> Element<'_, Message> {
-        let status = evidence_status_label(report.status);
-        let mut content = Column::new()
-            .spacing(8)
-            .push(text(format!("{}: {status}", fl!("evidence-summary"))).size(12.0).font(medium()))
-            .push(
-                text(fl!(
-                    "evidence-citations",
-                    bound = fluent_count(report.verified_claims),
-                    total = fluent_count(report.total_claims)
-                ))
-                .size(12.0),
-            )
-            .push(text(&report.interpretation).size(12.0))
-            .push(muted(fl!("evidence-caveat"), 12.0));
-        for source in &report.sources {
-            content = content
-                .push(text(format!("{} · {}", source.tool_name, source.tool_call_id)).size(12.0))
-                .push(muted(format!("SHA-256: {}", source.result_sha256), 11.0));
-        }
-        for warning in &report.warnings {
-            content = content.push(Self::warning_card(warning));
-        }
-        if report.truncated {
-            content = content.push(muted(fl!("evidence-truncated"), 12.0));
-        }
-        container(content)
-            .padding([8, 12])
-            .class(theme::Container::custom(styles::outline_box))
-            .width(Length::Fill)
-            .into()
     }
 
     fn warning_card(warning: &str) -> Element<'_, Message> {

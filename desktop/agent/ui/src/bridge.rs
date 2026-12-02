@@ -24,8 +24,8 @@ pub use yuos_agent_protocol::{
     ActivitySchedulingPriority, ActivitySchedulingPriorityResponse,
     ActivitySchedulingPrioritySetRequest, ActivityState, ActivityTransitionRequest,
     ActivityUpdateRequest, ActivityView, ActivityWorkResponse, BridgeEndpoint, CancelResponse,
-    ChatAttachment, ChatRequest, ConversationJob, ErrorEnvelope, EvidencePresentation,
-    EvidenceStatus, HistoryMessage, HistoryResponse, MAX_CHAT_ATTACHMENT_BYTES, ModelsResponse,
+    ChatAttachment, ChatRequest, ConversationJob, ErrorEnvelope, HistoryMessage, HistoryResponse,
+    MAX_CHAT_ATTACHMENT_BYTES, ModelsResponse,
     ObjectStateEntry, SessionSummary, SessionUpdateRequest, StreamEvent, TaskStarted, ToolCallView,
     ToolPhase, ToolResultView, Usage, validate_chat_attachments,
 };

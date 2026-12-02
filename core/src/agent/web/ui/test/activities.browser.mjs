@@ -161,14 +161,6 @@ function completeOsAuthorization(id) {
     });
   }
 }
-const evidenceFixture = {
-  status: "verified", required: true, verified_claims: 1, total_claims: 1,
-  source_count: 1, sources: [{
-    tool_call_id: "reattach-tool", tool_name: "yu_sysinfo", is_error: false,
-    result_sha256: "0".repeat(64), result_bytes: 2048,
-  }],
-  warnings: [], interpretation: "One citation is bound to its retained tool result.", truncated: false,
-};
 let chatFollowUpQueued = false;
 let chatPrimaryDone = false;
 let chatFollowUpStreamRequests = 0;
@@ -802,7 +794,6 @@ async function fixture(req, res) {
       }],
       ["done", { session_id: "session-reattach" }],
     ]) {
-      if (event === "done") res.write(`event: evidence\ndata: ${JSON.stringify(evidenceFixture)}\n\n`);
       res.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`);
     }
     res.end();
@@ -856,7 +847,6 @@ async function fixture(req, res) {
                 latency_ms: 42, bytes_returned: 2048, error_preview: null,
               }],
               attachments: [{ name: "retained-screen.png", media_type: "image/png", bytes: 32, sha256: "digest" }],
-              evidence: evidenceFixture,
             },
           }],
           task_bindings_complete: true, jobs_truncated: false,
@@ -1894,16 +1884,12 @@ try {
   await wait("document.body.innerText.includes('permission denied: [REDACTED:bearer]')", "bounded redacted tool failure");
   await click(`document.querySelector('details summary')`);
   await wait("document.body.innerText.includes('Recovered the durable task stream.')", "reattached reasoning summary");
-  await wait("document.body.innerText.includes('Source binding verified')", "live evidence provenance");
-  await click(`Array.from(document.querySelectorAll('details summary')).find(el => el.textContent.includes('Evidence provenance'))`);
-  await wait("document.body.innerText.includes('does not prove factual correctness') && document.body.innerText.includes('Result SHA-256')", "evidence non-goal-completion caveat");
   console.log("PASS verified automatic recovery of the same durable task after premature EOF");
   await send("Page.reload");
   await wait("document.body.innerText.includes('Resumed after refresh.') && document.body.innerText.includes('retained-screen.png')", "completed task attachment metadata restored");
   await wait("document.body.innerText.includes('42 ms') && document.body.innerText.includes('9 in')", "completed task metrics and usage restored");
   await click(`document.querySelector('details summary')`);
   await wait("document.body.innerText.includes('Recovered the durable task stream.')", "completed reasoning restored");
-  await wait("document.body.innerText.includes('Source binding verified')", "retained evidence survives reload");
   assert.equal(reattachStreamRequests, 2, "completed history never starts a new stream or task");
   console.log("PASS retained presentation survives reload without persisting raw images or tool bodies");
   const validateMemoryCenter = async () => {
