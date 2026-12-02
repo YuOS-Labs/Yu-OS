@@ -35,7 +35,7 @@ class CShortcutClient {
     friend class CGlobalShortcutsProtocol;
 };
 
-class CGlobalShortcutsProtocol : IWaylandProtocol {
+class CGlobalShortcutsProtocol : public IWaylandProtocol {
   public:
     CGlobalShortcutsProtocol(const wl_interface* iface, const int& ver, const std::string& name);
 

@@ -218,8 +218,9 @@ jobs:
           YUOS_APT_SIGNING_PRIVATE_KEY: ${{ secrets.YUOS_APT_SIGNING_PRIVATE_KEY }}
         run: bash scripts/ci/import-signing-key.sh
 
-      - name: Cache Desktop toolchain, dependencies and cargo target
-        uses: actions/cache@v4
+      - name: Restore Desktop toolchain, dependencies and cargo cache
+        id: desktop-cache
+        uses: actions/cache/restore@v4
         with:
           path: build/desktop-cache/${{ matrix.arch }}
           key: desktop-cache-${{ matrix.arch }}-${{ hashFiles('desktop/hyprland-yuos/toolchain.lock.json', 'desktop/hyprland-yuos/dependencies.lock.json', 'Cargo.lock') }}
@@ -233,6 +234,17 @@ jobs:
           sudo --preserve-env=GNUPGHOME,YUOS_RELEASE_SECURITY_KEY_ID,GPG_PASSPHRASE,YUOS_PACKAGE_VERSION,YUOS_APP_PACKAGE_ROOT \
             env ARCH="$ARCH" DESKTOP_PACKAGE_ONLY=1 \
             ./rootfs/build.sh --features base,desktop
+
+      - name: Save Desktop toolchain, dependencies and cargo cache
+        if: always() && steps.desktop-cache.outputs.cache-hit != 'true'
+        run: sudo chown -R "$(id -u):$(id -g)" build/desktop-cache || true
+
+      - name: Upload Desktop cache
+        if: always() && steps.desktop-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: build/desktop-cache/${{ matrix.arch }}
+          key: ${{ steps.desktop-cache.outputs.cache-primary-key }}
 
       - name: Verify Desktop ownership, App APT inputs and signed release manifests
         run: |

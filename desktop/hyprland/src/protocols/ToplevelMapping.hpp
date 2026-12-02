@@ -25,7 +25,7 @@ class CToplevelMappingManager {
     SP<CHyprlandToplevelMappingManagerV1> m_resource;
 };
 
-class CToplevelMappingProtocol : IWaylandProtocol {
+class CToplevelMappingProtocol : public IWaylandProtocol {
   public:
     CToplevelMappingProtocol(const wl_interface* iface, const int& ver, const std::string& name);
 

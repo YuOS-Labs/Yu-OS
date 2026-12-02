@@ -55,7 +55,7 @@ class CToplevelExportFrame {
     friend class CToplevelExportClient;
 };
 
-class CToplevelExportProtocol : IWaylandProtocol {
+class CToplevelExportProtocol : public IWaylandProtocol {
   public:
     CToplevelExportProtocol(const wl_interface* iface, const int& ver, const std::string& name);
 
