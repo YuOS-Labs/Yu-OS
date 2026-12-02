@@ -326,6 +326,9 @@ jobs:
           name: github-pages-${{ github.run_id }}-${{ github.run_attempt }}
           path: build/pages
 
+      - name: Wait for artifact indexing
+        run: sleep 8
+
       - name: Deploy GitHub Pages once
         id: deployment
         uses: actions/deploy-pages@v4
