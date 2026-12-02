@@ -6,10 +6,39 @@ from PIL import Image, ImageDraw, ImageFilter, ImageFont
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 OUT = REPO_ROOT / "assets" / "brand" / "og.png"
-SYMBOL = REPO_ROOT / "assets" / "brand" / "yuos-symbol.png"
 
 W, H = 1200, 630
 MARGIN = 80
+
+
+def _draw_symbol(base: Image.Image, x: int, y: int, size: int) -> None:
+    scale = size * 4 / 64
+    symbol = Image.new("RGBA", (size * 4, size * 4), (0, 0, 0, 0))
+    draw = ImageDraw.Draw(symbol)
+    bars = [
+        (7.524, 53.369, 30.873, 9.456, 7.049),
+        (23.972, 53.369, 39.048, 25.016, 6.657),
+        (39.636, 53.369, 49.197, 35.389, 6.266),
+    ]
+    for x1, y1, x2, y2, width in bars:
+        start = (x1 * scale, y1 * scale)
+        end = (x2 * scale, y2 * scale)
+        line_width = width * scale
+        draw.line((start, end), fill=(30, 30, 30, 255), width=round(line_width))
+        for cx, cy in (start, end):
+            draw.ellipse(
+                (cx - line_width / 2, cy - line_width / 2,
+                 cx + line_width / 2, cy + line_width / 2),
+                fill=(30, 30, 30, 255),
+            )
+    dot_x, dot_y, dot_radius = 56.084 * scale, 54.152 * scale, 3.916 * scale
+    draw.ellipse(
+        (dot_x - dot_radius, dot_y - dot_radius,
+         dot_x + dot_radius, dot_y + dot_radius),
+        fill=(0, 92, 254, 255),
+    )
+    symbol = symbol.resize((size, size), Image.LANCZOS)
+    base.alpha_composite(symbol, (x, y))
 
 
 def _load_font(size: int, weight: str = "regular") -> ImageFont.FreeTypeFont:
@@ -149,13 +178,8 @@ def make() -> None:
         width=1,
     )
 
-    if SYMBOL.exists():
-        sym = Image.open(SYMBOL).convert("RGBA")
-        sym.thumbnail((56, 56), Image.LANCZOS)
-        base.paste(sym, (MARGIN, foot_y + 14), sym)
-        wm_x = MARGIN + sym.width + 14
-    else:
-        wm_x = MARGIN
+    _draw_symbol(base, MARGIN, foot_y + 14, 56)
+    wm_x = MARGIN + 56 + 14
 
     draw.text((wm_x, foot_y + 20), "Yu OS", font=_load_font(32, "bold"), fill=(11, 18, 32, 255))
 

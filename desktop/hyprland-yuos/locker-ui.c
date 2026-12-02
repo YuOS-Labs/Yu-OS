@@ -30,7 +30,6 @@ enum {
 
 static const char *account = "Screen locked";
 static cairo_surface_t *wallpaper;
-static cairo_surface_t *logo;
 static cairo_surface_t *avatar;
 
 struct layout {
@@ -103,9 +102,6 @@ static cairo_surface_t *load_avatar(uid_t uid) {
 void yuos_lock_style_start(struct swaylock_state *state) {
 	wallpaper = load_background_image("/usr/share/backgrounds/yuos/yuos-default.jpg");
 	avatar = load_avatar(getuid());
-	if (!avatar) {
-		logo = cairo_image_surface_create_from_png("/usr/share/yuos/oobe/logo.png");
-	}
 
 	const struct passwd *owner = getpwuid(getuid());
 	if (owner) {
@@ -184,15 +180,34 @@ static void paint_avatar(cairo_t *cr, double y) {
 	cairo_set_source_u32(cr, 0xffffffb3);
 	cairo_set_line_width(cr, 1);
 	cairo_stroke(cr);
-	cairo_surface_t *image = avatar ? avatar : logo;
-	if (cairo_surface_status(image) == CAIRO_STATUS_SUCCESS) {
-		double size = avatar ? 62 : 36;
+	if (avatar && cairo_surface_status(avatar) == CAIRO_STATUS_SUCCESS) {
 		cairo_save(cr);
-		cairo_translate(cr, x - size / 2, y - size / 2);
-		cairo_scale(cr, size / cairo_image_surface_get_width(image),
-				size / cairo_image_surface_get_height(image));
-		cairo_set_source_surface(cr, image, 0, 0);
+		cairo_translate(cr, x - 31, y - 31);
+		cairo_scale(cr, 62.0 / cairo_image_surface_get_width(avatar),
+				62.0 / cairo_image_surface_get_height(avatar));
+		cairo_set_source_surface(cr, avatar, 0, 0);
 		cairo_paint(cr);
+		cairo_restore(cr);
+	} else {
+		static const double bars[][5] = {
+			{7.524, 53.369, 30.873, 9.456, 7.049},
+			{23.972, 53.369, 39.048, 25.016, 6.657},
+			{39.636, 53.369, 49.197, 35.389, 6.266},
+		};
+		cairo_save(cr);
+		cairo_translate(cr, x - 18, y - 18);
+		cairo_scale(cr, 36.0 / 64.0, 36.0 / 64.0);
+		cairo_set_source_u32(cr, 0x1e1e1eff);
+		cairo_set_line_cap(cr, CAIRO_LINE_CAP_ROUND);
+		for (size_t i = 0; i < sizeof(bars) / sizeof(bars[0]); ++i) {
+			cairo_move_to(cr, bars[i][0], bars[i][1]);
+			cairo_line_to(cr, bars[i][2], bars[i][3]);
+			cairo_set_line_width(cr, bars[i][4]);
+			cairo_stroke(cr);
+		}
+		cairo_set_source_u32(cr, 0x005cfeff);
+		cairo_arc(cr, 56.084, 54.152, 3.916, 0, 2 * acos(0));
+		cairo_fill(cr);
 		cairo_restore(cr);
 	}
 }

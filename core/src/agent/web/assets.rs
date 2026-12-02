@@ -110,41 +110,30 @@ pub async fn index() -> Response {
 }
 
 pub async fn favicon() -> Response {
-    if UI_DIR.get_file("favicon.png").is_some() {
-        return serve_file("favicon.png");
-    }
-    if UI_DIR.get_file("favicon.ico").is_some() {
-        return serve_file("favicon.ico");
-    }
-    // Fall back to a 1x1 transparent PNG so we never emit a 404 on the
-    // browser's automatic favicon fetch.
-    const PIXEL: &[u8] = &[
-        0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 0x00, 0x00, 0x00, 0x0D, 0x49, 0x48, 0x44,
-        0x52, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x01, 0x08, 0x06, 0x00, 0x00, 0x00, 0x1F,
-        0x15, 0xC4, 0x89, 0x00, 0x00, 0x00, 0x0D, 0x49, 0x44, 0x41, 0x54, 0x78, 0x9C, 0x63, 0x00,
-        0x01, 0x00, 0x00, 0x05, 0x00, 0x01, 0x0D, 0x0A, 0x2D, 0xB4, 0x00, 0x00, 0x00, 0x00, 0x49,
-        0x45, 0x4E, 0x44, 0xAE, 0x42, 0x60, 0x82,
-    ];
-    let mut resp = (StatusCode::OK, PIXEL.to_vec()).into_response();
+    serve_file("favicon.svg")
+}
+
+pub async fn apple_touch_icon() -> Response {
+    let mut resp = (
+        StatusCode::OK,
+        include_bytes!("../../../../assets/brand/yuos-icon-192.png").to_vec(),
+    )
+        .into_response();
     resp.headers_mut()
         .insert(header::CONTENT_TYPE, HeaderValue::from_static("image/png"));
-    resp.headers_mut().insert(
-        header::CACHE_CONTROL,
-        HeaderValue::from_static("public, max-age=86400"),
-    );
+    resp.headers_mut()
+        .insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
     apply_security_headers(&mut resp);
     resp
 }
 
-/// Brand assets emitted by Vite into `public/`, served at the bundle root.
-/// `assets::asset` only handles `assets/<file>`; the public-folder files
-/// need their own handlers.
+/// Brand SVGs emitted by Vite into `public/`, served at the bundle root.
 pub async fn brand_symbol_light() -> Response {
-    serve_file("yuos-symbol.png")
+    serve_file("yuos-symbol.svg")
 }
 
 pub async fn brand_symbol_dark() -> Response {
-    serve_file("yuos-symbol-dark.png")
+    serve_file("yuos-symbol-dark.svg")
 }
 
 /// Catch-all for `/assets/<file>` — serves hashed Vite chunks.

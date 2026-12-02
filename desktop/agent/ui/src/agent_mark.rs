@@ -11,16 +11,63 @@ use cosmic::{Element, Renderer, Theme};
 
 static EPOCH: LazyLock<Instant> = LazyLock::new(Instant::now);
 
-/// Bars in the 620 × 600 symbol grid: x1, y1, x2, y2, period and lead seconds.
-const BARS: [[f32; 6]; 3] = [
-    [64.0, 514.0, 298.0, 70.0, 0.9, 0.0],
-    [230.0, 514.0, 381.0, 226.0, 0.7, 0.25],
-    [388.0, 514.0, 483.0, 334.0, 1.1, 0.5],
+/// Official SVG bars: x1, y1, x2, y2, width, period and lead seconds.
+const BARS: [[f32; 7]; 3] = [
+    [7.524, 53.369, 30.873, 9.456, 7.049, 0.9, 0.0],
+    [23.972, 53.369, 39.048, 25.016, 6.657, 0.7, 0.25],
+    [39.636, 53.369, 49.197, 35.389, 6.266, 1.1, 0.5],
 ];
+const DOT: Point = Point::new(56.084, 54.152);
+const DOT_RADIUS: f32 = 3.916;
 const BRAND_BLUE: Color = Color::from_rgb8(0, 92, 254);
 const FRAME_INTERVAL: Duration = Duration::from_millis(33);
 
 struct Speaking;
+struct Symbol;
+
+impl<Message> canvas::Program<Message, Theme, Renderer> for Symbol {
+    type State = ();
+
+    fn update(
+        &self,
+        _state: &mut (),
+        _event: &Event,
+        _bounds: Rectangle,
+        _cursor: mouse::Cursor,
+    ) -> Option<canvas::Action<Message>> {
+        None
+    }
+
+    fn draw(
+        &self,
+        _state: &(),
+        renderer: &Renderer,
+        theme: &Theme,
+        bounds: Rectangle,
+        _cursor: mouse::Cursor,
+    ) -> Vec<Geometry<Renderer>> {
+        let mut frame = Frame::new(renderer, bounds.size());
+        let unit = (bounds.width / 64.0).min(bounds.height / 64.0);
+        let left = (bounds.width - 64.0 * unit) / 2.0;
+        let top = (bounds.height - 64.0 * unit) / 2.0;
+        let at = |x: f32, y: f32| Point::new(left + x * unit, top + y * unit);
+        let ink = Color::from(theme.cosmic().on_bg_color());
+        for [x1, y1, x2, y2, width, _, _] in BARS {
+            frame.stroke(
+                &Path::line(at(x1, y1), at(x2, y2)),
+                Stroke::default()
+                    .with_color(ink)
+                    .with_width(width * unit)
+                    .with_line_cap(LineCap::Round),
+            );
+        }
+        frame.fill(
+            &Path::circle(at(DOT.x, DOT.y), DOT_RADIUS * unit),
+            BRAND_BLUE,
+        );
+        vec![frame.into_geometry()]
+    }
+}
 
 impl<Message> canvas::Program<Message, Theme, Renderer> for Speaking {
     type State = ();
@@ -49,13 +96,13 @@ impl<Message> canvas::Program<Message, Theme, Renderer> for Speaking {
         _cursor: mouse::Cursor,
     ) -> Vec<Geometry<Renderer>> {
         let mut frame = Frame::new(renderer, bounds.size());
-        let unit = (bounds.width / 620.0).min(bounds.height / 600.0);
-        let left = (bounds.width - 620.0 * unit) / 2.0;
-        let top = (bounds.height - 600.0 * unit) / 2.0;
+        let unit = (bounds.width / 64.0).min(bounds.height / 64.0);
+        let left = (bounds.width - 64.0 * unit) / 2.0;
+        let top = (bounds.height - 64.0 * unit) / 2.0;
         let at = |x: f32, y: f32| Point::new(left + x * unit, top + y * unit);
         let seconds = EPOCH.elapsed().as_secs_f32();
         let ink = Color::from(theme.cosmic().on_bg_color());
-        for [x1, y1, x2, y2, period, lead] in BARS {
+        for [x1, y1, x2, y2, width, period, lead] in BARS {
             let phase = ((seconds + lead) / period).fract();
             let length = 1.0 - 0.23 * (1.0 - (std::f32::consts::TAU * phase).cos());
             frame.stroke(
@@ -65,13 +112,23 @@ impl<Message> canvas::Program<Message, Theme, Renderer> for Speaking {
                 ),
                 Stroke::default()
                     .with_color(ink)
-                    .with_width(66.0 * unit)
+                    .with_width(width * unit)
                     .with_line_cap(LineCap::Round),
             );
         }
-        frame.fill(&Path::circle(at(553.0, 520.0), 39.0 * unit), BRAND_BLUE);
+        frame.fill(
+            &Path::circle(at(DOT.x, DOT.y), DOT_RADIUS * unit),
+            BRAND_BLUE,
+        );
         vec![frame.into_geometry()]
     }
+}
+
+pub(crate) fn symbol<'a, Message: 'a>(size: f32) -> Element<'a, Message> {
+    Canvas::new(Symbol)
+        .width(Length::Fixed(size))
+        .height(Length::Fixed(size))
+        .into()
 }
 
 pub(crate) fn speaking<'a, Message: 'a>(size: f32) -> Element<'a, Message> {

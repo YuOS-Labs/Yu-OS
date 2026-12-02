@@ -17,9 +17,6 @@ use crate::session::{ChatMessage, ChatRole, HistoryState, LocalSession, TokenUsa
 use crate::styles::{self, Btn};
 use crate::{App, CHAT_SCROLL_ID, EDITOR_ID, Message, Page, SESSION_SEARCH_ID};
 
-static SYMBOL_LIGHT: &[u8] = include_bytes!("../assets/yuos-symbol.png");
-static SYMBOL_DARK: &[u8] = include_bytes!("../assets/yuos-symbol-dark.png");
-
 const SIDEBAR_WIDTH: f32 = 256.0;
 const CONTENT_WIDTH: f32 = 768.0;
 
@@ -449,14 +446,7 @@ impl App {
     }
 
     fn brand_symbol(size: f32) -> Element<'static, Message> {
-        widget::image(if Self::is_dark() {
-            widget::image::Handle::from_bytes(SYMBOL_DARK)
-        } else {
-            widget::image::Handle::from_bytes(SYMBOL_LIGHT)
-        })
-        .height(Length::Fixed(size))
-        .width(Length::Fixed(size))
-        .into()
+        agent_mark::symbol(size)
     }
 
     fn state_card(label: String, action: Option<(String, Message)>) -> Element<'static, Message> {

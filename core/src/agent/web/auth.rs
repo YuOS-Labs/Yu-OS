@@ -291,9 +291,9 @@ pub async fn require_token(
         path.as_str(),
         "/" | "/index.html"
             | "/favicon.ico"
-            | "/favicon.png"
-            | "/yuos-symbol.png"
-            | "/yuos-symbol-dark.png"
+            | "/favicon.svg"
+            | "/yuos-symbol.svg"
+            | "/yuos-symbol-dark.svg"
             | "/apple-touch-icon.png"
     ) || path.starts_with("/assets/")
         || path.starts_with("/app-ui/")

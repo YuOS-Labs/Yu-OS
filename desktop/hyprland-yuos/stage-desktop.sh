@@ -193,7 +193,6 @@ done
 for file in "$project"/assets/brand/avatars/*.png; do
     install -Dm0644 "$file" "$stage/usr/share/yuos/avatars/${file##*/}"
 done
-install -Dm0644 "$project/assets/brand/yuos-icon-192.png" "$stage/usr/share/yuos/oobe/logo.png"
 for wall in yuos-default.jpg yuos-aurora.jpg yuos-daylight.jpg yuos-sunset.jpg yuos-ocean.jpg yuos-forest.jpg; do
     install -Dm0644 "$project/assets/brand/wallpaper/$wall" "$stage/usr/share/backgrounds/yuos/$wall"
 done

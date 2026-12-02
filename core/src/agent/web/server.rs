@@ -24,10 +24,11 @@ pub fn build_app(state: AppState) -> Router {
         // Static shell.
         .route("/", get(assets::index))
         .route("/index.html", get(assets::index))
+        .route("/favicon.svg", get(assets::favicon))
         .route("/favicon.ico", get(assets::favicon))
-        .route("/favicon.png", get(assets::favicon))
-        .route("/yuos-symbol.png", get(assets::brand_symbol_light))
-        .route("/yuos-symbol-dark.png", get(assets::brand_symbol_dark))
+        .route("/yuos-symbol.svg", get(assets::brand_symbol_light))
+        .route("/yuos-symbol-dark.svg", get(assets::brand_symbol_dark))
+        .route("/apple-touch-icon.png", get(assets::apple_touch_icon))
         .route("/assets/{file}", get(assets::asset))
         .route("/app-ui/{id}/{*file}", get(routes::apps::resource))
         // JSON API.

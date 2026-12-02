@@ -520,18 +520,16 @@ export function YuSidebar({ meta }: { meta: any }) {
 }
 
 function Logo() {
-  // Brand symbol is dark strokes on light background; provide an inverted
-  // variant for dark mode so the strokes stay visible. Both PNGs live in
-  // public/ so Vite serves them at root.
+  // Provide an inverted variant for dark mode so the strokes stay visible.
   return (
     <span className="relative grid h-7 w-7 place-items-center">
       <img
-        src="/yuos-symbol.png"
+        src="/yuos-symbol.svg"
         alt=""
         className="h-6 w-6 object-contain dark:hidden"
       />
       <img
-        src="/yuos-symbol-dark.png"
+        src="/yuos-symbol-dark.svg"
         alt=""
         className="hidden h-6 w-6 object-contain dark:block"
       />
