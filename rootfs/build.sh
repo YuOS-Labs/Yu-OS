@@ -592,7 +592,7 @@ chroot "$ROOTFS" apt-get clean >/dev/null 2>&1 || true
 rm -rf "$ROOTFS/var/cache/apt/archives"/*.deb "$ROOTFS/var/cache/apt/archives/partial"/* \
     "$ROOTFS/var/lib/apt/lists"/* "$ROOTFS/var/cache/apt/.yuos-lists-fingerprint"
 
-if [[ ",$FEATURES," == *,desktop,* ]]; then
+if [[ ",$FEATURES," == *,desktop,* ]] && [ "${DESKTOP_PACKAGE_ONLY:-0}" != 1 ]; then
     if [ "$(chroot "$ROOTFS" dpkg-query -W -f='${db:Status-Status}' yuos-desktop 2>/dev/null || true)" != "installed" ] \
         || [ ! -f "$ROOTFS/usr/lib/systemd/system/greetd.service.d/yuos-desktop.conf" ]; then
         echo "error: yuos-desktop was removed or left unconfigured by a later feature" >&2
