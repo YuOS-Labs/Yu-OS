@@ -4,6 +4,7 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import Quickshell
 import Quickshell.Io
+import Quickshell.Wayland
 import Caelestia
 import Caelestia.Config
 import Caelestia.I18n
@@ -214,8 +215,9 @@ Singleton {
             || appName === "com.yuos.agent" || iconName === "com.yuos.agent" || sourceName === "agent"
             || /^agent task /i.test(summaryText);
 
-        return Hypr.toplevels.values.some(w => {
-            const rawCls = `${w.lastIpcObject?.class ?? ""}`;
+        const list = ToplevelManager.toplevels?.values ?? [];
+        return list.some(tl => {
+            const rawCls = `${tl.appId ?? ""}`;
             if (!rawCls)
                 return false;
             const cls = root.normalizeAppToken(rawCls);

@@ -237,7 +237,7 @@ StyledWindow {
         ListView {
             id: vDock
             width: 36
-            height: Math.min(Math.max(0, count * 38 - 3), Math.max(0, barSurface.height - 290))
+            height: Math.min(Math.max(0, count * 40 - 4), Math.max(0, barSurface.height - 290))
             orientation: ListView.Vertical
             boundsBehavior: Flickable.StopAtBounds
             spacing: 4
@@ -354,7 +354,7 @@ StyledWindow {
         anchors.left: barSurface.left
         anchors.leftMargin: 6
         anchors.verticalCenter: barSurface.verticalCenter
-        height: 34
+        height: 36
         spacing: 5
 
         QuietButton {
@@ -463,9 +463,9 @@ StyledWindow {
         ListView {
             id: dock
 
-            width: Math.min(Math.max(0, count * 38 - 3),
+            width: Math.min(Math.max(0, count * 39 - 3),
                 Math.max(0, centerHub.x - leading.x - workspacesRow.width - 70))
-            height: 34
+            height: 36
             orientation: ListView.Horizontal
             boundsBehavior: Flickable.StopAtBounds
             spacing: 3
@@ -702,11 +702,18 @@ StyledWindow {
         required property int index
         required property string desktopId
         required property bool appRunning
-        required property string focusedOutput
+        required property bool appActive
         property bool reordering: false
         readonly property bool vertical: view.orientation === ListView.Vertical
         readonly property bool waiting: DesktopMenu.pendingDesktopId === desktopId || Quiet.pendingDockId === desktopId
-        readonly property real iconSize: 24
+        readonly property bool isRunning: appRunning || Quiet.windowsFor(desktopId).length > 0
+        readonly property bool isActive: {
+            const active = ToplevelManager.activeToplevel;
+            if (active && Quiet.dockId(active.appId) === desktopId)
+                return true;
+            return appActive || Quiet.windowsFor(desktopId).some(tl => tl.activated);
+        }
+        readonly property real iconSize: 22
         readonly property real hoverScale: 1.12
         // Qt applies the output's DPR to image-provider requests. Budget only for peak hover.
         readonly property int iconLoadSize: Math.ceil(iconSize * hoverScale)
@@ -722,12 +729,12 @@ StyledWindow {
             return app.vertical ? p.y + app.view.contentY : p.x + app.view.contentX;
         }
 
-        width: 35
-        height: 34
-        padding: 3
+        width: 36
+        height: 36
+        padding: 2
         z: reordering ? 10 : 0
         down: dragArea.pressed && (dragArea.pressedButtons & Qt.LeftButton) && !reordering
-        highlighted: reordering || (focusedOutput !== "" && focusedOutput === app.bar.screen?.name)
+        highlighted: reordering || isActive
         Accessible.name: Quiet.title(desktopId)
         Accessible.description: waiting ? Tr.tr("Waiting for Yu OS") : ""
         onHoveredChanged: {
@@ -739,12 +746,10 @@ StyledWindow {
         ListView.onPooled: clearHover()
 
         contentItem: Item {
-            readonly property bool isRunning: app.appRunning || Quiet.windowsFor(app.desktopId).length > 0
-
             Image {
                 x: !app.vertical ? (parent.width - width) / 2
                     : Quiet.barPosition === "left" ? parent.width - width - 1 : 1
-                y: app.vertical ? (parent.height - height) / 2 : 1
+                y: app.vertical ? (parent.height - height) / 2 : 2
                 width: app.iconSize
                 height: app.iconSize
                 sourceSize: Qt.size(app.iconLoadSize, app.iconLoadSize)
@@ -769,10 +774,10 @@ StyledWindow {
                 height: app.vertical ? length : 3
                 radius: 1.5
                 color: app.highlighted ? Quiet.accent : app.waiting ? "transparent" : Quiet.ink
-                opacity: app.highlighted || app.waiting ? 1.0 : 0.78
+                opacity: app.highlighted || app.waiting ? 1.0 : 0.82
                 border.color: Quiet.accent
                 border.width: app.waiting && !app.highlighted ? 1 : 0
-                visible: parent.isRunning || app.waiting
+                visible: app.isRunning || app.waiting
 
                 Behavior on width {
                     Anim { type: Anim.FastEffects }

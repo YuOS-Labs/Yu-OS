@@ -123,6 +123,7 @@ pub enum Message {
     CopyAssistant(usize),
     CopyText(String),
     SystemThemeTick,
+    UserProfileLoaded(String, Option<(std::path::PathBuf, Option<std::time::SystemTime>)>),
     ToggleDetails(usize),
     AttachFile,
     FileAttached(Result<Option<ChatAttachment>, String>),
@@ -212,6 +213,7 @@ pub struct App {
     hovered_session: Option<usize>,
     hostname: String,
     user_avatar: Option<cosmic::widget::image::Handle>,
+    avatar_cache: Option<(std::path::PathBuf, Option<std::time::SystemTime>)>,
     last_system_dark: Option<bool>,
 }
 
@@ -235,7 +237,10 @@ impl Application for App {
         core.window.show_close = false;
         core.window.show_maximize = false;
         core.window.show_minimize = false;
-        let (user_name, user_avatar) = resolve_user_profile();
+        let (user_name, avatar_cache) = resolve_user_profile();
+        let user_avatar = avatar_cache
+            .as_ref()
+            .map(|(path, _)| cosmic::widget::image::Handle::from_path(path));
         let initial_dark = detect_system_dark_mode();
         let mut app = Self {
             core,
@@ -271,6 +276,7 @@ impl Application for App {
             hovered_session: None,
             hostname: user_name,
             user_avatar,
+            avatar_cache,
             last_system_dark: initial_dark,
         };
         let mut tasks = vec![effects::connect_bridge()];
@@ -531,20 +537,39 @@ impl Application for App {
                 }
             }
             Message::SystemThemeTick => {
-                let (user_name, user_avatar) = resolve_user_profile();
-                self.hostname = user_name;
-                if user_avatar.is_some() {
-                    self.user_avatar = user_avatar;
-                }
+                let mut tasks = Vec::new();
+                tasks.push(Task::perform(
+                    async {
+                        tokio::task::spawn_blocking(resolve_user_profile)
+                            .await
+                            .ok()
+                    },
+                    |res| match res {
+                        Some((name, avatar_info)) => {
+                            cosmic::Action::App(Message::UserProfileLoaded(name, avatar_info))
+                        }
+                        None => cosmic::Action::None,
+                    },
+                ));
                 if let Some(is_dark) = detect_system_dark_mode()
                     && self.last_system_dark != Some(is_dark)
                 {
                     self.last_system_dark = Some(is_dark);
-                    return cosmic::command::set_theme(if is_dark {
+                    tasks.push(cosmic::command::set_theme(if is_dark {
                         cosmic::Theme::dark()
                     } else {
                         cosmic::Theme::light()
-                    });
+                    }));
+                }
+                Task::batch(tasks)
+            }
+            Message::UserProfileLoaded(name, avatar_info) => {
+                self.hostname = name;
+                if self.avatar_cache != avatar_info {
+                    self.user_avatar = avatar_info
+                        .as_ref()
+                        .map(|(path, _)| cosmic::widget::image::Handle::from_path(path));
+                    self.avatar_cache = avatar_info;
                 }
                 Task::none()
             }
@@ -1698,7 +1723,48 @@ fn detect_system_dark_mode() -> Option<bool> {
     None
 }
 
-fn resolve_user_profile() -> (String, Option<cosmic::widget::image::Handle>) {
+fn query_accounts_property(uid: u32, property: &str) -> Option<String> {
+    let object_path = format!("/org/freedesktop/Accounts/User{uid}");
+    let output = std::process::Command::new("busctl")
+        .args([
+            "--system",
+            "--timeout=2s",
+            "get-property",
+            "org.freedesktop.Accounts",
+            &object_path,
+            "org.freedesktop.Accounts.User",
+            property,
+        ])
+        .stdin(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .output()
+        .ok()?;
+    if !output.status.success() {
+        return None;
+    }
+    let raw = String::from_utf8(output.stdout).ok()?;
+    let trimmed = raw.trim();
+    let rest = trimmed.strip_prefix("s ")?.trim();
+    let unquoted = rest.strip_prefix('"')?.strip_suffix('"')?;
+    let mut out = String::with_capacity(unquoted.len());
+    let mut chars = unquoted.chars();
+    while let Some(c) = chars.next() {
+        if c == '\\' {
+            if let Some(next) = chars.next() {
+                out.push(next);
+            }
+        } else {
+            out.push(c);
+        }
+    }
+    let out = out.trim().to_string();
+    (!out.is_empty()).then_some(out)
+}
+
+fn resolve_user_profile() -> (
+    String,
+    Option<(std::path::PathBuf, Option<std::time::SystemTime>)>,
+) {
     let mut username = env::var("USER")
         .or_else(|_| env::var("LOGNAME"))
         .ok()
@@ -1707,12 +1773,11 @@ fn resolve_user_profile() -> (String, Option<cosmic::widget::image::Handle>) {
         .unwrap_or_default();
 
     let mut display_name = String::new();
-    let mut icon_from_accounts: Option<std::path::PathBuf> = None;
+    let current_uid = std::fs::metadata("/proc/self")
+        .ok()
+        .map(|m| std::os::unix::fs::MetadataExt::uid(&m));
 
     if let Ok(passwd) = std::fs::read_to_string("/etc/passwd") {
-        let current_uid = std::fs::metadata("/proc/self")
-            .ok()
-            .map(|m| std::os::unix::fs::MetadataExt::uid(&m));
         for line in passwd.lines() {
             let fields: Vec<&str> = line.split(':').collect();
             if fields.len() >= 6 {
@@ -1732,23 +1797,13 @@ fn resolve_user_profile() -> (String, Option<cosmic::widget::image::Handle>) {
         }
     }
 
-    if !username.is_empty() {
-        let acct_file = std::path::Path::new("/var/lib/AccountsService/users").join(&username);
-        if let Ok(raw) = std::fs::read_to_string(&acct_file) {
-            for line in raw.lines() {
-                let line = line.trim();
-                if let Some(real) = line.strip_prefix("RealName=") {
-                    let real = real.trim();
-                    if !real.is_empty() {
-                        display_name = real.to_string();
-                    }
-                } else if let Some(icon) = line.strip_prefix("Icon=") {
-                    let icon = icon.trim();
-                    if !icon.is_empty() {
-                        icon_from_accounts = Some(std::path::PathBuf::from(icon));
-                    }
-                }
-            }
+    let mut icon_from_accounts: Option<std::path::PathBuf> = None;
+    if let Some(uid) = current_uid {
+        if let Some(real_name) = query_accounts_property(uid, "RealName") {
+            display_name = real_name;
+        }
+        if let Some(icon_file) = query_accounts_property(uid, "IconFile") {
+            icon_from_accounts = Some(std::path::PathBuf::from(icon_file));
         }
     }
 
@@ -1765,23 +1820,22 @@ fn resolve_user_profile() -> (String, Option<cosmic::widget::image::Handle>) {
     if let Some(icon) = icon_from_accounts {
         candidates.push(icon);
     }
+    if let Some(home) = &home {
+        candidates.push(home.join(".face"));
+        candidates.push(home.join(".face.icon"));
+        candidates.push(home.join(".config/yuos/avatar.png"));
+        candidates.push(home.join(".config/yuos/avatar.jpg"));
+    }
     if !username.is_empty() {
         candidates.push(std::path::Path::new("/var/lib/AccountsService/icons").join(&username));
     }
-    if let Some(home) = &home {
-        candidates.push(home.join(".config/yuos/avatar.png"));
-        candidates.push(home.join(".config/yuos/avatar.jpg"));
-        candidates.push(home.join(".face"));
-        candidates.push(home.join(".face.icon"));
-    }
-    candidates.push(std::path::PathBuf::from("/usr/share/yuos/avatars/default.png"));
 
-    let avatar = candidates
-        .into_iter()
-        .find(|p| std::fs::metadata(p).is_ok_and(|m| m.is_file() && m.len() > 0))
-        .map(cosmic::widget::image::Handle::from_path);
+    let avatar_info = candidates.into_iter().find_map(|p| {
+        let meta = std::fs::metadata(&p).ok()?;
+        (meta.is_file() && meta.len() > 0).then(|| (p, meta.modified().ok()))
+    });
 
-    (final_name, avatar)
+    (final_name, avatar_info)
 }
 
 fn main() -> cosmic::iced::Result {

@@ -152,13 +152,12 @@ StyledWindow {
         id: card
 
         required property var modelData
-        readonly property var waylandToplevel: Quiet.waylandToplevelFor(modelData)
         width: 212
         height: 154
         radius: 9
         color: cardMouse.containsMouse ? Quiet.selected : Quiet.field
-        border.width: modelData.active ? 1.5 : 1
-        border.color: modelData.active ? Quiet.accent : Quiet.line
+        border.width: modelData.activated ? 1.5 : 1
+        border.color: modelData.activated ? Quiet.accent : Quiet.line
 
         Column {
             anchors.fill: parent
@@ -206,10 +205,8 @@ StyledWindow {
                     z: 2
                     text: "\u00d7"
                     onClicked: {
-                        if (card.waylandToplevel)
-                            card.waylandToplevel.close();
-                        else
-                            Hypr.act("close", card.modelData.identifier, "");
+                        if (card.modelData)
+                            card.modelData.close();
                     }
                 }
             }
@@ -224,7 +221,7 @@ StyledWindow {
                 ScreencopyView {
                     id: liveView
                     anchors.centerIn: parent
-                    captureSource: dockPreview.visible ? card.waylandToplevel : null
+                    captureSource: dockPreview.visible ? card.modelData : null
                     live: dockPreview.visible
                     paintCursor: false
                     constraintSize: Qt.size(196, 110)
@@ -251,13 +248,10 @@ StyledWindow {
             hoverEnabled: true
             acceptedButtons: Qt.LeftButton
             onClicked: {
-                const id = card.modelData.identifier;
-                const tl = card.waylandToplevel;
+                const tl = card.modelData;
                 root.topBar.closePreview();
                 root.topBar.launched();
-                if (id)
-                    Hypr.act("focus", id, "");
-                else if (tl)
+                if (tl)
                     tl.activate();
             }
         }

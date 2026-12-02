@@ -9,6 +9,7 @@ import os
 from pathlib import Path
 import pwd
 import re
+import shutil
 import stat
 import subprocess
 import sys
@@ -188,21 +189,72 @@ def initialize_home(account, data):
         write(home / ".local/share/yuos/apps/desktop-shell/desktop-shell/.config/caelestia/shell.json", shell_cfg)
         write(home / ".local/share/yuos/apps/desktop-shell/.config/caelestia/shell.json", shell_cfg)
         write(config / "caelestia/shell.json", shell_cfg)
+        avatar = data.get("avatar") or ""
+        avatar_src = AVATARS / f"{avatar}.png" if avatar else None
+        if avatar_src is not None and avatar_src.is_file():
+            face = home / ".face"
+            shutil.copyfile(avatar_src, face)
+            face.chmod(0o644)
         write(config / "yuos/first-run-complete", "")
     except (OSError, ValueError):
         os._exit(1)
     os._exit(0)
 
 
-def set_avatar(uid, avatar):
+def set_avatar(uid, username, avatar):
     if not avatar:
         return
+    src = AVATARS / f"{avatar}.png"
+    if not src.is_file():
+        return
+    icons_dir = Path("/var/lib/AccountsService/icons")
+    users_dir = Path("/var/lib/AccountsService/users")
+    icon_dest = icons_dir / username
+    try:
+        icons_dir.mkdir(parents=True, mode=0o755, exist_ok=True)
+        shutil.copyfile(src, icon_dest)
+        icon_dest.chmod(0o644)
+        users_dir.mkdir(parents=True, mode=0o755, exist_ok=True)
+        user_file = users_dir / username
+        lines = user_file.read_text(encoding="utf-8").splitlines() if user_file.is_file() else []
+        icon_line = f"Icon={icon_dest}"
+        in_user = False
+        has_user = False
+        replaced = False
+        out = []
+        for line in lines:
+            stripped = line.strip()
+            if stripped.startswith("[") and stripped.endswith("]"):
+                if in_user and not replaced:
+                    out.append(icon_line)
+                    replaced = True
+                in_user = stripped == "[User]"
+                if in_user:
+                    has_user = True
+                out.append(line)
+                continue
+            if in_user and stripped.startswith("Icon="):
+                out.append(icon_line)
+                replaced = True
+                continue
+            out.append(line)
+        if not has_user:
+            if out and out[-1] != "":
+                out.append("")
+            out.append("[User]")
+            out.append(icon_line)
+        elif in_user and not replaced:
+            out.append(icon_line)
+        user_file.write_text("\n".join(out) + "\n", encoding="utf-8")
+        user_file.chmod(0o644)
+    except OSError as error:
+        print(f"Yu OS: could not persist AccountsService avatar files: {error}", file=sys.stderr)
     service = "org.freedesktop.Accounts"
     call = ("/usr/bin/busctl", "--system", "--timeout=5s", "call", service)
     try:
         system(*call, "/org/freedesktop/Accounts", service, "FindUserById", "x", str(uid), timeout=6)
         system(*call, f"/org/freedesktop/Accounts/User{uid}", service + ".User",
-               "SetIconFile", "s", str(AVATARS / f"{avatar}.png"), timeout=6)
+               "SetIconFile", "s", str(icon_dest if icon_dest.is_file() else src), timeout=6)
     except (OSError, subprocess.SubprocessError) as error:
         print(f"Yu OS: could not set AccountsService avatar: {error}", file=sys.stderr)
 
@@ -324,7 +376,7 @@ def create_owner():
                 system("chpasswd", data=(name + ":" + data["password"] + "\n").encode())
             except subprocess.CalledProcessError:
                 raise ValueError("passwordRejected") from None
-            set_avatar(account.pw_uid, data["avatar"])
+            set_avatar(account.pw_uid, name, data["avatar"])
         except (OSError, ValueError, subprocess.SubprocessError):
             subprocess.run(["userdel", "--remove", "--", name], stdin=subprocess.DEVNULL,
                            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, env=ENV, timeout=15, check=False)

@@ -118,26 +118,29 @@ Singleton {
     readonly property ListModel dock: ListModel {}
 
     readonly property var dockWindows: {
+        // Track activeToplevel so bindings re-evaluate immediately when focus changes.
+        const active = ToplevelManager.activeToplevel;
         const windows = new Map();
-        for (const window of Hypr.toplevels.values) {
-            const id = dockId(window.lastIpcObject.class);
-            if (id && (!windows.has(id) || window.active))
-                windows.set(id, window);
+        const list = ToplevelManager.toplevels?.values ?? [];
+        for (const tl of list) {
+            const id = dockId(tl.appId);
+            if (id && (!windows.has(id) || tl.activated || tl === active))
+                windows.set(id, tl);
         }
         return windows;
     }
 
     readonly property var dockRows: {
-        const running = new Set(Hypr.desktop.runningApps
-            .filter(id => !id.startsWith("com.yuos.Settings.")));
+        const active = ToplevelManager.activeToplevel;
+        const activeId = active ? dockId(active.appId) : "";
         const rows = new Map();
-        for (const id of new Set([...pins, ...running, ...dockWindows.keys()])) {
-            const window = dockWindows.get(id);
-            if (pins.includes(id) || window || (running.has(id) && desktopEntry(id))) {
+        for (const id of new Set([...pins, ...dockWindows.keys()])) {
+            const tl = dockWindows.get(id);
+            if (pins.includes(id) || tl) {
                 rows.set(id, {
                     desktopId: id,
-                    appRunning: running.has(id) || !!window,
-                    focusedOutput: window?.active ? (window.monitor?.name ?? "") : ""
+                    appRunning: !!tl,
+                    appActive: !!tl && (tl.activated || id === activeId)
                 });
             }
         }
@@ -174,23 +177,60 @@ Singleton {
                 if (existing !== index)
                     dock.move(existing, index, 1);
                 const current = dock.get(index);
-                if (current.appRunning !== row.appRunning || current.focusedOutput !== row.focusedOutput)
-                    dock.set(index, { appRunning: row.appRunning, focusedOutput: row.focusedOutput });
+                if (current.appRunning !== row.appRunning || current.appActive !== row.appActive)
+                    dock.set(index, { appRunning: row.appRunning, appActive: row.appActive });
             }
             ++index;
         }
     }
 
     function dockId(app: string): string {
-        if (!app || app === DesktopMenu.agent || app === "YuOS-Agent" || app === "yuos-desktop-reviews")
+        if (!app)
             return "";
-        const lower = app.toLowerCase();
-        if (lower === "helium" || lower === "helium-browser" || lower === "chromium" || lower === "com.yuos.browser")
-            return DesktopMenu.browser;
-        return desktopEntry(app)?.id
+        const trimmed = `${app}`.trim().replace(/\.desktop$/i, "");
+        const lower = trimmed.toLowerCase();
+        if (!lower || lower === "com.yuos.agent" || lower === "yuos-agent" || lower === "yuos-agent-ui" || lower === "yuos-desktop-reviews")
+            return "";
+        const builtinAliases = {
+            "yuos-term": "com.yuos.Term",
+            "com.yuos.term": "com.yuos.Term",
+            "yuos-files": "com.yuos.Files",
+            "com.yuos.files": "com.yuos.Files",
+            "yuos-store": "com.yuos.Store",
+            "com.yuos.store": "com.yuos.Store",
+            "yuos-settings": "com.yuos.Settings",
+            "com.yuos.settings": "com.yuos.Settings",
+            "yuos-launcher": "com.yuos.Launcher",
+            "com.yuos.launcher": "com.yuos.Launcher",
+            "yuos-edit": "com.yuos.Edit",
+            "com.yuos.edit": "com.yuos.Edit",
+            "yuos-player": "com.yuos.Player",
+            "yuos-media-player": "com.yuos.Player",
+            "com.yuos.player": "com.yuos.Player",
+            "yuos-screenshot": "com.yuos.Screenshot",
+            "yuos-screenshots": "com.yuos.Screenshot",
+            "com.yuos.screenshot": "com.yuos.Screenshot",
+            "com.yuos.screenshots": "com.yuos.Screenshot",
+            "yuos-office": "com.yuos.Office",
+            "com.yuos.office": "com.yuos.Office",
+            "yuos-calendar": "com.yuos.Calendar",
+            "com.yuos.calendar": "com.yuos.Calendar",
+            "yuos-mail": "com.yuos.Mail",
+            "com.yuos.mail": "com.yuos.Mail",
+            "yuos-browser": DesktopMenu.browser,
+            "helium": DesktopMenu.browser,
+            "helium-browser": DesktopMenu.browser,
+            "chromium": DesktopMenu.browser,
+            "com.yuos.browser": DesktopMenu.browser
+        };
+        if (builtinAliases[lower])
+            return builtinAliases[lower];
+        if (lower.startsWith("com.yuos.settings."))
+            return "com.yuos.Settings";
+        return desktopEntry(trimmed)?.id
             ?? byLowerId.get(lower)?.id
             ?? byStartupClass.get(lower)?.id
-            ?? (/^[A-Za-z0-9][A-Za-z0-9._-]{0,254}$/.test(app) ? app : "");
+            ?? (/^[A-Za-z0-9][A-Za-z0-9._-]{0,254}$/.test(trimmed) ? trimmed : "");
     }
 
     function desktopEntry(desktopId: string): DesktopEntry {
@@ -201,29 +241,8 @@ Singleton {
     function windowsFor(desktopId: string): list<var> {
         if (!desktopId)
             return [];
-        return Hypr.toplevels.values.filter(w => dockId(w.lastIpcObject?.class ?? "") === desktopId);
-    }
-
-    function waylandToplevelFor(window: var): var {
-        if (!window)
-            return null;
-        const winCls = `${window.lastIpcObject?.class ?? ""}`.toLowerCase();
-        const winDock = dockId(window.lastIpcObject?.class ?? "").toLowerCase();
-        const winTitle = `${window.title ?? ""}`;
         const list = ToplevelManager.toplevels?.values ?? [];
-        for (const tl of list) {
-            const tlCls = `${tl.appId ?? ""}`.toLowerCase();
-            const tlDock = dockId(tl.appId ?? "").toLowerCase();
-            if ((tlCls === winCls || (winDock && tlDock === winDock)) && tl.title === winTitle)
-                return tl;
-        }
-        for (const tl of list) {
-            const tlCls = `${tl.appId ?? ""}`.toLowerCase();
-            const tlDock = dockId(tl.appId ?? "").toLowerCase();
-            if (tlCls === winCls || (winDock && tlDock === winDock))
-                return tl;
-        }
-        return null;
+        return list.filter(tl => dockId(tl.appId) === desktopId);
     }
 
     function title(desktopId: string): string {
@@ -275,32 +294,24 @@ Singleton {
     }
 
     function activate(desktopId: string): void {
+        const list = ToplevelManager.toplevels?.values ?? [];
         if (desktopId === DesktopMenu.agent) {
-            for (const window of Hypr.toplevels.values) {
-                const cls = window.lastIpcObject.class;
-                if (cls === DesktopMenu.agent || cls === "YuOS-Agent") {
-                    Hypr.act("focus", window.identifier, "");
+            for (const tl of list) {
+                const lower = `${tl.appId ?? ""}`.trim().toLowerCase().replace(/\.desktop$/, "");
+                if (lower === "com.yuos.agent" || lower === "yuos-agent" || lower === "yuos-agent-ui") {
+                    tl.activate();
                     return;
                 }
             }
             DesktopMenu.launch(DesktopMenu.agent);
             return;
         }
-        if (desktopId === "com.yuos.Settings" || desktopId.startsWith("com.yuos.Settings.")) {
-            for (const window of Hypr.toplevels.values) {
-                const cls = window.lastIpcObject.class;
-                if (cls === "com.yuos.Settings" || cls === "yuos-settings" || cls.startsWith("com.yuos.Settings.")) {
-                    Hypr.act("focus", window.identifier, "");
-                    return;
-                }
-            }
-        }
-        // Resolve the current target even when the visible roles have not changed.
-        const window = dockWindows.get(desktopId);
-        if (window)
-            Hypr.act("focus", window.identifier, "");
-        else if (desktopId !== DesktopMenu.launcher || !Hypr.desktop.runningApps.includes(desktopId))
-            DesktopMenu.activate(desktopId);
+        const normalized = dockId(desktopId) || desktopId;
+        const tl = dockWindows.get(normalized);
+        if (tl)
+            tl.activate();
+        else
+            DesktopMenu.activate(normalized);
     }
 
     function togglePin(id: string): void {
