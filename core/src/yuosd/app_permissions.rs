@@ -147,9 +147,8 @@ pub async fn control(
             #[cfg(target_os = "linux")]
             let system_desktop = match system_desktop_present(&[
                 std::path::Path::new("/usr/lib/yuos/system-desktop"),
-                std::path::Path::new("/usr/lib/yuos/release-security/yuos-desktop/manifest.json"),
             ]) {
-                Ok(true) => Some(super::app_sessions::installed_system_desktop().map(|(app, _lock)| {
+                Ok(true) => Some(super::app_sessions::installed_system_desktop().map(|app| {
                     json!({"app_id": shell_id, "name": app.manifest.name,
                         "trust": app.trust_label(), "version": app.manifest.version})
                 })),
@@ -364,12 +363,10 @@ pub(crate) fn approval_app(request: &approvals::Request) -> Result<crate::apps::
 }
 
 #[cfg(target_os = "linux")]
-fn permission_app(
-    app_id: &str,
-) -> Result<(crate::apps::App, Option<crate::update::system_desktop::PackageManagerLock>), String> {
+fn permission_app(app_id: &str) -> Result<(crate::apps::App, Option<()>), String> {
     if app_id == yuos_display_registry::SHELL_APP {
-        let (app, lock) = super::app_sessions::installed_system_desktop()?;
-        Ok((app, Some(lock)))
+        let app = super::app_sessions::installed_system_desktop()?;
+        Ok((app, None))
     } else {
         Ok((super::app_sessions::installed_app(app_id)?, None))
     }

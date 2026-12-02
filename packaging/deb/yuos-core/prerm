@@ -1,15 +1,9 @@
 #!/bin/sh
 # yuos-core prerm -- stop Core services on removal, but not upgrade.
-#
-# Also the downgrade gate dpkg gives the *currently installed* package:
-# `prerm upgrade <new-version>` runs before the incoming package's own
-# preinst and before anything is unpacked.
 
 set -e
 
 DPKG_ROOT="${DPKG_ROOT:-}"
-ROOT_ARG="${DPKG_ROOT:-/}"
-SECURITY_HELPER="$DPKG_ROOT/usr/lib/yuos/bin/yuos-security-floor"
 
 case "$1" in
     remove)
@@ -32,20 +26,7 @@ case "$1" in
         rm -f "$DPKG_ROOT/etc/systemd/user/default.target.wants/yuos-recoll-index.service"
         rm -f "$DPKG_ROOT/etc/systemd/user/default.target.wants/yuos-semantic.service"
         ;;
-    upgrade)
-        # The installed — and therefore already protected — release is
-        # the only party in a downgrade that the candidate cannot
-        # supply. dpkg runs this before the incoming package's own
-        # preinst, so an old artifact whose maintainer scripts predate
-        # downgrade protection is still refused here.
-        if [ -x "$SECURITY_HELPER" ] && [ -n "$2" ]; then
-            "$SECURITY_HELPER" check-incoming \
-                --root "$ROOT_ARG" \
-                --package yuos-core \
-                --version "$2"
-        fi
-        ;;
-    deconfigure|failed-upgrade)
+    upgrade|deconfigure|failed-upgrade)
         ;;
     *)
         echo "prerm called with unknown argument '$1'" >&2

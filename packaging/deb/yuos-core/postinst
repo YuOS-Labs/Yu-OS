@@ -10,10 +10,6 @@ if ! command -v identity_finalize >/dev/null 2>&1 &&
 fi
 
 DPKG_ROOT="${DPKG_ROOT:-}"
-ROOT_ARG="${DPKG_ROOT:-/}"
-SECURITY_HELPER="$DPKG_ROOT/usr/lib/yuos/bin/yuos-security-floor"
-RELEASE_MANIFEST="$DPKG_ROOT/usr/lib/yuos/release-security/yuos-core/manifest.json"
-RELEASE_SIGNATURE="$RELEASE_MANIFEST.asc"
 
 enable_if_previously_enabled() {
     unit="$1"
@@ -25,48 +21,15 @@ enable_if_previously_enabled() {
     fi
 }
 
-# Advance the update-security floor only after the package's own files
-# are on disk with the content its signed release manifest declares. A
-# partial or failed unpack therefore cannot record a success, and the
-# floor is committed *before* any service starts so the daemon's own
-# startup check sees the release it is about to run.
-commit_security_floor() {
-    if [ ! -x "$SECURITY_HELPER" ] || [ ! -f "$RELEASE_MANIFEST" ]; then
-        echo "error: yuos-core is missing its update-security metadata" >&2
-        return 1
-    fi
-    if [ -f "$RELEASE_SIGNATURE" ]; then
-        "$SECURITY_HELPER" commit \
-            --root "$ROOT_ARG" \
-            --package yuos-core \
-            --version "__VERSION__" \
-            --manifest "$RELEASE_MANIFEST" \
-            --signature "$RELEASE_SIGNATURE" \
-            --reason "yuos-core configure"
-    else
-        "$SECURITY_HELPER" commit \
-            --root "$ROOT_ARG" \
-            --package yuos-core \
-            --version "__VERSION__" \
-            --manifest "$RELEASE_MANIFEST" \
-            --reason "yuos-core configure"
-    fi
-}
-
-# During an ordered multi-package transaction the installed set can be
-# legitimately mixed for a moment. Starting the broker into that window
-# would run new and old protocol peers together, so the start is
-# deferred to whichever package is configured last.
-security_set_is_runnable() {
-    [ -x "$SECURITY_HELPER" ] || return 1
-    "$SECURITY_HELPER" service-gate \
-        --root "$ROOT_ARG" \
-        --package yuos-core \
-        --manifest "$RELEASE_MANIFEST" >/dev/null 2>&1
-}
-
 case "$1" in
     configure)
+        rm -f "$DPKG_ROOT/etc/apt/apt.conf.d/50yuos-security-floor" \
+            "$DPKG_ROOT/usr/lib/yuos/apt/security-floor-hook" \
+            "$DPKG_ROOT/usr/lib/yuos/bin/yuos-security-floor" \
+            "$DPKG_ROOT/etc/yuos/trust/release.d/local-release.gpg"
+        rm -rf "$DPKG_ROOT/var/lib/yuos/security" \
+            "$DPKG_ROOT/var/lib/yuos-security" \
+            "$DPKG_ROOT/usr/lib/yuos/release-security"
         if [ -z "$DPKG_ROOT" ]; then
             command -v identity_finalize >/dev/null 2>&1 || {
                 echo "error: yuos-core identity policy is unavailable" >&2
@@ -119,11 +82,6 @@ case "$1" in
 
         rm -f "$DPKG_ROOT/etc/systemd/user/default.target.wants/yuosd.service"
 
-        # The floor is committed before any service is touched, so the
-        # daemon's own startup check sees the release it is about to
-        # run. This is also the step that publishes the unprivileged
-        # runtime view every other Yu OS binary enforces against.
-        commit_security_floor
         if [ -d "$DPKG_ROOT/usr/lib/yuos/trust/publishers.d" ]; then
             if [ -n "$DPKG_ROOT" ]; then
                 chroot "$DPKG_ROOT" /usr/local/bin/yu --json provenance trust record-system

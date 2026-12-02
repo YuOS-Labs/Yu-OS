@@ -1,12 +1,6 @@
 //! OS panel descriptor transport. The managed App owns rendering and preferences.
 
 fn main() {
-    if let Err(refusal) =
-        yu::update::runtime::enforce_startup(yu::update::runtime::Scope::CompiledEpoch)
-    {
-        eprintln!("yuos-notification-panel: {}", refusal.message);
-        std::process::exit(1);
-    }
     #[cfg(target_os = "linux")]
     let result = panel::run();
     #[cfg(not(target_os = "linux"))]

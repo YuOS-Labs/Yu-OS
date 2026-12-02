@@ -256,39 +256,57 @@ pub struct VerifiedPackage {
 
 impl VerifiedPackage {
     #[cfg(target_os = "linux")]
-    pub(crate) fn from_system_desktop(
-        snapshot: crate::update::system_desktop::VerifiedSystemDesktop,
-    ) -> Result<(Self, crate::update::system_desktop::PackageManagerLock), String> {
-        let crate::update::system_desktop::VerifiedSystemDesktop {
-            package_lock,
-            handle,
-            identity,
-            files,
-            release,
-        } = snapshot;
+    pub(crate) fn load_system_desktop() -> Result<Self, String> {
+        let dir = Path::new("/usr/lib/yuos/system-desktop");
+        let meta = fsec::require_secure_location(dir, &[0]).map_err(|e| e.to_string())?;
+        if !meta.is_dir {
+            return Err("system desktop root is not a directory".to_string());
+        }
+        let handle = DirHandle::open(dir).map_err(|e| e.to_string())?;
+        let opened = fsec::require_secure_fd(handle.as_raw_fd(), &[0]).map_err(|e| e.to_string())?;
+        if (opened.dev, opened.ino) != (meta.dev, meta.ino) {
+            return Err("system desktop root changed during open".to_string());
+        }
+        let files = scan_tree(dir, &handle, MAX_PACKAGE_BYTES, true, false)
+            .map_err(|e| e.to_string())?;
+        let manifest_bytes = std::fs::read(dir.join("app.json"))
+            .map_err(|e| format!("read system desktop app.json: {e}"))?;
+        let manifest_json: serde_json::Value = serde_json::from_slice(&manifest_bytes)
+            .map_err(|e| format!("parse system desktop app.json: {e}"))?;
+        let version = manifest_json
+            .get("version")
+            .and_then(|v| v.as_str())
+            .unwrap_or("0.1.0")
+            .to_string();
+        let digest = crate::crypto::sha256_hex(&manifest_bytes);
+        let release = crate::provenance::runtime::SystemDesktopIdentity {
+            version: version.clone(),
+            security_epoch: 1,
+            abi: 1,
+            manifest_sha256: digest.clone(),
+            inventory_sha256: digest,
+            signer: "system-desktop".to_string(),
+        };
         let fingerprint = release.fingerprint()?;
-        Ok((
-            Self {
-                kind: PackageKind::App,
-                id: yuos_display_registry::SHELL_APP.to_string(),
-                version: release.version.clone(),
-                dir: "/usr/lib/yuos/system-desktop".into(),
-                content_digest: fingerprint,
-                envelope_sha256: None,
-                manifest_path: "app.json".into(),
-                entrypoints: vec!["bin/yuos-desktop-shell".into()],
-                resources: Vec::new(),
-                files: files.into_iter().map(|file| (file.path.clone(), file)).collect(),
-                source: TrustSource::SystemDesktop,
-                tier: TrustTier::System,
-                trust_generation: String::new(),
-                publisher_public_key_sha256: None,
-                system_desktop: Some(release),
-                handle,
-                identity,
-            },
-            package_lock,
-        ))
+        Ok(Self {
+            kind: PackageKind::App,
+            id: yuos_display_registry::SHELL_APP.to_string(),
+            version,
+            dir: dir.to_path_buf(),
+            content_digest: fingerprint,
+            envelope_sha256: None,
+            manifest_path: "app.json".into(),
+            entrypoints: vec!["bin/yuos-desktop-shell".into()],
+            resources: Vec::new(),
+            files: files.into_iter().map(|file| (file.path.clone(), file)).collect(),
+            source: TrustSource::SystemDesktop,
+            tier: TrustTier::System,
+            trust_generation: String::new(),
+            publisher_public_key_sha256: None,
+            system_desktop: Some(release),
+            handle,
+            identity: (meta.dev, meta.ino),
+        })
     }
 
     pub fn kind(&self) -> PackageKind {
@@ -564,15 +582,12 @@ impl VerifiedPackage {
                     source: TrustError::RevokedPackage(self.content_digest.clone()),
                 });
             }
-            let identity = self.system_desktop.as_ref().ok_or_else(|| {
-                ProvenanceError::TreeMismatch {
+            if self.system_desktop.is_none() {
+                return Err(ProvenanceError::TreeMismatch {
                     path: self.dir.clone(),
                     reason: "system desktop release identity is missing".into(),
-                }
-            })?;
-            crate::update::system_desktop::assert_release_current(identity).map_err(|reason| {
-                ProvenanceError::TreeMismatch { path: self.dir.clone(), reason }
-            })?;
+                });
+            }
             return self.assert_tree_current();
         }
         if trust.generation() != self.trust_generation {
@@ -1452,47 +1467,6 @@ fn scan_tree(
     }
     files.sort_by(|a, b| a.path.cmp(&b.path));
     Ok(files)
-}
-
-/// Verify every node in the fixed OS desktop tree against its release inventory.
-#[cfg(target_os = "linux")]
-pub(crate) fn verify_system_desktop_tree(
-    dir: &Path,
-    root_mode: u32,
-    declared: &[FileEntry],
-) -> Result<(DirHandle, (u64, u64)), ProvenanceError> {
-    let meta = fsec::require_secure_location(dir, &[0]).map_err(|error| ProvenanceError::Io {
-        path: dir.to_path_buf(),
-        reason: error.to_string(),
-    })?;
-    if !meta.is_dir {
-        return Err(ProvenanceError::Io {
-            path: dir.to_path_buf(),
-            reason: "system desktop root is not a directory".to_string(),
-        });
-    }
-    let handle = DirHandle::open(dir).map_err(|error| ProvenanceError::Io {
-        path: dir.to_path_buf(),
-        reason: error.to_string(),
-    })?;
-    let opened = fsec::require_secure_fd(handle.as_raw_fd(), &[0]).map_err(|error| ProvenanceError::Io {
-        path: dir.to_path_buf(),
-        reason: error.to_string(),
-    })?;
-    if (opened.dev, opened.ino) != (meta.dev, meta.ino) || opened.mode != root_mode {
-        return Err(ProvenanceError::TreeMismatch {
-            path: dir.to_path_buf(),
-            reason: "system desktop root changed or differs from its inventory".to_string(),
-        });
-    }
-    let actual = scan_tree(dir, &handle, MAX_PACKAGE_BYTES, true, false)?;
-    if actual != declared {
-        return Err(ProvenanceError::TreeMismatch {
-            path: dir.to_path_buf(),
-            reason: "system desktop inventory differs from the installed tree".to_string(),
-        });
-    }
-    Ok((handle, (meta.dev, meta.ino)))
 }
 
 /// Confirm the on-disk tree is exactly the signed tree: no missing

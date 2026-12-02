@@ -1,4 +1,3 @@
-/etc/apt/apt.conf.d/50yuos-security-floor
 /etc/apt/sources.list.d/yuos.sources
 /etc/apt/sources.list.d/yuos-apps.sources
 /etc/apt/sources.list.d/yuos-helium.sources

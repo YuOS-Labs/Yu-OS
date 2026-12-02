@@ -15,6 +15,13 @@ takes_over_previous_core() {
 
 case "$1" in
     install|upgrade)
+        rm -f "$DPKG_ROOT/etc/apt/apt.conf.d/50yuos-security-floor" \
+            "$DPKG_ROOT/usr/lib/yuos/apt/security-floor-hook" \
+            "$DPKG_ROOT/usr/lib/yuos/bin/yuos-security-floor" \
+            "$DPKG_ROOT/etc/yuos/trust/release.d/local-release.gpg"
+        rm -rf "$DPKG_ROOT/var/lib/yuos/security" \
+            "$DPKG_ROOT/var/lib/yuos-security" \
+            "$DPKG_ROOT/usr/lib/yuos/release-security"
         if [ -z "$DPKG_ROOT" ] &&
             { [ "$1" = upgrade ] || takes_over_previous_core; } &&
             [ -d "$identity_systemd_dir" ]; then

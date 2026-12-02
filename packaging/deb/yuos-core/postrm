@@ -31,9 +31,6 @@ case "$1" in
             deb-systemd-helper purge yuosd.service >/dev/null || true
             deb-systemd-helper purge yuos-browser.service >/dev/null || true
         fi
-        # Candidate manifests staged by a preinst are scratch data, not
-        # floor state, so they are the only thing cleaned up here.
-        rm -rf "$DPKG_ROOT/var/lib/yuos/security/staging"
         ;;
     abort-install|abort-upgrade|failed-upgrade)
         if [ -z "$DPKG_ROOT" ]; then

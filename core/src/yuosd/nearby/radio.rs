@@ -17,11 +17,9 @@ pub(super) struct Lease {
 }
 
 pub(super) fn installed() -> Result<(), String> {
-    for (name, path) in [("yuos-nearby-worker", WORKER), ("yuos-nearby-radio", RADIO)] {
+    for (_name, path) in [("yuos-nearby-worker", WORKER), ("yuos-nearby-radio", RADIO)] {
         crate::agentd::spawn::validate_root_owned_executable(std::path::Path::new(path))
             .map_err(|error| format!("Nearby backend is not installed: {error}"))?;
-        crate::update::runtime::enforce_component_binary(name, std::path::Path::new(path))
-            .map_err(|error| error.message)?;
     }
     Ok(())
 }

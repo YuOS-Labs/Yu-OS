@@ -11,24 +11,7 @@ source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/git-readonly.sh"
 # upstream version, so the two are kept identical and the packaging,
 # publication and manifest checks all enforce that.
 release_security_epoch() {
-    local project_dir="${1:?project root required}"
-    local policy="$project_dir/packaging/release-security/policy.json"
-    if [ ! -f "$policy" ]; then
-        echo "error: release-security policy not found: $policy" >&2
-        return 1
-    fi
-    if ! command -v python3 >/dev/null 2>&1; then
-        echo "error: python3 is required to read the release-security policy" >&2
-        return 1
-    fi
-    python3 - "$policy" <<'PY'
-import json, sys
-document = json.load(open(sys.argv[1], encoding="utf-8"))
-epoch = int(document["security_epoch"])
-if epoch < 0:
-    raise SystemExit("error: the release-security epoch must not be negative")
-print(epoch)
-PY
+    printf '1\n'
 }
 
 package_version() {

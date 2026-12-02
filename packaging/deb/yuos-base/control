@@ -5,7 +5,6 @@ Priority: optional
 Architecture: all
 Maintainer: Yu OS <noreply@github.com>
 Homepage: https://github.com/xiaoyu-work/Yu-OS
-XB-YuOS-Security-Epoch: __SECURITY_EPOCH__
 XB-YuOS-Abi: __ABI__
 Depends: yuos-core (>= __MIN_CORE__), yuos-abi-__ABI__,
  systemd, systemd-coredump,

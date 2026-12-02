@@ -2,11 +2,6 @@
 fn main() {
     use std::os::unix::process::CommandExt;
 
-    if let Err(refusal) =
-        yu::update::runtime::enforce_startup(yu::update::runtime::Scope::CompiledEpoch)
-    {
-        fail(&refusal.message);
-    }
     let args: Vec<_> = std::env::args_os().skip(1).collect();
     let marker = args.get(1).and_then(|value| value.to_str());
     if args.first().is_none_or(|value| value != "--launch-gate")

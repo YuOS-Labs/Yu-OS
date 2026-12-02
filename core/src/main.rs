@@ -239,29 +239,6 @@ fn main() {
         }
     };
 
-    // After selecting the output protocol but before request argv is
-    // interpreted or a session is bootstrapped, reject a `yu` binary
-    // older than the release this system has already accepted. Decoding
-    // the protocol first keeps this fail-closed refusal machine-readable.
-    if let Err(refusal) =
-        yu::update::runtime::enforce_startup(yu::update::runtime::Scope::CompiledEpoch)
-    {
-        if wire_v1 && !opaque_stdio {
-            println!(
-                "{}",
-                wire_failure(
-                    &serde_json::json!({
-                        "error": refusal.to_string(),
-                        "code": "KERNEL_UNAVAILABLE",
-                    })
-                    .to_string()
-                )
-            );
-        } else {
-            eprintln!("yu: {refusal}");
-        }
-        process::exit(1);
-    }
     let (raw_args, fmt) = extract_format(raw_args);
     if raw_args.as_slice() == ["__desktop-events"] {
         if wire_v1 {

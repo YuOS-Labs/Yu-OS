@@ -55,12 +55,6 @@ DPKG_DEB_THREADS=()
 if "$DPKG_DEB" --help 2>/dev/null | grep -q -- '--threads-max'; then
     DPKG_DEB_THREADS=(--threads-max=0)
 fi
-RELEASE_SECURITY_DIR="$PROJECT_DIR/packaging/release-security"
-source "$RELEASE_SECURITY_DIR/sign-manifest.sh"
-# Reject an unusable requested key before fetching App inputs or changing staging.
-RELEASE_SECURITY_PASSPHRASE="${GPG_PASSPHRASE:-}"
-unset GPG_PASSPHRASE
-RELEASE_SECURITY_KEY_ID="$(yuos_resolve_signing_key)" || exit 1
 
 if [ "$PACKAGE_SET" = all ] || [ "$PACKAGE_SET" = core ]; then
     python3 "$PROJECT_DIR/scripts/app_packages.py" check-version --version "$VERSION"
@@ -387,74 +381,13 @@ render_control() {
     local dst="$2"
     sed -e "s/__VERSION__/$VERSION/g" \
         -e "s/__ARCH__/$DEB_ARCH/g" \
-        -e "s/__ABI__/$SECURITY_ABI/g" \
-        -e "s/__SECURITY_EPOCH__/$SECURITY_EPOCH/g" \
-        -e "s/__MIN_CORE__/$MIN_CORE_VERSION/g" \
-        -e "s/__MIN_BASE__/$MIN_BASE_VERSION/g" \
-        -e "s/__MIN_DESKTOP__/$MIN_DESKTOP_VERSION/g" \
+        -e "s/__ABI__/1/g" \
+        -e "s/__MIN_CORE__/1:0.1.0/g" \
+        -e "s/__MIN_BASE__/1:0.1.0/g" \
+        -e "s/__MIN_DESKTOP__/1:0.1.0/g" \
         -e "s/__NATIVE_AGENT_DEPS__/${NATIVE_AGENT_DEPS:-}/g" \
         "$src" > "$dst"
 }
-
-###############################################################################
-# Release-security metadata.
-#
-# APT signatures answer "did the publisher produce these bytes?". They
-# cannot answer "is this the current release?" — an old artifact stays
-# validly signed forever. Every package therefore carries a canonical,
-# signed release manifest binding its security epoch, version, component
-# digests and compatibility window, and a preinst that refuses to unpack
-# a release this machine has already moved past.
-#
-# See packaging/release-security/ and docs/updating.md.
-###############################################################################
-RELEASE_SECURITY_POLICY="$RELEASE_SECURITY_DIR/policy.json"
-MAKE_MANIFEST="$RELEASE_SECURITY_DIR/make-manifest.py"
-
-if ! command -v python3 >/dev/null 2>&1; then
-    echo "error: python3 is required to generate release-security metadata" >&2
-    exit 1
-fi
-read -r SECURITY_EPOCH SECURITY_ABI MIN_CORE_VERSION MIN_BASE_VERSION MIN_DESKTOP_VERSION < <(
-    python3 - "$RELEASE_SECURITY_POLICY" <<'PY'
-import json, sys
-doc = json.load(open(sys.argv[1], encoding="utf-8"))
-mc = doc["minimum_compatible"]
-print(doc["security_epoch"], doc["abi"], mc["yuos-core"], mc["yuos-base"], mc["yuos-desktop"])
-PY
-)
-RELEASE_SECURITY_SUITE="${SUITE:-trixie}"
-# Reproducible timestamps: two builds of the same commit must produce
-# byte-identical manifests, so the embedded digests are stable.
-if [ -z "${SOURCE_DATE_EPOCH:-}" ]; then
-    SOURCE_DATE_EPOCH="$(git_readonly -C "$PROJECT_DIR" log -1 --pretty=%ct 2>/dev/null || true)"
-    [ -n "$SOURCE_DATE_EPOCH" ] && export SOURCE_DATE_EPOCH
-fi
-
-# Emit <stage>/usr/lib/yuos/release-security/<package>/manifest.json{,.asc}.
-#
-# Every package writes into its **own** subdirectory. Two packages must
-# never own the same regular file: dpkg would let whichever unpacked
-# last decide what the others' maintainer scripts read.
-write_release_manifest() {
-    local package="$1" stage="$2" arch="$3"
-    install -d -m 0755 "$stage/usr/lib/yuos/release-security"
-    yuos_write_release_manifest \
-        "$RELEASE_SECURITY_KEY_ID" "$RELEASE_SECURITY_PASSPHRASE" \
-        "$MAKE_MANIFEST" "$package" "$VERSION" "$arch" \
-        "$RELEASE_SECURITY_SUITE" "$stage" "$RELEASE_SECURITY_POLICY" \
-        "$stage/usr/lib/yuos/release-security/$package/manifest.json" || exit 1
-}
-
-# Render the shared preinst with this package's identity and its signed
-# release manifest embedded verbatim: a preinst runs before any of its
-# own package's files exist, so the candidate has to carry its evidence.
-render_security_preinst() {
-    local package="$1" stage="$2"
-    "$RELEASE_SECURITY_DIR/render-preinst.sh" \
-        "$package" "$VERSION" "$SECURITY_EPOCH" "$stage" "$stage/DEBIAN/preinst"
-}
-
 
 SYSTEM_UNITS_SRC="$PROJECT_DIR/rootfs/features/systemd/overlay/usr/lib/systemd/system"
 
@@ -466,13 +399,10 @@ echo "===> staging yuos-core"
 CORE_STAGE="$STAGE_DIR/yuos-core"
 mkdir -p \
     "$CORE_STAGE/DEBIAN" \
-    "$CORE_STAGE/etc/apt/apt.conf.d" \
     "$CORE_STAGE/etc/yuos" \
     "$CORE_STAGE/etc/yuos/trust/publishers.d" \
-    "$CORE_STAGE/usr/lib/yuos/apt" \
     "$CORE_STAGE/usr/lib/yuos/bin" \
     "$CORE_STAGE/usr/lib/yuos/python" \
-    "$CORE_STAGE/usr/lib/yuos/release-security" \
     "$CORE_STAGE/usr/lib/yuos/skills" \
     "$CORE_STAGE/usr/lib/yuos/trust/publishers.d" \
     "$CORE_STAGE/usr/lib/systemd/system" \
@@ -564,11 +494,6 @@ LAUNCHER_BACKEND_BIN="$(ensure_launcher_backend)" || {
     echo "error: OS Launcher backend binary not built" >&2; exit 1; }
 APP_APT_HOOK_BIN="$(ensure_bin yuos-app-apt-hook yu)" || {
     echo "error: yuos-app-apt-hook binary not built" >&2; exit 1; }
-# The update downgrade-protection verifier. Maintainer scripts, the APT
-# pre-install hook and operators all call this one binary instead of
-# re-deriving Debian version ordering in shell.
-SECURITY_FLOOR_BIN="$(ensure_bin yuos-security-floor yu)" || {
-    echo "error: yuos-security-floor binary not built" >&2; exit 1; }
 
 echo "  :: yu                     <- $YUOS_BIN"
 echo "  :: yuosd                  <- $YUOSD_BIN"
@@ -579,7 +504,6 @@ echo "  :: yuos-app-runner        <- $APP_RUNNER_BIN"
 echo "  :: yuos-gui-runner        <- $GUI_RUNNER_BIN"
 echo "  :: yuos-notification-panel <- $NOTIFICATION_PANEL_BIN"
 echo "  :: yuos-app-apt-hook      <- $APP_APT_HOOK_BIN"
-echo "  :: yuos-security-floor    <- $SECURITY_FLOOR_BIN"
 install -m 755 "$YUOS_BIN" "$CORE_STAGE/usr/local/bin/yu"
 install -m 755 "$YUOSD_BIN" "$CORE_STAGE/usr/local/bin/yuosd"
 install -m 755 "$AGENTD_BIN" "$CORE_STAGE/usr/local/bin/yuos-agentd"
@@ -604,11 +528,6 @@ install -m 755 "$NOTIFICATION_PANEL_BIN" "$CORE_STAGE/usr/lib/yuos/bin/yuos-noti
 install -m 755 "$APP_APT_HOOK_BIN" "$CORE_STAGE/usr/lib/yuos/bin/yuos-app-apt-hook"
 install -Dm0644 "$PROJECT_DIR/tools/app_apt_metadata.py" \
     "$CORE_STAGE/usr/lib/yuos/app-apt-metadata.py"
-install -m 755 "$SECURITY_FLOOR_BIN" "$CORE_STAGE/usr/lib/yuos/bin/yuos-security-floor"
-install -m 755 "$SCRIPT_DIR/common/security-floor-hook" \
-    "$CORE_STAGE/usr/lib/yuos/apt/security-floor-hook"
-install -m 644 "$SCRIPT_DIR/common/50yuos-security-floor" \
-    "$CORE_STAGE/etc/apt/apt.conf.d/50yuos-security-floor"
 
 install -m 644 \
     "$PROJECT_DIR/rootfs/overlay/usr/share/polkit-1/actions/org.yuos.approval.policy" \
@@ -711,15 +630,10 @@ echo "  :: dpkg-deb --build yuos-core"
 python3 "$PROJECT_DIR/scripts/app_packages.py" check \
     --variant agent --architecture "$DEB_ARCH" --stage "$CORE_STAGE" \
     --preinstall-policy stage >/dev/null
-write_release_manifest yuos-core "$CORE_STAGE" "$DEB_ARCH"
-render_security_preinst yuos-core "$CORE_STAGE"
-mv "$CORE_STAGE/DEBIAN/preinst" "$CORE_STAGE/DEBIAN/preinst.security"
 {
     cat "$SCRIPT_DIR/yuos-core/extension-identities.sh"
-    sed '1d;$d' "$SCRIPT_DIR/yuos-core/preinst"
-    tail -n +2 "$CORE_STAGE/DEBIAN/preinst.security"
+    tail -n +2 "$SCRIPT_DIR/yuos-core/preinst"
 } > "$CORE_STAGE/DEBIAN/preinst"
-rm -f "$CORE_STAGE/DEBIAN/preinst.security"
 chmod 0755 "$CORE_STAGE/DEBIAN/preinst"
 $FAKEROOT "$DPKG_DEB" --root-owner-group "${DPKG_DEB_THREADS[@]}" --build "$CORE_STAGE" \
     "$OUT_DIR/yuos-core_${FILE_VERSION}_${DEB_ARCH}.deb" >/dev/null
@@ -735,7 +649,6 @@ mkdir -p \
     "$BASE_STAGE/DEBIAN" \
     "$BASE_STAGE/etc/default" \
     "$BASE_STAGE/usr/lib/yuos/init" \
-    "$BASE_STAGE/usr/lib/yuos/release-security" \
     "$BASE_STAGE/usr/lib/systemd/system" \
     "$BASE_STAGE/usr/local/bin"
 chmod 0755 "$BASE_STAGE/DEBIAN"
@@ -778,8 +691,6 @@ install -Dm0644 "$HARDWARE_SRC/omarchy.LICENSE" \
     "$BASE_STAGE/usr/share/doc/yuos-base/omarchy-hardware.LICENSE"
 
 echo "  :: dpkg-deb --build yuos-base"
-write_release_manifest yuos-base "$BASE_STAGE" all
-render_security_preinst yuos-base "$BASE_STAGE"
 $FAKEROOT "$DPKG_DEB" --root-owner-group "${DPKG_DEB_THREADS[@]}" --build "$BASE_STAGE" \
     "$OUT_DIR/yuos-base_${FILE_VERSION}_all.deb" >/dev/null
 fi
@@ -787,8 +698,6 @@ fi
 ###############################################################################
 # Done.
 ###############################################################################
-# The signing material has done its job; drop the shell-local copy.
-unset RELEASE_SECURITY_PASSPHRASE
 echo ""
 echo ":: produced:"
 ls -1 "$OUT_DIR"/*.deb | sed 's|^|     |'

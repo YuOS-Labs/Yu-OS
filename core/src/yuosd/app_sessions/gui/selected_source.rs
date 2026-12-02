@@ -27,10 +27,7 @@ pub(super) fn reverify(
     #[cfg(test)]
     let _verify_package = Span::new(Step::VerifyPackage);
     let current = if retained.source().is_system_desktop() {
-        let lock = crate::update::system_desktop::lock_package_manager()?;
-        let snapshot = crate::update::system_desktop::verify(lock)?;
-        let (package, _lock) = VerifiedPackage::from_system_desktop(snapshot)?;
-        package
+        VerifiedPackage::load_system_desktop()?
     } else {
         verify_package(
             retained.dir(),

@@ -48,9 +48,6 @@ jobs:
       - name: Test APT package synchronization
         run: bash packaging/apt-repo/tests/test-sync-existing-packages.sh
 
-      - name: Test release-security publication
-        run: bash packaging/apt-repo/tests/test-release-security-publication.sh
-
       - name: Test managed-home package removal
         run: bash packaging/deb/tests/test-remove-home-overlay.sh
 
@@ -145,22 +142,6 @@ jobs:
       - name: Test OS-owned Capture helpers and checked interactive portal retirement
         run: bash scripts/ci/test-boundaries.sh capture
 
-      # Downgrade protection is exercised against real .deb archives,
-      # real maintainer scripts, real dpkg/apt transactions and real
-      # OpenPGP signatures. The signing keys are generated inside the
-      # tests and discarded with them, so these steps need no secret.
-      - name: Test update downgrade protection packaging
-        run: |
-          cd core && cargo build --bin yuos-security-floor
-          cd "$GITHUB_WORKSPACE"
-          YUOS_SECURITY_FLOOR_BIN="$GITHUB_WORKSPACE/target/debug/yuos-security-floor" \
-            bash packaging/deb/tests/test-security-floor-packaging.sh
-
-      - name: Test update downgrade protection installation
-        run: |
-          YUOS_SECURITY_FLOOR_BIN="$GITHUB_WORKSPACE/target/debug/yuos-security-floor" \
-            bash packaging/deb/tests/test-security-floor-install.sh
-
       - name: Install Python test dependencies
         run: python3 -m pip install --disable-pip-version-check pytest
 
@@ -170,7 +151,7 @@ jobs:
         run: >-
           python3 -m pytest -q yuos-sdk/python/src
           packaging/deb/tests/test_app_sources.py
-          scripts/tests/test_native_editor_payload.py scripts/tests/test_system_desktop_tree.py
+          scripts/tests/test_native_editor_payload.py
           core/tests/test_app_apt_metadata.py
 
       - name: Retain matching Linux acceptance executables

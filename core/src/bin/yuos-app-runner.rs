@@ -2,11 +2,6 @@
 fn main() {
     use std::io::Read;
 
-    if let Err(refusal) =
-        yu::update::runtime::enforce_startup(yu::update::runtime::Scope::CompiledEpoch)
-    {
-        fail(&refusal.message);
-    }
     let mut args = std::env::args_os().skip(1);
     let first = args.next();
     if first.as_deref() == Some(std::ffi::OsStr::new("--custody-gate")) {

@@ -37,8 +37,6 @@ pub(super) async fn run(owner: u32, home: &Path, task: &Task) -> Result<Value, &
     }
     crate::agentd::spawn::validate_root_owned_executable(Path::new(WORKER))
         .map_err(|_| "local App model worker is not installed")?;
-    crate::update::runtime::enforce_component_binary("yu", Path::new(WORKER))
-        .map_err(|_| "local App model worker failed runtime integrity checks")?;
     let (gid, _) = crate::yuosd::client_identity::owner_groups(owner)
         .map_err(|_| "local model owner is unavailable")?;
     let input = serde_json::to_vec(task).map_err(|_| "could not encode local model request")?;

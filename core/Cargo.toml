@@ -37,10 +37,6 @@ name = "yuos-gui-runner"
 path = "src/bin/yuos-gui-runner.rs"
 
 [[bin]]
-name = "yuos-security-floor"
-path = "src/bin/yuos-security-floor.rs"
-
-[[bin]]
 name = "yuos-app-apt-hook"
 path = "src/bin/yuos-app-apt-hook.rs"
 

@@ -12,13 +12,6 @@ fn main() {
     if unsafe { libc::geteuid() } != 0 {
         fail("yuos-approval-helper must be launched through pkexec");
     }
-    // A privileged helper reached through polkit: refuse to act when
-    // this build is behind the security floor this system accepted.
-    if let Err(refusal) =
-        yu::update::runtime::enforce_startup(yu::update::runtime::Scope::CompiledEpoch)
-    {
-        fail(&refusal.message);
-    }
 
     let owner_uid = std::env::var("PKEXEC_UID")
         .ok()

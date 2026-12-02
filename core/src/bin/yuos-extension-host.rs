@@ -2,12 +2,6 @@
 
 fn main() {
     yu::storage::set_private_umask();
-    if let Err(refusal) =
-        yu::update::runtime::enforce_startup(yu::update::runtime::Scope::CompiledEpoch)
-    {
-        eprintln!("yuos-extension-host: {}", refusal.message);
-        std::process::exit(1);
-    }
     #[cfg(unix)]
     {
         yu::extension_host::host::main();

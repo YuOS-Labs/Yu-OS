@@ -7,12 +7,6 @@
 
 fn main() {
     yu::storage::set_private_umask();
-    if let Err(refusal) =
-        yu::update::runtime::enforce_startup(yu::update::runtime::Scope::CompiledEpoch)
-    {
-        eprintln!("yuos-agentd: {refusal}");
-        std::process::exit(1);
-    }
     let args = std::env::args().skip(1).collect::<Vec<_>>();
     #[cfg(unix)]
     {

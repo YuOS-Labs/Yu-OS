@@ -629,7 +629,6 @@ pub(super) fn run(
     job: Arc<Job>,
     manager: Arc<Manager>,
     request: LaunchRequest,
-    mut package_lock: Option<crate::update::system_desktop::PackageManagerLock>,
 ) {
     let mut supervised = match Supervised::prepare(job.clone(), &manager, &request) {
         Ok(supervised) => supervised,
@@ -640,10 +639,6 @@ pub(super) fn run(
         }
     };
     let started = supervised.start(&manager, &request);
-    crate::update::system_desktop::PackageManagerLock::release_after_start(
-        &mut package_lock,
-        started.is_ok(),
-    );
     drop(request);
     let result = started.and_then(|view| supervised.watch(&view));
     job.retiring(None);
@@ -657,7 +652,6 @@ pub(super) fn run(
             }
         }
     }
-    drop(package_lock);
     let (stdout, stderr) = match supervised.output.take() {
         Some(output) => output,
         None => {

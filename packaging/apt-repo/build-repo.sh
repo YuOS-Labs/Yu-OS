@@ -109,41 +109,6 @@ gpg --batch --export "$GPG_KEY_ID" > "$REPO_DIR/yuos-archive-keyring.gpg"
 gpg --batch --armor --export "$GPG_KEY_ID" > "$REPO_DIR/yuos-archive-keyring.asc"
 test -s "$REPO_DIR/yuos-archive-keyring.gpg"
 
-# Freshness metadata. Refuses to publish a set that regresses a
-# security epoch or version, replaces a published version with
-# different content, or is not mutually compatible.
-echo ":: verifying release-security metadata"
-"$PROJECT_DIR/packaging/apt-repo/verify-release-security.sh" \
-    "$REPO_DIR" "$SUITE" "$COMPONENT" \
-    "$REPO_DIR/yuos-archive-keyring.gpg" \
-    "${YUOS_PREVIOUS_RELEASE_SECURITY_DIR:-$PROJECT_DIR/build/release-security-previous}"
-
-# The verifier reports, in a structured file, whether it actually
-# produced and verified a signed baseline marker. `Release` advertises
-# the baseline only when it did: a repository that still predates
-# downgrade protection must stay honestly unprotected rather than claim
-# a guarantee that no artifact backs.
-RELEASE_SECURITY_STATUS="$REPO_DIR/.release-security-status"
-if [ ! -s "$RELEASE_SECURITY_STATUS" ]; then
-    echo "error: verify-release-security.sh reported no status" >&2
-    exit 1
-fi
-baseline_published="$(sed -n 's/^baseline=//p' "$RELEASE_SECURITY_STATUS")"
-case "$baseline_published" in
-    0|1) ;;
-    *)
-        echo "error: unusable release-security status '$baseline_published'" >&2
-        exit 1
-        ;;
-esac
-if [ "$baseline_published" = "1" ]; then
-    test -s "$REPO_DIR/dists/$SUITE/release-security/baseline.json"
-    test -s "$REPO_DIR/dists/$SUITE/release-security/baseline.json.asc"
-else
-    echo "warning: publishing without a release-security baseline marker" >&2
-fi
-rm -f "$RELEASE_SECURITY_STATUS"
-
 # Generate Packages files. apt-ftparchive packages walks the pool and
 # extracts the Architecture field from each .deb's control. The same
 # pool feeds every binary-<arch>/ index; apt's client filters by arch
@@ -205,93 +170,33 @@ apt-ftparchive -c="$REPO_DIR/apt-ftparchive-release.conf" \
 
 rm -f "$REPO_DIR/apt-ftparchive-release.conf"
 
-# Keep the no-expiry policy independent of apt-ftparchive defaults and bind
-# the baseline advertisement to the metadata actually verified above.
-awk -v baseline="$baseline_published" '
+awk '
     /^Valid-Until:/ { next }
     /^YuOS-Release-Security-Baseline:/ { next }
     { print }
-    /^Date:/ {
-        if (baseline == "1") {
-            print "YuOS-Release-Security-Baseline: 1"
-        }
-    }
 ' "dists/$SUITE/Release" > "dists/$SUITE/Release.tmp"
 mv "dists/$SUITE/Release.tmp" "dists/$SUITE/Release"
-# The baseline field is what tells the *next* publication that this
-# repository already guarantees release-security metadata, so a fetch
-# failure can never be mistaken for a fresh repository. It is asserted
-# to match what was really published, in both directions.
-baseline_fields="$(grep -c '^YuOS-Release-Security-Baseline: 1$' \
-    "dists/$SUITE/Release" || true)"
-if [ "$baseline_fields" != "$baseline_published" ]; then
-    echo "error: Release advertises $baseline_fields baseline marker(s) but" >&2
-    echo "       the verifier published baseline=$baseline_published" >&2
-    exit 1
-fi
+
 grep -q '^Acquire-By-Hash: yes' "dists/$SUITE/Release" \
     || echo "warning: this apt-ftparchive did not advertise Acquire-By-Hash" >&2
 
-# `apt-ftparchive release` only hashes the index files APT itself
-# fetches, so the release-security metadata would be authenticated only
-# by its own detached signatures. That is not enough: a signature says
-# who produced a file, not which published snapshot it belongs to, so an
-# origin could pair a current index with an older, separately signed
-# manifest it kept around. Listing those files in `Release` binds them
-# to this snapshot, and the publisher cross-checks them on the next run.
-if [ -d "dists/$SUITE/release-security" ]; then
-    python3 - "dists/$SUITE/Release" "dists/$SUITE/release-security" <<'PY'
-import hashlib
-import pathlib
-import sys
-
-release = pathlib.Path(sys.argv[1])
-metadata = pathlib.Path(sys.argv[2])
-base = release.parent
-
-entries = []
-for path in sorted(metadata.rglob("*")):
-    if not path.is_file():
-        continue
-    body = path.read_bytes()
-    entries.append(
-        (path.relative_to(base).as_posix(), hashlib.sha256(body).hexdigest(), len(body))
+yuos_gpg_run() {
+    local key_id="$1"
+    shift
+    local -a args=(
+        --batch --yes --pinentry-mode loopback --default-key "$key_id"
     )
-if not entries:
-    raise SystemExit(0)
+    if [ -n "${GPG_PASSPHRASE:-}" ]; then
+        args+=(--passphrase-fd 0)
+        printf '%s\n' "$GPG_PASSPHRASE" | gpg "${args[@]}" "$@"
+    else
+        gpg "${args[@]}" "$@" < /dev/null
+    fi
+}
 
-lines = release.read_text(encoding="utf-8").splitlines()
-try:
-    start = lines.index("SHA256:")
-except ValueError:
-    raise SystemExit("error: the generated Release carries no SHA256 section")
-
-end = start + 1
-while end < len(lines) and lines[end].startswith(" "):
-    end += 1
-
-known = {line.split()[-1] for line in lines[start + 1 : end] if line.split()}
-added = [
-    f" {digest} {size:>16} {name}"
-    for name, digest, size in entries
-    if name not in known
-]
-release.write_text(
-    "\n".join(lines[:end] + added + lines[end:]) + "\n", encoding="utf-8"
-)
-print(f"  :: bound {len(added)} release-security file(s) to the signed index")
-PY
-fi
-
-# Sign Release in both formats and publish the exact binary keyring that
-# Yu OS images pin with signed-by=.
-#
-# The passphrase never reaches argv: `yuos_gpg_*` hands it to gpg on a
-# pipe under --passphrase-fd 0.
 echo ":: signing with GPG key $GPG_KEY_ID"
-source "$PROJECT_DIR/packaging/release-security/gpg-sign.sh"
-yuos_gpg_sign_detached "$GPG_KEY_ID" "dists/$SUITE/Release" "dists/$SUITE/Release.gpg"
-yuos_gpg_sign_clear "$GPG_KEY_ID" "dists/$SUITE/Release" "dists/$SUITE/InRelease"
+yuos_gpg_run "$GPG_KEY_ID" --detach-sign --armor -o "dists/$SUITE/Release.gpg" "dists/$SUITE/Release"
+yuos_gpg_run "$GPG_KEY_ID" --clearsign -o "dists/$SUITE/InRelease" "dists/$SUITE/Release"
 test -s "dists/$SUITE/InRelease"
 test -s "dists/$SUITE/Release.gpg"
 test -s "$REPO_DIR/yuos-archive-keyring.gpg"

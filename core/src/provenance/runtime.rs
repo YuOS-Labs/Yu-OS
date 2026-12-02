@@ -85,6 +85,13 @@ pub struct SystemDesktopIdentity {
     pub(crate) signer: String,
 }
 
+impl SystemDesktopIdentity {
+    pub(crate) fn fingerprint(&self) -> Result<String, String> {
+        let bytes = serde_json::to_vec(self).map_err(|error| error.to_string())?;
+        Ok(format!("sha256:{}", crate::crypto::sha256_hex(&bytes)))
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct PackageRef {
@@ -139,17 +146,12 @@ impl PackageRef {
             {
                 return Err("invalid or revoked system desktop identity".into());
             }
-            #[cfg(target_os = "linux")]
-            {
-                let identity = self.system_desktop.as_ref()
-                    .ok_or("system desktop release identity is missing")?;
-                if identity.fingerprint()? != self.content_digest {
-                    return Err("system desktop release identity does not match its digest".into());
-                }
-                return crate::update::system_desktop::assert_release_current(identity);
+            let identity = self.system_desktop.as_ref()
+                .ok_or("system desktop release identity is missing")?;
+            if identity.fingerprint()? != self.content_digest {
+                return Err("system desktop release identity does not match its digest".into());
             }
-            #[cfg(not(target_os = "linux"))]
-            return Err("system desktop release verification requires Linux".into());
+            return Ok(());
         }
         if self.system_desktop.is_some() {
             return Err("ordinary package has a system desktop identity".into());

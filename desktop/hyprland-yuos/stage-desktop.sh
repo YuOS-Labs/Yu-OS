@@ -26,7 +26,6 @@ paths = [
     "crates/yuos-display-registry",
     "packaging/deb/yuos-base/hardware",
     "assets/brand",
-    "scripts/system_desktop_tree.py",
 ]
 digest = hashlib.sha256()
 for rel in paths:
@@ -52,10 +51,33 @@ PY
 cached_stage="$cache_root/staged-package"
 cached_stamp="$cache_root/staged-package.stamp"
 cached_deps="$cache_root/runtime-depends"
-if [[ -f "$cached_stamp" && -d "$cached_stage" && -s "$cached_deps" ]] \
-    && [[ "$(cat "$cached_stamp")" == "$desktop_input_hash" ]]; then
-    echo "  :: reusing cached desktop stage tree ($desktop_input_hash)"
+if [[ -d "$cached_stage" && -s "$cached_deps" \
+    && -x "$cached_stage/usr/libexec/yuos-hyprland/Hyprland" \
+    && -x "$cached_stage/usr/lib/yuos/system-desktop/bin/yuos-desktop-shell" ]]; then
+    echo "  :: reusing cached desktop binaries and refreshing session overlay ($desktop_input_hash)"
     cp -a "$cached_stage/." "$stage/"
+    rm -rf "$stage/usr/lib/yuos/release-security"
+    session="$project/desktop/hyprland-yuos/session"
+    install -Dm0644 "$session/yuos.desktop" "$stage/usr/share/wayland-sessions/yuos.desktop"
+    install -Dm0644 "$session/hyprland.lua" "$stage/etc/xdg/hypr/hyprland.lua"
+    install -Dm0644 "$session/yuos-desktop-session.target" "$stage/usr/lib/systemd/user/yuos-desktop-session.target"
+    install -Dm0644 "$session/yuos-screen-reader.service" "$stage/usr/lib/systemd/user/yuos-screen-reader.service"
+    install -Dm0644 "$session/yuos-input-method.service" "$stage/usr/lib/systemd/user/yuos-input-method.service"
+    install -Dm0644 "$session/yuos-desktop.pam" "$stage/etc/pam.d/yuos-desktop"
+    install -Dm0644 "$session/desktop-session.env" "$stage/usr/share/yuos/desktop-session.env"
+    install -Dm0755 "$session/yuos-greeter" "$stage/usr/libexec/yuos-greeter"
+    install -Dm0755 "$session/yuos-desktop-login" "$stage/usr/libexec/yuos-desktop-login"
+    for name in yuos-system-settings yuos-updates yuos-setup-update yuos-error-notify yuos-bug-report; do
+        install -Dm0755 "$session/$name" "$stage/usr/libexec/$name"
+    done
+    install -Dm0644 "$session/org.yuos.desktop.settings.policy" \
+        "$stage/usr/share/polkit-1/actions/org.yuos.desktop.settings.policy"
+    install -Dm0644 "$session/org.yuos.setup-update.policy" \
+        "$stage/usr/share/polkit-1/actions/org.yuos.setup-update.policy"
+    install -Dm0644 "$session/yuos-setup-update.rules" \
+        "$stage/usr/share/polkit-1/rules.d/yuos-setup-update.rules"
+    install -Dm0755 "$session/70-yuos-driver-setup" "$stage/usr/lib/NetworkManager/dispatcher.d/70-yuos-driver-setup"
+    install -Dm0644 "$project/desktop/desktop-shell/apps/desktop-shell/app.json" "$stage/usr/lib/yuos/system-desktop/app.json"
     cp -a "$cached_deps" "$work/runtime-depends"
     exit 0
 fi
@@ -231,7 +253,6 @@ install -Dm0644 "$project/desktop/desktop-shell/PROVENANCE.md" \
     "$shell_root/resources/usr/share/yuos-desktop-shell/licenses/PROVENANCE.md"
 install -Dm0644 "$project/desktop/desktop-shell/upstream.lock.json" \
     "$shell_root/resources/usr/share/yuos-desktop-shell/licenses/upstream.lock.json"
-python3 "$project/scripts/system_desktop_tree.py" --stage "$stage"
 
 # Query the target distro's shlibs database, not that of the image builder.
 cd "$work"

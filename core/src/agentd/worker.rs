@@ -621,7 +621,7 @@ async fn io_main(
 
     let hello = WorkerFrame::Hello(Box::new(WorkerHello {
         protocol: protocol::PROTOCOL_VERSION,
-        security_epoch: crate::update::SECURITY_EPOCH,
+        security_epoch: 1,
         grant: assignment.grant.clone(),
         pid: identity.pid,
         start_time_ticks: identity.start_time_ticks,

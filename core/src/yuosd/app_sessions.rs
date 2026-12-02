@@ -437,16 +437,15 @@ pub async fn register(params: Value, client: &ClientIdentity) -> Result<Value, B
     #[cfg(not(target_os = "linux"))]
     let system_desktop = false;
     #[cfg(target_os = "linux")]
-    let (app, _system_package_lock) = if system_desktop {
+    let app = if system_desktop {
         validate_system_desktop_request(&params, &app_id, kind, gui_entry.as_deref())
             .map_err(BrokerError::authorization)?;
         if !gui::system_launcher(client, &launcher).map_err(BrokerError::authorization)? {
             return Err(BrokerError::authorization("system desktop launch requires the authenticated display supervisor"));
         }
-        let (app, lock) = installed_system_desktop().map_err(BrokerError::authorization)?;
-        (app, Some(lock))
+        installed_system_desktop().map_err(BrokerError::authorization)?
     } else {
-        (installed_app(&app_id)?, None)
+        installed_app(&app_id)?
     };
     #[cfg(not(target_os = "linux"))]
     let app = installed_app(&app_id)?;
@@ -2197,17 +2196,14 @@ pub(super) fn installed_app(app_id: &str) -> Result<App, String> {
 }
 
 #[cfg(target_os = "linux")]
-pub(super) fn installed_system_desktop() -> Result<(App, crate::update::system_desktop::PackageManagerLock), String> {
-    let lock = crate::update::system_desktop::lock_package_manager()?;
-    let snapshot = crate::update::system_desktop::verify(lock)?;
-    let (package, lock) = crate::provenance::VerifiedPackage::from_system_desktop(snapshot)?;
-    let package = Arc::new(package);
+pub(super) fn installed_system_desktop() -> Result<App, String> {
+    let package = Arc::new(crate::provenance::VerifiedPackage::load_system_desktop()?);
     let launch = crate::bridge::AppLaunch::new(Arc::clone(&package))?;
-    Ok((App {
+    Ok(App {
         manifest: launch.manifest().clone(),
         dir: package.dir().to_path_buf(),
         provenance: Ok(package),
-    }, lock))
+    })
 }
 
 fn installed_app_for_session(
@@ -2218,14 +2214,13 @@ fn installed_app_for_session(
     let expected = crate::provenance::runtime::package_for(owner, session_id)?
         .ok_or_else(|| "App session has no bound package identity".to_string())?;
     #[cfg(target_os = "linux")]
-    let (app, _system_package_lock) = if expected.tier == "system-desktop" {
+    let app = if expected.tier == "system-desktop" {
         if app_id != yuos_display_registry::SHELL_APP {
             return Err("system desktop identity has the wrong App id".into());
         }
-        let (app, lock) = installed_system_desktop()?;
-        (app, Some(lock))
+        installed_system_desktop()?
     } else {
-        (installed_app(app_id)?, None)
+        installed_app(app_id)?
     };
     #[cfg(not(target_os = "linux"))]
     let app = installed_app(app_id)?;

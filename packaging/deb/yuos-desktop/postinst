@@ -2,35 +2,6 @@
 set -e
 
 DPKG_ROOT="${DPKG_ROOT:-}"
-ROOT_ARG="${DPKG_ROOT:-/}"
-SECURITY_HELPER="$DPKG_ROOT/usr/lib/yuos/bin/yuos-security-floor"
-RELEASE_MANIFEST="$DPKG_ROOT/usr/lib/yuos/release-security/yuos-desktop/manifest.json"
-RELEASE_SIGNATURE="$RELEASE_MANIFEST.asc"
-
-# Record this release in the update-security floor only after its files
-# match the content its signed release manifest declares.
-commit_security_floor() {
-    if [ ! -x "$SECURITY_HELPER" ] || [ ! -f "$RELEASE_MANIFEST" ]; then
-        echo "error: yuos-desktop is missing its update-security metadata" >&2
-        return 1
-    fi
-    if [ -f "$RELEASE_SIGNATURE" ]; then
-        "$SECURITY_HELPER" commit \
-            --root "$ROOT_ARG" \
-            --package yuos-desktop \
-            --version "__VERSION__" \
-            --manifest "$RELEASE_MANIFEST" \
-            --signature "$RELEASE_SIGNATURE" \
-            --reason "yuos-desktop configure"
-    else
-        "$SECURITY_HELPER" commit \
-            --root "$ROOT_ARG" \
-            --package yuos-desktop \
-            --version "__VERSION__" \
-            --manifest "$RELEASE_MANIFEST" \
-            --reason "yuos-desktop configure"
-    fi
-}
 
 ensure_line() {
     file="$1"
@@ -168,9 +139,6 @@ if [ "$1" = "configure" ]; then
             systemd-tmpfiles --create || true
         fi
         /usr/libexec/yuos-desktop-locales
-    fi
-    commit_security_floor
-    if [ -z "$DPKG_ROOT" ]; then
         plymouth-set-default-theme yuos
         if command -v update-initramfs >/dev/null 2>&1; then
             dpkg-trigger --no-await update-initramfs

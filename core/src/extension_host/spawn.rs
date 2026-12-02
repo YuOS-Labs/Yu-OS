@@ -719,16 +719,6 @@ pub fn spawn_host(
             paths.cleanup(),
         ));
     }
-    if let Err(refusal) =
-        crate::update::runtime::enforce_component_binary("yuos-extension-host", &binary)
-    {
-        let cleanup = cgroup.cleanup_blocking();
-        return Err(combine_cleanup_error(
-            refusal.message,
-            cleanup,
-            paths.cleanup(),
-        ));
-    }
     if crate::agentd::spawn::broker_is_root() {
         if let Err(error) = crate::agentd::spawn::validate_root_owned_executable(&binary) {
             let cleanup = cgroup.cleanup_blocking();

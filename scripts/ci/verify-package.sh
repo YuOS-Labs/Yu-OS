@@ -58,9 +58,6 @@ case "$component" in
             usr/lib/yuos/bin/yuos-notification-panel
             usr/lib/yuos/app-apt-metadata.py
             usr/lib/systemd/system/yuosd.service
-            usr/lib/yuos/bin/yuos-security-floor
-            usr/lib/yuos/apt/security-floor-hook
-            etc/apt/apt.conf.d/50yuos-security-floor
             usr/lib/yuos/skills/yuos/SKILL.md
             usr/lib/yuos/skills/yuos/diagnostics.md
             usr/local/bin/yuos-agent-ui
@@ -125,7 +122,6 @@ case "$component" in
             "usr/lib/$(dpkg-architecture -a"$ARCH" -qDEB_HOST_MULTIARCH)/security/pam_yuos_display.so"
             usr/lib/yuos/system-desktop/bin/yuos-desktop-shell
             usr/lib/yuos/system-desktop/app.json
-            usr/lib/yuos/release-security/yuos-desktop/system-desktop-tree.json
             usr/libexec/yuos-greeter
             usr/libexec/yuos-create-local-owner
             usr/libexec/yuos-desktop-locales
@@ -189,7 +185,6 @@ if [ "$component" = core ] || [ "$component" = desktop ]; then
         test "$(stat -c '%a' "$extract/payload/usr/lib/yuos/skills/yuos/SKILL.md")" = "644"
     fi
     if [ "$component" = desktop ]; then
-        python3 scripts/system_desktop_tree.py --stage "$extract/payload" --check
         if [ -e "$extract/payload/usr/lib/yuos/apps/desktop-shell" ]; then
             echo "error: Desktop still packages the old App shell" >&2
             exit 1
@@ -200,7 +195,3 @@ if [ "$component" = core ] || [ "$component" = desktop ]; then
     python3 scripts/app_packages.py check --variant "$variant" \
         --architecture "$arch" --stage "$extract/payload" --preinstall-policy verify >/dev/null
 fi
-
-bash packaging/release-security/verify-package-manifest.sh "$deb" \
-    --arch "$arch" --require-signature \
-    --keyring "$YUOS_RELEASE_SECURITY_KEYRING"
