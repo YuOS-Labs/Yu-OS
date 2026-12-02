@@ -4,8 +4,13 @@ use crate::{Message as AppMessage, fl};
 use yuos_agent_protocol::workspaces::*;
 use cosmic::{
     Element,
-    widget::{self, Column, Row, button, scrollable, text},
+    iced::{Alignment, Length, widget::text_editor},
+    theme,
+    widget::{self, Column, Row, container, scrollable, text},
 };
+use crate::pages::{dropdown, md_button, text_field};
+use crate::styles::{self, Btn};
+use crate::views::{colored, medium, muted};
 
 #[cfg(test)]
 mod tests {
@@ -15,12 +20,34 @@ mod tests {
     ));
 }
 
-fn input<'a>(
-    label: String,
-    value: &'a str,
-    map: fn(String) -> Message,
-) -> cosmic::widget::TextInput<'a, AppMessage> {
-    widget::text_input(label, value).on_input(move |value| AppMessage::Workspaces(map(value)))
+fn input<'a>(placeholder: &str, value: &'a str, map: fn(String) -> Message, enabled: bool) -> Element<'a, AppMessage> {
+    let field = text_field(placeholder, value).width(Length::Fill);
+    if enabled { field.on_input(move |value| AppMessage::Workspaces(map(value))).into() } else { field.into() }
+}
+
+fn textarea<'a>(content: &'a text_editor::Content, map: fn(text_editor::Action) -> Message, enabled: bool) -> Element<'a, AppMessage> {
+    let editor = widget::text_editor(content)
+        .min_height(64.0)
+        .padding([8, 12])
+        .size(14.0)
+        .class(cosmic::theme::iced::TextEditor::Custom(Box::new(styles::editor)));
+    if enabled { editor.on_action(move |action| AppMessage::Workspaces(map(action))).into() } else { editor.into() }
+}
+
+fn labelled<'a>(label: &'a str, field: Element<'a, AppMessage>) -> Element<'a, AppMessage> {
+    Column::new().spacing(4).push(text(label).size(14.0)).push(field).into()
+}
+
+fn card<'a>(heading: String, body: Column<'a, AppMessage, cosmic::Theme>) -> Element<'a, AppMessage> {
+    container(Column::new().spacing(12).push(text(heading).size(16.0).font(medium()).line_height(cosmic::iced::widget::text::LineHeight::Absolute(24.0.into()))).push(body.spacing(12)))
+        .padding(16)
+        .width(Length::Fill)
+        .class(theme::Container::custom(styles::card))
+        .into()
+}
+
+fn divided<'a>(body: Column<'a, AppMessage, cosmic::Theme>) -> Element<'a, AppMessage> {
+    Column::new().spacing(8).push(crate::pages::hrule()).push(body.spacing(4)).into()
 }
 
 #[derive(Debug, Clone)]
@@ -33,15 +60,27 @@ pub enum Message {
     Save,
     ReviewRevision,
     Name(String),
-    Description(String),
-    Context(String),
+    Description(text_editor::Action),
+    Context(text_editor::Action),
+    OpenSelect(Option<&'static str>),
+    OriginId(String),
+    ToggleNote(String, bool),
+    SourceTag(String),
+    SelectedPath(String),
+    AddSelected,
+    RemoveSelected(usize),
+    TargetKind(bool),
+    TargetId(String),
+    Expiry(String),
+    DeleteConfirmed(bool),
+    ReadTag(String),
     CreateName(String),
     TagPath(String),
     PickTag(bool),
     Tag,
     RemoveTag(String),
     NoteTitle(String),
-    NoteContent(String),
+    NoteContent(text_editor::Action),
     AddNote,
     ForgetNote(String),
     Activity(String),
@@ -59,7 +98,7 @@ pub enum Message {
     ConfirmDelete,
     CancelDelete,
     Archive(bool),
-    LinkDraft(String),
+
     AllowLink,
     RevokeLink(String),
     PreviewNote(String, String),
@@ -117,8 +156,20 @@ pub(crate) struct Workspaces {
     search: Option<SearchResult>,
     index: Option<IndexStatus>,
     delete: Option<Workspace>,
-    link_draft: String,
     pending_save: bool,
+    open_select: Option<&'static str>,
+    description: text_editor::Content,
+    context: text_editor::Content,
+    note_editor: text_editor::Content,
+    origin_id: Option<String>,
+    note_ids: Vec<String>,
+    source_tag: Option<String>,
+    selected_path: String,
+    selected_sources: Vec<SelectedSource>,
+    target_job: bool,
+    target_id: String,
+    expiry: String,
+    delete_confirmed: bool,
 }
 impl Default for Workspaces {
     fn default() -> Self {
@@ -126,7 +177,9 @@ impl Default for Workspaces {
         records:Vec::new(),selected:None,view:None,origin:None,draft:WorkspaceDraft{name:String::new(),description:String::new(),context:String::new()},
         draft_revision:None,dirty:false,create_name:String::new(),tag_path:String::new(),note_title:String::new(),note_content:String::new(),
         activity:String::new(),query:String::new(),source_path:String::new(),source:None,source_preview:None,note_preview:None,search:None,index:None,delete:None,
-        link_draft:r#"{"source_workspace_id":"UUID","target":{"kind":"conversation","id":"ses_..."},"note_ids":["UUID"],"sources":[],"expires_at":"RFC3339"}"#.into(),pending_save:false}
+        pending_save:false,open_select:None,description:text_editor::Content::new(),context:text_editor::Content::new(),note_editor:text_editor::Content::new(),
+        origin_id:None,note_ids:Vec::new(),source_tag:None,selected_path:String::new(),selected_sources:Vec::new(),target_job:false,target_id:String::new(),
+        expiry:"60".into(),delete_confirmed:false}
     }
 }
 impl Workspaces {
@@ -169,6 +222,8 @@ impl Workspaces {
                 context: view.workspace.context.clone(),
             };
             self.draft_revision = Some(view.workspace.revision);
+            self.description = text_editor::Content::with_text(&view.workspace.description);
+            self.context = text_editor::Content::with_text(&view.workspace.context);
         }
         self.selected = Some(view.workspace.id.clone());
         self.records.retain(|record| record.id != view.workspace.id);
@@ -247,6 +302,11 @@ impl Workspaces {
             self.hide();
             return None;
         }
+        if let Message::OpenSelect(key) = message {
+            self.open_select = key;
+            return None;
+        }
+        self.open_select = None;
         if self.busy {
             return None;
         }
@@ -261,6 +321,13 @@ impl Workspaces {
                     Some(id) => Action::Get(id.clone()),
                     None => Action::List,
                 }
+            }
+            Message::Select(id) if id.is_empty() => {
+                self.selected = None;
+                self.view = None;
+                self.dirty = false;
+                self.error = None;
+                Action::List
             }
             Message::Select(id) => {
                 self.selected = Some(id.clone());
@@ -278,14 +345,70 @@ impl Workspaces {
                 self.dirty = true;
                 return None;
             }
-            Message::Description(value) => {
-                self.draft.description = value;
-                self.dirty = true;
+            Message::Description(action) => {
+                if action.is_edit() {
+                    self.dirty = true;
+                }
+                self.description.perform(action);
+                self.draft.description = self.description.text();
                 return None;
             }
-            Message::Context(value) => {
-                self.draft.context = value;
-                self.dirty = true;
+            Message::Context(action) => {
+                if action.is_edit() {
+                    self.dirty = true;
+                }
+                self.context.perform(action);
+                self.draft.context = self.context.text();
+                return None;
+            }
+            Message::OriginId(id) => {
+                self.origin_id = (!id.is_empty()).then_some(id);
+                self.origin = None;
+                self.note_ids.clear();
+                self.selected_sources.clear();
+                return None;
+            }
+            Message::ToggleNote(id, checked) => {
+                self.note_ids.retain(|note| *note != id);
+                if checked {
+                    self.note_ids.push(id);
+                }
+                return None;
+            }
+            Message::SourceTag(id) => {
+                self.source_tag = (!id.is_empty()).then_some(id);
+                return None;
+            }
+            Message::SelectedPath(value) => {
+                self.selected_path = value;
+                return None;
+            }
+            Message::AddSelected => {
+                if let Some(tag_id) = self.source_tag.clone() {
+                    self.selected_sources.push(SelectedSource { tag_id, path: std::mem::take(&mut self.selected_path) });
+                }
+                return None;
+            }
+            Message::RemoveSelected(index) => {
+                if index < self.selected_sources.len() {
+                    self.selected_sources.remove(index);
+                }
+                return None;
+            }
+            Message::TargetKind(job) => {
+                self.target_job = job;
+                return None;
+            }
+            Message::TargetId(value) => {
+                self.target_id = value;
+                return None;
+            }
+            Message::Expiry(value) => {
+                self.expiry = value;
+                return None;
+            }
+            Message::DeleteConfirmed(value) => {
+                self.delete_confirmed = value;
                 return None;
             }
             Message::ReviewRevision => {
@@ -300,8 +423,9 @@ impl Workspaces {
                 self.note_title = value;
                 return None;
             }
-            Message::NoteContent(value) => {
-                self.note_content = value;
+            Message::NoteContent(action) => {
+                self.note_editor.perform(action);
+                self.note_content = self.note_editor.text();
                 return None;
             }
             Message::Activity(value) => {
@@ -316,10 +440,7 @@ impl Workspaces {
                 self.source_path = value;
                 return None;
             }
-            Message::LinkDraft(value) => {
-                self.link_draft = value;
-                return None;
-            }
+
             Message::InspectOrigin(id) => Action::Origin(id),
             Message::FileChosen(generation, result) => {
                 if generation == self.generation {
@@ -398,6 +519,7 @@ impl Workspaces {
                         archived,
                     }),
                     Message::BeginDelete => {
+                        self.delete_confirmed = false;
                         self.delete = Some(view.workspace.clone());
                         return None;
                     }
@@ -424,6 +546,16 @@ impl Workspaces {
                         id,
                         WorkspaceRead::Source {
                             path: self.source_path.clone(),
+                            link_id: None,
+                            offset: 0,
+                            max_chars: 4096,
+                            revision: None,
+                        },
+                    ),
+                    Message::ReadTag(path) => Action::Read(
+                        id,
+                        WorkspaceRead::Source {
+                            path,
                             link_id: None,
                             offset: 0,
                             max_chars: 4096,
@@ -506,33 +638,20 @@ impl Workspaces {
                         )
                     }
                     Message::AllowLink => {
-                        #[derive(serde::Deserialize)]
-                        #[serde(deny_unknown_fields)]
-                        struct Selection {
-                            source_workspace_id: String,
-                            target: ReadTarget,
-                            note_ids: Vec<String>,
-                            sources: Vec<SelectedSource>,
-                            expires_at: String,
-                        }
-                        let selected: Selection = match serde_json::from_str(&self.link_draft) {
-                            Ok(value) => value,
-                            Err(error) => {
-                                self.error = Some(error.to_string());
-                                return None;
-                            }
-                        };
+                        let minutes: i64 = self.expiry.parse().ok()?;
+                        let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).ok()?.as_millis() as i64;
+                        let (y, m, d, secs) = crate::pages::civil(now + minutes * 60_000);
+                        let target_id = self.target_id.clone();
                         Action::Control(WorkspaceAction::ReadLink {
                             id,
                             expected_revision,
-                            source_workspace_id: selected.source_workspace_id,
-                            target: selected.target,
-                            note_ids: selected.note_ids,
-                            sources: selected.sources,
-                            expires_at: selected.expires_at,
+                            source_workspace_id: self.origin.as_ref()?.workspace.id.clone(),
+                            target: if self.target_job { ReadTarget::Job { id: target_id } } else { ReadTarget::Conversation { id: target_id } },
+                            note_ids: self.note_ids.clone(),
+                            sources: self.selected_sources.clone(),
+                            expires_at: format!("{y:04}-{m:02}-{d:02}T{:02}:{:02}:{:02}Z", secs / 3600, secs / 60 % 60, secs % 60),
                         })
-                    }
-                    _ => return None,
+                    }                    _ => return None,
                 }
             }
         };
@@ -612,445 +731,464 @@ impl Workspaces {
         )
     }
     pub(crate) fn view(&self) -> Element<'_, AppMessage> {
-        let control = |label: String, message: Message, enabled: bool| {
-            let button = button::text(label);
-            if enabled && !self.busy {
-                button.on_press(AppMessage::Workspaces(message))
-            } else {
-                button
-            }
+        let on = |message: Message, enabled: bool| enabled.then_some(AppMessage::Workspaces(message));
+        let md = |label: &'static str, kind: Btn, message: Message, enabled: bool| -> Element<'_, AppMessage> {
+            md_button(None, label, kind, on(message, enabled)).into()
         };
-        let usable = self.error.is_none();
+        let sm = |label: String, message: Message, enabled: bool| -> Element<'_, AppMessage> {
+            owned(label, true, Btn::Outline, on(message, enabled))
+        };
+        let open = |key: &'static str| self.open_select == Some(key);
+        let toggle = |key: &'static str, enabled: bool| on(Message::OpenSelect(if open(key) { None } else { Some(key) }), enabled);
+        let close = AppMessage::Workspaces(Message::OpenSelect(None));
+        let sm_text = |value: String| -> Element<'_, AppMessage> { text(value).size(14.0).into() };
+        let xs_text = |value: String| -> Element<'_, AppMessage> { text(value).size(12.0).into() };
+        let code = |value: String, size: f32| -> Element<'_, AppMessage> { text(value).size(size).font(cosmic::iced::Font::MONOSPACE).into() };
+
         let mut content = Column::new()
-            .spacing(12)
+            .spacing(16)
+            .max_width(1024)
             .push(
                 Row::new()
-                    .spacing(8)
-                    .align_y(cosmic::iced::Alignment::Center)
-                    .push(text(fl!("spaces-title")).size(24.0))
+                    .align_y(Alignment::Center)
+                    .push(text("Workspaces").size(20.0).font(crate::views::semibold()))
                     .push(widget::space::horizontal())
-                    .push(control(fl!("spaces-refresh"), Message::Refresh, true))
-                    .push(
-                        button::text(fl!("spaces-close"))
-                            .on_press(AppMessage::Workspaces(Message::Close)),
-                    ),
+                    .push(md("Refresh Workspaces", Btn::Outline, Message::Refresh, !self.busy)),
             )
-            .push(text(fl!("spaces-description")).size(13.0))
-            .push(text(fl!("spaces-read-only")).size(12.0));
+            .push(muted("Long-lived shared context above Activities, not a coding worktree or cwd. Conversations remain independent. Tags share only reads; they grant no write, execution, delivery or App permissions.", 14.0));
         if let Some(error) = &self.error {
-            content = content.push(text(error));
+            content = content.push(colored(error, 16.0, styles::active().destructive));
         }
         if let Some(notice) = &self.notice {
-            content = content.push(text(notice).size(12.0));
+            content = content.push(sm_text(notice.clone()));
         }
-        for workspace in &self.records {
-            content = content.push(control(
-                format!("{} · {}", workspace.name, state_label(workspace.state)),
-                Message::Select(workspace.id.clone()),
-                true,
-            ));
-        }
-        content = content
-            .push(input(
-                fl!("spaces-create-name"),
-                &self.create_name,
-                Message::CreateName,
-            ))
-            .push(control(
-                fl!("spaces-create"),
-                Message::Create,
-                !self.create_name.trim().is_empty(),
-            ));
+        let current = self.selected.as_ref().and_then(|id| self.records.iter().find(|record| &record.id == id));
+        let mut options = vec![("No Workspace selected".to_string(), AppMessage::Workspaces(Message::Select(String::new())))];
+        options.extend(self.records.iter().map(|record| {
+            (format!("{} · {}", record.name, state_label(record.state)), AppMessage::Workspaces(Message::Select(record.id.clone())))
+        }));
+        content = content.push(card(
+            "Select or create".into(),
+            Column::new()
+                .push(dropdown(
+                    current.map(|record| format!("{} · {}", record.name, state_label(record.state))),
+                    "No Workspace selected",
+                    options,
+                    open("workspace"),
+                    toggle("workspace", !self.busy),
+                    close.clone(),
+                    960.0,
+                    true,
+                ))
+                .push(
+                    Row::new()
+                        .spacing(8)
+                        .push(input("", &self.create_name, Message::CreateName, !self.busy))
+                        .push(md("Create Workspace", Btn::Primary, Message::Create, !self.busy && !self.create_name.trim().is_empty())),
+                ),
+        ));
         if let Some(view) = &self.view {
             let workspace = &view.workspace;
-            let active = workspace.state == WorkspaceState::Active;
-            let retained = workspace.state != WorkspaceState::Deleted;
-            content = content
-                .push(
-                    text(format!(
-                        "{} · {} · {}",
-                        workspace.name,
-                        state_label(workspace.state),
-                        fl!("spaces-revision", revision = workspace.revision)
-                    ))
-                    .size(18.0),
-                )
-                .push(text(&workspace.id).size(11.0))
-                .push(button::text(fl!("spaces-new-chat")).on_press_maybe(
-                    (active && usable && !self.busy).then_some(
-                        AppMessage::NewWorkspaceConversation(Some(workspace.id.clone())),
-                    ),
-                ))
-                .push(input(fl!("spaces-name"), &self.draft.name, Message::Name))
-                .push(input(
-                    fl!("spaces-description-label"),
-                    &self.draft.description,
-                    Message::Description,
-                ))
-                .push(input(
-                    fl!("spaces-background"),
-                    &self.draft.context,
-                    Message::Context,
-                ))
-                .push(text(self.draft_revision.map_or_else(|| fl!("spaces-draft-unreviewed"), |revision| fl!("spaces-draft-revision", revision = revision))).size(11.0));
+            let closed = workspace.state != WorkspaceState::Active;
+            let deleted = workspace.state == WorkspaceState::Deleted;
+            let disabled = self.busy || self.error.is_some();
+
+            let mut actions = Row::new().spacing(8).push(owned(
+                "New conversation in this Workspace".into(),
+                false,
+                Btn::Primary,
+                (!disabled && !closed).then_some(AppMessage::NewWorkspaceConversation(Some(workspace.id.clone()))),
+            ));
+            if !deleted {
+                actions = actions.push(md(if closed { "Restore" } else { "Archive" }, Btn::Outline, Message::Archive(!closed), !disabled));
+            }
+            actions = actions.push(md(
+                if workspace.cleanup_pending { "Retry checked cleanup" } else { "Delete Workspace" },
+                Btn::Destructive,
+                Message::BeginDelete,
+                !self.busy && (!deleted || workspace.cleanup_pending),
+            ));
+            let mut detail = Column::new().push(code(workspace.id.clone(), 12.0)).push(actions);
+            if workspace.cleanup_pending {
+                detail = detail.push(sm_text("Sharing is deleted; worker retirement is still pending. This is not terminal cleanup proof.".into()));
+            }
+            let editable = !disabled && !deleted;
+            detail = detail
+                .push(labelled("Name", input("", &self.draft.name, Message::Name, editable)))
+                .push(labelled("Description", textarea(&self.description, Message::Description, editable)))
+                .push(labelled("Shared background", textarea(&self.context, Message::Context, editable)))
+                .push(xs_text(format!(
+                    "Draft revision {}. Background is labelled data, not system policy.",
+                    self.draft_revision.map(|revision| revision.to_string()).unwrap_or_default()
+                )));
             if self.draft_revision != Some(workspace.revision) {
-                content = content.push(control(
-                    fl!("spaces-review-revision"),
+                detail = detail.push(md(
+                    "I reviewed the displayed revision; apply this retained draft to it",
+                    Btn::Outline,
                     Message::ReviewRevision,
-                    usable,
+                    !disabled,
                 ));
             }
-            content = content
-                .push(control(
-                    fl!("spaces-save"),
-                    Message::Save,
-                    retained && usable && self.draft_revision == Some(workspace.revision),
-                ))
-                .push(
-                    Row::new()
-                        .spacing(8)
-                        .push(control(
-                            if active {
-                                fl!("spaces-archive")
-                            } else {
-                                fl!("spaces-restore")
-                            },
-                            Message::Archive(active),
-                            retained && usable,
-                        ))
-                        .push(control(
-                            fl!("spaces-delete"),
-                            Message::BeginDelete,
-                            retained || workspace.cleanup_pending,
-                        )),
-                )
-                .push(text(fl!("spaces-notes")).size(18.0));
+            detail = detail.push(md(
+                "Save shared context",
+                Btn::Primary,
+                Message::Save,
+                editable && !self.draft.name.trim().is_empty() && self.draft_revision == Some(workspace.revision),
+            ));
+            content = content.push(card(
+                format!("{} · {} · revision {}", workspace.name, state_label(workspace.state), workspace.revision),
+                detail,
+            ));
+
+            let mut notes = Column::new();
             for note in &view.notes {
-                content = content
-                    .push(
-                        text(format!(
-                            "{} · {} · {} · {}",
-                            note.title,
-                            note_source_label(&note.source),
-                            note.id,
-                            fl!("spaces-revision", revision = note.revision)
-                        ))
-                        .size(13.0),
-                    )
-                    .push(text(&note.content).size(12.0));
-                if let Some(job) = &note.source_job_id {
-                    content = content.push(text(fl!("spaces-agent-report-job", job = job.as_str())).size(11.0));
-                }
-                content = content.push(control(
-                    fl!("spaces-forget-note"),
-                    Message::ForgetNote(note.id.clone()),
-                    retained && usable,
+                let origin = match &note.source {
+                    NoteSource::OwnerNote => "Owner note".to_string(),
+                    NoteSource::AgentReport => format!("Agent report · Job {}", note.source_job_id.as_deref().unwrap_or("")),
+                };
+                notes = notes.push(divided(
+                    Column::new()
+                        .push(text(format!("{} · {}", note.title, origin)).size(14.0).font(medium()))
+                        .push(code(note.content.clone(), 14.0))
+                        .push(xs_text(format!(
+                            "Note {} · revision {}. A note/report is a remembered claim, not current fact or authority.",
+                            note.id, note.revision
+                        )))
+                        .push(sm("Remove shared note".into(), Message::ForgetNote(note.id.clone()), editable)),
                 ));
             }
-            content = content
-                .push(input(
-                    fl!("spaces-note-title"),
-                    &self.note_title,
-                    Message::NoteTitle,
-                ))
-                .push(input(
-                    fl!("spaces-note-content"),
-                    &self.note_content,
-                    Message::NoteContent,
-                ))
-                .push(control(
-                    fl!("spaces-add-note"),
+            notes = notes
+                .push(input("Note title", &self.note_title, Message::NoteTitle, editable))
+                .push(textarea(&self.note_editor, Message::NoteContent, editable))
+                .push(md(
+                    "Add owner note / correction",
+                    Btn::Primary,
                     Message::AddNote,
-                    retained
-                        && usable
-                        && !self.note_title.trim().is_empty()
-                        && !self.note_content.trim().is_empty(),
-                ))
-                .push(text(fl!("spaces-sources")).size(18.0))
-                .push(text(fl!("spaces-index-independent")).size(12.0))
+                    editable && !self.note_title.trim().is_empty() && !self.note_content.trim().is_empty(),
+                ));
+            content = content.push(card("Sourced shared notes".into(), notes));
+
+            let live = !disabled && !closed;
+            let mut sources = Column::new()
+                .push(xs_text("A folder tag includes present and future descendants. Indexing is independent: registering a directory indexes its supported personal files globally, but does not share those files with other Workspaces.".into()))
                 .push(
                     Row::new()
                         .spacing(8)
-                        .push(control(
-                            fl!("spaces-pick-file"),
-                            Message::PickTag(false),
-                            active && usable,
-                        ))
-                        .push(control(
-                            fl!("spaces-pick-folder"),
-                            Message::PickTag(true),
-                            active && usable,
-                        )),
-                )
-                .push(input(
-                    fl!("spaces-source-path"),
-                    &self.tag_path,
-                    Message::TagPath,
-                ))
-                .push(control(
-                    fl!("spaces-tag"),
-                    Message::Tag,
-                    active && usable && self.tag_path.starts_with('/'),
-                ));
+                        .push(input("/absolute/personal/file-or-folder", &self.tag_path, Message::TagPath, live))
+                        .push(md("Tag file / folder", Btn::Primary, Message::Tag, live && self.tag_path.starts_with('/'))),
+                );
             for tag in &view.tags {
-                content = content
-                    .push(text(format!("{} · {} · {}", tag.path, kind_label(&tag.kind), tag.id)).size(12.0))
-                    .push(
-                        Row::new()
-                            .spacing(8)
-                            .push(control(
-                                fl!("spaces-untag"),
-                                Message::RemoveTag(tag.id.clone()),
-                                retained && usable,
-                            ))
-                            .push(control(
-                                fl!("spaces-register-index"),
-                                Message::RegisterIndex(tag.id.clone()),
-                                active && usable,
-                            )),
-                    );
-            }
-            content = content
-                .push(control(
-                    fl!("spaces-index"),
-                    Message::Index,
-                    active && usable,
-                ))
-                .push(input(
-                    fl!("spaces-search-query"),
-                    &self.query,
-                    Message::Query,
-                ))
-                .push(control(
-                    fl!("spaces-search"),
-                    Message::Search,
-                    active && usable && !self.query.trim().is_empty(),
-                ))
-                .push(input(
-                    fl!("spaces-exact-source"),
-                    &self.source_path,
-                    Message::SourcePath,
-                ))
-                .push(control(
-                    fl!("spaces-read-source"),
-                    Message::ReadSource,
-                    active && usable && self.source_path.starts_with('/'),
+                let mut buttons = Row::new()
+                    .spacing(8)
+                    .push(sm("Register this source directory for indexing".into(), Message::RegisterIndex(tag.id.clone()), live))
+                    .push(sm("Remove tag".into(), Message::RemoveTag(tag.id.clone()), editable));
+                if matches!(tag.kind, ResourceKind::File) {
+                    buttons = buttons.push(sm("Read this file".into(), Message::ReadTag(tag.path.clone()), live));
+                }
+                sources = sources.push(divided(
+                    Column::new()
+                        .push(code(tag.path.clone(), 14.0))
+                        .push(sm_text(format!("{} · tag {}", kind_label(&tag.kind), tag.id)))
+                        .push(buttons),
                 ));
-            if let Some(index) = &self.index {
-                content = content
-                    .push(
-                        text(format!(
-                            "{} · configured={} · {} sources / {} chunks · {}",
-                            index.embedding.model,
-                            index.embedding.configured,
-                            index.corpus.indexed_sources,
-                            index.corpus.indexed_chunks,
-                            index.corpus.state
-                        ))
-                        .size(12.0),
-                    )
-                    .push(text(index.embedding.detail.as_deref().unwrap_or("")).size(12.0))
-                    .push(text(&index.store).size(11.0))
-                    .push(text(&index.formats).size(11.0));
             }
+            sources = sources.push(md("Check local index readiness", Btn::Outline, Message::Index, live));
+            if let Some(index) = &self.index {
+                sources = sources.push(
+                    Column::new()
+                        .push(sm_text(format!(
+                            "Local model {}: {} · {}",
+                            index.embedding.model,
+                            if index.embedding.configured { "configured" } else { "not ready" },
+                            index.embedding.detail.as_deref().unwrap_or("")
+                        )))
+                        .push(sm_text(format!(
+                            "{} indexed sources · {} chunks · {}",
+                            index.corpus.indexed_sources, index.corpus.indexed_chunks, index.corpus.state
+                        )))
+                        .push(sm_text(index.corpus.freshness.clone().unwrap_or_default()))
+                        .push(sm_text(index.store.clone()))
+                        .push(sm_text(index.formats.clone())),
+                );
+            }
+            sources = sources.push(
+                Row::new()
+                    .spacing(8)
+                    .push(input("", &self.query, Message::Query, live))
+                    .push(md("Search shared sources", Btn::Primary, Message::Search, live && !self.query.trim().is_empty())),
+            );
             if let Some(result) = &self.search {
-                content = content.push(text(&result.coverage).size(12.0));
+                sources = sources.push(xs_text(format!(
+                    "{}. Scores are relevance, not confidence. {}",
+                    result.coverage, result.source_errors
+                )));
                 for hit in &result.hits {
-                    content = content
-                        .push(
-                            text(format!(
-                                "{} · {:.3} · indexed {}",
-                                hit.path, hit.score, hit.indexed_at_ms
-                            ))
-                            .size(12.0),
-                        )
-                        .push(text(&hit.snippet).size(12.0))
-                        .push(control(
-                            fl!("spaces-read-source"),
-                            Message::ReadHit(hit.path.clone(), hit.revision.clone()),
-                            active && usable,
-                        ));
+                    sources = sources.push(divided(
+                        Column::new()
+                            .push(code(hit.path.clone(), 14.0))
+                            .push(code(hit.snippet.clone(), 14.0))
+                            .push(sm_text(format!(
+                                "{} · indexed {} · {:.3}",
+                                hit.source,
+                                crate::pages::locale(hit.indexed_at_ms as i64),
+                                hit.score
+                            )))
+                            .push(sm("Read rechecked source".into(), Message::ReadHit(hit.path.clone(), hit.revision.clone()), !disabled)),
+                    ));
                 }
             }
+            sources = sources.push(
+                Row::new()
+                    .spacing(8)
+                    .push(input("Exact file inside a tagged folder", &self.source_path, Message::SourcePath, live))
+                    .push(md("Read source", Btn::Primary, Message::ReadSource, live && self.source_path.starts_with('/'))),
+            );
             if let Some(page) = &self.source {
-                content = content
-                    .push(
-                        text(format!(
-                            "{} · revision {} · {}/{} characters",
-                            page.path, page.revision, page.offset, page.total_chars
-                        ))
-                        .size(11.0),
-                    )
-                    .push(text(&page.content).size(12.0))
-                    .push(control(
-                        fl!("spaces-next-page"),
-                        Message::NextSource,
-                        active && usable && page.next_offset.is_some(),
+                let mut column = Column::new()
+                    .spacing(8)
+                    .push(code(format!("{} · revision {}", page.path, page.revision), 14.0))
+                    .push(sm_text(format!("{} · {}/{} characters", page.source, page.offset, page.total_chars)))
+                    .push(code(page.content.clone(), 14.0));
+                if page.next_offset.is_some() {
+                    column = column.push(md("Next revision-bound page", Btn::Outline, Message::NextSource, live));
+                }
+                sources = sources.push(column);
+            }
+            content = content.push(card("Read-only files and folders".into(), sources));
+
+            let mut activities = Column::new();
+            for id in &view.activity_ids {
+                activities = activities.push(
+                    Row::new()
+                        .spacing(8)
+                        .align_y(Alignment::Center)
+                        .push(
+                            widget::button::custom(text(id.clone()).size(14.0))
+                                .padding(0)
+                                .class(styles::btn(Btn::Subtle))
+                                .on_press(AppMessage::Activities(crate::activities::Message::Open(id.clone()))),
+                        )
+                        .push(sm("Detach paused Activity".into(), Message::DetachActivity(id.clone()), !disabled)),
+                );
+            }
+            activities = activities
+                .push(
+                    Row::new()
+                        .spacing(8)
+                        .push(input("", &self.activity, Message::Activity, live))
+                        .push(md("Attach idle Activity", Btn::Primary, Message::AttachActivity, live && !self.activity.is_empty())),
+                )
+                .push(xs_text("Stop exact Activity Jobs before moving it. Existing conversations with history stay in their original context domain.".into()));
+            content = content.push(card("Activities".into(), activities));
+
+            let others: Vec<_> = self
+                .records
+                .iter()
+                .filter(|record| record.id != workspace.id && record.state == WorkspaceState::Active)
+                .collect();
+            let origin_name = self.origin_id.as_ref().and_then(|id| others.iter().find(|record| &record.id == id)).map(|record| record.name.clone());
+            let mut origin_options = vec![("Select another active Workspace".to_string(), AppMessage::Workspaces(Message::OriginId(String::new())))];
+            origin_options.extend(others.iter().map(|record| (record.name.clone(), AppMessage::Workspaces(Message::OriginId(record.id.clone())))));
+            let mut reads = Column::new()
+                .push(xs_text("Select exact notes/files, an existing Job or canonical conversation, and expiry (at most 24 hours). No recursive grant, transcript sharing, automatic import or App authority is created. Revocation prevents future reads; already-sent bytes cannot be unseen.".into()))
+                .push(
+                    Row::new()
+                        .spacing(8)
+                        .push(dropdown(origin_name, "Select another active Workspace", origin_options, open("origin"), toggle("origin", live), close.clone(), 260.0, false))
+                        .push(match &self.origin_id {
+                            Some(id) => md("Inspect source selection", Btn::Outline, Message::InspectOrigin(id.clone()), live),
+                            None => md("Inspect source selection", Btn::Outline, Message::Refresh, false),
+                        }),
+                );
+            if let Some(origin) = &self.origin {
+                for note in &origin.notes {
+                    let id = note.id.clone();
+                    let mut check = widget::checkbox(self.note_ids.contains(&note.id))
+                        .label(format!("{} · {} · {}", note.title, note_source_label(&note.source), note.id))
+                        .size(13.0)
+                        .text_size(14.0);
+                    if !disabled {
+                        check = check.on_toggle(move |checked| AppMessage::Workspaces(Message::ToggleNote(id.clone(), checked)));
+                    }
+                    reads = reads.push(check);
+                }
+                let tag_label = self
+                    .source_tag
+                    .as_ref()
+                    .and_then(|id| origin.tags.iter().find(|tag| &tag.id == id))
+                    .map(|tag| format!("{} · {}", tag.path, kind_label(&tag.kind)));
+                let mut tag_options = vec![("Select a live source tag".to_string(), AppMessage::Workspaces(Message::SourceTag(String::new())))];
+                tag_options.extend(origin.tags.iter().map(|tag| {
+                    (format!("{} · {}", tag.path, kind_label(&tag.kind)), AppMessage::Workspaces(Message::SourceTag(tag.id.clone())))
+                }));
+                reads = reads
+                    .push(dropdown(tag_label, "Select a live source tag", tag_options, open("tag"), toggle("tag", !disabled), close.clone(), 960.0, true))
+                    .push(input("Exact file path (directories are not recursive temporary grants)", &self.selected_path, Message::SelectedPath, !disabled))
+                    .push(md(
+                        "Select this exact file",
+                        Btn::Outline,
+                        Message::AddSelected,
+                        !disabled
+                            && self.source_tag.is_some()
+                            && self.selected_path.starts_with('/')
+                            && self.note_ids.len() + self.selected_sources.len() < 16,
                     ));
             }
-            content = content
-                .push(text(fl!("activities")).size(18.0))
-                .push(input(
-                    fl!("spaces-activity-id"),
-                    &self.activity,
-                    Message::Activity,
+            for (index, source) in self.selected_sources.iter().enumerate() {
+                reads = reads.push(
+                    Row::new()
+                        .spacing(8)
+                        .push(code(source.path.clone(), 14.0))
+                        .push(
+                            widget::button::custom(text("Remove selection").size(14.0))
+                                .padding(0)
+                                .class(styles::btn(Btn::Subtle))
+                                .on_press_maybe(on(Message::RemoveSelected(index), !self.busy)),
+                        ),
+                );
+            }
+            let expiry = self.expiry.parse::<i64>().ok().filter(|minutes| (1..=1440).contains(minutes));
+            reads = reads
+                .push(dropdown(
+                    Some(if self.target_job { "Exact current Job" } else { "Exact canonical conversation" }.to_string()),
+                    "",
+                    vec![
+                        ("Exact canonical conversation".to_string(), AppMessage::Workspaces(Message::TargetKind(false))),
+                        ("Exact current Job".to_string(), AppMessage::Workspaces(Message::TargetKind(true))),
+                    ],
+                    open("target"),
+                    toggle("target", live),
+                    close,
+                    960.0,
+                    true,
                 ))
-                .push(control(
-                    fl!("spaces-attach-activity"),
-                    Message::AttachActivity,
-                    active && usable && !self.activity.is_empty(),
-                ));
-            for id in &view.activity_ids {
-                content = content.push(text(id).size(12.0)).push(control(
-                    fl!("spaces-detach-activity"),
-                    Message::DetachActivity(id.clone()),
-                    usable,
-                ));
-            }
-            content = content
-                .push(text(fl!("spaces-temporary-title")).size(18.0))
-                .push(text(fl!("spaces-temporary-description")).size(12.0));
-            for source in self.records.iter().filter(|source| {
-                source.id != workspace.id && source.state == WorkspaceState::Active
-            }) {
-                content = content.push(control(
-                    format!("{} · {}", fl!("spaces-inspect-selection"), source.name),
-                    Message::InspectOrigin(source.id.clone()),
-                    active && usable,
-                ));
-            }
-            if let Some(source) = &self.origin {
-                content = content
-                    .push(text(fl!("spaces-source-workspace", id = source.workspace.id.as_str())).size(12.0));
-                for note in &source.notes {
-                    content = content.push(
-                        text(format!(
-                            "{} · {} · {}",
-                            note.id,
-                            note_source_label(&note.source),
-                            note.title
-                        ))
-                        .size(12.0),
-                    );
-                }
-                for tag in &source.tags {
-                    content = content.push(
-                        text(format!("{} · {} · {}", tag.id, kind_label(&tag.kind), tag.path)).size(12.0),
-                    );
-                }
-            }
-            content = content
-                .push(input(
-                    fl!("spaces-temporary-json"),
-                    &self.link_draft,
-                    Message::LinkDraft,
-                ))
-                .push(control(
-                    fl!("spaces-allow-selection"),
+                .push(input(if self.target_job { "Job UUID" } else { "ses_..." }, &self.target_id, Message::TargetId, live))
+                .push(labelled("Expiry in minutes (1-1440)", input("", &self.expiry, Message::Expiry, live)))
+                .push(md(
+                    "Allow only these selected temporary reads",
+                    Btn::Primary,
                     Message::AllowLink,
-                    active && usable,
+                    live && self.origin.is_some()
+                        && !self.target_id.is_empty()
+                        && (!self.note_ids.is_empty() || !self.selected_sources.is_empty())
+                        && expiry.is_some(),
                 ));
             for link in &workspace.read_links {
-                content = content
-                    .push(
-                        text(format!(
-                            "{} · {} · {} · {}",
-                            link.id,
-                            fl!("spaces-from", id = link.source_workspace_id.as_str()),
-                            target_label(&link.target),
-                            fl!("spaces-expires", time = link.expires_at.as_str())
-                        ))
-                        .size(12.0),
-                    )
-                    .push(control(
-                        fl!("spaces-revoke-link"),
-                        Message::RevokeLink(link.id.clone()),
-                        active && usable,
-                    ));
+                let mut column = Column::new()
+                    .push(sm_text(format!(
+                        "{} · from {} · {} · expires {}",
+                        link.id,
+                        link.source_workspace_id,
+                        target_label(&link.target),
+                        link.expires_at
+                    )))
+                    .push(sm_text(format!(
+                        "{} notes · {} exact files. Preview uses this exact saved binding, not global access.",
+                        link.note_ids.len(),
+                        link.sources.len()
+                    )));
                 for note_id in &link.note_ids {
-                    content = content.push(control(
-                        format!("{} · {}", fl!("spaces-preview-note"), note_id),
+                    column = column.push(sm(
+                        format!("Preview selected note {note_id}"),
                         Message::PreviewNote(link.id.clone(), note_id.clone()),
-                        active && usable,
+                        live,
                     ));
                 }
                 for source in &link.sources {
-                    content = content.push(control(
-                        format!("{} · {}", fl!("spaces-preview-source"), source.path),
+                    column = column.push(sm(
+                        format!("Preview selected file {}", source.path),
                         Message::PreviewSource(link.id.clone(), source.path.clone()),
-                        active && usable,
+                        live,
                     ));
                 }
+                column = column.push(sm("Revoke temporary read".into(), Message::RevokeLink(link.id.clone()), live));
+                reads = reads.push(divided(column));
             }
             if let Some(preview) = &self.note_preview {
-                content = content
-                    .push(
-                        text(format!(
-                            "{} · {} · {} · {}",
-                            fl!("spaces-imported-note"),
-                            preview.source_workspace_id,
-                            note_source_label(&preview.note.source),
-                            fl!("spaces-revision", revision = preview.note.revision)
-                        ))
-                        .size(12.0),
-                    )
-                    .push(text(preview.note.title.clone()))
-                    .push(text(preview.note.content.clone()))
-                    .push(text(preview.evidence.clone()).size(12.0));
+                reads = reads.push(
+                    Column::new()
+                        .spacing(4)
+                        .push(sm_text(format!(
+                            "Imported {} · source Workspace {}",
+                            match preview.note.source {
+                                NoteSource::OwnerNote => "owner note",
+                                NoteSource::AgentReport => "Agent report",
+                            },
+                            preview.source_workspace_id
+                        )))
+                        .push(sm_text(format!("{} · revision {}", preview.note.title, preview.note.revision)))
+                        .push(code(preview.note.content.clone(), 14.0))
+                        .push(sm_text(preview.evidence.clone())),
+                );
             }
+            content = content.push(card("Explicit temporary cross-Workspace reads".into(), reads));
         }
         if let Some(workspace) = &self.delete {
-            content = content
-                .push(
-                    text(format!(
-                        "{}: {} · revision {}",
-                        fl!("spaces-delete-confirm"),
-                        workspace.name,
-                        workspace.revision
-                    ))
-                    .size(16.0),
+            let check = widget::checkbox(self.delete_confirmed)
+                .label("I confirm deletion of this displayed Workspace revision")
+                .size(13.0)
+                .text_size(14.0);
+            let check = if self.busy { check } else { check.on_toggle(|checked| AppMessage::Workspaces(Message::DeleteConfirmed(checked))) };
+            content = content.push(
+                container(
+                    Column::new()
+                        .spacing(12)
+                        .push(text(format!("Delete {}, revision {}?", workspace.name, workspace.revision)).size(16.0).font(medium()))
+                        .push(sm_text("Shared context/tags are removed, automatic work stops, Activities pause, exact Jobs cancel, and pending checked retirement is reported. Source files, conversations, receipts and audit are retained.".into()))
+                        .push(check)
+                        .push(
+                            Row::new()
+                                .spacing(8)
+                                .push(md("Confirm deletion / checked cleanup", Btn::Destructive, Message::ConfirmDelete, !self.busy && self.delete_confirmed))
+                                .push(md("Keep Workspace", Btn::Outline, Message::CancelDelete, !self.busy)),
+                        ),
                 )
-                .push(text(fl!("spaces-delete-evidence")).size(12.0))
-                .push(
-                    Row::new()
-                        .spacing(8)
-                        .push(control(
-                            fl!("spaces-confirm-delete"),
-                            Message::ConfirmDelete,
-                            true,
-                        ))
-                        .push(control(fl!("spaces-keep"), Message::CancelDelete, true)),
-                );
+                .padding(16)
+                .width(Length::Fill)
+                .class(theme::Container::custom(|theme| {
+                    let mut style = styles::card(theme);
+                    style.border.color = styles::palette(theme).destructive;
+                    style
+                })),
+            );
         }
-        scrollable(content.padding(cosmic::theme::active().cosmic().spacing.space_l)).into()
+        scrollable(container(content).padding(16).center_x(Length::Fill)).into()
     }
 }
 
-fn state_label(state: WorkspaceState) -> String {
+fn owned<'a>(label: String, small: bool, kind: Btn, on: Option<AppMessage>) -> Element<'a, AppMessage> {
+    widget::button::custom(container(text(label).size(14.0).font(medium())).center_y(Length::Fill))
+        .height(Length::Fixed(if small { 32.0 } else { 36.0 }))
+        .padding([0, if small { 12 } else { 16 }])
+        .class(styles::btn(kind))
+        .on_press_maybe(on)
+        .into()
+}
+fn state_label(state: WorkspaceState) -> &'static str {
     match state {
-        WorkspaceState::Active => fl!("spaces-state-active"),
-        WorkspaceState::Archived => fl!("spaces-state-archived"),
-        WorkspaceState::Deleted => fl!("spaces-state-deleted"),
+        WorkspaceState::Active => "active",
+        WorkspaceState::Archived => "archived",
+        WorkspaceState::Deleted => "deleted",
     }
 }
 
-fn note_source_label(source: &NoteSource) -> String {
+fn note_source_label(source: &NoteSource) -> &'static str {
     match source {
-        NoteSource::OwnerNote => fl!("spaces-owner-note"),
-        NoteSource::AgentReport => fl!("spaces-agent-report"),
+        NoteSource::OwnerNote => "owner_note",
+        NoteSource::AgentReport => "agent_report",
     }
 }
 
-fn kind_label(kind: &ResourceKind) -> String {
+fn kind_label(kind: &ResourceKind) -> &'static str {
     match kind {
-        ResourceKind::File => fl!("spaces-kind-file"),
-        ResourceKind::Directory => fl!("spaces-kind-folder"),
+        ResourceKind::File => "file",
+        ResourceKind::Directory => "directory",
     }
 }
 
 fn target_label(target: &ReadTarget) -> String {
     match target {
-        ReadTarget::Job { id } => fl!("spaces-target-job", id = id.as_str()),
-        ReadTarget::Conversation { id } => fl!("spaces-target-conversation", id = id.as_str()),
+        ReadTarget::Job { id } => format!("job {id}"),
+        ReadTarget::Conversation { id } => format!("conversation {id}"),
     }
 }

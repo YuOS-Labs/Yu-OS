@@ -317,7 +317,7 @@ pub(crate) fn text_field<'a>(placeholder: impl Into<String>, value: &'a str) -> 
 
 const MONTHS: [&str; 12] = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 
-fn civil(ms: i64) -> (i64, u32, u32, i64) {
+pub(crate) fn civil(ms: i64) -> (i64, u32, u32, i64) {
     let days = ms.div_euclid(86_400_000);
     let secs = ms.rem_euclid(86_400_000) / 1000;
     let z = days + 719_468;
@@ -1453,8 +1453,32 @@ fn select<'a>(
     enabled: bool,
     on: fn(String) -> Message,
 ) -> Element<'a, AppMessage> {
+    dropdown(
+        current,
+        placeholder,
+        options.into_iter().map(|(value, label)| (label, AppMessage::Pages(on(value)))).collect(),
+        open,
+        enabled.then(|| AppMessage::Pages(Message::OpenSelect(if open { None } else { Some(key) }))),
+        AppMessage::Pages(Message::OpenSelect(None)),
+        576.0,
+        false,
+    )
+}
+
+/// Native `<select>` look-alike: bordered trigger with a chevron and a card popup.
+pub(crate) fn dropdown<'a>(
+    current: Option<String>,
+    placeholder: &'a str,
+    options: Vec<(String, AppMessage)>,
+    open: bool,
+    toggle: Option<AppMessage>,
+    close: AppMessage,
+    width: f32,
+    fill: bool,
+) -> Element<'a, AppMessage> {
     let label: Element<'a, AppMessage> = match &current {
-        Some(l) => text(l.clone()).size(14.0).into(),
+        Some(l) => text(l.clone()).size(14.0).width(if fill { Length::Fill } else { Length::Shrink }).into(),
+        None if fill => text(placeholder).size(14.0).width(Length::Fill).into(),
         None => muted(placeholder, 14.0).into(),
     };
     let trigger = button::custom(
@@ -1465,32 +1489,41 @@ fn select<'a>(
             .height(Length::Fill)
             .align_y(Alignment::Center),
     )
-    .height(Length::Fixed(36.0))
+    .height(Length::Fixed(if fill { 37.0 } else { 36.0 }))
+    .width(if fill { Length::Fill } else { Length::Shrink })
     .padding([0, 12])
     .class(theme::Button::Custom {
-        active: Box::new(|_, t| select_style(t)),
-        disabled: Box::new(|t| select_style(t)),
-        hovered: Box::new(|_, t| select_style(t)),
-        pressed: Box::new(|_, t| select_style(t)),
+        active: Box::new(move |_, t| field_style(t, fill)),
+        disabled: Box::new(move |t| field_style(t, fill)),
+        hovered: Box::new(move |_, t| field_style(t, fill)),
+        pressed: Box::new(move |_, t| field_style(t, fill)),
     })
-    .on_press_maybe(enabled.then(|| AppMessage::Pages(Message::OpenSelect(if open { None } else { Some(key) }))));
+    .on_press_maybe(toggle);
     if !open {
         return trigger.into();
     }
     let mut menu = Column::new().spacing(2);
-    for (value, label) in options {
+    for (label, message) in options {
         let active = current.as_deref() == Some(label.as_str());
         let mut row = Row::new().push(text(label).size(14.0).width(Length::Fill)).align_y(Alignment::Center);
         if active {
             row = row.push(lucide(icons::CHECK, 16));
         }
-        menu = menu.push(button::custom(row).width(Length::Fill).padding([6, 8]).class(styles::btn(Btn::Ghost)).on_press(AppMessage::Pages(on(value))));
+        menu = menu.push(button::custom(row).width(Length::Fill).padding([6, 8]).class(styles::btn(Btn::Ghost)).on_press(message));
     }
     widget::popover(trigger)
-        .popup(container(scrollable(menu).height(Length::Shrink)).max_height(320.0).width(Length::Fixed(576.0)).padding(4).class(theme::Container::custom(styles::card)))
+        .popup(container(scrollable(menu).height(Length::Shrink)).max_height(320.0).width(Length::Fixed(width)).padding(4).class(theme::Container::custom(styles::card)))
         .position(widget::popover::Position::Bottom)
-        .on_close(AppMessage::Pages(Message::OpenSelect(None)))
+        .on_close(close)
         .into()
+}
+fn field_style(t: &Theme, fill: bool) -> button::Style {
+    if fill {
+        let p = styles::palette(t);
+        button_from(Some(p.background), p.foreground, Some(p.input), 6.0, false)
+    } else {
+        select_style(t)
+    }
 }
 
 fn button_from(bg: Option<Color>, fg: Color, border: Option<Color>, radius: f32, shadow: bool) -> button::Style {
