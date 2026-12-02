@@ -7,11 +7,9 @@ Rectangle {
     radius: width * 0.29
     color: "#e7effb"
     border.color: "#c2d6f1"
-    Image {
+    SetupMark {
         anchors.centerIn: parent
         width: mark.width * 0.65
         height: width
-        fillMode: Image.PreserveAspectFit
-        source: "logo.png"
     }
 }

@@ -1,49 +1,16 @@
-# Yu OS Plymouth boot splash.
-#
-# Plymouth's "script" module evaluates this in its tiny scripting language.
-# We avoid math features (no Math.Sin) for portability; the result is a
-# static logo centred over the Yu OS deep-indigo background, plus a row of
-# pulsing dots driven by the refresh callback.
+# Yu OS Plymouth boot splash: the default wallpaper drawn natively so the
+# boot transitions seamlessly into the setup and sign-in screens.
 
-Window.SetBackgroundTopColor(0.0588, 0.0588, 0.1020);
-Window.SetBackgroundBottomColor(0.0588, 0.0588, 0.1020);
+Window.SetBackgroundTopColor(0.9529, 0.9608, 0.9686);
+Window.SetBackgroundBottomColor(0.9529, 0.9608, 0.9686);
 
-logo.image = Image("watermark.png");
-scale = Window.GetHeight() * 0.5 / logo.image.GetHeight();
-width_scale = Window.GetWidth() * 0.6 / logo.image.GetWidth();
-if (width_scale < scale)
-    scale = width_scale;
-if (scale < 1)
-    logo.image = logo.image.Scale(Math.Int(logo.image.GetWidth() * scale), Math.Int(logo.image.GetHeight() * scale));
-logo.sprite = Sprite(logo.image);
-logo_x = Window.GetX() + (Window.GetWidth() - logo.image.GetWidth()) / 2;
-logo_y = Window.GetY() + (Window.GetHeight() - logo.image.GetHeight()) / 2 - 20;
-logo.sprite.SetX(logo_x);
-logo.sprite.SetY(logo_y);
+# The wallpaper is 3840x2160 with a 454.4px mark, scaled to cover the screen.
+cover = Window.GetWidth() / 3840;
+if (Window.GetHeight() / 2160 > cover)
+    cover = Window.GetHeight() / 2160;
+size = Math.Int(454.4 * cover);
 
-dot_count = 5;
-dot_spacing = 24;
-dot_y = logo_y + logo.image.GetHeight() + 16;
-dot_x0 = Window.GetX() + (Window.GetWidth() - dot_count * dot_spacing) / 2;
-
-for (i = 0; i < dot_count; i++) {
-    dots[i].image = Image("dot.png");
-    dots[i].sprite = Sprite(dots[i].image);
-    dots[i].sprite.SetX(dot_x0 + i * dot_spacing);
-    dots[i].sprite.SetY(dot_y);
-    dots[i].sprite.SetOpacity(0.2);
-}
-
-frame = 0;
-fun refresh_callback() {
-    frame++;
-    active = (frame / 8) % dot_count;
-    for (i = 0; i < dot_count; i++) {
-        if (i == active) {
-            dots[i].sprite.SetOpacity(1.0);
-        } else {
-            dots[i].sprite.SetOpacity(0.2);
-        }
-    }
-}
-Plymouth.SetRefreshFunction(refresh_callback);
+mark.image = Image("watermark.png").Scale(size, size);
+mark.sprite = Sprite(mark.image);
+mark.sprite.SetX(Window.GetX() + (Window.GetWidth() - size) / 2);
+mark.sprite.SetY(Window.GetY() + (Window.GetHeight() - size) / 2);

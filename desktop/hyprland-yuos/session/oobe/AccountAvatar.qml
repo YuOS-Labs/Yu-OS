@@ -17,12 +17,10 @@ Rectangle {
         fillMode: Image.PreserveAspectFit
     }
 
-    Image {
+    SetupMark {
         anchors.centerIn: parent
         width: Math.round(badge.width * 0.58)
         height: width
         visible: portrait.status !== Image.Ready
-        source: "logo.png"
-        fillMode: Image.PreserveAspectFit
     }
 }
