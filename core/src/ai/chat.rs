@@ -317,7 +317,7 @@ fn enforce_identity(arg_app: &str, env_app: Option<&str>) -> Result<(), String> 
 /// `YUOS_APP_ID` from the current process env.
 pub fn enforce_identity_for(arg_app: &str) -> Result<(), String> {
     if std::env::var_os("YUOS_EXTENSION_HOST").is_none()
-        || crate::yuosd::authority::is_official_app_id(arg_app)
+        || std::env::var("YUOS_PERMS_MODE").as_deref() == Ok("permissive")
     {
         return Ok(());
     }

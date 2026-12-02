@@ -110,13 +110,6 @@ impl std::fmt::Debug for SystemSettingsAccount {
     }
 }
 
-pub use crate::yuosd::gui::inputs::{FileReadRequest as GuiFileReadRequest, FileReadStatusRequest as GuiFileReadStatusRequest};
-pub use crate::yuosd::gui::inputs::{
-    FileWriteRequest as GuiFileWriteRequest, FileWriteStatusRequest as GuiFileWriteStatusRequest,
-    FileSaveReservationRequest as GuiFileSaveReservationRequest,
-    FileCreateRequest as GuiFileCreateRequest, FileCreateStatusRequest as GuiFileCreateStatusRequest,
-    FileCreateReservationRequest as GuiFileCreateReservationRequest,
-};
 pub use crate::yuosd::trust_withdrawal::Request as ProvenanceTrustWithdrawal;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -1316,12 +1309,6 @@ pub struct AppSessionRegister {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
-pub struct AppSessionRegisterNative {
-    pub app_id: Name,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
 pub struct McpSessionRegister {
     pub command: Text<COMMAND_BYTES>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -1416,108 +1403,6 @@ pub struct CredentialOauthRefresh {
 // System services
 // ---------------------------------------------------------------------------
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct FileState {
-    #[serde(deserialize_with = "file_state_sha256")]
-    pub sha256: String,
-    #[serde(deserialize_with = "file_state_size")]
-    pub size: u64,
-    pub device: u64,
-    pub inode: u64,
-    /// Full st_mode, including the regular-file type bits.
-    pub mode: u32,
-    pub modified_ns: i64,
-    pub changed_ns: i64,
-}
-
-fn file_state_sha256<'de, D: serde::Deserializer<'de>>(de: D) -> Result<String, D::Error> {
-    let value = Text::<71>::deserialize(de)?;
-    let Some(hash) = value.as_str().strip_prefix("sha256:") else {
-        return Err(serde::de::Error::custom("invalid file SHA-256"));
-    };
-    if hash.len() != 64
-        || !hash
-            .bytes()
-            .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
-    {
-        return Err(serde::de::Error::custom("invalid file SHA-256"));
-    }
-    Ok(value.as_str().to_string())
-}
-
-fn file_state_size<'de, D: serde::Deserializer<'de>>(de: D) -> Result<u64, D::Error> {
-    let size = u64::deserialize(de)?;
-    if size > 65_536 {
-        return Err(serde::de::Error::custom("file state exceeds 64 KiB"));
-    }
-    Ok(size)
-}
-
-fn required_file_state<'de, D: serde::Deserializer<'de>>(
-    de: D,
-) -> Result<Option<FileState>, D::Error> {
-    Option::<FileState>::deserialize(de)
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct FileReplace {
-    pub session: Token,
-    pub path: Text<PATH_BYTES>,
-    // An omitted precondition is not an assertion that the target is absent.
-    #[serde(deserialize_with = "required_file_state")]
-    pub expected: Option<FileState>,
-    pub content_base64: Text<90_000>,
-}
-
-#[derive(Debug, Serialize, Deserialize)]
-#[serde(tag = "action", rename_all = "kebab-case", deny_unknown_fields)]
-pub(crate) enum AppFileTransfer {
-    ReadStart { session: Token, path: Text<PATH_BYTES> },
-    ReadChunk { session: Token, path: Text<PATH_BYTES>, id: Token<32>, offset: usize },
-    WriteStart {
-        session: Token,
-        path: Text<PATH_BYTES>,
-        revision: Token<32>,
-        size: usize,
-        #[serde(deserialize_with = "file_state_sha256")]
-        sha256: String,
-    },
-    WriteChunk {
-        session: Token,
-        path: Text<PATH_BYTES>,
-        id: Token<32>,
-        offset: usize,
-        content_base64: Text<{ crate::yuosd::brokered_file::CHUNK_BASE64_BYTES }>,
-    },
-    Abort { session: Token, path: Text<PATH_BYTES>, id: Token<32> },
-}
-
-impl AppFileTransfer {
-    pub(crate) fn subject(&self) -> (&str, &str) {
-        match self {
-            Self::ReadStart { session, path }
-            | Self::ReadChunk { session, path, .. }
-            | Self::WriteStart { session, path, .. }
-            | Self::WriteChunk { session, path, .. }
-            | Self::Abort { session, path, .. } => (session.as_str(), path.as_str()),
-        }
-    }
-
-    pub(crate) fn is_write(&self) -> bool {
-        matches!(self, Self::WriteStart { .. } | Self::WriteChunk { .. })
-    }
-}
-
-#[derive(Debug, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub(crate) struct AppFileCommit {
-    pub session: Token,
-    pub path: Text<PATH_BYTES>,
-    pub id: Token<32>,
-}
-
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ClipboardControl {
@@ -1603,13 +1488,6 @@ pub struct DesktopControl {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
-pub struct FilesystemAccess {
-    pub session: Token,
-    pub request: FilesystemOperation,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
 pub struct ScreenshotCapture {
     pub session: Token,
     pub request: ScreenshotRequest,
@@ -1659,23 +1537,6 @@ pub struct AiInference {
     pub session: Token,
     pub app_id: Name,
     pub request: crate::ai::inference::InferenceRequest,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(tag = "action", rename_all = "snake_case", deny_unknown_fields)]
-pub enum FilesystemOperation {
-    Read {
-        path: Text<PATH_BYTES>,
-    },
-    Write {
-        path: Text<PATH_BYTES>,
-        content: super::bounded::FileText,
-    },
-    Replace {
-        path: Text<PATH_BYTES>,
-        find: super::bounded::FileText,
-        replace: super::bounded::FileText,
-    },
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

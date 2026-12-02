@@ -4,6 +4,9 @@ import re
 import sys
 import time
 
+if "/usr/lib/yuos/python" not in sys.path:
+    sys.path.insert(0, "/usr/lib/yuos/python")
+
 from yuos_sdk.generated import encode_wire_json
 from yuos_sdk.kernel import (
     KernelDenied,

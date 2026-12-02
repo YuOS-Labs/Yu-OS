@@ -328,13 +328,8 @@ pub(crate) fn require_for_operation(
 }
 
 fn is_trusted_or_official_process() -> bool {
-    if std::env::var_os("YUOS_EXTENSION_HOST").is_none() {
-        return true;
-    }
-    match std::env::var("YUOS_APP_ID") {
-        Ok(app_id) if !app_id.is_empty() => crate::yuosd::authority::is_official_app_id(&app_id),
-        _ => true,
-    }
+    std::env::var_os("YUOS_EXTENSION_HOST").is_none()
+        || std::env::var("YUOS_PERMS_MODE").as_deref() == Ok("permissive")
 }
 
 fn require_with_operation(

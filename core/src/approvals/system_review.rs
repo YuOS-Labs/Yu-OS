@@ -151,14 +151,7 @@ impl ReviewRecord {
     }
 
     pub(crate) fn resolved_permissions(&self) -> Result<PermissionReview, String> {
-        let mut review = self.permission_review()?;
-        if review.permissions.iter().any(|permission| matches!(
-            permission.scope, crate::caps::ScopeBinding::OwnerPath { .. }
-        )) {
-            let home = crate::paths::verified_home_for_uid(self.owner_uid)?;
-            review.resolve_owner_paths(&crate::caps::args::PathContext { home, cwd: None })?;
-        }
-        Ok(review)
+        self.permission_review()
     }
 
     pub fn effective_state(&self) -> Result<ReviewState, String> {
@@ -336,31 +329,6 @@ fn records(owner: u32) -> Result<Vec<ReviewRecord>, String> {
 
 pub(crate) fn permission_choices(owner: u32, package: &PackageRef) -> Result<super::app_policy::Choices, String> {
     let mut choices = super::app_policy::Choices::new();
-    if package.tier == "system-desktop" && package.id == "desktop-shell" {
-        choices.extend(super::generations::legacy_desktop_denials(owner)?);
-        let mut previous = Vec::new();
-        for record in records(owner)? {
-            if record.state == ReviewState::Consumed
-                && record.package.id == package.id
-                && record.package.tier == TrustTier::Vendor.as_str()
-                && record.package.publisher_key_id.is_some()
-                && !previous.iter().any(|entry: &PackageRef| {
-                    entry.publisher_key_id == record.package.publisher_key_id
-                        && entry.tier == record.package.tier
-                })
-            {
-                previous.push(record.package);
-            }
-        }
-        for previous in previous {
-            for (permission, allowed) in permission_choices(owner, &previous)? {
-                if !allowed {
-                    choices.insert(permission, false);
-                }
-            }
-        }
-        return Ok(choices);
-    }
     if package.publisher_key_id.is_none() {
         return Ok(choices);
     }
@@ -443,7 +411,7 @@ fn submit_record(
     } else {
         None
     };
-    let official = crate::yuosd::authority::is_official_app_id(package.id());
+    let official = package.tier() == TrustTier::Vendor || package.source().is_system_desktop();
     // Official vendor packages are pre-confirmed; third-party Store clicks still confirm delivery only.
     let store_confirmed = official || (store_confirmed && ai_model.is_none());
     let submitted_at = now()?;

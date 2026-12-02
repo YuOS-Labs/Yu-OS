@@ -46,7 +46,6 @@ struct State {
     inflight: AtomicUsize,
     failure: Mutex<Option<String>>,
     shutdown: tokio::sync::watch::Sender<bool>,
-    home_metadata: bool,
 }
 
 pub(super) struct Broker {
@@ -64,7 +63,6 @@ impl Broker {
         daemon: DaemonState,
         admission: Arc<Admission>,
         executor: &tokio::runtime::Handle,
-        home_metadata: bool,
     ) -> Result<Self, String> {
         listener
             .set_nonblocking(true)
@@ -88,7 +86,6 @@ impl Broker {
             inflight: AtomicUsize::new(0),
             failure: Mutex::new(None),
             shutdown,
-            home_metadata,
         });
         let endpoint = state.clone();
         let context = crate::paths::RoutedPathContext::capture();
@@ -315,10 +312,6 @@ async fn serve(
     let frame = match read {
         Ok(Ok(ReadOutcome::Frame(frame))) => frame,
         Ok(Ok(ReadOutcome::Closed)) => return,
-        Ok(Ok(ReadOutcome::Legacy)) => {
-            fault(&mut stream, RequestId::unknown(), Fault::UnsupportedFrame).await;
-            return;
-        }
         Ok(Err(error)) => {
             fault(&mut stream, RequestId::unknown(), error).await;
             return;
@@ -512,11 +505,6 @@ async fn serve(
                     Ok(Err(error)) => Response::handler_error(id, error),
                     Err(_) => Response::handler_error(id, BrokerError::unavailable("native lock result is unavailable")),
                 }
-            } else if endpoint.home_metadata && matches!(request.command,
-                Command::SystemFilesystemRead | Command::SystemFilesystemWrite | Command::SystemFileReplace)
-            {
-                Response::handler_error(request.id, BrokerError::authorization(
-                    "this GUI's native resources require exact selected-file consent; scalar filesystem providers cannot bypass it"))
             } else {
                 let dispatch = Box::pin(crate::yuosd::server::dispatch_verified(
                     request, &client, &daemon, &admission, Some(&mut stream),

@@ -147,6 +147,13 @@ if [ "$1" = "configure" ]; then
             && command -v update-grub >/dev/null 2>&1; then
             update-grub || echo "Yu OS: run sudo update-grub to refresh the recovery menu" >&2
         fi
+        if [ -f /usr/lib/yuos/system-desktop/resources/usr/share/yuos-desktop-shell/shell.qml ]; then
+            touch /usr/lib/yuos/system-desktop/resources/usr/share/yuos-desktop-shell/shell.qml 2>/dev/null || true
+        fi
+        if ! pgrep -x yuos-gui-runner >/dev/null 2>&1 \
+            && pgrep -x yuos-desktop-shell >/dev/null 2>&1; then
+            pkill -KILL -x yuos-desktop-shell >/dev/null 2>&1 || true
+        fi
     fi
 fi
 

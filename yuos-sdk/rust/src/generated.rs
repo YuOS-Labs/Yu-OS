@@ -324,191 +324,8 @@ pub struct Envelope {
     pub detail: Option<serde_json::Value>,
 }
 
-/// App-reported file change plan
-/// Public App-reported staged-plan data, not OS-confirmed mutation, authority, or
-/// universal rollback. Semantic validation is owned by the App/core; see file-
-/// change-plans.md. Private before/proposed contents are never fields of this
-/// value.
-#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
-pub struct FileChangePlan {
-    pub schema: i64,
-    pub kind: String,
-    pub plan_id: String,
-    pub path: String,
-    pub state: String,
-    pub before_exists: bool,
-    pub before_sha256: Option<String>,
-    pub after_sha256: String,
-    pub before_bytes: u64,
-    pub after_bytes: u64,
-    pub would_change: bool,
-    pub review: String,
-    pub reference: String,
-    pub diff: String,
-    pub diff_truncated: bool,
-    pub created_at: String,
-    pub expires_at: String,
-    pub warnings: Vec<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub snapshot: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub applied_at: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub changed: Option<bool>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub diagnostic: Option<String>,
-}
-
-/// Draft GUI one-shot regular-file creation
-/// Root-owned protected fs.write selection for one absent literal child of this
-/// window's metadata directory. Selected or reserved is not saved. Only created
-/// reports a verified canonical creation; no content read or overwrite authority
-/// is granted.
-#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
-pub struct GuiFileCreate {
-    pub version: u8,
-    pub selection_id: String,
-    pub parent_node: u64,
-    pub name: String,
-    pub access: String,
-    pub state: String,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub approval_request_id: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub target_display: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub expires_in_ms: Option<u64>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub reason: Option<String>,
-}
-
-/// GuiFileCreateRequest
-#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
-pub struct GuiFileCreateRequest {
-    pub parent_node: u64,
-    pub name: String,
-}
-
-/// GuiFileCreateStatusRequest
-#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
-pub struct GuiFileCreateStatusRequest {
-    pub selection_id: String,
-    pub parent_node: u64,
-}
-
-/// GuiFileCreateReservationRequest
-#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
-pub struct GuiFileCreateReservationRequest {
-    pub selection_id: String,
-    pub parent_node: u64,
-}
-
-/// Draft GUI one-shot no-replace creation slot
-#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
-pub struct GuiFileCreateSlot {
-    pub version: u8,
-    pub reservation_id: String,
-    pub selection_id: String,
-    pub parent_node: u64,
-    pub name: String,
-    pub target_name: String,
-    pub expires_in_ms: u64,
-}
-
-/// Draft GUI selected file read
-/// Root-owned status for one proposed file in this authenticated GUI instance.
-/// Pending or an approval request ID is not a selected resource. No owner,
-/// window, source path or grant handle is supplied by the App.
-#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
-pub struct GuiFileRead {
-    pub version: u8,
-    pub selection_id: String,
-    pub node: u64,
-    pub access: String,
-    pub state: String,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub approval_request_id: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub target_display: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub expires_in_ms: Option<u64>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub reason: Option<String>,
-}
-
-/// GuiFileReadRequest
-#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
-pub struct GuiFileReadRequest {
-    pub node: u64,
-}
-
-/// GuiFileReadStatusRequest
-#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
-pub struct GuiFileReadStatusRequest {
-    pub selection_id: String,
-    pub node: u64,
-}
-
-/// Draft GUI reserved atomic save
-/// One Root-reserved private scratch name for atomic replacement of an already
-/// selected existing writable file. This is not arbitrary parent-directory write
-/// or an owner-side temporary file.
-#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
-pub struct GuiFileSave {
-    pub version: u8,
-    pub reservation_id: String,
-    pub selection_id: String,
-    pub node: u64,
-    pub parent_node: u64,
-    pub name: String,
-    pub expires_in_ms: u64,
-}
-
-/// Draft GUI selected file write
-/// Root-owned independent write selection for one existing regular file in this
-/// authenticated GUI instance. Pending is not permission. Write never grants
-/// read, directory mutation, deletion or execution.
-#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
-pub struct GuiFileWrite {
-    pub version: u8,
-    pub selection_id: String,
-    pub node: u64,
-    pub access: String,
-    pub state: String,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub approval_request_id: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub target_display: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub expires_in_ms: Option<u64>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub reason: Option<String>,
-}
-
-/// GuiFileWriteRequest
-#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
-pub struct GuiFileWriteRequest {
-    pub node: u64,
-}
-
-/// GuiFileWriteStatusRequest
-#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
-pub struct GuiFileWriteStatusRequest {
-    pub selection_id: String,
-    pub node: u64,
-}
-
-/// GuiFileSaveReservationRequest
-#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
-pub struct GuiFileSaveReservationRequest {
-    pub selection_id: String,
-    pub node: u64,
-}
-
 /// App manifest (app.json)
-/// The manifest every app under YUOS_APPS_DIR must provide. MCP Apps declare one
-/// versioned service with tools, lifecycle, caller restrictions, capability
-/// needs, and optional AI and desktop surfaces.
+/// The manifest every app under YUOS_APPS_DIR must provide.
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub struct Manifest {
     pub id: String,
@@ -524,6 +341,8 @@ pub struct Manifest {
     pub runtime: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub entry: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub permissions: Option<Vec<String>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub operations: Option<serde_json::Value>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -550,10 +369,6 @@ pub struct Objecttype {
 }
 
 /// objectResolver
-/// The kernel verifies the ordinary App command and argument bindings. The
-/// operation field retains its name for compatibility; resolution uses normal App
-/// operation/MCP dispatch, capabilities, approvals, and audit, never an SDK or
-/// App-local fallback.
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub struct Objectresolver {
     pub operation: String,
@@ -563,16 +378,12 @@ pub struct Objectresolver {
 }
 
 /// localizedText
-/// Localized string map. The `en` key is required; other locales (zh-CN, ...) are
-/// optional fallbacks.
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub struct Localizedtext {
     pub en: String,
 }
 
 /// operation
-/// A one-shot operation: its inputs, capability needs, and optional App-declared
-/// effect guidance.
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub struct Operation {
     pub label: Localizedtext,
@@ -583,14 +394,10 @@ pub struct Operation {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub args: Option<Vec<Arg>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub needs: Option<Vec<serde_json::Value>>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub effects: Option<Vec<Operationeffect>>,
 }
 
 /// operationEffect
-/// App-declared guidance for a metadata-only preview, not authority, an OS-
-/// confirmed effect, or proof that an inverse exists.
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub struct Operationeffect {
     pub kind: String,
@@ -637,20 +444,6 @@ pub struct Optionalpositionalgap {
 pub struct Defaultedpositional {
 }
 
-/// need
-/// A capability request. Supported App AI verbs use the user's configured model
-/// when scope is omitted. Other requests require an explicit scope.
-#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
-pub struct Need {
-    pub verb: String,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub scope: Option<Scopebinding>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub when: Option<Needcondition>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub why: Option<Localizedtext>,
-}
-
 /// needCondition
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub struct Needcondition {
@@ -660,40 +453,7 @@ pub struct Needcondition {
     pub value: Option<serde_json::Value>,
 }
 
-/// scopeBinding
-/// How an operation's scope is determined at invocation time. kind=from-arg reads
-/// a named arg at call time; kind=fixed hard-codes a scope; kind=wild is an
-/// explicit wildcard (no implicit '*').
-#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
-pub struct Scopebinding {
-    pub kind: String,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub path: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub arg: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub transform: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub values: Option<serde_json::Value>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub wild_when: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub scope: Option<Scope>,
-}
-
-/// scope
-/// A concrete capability scope. value is a glob for path/host/name, the self-
-/// reference string for self-ref, and absent for wild.
-#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
-pub struct Scope {
-    pub kind: String,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub value: Option<String>,
-}
-
 /// aiPolicy
-/// App AI origin and safety policy. The owner configures models and budgets in
-/// system Settings.
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub struct Aipolicy {
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -705,7 +465,6 @@ pub struct Aipolicy {
 }
 
 /// mcpService
-/// MCP service exposing declared tools to the authenticated System Agent.
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub struct Mcpservice {
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -720,8 +479,6 @@ pub struct Mcpservice {
 }
 
 /// mcpAccess
-/// Read for compatibility with existing App manifests. These fields never grant
-/// access to another principal.
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub struct Mcpaccess {
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -731,9 +488,6 @@ pub struct Mcpaccess {
 }
 
 /// mcpTool
-/// One MCP-callable tool. Args and needs drive the model's view and kernel
-/// enforcement; optional effects are App-declared preview metadata, never
-/// authority or confirmed outcomes.
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub struct Mcptool {
     pub name: String,
@@ -741,17 +495,12 @@ pub struct Mcptool {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub args: Option<Vec<Arg>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub needs: Option<Vec<serde_json::Value>>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub effects: Option<Vec<Operationeffect>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub app_access: Option<Mcpappaccess>,
 }
 
 /// mcpAppAccess
-/// Opt-in for controlled App→App calls to this tool. The tool still runs only
-/// with authority derived from its own needs; nothing is inherited from the
-/// caller.
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub struct Mcpappaccess {
     pub callers: Vec<String>,
@@ -760,18 +509,12 @@ pub struct Mcpappaccess {
 }
 
 /// desktop
-/// Default desktop GUI and optional additional named surfaces, all sharing one
-/// authenticated App identity. Presentation grants no authority.
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub struct Desktop {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub exec: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub entry: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub needs: Option<Vec<serde_json::Value>>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub optional_needs: Option<Vec<serde_json::Value>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub entries: Option<std::collections::BTreeMap<String, DesktopEntry>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -789,25 +532,16 @@ pub struct Desktop {
 }
 
 /// DesktopEntry
-/// An additional explicitly selected signed GUI executable under the same
-/// authenticated App identity. Required needs are exclusive to this surface; no
-/// default-GUI, operation or MCP union.
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub struct DesktopEntry {
     pub entry: String,
     pub exec: String,
     pub name: Localizedtext,
-    pub needs: Vec<serde_json::Value>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub optional_needs: Option<Vec<serde_json::Value>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub panel_applet: Option<bool>,
 }
 
 /// MCP call context
-/// Authenticated call identity and lineage injected by the Yu OS MCP Gateway over
-/// the private App-host transport. Caller-supplied MCP arguments must never
-/// populate this object.
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub struct McpCallContext {
     pub wire_version: u8,
@@ -833,9 +567,6 @@ pub struct McpPrincipal {
 }
 
 /// App object reference
-/// A portable identifier for App-owned data, not authority, a payload, or proof
-/// of existence or readability. Component, UTF-8, and canonical URI semantics are
-/// specified in object-references.md and enforced by the public objects helpers.
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub struct ObjectRef {
     pub app_id: String,
@@ -845,42 +576,7 @@ pub struct ObjectRef {
     pub revision: Option<String>,
 }
 
-/// Owner-relative path need
-/// Bounded request data, never a grant. Only Root resolves the authenticated
-/// owner's home; SDK resolution is a lexical preview without filesystem or
-/// authorization effects.
-#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
-pub struct OwnerPathNeed {
-    pub verb: String,
-    pub scope: OwnerPathNeedScope,
-}
-
-/// owner_path_need_scope
-#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
-pub struct OwnerPathNeedScope {
-    pub kind: String,
-    pub path: String,
-}
-
-/// Permissions request / reply
-/// Shape of the success-path data field returned by policy checks. Apps call this
-/// via SDK helpers (e.g. yuos_runtime.policy.check).
-#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
-pub struct Perms {
-    pub decision: String,
-    pub verb: String,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub scope: Option<serde_json::Value>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub reason: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub hint: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub granted: Option<bool>,
-}
-
 /// Catalog tool invocation reply
-/// Shape returned by `yu ai tool <name> --app <id> --args '<json>'`.
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub struct Tool {
     pub tool: String,
@@ -890,7 +586,6 @@ pub struct Tool {
 }
 
 /// Catalog tool list reply
-/// Shape returned by `yu ai tools`.
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub struct ToolCatalog {
     pub tools: Vec<WireCatalogEntry>,
@@ -908,9 +603,6 @@ pub struct WireCatalogEntry {
 }
 
 /// Reject values outside the ai.verb enum.
-///
-/// The wire schema lists a closed set of allowed values; a kernel
-/// that emits an unknown one should not be silently accepted.
 pub fn validate_ai_verb(value: &str) -> Result<(), String> {
     const ALLOWED: &[&str] = &["ai.chat", "ai.chat.untrusted"];
     if ALLOWED.iter().any(|a| *a == value) {
@@ -921,9 +613,6 @@ pub fn validate_ai_verb(value: &str) -> Result<(), String> {
 }
 
 /// Reject values outside the ai_review.safety enum.
-///
-/// The wire schema lists a closed set of allowed values; a kernel
-/// that emits an unknown one should not be silently accepted.
 pub fn validate_ai_review_safety(value: &str) -> Result<(), String> {
     const ALLOWED: &[&str] = &["strict", "standard", "minimal"];
     if ALLOWED.iter().any(|a| *a == value) {
@@ -934,9 +623,6 @@ pub fn validate_ai_review_safety(value: &str) -> Result<(), String> {
 }
 
 /// Reject values outside the ai_chat_request.origin enum.
-///
-/// The wire schema lists a closed set of allowed values; a kernel
-/// that emits an unknown one should not be silently accepted.
 pub fn validate_ai_chat_request_origin(value: &str) -> Result<(), String> {
     const ALLOWED: &[&str] = &["app", "trusted", "user-input", "external-content"];
     if ALLOWED.iter().any(|a| *a == value) {
@@ -947,9 +633,6 @@ pub fn validate_ai_chat_request_origin(value: &str) -> Result<(), String> {
 }
 
 /// Reject values outside the ai_inference_request.origin enum.
-///
-/// The wire schema lists a closed set of allowed values; a kernel
-/// that emits an unknown one should not be silently accepted.
 pub fn validate_ai_inference_request_origin(value: &str) -> Result<(), String> {
     const ALLOWED: &[&str] = &["app", "trusted", "user-input", "external-content"];
     if ALLOWED.iter().any(|a| *a == value) {
@@ -959,62 +642,7 @@ pub fn validate_ai_inference_request_origin(value: &str) -> Result<(), String> {
     }
 }
 
-/// Reject values outside the file_change_plan.state enum.
-///
-/// The wire schema lists a closed set of allowed values; a kernel
-/// that emits an unknown one should not be silently accepted.
-pub fn validate_file_change_plan_state(value: &str) -> Result<(), String> {
-    const ALLOWED: &[&str] = &["draft", "applying", "applied", "conflicted", "indeterminate", "expired"];
-    if ALLOWED.iter().any(|a| *a == value) {
-        Ok(())
-    } else {
-        Err(format!("invalid file_change_plan.state value: {value}"))
-    }
-}
-
-/// Reject values outside the gui_file_create.state enum.
-///
-/// The wire schema lists a closed set of allowed values; a kernel
-/// that emits an unknown one should not be silently accepted.
-pub fn validate_gui_file_create_state(value: &str) -> Result<(), String> {
-    const ALLOWED: &[&str] = &["pending", "selected", "created", "denied", "stale", "expired", "revoked", "failed", "uncertain"];
-    if ALLOWED.iter().any(|a| *a == value) {
-        Ok(())
-    } else {
-        Err(format!("invalid gui_file_create.state value: {value}"))
-    }
-}
-
-/// Reject values outside the gui_file_read.state enum.
-///
-/// The wire schema lists a closed set of allowed values; a kernel
-/// that emits an unknown one should not be silently accepted.
-pub fn validate_gui_file_read_state(value: &str) -> Result<(), String> {
-    const ALLOWED: &[&str] = &["pending", "selected", "denied", "stale", "expired", "revoked"];
-    if ALLOWED.iter().any(|a| *a == value) {
-        Ok(())
-    } else {
-        Err(format!("invalid gui_file_read.state value: {value}"))
-    }
-}
-
-/// Reject values outside the gui_file_write.state enum.
-///
-/// The wire schema lists a closed set of allowed values; a kernel
-/// that emits an unknown one should not be silently accepted.
-pub fn validate_gui_file_write_state(value: &str) -> Result<(), String> {
-    const ALLOWED: &[&str] = &["pending", "selected", "denied", "stale", "expired", "revoked"];
-    if ALLOWED.iter().any(|a| *a == value) {
-        Ok(())
-    } else {
-        Err(format!("invalid gui_file_write.state value: {value}"))
-    }
-}
-
 /// Reject values outside the manifest.runtime enum.
-///
-/// The wire schema lists a closed set of allowed values; a kernel
-/// that emits an unknown one should not be silently accepted.
 pub fn validate_manifest_runtime(value: &str) -> Result<(), String> {
     const ALLOWED: &[&str] = &["python", "node", "shell", "binary"];
     if ALLOWED.iter().any(|a| *a == value) {
@@ -1024,36 +652,7 @@ pub fn validate_manifest_runtime(value: &str) -> Result<(), String> {
     }
 }
 
-/// Reject values outside the owner_path_need.verb enum.
-///
-/// The wire schema lists a closed set of allowed values; a kernel
-/// that emits an unknown one should not be silently accepted.
-pub fn validate_owner_path_need_verb(value: &str) -> Result<(), String> {
-    const ALLOWED: &[&str] = &["fs.read", "fs.write", "fs.delete", "fs.exec", "fs.watch", "fs.meta", "sys.config", "sys.mount", "data.backup"];
-    if ALLOWED.iter().any(|a| *a == value) {
-        Ok(())
-    } else {
-        Err(format!("invalid owner_path_need.verb value: {value}"))
-    }
-}
-
-/// Reject values outside the perms.decision enum.
-///
-/// The wire schema lists a closed set of allowed values; a kernel
-/// that emits an unknown one should not be silently accepted.
-pub fn validate_perms_decision(value: &str) -> Result<(), String> {
-    const ALLOWED: &[&str] = &["allow", "deny", "prompt"];
-    if ALLOWED.iter().any(|a| *a == value) {
-        Ok(())
-    } else {
-        Err(format!("invalid perms.decision value: {value}"))
-    }
-}
-
 /// Reject values outside the tool.status enum.
-///
-/// The wire schema lists a closed set of allowed values; a kernel
-/// that emits an unknown one should not be silently accepted.
 pub fn validate_tool_status(value: &str) -> Result<(), String> {
     const ALLOWED: &[&str] = &["ok"];
     if ALLOWED.iter().any(|a| *a == value) {
@@ -1454,84 +1053,6 @@ pub fn normalize_envelope_integers(value: &mut serde_json::Value) {
     normalize_wire_integers(&schema, &schema, value);
 }
 
-const _WIRE_SCHEMA_FILE_CHANGE_PLAN: &str = r###"{"$id":"https://yuos.dev/wire/v1/file_change_plan.schema.json","$schema":"https://json-schema.org/draft/2020-12/schema","additionalProperties":false,"description":"Public App-reported staged-plan data, not OS-confirmed mutation, authority, or universal rollback. Semantic validation is owned by the App/core; see file-change-plans.md. Private before/proposed contents are never fields of this value.","properties":{"after_bytes":{"maximum":65536,"minimum":0,"type":"integer"},"after_sha256":{"description":"Canonical sha256: plus 64 lowercase hexadecimal digits for the proposal. App/core validates the digest.","type":"string"},"applied_at":{"description":"Optional App-reported RFC3339 application timestamp, not OS confirmation.","oneOf":[{"type":"string"},{"type":"null"}],"x-go-type":"*string","x-rust-type":"String","x-ts-type":"string | null"},"before_bytes":{"maximum":65536,"minimum":0,"type":"integer"},"before_exists":{"type":"boolean"},"before_sha256":{"description":"Canonical sha256: plus 64 lowercase hexadecimal digits for an existing preimage, otherwise null. Validated semantically by the App/core.","oneOf":[{"type":"string"},{"type":"null"}],"x-go-type":"*string","x-rust-type":"Option<String>","x-ts-type":"string | null"},"changed":{"description":"Optional App-reported change result, not OS-confirmed mutation.","oneOf":[{"type":"boolean"},{"type":"null"}],"x-go-type":"*bool","x-rust-type":"bool","x-ts-type":"boolean | null"},"created_at":{"description":"App-reported RFC3339 creation timestamp.","type":"string"},"diagnostic":{"oneOf":[{"type":"string"},{"type":"null"}],"x-go-type":"*string","x-rust-type":"String","x-ts-type":"string | null"},"diff":{"description":"App-reported staged diff, at most 65536 UTF-8 bytes. This is not a private before/proposed-content field.","type":"string"},"diff_truncated":{"type":"boolean"},"expires_at":{"description":"App-reported RFC3339 expiration timestamp.","type":"string"},"kind":{"const":"file_change_plan","type":"string"},"path":{"description":"Absolute target path, at most 4096 UTF-8 bytes. Existing object-reference bounds also apply.","type":"string"},"plan_id":{"description":"UUID identifying the immutable proposal.","type":"string"},"reference":{"description":"Canonical app://fs/change-plan?id=<encoded absolute path>&revision=<encoded plan UUID>, using the existing ObjectRef helpers.","type":"string"},"review":{"description":"Canonical sha256 fingerprint binding the immutable proposal. Data only, never authorization or permission to apply.","type":"string"},"schema":{"const":1,"type":"integer"},"snapshot":{"description":"Optional App-reported snapshot identifier, not snapshot contents or proof of rollback capability.","oneOf":[{"type":"string"},{"type":"null"}],"x-go-type":"*string","x-rust-type":"String","x-ts-type":"string | null"},"state":{"enum":["draft","applying","applied","conflicted","indeterminate","expired"],"type":"string"},"warnings":{"description":"At most 16 App-reported warnings. External writers can race after the final precondition check; this plan does not provide atomic compare-and-swap.","items":{"description":"At most 1024 UTF-8 bytes; validated by the App/core.","type":"string"},"maxItems":16,"type":"array"},"would_change":{"type":"boolean"}},"required":["schema","kind","plan_id","path","state","before_exists","before_sha256","after_sha256","before_bytes","after_bytes","would_change","review","reference","diff","diff_truncated","created_at","expires_at","warnings"],"title":"App-reported file change plan","type":"object"}"###;
-pub fn validate_file_change_plan(value: &serde_json::Value) -> Result<(), WireDecodeError> {
-    let schema: serde_json::Value = serde_json::from_str(_WIRE_SCHEMA_FILE_CHANGE_PLAN)
-        .expect("generated wire schema must be valid JSON");
-    validate_wire_schema(&schema, &schema, value, "FileChangePlan", "$")
-}
-
-pub fn normalize_file_change_plan_integers(value: &mut serde_json::Value) {
-    let schema: serde_json::Value = serde_json::from_str(_WIRE_SCHEMA_FILE_CHANGE_PLAN)
-        .expect("generated wire schema must be valid JSON");
-    normalize_wire_integers(&schema, &schema, value);
-}
-
-const _WIRE_SCHEMA_GUI_FILE_CREATE: &str = r###"{"$defs":{"GuiFileCreateRequest":{"additionalProperties":false,"properties":{"name":{"maxLength":255,"minLength":1,"pattern":"^([^./\\\\\\x00-\\x1f\\x7f][^/\\\\\\x00-\\x1f\\x7f]*|\\.[^./\\\\\\x00-\\x1f\\x7f][^/\\\\\\x00-\\x1f\\x7f]*|\\.\\.[^/\\\\\\x00-\\x1f\\x7f]+)$","type":"string","x-full-match":true,"x-max-utf8-bytes":255},"parent_node":{"maximum":4096,"minimum":1,"type":"integer","x-go-type":"uint64","x-rust-type":"u64"}},"required":["parent_node","name"],"type":"object"},"GuiFileCreateReservationRequest":{"additionalProperties":false,"properties":{"parent_node":{"maximum":4096,"minimum":1,"type":"integer","x-go-type":"uint64","x-rust-type":"u64"},"selection_id":{"pattern":"^sc-[a-f0-9]{32}$","type":"string","x-full-match":true}},"required":["selection_id","parent_node"],"type":"object"},"GuiFileCreateStatusRequest":{"additionalProperties":false,"properties":{"parent_node":{"maximum":4096,"minimum":1,"type":"integer","x-go-type":"uint64","x-rust-type":"u64"},"selection_id":{"pattern":"^sc-[a-f0-9]{32}$","type":"string","x-full-match":true}},"required":["selection_id","parent_node"],"type":"object"}},"$id":"https://yuos.dev/wire/v1/gui_file_create.schema.json","$schema":"https://json-schema.org/draft/2020-12/schema","additionalProperties":false,"description":"Root-owned protected fs.write selection for one absent literal child of this window's metadata directory. Selected or reserved is not saved. Only created reports a verified canonical creation; no content read or overwrite authority is granted.","properties":{"access":{"const":"create","type":"string"},"approval_request_id":{"maxLength":128,"type":"string"},"expires_in_ms":{"maximum":18446744073709551615,"minimum":0,"type":"integer","x-go-type":"uint64","x-rust-type":"u64"},"name":{"maxLength":255,"minLength":1,"pattern":"^([^./\\\\\\x00-\\x1f\\x7f][^/\\\\\\x00-\\x1f\\x7f]*|\\.[^./\\\\\\x00-\\x1f\\x7f][^/\\\\\\x00-\\x1f\\x7f]*|\\.\\.[^/\\\\\\x00-\\x1f\\x7f]+)$","type":"string","x-full-match":true,"x-max-utf8-bytes":255},"parent_node":{"maximum":4096,"minimum":1,"type":"integer","x-go-type":"uint64","x-rust-type":"u64"},"reason":{"maxLength":128,"type":"string"},"selection_id":{"pattern":"^sc-[a-f0-9]{32}$","type":"string","x-full-match":true},"state":{"enum":["pending","selected","created","denied","stale","expired","revoked","failed","uncertain"],"type":"string"},"target_display":{"description":"Escaped inert presentation, never source identity.","maxLength":16384,"type":"string"},"version":{"const":1,"maximum":1,"minimum":1,"type":"integer"}},"required":["version","selection_id","parent_node","name","access","state"],"title":"Draft GUI one-shot regular-file creation","type":"object"}"###;
-pub fn validate_gui_file_create(value: &serde_json::Value) -> Result<(), WireDecodeError> {
-    let schema: serde_json::Value = serde_json::from_str(_WIRE_SCHEMA_GUI_FILE_CREATE)
-        .expect("generated wire schema must be valid JSON");
-    validate_wire_schema(&schema, &schema, value, "GuiFileCreate", "$")
-}
-
-pub fn normalize_gui_file_create_integers(value: &mut serde_json::Value) {
-    let schema: serde_json::Value = serde_json::from_str(_WIRE_SCHEMA_GUI_FILE_CREATE)
-        .expect("generated wire schema must be valid JSON");
-    normalize_wire_integers(&schema, &schema, value);
-}
-
-const _WIRE_SCHEMA_GUI_FILE_CREATE_SLOT: &str = r###"{"$id":"https://yuos.dev/wire/v1/gui_file_create_slot.schema.json","$schema":"https://json-schema.org/draft/2020-12/schema","additionalProperties":false,"properties":{"expires_in_ms":{"maximum":18446744073709551615,"minimum":0,"type":"integer","x-go-type":"uint64","x-rust-type":"u64"},"name":{"pattern":"^\\.yuos-save-[a-f0-9]{32}$","type":"string","x-full-match":true},"parent_node":{"maximum":4096,"minimum":1,"type":"integer","x-go-type":"uint64","x-rust-type":"u64"},"reservation_id":{"pattern":"^ss-[a-f0-9]{32}$","type":"string","x-full-match":true},"selection_id":{"pattern":"^sc-[a-f0-9]{32}$","type":"string","x-full-match":true},"target_name":{"maxLength":255,"minLength":1,"pattern":"^([^./\\\\\\x00-\\x1f\\x7f][^/\\\\\\x00-\\x1f\\x7f]*|\\.[^./\\\\\\x00-\\x1f\\x7f][^/\\\\\\x00-\\x1f\\x7f]*|\\.\\.[^/\\\\\\x00-\\x1f\\x7f]+)$","type":"string","x-full-match":true,"x-max-utf8-bytes":255},"version":{"const":1,"maximum":1,"minimum":1,"type":"integer"}},"required":["version","reservation_id","selection_id","parent_node","name","target_name","expires_in_ms"],"title":"Draft GUI one-shot no-replace creation slot","type":"object"}"###;
-pub fn validate_gui_file_create_slot(value: &serde_json::Value) -> Result<(), WireDecodeError> {
-    let schema: serde_json::Value = serde_json::from_str(_WIRE_SCHEMA_GUI_FILE_CREATE_SLOT)
-        .expect("generated wire schema must be valid JSON");
-    validate_wire_schema(&schema, &schema, value, "GuiFileCreateSlot", "$")
-}
-
-pub fn normalize_gui_file_create_slot_integers(value: &mut serde_json::Value) {
-    let schema: serde_json::Value = serde_json::from_str(_WIRE_SCHEMA_GUI_FILE_CREATE_SLOT)
-        .expect("generated wire schema must be valid JSON");
-    normalize_wire_integers(&schema, &schema, value);
-}
-
-const _WIRE_SCHEMA_GUI_FILE_READ: &str = r###"{"$defs":{"GuiFileReadRequest":{"additionalProperties":false,"properties":{"node":{"maximum":4096,"minimum":2,"type":"integer","x-go-type":"uint64","x-rust-type":"u64"}},"required":["node"],"type":"object"},"GuiFileReadStatusRequest":{"additionalProperties":false,"properties":{"node":{"maximum":4096,"minimum":2,"type":"integer","x-go-type":"uint64","x-rust-type":"u64"},"selection_id":{"pattern":"^sr-[a-f0-9]{32}$","type":"string","x-full-match":true}},"required":["selection_id","node"],"type":"object"}},"$id":"https://yuos.dev/wire/v1/gui_file_read.schema.json","$schema":"https://json-schema.org/draft/2020-12/schema","additionalProperties":false,"description":"Root-owned status for one proposed file in this authenticated GUI instance. Pending or an approval request ID is not a selected resource. No owner, window, source path or grant handle is supplied by the App.","properties":{"access":{"const":"read","type":"string"},"approval_request_id":{"maxLength":128,"type":"string"},"expires_in_ms":{"maximum":18446744073709551615,"minimum":0,"type":"integer","x-go-type":"uint64","x-rust-type":"u64"},"node":{"maximum":4096,"minimum":2,"type":"integer","x-go-type":"uint64","x-rust-type":"u64"},"reason":{"maxLength":128,"type":"string"},"selection_id":{"pattern":"^sr-[a-f0-9]{32}$","type":"string","x-full-match":true},"state":{"enum":["pending","selected","denied","stale","expired","revoked"],"type":"string"},"target_display":{"description":"Escaped inert presentation only. Never a source identity or path authority.","maxLength":16384,"type":"string"},"version":{"const":1,"maximum":1,"minimum":1,"type":"integer"}},"required":["version","selection_id","node","access","state"],"title":"Draft GUI selected file read","type":"object"}"###;
-pub fn validate_gui_file_read(value: &serde_json::Value) -> Result<(), WireDecodeError> {
-    let schema: serde_json::Value = serde_json::from_str(_WIRE_SCHEMA_GUI_FILE_READ)
-        .expect("generated wire schema must be valid JSON");
-    validate_wire_schema(&schema, &schema, value, "GuiFileRead", "$")
-}
-
-pub fn normalize_gui_file_read_integers(value: &mut serde_json::Value) {
-    let schema: serde_json::Value = serde_json::from_str(_WIRE_SCHEMA_GUI_FILE_READ)
-        .expect("generated wire schema must be valid JSON");
-    normalize_wire_integers(&schema, &schema, value);
-}
-
-const _WIRE_SCHEMA_GUI_FILE_SAVE: &str = r###"{"$id":"https://yuos.dev/wire/v1/gui_file_save.schema.json","$schema":"https://json-schema.org/draft/2020-12/schema","additionalProperties":false,"description":"One Root-reserved private scratch name for atomic replacement of an already selected existing writable file. This is not arbitrary parent-directory write or an owner-side temporary file.","properties":{"expires_in_ms":{"maximum":18446744073709551615,"minimum":0,"type":"integer","x-go-type":"uint64","x-rust-type":"u64"},"name":{"pattern":"^\\.yuos-save-[a-f0-9]{32}$","type":"string","x-full-match":true},"node":{"maximum":4096,"minimum":2,"type":"integer","x-go-type":"uint64","x-rust-type":"u64"},"parent_node":{"maximum":4096,"minimum":1,"type":"integer","x-go-type":"uint64","x-rust-type":"u64"},"reservation_id":{"pattern":"^ss-[a-f0-9]{32}$","type":"string","x-full-match":true},"selection_id":{"pattern":"^sw-[a-f0-9]{32}$","type":"string","x-full-match":true},"version":{"const":1,"maximum":1,"minimum":1,"type":"integer"}},"required":["version","reservation_id","selection_id","node","parent_node","name","expires_in_ms"],"title":"Draft GUI reserved atomic save","type":"object"}"###;
-pub fn validate_gui_file_save(value: &serde_json::Value) -> Result<(), WireDecodeError> {
-    let schema: serde_json::Value = serde_json::from_str(_WIRE_SCHEMA_GUI_FILE_SAVE)
-        .expect("generated wire schema must be valid JSON");
-    validate_wire_schema(&schema, &schema, value, "GuiFileSave", "$")
-}
-
-pub fn normalize_gui_file_save_integers(value: &mut serde_json::Value) {
-    let schema: serde_json::Value = serde_json::from_str(_WIRE_SCHEMA_GUI_FILE_SAVE)
-        .expect("generated wire schema must be valid JSON");
-    normalize_wire_integers(&schema, &schema, value);
-}
-
-const _WIRE_SCHEMA_GUI_FILE_WRITE: &str = r###"{"$defs":{"GuiFileSaveReservationRequest":{"additionalProperties":false,"properties":{"node":{"maximum":4096,"minimum":2,"type":"integer","x-go-type":"uint64","x-rust-type":"u64"},"selection_id":{"pattern":"^sw-[a-f0-9]{32}$","type":"string","x-full-match":true}},"required":["selection_id","node"],"type":"object"},"GuiFileWriteRequest":{"additionalProperties":false,"properties":{"node":{"maximum":4096,"minimum":2,"type":"integer","x-go-type":"uint64","x-rust-type":"u64"}},"required":["node"],"type":"object"},"GuiFileWriteStatusRequest":{"additionalProperties":false,"properties":{"node":{"maximum":4096,"minimum":2,"type":"integer","x-go-type":"uint64","x-rust-type":"u64"},"selection_id":{"pattern":"^sw-[a-f0-9]{32}$","type":"string","x-full-match":true}},"required":["selection_id","node"],"type":"object"}},"$id":"https://yuos.dev/wire/v1/gui_file_write.schema.json","$schema":"https://json-schema.org/draft/2020-12/schema","additionalProperties":false,"description":"Root-owned independent write selection for one existing regular file in this authenticated GUI instance. Pending is not permission. Write never grants read, directory mutation, deletion or execution.","properties":{"access":{"const":"write","type":"string"},"approval_request_id":{"maxLength":128,"type":"string"},"expires_in_ms":{"maximum":18446744073709551615,"minimum":0,"type":"integer","x-go-type":"uint64","x-rust-type":"u64"},"node":{"maximum":4096,"minimum":2,"type":"integer","x-go-type":"uint64","x-rust-type":"u64"},"reason":{"maxLength":128,"type":"string"},"selection_id":{"pattern":"^sw-[a-f0-9]{32}$","type":"string","x-full-match":true},"state":{"enum":["pending","selected","denied","stale","expired","revoked"],"type":"string"},"target_display":{"description":"Escaped inert presentation only. Never source identity or path authority.","maxLength":16384,"type":"string"},"version":{"const":1,"maximum":1,"minimum":1,"type":"integer"}},"required":["version","selection_id","node","access","state"],"title":"Draft GUI selected file write","type":"object"}"###;
-pub fn validate_gui_file_write(value: &serde_json::Value) -> Result<(), WireDecodeError> {
-    let schema: serde_json::Value = serde_json::from_str(_WIRE_SCHEMA_GUI_FILE_WRITE)
-        .expect("generated wire schema must be valid JSON");
-    validate_wire_schema(&schema, &schema, value, "GuiFileWrite", "$")
-}
-
-pub fn normalize_gui_file_write_integers(value: &mut serde_json::Value) {
-    let schema: serde_json::Value = serde_json::from_str(_WIRE_SCHEMA_GUI_FILE_WRITE)
-        .expect("generated wire schema must be valid JSON");
-    normalize_wire_integers(&schema, &schema, value);
-}
-
 const _WIRE_SCHEMA_MCP_CALL_CONTEXT: &str = r###"{"$defs":{"McpPrincipal":{"additionalProperties":false,"properties":{"id":{"maxLength":256,"minLength":1,"pattern":"^[A-Za-z0-9][A-Za-z0-9._:@/+%-]*$","type":"string","x-full-match":true},"kind":{"enum":["system-agent","cli","app"],"type":"string"},"owner_uid":{"maximum":4294967295,"minimum":0,"type":"integer"}},"required":["kind","id","owner_uid"],"type":"object"}},"$id":"https://yuos.dev/wire/v1/mcp_call_context.schema.json","$schema":"https://json-schema.org/draft/2020-12/schema","additionalProperties":false,"description":"Authenticated call identity and lineage injected by the Yu OS MCP Gateway over the private App-host transport. Caller-supplied MCP arguments must never populate this object.","properties":{"assertions":{"additionalProperties":{"maxLength":512,"type":"string","x-max-utf8-bytes":512},"description":"Statements by a verified caller App (caller.kind `app`) whose names the target tool listed in `app_access.assertions`. The OS bounds them but does not check their truth.","maxProperties":8,"propertyNames":{"pattern":"^[a-z][a-z0-9_]{0,63}$","x-full-match":true},"type":"object"},"call_id":{"maxLength":128,"minLength":1,"pattern":"^[A-Za-z0-9][A-Za-z0-9._:-]*$","type":"string","x-full-match":true},"caller":{"$ref":"#/$defs/McpPrincipal"},"deadline_unix_ms":{"maximum":9007199254740991,"minimum":1,"type":"integer"},"session_id":{"maxLength":128,"minLength":1,"pattern":"^[A-Za-z0-9][A-Za-z0-9._:@/+%-]*$","type":"string","x-full-match":true},"task_id":{"maxLength":128,"minLength":1,"pattern":"^[A-Za-z0-9][A-Za-z0-9._:@/+%-]*$","type":"string","x-full-match":true},"trace_id":{"maxLength":128,"minLength":1,"pattern":"^[A-Za-z0-9][A-Za-z0-9._:-]*$","type":"string","x-full-match":true},"wire_version":{"const":1,"maximum":1,"minimum":1,"type":"integer"}},"required":["wire_version","call_id","trace_id","caller"],"title":"MCP call context","type":"object"}"###;
 pub fn validate_mcp_call_context(value: &serde_json::Value) -> Result<(), WireDecodeError> {
     let schema: serde_json::Value = serde_json::from_str(_WIRE_SCHEMA_MCP_CALL_CONTEXT)
@@ -1554,19 +1075,6 @@ pub fn validate_object_ref(value: &serde_json::Value) -> Result<(), WireDecodeEr
 
 pub fn normalize_object_ref_integers(value: &mut serde_json::Value) {
     let schema: serde_json::Value = serde_json::from_str(_WIRE_SCHEMA_OBJECT_REF)
-        .expect("generated wire schema must be valid JSON");
-    normalize_wire_integers(&schema, &schema, value);
-}
-
-const _WIRE_SCHEMA_OWNER_PATH_NEED: &str = r###"{"$id":"https://yuos.dev/wire/v1/owner_path_need.schema.json","$schema":"https://json-schema.org/draft/2020-12/schema","additionalProperties":true,"description":"Bounded request data, never a grant. Only Root resolves the authenticated owner's home; SDK resolution is a lexical preview without filesystem or authorization effects.","properties":{"scope":{"additionalProperties":false,"properties":{"kind":{"const":"owner-path","type":"string"},"path":{"description":"Normalized relative path or trailing /** subtree; ** alone means the authenticated home subtree. No absolute path, empty/dot/dotdot segment, backslash, colon, environment placeholder, control or other * pattern. SDK helpers also enforce 4096 UTF-8 bytes and 255 bytes per literal segment.","maxLength":4096,"minLength":1,"pattern":"^(\\*\\*|([^./\\\\*$:\\x00-\\x1f\\x7f-\\x9f]|\\.[^./\\\\*$:\\x00-\\x1f\\x7f-\\x9f]|\\.\\.[^/\\\\*$:\\x00-\\x1f\\x7f-\\x9f])[^/\\\\*$:\\x00-\\x1f\\x7f-\\x9f]*(/([^./\\\\*$:\\x00-\\x1f\\x7f-\\x9f]|\\.[^./\\\\*$:\\x00-\\x1f\\x7f-\\x9f]|\\.\\.[^/\\\\*$:\\x00-\\x1f\\x7f-\\x9f])[^/\\\\*$:\\x00-\\x1f\\x7f-\\x9f]*)*(/\\*\\*)?)$","type":"string","x-full-match":true}},"required":["kind","path"],"type":"object"},"verb":{"enum":["fs.read","fs.write","fs.delete","fs.exec","fs.watch","fs.meta","sys.config","sys.mount","data.backup"],"type":"string"}},"required":["verb","scope"],"title":"Owner-relative path need","type":"object"}"###;
-pub fn validate_owner_path_need(value: &serde_json::Value) -> Result<(), WireDecodeError> {
-    let schema: serde_json::Value = serde_json::from_str(_WIRE_SCHEMA_OWNER_PATH_NEED)
-        .expect("generated wire schema must be valid JSON");
-    validate_wire_schema(&schema, &schema, value, "OwnerPathNeed", "$")
-}
-
-pub fn normalize_owner_path_need_integers(value: &mut serde_json::Value) {
-    let schema: serde_json::Value = serde_json::from_str(_WIRE_SCHEMA_OWNER_PATH_NEED)
         .expect("generated wire schema must be valid JSON");
     normalize_wire_integers(&schema, &schema, value);
 }
@@ -1597,107 +1105,4 @@ pub fn normalize_tool_integers(value: &mut serde_json::Value) {
     normalize_wire_integers(&schema, &schema, value);
 }
 
-const _WIRE_SCHEMA_GUI_FILE_CREATE_REQUEST: &str = r###"{"additionalProperties":false,"properties":{"name":{"maxLength":255,"minLength":1,"pattern":"^([^./\\\\\\x00-\\x1f\\x7f][^/\\\\\\x00-\\x1f\\x7f]*|\\.[^./\\\\\\x00-\\x1f\\x7f][^/\\\\\\x00-\\x1f\\x7f]*|\\.\\.[^/\\\\\\x00-\\x1f\\x7f]+)$","type":"string","x-full-match":true,"x-max-utf8-bytes":255},"parent_node":{"maximum":4096,"minimum":1,"type":"integer","x-go-type":"uint64","x-rust-type":"u64"}},"required":["parent_node","name"],"type":"object"}"###;
-pub fn validate_gui_file_create_request(value: &serde_json::Value) -> Result<(), WireDecodeError> {
-    let schema: serde_json::Value = serde_json::from_str(_WIRE_SCHEMA_GUI_FILE_CREATE_REQUEST)
-        .expect("generated wire schema must be valid JSON");
-    validate_wire_schema(&schema, &schema, value, "GuiFileCreateRequest", "$")
-}
-
-pub fn normalize_gui_file_create_request_integers(value: &mut serde_json::Value) {
-    let schema: serde_json::Value = serde_json::from_str(_WIRE_SCHEMA_GUI_FILE_CREATE_REQUEST)
-        .expect("generated wire schema must be valid JSON");
-    normalize_wire_integers(&schema, &schema, value);
-}
-
-const _WIRE_SCHEMA_GUI_FILE_CREATE_STATUS_REQUEST: &str = r###"{"additionalProperties":false,"properties":{"parent_node":{"maximum":4096,"minimum":1,"type":"integer","x-go-type":"uint64","x-rust-type":"u64"},"selection_id":{"pattern":"^sc-[a-f0-9]{32}$","type":"string","x-full-match":true}},"required":["selection_id","parent_node"],"type":"object"}"###;
-pub fn validate_gui_file_create_status_request(value: &serde_json::Value) -> Result<(), WireDecodeError> {
-    let schema: serde_json::Value = serde_json::from_str(_WIRE_SCHEMA_GUI_FILE_CREATE_STATUS_REQUEST)
-        .expect("generated wire schema must be valid JSON");
-    validate_wire_schema(&schema, &schema, value, "GuiFileCreateStatusRequest", "$")
-}
-
-pub fn normalize_gui_file_create_status_request_integers(value: &mut serde_json::Value) {
-    let schema: serde_json::Value = serde_json::from_str(_WIRE_SCHEMA_GUI_FILE_CREATE_STATUS_REQUEST)
-        .expect("generated wire schema must be valid JSON");
-    normalize_wire_integers(&schema, &schema, value);
-}
-
-const _WIRE_SCHEMA_GUI_FILE_CREATE_RESERVATION_REQUEST: &str = r###"{"additionalProperties":false,"properties":{"parent_node":{"maximum":4096,"minimum":1,"type":"integer","x-go-type":"uint64","x-rust-type":"u64"},"selection_id":{"pattern":"^sc-[a-f0-9]{32}$","type":"string","x-full-match":true}},"required":["selection_id","parent_node"],"type":"object"}"###;
-pub fn validate_gui_file_create_reservation_request(value: &serde_json::Value) -> Result<(), WireDecodeError> {
-    let schema: serde_json::Value = serde_json::from_str(_WIRE_SCHEMA_GUI_FILE_CREATE_RESERVATION_REQUEST)
-        .expect("generated wire schema must be valid JSON");
-    validate_wire_schema(&schema, &schema, value, "GuiFileCreateReservationRequest", "$")
-}
-
-pub fn normalize_gui_file_create_reservation_request_integers(value: &mut serde_json::Value) {
-    let schema: serde_json::Value = serde_json::from_str(_WIRE_SCHEMA_GUI_FILE_CREATE_RESERVATION_REQUEST)
-        .expect("generated wire schema must be valid JSON");
-    normalize_wire_integers(&schema, &schema, value);
-}
-
-const _WIRE_SCHEMA_GUI_FILE_READ_REQUEST: &str = r###"{"additionalProperties":false,"properties":{"node":{"maximum":4096,"minimum":2,"type":"integer","x-go-type":"uint64","x-rust-type":"u64"}},"required":["node"],"type":"object"}"###;
-pub fn validate_gui_file_read_request(value: &serde_json::Value) -> Result<(), WireDecodeError> {
-    let schema: serde_json::Value = serde_json::from_str(_WIRE_SCHEMA_GUI_FILE_READ_REQUEST)
-        .expect("generated wire schema must be valid JSON");
-    validate_wire_schema(&schema, &schema, value, "GuiFileReadRequest", "$")
-}
-
-pub fn normalize_gui_file_read_request_integers(value: &mut serde_json::Value) {
-    let schema: serde_json::Value = serde_json::from_str(_WIRE_SCHEMA_GUI_FILE_READ_REQUEST)
-        .expect("generated wire schema must be valid JSON");
-    normalize_wire_integers(&schema, &schema, value);
-}
-
-const _WIRE_SCHEMA_GUI_FILE_READ_STATUS_REQUEST: &str = r###"{"additionalProperties":false,"properties":{"node":{"maximum":4096,"minimum":2,"type":"integer","x-go-type":"uint64","x-rust-type":"u64"},"selection_id":{"pattern":"^sr-[a-f0-9]{32}$","type":"string","x-full-match":true}},"required":["selection_id","node"],"type":"object"}"###;
-pub fn validate_gui_file_read_status_request(value: &serde_json::Value) -> Result<(), WireDecodeError> {
-    let schema: serde_json::Value = serde_json::from_str(_WIRE_SCHEMA_GUI_FILE_READ_STATUS_REQUEST)
-        .expect("generated wire schema must be valid JSON");
-    validate_wire_schema(&schema, &schema, value, "GuiFileReadStatusRequest", "$")
-}
-
-pub fn normalize_gui_file_read_status_request_integers(value: &mut serde_json::Value) {
-    let schema: serde_json::Value = serde_json::from_str(_WIRE_SCHEMA_GUI_FILE_READ_STATUS_REQUEST)
-        .expect("generated wire schema must be valid JSON");
-    normalize_wire_integers(&schema, &schema, value);
-}
-
-const _WIRE_SCHEMA_GUI_FILE_WRITE_REQUEST: &str = r###"{"additionalProperties":false,"properties":{"node":{"maximum":4096,"minimum":2,"type":"integer","x-go-type":"uint64","x-rust-type":"u64"}},"required":["node"],"type":"object"}"###;
-pub fn validate_gui_file_write_request(value: &serde_json::Value) -> Result<(), WireDecodeError> {
-    let schema: serde_json::Value = serde_json::from_str(_WIRE_SCHEMA_GUI_FILE_WRITE_REQUEST)
-        .expect("generated wire schema must be valid JSON");
-    validate_wire_schema(&schema, &schema, value, "GuiFileWriteRequest", "$")
-}
-
-pub fn normalize_gui_file_write_request_integers(value: &mut serde_json::Value) {
-    let schema: serde_json::Value = serde_json::from_str(_WIRE_SCHEMA_GUI_FILE_WRITE_REQUEST)
-        .expect("generated wire schema must be valid JSON");
-    normalize_wire_integers(&schema, &schema, value);
-}
-
-const _WIRE_SCHEMA_GUI_FILE_WRITE_STATUS_REQUEST: &str = r###"{"additionalProperties":false,"properties":{"node":{"maximum":4096,"minimum":2,"type":"integer","x-go-type":"uint64","x-rust-type":"u64"},"selection_id":{"pattern":"^sw-[a-f0-9]{32}$","type":"string","x-full-match":true}},"required":["selection_id","node"],"type":"object"}"###;
-pub fn validate_gui_file_write_status_request(value: &serde_json::Value) -> Result<(), WireDecodeError> {
-    let schema: serde_json::Value = serde_json::from_str(_WIRE_SCHEMA_GUI_FILE_WRITE_STATUS_REQUEST)
-        .expect("generated wire schema must be valid JSON");
-    validate_wire_schema(&schema, &schema, value, "GuiFileWriteStatusRequest", "$")
-}
-
-pub fn normalize_gui_file_write_status_request_integers(value: &mut serde_json::Value) {
-    let schema: serde_json::Value = serde_json::from_str(_WIRE_SCHEMA_GUI_FILE_WRITE_STATUS_REQUEST)
-        .expect("generated wire schema must be valid JSON");
-    normalize_wire_integers(&schema, &schema, value);
-}
-
-const _WIRE_SCHEMA_GUI_FILE_SAVE_RESERVATION_REQUEST: &str = r###"{"additionalProperties":false,"properties":{"node":{"maximum":4096,"minimum":2,"type":"integer","x-go-type":"uint64","x-rust-type":"u64"},"selection_id":{"pattern":"^sw-[a-f0-9]{32}$","type":"string","x-full-match":true}},"required":["selection_id","node"],"type":"object"}"###;
-pub fn validate_gui_file_save_reservation_request(value: &serde_json::Value) -> Result<(), WireDecodeError> {
-    let schema: serde_json::Value = serde_json::from_str(_WIRE_SCHEMA_GUI_FILE_SAVE_RESERVATION_REQUEST)
-        .expect("generated wire schema must be valid JSON");
-    validate_wire_schema(&schema, &schema, value, "GuiFileSaveReservationRequest", "$")
-}
-
-pub fn normalize_gui_file_save_reservation_request_integers(value: &mut serde_json::Value) {
-    let schema: serde_json::Value = serde_json::from_str(_WIRE_SCHEMA_GUI_FILE_SAVE_RESERVATION_REQUEST)
-        .expect("generated wire schema must be valid JSON");
-    normalize_wire_integers(&schema, &schema, value);
-}
 

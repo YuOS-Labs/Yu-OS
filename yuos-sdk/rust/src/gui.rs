@@ -72,152 +72,16 @@ pub fn resource_dir() -> Option<std::path::PathBuf> {
 }
 
 /// Authenticated owner's home for UI path choices, distinct from App state.
-///
-/// Access still requires the App's exact filesystem capabilities and sandbox.
 pub fn owner_home() -> Option<std::path::PathBuf> {
     std::env::var_os("YUOS_OWNER_HOME")
         .map(std::path::PathBuf::from)
         .filter(|path| path.is_absolute())
 }
 
-/// Propose a native FUSE metadata inode for protected owner read review.
-/// A pending response is not selected content or permission to read.
-pub fn request_file_read(node: u64) -> Result<crate::generated::GuiFileRead, crate::BridgeError> {
-    let request = serde_json::json!({ "node": node });
-    crate::generated::validate_gui_file_read_request(&request)
-        .map_err(|error| selected_read_decode("request", error))?;
-    selected_read_call("request", request)
-}
-
-/// Read this window's Root-owned selection status for the same proposed inode.
-pub fn file_read_status(
-    selection_id: &str,
-    node: u64,
-) -> Result<crate::generated::GuiFileRead, crate::BridgeError> {
-    let request = serde_json::json!({ "selection_id": selection_id, "node": node });
-    crate::generated::validate_gui_file_read_status_request(&request)
-        .map_err(|error| selected_read_decode("status", error))?;
-    selected_read_call("status", request)
-}
-
-/// Propose this window's native inode for an independent protected write decision.
-/// A pending response never grants native write or content read.
-pub fn request_file_write(node: u64) -> Result<crate::generated::GuiFileWrite, crate::BridgeError> {
-    let request = serde_json::json!({ "node": node });
-    crate::generated::validate_gui_file_write_request(&request)
-        .map_err(|error| selected_file_decode("__gui-file-write", "request", error))?;
-    selected_write_call("request", request)
-}
-
-/// Query the same window and target's independent write selection.
-pub fn file_write_status(
-    selection_id: &str,
-    node: u64,
-) -> Result<crate::generated::GuiFileWrite, crate::BridgeError> {
-    let request = serde_json::json!({ "selection_id": selection_id, "node": node });
-    crate::generated::validate_gui_file_write_status_request(&request)
-        .map_err(|error| selected_file_decode("__gui-file-write", "status", error))?;
-    selected_write_call("status", request)
-}
-
-/// Reserve one private same-parent scratch name for the selected target only.
-/// Creation, writing, fsync and rename still use normal native filesystem IO.
-pub fn reserve_file_save(
-    selection_id: &str,
-    node: u64,
-) -> Result<crate::generated::GuiFileSave, crate::BridgeError> {
-    let request = serde_json::json!({ "selection_id": selection_id, "node": node });
-    crate::generated::validate_gui_file_save_reservation_request(&request)
-        .map_err(|error| selected_file_decode("__gui-file-write", "reserve", error))?;
-    let mut response = selected_file_call("__gui-file-write", "reserve", request)?;
-    crate::generated::validate_gui_file_save(&response)
-        .map_err(|error| selected_file_decode("__gui-file-write", "reserve", error))?;
-    crate::generated::normalize_gui_file_save_integers(&mut response);
-    serde_json::from_value(response)
-        .map_err(|error| selected_file_decode("__gui-file-write", "reserve", error))
-}
-
-fn selected_read_decode(verb: &str, error: impl std::fmt::Display) -> crate::BridgeError {
-    selected_file_decode("__gui-file-read", verb, error)
-}
-
-/// Ask Root to review one absent literal child of this metadata directory.
-/// Selected/reserved is not saved and never grants owner-content read.
-pub fn request_file_create(parent_node: u64, name: &str) -> Result<crate::generated::GuiFileCreate, crate::BridgeError> {
-    let request = serde_json::json!({"parent_node":parent_node,"name":name});
-    crate::generated::validate_gui_file_create_request(&request)
-        .map_err(|error| selected_file_decode("__gui-file-create", "request", error))?;
-    selected_create_call("request", request)
-}
-
-pub fn file_create_status(selection_id: &str, parent_node: u64) -> Result<crate::generated::GuiFileCreate, crate::BridgeError> {
-    let request = serde_json::json!({"selection_id":selection_id,"parent_node":parent_node});
-    crate::generated::validate_gui_file_create_status_request(&request)
-        .map_err(|error| selected_file_decode("__gui-file-create", "status", error))?;
-    selected_create_call("status", request)
-}
-
-/// Reserve private scratch for one atomic NOREPLACE creation, not overwrite.
-pub fn reserve_file_create(selection_id: &str, parent_node: u64) -> Result<crate::generated::GuiFileCreateSlot, crate::BridgeError> {
-    let request = serde_json::json!({"selection_id":selection_id,"parent_node":parent_node});
-    crate::generated::validate_gui_file_create_reservation_request(&request)
-        .map_err(|error| selected_file_decode("__gui-file-create", "reserve", error))?;
-    let mut response = selected_file_call("__gui-file-create", "reserve", request)?;
-    crate::generated::validate_gui_file_create_slot(&response)
-        .map_err(|error| selected_file_decode("__gui-file-create", "reserve", error))?;
-    crate::generated::normalize_gui_file_create_slot_integers(&mut response);
-    serde_json::from_value(response)
-        .map_err(|error| selected_file_decode("__gui-file-create", "reserve", error))
-}
-
-fn selected_create_call(verb: &str, request: serde_json::Value) -> Result<crate::generated::GuiFileCreate, crate::BridgeError> {
-    let mut response = selected_file_call("__gui-file-create", verb, request)?;
-    crate::generated::validate_gui_file_create(&response)
-        .map_err(|error| selected_file_decode("__gui-file-create", verb, error))?;
-    crate::generated::normalize_gui_file_create_integers(&mut response);
-    serde_json::from_value(response)
-        .map_err(|error| selected_file_decode("__gui-file-create", verb, error))
-}
-
-fn selected_file_decode(bridge: &str, verb: &str, error: impl std::fmt::Display) -> crate::BridgeError {
-    crate::BridgeError::Decode {
-        app: bridge.into(), verb: verb.into(), message: error.to_string(),
-    }
-}
-
-fn selected_read_call(
-    verb: &str,
-    request: serde_json::Value,
-) -> Result<crate::generated::GuiFileRead, crate::BridgeError> {
-    let response = selected_file_call("__gui-file-read", verb, request)?;
-    selected_read_response(verb, response)
-}
-
 fn selected_file_call(
     bridge: &str, verb: &str, request: serde_json::Value,
 ) -> Result<serde_json::Value, crate::BridgeError> {
     crate::yu_call_json_with_stdin(bridge, verb, [bridge, verb, "--request-stdin"], request.to_string().as_bytes())
-}
-
-fn selected_write_call(
-    verb: &str, request: serde_json::Value,
-) -> Result<crate::generated::GuiFileWrite, crate::BridgeError> {
-    let mut response = selected_file_call("__gui-file-write", verb, request)?;
-    crate::generated::validate_gui_file_write(&response)
-        .map_err(|error| selected_file_decode("__gui-file-write", verb, error))?;
-    crate::generated::normalize_gui_file_write_integers(&mut response);
-    serde_json::from_value(response)
-        .map_err(|error| selected_file_decode("__gui-file-write", verb, error))
-}
-
-fn selected_read_response(
-    verb: &str,
-    mut response: serde_json::Value,
-) -> Result<crate::generated::GuiFileRead, crate::BridgeError> {
-    crate::generated::validate_gui_file_read(&response)
-        .map_err(|error| selected_read_decode(verb, error))?;
-    crate::generated::normalize_gui_file_read_integers(&mut response);
-    serde_json::from_value(response).map_err(|error| selected_read_decode(verb, error))
 }
 
 fn hex_nibble(byte: u8) -> Option<u8> {

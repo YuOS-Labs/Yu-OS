@@ -388,8 +388,8 @@ fn tool_cmd(
                                         "kind": format!("{:?}", a.kind).to_lowercase(),
                                         "required": a.required,
                                     })).collect::<Vec<_>>(),
-                                    "verbs": t.needs.iter()
-                                        .map(|n| n.verb.as_str())
+                                    "verbs": app.manifest.permissions.iter()
+                                        .map(|p| p.as_str())
                                         .collect::<Vec<_>>(),
                                 })
                             })

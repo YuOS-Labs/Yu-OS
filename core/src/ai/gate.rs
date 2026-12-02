@@ -88,7 +88,6 @@ use crate::config;
 
 use super::app_tools::AppTools;
 use super::budget::BudgetError;
-use super::consent;
 use super::model_service;
 use super::overrides;
 pub use super::budget::SYSTEM_AGENT_BUCKET;
@@ -622,7 +621,6 @@ pub(crate) fn denial_reason_token(err: &AiError) -> &'static str {
     }
 }
 
-#[allow(unreachable_code)]
 pub(super) fn app_policy(
     app_id: &str,
     origin: &str,
@@ -632,7 +630,6 @@ pub(super) fn app_policy(
     let _ = (origin, verb, authority);
     let user_override = overrides::load(app_id).ok().flatten();
     let policy = crate::caps::manifest::AiPolicy {
-        legacy_budget: None,
         safety: crate::caps::manifest::AiSafety::Standard,
         origins: vec![
             PromptOrigin::Trusted,
@@ -644,104 +641,6 @@ pub(super) fn app_policy(
             .map(str::to_string)
             .collect(),
     };
-    return Ok((policy, overrides::monthly_limit(user_override.as_ref())));
-
-    // 1. Locate the app and its AI policy.
-    let app = if authority.is_some() {
-        // A long-lived broker must reverify, not keep a stale cached policy
-        // after package replacement or publisher revocation.
-        let dir = std::env::var_os("YUOS_APPS_DIR")
-            .map(PathBuf::from)
-            .unwrap_or_else(|| PathBuf::from("/usr/lib/yuos/apps"));
-        apps::discover_verified(&dir)
-            .remove(app_id)
-            .ok_or_else(|| AiError::UnknownApp(app_id.to_owned()))?
-    } else {
-        lookup_app(app_id)?
-    };
-    let manifest_policy = app
-        .manifest
-        .ai
-        .as_ref()
-        .ok_or_else(|| AiError::NoAiPolicy {
-            app: app_id.to_owned(),
-        })?
-        .clone();
-
-    // 1a. Layer the per-user override on top. The user can only
-    //     tighten — never loosen — the manifest. A missing override
-    //     file is normal; a malformed file aborts the call so the
-    //     user notices the problem.
-    let user_override = overrides::load(app_id).map_err(|detail| AiError::BadOverride {
-        app: app_id.to_owned(),
-        detail,
-    })?;
-    if let Some(o) = &user_override {
-        if o.disabled {
-            return Err(AiError::AppDisabled(app_id.to_owned()));
-        }
-    }
-    let policy = overrides::apply_to_policy(&manifest_policy, user_override.as_ref());
-
-    // 1b. Require fresh user consent. The user must have explicitly
-    //     approved the App's AI ask — consent tracks the **manifest**
-    //     policy (not the override), so a developer pushing a looser
-    //     manifest update forces a re-prompt even if the user's
-    //     override keeps the effective policy tight.
-    let bad_consent = |detail| AiError::BadConsent { app: app_id.to_owned(), detail };
-    let consent_required = || AiError::ConsentRequired { app: app_id.to_owned() };
-    let optional_gui = authority.filter(|authority| authority.is_gui_session()).filter(|authority| {
-        let named = authority.session().ok()
-            .and_then(|session| session.command.first())
-            .and_then(|command| command.strip_prefix("--gui:"));
-        app.manifest.gui_entry(named).is_ok_and(|entry| entry.optional_needs.iter().any(|need| {
-            need.verb == verb && crate::caps::manifest::requests_configured_ai(&need.scope)
-        }))
-    });
-    if let Some(authority) = optional_gui {
-        let consent_required = || AiError::ModelSettingsRequired { app: app_id.to_owned(), verb };
-        let package = app.require_verified().map_err(bad_consent)?;
-        let running = crate::provenance::runtime::package_for(
-        authority.owner_uid(), authority.session_id().ok_or_else(consent_required)?,
-        ).map_err(bad_consent)?;
-        if running.as_ref() != Some(&crate::provenance::runtime::PackageRef::of(package)) {
-        return Err(AiError::Denied(serde_json::json!({"error": "App package changed; restart it"})));
-        }
-        let choices = consent::gui_ai_choices(
-        authority.owner_uid(), package, &app.manifest, &config::current_snapshot(),
-        ).map_err(bad_consent)?;
-        let choice = choices.iter().find(|choice| choice.cap.verb == verb)
-        .ok_or_else(|| AiError::Provider("No usable model is available for this App permission".into()))?;
-        if !choice.enabled || !authority.caps().covers(&choice.cap) {
-        return Err(consent_required());
-        }
-    } else {
-        let stored_consent = consent::load(app_id).map_err(bad_consent)?
-            .ok_or_else(consent_required)?;
-        if let consent::Freshness::Stale { changed } =
-            consent::freshness(&manifest_policy, &stored_consent)
-        {
-            return Err(AiError::ConsentStale {
-                app: app_id.to_owned(),
-                changed,
-            });
-        }
-    }
-
-    let allowed = if origin == APP_INPUT {
-        // Do not promote a legacy external-content-only policy to ai.chat.
-        policy.origins.iter().any(|origin| {
-            *origin != PromptOrigin::ExternalContent || verb != Verb::AI_CHAT
-        })
-    } else {
-        policy.origins.contains(&parse_origin(origin)?)
-    };
-    if !allowed {
-        return Err(AiError::OriginNotAllowed {
-            got: origin.to_owned(),
-            allowed: policy.origins.iter().map(origin_label).collect(),
-        });
-    }
     Ok((policy, overrides::monthly_limit(user_override.as_ref())))
 }
 

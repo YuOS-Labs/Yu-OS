@@ -13,8 +13,8 @@ use std::time::{Duration, Instant, SystemTime};
 use fuser::{FileAttr, FileType, Filesystem, ReplyAttr, ReplyData, ReplyEntry, ReplyOpen, Request};
 use yuos_display_control::{ProcessIdentity, workload::InstanceProcess};
 
-pub(crate) use super::backend::fingerprint;
-use super::{ReadLeaseCheck, backend::request_leader, mount_at};
+pub(crate) use super::fingerprint;
+use super::{mount_at, request_leader, ReadLeaseCheck};
 
 pub(crate) const PICKER_PATH: &str = "/run/yuos/opened-files";
 pub(crate) const PICKER_FILE_MAX: u32 = 32 * 1024 * 1024;

@@ -8,11 +8,6 @@ on:
         required: false
         default: "core,base,desktop"
         type: string
-      release_security_bootstrap:
-        description: "One-time migration for a package repository without a release-security baseline"
-        required: false
-        default: false
-        type: boolean
 
 concurrency:
   group: yuos-release

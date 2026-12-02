@@ -11,12 +11,7 @@ use yuos_display_registry::registry::{GuiControl, GuiLauncher, Registry};
 use yuos_display_registry::SHELL_APP;
 use crate::yuosd::preinstalled::{self, Defaults};
 
-#[cfg(test)]
-use crate::provenance::verify::test_profile::{Guard as ProfileGuard, Span, Step};
-
 use super::{authority, ClientIdentity};
-
-mod selected_source;
 
 pub(crate) struct Draft {
     launch: AppLaunch,
@@ -52,8 +47,6 @@ pub(crate) struct Registration {
     pub(crate) owner_public_egress: bool,
     pub session_id: String,
     pub caps: CapSet,
-    pub optional_needs_ungranted: Vec<usize>,
-    optional_approval_expiry: Option<u64>,
     defaults: Option<Defaults>,
     pub registered_at: Instant,
     pub authority_alias: Epoch,
@@ -129,7 +122,6 @@ impl Draft {
         if desktop_shell
             && (entry != "bin/yuos-desktop-shell"
                 || selector != "--gui"
-                || launch.manifest().gui_entry(None)?.legacy_needs
                 || !launch.package().source().is_system_desktop())
         {
             return Err("system desktop shell has an invalid default entry".into());
@@ -152,8 +144,7 @@ impl Draft {
             && (owner_settings
                 || launch.is_official()
                 || (!system_menu_app
-                    && !selected.needs.iter().chain(&selected.optional_needs)
-                        .any(|need| need.verb == Verb::NET_DIAL)
+                    && !launch.manifest().permissions.contains(&crate::caps::AppPermission::Network)
                     && match supervised_launcher {
                         Some(origin) => origin == GuiLauncher::OwnerSelection,
                         None => client.attended_local,
@@ -198,8 +189,6 @@ impl Draft {
         self,
         session_id: String,
         caps: CapSet,
-        optional_needs_ungranted: Vec<usize>,
-        optional_approval_expiry: Option<u64>,
         defaults: Option<Defaults>,
     ) -> Result<Registration, String> {
         let desktop_launcher = self.system_menu_app
@@ -226,8 +215,6 @@ impl Draft {
             defaults,
             session_id,
             caps,
-            optional_needs_ungranted,
-            optional_approval_expiry,
             registered_at: Instant::now(),
             authority_alias: Epoch::random().map_err(|error| error.to_string())?,
             delegation: self.delegation,
@@ -298,126 +285,7 @@ impl Registration {
         self.session_id == session || self.delegation.session == session
     }
 
-    /// Validate a selected native file against this surface's own declared
-    /// read ceiling. This is eligibility, never a content selection or grant.
-    pub(crate) fn selected_read_capability(&self, relative: &std::path::Path) -> Result<Cap, String> {
-        self.selected_file_capability(relative, Verb::FS_READ)
-    }
-
-    pub(crate) fn selected_file_capability(&self, relative: &std::path::Path, verb: Verb) -> Result<Cap, String> {
-        #[cfg(test)]
-        let _profile = ProfileGuard::enter();
-        #[cfg(test)]
-        let _needs = Span::new(Step::Needs);
-        let cap = self.declared_selected_file_capability(relative, verb)?
-            .ok_or("selected file is outside this surface's declared read/write needs")?;
-        #[cfg(test)]
-        drop(_needs);
-        #[cfg(test)]
-        let _runtime_before = Span::new(Step::RuntimeBefore);
-        let expected = crate::provenance::runtime::package_for(self.owner(), &self.session_id)?
-            .ok_or("App session has no bound package identity")?;
-        if expected != self.launch.package_ref() {
-            return Err("selected file registration has another running package identity".into());
-        }
-        #[cfg(test)]
-        drop(_runtime_before);
-        let current = selected_source::reverify(
-            self.launch.package(),
-            &crate::provenance::trust_store(),
-        )?;
-        #[cfg(test)]
-        let _withdrawal_package = Span::new(Step::WithdrawalPackage);
-        crate::yuosd::trust_withdrawal::check_package(self.owner(), &current)?;
-        #[cfg(test)]
-        drop(_withdrawal_package);
-        #[cfg(test)]
-        let _withdrawal_session = Span::new(Step::WithdrawalSession);
-        crate::yuosd::trust_withdrawal::check_session(self.owner(), &self.session_id)?;
-        #[cfg(test)]
-        drop(_withdrawal_session);
-        #[cfg(test)]
-        let _runtime_after = Span::new(Step::RuntimeAfter);
-        if crate::provenance::runtime::package_for(self.owner(), &self.session_id)?.as_ref()
-            != Some(&expected)
-        {
-            return Err("selected file package identity changed during validation".into());
-        }
-        #[cfg(test)]
-        drop(_runtime_after);
-        #[cfg(test)]
-        let _ceiling_policy = Span::new(Step::CeilingPolicy);
-        let ceiling = current.ceiling();
-        let caps = CapSet::from_caps([cap.clone()]);
-        if ceiling.clamp(&caps).0 != caps {
-            return Err("selected read is outside the installed package's authority ceiling".into());
-        }
-        crate::approvals::app_policy::require(self.owner(), self.launch.app_id(), &caps)?;
-        Ok(cap)
-    }
-
-    // Routing eligibility only; using a native file still requires selected_file_capability.
-    pub(crate) fn declared_selected_file_capability(
-        &self, relative: &std::path::Path, verb: Verb,
-    ) -> Result<Option<Cap>, String> {
-        use crate::caps::manifest::ScopeBinding;
-        if !matches!(verb, Verb::FS_READ | Verb::FS_WRITE) {
-            return Err("native file selection supports only independent read or write".into());
-        }
-        if relative.as_os_str().is_empty() || relative.components().any(|part|
-            !matches!(part, std::path::Component::Normal(_)))
-        { return Err("selected read requires a retained view-relative file".into()); }
-        let selected = self.launch.manifest().gui_entry(self.gui_entry.as_deref())?;
-        if selected.legacy_needs {
-            return Ok(None);
-        }
-        let target = self.home.join(relative);
-        let paths = crate::caps::args::PathContext { home: self.home.clone(), cwd: None };
-        let mut candidates = Vec::new();
-        for need in selected.launch_needs().chain(selected.optional_needs.iter().copied()
-            .filter(|need| selected.optional_need_is_bound(need)))
-        {
-            if need.verb != verb { continue; }
-            let scopes = match &need.scope {
-                ScopeBinding::OwnerPath { path } =>
-                    vec![crate::caps::manifest::resolve_owner_path(need.verb, path, &paths)?],
-                ScopeBinding::Fixed { scope: Scope::Path(path) } if std::path::Path::new(path).is_absolute() =>
-                    vec![Scope::path(path.clone()).canonicalized()],
-                ScopeBinding::Wild => self.caps.iter()
-                    .filter(|cap| cap.verb == verb && matches!(cap.scope, Scope::Path(_)))
-                    .map(|cap| cap.scope.clone()).collect(),
-                _ => continue,
-            };
-            for scope in scopes {
-                let Scope::Path(pattern) = &scope else { continue; };
-                let root = pattern.strip_suffix("/**").unwrap_or(pattern);
-                if root.contains(['*', '?', '[', ']', '{', '}'])
-                    || !std::path::Path::new(root).starts_with(&self.home)
-                { continue; }
-                let covered = if pattern.ends_with("/**") {
-                    target.starts_with(root)
-                } else {
-                    target.as_os_str() == std::path::Path::new(root).as_os_str()
-                };
-                if covered { candidates.push(Cap::new(verb, scope)); }
-            }
-        }
-        candidates.sort_by_key(|cap| std::cmp::Reverse(match &cap.scope {
-            Scope::Path(path) => path.len(), _ => 0,
-        }));
-        if candidates.is_empty() && self.official {
-            return Ok(Some(Cap::new(
-                verb,
-                Scope::path(format!("{}/**", self.home.display())),
-            )));
-        }
-        Ok(candidates.into_iter().next())
-    }
-
     fn require_delegation(&self) -> Result<(), String> {
-        if self.optional_approval_remaining()?.is_some_and(|remaining| remaining.is_zero()) {
-            return Err("GUI optional approval expired; fresh registration is required".into());
-        }
         crate::paths::RoutedPathContext::for_owner(self.owner(), self.home.clone()).scope_sync(
             || {
                 let current = super::launcher_authority(
@@ -451,15 +319,6 @@ impl Registration {
                 Ok(())
             },
         )
-    }
-
-    fn optional_approval_remaining(&self) -> Result<Option<std::time::Duration>, String> {
-        let Some(expiry) = self.optional_approval_expiry else {
-            return Ok(None);
-        };
-        let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH)
-            .map_err(|error| format!("GUI approval clock: {error}"))?;
-        Ok(Some(std::time::Duration::from_secs(expiry).saturating_sub(now)))
     }
 
     pub fn require_client(&self, client: &ClientIdentity) -> Result<(), String> {
@@ -584,16 +443,13 @@ impl Registration {
         }
         // Session grants are unbounded; this rechecks the real grant and App policy,
         // rather than treating a cached CapSet or a successful preflight as authority.
-        let mut view = authority::authority()
+        let view = authority::authority()
             .consume(
                 view.id,
                 &view.caps.iter().cloned().collect::<Vec<_>>(),
                 &presentation,
             )
             .map_err(|error| error.to_string())?;
-        if let Some(remaining) = self.optional_approval_remaining()? {
-            view.expires_in = view.expires_in.min(remaining);
-        }
         Ok(view)
     }
 
@@ -630,13 +486,6 @@ pub(crate) fn kernel_peer(client: &ClientIdentity) -> Result<ProcessIdentity, St
 }
 
 pub(crate) fn provider_route(command: super::Command) -> Result<&'static super::Route, String> {
-    if matches!(command, super::Command::GuiFileReadRequest | super::Command::GuiFileReadStatus
-        | super::Command::GuiFileWriteRequest | super::Command::GuiFileWriteStatus
-        | super::Command::GuiFileSaveReserve
-        | super::Command::GuiFileCreateRequest | super::Command::GuiFileCreateStatus
-        | super::Command::GuiFileCreateReserve) {
-        return Ok(command.route());
-    }
     if matches!(command, super::Command::GuiPackageIntent | super::Command::GuiCaptureControl
         | super::Command::GuiFilePicker | super::Command::GuiNotificationExchange
         | super::Command::GuiDesktopLaunch

@@ -67,55 +67,6 @@ ASK_YU_PROTOCOL = 1
 ASK_YU_REQUEST_LIMIT = 32 * 1024
 
 
-def request_file_read(node: int) -> generated.GuiFileRead:
-    """Propose this view's native metadata inode; pending is not read authority."""
-    request = {"node": node}
-    generated.validate_gui_file_read_request(request)
-    return _selected_read_call("request", request)
-
-
-def file_read_status(selection_id: str, node: int) -> generated.GuiFileRead:
-    """Read Root's status for this same window and inode; never approves."""
-    request = {"selection_id": selection_id, "node": node}
-    generated.validate_gui_file_read_status_request(request)
-    return _selected_read_call("status", request)
-
-
-def _selected_read_call(action: str, request: dict[str, Any]) -> generated.GuiFileRead:
-    value = _selected_file_call("__gui-file-read", action, request)
-    generated.validate_gui_file_read(value)
-    return value
-
-
-def request_file_write(node: int) -> generated.GuiFileWrite:
-    """Request independent protected write review; pending never grants read/write."""
-    request = {"node": node}
-    generated.validate_gui_file_write_request(request)
-    return _selected_write_call("request", request)
-
-
-def file_write_status(selection_id: str, node: int) -> generated.GuiFileWrite:
-    """Query this same window and file's Root-owned write selection."""
-    request = {"selection_id": selection_id, "node": node}
-    generated.validate_gui_file_write_status_request(request)
-    return _selected_write_call("status", request)
-
-
-def reserve_file_save(selection_id: str, node: int) -> generated.GuiFileSave:
-    """Reserve private scratch for this selected target; not sibling write authority."""
-    request = {"selection_id": selection_id, "node": node}
-    generated.validate_gui_file_save_reservation_request(request)
-    value = _selected_file_call("__gui-file-write", "reserve", request)
-    generated.validate_gui_file_save(value)
-    return value
-
-
-def _selected_write_call(action: str, request: dict[str, Any]) -> generated.GuiFileWrite:
-    value = _selected_file_call("__gui-file-write", action, request)
-    generated.validate_gui_file_write(value)
-    return value
-
-
 def _selected_file_call(bridge: str, action: str, request: dict[str, Any]) -> Any:
     return call_json_with_stdin_binary(
         os.environ.get("YUOS_KERNEL_BIN", "/usr/local/bin/yu"),
@@ -123,34 +74,6 @@ def _selected_file_call(bridge: str, action: str, request: dict[str, Any]) -> An
         generated.encode_wire_json(request).encode("utf-8"),
         deadline_unix_ms=time.time_ns() // 1_000_000 + 30_000,
     )
-
-def request_file_create(parent_node: int, name: str) -> generated.GuiFileCreate:
-    """Request one absent literal child; metadata and pending create nothing."""
-    request = {"parent_node": parent_node, "name": name}
-    generated.validate_gui_file_create_request(request)
-    return _selected_create_call("request", request)
-
-
-def file_create_status(selection_id: str, parent_node: int) -> generated.GuiFileCreate:
-    """Only created reports Root's committed creation, never a read grant."""
-    request = {"selection_id": selection_id, "parent_node": parent_node}
-    generated.validate_gui_file_create_status_request(request)
-    return _selected_create_call("status", request)
-
-
-def reserve_file_create(selection_id: str, parent_node: int) -> generated.GuiFileCreateSlot:
-    """Reserve private native scratch for a one-shot NOREPLACE finalization."""
-    request = {"selection_id": selection_id, "parent_node": parent_node}
-    generated.validate_gui_file_create_reservation_request(request)
-    value = _selected_file_call("__gui-file-create", "reserve", request)
-    generated.validate_gui_file_create_slot(value)
-    return value
-
-
-def _selected_create_call(action: str, request: dict[str, Any]) -> generated.GuiFileCreate:
-    value = _selected_file_call("__gui-file-create", action, request)
-    generated.validate_gui_file_create(value)
-    return value
 
 
 def is_gui_launch() -> bool:

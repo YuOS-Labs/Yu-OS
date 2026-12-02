@@ -658,8 +658,7 @@ impl Supervisor {
                 .map(|(_, child)| child.try_wait()).transpose()?.flatten()
             {
                 let (subscriber, _) = self.shell.take().ok_or(Error::Identity)?;
-                if !status.success()
-                    && !pidfd_exited(self.compositor_pidfd.as_fd())?
+                if !pidfd_exited(self.compositor_pidfd.as_fd())?
                     && self.controllers.assert_live().is_ok()
                 {
                     if let Ok(child) = spawn_desktop_process(
@@ -1047,6 +1046,7 @@ fn spawn_desktop_process(
         .env("USER", username)
         .env("LOGNAME", username)
         .env("PATH", "/usr/local/bin:/usr/bin:/bin")
+        .env("PYTHONPATH", "/usr/lib/yuos/python")
         .env("YUOS_APPS_DIR", "/usr/lib/yuos/apps")
         .env("XDG_RUNTIME_DIR", &runtime)
         .env("WAYLAND_DISPLAY", display)

@@ -25,9 +25,6 @@ use super::output::{Captured, Output, Report};
 use super::proxy::Proxy;
 use super::transport::{Binding, Bootstrap, Guard, Targets};
 
-#[path = "resources.rs"]
-mod resources;
-
 const CONTROL: Duration = Duration::from_secs(10);
 const RETIREMENT: Duration = Duration::from_secs(10);
 
@@ -48,19 +45,12 @@ fn health_while_running(
     }
 }
 
-pub(crate) fn validate_optional_mounts(
-    app: &crate::apps::App, entry: Option<&str>, home: &std::path::Path, caps: &crate::caps::CapSet,
-) -> Result<(), String> {
-    resources::validate_optional_mounts(app, entry, home, caps)
-}
-
 struct Supervised {
     job: Arc<Job>,
     runtime: Runtime,
     broker: Broker,
     resources: Option<LaunchResources>,
     launch: Option<crate::worker::WorkerLaunch>,
-    home: Option<resources::HomeMetadata>,
     picker_mount: Option<PickerMount>,
     command: Option<Command>,
     child: Option<Child>,
@@ -86,9 +76,7 @@ impl Supervised {
         if job.stopping() {
             return Err("GUI launch was cancelled before preparation".to_string());
         }
-        admit_home_metadata(&job).map_err(|error| error.message)?;
-        let consent = resources::consume(&job.registration, job.instance)?;
-        let sandbox_caps = resources::sandbox_caps(&job.registration, consent.is_some())?;
+        let sandbox_caps = job.registration.caps.clone();
         let mut runtime = Runtime::create(job.instance).map_err(|error| error.to_string())?;
         let listener = runtime
             .bind(Socket::Wayland, job.registration.owner())
@@ -102,7 +90,6 @@ impl Supervised {
         let mut plan = crate::bridge::gui::plan(
             &job.registration.launch,
             job.registration.gui_entry.as_deref(),
-            &job.registration.optional_needs_ungranted,
             &job.registration.selector,
             request.args.as_slice(),
             &request.presentation,
@@ -117,29 +104,19 @@ impl Supervised {
             job.registration.home.to_str()
                 .ok_or("Authenticated GUI owner home is not UTF-8")?.to_string(),
         );
-        if !job.registration.official {
-            resources::refuse_raw_home(
-                &plan.launch.policy,
-                &job.registration.home,
-                consent.is_some(),
-            )?;
-        }
         let broker = Broker::start(
             broker_listener,
             job.clone(),
             manager.daemon.clone(),
             manager.admission.clone(),
             &manager.executor,
-            consent.is_some(),
         )?;
-        let home = consent.map(|consent| resources::HomeMetadata::reserve(consent, &runtime)).transpose()?;
         Ok(Self {
             job,
             runtime,
             broker,
             resources: None,
             launch: Some(plan.launch),
-            home,
             picker_mount: None,
             command: None,
             child: None,
@@ -163,10 +140,6 @@ impl Supervised {
 
     fn prepare_resources(&mut self) -> Result<(), String> {
         let mut launch = self.launch.take().ok_or("GUI sandbox plan is unavailable")?;
-        if let Some(home) = &mut self.home {
-            home.mount(&self.job.registration)?;
-            home.attach(&mut launch.policy, &self.job.registration)?;
-        }
         if self.job.registration.official {
             let system_bus = std::path::PathBuf::from("/run/dbus/system_bus_socket");
             if !launch.policy.mounts.iter().any(|mount| mount.target == system_bus)
@@ -248,7 +221,7 @@ impl Supervised {
                 workload: &self.job.registration.control.workload,
                 instance: self.job.instance,
                 runtime: &mut self.runtime,
-                home_metadata: self.home.is_some(),
+                home_metadata: false,
                 retained: Some(&mut self.resources),
             },
         )?;
@@ -308,14 +281,6 @@ impl Supervised {
         self.process = Some(process.clone());
         if self.picker_mount.is_some() {
             self.broker.picker().snapshots().bind(&process, resources.gui_cgroup()?)?;
-        }
-        if let Some(home) = &self.home {
-            let view = self.job.registration.snapshot(&process)?;
-            let selected = home.bind(
-                &self.job.registration, self.job.instance, &process, resources, &view, self.broker.picker(),
-            )?;
-            self.job.selected_reads.set(selected).map_err(|_| "GUI selected read binding was already used")?;
-            resources.release_gui_setup_gate()?;
         }
         self.broker
             .bind(process.clone(), resources)
@@ -381,7 +346,6 @@ impl Supervised {
         if current.id != view.id || current.generation != view.generation || self.job.stopping() {
             return Err("GUI authority changed before execution was released".to_string());
         }
-        if let Some(home) = &self.home { home.refresh(&self.job.registration, &current)?; }
         input
             .write_all(Epoch(self.job.instance.0).label().as_bytes())
             .map_err(|error| format!("release exact GUI execution gate: {error}"))?;
@@ -437,7 +401,6 @@ impl Supervised {
     fn retire(&mut self) -> Result<(), String> {
         let deadline = Instant::now() + RETIREMENT;
         self.broker.stop();
-        let home_stop_error = self.home.as_ref().and_then(|home| home.stop().err());
         if let Some(guard) = &self.transport {
             guard.stop();
         }
@@ -467,12 +430,10 @@ impl Supervised {
             resources.retire_gui(deadline)?;
         }
         if let Some(resources) = &mut self.resources {
-            if self.home.is_some() || self.picker_mount.is_some() {
+            if self.picker_mount.is_some() {
                 resources.release_gui_source_pins(deadline)?;
             }
         }
-        if let Some(home) = &mut self.home { home.retire(deadline)?; }
-        self.home.take();
         if let Some(picker) = &mut self.picker_mount { picker.retire(deadline)?; }
         self.picker_mount.take();
         if let Some(guard) = &mut self.transport {
@@ -550,14 +511,13 @@ impl Supervised {
         if let Some(error) = service_error {
             return Err(error);
         }
-        if let Some(error) = home_stop_error { return Err(error); }
         Ok(())
     }
 }
 
 impl Drop for Supervised {
     fn drop(&mut self) {
-        if self.resources.is_some() || self.home.is_some() || self.picker_mount.is_some()
+        if self.resources.is_some() || self.picker_mount.is_some()
             || (self.creator_attempted && !self.creator_retired) {
             if let Err(error) = self.retire() {
                 tracing::error!(%error, "GUI emergency retirement could not be verified");
@@ -566,9 +526,8 @@ impl Drop for Supervised {
     }
 }
 
-pub(super) fn admit_home_metadata(job: &Job) -> Result<(), crate::yuosd::protocol::BrokerError> {
-    crate::paths::RoutedPathContext::for_owner(job.registration.owner(), job.registration.home.clone())
-        .scope_sync(|| resources::admit(&job.registration, job.instance))
+pub(super) fn admit_home_metadata(_job: &Job) -> Result<(), crate::yuosd::protocol::BrokerError> {
+    Ok(())
 }
 
 fn lease_expiry(view: &GrantView) -> Result<u64, String> {

@@ -1404,7 +1404,6 @@ pub(crate) fn app_partition(data_root: &Path, app_id: &str) -> Result<PathBuf, S
             ));
         }
     }
-    super::migrate::migrate_legacy_state(data_root, &created, app_id)?;
     Ok(created)
 }
 

@@ -442,37 +442,9 @@ fn required_verbs(command: Command) -> &'static [Verb] {
             Verb::AI_IMAGE_GENERATE, Verb::AI_DECIDE,
         ],
         "system.app-permissions" => &[Verb::SYS_PERMISSIONS],
-        "system.file.replace" => &[Verb::FS_WRITE],
-        "system.network.control" => &[Verb::SYS_OBSERVE, Verb::NET_MANAGE, Verb::SECRET_READ],
-        "system.network.diagnose" => &[Verb::SYS_OBSERVE, Verb::NET_RESOLVE, Verb::NET_PROBE],
-        "system.firewall.control" => &[Verb::SYS_OBSERVE, Verb::NET_FIREWALL],
-        "system.audio.control" => &[
-            Verb::SYS_OBSERVE,
-            Verb::DEVICE_AUDIO,
-            Verb::DEVICE_MICROPHONE,
-            Verb::DEVICE_MEDIA_ROUTE,
-        ],
-        "system.desktop-preferences.control" => &[Verb::IPC_SUBSCRIBE, Verb::IPC_INVOKE, Verb::DEVICE_AUDIO],
-        "system.regional-settings.control" => &[
-            Verb::SYS_OBSERVE,
-            Verb::SYS_LOCALE,
-            Verb::SYS_LANGUAGE,
-            Verb::SYS_HOSTNAME,
-            Verb::SYS_TIME,
-        ],
-        "system.bluetooth.control" => &[Verb::SYS_OBSERVE, Verb::DEVICE_BLUETOOTH, Verb::SYS_SERVICE],
-        "system.camera.control" => &[Verb::SYS_OBSERVE, Verb::DEVICE_CAMERA],
         "system.clipboard.control" => &[Verb::CLIPBOARD_READ, Verb::CLIPBOARD_WRITE],
-        "system.config.control" => &[Verb::SYS_CONFIG],
-        "system.container.control" => &[Verb::SYS_CONTAINER],
-        "system.crash.inspect" => &[Verb::SYS_CRASH],
         "system.desktop.control" => &[Verb::SYS_OBSERVE, Verb::DESKTOP_WINDOW, Verb::DESKTOP_LAUNCH],
-        "system.filesystem.read" => &[Verb::FS_READ],
-        "system.filesystem.write" => &[Verb::FS_WRITE],
         "system.screenshot.capture" => &[Verb::DESKTOP_CAPTURE],
-        "system.media-player.control" => {
-            &[Verb::DESKTOP_MEDIA_OBSERVE, Verb::DESKTOP_MEDIA_CONTROL]
-        }
         "system.notification.control" => &[Verb::UI_NOTIFY, Verb::DATA_INBOX_READ],
         "system.browser.control" => &[
             Verb::BROWSER_TABS_READ,
@@ -483,24 +455,11 @@ fn required_verbs(command: Command) -> &'static [Verb] {
             Verb::BROWSER_EVAL,
         ],
         "system.browser.render" => &[Verb::NET_DIAL],
-        "system.display.control" => &[Verb::SYS_OBSERVE, Verb::DEVICE_DISPLAY],
-        "system.events.control" => &[Verb::SYS_EVENTS],
-        "system.hardware.inspect" => &[Verb::SYS_OBSERVE],
-        "system.location.query" => &[Verb::DEVICE_LOCATION],
-        "system.accessibility.control" => &[Verb::SYS_OBSERVE, Verb::UI_ACCESSIBILITY],
-        "system.backup.control" => &[Verb::DATA_BACKUP],
         "system.package.query" => &[Verb::SYS_OBSERVE],
         "system.package.control" | "system.package.install" | "system.package.restore" => {
             &[Verb::SYS_PACKAGE]
         }
-        "system.power.control" => &[Verb::SYS_OBSERVE, Verb::SYS_POWER, Verb::IPC_INVOKE],
-        "system.printer.control" => &[Verb::SYS_OBSERVE, Verb::DEVICE_PRINTER],
-        "system.security.inspect" => &[Verb::SYS_SECURITY],
-        "system.service.control" | "system.service.restore" => &[Verb::SYS_OBSERVE, Verb::SYS_SERVICE],
-        "system.snapshot.control" => &[Verb::SYS_SNAPSHOT],
-        "system.storage.control" => &[Verb::SYS_OBSERVE, Verb::SYS_STORAGE, Verb::SYS_MOUNT],
-        "system.usb.control" => &[Verb::SYS_OBSERVE, Verb::DEVICE_USB],
-        "system.users.control" => &[Verb::SYS_OBSERVE, Verb::SYS_IDENTITY],
+        "system.service.restore" => &[Verb::SYS_OBSERVE, Verb::SYS_SERVICE],
         "system.operations" => &[Verb::SYS_OBSERVE],
         _ => &[],
     }
@@ -518,11 +477,6 @@ fn admit(command: Command, authority: &BrokerAuthority) -> Result<(), String> {
             "this worker holds no relay authority for `{}`",
             command.as_str()
         ));
-    }
-    if matches!(command, Command::SystemAppFileTransfer | Command::SystemAppFileCommit) {
-        // These capabilities deliberately do not live in the worker's
-        // advisory caps. Only the authenticated App Host relay can spend them.
-        return Ok(());
     }
     let verbs = required_verbs(command);
     if verbs.is_empty() {

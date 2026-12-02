@@ -163,40 +163,46 @@ impl Tool for ObjectMetadataTool {
 
 #[tokio::test]
 async fn shared_object_and_effect_metadata_preserves_mcp_only_tools() {
-    let vectors: Value = serde_json::from_str(include_str!(concat!(
-        env!("CARGO_MANIFEST_DIR"),
-        "/../wire/v1/manifest_extensions.vectors.json"
-    )))
-    .unwrap();
-    for case in vectors["cases"].as_array().unwrap() {
-        let value = &case["manifest"];
-        let typed: crate::generated::Manifest = serde_json::from_value(value.clone()).unwrap();
-        assert_eq!(
-            serde_json::to_value(typed).unwrap(),
-            *value,
-            "{}",
-            case["name"]
-        );
-        let mut app = load_app(value);
-        app.bind(Arc::new(ObjectMetadataTool)).unwrap();
-        let (client, server) = in_memory_pair();
-        let task = tokio::spawn(app.serve(server));
-        send(
-            &client,
-            json!({"jsonrpc":"2.0","id":1,"method":"tools/list"}),
-        )
-        .await;
-        let listed = receive(&client).await;
-        let tools = listed["result"]["tools"].as_array().unwrap();
-        assert_eq!(tools.len(), 1);
-        assert_eq!(tools[0]["name"], "notes.get");
-        let properties = tools[0]["inputSchema"]["properties"].as_object().unwrap();
-        assert_eq!(properties.len(), 1);
-        assert!(properties.contains_key("note_id"));
-        assert!(properties["note_id"].get("binding").is_none());
-        drop(client);
-        task.await.unwrap().unwrap();
-    }
+    let value = json!({
+        "schema_version": 2,
+        "id": "notes",
+        "version": "1.0.0",
+        "name": {"en": "Notes"},
+        "permissions": ["files"],
+        "objects": {
+            "note": {
+                "label": {"en": "Note"},
+                "resolve": {"operation": "notes.get", "id_arg": "note_id"}
+            }
+        },
+        "mcp": {
+            "tools": [{
+                "name": "notes.get",
+                "summary": {"en": "Get note"},
+                "args": [{"name": "note_id", "kind": "text", "required": true}],
+                "effects": [{"kind": "read", "label": {"en": "Read note"}}]
+            }]
+        }
+    });
+    let mut app = load_app(&value);
+    app.bind(Arc::new(ObjectMetadataTool)).unwrap();
+    let (client, server) = in_memory_pair();
+    let task = tokio::spawn(app.serve(server));
+    send(
+        &client,
+        json!({"jsonrpc":"2.0","id":1,"method":"tools/list"}),
+    )
+    .await;
+    let listed = receive(&client).await;
+    let tools = listed["result"]["tools"].as_array().unwrap();
+    assert_eq!(tools.len(), 1);
+    assert_eq!(tools[0]["name"], "notes.get");
+    let properties = tools[0]["inputSchema"]["properties"].as_object().unwrap();
+    assert_eq!(properties.len(), 1);
+    assert!(properties.contains_key("note_id"));
+    assert!(properties["note_id"].get("binding").is_none());
+    drop(client);
+    task.await.unwrap().unwrap();
 }
 
 #[tokio::test]

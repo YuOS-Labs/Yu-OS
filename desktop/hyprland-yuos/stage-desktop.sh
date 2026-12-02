@@ -142,7 +142,7 @@ if [[ -d "$cached_stage" && -s "$cached_deps" \
     for dir in assets components daemons modules services utils; do
         cp -a "$caelestia_src/$dir" "$caelestia_dst/"
     done
-    sed 's/settings.watchFiles: true/settings.watchFiles: false/g' "$caelestia_src/shell.qml" > "$caelestia_dst/shell.qml"
+    cp -a "$caelestia_src/shell.qml" "$caelestia_dst/shell.qml"
 else
 
 export CARGO_HOME="$cache_root/cargo-home"

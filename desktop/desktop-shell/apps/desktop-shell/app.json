@@ -24,7 +24,6 @@
     "input-monitoring"
   ],
   "desktop": {
-    "exec": "--gui",
-    "needs": []
+    "exec": "--gui"
   }
 }

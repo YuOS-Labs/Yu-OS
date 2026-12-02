@@ -223,34 +223,17 @@ impl Window {
     }
 
     fn eligible(&self) -> Result<(), String> {
-        use crate::caps::manifest::ScopeBinding;
-        let selected = self
-            .registration
-            .launch
-            .manifest()
-            .gui_entry(self.registration.gui_entry.as_deref())?;
-        let declared = !selected.legacy_needs
-            && selected
-                .launch_needs()
-                .chain(
-                    selected
-                        .optional_needs
-                        .iter()
-                        .copied()
-                        .filter(|need| selected.optional_need_is_bound(need)),
-                )
-                .any(|need| {
-                    need.verb == Verb::DESKTOP_CAPTURE
-                        && match &need.scope {
-                            ScopeBinding::Fixed { scope } => scope.covers(&Scope::name("screen")),
-                            ScopeBinding::Wild => true,
-                            _ => false,
-                        }
-                });
-        if declared {
+        if self.registration.official
+            || self
+                .registration
+                .launch
+                .manifest()
+                .permissions
+                .contains(&crate::caps::AppPermission::Screen)
+        {
             Ok(())
         } else {
-            Err("interactive capture requires this signed GUI's explicit desktop.capture:screen declaration".into())
+            Err("interactive capture requires this signed GUI's `screen` permission declaration".into())
         }
     }
 

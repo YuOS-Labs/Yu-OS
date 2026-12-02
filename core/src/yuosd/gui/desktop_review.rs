@@ -12,7 +12,6 @@ use serde_json::{Value, json};
 use crate::approvals::{
     self, DESKTOP_LAUNCH_APPROVAL, GrantDuration, RequestStatus,
 };
-use crate::caps::manifest::ScopeBinding;
 use crate::caps::{Cap, CapSet, Scope, Verb};
 use crate::yuosd::app_sessions::gui::Registration;
 use crate::yuosd::authority::GrantView;
@@ -117,19 +116,16 @@ impl Window {
         {
             return Err("desktop requests require a signed GUI".into());
         }
-        let selected = launch
+        let _selected = launch
             .manifest()
             .gui_entry(self.registration.gui_entry.as_deref())?;
-        let declared = self.registration.official || self.registration.desktop_launcher;
-        if !declared && !selected.optional_needs.iter().any(|need| {
-            need.verb == cap.verb
-                && need.when.is_none()
-                && match &need.scope {
-                    ScopeBinding::Wild => true,
-                    ScopeBinding::Fixed { scope } => scope == &cap.scope,
-                    _ => false,
-                }
-        }) {
+        let declared = self.registration.official
+            || self.registration.desktop_launcher
+            || launch
+                .manifest()
+                .permissions
+                .contains(&crate::caps::AppPermission::Apps);
+        if !declared {
             return Err("this signed GUI does not declare the requested desktop action".into());
         }
         let caps = CapSet::from_caps([cap.clone()]);

@@ -3823,7 +3823,7 @@ dependencies = [
 
 [[package]]
 name = "yuos-sdk"
-version = "0.1.0-dev.2026112401"
+version = "0.1.0-dev.2026120208"
 dependencies = [
  "async-trait",
  "base64",

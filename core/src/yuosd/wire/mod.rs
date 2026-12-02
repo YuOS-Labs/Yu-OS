@@ -343,35 +343,6 @@ impl std::fmt::Display for Fault {
     }
 }
 
-/// One newline-terminated JSON object, sent only to a peer that opened
-/// with the pre-v1 newline protocol.
-///
-/// This is a diagnostic, not a downgrade: it is produced without
-/// looking at a single byte of the caller's request, so nothing is
-/// parsed, authorized or dispatched. An old `yu` prints an actionable
-/// message instead of a parse failure against binary framing.
-pub fn legacy_upgrade_notice() -> Vec<u8> {
-    let mut body = serde_json::json!({
-        "ok": false,
-        "error": {
-            "code": Fault::UnsupportedFrame.code(),
-            "message": Fault::UnsupportedFrame.message(),
-        }
-    })
-    .to_string()
-    .into_bytes();
-    body.push(b'\n');
-    body
-}
-
-/// Whether these bytes open the pre-v1 newline protocol.
-pub fn looks_like_legacy_request(prefix: &[u8]) -> bool {
-    prefix
-        .iter()
-        .find(|byte| !byte.is_ascii_whitespace())
-        .is_some_and(|byte| *byte == b'{')
-}
-
 #[cfg(test)]
 mod tests {
     include!(concat!(

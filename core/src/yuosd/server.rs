@@ -45,7 +45,7 @@ use super::state::DaemonState;
 use super::transport::frame::{PeerStream, ReadOutcome};
 use super::transport::{mutation_key, peer, Admission, Limits};
 use super::wire::{
-    legacy_upgrade_notice, Fault, InboundRequest, RequestId, MAX_REQUEST_BYTES, MAX_RESPONSE_BYTES,
+    Fault, InboundRequest, RequestId, MAX_REQUEST_BYTES, MAX_RESPONSE_BYTES,
     PROTOCOL_VERSION,
 };
 
@@ -418,14 +418,6 @@ async fn serve_accepted_connection(
             return refuse(&mut peer_stream, fault, 0, started).await;
         }
         Ok(Ok(ReadOutcome::Closed)) => return,
-        Ok(Ok(ReadOutcome::Legacy)) => {
-            record_protocol_failure(Fault::UnsupportedFrame, 0, None, started, &unknown_peer());
-            let notice = legacy_upgrade_notice();
-            let _ =
-                tokio::time::timeout(limits.write_deadline, peer_stream.write_raw(&notice)).await;
-            let _ = tokio::time::timeout(DRAIN_DEADLINE, peer_stream.drain_pending()).await;
-            return;
-        }
         Ok(Ok(ReadOutcome::Frame(frame))) => frame,
     };
 

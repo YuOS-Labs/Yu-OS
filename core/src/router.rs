@@ -397,102 +397,11 @@ fn system_wire_failure(code: &str, message: &str) -> String {
     .to_string()
 }
 
-const FILE_REPLACE_STDIN_BYTES: usize = 128 * 1024;
-
-fn file_replace_params(input: &[u8], session: &str) -> Result<Value, String> {
-    if input.len() > FILE_REPLACE_STDIN_BYTES {
-        return Err("internal file replacement stdin exceeds 128 KiB".to_string());
-    }
-    if session.is_empty() {
-        return Err("internal file replacement requires YUOS_SESSION".to_string());
-    }
-    let mut params: Value = serde_json::from_slice(input)
-        .map_err(|_| "internal file replacement requires a JSON object on stdin".to_string())?;
-    let object = params
-        .as_object_mut()
-        .ok_or_else(|| "internal file replacement requires a JSON object".to_string())?;
-    if object.len() != 3
-        || !["path", "expected", "content_base64"]
-            .iter()
-            .all(|key| object.contains_key(*key))
-    {
-        return Err(
-            "internal file replacement requires exactly path, expected and content_base64"
-                .to_string(),
-        );
-    }
-    object.insert("session".to_string(), Value::String(session.to_string()));
-    (Command::SystemFileReplace.route().decode)(params)
-        .map_err(|_| "invalid internal file replacement parameters".to_string())
-}
-
 fn session_or_host() -> String {
     env::var("YUOS_SESSION")
         .ok()
         .filter(|s| !s.trim().is_empty())
         .unwrap_or_else(|| format!("host-{}", std::process::id()))
-}
-
-fn file_replace_bridge(
-    args: &[String],
-    stdin_data: Option<Vec<u8>>,
-) -> Result<Option<String>, String> {
-    use std::io::{IsTerminal, Read};
-
-    if args.len() != 2 || args[1] != "replace" {
-        return Err(
-            "internal file bridge accepts only: yu __file replace < request.json".to_string(),
-        );
-    }
-    let session = session_or_host();
-    let input = match stdin_data {
-        Some(input) => input,
-        None => {
-            let stdin = std::io::stdin();
-            if stdin.is_terminal() {
-                return Err(
-                    "internal file replacement requires explicit noninteractive stdin".to_string(),
-                );
-            }
-            let mut input = Vec::new();
-            stdin
-                .lock()
-                .take((FILE_REPLACE_STDIN_BYTES + 1) as u64)
-                .read_to_end(&mut input)
-                .map_err(|error| format!("read internal file replacement stdin: {error}"))?;
-            input
-        }
-    };
-    let params = file_replace_params(&input, &session)?;
-    let response = crate::yuosd::client::request_blocking(
-        crate::paths::yuosd_socket_path(),
-        crate::yuosd::protocol::Request::build(Command::SystemFileReplace, params),
-    )
-    .map_err(|error| json!({"error": error.to_string(), "indeterminate": true}).to_string())?;
-    let value = file_replace_response(response)?;
-    Ok(Some(value.to_string()))
-}
-
-fn file_replace_response(response: crate::yuosd::protocol::Response) -> Result<Value, String> {
-    if response.ok {
-        response.result.ok_or_else(|| {
-            json!({"error": "file replacement returned no result", "indeterminate": true})
-                .to_string()
-        })
-    } else {
-        // The worker relay may have flattened the provider's classification.
-        // Preserve an explicit code, but never claim a non-indeterminate code
-        // proves that no replacement happened.
-        Err(match response.error {
-            Some(error) => json!({
-                "error": error.message, "code": error.code, "indeterminate": true,
-            }),
-            None => {
-                json!({"error": "file replacement failed without details", "indeterminate": true})
-            }
-        }
-        .to_string())
-    }
 }
 
 fn should_proxy_scheduler_command() -> bool {
@@ -775,21 +684,6 @@ fn dispatch_with_stdin_impl(
         return Ok(Some(value.to_string()));
     }
 
-    if name == "__file" {
-        return file_replace_bridge(args, stdin_data);
-    }
-    if name == "__app_file" {
-        let command = match args.get(1..).unwrap_or_default() {
-            [action] if action == "transfer" => Command::SystemAppFileTransfer,
-            [action] if action == "commit" => Command::SystemAppFileCommit,
-            _ => return Err("App file bridge requires transfer or commit with bounded stdin".into()),
-        };
-        let mut request =
-            parse_internal_request_object(stdin_data.as_deref(), 768 * 1024, "App file")?;
-        let session = session_or_host();
-        request.insert("session".into(), json!(session));
-        return Ok(Some(request_wire_yuosd(command, Value::Object(request))?.to_string()));
-    }
     if name == "__app_event" {
         if args.len() != 2 || args[1] != "publish" {
             return Err("App event bridge requires `publish` with bounded stdin".into());
@@ -980,54 +874,6 @@ fn dispatch_with_stdin_impl(
             Command::SystemScreenshotCapture,
             json!({"session": session, "request": request}),
         )?;
-        return Ok(Some(value.to_string()));
-    }
-
-    if matches!(name.as_str(), "__gui-file-read" | "__gui-file-write" | "__gui-file-create") {
-        if args.len() != 3 || !(matches!(args[1].as_str(), "request" | "status")
-                || matches!(name.as_str(), "__gui-file-write" | "__gui-file-create") && args[1] == "reserve")
-            || args[2] != "--request-stdin"
-        { return Err("GUI selected-file bridge requires `request|status` or write/create `reserve` with --request-stdin".into()); }
-        let mut parameters = parse_internal_request_object(stdin_data.as_deref(), 4096, "GUI selected file")?;
-        if parameters.contains_key("session") {
-            return Err("GUI selected file derives its session from the bound Host".into());
-        }
-        let session = session_or_host();
-        parameters.insert("session".into(), json!(session));
-        let command = match (name.as_str(), args[1].as_str()) {
-            ("__gui-file-read", "request") => Command::GuiFileReadRequest,
-            ("__gui-file-read", "status") => Command::GuiFileReadStatus,
-            ("__gui-file-write", "request") => Command::GuiFileWriteRequest,
-            ("__gui-file-write", "status") => Command::GuiFileWriteStatus,
-            ("__gui-file-write", "reserve") => Command::GuiFileSaveReserve,
-            ("__gui-file-create", "request") => Command::GuiFileCreateRequest,
-            ("__gui-file-create", "status") => Command::GuiFileCreateStatus,
-            ("__gui-file-create", "reserve") => Command::GuiFileCreateReserve,
-            _ => unreachable!("selected-file primitive was checked"),
-        };
-        let value = request_gui_resource(command, Value::Object(parameters))?;
-        return Ok(Some(value.to_string()));
-    }
-
-    if name == "__filesystem" {
-        if args.len() != 3
-            || !matches!(args[1].as_str(), "read" | "write")
-            || args[2] != "--request-stdin"
-        {
-            return Err("internal filesystem bridge requires `read|write --request-stdin`".into());
-        }
-        let request = parse_internal_bridge_request(
-            stdin_data.as_deref(),
-            crate::yuosd::wire::bounded::APP_ARGS_STDIN_MAX_BYTES,
-            "filesystem",
-        )?;
-        let session = session_or_host();
-        let command = if args[1] == "read" {
-            Command::SystemFilesystemRead
-        } else {
-            Command::SystemFilesystemWrite
-        };
-        let value = request_wire_yuosd(command, json!({"session":session,"request":request}))?;
         return Ok(Some(value.to_string()));
     }
 

@@ -11,7 +11,6 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use tokio::sync::oneshot;
 
-use crate::caps::manifest::ScopeBinding;
 use crate::caps::{Cap, Scope, Verb};
 use crate::yuosd::app_sessions::gui::Registration;
 use crate::yuosd::authority::Decision;
@@ -179,18 +178,8 @@ fn capability(verb: Verb) -> Cap {
     Cap::new(verb, Scope::name(RESOURCE))
 }
 
-fn declares_resource(selected: &crate::caps::manifest::GuiEntry<'_>, verb: Verb) -> bool {
-    !selected.legacy_needs
-        && selected.launch_needs().any(|need| {
-            need.verb == verb
-                && match &need.scope {
-                    ScopeBinding::Fixed { scope: Scope::Wild } => verb == Verb::UI_PANEL,
-                    ScopeBinding::Fixed {
-                        scope: Scope::Name(name),
-                    } => verb != Verb::UI_PANEL && name == RESOURCE,
-                    _ => false,
-                }
-        })
+fn declares_resource(selected: &crate::caps::manifest::GuiEntry<'_>, _verb: Verb) -> bool {
+    selected.panel_applet
 }
 
 struct Entry {

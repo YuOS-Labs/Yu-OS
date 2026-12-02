@@ -3,7 +3,7 @@
 use crate::approvals::{
     self, presentation::LegacyReview, system_review::{permission_choices, ReviewRecord}, GrantDuration,
 };
-use crate::caps::{catalog, manifest::ScopeBinding, Risk, Verb};
+use crate::caps::{catalog, Risk, Verb};
 use crate::provenance::runtime::PackageRef;
 use yuosd_client::system_review::{
     PendingReviews, PermissionChoice, PermissionUse, ReviewAction, ReviewDetail, ReviewKind,
@@ -61,10 +61,7 @@ pub(super) fn app(record: &ReviewRecord) -> Result<SystemReview, String> {
         // administrator approves its use.
         let administrator = ceiling.requires_administrator(&crate::caps::Cap::new(
             permission.verb,
-            match &permission.scope {
-                ScopeBinding::Fixed { scope } => scope.clone(),
-                _ => crate::caps::Scope::Wild,
-            },
+            permission.scope.clone(),
         ));
         let current = record.permission_choices.get(&id).or_else(|| {
             ai_choice.is_none().then(|| previous.get(&id)).flatten()
@@ -85,22 +82,12 @@ pub(super) fn app(record: &ReviewRecord) -> Result<SystemReview, String> {
             },
             risk: risk(permission.risk),
             scope: ReviewScope {
-                kind: if ai_choice.is_some() || permission.resolved_scope.is_some()
-                    || (matches!(permission.scope, ScopeBinding::Fixed { .. })
-                        && !crate::caps::manifest::requests_configured_ai(&permission.scope))
-                {
-                    ScopeKind::Fixed
-                } else {
-                    ScopeKind::LateBound
-                },
-                description: match (&ai_choice, &permission.resolved_scope) {
-                    (Some((_, cap)), _) => format!("{} · {}", cap.scope.human_target(),
+                kind: ScopeKind::Fixed,
+                description: match &ai_choice {
+                    Some((_, cap)) => format!("{} · {}", cap.scope.human_target(),
                         record.ai_model.as_ref().expect("AI choice has a model").provider),
-                    (_, _) if permission.requests_install_ai() => "Owner-configured model (no eligible model selected for this review)".into(),
-                    (_, Some(_)) if matches!(&permission.scope, ScopeBinding::OwnerPath { path } if path == "**") =>
-                        "Your home folder".into(),
-                    (_, Some(scope)) => scope.human_target(),
-                    (_, None) => crate::apps::permission_review::scope_description(&permission.scope)?,
+                    None if permission.requests_install_ai() => "Owner-configured model (no eligible model selected for this review)".into(),
+                    None => permission.scope.human_target(),
                 },
             },
             condition: permission.when.as_ref().map(serde_json::to_string).transpose()
@@ -191,21 +178,9 @@ pub(super) fn app(record: &ReviewRecord) -> Result<SystemReview, String> {
     }
     for gui in &disclosure.gui_entries {
         disclosures.push(ReviewDetail {
-            label: format!("GUI {}: execution target and exact needs", gui.name.as_deref().unwrap_or("(default)")),
+            label: format!("GUI {}: execution target", gui.name.as_deref().unwrap_or("(default)")),
             value: serde_json::to_string(gui).map_err(|error| format!("encode displayed GUI entry: {error}"))?,
         });
-        if !gui.unbound_needs.is_empty() {
-            disclosures.push(ReviewDetail {
-                label: format!("GUI {}: unsupported/unbound needs", gui.name.as_deref().unwrap_or("(default)")),
-                value: format!("Need indexes {:?} have no GUI argument binding and are not granted at startup.", gui.unbound_needs),
-            });
-        }
-        if !gui.optional_needs.is_empty() {
-            disclosures.push(ReviewDetail {
-                label: format!("GUI {}: optional feature permissions", gui.name.as_deref().unwrap_or("(default)")),
-                value: "Startup does not request or require new optional authority. Missing, denied or unapproved rights leave those features unavailable; required permissions remain mandatory.".into(),
-            });
-        }
     }
     let actions = if status == ReviewStatus::Pending {
         vec![
@@ -321,12 +296,7 @@ pub(super) fn legacy(owner: u32, review: LegacyReview) -> Result<SystemReview, S
                             &app.manifest,
                         )?;
                     for permission in disclosure.permissions {
-                        let matches = permission.verb == verb
-                            && match &permission.scope {
-                                ScopeBinding::Fixed { scope } => *scope == request.scope,
-                                ScopeBinding::Wild => request.scope == crate::caps::Scope::Wild,
-                                _ => false,
-                            };
+                        let matches = permission.verb == verb && permission.scope == request.scope;
                         if matches {
                             uses.extend(permission.uses.into_iter().map(|usage| PermissionUse {
                                 function: usage.entry,

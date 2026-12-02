@@ -69,7 +69,7 @@ pub use catalog::{lookup as lookup_meta, CapMeta, CATALOG};
 pub use consent::ConsentContext;
 pub use denial::{ApprovalInfo, ApprovalStatus, Denial, DenialReason};
 pub use enforcement::{require, require_or_json, Mode};
-pub use manifest::{Arg, ArgKind, Manifest, ManifestError, Need, Operation, Runtime, ScopeBinding};
+pub use manifest::{Arg, ArgKind, Manifest, ManifestError, Operation, Runtime};
 pub use permissions::{
     always_allowed_caps, is_forbidden_for_third_party, AppPermission, PermissionTier,
     ALL_APP_PERMISSIONS, USER_FOLDERS,

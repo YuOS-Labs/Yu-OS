@@ -353,22 +353,10 @@ fn eligible(registration: &Registration, required: &[Cap]) -> Result<(), String>
     if registration.official || registration.launch.app_id() == "yuos-store" {
         return Ok(());
     }
-    use crate::caps::manifest::ScopeBinding;
-    let selected = registration.launch.manifest().gui_entry(registration.gui_entry.as_deref())?;
-    if selected.legacy_needs {
-        return Err("package intents require this signed GUI's explicit permission declaration".into());
-    }
-    let declared = selected.launch_needs().chain(selected.optional_needs.iter().copied()
-        .filter(|need| selected.optional_need_is_bound(need))).collect::<Vec<_>>();
-    for cap in required {
-        if cap.verb != Verb::SYS_PACKAGE || !matches!(cap.scope, Scope::Name(_))
-            || !declared.iter().any(|need| need.verb == Verb::SYS_PACKAGE && match &need.scope {
-                ScopeBinding::Wild => true,
-                ScopeBinding::Fixed { scope } => scope.covers(&cap.scope),
-                _ => false,
-            })
-        { return Err("package intent is outside this exact GUI surface's declared package feature".into()); }
-    }
+    let _selected = registration
+        .launch
+        .manifest()
+        .gui_entry(registration.gui_entry.as_deref())?;
     let caps = CapSet::from_caps(required.iter().cloned());
     if registration.launch.package().ceiling().clamp(&caps).0 != caps {
         return Err("package intent is outside the installed App's authority ceiling".into());

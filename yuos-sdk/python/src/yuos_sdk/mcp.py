@@ -46,7 +46,7 @@ from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from decimal import Decimal
 from typing import Any, Callable, Dict, List, Optional
-from .manifest import validate_owner_path_bindings
+from .manifest import validate_permissions
 
 from .generated import (
     JSONRPC_ERROR_INTERNAL as ERR_INTERNAL,
@@ -743,9 +743,6 @@ class App:
             self._log_stderr("tool", name, repr(e), traceback.format_exc())
             return _text_result(f"{type(e).__name__}: {e}", is_error=True)
         finally:
-            from . import policy
-
-            policy.clear_cache()
             _CURRENT_CONTEXT.reset(token)
         return _tool_result_payload(_coerce_tool_result(value))
 
@@ -868,7 +865,7 @@ def _load_manifest_service(path: pathlib.Path) -> tuple[str, str, List[_Tool]]:
     if not isinstance(manifest, dict):
         raise ManifestError("App manifest must be a JSON object")
     try:
-        validate_owner_path_bindings(manifest)
+        validate_permissions(manifest)
     except (ValueError, TypeError, AttributeError) as error:
         raise ManifestError(str(error)) from error
     _reject_unknown_fields(
@@ -882,6 +879,7 @@ def _load_manifest_service(path: pathlib.Path) -> tuple[str, str, List[_Tool]]:
             "icon",
             "runtime",
             "entry",
+            "permissions",
             "operations",
             "objects",
             "ai",
@@ -940,7 +938,7 @@ def _load_manifest_service(path: pathlib.Path) -> tuple[str, str, List[_Tool]]:
             raise ManifestError(f"`mcp.tools[{index}]` must be an object")
         _reject_unknown_fields(
             raw_tool,
-            {"name", "summary", "args", "needs", "effects", "app_access"},
+            {"name", "summary", "args", "effects", "app_access"},
             f"`mcp.tools[{index}]`",
         )
         name = raw_tool.get("name")

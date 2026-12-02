@@ -45,9 +45,6 @@ pub(super) fn permits(command: Command, params: &Value, client: &ClientIdentity)
         | PermissionPending
         | PermissionStatus
         | SystemDesktopControl
-        | SystemFilesystemRead
-        | SystemFilesystemWrite
-        | SystemFileReplace
         | SystemNotificationControl
         | SystemAppPermissions => true,
         _ => false,

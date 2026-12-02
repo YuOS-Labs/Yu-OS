@@ -260,9 +260,7 @@ fn selector_applies(record: &Pending, owner: u32, package: &PackageRef) -> bool 
 }
 
 pub(crate) fn check_package(owner: u32, package: &VerifiedPackage) -> Result<(), String> {
-    if package.source().is_system_desktop()
-        || super::authority::is_official_app_id(package.id())
-    {
+    if package.source().is_system_desktop() || super::preinstalled::approved(package) {
         return Ok(());
     }
     package
@@ -314,10 +312,7 @@ pub(crate) fn check_session(owner: u32, session: &str) -> Result<(), String> {
     let package = instance
         .package
         .ok_or("Root App supporting package evidence is missing")?;
-    if package.tier == "vendor"
-        || package.tier == "system-desktop"
-        || super::authority::is_official_app_id(&package.id)
-    {
+    if package.tier == "vendor" || package.tier == "system-desktop" {
         return Ok(());
     }
     if package.kind != PackageKind::App || instance.trust_context_uid != Some(0) {

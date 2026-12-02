@@ -20,7 +20,7 @@ use tokio::net::UnixStream;
 use tokio::sync::{Semaphore, SemaphorePermit};
 
 use super::super::wire::{
-    looks_like_legacy_request, Fault, HEADER_BYTES, KIND_REQUEST, KIND_RESPONSE, MAGIC,
+    Fault, HEADER_BYTES, KIND_REQUEST, KIND_RESPONSE, MAGIC,
 };
 use super::peer::{self, Credentials};
 
@@ -71,8 +71,6 @@ pub enum ReadOutcome {
     Closed,
     /// A complete, credential-bearing frame.
     Frame(RequestFrame),
-    /// The peer opened with the pre-v1 newline protocol.
-    Legacy,
 }
 
 /// A connected peer, read through `recvmsg` so credentials travel with
@@ -112,16 +110,8 @@ impl PeerStream {
         let mut header = [0u8; HEADER_BYTES];
         match self.fill(&mut header).await? {
             Filled::Empty => return Ok(ReadOutcome::Closed),
-            Filled::Partial(seen) => {
-                if looks_like_legacy_request(&header[..seen]) {
-                    return Ok(ReadOutcome::Legacy);
-                }
-                return Err(Fault::TruncatedFrame);
-            }
+            Filled::Partial(_) => return Err(Fault::TruncatedFrame),
             Filled::Complete => {}
-        }
-        if header[..4] != MAGIC && looks_like_legacy_request(&header) {
-            return Ok(ReadOutcome::Legacy);
         }
         let len = parse_header(&header, KIND_REQUEST, max)?;
         let large_request_permit = if len > super::super::wire::MAX_REQUEST_BYTES {

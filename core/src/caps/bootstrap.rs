@@ -268,10 +268,8 @@ fn is_safe_noninteractive_app_launcher(args: &[String]) -> bool {
     {
         return true;
     }
-    app.manifest
-        .operations
-        .get(operation)
-        .is_some_and(|operation| operation.needs.is_empty())
+    app.manifest.operations.contains_key(operation)
+        && app.manifest.permissions.is_empty()
 }
 
 /// Generate a fresh, collision-resistant suffix for the CLI session

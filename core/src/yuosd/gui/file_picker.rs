@@ -5,10 +5,10 @@ use std::io::Write;
 use std::os::fd::AsRawFd;
 use std::os::unix::net::UnixStream;
 use std::os::unix::process::CommandExt;
-use std::path::{Component, Path, PathBuf};
+use std::path::{Path, PathBuf};
 use std::process::Stdio;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex, OnceLock, Weak};
+use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
 use yuos_display_control::ProcessIdentity;
@@ -28,9 +28,6 @@ use crate::yuosd::desktop::{
 use crate::yuosd::protocol::BrokerError;
 use crate::yuosd::wire::bounded::{Text, Token};
 use crate::worker::native_fs::picker::PickerFiles;
-use crate::worker::native_fs::{PickerTarget, ReadProvider};
-
-use super::selected_read::SelectedReads;
 
 #[path = "file_picker_open.rs"]
 mod selected_open;
@@ -139,7 +136,6 @@ struct Options {
 #[derive(Clone, Copy, Serialize)]
 #[serde(rename_all = "snake_case")]
 enum OpenAccess {
-    NativeRead,
     ReadOnlySnapshot,
 }
 
@@ -150,7 +146,6 @@ struct Entry {
     retired: bool,
     report: Option<Report>,
     open_access: Option<OpenAccess>,
-    selection: Option<Selected>,
     cancelled: Arc<AtomicBool>,
     slot: Option<tokio::sync::SemaphorePermit<'static>>,
 }
@@ -161,21 +156,6 @@ struct Binding {
     deadline: Instant,
     cancelled: Arc<AtomicBool>,
     mode: Mode,
-}
-
-struct Selected {
-    relative: PathBuf,
-    target: PickerTarget,
-    claim_deadline: Instant,
-    lease_deadline: Instant,
-    grant: crate::yuosd::authority::GrantRef,
-    generation: u64,
-}
-
-struct NativeFiles {
-    provider: ReadProvider,
-    endpoint: Weak<SelectedReads>,
-    mountpoint: PathBuf,
 }
 
 pub(in crate::yuosd) struct PickerConsent {
@@ -194,7 +174,6 @@ pub(crate) struct Window {
     stopped: AtomicBool,
     cancel: tokio::sync::watch::Sender<u64>,
     entry: Mutex<Option<Entry>>,
-    native_files: OnceLock<NativeFiles>,
     snapshots: Arc<PickerFiles>,
 }
 
@@ -216,7 +195,6 @@ impl Window {
             stopped: AtomicBool::new(false),
             cancel,
             entry: Mutex::new(None),
-            native_files: OnceLock::new(),
             snapshots: Arc::new(PickerFiles::default()),
         })
     }
@@ -243,40 +221,6 @@ impl Window {
         matches!(self.registration.launch.package().source(), crate::provenance::TrustSource::Publisher { .. })
     }
 
-    pub(super) fn bind_native_files(
-        &self, provider: ReadProvider, endpoint: &Arc<SelectedReads>, mountpoint: PathBuf,
-    ) -> Result<(), String> {
-        self.native_files.set(NativeFiles { provider, endpoint: Arc::downgrade(endpoint), mountpoint })
-            .map_err(|_| "file picker already has a native file view".into())
-    }
-
-    pub(super) fn claim(
-        &self,
-        gui: &crate::yuosd::authority::GrantView,
-        relative: &Path,
-        mode: Mode,
-        matches: impl FnOnce(&PickerTarget) -> bool,
-    ) -> Result<Option<PickerConsent>, String> {
-        let mut entry = self.entry.lock().map_err(|_| "file picker custody is poisoned")?;
-        let Some(entry) = entry.as_mut().filter(|entry| entry.options.mode == mode) else {
-            return Ok(None);
-        };
-        let Some(selection) = entry.selection.as_ref().filter(|selection| selection.relative == relative) else {
-            return Ok(None);
-        };
-        if self.stopped.load(Ordering::Acquire)
-            || entry.cancelled.load(Ordering::Acquire)
-            || selection.grant != gui.id.audit_ref()
-            || selection.generation != gui.generation
-            || Instant::now() >= selection.claim_deadline
-            || !matches(&selection.target)
-        {
-            return Err("the selected file changed or expired; choose it again".into());
-        }
-        let selection = entry.selection.take().expect("checked picker selection");
-        Ok(Some(PickerConsent { expires: selection.lease_deadline }))
-    }
-
     pub(crate) fn quiescent(&self) -> bool {
         self.entry.lock().is_ok_and(|entry| {
             entry
@@ -295,31 +239,17 @@ impl Window {
 
     fn authorize_mode(&self, mode: Mode, authority: &Decision) -> Result<(), BrokerError> {
         if mode == Mode::File {
-            if self.signed_app() {
-                if self.snapshots.bound() || self.native_files.get().is_some() {
-                    return Ok(());
-                }
-                return Err(BrokerError::unavailable("The system's private Open file view is unavailable"));
+            if !self.signed_app() {
+                return Err(BrokerError::authorization(
+                    "System Open requires a publisher-signed App",
+                ));
             }
-            if self.native_files.get().is_none() {
-                return Err(BrokerError::authorization("System Open requires a publisher-signed App"));
+            if !self.snapshots.bound() {
+                return Err(BrokerError::unavailable(
+                    "The system's private Open file view is unavailable",
+                ));
             }
-        }
-        // Preserve existing Save/Folder policy, and the old native path for local development Apps.
-        let selected = self.registration.launch.manifest()
-            .gui_entry(self.registration.gui_entry.as_deref())
-            .map_err(BrokerError::authorization)?;
-        if selected.legacy_needs
-            || !selected.launch_needs()
-                .chain(selected.optional_needs.iter().copied()
-                    .filter(|need| selected.optional_need_is_bound(need)))
-                .any(|need| need.verb == Verb::UI_PROMPT && match &need.scope {
-                    crate::caps::manifest::ScopeBinding::Fixed { scope } => scope.covers(&Scope::Wild),
-                    crate::caps::manifest::ScopeBinding::Wild => true,
-                    _ => false,
-                })
-        {
-            return Err(BrokerError::authorization("this GUI must explicitly declare ui.prompt"));
+            return Ok(());
         }
         let _authorized = authority
             .require(Cap::unscoped(Verb::UI_PROMPT))
@@ -498,7 +428,6 @@ impl Window {
             retired: false,
             report: None,
             open_access: None,
-            selection: None,
             cancelled: cancelled.clone(),
             slot: Some(slot),
         });
@@ -614,42 +543,13 @@ impl Window {
                     Err(_) => Report::failed("The system could not prepare the selected file", true).outcome,
                 };
             }
-            self.complete(report, open_access, None);
+            self.complete(report, open_access);
             return;
         }
-        let accepted_at = Instant::now();
-        let selection = match (&report.outcome, self.native_files.get(), binding.mode) {
-            (Outcome::Selected { uri }, Some(native), Mode::Save)
-                if report.portal_retired && !binding.cancelled.load(Ordering::Acquire) =>
-            {
-                let uri = uri.as_str().to_owned();
-                let provider = native.provider.clone();
-                let home = self.registration.home.clone();
-                tokio::task::spawn_blocking(move || {
-                    let path = url::Url::parse(&uri).ok()?.to_file_path().ok()?;
-                    let relative = path.strip_prefix(home).ok()?.to_path_buf();
-                    if relative.as_os_str().is_empty()
-                        || relative.components().any(|part| !matches!(part, Component::Normal(_)))
-                    {
-                        return None;
-                    }
-                    let target = provider.pin_picker(&relative, true).ok()?;
-                    Some(Selected {
-                        relative,
-                        target,
-                        claim_deadline: binding.deadline.min(accepted_at + Duration::from_secs(30)),
-                        lease_deadline: binding.deadline,
-                        grant: binding.grant,
-                        generation: binding.generation,
-                    })
-                }).await.ok().flatten()
-            }
-            _ => None,
-        };
-        self.complete(report, None, selection);
+        self.complete(report, None);
     }
 
-    fn complete(&self, report: Report, open_access: Option<OpenAccess>, selection: Option<Selected>) {
+    fn complete(&self, report: Report, open_access: Option<OpenAccess>) {
         if let Ok(mut entry) = self.entry.lock() {
             if let Some(entry) = entry.as_mut() {
                 crate::provenance::audit(
@@ -670,7 +570,6 @@ impl Window {
                 entry.retired = report.portal_retired;
                 entry.report = Some(report);
                 entry.open_access = open_access;
-                entry.selection = selection;
                 if entry.retired {
                     entry.slot.take();
                 }
@@ -823,7 +722,6 @@ fn host_request(request: Request, client: &ClientIdentity) -> Result<Value, Brok
             retired: false,
             report: None,
             open_access: None,
-            selection: None,
             cancelled: cancelled.clone(),
             slot: Some(slot),
         },
@@ -864,9 +762,8 @@ fn host_request(request: Request, client: &ClientIdentity) -> Result<Value, Brok
             if let Some(entry) = entries.get_mut(&id) {
                 entry.active = false;
                 entry.retired = true;
-                entry.open_access = (mode == Mode::File
-                    && matches!(report.outcome, Outcome::Selected { .. }))
-                .then_some(OpenAccess::NativeRead);
+                let _ = mode;
+                entry.open_access = None;
                 entry.report = Some(report);
                 entry.slot.take();
             }

@@ -15,6 +15,13 @@
     "icon": { "type": "string", "description": "Emoji or icon name shown in launchers / the app store." },
     "runtime": { "type": "string", "enum": ["python", "node", "shell", "binary"], "description": "Which interpreter the bridge invokes for the entry point. Defaults to python." },
     "entry": { "type": "string", "description": "Entry file relative to the app dir. Defaults to the runtime's default (main.py / main.js / main.sh / main)." },
+    "permissions": {
+      "type": "array",
+      "uniqueItems": true,
+      "items": { "$ref": "#/$defs/permission" },
+      "default": [],
+      "description": "Coarse-grained App permissions (macOS TCC/entitlements + Windows capabilities model)."
+    },
     "operations": {
       "type": "object",
       "description": "Optional human CLI operations keyed by command name. Each is invokable as `yu app <id> <op>` but is never an Agent tool. Values conform to #/$defs/operation.",
@@ -51,6 +58,16 @@
     }
   ],
   "$defs": {
+    "permission": {
+      "type": "string",
+      "enum": [
+        "network", "background", "usb", "printing",
+        "files", "camera", "microphone", "location", "bluetooth", "contacts", "calendar",
+        "screen", "notifications", "apps", "clipboard", "ai", "memory", "browser",
+        "full-disk", "accessibility", "input-monitoring"
+      ],
+      "description": "Coarse-grained permission identifier."
+    },
     "objectType": {
       "type": "object",
       "required": ["label", "resolve"],
@@ -98,16 +115,6 @@
               { "contains": { "$ref": "#/$defs/defaultedPositional" } }
             ]
           }
-        },
-        "needs": {
-          "type": "array",
-          "items": {
-            "oneOf": [
-              { "type": "string", "enum": ["ai.chat", "ai.chat.untrusted", "ai.embed", "ai.audio.tts", "ai.audio.stt", "ai.image.generate", "ai.decide"] },
-              { "$ref": "#/$defs/need" }
-            ]
-          },
-          "description": "Capability requirements checked before dispatch."
         },
         "effects": {
           "type": "array",
@@ -240,80 +247,6 @@
         { "required": ["default"] }
       ]
     },
-    "need": {
-      "type": "object",
-      "description": "A capability request. Supported App AI verbs use the user's configured model when scope is omitted. Other requests require an explicit scope.",
-      "required": ["verb"],
-      "additionalProperties": true,
-      "not": {
-        "properties": { "verb": { "const": "ai.bypass" } },
-        "required": ["verb"]
-      },
-      "allOf": [{
-        "if": {"properties": {"scope": {"properties": {"kind": {"const": "owner-path"}}, "required": ["kind"]}}, "required": ["scope"]},
-        "then": {"properties": {"verb": {"enum": ["fs.read", "fs.write", "fs.delete", "fs.exec", "fs.watch", "fs.meta", "sys.config", "sys.mount", "data.backup"]}}}
-      }, {
-        "if": {"properties": {"scope": {"properties": {"transform": {"const": "brokered-file"}}, "required": ["transform"]}}, "required": ["scope"]},
-        "then": {"properties": {"verb": {"enum": ["fs.read", "fs.write"]}, "scope": {"properties": {"kind": {"const": "from-arg"}}}}}
-      }, {
-        "if": {"not": {"properties": {"verb": {"pattern": "^ai\\."}}}},
-        "then": {"required": ["why"]}
-      }, {
-        "if": {
-          "anyOf": [
-            {"not": {"required": ["scope"]}},
-            {
-              "properties": {
-                "scope": {
-                  "properties": {
-                    "kind": {"const": "fixed"},
-                    "scope": {
-                      "properties": {"kind": {"const": "name"}, "value": {"const": "$configured-ai-model"}},
-                      "required": ["kind", "value"]
-                    }
-                  },
-                  "required": ["kind", "scope"]
-                }
-              },
-              "required": ["scope"]
-            }
-          ]
-        },
-        "then": {
-          "properties": {
-            "verb": {"enum": ["ai.chat", "ai.chat.untrusted", "ai.embed", "ai.audio.tts", "ai.audio.stt", "ai.image.generate", "ai.decide"]}
-          }
-        }
-      }],
-      "properties": {
-        "verb": {
-          "type": "string",
-          "description": "Capability verb from the Yu OS capability catalog.",
-          "enum": [
-            "fs.read", "fs.write", "fs.delete", "fs.exec", "fs.watch", "fs.meta",
-            "net.dial", "net.listen", "net.raw", "net.resolve", "net.probe", "net.manage", "net.firewall",
-            "proc.spawn", "proc.signal", "proc.observe",
-            "sys.observe", "sys.crash", "sys.container", "sys.config", "sys.events", "sys.identity", "sys.locale", "sys.language", "sys.hostname", "sys.security", "sys.storage",
-            "sys.service", "sys.package", "sys.mount", "sys.snapshot", "sys.time", "sys.power", "sys.kernel", "sys.permissions",
-            "secret.read", "secret.write", "secret.grant",
-            "agent.spawn", "agent.observe", "agent.delegate",
-            "data.kv.read", "data.kv.write", "data.kv.delete", "data.db.read", "data.db.write", "data.log.read", "data.log.write", "data.inbox.read", "data.inbox.write", "data.backup",
-            "memory.write", "memory.read",
-            "ipc.publish", "ipc.subscribe", "ipc.invoke",
-            "ui.notify", "ui.prompt", "ui.window", "ui.panel", "ui.input", "ui.accessibility",
-            "clipboard.read", "clipboard.write",
-            "device.audio", "device.bluetooth", "device.media-route", "device.printer", "device.display", "device.camera", "device.microphone", "device.location", "device.sensor", "device.usb",
-            "time.cron", "time.delay",
-            "ai.chat", "ai.chat.untrusted", "ai.embed", "ai.decide", "ai.image.generate", "ai.image.analyze", "ai.audio.tts", "ai.audio.stt", "ai.vision.analyze", "ai.video.generate", "ai.video.analyze", "ai.bypass",
-            "desktop.launch", "desktop.window", "desktop.capture", "desktop.media.observe", "desktop.media.control",
-            "browser.tabs.read", "browser.nav", "browser.dom.read", "browser.dom.write", "browser.input.secret", "browser.eval"
-          ]
-        },
-        "scope": { "$ref": "#/$defs/scopeBinding", "description": "Omit for supported App AI verbs to use the user's configured model. The explicit $configured-ai-model scope is still accepted." },
-        "when": { "$ref": "#/$defs/needCondition", "description": "Explicit condition under which this capability is required." },
-        "why": { "$ref": "#/$defs/localizedText", "description": "Optional for AI needs. The system always supplies the capability description." }
-      }
-    },
     "needCondition": {
       "type": "object",
       "required": ["kind", "arg"],
@@ -332,93 +265,6 @@
         "kind": { "type": "string", "enum": ["arg-present", "arg-equals", "arg-not-equals"] },
         "arg": { "type": "string" },
         "value": { "not": { "type": "null" } }
-      }
-    },
-    "scopeBinding": {
-      "type": "object",
-      "description": "How an operation's scope is determined at invocation time. kind=from-arg reads a named arg at call time; kind=fixed hard-codes a scope; kind=wild is an explicit wildcard (no implicit '*').",
-      "required": ["kind"],
-      "additionalProperties": false,
-      "allOf": [
-        {
-          "if": { "properties": { "kind": { "const": "from-arg" } }, "required": ["kind"] },
-          "then": {
-            "required": ["arg"],
-            "not": { "anyOf": [{ "required": ["scope"] }, { "required": ["values"] }, { "required": ["wild_when"] }, { "required": ["path"] }] }
-          }
-        },
-        {
-          "if": { "properties": { "kind": { "const": "from-arg-map" } }, "required": ["kind"] },
-          "then": {
-            "required": ["arg", "values"],
-            "not": { "anyOf": [{ "required": ["scope"] }, { "required": ["wild_when"] }, { "required": ["transform"] }, { "required": ["path"] }] }
-          }
-        },
-        {
-          "if": { "properties": { "kind": { "const": "from-arg-or-wild" } }, "required": ["kind"] },
-          "then": {
-            "required": ["arg", "wild_when"],
-            "not": { "anyOf": [{ "required": ["scope"] }, { "required": ["values"] }, { "required": ["transform"] }, { "required": ["path"] }] }
-          }
-        },
-        {
-          "if": { "properties": { "kind": { "const": "fixed" } }, "required": ["kind"] },
-          "then": {
-            "required": ["scope"],
-            "not": { "anyOf": [{ "required": ["arg"] }, { "required": ["values"] }, { "required": ["wild_when"] }, { "required": ["transform"] }, { "required": ["path"] }] }
-          }
-        },
-        {
-          "if": { "properties": { "kind": { "const": "wild" } }, "required": ["kind"] },
-          "then": {
-            "not": { "anyOf": [{ "required": ["arg"] }, { "required": ["scope"] }, { "required": ["values"] }, { "required": ["wild_when"] }, { "required": ["transform"] }, { "required": ["path"] }] }
-          }
-        },
-        {
-          "if": {"properties": {"kind": {"const": "owner-path"}}, "required": ["kind"]},
-          "then": {
-            "required": ["path"],
-            "not": {"anyOf": [{"required": ["arg"]}, {"required": ["scope"]}, {"required": ["values"]}, {"required": ["wild_when"]}, {"required": ["transform"]}]}
-          }
-        }
-      ],
-      "properties": {
-        "kind": { "type": "string", "enum": ["from-arg", "from-arg-map", "from-arg-or-wild", "fixed", "wild", "owner-path"] },
-        "path": {
-          "type": "string", "minLength": 1, "maxLength": 4096, "x-full-match": true,
-          "pattern": "^(\\*\\*|([^./\\\\*$:\\x00-\\x1f\\x7f-\\x9f]|\\.[^./\\\\*$:\\x00-\\x1f\\x7f-\\x9f]|\\.\\.[^/\\\\*$:\\x00-\\x1f\\x7f-\\x9f])[^/\\\\*$:\\x00-\\x1f\\x7f-\\x9f]*(/([^./\\\\*$:\\x00-\\x1f\\x7f-\\x9f]|\\.[^./\\\\*$:\\x00-\\x1f\\x7f-\\x9f]|\\.\\.[^/\\\\*$:\\x00-\\x1f\\x7f-\\x9f])[^/\\\\*$:\\x00-\\x1f\\x7f-\\x9f]*)*(/\\*\\*)?)$",
-          "description": "Owner-relative Path-kind request; Root joins only authenticated PathContext.home and applies normal scope/protected-resource checks. See owner_path_need.schema.json."
-        },
-        "arg": { "type": "string", "description": "Arg name to bind from (kind=from-arg)." },
-        "transform": { "type": "string", "enum": ["identity", "parent", "url-host", "brokered-file"], "description": "Safe transformation after binding a scope source. brokered-file is MCP-only and places an exact fs.read/fs.write need behind the file broker, not a mount." },
-        "values": { "type": "object", "additionalProperties": { "$ref": "#/$defs/scope" }, "description": "Explicit argument-value to scope mapping for kind=from-arg-map." },
-        "wild_when": { "type": "string", "description": "Boolean argument that selects wildcard scope for kind=from-arg-or-wild." },
-        "scope": { "$ref": "#/$defs/scope", "description": "Hard-coded scope (kind=fixed)." }
-      }
-    },
-    "scope": {
-      "type": "object",
-      "description": "A concrete capability scope. value is a glob for path/host/name, the self-reference string for self-ref, and absent for wild.",
-      "required": ["kind"],
-      "additionalProperties": true,
-      "allOf": [
-        {
-          "if": { "properties": { "kind": { "const": "path" } }, "required": ["kind"] },
-          "then": {
-            "required": ["value"],
-            "properties": {
-              "value": {
-                "type": "string",
-                "pattern": "^[^$]*$",
-                "description": "Absolute or ~/ path glob; environment placeholders are not expanded."
-              }
-            }
-          }
-        }
-      ],
-      "properties": {
-        "kind": { "type": "string", "enum": ["path", "host", "name", "self-ref", "wild"] },
-        "value": { "type": "string" }
       }
     },
     "aiPolicy": {
@@ -466,15 +312,6 @@
           "items": { "$ref": "#/$defs/arg" },
           "description": "Declared input parameters. Same shape as an operation arg. An optional `binding` (positional/flag) is one-shot CLI metadata only: it keeps `yu app <id> <command>` syntax stable when the App has no operations and is never surfaced in the model-facing MCP inputSchema."
         },
-        "needs": {
-          "type": "array",
-          "items": {
-            "oneOf": [
-              { "type": "string", "enum": ["ai.chat", "ai.chat.untrusted", "ai.embed", "ai.audio.tts", "ai.audio.stt", "ai.image.generate", "ai.decide"] },
-              { "$ref": "#/$defs/need" }
-            ]
-          }
-        },
         "effects": {
           "type": "array",
           "x-go-type": "*[]Operationeffect",
@@ -516,29 +353,6 @@
           "pattern": "^(?:[\\x20-\\x2e\\x30-\\x5b\\x5d-\\x7e]{0,127}[\\x21-\\x2d\\x30-\\x5b\\x5d-\\x7e]/){0,15}[\\x20-\\x2e\\x30-\\x5b\\x5d-\\x7e]{0,127}[\\x21-\\x2d\\x30-\\x5b\\x5d-\\x7e]$(?![\\s\\S])",
           "description": "Canonical package-relative signed regular-file entry for the default GUI only. Omission uses top-level entry or the runtime default; never changes the operation or MCP entry."
         },
-        "needs": {
-          "type": "array",
-          "x-go-type": "*[]interface{}",
-          "items": {
-            "oneOf": [
-              { "type": "string", "enum": ["ai.chat", "ai.chat.untrusted", "ai.embed", "ai.audio.tts", "ai.audio.stt", "ai.image.generate", "ai.decide"] },
-              { "$ref": "#/$defs/need" }
-            ]
-          },
-          "description": "Default GUI's own needs. Present [] means no needs; omission retains legacy constrained fixed/wild operation needs, never MCP needs. Explicit argument-bound/conditional needs remain unsupported and unbound at GUI startup."
-        },
-        "optional_needs": {
-          "type": "array",
-          "x-go-type": "*[]interface{}",
-          "items": {
-            "oneOf": [
-              { "type": "string", "enum": ["ai.chat", "ai.chat.untrusted", "ai.embed", "ai.audio.tts", "ai.audio.stt", "ai.image.generate", "ai.decide"] },
-              { "$ref": "#/$defs/need" }
-            ]
-          },
-          "default": [],
-          "description": "Best-effort default-GUI features, empty when omitted. Only existing authenticated parent or reusable exact-owner approval may authorize them; absent/denied/unapproved rights do not block startup or prompt. Never subtracts from mandatory needs or the legacy operation union, and never inherits optional needs from other surfaces."
-        },
         "entries": {
           "type": "object",
           "maxProperties": 64,
@@ -560,8 +374,8 @@
     },
     "DesktopEntry": {
       "type": "object",
-      "description": "An additional explicitly selected signed GUI executable under the same authenticated App identity. Required needs are exclusive to this surface; no default-GUI, operation or MCP union.",
-      "required": ["entry", "exec", "name", "needs"],
+      "description": "An additional explicitly selected signed GUI executable under the same authenticated App identity.",
+      "required": ["entry", "exec", "name"],
       "additionalProperties": false,
       "properties": {
         "entry": {
@@ -573,28 +387,6 @@
         },
         "exec": { "type": "string", "minLength": 1, "maxLength": 1024, "pattern": "^(?=[\\s\\S]*\\S)[^\\u0000-\\u001f\\u007f-\\u009f]+$(?![\\s\\S])", "description": "One exact literal selector passed to this entry, not a command line. Core enforces 1024 UTF-8 bytes." },
         "name": { "$ref": "#/$defs/localizedText", "description": "Localized presentation name, English required; never authority." },
-        "needs": {
-          "type": "array",
-          "items": {
-            "oneOf": [
-              { "type": "string", "enum": ["ai.chat", "ai.chat.untrusted", "ai.embed", "ai.audio.tts", "ai.audio.stt", "ai.image.generate", "ai.decide"] },
-              { "$ref": "#/$defs/need" }
-            ]
-          },
-          "description": "This GUI's own needs, explicitly [] for none. Fixed needs use existing owner authorization; wild needs inherit bounded same-verb delegation. Argument-bound/conditional needs remain unsupported/unbound."
-        },
-        "optional_needs": {
-          "type": "array",
-          "x-go-type": "*[]interface{}",
-          "items": {
-            "oneOf": [
-              { "type": "string", "enum": ["ai.chat", "ai.chat.untrusted", "ai.embed", "ai.audio.tts", "ai.audio.stt", "ai.image.generate", "ai.decide"] },
-              { "$ref": "#/$defs/need" }
-            ]
-          },
-          "default": [],
-          "description": "This GUI's own best-effort feature needs, empty when omitted. Missing/denied/ask-unapproved permissions neither block startup nor mint rights. Required panel-display authority must remain in needs. No default-GUI, operation, MCP or other-entry union; no on-demand widening is implied."
-        },
         "panel_applet": { "type": "boolean", "description": "Presentation metadata only, defaults false independently of the default desktop; grants no LayerShell or resource authority." }
       }
     }

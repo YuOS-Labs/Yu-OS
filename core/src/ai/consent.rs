@@ -93,7 +93,7 @@ pub(crate) fn gui_ai_choices(
     manifest: &Manifest,
     config: &crate::config::YuConfig,
 ) -> Result<Vec<GuiAiChoice>, String> {
-    use crate::approvals::{app_policy, system_review};
+    use crate::approvals::app_policy;
 
     let binding = PackageRef::of(package);
     if binding.publisher_key_id.is_none() {
@@ -101,14 +101,6 @@ pub(crate) fn gui_ai_choices(
     }
     let review = crate::apps::permission_review::PermissionReview::from_manifest(manifest)?;
     let saved = app_policy::choices(owner, &binding)?;
-    let legacy = if review.requests_install_ai() {
-        match InstallModel::from_config(&config.agent) {
-            Some(model) => system_review::installed_gui_ai(owner, package, &model)?,
-            None => Vec::new(),
-        }
-    } else {
-        Vec::new()
-    };
     let ceiling = package.ceiling();
     let generation = crate::approvals::generations::current(
         Some(owner),
@@ -136,10 +128,7 @@ pub(crate) fn gui_ai_choices(
         ))
         .map_err(|error| error.to_string())?;
         let id = crate::crypto::sha256_hex(&key);
-        let enabled = saved
-            .get(&id)
-            .copied()
-            .unwrap_or_else(|| legacy.iter().any(|(_, granted)| *granted == cap));
+        let enabled = saved.get(&id).copied().unwrap_or(false);
         if !result.iter().any(|choice: &GuiAiChoice| choice.id == id) {
             result.push(GuiAiChoice {
                 id,

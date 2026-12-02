@@ -651,19 +651,13 @@ published `dists/<suite>/release-security/baseline.json` and advertised
 `YuOS-Release-Security-Baseline: 1` in its signed `Release`, every later
 publication must retrieve and verify that marker and every published
 per-package manifest. A `curl` failure, a non-200 status, a missing manifest or
-a signature failure is fatal — never "there is no repository yet". Establishing
-the baseline for a repository that predates downgrade protection is a
-deliberate, one-time migration: dispatch `release.yml` with
-`release_security_bootstrap` enabled. It is rejected once the marker
-exists, and no ordinary build can set it.
+a signature failure is fatal — never "there is no repository yet".
 
 The marker is never advertised without the artifact behind it.
 `verify-release-security.sh` writes a structured status describing what it
 actually produced, and `build-repo.sh` emits
 `YuOS-Release-Security-Baseline: 1` only when that status says a signed
-baseline was written and verified. A pool that still carries no
-release-security metadata publishes honestly *without* the field, and only
-under the explicit migration input — so the repository can never end up in a
+baseline was written and verified — so the repository can never end up in a
 signed state that claims a guarantee no artifact backs.
 
 The published `Release` intentionally omits `Valid-Until`, so an infrequently

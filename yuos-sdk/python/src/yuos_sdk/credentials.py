@@ -8,6 +8,8 @@ import shutil
 import subprocess
 from typing import Optional, Tuple
 
+from .env_scrub import scrub_env
+
 
 def load_credential(
     name: str,
@@ -42,6 +44,7 @@ def load_credential(
             capture_output=True,
             text=True,
             timeout=timeout,
+            env=scrub_env(),
         )
     except FileNotFoundError:
         return None, "yu binary not found"

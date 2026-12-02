@@ -11,7 +11,7 @@ pub const SESSION_PREFIX: &str = "app-permission:";
 pub const COARSE_SESSION_PREFIX: &str = "app-coarse:";
 
 use crate::apps::permission_review::{PermissionReview, RequestedPermission};
-use crate::caps::{AppPermission, PermissionTier, Scope, ScopeBinding};
+use crate::caps::{AppPermission, PermissionTier};
 use crate::provenance::{Ceiling, runtime::PackageRef};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -177,9 +177,6 @@ pub fn effective_coarse_state(
     app_id: &str,
     perm: AppPermission,
 ) -> Result<CoarsePermissionState, String> {
-    if crate::yuosd::authority::is_official_app_id(app_id) {
-        return Ok(CoarsePermissionState::Granted);
-    }
     let choices = coarse_choices(uid, app_id)?;
     if let Some(&allowed) = choices.get(&perm) {
         return Ok(if allowed {
@@ -224,43 +221,12 @@ pub(crate) fn set_choice(
 
 impl RequestedPermission {
     pub(crate) fn decision_id(&self) -> Result<String, String> {
-        let uses: Vec<_> = self.uses.iter().map(|usage| (&usage.entry, usage.optional)).collect();
-        let bytes = serde_json::to_vec(&(self.verb, &self.scope, &self.resolved_scope, &self.when, uses))
-            .map_err(|error| error.to_string())?;
-        Ok(crate::crypto::sha256_hex(&bytes))
+        Ok(self.permission.as_str().to_string())
     }
 
     pub(crate) fn persistent_cap(&self, ceiling: &Ceiling) -> Option<Cap> {
-        // Dynamic scopes, credential access, OS administration and delegating
-        // effects retain their independent invocation-specific authorization.
-        // So do a third-party App's system permissions: an administrator
-        // approves each use.
-        if self.when.is_some()
-            || !self.uses.iter().any(|usage| usage.entry == "gui" || usage.entry.starts_with("gui:"))
-            || !matches!(self.verb,
-            Verb::FS_META | Verb::SYS_OBSERVE | Verb::UI_NOTIFY
-            | Verb::UI_ACCESSIBILITY | Verb::DEVICE_AUDIO | Verb::DEVICE_MICROPHONE
-            | Verb::DEVICE_MEDIA_ROUTE | Verb::DEVICE_BLUETOOTH | Verb::DEVICE_CAMERA
-            | Verb::DEVICE_DISPLAY | Verb::DESKTOP_CAPTURE | Verb::DESKTOP_MEDIA_OBSERVE
-            | Verb::DESKTOP_MEDIA_CONTROL | Verb::DEVICE_LOCATION | Verb::DEVICE_PRINTER)
-        {
-            return None;
-        }
-        let scope = match &self.scope {
-            ScopeBinding::Fixed { scope } if self.verb != Verb::FS_META => scope.clone(),
-            ScopeBinding::OwnerPath { .. } if self.verb == Verb::FS_META => self.resolved_scope.clone()?,
-            _ => return None,
-        };
-        if matches!(&scope, Scope::Name(name) | Scope::Host(name) if name.contains(['*', '?', '[', ']', '{', '}'])) {
-            return None;
-        }
-        if matches!(&scope, Scope::Wild)
-            && crate::caps::catalog::lookup(self.verb)?.scope_kind != crate::caps::ScopeKind::None
-        {
-            return None;
-        }
-        let (cap, _) = super::canonical_capability(self.verb, scope).ok()?;
-        (ceiling.allows_cap(&cap) && !ceiling.requires_administrator(&cap)).then_some(cap)
+        let cap = self.permission.representative_cap();
+        ceiling.allows_cap(&cap).then_some(cap)
     }
 }
 
@@ -277,28 +243,23 @@ impl InstalledPolicy {
 
     pub(crate) fn from_package(
         owner: u32, package: &crate::provenance::VerifiedPackage, manifest: &crate::caps::Manifest,
-        home: &std::path::Path,
+        _home: &std::path::Path,
     ) -> Result<Self, String> {
         let decisions = super::system_review::permission_choices(owner, &PackageRef::of(package))?;
         let mut policy = Self::default();
         if decisions.is_empty() {
             return Ok(policy);
         }
-        let mut review = PermissionReview::from_manifest(manifest)?;
-        review.resolve_owner_paths(&crate::caps::args::PathContext { home: home.to_path_buf(), cwd: None })?;
+        let review = PermissionReview::from_manifest(manifest)?;
         let ceiling = package.ceiling();
-        let system_desktop = package.source().is_system_desktop();
-        let mut legacy_denials = Vec::new();
         for permission in review.permissions {
-            if let (Some(allowed), Some(cap)) =
+            if let (Some(&allowed), Some(cap)) =
                 (decisions.get(&permission.decision_id()?), permission.persistent_cap(&ceiling))
             {
-                if *allowed { policy.allowed.insert(cap); }
-                else if system_desktop && supported(cap.verb) { legacy_denials.push(cap); }
+                if allowed { policy.allowed.insert(cap); }
                 else { policy.denied.insert(cap); }
             }
         }
-        super::generations::ensure_legacy_desktop_blocks(owner, legacy_denials)?;
         Ok(policy)
     }
 
@@ -486,9 +447,6 @@ pub fn revoke(uid: u32, app: &str, cap: Cap) -> Result<Block, String> {
 }
 
 pub fn require(uid: u32, app: &str, caps: &CapSet) -> Result<(), String> {
-    if crate::yuosd::authority::is_official_app_id(app) {
-        return Ok(());
-    }
     let choices = coarse_choices(uid, app)?;
     for (perm, &allowed) in &choices {
         if !allowed {

@@ -137,21 +137,12 @@ binary_matches_arch() {
 
 find_bin() {
     local name="$1"
-    local preferred_target="${2:-}"
-    local candidate
-    for candidate in \
-        ${preferred_target:+"$PROJECT_DIR/target/$preferred_target/release/$name"} \
-        "$PROJECT_DIR/target/$RUST_TARGET/release/$name" \
-        "$PROJECT_DIR/target/release/$name" \
-        "$PROJECT_DIR/core/target/$RUST_TARGET/release/$name" \
-        "$PROJECT_DIR/core/target/release/$name" \
-        "$PROJECT_DIR/desktop/agent/target/$RUST_TARGET/release/$name" \
-        "$PROJECT_DIR/desktop/agent/target/release/$name"; do
-        if [ -f "$candidate" ] && binary_matches_arch "$candidate"; then
-            echo "$candidate"
-            return 0
-        fi
-    done
+    local target="${2:-$RUST_TARGET}"
+    local candidate="$PROJECT_DIR/target/$target/release/$name"
+    if [ -f "$candidate" ] && binary_matches_arch "$candidate"; then
+        echo "$candidate"
+        return 0
+    fi
     return 1
 }
 
@@ -554,6 +545,10 @@ if [ ! -d "$SDK_PY_SRC" ]; then
     exit 1
 fi
 cp -a "$SDK_PY_SRC" "$CORE_STAGE/usr/lib/yuos/python/yuos_sdk"
+mkdir -p "$CORE_STAGE/usr/lib/python3/dist-packages"
+printf '/usr/lib/yuos/python\n' > "$CORE_STAGE/usr/lib/python3/dist-packages/yuos.pth"
+chmod 0644 "$CORE_STAGE/usr/lib/python3/dist-packages/yuos.pth"
+ln -sf ../../yuos/python/yuos_sdk "$CORE_STAGE/usr/lib/python3/dist-packages/yuos_sdk"
 python3 "$SCRIPT_DIR/native_runtime_assets.py" --root "$CORE_STAGE" \
     --launcher-binary "$LAUNCHER_BACKEND_BIN"
 find "$CORE_STAGE/usr/lib/yuos/python" -name '__pycache__' -type d \

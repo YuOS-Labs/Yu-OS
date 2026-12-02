@@ -17,7 +17,6 @@ use tokio::io::AsyncReadExt;
 use super::authority::Decision;
 use super::client_identity::{ClientIdentity, FsIdentityGuard};
 use super::desktop::{protected_helper_command as helper_command, DesktopEnvironment};
-use super::filesystem::Target;
 use super::wire::requests::ScreenshotRequest;
 use crate::caps::{Cap, Scope, Verb};
 
@@ -121,13 +120,20 @@ async fn capture_to(
             .format("Screenshot_%Y-%m-%d_%H-%M-%S.png")
             .to_string(),
     );
-    let target = Target::open(&path, authority.owner_uid())?;
     let png = run_capture(command, timeout).await?;
     if png.is_empty() {
         return Ok(json!({"cancelled": true, "path": null}));
     }
     let _authorized = authority.require_all(&caps)?;
-    target.write_new(&png, authority)?;
+    let _identity = FsIdentityGuard::enter(authority.owner_uid())?;
+    let mut file = fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(&path)
+        .map_err(|error| format!("create screenshot {}: {error}", path.display()))?;
+    file.write_all(&png)
+        .and_then(|()| file.sync_all())
+        .map_err(|error| format!("write screenshot {}: {error}", path.display()))?;
     Ok(json!({"cancelled": false, "path": path}))
 }
 

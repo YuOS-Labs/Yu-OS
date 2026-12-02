@@ -5,8 +5,8 @@ use std::time::{Duration, Instant};
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use crate::caps::manifest::{ArgKind, Manifest, Need, Operation, Runtime, ScopeBinding};
-use crate::caps::{Cap, CapSet, Scope};
+use crate::caps::manifest::{ArgKind, Manifest, Operation, Runtime};
+use crate::caps::CapSet;
 use crate::yuosd::routes::Command as YuosdCommand;
 use crate::proc::{deregister_session, register_session, SessionInfo};
 
@@ -448,25 +448,8 @@ impl AppIdentitySession {
             },
         };
         let effective_args = bound.argv.clone();
-        let resolved = manifest
-            .as_ref()
-            .map(|manifest| {
-                if declared.is_some_and(|operation| operation.needs.iter().any(|need|
-                    matches!(need.scope, ScopeBinding::OwnerPath { .. })
-                        || crate::caps::manifest::requests_configured_ai(&need.scope)))
-                {
-                    if !use_yuosd_app_session_backend()? {
-                        return Err("owner-bound App needs require authenticated Root registration".to_string());
-                    }
-                    // Root rederives the actual owner; local preview is not authority.
-                    Ok(Vec::new())
-                } else {
-                    manifest.resolve_needs(operation, &bound.values).map_err(|error| error.to_string())
-                }
-            })
-            .transpose()
-            .map_err(|error| format!("resolve `{operation}` capabilities: {error}"))?;
         let local_ceiling = ceiling.clone();
+        let manifest = launch.manifest().clone();
         let session = Self::start(
             app_id,
             LaunchRequest::Operation {
@@ -475,28 +458,18 @@ impl AppIdentitySession {
             },
             Some(ceiling),
             launch,
-            |parent_caps| match declared {
-                Some(declared) => {
-                    let mut caps = constrained_operation_caps(
-                        parent_caps,
-                        false,
-                        &declared.needs,
-                        resolved.as_deref().unwrap_or_default(),
-                    )?;
-                    for cap in declared.implicit_path_read_caps(&bound.values) {
-                        if parent_caps.covers(&cap) {
-                            caps.insert(cap);
-                        }
-                    }
-                    Ok(apply_provenance_ceiling(&local_ceiling, caps))
-                }
-                None => Ok(CapSet::new()),
+            move |_parent_caps| {
+                let home = std::env::var_os("HOME")
+                    .map(std::path::PathBuf::from)
+                    .unwrap_or_else(|| std::path::PathBuf::from("/tmp"));
+                let caps = manifest.expand_coarse_caps(&home, &manifest.permissions);
+                Ok(apply_provenance_ceiling(&local_ceiling, caps))
             },
         )?;
         Ok((session, effective_args))
     }
 
-    /// Register the default GUI without changing legacy caller semantics.
+    /// Register the default GUI.
     pub fn for_gui(launch: &AppLaunch, app_id: &str, exec: &str) -> Result<Self, String> {
         Self::for_gui_entry(launch, app_id, None, exec)
     }
@@ -515,16 +488,16 @@ impl AppIdentitySession {
         let ceiling = launch.ceiling();
         let local_ceiling = ceiling.clone();
         let manifest = launch.manifest().clone();
-        let local_gui_entry = gui_entry.map(str::to_string);
         Self::start(
             app_id,
             LaunchRequest::Gui { exec, gui_entry },
             Some(ceiling),
             launch,
-            move |parent_caps| {
-                let selected = manifest.gui_entry(local_gui_entry.as_deref())?;
-                let needs = selected.launch_needs().collect();
-                let caps = constrained_caps(parent_caps, needs);
+            move |_parent_caps| {
+                let home = std::env::var_os("HOME")
+                    .map(std::path::PathBuf::from)
+                    .unwrap_or_else(|| std::path::PathBuf::from("/tmp"));
+                let caps = manifest.expand_coarse_caps(&home, &manifest.permissions);
                 Ok(apply_provenance_ceiling(&local_ceiling, caps))
             },
         )
@@ -1400,87 +1373,6 @@ fn apply_provenance_ceiling(ceiling: &crate::provenance::Ceiling, caps: CapSet) 
     ceiling.clamp(&caps).0
 }
 
-fn constrained_caps(parent: &CapSet, needs: Vec<&Need>) -> CapSet {
-    let mut caps = CapSet::new();
-    for need in needs {
-        match &need.scope {
-            ScopeBinding::Fixed { .. } if crate::caps::manifest::requests_configured_ai(&need.scope) => {}
-            ScopeBinding::Fixed { scope } => {
-                let requested = Cap::new(need.verb, scope.clone());
-                if parent.covers(&requested) {
-                    caps.insert(requested);
-                }
-            }
-            ScopeBinding::Wild => {
-                caps.extend(parent.iter().filter(|cap| cap.verb == need.verb).cloned());
-            }
-            ScopeBinding::FromArg { .. }
-            | ScopeBinding::FromArgMap { .. }
-            | ScopeBinding::FromArgOrWild { .. }
-            | ScopeBinding::OwnerPath { .. } => {}
-        }
-    }
-    caps
-}
-
-fn constrained_operation_caps(
-    parent: &CapSet,
-    parent_is_app: bool,
-    needs: &[Need],
-    resolved: &[Vec<Cap>],
-) -> Result<CapSet, String> {
-    if needs.len() != resolved.len() {
-        return Err("manifest capability resolution is inconsistent".to_string());
-    }
-    let mut caps = CapSet::new();
-    for (need, requested_caps) in needs.iter().zip(resolved) {
-        if requested_caps.is_empty() {
-            continue;
-        }
-        if matches!(need.scope, ScopeBinding::Wild) {
-            let inherited = parent
-                .iter()
-                .filter(|cap| cap.verb == need.verb)
-                .cloned()
-                .collect::<Vec<_>>();
-            if inherited.iter().any(|cap| cap.scope.is_wildcard())
-                && matches!(
-                    crate::caps::lookup_meta(need.verb).map(|meta| meta.scope_kind),
-                    Some(
-                        crate::caps::ScopeKind::Path
-                            | crate::caps::ScopeKind::Host
-                            | crate::caps::ScopeKind::Name
-                    ) | None
-                )
-            {
-                return Err(format!(
-                    "wildcard `{}` need cannot inherit unbounded authority",
-                    need.verb.as_str()
-                ));
-            }
-            if inherited.is_empty() && !parent_is_app {
-                let requested = Cap::new(need.verb, Scope::Wild);
-                crate::caps::require(requested.verb, requested.scope.clone())
-                    .map_err(|denial| denial.to_string())?;
-                caps.insert(requested);
-            } else {
-                caps.extend(inherited);
-            }
-            continue;
-        }
-        for requested in requested_caps {
-            if parent.covers(requested) {
-                caps.insert(requested.clone());
-            } else if !parent_is_app {
-                crate::caps::require(requested.verb, requested.scope.clone())
-                    .map_err(|denial| denial.to_string())?;
-                caps.insert(requested.clone());
-            }
-        }
-    }
-    Ok(caps)
-}
-
 #[derive(Debug)]
 struct BoundOperationArgs {
     values: BTreeMap<String, serde_json::Value>,
@@ -1500,18 +1392,12 @@ fn bind_operation_args(
 ) -> Result<BoundOperationArgs, String> {
     let supplied_values = parse_supplied_operation_args(operation, args)?;
     let supplied = supplied_values.keys().cloned().collect::<BTreeSet<_>>();
-    let (mut values, defaulted) = crate::caps::manifest::resolve_effective_args(
+    let (values, defaulted) = crate::caps::manifest::resolve_effective_args(
         &operation.args,
         &supplied_values,
         Some(&launcher_path_context()?),
     )
     .map_err(|error| format!("resolve operation arguments: {error}"))?;
-    crate::caps::manifest::canonicalize_url_scope_args(
-        &operation.args,
-        &operation.needs,
-        &mut values,
-    )
-    .map_err(|error| format!("canonicalize operation URL arguments: {error}"))?;
     let argv = canonical_operation_argv(operation, args, &values, &defaulted, &supplied)?;
     Ok(BoundOperationArgs { values, argv })
 }

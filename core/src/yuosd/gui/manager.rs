@@ -41,7 +41,6 @@ pub(super) struct Job {
     pub instance: InstanceId,
     pub stopped: AtomicBool,
     pub state: Mutex<JobState>,
-    pub selected_reads: OnceLock<Arc<super::selected_read::SelectedReads>>,
     pub(super) desktop_ids: Vec<String>,
     pub(super) desktop_feed: AtomicBool,
     pub(super) reopen: tokio::sync::watch::Sender<()>,
@@ -178,7 +177,6 @@ impl Manager {
                 registration,
                 instance,
                 stopped: AtomicBool::new(false),
-                selected_reads: OnceLock::new(),
                 desktop_ids,
                 desktop_feed: AtomicBool::new(false),
                 reopen: tokio::sync::watch::channel(()).0,
@@ -563,21 +561,9 @@ pub(crate) fn retire_approval_scope(
     deadline: Instant,
 ) -> Result<(), String> {
     if let Some(manager) = MANAGER.get() {
-        let jobs = manager.jobs.lock().map_err(|_| "GUI registry lock poisoned")?
-            .values().cloned().collect::<Vec<_>>();
-        let mut selected = std::collections::HashSet::new();
-        for job in jobs {
-            let matches = match job.selected_reads.get() {
-                Some(reads) => reads.matches_approval(scope, deadline)?,
-                None => false,
-            };
-            if matches {
-                selected.insert(job.registration.session_id.clone());
-            }
-        }
         manager.retire_where(
             |registration, _| {
-                selected.contains(&registration.session_id) || super::retirement::approval_matches(scope, registration.owner(), |session| {
+                super::retirement::approval_matches(scope, registration.owner(), |session| {
                     registration.belongs_to_session(session)
                 })
             },
@@ -585,23 +571,6 @@ pub(crate) fn retire_approval_scope(
         )?;
     }
     Ok(())
-}
-
-pub(super) fn selected_reads(
-    authority: &crate::yuosd::authority::Decision,
-    client: &ClientIdentity,
-) -> Result<Arc<super::selected_read::SelectedReads>, BrokerError> {
-    let manager = Manager::get().map_err(BrokerError::unavailable)?;
-    let session = authority.session_id().ok_or_else(|| BrokerError::authorization("selected read has no GUI session"))?;
-    let job = manager.jobs.lock().map_err(|_| BrokerError::unavailable("GUI registry lock poisoned"))?
-        .get(session).cloned().ok_or_else(|| BrokerError::authorization("selected read GUI is unavailable"))?;
-    if job.stopping() || job.state.lock().map_err(|_| BrokerError::unavailable("GUI state lock poisoned"))?.phase != Phase::Running {
-        return Err(BrokerError::authorization("selected reads require a running common GUI Host"));
-    }
-    let endpoint = job.selected_reads.get().cloned()
-        .ok_or_else(|| BrokerError::authorization("this GUI has no controlled native metadata view"))?;
-    endpoint.authorize_request(authority, client).map_err(BrokerError::authorization)?;
-    Ok(endpoint)
 }
 
 #[cfg(test)]

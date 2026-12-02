@@ -230,9 +230,6 @@ def chat(
     if origin is None or images or functions or tool_turns or _dev_ai_url() is not None:
         if tools and (origin is None or images or functions or tool_turns):
             raise AiInvalidArgs("chat: supply App functions in functions")
-        env_app = os.environ.get("YUOS_APP_ID")
-        if app_id and (env_app or _dev_ai_url() is None) and app_id != env_app:
-            raise AiDenied({"code": "PERMISSION_DENIED", "error": "chat: App identity does not match the session"})
         request: AiChatRequest = {"prompt": prompt, "origin": origin or "app"}
         if system is not None:
             request["system"] = system

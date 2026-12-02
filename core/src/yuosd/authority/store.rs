@@ -231,7 +231,7 @@ impl RelayProof {
         presentation: &Presentation,
         now: Instant,
     ) -> Result<(), AuthorityError> {
-        if !matches!(presentation.audience, Audience::SystemService | Audience::AppFile)
+        if presentation.audience != Audience::SystemService
             || presentation.session_id.as_deref() != Some(self.session_id.as_str())
         {
             return Err(AuthorityError::Subject);
@@ -338,14 +338,6 @@ impl Authority {
         if issuance.audience.is_empty() {
             return Err(AuthorityError::Audience { route: "issue" });
         }
-        if issuance.audience.contains(Audience::AppFile) != issuance.subject.brokered_file.is_some()
-            || (issuance.subject.brokered_file.is_some()
-                && (issuance.issuer != Issuer::AppGateway
-                    || issuance.subject.app_id.is_none()
-                    || !issuance.index_session))
-        {
-            return Err(AuthorityError::Subject);
-        }
         if issuance
             .subject
             .activity
@@ -415,9 +407,6 @@ impl Authority {
         parent_handle: &str,
         mut request: Attenuation,
     ) -> Result<(GrantHandle, GrantView), AuthorityError> {
-        if request.subject.brokered_file.is_some() || request.audience.contains(Audience::AppFile) {
-            return Err(AuthorityError::Subject);
-        }
         if request.principal.start_time_ticks.is_none() {
             return Err(AuthorityError::UnverifiablePrincipal);
         }
@@ -651,11 +640,7 @@ impl Authority {
                     .session_id
                     .as_deref()
                     .is_some_and(|s| s.starts_with("host-") || s == "host")
-                || grant
-                    .subject
-                    .app_id
-                    .as_deref()
-                    .is_some_and(super::is_official_app_id)
+                || grant.issuer == Issuer::TrustedSession
             {
                 None
             } else if grant.subject.app_id.is_some() {
@@ -667,12 +652,8 @@ impl Authority {
             if let Some(result) = self.check_unit_app_evidence(id, owner, &session) {
                 return result;
             }
-            #[cfg(test)]
-            let checked = crate::test_env::with_root_app_backend(||
-                crate::yuosd::trust_withdrawal::check_session(owner, &session));
-            #[cfg(not(test))]
-            let checked = crate::yuosd::trust_withdrawal::check_session(owner, &session);
-            checked.map_err(AuthorityError::AppPolicy)?;
+            crate::yuosd::trust_withdrawal::check_session(owner, &session)
+                .map_err(AuthorityError::AppPolicy)?;
         }
         Ok(())
     }
@@ -700,18 +681,9 @@ impl Authority {
         let official_app = grant.subject.task_id.is_none()
             && grant.subject.activity.is_none()
             && grant.subject.workspace.is_none()
-            && (grant.issuer == Issuer::TrustedSession
-                || grant
-                    .subject
-                    .app_id
-                    .as_deref()
-                    .is_some_and(super::is_official_app_id));
+            && grant.issuer == Issuer::TrustedSession;
         for cap in required {
-            let covered = if presentation.audience == Audience::AppFile {
-                grant.subject.brokered_file.as_ref().is_some_and(|file| file.covers(cap))
-            } else {
-                official_app || grant.caps.covers(cap)
-            };
+            let covered = official_app || grant.caps.covers(cap);
             if !covered {
                 return Err(AuthorityError::Capability {
                     verb: cap.verb.as_str(),
@@ -719,10 +691,12 @@ impl Authority {
                 });
             }
         }
-        if let Some(app) = grant.subject.app_id.as_deref() {
-            crate::approvals::app_policy::require(
-                grant.principal.uid, app, &CapSet::from_caps(required.iter().cloned()),
-            ).map_err(AuthorityError::AppPolicy)?;
+        if !official_app {
+            if let Some(app) = grant.subject.app_id.as_deref() {
+                crate::approvals::app_policy::require(
+                    grant.principal.uid, app, &CapSet::from_caps(required.iter().cloned()),
+                ).map_err(AuthorityError::AppPolicy)?;
+            }
         }
         let grant = inner
             .grants
@@ -786,11 +760,7 @@ impl Authority {
                 && grant.subject.app_id.as_deref() == Some(app)
                 && grant.subject.session_id.is_some()
                 && grant.principal.is_live())
-            .flat_map(|grant| {
-                grant.caps.iter().cloned().chain(
-                    grant.subject.brokered_file.iter().flat_map(|file| file.caps()),
-                )
-            }))
+            .flat_map(|grant| grant.caps.iter().cloned()))
     }
 
     /// Revoke only the grant that owns the session index and its descendants.
@@ -1229,9 +1199,7 @@ fn check_presentation_with(
             }
         }
     }
-    if !grant.audience.contains(presentation.audience)
-        || (presentation.audience == Audience::AppFile && relay.is_none())
-    {
+    if !grant.audience.contains(presentation.audience) {
         return Err(AuthorityError::Audience {
             route: presentation.route,
         });

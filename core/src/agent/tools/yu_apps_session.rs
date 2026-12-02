@@ -1112,14 +1112,8 @@ pub(crate) fn classify_app_call(app_id: &str, caps: &[crate::caps::Cap]) -> Call
 pub(crate) fn classify_call_placement(
     app_id: &str,
     raw: &[crate::caps::Cap],
-    brokered_file: bool,
 ) -> CallPlacement {
-    match classify_app_call(app_id, raw) {
-        // A managed revision and transfer must not survive the invocation
-        // through a reusable App process or a leftover helper.
-        CallPlacement::Reusable if brokered_file => CallPlacement::Ephemeral,
-        placement => placement,
-    }
+    classify_app_call(app_id, raw)
 }
 
 fn scope_label(scope: &crate::caps::Scope) -> String {
@@ -2428,7 +2422,7 @@ fn resolve_daemon_authorized_call(
     manifest: &Manifest,
     tool_name: &str,
     input: &Value,
-) -> Result<(BTreeMap<String, Value>, Vec<crate::caps::Cap>, bool), String> {
+) -> Result<(BTreeMap<String, Value>, Vec<crate::caps::Cap>), String> {
     let supplied = input
         .as_object()
         .ok_or_else(|| "daemon-authorized App arguments must be an object".to_string())?
@@ -2443,36 +2437,12 @@ fn resolve_daemon_authorized_call(
             "App arguments changed after daemon authorization; refusing execution".to_string(),
         );
     }
-    let owner_paths = if manifest.mcp.as_ref()
-        .and_then(|service| service.tools.iter().find(|tool| tool.name == tool_name))
-        .is_some_and(|tool| tool.needs.iter().any(|need| matches!(need.scope, crate::caps::manifest::ScopeBinding::OwnerPath { .. })))
-    {
-        let owner = HOST_OWNER_UID.get().copied().or_else(crate::paths::current_owner_uid_override)
-            .ok_or("owner-path MCP needs require the Root-bound App Host owner")?;
-        Some(crate::caps::args::PathContext {
-            home: crate::paths::verified_home_for_uid(owner)?,
-            cwd: None,
-        })
-    } else {
-        None
-    };
-    let mut resolved = manifest
-        .resolve_mcp_tool_needs_with_paths(tool_name, &args, owner_paths.as_ref())
-        .map_err(|error| format!("capability resolution failed: {error}"))?;
-    let tool = manifest
+    let _tool = manifest
         .mcp
         .as_ref()
         .and_then(|service| service.tools.iter().find(|tool| tool.name == tool_name))
         .ok_or("daemon-authorized MCP tool not found")?;
-    // The Root call ticket carries the resolved model capability; no model
-    // token participates in local resource placement or transient grants.
-    for (need, caps) in tool.needs.iter().zip(&mut resolved) {
-        if crate::caps::manifest::requests_configured_ai(&need.scope) {
-            caps.clear();
-        }
-    }
-    let (caps, file) = crate::yuosd::brokered_file::split(&tool.needs, &resolved)?;
-    Ok((args, caps, file.is_some()))
+    Ok((args, Vec::new()))
 }
 
 pub(crate) async fn host_call_session(
@@ -2501,11 +2471,10 @@ pub(crate) async fn host_call_session(
         }
     };
     super::app_gateway::authorize_manifest(&app.manifest, &context.caller)?;
-    let (args, caps, brokered_file) =
-        resolve_daemon_authorized_call(&app.manifest, tool_name, &input)?;
+    let (args, caps) = resolve_daemon_authorized_call(&app.manifest, tool_name, &input)?;
     let maximum_timeout = call_timeout.min(DEFAULT_TIMEOUT);
     context.remaining(maximum_timeout)?;
-    let placement = classify_call_placement(app_id, &caps, brokered_file);
+    let placement = classify_call_placement(app_id, &caps);
     if let CallPlacement::Unsupported(reason) = &placement {
         return Err(HostedAppError::remote(format!(
             "app `{app_id}` tool `{tool_name}` cannot be authorized: {reason}"

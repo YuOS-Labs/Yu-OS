@@ -597,7 +597,7 @@ pub async fn authorize_relayed(
     // and a future route table change must not turn this into a way to
     // reach a peer-scoped or root surface.
     if descriptor.subject != SubjectSource::Session
-        || !matches!(descriptor.audience, Audience::SystemService | Audience::AppFile)
+        || descriptor.audience != Audience::SystemService
     {
         return Err(Fault::NotAuthorized);
     }
@@ -689,7 +689,7 @@ fn string_field(params: &Value, key: &str) -> Option<String> {
         .map(ToOwned::to_owned)
 }
 
-pub(crate) fn is_official_app_id(app_id: &str) -> bool {
+fn is_official_app_id(app_id: &str) -> bool {
     if app_id == "desktop-shell" || app_id == "yuos-host" {
         return true;
     }

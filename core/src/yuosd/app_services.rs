@@ -33,7 +33,6 @@ pub(crate) struct AppCallAuthorization {
     pub app_id: String,
     pub tool: String,
     pub caps: CapSet,
-    pub brokered_file: Option<super::brokered_file::Access>,
     pub context: McpCallContext,
     pub capability_generation: String,
     pub package: PackageRef,
@@ -56,7 +55,6 @@ pub(crate) struct PreparedAppServiceCall {
     pub capability_generation: String,
     pub package: PackageRef,
     pub caps: CapSet,
-    pub brokered_file: Option<super::brokered_file::Access>,
     pub placement: crate::agent::tools::yu_apps_session::CallPlacement,
     pub authorized_mounts: Vec<crate::worker::AuthorizedMount>,
     pub lifecycle: McpLifecycle,
@@ -318,7 +316,10 @@ impl AppServiceManager {
         super::trust_withdrawal::check_package(
             prepared.owner_uid, current.require_verified().map_err(BrokerError::authorization)?,
         ).map_err(BrokerError::authorization)?;
-        if super::authority::is_official_app_id(&prepared.app_id) {
+        if current
+            .require_verified()
+            .is_ok_and(|p| super::preinstalled::approved(p))
+        {
             let receipt = prepared.receipt_binding().map(|(activity, task)| {
                 (
                     activity.owner_uid,
@@ -521,7 +522,6 @@ impl AppServiceManager {
                 app_id: prepared.app_id.clone(),
                 tool: prepared.tool.clone(),
                 caps: prepared.caps,
-                brokered_file: prepared.brokered_file,
                 context: prepared.context.clone(),
                 capability_generation: prepared.capability_generation,
                 package: prepared.package,

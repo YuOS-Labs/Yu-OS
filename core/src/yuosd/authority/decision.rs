@@ -96,12 +96,7 @@ impl Decision {
         session: Option<SessionInfo>,
         requirement: &Requirement,
     ) -> Self {
-        let official = view.issuer == Issuer::TrustedSession
-            || view
-                .subject
-                .app_id
-                .as_deref()
-                .is_some_and(super::is_official_app_id);
+        let official = view.issuer == Issuer::TrustedSession;
         Self {
             grant_id: view.id,
             grant_ref: view.id.audit_ref(),
@@ -167,11 +162,6 @@ impl Decision {
 
     pub(crate) fn app_tool(&self) -> Option<&str> {
         self.subject.app_tool.as_deref()
-    }
-
-    pub(crate) fn brokered_file(&self) -> Option<&crate::yuosd::brokered_file::Lease> {
-        self.relay.as_ref()?;
-        self.subject.brokered_file.as_deref()
     }
 
     pub fn generation(&self) -> u64 {

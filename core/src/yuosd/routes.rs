@@ -47,7 +47,7 @@ use super::{
     activities, activity_attention, activity_object_state, activity_objects,
     activity_receipts, agent_account, agent_hooks, app_events, app_services, app_sessions,
     browser, channels, clipboard, context, context_events,
-    conversations, credentials, desktop, file_changes,
+    conversations, credentials, desktop,
     journal as journal_ops, memory, notifications,
     operation_previews, packages, permissions, scheduler,
     system_journal, systemd, tasks, transactions, usage,
@@ -1892,19 +1892,6 @@ routes! {
         ],
         run: |c| app_sessions::register(c.params, c.client).await,
     }
-    AppSessionRegisterNative {
-        name: "app_session.register_native",
-        access: Access::User,
-        kind: Kind::Mutation,
-        budget: Budget::launch(),
-        authority: peer(Audience::AppLaunch),
-        body: body::AppSessionRegisterNative,
-        audit: &[("app_id", FieldRule::Token)],
-        run: |c| {
-            app_sessions::register_native(c.params, c.client)
-                .await
-        },
-    }
     McpSessionRegister {
         name: "mcp_session.register",
         access: Access::User,
@@ -2119,136 +2106,6 @@ routes! {
             super::ai::infer(c.params, c.client, authority).await
         },
     }
-    GuiFileReadRequest {
-        name: "gui.file.read.request",
-        access: Access::User,
-        kind: Kind::Mutation,
-        budget: Budget::mutation(),
-        authority: session(Audience::GuiResource),
-        body: body::GuiFileReadRequest,
-        audit: &[("session", FieldRule::Token), ("node", FieldRule::Count)],
-        run: |c| {
-            let authority = c.authority()?;
-            super::gui::request_file_read(c.params, c.client, authority).await
-        },
-    }
-    GuiFileReadStatus {
-        name: "gui.file.read.status",
-        access: Access::User,
-        kind: Kind::Mutation,
-        budget: Budget::mutation(),
-        authority: session(Audience::GuiResource),
-        body: body::GuiFileReadStatusRequest,
-        audit: &[("session", FieldRule::Token), ("node", FieldRule::Count), ("selection_id", FieldRule::Token)],
-        run: |c| {
-            let authority = c.authority()?;
-            super::gui::file_read_status(c.params, c.client, authority).await
-        },
-    }
-    GuiFileWriteRequest {
-        name: "gui.file.write.request",
-        access: Access::User,
-        kind: Kind::Mutation,
-        budget: Budget::mutation(),
-        authority: session(Audience::GuiResource),
-        body: body::GuiFileWriteRequest,
-        audit: &[("session", FieldRule::Token), ("node", FieldRule::Count)],
-        run: |c| {
-            let authority = c.authority()?;
-            super::gui::request_file_write(c.params, c.client, authority).await
-        },
-    }
-    GuiFileWriteStatus {
-        name: "gui.file.write.status",
-        access: Access::User,
-        kind: Kind::Mutation,
-        budget: Budget::mutation(),
-        authority: session(Audience::GuiResource),
-        body: body::GuiFileWriteStatusRequest,
-        audit: &[("session", FieldRule::Token), ("node", FieldRule::Count), ("selection_id", FieldRule::Token)],
-        run: |c| {
-            let authority = c.authority()?;
-            super::gui::file_write_status(c.params, c.client, authority).await
-        },
-    }
-    GuiFileSaveReserve {
-        name: "gui.file.save.reserve",
-        access: Access::User,
-        kind: Kind::Mutation,
-        budget: Budget::mutation(),
-        authority: session(Audience::GuiResource),
-        body: body::GuiFileSaveReservationRequest,
-        audit: &[("session", FieldRule::Token), ("node", FieldRule::Count), ("selection_id", FieldRule::Token)],
-        run: |c| {
-            let authority = c.authority()?;
-            super::gui::reserve_file_save(c.params, c.client, authority).await
-        },
-    }
-    GuiFileCreateRequest {
-        name: "gui.file.create.request",
-        access: Access::User,
-        kind: Kind::Mutation,
-        budget: Budget::mutation(),
-        authority: session(Audience::GuiResource),
-        body: body::GuiFileCreateRequest,
-        audit: &[("session", FieldRule::Token), ("parent_node", FieldRule::Count), ("name", FieldRule::Size)],
-        run: |c| {
-            let authority = c.authority()?;
-            super::gui::request_file_create(c.params, c.client, authority).await
-        },
-    }
-    GuiFileCreateStatus {
-        name: "gui.file.create.status",
-        access: Access::User,
-        kind: Kind::Mutation,
-        budget: Budget::mutation(),
-        authority: session(Audience::GuiResource),
-        body: body::GuiFileCreateStatusRequest,
-        audit: &[("session", FieldRule::Token), ("parent_node", FieldRule::Count), ("selection_id", FieldRule::Token)],
-        run: |c| {
-            let authority = c.authority()?;
-            super::gui::file_create_status(c.params, c.client, authority).await
-        },
-    }
-    GuiFileCreateReserve {
-        name: "gui.file.create.reserve",
-        access: Access::User,
-        kind: Kind::Mutation,
-        budget: Budget::mutation(),
-        authority: session(Audience::GuiResource),
-        body: body::GuiFileCreateReservationRequest,
-        audit: &[("session", FieldRule::Token), ("parent_node", FieldRule::Count), ("selection_id", FieldRule::Token)],
-        run: |c| {
-            let authority = c.authority()?;
-            super::gui::reserve_file_create(c.params, c.client, authority).await
-        },
-    }
-    SystemFilesystemRead {
-        name: "system.filesystem.read",
-        access: Access::User,
-        kind: Kind::Query,
-        budget: Budget::query(),
-        authority: session(Audience::SystemService),
-        body: body::FilesystemAccess,
-        audit: &[("session", FieldRule::Token), ("request", FieldRule::Size)],
-        run: |c| {
-            let authority = c.authority()?;
-            super::filesystem::access(c.params, authority, false).await.map_err(BrokerError::from)
-        },
-    }
-    SystemFilesystemWrite {
-        name: "system.filesystem.write",
-        access: Access::User,
-        kind: Kind::Mutation,
-        budget: Budget::mutation(),
-        authority: session(Audience::SystemService),
-        body: body::FilesystemAccess,
-        audit: &[("session", FieldRule::Token), ("request", FieldRule::Size)],
-        run: |c| {
-            let authority = c.authority()?;
-            super::filesystem::access(c.params, authority, true).await.map_err(BrokerError::from)
-        },
-    }
     GuiCaptureControl {
         name: "gui.capture.control",
         access: Access::User,
@@ -2425,45 +2282,6 @@ routes! {
         run: |c| {
             let authority = c.authority()?;
             browser::render(c.params, authority, c.state).await
-        },
-    }
-    SystemFileReplace {
-        name: "system.file.replace",
-        access: Access::User,
-        kind: Kind::Mutation,
-        budget: Budget::mutation(),
-        authority: session(Audience::SystemService),
-        body: body::FileReplace,
-        audit: &[("session", FieldRule::Token)],
-        run: |c| {
-            let authority = c.authority()?;
-            file_changes::replace(c.params, authority).await
-        },
-    }
-    SystemAppFileTransfer {
-        name: "system.app-file.transfer",
-        access: Access::User,
-        kind: Kind::Query,
-        budget: Budget::log_query(),
-        authority: RouteAuthority { approval: Approval::Ineligible, ..session(Audience::AppFile) },
-        body: body::AppFileTransfer,
-        audit: &[("session", FieldRule::Token), ("action", FieldRule::Token)],
-        run: |c| {
-            let authority = c.authority()?;
-            super::brokered_file::transfer(c.params, authority)
-        },
-    }
-    SystemAppFileCommit {
-        name: "system.app-file.commit",
-        access: Access::User,
-        kind: Kind::Mutation,
-        budget: Budget::mutation(),
-        authority: RouteAuthority { approval: Approval::Ineligible, ..session(Audience::AppFile) },
-        body: body::AppFileCommit,
-        audit: &[("session", FieldRule::Token)],
-        run: |c| {
-            let authority = c.authority()?;
-            super::brokered_file::commit(c.params, authority).await
         },
     }
     SystemPackageQuery {

@@ -17,8 +17,9 @@
 //! | `AgentExec` | `yu_sandbox exec` | yes | no | brokered, exact hosts |
 //! | `TrustedDesktopSession` | a vendor App session server that needs the session bus | yes | one exact socket | denied |
 //!
-//! Every tier is sandboxed. Native Messaging uses the ordinary declared
-//! stdin operation with no display, host network or native-host exemption.
+//! Official vendor-signed Apps and Yu Agent host shell commands run
+//! natively as the logged-in user; third-party and developer packages
+//! and explicit `--isolated` executions are sandboxed.
 //!
 //! ## Failing closed
 //!
@@ -44,7 +45,6 @@ pub mod gui_transport;
 pub mod linux;
 #[cfg(target_os = "linux")]
 pub(crate) mod native_fs;
-pub(crate) mod migrate;
 pub mod policy;
 pub mod provider;
 pub mod runtime;

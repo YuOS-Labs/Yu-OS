@@ -76,8 +76,6 @@ pub enum Audience {
     /// that legitimately speaks for that session. Every effect is still
     /// authorized against the session grant on the inner route.
     AppRelay,
-    /// Exact existing-file operations from the private App MCP relay only.
-    AppFile,
     /// Root-supervised GUI instance lifetime and resource projection; no public route.
     GuiResource,
 }
@@ -97,7 +95,6 @@ impl Audience {
             Audience::Credential => "credential",
             Audience::SystemService => "system-service",
             Audience::AppRelay => "app-relay",
-            Audience::AppFile => "app-file",
             Audience::GuiResource => "gui-resource",
         }
     }
@@ -177,7 +174,6 @@ impl AudienceSet {
             Audience::Scheduler,
             Audience::Credential,
             Audience::SystemService,
-            Audience::AppFile,
             Audience::GuiResource,
         ]
         .into_iter()
@@ -259,7 +255,6 @@ pub struct Subject {
     pub(crate) app_tool: Option<String>,
     pub(crate) activity: Option<crate::caps::activity_boundary::PolicyBinding>,
     pub(crate) workspace: Option<crate::workspaces::boundary::WorkspaceBinding>,
-    pub(crate) brokered_file: Option<std::sync::Arc<crate::yuosd::brokered_file::Lease>>,
 }
 
 impl Subject {
@@ -540,11 +535,7 @@ impl Attenuation {
         if !self.audience.is_subset_of(parent.audience) {
             return Err(AttenuationError::AudienceWiden);
         }
-        let official_parent = parent
-            .subject
-            .app_id
-            .as_deref()
-            .is_some_and(super::is_official_app_id);
+        let official_parent = parent.issuer == super::Issuer::TrustedSession;
         for cap in self.caps.iter() {
             if !official_parent
                 && matches!(cap.scope, Scope::Wild)

@@ -4,6 +4,9 @@ import json
 import sys
 import time
 
+if "/usr/lib/yuos/python" not in sys.path:
+    sys.path.insert(0, "/usr/lib/yuos/python")
+
 from yuos_sdk.kernel import KernelDenied, KernelUnavailable, call_json_with_stdin_binary
 
 

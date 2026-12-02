@@ -81,7 +81,8 @@ use serde::{Deserialize, Serialize};
 use crate::i18n::LocalizedText;
 
 use super::scope::Scope;
-use super::verb::Verb;
+
+pub const CONFIGURED_AI_MODEL: &str = "configured";
 
 mod objects;
 pub use objects::{ObjectResolver, ObjectType};
@@ -89,8 +90,6 @@ mod effects;
 pub use effects::{EffectKind, EffectRecovery, OperationEffect};
 mod desktop;
 pub use desktop::{is_valid_gui_entry_name, DesktopEntry, GuiEntry};
-mod owner_path;
-pub use owner_path::resolve_owner_path;
 
 // ---------------------------------------------------------------------------
 // Top-level manifest
@@ -177,13 +176,9 @@ pub struct Manifest {
 // ---------------------------------------------------------------------------
 
 /// App AI input policy. Model selection and monthly budgets belong to the
-/// owner, not this declaration. Earlier manifests' `budget` field is only
-/// retained for the comparison fingerprint of an existing signed package.
+/// owner, not this declaration.
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
 pub struct AiPolicy {
-    #[serde(default, rename = "budget", skip_serializing_if = "Option::is_none")]
-    pub(crate) legacy_budget: Option<LegacyAiBudget>,
-
     /// Safety profile applied to every call. `strict` and `standard`
     /// both run prompt-secret redaction (the kernel scrubs obvious
     /// API keys / tokens / PEM blocks before the prompt reaches the
@@ -216,12 +211,6 @@ pub struct AiPolicy {
     /// operations; App-owned model functions use the chat request instead.
     #[serde(default)]
     pub tools: Vec<String>,
-}
-
-#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
-pub(crate) struct LegacyAiBudget {
-    #[serde(default)]
-    monthly_units: u64,
 }
 
 #[derive(Clone, Copy, Debug, Default, Serialize, Deserialize, PartialEq, Eq)]
@@ -350,54 +339,15 @@ pub struct Operation {
     /// Declared input parameters. Order is significant for the UI.
     #[serde(default)]
     pub args: Vec<Arg>,
-    /// Capability requirements. Empty means the operation is purely
-    /// local (no gated action); the kernel still records the call in
-    /// the audit log but does not prompt for permission.
-    #[serde(default)]
-    pub needs: Vec<Need>,
     /// App-declared expected effects, not authorization or observed changes.
     /// Empty means effects have not been described.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub effects: Vec<OperationEffect>,
 }
 
-impl Operation {
-    /// Derive default `fs.read` capabilities for any supplied `path` argument
-    /// that does not already have an explicit argument-bound `need`.
-    pub fn implicit_path_read_caps(
-        &self,
-        values: &BTreeMap<String, serde_json::Value>,
-    ) -> Vec<super::cap::Cap> {
-        let mut out = Vec::new();
-        for arg in &self.args {
-            if arg.kind != ArgKind::Path {
-                continue;
-            }
-            let explicitly_bound = self.needs.iter().any(|need| match &need.scope {
-                ScopeBinding::FromArg { arg: name, .. }
-                | ScopeBinding::FromArgMap { arg: name, .. }
-                | ScopeBinding::FromArgOrWild { arg: name, .. } => name == &arg.name,
-                _ => false,
-            });
-            if explicitly_bound {
-                continue;
-            }
-            if let Some(val) = values.get(&arg.name) {
-                if let Some(scopes) = scopes_from_arg_value(arg, val, ScopeTransform::Identity) {
-                    for scope in scopes {
-                        out.push(super::cap::Cap::new(Verb::FS_READ, scope));
-                    }
-                }
-            }
-        }
-        out
-    }
-}
-
 #[derive(Clone, Debug)]
 pub struct EffectiveCall {
     pub values: BTreeMap<String, serde_json::Value>,
-    pub needs: Vec<Vec<super::cap::Cap>>,
     pub defaulted: Vec<String>,
 }
 
@@ -698,18 +648,10 @@ pub struct McpTool {
     /// `yu app tool list`.
     pub summary: LocalizedText,
 
-    /// Declared input parameters. Same semantics as
-    /// [`Operation::args`]: the order is significant for the UI, names
-    /// must be unique, and any [`Need::scope`] with
-    /// [`ScopeBinding::FromArg`] must reference one of these by name.
+    /// Declared input parameters.
     #[serde(default)]
     pub args: Vec<Arg>,
 
-    /// Capability requirements the kernel checks before forwarding the
-    /// MCP `tools/call` to the app. Empty means the call is purely
-    /// local (kernel still emits an audit row).
-    #[serde(default)]
-    pub needs: Vec<Need>,
     /// App-declared expectations; never execution or recovery authority.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub effects: Vec<OperationEffect>,
@@ -753,39 +695,6 @@ pub fn is_valid_app_call_assertion_name(name: &str) -> bool {
         && chars.all(|c| matches!(c, 'a'..='z' | '0'..='9' | '_'))
 }
 
-impl McpTool {
-    /// Derive default `fs.read` capabilities for any supplied `path` argument
-    /// that does not already have an explicit argument-bound `need`.
-    pub fn implicit_path_read_caps(
-        &self,
-        values: &BTreeMap<String, serde_json::Value>,
-    ) -> Vec<super::cap::Cap> {
-        let mut out = Vec::new();
-        for arg in &self.args {
-            if arg.kind != ArgKind::Path {
-                continue;
-            }
-            let explicitly_bound = self.needs.iter().any(|need| match &need.scope {
-                ScopeBinding::FromArg { arg: name, .. }
-                | ScopeBinding::FromArgMap { arg: name, .. }
-                | ScopeBinding::FromArgOrWild { arg: name, .. } => name == &arg.name,
-                _ => false,
-            });
-            if explicitly_bound {
-                continue;
-            }
-            if let Some(val) = values.get(&arg.name) {
-                if let Some(scopes) = scopes_from_arg_value(arg, val, ScopeTransform::Identity) {
-                    for scope in scopes {
-                        out.push(super::cap::Cap::new(Verb::FS_READ, scope));
-                    }
-                }
-            }
-        }
-        out
-    }
-}
-
 // ---------------------------------------------------------------------------
 // Desktop GUI surface
 // ---------------------------------------------------------------------------
@@ -805,35 +714,15 @@ impl McpTool {
 /// binary directly would bypass that — hence generation is mandatory.
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Desktop {
-    /// Argument the kernel passes to the app entry when launched from
-    /// the desktop. Defaults to `--gui`. The app's entry inspects this
-    /// (or the `YUOS_APP_GUI=1` env the bridge sets) to enter its GUI
-    /// event loop instead of running a one-shot operation.
     #[serde(default = "default_desktop_exec")]
     pub exec: String,
 
-    /// Optional package-relative entry for the default GUI only. The
-    /// top-level operation entry and MCP entry remain unchanged.
     #[serde(
         default,
         deserialize_with = "desktop::deserialize_present",
         skip_serializing_if = "Option::is_none"
     )]
     pub entry: Option<String>,
-
-    /// Explicit default-GUI needs. An empty list means no GUI needs;
-    /// omission retains the legacy constrained operation-needs union.
-    #[serde(
-        default,
-        deserialize_with = "desktop::deserialize_present",
-        skip_serializing_if = "Option::is_none"
-    )]
-    pub needs: Option<Vec<Need>>,
-
-    /// Best-effort GUI features. Omission is empty, never an operation/MCP
-    /// union; missing authority does not request consent or block startup.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub optional_needs: Vec<Need>,
 
     /// Additional named GUI surfaces sharing this App's identity.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
@@ -875,100 +764,6 @@ fn default_desktop_exec() -> String {
     "--gui".to_string()
 }
 
-// ---------------------------------------------------------------------------
-// Capability needs
-// ---------------------------------------------------------------------------
-
-#[derive(Clone, Debug, Serialize)]
-pub struct Need {
-    pub verb: Verb,
-    pub scope: ScopeBinding,
-    /// Explicit condition controlling whether this need applies.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub when: Option<NeedCondition>,
-    /// Reason shown to the user in the approval dialog. Authors are
-    /// expected to write this in plain language ("Read the file you
-    /// asked me to summarise"), not jargon.
-    #[serde(skip_serializing_if = "LocalizedText::is_empty")]
-    pub why: LocalizedText,
-}
-
-impl<'de> Deserialize<'de> for Need {
-    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        #[derive(Deserialize)]
-        struct Declaration {
-            verb: Verb,
-            #[serde(default, deserialize_with = "desktop::deserialize_present")]
-            scope: Option<ScopeBinding>,
-            when: Option<NeedCondition>,
-            #[serde(default)]
-            why: LocalizedText,
-        }
-
-        #[derive(Deserialize)]
-        #[serde(untagged)]
-        enum RawNeed {
-            Verb(Verb),
-            Object(Declaration),
-        }
-
-        let Declaration { verb, scope, when, why } = match RawNeed::deserialize(deserializer)? {
-            RawNeed::Verb(verb) => Declaration {
-                verb,
-                scope: None,
-                when: None,
-                why: LocalizedText::default(),
-            },
-            RawNeed::Object(declaration) => declaration,
-        };
-        // Normalize the shorthand to the existing owner-resolved scope.
-        // This keeps signed review and permission comparison data unchanged.
-        let scope = match scope {
-            Some(scope) => scope,
-            None if supports_configured_ai(verb) => ScopeBinding::Fixed {
-                scope: Scope::name(CONFIGURED_AI_MODEL),
-            },
-            None => return Err(serde::de::Error::missing_field("scope")),
-        };
-        Ok(Self { verb, scope, when, why })
-    }
-}
-
-impl Need {
-    fn validate_configured_model(&self) -> Result<(), String> {
-        if requests_configured_ai(&self.scope) && !supports_configured_ai(self.verb) {
-            return Err("$configured-ai-model requires a supported App AI capability".into());
-        }
-        Ok(())
-    }
-
-    fn validate_purpose(&self) -> Result<(), String> {
-        if self.why.is_empty() && self.verb.as_str().starts_with("ai.") {
-            return Ok(());
-        }
-        self.why.validate()
-    }
-}
-
-pub(crate) const CONFIGURED_AI_MODEL: &str = "$configured-ai-model";
-
-fn supports_configured_ai(verb: Verb) -> bool {
-    matches!(
-        verb,
-        Verb::AI_CHAT
-            | Verb::AI_CHAT_UNTRUSTED
-            | Verb::AI_EMBED
-            | Verb::AI_AUDIO_TTS
-            | Verb::AI_AUDIO_STT
-            | Verb::AI_IMAGE_GENERATE
-            | Verb::AI_DECIDE
-    )
-}
-
-pub(crate) fn requests_configured_ai(scope: &ScopeBinding) -> bool {
-    matches!(scope, ScopeBinding::Fixed { scope: Scope::Name(name) } if name == CONFIGURED_AI_MODEL)
-}
-
 #[derive(Clone, Debug, PartialEq, Serialize)]
 #[serde(tag = "kind", rename_all = "kebab-case")]
 pub enum NeedCondition {
@@ -983,69 +778,6 @@ pub enum NeedCondition {
         arg: String,
         value: serde_json::Value,
     },
-}
-
-/// How an operation's scope is determined at invocation time.
-///
-/// - [`ScopeBinding::FromArg`] — late binding: at call time the kernel
-///   reads the named argument's value and constructs a [`Scope`]
-///   matching the [`ArgKind`].
-/// - [`ScopeBinding::Fixed`] — the scope is hard-coded in the manifest.
-///   Useful for ops that always touch the same resource (e.g. a
-///   per-app data directory).
-/// - [`ScopeBinding::Wild`] — explicit wildcard. The author has to spell
-///   this out; there is no implicit `*`.
-#[derive(Clone, Debug, Serialize)]
-#[serde(tag = "kind", rename_all = "kebab-case")]
-pub enum ScopeBinding {
-    OwnerPath {
-        path: String,
-    },
-    FromArg {
-        arg: String,
-        #[serde(default, skip_serializing_if = "ScopeTransform::is_identity")]
-        transform: ScopeTransform,
-    },
-    FromArgMap {
-        arg: String,
-        values: BTreeMap<String, Scope>,
-    },
-    FromArgOrWild {
-        arg: String,
-        wild_when: String,
-    },
-    Fixed {
-        scope: Scope,
-    },
-    Wild,
-}
-
-#[derive(Clone, Copy, Debug, Default, Serialize, Deserialize, PartialEq, Eq)]
-#[serde(rename_all = "kebab-case")]
-pub enum ScopeTransform {
-    #[default]
-    Identity,
-    Parent,
-    UrlHost,
-    BrokeredFile,
-}
-
-impl ScopeTransform {
-    fn is_identity(&self) -> bool {
-        *self == Self::Identity
-    }
-}
-
-impl ScopeBinding {
-    pub(crate) fn brokered_file_arg(&self) -> Option<&str> {
-        match self {
-            Self::FromArg {
-                arg,
-                transform: ScopeTransform::BrokeredFile,
-            } => Some(arg),
-            _ => None,
-        }
-    }
 }
 
 #[derive(Deserialize)]
@@ -1063,31 +795,6 @@ enum NeedConditionWire {
         arg: String,
         value: serde_json::Value,
     },
-}
-
-#[derive(Deserialize)]
-#[serde(tag = "kind", rename_all = "kebab-case")]
-enum ScopeBindingWire {
-    OwnerPath {
-        path: String,
-    },
-    FromArg {
-        arg: String,
-        #[serde(default)]
-        transform: ScopeTransform,
-    },
-    FromArgMap {
-        arg: String,
-        values: BTreeMap<String, Scope>,
-    },
-    FromArgOrWild {
-        arg: String,
-        wild_when: String,
-    },
-    Fixed {
-        scope: Scope,
-    },
-    Wild,
 }
 
 fn reject_unknown_tagged_fields<E>(
@@ -1138,38 +845,6 @@ impl<'de> Deserialize<'de> for NeedCondition {
             NeedConditionWire::Present { arg } => Self::ArgPresent { arg },
             NeedConditionWire::Equals { arg, value } => Self::ArgEquals { arg, value },
             NeedConditionWire::NotEquals { arg, value } => Self::ArgNotEquals { arg, value },
-        })
-    }
-}
-
-impl<'de> Deserialize<'de> for ScopeBinding {
-    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
-    where
-        D: serde::Deserializer<'de>,
-    {
-        let value = serde_json::Value::deserialize(deserializer)?;
-        reject_unknown_tagged_fields::<D::Error>(
-            &value,
-            &[
-                ("from-arg", &["arg", "transform"]),
-                ("from-arg-map", &["arg", "values"]),
-                ("from-arg-or-wild", &["arg", "wild_when"]),
-                ("fixed", &["scope"]),
-                ("wild", &[]),
-                ("owner-path", &["path"]),
-            ],
-        )?;
-        let wire: ScopeBindingWire =
-            serde_json::from_value(value).map_err(serde::de::Error::custom)?;
-        Ok(match wire {
-            ScopeBindingWire::OwnerPath { path } => Self::OwnerPath { path },
-            ScopeBindingWire::FromArg { arg, transform } => Self::FromArg { arg, transform },
-            ScopeBindingWire::FromArgMap { arg, values } => Self::FromArgMap { arg, values },
-            ScopeBindingWire::FromArgOrWild { arg, wild_when } => {
-                Self::FromArgOrWild { arg, wild_when }
-            }
-            ScopeBindingWire::Fixed { scope } => Self::Fixed { scope },
-            ScopeBindingWire::Wild => Self::Wild,
         })
     }
 }
@@ -1539,42 +1214,9 @@ impl Manifest {
         Ok(())
     }
 
-    /// Effective coarse permissions for this manifest.
-    ///
-    /// Uses top-level `permissions` when declared; otherwise infers coarse
-    /// permissions from any legacy `needs`/`optional_needs` entries.
+    /// Declared coarse permissions for this manifest.
     pub fn effective_permissions(&self) -> Vec<super::permissions::AppPermission> {
-        let mut set = std::collections::BTreeSet::new();
-        for &perm in &self.permissions {
-            set.insert(perm);
-        }
-        if set.is_empty() {
-            let legacy_needs = self
-                .operations
-                .values()
-                .flat_map(|op| op.needs.iter())
-                .chain(
-                    self.mcp
-                        .iter()
-                        .flat_map(|mcp| mcp.tools.iter())
-                        .flat_map(|tool| tool.needs.iter()),
-                )
-                .chain(self.declared_gui_needs());
-            for need in legacy_needs {
-                let probe_scope = match &need.scope {
-                    ScopeBinding::Fixed { scope } => scope.clone(),
-                    ScopeBinding::Wild => Scope::Wild,
-                    ScopeBinding::OwnerPath { path } => Scope::path(path.clone()),
-                    _ => Scope::Wild,
-                };
-                if let Some(perm) =
-                    super::permissions::AppPermission::from_verb_scope(need.verb, &probe_scope)
-                {
-                    set.insert(perm);
-                }
-            }
-        }
-        set.into_iter().collect()
+        self.permissions.clone()
     }
 
     /// Expand the always-allowed sandbox defaults plus `granted` coarse permissions
@@ -1628,9 +1270,6 @@ impl Manifest {
             if policy.origins.is_empty() {
                 return Err(ManifestError::AiPolicyNoOrigins);
             }
-            // Shape-only dup check. Catalog membership is verified
-            // by `validate_tools_against_catalog` (callers wire that
-            // in to avoid a cycle between `caps` and `ai`).
             let mut seen = std::collections::BTreeSet::new();
             for name in &policy.tools {
                 if !seen.insert(name.as_str()) {
@@ -1640,13 +1279,6 @@ impl Manifest {
         }
 
         for (op_name, op) in &self.operations {
-            // Operation keys appear in URLs, command-line invocations,
-            // catalog lookups, and audit logs. Allow the standard
-            // identifier alphabet plus `.` so namespacing like
-            // `notes.create` works, but refuse anything else (`..`,
-            // `/`, whitespace, NUL, etc.) — we don't want a hostile
-            // manifest splicing path separators into a key that later
-            // joins onto a filesystem path or HTTP route.
             if !is_valid_operation_key(op_name) {
                 return Err(ManifestError::InvalidOperationKey(op_name.clone()));
             }
@@ -1657,7 +1289,6 @@ impl Manifest {
                     field: "label",
                     detail: d,
                 })?;
-            // Args must have unique names.
             let mut seen_args: BTreeMap<&str, &Arg> = BTreeMap::new();
             for arg in &op.args {
                 if seen_args.insert(arg.name.as_str(), arg).is_some() {
@@ -1685,137 +1316,6 @@ impl Manifest {
                     )?;
                 }
             }
-            // Needs must reference declared args and use compatible kinds.
-            for (idx, need) in op.needs.iter().enumerate() {
-                validate_need_condition(need, &seen_args).map_err(|detail| {
-                    ManifestError::NeedInvalid {
-                        op: op_name.clone(),
-                        idx,
-                        detail,
-                    }
-                })?;
-                validate_literal_path_scopes(&need.scope).map_err(|detail| {
-                    ManifestError::NeedInvalid {
-                        op: op_name.clone(),
-                        idx,
-                        detail,
-                    }
-                })?;
-                need.validate_configured_model().map_err(|detail| ManifestError::NeedInvalid {
-                    op: op_name.clone(),
-                    idx,
-                    detail,
-                })?;
-                need.validate_purpose()
-                    .map_err(|d| ManifestError::NeedInvalid {
-                        op: op_name.clone(),
-                        idx,
-                        detail: format!("why: {d}"),
-                    })?;
-
-                // AI verbs require an `ai` block on the manifest, and
-                // `ai.bypass` is owner-only — apps can never declare it.
-                let verb_str = need.verb.as_str();
-                if verb_str == Verb::AI_BYPASS.as_str() {
-                    return Err(ManifestError::AiBypassNotAllowedForApps {
-                        field: "operations[].needs[].verb",
-                    });
-                }
-                if verb_str.starts_with("ai.") && self.ai.is_none() {
-                    return Err(ManifestError::AiNeedMissingPolicy {
-                        op: op_name.clone(),
-                        idx,
-                        verb: verb_str.to_string(),
-                    });
-                }
-
-                match &need.scope {
-                    ScopeBinding::FromArg { arg, transform } => {
-                        let a = seen_args.get(arg.as_str()).ok_or_else(|| {
-                            ManifestError::NeedRefsUndeclaredArg {
-                                op: op_name.clone(),
-                                idx,
-                                arg: arg.clone(),
-                            }
-                        })?;
-                        let compatible = match transform {
-                            ScopeTransform::Identity => a.kind.binds_to_scope(),
-                            ScopeTransform::Parent => a.kind == ArgKind::Path,
-                            ScopeTransform::UrlHost => a.kind == ArgKind::Text,
-                            ScopeTransform::BrokeredFile => false,
-                        };
-                        if !compatible {
-                            return Err(ManifestError::NeedArgKindMismatch {
-                                op: op_name.clone(),
-                                idx,
-                                verb: need.verb.as_str().to_string(),
-                                arg: arg.clone(),
-                                kind: a.kind,
-                            });
-                        }
-                    }
-                    ScopeBinding::FromArgMap { arg, values } => {
-                        if !seen_args.contains_key(arg.as_str()) {
-                            return Err(ManifestError::NeedRefsUndeclaredArg {
-                                op: op_name.clone(),
-                                idx,
-                                arg: arg.clone(),
-                            });
-                        }
-                        if values.is_empty() {
-                            return Err(ManifestError::NeedInvalid {
-                                op: op_name.clone(),
-                                idx,
-                                detail: "from-arg-map values must not be empty".to_string(),
-                            });
-                        }
-                    }
-                    ScopeBinding::FromArgOrWild { arg, wild_when } => {
-                        let bound = seen_args.get(arg.as_str()).ok_or_else(|| {
-                            ManifestError::NeedRefsUndeclaredArg {
-                                op: op_name.clone(),
-                                idx,
-                                arg: arg.clone(),
-                            }
-                        })?;
-                        if !bound.kind.binds_to_scope() {
-                            return Err(ManifestError::NeedArgKindMismatch {
-                                op: op_name.clone(),
-                                idx,
-                                verb: need.verb.as_str().to_string(),
-                                arg: arg.clone(),
-                                kind: bound.kind,
-                            });
-                        }
-                        if !seen_args
-                            .get(wild_when.as_str())
-                            .is_some_and(|arg| arg.kind == ArgKind::Bool)
-                        {
-                            return Err(ManifestError::NeedInvalid {
-                                op: op_name.clone(),
-                                idx,
-                                detail: format!(
-                                    "wild_when `{wild_when}` must reference a bool arg"
-                                ),
-                            });
-                        }
-                    }
-                    ScopeBinding::OwnerPath { path } => {
-                        owner_path::validate(need.verb, path).map_err(|detail| ManifestError::NeedInvalid {
-                            op: op_name.clone(), idx, detail,
-                        })?;
-                    }
-                    ScopeBinding::Fixed { scope: _ } => {}
-                    ScopeBinding::Wild => {}
-                }
-                validate_optional_need_binding(need, &seen_args).map_err(|detail| {
-                    ManifestError::NeedInvalid {
-                        op: op_name.clone(),
-                        idx,
-                        detail,
-                    }
-                })?;
-            }
         }
 
         if let Some(service) = self.mcp.as_ref() {
@@ -1842,10 +1342,6 @@ impl Manifest {
 
                 let mut seen_args: BTreeMap<&str, &Arg> = BTreeMap::new();
                 for arg in &tool.args {
-                    // `binding` is one-shot CLI metadata only. It is accepted on
-                    // an MCP tool arg (its enum is validated during
-                    // deserialization) but never reaches the model-facing MCP
-                    // inputSchema; the MCP object call is bound by name.
                     if seen_args.insert(arg.name.as_str(), arg).is_some() {
                         return Err(ManifestError::McpDuplicateArg {
                             tool: tool.name.clone(),
@@ -1869,139 +1365,6 @@ impl Manifest {
                                 detail,
                             })?;
                     }
-                }
-                for (idx, need) in tool.needs.iter().enumerate() {
-                    validate_need_condition(need, &seen_args).map_err(|detail| {
-                        ManifestError::McpNeedInvalid {
-                            tool: tool.name.clone(),
-                            idx,
-                            detail,
-                        }
-                    })?;
-                    validate_literal_path_scopes(&need.scope).map_err(|detail| {
-                        ManifestError::McpNeedInvalid {
-                            tool: tool.name.clone(),
-                            idx,
-                            detail,
-                        }
-                    })?;
-                    need.validate_configured_model().map_err(|detail| ManifestError::McpNeedInvalid {
-                        tool: tool.name.clone(),
-                        idx,
-                        detail,
-                    })?;
-                    need.validate_purpose()
-                        .map_err(|d| ManifestError::McpNeedInvalid {
-                            tool: tool.name.clone(),
-                            idx,
-                            detail: format!("why: {d}"),
-                        })?;
-
-                    let verb_str = need.verb.as_str();
-                    if verb_str == Verb::AI_BYPASS.as_str() {
-                        return Err(ManifestError::AiBypassNotAllowedForApps {
-                            field: "mcp.tools[].needs[].verb",
-                        });
-                    }
-                    if verb_str.starts_with("ai.") && self.ai.is_none() {
-                        return Err(ManifestError::McpAiNeedMissingPolicy {
-                            tool: tool.name.clone(),
-                            idx,
-                            verb: verb_str.to_string(),
-                        });
-                    }
-
-                    match &need.scope {
-                        ScopeBinding::FromArg { arg, transform } => {
-                            let a = seen_args.get(arg.as_str()).ok_or_else(|| {
-                                ManifestError::McpNeedRefsUndeclaredArg {
-                                    tool: tool.name.clone(),
-                                    idx,
-                                    arg: arg.clone(),
-                                }
-                            })?;
-                            let compatible = match transform {
-                                ScopeTransform::Identity => a.kind.binds_to_scope(),
-                                ScopeTransform::Parent => a.kind == ArgKind::Path,
-                                ScopeTransform::UrlHost => a.kind == ArgKind::Text,
-                                ScopeTransform::BrokeredFile => {
-                                    a.kind == ArgKind::Path
-                                        && !a.repeatable
-                                        && a.default.is_none()
-                                        && matches!(need.verb, Verb::FS_READ | Verb::FS_WRITE)
-                                }
-                            };
-                            if !compatible {
-                                return Err(ManifestError::McpNeedArgKindMismatch {
-                                    tool: tool.name.clone(),
-                                    idx,
-                                    verb: need.verb.as_str().to_string(),
-                                    arg: arg.clone(),
-                                    kind: a.kind,
-                                });
-                            }
-                        }
-                        ScopeBinding::FromArgMap { arg, values } => {
-                            if !seen_args.contains_key(arg.as_str()) {
-                                return Err(ManifestError::McpNeedRefsUndeclaredArg {
-                                    tool: tool.name.clone(),
-                                    idx,
-                                    arg: arg.clone(),
-                                });
-                            }
-                            if values.is_empty() {
-                                return Err(ManifestError::McpNeedInvalid {
-                                    tool: tool.name.clone(),
-                                    idx,
-                                    detail: "from-arg-map values must not be empty".to_string(),
-                                });
-                            }
-                        }
-                        ScopeBinding::FromArgOrWild { arg, wild_when } => {
-                            let bound = seen_args.get(arg.as_str()).ok_or_else(|| {
-                                ManifestError::McpNeedRefsUndeclaredArg {
-                                    tool: tool.name.clone(),
-                                    idx,
-                                    arg: arg.clone(),
-                                }
-                            })?;
-                            if !bound.kind.binds_to_scope() {
-                                return Err(ManifestError::McpNeedArgKindMismatch {
-                                    tool: tool.name.clone(),
-                                    idx,
-                                    verb: need.verb.as_str().to_string(),
-                                    arg: arg.clone(),
-                                    kind: bound.kind,
-                                });
-                            }
-                            if !seen_args
-                                .get(wild_when.as_str())
-                                .is_some_and(|arg| arg.kind == ArgKind::Bool)
-                            {
-                                return Err(ManifestError::McpNeedInvalid {
-                                    tool: tool.name.clone(),
-                                    idx,
-                                    detail: format!(
-                                        "wild_when `{wild_when}` must reference a bool arg"
-                                    ),
-                                });
-                            }
-                        }
-                        ScopeBinding::OwnerPath { path } => {
-                            owner_path::validate(need.verb, path).map_err(|detail| ManifestError::McpNeedInvalid {
-                                tool: tool.name.clone(), idx, detail,
-                            })?;
-                        }
-                        ScopeBinding::Fixed { scope: _ } => {}
-                        ScopeBinding::Wild => {}
-                    }
-                    validate_optional_need_binding(need, &seen_args).map_err(|detail| {
-                        ManifestError::McpNeedInvalid {
-                            tool: tool.name.clone(),
-                            idx,
-                            detail,
-                        }
-                    })?;
                 }
             }
         }
@@ -2060,7 +1423,8 @@ impl Manifest {
         effects::validate(self)?;
         Ok(())
     }
-    /// Resolve effective argument values and aligned capabilities together.
+
+    /// Resolve effective argument values for an operation call.
     pub fn resolve_operation_call(
         &self,
         op_name: &str,
@@ -2075,7 +1439,7 @@ impl Manifest {
                 idx: 0,
                 detail: "unknown operation".to_string(),
             })?;
-        let (mut values, defaulted) =
+        let (values, defaulted) =
             resolve_effective_args(&operation.args, supplied, Some(paths)).map_err(|detail| {
                 ManifestError::NeedInvalid {
                     op: op_name.to_string(),
@@ -2083,286 +1447,7 @@ impl Manifest {
                     detail,
                 }
             })?;
-        canonicalize_url_scope_args(&operation.args, &operation.needs, &mut values).map_err(
-            |detail| ManifestError::NeedInvalid {
-                op: op_name.to_string(),
-                idx: 0,
-                detail,
-            },
-        )?;
-        let needs = self.resolve_needs_with_paths(op_name, &values, Some(paths))?;
-        Ok(EffectiveCall {
-            values,
-            needs,
-            defaulted,
-        })
-    }
-
-    /// `op_name` selects which operation; `args` is a map of arg name
-    /// → JSON-encoded value (the same shape the bridge already passes
-    /// through). Unknown args produce `None`; needs that bind to a
-    /// missing arg are reported in the error.
-    pub fn resolve_needs(
-        &self,
-        op_name: &str,
-        args: &BTreeMap<String, serde_json::Value>,
-    ) -> Result<Vec<Vec<super::cap::Cap>>, ManifestError> {
-        self.resolve_needs_with_paths(op_name, args, None)
-    }
-
-    pub fn resolve_needs_with_paths(
-        &self,
-        op_name: &str,
-        args: &BTreeMap<String, serde_json::Value>,
-        paths: Option<&super::args::PathContext>,
-    ) -> Result<Vec<Vec<super::cap::Cap>>, ManifestError> {
-        let op = self
-            .operations
-            .get(op_name)
-            .ok_or_else(|| ManifestError::NeedInvalid {
-                op: op_name.to_string(),
-                idx: 0,
-                detail: "unknown operation".into(),
-            })?;
-        let (mut args, _) = resolve_effective_args(&op.args, args, None).map_err(|detail| {
-            ManifestError::NeedInvalid {
-                op: op_name.to_string(),
-                idx: 0,
-                detail,
-            }
-        })?;
-        canonicalize_url_scope_args(&op.args, &op.needs, &mut args).map_err(|detail| {
-            ManifestError::NeedInvalid {
-                op: op_name.to_string(),
-                idx: 0,
-                detail,
-            }
-        })?;
-        let mut out = Vec::with_capacity(op.needs.len());
-        for (idx, need) in op.needs.iter().enumerate() {
-            if !condition_applies(need.when.as_ref(), &args) {
-                out.push(Vec::new());
-                continue;
-            }
-            let scopes = match &need.scope {
-                ScopeBinding::FromArg { arg, transform } => {
-                    let val = args.get(arg).ok_or_else(|| ManifestError::NeedInvalid {
-                        op: op_name.to_string(),
-                        idx,
-                        detail: format!("arg `{arg}` not supplied at call time"),
-                    })?;
-                    let arg_decl = op.args.iter().find(|a| a.name == *arg).ok_or_else(|| {
-                        ManifestError::NeedRefsUndeclaredArg {
-                            op: op_name.to_string(),
-                            idx,
-                            arg: arg.clone(),
-                        }
-                    })?;
-                    scopes_from_arg_value(arg_decl, val, *transform).ok_or_else(|| {
-                        ManifestError::NeedInvalid {
-                            op: op_name.to_string(),
-                            idx,
-                            detail: format!(
-                                "arg `{arg}` value is not a {kind:?}",
-                                kind = arg_decl.kind
-                            ),
-                        }
-                    })?
-                }
-                ScopeBinding::FromArgMap { arg, values } => {
-                    let value = args.get(arg).ok_or_else(|| ManifestError::NeedInvalid {
-                        op: op_name.to_string(),
-                        idx,
-                        detail: format!("arg `{arg}` was not supplied"),
-                    })?;
-                    mapped_scopes(value, values).map_err(|detail| ManifestError::NeedInvalid {
-                        op: op_name.to_string(),
-                        idx,
-                        detail: format!("arg `{arg}` {detail}"),
-                    })?
-                }
-                ScopeBinding::FromArgOrWild { arg, wild_when } => {
-                    if args
-                        .get(wild_when)
-                        .and_then(serde_json::Value::as_bool)
-                        .unwrap_or(false)
-                    {
-                        vec![Scope::Wild]
-                    } else {
-                        let value = args.get(arg).ok_or_else(|| ManifestError::NeedInvalid {
-                            op: op_name.to_string(),
-                            idx,
-                            detail: format!("arg `{arg}` not supplied at call time"),
-                        })?;
-                        let decl =
-                            op.args
-                                .iter()
-                                .find(|decl| decl.name == *arg)
-                                .ok_or_else(|| ManifestError::NeedRefsUndeclaredArg {
-                                    op: op_name.to_string(),
-                                    idx,
-                                    arg: arg.clone(),
-                                })?;
-                        scopes_from_arg_value(decl, value, ScopeTransform::Identity).ok_or_else(
-                            || ManifestError::NeedInvalid {
-                                op: op_name.to_string(),
-                                idx,
-                                detail: format!("arg `{arg}` cannot populate a scope"),
-                            },
-                        )?
-                    }
-                }
-                ScopeBinding::OwnerPath { path } => vec![paths
-                    .ok_or_else(|| ManifestError::NeedInvalid {
-                        op: op_name.to_string(), idx,
-                        detail: "owner-path requires an authenticated owner context".into(),
-                    })
-                    .and_then(|paths| resolve_owner_path(need.verb, path, paths)
-                        .map_err(|detail| ManifestError::NeedInvalid { op: op_name.to_string(), idx, detail }))?],
-                ScopeBinding::Fixed { scope } => vec![scope.clone()],
-                ScopeBinding::Wild => vec![Scope::Wild],
-            };
-            out.push(
-                scopes
-                    .into_iter()
-                    .map(|scope| super::cap::Cap::new(need.verb, scope))
-                    .collect(),
-            );
-        }
-        Ok(out)
-    }
-    /// Resolve an MCP tool's needs into concrete [`Cap`](super::cap::Cap)s
-    /// for a specific MCP `tools/call` invocation. Mirrors
-    /// [`resolve_needs`](Self::resolve_needs) but reads from the
-    /// `mcp.tools[]` table instead of `operations`. Returns
-    /// `NeedInvalid` if the manifest has no `mcp` block or the tool
-    /// name is unknown.
-    pub fn resolve_mcp_tool_needs(
-        &self,
-        tool_name: &str,
-        args: &BTreeMap<String, serde_json::Value>,
-    ) -> Result<Vec<Vec<super::cap::Cap>>, ManifestError> {
-        self.resolve_mcp_tool_needs_with_paths(tool_name, args, None)
-    }
-
-    pub fn resolve_mcp_tool_needs_with_paths(
-        &self,
-        tool_name: &str,
-        args: &BTreeMap<String, serde_json::Value>,
-        paths: Option<&super::args::PathContext>,
-    ) -> Result<Vec<Vec<super::cap::Cap>>, ManifestError> {
-        let args = self.resolve_mcp_tool_args(tool_name, args)?;
-        let service = self
-            .mcp
-            .as_ref()
-            .ok_or_else(|| ManifestError::McpNeedInvalid {
-                tool: tool_name.to_string(),
-                idx: 0,
-                detail: "manifest has no `mcp` block".into(),
-            })?;
-        let tool = service
-            .tools
-            .iter()
-            .find(|t| t.name == tool_name)
-            .ok_or_else(|| ManifestError::McpNeedInvalid {
-                tool: tool_name.to_string(),
-                idx: 0,
-                detail: "unknown mcp tool".into(),
-            })?;
-        let mut out = Vec::with_capacity(tool.needs.len());
-        for (idx, need) in tool.needs.iter().enumerate() {
-            if !condition_applies(need.when.as_ref(), &args) {
-                out.push(Vec::new());
-                continue;
-            }
-            let scopes = match &need.scope {
-                ScopeBinding::FromArg { arg, transform } => {
-                    let val = args.get(arg).ok_or_else(|| ManifestError::McpNeedInvalid {
-                        tool: tool_name.to_string(),
-                        idx,
-                        detail: format!("arg `{arg}` not supplied at call time"),
-                    })?;
-                    let arg_decl = tool.args.iter().find(|a| a.name == *arg).ok_or_else(|| {
-                        ManifestError::McpNeedRefsUndeclaredArg {
-                            tool: tool_name.to_string(),
-                            idx,
-                            arg: arg.clone(),
-                        }
-                    })?;
-                    scopes_from_arg_value(arg_decl, val, *transform).ok_or_else(|| {
-                        ManifestError::McpNeedInvalid {
-                            tool: tool_name.to_string(),
-                            idx,
-                            detail: format!(
-                                "arg `{arg}` value is not a {kind:?}",
-                                kind = arg_decl.kind
-                            ),
-                        }
-                    })?
-                }
-                ScopeBinding::FromArgMap { arg, values } => {
-                    let value = args.get(arg).ok_or_else(|| ManifestError::McpNeedInvalid {
-                        tool: tool_name.to_string(),
-                        idx,
-                        detail: format!("arg `{arg}` was not supplied"),
-                    })?;
-                    mapped_scopes(value, values).map_err(|detail| {
-                        ManifestError::McpNeedInvalid {
-                            tool: tool_name.to_string(),
-                            idx,
-                            detail: format!("arg `{arg}` {detail}"),
-                        }
-                    })?
-                }
-                ScopeBinding::FromArgOrWild { arg, wild_when } => {
-                    if args
-                        .get(wild_when)
-                        .and_then(serde_json::Value::as_bool)
-                        .unwrap_or(false)
-                    {
-                        vec![Scope::Wild]
-                    } else {
-                        let value = args.get(arg).ok_or_else(|| ManifestError::McpNeedInvalid {
-                            tool: tool_name.to_string(),
-                            idx,
-                            detail: format!("arg `{arg}` not supplied at call time"),
-                        })?;
-                        let decl =
-                            tool.args
-                                .iter()
-                                .find(|decl| decl.name == *arg)
-                                .ok_or_else(|| ManifestError::McpNeedRefsUndeclaredArg {
-                                    tool: tool_name.to_string(),
-                                    idx,
-                                    arg: arg.clone(),
-                                })?;
-                        scopes_from_arg_value(decl, value, ScopeTransform::Identity).ok_or_else(
-                            || ManifestError::McpNeedInvalid {
-                                tool: tool_name.to_string(),
-                                idx,
-                                detail: format!("arg `{arg}` cannot populate a scope"),
-                            },
-                        )?
-                    }
-                }
-                ScopeBinding::OwnerPath { path } => vec![paths
-                    .ok_or_else(|| ManifestError::McpNeedInvalid {
-                        tool: tool_name.to_string(), idx,
-                        detail: "owner-path requires an authenticated owner context".into(),
-                    })
-                    .and_then(|paths| resolve_owner_path(need.verb, path, paths)
-                        .map_err(|detail| ManifestError::McpNeedInvalid { tool: tool_name.to_string(), idx, detail }))?],
-                ScopeBinding::Fixed { scope } => vec![scope.clone()],
-                ScopeBinding::Wild => vec![Scope::Wild],
-            };
-            out.push(
-                scopes
-                    .into_iter()
-                    .map(|scope| super::cap::Cap::new(need.verb, scope))
-                    .collect(),
-            );
-        }
-        Ok(out)
+        Ok(EffectiveCall { values, defaulted })
     }
 
     pub fn resolve_mcp_tool_call(
@@ -2380,42 +1465,16 @@ impl Manifest {
                 idx: 0,
                 detail: "unknown mcp tool".to_string(),
             })?;
-        let (mut values, defaulted) = resolve_effective_args(&tool.args, supplied, None)
+        let (values, defaulted) = resolve_effective_args(&tool.args, supplied, Some(paths))
             .map_err(|detail| ManifestError::McpNeedInvalid {
                 tool: tool_name.to_string(),
                 idx: 0,
                 detail,
             })?;
-        // Do not turn a symlink, traversal or shorthand into an apparently
-        // exact managed scope before Root can verify the original spelling.
-        super::args::resolve_path_args_except(&tool.args, &mut values, paths, |name| {
-            tool.needs
-                .iter()
-                .any(|need| need.scope.brokered_file_arg() == Some(name))
-        })
-        .map_err(|detail| ManifestError::McpNeedInvalid {
-            tool: tool_name.to_string(),
-            idx: 0,
-            detail,
-        })?;
-        canonicalize_url_scope_args(&tool.args, &tool.needs, &mut values).map_err(|detail| {
-            ManifestError::McpNeedInvalid {
-                tool: tool_name.to_string(),
-                idx: 0,
-                detail,
-            }
-        })?;
-        let needs = self.resolve_mcp_tool_needs_with_paths(tool_name, &values, Some(paths))?;
-        Ok(EffectiveCall {
-            values,
-            needs,
-            defaulted,
-        })
+        Ok(EffectiveCall { values, defaulted })
     }
 
     /// Validate an MCP tool call and apply every literal manifest default.
-    /// This map is shared by capability derivation, transient authority,
-    /// and the forwarded MCP invocation.
     pub fn resolve_mcp_tool_args(
         &self,
         tool_name: &str,
@@ -2438,7 +1497,7 @@ impl Manifest {
                 idx: 0,
                 detail: "unknown mcp tool".to_string(),
             })?;
-        let (mut resolved, _) =
+        let (resolved, _) =
             resolve_effective_args(&tool.args, args, None).map_err(|detail| {
                 ManifestError::McpNeedInvalid {
                     tool: tool_name.to_string(),
@@ -2446,21 +1505,11 @@ impl Manifest {
                     detail,
                 }
             })?;
-        canonicalize_url_scope_args(&tool.args, &tool.needs, &mut resolved).map_err(|detail| {
-            ManifestError::McpNeedInvalid {
-                tool: tool_name.to_string(),
-                idx: 0,
-                detail,
-            }
-        })?;
         Ok(resolved)
     }
 }
 
-fn validate_need_condition(need: &Need, args: &BTreeMap<&str, &Arg>) -> Result<(), String> {
-    let Some(condition) = &need.when else {
-        return Ok(());
-    };
+fn validate_condition(condition: &NeedCondition, args: &BTreeMap<&str, &Arg>) -> Result<(), String> {
     let (arg_name, expected) = match condition {
         NeedCondition::ArgPresent { arg } => (arg, None),
         NeedCondition::ArgEquals { arg, value } | NeedCondition::ArgNotEquals { arg, value } => {
@@ -2514,48 +1563,7 @@ fn validate_required_when(
     if referenced_index >= index {
         return Err("required_when must reference an earlier argument".to_string());
     }
-    let synthetic_need = Need {
-        verb: Verb::SYS_OBSERVE,
-        scope: ScopeBinding::Wild,
-        when: Some(condition.clone()),
-        why: LocalizedText::default(),
-    };
-    validate_need_condition(&synthetic_need, args)
-}
-
-fn validate_optional_need_binding(need: &Need, args: &BTreeMap<&str, &Arg>) -> Result<(), String> {
-    let bound_arg = match &need.scope {
-        ScopeBinding::FromArg { arg, .. }
-        | ScopeBinding::FromArgMap { arg, .. }
-        | ScopeBinding::FromArgOrWild { arg, .. } => arg,
-        ScopeBinding::Fixed { .. } | ScopeBinding::Wild | ScopeBinding::OwnerPath { .. } => return Ok(()),
-    };
-    let Some(declaration) = args.get(bound_arg.as_str()) else {
-        return Ok(());
-    };
-    let guaranteed = declaration.required
-        || declaration.default.is_some()
-        || (declaration.kind == ArgKind::Bool && declaration.required_when.is_none())
-        || declaration
-            .required_when
-            .as_ref()
-            .is_some_and(|condition| need.when.as_ref() == Some(condition));
-    let explicitly_guarded = matches!(
-        &need.when,
-        Some(
-            NeedCondition::ArgPresent { arg }
-                | NeedCondition::ArgEquals { arg, .. }
-                | NeedCondition::ArgNotEquals { arg, .. }
-        )
-            if arg == bound_arg
-    );
-    if guaranteed || explicitly_guarded {
-        Ok(())
-    } else {
-        Err(format!(
-            "capability binding to optional arg `{bound_arg}` requires an explicit condition"
-        ))
-    }
+    validate_condition(condition, args)
 }
 
 pub(crate) fn condition_applies(
@@ -2574,25 +1582,6 @@ pub(crate) fn condition_applies(
     }
 }
 
-fn validate_literal_path_scopes(binding: &ScopeBinding) -> Result<(), String> {
-    let invalid = match binding {
-        ScopeBinding::Fixed {
-            scope: Scope::Path(path),
-        } => path.contains('$').then_some(path),
-        ScopeBinding::FromArgMap { values, .. } => values.values().find_map(|scope| match scope {
-            Scope::Path(path) if path.contains('$') => Some(path),
-            _ => None,
-        }),
-        _ => None,
-    };
-    match invalid {
-        Some(path) => Err(format!(
-            "path scope `{path}` contains an unsupported environment placeholder"
-        )),
-        None => Ok(()),
-    }
-}
-
 fn is_valid_mcp_tool_name(s: &str) -> bool {
     let mut bytes = s.bytes();
     match bytes.next() {
@@ -2602,99 +1591,6 @@ fn is_valid_mcp_tool_name(s: &str) -> bool {
     bytes.all(|b| {
         b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_' || b == b'-' || b == b'.'
     })
-}
-
-fn scope_from_arg_value(kind: ArgKind, value: &serde_json::Value) -> Option<Scope> {
-    let s = value.as_str()?;
-    Some(match kind {
-        ArgKind::Path => Scope::path(s),
-        ArgKind::Host => Scope::host(s),
-        ArgKind::Name => Scope::name(s),
-        _ => return None,
-    })
-}
-
-fn scopes_from_arg_value(
-    arg: &Arg,
-    value: &serde_json::Value,
-    transform: ScopeTransform,
-) -> Option<Vec<Scope>> {
-    if transform == ScopeTransform::BrokeredFile {
-        let path = value
-            .as_str()
-            .filter(|path| super::args::is_literal_file_path(path))?;
-        return (arg.kind == ArgKind::Path && !arg.repeatable && arg.default.is_none())
-            .then(|| vec![Scope::path(path)]);
-    }
-    let scope = |value: &serde_json::Value| {
-        if transform == ScopeTransform::UrlHost {
-            let raw = value.as_str()?;
-            return canonical_url_and_scope(raw).map(|(_, scope)| scope);
-        }
-        let scope = scope_from_arg_value(arg.kind, value)?;
-        match (transform, scope) {
-            (ScopeTransform::Identity, scope) => Some(scope),
-            (ScopeTransform::Parent, Scope::Path(path)) => {
-                let path = std::path::Path::new(&path);
-                let parent = path.parent().unwrap_or(path);
-                Some(Scope::path(parent.to_string_lossy()))
-            }
-            (ScopeTransform::Parent, _) => None,
-            (ScopeTransform::UrlHost | ScopeTransform::BrokeredFile, _) => unreachable!(),
-        }
-    };
-    if arg.repeatable {
-        value.as_array()?.iter().map(scope).collect()
-    } else {
-        scope(value).map(|scope| vec![scope])
-    }
-}
-
-pub(crate) fn canonicalize_url_scope_args(
-    declarations: &[Arg],
-    needs: &[Need],
-    values: &mut BTreeMap<String, serde_json::Value>,
-) -> Result<(), String> {
-    for arg_name in needs.iter().filter_map(|need| match &need.scope {
-        ScopeBinding::FromArg {
-            arg,
-            transform: ScopeTransform::UrlHost,
-        } => Some(arg),
-        _ => None,
-    }) {
-        let declaration = declarations
-            .iter()
-            .find(|declaration| declaration.name == *arg_name)
-            .ok_or_else(|| format!("url-host references undeclared arg `{arg_name}`"))?;
-        let Some(value) = values.get_mut(arg_name) else {
-            continue;
-        };
-        if declaration.repeatable {
-            let items = value
-                .as_array_mut()
-                .ok_or_else(|| format!("repeatable URL arg `{arg_name}` is not an array"))?;
-            for item in items {
-                let raw = item
-                    .as_str()
-                    .ok_or_else(|| format!("URL arg `{arg_name}` is not text"))?;
-                *item = serde_json::Value::String(
-                    canonical_url_and_scope(raw)
-                        .ok_or_else(|| format!("URL arg `{arg_name}` is invalid"))?
-                        .0,
-                );
-            }
-        } else {
-            let raw = value
-                .as_str()
-                .ok_or_else(|| format!("URL arg `{arg_name}` is not text"))?;
-            *value = serde_json::Value::String(
-                canonical_url_and_scope(raw)
-                    .ok_or_else(|| format!("URL arg `{arg_name}` is invalid"))?
-                    .0,
-            );
-        }
-    }
-    Ok(())
 }
 
 pub(crate) fn canonical_url_and_scope(raw: &str) -> Option<(String, Scope)> {
@@ -2750,28 +1646,6 @@ fn explicit_url_port(raw: &str) -> Option<u16> {
         authority.rsplit_once(':')?.1
     };
     port.parse().ok()
-}
-
-fn mapped_scopes(
-    value: &serde_json::Value,
-    mappings: &BTreeMap<String, Scope>,
-) -> Result<Vec<Scope>, String> {
-    let values = value
-        .as_array()
-        .map(Vec::as_slice)
-        .unwrap_or_else(|| std::slice::from_ref(value));
-    values
-        .iter()
-        .map(|value| {
-            let value = value
-                .as_str()
-                .ok_or_else(|| "must be a string or string array".to_string())?;
-            mappings
-                .get(value)
-                .cloned()
-                .ok_or_else(|| format!("has unmapped value `{value}`"))
-        })
-        .collect()
 }
 
 fn is_valid_id(s: &str) -> bool {

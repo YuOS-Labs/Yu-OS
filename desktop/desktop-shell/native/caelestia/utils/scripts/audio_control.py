@@ -1,13 +1,10 @@
-"""Use the OS audio service without connecting to the user's sound server."""
+"""Control desktop audio directly through WirePlumber (wpctl)."""
 
 import json
 import os
 import re
 import subprocess
 import sys
-import time
-
-from yuos_sdk.kernel import KernelDenied, KernelUnavailable, call_json_with_stdin_binary
 
 
 def get_wpctl_volume(target: str) -> dict:

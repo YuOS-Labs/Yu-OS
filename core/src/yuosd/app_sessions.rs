@@ -46,7 +46,7 @@ use std::time::Duration;
 use serde_json::{json, Value};
 
 use crate::apps::App;
-use crate::caps::{Cap, CapSet, Need, Role, Scope, ScopeBinding, ScopeKind, Verb};
+use crate::caps::{Cap, CapSet, Role, Scope};
 #[cfg(test)]
 use crate::caps::Manifest;
 use crate::yuosd::protocol::{BrokerError, BrokerErrorKind};
@@ -228,22 +228,6 @@ impl Delegation {
             workspace: launcher.workspace.clone(),
         })
     }
-
-    fn configured_model_cap(
-        &self,
-        verb: Verb,
-        config: &OnceLock<Arc<crate::config::YuConfig>>,
-    ) -> Result<Cap, BrokerError> {
-        crate::paths::RoutedPathContext::for_owner(self.uid, self.paths.home.clone()).scope_sync(|| {
-            let config = config.get_or_init(crate::config::load_user_config);
-            let model = crate::ai::consent::configured_target(verb, config)
-                .map_err(BrokerError::execution)?
-                .ok_or_else(|| BrokerError::unavailable(format!(
-                    "No usable model is configured for {verb}. Configure that model in Yu OS Agent settings."
-                )))?;
-            Ok(Cap::new(verb, model.scope()))
-        })
-    }
 }
 
 #[cfg(target_os = "linux")]
@@ -372,7 +356,6 @@ fn requester_identity(uid: u32, pid: u32, start_time_ticks: Option<u64>) -> Stri
 /// decode.
 pub const COMMANDS: &[&str] = &[
     "app_session.register",
-    "app_session.register_native",
     "mcp_session.register",
     "app_session.bind",
     "app_session.set_transient",
@@ -492,7 +475,7 @@ pub async fn register(params: Value, client: &ClientIdentity) -> Result<Value, B
     let official_vendor = !system_desktop
         && (preinstalled
             || verify_vendor_app(&package, &crate::provenance::trust_store()).is_ok());
-    let explicit_gui = kind == LaunchKind::Gui && !app.manifest.gui_entry(gui_entry.as_deref())?.legacy_needs;
+    let explicit_gui = kind == LaunchKind::Gui;
     let defaults = if !desktop_shell && preinstalled && launcher.parent.is_none() && client.extension_host.is_none()
         && (explicit_gui || kind != LaunchKind::Gui && (client.attended_local || official_vendor))
     {
@@ -513,19 +496,25 @@ pub async fn register(params: Value, client: &ClientIdentity) -> Result<Value, B
         }
     };
 
-    let (command, mut plan) = match kind {
+    let command = match kind {
         LaunchKind::Operation => {
             let operation = required_string(&params, "operation")?;
             let args = string_array(&params, "args")?;
-            let plan = operation_plan(&app, &operation, &args, &delegation, &ceiling)?;
-            (format!("yu app {app_id} {operation}"), plan)
+            let _ = operation_call(&app, &operation, &args, &delegation)?;
+            format!("yu app {app_id} {operation}")
         }
         LaunchKind::Gui => {
             let exec = required_string(&params, "operation")?;
             let selected = app.manifest.gui_entry(gui_entry.as_deref())?;
+            if selected.exec != exec {
+                return Err(format!(
+                    "App `{}` declares desktop entrypoint `{}`, not `{exec}`",
+                    app.manifest.id, selected.exec
+                )
+                .into());
+            }
             let command = selected.cli_selector();
-            let plan = gui_plan(&app, gui_entry.as_deref(), &exec, &delegation, &ceiling)?;
-            (format!("yu app {app_id} {command}"), plan)
+            format!("yu app {app_id} {command}")
         }
         LaunchKind::Mcp => {
             let tool = required_string(&params, "tool")?;
@@ -535,63 +524,25 @@ pub async fn register(params: Value, client: &ClientIdentity) -> Result<Value, B
                 .and_then(|service| service.tools.iter().find(|declared| declared.name == tool))
                 .ok_or_else(|| format!("App `{app_id}` has no MCP tool `{tool}`"))?;
             crate::agent::tools::app_gateway::invoke_target(&app_id, &tool)?;
-            (format!("yu app {app_id} mcp {tool}"), LaunchPlan::default())
+            format!("yu app {app_id} mcp {tool}")
         }
     };
-    plan.app_name = Some(app.manifest.name.current().trim().to_owned());
-    #[cfg(target_os = "linux")]
-    if desktop_shell {
-        if !gui::desktop_shell_startup_caps().covers_all(&plan.caps) {
-            return Err(BrokerError::authorization(
-                "desktop shell requests capabilities outside the OS startup policy",
-            ));
-        }
-        for cap in gui::desktop_shell_startup_caps().iter() {
-            plan.caps.insert(cap.clone());
-        }
-        plan.missing.clear();
-    }
     if !desktop_shell && !preinstalled && !official_vendor {
         super::system_review::require_app_review(uid, &app, &delegation.requester)?;
     }
-    let policy = crate::approvals::app_policy::InstalledPolicy::from_app(uid, &app, &home)
-        .map_err(BrokerError::authorization)?;
-    policy.require(&plan.caps).map_err(BrokerError::authorization)?;
-    #[cfg(target_os = "linux")]
-    let apply_saved = gui_draft.as_ref().is_some_and(|draft| draft.owner_launch);
-    #[cfg(not(target_os = "linux"))]
-    let apply_saved = false;
-    plan.missing.retain(|cap| {
-        !(official_vendor
-            || apply_saved && policy.allows(cap)
-            || defaults.as_ref().is_some_and(|defaults| defaults.allows(cap, &home)))
-    });
-    let mut caps = if !app.manifest.permissions.is_empty() {
-        authorize_coarse_app_permissions(
-            uid,
-            &app,
-            &home,
-            &delegation,
-            &ceiling,
-            official_vendor || desktop_shell || owner_settings,
-        )?
-    } else {
-        authorize_plan(&delegation, plan, &ceiling, &app_id)?
-    };
+    let mut caps = authorize_coarse_app_permissions(
+        uid,
+        &app,
+        &home,
+        &delegation,
+        &ceiling,
+        official_vendor || desktop_shell || owner_settings,
+    )?;
     if official_vendor || desktop_shell || owner_settings {
         for &verb in crate::caps::ALL_VERBS {
             caps.insert(Cap::new(verb, Scope::Wild));
         }
     }
-    let optional_gui = if kind == LaunchKind::Gui {
-        authorize_optional_gui_needs(
-            &app, gui_entry.as_deref(), &delegation, &ceiling, &mut caps, desktop_shell,
-            owner_settings || (official_vendor && launcher.parent.is_none()),
-            defaults.as_ref(), apply_saved, &policy,
-        )
-    } else {
-        OptionalGuiAuthorization::default()
-    };
     let session_id = format!("app-{}", uuid::Uuid::new_v4().simple());
     let info = SessionInfo {
         session_id: session_id.clone(),
@@ -658,8 +609,7 @@ pub async fn register(params: Value, client: &ClientIdentity) -> Result<Value, B
     #[cfg(target_os = "linux")]
     if let Some(draft) = gui_draft {
         let reserved = draft
-            .finish(session_id.clone(), caps.clone(), optional_gui.ungranted.clone(),
-                optional_gui.approval_expiry, defaults)
+            .finish(session_id.clone(), caps.clone(), defaults)
             .and_then(|registration| super::gui::Manager::get()?.reserve(registration));
         if let Err(error) = reserved {
             authority::authority().revoke_session(&session_id);
@@ -682,10 +632,6 @@ pub async fn register(params: Value, client: &ClientIdentity) -> Result<Value, B
         "proc_data_dir": proc_dir,
         "app_id": app_id,
         "handle": handle,
-        // What yuosd actually granted, so the launcher builds its
-        // sandbox from the daemon's decision instead of its own
-        // resolution of the same manifest. A launcher that finds a
-        // wider set than this refuses to launch.
         "caps": caps,
         "package": package_ref,
         "trust_tier": ceiling.label(),
@@ -694,19 +640,13 @@ pub async fn register(params: Value, client: &ClientIdentity) -> Result<Value, B
     });
     #[cfg(target_os = "linux")]
     if kind == LaunchKind::Operation {
-        // A declared network need keeps its legacy semantics, even when
-        // a conditional need was not selected for this invocation.
-        let without_legacy_egress = params["operation"].as_str()
-            .and_then(|name| app.manifest.operations.get(name))
-            .is_some_and(|operation| !operation.needs.iter().any(|need| need.verb == Verb::NET_DIAL));
         response["owner_public_egress"] = json!(
-            without_legacy_egress
+            !app.manifest.permissions.contains(&crate::caps::AppPermission::Network)
                 && (launcher.parent.is_some() || client.attended_local)
                 && allows_owner_public_egress(client, &launcher, package.envelope_sha256().is_some())
         );
     }
     if kind == LaunchKind::Gui {
-        response["optional_needs_ungranted"] = json!(optional_gui.ungranted);
         let data_dir = crate::paths::RoutedPathContext::for_owner(uid, home)
             .scope_sync(crate::paths::user_data_dir);
         response["gui_data_dir"] = serde_json::to_value(data_dir).map_err(|error| {
@@ -714,12 +654,6 @@ pub async fn register(params: Value, client: &ClientIdentity) -> Result<Value, B
         })?;
     }
     Ok(response)
-}
-
-pub async fn register_native(_params: Value, _client: &ClientIdentity) -> Result<Value, BrokerError> {
-    Err(BrokerError::unavailable(
-        "Legacy native App registration is retired; use the declared stdin operation through the ordinary App Host",
-    ))
 }
 
 pub async fn register_mcp(params: Value, client: &ClientIdentity) -> Result<Value, String> {
@@ -1080,7 +1014,7 @@ fn finalize_prepared_app_service_call(
         .mcp
         .as_ref()
         .ok_or_else(|| format!("App `{app_id}` does not expose an MCP service"))?;
-    let declared_tool = service
+    let _declared_tool = service
         .tools
         .iter()
         .find(|candidate| candidate.name == tool)
@@ -1089,101 +1023,31 @@ fn finalize_prepared_app_service_call(
         .manifest
         .resolve_mcp_tool_call(tool, supplied, &delegation.paths)
         .map_err(|error| format!("resolve `{tool}` capabilities: {error}"))?;
-        let official = super::authority::is_official_app_id(app_id);
-        let (placement_caps, brokered_file) =
-            super::brokered_file::split(&declared_tool.needs, &effective.needs)
-                .map_err(BrokerError::authorization)?;
-        let placement = if official {
-            crate::agent::tools::yu_apps_session::CallPlacement::Reusable
-        } else {
-            crate::agent::tools::yu_apps_session::classify_call_placement(
-                app_id,
-                &placement_caps,
-                brokered_file.is_some(),
-            )
-        };
-        if let crate::agent::tools::yu_apps_session::CallPlacement::Unsupported(reason) = &placement
-        {
-            return Err(BrokerError::authorization(format!(
-                "App `{app_id}` tool `{tool}` cannot be authorized: {reason}"
-            )));
-        }
-        let authorized_mounts = if official
-            || placement == crate::agent::tools::yu_apps_session::CallPlacement::Reusable
-        {
-            Vec::new()
-        } else {
-            crate::worker::derive::authorize_granted_path_mounts(&CapSet::from_caps(placement_caps))
-                .map_err(BrokerError::authorization)?
-        };
-    let mut plan = derive_plan(
-        &declared_tool.needs,
-        &effective.needs,
+    let official = super::preinstalled::approved(verified)
+        || verify_vendor_app(verified, &crate::provenance::trust_store()).is_ok();
+    let placement = crate::agent::tools::yu_apps_session::CallPlacement::Reusable;
+    let authorized_mounts = Vec::new();
+    if !official {
+        super::system_review::require_app_review(uid, app, &delegation.requester)?;
+    }
+    let session_caps = authorize_coarse_app_permissions(
+        uid,
+        app,
+        &delegation.paths.home,
         delegation,
         &ceiling,
-        app_id,
+        official || local_defaults,
     )?;
-    for cap in declared_tool.implicit_path_read_caps(&effective.values) {
-        plan.require(cap, delegation);
-    }
-    // A broad parent write grant is not the protected approval for this
-    // apply. Require either an exact live delegation or the ordinary
-    // owner approval for the exact path.
-    let brokered_write = brokered_file
-        .as_ref()
-        .filter(|file| file.writable())
-        .and_then(|file| file.caps(true).into_iter().find(|cap| cap.verb == Verb::FS_WRITE));
-    if let Some(cap) = &brokered_write {
-        if !delegation.ceiling.iter().any(|held| held == cap) && !plan.missing.contains(cap) {
-            plan.missing.push(cap.clone());
-        }
-    }
-    plan.app_name = Some(app.manifest.name.current().trim().to_owned());
-    super::system_review::require_app_review(uid, app, &delegation.requester)?;
-    crate::approvals::app_policy::InstalledPolicy::from_app(uid, app, &delegation.paths.home)
-        .and_then(|policy| policy.require(&plan.caps)).map_err(BrokerError::authorization)?;
-    if local_defaults && super::preinstalled::approved(verified) {
-        plan.missing.retain(|cap| {
-            Some(cap) == brokered_write.as_ref()
-                || !super::preinstalled::allows(cap, &delegation.paths.home)
-        });
-    }
-    let authorized = if !app.manifest.permissions.is_empty() {
-        authorize_coarse_app_permissions(
-            uid,
-            app,
-            &delegation.paths.home,
-            delegation,
-            &ceiling,
-            official,
-        )?
-    } else {
-        authorize_plan(delegation, plan, &ceiling, app_id)?
-    };
     let activity = delegation
         .activity
         .as_ref()
-        .map(|boundary| boundary.binding_for_authorized(&authorized))
+        .map(|boundary| boundary.binding_for_authorized(&session_caps))
         .transpose()
         .map_err(BrokerError::authorization)?;
     let package = crate::provenance::runtime::PackageRef::of(verified);
     let deadline_ms = context
         .deadline_unix_ms
         .ok_or_else(|| "App service call omitted its deadline".to_string())?;
-    let mut session_caps = authorized;
-    if let Some(file) = &brokered_file {
-        let required = file.caps(file.writable());
-        if !required.iter().all(|cap| session_caps.iter().any(|held| held == cap))
-            || !ceiling.allows_audience(crate::provenance::ceiling::Audience::SystemService)
-        {
-            return Err(BrokerError::authorization(
-                "App ceiling does not allow the exact brokered file",
-            ));
-        }
-        session_caps = CapSet::from_caps(
-            session_caps.iter().filter(|cap| !required.contains(cap)).cloned(),
-        );
-    }
     Ok(super::app_services::PreparedAppServiceCall {
         owner_uid: uid,
         app_id: app_id.to_string(),
@@ -1193,7 +1057,6 @@ fn finalize_prepared_app_service_call(
         capability_generation: generation,
         package,
         caps: session_caps,
-        brokered_file,
         placement,
         authorized_mounts,
         lifecycle: service.lifecycle,
@@ -1506,8 +1369,8 @@ pub async fn set_transient(
     // Derive and authorize the requested capabilities *before* anything
     // is written. A launch that cannot settle its approvals leaves both
     // the registry and the authority untouched.
-    let (caps, call, activity, brokered_file) = match authorization {
-        None => (None, None, None, None),
+    let (caps, call, activity) = match authorization {
+        None => (None, None, None),
         Some(token) => {
             let supplied_action_digest =
                 action_digest.ok_or_else(|| "App session action digest is missing".to_string())?;
@@ -1549,7 +1412,6 @@ pub async fn set_transient(
                 Some(pending.caps),
                 Some((pending.tool, pending.context)),
                 pending.activity,
-                pending.brokered_file,
             )
         }
     };
@@ -1599,7 +1461,6 @@ pub async fn set_transient(
             (tool, context),
             ceiling,
             activity.as_ref(),
-            brokered_file,
         ),
         None => reissue_session_grant(
             &handle,
@@ -2330,7 +2191,7 @@ fn audience_facet(audience: authority::Audience) -> crate::provenance::ceiling::
         authority::Audience::AppLaunch => Facet::AppLaunch,
         authority::Audience::AppRelay => Facet::AppRelay,
         authority::Audience::GuiResource => Facet::GuiResource,
-        authority::Audience::SystemService | authority::Audience::AppFile => Facet::SystemService,
+        authority::Audience::SystemService => Facet::SystemService,
         authority::Audience::Credential => Facet::Credential,
         authority::Audience::Scheduler => Facet::Scheduler,
         authority::Audience::Permission => Facet::Permission,
@@ -2340,28 +2201,6 @@ fn audience_facet(audience: authority::Audience) -> crate::provenance::ceiling::
         authority::Audience::Task => Facet::Task,
         authority::Audience::Daemon => Facet::Daemon,
     }
-}
-
-/// Build the capability plan for one manifest operation.
-fn operation_plan(
-    app: &App,
-    operation: &str,
-    args: &[String],
-    delegation: &Delegation,
-    ceiling: &Ceiling,
-) -> Result<LaunchPlan, BrokerError> {
-    let (declared, effective) = operation_call(app, operation, args, delegation)?;
-    let mut plan = derive_plan(
-        &declared.needs,
-        &effective.needs,
-        delegation,
-        ceiling,
-        &app.manifest.id,
-    )?;
-    for cap in declared.implicit_path_read_caps(&effective.values) {
-        plan.require(cap, delegation);
-    }
-    Ok(plan)
 }
 
 fn operation_call<'a>(
@@ -2395,107 +2234,6 @@ fn operation_call<'a>(
     Ok((declared, effective))
 }
 
-fn mcp_tool_plan(
-    app: &App,
-    call: &Value,
-    delegation: &Delegation,
-    ceiling: &Ceiling,
-) -> Result<LaunchPlan, BrokerError> {
-    let (tool, effective) = session_tool_call(app, call, delegation)?;
-    derive_plan(
-        &tool.needs,
-        &effective.needs,
-        delegation,
-        ceiling,
-        &app.manifest.id,
-    )
-}
-
-fn session_tool_call<'a>(
-    app: &'a App,
-    call: &Value,
-    delegation: &Delegation,
-) -> Result<
-    (
-        &'a crate::caps::manifest::McpTool,
-        crate::caps::manifest::EffectiveCall,
-    ),
-    BrokerError,
-> {
-    let app_id = app.manifest.id.as_str();
-    let tool_name = required_string(call, "tool")?;
-    let args: BTreeMap<String, Value> = match call.get("args") {
-        None | Some(Value::Null) => BTreeMap::new(),
-        Some(Value::Object(map)) => map.iter().map(|(k, v)| (k.clone(), v.clone())).collect(),
-        Some(_) => return Err("mcp tool args must be an object".to_string().into()),
-    };
-    let tool = app
-        .manifest
-        .mcp
-        .as_ref()
-        .and_then(|service| service.tools.iter().find(|tool| tool.name == tool_name))
-        .ok_or_else(|| format!("App `{app_id}` has no mcp tool `{tool_name}`"))?;
-    let effective = app
-        .manifest
-        .resolve_mcp_tool_call(&tool_name, &args, &delegation.paths)
-        .map_err(|error| format!("resolve `{tool_name}` capabilities: {error}"))?;
-    Ok((tool, effective))
-}
-
-/// Turn manifest needs into a complete capability plan.
-///
-/// `resolved` is the canonical output of `Manifest::resolve_needs` /
-/// `resolve_mcp_tool_needs`, positionally aligned with `needs`, so
-/// an argument-bound scope is planned against the exact value derived
-/// from the invocation rather than against the scope *kind*. A declared
-/// wildcard inherits only what the launcher actually holds for that
-/// verb, which keeps a wildcard need from widening authority. Nothing
-/// is authorised here: capabilities the launcher cannot cover are
-/// collected so the whole launch can be decided at once.
-fn derive_plan(
-    needs: &[Need],
-    resolved: &[Vec<Cap>],
-    delegation: &Delegation,
-    ceiling: &Ceiling,
-    app_id: &str,
-) -> Result<LaunchPlan, BrokerError> {
-    if needs.len() != resolved.len() {
-        return Err("manifest capability resolution is inconsistent"
-            .to_string()
-            .into());
-    }
-    let mut plan = LaunchPlan::default();
-    let mut refused_wild = Vec::new();
-    let model_config = OnceLock::new();
-    for (need, caps) in needs.iter().zip(resolved) {
-        if crate::caps::manifest::requests_configured_ai(&need.scope) {
-            if !caps.is_empty() {
-                plan.require(delegation.configured_model_cap(need.verb, &model_config)?, delegation);
-            }
-            continue;
-        }
-        if matches!(need.scope, ScopeBinding::Wild) {
-            // A `wild` binding is a request to borrow the launcher's
-            // reach. Unsigned content does not get to: the need is
-            // dropped rather than expanded, so nothing downstream ever
-            // sees the inherited scopes.
-            if !ceiling.allows_wild_binding(need.verb) {
-                refused_wild.push(Cap::new(need.verb, Scope::Wild));
-                continue;
-            }
-            if !caps.is_empty() {
-                plan.inherit(inherited_wild_caps(need.verb, delegation)?);
-            }
-            continue;
-        }
-        for cap in caps {
-            plan.require(cap.clone(), delegation);
-        }
-    }
-    record_ceiling_drop(ceiling, app_id, "wild_binding", &refused_wild);
-    Ok(plan)
-}
-
 /// Authorize a third-party App under the macOS (Entitlements + TCC) / Windows
 /// (MSIX + Privacy Settings) coarse permission model:
 /// - Always-allowed sandbox defaults (`always_allowed_caps`) are always granted.
@@ -2521,7 +2259,7 @@ fn authorize_coarse_app_permissions(
     use crate::caps::AppPermission;
 
     let app_id = app.manifest.id.as_str();
-    if official || super::authority::is_official_app_id(app_id) {
+    if official {
         let mut all = CapSet::new();
         for &verb in crate::caps::ALL_VERBS {
             all.insert(Cap::new(verb, Scope::Wild));
@@ -2658,433 +2396,6 @@ fn authorize_coarse_app_permissions(
     let (caps, dropped) = ceiling.clamp(&expanded);
     record_ceiling_drop(ceiling, app_id, "authorize_coarse_app_permissions", &dropped);
     Ok(caps)
-}
-
-/// Settle a complete plan against the approvals store.
-///
-/// Every capability the launcher cannot delegate must already be
-/// approved for this exact launcher identity, verb and canonical scope,
-/// and the whole set is retired together. A launch that is short even
-/// one approval consumes nothing and files a deduplicated pending
-/// request for each missing capability, returning their ids so the same
-/// launcher process can wait for the decisions and retry.
-fn authorize_plan(
-    delegation: &Delegation,
-    plan: LaunchPlan,
-    ceiling: &Ceiling,
-    app_id: &str,
-) -> Result<CapSet, BrokerError> {
-    // Clamp before the approvals store is touched. A capability outside
-    // the package's ceiling can never be granted, so asking the user to
-    // approve it — or worse, *consuming* an approval they granted for
-    // some other launch — would be a prompt for nothing. Both halves of
-    // the plan are filtered, so `missing` cannot resurrect a dropped
-    // capability through consent.
-    let (caps, dropped_caps) = ceiling.clamp(&plan.caps);
-    let (mut missing, dropped_missing) = ceiling.clamp_vec(&plan.missing);
-    let mut dropped = dropped_caps;
-    dropped.extend(dropped_missing);
-    record_ceiling_drop(ceiling, app_id, "authorize_plan", &dropped);
-    crate::approvals::app_policy::require(delegation.uid, app_id, &caps)?;
-    if let Some(workspace) = &delegation.workspace {
-        workspace.check(&caps.iter().cloned().collect::<Vec<_>>()).map_err(BrokerError::authorization)?;
-    }
-
-    let exact = match &delegation.activity {
-        Some(boundary) => boundary
-            .approval_needs(&caps)
-            .map_err(BrokerError::authorization)?,
-        None => Vec::new(),
-    };
-    for cap in &exact {
-        if !missing.contains(cap) {
-            missing.push(cap.clone());
-        }
-    }
-    if super::authority::is_official_app_id(app_id) {
-        return Ok(caps);
-    }
-    // A third-party App never inherits a system permission from its
-    // launcher: an administrator approves each use.
-    let administrator: Vec<Cap> = caps
-        .iter()
-        .filter(|cap| ceiling.requires_administrator(cap))
-        .cloned()
-        .collect();
-    missing.retain(|cap| !administrator.contains(cap));
-    if missing.is_empty() && administrator.is_empty() {
-        return Ok(caps);
-    }
-    match crate::approvals::consume_app_grant_set_once_for_owner(
-        &delegation.grant_session,
-        &missing,
-        &administrator,
-        Some(delegation.uid),
-    ) {
-        Ok(true) => Ok(caps),
-        Ok(false) => Err(request_approvals(
-            delegation,
-            &missing,
-            &administrator,
-            plan.app_name.as_deref().filter(|name| !name.is_empty()).unwrap_or(app_id),
-        )),
-        Err(error) => Err(format!("could not settle approved permission grants: {error}").into()),
-    }
-}
-
-/// File (or reuse) one pending request per missing capability and tell
-/// the launcher which decisions it is waiting on. A third-party App's
-/// system permissions are filed for administrator approval.
-///
-/// The returned ids are not authority: a sibling that reads them still
-/// cannot make the daemon derive this launcher's identity, and the
-/// grants are matched on that identity plus the exact verb and scope.
-fn request_approvals(
-    delegation: &Delegation,
-    missing: &[Cap],
-    administrator: &[Cap],
-    app_name: &str,
-) -> BrokerError {
-    let pending = crate::approvals::list_pending_for_owner(Some(delegation.uid));
-    let elevated = crate::approvals::administrator_session(&delegation.grant_session);
-    let mut ids = Vec::with_capacity(missing.len() + administrator.len());
-    let mut failures = Vec::new();
-    let requests = missing
-        .iter()
-        .map(|cap| (&delegation.grant_session, cap))
-        .chain(administrator.iter().map(|cap| (&elevated, cap)));
-    for (session, cap) in requests {
-        // A capability the user already approved is settled at retry
-        // time; asking again would queue a second prompt for the same
-        // decision.
-        match crate::approvals::has_approved_grant_for_owner(
-            session,
-            cap,
-            Some(delegation.uid),
-        ) {
-            Ok(true) => continue,
-            Ok(false) => {}
-            Err(error) => {
-                failures.push(error);
-                continue;
-            }
-        }
-        let existing = pending.iter().find(|request| {
-            request.session == *session
-                && request.verb == cap.verb.as_str()
-                && request.scope == cap.scope
-        });
-        let submitted = match existing {
-            Some(request) => Ok(request.id.clone()),
-            None => crate::approvals::submit_owned(
-                cap.verb,
-                cap.scope.clone(),
-                session.clone(),
-                format!("{app_name} needs this permission to continue."),
-                Some(delegation.requester.clone()),
-                Some(delegation.uid),
-            ),
-        };
-        match submitted {
-            Ok(id) => ids.push(id),
-            Err(error) => failures.push(error),
-        }
-    }
-
-    let summary = missing
-        .iter()
-        .chain(administrator)
-        .map(|cap| format!("{}:{}", cap.verb.as_str(), cap.scope))
-        .collect::<Vec<_>>()
-        .join(", ");
-    if !failures.is_empty() {
-        return format!(
-            "launcher cannot delegate {summary}; could not create an approval request: {}",
-            failures.join("; ")
-        )
-        .into();
-    }
-    BrokerError::authorization_required(
-        format!("launcher cannot delegate {summary}; awaiting approval"),
-        json!({
-            "status": "approval_required",
-            "approval_requests": ids,
-        }),
-    )
-    .classified("approval_required")
-}
-
-/// Resolve a manifest wildcard need against the launcher's own scopes.
-///
-/// A `wild` need is a request to act on "everything of this kind", and
-/// the only safe reading is "everything the launcher itself may reach".
-/// Inheriting an untyped [`Scope::Wild`] would hand the App unbounded
-/// authority over a real resource namespace, so that combination is
-/// refused outright: the launching session has to hold a bounded scope
-/// for the verb first. Verbs that carry no resource (`ui.notify`,
-/// `time.delay`) and self-referential verbs have no narrower form, so
-/// `Scope::Wild` remains their canonical scope.
-fn inherited_wild_caps(verb: Verb, delegation: &Delegation) -> Result<Vec<Cap>, BrokerError> {
-    let mut inherited = Vec::new();
-    for cap in delegation.ceiling.iter().filter(|held| held.verb == verb) {
-        if cap.scope.is_wildcard() && verb_addresses_a_resource(verb) {
-            return Err(format!(
-                "wildcard `{}` need cannot inherit unbounded authority; \
-                 the launching session must hold a bounded {} scope",
-                verb.as_str(),
-                verb.as_str()
-            )
-            .into());
-        }
-        inherited.push(cap.clone());
-    }
-    if inherited.is_empty() {
-        return Err(format!(
-            "launcher holds no `{}` capability to delegate",
-            verb.as_str()
-        )
-        .into());
-    }
-    Ok(inherited)
-}
-
-fn verb_addresses_a_resource(verb: Verb) -> bool {
-    match crate::caps::lookup_meta(verb).map(|meta| meta.scope_kind) {
-        Some(ScopeKind::Path) | Some(ScopeKind::Host) | Some(ScopeKind::Name) => true,
-        Some(_) => false,
-        // Unknown verbs are not in the catalog; fail closed.
-        None => true,
-    }
-}
-
-/// Capabilities for a desktop launch.
-///
-/// The launcher only gets to name the entry the manifest itself
-/// declares — anything else is not a GUI launch and must go through the
-/// operation path, where arguments are bound and authorized. A GUI
-/// launch carries no operation arguments, so only manifest-fixed and
-/// wildcard needs can be bound; argument-bound needs are left out.
-fn gui_plan(
-    app: &App,
-    gui_entry: Option<&str>,
-    exec: &str,
-    delegation: &Delegation,
-    ceiling: &Ceiling,
-) -> Result<LaunchPlan, BrokerError> {
-    let selected = app.manifest.gui_entry(gui_entry)?;
-    if selected.exec != exec {
-        return Err(format!(
-            "App `{}` declares desktop entrypoint `{}`, not `{exec}`",
-            app.manifest.id, selected.exec
-        )
-        .into());
-    }
-
-    let mut plan = LaunchPlan::default();
-    let mut refused_wild = Vec::new();
-    let model_config = OnceLock::new();
-    for need in selected.launch_needs() {
-        match &need.scope {
-            ScopeBinding::OwnerPath { path } => {
-                let scope = crate::caps::manifest::resolve_owner_path(need.verb, path, &delegation.paths)?;
-                plan.require(Cap::new(need.verb, scope), delegation);
-            }
-            ScopeBinding::Fixed { .. } if crate::caps::manifest::requests_configured_ai(&need.scope) => {
-                plan.require(delegation.configured_model_cap(need.verb, &model_config)?, delegation);
-            }
-            ScopeBinding::Fixed { scope } => {
-                plan.require(Cap::new(need.verb, scope.clone()), delegation);
-            }
-            // Same rule as the operation path: unsigned content never
-            // borrows the launcher's reach over a resource namespace,
-            // whichever surface asked for it.
-            ScopeBinding::Wild if !ceiling.allows_wild_binding(need.verb) => {
-                refused_wild.push(Cap::new(need.verb, Scope::Wild));
-            }
-            ScopeBinding::Wild => {
-                plan.inherit(inherited_wild_caps(need.verb, delegation)?);
-            }
-            ScopeBinding::FromArg { .. }
-            | ScopeBinding::FromArgMap { .. }
-            | ScopeBinding::FromArgOrWild { .. } => {}
-        }
-    }
-    record_ceiling_drop(ceiling, &app.manifest.id, "wild_binding", &refused_wild);
-    Ok(plan)
-}
-
-#[derive(Default)]
-struct OptionalGuiAuthorization {
-    ungranted: Vec<usize>,
-    approval_expiry: Option<u64>,
-}
-
-/// Optional startup features never enter the mandatory approval plan. Every
-/// accepted cap still passes package, App, Activity, Workspace and resource
-/// policy before using existing parent authority or spending a reusable grant.
-#[allow(clippy::too_many_arguments)]
-fn authorize_optional_gui_needs(
-    app: &App,
-    gui_entry: Option<&str>,
-    delegation: &Delegation,
-    ceiling: &Ceiling,
-    granted: &mut CapSet,
-    #[cfg_attr(not(target_os = "linux"), allow(unused_variables))]
-    desktop_shell: bool,
-    #[cfg_attr(not(target_os = "linux"), allow(unused_variables))]
-    owner_settings: bool,
-    defaults: Option<&super::preinstalled::Defaults>,
-    apply_saved: bool,
-    policy: &crate::approvals::app_policy::InstalledPolicy,
-) -> OptionalGuiAuthorization {
-    let mut result = OptionalGuiAuthorization::default();
-    let selected = match app.manifest.gui_entry(gui_entry) {
-        Ok(selected) => selected,
-        Err(_) => return result,
-    };
-    if owner_settings || desktop_shell || super::authority::is_official_app_id(&app.manifest.id) {
-        for need in &selected.optional_needs {
-            match &need.scope {
-                ScopeBinding::Fixed { scope } => {
-                    granted.insert(Cap::new(need.verb, scope.clone()));
-                }
-                ScopeBinding::OwnerPath { path }
-                    if !(path == "**"
-                        && matches!(
-                            need.verb,
-                            Verb::FS_READ
-                                | Verb::FS_WRITE
-                                | Verb::FS_DELETE
-                                | Verb::FS_WATCH
-                                | Verb::FS_EXEC
-                        )) =>
-                {
-                    if let Ok(scope) = crate::caps::manifest::resolve_owner_path(
-                        need.verb,
-                        path,
-                        &delegation.paths,
-                    ) {
-                        granted.insert(Cap::new(need.verb, scope));
-                    }
-                }
-                ScopeBinding::Wild => {
-                    granted.insert(Cap::new(need.verb, Scope::Wild));
-                }
-                _ => {}
-            }
-        }
-        return result;
-    }
-    let installed_ai = if apply_saved && selected.optional_needs.iter().any(|need|
-        crate::caps::manifest::requests_configured_ai(&need.scope))
-    {
-        let verified = app.require_verified().and_then(|package|
-            crate::ai::consent::gui_ai_for_owner(delegation.uid, package, &app.manifest));
-        match verified {
-            Ok(choices) => choices,
-            Err(error) => {
-                tracing::warn!(app = %app.manifest.id, %error, "optional installed AI consent is unavailable");
-                Vec::new()
-            }
-        }
-    } else {
-        Vec::new()
-    };
-    for (index, need) in selected.optional_needs.iter().enumerate() {
-        let install_ai = crate::caps::manifest::requests_configured_ai(&need.scope);
-        let owner_scope = match &need.scope {
-            ScopeBinding::OwnerPath { path } if selected.optional_need_is_bound(need) =>
-                crate::caps::manifest::resolve_owner_path(need.verb, path, &delegation.paths).ok(),
-            _ => None,
-        };
-        let requested = if !selected.optional_need_is_bound(need) {
-            None
-        } else if install_ai {
-            installed_ai.iter().find(|choice| choice.enabled && choice.cap.verb == need.verb)
-                .map(|choice| vec![choice.cap.clone()])
-        } else {
-            match &need.scope {
-                ScopeBinding::Fixed { scope } => Some(vec![Cap::new(need.verb, scope.clone())]),
-                ScopeBinding::OwnerPath { .. } => owner_scope.clone().map(|scope| {
-                    let mut requested = vec![Cap::new(need.verb, scope.clone())];
-                    requested.extend(delegation.ceiling.iter().filter(|held|
-                        held.verb==need.verb && held.scope!=scope && scope.covers(&held.scope)).cloned());
-                    requested
-                }),
-                ScopeBinding::Wild if ceiling.allows_wild_binding(need.verb) => {
-                    inherited_wild_caps(need.verb, delegation).ok()
-                }
-                _ => None,
-            }
-        };
-        let Some(requested) = requested else {
-            result.ungranted.push(index);
-            continue;
-        };
-        let mut complete = !requested.is_empty();
-        for cap in requested {
-            let cap = match crate::approvals::canonical_capability(cap.verb, cap.scope) {
-                Ok((cap, _)) => cap,
-                Err(_) => { complete = false; continue; }
-            };
-            #[cfg(target_os = "linux")]
-            if desktop_shell && !gui::desktop_shell_optional_cap(&cap) {
-                complete = false;
-                continue;
-            }
-            if owner_scope.as_ref().is_some_and(|scope| !scope.covers(&cap.scope)) {
-                complete = false;
-                continue;
-            }
-            if granted.covers(&cap) {
-                continue;
-            }
-            let caps = CapSet::from_caps([cap.clone()]);
-            let mut prospective = granted.clone();
-            prospective.insert(cap.clone());
-            let allowed = ceiling.clamp(&caps).0.covers(&cap)
-                && !ceiling.requires_administrator(&cap)
-                && !policy.denies(&cap)
-                && crate::approvals::app_policy::require(delegation.uid, &app.manifest.id, &caps).is_ok()
-                && delegation.activity.as_ref().is_none_or(|boundary|
-                    boundary.approval_needs(&caps).is_ok_and(|needs| needs.is_empty()))
-                && delegation.workspace.as_ref().is_none_or(|workspace| workspace.check(std::slice::from_ref(&cap)).is_ok())
-                && crate::paths::RoutedPathContext::for_owner(delegation.uid, delegation.paths.home.clone()).scope_sync(||
-                    super::gui::validate_optional_mounts(app, gui_entry, &delegation.paths.home, &prospective).is_ok());
-            if !allowed {
-                complete = false;
-                continue;
-            }
-            #[cfg(target_os = "linux")]
-            let system_default = desktop_shell || (owner_settings && gui::owner_settings_cap(&cap));
-            #[cfg(not(target_os = "linux"))]
-            let system_default = false;
-            if install_ai || system_default || defaults.is_some_and(|defaults| defaults.allows(&cap, &delegation.paths.home))
-                || (apply_saved && policy.allows(&cap)) || delegation.ceiling.covers(&cap)
-            {
-                granted.insert(cap);
-                continue;
-            }
-            if owner_scope.as_ref().is_some_and(|scope| *scope!=cap.scope) {
-                complete = false;
-                continue;
-            }
-            match crate::approvals::redeem_reusable_gui_grant_for_owner(
-                &delegation.grant_session, &cap, delegation.uid,
-            ) {
-                Ok(Some(approval)) => {
-                    result.approval_expiry = Some(result.approval_expiry
-                        .map_or(approval.expires_at, |expiry| expiry.min(approval.expires_at)));
-                    granted.insert(cap);
-                }
-                Ok(None) | Err(_) => complete = false,
-            }
-        }
-        if !complete {
-            result.ungranted.push(index);
-        }
-    }
-    result
 }
 
 async fn install_session(
@@ -3353,23 +2664,6 @@ pub async fn relay(
     let inner =
         Command::parse(&command).ok_or_else(|| format!("unknown relay route `{command}`"))?;
     let route = relayable_route(inner)?;
-    let _file_transition = if route.authority.audience == authority::Audience::AppFile {
-        use crate::extension_host::protocol::HostPurpose;
-        if !client.extension_host.as_ref().is_some_and(|host| {
-            host.purpose == HostPurpose::AppService
-                && client.uid == Some(host.owner_uid)
-                && client.execution_uid == Some(host.extension_uid)
-                && client.pid == Some(host.host_pid)
-                && client.start_time_ticks == host.host_start_time_ticks
-        }) {
-            return Err(BrokerError::authorization(
-                "brokered file calls require the private App service host",
-            ));
-        }
-        Some(session_lock(&session_id).lock_owned().await)
-    } else {
-        None
-    };
 
     // Replace the child's claimed session with the one the relay grant names.
     let mut inner_params = params
@@ -3502,10 +2796,7 @@ fn relayable_route(command: Command) -> Result<&'static Route, String> {
     if route.authority.subject != authority::SubjectSource::Session {
         return refuse("is not addressed by an App session");
     }
-    if !matches!(
-        route.authority.audience,
-        authority::Audience::SystemService | authority::Audience::AppFile
-    ) {
+    if route.authority.audience != authority::Audience::SystemService {
         return refuse("is outside the system-service audience a relay may reach");
     }
     Ok(route)
@@ -3527,10 +2818,6 @@ fn issue_relay_grant(
 }
 
 /// Mint target authority for one authenticated App MCP call.
-///
-/// The grant is rooted at the daemon because the exact target capabilities
-/// may have been approved for this call rather than delegated as standing
-/// caller authority.
 fn issue_gateway_target_grant(
     session_id: &str,
     app_id: &str,
@@ -3540,7 +2827,6 @@ fn issue_gateway_target_grant(
     call: (String, crate::agent::tools::app_gateway::McpCallContext),
     ceiling: Option<&Ceiling>,
     activity: Option<&crate::caps::activity_boundary::PolicyBinding>,
-    brokered_file: Option<super::brokered_file::Access>,
 ) -> Result<(), String> {
     let (tool, context) = call;
     if let Some(activity) = activity {
@@ -3558,26 +2844,10 @@ fn issue_gateway_target_grant(
         .with_task(context.task_id.clone())
         .with_activity(activity.cloned());
     subject.app_tool = Some(tool);
-    let mut audiences = vec![
+    let audiences = vec![
         authority::Audience::SystemService,
         authority::Audience::Credential,
     ];
-    if let Some(file) = brokered_file {
-        let required = CapSet::from_caps(file.caps(file.writable()));
-        if let Some(ceiling) = ceiling {
-            let (_, dropped) = ceiling.clamp(&required);
-            if !dropped.is_empty()
-                || !ceiling.allows_audience(audience_facet(authority::Audience::AppFile))
-            {
-                return Err("App ceiling no longer allows brokered file access".into());
-            }
-        } else {
-            return Err("brokered file access needs a current App ceiling".into());
-        }
-        crate::approvals::app_policy::require(uid, app_id, &required)?;
-        subject.brokered_file = Some(super::brokered_file::Lease::new(file));
-        audiences.push(authority::Audience::AppFile);
-    }
     let (_handle, view) = authority::authority()
         .issue(authority::Issuance {
             issuer: authority::Issuer::AppGateway,

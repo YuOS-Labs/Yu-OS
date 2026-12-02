@@ -289,7 +289,7 @@ fn validate_app_access(
 const MAX_APP_CALL_ASSERTIONS: usize = 8;
 
 fn parse(manifest: Value) -> Result<Manifest, AppError> {
-    crate::manifest::validate_owner_path_bindings(&manifest).map_err(AppError::Manifest)?;
+    crate::manifest::validate_permissions(&manifest).map_err(AppError::Manifest)?;
     let object = manifest
         .as_object()
         .ok_or_else(|| AppError::Manifest("App manifest must be a JSON object".into()))?;
@@ -305,6 +305,7 @@ fn parse(manifest: Value) -> Result<Manifest, AppError> {
             "icon",
             "runtime",
             "entry",
+            "permissions",
             "operations",
             "objects",
             "ai",
@@ -389,7 +390,7 @@ fn parse(manifest: Value) -> Result<Manifest, AppError> {
         reject_unknown_fields(
             tool,
             &format!("`mcp.tools[{index}]`"),
-            &["name", "summary", "args", "needs", "effects", "app_access"],
+            &["name", "summary", "args", "effects", "app_access"],
         )?;
         let name = tool
             .get("name")

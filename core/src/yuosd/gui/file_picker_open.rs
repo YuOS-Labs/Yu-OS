@@ -6,7 +6,7 @@ use std::os::unix::fs::{MetadataExt, OpenOptionsExt};
 
 use crate::caps::CapSet;
 use crate::worker::native_fs::picker::{PICKER_PATH, fingerprint, reserve_picker_bytes};
-use crate::worker::native_fs::{MetadataRoot, ReadLeaseCheck};
+use crate::worker::native_fs::{validate_relative, ReadLeaseCheck};
 use crate::yuosd::authority::{self, Audience, GrantId, GrantView, Presentation};
 use crate::yuosd::client_identity::FsIdentityGuard;
 
@@ -23,7 +23,7 @@ impl Window {
         let relative = path
             .strip_prefix(home)
             .map_err(|_| "System Open currently supports files in your Home folder only")?;
-        MetadataRoot::validate_relative(relative)?;
+        validate_relative(relative)?;
         if relative.as_os_str().is_empty() || home.join(relative).as_os_str() != path.as_os_str() {
             return Err("The selected file has no literal Home-relative path".into());
         }
@@ -34,36 +34,6 @@ impl Window {
             .metadata()
             .map_err(|_| "Cannot inspect the selected file")?;
         let stamp = fingerprint(&metadata);
-        if let Some(native) = self.native_files.get() {
-            if let Some(local) = native.provider.picker_local(relative)? {
-                if self
-                    .registration
-                    .declared_selected_file_capability(relative, Verb::FS_READ)?
-                    .is_some()
-                {
-                    // Observe the target through the same FUSE lookup the App would use.
-                    let node = std::fs::symlink_metadata(native.mountpoint.join(local))
-                        .map_err(|_| "The selected native file is unavailable")?
-                        .ino();
-                    let gui = self.accept_open(binding)?;
-                    let selected = PickerTarget::File { pin, stamp };
-                    native
-                        .endpoint
-                        .upgrade()
-                        .ok_or("The native file view has retired")?
-                        .open_from_picker(
-                            node,
-                            relative,
-                            &selected,
-                            PickerConsent {
-                                expires: binding.deadline,
-                            },
-                            &gui,
-                        )?;
-                    return Ok((uri.clone(), OpenAccess::NativeRead));
-                }
-            }
-        }
         if !self.snapshots.bound() {
             return Err("The system's private file snapshot provider is unavailable".into());
         }
@@ -108,7 +78,7 @@ impl Window {
             PickerConsent {
                 expires: binding.deadline,
             },
-            "gui.file.read.status",
+            "gui.file.picker",
         )?;
         let deadline = binding.deadline.min(Instant::now() + grant.expires_in);
         let lease = Arc::new(SnapshotLease {
@@ -178,7 +148,7 @@ impl ReadLeaseCheck for SnapshotLease {
                 pid: self.process.pid() as u32,
                 start_time_ticks: Some(self.process.start_ticks()),
                 audience: Audience::GuiResource,
-                route: "gui.file.read.status",
+                route: "gui.file.picker",
                 session_id: Some(self.session.clone()),
             };
             let gui = authority::authority()

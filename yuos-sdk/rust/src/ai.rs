@@ -263,16 +263,6 @@ pub fn chat(prompt: &str, opts: ChatOpts) -> Result<AiResponse, AiError> {
 }
 
 fn structured_chat_request(prompt: &str, opts: ChatOpts) -> Result<AiChatRequest, AiError> {
-    let env_app = std::env::var("YUOS_APP_ID").ok().filter(|s| !s.is_empty());
-    if let Some(app) = opts.app_id.as_ref() {
-        if (env_app.is_some() || dev_ai_url().is_none()) && env_app.as_ref() != Some(app) {
-            return Err(AiError::Denied {
-                message: "chat: App identity does not match the session".into(),
-                code: "PERMISSION_DENIED".into(),
-                payload: serde_json::json!({"code": "PERMISSION_DENIED", "error": "chat: App identity does not match the session"}),
-            });
-        }
-    }
     Ok(AiChatRequest {
         origin: opts.origin.unwrap_or_else(|| "app".into()),
         prompt: prompt.into(),

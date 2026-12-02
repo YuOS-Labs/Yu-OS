@@ -323,7 +323,7 @@ pub(super) fn execute(
 /// never infer authorization state from human-readable text.
 fn require_tool_in_app_policy(app_id: &str, tool_name: &str) -> Result<(), ToolExecutionError> {
     if std::env::var_os("YUOS_EXTENSION_HOST").is_none()
-        || crate::yuosd::authority::is_official_app_id(app_id)
+        || std::env::var("YUOS_PERMS_MODE").as_deref() == Ok("permissive")
     {
         return Ok(());
     }

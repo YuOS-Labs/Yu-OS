@@ -98,15 +98,7 @@ fn requires_root_peer(command: super::routes::Command) -> bool {
         || command == super::routes::Command::ProvenanceTrustWithdrawal
         || matches!(command, super::routes::Command::AppGuiLaunch
             | super::routes::Command::AppGuiWait | super::routes::Command::AppGuiStop)
-        || matches!(command, super::routes::Command::GuiFileReadRequest
-            | super::routes::Command::GuiFileReadStatus
-            | super::routes::Command::GuiFileWriteRequest
-            | super::routes::Command::GuiFileWriteStatus
-            | super::routes::Command::GuiFileSaveReserve
-            | super::routes::Command::GuiFileCreateRequest
-            | super::routes::Command::GuiFileCreateStatus
-            | super::routes::Command::GuiFileCreateReserve
-            | super::routes::Command::GuiPackageIntent
+        || matches!(command, super::routes::Command::GuiPackageIntent
             | super::routes::Command::GuiCaptureControl
             | super::routes::Command::GuiFilePicker
             | super::routes::Command::GuiNotificationExchange
@@ -178,14 +170,14 @@ pub(crate) fn request_chat_stream_relay(
 #[cfg(target_os = "linux")]
 pub(crate) fn request_gui_resource_blocking(request: Request) -> Result<Response, ClientError> {
     use super::routes::Command;
-    if !matches!(request.command,
-        Command::GuiFileReadRequest | Command::GuiFileReadStatus
-        | Command::GuiFileWriteRequest | Command::GuiFileWriteStatus | Command::GuiFileSaveReserve
-        | Command::GuiFileCreateRequest | Command::GuiFileCreateStatus | Command::GuiFileCreateReserve
-        | Command::GuiPackageIntent | Command::GuiCaptureControl
-        | Command::GuiFilePicker | Command::GuiNotificationExchange
-        | Command::GuiSystemSettings)
-    {
+    if !matches!(
+        request.command,
+        Command::GuiPackageIntent
+            | Command::GuiCaptureControl
+            | Command::GuiFilePicker
+            | Command::GuiNotificationExchange
+            | Command::GuiSystemSettings
+    ) {
         return Err(ClientError::before_dispatch("private GUI transport accepts only typed resource commands"));
     }
     let sandbox_sock = Path::new(crate::worker::linux::SANDBOX_BROKER_SOCKET);

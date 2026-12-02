@@ -70,7 +70,6 @@ and developer packages and explicit `--isolated` executions are sandboxed.
 | `derive.rs` | Trusted derivation from manifest/caps/runtime |
 | `entry.rs` | Generic signed package-local stdio/GUI entry admission; no product, origin or native-table exemption |
 | `trusted_desktop.rs` | Fixed vendor table of native Desktop App ids/programs; no current row receives a session bus or other desktop transport |
-| `migrate.rs` | One-time move of legacy App state into its partition |
 | `provider.rs` | `WorkerSandbox` seam, availability, fail-closed `prepare` |
 | `linux.rs` | bubblewrap argv, `pre_exec`, rlimits, identity |
 | `seccomp.rs` | Hand-built classic-BPF syscall filter |
@@ -331,40 +330,6 @@ ordinary workers; no Host-private temporary-store fallback is selected.
 App-owned common
 support and OS SDK/runtime use the existing read-only `/usr/lib/yuos/python`
 runtime root, with an explicit staged equivalent in integration fixtures.
-The optional sibling `_shared` mounts in `derive.rs` remain legacy installed
-compatibility only; current pinned Apps do not require them, and no OS helper
-source or neighbouring App tree is staged or exposed for this purpose.
-
-Notify's historical `notifications.json` is intentionally excluded from the
-automatic state-move table. Existing files stay in their original namespace,
-including a pre-worker data root or an already-created `apps/notify`
-partition; no parser, importer, replay or ownership/mode rewrite runs.
-The new service intents own no App-local notification store.
-
-State a bundled App wrote before isolation is brought forward once, by
-`migrate.rs`, before its first sandboxed launch. The paths are a fixed
-table keyed by App id — no manifest field and no argument selects them —
-and the move is a `renameat` between two no-follow directory
-descriptors rooted at the owner data root: same filesystem, atomic, no
-copy. A symlinked, hardlinked, special or foreign-owned source is
-refused, a populated destination is reported rather than merged, and the
-version marker is written durably only after every entry has moved, so
-an interrupted run is simply finished by the next launch. Two of the
-table's directories are shared with the kernel — `proc/` holds the
-session and capability registry and `apps/` holds every partition — so
-those entries name individual files and leave everything beside them
-where it is. A guard runs over the *effective source path* of every
-entry, of either shape, and refuses a shared kernel root, a protected
-file such as `proc/registry.json` with its lock and staging siblings,
-or a prefix wide enough to reach one; it runs in the tests and again
-before the first rename, so a future table edit fails the launch rather
-than the review.
-
-Root-owned launchers compare migration files with the authenticated routed
-owner, not Root's execution UID. Marker reads reject aliases, hard links,
-foreign ownership and invalid/oversized versions. Marker publication uses a
-private newly created file and mandatory directory sync; an old predictable
-`.yuos-state-version.new` path is never opened or followed.
 
 Two owner-private stores stay outside on purpose and are reached through
 the broker instead of a bind:
