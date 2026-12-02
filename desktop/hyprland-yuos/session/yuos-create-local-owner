@@ -13,6 +13,7 @@ import shutil
 import stat
 import subprocess
 import sys
+import time
 import unicodedata
 from zoneinfo import available_timezones
 
@@ -195,6 +196,23 @@ def initialize_home(account, data):
             face = home / ".face"
             shutil.copyfile(avatar_src, face)
             face.chmod(0o644)
+        keyrings_dir = home / ".local/share/keyrings"
+        keyrings_dir.mkdir(parents=True, exist_ok=True)
+        keyrings_dir.chmod(0o700)
+        default_keyring = keyrings_dir / "Default_keyring.keyring"
+        default_keyring.write_text(
+            "[keyring]\n"
+            "display-name=Default keyring\n"
+            f"ctime={int(time.time())}\n"
+            "mtime=0\n"
+            "lock-on-idle=false\n"
+            "lock-after=false\n",
+            encoding="utf-8",
+        )
+        default_keyring.chmod(0o600)
+        default_pointer = keyrings_dir / "default"
+        default_pointer.write_text("Default_keyring", encoding="utf-8")
+        default_pointer.chmod(0o600)
         write(config / "yuos/first-run-complete", "")
     except (OSError, ValueError):
         os._exit(1)

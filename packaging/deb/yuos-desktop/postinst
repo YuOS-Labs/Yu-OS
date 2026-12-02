@@ -103,6 +103,69 @@ enroll_desktop_accounts() {
         done
 }
 
+ensure_autologin_default_keyring() {
+    [ -f /etc/yuos/desktop-auto-login.json ] || return 0
+    command -v python3 >/dev/null 2>&1 || return 0
+    python3 - <<'PY' >/dev/null 2>&1 || true
+import json
+import os
+from pathlib import Path
+import pwd
+import time
+
+auto_login = Path("/etc/yuos/desktop-auto-login.json")
+data = json.loads(auto_login.read_text(encoding="utf-8"))
+account = None
+name = data.get("name")
+uid = data.get("uid")
+if isinstance(name, str) and name:
+    try:
+        account = pwd.getpwnam(name)
+    except KeyError:
+        account = None
+if account is None and isinstance(uid, int):
+    try:
+        account = pwd.getpwuid(uid)
+    except KeyError:
+        account = None
+if account is None or not (1000 <= account.pw_uid < 60000):
+    raise SystemExit(0)
+
+home = Path(account.pw_dir)
+if not home.is_dir():
+    raise SystemExit(0)
+
+keyrings_dir = home / ".local/share/keyrings"
+default_keyring = keyrings_dir / "Default_keyring.keyring"
+if default_keyring.exists():
+    raise SystemExit(0)
+
+for part in (home / ".local", home / ".local/share", keyrings_dir):
+    if not part.exists():
+        part.mkdir(mode=0o700 if part == keyrings_dir else 0o755, exist_ok=True)
+        os.chown(part, account.pw_uid, account.pw_gid)
+os.chmod(keyrings_dir, 0o700)
+os.chown(keyrings_dir, account.pw_uid, account.pw_gid)
+
+default_keyring.write_text(
+    "[keyring]\n"
+    "display-name=Default keyring\n"
+    f"ctime={int(time.time())}\n"
+    "mtime=0\n"
+    "lock-on-idle=false\n"
+    "lock-after=false\n",
+    encoding="utf-8",
+)
+os.chmod(default_keyring, 0o600)
+os.chown(default_keyring, account.pw_uid, account.pw_gid)
+
+default_pointer = keyrings_dir / "default"
+default_pointer.write_text("Default_keyring", encoding="utf-8")
+os.chmod(default_pointer, 0o600)
+os.chown(default_pointer, account.pw_uid, account.pw_gid)
+PY
+}
+
 if [ "$1" = "configure" ]; then
     # Desktop integration touches the running system: accounts, PAM,
     # locales, systemd links. Under DPKG_ROOT (an image build, a staged
@@ -129,6 +192,7 @@ if [ "$1" = "configure" ]; then
         enable_desktop_services
         enable_fingerprint_auth
         enroll_desktop_accounts
+        ensure_autologin_default_keyring
         if command -v systemd-sysusers >/dev/null 2>&1; then
             systemd-sysusers || true
         fi
