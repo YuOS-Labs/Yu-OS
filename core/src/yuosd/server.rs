@@ -891,11 +891,6 @@ async fn prepare_socket(socket_path: &Path) -> Result<(), DaemonError> {
             })?;
     }
 
-    if std::env::var_os("YUOSD_REPLACE_SOCKET").is_some_and(|v| v == "1") {
-        let _ = tokio::fs::remove_file(socket_path).await;
-        return Ok(());
-    }
-
     match UnixStream::connect(socket_path).await {
         Ok(_) => Err(DaemonError::AlreadyRunning {
             path: socket_path.to_path_buf(),

@@ -258,11 +258,18 @@ impl Packet for CompositorReply {
 #[serde(tag = "action", rename_all = "kebab-case", deny_unknown_fields)]
 pub enum LoginRequest {
     Register {},
+    Reconnect {
+        epoch: Epoch,
+        wayland_display: String,
+    },
 }
 
 impl Packet for LoginRequest {
     fn descriptor_count(&self) -> usize {
-        2
+        match self {
+            Self::Register {} => 2,
+            Self::Reconnect { .. } => 3,
+        }
     }
 }
 

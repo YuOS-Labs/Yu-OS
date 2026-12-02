@@ -23,7 +23,6 @@ pub(crate) fn launch(
     let prepared_args = gui_args::prepare(launch.manifest().runtime, selector, args)?;
     #[cfg(target_os = "linux")]
     if (launch.is_official() || launch.app_id() == "yuos-settings")
-        && launch.app_id() != "desktop-shell"
         && std::env::var_os("WAYLAND_DISPLAY").is_some_and(|v| !v.is_empty())
         && std::env::var_os("HOME").is_some_and(|h| Path::new(&h).starts_with("/home/"))
     {
@@ -95,6 +94,11 @@ fn launch_host_official(
         .env("YUOS_OWNER_HOME", &home)
         .env("YUOS_USER_CONFIG_DIR", home.join(".config/yuos"))
         .env("YUOS_CREDENTIALS_DIR", home.join(".local/share/yuos/credentials"));
+    if std::env::var_os("DBUS_SESSION_BUS_ADDRESS").is_none() {
+        if let Ok(runtime) = std::env::var("XDG_RUNTIME_DIR") {
+            cmd.env("DBUS_SESSION_BUS_ADDRESS", format!("unix:path={runtime}/bus"));
+        }
+    }
     let resources_dir = launch.dir().join("resources");
     if resources_dir.is_dir() {
         cmd.env("YUOS_APP_RESOURCE_DIR", &resources_dir);
@@ -119,6 +123,15 @@ fn launch_host_official(
 }
 
 pub(crate) fn launch_system_desktop() -> Result<(), String> {
+    #[cfg(target_os = "linux")]
+    if std::env::var_os("WAYLAND_DISPLAY").is_some_and(|v| !v.is_empty())
+        && std::env::var_os("HOME").is_some_and(|h| Path::new(&h).starts_with("/home/"))
+    {
+        let app = crate::yuosd::app_sessions::installed_system_desktop()?;
+        let launch = AppLaunch::new(std::sync::Arc::clone(app.require_verified()?))?;
+        let prepared = gui_args::prepare(launch.manifest().runtime, "--gui", &[])?;
+        return launch_host_official(&launch, None, "--gui", &[], &prepared);
+    }
     if !super::use_yuosd_app_session_backend()? {
         return Err("system desktop requires Root GUI custody".into());
     }

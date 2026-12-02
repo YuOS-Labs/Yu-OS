@@ -183,6 +183,7 @@ struct Supervisor {
     shell_started: bool,
     shell: Option<(ProcessIdentity, Child)>,
     locker: Option<Locker>,
+    last_reconnect: Option<Instant>,
 }
 
 struct Subscriber {
@@ -244,6 +245,7 @@ impl Supervisor {
             shell_started: false,
             shell: None,
             locker: None,
+            last_reconnect: None,
         };
         supervisor.control.send(
             &CompositorCommand::Initialize {
@@ -316,9 +318,71 @@ impl Supervisor {
         Ok(supervisor)
     }
 
+    fn try_reconnect_authority(&mut self) {
+        if self.display.is_empty() {
+            return;
+        }
+        let now = Instant::now();
+        if self
+            .last_reconnect
+            .is_some_and(|last| now.saturating_duration_since(last) < Duration::from_millis(200))
+        {
+            return;
+        }
+        self.last_reconnect = Some(now);
+        let socket = Path::new(yuos_display_control::wire::LOGIN_SOCKET);
+        if !socket.exists() {
+            return;
+        }
+        let _ = (|| -> Result<(), Error> {
+            let deadline = Instant::now() + CONTROL_IO;
+            let broker_conn = Connection::connect(socket)?;
+            let broker_identity = broker_conn.peer()?;
+            if broker_identity.uid() != 0 {
+                return Err(Error::Identity);
+            }
+            let (new_authority, broker_channel) = Connection::pair()?;
+            let host_pidfd = ProcessIdentity::current()?.pidfd()?;
+            let workload_fd = self.containment.workload.duplicate()?;
+            broker_conn.send(
+                &yuos_display_control::wire::LoginRequest::Reconnect {
+                    epoch: self.controllers.epoch,
+                    wayland_display: self.display.clone(),
+                },
+                &[broker_channel.as_fd(), host_pidfd.as_fd(), workload_fd.as_fd()],
+                deadline,
+            )?;
+            let binding = new_authority.receive::<AuthorityCommand>(&broker_identity, deadline)?;
+            if !matches!(binding.message, AuthorityCommand::Bind { epoch, owner_uid, audit_session }
+                if epoch == self.controllers.epoch
+                    && owner_uid == self.controllers.login.owner_uid
+                    && audit_session == self.controllers.login.session_id)
+            {
+                return Err(Error::Protocol("reconnected broker binding mismatch"));
+            }
+            let mut reply = broker_conn.receive::<yuos_display_control::wire::LoginReply>(
+                &broker_identity,
+                deadline,
+            )?;
+            let yuos_display_control::wire::LoginReply::Registered { epoch } = reply.message;
+            if epoch != self.controllers.epoch {
+                return Err(Error::Protocol("reconnected broker epoch mismatch"));
+            }
+            let broker_pidfd = reply.descriptors.pop().ok_or(Error::Identity)?;
+            self.controllers.broker = broker_identity;
+            self.controllers.broker_pidfd = broker_pidfd;
+            self.controllers.authority = new_authority;
+            self.controllers.authority_closed = false;
+            Ok(())
+        })();
+    }
+
     fn poll_authority(&mut self) -> Result<(), Error> {
         if self.controllers.authority_closed {
-            return Ok(());
+            self.try_reconnect_authority();
+            if self.controllers.authority_closed {
+                return Ok(());
+            }
         }
         for _ in 0..64 {
             match self.controllers.authority.readable() {
@@ -374,7 +438,8 @@ impl Supervisor {
             match packet.message {
                 AuthorityCommand::Heartbeat { .. } => unreachable!(),
                 AuthorityCommand::Shutdown { epoch } if epoch == self.controllers.epoch => {
-                    return Err(Error::Closed);
+                    self.controllers.authority_closed = true;
+                    break;
                 }
                 AuthorityCommand::Gui { command: CompositorCommand::Lock { epoch, instance, expires_monotonic_ms } }
                     if epoch == self.controllers.epoch =>
@@ -593,6 +658,20 @@ impl Supervisor {
                 .map(|(_, child)| child.try_wait()).transpose()?.flatten()
             {
                 let (subscriber, _) = self.shell.take().ok_or(Error::Identity)?;
+                if !status.success()
+                    && !pidfd_exited(self.compositor_pidfd.as_fd())?
+                    && self.controllers.assert_live().is_ok()
+                {
+                    if let Ok(child) = spawn_desktop_process(
+                        &self.controllers,
+                        &self.containment,
+                        &self.display,
+                        DesktopProcess::Shell,
+                    ) {
+                        self.shell = Some((subscriber, child));
+                        continue;
+                    }
+                }
                 if !status.success() {
                     if let Ok(reason) = std::ffi::CString::new(status.to_string()) {
                         unsafe {
@@ -889,6 +968,7 @@ fn spawn_desktop_process(
     const HELIUM_BIN: &str = "/usr/bin/helium";
     const TERM_APP: &str = "/usr/lib/yuos/apps/yuos-term/bin/yuos-term";
     const TERM_BIN: &str = "/usr/bin/yuos-term";
+    const SHELL_BIN: &str = "/usr/lib/yuos/system-desktop/bin/yuos-desktop-shell";
     let resolved_helium = [HELIUM_OPT, HELIUM_BIN]
         .into_iter()
         .find_map(|p| std::fs::canonicalize(p).ok().and_then(|c| c.into_os_string().into_string().ok()));
@@ -927,6 +1007,7 @@ fn spawn_desktop_process(
         DesktopProcess::App { .. } if direct_app_bin.is_some() => {
             direct_app_bin.as_deref().unwrap_or(YU)
         }
+        DesktopProcess::Shell if Path::new(SHELL_BIN).is_file() => SHELL_BIN,
         DesktopProcess::Native(_) if direct_helium => resolved_helium.as_deref().unwrap_or(HELIUM_OPT),
         DesktopProcess::Native(_) => "/usr/bin/gtk4-launch",
         DesktopProcess::Agent => AGENT,
@@ -1033,6 +1114,34 @@ fn spawn_desktop_process(
                 .env(MENU_LAUNCH_DIGEST, target.digest)
                 .env(MENU_LAUNCH_PUBLISHER, target.publisher)
                 .stdout(std::io::stderr().as_fd().try_clone_to_owned()?);
+        }
+        DesktopProcess::Shell if Path::new(SHELL_BIN).is_file() => {
+            let app_data_dir = home.join(".local/share/yuos/apps/desktop-shell");
+            let resources_dir = std::path::PathBuf::from("/usr/lib/yuos/system-desktop/resources");
+            let share_dir = resources_dir.join("usr/share");
+            let xdg_data_dirs = if share_dir.is_dir() {
+                format!("{}:/usr/local/share:/usr/share", share_dir.display())
+            } else {
+                "/usr/local/share:/usr/share".to_string()
+            };
+            command
+                .arg("--gui")
+                .env("DBUS_SESSION_BUS_ADDRESS", format!("unix:path={runtime}/bus"))
+                .env("YUOS_PERMS_MODE", "permissive")
+                .env("YUOS_APP_ID", "desktop-shell")
+                .env("YUOS_APP_GUI", "1")
+                .env("YUOS_APP_OPTIONAL_NEEDS_UNGRANTED_JSON", "[]")
+                .env("YUOS_COMMAND", "--gui")
+                .env("YUOS_ARGS_JSON", "[]")
+                .env("YUOS_SESSION", "host-desktop-shell")
+                .env("YUOS_DATA_DIR", &app_data_dir)
+                .env("YUOS_OWNER_HOME", &home)
+                .env("YUOS_USER_CONFIG_DIR", home.join(".config/yuos"))
+                .env("YUOS_CREDENTIALS_DIR", home.join(".local/share/yuos/credentials"))
+                .env("YUOS_APP_RESOURCE_DIR", &resources_dir)
+                .env("XDG_DATA_DIRS", xdg_data_dirs)
+                .stdout(std::io::stderr().as_fd().try_clone_to_owned()?);
+            create_app_data_dir = Some(app_data_dir);
         }
         DesktopProcess::Shell => {
             command.args(["app", "--system-desktop"])

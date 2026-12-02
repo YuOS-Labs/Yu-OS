@@ -1,0 +1,31 @@
+// Yu OS desktop: administrators in the local active session manage the machine
+// without a password prompt, matching the GNOME/Ubuntu desktop experience.
+polkit.addRule(function (action, subject) {
+    if (!subject.local || !subject.active || (!subject.isInGroup("sudo") && !subject.isInGroup("yuos-desktop-users"))) {
+        return polkit.Result.NOT_HANDLED;
+    }
+    var prefixes = [
+        "org.freedesktop.NetworkManager.",
+        "org.freedesktop.timedate1.",
+        "org.freedesktop.locale1.",
+        "org.freedesktop.hostname1.",
+        "org.freedesktop.accounts.",
+        "org.freedesktop.login1.",
+        "org.freedesktop.UPower.",
+        "net.hadess.PowerProfiles.",
+        "org.freedesktop.udisks2.",
+        "org.freedesktop.packagekit.",
+        "org.freedesktop.Flatpak.",
+        "org.freedesktop.systemd1.manage-units",
+        "org.freedesktop.systemd1.manage-unit-files",
+        "org.freedesktop.systemd1.reload-daemon",
+        "org.fedoraproject.FirewallD1.",
+        "org.usbguard."
+    ];
+    for (var i = 0; i < prefixes.length; i++) {
+        if (action.id.indexOf(prefixes[i]) === 0) {
+            return polkit.Result.YES;
+        }
+    }
+    return polkit.Result.NOT_HANDLED;
+});

@@ -2185,7 +2185,7 @@ pub(super) fn installed_app(app_id: &str) -> Result<App, String> {
 }
 
 #[cfg(target_os = "linux")]
-pub(super) fn installed_system_desktop() -> Result<App, String> {
+pub(crate) fn installed_system_desktop() -> Result<App, String> {
     let package = Arc::new(crate::provenance::VerifiedPackage::load_system_desktop()?);
     let launch = crate::bridge::AppLaunch::new(Arc::clone(&package))?;
     Ok(App {

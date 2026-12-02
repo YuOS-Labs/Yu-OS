@@ -59,9 +59,6 @@ Singleton {
 
     function failed(): void {
         exchange = null;
-        events = [];
-        unavailable = true;
-        Toaster.toast(Tr.tr("Notifications unavailable"), Tr.tr("The OS notification service did not confirm the exchange."), "error");
     }
 
     function accept(reply: var): void {

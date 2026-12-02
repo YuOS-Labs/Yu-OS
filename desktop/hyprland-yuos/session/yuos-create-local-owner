@@ -292,6 +292,8 @@ def create_owner():
         for group_name in (
             "sudo",
             "yuos-desktop-users",
+            "lpadmin",
+            "systemd-journal",
             "audio",
             "video",
             "render",

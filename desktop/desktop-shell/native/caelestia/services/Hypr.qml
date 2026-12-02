@@ -148,15 +148,22 @@ Singleton {
             || (toplevel.lastIpcObject.tags ?? []).some(tag => ignoredTags.includes(tag.replace(/\*$/, "")));
     }
 
+    Timer {
+        id: desktopReconnectTimer
+        interval: 500
+        repeat: false
+        onTriggered: desktopEventsProc.running = true
+    }
+
     Process {
+        id: desktopEventsProc
         running: true
         command: ["/usr/local/bin/yu", "__desktop-events"]
         stdout: SplitParser {
             onRead: line => root.installState(JSON.parse(line))
         }
         onExited: {
-            root.desktop = { windows: [], workspaces: [], outputs: [], keyboard: null, runningApps: [] };
-            console.warn("Desktop state connection closed");
+            desktopReconnectTimer.start();
         }
     }
 

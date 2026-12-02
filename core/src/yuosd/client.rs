@@ -237,12 +237,43 @@ pub(crate) fn desktop_events() -> Result<(), String> {
     use std::time::Duration;
 
     let sandbox_sock = Path::new(crate::worker::linux::SANDBOX_BROKER_SOCKET);
-    let socket = if sandbox_sock.exists() {
-        sandbox_sock.to_path_buf()
-    } else {
-        crate::paths::yuosd_socket_path()
-    };
-    let mut stream = StdUnixStream::connect(&socket).map_err(|error| error.to_string())?;
+    if !sandbox_sock.exists() {
+        let is_shell = std::env::var("YUOS_APP_ID").as_deref() == Ok("desktop-shell")
+            || std::env::var("YUOS_SESSION").as_deref() == Ok("host-desktop-shell");
+        if !is_shell {
+            let mut output = std::io::stdout().lock();
+            output
+                .write_all(b"{\"event\":\"ready\"}\n")
+                .and_then(|()| output.flush())
+                .map_err(|error| error.to_string())?;
+            drop(output);
+            loop {
+                std::thread::sleep(Duration::from_secs(3600));
+            }
+        }
+        let socket = crate::paths::yuosd_socket_path();
+        let mut previous: Option<serde_json::Value> = None;
+        loop {
+            let req = Request::build(
+                super::routes::Command::GuiDesktopEvents,
+                serde_json::json!({"session": "host-desktop-shell"}),
+            );
+            if let Ok(resp) = request_blocking(&socket, req) {
+                if resp.ok {
+                    if let Some(value) = resp.result {
+                        if previous.as_ref() != Some(&value) {
+                            let mut output = std::io::stdout().lock();
+                            let _ = serde_json::to_writer(&mut output, &value);
+                            let _ = output.write_all(b"\n").and_then(|()| output.flush());
+                            previous = Some(value);
+                        }
+                    }
+                }
+            }
+            std::thread::sleep(Duration::from_millis(250));
+        }
+    }
+    let mut stream = StdUnixStream::connect(sandbox_sock).map_err(|error| error.to_string())?;
     stream.set_write_timeout(Some(Duration::from_secs(5))).map_err(|error| error.to_string())?;
     let request = Request::build(super::routes::Command::GuiDesktopEvents, serde_json::json!({}));
     let body = encode_request(&request).map_err(|error| error.to_string())?;

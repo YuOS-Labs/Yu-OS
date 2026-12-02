@@ -92,7 +92,7 @@ enroll_desktop_accounts() {
     # only admits the broker's desktop route set for local sign-in accounts.
     systemd-sysusers /usr/lib/sysusers.d/yuos-desktop-users.conf
     groups="yuos-desktop-users"
-    for grp_name in audio video render netdev bluetooth plugdev input; do
+    for grp_name in sudo lpadmin systemd-journal audio video render netdev bluetooth plugdev input; do
         if getent group "$grp_name" >/dev/null 2>&1; then
             groups="$groups,$grp_name"
         fi

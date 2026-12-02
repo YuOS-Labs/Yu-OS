@@ -162,10 +162,43 @@ pub(crate) async fn host_desktop_lock(
 
 #[cfg(target_os = "linux")]
 pub(crate) async fn host_desktop_events(
-    _params: serde_json::Value,
+    params: serde_json::Value,
     client: &crate::yuosd::client_identity::ClientIdentity,
 ) -> Result<serde_json::Value, crate::yuosd::protocol::BrokerError> {
     if crate::yuosd::authority::is_official_caller(client) {
+        let is_shell = params["session"].as_str() == Some("host-desktop-shell")
+            || client
+                .pid
+                .and_then(crate::yuosd::authority::detect_host_official_app_id)
+                .as_deref()
+                == Some("desktop-shell");
+        if is_shell {
+            let peer = crate::yuosd::app_sessions::gui::kernel_peer(client)
+                .map_err(crate::yuosd::protocol::BrokerError::authorization)?;
+            let display = yuos_display_registry::registry::Registry::get()
+                .map_err(|error| crate::yuosd::protocol::BrokerError::unavailable(error.to_string()))?
+                .for_process(&peer)
+                .map_err(|error| crate::yuosd::protocol::BrokerError::unavailable(error.to_string()))?;
+            let control = yuos_display_registry::registry::GuiControl::of(&display)
+                .map_err(|error| crate::yuosd::protocol::BrokerError::unavailable(error.to_string()))?;
+            let mut value = crate::yuosd::desktop::window_snapshot(&control, true)
+                .await
+                .map_err(crate::yuosd::protocol::BrokerError::execution)?;
+            let mut running = Manager::get()
+                .and_then(|manager| manager.running_desktop_ids(control.owner_uid, control.epoch))
+                .unwrap_or_default();
+            if let Some(windows) = value["windows"].as_array() {
+                for window in windows {
+                    if let Some(app_id) = window["app_id"].as_str() {
+                        if !app_id.is_empty() {
+                            running.insert(app_id.to_string());
+                        }
+                    }
+                }
+            }
+            value["running_apps"] = serde_json::json!(running);
+            return Ok(value);
+        }
         return Ok(serde_json::json!({"event": "ready"}));
     }
     Err(crate::yuosd::protocol::BrokerError::authorization(

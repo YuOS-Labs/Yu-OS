@@ -383,26 +383,45 @@ impl Registry {
         let authenticator = packet.sender;
         let login = KernelLogin::of(&authenticator)?;
         let anchor = SessionGroup::of(&authenticator)?;
+        let reconnected = match packet.message {
+            LoginRequest::Register {} => None,
+            LoginRequest::Reconnect {
+                epoch,
+                wayland_display,
+            } => {
+                let workload_fd = packet.descriptors.pop().ok_or(Error::Identity)?;
+                let workload = Arc::new(Workload::receive(workload_fd, &anchor, epoch)?);
+                Some((epoch, wayland_display, workload))
+            }
+        };
         let host_pidfd = packet.descriptors.pop().ok_or(Error::Identity)?;
         let host = ProcessIdentity::from_pidfd(host_pidfd.as_fd())?;
         let channel = Connection::from_owned(packet.descriptors.pop().ok_or(Error::Identity)?)?;
+        let valid_lineage = if reconnected.is_some() {
+            host == authenticator
+        } else {
+            parent_pid(&host)? == authenticator.pid()
+        };
         if host.uid() != 0
             || channel.peer()? != authenticator
             || KernelLogin::of(&host)? != login
             || SessionGroup::of(&host)?.path() != anchor.path()
-            || parent_pid(&host)? != authenticator.pid()
+            || !valid_lineage
         {
             return Err(Error::Identity);
         }
-        let epoch = Epoch::random()?;
+        let (epoch, wayland_display, workload) = match reconnected {
+            Some((epoch, wayland_display, workload)) => (epoch, Some(wayland_display), Some(workload)),
+            None => (Epoch::random()?, None, None),
+        };
         let (control, requests) = mpsc::sync_channel(16);
         let (launch, launches) = mpsc::sync_channel(1);
         let display = Arc::new(Mutex::new(Display {
             epoch,
             login,
             host: host.clone(),
-            wayland_display: None,
-            workload: None,
+            wayland_display,
+            workload,
             control,
             launch,
             desktop_changes: tokio::sync::watch::channel(()).0,
@@ -442,7 +461,8 @@ impl Registry {
                         &launches,
                         hooks,
                     );
-                    let needs_retirement = result.is_err();
+                    let host_exited = pidfd_exited(host_pidfd.as_fd()).unwrap_or(true);
+                    let needs_retirement = result.is_err() && host_exited;
                     if let Err(error) = result {
                         tracing::error!(%error, "display authority retired after failure");
                     }
@@ -467,7 +487,7 @@ impl Registry {
 
     fn insert_display(&self, session: u32, display: Arc<Mutex<Display>>) -> Result<(), Error> {
         let mut displays = self.displays.lock().map_err(|_| Error::Identity)?;
-        if displays.len() >= MAX_DISPLAYS || displays.contains_key(&session) {
+        if displays.len() >= MAX_DISPLAYS && !displays.contains_key(&session) {
             return Err(Error::Protocol(
                 "duplicate login or display capacity exceeded",
             ));

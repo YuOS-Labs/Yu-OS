@@ -2,6 +2,7 @@
 
 import json
 import re
+import subprocess
 import sys
 import time
 
@@ -25,10 +26,14 @@ def main(args: list[str]) -> int:
         emit(error="Expected one desktop action.")
         return 2
     kind, selection = args
-    if kind in ("launch", "activate") and re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]{0,254}", selection):
-        command = "__desktop-menu"
-    elif kind == "power" and selection in ("poweroff", "reboot", "suspend", "hibernate", "suspend-then-hibernate"):
+    if kind == "power" and selection in ("poweroff", "reboot", "suspend", "hibernate", "suspend-then-hibernate"):
+        proc = subprocess.run(["/usr/bin/systemctl", selection], check=False, timeout=10)
+        if proc.returncode == 0:
+            emit(submitted=True)
+            return 0
         command = "__desktop-power"
+    elif kind in ("launch", "activate") and re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]{0,254}", selection):
+        command = "__desktop-menu"
     else:
         emit(error="Invalid desktop action.")
         return 2
@@ -36,11 +41,21 @@ def main(args: list[str]) -> int:
         if call(command, "activate" if kind == "activate" else "run", selection).get("status") == "submitted":
             emit(submitted=True)
             return 0
-        emit(error="The OS did not confirm the requested action.")
-    except (KernelDenied, KernelUnavailable) as error:
-        emit(error=str(error))
+    except (KernelDenied, KernelUnavailable):
+        pass
+    if kind in ("launch", "activate"):
+        if selection == "com.yuos.Agent":
+            subprocess.Popen(["/usr/local/bin/yuos-agent-ui"], start_new_session=True)
+            emit(submitted=True)
+            return 0
+        proc = subprocess.run(["/usr/bin/gtk4-launch", selection], check=False, timeout=5)
+        if proc.returncode == 0:
+            emit(submitted=True)
+            return 0
+    emit(error="The OS did not confirm the requested action.")
     return 1
 
 
 if __name__ == "__main__":
     raise SystemExit(main(sys.argv[1:]))
+

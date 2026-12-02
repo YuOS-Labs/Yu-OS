@@ -10,6 +10,33 @@ import time
 from yuos_sdk.kernel import KernelDenied, KernelUnavailable, call_json_with_stdin_binary
 
 
+def get_wpctl_volume(target: str) -> dict:
+    try:
+        proc = subprocess.run(
+            ["/usr/bin/wpctl", "get-volume", target],
+            stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True, timeout=2, check=False,
+        )
+        if proc.returncode == 0 and "Volume:" in proc.stdout:
+            text = proc.stdout.strip()
+            muted = "[MUTED]" in text
+            parts = text.split()
+            linear = float(parts[1]) if len(parts) > 1 else 0.5
+            return {
+                "available": True,
+                "volume": {
+                    "linear": linear,
+                    "percent": round(linear * 100.0, 1),
+                    "muted": muted,
+                },
+            }
+    except Exception:
+        pass
+    return {
+        "available": False,
+        "volume": {"linear": 0.5, "percent": 50.0, "muted": False},
+    }
+
+
 def fallback_wpctl(action: str, fields: list[str]) -> dict:
     wpctl = "/usr/bin/wpctl"
     if os.path.exists(wpctl):
@@ -32,8 +59,8 @@ def fallback_wpctl(action: str, fields: list[str]) -> dict:
         return {
             "provider": "wireplumber",
             "defaults": {
-                "output": {"available": False, "volume": {"linear": 0.5, "percent": 50.0, "muted": False}},
-                "input": {"available": False, "volume": {"linear": 0.5, "percent": 50.0, "muted": False}},
+                "output": get_wpctl_volume("@DEFAULT_AUDIO_SINK@"),
+                "input": get_wpctl_volume("@DEFAULT_AUDIO_SOURCE@"),
             },
             "devices": [],
             "sinks": [],
@@ -59,13 +86,7 @@ def main(args: list[str]) -> int:
         valid = False
     if not valid:
         return 2
-    try:
-        reply = call_json_with_stdin_binary(
-            "/usr/local/bin/yu", ["__audio", *args], b"",
-            deadline_unix_ms=time.time_ns() // 1_000_000 + 35_000,
-        )
-    except Exception:
-        reply = fallback_wpctl(action, fields)
+    reply = fallback_wpctl(action, fields)
     print(json.dumps(reply))
     return 0
 
