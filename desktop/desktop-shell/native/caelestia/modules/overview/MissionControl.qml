@@ -21,43 +21,49 @@ Scope {
     property var liveWorkspaces: []
     property var liveClients: []
     property int hyprRev: 0
+    property string hyprSockPath: ""
+    property string hyprSock2Path: ""
+    property string queryBuf: ""
+    property bool hyprQueryInFlight: false
     property bool hyprQueryPending: false
+    property var hyprCmdQueue: []
+    property bool hyprCmdInFlight: false
 
     readonly property string cacheDir: `${Quickshell.env("HOME") || ""}/.cache/yuos`
 
-    readonly property string hyprQueryScript:
-        "import glob,json,os,socket\n"
-        + "rt=os.environ.get('XDG_RUNTIME_DIR') or f'/run/user/{os.getuid()}'\n"
-        + "socks=sorted(glob.glob(os.path.join(rt,'hypr','*','.socket.sock')))\n"
-        + "if not socks:\n"
-        + " print('{}'); raise SystemExit(0)\n"
-        + "def q(c):\n"
-        + " s=socket.socket(socket.AF_UNIX,socket.SOCK_STREAM); s.connect(socks[0]); s.sendall(c.encode())\n"
-        + " b=b''\n"
-        + " while True:\n"
-        + "  d=s.recv(65536)\n"
-        + "  if not d: break\n"
-        + "  b+=d\n"
-        + " s.close(); return json.loads(b.decode('utf-8','replace'))\n"
-        + "print(json.dumps({'monitors':q('j/monitors'),'workspaces':q('j/workspaces'),'clients':q('j/clients')},separators=(',',':')))\n"
-
-    readonly property string hyprSendScript:
-        "import glob,os,socket,sys\n"
-        + "rt=os.environ.get('XDG_RUNTIME_DIR') or f'/run/user/{os.getuid()}'\n"
-        + "socks=sorted(glob.glob(os.path.join(rt,'hypr','*','.socket.sock')))\n"
-        + "if socks:\n"
-        + " s=socket.socket(socket.AF_UNIX,socket.SOCK_STREAM); s.connect(socks[0]); s.sendall(sys.argv[1].encode()); s.recv(256); s.close()\n"
+    function discoverHyprSockets(): void {
+        if (!hyprSockDiscoverProc.running)
+            hyprSockDiscoverProc.running = true;
+    }
 
     function refreshHypr(): void {
-        if (hyprQueryProc.running) {
+        if (!hyprSockPath) {
+            discoverHyprSockets();
+            return;
+        }
+        if (hyprQueryInFlight) {
             hyprQueryPending = true;
             return;
         }
-        hyprQueryProc.running = true;
+        hyprQueryInFlight = true;
+        queryBuf = "";
+        hyprQuerySock.connected = true;
+    }
+
+    function flushHyprCmdQueue(): void {
+        if (hyprCmdInFlight || hyprCmdQueue.length === 0)
+            return;
+        if (!hyprSockPath) {
+            discoverHyprSockets();
+            return;
+        }
+        hyprCmdInFlight = true;
+        hyprCmdSock.connected = true;
     }
 
     function hyprSend(cmd: string, refreshAfter: bool): void {
-        Quickshell.execDetached(["/usr/bin/python3", "-c", hyprSendScript, cmd]);
+        hyprCmdQueue = hyprCmdQueue.concat([cmd]);
+        flushHyprCmdQueue();
         if (refreshAfter)
             delayedRefreshTimer.restart();
     }
@@ -77,19 +83,19 @@ Scope {
 
     function focusWorkspace(wsId: int): void {
         liveActiveWsId = wsId;
-        hyprSend(`dispatch workspace ${wsId}`, true);
+        hyprSend(`eval hl.dispatch(hl.dsp.focus({ workspace = ${wsId} }))`, true);
     }
 
     function focusWindow(address: string, tl: var): void {
         if (address)
-            hyprSend(`dispatch focuswindow address:${address}`, false);
+            hyprSend(`eval hl.dispatch(hl.dsp.focus({ window = "address:${address}" }))`, false);
         else if (tl)
             tl.activate();
     }
 
     function closeWindow(address: string, tl: var): void {
         if (address)
-            hyprSend(`dispatch closewindow address:${address}`, true);
+            hyprSend(`eval hl.dispatch(hl.dsp.window.close({ window = "address:${address}" }))`, true);
         else if (tl) {
             tl.close();
             delayedRefreshTimer.restart();
@@ -189,14 +195,65 @@ Scope {
         }
     }
 
+    function handleHyprEvent(line: string): void {
+        if (!line)
+            return;
+        if (line.startsWith("custom>>yuos-mc:")) {
+            handleGesturePayload(line.slice("custom>>yuos-mc:".length));
+            return;
+        }
+        const sep = line.indexOf(">>");
+        if (sep <= 0)
+            return;
+        const ev = line.slice(0, sep);
+        if (ev === "openwindow" || ev === "closewindow" || ev === "movewindow" || ev === "movewindowv2"
+            || ev === "workspace" || ev === "workspacev2" || ev === "focusedmon" || ev === "focusedmonv2"
+            || ev === "activewindow" || ev === "activewindowv2" || ev === "createworkspace"
+            || ev === "destroyworkspace" || ev === "windowtitlev2" || ev === "fullscreen"
+            || ev === "changefloatingmode") {
+            hyprRefreshDebounce.restart();
+        }
+    }
+
+    function applyBatchReply(raw: string): void {
+        const parts = raw.split("\n\n\n");
+        if (parts.length < 3)
+            return;
+        try {
+            const mons = JSON.parse(parts[0]);
+            const wss = JSON.parse(parts[1]);
+            const cls = JSON.parse(parts[2]);
+            root.liveMonitors = Array.isArray(mons) ? mons : [];
+            root.liveWorkspaces = Array.isArray(wss) ? wss : [];
+            root.liveClients = Array.isArray(cls) ? cls : [];
+            const focused = root.liveMonitors.find(m => m.focused) ?? root.liveMonitors[0];
+            const wsId = focused?.activeWorkspace?.id;
+            if (typeof wsId === "number" && wsId >= 1)
+                root.liveActiveWsId = wsId;
+            root.hyprRev += 1;
+        } catch (error) {}
+    }
+
     Component.onCompleted: {
         syncOpenFlag();
-        refreshHypr();
+        discoverHyprSockets();
+    }
+
+    Timer {
+        id: hyprReconnectTimer
+        interval: 1000
+        onTriggered: root.discoverHyprSockets()
+    }
+
+    Timer {
+        id: hyprRefreshDebounce
+        interval: 25
+        onTriggered: root.refreshHypr()
     }
 
     Timer {
         id: delayedRefreshTimer
-        interval: 60
+        interval: 50
         onTriggered: {
             spacesFile.reload();
             root.refreshHypr();
@@ -204,32 +261,105 @@ Scope {
     }
 
     Process {
-        id: hyprQueryProc
+        id: hyprSockDiscoverProc
 
-        command: ["/usr/bin/python3", "-c", root.hyprQueryScript]
-        stdout: StdioCollector { id: hyprQueryOut }
+        command: ["/bin/sh", "-c", "ls -1d \"${XDG_RUNTIME_DIR:-/run/user/$(id -u)}\"/hypr/*/.socket.sock 2>/dev/null | head -n 1"]
+        stdout: StdioCollector { id: hyprSockOut }
         onExited: exitCode => {
-            if (exitCode === 0) {
-                try {
-                    const data = JSON.parse(hyprQueryOut.text);
-                    if (data && typeof data === "object") {
-                        const mons = Array.isArray(data.monitors) ? data.monitors : [];
-                        const wss = Array.isArray(data.workspaces) ? data.workspaces : [];
-                        const cls = Array.isArray(data.clients) ? data.clients : [];
-                        root.liveMonitors = mons;
-                        root.liveWorkspaces = wss;
-                        root.liveClients = cls;
-                        const focused = mons.find(m => m.focused) ?? mons[0];
-                        const wsId = focused?.activeWorkspace?.id;
-                        if (typeof wsId === "number" && wsId >= 1)
-                            root.liveActiveWsId = wsId;
-                        root.hyprRev += 1;
-                    }
-                } catch (error) {}
-            }
-            if (root.hyprQueryPending) {
-                root.hyprQueryPending = false;
+            const p = (hyprSockOut.text || "").trim();
+            if (exitCode === 0 && p.endsWith("/.socket.sock")) {
+                root.hyprSockPath = p;
+                root.hyprSock2Path = p.slice(0, -".socket.sock".length) + ".socket2.sock";
+                if (!hyprEventsSock.connected)
+                    hyprEventsSock.connected = true;
                 root.refreshHypr();
+                root.flushHyprCmdQueue();
+            } else {
+                hyprReconnectTimer.restart();
+            }
+        }
+    }
+
+    Socket {
+        id: hyprEventsSock
+
+        path: root.hyprSock2Path
+        connected: root.hyprSock2Path !== ""
+        parser: SplitParser {
+            onRead: line => root.handleHyprEvent(line)
+        }
+        onConnectedChanged: {
+            if (!connected && root.hyprSock2Path !== "")
+                hyprReconnectTimer.restart();
+        }
+        onError: {
+            if (!connected)
+                hyprReconnectTimer.restart();
+        }
+    }
+
+    Socket {
+        id: hyprQuerySock
+
+        path: root.hyprSockPath
+        parser: SplitParser {
+            splitMarker: ""
+            onRead: chunk => {
+                root.queryBuf += chunk;
+            }
+        }
+        onConnectedChanged: {
+            if (connected) {
+                write("[[BATCH]]j/monitors;j/workspaces;j/clients");
+                flush();
+            } else if (root.hyprQueryInFlight) {
+                const payload = root.queryBuf;
+                root.queryBuf = "";
+                root.hyprQueryInFlight = false;
+                if (payload)
+                    root.applyBatchReply(payload);
+                if (root.hyprQueryPending) {
+                    root.hyprQueryPending = false;
+                    root.refreshHypr();
+                }
+            }
+        }
+        onError: {
+            if (!connected && root.hyprQueryInFlight) {
+                root.queryBuf = "";
+                root.hyprQueryInFlight = false;
+                root.hyprQueryPending = false;
+            }
+        }
+    }
+
+    Socket {
+        id: hyprCmdSock
+
+        path: root.hyprSockPath
+        parser: SplitParser {
+            splitMarker: ""
+        }
+        onConnectedChanged: {
+            if (connected) {
+                if (root.hyprCmdQueue.length > 0) {
+                    const nextCmd = root.hyprCmdQueue[0];
+                    root.hyprCmdQueue = root.hyprCmdQueue.slice(1);
+                    write(nextCmd);
+                    flush();
+                } else {
+                    connected = false;
+                }
+            } else if (root.hyprCmdInFlight) {
+                root.hyprCmdInFlight = false;
+                if (root.hyprCmdQueue.length > 0)
+                    root.flushHyprCmdQueue();
+            }
+        }
+        onError: {
+            if (!connected && root.hyprCmdInFlight) {
+                root.hyprCmdInFlight = false;
+                root.hyprCmdQueue = [];
             }
         }
     }
@@ -243,11 +373,23 @@ Scope {
 
     FileView {
         id: gestureFile
+        property bool initialized: false
         path: `${root.cacheDir}/mc-gesture`
         printErrors: false
         watchChanges: true
-        onFileChanged: reload()
-        onLoaded: root.handleGesturePayload(text())
+        onFileChanged: {
+            initialized = true;
+            if (!hyprEventsSock.connected)
+                reload();
+        }
+        onLoaded: {
+            if (!initialized) {
+                initialized = true;
+                return;
+            }
+            if (!hyprEventsSock.connected)
+                root.handleGesturePayload(text());
+        }
     }
 
     FileView {
@@ -294,11 +436,13 @@ Scope {
             id: overlay
 
             required property ShellScreen modelData
-            property real progress: root.targetProgress
-            property var snapshotCards: []
+            property bool stageReady: false
+            property bool captureTimedOut: false
+            property real progress: overlay.stageReady ? root.targetProgress : 0
+            property var waylandByKey: ({})
             property var snapshotMiniByWs: ({})
+            property string snapshotMiniSig: ""
             property int snapshotWsId: -1
-            property int snapshotRev: -1
 
             screen: modelData
             name: "yuos-mission-control"
@@ -324,6 +468,68 @@ Scope {
 
             ListModel {
                 id: spacesModel
+            }
+
+            ListModel {
+                id: cardsModel
+            }
+
+            Timer {
+                id: captureFallbackTimer
+                interval: 120
+                onTriggered: {
+                    overlay.captureTimedOut = true;
+                    overlay.updateStageReady();
+                }
+            }
+
+            function updateStageReady(): void {
+                if (!overlay.visible) {
+                    stageReady = false;
+                    return;
+                }
+                if (stageReady)
+                    return;
+                if (captureTimedOut || cardsModel.count === 0) {
+                    stageReady = true;
+                    return;
+                }
+                if (cardRepeater.count < cardsModel.count)
+                    return;
+                for (let i = 0; i < cardRepeater.count; ++i) {
+                    const item = cardRepeater.itemAt(i);
+                    if (!item || !item.previewReady)
+                        return;
+                }
+                stageReady = true;
+            }
+
+            function syncCardsModel(cards: var, wlMap: var): void {
+                overlay.waylandByKey = wlMap;
+                const wanted = new Set();
+                for (let i = 0; i < cards.length; ++i)
+                    wanted.add(cards[i].key);
+                for (let i = cardsModel.count - 1; i >= 0; --i) {
+                    if (!wanted.has(cardsModel.get(i).key))
+                        cardsModel.remove(i);
+                }
+                for (let i = 0; i < cards.length; ++i) {
+                    const entry = cards[i];
+                    let curIdx = -1;
+                    for (let j = i; j < cardsModel.count; ++j) {
+                        if (cardsModel.get(j).key === entry.key) {
+                            curIdx = j;
+                            break;
+                        }
+                    }
+                    if (curIdx === -1) {
+                        cardsModel.insert(i, entry);
+                    } else {
+                        if (curIdx !== i)
+                            cardsModel.move(curIdx, i, 1);
+                        cardsModel.set(i, entry);
+                    }
+                }
             }
 
             readonly property int activeWsId: root.liveActiveWsId > 0 ? root.liveActiveWsId : Hypr.activeWsId
@@ -441,6 +647,7 @@ Scope {
                 }
 
                 const miniMap = {};
+                const miniSigParts = [];
                 const tw = overlay.thumbW;
                 const th = overlay.thumbH;
                 for (const id of overlay.workspaceIds) {
@@ -456,8 +663,9 @@ Scope {
                         const rh = Math.max(12, Math.min(th - ry, Math.round((sz[1] / screenH) * th)));
                         const desktopId = Quiet.dockId(c["class"] ?? "") || (c["class"] ?? "");
                         const fh = typeof c.focusHistoryID === "number" ? c.focusHistoryID : i;
+                        const k = `${id}-${c.address || i}`;
                         minis.push({
-                            key: `${id}-${c.address || i}`,
+                            key: k,
                             x: rx,
                             y: ry,
                             width: rw,
@@ -467,18 +675,23 @@ Scope {
                             desktopId,
                             wayland: wlByAddr.get(c.address) ?? null
                         });
+                        miniSigParts.push(`${k}:${rx},${ry},${rw},${rh},${fh}`);
                     }
                     miniMap[id] = minis;
                 }
-                snapshotMiniByWs = miniMap;
+                const miniSig = miniSigParts.join("|");
+                if (miniSig !== snapshotMiniSig) {
+                    snapshotMiniSig = miniSig;
+                    snapshotMiniByWs = miniMap;
+                }
 
                 const wsWins = clientsForWs(overlay.activeWsId);
                 snapshotWsId = overlay.activeWsId;
-                snapshotRev = root.hyprRev;
 
                 const n = wsWins.length;
                 if (n === 0) {
-                    snapshotCards = [];
+                    syncCardsModel([], {});
+                    updateStageReady();
                     return;
                 }
 
@@ -501,6 +714,7 @@ Scope {
                 const originY = stageY + Math.max(0, (areaH - totalH) / 2);
 
                 const result = [];
+                const wlMap = {};
                 for (let idx = 0; idx < n; ++idx) {
                     const c = wsWins[idx];
                     const row = Math.floor(idx / cols);
@@ -532,15 +746,16 @@ Scope {
                     const targetY = Math.round(originY + row * (cellH + gap) + (cellH - footerH - targetH) / 2);
                     const desktopId = Quiet.dockId(c["class"] ?? "") || (c["class"] ?? "");
                     const fh = typeof c.focusHistoryID === "number" ? c.focusHistoryID : idx;
+                    const cardKey = c.address || `${desktopId}-${idx}`;
+                    wlMap[cardKey] = wlByAddr.get(c.address) ?? null;
 
                     result.push({
-                        key: c.address || `${desktopId}-${idx}`,
+                        key: cardKey,
                         address: c.address || "",
                         title: c.title || Quiet.title(desktopId),
                         desktopId,
                         active: fh === 0,
                         baseZ: 200 - fh,
-                        wayland: wlByAddr.get(c.address) ?? null,
                         startX,
                         startY,
                         startW,
@@ -553,22 +768,31 @@ Scope {
                         captureH: Math.min(startH, Math.max(targetH, 420))
                     });
                 }
-                snapshotCards = result;
+                syncCardsModel(result, wlMap);
+                updateStageReady();
             }
 
             Component.onCompleted: syncSpacesModel()
 
             onVisibleChanged: {
                 if (visible) {
+                    stageReady = false;
+                    captureTimedOut = false;
                     syncSpacesModel();
                     buildCards();
+                    captureFallbackTimer.restart();
+                    updateStageReady();
                     if (root.active)
                         keyCatcher.forceActiveFocus();
                 } else {
-                    snapshotCards = [];
+                    captureFallbackTimer.stop();
+                    stageReady = false;
+                    captureTimedOut = false;
+                    cardsModel.clear();
+                    waylandByKey = ({});
                     snapshotMiniByWs = ({});
+                    snapshotMiniSig = "";
                     snapshotWsId = -1;
-                    snapshotRev = -1;
                     root.selectedKey = "";
                 }
             }
@@ -578,11 +802,7 @@ Scope {
                     buildCards();
             }
 
-            onWorkspaceIdsChanged: {
-                syncSpacesModel();
-                if (overlay.visible)
-                    buildCards();
-            }
+            onWorkspaceIdsChanged: syncSpacesModel()
 
             Connections {
                 target: root
@@ -608,7 +828,7 @@ Scope {
                 Rectangle {
                     anchors.fill: parent
                     color: "#090c12"
-                    opacity: 0.74 * overlay.progress
+                    opacity: overlay.stageReady ? (0.74 * overlay.progress) : 0
 
                     MouseArea {
                         anchors.fill: parent
@@ -625,7 +845,7 @@ Scope {
                     width: parent.width
                     height: overlay.spacesBarH
                     color: "#8c11151f"
-                    opacity: Math.min(1, overlay.progress * 1.45)
+                    opacity: overlay.stageReady ? Math.min(1, overlay.progress * 1.45) : 0
                     z: 2000
 
                     Rectangle {
@@ -922,22 +1142,47 @@ Scope {
                     anchors.fill: parent
 
                     Repeater {
-                        model: overlay.snapshotCards
+                        id: cardRepeater
+
+                        model: cardsModel
+                        onCountChanged: overlay.updateStageReady()
 
                         delegate: Item {
                             id: cardSlot
 
-                            required property var modelData
+                            required property string key
+                            required property string address
+                            required property string title
+                            required property string desktopId
+                            required property bool active
+                            required property int baseZ
+                            required property real startX
+                            required property real startY
+                            required property real startW
+                            required property real startH
+                            required property real targetX
+                            required property real targetY
+                            required property real targetW
+                            required property real targetH
+                            required property real captureW
+                            required property real captureH
+
+                            readonly property var waylandObj: overlay.waylandByKey[cardSlot.key] ?? null
+                            readonly property bool previewReady: livePreview.hasContent || !cardSlot.waylandObj || overlay.captureTimedOut
                             readonly property real p: overlay.progress
                             readonly property bool hovered: root.active && !root.scrubbing && (cardMouse.containsMouse || closeMouse.containsMouse)
-                            readonly property bool isSelected: root.selectedKey !== "" && root.selectedKey === modelData.key
+                            readonly property bool isSelected: root.selectedKey !== "" && root.selectedKey === cardSlot.key
 
-                            x: modelData.startX + (modelData.targetX - modelData.startX) * p
-                            y: modelData.startY + (modelData.targetY - modelData.startY) * p
-                            width: modelData.startW + (modelData.targetW - modelData.startW) * p
-                            height: modelData.startH + (modelData.targetH - modelData.startH) * p
-                            z: isSelected ? 1000 : (hovered ? 500 : modelData.baseZ)
+                            x: startX + (targetX - startX) * p
+                            y: startY + (targetY - startY) * p
+                            width: startW + (targetW - startW) * p
+                            height: startH + (targetH - startH) * p
+                            z: isSelected ? 1000 : (hovered ? 500 : baseZ)
+                            opacity: (overlay.stageReady && previewReady) ? 1 : 0
                             scale: hovered ? 1.022 : 1.0
+
+                            onPreviewReadyChanged: overlay.updateStageReady()
+                            Component.onCompleted: overlay.updateStageReady()
 
                             Behavior on scale {
                                 NumberAnimation {
@@ -951,17 +1196,19 @@ Scope {
 
                                 anchors.fill: parent
                                 radius: 12
-                                color: "#12151c"
+                                color: livePreview.hasContent
+                                    ? "transparent"
+                                    : (cardSlot.waylandObj && !overlay.captureTimedOut ? "transparent" : "#12151c")
                                 clip: true
 
                                 ScreencopyView {
                                     id: livePreview
 
                                     anchors.fill: parent
-                                    captureSource: overlay.visible ? cardSlot.modelData.wayland : null
+                                    captureSource: overlay.visible ? cardSlot.waylandObj : null
                                     live: overlay.visible && root.active && !root.scrubbing && overlay.progress >= 0.99
                                     paintCursor: false
-                                    constraintSize: Qt.size(Math.round(cardSlot.modelData.captureW), Math.round(cardSlot.modelData.captureH))
+                                    constraintSize: Qt.size(Math.round(cardSlot.captureW), Math.round(cardSlot.captureH))
                                     visible: hasContent
                                 }
 
@@ -970,9 +1217,9 @@ Scope {
                                     width: 56
                                     height: 56
                                     sourceSize: Qt.size(56, 56)
-                                    source: Quiet.icon(cardSlot.modelData.desktopId)
+                                    source: Quiet.icon(cardSlot.desktopId)
                                     fillMode: Image.PreserveAspectFit
-                                    visible: !livePreview.hasContent
+                                    visible: !livePreview.hasContent && (!cardSlot.waylandObj || overlay.captureTimedOut)
                                     opacity: 0.85
                                 }
                             }
@@ -985,7 +1232,7 @@ Scope {
                                 border.width: cardSlot.hovered ? 2.5 : 1.5
                                 border.color: cardSlot.hovered
                                     ? "#e6ffffff"
-                                    : (cardSlot.modelData.active ? "#88ffffff" : "#34ffffff")
+                                    : (cardSlot.active ? "#88ffffff" : "#34ffffff")
                                 opacity: overlay.progress
                             }
 
@@ -995,9 +1242,9 @@ Scope {
                                 anchors.fill: frame
                                 hoverEnabled: true
                                 onClicked: {
-                                    const addr = cardSlot.modelData.address;
-                                    const tl = cardSlot.modelData.wayland;
-                                    root.selectedKey = cardSlot.modelData.key;
+                                    const addr = cardSlot.address;
+                                    const tl = cardSlot.waylandObj;
+                                    root.selectedKey = cardSlot.key;
                                     root.focusWindow(addr, tl);
                                     root.close();
                                 }
@@ -1030,7 +1277,7 @@ Scope {
 
                                     anchors.fill: parent
                                     hoverEnabled: true
-                                    onClicked: root.closeWindow(cardSlot.modelData.address, cardSlot.modelData.wayland)
+                                    onClicked: root.closeWindow(cardSlot.address, cardSlot.waylandObj)
                                 }
                             }
 
@@ -1046,13 +1293,13 @@ Scope {
                                     width: 16
                                     height: 16
                                     sourceSize: Qt.size(16, 16)
-                                    source: Quiet.icon(cardSlot.modelData.desktopId)
+                                    source: Quiet.icon(cardSlot.desktopId)
                                     fillMode: Image.PreserveAspectFit
                                     anchors.verticalCenter: parent.verticalCenter
                                 }
 
                                 Text {
-                                    text: cardSlot.modelData.title
+                                    text: cardSlot.title
                                     color: "#eef2f7"
                                     font.pixelSize: 12
                                     font.weight: Font.Medium
