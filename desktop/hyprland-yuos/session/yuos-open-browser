@@ -4,12 +4,17 @@ focus_browser() {
     command -v hyprctl >/dev/null 2>&1 || return 0
     hyprctl eval "local w = hl.get_window([[class:$1]]); if w then hl.dispatch(hl.dsp.focus({ window = w })); hl.dispatch(hl.dsp.window.alter_zorder({ mode = 'top', window = w })) end" >/dev/null 2>&1 || true
 }
+EXT_DIR="/usr/share/yuos/extensions/yuos-agent-browser"
+EXT_ARGS=""
+if [ -d "$EXT_DIR" ]; then
+    EXT_ARGS="--load-extension=$EXT_DIR"
+fi
 if [ -x /opt/helium/helium ]; then
     focus_browser '^(Helium|helium|net\.imput\.helium|helium-browser)$'
-    exec /opt/helium/helium "$@"
+    exec /opt/helium/helium ${EXT_ARGS:+"$EXT_ARGS"} "$@"
 elif [ -x /usr/bin/helium ]; then
     focus_browser '^(Helium|helium|net\.imput\.helium|helium-browser)$'
-    exec /usr/bin/helium "$@"
+    exec /usr/bin/helium ${EXT_ARGS:+"$EXT_ARGS"} "$@"
 elif [ -x /usr/lib/yuos/apps/yuos-browser/bin/yuos-browser ]; then
     focus_browser '^com\.yuos\.Browser$'
     exec /usr/lib/yuos/apps/yuos-browser/bin/yuos-browser --gui "$@"

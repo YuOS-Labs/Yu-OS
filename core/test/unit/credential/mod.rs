@@ -149,6 +149,12 @@ fn legacy_xor_backward_compat() {
         stored_by: None,
         expires_at: None,
         refresh_cmd: None,
+        key_source: None,
+        kind: None,
+        origin: None,
+        username: None,
+        title: None,
+        agent_access: None,
     };
 
     let dir = namespace_dir(namespace);
@@ -316,6 +322,12 @@ fn ttl_expired_credential() {
         stored_by: None,
         expires_at: Some("2020-01-01T00:00:01Z".into()), // already past
         refresh_cmd: None,
+        key_source: None,
+        kind: None,
+        origin: None,
+        username: None,
+        title: None,
+        agent_access: None,
     };
     let dir = namespace_dir("default");
     let _ = fs::create_dir_all(&dir);
@@ -519,6 +531,12 @@ fn load_auto_refresh_on_expiry() {
         // Use a yu command with nonexistent subcommand that will exit non-zero.
         // An unknown subcommand fails in the compiled CLI.
         refresh_cmd: Some("yu nonexistent-subcommand-xyz".into()),
+        key_source: None,
+        kind: None,
+        origin: None,
+        username: None,
+        title: None,
+        agent_access: None,
     };
     let path = dir.join(format!("{name}.json"));
     let data = serde_json::to_string_pretty(&cred).unwrap();
@@ -587,6 +605,12 @@ fn compute_ttl_from_timestamps() {
         stored_by: None,
         expires_at: Some("2026-03-25T11:00:00Z".into()),
         refresh_cmd: None,
+        key_source: None,
+        kind: None,
+        origin: None,
+        username: None,
+        title: None,
+        agent_access: None,
     };
     let ttl = compute_original_ttl(&cred);
     assert_eq!(ttl, Some(3600));
@@ -934,6 +958,12 @@ fn encrypted_record_json_shape_is_stable() {
         stored_by: Some("session-1".into()),
         expires_at: Some("2026-01-02T04:04:05Z".into()),
         refresh_cmd: None,
+        key_source: None,
+        kind: None,
+        origin: None,
+        username: None,
+        title: None,
+        agent_access: None,
     };
 
     assert_eq!(
@@ -1144,6 +1174,12 @@ fn stored_credential_debug_display_masks_secret() {
         stored_by: None,
         expires_at: None,
         refresh_cmd: None,
+        key_source: None,
+        kind: None,
+        origin: None,
+        username: None,
+        title: None,
+        agent_access: None,
     };
     let dbg = format!("{cred:?}");
     assert!(

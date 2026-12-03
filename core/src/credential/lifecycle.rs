@@ -118,7 +118,8 @@ pub(super) fn load_credential(
                 )
             })?;
             let ttl = compute_original_ttl(&fresh);
-            let (value_b64, nonce_b64) = encrypt_value(new_value.trim().as_bytes())?;
+            let (value_b64, nonce_b64, key_source) =
+                encrypt_value_with_source(new_value.trim().as_bytes())?;
             let now = chrono::Utc::now();
             let expires_at = ttl.map(|seconds| {
                 (now + chrono::Duration::seconds(seconds))
@@ -135,6 +136,12 @@ pub(super) fn load_credential(
                 stored_by: fresh.stored_by.clone(),
                 expires_at,
                 refresh_cmd: fresh.refresh_cmd.clone(),
+                key_source,
+                kind: fresh.kind.clone(),
+                origin: fresh.origin.clone(),
+                username: fresh.username.clone(),
+                title: fresh.title.clone(),
+                agent_access: fresh.agent_access.clone(),
             };
             store.write_record(&updated).map_err(|error| {
                 error.context("credential.refresh", "failed to write refreshed credential")

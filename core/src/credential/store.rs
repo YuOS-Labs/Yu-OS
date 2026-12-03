@@ -191,6 +191,7 @@ impl CredentialStore for FileCredentialStore {
             request.min_tier,
             request.ttl,
             request.refresh_cmd,
+            request.login,
         )
     }
 }
@@ -478,6 +479,7 @@ pub(super) fn store_credential_record(
     min_tier: u8,
     ttl: Option<u64>,
     refresh_cmd: Option<String>,
+    login: LoginMetadata,
 ) -> CredentialResult<StoreResult> {
     let dir = namespace_dir(namespace);
     fs::create_dir_all(&dir).map_err(|source| {
@@ -489,8 +491,8 @@ pub(super) fn store_credential_record(
         )
     })?;
 
-    // Encrypt with AES-256-GCM
-    let (value_b64, nonce_b64) = encrypt_value(value.as_bytes())?;
+    // Encrypt with AES-256-GCM (Secret Service master key when unlocked)
+    let (value_b64, nonce_b64, key_source) = encrypt_value_with_source(value.as_bytes())?;
 
     let session = crate::proc::current_session_id();
     let now = chrono::Utc::now();
@@ -511,6 +513,12 @@ pub(super) fn store_credential_record(
         stored_by: session,
         expires_at: expires_at.clone(),
         refresh_cmd,
+        key_source: key_source.clone(),
+        kind: login.kind,
+        origin: login.origin,
+        username: login.username,
+        title: login.title,
+        agent_access: login.agent_access,
     };
 
     let path = dir.join(format!("{name}.json"));
@@ -529,6 +537,7 @@ pub(super) fn store_credential_record(
     Ok(StoreResult {
         stored_at,
         expires_at,
+        key_source,
     })
 }
 
@@ -558,7 +567,7 @@ pub fn rollback_restore_typed(namespace: &str, name: &str, value: &str) -> Crede
             source,
         )
     })?;
-    let (value_b64, nonce_b64) = encrypt_value(value.as_bytes())?;
+    let (value_b64, nonce_b64, key_source) = encrypt_value_with_source(value.as_bytes())?;
     let stored_at = chrono::Utc::now().format("%Y-%m-%dT%H:%M:%SZ").to_string();
     let cred = StoredCredential {
         name: name.to_string(),
@@ -570,6 +579,12 @@ pub fn rollback_restore_typed(namespace: &str, name: &str, value: &str) -> Crede
         stored_by: Some("session-rollback".to_string()),
         expires_at: None,
         refresh_cmd: None,
+        key_source,
+        kind: None,
+        origin: None,
+        username: None,
+        title: None,
+        agent_access: None,
     };
     let path = dir.join(format!("{name}.json"));
     let data = serde_json::to_string_pretty(&cred).map_err(|source| {
@@ -655,17 +670,144 @@ pub(super) fn list_namespace(namespace: &NamespaceId) -> CredentialResult<Vec<Cr
         let expired = is_expired(&cred.expires_at);
         credentials.push(CredentialMetadata {
             name: cred.name,
+            namespace: cred.namespace,
             min_tier: cred.min_tier,
             stored_at: cred.stored_at,
             stored_by: cred.stored_by,
             expires_at: cred.expires_at,
             refresh_cmd: cred.refresh_cmd,
             expired,
+            key_source: cred.key_source,
+            kind: cred.kind,
+            origin: cred.origin,
+            username: cred.username,
+            title: cred.title,
+            agent_access: cred.agent_access,
         });
     }
 
     credentials.sort_by(|a, b| a.name.cmp(&b.name));
     Ok(credentials)
+}
+
+/// Match saved website/app logins in the `logins` namespace for an origin/URL.
+pub(super) fn match_logins(raw_origin: &str) -> CredentialResult<Vec<CredentialMetadata>> {
+    let target = normalize_origin(raw_origin)?;
+    let target_host = url::Url::parse(&target)
+        .ok()
+        .and_then(|u| u.host_str().map(str::to_string));
+    let ns = NamespaceId::parse("logins")?;
+    let mut matches: Vec<CredentialMetadata> = list_namespace(&ns)?
+        .into_iter()
+        .filter(|entry| {
+            let Some(ref stored) = entry.origin else {
+                return false;
+            };
+            if stored == &target {
+                return true;
+            }
+            if let (Some(ref want_host), Ok(parsed)) = (&target_host, url::Url::parse(stored)) {
+                return parsed.host_str() == Some(want_host.as_str());
+            }
+            false
+        })
+        .collect();
+    matches.sort_by(|a, b| {
+        let a_exact = a.origin.as_deref() == Some(target.as_str());
+        let b_exact = b.origin.as_deref() == Some(target.as_str());
+        b_exact
+            .cmp(&a_exact)
+            .then_with(|| a.username.cmp(&b.username))
+            .then_with(|| a.name.cmp(&b.name))
+    });
+    Ok(matches)
+}
+
+/// Report vault encryption backend and record counts.
+pub(super) fn vault_status() -> CredentialResult<Value> {
+    let kr = secret_service::probe_status();
+    let namespaces = list_all_namespaces()?;
+    let mut total = 0usize;
+    let mut logins = 0usize;
+    let mut keyring_protected = 0usize;
+    let mut legacy_records = 0usize;
+    for summary in &namespaces {
+        if let Ok(ns) = NamespaceId::parse(&summary.namespace) {
+            if let Ok(items) = list_namespace(&ns) {
+                for item in items {
+                    total += 1;
+                    if item.namespace == "logins" || item.kind.as_deref() == Some("login") {
+                        logins += 1;
+                    }
+                    if item.key_source.as_deref() == Some(secret_service::KEY_SOURCE_SECRET_SERVICE)
+                    {
+                        keyring_protected += 1;
+                    } else {
+                        legacy_records += 1;
+                    }
+                }
+            }
+        }
+    }
+    let backend = if kr.available && kr.unlocked {
+        secret_service::KEY_SOURCE_SECRET_SERVICE
+    } else if std::path::Path::new("/etc/machine-id").exists() {
+        "machine-id"
+    } else {
+        "root-key"
+    };
+    Ok(json!({
+        "backend": backend,
+        "keyring_available": kr.available,
+        "keyring_unlocked": kr.unlocked,
+        "keyring_master_key_present": kr.has_master_key,
+        "total_count": total,
+        "login_count": logins,
+        "keyring_protected_count": keyring_protected,
+        "legacy_count": legacy_records,
+    }))
+}
+
+/// Re-encrypt all legacy credentials across every namespace with the PAM-unlocked
+/// Secret Service master key.
+pub(super) fn migrate_all_to_secret_service() -> CredentialResult<(usize, usize)> {
+    let Some(_key) = secret_service::load_or_create_master_key()? else {
+        return Err(CredentialError::unavailable(
+            "credential.migrate",
+            "unlocked desktop keyring (org.freedesktop.secrets) is required for migration",
+        ));
+    };
+    let mut migrated = 0usize;
+    let mut already_protected = 0usize;
+    for summary in list_all_namespaces()? {
+        let Ok(ns) = NamespaceId::parse(&summary.namespace) else {
+            continue;
+        };
+        for meta in list_namespace(&ns)? {
+            if meta.key_source.as_deref() == Some(secret_service::KEY_SOURCE_SECRET_SERVICE) {
+                already_protected += 1;
+                continue;
+            }
+            let id = CredentialId::parse(ns.as_str(), &meta.name)?;
+            let Some(mut cred) = FILE_STORE.read_record(&id)? else {
+                continue;
+            };
+            let plaintext = decrypt_value(&cred)?;
+            let (value_b64, nonce_b64, key_source) = encrypt_value_with_source(&plaintext)?;
+            if key_source.as_deref() != Some(secret_service::KEY_SOURCE_SECRET_SERVICE) {
+                return Err(CredentialError::unavailable(
+                    "credential.migrate",
+                    "desktop keyring became unavailable during migration",
+                ));
+            }
+            cred.value_b64 = value_b64;
+            cred.nonce_b64 = Some(nonce_b64);
+            cred.key_source = key_source;
+            FILE_STORE.write_record(&cred)?;
+            migrated += 1;
+        }
+    }
+    Ok((migrated, already_protected))
 }
 
 /// List all namespaces and their credential counts.

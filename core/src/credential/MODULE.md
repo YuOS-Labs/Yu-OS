@@ -13,7 +13,7 @@ material internals.
 | --- | --- |
 | `domain.rs` | Validated namespace/credential identifiers, persistent record shapes, and the credential-store interface consumed by OAuth |
 | `crypto.rs` | Byte-compatible SHA-256 and AES-256-GCM primitives, strict base64, constant-time tag checks, and legacy XOR reads; no format or algorithm changes without vectors |
-| `master_key.rs`, `keyring.rs` | OS randomness and `credential-root.key`, plus an isolated Linux session-keyring cache; key source order and `yuos-credential-key` label are compatibility contracts |
+| `master_key.rs`, `keyring.rs`, `secret_service.rs` | Desktop `org.freedesktop.secrets` PAM-unlocked master key, OS randomness and `credential-root.key`, plus isolated Linux session-keyring caches; key source order and labels are compatibility contracts |
 | `authorization.rs` | Secret capability scopes, tier ordering, metadata/path binding, expiry checks, and fail-closed session-tier resolution |
 | `store.rs` | Credential and bundle paths, encrypted record persistence, per-record locking, atomic replacement, scheduler owner/path checks, and public read compatibility |
 | `lifecycle.rs` | Refresh-command execution policy and TTL preservation |
@@ -24,11 +24,16 @@ material internals.
 ## Persistent Compatibility
 
 - Credential JSON keeps `value_b64`, optional 12-byte `nonce_b64`,
-  `min_tier`, timestamps, owner session, expiry, and refresh command.
+  `min_tier`, timestamps, owner session, expiry, refresh command, optional
+  `key_source` (`"secret-service"` for desktop keyring records), and optional
+  login metadata (`kind`, `origin`, `username`, `title`, `agent_access`).
 - AES-256-GCM stores `ciphertext || 16-byte tag`, uses an empty AAD, and
   obtains a unique 12-byte nonce from the OS CSPRNG.
-- The master-key source order is Linux session keyring, SHA-256 of
-  `/etc/machine-id`, then the 32-byte persistent random root key.
+- New and migrated desktop records use a 32-byte random master key stored in
+  the PAM-unlocked desktop Secret Service (`org.freedesktop.secrets`) and
+  cached in the Linux session keyring (`yuos-credential-ss-key`). Legacy and
+  headless records continue to resolve via session keyring (`yuos-credential-key`),
+  SHA-256 of `/etc/machine-id`, then the 32-byte persistent random root key.
 - Root keys and credential temporary files are created as `0600`. A root key
   is fully written and fsynced on a unique same-directory inode, then
   atomically published without replacement by hard link; race losers can only

@@ -56,27 +56,92 @@ fn validate_component(kind: &str, value: &str) -> CredentialResult<()> {
     Ok(())
 }
 
+#[derive(Clone, Debug, Default, Eq, PartialEq)]
+pub(super) struct LoginMetadata {
+    pub(super) kind: Option<String>,
+    pub(super) origin: Option<String>,
+    pub(super) username: Option<String>,
+    pub(super) title: Option<String>,
+    pub(super) agent_access: Option<String>,
+}
+
+pub(super) fn normalize_origin(raw: &str) -> CredentialResult<String> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return Err(CredentialError::invalid(
+            "credential.origin",
+            "origin must not be empty",
+        ));
+    }
+    let with_scheme = if trimmed.contains("://") {
+        trimmed.to_string()
+    } else {
+        format!("https://{trimmed}")
+    };
+    let parsed = url::Url::parse(&with_scheme).map_err(|_| {
+        CredentialError::invalid(
+            "credential.origin",
+            format!("invalid origin URL: {trimmed}"),
+        )
+    })?;
+    let scheme = parsed.scheme();
+    if scheme != "http" && scheme != "https" {
+        return Err(CredentialError::invalid(
+            "credential.origin",
+            "origin must use http or https",
+        ));
+    }
+    let host = parsed.host_str().ok_or_else(|| {
+        CredentialError::invalid("credential.origin", "origin must include a host")
+    })?;
+    let host = host.to_ascii_lowercase();
+    let default_port = if scheme == "https" { 443 } else { 80 };
+    match parsed.port() {
+        Some(port) if port != default_port => Ok(format!("{scheme}://{host}:{port}")),
+        _ => Ok(format!("{scheme}://{host}")),
+    }
+}
+
+pub(super) fn validate_agent_access(value: &str) -> CredentialResult<String> {
+    match value {
+        "deny" | "ask" | "allow" => Ok(value.to_string()),
+        _ => Err(CredentialError::invalid(
+            "credential.agent_access",
+            "agent_access must be one of: deny, ask, allow",
+        )),
+    }
+}
+
 pub(super) struct StoreRequest<'a> {
     pub(super) id: &'a CredentialId,
     pub(super) value: &'a str,
     pub(super) min_tier: u8,
     pub(super) ttl: Option<u64>,
     pub(super) refresh_cmd: Option<String>,
+    pub(super) login: LoginMetadata,
 }
 
 pub(super) struct StoreResult {
     pub(super) stored_at: String,
     pub(super) expires_at: Option<String>,
+    pub(super) key_source: Option<String>,
 }
 
 pub(super) struct CredentialMetadata {
     pub(super) name: String,
+    pub(super) namespace: String,
     pub(super) min_tier: u8,
     pub(super) stored_at: String,
     pub(super) stored_by: Option<String>,
     pub(super) expires_at: Option<String>,
     pub(super) refresh_cmd: Option<String>,
     pub(super) expired: bool,
+    pub(super) key_source: Option<String>,
+    pub(super) kind: Option<String>,
+    pub(super) origin: Option<String>,
+    pub(super) username: Option<String>,
+    pub(super) title: Option<String>,
+    pub(super) agent_access: Option<String>,
 }
 
 pub(super) struct NamespaceSummary {
@@ -138,6 +203,25 @@ pub(super) struct StoredCredential {
     /// The command should output a new value to stdout.
     #[serde(default)]
     pub(super) refresh_cmd: Option<String>,
+    /// Key backend used to encrypt `value_b64` (`"secret-service"` for PAM-unlocked
+    /// desktop keyring; `None` for legacy machine-id / root-key records).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(super) key_source: Option<String>,
+    /// Optional record kind (e.g. `"login"` for website/app passwords).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(super) kind: Option<String>,
+    /// Normalized website/service origin (e.g. `"https://github.com"`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(super) origin: Option<String>,
+    /// Login username or email.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(super) username: Option<String>,
+    /// Human-readable title for the entry.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(super) title: Option<String>,
+    /// Agent access policy for login entries: `"deny"`, `"ask"`, or `"allow"`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(super) agent_access: Option<String>,
 }
 
 // Manual Debug: never include the encrypted blob or nonce so accidental

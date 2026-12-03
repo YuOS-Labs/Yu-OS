@@ -36,6 +36,10 @@ pub fn run_typed(command: &str, args: &[String]) -> CredentialResult<Value> {
         "load" => cmd_load(args),
         "revoke" => cmd_revoke(args),
         "list" => cmd_list(args),
+        "match" => cmd_match(args),
+        "set-access" => cmd_set_access(args),
+        "vault-status" => cmd_vault_status(),
+        "migrate-keyring" => cmd_migrate_keyring(),
         "bundle" => cmd_bundle(args),
         "load-bundle" => cmd_load_bundle(args),
         "oauth-login" => oauth_login::cmd_oauth_login(&FILE_STORE, args)
@@ -64,7 +68,9 @@ pub(crate) fn run_agent_oauth_login_typed(args: &[String]) -> CredentialResult<V
 
 /// Store a credential.
 ///
-/// Usage: yu credential store <name> <value> [--tier N] [--namespace NS] [--ttl SECS]
+/// Usage: yu credential store <name> [<value>|--value-stdin] [--tier N] [--namespace NS] [--ttl SECS]
+///        [--refresh-cmd CMD] [--kind login] [--origin URL] [--username USER] [--title TITLE]
+///        [--agent-access deny|ask|allow]
 pub(super) fn cmd_store(args: &[String]) -> CredentialResult<Value> {
     let (ns_opt, args) = parse_namespace_flag(args);
     let namespace = ns_opt.unwrap_or_else(|| "default".into());
@@ -78,11 +84,17 @@ pub(super) fn cmd_store(args: &[String]) -> CredentialResult<Value> {
     }
     let mut ttl: Option<u64> = None;
     let mut refresh_cmd: Option<String> = None;
+    let mut value_stdin = false;
+    let mut login = LoginMetadata::default();
     let mut positional: Vec<String> = Vec::new();
 
     let mut i = 0;
     while i < args.len() {
         match args[i].as_str() {
+            "--value-stdin" => {
+                value_stdin = true;
+                i += 1;
+            }
             "--tier" if i + 1 < args.len() => {
                 min_tier = args[i + 1].parse::<u8>().map_err(|_| {
                     CredentialError::invalid("credential.store", "tier must be 0-3")
@@ -115,6 +127,35 @@ pub(super) fn cmd_store(args: &[String]) -> CredentialResult<Value> {
                 refresh_cmd = Some(cmd);
                 i += 2;
             }
+            "--kind" if i + 1 < args.len() => {
+                let k = args[i + 1].trim().to_string();
+                if !k.is_empty() {
+                    login.kind = Some(k);
+                }
+                i += 2;
+            }
+            "--origin" if i + 1 < args.len() => {
+                login.origin = Some(normalize_origin(&args[i + 1])?);
+                i += 2;
+            }
+            "--username" if i + 1 < args.len() => {
+                let u = args[i + 1].trim().to_string();
+                if !u.is_empty() {
+                    login.username = Some(u);
+                }
+                i += 2;
+            }
+            "--title" if i + 1 < args.len() => {
+                let t = args[i + 1].trim().to_string();
+                if !t.is_empty() {
+                    login.title = Some(t);
+                }
+                i += 2;
+            }
+            "--agent-access" if i + 1 < args.len() => {
+                login.agent_access = Some(validate_agent_access(args[i + 1].trim())?);
+                i += 2;
+            }
             _ => {
                 positional.push(args[i].clone());
                 i += 1;
@@ -122,26 +163,59 @@ pub(super) fn cmd_store(args: &[String]) -> CredentialResult<Value> {
         }
     }
 
-    if positional.len() < 2 {
-        return Err(CredentialError::invalid(
-            "credential.store",
-            "usage: yu credential store <name> <value> [--tier N] [--namespace NS] [--ttl SECS] [--refresh-cmd CMD]",
-        ));
+    if login.origin.is_some() && login.kind.is_none() {
+        login.kind = Some("login".to_string());
+    }
+    if login.kind.as_deref() == Some("login") && login.agent_access.is_none() {
+        login.agent_access = Some("deny".to_string());
     }
 
-    let name = &positional[0];
-    let value = &positional[1];
+    let (name, value_owned) = if value_stdin {
+        let name = positional.first().ok_or_else(|| {
+            CredentialError::invalid(
+                "credential.store",
+                "usage: yu credential store <name> --value-stdin [--namespace NS] ...",
+            )
+        })?;
+        use std::io::Read;
+        let mut buf = Vec::new();
+        std::io::stdin()
+            .take((1024 * 1024) + 1)
+            .read_to_end(&mut buf)
+            .map_err(|source| {
+                CredentialError::io("credential.store", "failed to read value from stdin", source)
+            })?;
+        if buf.len() > 1024 * 1024 {
+            return Err(CredentialError::invalid(
+                "credential.store",
+                "credential value exceeds 1 MiB limit",
+            ));
+        }
+        let text = String::from_utf8(buf).map_err(|_| {
+            CredentialError::invalid("credential.store", "stdin value must be valid UTF-8")
+        })?;
+        (name.clone(), text)
+    } else {
+        if positional.len() < 2 {
+            return Err(CredentialError::invalid(
+                "credential.store",
+                "usage: yu credential store <name> <value> [--tier N] [--namespace NS] [--ttl SECS] [--refresh-cmd CMD]",
+            ));
+        }
+        (positional[0].clone(), positional[1].clone())
+    };
 
-    let id = CredentialId::parse(&namespace, name)?;
+    let id = CredentialId::parse(&namespace, &name)?;
     let scope = credential_scope(id.namespace(), id.name())?;
     require_secret(Verb::SECRET_WRITE, scope)?;
 
     let stored = FILE_STORE.store(StoreRequest {
         id: &id,
-        value,
+        value: &value_owned,
         min_tier,
         ttl,
         refresh_cmd,
+        login,
     })?;
     let mut result = json!({
         "stored": id.name(),
@@ -151,6 +225,9 @@ pub(super) fn cmd_store(args: &[String]) -> CredentialResult<Value> {
     });
     if let Some(expires_at) = stored.expires_at {
         result["expires_at"] = json!(expires_at);
+    }
+    if let Some(key_source) = stored.key_source {
+        result["key_source"] = json!(key_source);
     }
     Ok(result)
 }
@@ -182,6 +259,41 @@ pub(super) fn cmd_revoke(args: &[String]) -> CredentialResult<Value> {
     }))
 }
 
+fn metadata_to_json(credential: CredentialMetadata) -> Value {
+    let mut value = json!({
+        "name": credential.name,
+        "min_tier": credential.min_tier,
+        "stored_at": credential.stored_at,
+        "stored_by": credential.stored_by,
+        "expired": credential.expired,
+    });
+    if let Some(expires_at) = credential.expires_at {
+        value["expires_at"] = json!(expires_at);
+    }
+    if let Some(refresh_cmd) = credential.refresh_cmd {
+        value["refresh_cmd"] = json!(refresh_cmd);
+    }
+    if let Some(key_source) = credential.key_source {
+        value["key_source"] = json!(key_source);
+    }
+    if let Some(kind) = credential.kind {
+        value["kind"] = json!(kind);
+    }
+    if let Some(origin) = credential.origin {
+        value["origin"] = json!(origin);
+    }
+    if let Some(username) = credential.username {
+        value["username"] = json!(username);
+    }
+    if let Some(title) = credential.title {
+        value["title"] = json!(title);
+    }
+    if let Some(agent_access) = credential.agent_access {
+        value["agent_access"] = json!(agent_access);
+    }
+    value
+}
+
 pub(super) fn cmd_list(args: &[String]) -> CredentialResult<Value> {
     let (namespace, _rest) = parse_namespace_flag(args);
     match namespace {
@@ -190,22 +302,7 @@ pub(super) fn cmd_list(args: &[String]) -> CredentialResult<Value> {
             let namespace = NamespaceId::parse(&namespace)?;
             let credentials = list_namespace(&namespace)?
                 .into_iter()
-                .map(|credential| {
-                    let mut value = json!({
-                        "name": credential.name,
-                        "min_tier": credential.min_tier,
-                        "stored_at": credential.stored_at,
-                        "stored_by": credential.stored_by,
-                        "expired": credential.expired,
-                    });
-                    if let Some(expires_at) = credential.expires_at {
-                        value["expires_at"] = json!(expires_at);
-                    }
-                    if let Some(refresh_cmd) = credential.refresh_cmd {
-                        value["refresh_cmd"] = json!(refresh_cmd);
-                    }
-                    value
-                })
+                .map(metadata_to_json)
                 .collect::<Vec<_>>();
             Ok(json!({
                 "namespace": namespace.as_str(),
@@ -229,6 +326,67 @@ pub(super) fn cmd_list(args: &[String]) -> CredentialResult<Value> {
             }))
         }
     }
+}
+
+pub(super) fn cmd_match(args: &[String]) -> CredentialResult<Value> {
+    let raw_origin = args.first().ok_or_else(|| {
+        CredentialError::invalid("credential.match", "usage: yu credential match <origin>")
+    })?;
+    require_secret(Verb::SECRET_READ, namespace_scope("logins")?)?;
+    let normalized = normalize_origin(raw_origin)?;
+    let matches = match_logins(&normalized)?
+        .into_iter()
+        .map(metadata_to_json)
+        .collect::<Vec<_>>();
+    Ok(json!({
+        "origin": normalized,
+        "count": matches.len(),
+        "matches": matches,
+    }))
+}
+
+pub(super) fn cmd_set_access(args: &[String]) -> CredentialResult<Value> {
+    let (namespace, rest) = parse_namespace_flag(args);
+    let namespace = namespace.unwrap_or_else(|| "logins".into());
+    if rest.len() < 2 {
+        return Err(CredentialError::invalid(
+            "credential.set_access",
+            "usage: yu credential set-access <name> <deny|ask|allow> [--namespace NS]",
+        ));
+    }
+    let id = CredentialId::parse(&namespace, &rest[0])?;
+    let access = validate_agent_access(rest[1].trim())?;
+    require_secret(
+        Verb::SECRET_WRITE,
+        credential_scope(id.namespace(), id.name())?,
+    )?;
+    let Some(mut cred) = FILE_STORE.read_record(&id)? else {
+        return Err(CredentialError::not_found(
+            "credential.set_access",
+            format!("credential not found: {}", id.name()),
+        ));
+    };
+    cred.agent_access = Some(access.clone());
+    FILE_STORE.write_record(&cred)?;
+    Ok(json!({
+        "name": id.name(),
+        "namespace": id.namespace(),
+        "agent_access": access,
+    }))
+}
+
+pub(super) fn cmd_vault_status() -> CredentialResult<Value> {
+    require_secret(Verb::SECRET_READ, Scope::name("**"))?;
+    vault_status()
+}
+
+pub(super) fn cmd_migrate_keyring() -> CredentialResult<Value> {
+    require_secret(Verb::SECRET_WRITE, Scope::name("**"))?;
+    let (migrated, already_protected) = migrate_all_to_secret_service()?;
+    Ok(json!({
+        "migrated": migrated,
+        "already_protected": already_protected,
+    }))
 }
 
 /// Load a credential value.

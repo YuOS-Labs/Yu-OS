@@ -68,6 +68,15 @@ pub(super) fn tier_grants_access(session_tier: u8, min_tier: u8) -> bool {
     session_tier <= min_tier
 }
 
+pub(super) fn is_agent_caller() -> bool {
+    if crate::proc::current_session_id().is_none() {
+        return false;
+    }
+    !std::env::var_os("YUOS_APP_ID")
+        .and_then(|v| v.into_string().ok())
+        .is_some_and(|id| id == "yuos-settings")
+}
+
 pub(super) fn require_credential_access(
     cred: &StoredCredential,
     namespace: &str,
@@ -78,6 +87,12 @@ pub(super) fn require_credential_access(
         return Err(CredentialError::corrupt(
             "credential.authorize",
             "credential metadata does not match its storage path",
+        ));
+    }
+    if is_agent_caller() && cred.agent_access.as_deref() == Some("deny") {
+        return Err(CredentialError::unauthorized(
+            "credential.authorize",
+            format!("credential '{name}' is restricted to human use (agent_access=deny)"),
         ));
     }
     if !tier_grants_access(current_tier, cred.min_tier) {

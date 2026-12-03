@@ -22,6 +22,7 @@ mod lifecycle;
 mod master_key;
 mod oauth;
 mod oauth_login;
+mod secret_service;
 mod store;
 
 use authorization::{
@@ -29,10 +30,13 @@ use authorization::{
     require_credential_access, require_secret, tier_grants_access, validate_credential_component,
 };
 use cli::parse_namespace_flag;
-use crypto::{decrypt_value, encrypt_value, sha256};
+use crypto::{decrypt_value, encrypt_value_with_source, sha256};
+#[cfg(test)]
+use crypto::encrypt_value;
 use domain::{
-    BundleManifest, CredentialId, CredentialMetadata, CredentialStore, LoadedBundle,
-    LoadedCredential, NamespaceId, NamespaceSummary, StoreRequest, StoreResult, StoredCredential,
+    normalize_origin, validate_agent_access, BundleManifest, CredentialId, CredentialMetadata,
+    CredentialStore, LoadedBundle, LoadedCredential, LoginMetadata, NamespaceId, NamespaceSummary,
+    StoreRequest, StoreResult, StoredCredential,
 };
 pub use error::CredentialResult;
 pub use error::{CredentialError, CredentialErrorKind};
@@ -45,7 +49,10 @@ use oauth::{
     broker_oauth_provider, cmd_oauth_refresh, direct_oauth_refresh, http_post,
     request_brokered_oauth_refresh, urlencoded,
 };
-use store::{list_all_namespaces, list_namespace, revoke, FileCredentialStore, FILE_STORE};
+use store::{
+    list_all_namespaces, list_namespace, match_logins, migrate_all_to_secret_service, revoke,
+    vault_status, FileCredentialStore, FILE_STORE,
+};
 #[cfg(test)]
 use {
     cli::{cmd_bundle, cmd_list, cmd_load, cmd_load_bundle, cmd_revoke, cmd_store},

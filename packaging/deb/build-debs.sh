@@ -606,6 +606,10 @@ fi
 render_control "$SCRIPT_DIR/yuos-core/control" "$CORE_STAGE/DEBIAN/control"
 install -Dm755 "$PROJECT_DIR/tools/browser-chat-native-host" \
     "$CORE_STAGE/usr/lib/yuos/browser-chat-native-host"
+install -Dm755 "$PROJECT_DIR/tools/yuos-passwords-host" \
+    "$CORE_STAGE/usr/lib/yuos/yuos-passwords-host"
+install -Dm644 "$PROJECT_DIR/tools/com.yuos.passwords.json" \
+    "$CORE_STAGE/etc/chromium/native-messaging-hosts/com.yuos.passwords.json"
 cp -a "$PROJECT_DIR/desktop/agent/package/." "$CORE_STAGE/"
 
 if [ -d "$PROJECT_DIR/skills" ]; then

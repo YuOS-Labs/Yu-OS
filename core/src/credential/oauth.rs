@@ -329,6 +329,7 @@ fn store_token(
             min_tier,
             ttl,
             refresh_cmd,
+            login: LoginMetadata::default(),
         })
         .map_err(|error| error.to_string())?;
     Ok(())

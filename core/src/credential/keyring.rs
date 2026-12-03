@@ -8,10 +8,21 @@
 use super::{CredentialError, CredentialResult};
 
 pub(super) const MASTER_KEY_LABEL: &[u8] = b"yuos-credential-key";
+pub(super) const SECRET_SERVICE_KEY_LABEL: &[u8] = b"yuos-credential-ss-key";
 
 #[cfg(target_os = "linux")]
 pub(super) fn read_master_key() -> CredentialResult<Option<[u8; 32]>> {
-    let Some(payload) = read(MASTER_KEY_LABEL)? else {
+    read_key(MASTER_KEY_LABEL)
+}
+
+#[cfg(target_os = "linux")]
+pub(super) fn read_secret_service_key() -> CredentialResult<Option<[u8; 32]>> {
+    read_key(SECRET_SERVICE_KEY_LABEL)
+}
+
+#[cfg(target_os = "linux")]
+fn read_key(label: &[u8]) -> CredentialResult<Option<[u8; 32]>> {
+    let Some(payload) = read(label)? else {
         return Ok(None);
     };
     payload.try_into().map(Some).map_err(|payload: Vec<u8>| {
@@ -30,13 +41,28 @@ pub(super) fn read_master_key() -> CredentialResult<Option<[u8; 32]>> {
     Ok(None)
 }
 
+#[cfg(not(target_os = "linux"))]
+pub(super) fn read_secret_service_key() -> CredentialResult<Option<[u8; 32]>> {
+    Ok(None)
+}
+
 #[cfg(target_os = "linux")]
 pub(super) fn cache_master_key(key: &[u8; 32]) -> CredentialResult<()> {
     store(MASTER_KEY_LABEL, key)
 }
 
+#[cfg(target_os = "linux")]
+pub(super) fn cache_secret_service_key(key: &[u8; 32]) -> CredentialResult<()> {
+    store(SECRET_SERVICE_KEY_LABEL, key)
+}
+
 #[cfg(not(target_os = "linux"))]
 pub(super) fn cache_master_key(_key: &[u8; 32]) -> CredentialResult<()> {
+    Ok(())
+}
+
+#[cfg(not(target_os = "linux"))]
+pub(super) fn cache_secret_service_key(_key: &[u8; 32]) -> CredentialResult<()> {
     Ok(())
 }
 

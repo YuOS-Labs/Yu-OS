@@ -10,6 +10,23 @@ yu credential load OPENAI_KEY
 yu credential list
 yu credential list --namespace tenant-42
 yu credential revoke OPENAI_KEY
+yu credential vault-status
+yu credential migrate-keyring
+```
+
+## Website Logins & Desktop Keyring
+
+Desktop sessions automatically encrypt new and migrated credentials with a
+32-byte random master key stored in the PAM-unlocked `org.freedesktop.secrets`
+keyring (`gnome-keyring`). Website logins are stored in the `logins` namespace
+with optional metadata and default to `agent_access=deny`:
+
+```bash
+printf '%s' "$PASSWORD" | yu credential store login_github --value-stdin \
+  --namespace logins --kind login --origin https://github.com \
+  --username alice@example.com --title GitHub --agent-access deny
+yu credential match https://github.com
+yu credential set-access login_github ask --namespace logins
 ```
 
 ## Bundles

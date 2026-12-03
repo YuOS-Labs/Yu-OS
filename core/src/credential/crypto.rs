@@ -622,8 +622,9 @@ pub(super) fn from_b64(s: &str) -> CredentialResult<Vec<u8>> {
     })
 }
 
-/// Encrypt a plaintext value with AES-256-GCM.
+/// Encrypt a plaintext value with AES-256-GCM using the legacy/fallback key.
 /// Returns `(value_b64, nonce_b64)`.
+#[cfg(test)]
 pub(super) fn encrypt_value(plaintext: &[u8]) -> CredentialResult<(String, String)> {
     let key = derive_key()?;
     let nonce = generate_nonce()?;
@@ -631,7 +632,26 @@ pub(super) fn encrypt_value(plaintext: &[u8]) -> CredentialResult<(String, Strin
     Ok((to_b64(&ct_and_tag), to_b64(&nonce)))
 }
 
-/// Decrypt a stored credential. Handles both AES-256-GCM and legacy XOR.
+/// Encrypt a plaintext value with AES-256-GCM, preferring the PAM-unlocked
+/// desktop Secret Service master key when available.
+/// Returns `(value_b64, nonce_b64, key_source)`.
+pub(super) fn encrypt_value_with_source(
+    plaintext: &[u8],
+) -> CredentialResult<(String, String, Option<String>)> {
+    let (key, key_source) = match secret_service::load_or_create_master_key()? {
+        Some(key) => (
+            key,
+            Some(secret_service::KEY_SOURCE_SECRET_SERVICE.to_string()),
+        ),
+        None => (derive_key()?, None),
+    };
+    let nonce = generate_nonce()?;
+    let ct_and_tag = aes_gcm::encrypt(&key, &nonce, plaintext);
+    Ok((to_b64(&ct_and_tag), to_b64(&nonce), key_source))
+}
+
+/// Decrypt a stored credential. Handles Secret Service, legacy machine-id/root-key,
+/// and legacy XOR records.
 pub(super) fn decrypt_value(cred: &StoredCredential) -> CredentialResult<Vec<u8>> {
     let raw = from_b64(&cred.value_b64).map_err(|error| {
         error.context("credential.decrypt", "failed to decode credential value")
@@ -649,7 +669,18 @@ pub(super) fn decrypt_value(cred: &StoredCredential) -> CredentialResult<Vec<u8>
             }
             let mut nonce = [0u8; 12];
             nonce.copy_from_slice(&nonce_bytes);
-            let key = derive_key()?;
+            let key = if cred.key_source.as_deref()
+                == Some(secret_service::KEY_SOURCE_SECRET_SERVICE)
+            {
+                secret_service::load_master_key()?.ok_or_else(|| {
+                    CredentialError::unavailable(
+                        "credential.decrypt",
+                        "desktop keyring is locked or unavailable; sign in to unlock credentials",
+                    )
+                })?
+            } else {
+                derive_key()?
+            };
             aes_gcm::decrypt(&key, &nonce, &raw)
                 .map_err(|message| CredentialError::corrupt("credential.decrypt", message))
         }
