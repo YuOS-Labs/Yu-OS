@@ -719,7 +719,7 @@ fn replay_persisted_content(
         !matches!(stored_role, "user" | "assistant") || !parsed.tool_results.is_empty();
     let text = match role {
         Role::Assistant => crate::agent::llm::accumulate::strip_inline_thoughts_text(&parsed.text),
-        Role::User => parsed.text,
+        _ => parsed.text,
     };
     if text.trim().is_empty() {
         return None;

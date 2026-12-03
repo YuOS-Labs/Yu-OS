@@ -377,7 +377,7 @@ pub(crate) mod wire {
             if let Some(max_tokens) = request.max_tokens.filter(|&v| v > 0) {
                 gen_cfg.insert("maxOutputTokens".into(), serde_json::json!(max_tokens));
             }
-            if !super::openai_chat::omit_sampling_knobs(&self.cfg.model) {
+            if !crate::agent::llm::providers::openai_chat::omit_sampling_knobs(&request.model) {
                 if let Some(v) = request.temperature {
                     gen_cfg.insert("temperature".into(), serde_json::json!(v));
                 }
