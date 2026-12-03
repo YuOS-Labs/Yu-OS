@@ -14,7 +14,9 @@ initramfs-tools
 # get loaded when matching hardware is present.
 firmware-linux-free
 firmware-misc-nonfree
+firmware-intel-misc
 firmware-iwlwifi
+wireless-regdb
 firmware-realtek
 firmware-atheros
 firmware-brcm80211

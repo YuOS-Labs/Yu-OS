@@ -390,6 +390,28 @@ def configs(fixes, stage):
                    f"{shebang}\n[ -d {model} ] || exit 0\n{body}", mode=0o755)
 
 
+def sof_firmware(archive, work, stage):
+    """Install Lunar Lake SOF IPC4 firmware and SDCA function topologies into /usr/lib/firmware/updates."""
+    tree = work / "sof-bin"
+    extract(archive, tree, prefixes=(
+        "LICENCE.Intel", "sof-ipc4/lnl/", "sof-ipc4-lib/lnl/", "sof-ipc4-tplg/",
+    ))
+    dst = stage / "usr/lib/firmware/updates/intel"
+    for rel in ("sof-ipc4/lnl", "sof-ipc4-lib/lnl"):
+        src_dir = tree / rel
+        if src_dir.is_dir():
+            shutil.copytree(src_dir, dst / rel, symlinks=True, dirs_exist_ok=True)
+    tplg_dst = dst / "sof-ipc4-tplg"
+    tplg_dst.mkdir(parents=True, exist_ok=True)
+    tplg_src = tree / "sof-ipc4-tplg"
+    for pattern in ("sof-sdca-*.tplg", "sof-lnl-*.tplg", "sof-hda-generic-ace3*.tplg"):
+        for path in sorted(tplg_src.glob(pattern)):
+            shutil.copy2(path, tplg_dst / path.name, follow_symlinks=False)
+    if not (tplg_dst / "sof-sdca-1amp-id2.tplg").is_file():
+        raise ValueError("sof-bin archive missing sof-sdca-1amp-id2.tplg")
+    stage_file(tree / "LICENCE.Intel", stage / "usr/share/doc/yuos-surface-laptop-7/sof.LICENSE")
+
+
 def build_surface(profile, source, provenance, work, out, package, *, debian=False):
     release = profile["release"]
     os_release = Path("/etc/os-release").read_text().splitlines()
@@ -425,6 +447,7 @@ def build_surface(profile, source, provenance, work, out, package, *, debian=Fal
     stage = work / "surface"
     extract(source["surface-fixes"], fixes)
     kernel_modules(profile, source, fixes, work, stage, kbuild)
+    sof_firmware(source["surface-sof-firmware"], work, stage)
     touchpad(source["surface-iptsd"], fixes / "iptsd/patches", work, stage)
     configs(fixes, stage)
     camera_packages(source, fixes, work, out)

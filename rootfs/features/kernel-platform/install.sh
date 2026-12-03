@@ -122,7 +122,7 @@ if [[ $platform == x86-surface-laptop-7-intel ]]; then
         test -f "$file"
         packages+=("$inside/${file##*/}")
     done
-    packages+=(alsa-ucm-conf libspa-0.2-libcamera firmware-iwlwifi firmware-intel-graphics firmware-sof-signed)
+    packages+=(alsa-ucm-conf libspa-0.2-libcamera firmware-iwlwifi firmware-intel-graphics firmware-intel-misc firmware-sof-signed wireless-regdb)
 fi
 if [[ $platform == aarch64-qualcomm ]]; then
     radio=("$artifacts"/yuos-surface-snapdragon-radio_*.deb)

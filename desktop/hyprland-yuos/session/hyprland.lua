@@ -149,21 +149,37 @@ hl.bind("Print", hl.dsp.exec_cmd("/usr/lib/yuos/apps/yuos-screenshot/bin/yuos-sc
 hl.bind("SUPER + SHIFT + S", hl.dsp.exec_cmd("/usr/lib/yuos/apps/yuos-screenshot/bin/yuos-screenshot"))
 hl.bind("SUPER + mouse:272", hl.dsp.window.drag(),   { mouse = true })
 hl.bind("SUPER + mouse:273", hl.dsp.window.resize(), { mouse = true })
-hl.bind("XF86AudioRaiseVolume",  hl.dsp.exec_cmd("wpctl set-volume -l 1.5 @DEFAULT_AUDIO_SINK@ 5%+ && wpctl set-mute @DEFAULT_AUDIO_SINK@ 0 || amixer -q sset Master 5%+ unmute"))
-hl.bind("XF86AudioLowerVolume",  hl.dsp.exec_cmd("wpctl set-volume @DEFAULT_AUDIO_SINK@ 5%- || amixer -q sset Master 5%-"))
-hl.bind("XF86AudioMute",         hl.dsp.exec_cmd("wpctl set-mute @DEFAULT_AUDIO_SINK@ toggle || amixer -q sset Master toggle"))
-hl.bind("XF86AudioMicMute",      hl.dsp.exec_cmd("wpctl set-mute @DEFAULT_AUDIO_SOURCE@ toggle || amixer -q sset Capture toggle"))
-hl.bind("XF86AudioPlay",         hl.dsp.exec_cmd("playerctl play-pause || true"))
-hl.bind("XF86AudioPause",        hl.dsp.exec_cmd("playerctl pause || true"))
-hl.bind("XF86AudioNext",         hl.dsp.exec_cmd("playerctl next || true"))
-hl.bind("XF86AudioPrev",         hl.dsp.exec_cmd("playerctl previous || true"))
-hl.bind("XF86AudioStop",         hl.dsp.exec_cmd("playerctl stop || true"))
-hl.bind("XF86MonBrightnessUp",   hl.dsp.exec_cmd("brightnessctl set +5% || python3 -c \"import glob,pathlib; [p.write_text(str(min(int((p.parent/'max_brightness').read_text()), int(p.read_text())+max(1,int((p.parent/'max_brightness').read_text())//20)))) for p in map(pathlib.Path,glob.glob('/sys/class/backlight/*/brightness'))]\""))
-hl.bind("XF86MonBrightnessDown", hl.dsp.exec_cmd("brightnessctl set 5%- || python3 -c \"import glob,pathlib; [p.write_text(str(max(1, int(p.read_text())-max(1,int((p.parent/'max_brightness').read_text())//20)))) for p in map(pathlib.Path,glob.glob('/sys/class/backlight/*/brightness'))]\""))
-hl.bind("XF86KbdBrightnessUp",   hl.dsp.exec_cmd("brightnessctl -d '*kbd_backlight*' set +25% || true"))
-hl.bind("XF86KbdBrightnessDown", hl.dsp.exec_cmd("brightnessctl -d '*kbd_backlight*' set 25%- || true"))
-hl.bind("XF86RFKill",            hl.dsp.exec_cmd("if [ \"$(nmcli radio wifi)\" = \"enabled\" ]; then nmcli radio wifi off; else nmcli radio wifi on; fi"))
-hl.bind("XF86WLAN",              hl.dsp.exec_cmd("if [ \"$(nmcli radio wifi)\" = \"enabled\" ]; then nmcli radio wifi off; else nmcli radio wifi on; fi"))
+local osd_ipc = "qs ipc -p /usr/lib/yuos/system-desktop/resources/usr/share/yuos-desktop-shell/shell.qml call osd show "
+local function yuos_backlight_cmd(delta_pct)
+    return string.format(
+        [[(python3 -c 'import glob,pathlib,subprocess
+d=%d
+for p in sorted(map(pathlib.Path,glob.glob("/sys/class/backlight/*"))):
+    mx=int((p/"max_brightness").read_text().strip()); cur=int((p/"brightness").read_text().strip())
+    if mx<=0: continue
+    step=max(1,round(mx*abs(d)/100)); val=max(max(1,round(mx/100)),min(mx,cur+(step if d>0 else -step)))
+    r=subprocess.run(["/usr/bin/busctl","--system","call","org.freedesktop.login1","/org/freedesktop/login1/session/auto","org.freedesktop.login1.Session","SetBrightness","ssu","backlight",p.name,str(val)],stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
+    if r.returncode!=0:
+        subprocess.run(["brightnessctl","-q","-d",p.name,"set",str(val)],stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)'); ]] .. osd_ipc .. "brightness >/dev/null 2>&1 &",
+        delta_pct
+    )
+end
+hl.bind("XF86AudioRaiseVolume",  hl.dsp.exec_cmd("(wpctl set-volume -l 1.5 @DEFAULT_AUDIO_SINK@ 5%+ && wpctl set-mute @DEFAULT_AUDIO_SINK@ 0 || amixer -q sset Master 5%+ unmute); " .. osd_ipc .. "volume >/dev/null 2>&1 &"), { locked = true, repeating = true })
+hl.bind("XF86AudioLowerVolume",  hl.dsp.exec_cmd("(wpctl set-volume @DEFAULT_AUDIO_SINK@ 5%- || amixer -q sset Master 5%-); " .. osd_ipc .. "volume >/dev/null 2>&1 &"), { locked = true, repeating = true })
+hl.bind("XF86AudioMute",         hl.dsp.exec_cmd("(wpctl set-mute @DEFAULT_AUDIO_SINK@ toggle || amixer -q sset Master toggle); " .. osd_ipc .. "volume >/dev/null 2>&1 &"), { locked = true })
+hl.bind("XF86AudioMicMute",      hl.dsp.exec_cmd("(wpctl set-mute @DEFAULT_AUDIO_SOURCE@ toggle || amixer -q sset Capture toggle); " .. osd_ipc .. "mic >/dev/null 2>&1 &"), { locked = true })
+hl.bind("XF86AudioPlay",         hl.dsp.exec_cmd("playerctl play-pause || true"), { locked = true })
+hl.bind("XF86AudioPause",        hl.dsp.exec_cmd("playerctl pause || true"), { locked = true })
+hl.bind("XF86AudioNext",         hl.dsp.exec_cmd("playerctl next || true"), { locked = true })
+hl.bind("XF86AudioPrev",         hl.dsp.exec_cmd("playerctl previous || true"), { locked = true })
+hl.bind("XF86AudioStop",         hl.dsp.exec_cmd("playerctl stop || true"), { locked = true })
+hl.bind("XF86MonBrightnessUp",   hl.dsp.exec_cmd(yuos_backlight_cmd(5)), { locked = true, repeating = true })
+hl.bind("XF86MonBrightnessDown", hl.dsp.exec_cmd(yuos_backlight_cmd(-5)), { locked = true, repeating = true })
+hl.bind("XF86KbdBrightnessUp",   hl.dsp.exec_cmd("brightnessctl -d '*kbd_backlight*' set +25% || true"), { locked = true, repeating = true })
+hl.bind("XF86KbdBrightnessDown", hl.dsp.exec_cmd("brightnessctl -d '*kbd_backlight*' set 25%- || true"), { locked = true, repeating = true })
+hl.bind("XF86KbdLightOnOff",     hl.dsp.exec_cmd("brightnessctl -d '*kbd_backlight*' set 25%+ || true"), { locked = true })
+hl.bind("XF86RFKill",            hl.dsp.exec_cmd("if [ \"$(nmcli radio wifi)\" = \"enabled\" ]; then nmcli radio wifi off; else nmcli radio wifi on; fi"), { locked = true })
+hl.bind("XF86WLAN",              hl.dsp.exec_cmd("if [ \"$(nmcli radio wifi)\" = \"enabled\" ]; then nmcli radio wifi off; else nmcli radio wifi on; fi"), { locked = true })
 hl.bind("XF86Calculator",        hl.dsp.exec_cmd("gnome-calculator || true"))
 hl.bind("SUPER + Z", hl.dsp.layout("snap menu"))
 hl.bind("SUPER + SHIFT + left",  hl.dsp.layout("snap left"))

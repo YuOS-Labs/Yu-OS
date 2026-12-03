@@ -133,6 +133,7 @@ pipewire-alsa
 wireplumber
 libpulse0
 brightnessctl
+playerctl
 alsa-utils
 alsa-ucm-conf
 alsa-topology-conf

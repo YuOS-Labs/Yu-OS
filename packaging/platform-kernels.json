@@ -120,6 +120,11 @@
       "sha256": "3451f4091e8b8309e65438c28caab71acfcf0daf732c4fb8418cbc0e8e1e7f9e",
       "source": "https://github.com/richiemort79/sl7-linux-enablement/tree/f5cae4c584680cf35caa40c1bc6b346667a5f6b5"
     },
+    "surface-sof-firmware": {
+      "url": "https://github.com/thesofproject/sof-bin/releases/download/v2026.09.2/sof-bin-2026.09.2.tar.gz",
+      "sha256": "5f7bc30b2b5c1e6b0da55a33fc44e2b7f56ae9b06952edcde614f51ef6b943e1",
+      "source": "https://github.com/thesofproject/sof-bin/releases/tag/v2026.09.2"
+    },
     "surface-ir-driver": {
       "url": "https://raw.githubusercontent.com/linux-surface/kernel/8ab9347b169233b08950086f49dafd1d58bb5bbf/drivers/media/i2c/vd55g0.c",
       "sha256": "bc6202d89c1dc51010747c3b6ef0f51e8ec8e38069bf3c1aacd4aa7163b26a5d",
@@ -296,7 +301,7 @@
       "native": ["surface-image", "surface-headers"],
       "surface": [
         "surface-linux-source", "surface-fixes", "surface-iptsd",
-        "surface-backlight", "surface-ir-driver", "surface-ir-data",
+        "surface-backlight", "surface-sof-firmware", "surface-ir-driver", "surface-ir-data",
         "surface-libcamera", "surface-libcamera-debian"
       ]
     },

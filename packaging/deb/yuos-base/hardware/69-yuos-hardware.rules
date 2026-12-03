@@ -14,3 +14,7 @@ ACTION=="add|change", SUBSYSTEM=="input", KERNEL=="event[0-9]*", ENV{ID_INPUT_TO
 ACTION=="add|bind", SUBSYSTEM=="pci", KERNEL=="0000:01:00.0", ATTR{class}=="0x010802", \
   ATTR{[dmi/id]sys_vendor}=="Apple*", ATTR{[dmi/id]product_name}=="MacBook[89],1|MacBook10,1|MacBookPro1[34],[123]", \
   TEST=="d3cold_allowed", ATTR{d3cold_allowed}="0"
+
+# Allow video group users to control display and keyboard backlight brightness without root.
+ACTION=="add|change", SUBSYSTEM=="backlight", RUN+="/bin/chgrp video /sys$devpath/brightness", RUN+="/bin/chmod g+w /sys$devpath/brightness"
+ACTION=="add|change", SUBSYSTEM=="leds", KERNEL=="*kbd_backlight*", RUN+="/bin/chgrp video /sys$devpath/brightness", RUN+="/bin/chmod g+w /sys$devpath/brightness"
