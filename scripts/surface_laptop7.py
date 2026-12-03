@@ -409,6 +409,13 @@ def sof_firmware(archive, work, stage):
             shutil.copy2(path, tplg_dst / path.name, follow_symlinks=False)
     if not (tplg_dst / "sof-sdca-1amp-id2.tplg").is_file():
         raise ValueError("sof-bin archive missing sof-sdca-1amp-id2.tplg")
+    for root_dir in (stage / "usr/lib/firmware/updates", dst):
+        if root_dir.is_dir():
+            root_dir.chmod(0o755)
+    for path in dst.rglob("*"):
+        if path.is_symlink():
+            continue
+        path.chmod(0o755 if path.is_dir() else 0o644)
     stage_file(tree / "LICENCE.Intel", stage / "usr/share/doc/yuos-surface-laptop-7/sof.LICENSE")
 
 
