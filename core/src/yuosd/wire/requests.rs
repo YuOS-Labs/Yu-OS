@@ -79,6 +79,9 @@ pub enum SystemSettingsAction {
     DecisionReset,
     AiBudgetStatus,
     AiBudgetApply,
+    ModelsStatus,
+    ModelDownload,
+    ModelRemove,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -92,6 +95,8 @@ pub struct SystemSettings {
     pub decision_model: Option<Text<128>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub monthly_units: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub model_id: Option<Text<128>>,
 }
 
 #[derive(Clone, Serialize, Deserialize)]

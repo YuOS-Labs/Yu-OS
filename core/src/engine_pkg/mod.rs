@@ -52,26 +52,46 @@ pub fn is_known_engine(name: &str) -> bool {
 
 /// Resolve `<engines_dir>/<engine>/<active>/` for a given engine, IF an
 /// active version is recorded in the registry AND the version directory
-/// exists on disk. Returns `None` otherwise.
-///
-/// This is the entry point the model layer uses to find a runtime to
-/// load. It is intentionally cheap (one small JSON read + one stat) so
-/// it can be called from `is_configured()` style hot paths.
+/// exists on disk. Falls back to the system `/var/lib/yuos/engines` store
+/// for non-root readers when `YUOS_DATA_DIR` is not explicitly overridden.
 pub fn active_engine_root(engine: &str) -> Option<PathBuf> {
+    active_engine_info(engine).map(|(_, root)| root)
+}
+
+/// Return `(active_version, root_dir)` for an installed engine.
+pub fn active_engine_info(engine: &str) -> Option<(String, PathBuf)> {
     if !is_known_engine(engine) {
         return None;
     }
-    let idx = registry::EnginesIndex::load_or_default().ok()?;
-    let entry = idx.entry(engine)?;
-    if entry.active.is_empty() {
-        return None;
+    if let Ok(idx) = registry::EnginesIndex::load_or_default() {
+        if let Some(entry) = idx.entry(engine) {
+            if !entry.active.is_empty() {
+                let root = paths::engine_version_dir(engine, &entry.active);
+                if root.is_dir() {
+                    return Some((entry.active.clone(), root));
+                }
+            }
+        }
     }
-    let root = paths::engine_version_dir(engine, &entry.active);
-    if root.is_dir() {
-        Some(root)
-    } else {
-        None
+    #[cfg(unix)]
+    {
+        if std::env::var_os("YUOS_DATA_DIR").is_none() && !paths::has_override() {
+            let sys_engines = std::path::Path::new("/var/lib/yuos/engines");
+            if let Ok(bytes) = std::fs::read(sys_engines.join("engines.json")) {
+                if let Ok(idx) = serde_json::from_slice::<registry::EnginesIndex>(&bytes) {
+                    if let Some(entry) = idx.entry(engine) {
+                        if !entry.active.is_empty() {
+                            let root = sys_engines.join(engine).join(&entry.active);
+                            if root.is_dir() {
+                                return Some((entry.active.clone(), root));
+                            }
+                        }
+                    }
+                }
+            }
+        }
     }
+    None
 }
 
 /// Resolve the on-disk path of a specific shared library shipped by the
@@ -825,6 +845,8 @@ async fn run_online_install(
             index.set_pinned(&engine, true).map_err(|e| e.to_string())?;
         }
         index.save().map_err(|e| e.to_string())?;
+        #[cfg(unix)]
+        make_shared_readable(&paths::engines_dir());
 
         Ok(json!({
             "status": "updated",
@@ -839,6 +861,66 @@ async fn run_online_install(
             "activated": activate_flag,
             "pinned": pin_after,
         }))
+}
+
+/// Ensure `engine` is installed and active by downloading the latest compatible
+/// release online if no active install exists.
+pub async fn ensure_installed_online(engine: &str) -> Result<String, String> {
+    if let Some((ver, _)) = active_engine_info(engine) {
+        return Ok(ver);
+    }
+    let spec = sources::github::spec_for(engine)
+        .ok_or_else(|| format!("no online source configured for engine \"{engine}\""))?;
+    let ctx = sources::asset_select::SelectionContext::current();
+    let token = std::env::var("GITHUB_TOKEN")
+        .ok()
+        .or_else(|| std::env::var("GH_TOKEN").ok());
+    let res = run_online_install(
+        engine.to_string(),
+        spec,
+        ctx,
+        None,
+        token,
+        true,
+        false,
+        false,
+        false,
+    )
+    .await?;
+    Ok(res
+        .get("tag")
+        .and_then(|v| v.as_str())
+        .unwrap_or(LLAMA_CPP_KNOWN_GOOD_VERSION)
+        .to_string())
+}
+
+#[cfg(unix)]
+pub(crate) fn make_shared_readable(root: &std::path::Path) {
+    use std::os::unix::fs::PermissionsExt;
+    if unsafe { libc::geteuid() } != 0 {
+        return;
+    }
+    fn walk(path: &std::path::Path) {
+        let Ok(meta) = std::fs::symlink_metadata(path) else {
+            return;
+        };
+        if meta.file_type().is_symlink() {
+            return;
+        }
+        if meta.is_dir() {
+            let _ = std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o755));
+            if let Ok(entries) = std::fs::read_dir(path) {
+                for entry in entries.flatten() {
+                    walk(&entry.path());
+                }
+            }
+        } else if meta.is_file() {
+            let mode = meta.permissions().mode();
+            let target = if mode & 0o111 != 0 { 0o755 } else { 0o644 };
+            let _ = std::fs::set_permissions(path, std::fs::Permissions::from_mode(target));
+        }
+    }
+    walk(root);
 }
 
 #[cfg(test)]

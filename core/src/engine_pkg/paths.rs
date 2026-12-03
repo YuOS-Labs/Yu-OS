@@ -8,6 +8,17 @@
 
 use std::path::PathBuf;
 
+pub fn has_override() -> bool {
+    #[cfg(test)]
+    {
+        tests::engines_dir_override().is_some()
+    }
+    #[cfg(not(test))]
+    {
+        false
+    }
+}
+
 pub fn engines_dir() -> PathBuf {
     #[cfg(test)]
     {

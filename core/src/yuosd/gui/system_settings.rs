@@ -1,9 +1,10 @@
 //! Closed machine settings adapter for the OS-started Settings instance.
 
 use std::process::Stdio;
+use std::sync::{Mutex, OnceLock};
 use std::time::Duration;
 
-use serde_json::Value;
+use serde_json::{json, Value};
 use tokio::io::AsyncWriteExt;
 
 use crate::yuosd::protocol::BrokerError;
@@ -11,10 +12,48 @@ use crate::yuosd::wire::requests::{SystemSettings, SystemSettingsAction};
 
 static CHANGE: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 
+#[derive(Default)]
+struct ModelDownloadState {
+    active: bool,
+    model_id: String,
+    phase: String,
+    downloaded_bytes: u64,
+    total_bytes: u64,
+    error: Option<String>,
+}
+
+static MODEL_DOWNLOAD: OnceLock<Mutex<ModelDownloadState>> = OnceLock::new();
+
+fn download_slot() -> &'static Mutex<ModelDownloadState> {
+    MODEL_DOWNLOAD.get_or_init(|| Mutex::new(ModelDownloadState::default()))
+}
+
 pub(super) async fn request(params: Value, owner: u32) -> Result<Value, BrokerError> {
     let request: SystemSettings = serde_json::from_value(params)
         .map_err(|_| BrokerError::execution("Invalid system settings action"))?;
     let action = request.action;
+    if matches!(
+        action,
+        SystemSettingsAction::ModelsStatus
+            | SystemSettingsAction::ModelDownload
+            | SystemSettingsAction::ModelRemove
+    ) {
+        let needs_id = matches!(
+            action,
+            SystemSettingsAction::ModelDownload | SystemSettingsAction::ModelRemove
+        );
+        if request.account.is_some()
+            || request.decision_model.is_some()
+            || request.monthly_units.is_some()
+            || request.model_id.is_some() != needs_id
+        {
+            return Err(BrokerError::execution("Invalid model settings request"));
+        }
+        return model_settings(action, request.model_id.as_ref().map(|m| m.as_str()), owner).await;
+    }
+    if request.model_id.is_some() {
+        return Err(BrokerError::execution("Invalid system settings request"));
+    }
     if matches!(action, SystemSettingsAction::AiBudgetStatus | SystemSettingsAction::AiBudgetApply) {
         let apply = matches!(action, SystemSettingsAction::AiBudgetApply);
         if request.account.is_some()
@@ -196,4 +235,103 @@ async fn decision_settings(
         );
     }
     Ok(state)
+}
+
+fn models_state_json() -> Value {
+    let mut state = crate::model::catalog::status_json();
+    let dl = download_slot()
+        .lock()
+        .map(|s| {
+            json!({
+                "active": s.active,
+                "model_id": s.model_id,
+                "phase": s.phase,
+                "downloaded_bytes": s.downloaded_bytes,
+                "total_bytes": s.total_bytes,
+                "error": s.error,
+            })
+        })
+        .unwrap_or_else(|_| json!({"active": false}));
+    if let Some(obj) = state.as_object_mut() {
+        obj.insert("download".into(), dl);
+    }
+    state
+}
+
+async fn model_settings(
+    action: SystemSettingsAction,
+    model_id: Option<&str>,
+    owner: u32,
+) -> Result<Value, BrokerError> {
+    match action {
+        SystemSettingsAction::ModelsStatus => Ok(models_state_json()),
+        SystemSettingsAction::ModelDownload => {
+            let id = model_id.ok_or_else(|| BrokerError::execution("Missing model_id"))?;
+            let entry = crate::model::catalog::find(id)
+                .ok_or_else(|| BrokerError::execution(format!("Unknown model: {id}")))?;
+            {
+                let mut dl = download_slot()
+                    .lock()
+                    .map_err(|_| BrokerError::unavailable("Model download state unavailable"))?;
+                if dl.active {
+                    return Err(BrokerError::unavailable(
+                        "Another model download is already in progress",
+                    ));
+                }
+                dl.active = true;
+                dl.model_id = entry.id.to_string();
+                dl.phase = "engine".to_string();
+                dl.downloaded_bytes = 0;
+                dl.total_bytes = entry.size_bytes;
+                dl.error = None;
+            }
+            crate::provenance::audit(
+                "desktop.system_settings",
+                json!({"owner_uid": owner, "action": action, "model_id": entry.id}),
+            );
+            let id_owned = entry.id.to_string();
+            tokio::spawn(async move {
+                let res = crate::model::catalog::download(&id_owned, |phase, done, total| {
+                    if let Ok(mut dl) = download_slot().lock() {
+                        dl.phase = phase.to_string();
+                        dl.downloaded_bytes = done;
+                        if total > 0 {
+                            dl.total_bytes = total;
+                        }
+                    }
+                })
+                .await;
+                if let Ok(mut dl) = download_slot().lock() {
+                    dl.active = false;
+                    match res {
+                        Ok(_) => {
+                            dl.phase.clear();
+                            dl.error = None;
+                        }
+                        Err(err) => {
+                            dl.error = Some(err);
+                        }
+                    }
+                }
+            });
+            Ok(models_state_json())
+        }
+        SystemSettingsAction::ModelRemove => {
+            let id = model_id.ok_or_else(|| BrokerError::execution("Missing model_id"))?;
+            if let Ok(dl) = download_slot().lock() {
+                if dl.active && dl.model_id == id {
+                    return Err(BrokerError::unavailable(
+                        "Cannot remove a model while it is downloading",
+                    ));
+                }
+            }
+            crate::model::catalog::remove(id).map_err(BrokerError::execution)?;
+            crate::provenance::audit(
+                "desktop.system_settings",
+                json!({"owner_uid": owner, "action": action, "model_id": id}),
+            );
+            Ok(models_state_json())
+        }
+        _ => Err(BrokerError::execution("Invalid model settings action")),
+    }
 }

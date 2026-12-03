@@ -5,6 +5,7 @@
 //! `paths::models_dir()` (default `/var/lib/yuos/models/`).
 
 pub mod bench;
+pub mod catalog;
 pub mod compat;
 pub mod engines;
 pub mod import;
@@ -31,6 +32,8 @@ pub fn run(command: &str, args: &[String]) -> Result<Value, String> {
             "models": registry::list().map_err(|e| e.to_string())?,
             "models_dir": paths::models_dir().display().to_string(),
         })),
+        "catalog" => Ok(catalog::status_json()),
+        "download" => run_download(args),
         "import" => run_import(args),
         "load" => run_load(args),
         "unload" | "infer" | "bench" => {
@@ -58,8 +61,23 @@ pub fn run(command: &str, args: &[String]) -> Result<Value, String> {
             "tts": tts_status_json(),
         })),
         other => Err(format!(
-            "unknown command: {other}. try: list | import | load | unload | infer | embed | decide | image | transcribe | translate | speak | status | bench | rm"
+            "unknown command: {other}. try: list | catalog | download | import | load | unload | infer | embed | decide | image | transcribe | translate | speak | status | bench | rm"
         )),
+    }
+}
+
+fn run_download(args: &[String]) -> Result<Value, String> {
+    let id = args
+        .first()
+        .ok_or_else(|| "usage: yu model download <model-id>".to_string())?;
+    let work = catalog::download(id, |_, _, _| {});
+    match tokio::runtime::Handle::try_current() {
+        Ok(handle) => tokio::task::block_in_place(|| handle.block_on(work)),
+        Err(_) => tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .map_err(|e| e.to_string())?
+            .block_on(work),
     }
 }
 

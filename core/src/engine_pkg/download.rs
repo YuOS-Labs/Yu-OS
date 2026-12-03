@@ -58,9 +58,29 @@ pub enum DownloadError {
 }
 
 pub async fn stream_to_temp(opts: &DownloadOpts<'_>) -> Result<DownloadResult, DownloadError> {
-    // Refuse non-HTTPS URLs unconditionally. Engine downloads carry
-    // native code into our process via libloading later, so the
-    // transport must be encrypted + authenticated end-to-end.
+    let suffix = url_extension(opts.url).unwrap_or_else(|| ".bin".to_string());
+    let tmp = tempfile::Builder::new()
+        .prefix("yuos-engine-dl-")
+        .suffix(&suffix)
+        .tempfile()?;
+    let (bytes, sha256_hex) = stream_to_path(tmp.path(), opts, |_, _| {}).await?;
+    Ok(DownloadResult {
+        temp_file: tmp,
+        bytes,
+        sha256_hex,
+    })
+}
+
+/// Stream-download an HTTPS URL directly to `dest`, reporting `(downloaded, total)`
+/// bytes on each chunk and verifying SHA-256 on completion.
+pub async fn stream_to_path<F>(
+    dest: &std::path::Path,
+    opts: &DownloadOpts<'_>,
+    mut on_progress: F,
+) -> Result<(u64, String), DownloadError>
+where
+    F: FnMut(u64, u64),
+{
     let parsed = reqwest::Url::parse(opts.url)
         .map_err(|e| DownloadError::BadUrl(format!("{}: {e}", opts.url)))?;
     if parsed.scheme() != "https" && !allow_insecure_for_tests() {
@@ -70,8 +90,6 @@ pub async fn stream_to_temp(opts: &DownloadOpts<'_>) -> Result<DownloadResult, D
     let client = reqwest::Client::builder()
         .user_agent(concat!("yuos/", env!("CARGO_PKG_VERSION"), " (engine-pkg)"))
         .timeout(std::time::Duration::from_secs(60 * 30))
-        // Refuse any redirect that leaves https — a redirect to http://
-        // would defeat the scheme guard above.
         .redirect(reqwest::redirect::Policy::custom(|attempt| {
             if attempt.previous().len() >= 10 {
                 return attempt.error("too many redirects");
@@ -97,21 +115,20 @@ pub async fn stream_to_temp(opts: &DownloadOpts<'_>) -> Result<DownloadResult, D
         });
     }
 
-    let suffix = url_extension(opts.url).unwrap_or_else(|| ".bin".to_string());
-    let mut tmp = tempfile::Builder::new()
-        .prefix("yuos-engine-dl-")
-        .suffix(&suffix)
-        .tempfile()?;
+    let content_len = resp.content_length().unwrap_or(0);
+    let mut file = std::fs::File::create(dest)?;
     let mut hasher = Sha256Stream::new();
     let mut total: u64 = 0;
+    on_progress(0, content_len);
     let mut stream = resp.bytes_stream();
     while let Some(chunk) = stream.next().await {
         let chunk = chunk?;
         hasher.update(&chunk);
-        tmp.as_file_mut().write_all(&chunk)?;
+        file.write_all(&chunk)?;
         total = total.saturating_add(chunk.len() as u64);
+        on_progress(total, content_len);
     }
-    tmp.as_file_mut().sync_all()?;
+    file.sync_all()?;
 
     let actual = hasher.finalize_hex();
     if let Some(expected) = opts.expected_sha256 {
@@ -125,11 +142,7 @@ pub async fn stream_to_temp(opts: &DownloadOpts<'_>) -> Result<DownloadResult, D
         }
     }
 
-    Ok(DownloadResult {
-        temp_file: tmp,
-        bytes: total,
-        sha256_hex: actual,
-    })
+    Ok((total, actual))
 }
 
 /// Extract a file extension from a URL like `.../foo-1.2.3.tar.gz` or
