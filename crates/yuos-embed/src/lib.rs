@@ -13,8 +13,7 @@
 //!
 //! ## What does NOT live here
 //!
-//! - Concrete LLM / GenAI inference engines (`onnxruntime-genai`,
-//!   `llama.cpp`, …). Those host LLMs too, not just embeddings, and
+//! - Concrete LLM / embedding inference engines (`llama.cpp`). Those
 //!   stay in `core::model::engines` next to the engine package manager.
 //! - Anything that reads `core::config` globals. The factory layer
 //!   that wires global config into this crate's pure types stays in

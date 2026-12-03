@@ -1,5 +1,5 @@
 //! `yu model import <path> --as <name>` — register a user-provided
-//! ONNX/GGUF file in the model registry.
+//! GGUF file in the model registry.
 //!
 //! Layout produced:
 //! ```text
@@ -32,15 +32,13 @@ pub enum ImportError {
     SourceMissing(PathBuf),
     #[error("source path is not a regular file: {0}")]
     SourceNotFile(PathBuf),
-    #[error("source directory missing genai_config.json: {0}")]
-    InvalidGenaiBundle(PathBuf),
     #[error("model name '{0}' is invalid (use [A-Za-z0-9._-]+)")]
     InvalidName(String),
     #[error("version '{0}' is invalid (use [A-Za-z0-9._-]+)")]
     InvalidVersion(String),
     #[error("model {name}@{version} already registered (pass --force to overwrite)")]
     AlreadyRegistered { name: String, version: String },
-    #[error("could not detect format from extension '{0}'; pass --format <onnx|gguf|onnx-genai>")]
+    #[error("could not detect format from extension '{0}'; pass --format gguf")]
     UnknownFormat(String),
     #[error("refusing to import via symlink: {0} (move/copy the real file/directory and re-run)")]
     SymlinkRejected(PathBuf),
@@ -57,15 +55,11 @@ pub struct ImportConfig {
     pub source: PathBuf,
     pub name: String,
     pub version: String,
-    /// `None` = infer from extension (.gguf → Llama, .onnx → Ort).
+    /// `None` = infer from extension (`.gguf` → `Llama`).
     pub engine: Option<Engine>,
-    /// `None` = infer from extension (.gguf → Gguf, .onnx → Onnx).
+    /// `None` = infer from extension (`.gguf` → `Gguf`).
     pub format: Option<Format>,
-    /// `None` = caller didn't say; manifests are still valid without
-    /// a task set (the runtime will reject invocation if it doesn't
-    /// match the model's capabilities). Defaults to [`Task::Llm`] for
-    /// `.gguf`, [`Task::Embed`] for `.onnx` (the most common case
-    /// today). The `--task` flag overrides.
+    /// Defaults to [`Task::Llm`] for `.gguf`. The `--task` flag overrides.
     pub task: Option<Task>,
     /// If true, move (rename) the source into the registry. If
     /// false (the default), copy and leave the source in place.
@@ -150,16 +144,14 @@ pub fn import_model(cfg: &ImportConfig) -> Result<ImportedModel, ImportError> {
         }
     }
     let meta = fs::metadata(&cfg.source)?;
-    if meta.is_dir() {
-        import_directory(cfg)
-    } else if meta.is_file() {
+    if meta.is_file() {
         import_single_file(cfg)
     } else {
         Err(ImportError::SourceNotFile(cfg.source.clone()))
     }
 }
 
-/// Single-file import path (.gguf / .onnx). The registry entry is a
+/// Single-file import path (`.gguf`). The registry entry is a
 /// directory containing the source file copied/moved verbatim plus a
 /// manifest declaring the engine + format.
 fn import_single_file(cfg: &ImportConfig) -> Result<ImportedModel, ImportError> {
@@ -221,133 +213,6 @@ fn import_single_file(cfg: &ImportConfig) -> Result<ImportedModel, ImportError> 
         model_path: target_dir.join(&basename),
         sha256,
         size,
-        task,
-        engine,
-        format,
-    })
-}
-
-/// Directory import path. Currently the only supported directory layout
-/// is an Olive-exported `genai` bundle (recognized by the presence of
-/// `genai_config.json`). The whole directory tree is copied into the
-/// registry and the manifest's `files` field lists every regular file
-/// in the bundle (relative paths). The reported `size` is the sum of
-/// all file sizes; the reported `sha256` is a deterministic tree hash
-/// (sha256 of `<rel_path>\0<file_sha256>\n` lines, sorted by relative
-/// path).
-fn import_directory(cfg: &ImportConfig) -> Result<ImportedModel, ImportError> {
-    if cfg.r#move {
-        // Moving an entire model directory tree is expensive to make
-        // atomic across volumes and yields no real benefit (the source
-        // is usually a one-off Olive export); we always copy.
-        return Err(ImportError::Io(io::Error::other(
-            "--move is not supported for directory imports; copy is forced",
-        )));
-    }
-    let genai_config = cfg.source.join("genai_config.json");
-    let is_genai = genai_config.is_file();
-
-    let (format, engine, default_task) = if is_genai {
-        (Format::OnnxGenai, Engine::OrtGenai, Task::Embed)
-    } else {
-        match (cfg.format, cfg.engine) {
-            (Some(f), Some(e)) => (f, e, cfg.task.unwrap_or(Task::Embed)),
-            _ => return Err(ImportError::InvalidGenaiBundle(cfg.source.clone())),
-        }
-    };
-    let task = cfg.task.unwrap_or(default_task);
-
-    let primary_basename = if is_genai {
-        // Pin `model.onnx` as the canonical primary file so manifest
-        // consumers (e.g. UI summaries) have something to point at.
-        // Fall back to `genai_config.json` if for some reason the graph
-        // isn't named the standard way.
-        if cfg.source.join("model.onnx").is_file() {
-            "model.onnx".to_string()
-        } else {
-            "genai_config.json".to_string()
-        }
-    } else {
-        cfg.source
-            .file_name()
-            .map(|s| s.to_string_lossy().to_string())
-            .unwrap_or_else(|| cfg.name.clone())
-    };
-
-    let (target_dir, parent) = prepare_target_dir(cfg)?;
-    let staging_token = uuid::Uuid::new_v4().to_string();
-    let staging = parent.join(format!("{}.staging-{staging_token}", cfg.version));
-    fs::create_dir_all(&staging)?;
-    let guard = StagingGuard(&staging);
-
-    // Collect relative paths first (sorted, deterministic) so the tree
-    // hash is stable across runs.
-    let mut rel_files: Vec<PathBuf> = Vec::new();
-    collect_files_recursive(&cfg.source, &cfg.source, &mut rel_files)?;
-    rel_files.sort();
-
-    let mut total_size: u64 = 0;
-    let mut tree_hasher = crate::crypto::Sha256Stream::new();
-    let mut files_list: Vec<String> = Vec::with_capacity(rel_files.len());
-    for rel in &rel_files {
-        let src = cfg.source.join(rel);
-        let dst = staging.join(rel);
-        if let Some(p) = dst.parent() {
-            fs::create_dir_all(p)?;
-        }
-        fs::copy(&src, &dst)?;
-        let file_size = fs::metadata(&dst)?.len();
-        total_size = total_size.saturating_add(file_size);
-        let file_sha = super::super::engine_pkg::install_local::sha256_of(&dst)?;
-        let rel_str = rel.to_string_lossy().replace('\\', "/");
-        // Tree-hash line: <rel>\0<sha>\n. The path-content separator
-        // '\0' is illegal in any sane filesystem so accidental
-        // collisions are impossible.
-        tree_hasher.update(rel_str.as_bytes());
-        tree_hasher.update(&[0u8]);
-        tree_hasher.update(file_sha.as_bytes());
-        tree_hasher.update(b"\n");
-        files_list.push(rel_str);
-    }
-    let tree_sha = tree_hasher.finalize_hex();
-
-    let requires_engine = if is_genai {
-        Some(crate::model::registry::EngineRequirement {
-            name: "ort-genai".to_string(),
-            version: format!("={}", crate::engine_pkg::ORT_GENAI_KNOWN_GOOD_VERSION),
-        })
-    } else {
-        None
-    };
-
-    let manifest = Manifest {
-        name: cfg.name.clone(),
-        version: cfg.version.clone(),
-        task,
-        engine,
-        format,
-        sha256: tree_sha.clone(),
-        size: total_size,
-        files: files_list,
-        default_device: cfg.default_device.clone(),
-        params: cfg.params.clone(),
-        requires_engine,
-        gguf_version: None,
-        arch: None,
-    };
-    let manifest_bytes = serde_json::to_vec_pretty(&manifest)?;
-    fs::write(staging.join("manifest.json"), &manifest_bytes)?;
-
-    fs::rename(&staging, &target_dir)?;
-    std::mem::forget(guard);
-
-    Ok(ImportedModel {
-        name: cfg.name.clone(),
-        version: cfg.version.clone(),
-        manifest_path: paths::manifest_path(&cfg.name, &cfg.version),
-        model_path: target_dir.join(&primary_basename),
-        sha256: tree_sha,
-        size: total_size,
         task,
         engine,
         format,
@@ -443,36 +308,6 @@ impl Drop for StagingGuard<'_> {
     }
 }
 
-fn collect_files_recursive(
-    base: &Path,
-    cur: &Path,
-    out: &mut Vec<PathBuf>,
-) -> Result<(), ImportError> {
-    for entry in fs::read_dir(cur)? {
-        let entry = entry?;
-        let p = entry.path();
-        let ft = entry.file_type()?;
-        if ft.is_symlink() {
-            // Refuse rather than silently skip: an attacker who
-            // can plant a symlink in the source tree (e.g. shared
-            // CI cache, world-writable scratch dir) would otherwise
-            // have the import bypass scrutiny of an entire subtree.
-            // If the symlink points to a real file the user wants
-            // imported, they can copy it in first.
-            return Err(ImportError::SymlinkRejected(p));
-        }
-        if ft.is_dir() {
-            collect_files_recursive(base, &p, out)?;
-        } else if ft.is_file() {
-            let rel = p
-                .strip_prefix(base)
-                .map_err(|e| io::Error::other(format!("strip_prefix failed: {e}")))?;
-            out.push(rel.to_path_buf());
-        }
-    }
-    Ok(())
-}
-
 /// Remove a registered (name, version). Returns `Ok(false)` if the
 /// version dir didn't exist; `Ok(true)` if it was deleted.
 pub fn remove_model(name: &str, version: &str) -> Result<bool, ImportError> {
@@ -512,12 +347,10 @@ fn infer_kind(
     extension: Option<&str>,
     cfg: &ImportConfig,
 ) -> Result<(Format, Engine, Task), ImportError> {
-    // Explicit overrides win unconditionally.
     let format = match cfg.format {
         Some(f) => f,
         None => match extension {
             Some("gguf") => Format::Gguf,
-            Some("onnx") => Format::Onnx,
             _ => return Err(ImportError::UnknownFormat(extension.unwrap_or("").into())),
         },
     };
@@ -525,14 +358,10 @@ fn infer_kind(
         Some(e) => e,
         None => match format {
             Format::Gguf => Engine::Llama,
-            Format::Onnx => Engine::Ort,
-            Format::OnnxGenai => Engine::OrtGenai,
         },
     };
     let default_task = match format {
         Format::Gguf => Task::Llm,
-        Format::Onnx => Task::Embed,
-        Format::OnnxGenai => Task::Embed,
     };
     Ok((format, engine, default_task))
 }

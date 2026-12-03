@@ -114,11 +114,6 @@ fn synthesize_carries_provenance() {
 #[test]
 fn synthesize_picks_per_engine_basename() {
     assert_eq!(default_library_basename_for("llama-cpp"), "llama");
-    assert_eq!(default_library_basename_for("ort"), "onnxruntime");
-    assert_eq!(
-        default_library_basename_for("ort-genai"),
-        "onnxruntime-genai"
-    );
     // Unknown engine still gets a sane fallback rather than an empty string.
     assert_eq!(default_library_basename_for("future-engine"), "lib");
 }

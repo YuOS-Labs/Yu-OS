@@ -117,6 +117,10 @@ pub fn is_installed() -> bool {
     crate::engine_pkg::active_library_path(PKG_ENGINE_NAME, "llama").is_some()
 }
 
+pub fn is_server_installed() -> bool {
+    crate::engine_pkg::active_binary_path(PKG_ENGINE_NAME, "llama-server").is_some()
+}
+
 /// Validate a config without trying to instantiate the engine. Useful
 /// for the provider's `is_configured()` check.
 #[allow(dead_code)] // Called from tests; binary path goes through `new()`.
@@ -219,12 +223,14 @@ impl LlamaEngine {
     }
 }
 
-/// Extract `<version>` from `<engines_dir>/llama-cpp/<version>/{lib,bin}/<file>`.
-/// Pulled out so unit tests can pin the layout-parsing logic.
+/// Extract `<version>` from `<engines_dir>/llama-cpp/<version>/{lib,bin}/<file>`
+/// or the flat `<engines_dir>/llama-cpp/<version>/<file>` layout.
 pub(crate) fn engine_version_from_lib_path(lib_path: &Path) -> Option<String> {
-    // .../<engine>/<version>/<lib-or-bin>/<file>
-    //                ^^^^^^^^^                   parent.parent.file_name
-    let version_dir = lib_path.parent()?.parent()?;
+    let parent = lib_path.parent()?;
+    let version_dir = match parent.file_name().and_then(|s| s.to_str()) {
+        Some("lib" | "bin") => parent.parent()?,
+        _ => parent,
+    };
     version_dir.file_name()?.to_str().map(str::to_string)
 }
 

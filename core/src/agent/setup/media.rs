@@ -269,19 +269,13 @@ fn local_embed_config_from_snapshot(
 
 pub(super) fn local_embed_precheck(snap: &Value, model: Option<&str>) -> Result<(), String> {
     let cfg = local_embed_config_from_snapshot(snap, model);
-    crate::model::tasks::qwen3_genai::precheck(&cfg)
+    crate::model::tasks::llama_embed::precheck(&cfg)
 }
 
 pub(super) fn local_embed_unavailable_details(err: &str) -> String {
-    if std::env::consts::OS == "linux" && std::env::consts::ARCH == "aarch64" {
-        format!(
-            "{err}. Linux arm64 builds do not bundle the local Qwen3 embedding stack because upstream ort-genai has no Linux arm64 CPU runtime yet; configure another embedding provider."
-        )
-    } else {
-        format!(
-            "{err}. Configure another embedding provider or install the local model and ort-genai runtime."
-        )
-    }
+    format!(
+        "{err}. Configure another embedding provider or install the local GGUF model and llama-cpp runtime."
+    )
 }
 
 pub(super) fn default_provider_for(spec: &ModalitySpec) -> &'static str {

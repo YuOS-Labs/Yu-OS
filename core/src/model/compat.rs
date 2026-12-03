@@ -6,32 +6,22 @@
 //! and either lets the load proceed or returns a structured error
 //! pointing at the misconfiguration.
 //!
-//! ## Two version schemes
+//! ## Version scheme
 //!
-//! Different engines version themselves differently. We dispatch by
-//! engine name to the appropriate parser:
-//!
-//! - **`llama-cpp`**: build numbers like `b3950`, `b4001`, `b4500`. We
+//! - **`llama-cpp`**: build numbers like `b3950`, `b4001`, `b12934`. We
 //!   strip the leading `b` and parse the rest as `u32`.
-//! - **`ort`, `ort-genai`**: SemVer (`1.22.0`, `0.4.0-beta`). We use the
-//!   `semver` crate.
 //!
-//! A single engine-agnostic comparator would be too weak (it would
-//! compare `"b3950" < "b40000"` lexicographically as false even though
-//! `3950 < 40000`). A general scheme trait would be overengineered for
-//! three engines. We dispatch with a simple match.
+//! A lexical comparator would compare `"b3950" < "b40000"` as false even
+//! though `3950 < 40000`.
 //!
 //! ## Range syntax
 //!
-//! Range expressions are comma-separated AND of comparators. We share
-//! one parser; the per-engine comparator decides what each operand
-//! means. Examples:
+//! Range expressions are comma-separated AND of comparators. Examples:
 //!
 //! - `*`                       — any version (always passes)
-//! - `=b4001`                  — exact match
+//! - `=b12934`                 — exact match
 //! - `>=b3900`                 — minimum
-//! - `>=b3900, <b4500`         — bounded range
-//! - `>=1.22.0, <2.0.0`        — bounded semver range
+//! - `>=b3900, <b15000`        — bounded range
 //!
 //! ## Capability checks vs version checks
 //!
@@ -301,8 +291,7 @@ pub fn match_version(engine: &str, active: &str, range: &VersionRange) -> Result
     Ok(())
 }
 
-/// Engine-aware version compare. Returns `active.cmp(operand)` under
-/// the engine's version scheme.
+/// Engine-aware version compare. Returns `active.cmp(operand)`.
 pub fn compare_versions(
     engine: &str,
     active: &str,
@@ -310,7 +299,6 @@ pub fn compare_versions(
 ) -> Result<std::cmp::Ordering, String> {
     match version_scheme(engine) {
         VersionScheme::LlamaBuild => compare_llama_build(active, operand),
-        VersionScheme::Semver => compare_semver(active, operand),
     }
 }
 
@@ -318,20 +306,11 @@ pub fn compare_versions(
 pub enum VersionScheme {
     /// llama.cpp's `bNNNN` build numbers.
     LlamaBuild,
-    /// SemVer (`1.22.0`, `0.4.0-beta`).
-    Semver,
 }
 
 pub fn version_scheme(engine: &str) -> VersionScheme {
-    match engine {
-        "llama-cpp" => VersionScheme::LlamaBuild,
-        "ort" | "ort-genai" => VersionScheme::Semver,
-        // Unknown engines default to LlamaBuild because that's the
-        // strictest reasonable fallback for u32-style version strings;
-        // semver would reject any non-semver input outright. Compat
-        // tests cover this fallback explicitly.
-        _ => VersionScheme::LlamaBuild,
-    }
+    let _ = engine;
+    VersionScheme::LlamaBuild
 }
 
 fn compare_llama_build(active: &str, operand: &str) -> Result<std::cmp::Ordering, String> {
@@ -347,22 +326,6 @@ fn compare_llama_build(active: &str, operand: &str) -> Result<std::cmp::Ordering
 fn parse_llama_build(s: &str) -> Option<u32> {
     let stripped = s.strip_prefix('b').unwrap_or(s);
     stripped.parse::<u32>().ok()
-}
-
-fn compare_semver(active: &str, operand: &str) -> Result<std::cmp::Ordering, String> {
-    let a = parse_semver_tag(active)
-        .map_err(|e| format!("active version \"{active}\" is not semver: {e}"))?;
-    let b = parse_semver_tag(operand)
-        .map_err(|e| format!("range operand \"{operand}\" is not semver: {e}"))?;
-    Ok(a.cmp(&b))
-}
-
-fn parse_semver_tag(s: &str) -> Result<semver::Version, semver::Error> {
-    semver::Version::parse(
-        s.strip_prefix('v')
-            .or_else(|| s.strip_prefix('V'))
-            .unwrap_or(s),
-    )
 }
 
 #[cfg(test)]

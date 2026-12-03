@@ -58,18 +58,6 @@ fn imports_gguf_with_default_engine_and_task() {
 }
 
 #[test]
-fn imports_onnx_with_default_engine_and_task() {
-    let root = fresh_models_root();
-    let _guard = EnvGuard::set(root.path());
-    let src = make_source(root.path(), "embed.onnx", b"FAKE-ONNX");
-    let cfg = ImportConfig::new(&src, "embed");
-    let imported = import_model(&cfg).unwrap();
-    assert_eq!(imported.engine, Engine::Ort);
-    assert_eq!(imported.format, Format::Onnx);
-    assert_eq!(imported.task, Task::Embed);
-}
-
-#[test]
 fn unknown_extension_without_format_is_rejected() {
     let root = fresh_models_root();
     let _guard = EnvGuard::set(root.path());
@@ -171,92 +159,16 @@ fn missing_source_is_rejected() {
 }
 
 #[test]
-fn directory_without_genai_config_is_rejected() {
+fn directory_source_is_rejected() {
     let root = fresh_models_root();
     let _guard = EnvGuard::set(root.path());
     let dir = root.path().join("sub");
     fs::create_dir_all(&dir).unwrap();
-    // No genai_config.json + no explicit format/engine override =>
-    // directory layout is unrecognized.
     let cfg = ImportConfig::new(&dir, "x");
     match import_model(&cfg).unwrap_err() {
-        ImportError::InvalidGenaiBundle(_) => {}
-        other => panic!("want InvalidGenaiBundle, got {other:?}"),
+        ImportError::SourceNotFile(_) => {}
+        other => panic!("want SourceNotFile, got {other:?}"),
     }
-}
-
-#[test]
-fn directory_with_genai_config_imports_as_onnx_genai() {
-    let root = fresh_models_root();
-    let _guard = EnvGuard::set(root.path());
-    let src = root.path().join("qwen3-export");
-    fs::create_dir_all(&src).unwrap();
-    fs::write(src.join("genai_config.json"), b"{}").unwrap();
-    fs::write(src.join("model.onnx"), b"fake-onnx-graph").unwrap();
-    fs::write(src.join("tokenizer.json"), b"{}").unwrap();
-
-    let cfg = ImportConfig::new(&src, "qwen3-test");
-    let imported = import_model(&cfg).expect("import");
-    assert_eq!(imported.engine, Engine::OrtGenai);
-    assert_eq!(imported.format, Format::OnnxGenai);
-    assert_eq!(imported.task, Task::Embed);
-    assert!(imported.size > 0);
-    // Tree-hash sha is hex.
-    assert_eq!(imported.sha256.len(), 64);
-    assert!(imported.sha256.chars().all(|c| c.is_ascii_hexdigit()));
-
-    // Directory contents preserved.
-    let target_dir = paths::model_version_dir("qwen3-test", "v1");
-    assert!(target_dir.join("genai_config.json").is_file());
-    assert!(target_dir.join("model.onnx").is_file());
-    assert!(target_dir.join("tokenizer.json").is_file());
-    assert!(target_dir.join("manifest.json").is_file());
-
-    // Manifest declares ort-genai requires_engine pin.
-    let raw = fs::read_to_string(target_dir.join("manifest.json")).unwrap();
-    let parsed: serde_json::Value = serde_json::from_str(&raw).unwrap();
-    assert_eq!(parsed["engine"], "ort-genai");
-    assert_eq!(parsed["format"], "onnx-genai");
-    assert_eq!(parsed["requires_engine"]["name"], "ort-genai");
-    assert_eq!(
-        parsed["requires_engine"]["version"],
-        format!("={}", crate::engine_pkg::ORT_GENAI_KNOWN_GOOD_VERSION)
-    );
-    assert!(parsed["files"].as_array().unwrap().len() >= 3);
-}
-
-#[test]
-fn directory_tree_hash_is_deterministic() {
-    let root = fresh_models_root();
-    let _guard = EnvGuard::set(root.path());
-
-    // First import.
-    let src1 = root.path().join("a");
-    fs::create_dir_all(&src1).unwrap();
-    fs::write(src1.join("genai_config.json"), b"{}").unwrap();
-    fs::write(src1.join("model.onnx"), b"onnx-bytes").unwrap();
-    let cfg1 = ImportConfig::new(&src1, "modelA");
-    let h1 = import_model(&cfg1).unwrap().sha256;
-
-    // Identical content → identical hash.
-    let src2 = root.path().join("b");
-    fs::create_dir_all(&src2).unwrap();
-    fs::write(src2.join("genai_config.json"), b"{}").unwrap();
-    fs::write(src2.join("model.onnx"), b"onnx-bytes").unwrap();
-    let cfg2 = ImportConfig::new(&src2, "modelB");
-    let h2 = import_model(&cfg2).unwrap().sha256;
-
-    assert_eq!(h1, h2, "tree hash must be content-addressable");
-
-    // Same paths but different content → different hash.
-    let src3 = root.path().join("c");
-    fs::create_dir_all(&src3).unwrap();
-    fs::write(src3.join("genai_config.json"), b"{}").unwrap();
-    fs::write(src3.join("model.onnx"), b"onnx-bytes-DIFFERENT").unwrap();
-    let cfg3 = ImportConfig::new(&src3, "modelC");
-    let h3 = import_model(&cfg3).unwrap().sha256;
-
-    assert_ne!(h1, h3);
 }
 
 #[test]

@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
-# Bundle the validated Qwen3 embedding stack into the rootfs.
+# Bundle the validated Qwen3 GGUF embedding model and llama.cpp engine into the rootfs.
 
 set -euo pipefail
 
 source "$PROJECT_DIR/scripts/lib/arch.sh"
 
-qwen3_ort_genai_supported() {
+qwen3_llama_supported() {
     case "$DEB_ARCH" in
         amd64|arm64)
             return 0
@@ -16,30 +16,24 @@ qwen3_ort_genai_supported() {
     esac
 }
 
-ORT_GENAI_VERSION="$(
-    sed -n 's/^pub const ORT_GENAI_KNOWN_GOOD_VERSION: &str = "\(.*\)";/\1/p' \
+LLAMA_CPP_VERSION="$(
+    sed -n 's/^pub const LLAMA_CPP_KNOWN_GOOD_VERSION: &str = "\(.*\)";/\1/p' \
         "$PROJECT_DIR/core/src/engine_pkg/mod.rs" | head -1
 )"
-ORT_GENAI_TAG="v${ORT_GENAI_VERSION:-0.14.0}"
-ORT_VERSION="$(
-    sed -n 's/^pub const QWEN3_ORT_KNOWN_GOOD_VERSION: &str = "\(.*\)";/\1/p' \
-        "$PROJECT_DIR/core/src/engine_pkg/mod.rs" | head -1
-)"
-if [ -z "$ORT_VERSION" ]; then
-    echo "error: missing validated Qwen3 ONNX Runtime version" >&2
+if [ -z "$LLAMA_CPP_VERSION" ]; then
+    echo "error: missing validated llama-cpp version" >&2
     exit 1
 fi
-ORT_TAG="v${ORT_VERSION}"
 
-if ! qwen3_ort_genai_supported && [ "${YUOS_QWEN3_SKIP_ORT_GENAI:-0}" != "1" ]; then
-    echo "  :: skipping qwen3-embedding on $DEB_ARCH: $ORT_GENAI_TAG has no Linux $DEB_ARCH CPU release asset"
-    echo "     set YUOS_QWEN3_SKIP_ORT_GENAI=1 to install the model files without an engine runtime"
+if ! qwen3_llama_supported && [ "${YUOS_QWEN3_SKIP_ENGINE:-0}" != "1" ]; then
+    echo "  :: skipping qwen3-embedding on $DEB_ARCH: $LLAMA_CPP_VERSION has no Linux $DEB_ARCH release asset"
+    echo "     set YUOS_QWEN3_SKIP_ENGINE=1 to install the model file without an engine runtime"
     exit 0
 fi
 
 "$PROJECT_DIR/scripts/download-qwen3-embedding-model.sh" --rootfs "$ROOTFS"
 
-if [ "${YUOS_QWEN3_SKIP_ORT_GENAI:-0}" != "1" ]; then
+if [ "${YUOS_QWEN3_SKIP_ENGINE:-0}" != "1" ]; then
     MOUNTED_BY_US=()
     cleanup_mounts() {
         local mp
@@ -69,10 +63,6 @@ if [ "${YUOS_QWEN3_SKIP_ORT_GENAI:-0}" != "1" ]; then
         mount --bind /dev/pts "$ROOTFS/dev/pts"
         MOUNTED_BY_US+=("$ROOTFS/dev/pts")
     fi
-    # Detach our binds from the host's propagation peer groups so the lazy
-    # `umount -l` in cleanup_mounts cannot propagate back and tear down the
-    # host's shared /dev/pts (which would break host PTY allocation —
-    # "sudo: unable to open pty" — until `wsl --shutdown`).
     for mp in proc sys dev; do
         mountpoint -q "$ROOTFS/$mp" && mount --make-rprivate "$ROOTFS/$mp" || true
     done
@@ -80,20 +70,12 @@ if [ "${YUOS_QWEN3_SKIP_ORT_GENAI:-0}" != "1" ]; then
         cp -L /etc/resolv.conf "$ROOTFS/etc/resolv.conf"
     fi
 
-    if chroot "$ROOTFS" /usr/bin/env YUOS_DATA_DIR=/var/lib/yuos /usr/local/bin/yu engine list ort \
-        | grep -q "\"active\":\"$ORT_TAG\""; then
-        echo "  :: ort $ORT_TAG already active"
+    if chroot "$ROOTFS" /usr/bin/env YUOS_DATA_DIR=/var/lib/yuos /usr/local/bin/yu engine list llama-cpp \
+        | grep -q "\"active\":\"$LLAMA_CPP_VERSION\""; then
+        echo "  :: llama-cpp $LLAMA_CPP_VERSION already active"
     else
-        echo "  :: installing ort $ORT_TAG"
-        chroot "$ROOTFS" /usr/bin/env YUOS_DATA_DIR=/var/lib/yuos /usr/local/bin/yu engine update ort --to "$ORT_TAG"
-    fi
-
-    if chroot "$ROOTFS" /usr/bin/env YUOS_DATA_DIR=/var/lib/yuos /usr/local/bin/yu engine list ort-genai \
-        | grep -q "\"active\":\"$ORT_GENAI_TAG\""; then
-        echo "  :: ort-genai $ORT_GENAI_TAG already active"
-    else
-        echo "  :: installing ort-genai $ORT_GENAI_TAG"
-        chroot "$ROOTFS" /usr/bin/env YUOS_DATA_DIR=/var/lib/yuos /usr/local/bin/yu engine update ort-genai --to "$ORT_GENAI_TAG"
+        echo "  :: installing llama-cpp $LLAMA_CPP_VERSION"
+        chroot "$ROOTFS" /usr/bin/env YUOS_DATA_DIR=/var/lib/yuos /usr/local/bin/yu engine update llama-cpp --to "$LLAMA_CPP_VERSION"
     fi
 
     cleanup_mounts

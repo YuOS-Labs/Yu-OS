@@ -192,7 +192,6 @@ fn parse_task_recognises_all_kinds() {
 #[test]
 fn parse_engine_accepts_aliases() {
     use registry::Engine;
-    assert_eq!(parse_engine("ort").unwrap(), Engine::Ort);
     assert_eq!(parse_engine("llama").unwrap(), Engine::Llama);
     assert_eq!(parse_engine("llama-cpp").unwrap(), Engine::Llama);
     assert_eq!(parse_engine("LLAMA_CPP").unwrap(), Engine::Llama);
@@ -202,8 +201,6 @@ fn parse_engine_accepts_aliases() {
 #[test]
 fn parse_format_recognises_canonical_names() {
     use registry::Format;
-    assert_eq!(parse_format("onnx").unwrap(), Format::Onnx);
-    assert_eq!(parse_format("ONNX").unwrap(), Format::Onnx);
     assert_eq!(parse_format("gguf").unwrap(), Format::Gguf);
     assert!(parse_format("safetensors").is_err());
 }

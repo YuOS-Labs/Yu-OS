@@ -242,7 +242,29 @@ fn strip_single_wrapper(dir: &Path) -> Result<Option<PathBuf>, InstallError> {
 }
 
 fn is_usable_engine_layout(root: &Path) -> bool {
-    root.join("bin").is_dir() || root.join("lib").is_dir()
+    if root.join("bin").is_dir() || root.join("lib").is_dir() {
+        return true;
+    }
+    // Upstream llama.cpp Linux/Windows packages ship binaries and shared
+    // libraries directly under the archive root (`llama-server`, `libllama.so`,
+    // `llama.dll`, etc.).
+    let Ok(entries) = fs::read_dir(root) else {
+        return false;
+    };
+    entries.flatten().any(|entry| {
+        let path = entry.path();
+        if !path.is_file() {
+            return false;
+        }
+        let Some(name) = path.file_name().and_then(|n| n.to_str()) else {
+            return false;
+        };
+        name == "llama-server"
+            || name == "llama-server.exe"
+            || name == "llama.dll"
+            || name.starts_with("libllama.so")
+            || name.starts_with("libllama.")
+    })
 }
 
 fn dir_size(p: &Path) -> io::Result<u64> {

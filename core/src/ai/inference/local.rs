@@ -10,7 +10,7 @@ use yuos_embed::{EmbedRequest, Embedder};
 use crate::config::{DecisionConfig, EmbedConfig};
 use crate::model::tasks::{
     decision::{DecisionModel, DecisionRequest},
-    qwen3_genai,
+    llama_embed,
 };
 
 const WORKER: &str = "/usr/local/bin/yu";
@@ -130,7 +130,7 @@ pub fn serve_local() -> Result<(), String> {
     let reply = runtime.block_on(async move {
         match task {
             Task::Embed { config, text } => {
-                let provider = qwen3_genai::build_from_config(&config);
+                let provider = llama_embed::build_from_config(&config);
                 let reply = provider
                     .embed(EmbedRequest { inputs: vec![text] })
                     .await

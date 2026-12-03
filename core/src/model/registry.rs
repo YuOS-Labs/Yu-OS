@@ -23,25 +23,13 @@ pub enum Task {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum Engine {
-    Ort,
     Llama,
-    /// onnxruntime-genai — used for decoder-only models packaged via
-    /// Olive's `genai` builder (Qwen3, Phi-3-genai, etc.). Distinct
-    /// from [`Engine::Ort`] because the loader, tokenizer, and
-    /// generator surface are different runtimes.
-    OrtGenai,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum Format {
-    Onnx,
     Gguf,
-    /// Olive `genai` bundle: a directory containing `genai_config.json`
-    /// + `model.onnx` (graph) + `model.onnx.data` (external initializers)
-    /// + `tokenizer.json` + the standard HF tokenizer files. Loaded by
-    /// [`Engine::OrtGenai`].
-    OnnxGenai,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -85,11 +73,10 @@ pub struct Manifest {
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct EngineRequirement {
     /// Engine name as it appears in `engine_pkg::KNOWN_ENGINES` (e.g.
-    /// `"llama-cpp"`, `"ort"`, `"ort-genai"`).
+    /// `"llama-cpp"`).
     pub name: String,
     /// Range expression. See [`crate::model::compat::parse_range`] for
-    /// syntax. Examples: `"*"`, `">=b3900"`, `">=b3900,<b4500"`,
-    /// `">=1.22.0,<2.0.0"`.
+    /// syntax. Examples: `"*"`, `">=b3900"`, `">=b3900,<b4500"`.
     pub version: String,
 }
 

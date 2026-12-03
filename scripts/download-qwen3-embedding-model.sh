@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
-# Download the validated Qwen3 embedding ONNX GenAI bundle into Yu OS.
+# Download the official Qwen3-Embedding-0.6B GGUF (Q8_0) model into Yu OS.
 #
 # Default target layout:
-#   /var/lib/yuos/models/qwen3-embedding-0.6b/v1/
+#   /var/lib/yuos/models/qwen3-embedding-0.6b/v1/Qwen3-Embedding-0.6B-Q8_0.gguf
 #
 # For image builds, pass --rootfs <path> so the model lands inside the rootfs:
 #   scripts/download-qwen3-embedding-model.sh --rootfs build/yuos-rootfs
@@ -12,31 +12,18 @@ set -euo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 PROJECT_DIR="$(cd "$SCRIPT_DIR/.." && pwd)"
 
-HF_REPO="${YUOS_QWEN3_HF_REPO:-johnucm/Qwen-Qwen3-Embedding-0.6B-onnx}"
-HF_REVISION="${YUOS_QWEN3_HF_REVISION:-6051d5d707ee165ff73b92905917099fd3298af1}"
+HF_REPO="${YUOS_QWEN3_HF_REPO:-Qwen/Qwen3-Embedding-0.6B-GGUF}"
+HF_REVISION="${YUOS_QWEN3_HF_REVISION:-370f27d7550e0def9b39c1f16d3fbaa13aa67728}"
 MODEL_NAME="${YUOS_QWEN3_MODEL_NAME:-qwen3-embedding-0.6b}"
 MODEL_VERSION="${YUOS_QWEN3_MODEL_VERSION:-v1}"
+MODEL_FILE="${YUOS_QWEN3_MODEL_FILE:-Qwen3-Embedding-0.6B-Q8_0.gguf}"
+EXPECTED_SHA256="${YUOS_QWEN3_EXPECTED_SHA256:-06507c7b42688469c4e7298b0a1e16deff06caf291cf0a5b278c308249c3e439}"
 
-DEFAULT_ORT_GENAI_VERSION="$(
-    sed -n 's/^pub const ORT_GENAI_KNOWN_GOOD_VERSION: &str = "\(.*\)";/\1/p' \
+DEFAULT_LLAMA_CPP_VERSION="$(
+    sed -n 's/^pub const LLAMA_CPP_KNOWN_GOOD_VERSION: &str = "\(.*\)";/\1/p' \
         "$PROJECT_DIR/core/src/engine_pkg/mod.rs" 2>/dev/null | head -1
 )"
-ORT_GENAI_VERSION="${YUOS_QWEN3_ORT_GENAI_VERSION:-${DEFAULT_ORT_GENAI_VERSION:-0.12.2}}"
-
-DEFAULT_FILES=(
-    added_tokens.json
-    chat_template.jinja
-    config.json
-    genai_config.json
-    generation_config.json
-    merges.txt
-    model.onnx
-    model.onnx.data
-    special_tokens_map.json
-    tokenizer.json
-    tokenizer_config.json
-    vocab.json
-)
+LLAMA_CPP_VERSION="${YUOS_QWEN3_LLAMA_CPP_VERSION:-${DEFAULT_LLAMA_CPP_VERSION:-b12934}}"
 
 ROOTFS=""
 DEST_DIR=""
@@ -47,7 +34,7 @@ usage() {
     cat <<EOF
 Usage: $0 [--rootfs <path> | --dest <path>] [--revision <rev>] [--force] [--dry-run]
 
-Downloads Hugging Face model $HF_REPO into the Yu OS model registry layout.
+Downloads Hugging Face model $HF_REPO ($MODEL_FILE) into the Yu OS model registry layout.
 
 Options:
   --rootfs <path>     Install into <path>/var/lib/yuos/models/$MODEL_NAME/$MODEL_VERSION
@@ -59,7 +46,8 @@ Options:
 
 Environment overrides:
   YUOS_QWEN3_HF_REPO, YUOS_QWEN3_HF_REVISION, YUOS_QWEN3_MODEL_NAME,
-  YUOS_QWEN3_MODEL_VERSION, YUOS_QWEN3_FILES, YUOS_QWEN3_ORT_GENAI_VERSION
+  YUOS_QWEN3_MODEL_VERSION, YUOS_QWEN3_MODEL_FILE, YUOS_QWEN3_EXPECTED_SHA256,
+  YUOS_QWEN3_LLAMA_CPP_VERSION
 EOF
 }
 
@@ -120,38 +108,25 @@ elif [ -z "$DEST_DIR" ]; then
     DEST_DIR="/var/lib/yuos/models/$MODEL_NAME/$MODEL_VERSION"
 fi
 
-if [ -n "${YUOS_QWEN3_FILES:-}" ]; then
-    # shellcheck disable=SC2206 # intentional whitespace splitting for test overrides
-    FILES=(${YUOS_QWEN3_FILES})
-else
-    FILES=("${DEFAULT_FILES[@]}")
-fi
+case "$MODEL_FILE" in
+    ""|*/*|..|.)
+        echo "error: invalid model filename: $MODEL_FILE" >&2
+        exit 1
+        ;;
+esac
 
-for f in "${FILES[@]}"; do
-    case "$f" in
-        ""|/*|../*|*/../*|*/..|.|./*|*/./*)
-            echo "error: invalid model file path: $f" >&2
-            exit 1
-            ;;
-    esac
-done
-
-base_url="https://huggingface.co/$HF_REPO/resolve/$HF_REVISION"
+url="https://huggingface.co/$HF_REPO/resolve/$HF_REVISION/$MODEL_FILE"
 
 is_complete() {
     local dir="$1"
-    [ -f "$dir/manifest.json" ] || return 1
-    local f
-    for f in "${FILES[@]}"; do
-        [ -s "$dir/$f" ] || return 1
-    done
+    [ -f "$dir/manifest.json" ] && [ -s "$dir/$MODEL_FILE" ]
 }
 
 if [ "$DRY_RUN" = "1" ]; then
     echo "repo=$HF_REPO"
     echo "revision=$HF_REVISION"
     echo "dest=$DEST_DIR"
-    printf '%s\n' "${FILES[@]}" | sed "s#^#$base_url/#"
+    echo "$url"
     exit 0
 fi
 
@@ -181,66 +156,55 @@ cleanup() {
 }
 trap cleanup EXIT
 
-echo ":: downloading $HF_REPO@$HF_REVISION"
+echo ":: downloading $HF_REPO@$HF_REVISION ($MODEL_FILE)"
 echo ":: destination: $DEST_DIR"
 
-for f in "${FILES[@]}"; do
-    url="$base_url/$f"
-    out="$staging/$f"
-    mkdir -p "$(dirname "$out")"
-    echo "  :: $f"
-    curl -fL --retry 5 --retry-delay 2 --connect-timeout 30 \
-        --continue-at - \
-        --output "$out" \
-        "$url"
-done
+curl -fL --retry 5 --retry-delay 2 --connect-timeout 30 \
+    --continue-at - \
+    --output "$staging/$MODEL_FILE" \
+    "$url"
 
-python3 - "$staging" "$MODEL_NAME" "$MODEL_VERSION" "$ORT_GENAI_VERSION" "${FILES[@]}" <<'PY'
+python3 - "$staging" "$MODEL_NAME" "$MODEL_VERSION" "$MODEL_FILE" "$EXPECTED_SHA256" "$LLAMA_CPP_VERSION" <<'PY'
 import hashlib
 import json
 import os
 import sys
 
-root, name, version, ort_genai_version, *files = sys.argv[1:]
-tree = hashlib.sha256()
-total = 0
-for rel in sorted(files):
-    path = os.path.join(root, rel)
-    h = hashlib.sha256()
-    with open(path, "rb") as fh:
-        for chunk in iter(lambda: fh.read(1024 * 1024), b""):
-            h.update(chunk)
-    digest = h.hexdigest()
-    total += os.path.getsize(path)
-    tree.update(rel.encode("utf-8"))
-    tree.update(b"\0")
-    tree.update(digest.encode("ascii"))
-    tree.update(b"\n")
+root, name, version, filename, expected_sha, llama_ver = sys.argv[1:]
+path = os.path.join(root, filename)
+h = hashlib.sha256()
+with open(path, "rb") as fh:
+    for chunk in iter(lambda: fh.read(1024 * 1024), b""):
+        h.update(chunk)
+digest = h.hexdigest()
+if expected_sha and digest != expected_sha.lower():
+    raise SystemExit(f"error: sha256 mismatch for {filename}: expected {expected_sha}, got {digest}")
 
+size = os.path.getsize(path)
 manifest = {
     "name": name,
     "version": version,
     "task": "embed",
-    "engine": "ort-genai",
-    "format": "onnx-genai",
-    "sha256": tree.hexdigest(),
-    "size": total,
-    "files": sorted(files),
+    "engine": "llama",
+    "format": "gguf",
+    "sha256": digest,
+    "size": size,
+    "files": [filename],
     "default_device": None,
     "params": {},
     "requires_engine": {
-        "name": "ort-genai",
-        "version": f"={ort_genai_version}",
+        "name": "llama-cpp",
+        "version": f">={llama_ver}",
     },
-    "gguf_version": None,
-    "arch": None,
+    "gguf_version": 3,
+    "arch": "qwen3",
 }
 
 with open(os.path.join(root, "manifest.json"), "w", encoding="utf-8") as fh:
     json.dump(manifest, fh, indent=2)
     fh.write("\n")
 
-print(f":: manifest sha256={manifest['sha256']} size={total}")
+print(f":: manifest sha256={digest} size={size}")
 PY
 
 mv "$staging" "$DEST_DIR"

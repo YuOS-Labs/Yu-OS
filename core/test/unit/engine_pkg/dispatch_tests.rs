@@ -191,19 +191,6 @@ fn update_online_with_version_flag_steers_to_tag_flag() {
 }
 
 #[test]
-fn ort_genai_update_defaults_to_known_good_tag() {
-    assert_eq!(
-        online_release_tag("ort-genai", None),
-        Some(ORT_GENAI_KNOWN_GOOD_TAG.to_string())
-    );
-    assert_eq!(
-        online_release_tag("ort-genai", Some("v0.13.1".to_string())),
-        Some("v0.13.1".to_string())
-    );
-    assert_eq!(online_release_tag("ort", None), None);
-}
-
-#[test]
 fn unpin_clears_the_pin_flag() {
     let tmp = fresh_engines_dir();
     write_three_versions(tmp.path());

@@ -1,23 +1,8 @@
 //! `yu model` — kernel primitive for local model inference.
 //!
-//! Hosts a long-running `model-runtime` daemon (via `yu service`) with two
-//! engines:
-//!
-//!   - **ort** (ONNX Runtime) for STT (Whisper), TTS (Piper, KittenTTS),
-//!     embedding (BGE/MiniLM), vision (CLIP/SigLIP), image-gen (SD/Flux).
-//!   - **llama.cpp** (`llama-cpp-2`) for local LLM (GGUF) — Q14 decision.
-//!
-//! Models are user-provided files registered via `yu model import <path>`,
-//! cached at the system-level path returned by `paths::models_dir()`
-//! (default `/var/lib/yuos/models/` — see `core/src/paths.rs`).
-//!
-//! Phase 0.5 ships the skeleton + dispatcher + paths/registry module shells.
-//! Engines (`engines::ort`, `engines::llama`) are added when the user supplies
-//! the first ONNX/GGUF files.
-//!
-//! Phase 1.5 added cloud subcommands `yu model embed` and `yu model image`
-//! that route through OpenAI-compatible cloud providers (configured via the
-//! `[embed]` and `[imagegen]` blocks of `config.json`).
+//! Uses `llama.cpp` (GGUF) for local inference (embedding, LLM, multimodal).
+//! Models are registered via `yu model import <path>` and stored under
+//! `paths::models_dir()` (default `/var/lib/yuos/models/`).
 
 pub mod bench;
 pub mod compat;
@@ -123,17 +108,17 @@ pub(crate) fn load_model_manifest(spec: &str) -> Result<registry::Manifest, Stri
 }
 
 /// `yu model import <path> --as <name> [--version v] [--task k]
-/// [--engine ort|llama] [--format onnx|gguf] [--move] [--force]
-/// [--device cuda|cpu|metal|...]` — register a user-provided
-/// ONNX/GGUF file in the model registry.
+/// [--engine llama] [--format gguf] [--move] [--force]
+/// [--device cuda|cpu|vulkan|...]` — register a user-provided
+/// GGUF file in the model registry.
 fn run_import(args: &[String]) -> Result<Value, String> {
     use import::{imported_model_json, ImportConfig};
 
     if args.is_empty() {
         return Err(
             "usage: yu model import <path> --as <name> [--version <v>] \
-             [--task llm|stt|tts|embed|decision|vision|imagegen] [--engine ort|llama] \
-             [--format onnx|gguf] [--move] [--force] [--device <name>]"
+             [--task llm|stt|tts|embed|decision|vision|imagegen] [--engine llama] \
+             [--format gguf] [--move] [--force] [--device <name>]"
                 .into(),
         );
     }
@@ -274,22 +259,16 @@ fn parse_task(v: &str) -> Result<registry::Task, String> {
 fn parse_engine(v: &str) -> Result<registry::Engine, String> {
     use registry::Engine;
     match v.to_ascii_lowercase().as_str() {
-        "ort" => Ok(Engine::Ort),
         "llama" | "llama-cpp" | "llama_cpp" => Ok(Engine::Llama),
-        "ort-genai" | "ort_genai" | "ortgenai" => Ok(Engine::OrtGenai),
-        other => Err(format!("unknown engine: {other} (try ort|llama|ort-genai)")),
+        other => Err(format!("unknown engine: {other} (try llama)")),
     }
 }
 
 fn parse_format(v: &str) -> Result<registry::Format, String> {
     use registry::Format;
     match v.to_ascii_lowercase().as_str() {
-        "onnx" => Ok(Format::Onnx),
         "gguf" => Ok(Format::Gguf),
-        "onnx-genai" | "onnx_genai" | "genai" => Ok(Format::OnnxGenai),
-        other => Err(format!(
-            "unknown format: {other} (try onnx|gguf|onnx-genai)"
-        )),
+        other => Err(format!("unknown format: {other} (try gguf)")),
     }
 }
 
@@ -449,7 +428,7 @@ fn run_embed(args: &[String]) -> Result<Value, String> {
         })?;
     if !embedder.is_configured() {
         if matches!(cfg.provider.as_str(), "" | "auto" | "local" | "qwen3-local") {
-            if let Err(err) = tasks::qwen3_genai::precheck(&cfg) {
+            if let Err(err) = tasks::llama_embed::precheck(&cfg) {
                 return Err(format!("local embed provider not configured: {err}"));
             }
         }

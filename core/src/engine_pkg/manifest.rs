@@ -43,10 +43,10 @@ pub struct EngineManifest {
     #[serde(default = "default_schema_version")]
     pub schema_version: u32,
 
-    /// The engine name (e.g. `"llama-cpp"`, `"ort"`, `"ort-genai"`).
+    /// The engine name (e.g. `"llama-cpp"`).
     pub engine: String,
 
-    /// The version this manifest describes (e.g. `"b4001"`, `"1.22.0"`).
+    /// The version this manifest describes (e.g. `"b12934"`).
     pub version: String,
 
     /// Compact ABI tag: `<os>-<arch>-<accelerator>` style. Examples:
@@ -201,13 +201,11 @@ impl EngineManifest {
     }
 }
 
-/// `"llama-cpp"` → `"llama"`, `"ort"` → `"onnxruntime"`, etc. Used by
-/// [`EngineManifest::synthesize`] when no shipped manifest declares it.
+/// `"llama-cpp"` → `"llama"`. Used by [`EngineManifest::synthesize`]
+/// when no shipped manifest declares it.
 pub fn default_library_basename_for(engine: &str) -> String {
     match engine {
         "llama-cpp" => "llama".to_string(),
-        "ort" => "onnxruntime".to_string(),
-        "ort-genai" => "onnxruntime-genai".to_string(),
         _ => "lib".to_string(),
     }
 }

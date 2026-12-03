@@ -174,7 +174,5 @@ async fn list_returns_array() {
 #[test]
 fn spec_for_known_engines() {
     assert_eq!(spec_for("llama-cpp").unwrap().owner, "ggml-org");
-    assert_eq!(spec_for("ort").unwrap().repo, "onnxruntime");
-    assert_eq!(spec_for("ort-genai").unwrap().repo, "onnxruntime-genai");
     assert!(spec_for("nonsense").is_none());
 }

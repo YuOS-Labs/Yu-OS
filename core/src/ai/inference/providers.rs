@@ -9,7 +9,7 @@ use crate::agent::media::{imagegen, stt, tts};
 use crate::ai::model_service;
 use crate::caps::Verb;
 use crate::config::{DecisionConfig, EmbedConfig, YuConfig};
-use crate::model::tasks::{decision, embed, qwen3_genai};
+use crate::model::tasks::{decision, embed, llama_embed};
 
 use super::{local, AiError, Prepared, MEDIA_OUTPUT_BYTES};
 
@@ -39,7 +39,7 @@ impl Target {
             Verb::AI_EMBED => match config.embed.provider.as_str() {
                 "" | "auto" | "local" | "qwen3-local" => Self {
                     provider: "qwen3-local".into(),
-                    model: qwen3_genai::MODEL_NAME.into(),
+                    model: llama_embed::MODEL_NAME.into(),
                     backend: Backend::LocalEmbed(config.embed.clone()),
                 },
                 _ => {

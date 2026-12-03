@@ -7,7 +7,7 @@ use yuos_embed::{local::*, EmbedRequest, Embedder};
 pub fn serve() -> Result<(), String> {
     authorize_parent()?;
     let config = crate::config::EmbedConfig::default();
-    let embedder = super::tasks::qwen3_genai::build_from_config(&config)
+    let embedder = super::tasks::llama_embed::build_from_config(&config)
         .with_max_input_tokens(MAX_INPUT_TOKENS)
         .map_err(|error| error.to_string())?;
     let runtime = tokio::runtime::Builder::new_current_thread()
@@ -49,7 +49,7 @@ pub fn serve() -> Result<(), String> {
                 Ok(request)
             }) {
             Ok(LocalRequest::Status {}) => {
-                let check = super::tasks::qwen3_genai::precheck(&config);
+                let check = super::tasks::llama_embed::precheck(&config);
                 LocalReply::Status {
                     status: LocalStatus {
                         model: LOCAL_MODEL.into(),

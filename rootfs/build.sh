@@ -216,8 +216,8 @@ if git_readonly -C "$PROJECT_DIR" rev-parse --is-inside-work-tree >/dev/null 2>&
 else
     SOURCE_STATUS_HASH="$SOURCE_HASH"
 fi
-ORT_GENAI_VERSION="$(
-    sed -n 's/^pub const ORT_GENAI_KNOWN_GOOD_VERSION: &str = "\(.*\)";/\1/p' \
+LLAMA_CPP_VERSION="$(
+    sed -n 's/^pub const LLAMA_CPP_KNOWN_GOOD_VERSION: &str = "\(.*\)";/\1/p' \
         "$PROJECT_DIR/core/src/engine_pkg/mod.rs" | head -1
 )"
 
@@ -245,13 +245,14 @@ artifact_hash() {
 
 ENVIRONMENT_HASH="$(
     {
-        printf 'YUOS_QWEN3_SKIP_ORT_GENAI=%s\0' "${YUOS_QWEN3_SKIP_ORT_GENAI:-0}"
+        printf 'YUOS_QWEN3_SKIP_ENGINE=%s\0' "${YUOS_QWEN3_SKIP_ENGINE:-0}"
         printf 'YUOS_QWEN3_HF_REPO=%s\0' "${YUOS_QWEN3_HF_REPO:-}"
         printf 'YUOS_QWEN3_HF_REVISION=%s\0' "${YUOS_QWEN3_HF_REVISION:-}"
         printf 'YUOS_QWEN3_MODEL_NAME=%s\0' "${YUOS_QWEN3_MODEL_NAME:-}"
         printf 'YUOS_QWEN3_MODEL_VERSION=%s\0' "${YUOS_QWEN3_MODEL_VERSION:-}"
-        printf 'YUOS_QWEN3_FILES=%s\0' "${YUOS_QWEN3_FILES:-}"
-        printf 'YUOS_QWEN3_ORT_GENAI_VERSION=%s\0' "${YUOS_QWEN3_ORT_GENAI_VERSION:-}"
+        printf 'YUOS_QWEN3_MODEL_FILE=%s\0' "${YUOS_QWEN3_MODEL_FILE:-}"
+        printf 'YUOS_QWEN3_EXPECTED_SHA256=%s\0' "${YUOS_QWEN3_EXPECTED_SHA256:-}"
+        printf 'YUOS_QWEN3_LLAMA_CPP_VERSION=%s\0' "${YUOS_QWEN3_LLAMA_CPP_VERSION:-}"
         printf 'YUOS_APT_REPO_URL=%s\0' "${YUOS_APT_REPO_URL:-}"
         printf 'YUOS_APT_REPO_SUITE=%s\0' "${YUOS_APT_REPO_SUITE:-}"
         printf 'YUOS_APT_PUBLIC_KEY_FILE=%s\0' "${YUOS_APT_PUBLIC_KEY_FILE:-}"
@@ -276,8 +277,8 @@ source_hash=$SOURCE_HASH
 artifact_hash=$artifact
 environment_hash=$ENVIRONMENT_HASH
 yu_package_version=$YUOS_PACKAGE_VERSION
-qwen_ort_genai_version=${ORT_GENAI_VERSION:-unknown}
-qwen_skip_ort_genai=${YUOS_QWEN3_SKIP_ORT_GENAI:-0}
+qwen_llama_cpp_version=${LLAMA_CPP_VERSION:-unknown}
+qwen_skip_engine=${YUOS_QWEN3_SKIP_ENGINE:-0}
 EOF
 }
 STAMP_CONTENT="$(stamp_content)"

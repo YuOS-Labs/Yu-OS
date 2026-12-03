@@ -68,13 +68,9 @@ pub fn build_from_with_agent(
 ) -> Result<Option<Box<dyn Embedder>>, String> {
     match cfg.provider.as_str() {
         "none" => Ok(None),
-        // Default path: prefer the bundled local Qwen3 embedding stack
-        // when the image includes both the model and the ort-genai
-        // runtime. Linux arm64 builds currently skip that stack because
-        // upstream does not publish a Linux arm64 CPU runtime; on those
-        // systems we fall back to the user's configured cloud `[agent]`
-        // provider, and only return None (semantic recall off) when no
-        // embeddings-capable provider is configured at all.
+        // Default path: prefer the bundled local Qwen3 GGUF embedding stack
+        // when the image includes both the model and the llama-cpp runtime;
+        // otherwise fall back to the user's configured cloud `[agent]` provider.
         "auto" | "" => system_local_default(cfg, agent),
         // Compatibility escape hatch for users who deliberately want the
         // old "derive embeddings from my chat provider" behaviour.
@@ -86,34 +82,28 @@ pub fn build_from_with_agent(
         "openai" | "azure" | "xai" | "deepseek" | "openrouter" | "ollama" => {
             Ok(Some(Box::new(OpenAICompatEmbedder::from_config(cfg))))
         }
-        // Local Qwen3-Embedding-0.6B via onnxruntime-genai. Reads the
-        // model directory from `cfg.model_dir` (or the default registry
-        // slot). The model is loaded lazily on first call.
-        "qwen3-local" | "local" => Ok(Some(Box::new(super::qwen3_genai::build_from_config(cfg)))),
+        // Local Qwen3-Embedding-0.6B GGUF via llama.cpp (`llama-server`).
+        "qwen3-local" | "local" => Ok(Some(Box::new(super::llama_embed::build_from_config(cfg)))),
         other => Err(format!("unknown embed provider: {other}")),
     }
 }
 
 /// Default (`provider = "auto"`) embedder resolution.
 ///
-/// 1. Prefer the bundled local Qwen3 ONNX stack when the image ships
-///    both the model and the ort-genai runtime.
-/// 2. If that stack is unavailable (e.g. Linux arm64, or the model
-///    isn't installed), fall back to the user's configured cloud
-///    `[agent]` provider when it speaks the OpenAI `/embeddings` shape
-///    (openai / azure / xai / deepseek / openrouter / ollama).
+/// 1. Prefer the bundled local Qwen3 GGUF stack when the image ships
+///    both the model and the llama-cpp runtime.
+/// 2. If that stack is unavailable, fall back to the user's configured
+///    cloud `[agent]` provider when it speaks the OpenAI `/embeddings`
+///    shape (openai / azure / xai / deepseek / openrouter / ollama).
 /// 3. Otherwise return `None`: semantic recall stays off until the
-///    user sets `[embed].provider` explicitly. We never silently
-///    substitute a low-quality approximation — an embedding system
-///    must produce real, model-consistent vectors or none at all
-///    (mixing vector spaces would corrupt `semantic.db`).
+///    user sets `[embed].provider` explicitly.
 fn system_local_default(
     cfg: &EmbedConfig,
     agent: &crate::config::AgentConfig,
 ) -> Result<Option<Box<dyn Embedder>>, String> {
     let mut local_cfg = cfg.clone();
     local_cfg.provider = "local".to_string();
-    let embedder = super::qwen3_genai::build_from_config(&local_cfg);
+    let embedder = super::llama_embed::build_from_config(&local_cfg);
     if embedder.is_configured() {
         return Ok(Some(Box::new(embedder)));
     }

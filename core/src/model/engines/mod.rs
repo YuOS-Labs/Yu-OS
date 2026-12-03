@@ -1,23 +1,12 @@
-//! Inference engines hosted in the model-runtime daemon.
+//! Inference engine hosted in the model-runtime daemon.
 //!
-//!   - `ort`        — ONNX Runtime singleton (STT/TTS/Embedding/Vision/ImageGen)
-//!   - `ort_genai`  — ONNX Runtime GenAI (decoder loop, KV cache, sampling)
-//!   - `llama_cpp`  — llama.cpp singleton (LLM, GGUF)
+//!   - `llama_cpp` — llama.cpp runtime (GGUF: Embedding, LLM, multimodal)
 //!
-//! All three are loaded at runtime via libloading from the engine
-//! package manager install — see `core/src/engine_pkg/`.
-//!
-//! Phase 0.5 defines the trait. P2.3 lands the libloading scaffold for
-//! all three engines (FFI entry-point resolution + `OnceLock` singleton
-//! + Windows altered-search-path flag). Concrete inference is wired
-//! when the user supplies the first model file of the corresponding
-//! format (GGUF / ONNX / GenAI bundle).
+//! Installed by `yu engine update llama-cpp` under `<engines_dir>/llama-cpp/`.
 
 use async_trait::async_trait;
 
 pub mod llama_cpp;
-pub mod ort;
-pub mod ort_genai;
 
 #[derive(Debug, thiserror::Error)]
 #[allow(dead_code)] // Variants surface as the engine layer matures.
@@ -63,25 +52,11 @@ pub trait Engine: Send + Sync {
     async fn is_loaded(&self, name: &str) -> bool;
 }
 
-/// Names of every engine whose runtime is currently installed and
-/// loadable. Replaces the old compile-time `IS_LINKED` check — engine
-/// availability is now a property of the host's `<engines_dir>` state,
-/// not the yu build. `yu agent status` and the agent provider
-/// registry use this to decide whether local inference is available.
-///
-/// Order is stable (alphabetical by name) so callers can rely on it
-/// for deterministic status output. Changing the order is a breaking
-/// change for any consumer that snapshots the list.
+/// Names of every engine whose runtime is currently installed and loadable.
 pub fn engines_linked() -> Vec<&'static str> {
     let mut out = Vec::new();
     if llama_cpp::is_installed() {
         out.push("llama_cpp");
-    }
-    if ort::is_installed() {
-        out.push("ort");
-    }
-    if ort_genai::is_installed() {
-        out.push("ort_genai");
     }
     out
 }

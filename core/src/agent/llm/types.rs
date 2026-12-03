@@ -188,9 +188,8 @@ pub struct EngineInfo {
     /// Engine name. For local: matches `engine_pkg::KNOWN_ENGINES`
     /// (e.g. `"llama-cpp"`). For cloud: empty / not set.
     pub name: String,
-    /// Engine version. For llama-cpp: the build number (`"b4001"`).
-    /// For ort/ort-genai: SemVer string. Only meaningful for local
-    /// engines.
+    /// Engine version. For llama-cpp: the build number (`"b12934"`).
+    /// Only meaningful for local engines.
     pub version: String,
 }
 

@@ -5,7 +5,7 @@
 //! rank rows by cosine similarity over the unit-normalised vectors.
 //!
 //! - **Backend-agnostic.** Any `Box<dyn Embedder>` works — Azure
-//!   OpenAI, local `onnxruntime-genai` (Qwen3), mock test embedders.
+//!   OpenAI, local `llama.cpp` (Qwen3), mock test embedders.
 //!   The store doesn't care which.
 //! - **Brute-force ranking.** O(rows × dim) per query in pure Rust.
 //!   At 1024 dim and ~10K rows that's ~80ms — acceptable for an agent

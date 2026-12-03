@@ -165,42 +165,42 @@ fn parse_versioned_library_name_linux() {
     }
     if cfg!(target_os = "macos") {
         assert_eq!(
-            parse_versioned_library_name("libonnxruntime.1.25.1.dylib", "onnxruntime"),
-            Some("1.25.1".into())
+            parse_versioned_library_name("libllama.1.1.0.dylib", "llama"),
+            Some("1.1.0".into())
         );
         // Unversioned .dylib is rejected (caller's exact-match path
         // wins).
         assert_eq!(
-            parse_versioned_library_name("libonnxruntime.dylib", "onnxruntime"),
+            parse_versioned_library_name("libllama.dylib", "llama"),
             None
         );
     } else {
         assert_eq!(
-            parse_versioned_library_name("libonnxruntime.so.1.25.1", "onnxruntime"),
-            Some("1.25.1".into())
+            parse_versioned_library_name("libllama.so.1.1.0", "llama"),
+            Some("1.1.0".into())
         );
         assert_eq!(
-            parse_versioned_library_name("libonnxruntime.so.1", "onnxruntime"),
+            parse_versioned_library_name("libllama.so.1", "llama"),
             Some("1".into())
         );
         // Unversioned .so is rejected.
         assert_eq!(
-            parse_versioned_library_name("libonnxruntime.so", "onnxruntime"),
+            parse_versioned_library_name("libllama.so", "llama"),
             None
         );
         // Wrong basename rejected.
         assert_eq!(
-            parse_versioned_library_name("libllama.so.1.0", "onnxruntime"),
+            parse_versioned_library_name("libggml.so.1.0", "llama"),
             None
         );
         // Non-numeric reject.
         assert_eq!(
-            parse_versioned_library_name("libonnxruntime.so.dev", "onnxruntime"),
+            parse_versioned_library_name("libllama.so.dev", "llama"),
             None
         );
         // Leading-dot reject (".." after strip_prefix would have empty digit lead).
         assert_eq!(
-            parse_versioned_library_name("libonnxruntime.so..1", "onnxruntime"),
+            parse_versioned_library_name("libllama.so..1", "llama"),
             None
         );
     }
@@ -211,16 +211,16 @@ fn parse_versioned_library_name_linux() {
 fn active_library_path_finds_versioned_library_when_unversioned_missing() {
     let tmp = tempfile::tempdir().unwrap();
     paths::set_engines_dir_override(Some(tmp.path().to_path_buf()));
-    let lib_dir = tmp.path().join("ort/v0/lib");
+    let lib_dir = tmp.path().join("llama-cpp/v0/lib");
     std::fs::create_dir_all(&lib_dir).unwrap();
     let versioned_name = if cfg!(target_os = "macos") {
-        "libonnxruntime.1.25.1.dylib"
+        "libllama.1.1.0.dylib"
     } else {
-        "libonnxruntime.so.1.25.1"
+        "libllama.so.1.1.0"
     };
     std::fs::write(lib_dir.join(versioned_name), b"x").unwrap();
-    write_index(tmp.path(), "ort", "v0");
-    let p = active_library_path("ort", "onnxruntime").expect("should resolve via versioned");
+    write_index(tmp.path(), "llama-cpp", "v0");
+    let p = active_library_path("llama-cpp", "llama").expect("should resolve via versioned");
     assert!(p.to_string_lossy().contains(versioned_name));
     paths::set_engines_dir_override(None);
 }
@@ -230,18 +230,18 @@ fn active_library_path_finds_versioned_library_when_unversioned_missing() {
 fn active_library_path_unversioned_preferred_over_versioned() {
     let tmp = tempfile::tempdir().unwrap();
     paths::set_engines_dir_override(Some(tmp.path().to_path_buf()));
-    let lib_dir = tmp.path().join("ort/v0/lib");
+    let lib_dir = tmp.path().join("llama-cpp/v0/lib");
     std::fs::create_dir_all(&lib_dir).unwrap();
-    let unversioned_name = platform_library_filename("onnxruntime");
+    let unversioned_name = platform_library_filename("llama");
     let versioned_name = if cfg!(target_os = "macos") {
-        "libonnxruntime.1.25.1.dylib"
+        "libllama.1.1.0.dylib"
     } else {
-        "libonnxruntime.so.1.25.1"
+        "libllama.so.1.1.0"
     };
     std::fs::write(lib_dir.join(&unversioned_name), b"u").unwrap();
     std::fs::write(lib_dir.join(versioned_name), b"v").unwrap();
-    write_index(tmp.path(), "ort", "v0");
-    let p = active_library_path("ort", "onnxruntime").expect("should resolve");
+    write_index(tmp.path(), "llama-cpp", "v0");
+    let p = active_library_path("llama-cpp", "llama").expect("should resolve");
     assert!(p.ends_with(&unversioned_name));
     paths::set_engines_dir_override(None);
 }
@@ -251,17 +251,17 @@ fn active_library_path_unversioned_preferred_over_versioned() {
 fn active_library_path_picks_highest_versioned() {
     let tmp = tempfile::tempdir().unwrap();
     paths::set_engines_dir_override(Some(tmp.path().to_path_buf()));
-    let lib_dir = tmp.path().join("ort/v0/lib");
+    let lib_dir = tmp.path().join("llama-cpp/v0/lib");
     std::fs::create_dir_all(&lib_dir).unwrap();
     let (lower, higher) = if cfg!(target_os = "macos") {
-        ("libonnxruntime.1.20.0.dylib", "libonnxruntime.1.25.1.dylib")
+        ("libllama.1.0.0.dylib", "libllama.1.1.0.dylib")
     } else {
-        ("libonnxruntime.so.1.20.0", "libonnxruntime.so.1.25.1")
+        ("libllama.so.1.0.0", "libllama.so.1.1.0")
     };
     std::fs::write(lib_dir.join(lower), b"a").unwrap();
     std::fs::write(lib_dir.join(higher), b"b").unwrap();
-    write_index(tmp.path(), "ort", "v0");
-    let p = active_library_path("ort", "onnxruntime").expect("should resolve");
+    write_index(tmp.path(), "llama-cpp", "v0");
+    let p = active_library_path("llama-cpp", "llama").expect("should resolve");
     assert!(p.to_string_lossy().contains(higher));
     paths::set_engines_dir_override(None);
 }

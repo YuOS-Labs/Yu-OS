@@ -29,14 +29,6 @@ pub fn spec_for(engine: &str) -> Option<GhSpec> {
             owner: "ggml-org",
             repo: "llama.cpp",
         }),
-        "ort" => Some(GhSpec {
-            owner: "microsoft",
-            repo: "onnxruntime",
-        }),
-        "ort-genai" => Some(GhSpec {
-            owner: "microsoft",
-            repo: "onnxruntime-genai",
-        }),
         _ => None,
     }
 }

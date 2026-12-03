@@ -549,9 +549,9 @@ pub struct McpServerConfig {
 }
 
 /// Embedding service configuration. Reads from `[embed]` block.
-/// `provider="auto"` (the default) uses the bundled local Qwen3
+/// `provider="auto"` (the default) uses the bundled local Qwen3 GGUF
 /// embedding stack when the image ships both the model and the
-/// `ort-genai` runtime. `provider="none"` disables embeddings
+/// `llama-cpp` runtime. `provider="none"` disables embeddings
 /// explicitly; `provider="agent-auto"` derives the embedder from the
 /// main `[agent]` provider for users who want cloud embeddings to reuse
 /// their chat credentials.
@@ -593,11 +593,8 @@ pub struct EmbedConfig {
     #[serde(default = "default_agent_request_timeout")]
     pub request_timeout: u64,
 
-    /// Local model directory (used when `provider = "qwen3-local"`).
-    /// Points at an Olive-exported onnxruntime-genai bundle (with
-    /// `genai_config.json` + `model.onnx` + `model.onnx.data` + the
-    /// tokenizer files). When unset, the embedder falls back to the
-    /// canonical registry slot
+    /// Local model directory or `.gguf` file path (used when
+    /// `provider = "local"` / `"qwen3-local"`). When unset, defaults to
     /// `<models_dir>/qwen3-embedding-0.6b/v1/`.
     #[serde(default)]
     pub model_dir: Option<String>,

@@ -1,10 +1,9 @@
 //! [`Embedder`] trait and request/response types.
 //!
 //! This module defines the **pure contract** every embedding backend
-//! implements. Concrete implementations (cloud HTTP, local
-//! `onnxruntime-genai`, mocks) live elsewhere — typically in `core`
-//! where they can read global config and talk to the engine package
-//! manager.
+//! implements. Concrete implementations (cloud HTTP, local `llama.cpp`,
+//! mocks) live elsewhere — typically in `core` where they can read
+//! global config and talk to the engine package manager.
 //!
 //! See also: [`crate::store::SemanticStore`], the storage layer that
 //! consumes an `Embedder` and persists `(text, vector)` pairs.

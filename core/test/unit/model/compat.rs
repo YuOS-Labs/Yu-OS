@@ -129,34 +129,6 @@ fn llama_build_invalid_active_surfaces_error() {
     assert!(err.contains("not a llama.cpp build number"), "{err}");
 }
 
-// --- Semver comparator ---
-
-#[test]
-fn semver_match_version_in_range() {
-    let r = parse_range(">=1.22.0, <2.0.0").unwrap();
-    match_version("ort", "1.22.5", &r).unwrap();
-}
-
-#[test]
-fn semver_accepts_github_v_prefix() {
-    let r = parse_range(">=0.12.0, <0.13.0").unwrap();
-    match_version("ort-genai", "v0.12.2", &r).unwrap();
-    match_version("ort-genai", "v0.13.1", &r).unwrap_err();
-}
-
-#[test]
-fn semver_match_version_above_major() {
-    let r = parse_range("<2.0.0").unwrap();
-    match_version("ort", "2.0.0", &r).unwrap_err();
-}
-
-#[test]
-fn semver_invalid_active_surfaces_error() {
-    let r = parse_range(">=1.0.0").unwrap();
-    let err = match_version("ort", "b4001", &r).unwrap_err();
-    assert!(err.contains("not semver"), "{err}");
-}
-
 // --- check_against_active_engine ---
 
 fn req(engine: &str, version_range: &str) -> EngineRequirement {

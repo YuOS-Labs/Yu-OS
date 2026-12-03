@@ -1,9 +1,8 @@
 //! Engine package management — `yu engine ...`.
 //!
-//! YuOS treats native inference runtimes (llama.cpp, onnxruntime,
-//! onnxruntime-genai) as **independently upgradable system components**,
-//! not compile-time dependencies. Each engine has many versions installed
-//! side by side under `<data_dir>/engines/<engine>/<version>/`, and the
+//! YuOS treats `llama.cpp` as an **independently upgradable system
+//! component**, not a compile-time dependency. Versions are installed
+//! side by side under `<data_dir>/engines/llama-cpp/<version>/`, and the
 //! `active` field in `engines.json` decides which one yu loads at
 //! runtime.
 //!
@@ -12,11 +11,8 @@
 //! ```text
 //! <data_dir>/engines/
 //! ├── llama-cpp/
-//! │   ├── b3950/{bin,lib,include}/
-//! │   ├── b4001/{bin,lib,include}/
-//! │   └── manifest.json   (per-version, optional — Phase 2.4)
-//! ├── ort/...
-//! ├── ort-genai/...
+//! │   ├── b12934/{llama-server,libllama.so,...}
+//! │   └── manifest.json   (per-version, optional)
 //! └── engines.json        (registry: active/previous/installed/pinned)
 //! ```
 //!
@@ -43,17 +39,12 @@ pub mod registry;
 pub mod sources;
 
 /// All engine names YuOS knows how to manage. Used for input
-/// validation and CLI help. Adding a new engine is just appending here
-/// + (when remote install lands) adding asset rules.
-pub const KNOWN_ENGINES: &[&str] = &["llama-cpp", "ort", "ort-genai"];
+/// validation and CLI help.
+pub const KNOWN_ENGINES: &[&str] = &["llama-cpp"];
 
-/// Known-good ONNX Runtime GenAI version verified against the bundled
-/// Qwen3 embedding path. Keep the GitHub release tag separate because
-/// upstream tags include a leading `v`, while model compatibility ranges
-/// use plain semver.
-pub const QWEN3_ORT_KNOWN_GOOD_VERSION: &str = "1.31.1";
-pub const ORT_GENAI_KNOWN_GOOD_VERSION: &str = "0.14.0";
-pub const ORT_GENAI_KNOWN_GOOD_TAG: &str = "v0.14.0";
+/// Known-good `llama.cpp` release verified against the bundled local
+/// Qwen3 embedding model.
+pub const LLAMA_CPP_KNOWN_GOOD_VERSION: &str = "b12934";
 
 pub fn is_known_engine(name: &str) -> bool {
     KNOWN_ENGINES.contains(&name)
@@ -84,34 +75,43 @@ pub fn active_engine_root(engine: &str) -> Option<PathBuf> {
 }
 
 /// Resolve the on-disk path of a specific shared library shipped by the
-/// active version of `engine`. Searches the conventional payload
-/// directories of an engine install:
+/// active version of `engine`. Searches:
 ///
-///   1. `<root>/lib/<platform-filename>`  — Unix-y layout
-///   2. `<root>/bin/<platform-filename>`  — Windows zip layout (where
-///      llama.cpp ships flat alongside its sister DLLs)
+///   1. `<root>/lib/<platform-filename>`
+///   2. `<root>/bin/<platform-filename>`
+///   3. `<root>/<platform-filename>` (upstream llama.cpp flat tarball layout)
 ///
 /// `basename` is the platform-agnostic library stem (e.g. `"llama"` →
-/// `llama.dll` / `libllama.so` / `libllama.dylib`). Returns `None` if
-/// the active engine isn't installed or the file is missing.
-///
-/// On Linux/macOS the unversioned filename is preferred but missing it
-/// is not fatal: the resolver falls back to versioned siblings (e.g.
-/// `libonnxruntime.so.1.25.1`) when the upstream tarball doesn't include
-/// (or extraction lost) the unversioned symlink. ORT/onnxruntime-genai
-/// release tarballs ship versioned soname targets and rely on a
-/// symlink which not every extractor preserves.
+/// `llama.dll` / `libllama.so` / `libllama.dylib`).
 pub fn active_library_path(engine: &str, basename: &str) -> Option<PathBuf> {
     let root = active_engine_root(engine)?;
     let filename = platform_library_filename(basename);
-    for sub in ["lib", "bin"] {
-        let dir = root.join(sub);
+    for dir in [root.join("lib"), root.join("bin"), root] {
         let exact = dir.join(&filename);
         if exact.is_file() {
             return Some(exact);
         }
         if let Some(versioned) = find_versioned_library(&dir, basename) {
             return Some(versioned);
+        }
+    }
+    None
+}
+
+/// Resolve the on-disk path of an executable shipped by the active
+/// version of `engine` (e.g. `"llama-server"`). Searches `<root>/bin/`
+/// and `<root>/`.
+pub fn active_binary_path(engine: &str, basename: &str) -> Option<PathBuf> {
+    let root = active_engine_root(engine)?;
+    let filename = if cfg!(target_os = "windows") {
+        format!("{basename}.exe")
+    } else {
+        basename.to_string()
+    };
+    for dir in [root.join("bin"), root] {
+        let candidate = dir.join(&filename);
+        if candidate.is_file() {
+            return Some(candidate);
         }
     }
     None
@@ -625,14 +625,8 @@ fn cmd_update(args: &[String]) -> Result<Value, String> {
 }
 
 fn online_release_tag(engine: &str, requested: Option<String>) -> Option<String> {
-    requested.or_else(|| default_online_release_tag(engine).map(str::to_string))
-}
-
-fn default_online_release_tag(engine: &str) -> Option<&'static str> {
-    match engine {
-        "ort-genai" => Some(ORT_GENAI_KNOWN_GOOD_TAG),
-        _ => None,
-    }
+    let _ = engine;
+    requested
 }
 
 /// Decide whether to allow installation of an asset that has no
@@ -684,10 +678,29 @@ async fn run_online_install(
             .tag(&spec, tag)
             .await
             .map_err(|e| format!("github: {e}"))?,
-        None => client
-            .latest(&spec)
-            .await
-            .map_err(|e| format!("github: {e}"))?,
+        None => {
+            let latest = client
+                .latest(&spec)
+                .await
+                .map_err(|e| format!("github: {e}"))?;
+            if sources::asset_select::select(&engine, &ctx, &latest.assets).is_some() {
+                latest
+            } else {
+                // Upstream llama.cpp publishes rolling `bNNNN` builds as prereleases
+                // while `/releases/latest` may point at a metadata-only tag.
+                let releases = client
+                    .list(&spec, 10)
+                    .await
+                    .map_err(|e| format!("github: {e}"))?;
+                releases
+                    .into_iter()
+                    .find(|rel| {
+                        !rel.draft
+                            && sources::asset_select::select(&engine, &ctx, &rel.assets).is_some()
+                    })
+                    .unwrap_or(latest)
+            }
+        }
     };
 
     let asset = sources::asset_select::select(&engine, &ctx, &release.assets).ok_or_else(

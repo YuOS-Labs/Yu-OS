@@ -17,11 +17,11 @@ implementations outside the conversational provider layer.
 | Path | Role |
 | --- | --- |
 | `tasks/` | Embedding and task-specific model interfaces/implementations |
-| `engines/` | llama.cpp, ONNX Runtime, ORT GenAI backends |
+| `engines/` | `llama.cpp` backend |
 | `compat.rs` | Host/model compatibility |
 | `import.rs` | Model import lifecycle |
 | `mod.rs` | CLI/task dispatch and exports |
-| `local_embedding.rs` | Versioned fixed-Qwen3 CPU pipe for installed file indexers and Root-produced non-root owner helpers |
+| `local_embedding.rs` | Versioned fixed-Qwen3 pipe for installed file indexers and Root-produced non-root owner helpers |
 | `tasks/decision.rs` | Bounded decision inference over the owner's private System One socket |
 | `tasks/stt/azure.rs` | Azure OpenAI deployment audio transport, shared by model CLI and Agent media |
 
@@ -41,12 +41,10 @@ The [decision task](../../../docs/decision-model.md) is separately configured
 and never sends state to a remote provider. Callers own any effects selected
 from its answers and must reauthorize them through their existing tools.
 
-ORT GenAI preloads and retains the registered ONNX Runtime dependency before
-loading its native initializer. Both packages are required; installing GenAI
-alone must return an actionable missing-dependency error, not let a foreign
-exception abort the process. The image's validated pair is declared in
-`engine_pkg/mod.rs`. File inference uses a 2048-token ceiling; the general
-Qwen3 embedding task retains its existing separate token limit.
+Local embedding uses the installed `llama-cpp` engine (`llama-server
+--embeddings --pooling last`) and the `Qwen3-Embedding-0.6B-Q8_0.gguf` model
+slot declared in `engine_pkg/mod.rs`. File inference uses a 2048-token ceiling;
+the general Qwen3 embedding task uses up to 8192 tokens.
 
 ## Azure OpenAI speech to text
 

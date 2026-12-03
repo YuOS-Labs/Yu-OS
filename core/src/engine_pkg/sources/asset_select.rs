@@ -8,14 +8,6 @@
 //! NOT appear) handle disambiguation, e.g. `cudart-` packages on the
 //! llama.cpp release channel are CUDA runtime side-cars, not actual
 //! engine binaries.
-//!
-//! ## Format scope (P2.2)
-//!
-//! P2.1 install_local only supports `.zip`. The selector therefore
-//! prefers `.zip` over `.tar.gz`/`.tgz`. For OSes where upstream only
-//! ships tar.gz (Linux/macOS for ort/ort-genai), the selector returns
-//! the tar.gz asset and `install_from_archive` will reject it with a
-//! clear error. tar.gz support lands in a follow-up.
 
 use crate::engine_pkg::sources::github::GhAsset;
 
@@ -134,22 +126,7 @@ fn rule_for(engine: &str) -> Option<Rule> {
             arch_tokens: llama_arch,
             accelerator_tokens: llama_accel,
             // cudart-* are CUDA runtime side-cars, not engine binaries.
-            negative: &["cudart-", "musa", "openeuler", "noavx"],
-        }),
-        "ort" => Some(Rule {
-            prefix: "onnxruntime-",
-            os_tokens: ort_os,
-            arch_tokens: ort_arch,
-            accelerator_tokens: ort_accel,
-            // ort-genai shares the prefix; veto it explicitly.
-            negative: &["onnxruntime-genai", "node-", "training", "qnn"],
-        }),
-        "ort-genai" => Some(Rule {
-            prefix: "onnxruntime-genai-",
-            os_tokens: ort_os,
-            arch_tokens: ort_arch,
-            accelerator_tokens: ort_genai_accel,
-            negative: &[],
+            negative: &["cudart-", "musa", "openeuler", "noavx", "s390x"],
         }),
         _ => None,
     }
@@ -177,7 +154,9 @@ fn llama_accel(os: &str, accel: &str) -> Vec<&'static str> {
         "cuda" => vec!["-cuda-"],
         "vulkan" => vec!["-vulkan-"],
         "hip" => vec!["-hip-"],
+        "rocm" => vec!["-rocm-"],
         "sycl" => vec!["-sycl-"],
+        "openvino" => vec!["-openvino-"],
         // CPU build naming differs: Windows is `-cpu-x64`, Linux/macOS
         // releases use `-ubuntu-x64` / `-macos-x64` with no accel
         // token. The OS token already pins them; no extra positive
@@ -187,41 +166,6 @@ fn llama_accel(os: &str, accel: &str) -> Vec<&'static str> {
             "windows" => vec!["-cpu-"],
             _ => vec![],
         },
-    }
-}
-
-fn ort_os(os: &str) -> Vec<&'static str> {
-    match os {
-        "windows" => vec!["-win-"],
-        "linux" => vec!["-linux-"],
-        "macos" => vec!["-osx-"],
-        _ => vec![],
-    }
-}
-
-fn ort_arch(arch: &str) -> Vec<&'static str> {
-    match arch {
-        "x86_64" => vec!["-x64"],
-        "aarch64" => vec!["-arm64"],
-        _ => vec![],
-    }
-}
-
-fn ort_accel(_os: &str, accel: &str) -> Vec<&'static str> {
-    match accel {
-        // ort uses "-gpu" (legacy) or "-gpu_cudaNN" (newer). Both
-        // contain "gpu", so we filter to GPU SKUs and let the length
-        // tie-break pick the canonical one.
-        "cuda" | "gpu" => vec!["-gpu"],
-        _ => vec![],
-    }
-}
-
-fn ort_genai_accel(os: &str, accel: &str) -> Vec<&'static str> {
-    match (os, accel) {
-        (_, "cuda") => vec!["-cuda"],
-        ("windows", "dml") => vec!["-dml"],
-        _ => vec![],
     }
 }
 
