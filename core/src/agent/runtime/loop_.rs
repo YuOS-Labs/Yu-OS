@@ -1374,6 +1374,21 @@ async fn maybe_compress_messages(
     .await
 }
 
+fn prune_tail_tool_results(
+    compressor: &dyn Compressor,
+    system: &str,
+    messages: &mut [Message],
+) -> usize {
+    let mut pruned = 0;
+    for index in 0..messages.len() {
+        if !compressor.should_compress(Some(system), messages) {
+            break;
+        }
+        pruned += compressor::prune_tool_results(&mut messages[index]);
+    }
+    pruned
+}
+
 #[allow(clippy::too_many_arguments)]
 async fn maybe_compress_messages_with_policy(
     compressor: &Arc<dyn Compressor>,
@@ -1460,6 +1475,17 @@ async fn maybe_compress_messages_with_policy(
 
         let Some(plan) = compressor.prepare_compaction(Some(planning_system), projection_messages)
         else {
+            // No compactable prefix: the protected tail (current request
+            // and its tool loop) alone exceeds the trigger. Prune its
+            // oversized tool results oldest-first, in memory only; the
+            // durable rows keep the full content.
+            let pruned =
+                prune_tail_tool_results(compressor.as_ref(), system, &mut current_messages);
+            if pruned > 0 {
+                tracing::info!(pruned, "context: pruned request tool results");
+                changed = true;
+                continue 'replan;
+            }
             if recorder.is_some() {
                 *messages = current_messages;
                 *origins = current_origins;
