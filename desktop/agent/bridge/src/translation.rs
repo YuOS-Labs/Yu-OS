@@ -230,8 +230,19 @@ fn truncate_utf8(value: &str, max_bytes: usize) -> String {
 }
 
 #[derive(Debug, Deserialize)]
+struct CoreSession {
+    id: String,
+    #[serde(default)]
+    title: Option<String>,
+    #[serde(default)]
+    last_ts_ms: Option<i64>,
+    #[serde(default)]
+    message_count: i64,
+}
+
+#[derive(Debug, Deserialize)]
 struct CoreSessions {
-    sessions: Vec<SessionSummary>,
+    sessions: Vec<CoreSession>,
 }
 
 pub fn task_started(value: Value) -> Result<TaskStarted, String> {
@@ -264,24 +275,42 @@ pub fn cancel_response(value: Value) -> Result<CancelResponse, String> {
 }
 
 pub fn sessions(value: Value) -> Result<Vec<SessionSummary>, String> {
-    let mut sessions = serde_json::from_value::<CoreSessions>(value)
+    let sessions = serde_json::from_value::<CoreSessions>(value)
         .map(|response| response.sessions)
         .map_err(|error| format!("invalid memory.sessions result: {error}"))?;
-    for session in &mut sessions {
-        let compact = session
-            .title
-            .split_whitespace()
-            .collect::<Vec<_>>()
-            .join(" ");
-        session.title = if compact.is_empty() {
-            format!("Session {}", session.id.chars().take(8).collect::<String>())
-        } else if compact.chars().count() > 80 {
-            format!("{}...", compact.chars().take(80).collect::<String>())
-        } else {
-            compact
-        };
-    }
-    Ok(sessions)
+    Ok(sessions
+        .into_iter()
+        .map(|session| {
+            let compact = session
+                .title
+                .unwrap_or_default()
+                .split_whitespace()
+                .collect::<Vec<_>>()
+                .join(" ");
+            let title = if compact.is_empty() {
+                format!("Session {}", session.id.chars().take(8).collect::<String>())
+            } else if compact.chars().count() > 80 {
+                format!("{}...", compact.chars().take(80).collect::<String>())
+            } else {
+                compact
+            };
+            SessionSummary {
+                id: session.id,
+                presentation_id: None,
+                title,
+                created_at: None,
+                updated_at: None,
+                last_ts_ms: session.last_ts_ms,
+                message_count: session.message_count,
+                archived: false,
+                manageable: false,
+                legacy: false,
+                parent_id: None,
+                workspace_id: None,
+                activity_id: None,
+            }
+        })
+        .collect())
 }
 
 pub fn history(value: Value) -> Result<HistoryResponse, String> {
