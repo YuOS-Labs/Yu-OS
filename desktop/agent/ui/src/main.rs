@@ -1378,7 +1378,7 @@ impl Application for App {
         }
         if self.voice.is_recording() {
             subscriptions.push(
-                cosmic::iced::time::every(Duration::from_millis(100)).map(|_| Message::VoiceTick),
+                cosmic::iced::time::every(Duration::from_millis(50)).map(|_| Message::VoiceTick),
             );
         }
         if !self.flags.overlay && self.bridge.endpoint().is_some() && self.activities.should_poll()

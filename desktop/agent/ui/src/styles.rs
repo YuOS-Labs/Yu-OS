@@ -256,14 +256,53 @@ pub(crate) fn radio_dot(theme: &Theme) -> container::Style {
     surface(Some(p.foreground), p.foreground, Border { radius: 999.0.into(), ..Border::default() })
 }
 
-pub(crate) fn level_bar(theme: &Theme) -> container::Style {
+pub(crate) fn voice_card(theme: &Theme) -> container::Style {
     let p = palette(theme);
-    surface(Some(p.foreground), p.foreground, Border { radius: 3.0.into(), ..Border::default() })
+    let bg = if p.dark { rgb(0x10131b) } else { rgb(0xf8fafc) };
+    let border = if p.dark { white(0.11) } else { rgb(0xe2e8f0) };
+    container::Style {
+        text_color: Some(p.foreground),
+        background: Some(Background::Color(bg)),
+        border: Border {
+            radius: 26.0.into(),
+            width: 1.0,
+            color: border,
+        },
+        shadow: Shadow {
+            color: Color {
+                r: 0.0,
+                g: 0.0,
+                b: 0.0,
+                a: if p.dark { 0.45 } else { 0.14 },
+            },
+            offset: Vector::new(0.0, 14.0),
+            blur_radius: 36.0,
+        },
+        icon_color: Some(p.foreground),
+        snap: true,
+    }
 }
 
-pub(crate) fn orb(theme: &Theme) -> container::Style {
-    let p = palette(theme);
-    surface(Some(p.card), p.foreground, bordered(p.border, 75.0))
+pub(crate) fn voice_transcript(processing: bool) -> impl Fn(&Theme) -> container::Style {
+    move |theme: &Theme| {
+        let p = palette(theme);
+        let bg = if p.dark { white(0.055) } else { Color { r: 0.06, g: 0.09, b: 0.16, a: 0.045 } };
+        let border = if processing {
+            Color { r: 0.0, g: 0.36, b: 0.996, a: 0.55 }
+        } else if p.dark {
+            white(0.10)
+        } else {
+            rgb(0xe2e8f0)
+        };
+        surface(Some(bg), p.foreground, bordered(border, 14.0))
+    }
+}
+
+pub(crate) fn voice_dot(processing: bool) -> impl Fn(&Theme) -> container::Style {
+    move |_theme: &Theme| {
+        let color = if processing { rgb(0x8b5cf6) } else { rgb(0x005cfe) };
+        surface(Some(color), color, Border { radius: 999.0.into(), ..Border::default() })
+    }
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]

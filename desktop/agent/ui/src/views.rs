@@ -1,5 +1,3 @@
-use std::time::Duration;
-
 use cosmic::iced::keyboard::{Key, key::Named};
 use cosmic::iced::widget::text::Wrapping;
 use cosmic::iced::widget::text_editor;
@@ -317,77 +315,75 @@ impl App {
     }
 
     fn voice_overlay(&self) -> Element<'_, Message> {
-        let (status, elapsed, peak, processing) = if let Some(metrics) = self.voice.metrics() {
-            (
-                fl!("listening"),
-                Self::format_duration(metrics.elapsed),
-                metrics.peak,
-                false,
-            )
+        let (peak, processing) = if let Some(metrics) = self.voice.metrics() {
+            (metrics.peak, false)
         } else if self.voice.is_processing() {
-            (fl!("transcribing"), String::new(), 0.25, true)
+            (0.22, true)
         } else {
-            (String::new(), String::new(), 0.0, false)
+            (0.0, false)
         };
-        let phase = self
-            .voice
-            .metrics()
-            .map_or(0.0, |metrics| metrics.elapsed.as_secs_f32() * 4.0);
-        let mut bars = Row::new().spacing(4).align_y(Alignment::Center);
-        for index in 0..9 {
-            let pulse = ((phase + index as f32 * 0.7).sin().abs() * 0.45 + 0.55) * peak.max(0.08);
-            bars = bars.push(
-                container(widget::Space::new())
-                    .width(Length::Fixed(5.0))
-                    .height(Length::Fixed(12.0 + pulse * 52.0))
-                    .class(theme::Container::custom(styles::level_bar)),
-            );
-        }
-        let orb = container(bars)
-            .width(Length::Fixed(150.0))
-            .height(Length::Fixed(150.0))
-            .center_x(Length::Fill)
-            .center_y(Length::Fill)
-            .class(theme::Container::custom(styles::orb));
-        let controls = Row::new()
-            .push(if processing {
-                icon_button(icons::X, 16, 36.0, Btn::Destructive, Some(Message::CancelVoice))
-            } else {
-                icon_button(icons::SQUARE, 16, 36.0, Btn::Destructive, Some(Message::ToggleMic))
-            })
-            .push(if processing {
-                widget::Space::new().into()
-            } else {
-                icon_button(icons::X, 16, 36.0, Btn::Outline, Some(Message::CancelVoice))
-            })
-            .spacing(12)
-            .align_y(Alignment::Center);
+        let orb = agent_mark::voice_emblem(peak, processing, 220.0, 184.0);
+
         let live_text = self.voice.partial_text().trim();
+        let caption_el: Element<'_, Message> = if !live_text.is_empty() {
+            text(live_text)
+                .size(14.5)
+                .wrapping(Wrapping::WordOrGlyph)
+                .into()
+        } else {
+            muted(
+                if processing {
+                    fl!("transcribing")
+                } else {
+                    fl!("listening")
+                },
+                14.0,
+            )
+            .into()
+        };
+        let status_dot = container(widget::Space::new())
+            .width(Length::Fixed(7.0))
+            .height(Length::Fixed(7.0))
+            .class(theme::Container::custom(styles::voice_dot(processing)));
+        let transcript_pill = container(
+            Row::new()
+                .push(status_dot)
+                .push(caption_el)
+                .spacing(9)
+                .align_y(Alignment::Center),
+        )
+        .width(Length::Fill)
+        .padding([10, 16])
+        .center_x(Length::Fill)
+        .class(theme::Container::custom(styles::voice_transcript(processing)));
+
         let mut column = Column::new()
-            .push(text(fl!("app-name")).size(13.0).font(semibold()))
             .push(orb)
-            .push(text(status).size(16.0));
-        if !live_text.is_empty() {
-            column = column.push(
-                container(
-                    text(live_text)
-                        .size(14.0)
-                        .wrapping(Wrapping::WordOrGlyph),
-                )
-                .width(Length::Fill)
-                .padding([8, 12])
-                .class(theme::Container::custom(styles::code_block)),
-            );
-        }
-        column = column
-            .push(muted(elapsed, 12.0))
-            .push(controls)
+            .push(transcript_pill)
             .align_x(Alignment::Center)
             .spacing(12)
-            .padding(16);
+            .padding([18, 22, 20, 22]);
+
+        if !self.voice.auto_send() {
+            let controls = Row::new()
+                .push(if processing {
+                    icon_button(icons::X, 16, 36.0, Btn::Destructive, Some(Message::CancelVoice))
+                } else {
+                    icon_button(icons::SQUARE, 16, 36.0, Btn::Destructive, Some(Message::ToggleMic))
+                })
+                .push(if processing {
+                    widget::Space::new().into()
+                } else {
+                    icon_button(icons::X, 16, 36.0, Btn::Outline, Some(Message::CancelVoice))
+                })
+                .spacing(12)
+                .align_y(Alignment::Center);
+            column = column.push(controls);
+        }
+
         container(column)
-            .width(Length::Fixed(340.0))
-            .class(theme::Container::custom(styles::card))
+            .width(Length::Fixed(380.0))
+            .class(theme::Container::custom(styles::voice_card))
             .into()
     }
 
@@ -427,14 +423,6 @@ impl App {
         } else {
             fl!("bridge-ready")
         }
-    }
-
-    fn format_duration(duration: Duration) -> String {
-        format!(
-            "{:02}:{:02}",
-            duration.as_secs() / 60,
-            duration.as_secs() % 60
-        )
     }
 
     fn brand_symbol(size: f32) -> Element<'static, Message> {
