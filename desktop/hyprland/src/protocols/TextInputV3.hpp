@@ -66,11 +66,13 @@ class CTextInputV3 {
 
     SState m_pending;
     SState m_current;
+    bool   m_lastCommitShouldAck = false;
 
   private:
     SP<CZwpTextInputV3> m_resource;
 
-    int                 m_serial = 0;
+    int                 m_serial              = 0;
+    bool                m_surroundingInCommit = false;
 };
 
 class CTextInputV3Protocol : public IWaylandProtocol {

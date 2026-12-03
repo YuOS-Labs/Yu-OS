@@ -111,14 +111,12 @@ void CInputPopup::updateBox() {
     Vector2D currentPopupSize = m_surface->resource()->m_current.size;
 
     if (!cursorRect) {
-        const Vector2D MOUSE = g_pInputManager->getMouseCoordsInternal();
-        if (parentBox.containsPoint(MOUSE)) {
-            cursorBoxParent = CBox{Vector2D{MOUSE.x - parentBox.x, MOUSE.y - parentBox.y}, Vector2D{1.0, 20.0}};
-        } else {
-            const double FALLBACK_X = std::max(0.0, (parentBox.w - currentPopupSize.x) / 2.0);
-            const double FALLBACK_Y = std::max(0.0, parentBox.h - currentPopupSize.y - 24.0);
-            cursorBoxParent         = CBox{Vector2D{FALLBACK_X, FALLBACK_Y}, Vector2D{1.0, 0.0}};
-        }
+        const double FALLBACK_X = std::max(0.0, (parentBox.w - currentPopupSize.x) / 2.0);
+        const double FALLBACK_Y = std::max(0.0, parentBox.h - currentPopupSize.y - 24.0);
+        cursorBoxParent         = CBox{Vector2D{FALLBACK_X, FALLBACK_Y}, Vector2D{1.0, 0.0}};
+    } else {
+        cursorBoxParent.x = std::clamp(cursorBoxParent.x, 0.0, std::max(0.0, parentBox.w));
+        cursorBoxParent.y = std::clamp(cursorBoxParent.y, 0.0, std::max(0.0, parentBox.h));
     }
 
     PHLMONITOR pMonitor = State::monitorState()->query().vec(parentBox.middle()).run();

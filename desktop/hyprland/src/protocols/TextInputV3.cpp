@@ -18,16 +18,27 @@ CTextInputV3::CTextInputV3(SP<CZwpTextInputV3> resource_) : m_resource(resource_
     m_resource->setOnDestroy([this](CZwpTextInputV3* r) { PROTO::textInputV3->destroyTextInput(this); });
 
     m_resource->setCommit([this](CZwpTextInputV3* r) {
-        bool wasEnabled = m_current.enabled.value;
+        const bool wasEnabled   = m_current.enabled.value;
+        const bool isReset      = m_pending.enabled.value && m_pending.enabled.isEnablePending && m_pending.enabled.isDisablePending;
+        const bool boxChanged   = m_pending.box.updated && (!m_current.box.updated || m_pending.box.cursorBox != m_current.box.cursorBox);
+        const bool surrChanged  = m_surroundingInCommit &&
+            (!m_current.surrounding.updated || m_pending.surrounding.text != m_current.surrounding.text ||
+             m_pending.surrounding.cursor != m_current.surrounding.cursor || m_pending.surrounding.anchor != m_current.surrounding.anchor);
+        m_lastCommitShouldAck   = (wasEnabled != m_pending.enabled.value) || isReset || boxChanged || surrChanged || !m_surroundingInCommit;
+        m_surroundingInCommit   = false;
 
         m_current = m_pending;
         m_serial++;
 
-        if (wasEnabled && !m_current.enabled.value)
+        if (wasEnabled && !m_current.enabled.value) {
+            m_pending.box.updated   = false;
+            m_pending.box.cursorBox = {};
+            m_current.box.updated   = false;
+            m_current.box.cursorBox = {};
             m_events.disable.emit();
-        else if (!wasEnabled && m_current.enabled.value)
+        } else if (!wasEnabled && m_current.enabled.value)
             m_events.enable.emit();
-        else if (m_current.enabled.value && m_current.enabled.isEnablePending && m_current.enabled.isDisablePending)
+        else if (isReset)
             m_events.reset.emit();
         else
             m_events.onCommit.emit();
@@ -37,6 +48,7 @@ CTextInputV3::CTextInputV3(SP<CZwpTextInputV3> resource_) : m_resource(resource_
     });
 
     m_resource->setSetSurroundingText([this](CZwpTextInputV3* r, const char* text, int32_t cursor, int32_t anchor) {
+        m_surroundingInCommit         = true;
         m_pending.surrounding.updated = true;
         m_pending.surrounding.anchor  = anchor;
         m_pending.surrounding.cursor  = cursor;
@@ -80,6 +92,8 @@ void CTextInputV3::enter(SP<CWLSurfaceResource> surf) {
 }
 
 void CTextInputV3::leave(SP<CWLSurfaceResource> surf) {
+    m_surroundingInCommit   = false;
+    m_lastCommitShouldAck   = false;
     m_pending.box.updated   = false;
     m_pending.box.cursorBox = {};
     m_current.box.updated   = false;

@@ -47,6 +47,7 @@ class CInputMethodV2 {
     SState     m_current;
 
     bool       good();
+    bool       hasActivePreedit() const;
     void       activate();
     void       deactivate();
     void       surroundingText(const std::string& text, uint32_t cursor, uint32_t anchor);

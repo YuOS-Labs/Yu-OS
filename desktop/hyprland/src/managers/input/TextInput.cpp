@@ -48,6 +48,19 @@ void CTextInput::destroy() {
         g_pInputManager->m_relay.deactivateIME(nullptr, false);
 }
 
+void CTextInput::acknowledgeV3Commit() {
+    if (!isV3() || m_v3Input.expired() || !m_v3Input->m_lastCommitShouldAck)
+        return;
+
+    if (m_v3Input->m_current.enabled.value) {
+        const auto IME = g_pInputManager->m_relay.m_inputMethod.lock();
+        if (IME && IME->hasActivePreedit())
+            return;
+    }
+
+    m_v3Input->sendDone();
+}
+
 void CTextInput::onEnabled(SP<CWLSurfaceResource> surfV1) {
     LOG(Log::DEBUG, "TI ENABLE");
 
@@ -65,6 +78,7 @@ void CTextInput::onEnabled(SP<CWLSurfaceResource> surfV1) {
     }
 
     g_pInputManager->m_relay.activateIME(this);
+    acknowledgeV3Commit();
 }
 
 void CTextInput::onDisabled() {
@@ -83,10 +97,13 @@ void CTextInput::onDisabled() {
         return;
 
     const auto PFOCUSEDTI = g_pInputManager->m_relay.getFocusedTextInput();
-    if (!PFOCUSEDTI || PFOCUSEDTI != this)
+    if (!PFOCUSEDTI || PFOCUSEDTI != this) {
+        acknowledgeV3Commit();
         return;
+    }
 
     g_pInputManager->m_relay.deactivateIME(this);
+    acknowledgeV3Commit();
 }
 
 void CTextInput::onReset() {
@@ -102,6 +119,7 @@ void CTextInput::onReset() {
 
     g_pInputManager->m_relay.deactivateIME(this, false);
     g_pInputManager->m_relay.activateIME(this);
+    acknowledgeV3Commit();
 }
 
 void CTextInput::onCommit() {
@@ -112,10 +130,12 @@ void CTextInput::onCommit() {
 
     if (!(isV3() ? m_v3Input->m_current.enabled.value : m_v1Input->m_active)) {
         LOG(Log::WARN, "Disabled TextInput commit?");
+        acknowledgeV3Commit();
         return;
     }
 
     g_pInputManager->m_relay.commitIMEState(this);
+    acknowledgeV3Commit();
 }
 
 void CTextInput::setFocusedSurface(SP<CWLSurfaceResource> pSurface) {

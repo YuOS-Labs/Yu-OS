@@ -38,6 +38,7 @@ class CTextInput {
   private:
     void                   setFocusedSurface(SP<CWLSurfaceResource> pSurface);
     void                   initCallbacks();
+    void                   acknowledgeV3Commit();
 
     void                   destroy();
 

@@ -225,6 +225,10 @@ bool CInputMethodV2::good() {
     return m_resource->resource();
 }
 
+bool CInputMethodV2::hasActivePreedit() const {
+    return m_active && m_current.preeditString.committed && !m_current.preeditString.string.empty();
+}
+
 void CInputMethodV2::activate() {
     if (m_active)
         return;
@@ -237,6 +241,7 @@ void CInputMethodV2::deactivate() {
         return;
     m_resource->sendDeactivate();
     m_active = false;
+    m_current.reset();
 }
 
 void CInputMethodV2::surroundingText(const std::string& text, uint32_t cursor, uint32_t anchor) {
