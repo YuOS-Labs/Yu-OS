@@ -328,7 +328,7 @@ bool CWindowPresentation::isFadingOutUnderFullscreen() const {
 }
 
 bool CWindowPresentation::shouldRenderOverFullscreen() const {
-    return Fullscreen::controller()->isAllowedOverPresentedFullscreen(m_window.m_self.lock()) || !isFadingOutUnderFullscreen();
+    return Fullscreen::controller()->isAllowedOverPresentedFullscreen(m_window.m_self.lock()) || isFadingOutUnderFullscreen();
 }
 
 void CWindowPresentation::setFullscreenAlpha(float value) {

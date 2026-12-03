@@ -1,5 +1,6 @@
 #include "WindowState.hpp"
 #include "../../event/EventBus.hpp"
+#include "../../managers/fullscreen/FullscreenController.hpp"
 #include "../../render/Renderer.hpp"
 #include "../view/window/Window.hpp"
 #include "../view/window/WindowFullscreenPolicy.hpp"
@@ -55,6 +56,21 @@ void CWindowState::moveToZ(PHLWINDOW w, bool top) {
     w->fullscreenPolicy().setAllowedOverFullscreen(top);
     w->updateFullscreenInputState();
     w->presentation().setFullscreenAlpha(w->isBlockedByFullscreen() ? 0.F : 1.F);
+
+    if (top && w->m_workspace && Fullscreen::controller()->getFullscreenWindow(w->m_workspace) == w) {
+        for (auto const& other : m_windows) {
+            if (!other || other == w || other->m_workspace != w->m_workspace || !other->isFloating() || (other->m_state & View::WINDOW_STATE_PINNED))
+                continue;
+
+            if (other->fullscreenPolicy().allowedOverFullscreen()) {
+                other->fullscreenPolicy().setAllowedOverFullscreen(false);
+                other->updateFullscreenInputState();
+                other->presentation().setFullscreenAlpha(other->isBlockedByFullscreen() ? 0.F : 1.F);
+                if (other->mapped())
+                    g_pHyprRenderer->damageWindow(other);
+            }
+        }
+    }
 
     if (w == (top ? m_windows.back() : m_windows.front()))
         return;

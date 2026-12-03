@@ -1,4 +1,5 @@
 #include "FocusState.hpp"
+#include "WindowState.hpp"
 #include "../view/window/WindowFullscreenPolicy.hpp"
 #include "../view/window/WindowGroupMembership.hpp"
 #include "../view/window/Window.hpp"
@@ -185,6 +186,9 @@ void CFocusState::rawWindowFocus(PHLWINDOW pWindow, eFocusReason reason, SP<CWLS
     const auto PLASTWINDOW = m_focusWindow.lock();
     m_focusWindow          = pWindow;
     pWindow->m_workspace->rememberFocusedWindow(pWindow);
+
+    if (reason != FOCUS_REASON_FFM && (pWindow->isFloating() || Fullscreen::controller()->isFullscreen(pWindow)))
+        Desktop::windowState()->raise(pWindow);
 
     /* If special fallthrough is enabled, this behavior will be disabled, as I have no better idea of nicely tracking which
        window focuses are "via keybinds" and which ones aren't. */
