@@ -20,6 +20,7 @@ hl.config({
     general = {
         gaps_in = 6,
         gaps_out = 12,
+        gaps_workspaces = 48,
         border_size = 1,
         resize_on_border = true,
         extend_border_grab_area = 16,
@@ -53,9 +54,9 @@ hl.config({
         hide_special_on_workspace_change = true,
     },
     gestures = {
-        workspace_swipe_distance = 120,
+        workspace_swipe_distance = 260,
         workspace_swipe_cancel_ratio = 0.25,
-        workspace_swipe_min_speed_to_force = 4,
+        workspace_swipe_min_speed_to_force = 6,
         workspace_swipe_invert = true,
         workspace_swipe_create_new = true,
         workspace_swipe_use_r = true,
@@ -73,7 +74,8 @@ hl.config({
     },
 })
 
-hl.curve("yuos-ease", { type = "bezier", points = { {0.22, 1}, {0.36, 1} } })
+hl.curve("yuos-ease",  { type = "bezier", points = { {0.22, 1}, {0.36, 1} } })
+hl.curve("yuos-space", { type = "bezier", points = { {0.19, 1}, {0.22, 1} } })
 
 hl.animation({ leaf = "windowsIn",   enabled = true, speed = 1.6, bezier = "yuos-ease", style = "popin 96%" })
 hl.animation({ leaf = "windowsOut",  enabled = true, speed = 1.6, bezier = "yuos-ease", style = "popin 96%" })
@@ -81,8 +83,8 @@ hl.animation({ leaf = "fadeIn",      enabled = true, speed = 1.6, bezier = "yuos
 hl.animation({ leaf = "fadeOut",     enabled = true, speed = 1.6, bezier = "yuos-ease" })
 hl.animation({ leaf = "windowsMove", enabled = true, speed = 1.4, bezier = "yuos-ease" })
 
-hl.animation({ leaf = "workspacesIn",  enabled = true, speed = 1.8, bezier = "yuos-ease", style = "slidefade 12%" })
-hl.animation({ leaf = "workspacesOut", enabled = true, speed = 1.8, bezier = "yuos-ease", style = "slidefade 12%" })
+hl.animation({ leaf = "workspacesIn",  enabled = true, speed = 4.6, bezier = "yuos-space", style = "slide" })
+hl.animation({ leaf = "workspacesOut", enabled = true, speed = 4.6, bezier = "yuos-space", style = "slide" })
 
 -- QuietMenu.qml already fades and slides the menu on open and close.
 hl.layer_rule({
@@ -183,7 +185,7 @@ end
 -- macOS-style multi-finger touchpad gestures:
 -- 3-finger / 4-finger horizontal swipe switches workspaces;
 -- 3-finger / 4-finger vertical swipe scrubs Mission Control (follow-fingers fan-out / fly-back).
-_G.__yuos_gestures_v6 = true
+_G.__yuos_gestures_v7 = true
 
 local mc_dir = (os.getenv("HOME") or "") .. "/.cache/yuos"
 local mc_open_file = mc_dir .. "/mc-open"
@@ -298,8 +300,8 @@ hl.on("window.active", function(win)
     }))
 end)
 
-hl.gesture({ fingers = 3, direction = "horizontal", action = "workspace", scale = 1.8 })
-hl.gesture({ fingers = 4, direction = "horizontal", action = "workspace", scale = 1.8 })
+hl.gesture({ fingers = 3, direction = "horizontal", action = "workspace", scale = 1.0 })
+hl.gesture({ fingers = 4, direction = "horizontal", action = "workspace", scale = 1.0 })
 hl.gesture({ fingers = 3, direction = "vertical", action = yuos_mc_vertical_gesture() })
 hl.gesture({ fingers = 4, direction = "vertical", action = yuos_mc_vertical_gesture() })
 
