@@ -1372,8 +1372,8 @@ fn cmd_dmesg(args: &[String]) -> Result<Value, String> {
             .and_then(|s| s.parse().ok())
             .unwrap_or(100);
 
-        // Newer util-linux supports --json
-        if let Ok(stdout) = run_cmd("dmesg", &["--json", "--no-pager"]) {
+        // util-linux dmesg uses --nopager (not --no-pager) and supports --json.
+        if let Ok(stdout) = run_cmd("dmesg", &["--json", "--nopager"]) {
             if let Ok(v) = serde_json::from_str::<Value>(&stdout) {
                 if let Some(arr) = v.get("dmesg").and_then(|a| a.as_array()) {
                     let n = arr.len();
@@ -1388,19 +1388,54 @@ fn cmd_dmesg(args: &[String]) -> Result<Value, String> {
             }
         }
 
-        // Fallback: best-effort text
-        let stdout = run_cmd(
+        // Plain dmesg text for older util-linux without --json.
+        let dmesg_err = match run_cmd(
             "dmesg",
-            &["--color=never", "--time-format=iso", "--no-pager"],
-        )?;
-        let all: Vec<&str> = stdout.lines().collect();
-        let start = all.len().saturating_sub(lines);
-        let entries: Vec<Value> = all[start..]
-            .iter()
-            .map(|l| json!({"raw": l.trim()}))
-            .collect();
-        let count = entries.len();
-        Ok(json!({"entries": entries, "count": count, "format": "raw"}))
+            &["--color=never", "--time-format=iso", "--nopager"],
+        ) {
+            Ok(stdout) => {
+                let all: Vec<&str> = stdout.lines().collect();
+                let start = all.len().saturating_sub(lines);
+                let entries: Vec<Value> = all[start..]
+                    .iter()
+                    .map(|l| json!({"raw": l.trim()}))
+                    .collect();
+                let count = entries.len();
+                return Ok(json!({"entries": entries, "count": count, "format": "raw"}));
+            }
+            Err(err) => err,
+        };
+
+        // When kernel.dmesg_restrict=1 blocks non-root dmesg, read the kernel
+        // ring buffer through journalctl -k (readable by systemd-journal/adm).
+        let lines_arg = lines.to_string();
+        if let Ok(stdout) = run_cmd(
+            "journalctl",
+            &["-k", "-o", "json", "--no-pager", "-n", &lines_arg],
+        ) {
+            let entries: Vec<Value> = stdout
+                .lines()
+                .filter(|line| !line.is_empty())
+                .filter_map(|line| serde_json::from_str::<Value>(line).ok())
+                .map(|v| {
+                    json!({
+                        "timestamp_us": v.get("__REALTIME_TIMESTAMP"),
+                        "priority": v.get("PRIORITY"),
+                        "message": v.get("MESSAGE"),
+                    })
+                })
+                .collect();
+            if !entries.is_empty() {
+                let count = entries.len();
+                return Ok(json!({
+                    "entries": entries,
+                    "count": count,
+                    "format": "journal",
+                }));
+            }
+        }
+
+        Err(dmesg_err)
     }
     #[cfg(not(target_os = "linux"))]
     {
@@ -1912,6 +1947,28 @@ fn has_flag(args: &[String], flag: &str) -> bool {
 
 #[cfg(target_os = "linux")]
 fn run_cmd(cmd: &str, args: &[&str]) -> Result<String, String> {
+    // Inside the group-stripped yuos-agentd worker, journal/coredump tools
+    // need the owner's supplementary groups (e.g. systemd-journal) via host exec.
+    if matches!(cmd, "journalctl" | "dmesg" | "coredumpctl")
+        && crate::sandbox::has_host_exec_hook()
+    {
+        let mut argv = Vec::with_capacity(args.len() + 1);
+        argv.push(cmd.to_string());
+        argv.extend(args.iter().map(|a| (*a).to_string()));
+        let env = std::collections::BTreeMap::new();
+        let value = crate::sandbox::exec_via_host_hook(&argv, "/", 15, false, false, &env)?;
+        let exit_code = value.get("exit_code").and_then(Value::as_i64).unwrap_or(-1);
+        if exit_code != 0 {
+            let stderr = value.get("stderr").and_then(Value::as_str).unwrap_or("");
+            return Err(format!("{cmd} exited status {exit_code}: {}", stderr.trim()));
+        }
+        return Ok(value
+            .get("stdout")
+            .and_then(Value::as_str)
+            .unwrap_or_default()
+            .to_string());
+    }
+
     use std::process::Command;
     let out = Command::new(cmd)
         .args(args)

@@ -42,6 +42,7 @@ pub type HostExecHook = dyn Fn(
 
 static HOST_EXEC_HOOK: std::sync::OnceLock<std::sync::Arc<HostExecHook>> =
     std::sync::OnceLock::new();
+static HOST_EXEC_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
 pub fn install_host_exec_hook(hook: std::sync::Arc<HostExecHook>) {
     let _ = HOST_EXEC_HOOK.set(hook);
@@ -62,6 +63,9 @@ pub fn exec_via_host_hook(
     let hook = HOST_EXEC_HOOK
         .get()
         .ok_or_else(|| "host exec hook is not installed".to_string())?;
+    let _guard = HOST_EXEC_LOCK
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
     hook(command, workdir, timeout_secs, as_root, detach, env)
 }
 
