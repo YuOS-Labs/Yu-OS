@@ -84,7 +84,7 @@ impl ChatMessage {
         }
     }
 
-    fn is_visibly_empty(&self) -> bool {
+    pub(crate) fn is_visibly_empty(&self) -> bool {
         self.content.trim().is_empty()
             && self.tool_calls.is_empty()
             && self.tool_results.is_empty()
@@ -455,6 +455,7 @@ impl SessionState {
                         }
                     }
                 }
+                messages.retain(|message| !message.is_visibly_empty());
                 session.messages = messages;
                 if let Some(error) = response.presentation_error
                     && let Some(message) = session.messages.last_mut()

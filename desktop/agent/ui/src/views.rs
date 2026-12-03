@@ -1115,6 +1115,9 @@ impl App {
             .width(Length::Fill)
             .max_width(CONTENT_WIDTH);
         for (index, message) in session.messages.iter().enumerate() {
+            if message.is_visibly_empty() && !message.in_progress {
+                continue;
+            }
             column = column.push(self.message_bubble(message, index, compact));
         }
         if let Some(error) = &self.error {
