@@ -65,6 +65,7 @@ hl.config({
         suppress_errors = true,
     },
     misc = {
+        focus_on_activate = true,
         disable_hyprland_logo = true,
         disable_splash_rendering = true,
         -- The Yu OS supervisor owns compositor lifetime and the OS owns dialogs.
