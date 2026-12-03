@@ -236,8 +236,9 @@ StyledWindow {
 
         ListView {
             id: vDock
-            width: 36
+            width: 34
             height: Math.min(Math.max(0, count * 40 - 4), Math.max(0, barSurface.height - 290))
+            anchors.horizontalCenter: parent.horizontalCenter
             orientation: ListView.Vertical
             boundsBehavior: Flickable.StopAtBounds
             spacing: 4
@@ -354,12 +355,13 @@ StyledWindow {
         anchors.left: barSurface.left
         anchors.leftMargin: 6
         anchors.verticalCenter: barSurface.verticalCenter
-        height: 36
+        height: 34
         spacing: 5
 
         QuietButton {
             width: 34
             height: 34
+            anchors.verticalCenter: parent.verticalCenter
             objectName: "taskbarLogo"
             Accessible.name: Tr.tr("Yu Agent")
             onClicked: {
@@ -465,7 +467,8 @@ StyledWindow {
 
             width: Math.min(Math.max(0, count * 39 - 3),
                 Math.max(0, centerHub.x - leading.x - workspacesRow.width - 70))
-            height: 36
+            height: 34
+            anchors.verticalCenter: parent.verticalCenter
             orientation: ListView.Horizontal
             boundsBehavior: Flickable.StopAtBounds
             spacing: 3
@@ -714,7 +717,7 @@ StyledWindow {
                 return true;
             return appActive || Quiet.windowsFor(desktopId).some(tl => tl.activated);
         }
-        readonly property real iconSize: 22
+        readonly property real iconSize: 24
         readonly property real hoverScale: 1.12
         // Qt applies the output's DPR to image-provider requests. Budget only for peak hover.
         readonly property int iconLoadSize: Math.ceil(iconSize * hoverScale)
@@ -730,9 +733,9 @@ StyledWindow {
             return app.vertical ? p.y + app.view.contentY : p.x + app.view.contentX;
         }
 
-        width: 36
-        height: 36
-        padding: 2
+        width: vertical ? 34 : 36
+        height: vertical ? 36 : 34
+        padding: 0
         z: reordering ? 10 : 0
         down: dragArea.pressed && (dragArea.pressedButtons & Qt.LeftButton) && !reordering
         highlighted: reordering || isActive
@@ -748,9 +751,7 @@ StyledWindow {
 
         contentItem: Item {
             Image {
-                x: !app.vertical ? (parent.width - width) / 2
-                    : Quiet.barPosition === "left" ? parent.width - width - 1 : 1
-                y: app.vertical ? (parent.height - height) / 2 : 2
+                anchors.centerIn: parent
                 width: app.iconSize
                 height: app.iconSize
                 sourceSize: Qt.size(app.iconLoadSize, app.iconLoadSize)
@@ -765,7 +766,7 @@ StyledWindow {
             }
 
             Rectangle {
-                readonly property real length: app.highlighted ? 14 : app.waiting ? 8 : 6
+                readonly property real length: app.highlighted ? 16 : app.waiting ? 8 : 6
 
                 z: 2
                 x: !app.vertical ? (parent.width - width) / 2
@@ -775,7 +776,7 @@ StyledWindow {
                 height: app.vertical ? length : 3
                 radius: 1.5
                 color: app.highlighted ? Quiet.accent : app.waiting ? "transparent" : Quiet.ink
-                opacity: app.highlighted || app.waiting ? 1.0 : 0.82
+                opacity: app.highlighted || app.waiting ? 1.0 : 0.62
                 border.color: Quiet.accent
                 border.width: app.waiting && !app.highlighted ? 1 : 0
                 visible: app.isRunning || app.waiting
@@ -831,7 +832,8 @@ StyledWindow {
                     app.view.interactive = false;
                 }
                 if (app.reordering) {
-                    const target = Math.max(0, Math.min(app.view.count - 1, Math.floor(pos / 38)));
+                    const step = app.vertical ? 40 : 39;
+                    const target = Math.max(0, Math.min(app.view.count - 1, Math.floor(pos / step)));
                     if (target !== app.index) {
                         Quiet.moveItem(app.index, target);
                         dragArea.moved = true;
