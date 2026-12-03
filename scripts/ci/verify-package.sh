@@ -116,6 +116,8 @@ case "$component" in
         fi
         required=(
             usr/libexec/yuos-hyprland/Hyprland
+            usr/libexec/yuos-hyprland/hyprctl
+            usr/bin/hyprctl
             usr/local/bin/yuos-display-session
             usr/lib/yuos/bin/yuos-display-host
             usr/lib/yuos/bin/yuos-file-manager

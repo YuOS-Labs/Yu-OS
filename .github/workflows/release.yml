@@ -216,7 +216,7 @@ jobs:
         uses: actions/cache/restore@v4
         with:
           path: build/desktop-cache/${{ matrix.arch }}
-          key: desktop-cache-${{ matrix.arch }}-${{ hashFiles('desktop/hyprland-yuos/toolchain.lock.json', 'desktop/hyprland-yuos/dependencies.lock.json', 'Cargo.lock') }}
+          key: desktop-cache-${{ matrix.arch }}-${{ hashFiles('desktop/hyprland-yuos/toolchain.lock.json', 'desktop/hyprland-yuos/dependencies.lock.json', 'desktop/hyprland-yuos/stage-desktop.sh', 'Cargo.lock') }}
           restore-keys: |
             desktop-cache-${{ matrix.arch }}-
 

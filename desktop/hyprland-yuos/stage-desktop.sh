@@ -8,13 +8,37 @@ cache_root="${YUOS_DESKTOP_BUILD_CACHE:-${4:-$work/cache}}"
 jobs="${CMAKE_BUILD_PARALLEL_LEVEL:-$(nproc)}"
 install -d "$cache_root"
 
-desktop_input_hash="$(python3 - "$project" <<'PY'
+read -r desktop_input_hash compositor_hash shell_bin_hash < <(python3 - "$project" <<'PY'
 import hashlib
 from pathlib import Path
 import sys
 
 root = Path(sys.argv[1])
-paths = [
+
+def hash_paths(paths, exclude_prefixes=()):
+    digest = hashlib.sha256()
+    for rel in paths:
+        target = root / rel
+        if target.is_file():
+            digest.update(b"F:" + rel.encode() + b"\0" + target.read_bytes() + b"\0")
+        elif target.is_dir():
+            for item in sorted(target.rglob("*")):
+                if any(part == "target" for part in item.relative_to(target).parts):
+                    continue
+                rel_item = item.relative_to(root).as_posix()
+                if any(rel_item == p or rel_item.startswith(p + "/") for p in exclude_prefixes):
+                    continue
+                if item.is_symlink():
+                    digest.update(b"L:" + rel_item.encode() + b"\0" + item.readlink().as_posix().encode() + b"\0")
+                elif item.is_file():
+                    digest.update(b"F:" + rel_item.encode() + b"\0")
+                    with item.open("rb") as stream:
+                        while chunk := stream.read(262144):
+                            digest.update(chunk)
+                    digest.update(b"\0")
+    return digest.hexdigest()
+
+desktop_hash = hash_paths([
     "Cargo.toml",
     "Cargo.lock",
     "LICENSE",
@@ -26,30 +50,31 @@ paths = [
     "crates/yuos-display-registry",
     "packaging/deb/yuos-base/hardware",
     "assets/brand",
-]
-digest = hashlib.sha256()
-for rel in paths:
-    target = root / rel
-    if target.is_file():
-        digest.update(b"F:" + rel.encode() + b"\0" + target.read_bytes() + b"\0")
-    elif target.is_dir():
-        for item in sorted(target.rglob("*")):
-            if any(part == "target" for part in item.relative_to(target).parts):
-                continue
-            rel_item = item.relative_to(root).as_posix()
-            if item.is_symlink():
-                digest.update(b"L:" + rel_item.encode() + b"\0" + item.readlink().as_posix().encode() + b"\0")
-            elif item.is_file():
-                digest.update(b"F:" + rel_item.encode() + b"\0")
-                with item.open("rb") as stream:
-                    while chunk := stream.read(262144):
-                        digest.update(chunk)
-                digest.update(b"\0")
-print(digest.hexdigest())
+])
+compositor_hash = hash_paths(
+    [
+        "Cargo.toml",
+        "Cargo.lock",
+        "desktop/hyprland",
+        "desktop/hyprland-yuos",
+        "crates/yuos-compositor",
+    ],
+    exclude_prefixes=("desktop/hyprland-yuos/session",),
+)
+shell_bin_hash = hash_paths(
+    [
+        "desktop/desktop-shell/native",
+        "desktop/desktop-shell/upstream.lock.json",
+    ],
+    exclude_prefixes=("desktop/desktop-shell/native/caelestia",),
+)
+print(desktop_hash, compositor_hash, shell_bin_hash)
 PY
-)"
+)
 cached_stage="$cache_root/staged-package"
 cached_stamp="$cache_root/staged-package.stamp"
+cached_compositor_stamp="$cache_root/compositor.stamp"
+cached_shell_stamp="$cache_root/shell-bin.stamp"
 cached_deps="$cache_root/runtime-depends"
 native="$stage/usr/libexec/yuos-hyprland"
 shell_root="$stage/usr/lib/yuos/system-desktop"
@@ -57,7 +82,10 @@ pam_multiarch="$(dpkg-architecture -qDEB_HOST_MULTIARCH)"
 
 if [[ -d "$cached_stage" && -s "$cached_deps" \
     && -x "$cached_stage/usr/libexec/yuos-hyprland/Hyprland" \
-    && -x "$cached_stage/usr/lib/yuos/system-desktop/bin/yuos-desktop-shell" ]]; then
+    && -x "$cached_stage/usr/libexec/yuos-hyprland/hyprctl" \
+    && -x "$cached_stage/usr/lib/yuos/system-desktop/bin/yuos-desktop-shell" \
+    && -f "$cached_compositor_stamp" && "$(cat "$cached_compositor_stamp")" == "$compositor_hash" \
+    && -f "$cached_shell_stamp" && "$(cat "$cached_shell_stamp")" == "$shell_bin_hash" ]]; then
     echo "  :: reusing cached desktop binaries and refreshing session overlay ($desktop_input_hash)"
     cp -a "$cached_stage/." "$stage/"
     (umask 022; cp -a --no-preserve=mode,ownership "$project/rootfs/features/desktop/overlay/." "$stage/")
@@ -85,7 +113,10 @@ if [[ -d "$cached_stage" && -s "$cached_deps" \
                   "/usr/lib/$pam_multiarch"/libxkbregistry.so.0*; do
         [ -e "$xkblib" ] && cp -a "$xkblib" "$native/lib/"
     done
+    install -d "$stage/usr/bin"
+    ln -sf /usr/libexec/yuos-hyprland/hyprctl "$stage/usr/bin/hyprctl"
     patchelf --set-rpath '$ORIGIN/lib' "$native/Hyprland"
+    patchelf --set-rpath '$ORIGIN/lib' "$native/hyprctl"
     patchelf --set-rpath '$ORIGIN/lib' "$native/yuos-lockscreen"
     find "$native/lib" -type f -name '*.so.*' -exec patchelf --set-rpath '$ORIGIN' {} +
     qt_lib="$shell_root/resources/usr/share/yuos-desktop-shell/qt/lib"
@@ -192,9 +223,12 @@ cmake "${cmake_fresh[@]}" -S "$work/hyprland" -B "$cmake_build" -G Ninja \
     '-DPKG_CONFIG_ARGN=-u;PKG_CONFIG_ALLOW_SYSTEM_LIBS;/usr/bin/pkg-config' \
     "-DYUOS_COMPOSITOR_LIBRARY=$CARGO_TARGET_DIR/release/libyuos_compositor.a" \
     -DNO_UWSM=ON -DBUILD_TESTING=OFF
-cmake --build "$cmake_build" --parallel "$jobs" --target Hyprland
+cmake --build "$cmake_build" --parallel "$jobs" --target Hyprland hyprctl
 
 install -Dm0755 "$cmake_build/Hyprland" "$native/Hyprland"
+install -Dm0755 "$cmake_build/hyprctl/hyprctl" "$native/hyprctl"
+install -d "$stage/usr/bin"
+ln -sf /usr/libexec/yuos-hyprland/hyprctl "$stage/usr/bin/hyprctl"
 install -d "$native/lib"
 cp -a "$prefix"/lib/*.so.* "$native/lib/"
 for xkblib in "/usr/lib/$pam_multiarch"/libxkbcommon.so.0* \
@@ -210,6 +244,7 @@ for library in libstdc++.so.6 libgcc_s.so.1; do
 done
 unset LD_LIBRARY_PATH
 patchelf --set-rpath '$ORIGIN/lib' "$native/Hyprland"
+patchelf --set-rpath '$ORIGIN/lib' "$native/hyprctl"
 patchelf --set-rpath '$ORIGIN/lib' "$native/yuos-lockscreen"
 find "$native/lib" -type f -name '*.so.*' -exec patchelf --set-rpath '$ORIGIN' {} +
 if find "$native/lib" -xtype l -print -quit | grep -q .; then
@@ -301,6 +336,20 @@ install -Dm0755 "$session/70-yuos-driver-setup" "$stage/usr/lib/NetworkManager/d
 shell_build="$cache_root/system-desktop-build"
 shell_install="$work/system-desktop-install"
 shell_root="$stage/usr/lib/yuos/system-desktop"
+if [[ -d "$cached_stage/usr/lib/yuos/system-desktop" \
+    && -x "$cached_stage/usr/lib/yuos/system-desktop/bin/yuos-desktop-shell" \
+    && -f "$cached_shell_stamp" && "$(cat "$cached_shell_stamp")" == "$shell_bin_hash" ]]; then
+    echo "  :: reusing cached yuos-desktop-shell binary and refreshing QML"
+    install -d "$shell_root"
+    cp -a "$cached_stage/usr/lib/yuos/system-desktop/." "$shell_root/"
+    install -Dm0644 "$project/desktop/desktop-shell/apps/desktop-shell/app.json" "$shell_root/app.json"
+    caelestia_src="$project/desktop/desktop-shell/native/caelestia"
+    caelestia_dst="$shell_root/resources/usr/share/yuos-desktop-shell"
+    for dir in assets components daemons modules services utils; do
+        cp -a "$caelestia_src/$dir" "$caelestia_dst/"
+    done
+    cp -a "$caelestia_src/shell.qml" "$caelestia_dst/shell.qml"
+else
 (
     unset CMAKE_PREFIX_PATH PKG_CONFIG_PATH
     export CC=/usr/bin/cc CXX=/usr/bin/c++ INSTALL_DIR=/usr/share
@@ -327,6 +376,7 @@ install -Dm0644 "$project/desktop/desktop-shell/PROVENANCE.md" \
     "$shell_root/resources/usr/share/yuos-desktop-shell/licenses/PROVENANCE.md"
 install -Dm0644 "$project/desktop/desktop-shell/upstream.lock.json" \
     "$shell_root/resources/usr/share/yuos-desktop-shell/licenses/upstream.lock.json"
+fi
 qt_lib="$shell_root/resources/usr/share/yuos-desktop-shell/qt/lib"
 for xkbname in libxkbcommon.so.0 libxkbcommon-x11.so.0; do
     if [ -e "/usr/lib/$pam_multiarch/$xkbname" ]; then
@@ -367,7 +417,7 @@ for library in "${libraries[@]}" "${shell_elfs[@]}"; do
     objdump -p "$library" | sed -nE 's/^[[:space:]]+SONAME[[:space:]]+(.+)\.so\.(.+)$/\1 \2 yuos-desktop/p'
 done | LC_ALL=C sort -u >debian/shlibs.local
 mkdir "$stage/DEBIAN"
-dpkg-shlibdeps -O -l"$native/lib" "${shell_libargs[@]}" -xyuos-desktop "$native/Hyprland" "${libraries[@]}" \
+dpkg-shlibdeps -O -l"$native/lib" "${shell_libargs[@]}" -xyuos-desktop "$native/Hyprland" "$native/hyprctl" "${libraries[@]}" \
     "${shell_elfs[@]}" \
     "$native/yuos-lockscreen" \
     "$stage/usr/lib/yuos/bin/yuos-display-host" "$stage/usr/local/bin/yuos-display-session" \
@@ -384,3 +434,5 @@ cp -a "$stage/." "$cached_stage.tmp/"
 mv "$cached_stage.tmp" "$cached_stage"
 cp -a "$work/runtime-depends" "$cached_deps"
 printf '%s\n' "$desktop_input_hash" >"$cached_stamp"
+printf '%s\n' "$compositor_hash" >"$cached_compositor_stamp"
+printf '%s\n' "$shell_bin_hash" >"$cached_shell_stamp"
