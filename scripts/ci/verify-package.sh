@@ -167,6 +167,7 @@ case "$component" in
             etc/xdg/fcitx5/config
             etc/xdg/fcitx5/profile
             etc/xdg/fcitx5/conf/classicui.conf
+            etc/xdg/fcitx5/conf/pinyin.conf
             usr/share/wayland-sessions/yuos.desktop
             etc/pam.d/yuos-desktop
             etc/greetd/yuos-desktop.toml
