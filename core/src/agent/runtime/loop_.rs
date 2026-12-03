@@ -714,11 +714,13 @@ fn replay_persisted_content(
         "assistant" => Role::Assistant,
         _ => Role::User,
     };
-    let historical_external = !matches!(stored_role, "user" | "assistant")
-        || !crate::agent::memory::history::parse_stored_content(content)
-            .tool_results
-            .is_empty();
-    let text = flatten_stored_content_for_replay(content);
+    let parsed = crate::agent::memory::history::parse_stored_content(content);
+    let historical_external =
+        !matches!(stored_role, "user" | "assistant") || !parsed.tool_results.is_empty();
+    let text = match role {
+        Role::Assistant => crate::agent::llm::accumulate::strip_inline_thoughts_text(&parsed.text),
+        Role::User => parsed.text,
+    };
     if text.trim().is_empty() {
         return None;
     }

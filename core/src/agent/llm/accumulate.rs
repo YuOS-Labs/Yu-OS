@@ -215,6 +215,22 @@ impl ThoughtTagFilter {
     }
 }
 
+pub(crate) fn strip_inline_thoughts_text(text: &str) -> String {
+    if !THOUGHT_DELIMITERS.iter().any(|&(open, _)| text.contains(open)) {
+        return text.to_string();
+    }
+    let mut filter = ThoughtTagFilter::new();
+    let mut events = filter.push(text);
+    events.extend(filter.flush());
+    let mut visible = String::with_capacity(text.len());
+    for event in events {
+        if let StreamEvent::TextDelta { text } = event {
+            visible.push_str(&text);
+        }
+    }
+    visible
+}
+
 pub(crate) fn clean_response_thoughts(resp: &mut ChatResponse) {
     let has_marker = resp.content.iter().any(|block| {
         matches!(block, ContentBlock::Text { text }

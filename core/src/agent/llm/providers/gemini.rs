@@ -377,11 +377,13 @@ pub(crate) mod wire {
             if let Some(max_tokens) = request.max_tokens.filter(|&v| v > 0) {
                 gen_cfg.insert("maxOutputTokens".into(), serde_json::json!(max_tokens));
             }
-            if let Some(v) = request.temperature {
-                gen_cfg.insert("temperature".into(), serde_json::json!(v));
-            }
-            if let Some(v) = request.top_p {
-                gen_cfg.insert("topP".into(), serde_json::json!(v));
+            if !super::openai_chat::omit_sampling_knobs(&self.cfg.model) {
+                if let Some(v) = request.temperature {
+                    gen_cfg.insert("temperature".into(), serde_json::json!(v));
+                }
+                if let Some(v) = request.top_p {
+                    gen_cfg.insert("topP".into(), serde_json::json!(v));
+                }
             }
             if !request.stop_sequences.is_empty() {
                 gen_cfg.insert(

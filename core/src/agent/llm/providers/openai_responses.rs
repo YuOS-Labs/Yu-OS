@@ -79,8 +79,8 @@ pub(crate) fn build_request_body(
         {
             object.insert("reasoning".into(), serde_json::json!({ "effort": effort }));
         }
-        // Copilot's GPT-5 / reasoning models reject sampling knobs.
-        if !use_max_completion_tokens(model) {
+        // GPT-5 / o-series / Gemini 3-4 reasoning models keep default sampling.
+        if !super::openai_chat::omit_sampling_knobs(model) {
             if let Some(temperature) = request.temperature {
                 object.insert("temperature".into(), serde_json::json!(temperature));
             }

@@ -68,6 +68,18 @@ pub(crate) fn use_max_completion_tokens(model: &str) -> bool {
         || m.starts_with("o4")
 }
 
+/// Models whose sampling knobs (`temperature`, `top_p`) must stay at their
+/// provider defaults: OpenAI o-series / GPT-5+ reject non-default values, and
+/// Gemini 3/4 reasoning models degenerate into repetition loops below 1.0.
+pub(crate) fn omit_sampling_knobs(model: &str) -> bool {
+    let m = model.to_ascii_lowercase();
+    use_max_completion_tokens(model)
+        || m.starts_with("gemini-3")
+        || m.starts_with("gemini-4")
+        || m.contains("/gemini-3")
+        || m.contains("/gemini-4")
+}
+
 /// Build the JSON body for `POST /v1/chat/completions`. Pure — no IO.
 pub(crate) fn build_request_body(
     request: &ChatRequest,
@@ -144,16 +156,14 @@ fn build_request_body_inner(
             };
             obj.insert(key.into(), serde_json::json!(v));
         }
+        let skip_sampling = omit_sampling_knobs(model);
         if let Some(v) = request.temperature {
-            // o-series / gpt-5 only support the default temperature
-            // (1.0). Sending any other value yields a 400. Skip the
-            // field entirely for those models.
-            if !modern {
+            if !skip_sampling {
                 obj.insert("temperature".into(), serde_json::json!(v));
             }
         }
         if let Some(v) = request.top_p {
-            if !modern {
+            if !skip_sampling {
                 obj.insert("top_p".into(), serde_json::json!(v));
             }
         }
