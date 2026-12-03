@@ -1,5 +1,5 @@
 import QtQuick
-import QtQuick.Layouts
+import QtQuick.Effects
 import Caelestia
 import Caelestia.Config
 import Caelestia.I18n
@@ -21,76 +21,86 @@ Rectangle {
         return Quiet.accent;
     }
 
-    readonly property int maxWidth: 340
-    readonly property int reportSlot: reportBtn.visible ? reportBtn.implicitWidth + 8 : 0
+    readonly property int leftContentMargin: 16
+    readonly property int rightContentMargin: 12
+    readonly property int maxWidth: 320
+    readonly property int maxTitleWidth: maxWidth - leftContentMargin - rightContentMargin - iconBox.width - contentRow.spacing - (reportBtn.visible ? reportBtn.width + contentRow.spacing : 0)
 
-    implicitWidth: Math.min(maxWidth, Math.ceil(Math.max(titleMetrics.advanceWidth, titleMetrics.boundingRect.width)) + 2 + icon.implicitWidth + 10 + reportSlot + 16 + 14)
-    implicitHeight: Math.max(40, Math.ceil(title.implicitHeight) + 20)
+    implicitWidth: Math.min(maxWidth, leftContentMargin + Math.ceil(contentRow.implicitWidth) + rightContentMargin)
+    implicitHeight: 34
 
-    radius: 10
-    color: Quiet.panel
+    radius: 8
+    color: Quiet.light ? "#ffffff" : "#16181e"
     border.width: 1
-    border.color: Quiet.floatingLine
+    border.color: Quiet.light ? Qt.rgba(0, 0, 0, 0.08) : Qt.rgba(1, 1, 1, 0.09)
+
+    RectangularShadow {
+        anchors.fill: parent
+        radius: parent.radius
+        blur: 16
+        spread: -2
+        offset.y: 4
+        color: Quiet.light ? Qt.rgba(0, 0, 0, 0.11) : Qt.rgba(0, 0, 0, 0.42)
+        z: -1
+    }
 
     Rectangle {
+        x: 6
         width: 3
-        anchors.left: parent.left
-        anchors.top: parent.top
-        anchors.bottom: parent.bottom
-        anchors.topMargin: 8
-        anchors.bottomMargin: 8
+        height: 16
+        anchors.verticalCenter: parent.verticalCenter
         color: root.accentColour
-        radius: 3
+        radius: 1.5
     }
 
-    TextMetrics {
-        id: titleMetrics
+    Row {
+        id: contentRow
 
-        font: title.font
-        text: title.text
-    }
+        anchors.left: parent.left
+        anchors.leftMargin: root.leftContentMargin
+        anchors.verticalCenter: parent.verticalCenter
+        spacing: 7
 
-    RowLayout {
-        id: layout
+        Item {
+            id: iconBox
 
-        anchors.fill: parent
-        anchors.topMargin: 10
-        anchors.bottomMargin: 10
-        anchors.leftMargin: 16
-        anchors.rightMargin: 14
-        spacing: 10
+            width: 16
+            height: 16
+            anchors.verticalCenter: parent.verticalCenter
 
-        MaterialIcon {
-            id: icon
-
-            text: root.modelData.icon
-            color: root.accentColour
-            grade: Quiet.light ? 0 : -25
-            fontStyle: Tokens.font.icon.medium
+            MaterialIcon {
+                anchors.centerIn: parent
+                text: root.modelData.icon
+                color: root.accentColour
+                grade: Quiet.light ? 0 : -25
+                fontStyle: Tokens.font.icon.size(11).build()
+            }
         }
 
         Text {
             id: title
 
-            Layout.fillWidth: true
-            Layout.minimumWidth: 0
+            anchors.verticalCenter: parent.verticalCenter
+            width: Math.min(Math.ceil(implicitWidth), root.maxTitleWidth)
             text: Tr.trMarked(root.modelData.title)
             color: Quiet.ink
-            font.pixelSize: 13
-            font.weight: Font.DemiBold
+            font.family: Tokens.font.body.small.family
+            font.pixelSize: 12
+            font.weight: Font.Medium
             textFormat: Text.PlainText
             maximumLineCount: 1
             elide: Text.ElideRight
-            verticalAlignment: Text.AlignVCenter
+            renderType: Text.NativeRendering
         }
 
         Rectangle {
             id: reportBtn
 
             visible: root.modelData.type === Toast.Error
-            implicitWidth: 22
-            implicitHeight: 22
-            radius: 11
+            width: 18
+            height: 18
+            radius: 9
+            anchors.verticalCenter: parent.verticalCenter
             color: reportMouse.containsMouse ? Quiet.field : "transparent"
 
             MaterialIcon {
@@ -98,7 +108,7 @@ Rectangle {
                 text: "error_outline"
                 color: root.accentColour
                 grade: Quiet.light ? 0 : -25
-                fontStyle: Tokens.font.icon.small
+                fontStyle: Tokens.font.icon.size(10).build()
             }
 
             MouseArea {

@@ -1,11 +1,11 @@
 pragma ComponentBehavior: Bound
 
 import QtQuick
+import QtQuick.Effects
 import QtQuick.Layouts
+import QtQuick.Shapes
 import Caelestia.Config
-import qs.components
 import qs.services
-import qs.utils
 
 Rectangle {
     id: root
@@ -29,12 +29,18 @@ Rectangle {
             return "#F5A524";
         return Quiet.accent;
     }
-    readonly property string iconName: {
+    readonly property string iconPath: {
         if (isBrightness)
-            return `brightness_${Math.max(1, Math.min(7, Math.round(rawValue * 6) + 1))}`;
+            return "M8 5.2 A2.8 2.8 0 1 1 7.99 5.2 Z M8 1.5 V3.1 M8 12.9 V14.5 M1.5 8 H3.1 M12.9 8 H14.5 M3.4 3.4 L4.5 4.5 M11.5 11.5 L12.6 12.6 M12.6 3.4 L11.5 4.5 M4.5 11.5 L3.4 12.6";
         if (isMic)
-            return Icons.getMicVolumeIcon(Audio.sourceVolume, Audio.sourceMuted);
-        return Icons.getVolumeIcon(Audio.volume, Audio.muted);
+            return isMuted
+                ? "M6 4.5 A2 2 0 0 1 10 4.5 V7.5 M4.2 8 A3.8 3.8 0 0 0 10.6 10.7 M8 11.8 V14 M5.8 14 H10.2 M2.2 2.2 L13.8 13.8"
+                : "M6 4.5 A2 2 0 0 1 10 4.5 V8 A2 2 0 0 1 6 8 Z M4.2 8 A3.8 3.8 0 0 0 11.8 8 M8 11.8 V14 M5.8 14 H10.2";
+        if (isMuted || rawValue <= 0)
+            return "M2.5 6.2 H5.2 L8.8 3.2 V12.8 L5.2 9.8 H2.5 Z M11.2 5.8 L14.4 10.2 M14.4 5.8 L11.2 10.2";
+        if (rawValue >= 0.5)
+            return "M2.5 6.2 H5.2 L8.8 3.2 V12.8 L5.2 9.8 H2.5 Z M11.1 5.6 Q12.8 8 11.1 10.4 M12.7 3.8 Q15.2 8 12.7 12.2";
+        return "M2.5 6.2 H5.2 L8.8 3.2 V12.8 L5.2 9.8 H2.5 Z M11.1 5.6 Q12.8 8 11.1 10.4";
     }
 
     function applyValue(v: real): void {
@@ -67,21 +73,29 @@ Rectangle {
         }
     }
 
-    implicitWidth: 248
-    implicitHeight: 44
-    radius: 10
-    color: Quiet.panel
+    implicitWidth: 224
+    implicitHeight: 38
+    radius: 9
+    color: Quiet.light ? "#ffffff" : "#16181e"
     border.width: 1
-    border.color: Quiet.floatingLine
+    border.color: Quiet.light ? Qt.rgba(0, 0, 0, 0.08) : Qt.rgba(1, 1, 1, 0.09)
+
+    RectangularShadow {
+        anchors.fill: parent
+        radius: parent.radius
+        blur: 16
+        spread: -2
+        offset.y: 4
+        color: Quiet.light ? Qt.rgba(0, 0, 0, 0.11) : Qt.rgba(0, 0, 0, 0.42)
+        z: -1
+    }
 
     Rectangle {
+        x: 6
         width: 3
-        anchors.left: parent.left
-        anchors.top: parent.top
-        anchors.bottom: parent.bottom
-        anchors.topMargin: 8
-        anchors.bottomMargin: 8
-        radius: 3
+        height: 16
+        anchors.verticalCenter: parent.verticalCenter
+        radius: 1.5
         color: root.accentColor
     }
 
@@ -95,22 +109,31 @@ Rectangle {
 
     RowLayout {
         anchors.fill: parent
-        anchors.leftMargin: 16
-        anchors.rightMargin: 14
-        spacing: 12
+        anchors.leftMargin: 15
+        anchors.rightMargin: 13
+        spacing: 10
 
         Rectangle {
-            implicitWidth: 26
-            implicitHeight: 26
-            radius: 13
+            Layout.alignment: Qt.AlignVCenter
+            implicitWidth: 22
+            implicitHeight: 22
+            radius: 11
             color: !root.isBrightness && iconMouse.containsMouse ? Quiet.field : "transparent"
 
-            MaterialIcon {
+            Shape {
                 anchors.centerIn: parent
-                text: root.iconName
-                color: root.accentColor
-                grade: Quiet.light ? 0 : -25
-                fontStyle: Tokens.font.icon.medium
+                width: 15
+                height: 15
+                preferredRendererType: Shape.CurveRenderer
+
+                ShapePath {
+                    strokeColor: root.accentColor
+                    strokeWidth: 1.45
+                    capStyle: ShapePath.RoundCap
+                    joinStyle: ShapePath.RoundJoin
+                    fillColor: "transparent"
+                    PathSvg { path: root.iconPath }
+                }
             }
 
             MouseArea {
@@ -128,7 +151,8 @@ Rectangle {
             id: bar
 
             Layout.fillWidth: true
-            Layout.preferredHeight: 24
+            Layout.alignment: Qt.AlignVCenter
+            Layout.preferredHeight: 22
 
             Rectangle {
                 id: track
@@ -138,7 +162,7 @@ Rectangle {
                 anchors.right: parent.right
                 height: 4
                 radius: 2
-                color: Quiet.field
+                color: Quiet.light ? Qt.rgba(0, 0, 0, 0.09) : Qt.rgba(1, 1, 1, 0.14)
 
                 Rectangle {
                     anchors.left: parent.left
@@ -172,13 +196,16 @@ Rectangle {
         }
 
         Text {
-            Layout.preferredWidth: 36
+            Layout.alignment: Qt.AlignVCenter
+            Layout.preferredWidth: 32
             horizontalAlignment: Text.AlignRight
             text: `${Math.round(root.displayValue * 100)}%`
             color: root.isMuted ? Quiet.dim : Quiet.ink
+            font.family: Tokens.font.body.small.family
             font.pixelSize: 12
-            font.weight: Font.DemiBold
+            font.weight: Font.Medium
             textFormat: Text.PlainText
+            renderType: Text.NativeRendering
         }
     }
 }

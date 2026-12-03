@@ -1,6 +1,7 @@
 pragma ComponentBehavior: Bound
 
 import QtQuick
+import QtQuick.Effects
 import QtQuick.Shapes
 import Quickshell
 import Quickshell.Services.Notifications
@@ -26,21 +27,31 @@ Rectangle {
     readonly property int nonAnimHeight: summary.implicitHeight + (root.expanded ? Tokens.spacing.extraSmall * 2 + appName.height + body.height + actions.height + actions.anchors.topMargin : bodyPreview.height) + inner.anchors.topMargin + inner.anchors.bottomMargin
     property bool expanded: Config.notifs.openExpanded
 
-    color: Quiet.panel
-    radius: 10
+    color: Quiet.light ? "#ffffff" : "#16181e"
+    radius: 9
     border.width: 1
-    border.color: Quiet.floatingLine
+    border.color: Quiet.light ? Qt.rgba(0, 0, 0, 0.08) : Qt.rgba(1, 1, 1, 0.09)
 
-    implicitHeight: Math.max(58, inner.implicitHeight)
+    implicitHeight: Math.max(56, inner.implicitHeight)
+
+    RectangularShadow {
+        anchors.fill: parent
+        radius: parent.radius
+        blur: 16
+        spread: -2
+        offset.y: 4
+        color: Quiet.light ? Qt.rgba(0, 0, 0, 0.11) : Qt.rgba(0, 0, 0, 0.42)
+        z: -1
+    }
 
     Rectangle {
+        x: 6
         width: 3
-        anchors.left: parent.left
         anchors.top: parent.top
         anchors.bottom: parent.bottom
-        anchors.topMargin: 10
-        anchors.bottomMargin: 10
-        radius: 3
+        anchors.topMargin: 11
+        anchors.bottomMargin: 11
+        radius: 1.5
         color: root.accentColour
     }
 
@@ -201,7 +212,7 @@ Rectangle {
                             text: Icons.getNotifIcon(root.modelData.summary, root.modelData.urgency)
                             color: root.accentColour
                             grade: Quiet.light ? 0 : -25
-                            fontStyle: Tokens.font.icon.medium
+                            fontStyle: Tokens.font.icon.size(12).build()
                         }
                     }
                 }
@@ -390,7 +401,7 @@ Rectangle {
                     text: "error_outline"
                     color: "#F04438"
                     grade: Quiet.light ? 0 : -25
-                    fontStyle: Tokens.font.icon.small
+                    fontStyle: Tokens.font.icon.size(10).build()
                 }
 
                 MouseArea {
@@ -427,7 +438,7 @@ Rectangle {
                     text: "expand_more"
                     color: Quiet.dim
                     grade: Quiet.light ? 0 : -25
-                    fontStyle: Tokens.font.icon.medium
+                    fontStyle: Tokens.font.icon.size(12).build()
                     rotation: root.expanded ? 180 : 0
 
                     Behavior on anchors.verticalCenterOffset {
