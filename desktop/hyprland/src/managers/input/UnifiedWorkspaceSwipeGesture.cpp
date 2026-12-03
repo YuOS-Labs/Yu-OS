@@ -306,7 +306,7 @@ void CUnifiedWorkspaceSwipeGesture::update(double delta) {
     } else {
         const auto PWORKSPACE = State::Workspace::state()->find(workspaceRight);
 
-        if ((BEGIN_ID && RIGHT_ID && RIGHT_ID->value < *BEGIN_ID) || !PWORKSPACE) {
+        if ((BEGIN_ID && RIGHT_ID && RIGHT_ID->value <= *BEGIN_ID) || !PWORKSPACE) {
             if (*PSWIPENEW) {
                 g_pHyprRenderer->damageMonitor(m_monitor.lock());
 

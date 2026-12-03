@@ -42,9 +42,12 @@ hl.config({
         hide_special_on_workspace_change = true,
     },
     gestures = {
-        workspace_swipe_distance = 300,
+        workspace_swipe_distance = 120,
+        workspace_swipe_cancel_ratio = 0.25,
+        workspace_swipe_min_speed_to_force = 4,
         workspace_swipe_invert = true,
         workspace_swipe_create_new = true,
+        workspace_swipe_use_r = true,
     },
     debug = {
         suppress_errors = true,
@@ -74,6 +77,12 @@ hl.animation({ leaf = "workspacesOut", enabled = true, speed = 1.8, bezier = "yu
 hl.layer_rule({
     name = "yuos-top-menu",
     match = { namespace = "^caelestia-yuos-top-menu$" },
+    no_anim = true,
+})
+
+hl.layer_rule({
+    name = "yuos-mission-control",
+    match = { namespace = "^(caelestia-)?yuos-mission-control$" },
     no_anim = true,
 })
 
@@ -162,74 +171,17 @@ end
 
 -- macOS-style multi-finger touchpad gestures:
 -- 3-finger / 4-finger horizontal swipe switches workspaces;
--- 3-finger / 4-finger swipe up minimizes all windows on the active workspace (show desktop);
--- 3-finger / 4-finger swipe down restores minimized windows back to the active workspace.
-_G.__yuos_minimized_by_ws = _G.__yuos_minimized_by_ws or {}
-_G.__yuos_gestures_v2 = true
+-- 3-finger / 4-finger swipe up opens Mission Control (scaled overview of active workspace windows);
+-- 3-finger / 4-finger swipe down closes Mission Control.
+_G.__yuos_gestures_v3 = true
 
-local function yuos_minimize_active_workspace()
-    local ws = hl.get_active_workspace()
-    if not ws then
-        return
-    end
-    local mon = hl.get_active_monitor()
-    local special = hl.get_active_special_workspace()
-    if special and special.addressable_name == "special:minimized" and mon then
-        mon:set_special_workspace(nil)
-    end
-    local wins = ws:get_windows()
-    if not wins or #wins == 0 then
-        return
-    end
-    local ws_key = tostring(ws.id or ws.name or "default")
-    local saved = _G.__yuos_minimized_by_ws[ws_key] or {}
-    for _, win in ipairs(wins) do
-        table.insert(saved, win)
-        hl.dispatch(hl.dsp.window.move({
-            workspace = "special:minimized",
-            follow = false,
-            window = win,
-        }))
-    end
-    _G.__yuos_minimized_by_ws[ws_key] = saved
-end
-
-local function yuos_restore_active_workspace()
-    local ws = hl.get_active_workspace()
-    if not ws then
-        return
-    end
-    local ws_key = tostring(ws.id or ws.name or "default")
-    local target = ws.id or ws.addressable_name or ws.name
-    local to_restore = {}
-    local saved = _G.__yuos_minimized_by_ws[ws_key]
-    if saved and #saved > 0 then
-        _G.__yuos_minimized_by_ws[ws_key] = {}
-        for _, win in ipairs(saved) do
-            local ok, wws = pcall(function() return win.workspace end)
-            if ok and wws and wws.addressable_name == "special:minimized" then
-                table.insert(to_restore, win)
-            end
-        end
-    end
-    if #to_restore == 0 then
-        local special = hl.get_workspace("special:minimized")
-        if special then
-            to_restore = special:get_windows() or {}
-        end
-    end
-    for i, win in ipairs(to_restore) do
-        hl.dispatch(hl.dsp.window.move({
-            workspace = target,
-            follow = (i == #to_restore),
-            window = win,
-        }))
-    end
-    local mon = hl.get_active_monitor()
-    local special = hl.get_active_special_workspace()
-    if special and special.addressable_name == "special:minimized" and mon then
-        mon:set_special_workspace(nil)
-    end
+local function yuos_mission_control_cmd(action)
+    local shell_qml = "/usr/lib/yuos/system-desktop/resources/usr/share/yuos-desktop-shell/shell.qml"
+    local local_qml = (os.getenv("HOME") or "") .. "/.local/share/yuos-mission-control/shell.qml"
+    return string.format(
+        "qs ipc -p '%s' call overview %s >/dev/null 2>&1 || qs ipc -p '%s' call overview %s >/dev/null 2>&1 || true",
+        shell_qml, action, local_qml, action
+    )
 end
 
 -- Unminimize windows activated from the dock/toplevel switcher instead of leaving
@@ -254,12 +206,12 @@ hl.on("window.active", function(win)
     }))
 end)
 
-hl.gesture({ fingers = 3, direction = "horizontal", action = "workspace" })
-hl.gesture({ fingers = 4, direction = "horizontal", action = "workspace" })
-hl.gesture({ fingers = 3, direction = "up",   action = yuos_minimize_active_workspace })
-hl.gesture({ fingers = 3, direction = "down", action = yuos_restore_active_workspace })
-hl.gesture({ fingers = 4, direction = "up",   action = yuos_minimize_active_workspace })
-hl.gesture({ fingers = 4, direction = "down", action = yuos_restore_active_workspace })
+hl.gesture({ fingers = 3, direction = "horizontal", action = "workspace", scale = 1.8 })
+hl.gesture({ fingers = 4, direction = "horizontal", action = "workspace", scale = 1.8 })
+hl.gesture({ fingers = 3, direction = "up",   action = function() hl.exec_cmd(yuos_mission_control_cmd("open")) end })
+hl.gesture({ fingers = 3, direction = "down", action = function() hl.exec_cmd(yuos_mission_control_cmd("close")) end })
+hl.gesture({ fingers = 4, direction = "up",   action = function() hl.exec_cmd(yuos_mission_control_cmd("open")) end })
+hl.gesture({ fingers = 4, direction = "down", action = function() hl.exec_cmd(yuos_mission_control_cmd("close")) end })
 
 if not _G.__yuos_user_hyprland_loading then
     local home = os.getenv("HOME")
