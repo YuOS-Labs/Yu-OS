@@ -35,8 +35,29 @@ pub(crate) enum OverlayKind {
 impl OverlayKind {
     const fn dimensions(self) -> (u32, u32) {
         match self {
-            Self::Voice => (380, 310),
-            Self::Chat => (520, 440),
+            Self::Voice => (280, 220),
+            Self::Chat => (480, 460),
+        }
+    }
+
+    const fn anchor(self) -> Anchor {
+        Anchor::TOP.union(Anchor::RIGHT)
+    }
+
+    const fn margin(self) -> IcedMargin {
+        match self {
+            Self::Voice => IcedMargin {
+                top: 10,
+                right: 14,
+                bottom: 0,
+                left: 0,
+            },
+            Self::Chat => IcedMargin {
+                top: 14,
+                right: 18,
+                bottom: 0,
+                left: 0,
+            },
         }
     }
 }
@@ -256,13 +277,10 @@ impl OverlayState {
             id,
             layer: Layer::Overlay,
             keyboard_interactivity: KeyboardInteractivity::OnDemand,
-            anchor: Anchor::TOP,
+            anchor: kind.anchor(),
             output: Default::default(),
             namespace: "yuos-agent".into(),
-            margin: IcedMargin {
-                top: 72,
-                ..Default::default()
-            },
+            margin: kind.margin(),
             size: Some((Some(width), Some(height))),
             exclusive_zone: 0,
             size_limits: Limits::NONE

@@ -200,10 +200,22 @@ impl<Message> canvas::Program<Message, Theme, Renderer> for VoiceEmblem {
         frame.fill(
             &Path::circle(Point::new(cx, cy), orb_r + (10.0 + e * 8.0) * scale),
             Color {
-                a: if is_dark { 0.08 + e * 0.09 } else { 0.05 + e * 0.06 },
+                a: if is_dark { 0.11 + e * 0.10 } else { 0.06 + e * 0.07 },
                 ..BRAND_BLUE
             },
         );
+
+        // Soft circular drop shadow so the orb floats cleanly with no outer box.
+        let shadow_base = if is_dark { 0.18_f32 } else { 0.075_f32 };
+        for (dy, expand, factor) in [(7.0_f32, 9.0_f32, 0.35_f32), (5.0, 5.0, 0.65), (3.0, 2.0, 1.0)] {
+            frame.fill(
+                &Path::circle(Point::new(cx, cy + dy * scale), orb_r + expand * scale),
+                Color {
+                    a: shadow_base * factor,
+                    ..Color::BLACK
+                },
+            );
+        }
 
         // Emblem orb body with smooth top-to-bottom depth gradient.
         let orb_gradient = if is_dark {

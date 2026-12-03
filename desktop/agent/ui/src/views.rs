@@ -318,72 +318,48 @@ impl App {
         } else {
             (0.0, false)
         };
-        let orb_h = if self.voice.auto_send() { 184.0 } else { 164.0 };
-        let orb = agent_mark::voice_emblem(peak, processing, 220.0, orb_h);
-
-        let live_text = self.voice.partial_text().trim();
-        let caption_el: Element<'_, Message> = if !live_text.is_empty() {
-            text(live_text)
-                .size(14.5)
-                .wrapping(Wrapping::WordOrGlyph)
-                .into()
-        } else {
-            muted(
-                if processing {
-                    fl!("transcribing")
-                } else {
-                    fl!("listening")
-                },
-                14.0,
-            )
-            .into()
-        };
-        let status_dot = container(widget::Space::new())
-            .width(Length::Fixed(7.0))
-            .height(Length::Fixed(7.0))
-            .class(theme::Container::custom(styles::voice_dot(processing)));
-        let transcript_pill = container(
-            Row::new()
-                .push(status_dot)
-                .push(caption_el)
-                .spacing(9)
-                .align_y(Alignment::Center),
-        )
-        .width(Length::Fill)
-        .padding([10, 16])
-        .center_x(Length::Fill)
-        .class(theme::Container::custom(styles::voice_transcript(processing)));
-
+        let orb = agent_mark::voice_emblem(peak, processing, 148.0, 148.0);
         let mut column = Column::new()
             .push(orb)
-            .push(transcript_pill)
-            .align_x(Alignment::Center)
-            .spacing(12)
-            .padding([16, 20, 18, 20]);
+            .align_x(Alignment::End)
+            .spacing(8)
+            .width(Length::Fill);
+
+        let live_text = self.voice.partial_text().trim();
+        if !live_text.is_empty() {
+            let transcript_pill = container(
+                text(live_text)
+                    .size(13.5)
+                    .wrapping(Wrapping::WordOrGlyph),
+            )
+            .padding([8, 14])
+            .max_width(268.0)
+            .class(theme::Container::custom(styles::voice_transcript(processing)));
+            column = column.push(transcript_pill);
+        }
 
         if !self.voice.auto_send() {
             let controls = Row::new()
                 .push(if processing {
-                    icon_button(icons::X, 16, 36.0, Btn::Destructive, Some(Message::CancelVoice))
+                    icon_button(icons::X, 14, 32.0, Btn::Destructive, Some(Message::CancelVoice))
                 } else {
-                    icon_button(icons::SQUARE, 16, 36.0, Btn::Destructive, Some(Message::ToggleMic))
+                    icon_button(icons::SQUARE, 14, 32.0, Btn::Destructive, Some(Message::ToggleMic))
                 })
                 .push(if processing {
                     widget::Space::new().into()
                 } else {
-                    icon_button(icons::X, 16, 36.0, Btn::Outline, Some(Message::CancelVoice))
+                    icon_button(icons::X, 14, 32.0, Btn::Outline, Some(Message::CancelVoice))
                 })
-                .spacing(12)
+                .spacing(10)
                 .align_y(Alignment::Center);
-            column = column.push(controls);
+            column = column.push(container(controls).padding([0, 34, 0, 0]));
         }
 
         container(column)
             .width(Length::Fill)
             .height(Length::Fill)
-            .center_x(Length::Fill)
-            .center_y(Length::Fill)
-            .class(theme::Container::custom(styles::voice_card))
+            .padding([0, 4, 0, 0])
+            .class(theme::Container::custom(styles::transparent))
             .into()
     }
 
