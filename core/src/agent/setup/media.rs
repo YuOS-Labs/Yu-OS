@@ -204,7 +204,7 @@ pub(super) fn embed_spec() -> &'static ModalitySpec {
         providers: &[
             ProviderChoice {
                 name: "local",
-                label: "Local Qwen3-Embedding (no API key, runs on CPU)",
+                label: "Local",
                 needs_credential: false,
                 default_env: "",
                 sample_models: &["qwen3-embedding-0.6b"],

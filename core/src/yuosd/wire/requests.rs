@@ -81,6 +81,7 @@ pub enum SystemSettingsAction {
     AiBudgetApply,
     ModelsStatus,
     ModelDownload,
+    ModelCancel,
     ModelRemove,
 }
 

@@ -43,6 +43,8 @@ pub enum DownloadError {
     Http(#[from] reqwest::Error),
     #[error("download {label} returned {status}")]
     Status { label: String, status: u16 },
+    #[error("download {label} timed out waiting for data")]
+    TimedOut { label: String },
     #[error("checksum mismatch for {label}: expected {expected}, got {actual}")]
     ChecksumMismatch {
         label: String,
@@ -89,6 +91,7 @@ where
 
     let client = reqwest::Client::builder()
         .user_agent(concat!("yuos/", env!("CARGO_PKG_VERSION"), " (engine-pkg)"))
+        .connect_timeout(std::time::Duration::from_secs(20))
         .timeout(std::time::Duration::from_secs(60 * 30))
         .redirect(reqwest::redirect::Policy::custom(|attempt| {
             if attempt.previous().len() >= 10 {
@@ -121,7 +124,12 @@ where
     let mut total: u64 = 0;
     on_progress(0, content_len);
     let mut stream = resp.bytes_stream();
-    while let Some(chunk) = stream.next().await {
+    while let Some(chunk) = tokio::time::timeout(std::time::Duration::from_secs(60), stream.next())
+        .await
+        .map_err(|_| DownloadError::TimedOut {
+            label: opts.label.to_string(),
+        })?
+    {
         let chunk = chunk?;
         hasher.update(&chunk);
         file.write_all(&chunk)?;

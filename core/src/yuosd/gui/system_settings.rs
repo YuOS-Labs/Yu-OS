@@ -20,6 +20,9 @@ struct ModelDownloadState {
     downloaded_bytes: u64,
     total_bytes: u64,
     error: Option<String>,
+    error_kind: Option<String>,
+    error_id: u64,
+    abort: Option<tokio::task::AbortHandle>,
 }
 
 static MODEL_DOWNLOAD: OnceLock<Mutex<ModelDownloadState>> = OnceLock::new();
@@ -36,6 +39,7 @@ pub(super) async fn request(params: Value, owner: u32) -> Result<Value, BrokerEr
         action,
         SystemSettingsAction::ModelsStatus
             | SystemSettingsAction::ModelDownload
+            | SystemSettingsAction::ModelCancel
             | SystemSettingsAction::ModelRemove
     ) {
         let needs_id = matches!(
@@ -249,6 +253,8 @@ fn models_state_json() -> Value {
                 "downloaded_bytes": s.downloaded_bytes,
                 "total_bytes": s.total_bytes,
                 "error": s.error,
+                "error_kind": s.error_kind,
+                "error_id": s.error_id,
             })
         })
         .unwrap_or_else(|_| json!({"active": false}));
@@ -269,6 +275,7 @@ async fn model_settings(
             let id = model_id.ok_or_else(|| BrokerError::execution("Missing model_id"))?;
             let entry = crate::model::catalog::find(id)
                 .ok_or_else(|| BrokerError::execution(format!("Unknown model: {id}")))?;
+            let id_owned = entry.id.to_string();
             {
                 let mut dl = download_slot()
                     .lock()
@@ -279,20 +286,24 @@ async fn model_settings(
                     ));
                 }
                 dl.active = true;
-                dl.model_id = entry.id.to_string();
+                dl.model_id = id_owned.clone();
                 dl.phase = "engine".to_string();
                 dl.downloaded_bytes = 0;
                 dl.total_bytes = entry.size_bytes;
                 dl.error = None;
+                dl.error_kind = None;
+                dl.abort = None;
             }
             crate::provenance::audit(
                 "desktop.system_settings",
                 json!({"owner_uid": owner, "action": action, "model_id": entry.id}),
             );
-            let id_owned = entry.id.to_string();
-            tokio::spawn(async move {
+            let task = tokio::spawn(async move {
                 let res = crate::model::catalog::download(&id_owned, |phase, done, total| {
                     if let Ok(mut dl) = download_slot().lock() {
+                        if !dl.active {
+                            return;
+                        }
                         dl.phase = phase.to_string();
                         dl.downloaded_bytes = done;
                         if total > 0 {
@@ -302,18 +313,50 @@ async fn model_settings(
                 })
                 .await;
                 if let Ok(mut dl) = download_slot().lock() {
+                    if !dl.active {
+                        return;
+                    }
                     dl.active = false;
+                    dl.abort = None;
                     match res {
                         Ok(_) => {
                             dl.phase.clear();
                             dl.error = None;
+                            dl.error_kind = None;
                         }
                         Err(err) => {
-                            dl.error = Some(err);
+                            dl.phase.clear();
+                            dl.error_kind = Some(err.kind.to_string());
+                            dl.error = Some(err.detail);
+                            dl.error_id = dl.error_id.saturating_add(1);
                         }
                     }
                 }
             });
+            if let Ok(mut dl) = download_slot().lock() {
+                if dl.active {
+                    dl.abort = Some(task.abort_handle());
+                } else {
+                    task.abort();
+                }
+            }
+            Ok(models_state_json())
+        }
+        SystemSettingsAction::ModelCancel => {
+            if let Ok(mut dl) = download_slot().lock() {
+                if let Some(handle) = dl.abort.take() {
+                    handle.abort();
+                }
+                dl.active = false;
+                dl.phase.clear();
+                dl.downloaded_bytes = 0;
+                dl.error = None;
+                dl.error_kind = None;
+            }
+            crate::provenance::audit(
+                "desktop.system_settings",
+                json!({"owner_uid": owner, "action": action}),
+            );
             Ok(models_state_json())
         }
         SystemSettingsAction::ModelRemove => {

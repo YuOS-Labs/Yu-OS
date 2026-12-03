@@ -70,7 +70,7 @@ fn run_download(args: &[String]) -> Result<Value, String> {
     let id = args
         .first()
         .ok_or_else(|| "usage: yu model download <model-id>".to_string())?;
-    let work = catalog::download(id, |_, _, _| {});
+    let work = async { catalog::download(id, |_, _, _| {}).await.map_err(|e| e.to_string()) };
     match tokio::runtime::Handle::try_current() {
         Ok(handle) => tokio::task::block_in_place(|| handle.block_on(work)),
         Err(_) => tokio::runtime::Builder::new_current_thread()

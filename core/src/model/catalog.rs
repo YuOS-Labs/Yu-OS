@@ -10,7 +10,74 @@ use serde_json::{json, Value};
 
 use super::paths;
 use super::registry::{Engine, EngineRequirement, Format, Manifest, Task};
-use crate::engine_pkg::{self, download::DownloadOpts};
+use crate::engine_pkg::{
+    self,
+    download::{DownloadError, DownloadOpts},
+};
+
+#[derive(Debug, Clone)]
+pub struct DownloadFailure {
+    pub kind: &'static str,
+    pub detail: String,
+}
+
+impl std::fmt::Display for DownloadFailure {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.detail)
+    }
+}
+
+fn classify_download_error(err: &DownloadError) -> DownloadFailure {
+    let kind = match err {
+        DownloadError::Http(_) | DownloadError::TimedOut { .. } => "network",
+        DownloadError::Status { .. } => "http",
+        DownloadError::ChecksumMismatch { .. } => "checksum",
+        DownloadError::Io(_) => "disk",
+        _ => "unknown",
+    };
+    DownloadFailure {
+        kind,
+        detail: err.to_string(),
+    }
+}
+
+fn classify_engine_error(detail: String) -> DownloadFailure {
+    let lower = detail.to_ascii_lowercase();
+    let kind = if lower.contains("checksum mismatch") || lower.contains("sha-256") {
+        "checksum"
+    } else if lower.contains("returned 4") || lower.contains("returned 5") {
+        "http"
+    } else if lower.contains("http:")
+        || lower.contains("timed out")
+        || lower.contains("dns")
+        || lower.contains("connect")
+        || lower.contains("github:")
+    {
+        "network"
+    } else if lower.contains("io:") || lower.contains("permission") || lower.contains("no space") {
+        "disk"
+    } else {
+        "unknown"
+    };
+    DownloadFailure { kind, detail }
+}
+
+/// Cleans up the staging directory automatically on error or task cancellation.
+struct StagingGuard(Option<PathBuf>);
+
+impl StagingGuard {
+    fn disarm(&mut self) {
+        self.0 = None;
+    }
+}
+
+impl Drop for StagingGuard {
+    fn drop(&mut self) {
+        if let Some(path) = self.0.take() {
+            let _ = fs::remove_dir_all(path);
+        }
+    }
+}
 
 #[derive(Debug, Clone, Copy)]
 pub struct CatalogModel {
@@ -101,15 +168,20 @@ pub fn status_json() -> Value {
 
 /// Download the `llama-cpp` engine (if missing) and the cataloged GGUF model,
 /// verifying SHA-256 and writing its registry manifest atomically.
-pub async fn download<F>(id: &str, mut on_progress: F) -> Result<Value, String>
+pub async fn download<F>(id: &str, mut on_progress: F) -> Result<Value, DownloadFailure>
 where
     F: FnMut(&str, u64, u64),
 {
-    let entry = find(id).ok_or_else(|| format!("unknown catalog model: {id}"))?;
+    let entry = find(id).ok_or_else(|| DownloadFailure {
+        kind: "unknown",
+        detail: format!("unknown catalog model: {id}"),
+    })?;
 
     if !super::engines::llama_cpp::is_server_installed() {
         on_progress("engine", 0, 0);
-        engine_pkg::ensure_installed_online("llama-cpp").await?;
+        engine_pkg::ensure_installed_online("llama-cpp")
+            .await
+            .map_err(classify_engine_error)?;
     }
 
     let target_dir = paths::model_version_dir(entry.id, entry.version);
@@ -122,21 +194,29 @@ where
         }));
     }
 
-    let parent = target_dir
-        .parent()
-        .ok_or_else(|| "invalid model target path".to_string())?;
-    fs::create_dir_all(parent).map_err(|e| format!("create models dir: {e}"))?;
+    let parent = target_dir.parent().ok_or_else(|| DownloadFailure {
+        kind: "disk",
+        detail: "invalid model target path".to_string(),
+    })?;
+    fs::create_dir_all(parent).map_err(|e| DownloadFailure {
+        kind: "disk",
+        detail: format!("create models dir: {e}"),
+    })?;
 
     let staging = parent.join(format!(
         ".{}.download-{}",
         entry.version,
         uuid::Uuid::new_v4()
     ));
-    fs::create_dir_all(&staging).map_err(|e| format!("create staging dir: {e}"))?;
+    fs::create_dir_all(&staging).map_err(|e| DownloadFailure {
+        kind: "disk",
+        detail: format!("create staging dir: {e}"),
+    })?;
+    let mut guard = StagingGuard(Some(staging.clone()));
 
     let model_dest = staging.join(entry.filename);
     let expected_total = entry.size_bytes;
-    let dl = engine_pkg::download::stream_to_path(
+    let (bytes, sha256) = engine_pkg::download::stream_to_path(
         &model_dest,
         &DownloadOpts {
             url: entry.url,
@@ -149,15 +229,8 @@ where
             on_progress("model", done, total);
         },
     )
-    .await;
-
-    let (bytes, sha256) = match dl {
-        Ok(res) => res,
-        Err(err) => {
-            let _ = fs::remove_dir_all(&staging);
-            return Err(err.to_string());
-        }
-    };
+    .await
+    .map_err(|err| classify_download_error(&err))?;
 
     let manifest = Manifest {
         name: entry.id.to_string(),
@@ -177,25 +250,23 @@ where
         gguf_version: Some(3),
         arch: Some(entry.arch.to_string()),
     };
-    let manifest_bytes = match serde_json::to_vec_pretty(&manifest) {
-        Ok(b) => b,
-        Err(err) => {
-            let _ = fs::remove_dir_all(&staging);
-            return Err(err.to_string());
-        }
-    };
-    if let Err(err) = fs::write(staging.join("manifest.json"), manifest_bytes) {
-        let _ = fs::remove_dir_all(&staging);
-        return Err(err.to_string());
-    }
+    let manifest_bytes = serde_json::to_vec_pretty(&manifest).map_err(|err| DownloadFailure {
+        kind: "unknown",
+        detail: err.to_string(),
+    })?;
+    fs::write(staging.join("manifest.json"), manifest_bytes).map_err(|err| DownloadFailure {
+        kind: "disk",
+        detail: format!("write manifest: {err}"),
+    })?;
 
     if target_dir.exists() {
         let _ = fs::remove_dir_all(&target_dir);
     }
-    if let Err(err) = fs::rename(&staging, &target_dir) {
-        let _ = fs::remove_dir_all(&staging);
-        return Err(format!("activate downloaded model: {err}"));
-    }
+    fs::rename(&staging, &target_dir).map_err(|err| DownloadFailure {
+        kind: "disk",
+        detail: format!("activate downloaded model: {err}"),
+    })?;
+    guard.disarm();
 
     #[cfg(unix)]
     engine_pkg::make_shared_readable(&paths::models_dir());
