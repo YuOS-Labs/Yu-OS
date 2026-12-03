@@ -177,11 +177,7 @@ _G.__yuos_gestures_v3 = true
 
 local function yuos_mission_control_cmd(action)
     local shell_qml = "/usr/lib/yuos/system-desktop/resources/usr/share/yuos-desktop-shell/shell.qml"
-    local local_qml = (os.getenv("HOME") or "") .. "/.local/share/yuos-mission-control/shell.qml"
-    return string.format(
-        "qs ipc -p '%s' call overview %s >/dev/null 2>&1 || qs ipc -p '%s' call overview %s >/dev/null 2>&1 || true",
-        shell_qml, action, local_qml, action
-    )
+    return string.format("qs ipc -p '%s' call overview %s >/dev/null 2>&1 || true", shell_qml, action)
 end
 
 -- Unminimize windows activated from the dock/toplevel switcher instead of leaving
