@@ -169,14 +169,46 @@ hl.bind("SUPER + Return", hl.dsp.exec_cmd("/usr/lib/yuos/apps/yuos-term/bin/yuos
 hl.bind("SUPER + I", hl.dsp.exec_cmd("/usr/lib/yuos/apps/yuos-settings/bin/yuos-settings --gui"))
 hl.bind("SUPER + Space", hl.dsp.exec_cmd("/usr/lib/yuos/apps/yuos-launcher/bin/yuos-launcher --gui"))
 local agent_ui = "/usr/local/bin/yuos-agent-ui"
+local function yuos_ptt_start(trigger_kc)
+    if _G.__yuos_ptt_key then
+        return
+    end
+    _G.__yuos_ptt_key = trigger_kc
+    pcall(hl.exec_cmd, agent_ui .. " --ptt-start")
+end
+local function yuos_ptt_stop()
+    if not _G.__yuos_ptt_key then
+        return
+    end
+    _G.__yuos_ptt_key = nil
+    pcall(hl.exec_cmd, agent_ui .. " --ptt-stop")
+end
 hl.bind("SUPER + A", hl.dsp.exec_cmd(agent_ui .. " --toggle-overlay"))
-hl.bind("SUPER + SHIFT + A", hl.dsp.exec_cmd(agent_ui .. " --ptt-start"))
-hl.bind("SUPER + SHIFT + A", hl.dsp.exec_cmd(agent_ui .. " --ptt-stop"), { release = true })
-hl.bind("SUPER + SHIFT + code:201", hl.dsp.exec_cmd(agent_ui .. " --ptt-start"))
-hl.bind("SUPER + SHIFT + code:201", hl.dsp.exec_cmd(agent_ui .. " --ptt-stop"), { release = true })
-hl.bind("XF86Assistant", hl.dsp.exec_cmd(agent_ui .. " --ptt-start"))
-hl.bind("XF86Assistant", hl.dsp.exec_cmd(agent_ui .. " --ptt-stop"), { release = true })
-_G.__yuos_agent_ptt_v1 = true
+hl.bind("SUPER + SHIFT + A", function() yuos_ptt_start(38) end)
+hl.bind("SUPER + SHIFT + code:201", function() yuos_ptt_start(201) end)
+hl.bind("XF86Assistant", function() yuos_ptt_start(591) end)
+if not _G.__yuos_ptt_release_hooked then
+    _G.__yuos_ptt_release_hooked = true
+    hl.on("input.keyboard.key", function(keycode, _time, state)
+        local active = _G.__yuos_ptt_key
+        if not active then
+            return
+        end
+        if state == 1 and keycode == 9 then
+            _G.__yuos_ptt_key = nil
+            return
+        end
+        if state ~= 0 then
+            return
+        end
+        if keycode == active
+            or ((active == 201 or active == 38) and (keycode == 133 or keycode == 134 or keycode == 50 or keycode == 62))
+        then
+            yuos_ptt_stop()
+        end
+    end)
+end
+_G.__yuos_agent_ptt_v2 = true
 if os.getenv("WAYLAND_DISPLAY") and os.getenv("WAYLAND_DISPLAY") ~= "" then
     pcall(hl.exec_cmd, agent_ui .. " --overlay --hidden")
 else

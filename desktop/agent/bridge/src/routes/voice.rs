@@ -231,7 +231,10 @@ pub async fn upload(
         ValidationError::UnsupportedMediaType => VoiceApiError::UnsupportedMediaType,
     })?;
 
-    if env::var_os("YUOS_BIN").is_none() && resolve_local_stt_paths().is_some() {
+    let has_custom_yu_bin = env::var_os("YUOS_BIN")
+        .filter(|value| !value.is_empty() && value != OsStr::new(DEFAULT_YUOS_BIN))
+        .is_some();
+    if !has_custom_yu_bin && resolve_local_stt_paths().is_some() {
         let text = transcribe_local_resident(&body, &format)
             .await
             .map_err(|error| {
