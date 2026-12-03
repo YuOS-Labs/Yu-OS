@@ -3,6 +3,7 @@
 import os
 from pathlib import Path
 import shutil
+import struct
 import subprocess
 import tarfile
 
@@ -52,6 +53,104 @@ def write_file(dest, text, mode=0o644):
     dest.chmod(mode)
 
 
+def read_kernel_symvers(kbuild):
+    symvers = {}
+    path = Path(kbuild) / "Module.symvers"
+    if not path.is_file():
+        return symvers
+    for line in path.read_text(encoding="utf-8", errors="ignore").splitlines():
+        parts = line.split()
+        if len(parts) >= 2 and parts[0].startswith("0x"):
+            try:
+                symvers[parts[1]] = int(parts[0], 16)
+            except ValueError:
+                continue
+    return symvers
+
+
+def align_module_symvers(ko_path, kernel_symvers):
+    """Preserve upstream kernel modversions CRCs when patching in-tree modules with a newer GCC."""
+    if not kernel_symvers:
+        return
+    data = bytearray(Path(ko_path).read_bytes())
+    if len(data) < 64 or data[:4] != b"\x7fELF" or data[4] != 2 or data[5] != 1:
+        return
+    e_shoff = struct.unpack_from("<Q", data, 40)[0]
+    e_shentsize, e_shnum, e_shstrndx = struct.unpack_from("<HHH", data, 58)
+    sections = []
+    for i in range(e_shnum):
+        sh_name, sh_type, _, _, sh_offset, sh_size, sh_link, _, _, sh_entsize = struct.unpack_from(
+            "<IIQQQQIIQQ", data, e_shoff + i * e_shentsize
+        )
+        sections.append((sh_name, sh_type, sh_offset, sh_size, sh_link, sh_entsize))
+    str_off = sections[e_shstrndx][2]
+
+    def sec_name(name_off):
+        end = data.index(b"\x00", str_off + name_off)
+        return data[str_off + name_off:end].decode("ascii", errors="ignore")
+
+    by_name = {sec_name(s[0]): (i, s) for i, s in enumerate(sections)}
+    changed = False
+
+    # 1. Align exported symbol CRCs (__crc_<sym> -> __kcrctab / __kcrctab_gpl / SHN_ABS).
+    if ".symtab" in by_name:
+        _, sym_sec = by_name[".symtab"]
+        _, _, sym_off, sym_size, sym_link, sym_entsize = sym_sec
+        strtab_off = sections[sym_link][2]
+        count = sym_size // (sym_entsize or 24)
+        for idx in range(count):
+            entry_off = sym_off + idx * (sym_entsize or 24)
+            st_name, _, _, st_shndx, st_value, _ = struct.unpack_from("<IBBHQQ", data, entry_off)
+            if not st_name:
+                continue
+            end = data.index(b"\x00", strtab_off + st_name)
+            name = data[strtab_off + st_name:end].decode("ascii", errors="ignore")
+            if not name.startswith("__crc_"):
+                continue
+            sym = name[6:]
+            target_crc = kernel_symvers.get(sym)
+            if target_crc is None:
+                continue
+            if st_shndx == 0xFFF1:  # SHN_ABS
+                if st_value != target_crc:
+                    struct.pack_into("<Q", data, entry_off + 8, target_crc)
+                    changed = True
+            elif 0 < st_shndx < len(sections):
+                crc_off = sections[st_shndx][2] + st_value
+                if struct.unpack_from("<I", data, crc_off)[0] != target_crc:
+                    struct.pack_into("<I", data, crc_off, target_crc)
+                    changed = True
+
+    # 2. Align imported symbol CRCs in __versions (64-byte struct modversion_info).
+    if "__versions" in by_name:
+        _, ver_sec = by_name["__versions"]
+        v_off, v_size = ver_sec[2], ver_sec[3]
+        for pos in range(v_off, v_off + v_size, 64):
+            crc, raw_name = struct.unpack_from("<Q56s", data, pos)
+            sym = raw_name.split(b"\x00", 1)[0].decode("ascii", errors="ignore")
+            target_crc = kernel_symvers.get(sym)
+            if target_crc is not None and crc != target_crc:
+                struct.pack_into("<Q", data, pos, target_crc)
+                changed = True
+
+    # 3. Align imported symbol CRCs in extended modversions (__version_ext_names / __version_ext_crcs).
+    if "__version_ext_names" in by_name and "__version_ext_crcs" in by_name:
+        en_off, en_size = by_name["__version_ext_names"][1][2], by_name["__version_ext_names"][1][3]
+        ec_off, ec_size = by_name["__version_ext_crcs"][1][2], by_name["__version_ext_crcs"][1][3]
+        names = [n.decode("ascii", errors="ignore") for n in data[en_off:en_off + en_size].rstrip(b"\x00").split(b"\x00") if n]
+        if len(names) * 4 <= ec_size:
+            for i, sym in enumerate(names):
+                target_crc = kernel_symvers.get(sym)
+                if target_crc is not None:
+                    pos = ec_off + i * 4
+                    if struct.unpack_from("<I", data, pos)[0] != target_crc:
+                        struct.pack_into("<I", data, pos, target_crc)
+                        changed = True
+
+    if changed:
+        Path(ko_path).write_bytes(data)
+
+
 def kernel_modules(profile, source, fixes, work, stage, kbuild):
     release = profile["release"]
     tree = work / "linux"
@@ -93,11 +192,14 @@ def kernel_modules(profile, source, fixes, work, stage, kbuild):
                    " ".join(module + ".o" for module in modules.split()) + "\n")
     env = {k: v for k, v in os.environ.items() if k != "ARCH"}
     subprocess.run(["make", "-C", kbuild, "ARCH=x86", f"M={tree}", f"-j{os.cpu_count()}", "modules"], env=env, check=True)
+    kernel_symvers = read_kernel_symvers(kbuild)
     destination = stage / "usr/lib/modules" / release / "updates/yuos-surface"
     for path, modules in MODULES.items():
         for module in modules.split():
             filename = module + ".ko"
-            stage_file(tree / path / filename, destination / filename)
+            ko = tree / path / filename
+            align_module_symvers(ko, kernel_symvers)
+            stage_file(ko, destination / filename)
 
 
 def touchpad(archive, patches, work, stage, *, relaxed_probe=False):

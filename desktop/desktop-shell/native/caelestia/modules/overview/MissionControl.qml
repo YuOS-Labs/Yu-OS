@@ -19,12 +19,15 @@ Scope {
     readonly property string cacheDir: `${Quickshell.env("HOME") || ""}/.cache/yuos`
 
     function open(): void {
-        Quiet.refreshRuntimeIcons();
         selectedKey = "";
         scrubbing = false;
         active = true;
-        targetProgress = 1;
+        targetProgress = 0;
         syncOpenFlag();
+        Qt.callLater(() => {
+            if (root.active && !root.scrubbing)
+                root.targetProgress = 1;
+        });
     }
 
     function close(): void {
@@ -43,10 +46,8 @@ Scope {
 
     function scrub(p: real): void {
         const clamped = Math.max(0, Math.min(1, p));
-        if (!scrubbing && !active && clamped > 0) {
-            Quiet.refreshRuntimeIcons();
+        if (!scrubbing && !active && clamped > 0)
             selectedKey = "";
-        }
         scrubbing = true;
         targetProgress = clamped;
     }
@@ -54,10 +55,16 @@ Scope {
     function settle(shouldOpen: bool): void {
         scrubbing = false;
         if (shouldOpen) {
-            if (!active)
-                Quiet.refreshRuntimeIcons();
             active = true;
-            targetProgress = 1;
+            if (targetProgress < 0.05) {
+                targetProgress = 0;
+                Qt.callLater(() => {
+                    if (root.active && !root.scrubbing)
+                        root.targetProgress = 1;
+                });
+            } else {
+                targetProgress = 1;
+            }
         } else {
             active = false;
             targetProgress = 0;
@@ -157,8 +164,8 @@ Scope {
             Behavior on progress {
                 enabled: !root.scrubbing
                 NumberAnimation {
-                    duration: 240
-                    easing.type: Easing.OutQuint
+                    duration: 320
+                    easing.type: Easing.OutCubic
                 }
             }
 
@@ -282,8 +289,8 @@ Scope {
                         targetY,
                         targetW,
                         targetH,
-                        captureW: Math.min(startW, Math.max(targetW * 2, 720)),
-                        captureH: Math.min(startH, Math.max(targetH * 2, 480))
+                        captureW: Math.min(startW, Math.max(targetW, 640)),
+                        captureH: Math.min(startH, Math.max(targetH, 420))
                     });
                 }
                 snapshotCards = result;

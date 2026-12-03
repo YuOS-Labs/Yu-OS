@@ -5,6 +5,17 @@ _G.__yuos_etc_hyprland_loading = true
 
 hl.monitor({ output = "", mode = "preferred", position = "auto", scale = "auto" })
 
+local function yuos_has_hw_gpu()
+    local f = io.open("/dev/dri/renderD128", "r")
+    if f then
+        f:close()
+        return true
+    end
+    return false
+end
+
+local hw_gpu = yuos_has_hw_gpu()
+
 hl.config({
     general = {
         gaps_in = 6,
@@ -21,14 +32,14 @@ hl.config({
     decoration = {
         rounding = 14,
         shadow = {
-            enabled = true,
+            enabled = hw_gpu,
             range = 18,
             render_power = 3,
             color = "rgba(00000022)",
             color_inactive = "rgba(00000012)",
         },
         blur = {
-            enabled = true,
+            enabled = hw_gpu,
             xray = true,
             size = 8,
             passes = 3,
@@ -172,7 +183,7 @@ end
 -- macOS-style multi-finger touchpad gestures:
 -- 3-finger / 4-finger horizontal swipe switches workspaces;
 -- 3-finger / 4-finger vertical swipe scrubs Mission Control (follow-fingers fan-out / fly-back).
-_G.__yuos_gestures_v4 = true
+_G.__yuos_gestures_v5 = true
 
 local mc_dir = (os.getenv("HOME") or "") .. "/.cache/yuos"
 local mc_open_file = mc_dir .. "/mc-open"
@@ -189,17 +200,19 @@ local function yuos_mc_is_open()
     return s and s:sub(1, 1) == "1"
 end
 
-local function yuos_mc_emit(payload)
+local function yuos_mc_emit(payload, write_file)
     hl.dispatch(hl.dsp.event("yuos-mc:" .. payload))
-    local f = io.open(mc_gesture_file, "w")
-    if f then
-        f:write(payload)
-        f:close()
+    if write_file then
+        local f = io.open(mc_gesture_file, "w")
+        if f then
+            f:write(payload)
+            f:close()
+        end
     end
 end
 
-local mc_drag = { active = false, base = 0.0, accum_y = 0.0, progress = 0.0, last_dy = 0.0 }
-local MC_SWIPE_DIST = 90.0
+local mc_drag = { active = false, base = 0.0, accum_y = 0.0, progress = 0.0, last_sent = -1.0, last_dy = 0.0, tick = 0 }
+local MC_SWIPE_DIST = 140.0
 
 local function yuos_mc_vertical_gesture()
     return {
@@ -213,8 +226,10 @@ local function yuos_mc_vertical_gesture()
             mc_drag.base = opened and 1.0 or 0.0
             mc_drag.accum_y = 0.0
             mc_drag.last_dy = 0.0
+            mc_drag.tick = 0
             mc_drag.progress = opened and 0.98 or 0.02
-            yuos_mc_emit(string.format("scrub:%.3f", mc_drag.progress))
+            mc_drag.last_sent = mc_drag.progress
+            yuos_mc_emit(string.format("scrub:%.3f", mc_drag.progress), true)
         end,
         update = function(e)
             if not mc_drag.active then
@@ -230,7 +245,11 @@ local function yuos_mc_vertical_gesture()
                 p = 1.0
             end
             mc_drag.progress = p
-            yuos_mc_emit(string.format("scrub:%.3f", p))
+            if math.abs(p - mc_drag.last_sent) >= 0.012 then
+                mc_drag.last_sent = p
+                mc_drag.tick = mc_drag.tick + 1
+                yuos_mc_emit(string.format("scrub:%.3f", p), (mc_drag.tick % 4) == 0)
+            end
         end,
         finish = function(e)
             if not mc_drag.active then
@@ -241,11 +260,11 @@ local function yuos_mc_vertical_gesture()
             if e and e.cancelled then
                 target_open = (mc_drag.base >= 0.5)
             elseif mc_drag.base < 0.5 then
-                target_open = (mc_drag.progress >= 0.25) or (mc_drag.last_dy <= -2.5)
+                target_open = (mc_drag.progress >= 0.22) or (mc_drag.last_dy <= -2.5)
             else
-                target_open = not ((mc_drag.progress <= 0.75) or (mc_drag.last_dy >= 2.5))
+                target_open = not ((mc_drag.progress <= 0.78) or (mc_drag.last_dy >= 2.5))
             end
-            yuos_mc_emit(target_open and "settle:1" or "settle:0")
+            yuos_mc_emit(target_open and "settle:1" or "settle:0", true)
         end,
     }
 end
