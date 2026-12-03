@@ -1003,12 +1003,13 @@ shared system packages remain in the latter section. The Agent Web App Store
 only lists Yu OS Apps with Web interfaces, not these Linux catalogs.
 
 **Check for updates** refreshes APT indexes, the signed Yu OS Apps catalog,
-and Flatpak AppStream without installing or updating any payload. If the
-official App APT source is configured, `yuosd` also checks APT and Yu OS Apps
-shortly after startup and hourly. A source failure is reported separately
-from having no updates. On desktop `yuos-desktop` and Store depend directly on
-`yuos-core`; older Store clients continue to use their
-existing package queries and intents.
+and Flatpak AppStream without installing or updating any payload. The desktop
+package enables the 64- and 128-pixel APT AppStream icon indexes for the Linux
+Apps catalog. If the official App APT source is configured, `yuosd` also
+checks APT and Yu OS Apps shortly after startup and hourly. A source failure
+is reported separately from having no updates. On desktop `yuos-desktop`
+and Store depend directly on `yuos-core`; older Store clients continue to
+use their existing package queries and intents.
 
 In the desktop Store, clicking **Install** or **Update** confirms that exact
 vendor-signed Yu OS App release. If an authenticated App in the delivery
