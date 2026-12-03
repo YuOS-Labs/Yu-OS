@@ -47,7 +47,7 @@ use crate::bridge::{
     SessionSummary, SessionUpdateRequest, StreamEvent, validate_chat_attachments,
 };
 use crate::bridge_state::BridgeState;
-use crate::overlay::{OverlayActivation, OverlayCommand, OverlayState};
+use crate::overlay::{OverlayActivation, OverlayCommand, OverlayKind, OverlayState};
 use crate::session::{HistoryState, LocalSession, SessionState};
 use crate::stream_state::{CancelRequest, StreamReduction, StreamState};
 use crate::voice::{VoiceState, VoiceTick};
@@ -56,7 +56,6 @@ static EDITOR_ID: LazyLock<widget::Id> = LazyLock::new(|| widget::Id::new("agent
 static CHAT_SCROLL_ID: LazyLock<widget::Id> = LazyLock::new(|| widget::Id::new("agent-transcript"));
 static SESSION_SEARCH_ID: LazyLock<widget::Id> =
     LazyLock::new(|| widget::Id::new("agent-session-search"));
-static OVERLAY_ID: LazyLock<SurfaceId> = LazyLock::new(SurfaceId::unique);
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct Flags {
@@ -189,7 +188,7 @@ pub enum Message {
     Reconnect,
     BridgeTick,
     BridgeConnected(Result<BridgeEndpoint, String>),
-    Layer(LayerEvent),
+    Layer(LayerEvent, SurfaceId),
 }
 
 pub struct App {
@@ -309,7 +308,12 @@ impl Application for App {
         if flags.nearby {app.nearby.show();}
         if flags.overlay {
             if !flags.hidden {
-                tasks.push(app.overlay.open(*OVERLAY_ID));
+                let kind = if flags.voice {
+                    OverlayKind::Voice
+                } else {
+                    OverlayKind::Chat
+                };
+                tasks.push(app.overlay.open_kind(kind));
             }
         } else {
             tasks.push(focus_editor());
@@ -784,19 +788,39 @@ impl Application for App {
                     self.stop_voice()
                 } else if self.voice.is_processing() {
                     Task::none()
+                } else if self.flags.overlay {
+                    Task::batch([self.open_voice_overlay(), self.start_voice_with_mode(false)])
                 } else {
                     self.start_voice_with_mode(false)
                 }
             }
             Message::StartVoicePtt => {
-                if self.voice.is_active() || self.stream.is_active() || self.stream.is_cancelling()
+                if self.flags.overlay && overlay::is_ptt_released() {
+                    self.close_overlay()
+                } else if self.voice.is_active()
+                    || self.stream.is_active()
+                    || self.stream.is_cancelling()
                 {
                     Task::none()
+                } else if self.flags.overlay {
+                    Task::batch([self.open_voice_overlay(), self.start_voice_with_mode(true)])
                 } else {
                     self.start_voice_with_mode(true)
                 }
             }
-            Message::CancelVoice => self.cancel_voice(),
+            Message::CancelVoice => {
+                let was_ptt = self.voice.auto_send();
+                let cancel = self.cancel_voice();
+                if self.flags.overlay {
+                    if was_ptt {
+                        Task::batch([cancel, self.close_overlay()])
+                    } else {
+                        Task::batch([cancel, self.open_chat_overlay(), focus_editor()])
+                    }
+                } else {
+                    cancel
+                }
+            }
             Message::VoiceTick => self.voice_tick(),
             Message::VoicePartial { generation, text } => {
                 self.voice.apply_partial(generation, text);
@@ -807,10 +831,17 @@ impl Application for App {
                 else {
                     return Task::none();
                 };
+                let to_chat = |app: &mut Self, extra: Task<Message>| -> Task<Message> {
+                    if app.flags.overlay && app.overlay.is_visible() {
+                        Task::batch([app.open_chat_overlay(), extra])
+                    } else {
+                        extra
+                    }
+                };
                 match result {
                     Ok((_text, placeholder)) if placeholder => {
                         self.error = Some(fl!("voice-placeholder"));
-                        focus_editor()
+                        to_chat(self, focus_editor())
                     }
                     Ok((text, _)) => {
                         let final_text = if !text.trim().is_empty() {
@@ -819,13 +850,18 @@ impl Application for App {
                             partial_text.trim().to_string()
                         };
                         if final_text.is_empty() {
-                            if !auto_send || held_ms >= 500 {
-                                self.error = Some(fl!("voice-empty"));
+                            if auto_send && held_ms < 500 && self.flags.overlay {
+                                self.close_overlay()
+                            } else {
+                                if !auto_send || held_ms >= 500 {
+                                    self.error = Some(fl!("voice-empty"));
+                                }
+                                to_chat(self, focus_editor())
                             }
-                            focus_editor()
                         } else if auto_send {
                             self.input = text_editor::Content::with_text(&final_text);
-                            self.submit()
+                            let submit = self.submit();
+                            to_chat(self, submit)
                         } else {
                             let existing = self.input.text();
                             self.input = text_editor::Content::with_text(
@@ -835,16 +871,19 @@ impl Application for App {
                                     format!("{existing} {final_text}")
                                 },
                             );
-                            focus_editor()
+                            to_chat(self, focus_editor())
                         }
                     }
                     Err(error) => {
                         if auto_send && !partial_text.trim().is_empty() {
                             self.input = text_editor::Content::with_text(partial_text.trim());
-                            self.submit()
+                            let submit = self.submit();
+                            to_chat(self, submit)
+                        } else if auto_send && held_ms < 500 && self.flags.overlay {
+                            self.close_overlay()
                         } else {
                             self.error = Some(error);
-                            focus_editor()
+                            to_chat(self, focus_editor())
                         }
                     }
                 }
@@ -856,7 +895,7 @@ impl Application for App {
                 match command {
                     OverlayCommand::Open => {
                         if !self.overlay.is_visible() {
-                            self.open_overlay()
+                            self.open_chat_overlay()
                         } else {
                             focus_editor()
                         }
@@ -865,7 +904,7 @@ impl Application for App {
                         if self.overlay.is_visible() && !self.voice.is_active() {
                             self.close_overlay()
                         } else if !self.overlay.is_visible() {
-                            self.open_overlay()
+                            self.open_chat_overlay()
                         } else {
                             Task::none()
                         }
@@ -875,16 +914,18 @@ impl Application for App {
                             return Task::none();
                         }
                         self.error = None;
-                        let mut tasks = Vec::new();
-                        if !self.overlay.is_visible() {
-                            tasks.push(self.open_overlay());
-                        }
-                        tasks.push(self.start_voice_with_mode(true));
-                        Task::batch(tasks)
+                        Task::batch([self.open_voice_overlay(), self.start_voice_with_mode(true)])
                     }
                     OverlayCommand::VoiceStop => {
                         if self.voice.is_recording() {
                             self.stop_voice()
+                        } else if !self.voice.is_processing()
+                            && self.overlay.is_visible()
+                            && !self.stream.is_active()
+                            && self.input.text().trim().is_empty()
+                            && self.error.is_none()
+                        {
+                            self.close_overlay()
                         } else {
                             Task::none()
                         }
@@ -1278,21 +1319,29 @@ impl Application for App {
                 self.bridge.connection_failed(error);
                 Task::none()
             }
-            Message::Layer(LayerEvent::Focused) => focus_editor(),
-            Message::Layer(LayerEvent::Unfocused) if self.overlay.file_picker_open() => {
-                Task::none()
+            Message::Layer(LayerEvent::Focused, id) => {
+                if self.overlay.is_surface(id) {
+                    focus_editor()
+                } else {
+                    Task::none()
+                }
             }
-            // Losing focus only detaches this viewer; the task keeps running.
-            // Escape and the Stop button remain the explicit ways to stop it.
-            Message::Layer(LayerEvent::Unfocused) => {
-                if self.voice.is_active() {
+            Message::Layer(LayerEvent::Unfocused, id) => {
+                if !self.overlay.is_surface(id) || self.overlay.file_picker_open() {
                     return Task::none();
                 }
-                self.close_overlay()
+                if self.voice.is_recording() && !overlay::is_ptt_released() {
+                    return Task::none();
+                }
+                let cancel = if self.voice.is_active() {
+                    self.cancel_voice()
+                } else {
+                    Task::none()
+                };
+                Task::batch([cancel, self.close_overlay()])
             }
-            Message::Layer(LayerEvent::Done) => {
-                self.overlay.layer_done();
-                if self.voice.is_active() {
+            Message::Layer(LayerEvent::Done, id) => {
+                if self.overlay.layer_done_for(id) && self.voice.is_active() {
                     self.cancel_voice()
                 } else {
                     Task::none()
@@ -1310,7 +1359,7 @@ impl Application for App {
     }
 
     fn view_window(&self, id: SurfaceId) -> Element<'_, Message> {
-        if self.flags.overlay && id == *OVERLAY_ID {
+        if self.flags.overlay && self.overlay.is_surface(id) {
             self.view_overlay()
         } else {
             container(widget::Space::new()).into()
@@ -1347,8 +1396,8 @@ impl Application for App {
                     cosmic::iced::mouse::Button::Left,
                 )) => Some(Message::EndSelectionDrag),
                 cosmic::iced::Event::PlatformSpecific(PlatformSpecific::Wayland(
-                    wayland::Event::Layer(layer, ..),
-                )) => Some(Message::Layer(layer)),
+                    wayland::Event::Layer(layer, _, id),
+                )) => Some(Message::Layer(layer, id)),
                 _ => None,
             }));
         } else {
@@ -1467,13 +1516,17 @@ impl App {
         self.sessions.active()
     }
 
-    fn open_overlay(&mut self) -> Task<Message> {
-        self.overlay.open(*OVERLAY_ID)
+    fn open_chat_overlay(&mut self) -> Task<Message> {
+        self.overlay.open_kind(OverlayKind::Chat)
+    }
+
+    fn open_voice_overlay(&mut self) -> Task<Message> {
+        self.overlay.open_kind(OverlayKind::Voice)
     }
 
     fn close_overlay(&mut self) -> Task<Message> {
         self.input = text_editor::Content::new();
-        self.overlay.close(*OVERLAY_ID)
+        self.overlay.close_surface()
     }
 
     fn apply_activation(&mut self, activation: OverlayActivation) -> Task<Message> {
@@ -1484,8 +1537,15 @@ impl App {
             self.input = text_editor::Content::with_text(&query);
         }
         let mut tasks = Vec::new();
+        let kind = if voice {
+            OverlayKind::Voice
+        } else {
+            OverlayKind::Chat
+        };
         if !self.overlay.is_visible() {
-            tasks.push(self.open_overlay());
+            tasks.push(self.overlay.open_kind(kind));
+        } else if voice {
+            tasks.push(self.open_voice_overlay());
         } else {
             tasks.push(focus_editor());
         }
@@ -2121,7 +2181,7 @@ fn main() -> cosmic::iced::Result {
         .with_writer(std::io::stderr)
         .try_init();
     localize::localize();
-    if launch_mode == UiLaunchMode::SharedOverlay {
+    if launch_mode == UiLaunchMode::SharedOverlay && !flags.hidden {
         cosmic::app::run_single_instance::<App>(settings, flags)
     } else {
         cosmic::app::run::<App>(settings, flags)

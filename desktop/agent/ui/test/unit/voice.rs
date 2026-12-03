@@ -4,7 +4,12 @@ use super::*;
 fn stale_voice_completion_does_not_end_current_processing() {
     let mut state = VoiceState {
         generation: 8,
-        phase: VoicePhase::Processing { generation: 8 },
+        phase: VoicePhase::Processing {
+            generation: 8,
+            auto_send: false,
+            partial_text: String::new(),
+            held_ms: 0,
+        },
         abort: None,
     };
     assert!(!state.finish(7));

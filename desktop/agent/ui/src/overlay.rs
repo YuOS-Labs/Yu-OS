@@ -26,6 +26,21 @@ pub enum OverlayCommand {
     VoiceStop,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum OverlayKind {
+    Voice,
+    Chat,
+}
+
+impl OverlayKind {
+    const fn dimensions(self) -> (u32, u32) {
+        match self {
+            Self::Voice => (380, 310),
+            Self::Chat => (520, 440),
+        }
+    }
+}
+
 fn control_socket_path() -> Option<PathBuf> {
     let dir = std::env::var_os("XDG_RUNTIME_DIR")
         .filter(|v| !v.is_empty())
@@ -133,6 +148,8 @@ pub(crate) struct DeferredSubmit {
 #[derive(Debug)]
 pub(crate) struct OverlayState {
     visible: bool,
+    surface_id: Option<SurfaceId>,
+    kind: Option<OverlayKind>,
     activation_generation: u64,
     pending_context: Option<String>,
     stream_context_generation: Option<u64>,
@@ -145,6 +162,8 @@ impl OverlayState {
     pub(crate) fn new(visible: bool, context: Option<String>, auto_submit: bool) -> Self {
         Self {
             visible,
+            surface_id: None,
+            kind: None,
             activation_generation: 0,
             pending_context: context,
             stream_context_generation: None,
@@ -156,6 +175,10 @@ impl OverlayState {
 
     pub(crate) fn is_visible(&self) -> bool {
         self.visible
+    }
+
+    pub(crate) fn is_surface(&self, id: SurfaceId) -> bool {
+        self.surface_id == Some(id)
     }
 
     pub(crate) fn activation_generation(&self) -> u64 {
@@ -216,12 +239,23 @@ impl OverlayState {
         self.file_picker_open = open;
     }
 
-    pub(crate) fn open(&mut self, id: SurfaceId) -> Task<Message> {
+    pub(crate) fn open_kind(&mut self, kind: OverlayKind) -> Task<Message> {
+        if self.visible && self.kind == Some(kind) && self.surface_id.is_some() {
+            return Task::none();
+        }
+        let mut tasks = Vec::new();
+        if let Some(old_id) = self.surface_id.take() {
+            tasks.push(destroy_layer_surface(old_id));
+        }
+        let id = SurfaceId::unique();
+        self.surface_id = Some(id);
+        self.kind = Some(kind);
         self.visible = true;
-        get_layer_surface(SctkLayerSurfaceSettings {
+        let (width, height) = kind.dimensions();
+        tasks.push(get_layer_surface(SctkLayerSurfaceSettings {
             id,
             layer: Layer::Overlay,
-            keyboard_interactivity: KeyboardInteractivity::Exclusive,
+            keyboard_interactivity: KeyboardInteractivity::OnDemand,
             anchor: Anchor::TOP,
             output: Default::default(),
             namespace: "yuos-agent".into(),
@@ -229,31 +263,45 @@ impl OverlayState {
                 top: 72,
                 ..Default::default()
             },
-            size: None,
+            size: Some((Some(width), Some(height))),
             exclusive_zone: 0,
             size_limits: Limits::NONE
-                .min_width(1.0)
-                .min_height(120.0)
-                .max_width(560.0)
-                .max_height(560.0),
+                .min_width(width as f32)
+                .max_width(width as f32)
+                .min_height(height as f32)
+                .max_height(height as f32),
             ..Default::default()
-        })
+        }));
+        Task::batch(tasks)
     }
 
-    pub(crate) fn close(&mut self, id: SurfaceId) -> Task<Message> {
-        if !self.visible {
+    pub(crate) fn close_surface(&mut self) -> Task<Message> {
+        let old_id = self.surface_id.take();
+        if !self.visible && old_id.is_none() {
             return Task::none();
         }
         self.reset();
-        destroy_layer_surface(id)
+        old_id.map(destroy_layer_surface).unwrap_or_else(Task::none)
     }
 
+    pub(crate) fn layer_done_for(&mut self, id: SurfaceId) -> bool {
+        if self.surface_id == Some(id) {
+            self.reset();
+            true
+        } else {
+            false
+        }
+    }
+
+    #[allow(dead_code)]
     pub(crate) fn layer_done(&mut self) {
         self.reset();
     }
 
     fn reset(&mut self) {
         self.visible = false;
+        self.surface_id = None;
+        self.kind = None;
         self.activation_generation = self.activation_generation.wrapping_add(1);
         self.auto_submit = false;
         self.deferred_submit = None;

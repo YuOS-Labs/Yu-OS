@@ -292,24 +292,20 @@ impl App {
             .push(muted(fl!("close-hint"), 11.0))
             .align_y(Alignment::Center)
             .spacing(8);
-        let has_content = self
-            .active_session()
-            .is_some_and(|session| !session.messages.is_empty())
-            || self.error.is_some();
-        let mut inner = Column::new()
-            .push(container(header).padding(8))
-            .spacing(8);
-        if has_content {
-            inner = inner.push(
+        let inner = Column::new()
+            .push(container(header).padding([10, 12, 6, 12]))
+            .push(
                 container(self.active_chat_body(true))
                     .width(Length::Fill)
-                    .max_height(300.0)
+                    .height(Length::Fill)
                     .padding([0, 8]),
-            );
-        }
-        inner = inner.push(container(self.input_card(true)).padding(8));
+            )
+            .push(container(self.input_card(true)).padding(8))
+            .spacing(4)
+            .height(Length::Fill);
         container(inner)
-            .width(Length::Fixed(520.0))
+            .width(Length::Fill)
+            .height(Length::Fill)
             .class(theme::Container::custom(styles::card))
             .into()
     }
@@ -322,7 +318,8 @@ impl App {
         } else {
             (0.0, false)
         };
-        let orb = agent_mark::voice_emblem(peak, processing, 220.0, 184.0);
+        let orb_h = if self.voice.auto_send() { 184.0 } else { 164.0 };
+        let orb = agent_mark::voice_emblem(peak, processing, 220.0, orb_h);
 
         let live_text = self.voice.partial_text().trim();
         let caption_el: Element<'_, Message> = if !live_text.is_empty() {
@@ -362,7 +359,7 @@ impl App {
             .push(transcript_pill)
             .align_x(Alignment::Center)
             .spacing(12)
-            .padding([18, 22, 20, 22]);
+            .padding([16, 20, 18, 20]);
 
         if !self.voice.auto_send() {
             let controls = Row::new()
@@ -382,7 +379,10 @@ impl App {
         }
 
         container(column)
-            .width(Length::Fixed(380.0))
+            .width(Length::Fill)
+            .height(Length::Fill)
+            .center_x(Length::Fill)
+            .center_y(Length::Fill)
             .class(theme::Container::custom(styles::voice_card))
             .into()
     }
