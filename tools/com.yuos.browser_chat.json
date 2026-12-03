@@ -1,0 +1,9 @@
+{
+  "name": "com.yuos.browser_chat",
+  "description": "Helium AI built-in browser assistant",
+  "path": "/usr/lib/yuos/browser-chat-native-host",
+  "type": "stdio",
+  "allowed_origins": [
+    "chrome-extension://fclfbhenknddfhcijnlcgamfeeokjekl/"
+  ]
+}

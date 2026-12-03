@@ -170,7 +170,7 @@ registration remain unchanged. Reload the extension/browser explicitly.
 | `/usr/share/yuos/extensions/yuos-agent-browser/` | unpacked extension |
 | `/etc/chromium/policies/managed/yuos-agent.json` | extension policy |
 | `/etc/chromium/native-messaging-hosts/com.yuos.browser.json` | native-host registration pinned to the extension id |
-| `/etc/chromium/native-messaging-hosts/com.yuos.browser_chat.json` | separate chat registration, when Desktop chat host is installed |
+| `/etc/chromium/native-messaging-hosts/com.yuos.browser_chat.json` | `yuos-core` registration for the separate chat host |
 | `/usr/lib/yuos/yuos-browser-host` | fixed native-host launcher |
 | `/usr/lib/yuos/browser-chat-native-host` | Agent-owned client for the existing local Agent bridge |
 | `$XDG_RUNTIME_DIR/yuos-browser.sock` | owner-owned mode-`0600` socket; root clients only |
