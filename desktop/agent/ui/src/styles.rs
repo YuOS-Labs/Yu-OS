@@ -213,7 +213,29 @@ pub(crate) fn avatar(theme: &Theme) -> container::Style {
 
 pub(crate) fn code_block(theme: &Theme) -> container::Style {
     let p = palette(theme);
-    surface(Some(p.secondary), p.foreground, Border { radius: 4.0.into(), ..Border::default() })
+    surface(Some(p.secondary), p.foreground, bordered(p.border, 8.0))
+}
+
+pub(crate) fn markdown_style(dark: bool) -> cosmic::widget::markdown::Style {
+    let base = if dark {
+        cosmic::iced::theme::Palette::DARK
+    } else {
+        cosmic::iced::theme::Palette::LIGHT
+    };
+    let mut style = cosmic::widget::markdown::Style::from_palette(base);
+    style.inline_code_padding = cosmic::iced::Padding::from([1.0, 5.0]);
+    if dark {
+        style.inline_code_highlight.background = Background::Color(rgb(0x27272a));
+        style.inline_code_highlight.border = bordered(white(0.10), 5.0);
+        style.inline_code_color = rgb(0xf4f4f5);
+        style.link_color = rgb(0x60a5fa);
+    } else {
+        style.inline_code_highlight.background = Background::Color(rgb(0xf1f3f5));
+        style.inline_code_highlight.border = bordered(rgb(0xe4e4e7), 5.0);
+        style.inline_code_color = rgb(0x18181b);
+        style.link_color = rgb(0x005cfe);
+    }
+    style
 }
 
 pub(crate) fn green_dot(_: &Theme) -> container::Style {

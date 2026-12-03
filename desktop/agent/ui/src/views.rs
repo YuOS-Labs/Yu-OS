@@ -593,18 +593,14 @@ impl App {
                     column = column.push(Self::warning_card(warning));
                 }
                 if !message.segments.is_empty() {
-                    let palette = if Self::is_dark() {
-                        cosmic::iced::theme::Palette::DARK
-                    } else {
-                        cosmic::iced::theme::Palette::LIGHT
-                    };
+                    let md_style = styles::markdown_style(Self::is_dark());
                     let mut seg_col = Column::new().spacing(10).width(Length::Fill);
                     for seg in &message.segments {
                         match seg {
                             MessageSegment::Prose(items) => {
                                 let mut settings = widget::markdown::Settings::with_text_size(
                                     body_size,
-                                    widget::markdown::Style::from_palette(palette),
+                                    md_style,
                                 );
                                 settings.spacing = 8.0.into();
                                 seg_col = seg_col.push(
@@ -647,14 +643,9 @@ impl App {
                     }
                     column = column.push(container(seg_col).padding([12, 0, 0, 0]));
                 } else if let Some(items) = message.parsed_markdown.as_ref() {
-                    let palette = if Self::is_dark() {
-                        cosmic::iced::theme::Palette::DARK
-                    } else {
-                        cosmic::iced::theme::Palette::LIGHT
-                    };
                     let mut settings = widget::markdown::Settings::with_text_size(
                         body_size,
-                        widget::markdown::Style::from_palette(palette),
+                        styles::markdown_style(Self::is_dark()),
                     );
                     settings.spacing = 8.0.into();
                     column = column.push(
