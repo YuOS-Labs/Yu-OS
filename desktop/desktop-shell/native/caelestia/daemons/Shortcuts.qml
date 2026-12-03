@@ -149,6 +149,18 @@ Scope {
     }
 
     IpcHandler {
+        function show(kind: string): void {
+            if (kind === "brightness")
+                Brightness.refresh();
+            else
+                Audio.refresh();
+            ShellState.osdRequested(kind || "volume");
+        }
+
+        target: "osd"
+    }
+
+    IpcHandler {
         function info(title: string, message: string, icon: string): void {
             Toaster.toast(title, message, icon, Toast.Info);
         }

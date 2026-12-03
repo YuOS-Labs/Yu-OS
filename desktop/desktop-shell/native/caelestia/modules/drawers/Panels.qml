@@ -2,6 +2,7 @@ import QtQuick
 import Quickshell
 import Caelestia.Config
 import qs.components
+import qs.services
 import qs.modules.dashboard as Dashboard
 import qs.modules.notifications as Notifications
 import qs.modules.osd as Osd
@@ -36,12 +37,15 @@ Item {
     Item {
         id: osdWrapper
 
-        anchors.verticalCenter: parent.verticalCenter
-        anchors.right: parent.right
-        anchors.rightMargin: sessionWrapper.anchors.rightMargin + session.width * (1 - session.offsetScale)
-        clip: sidebar.visible || session.visible
+        readonly property bool topEdge: Quiet.barPosition === "bottom"
 
-        implicitWidth: osd.implicitWidth * (1 - osd.offsetScale)
+        anchors.horizontalCenter: parent.horizontalCenter
+        anchors.bottom: topEdge ? undefined : parent.bottom
+        anchors.top: topEdge ? parent.top : undefined
+        anchors.bottomMargin: topEdge ? 0 : 28
+        anchors.topMargin: topEdge ? 28 : 0
+
+        implicitWidth: osd.implicitWidth
         implicitHeight: osd.implicitHeight
 
         Osd.Wrapper {
@@ -49,10 +53,7 @@ Item {
 
             screen: root.screen
             screenState: root.screenState
-            sidebarOrSessionVisible: sidebar.visible || session.visible
-
-            anchors.verticalCenter: parent.verticalCenter
-            anchors.right: parent.right
+            anchors.centerIn: parent
         }
     }
 

@@ -11,6 +11,8 @@ import Caelestia.I18n
 Singleton {
     id: root
 
+    property bool ready: false
+    property bool refreshQueued: false
     property var state: ({})
     readonly property list<var> sinks: state.sinks ?? []
     readonly property list<var> sources: state.sources ?? []
@@ -77,6 +79,13 @@ Singleton {
         return stream.application_name || stream.description || stream.name || Tr.tr("Unknown audio stream");
     }
 
+    function refresh(): void {
+        if (stateRead.running)
+            refreshQueued = true;
+        else
+            stateRead.running = true;
+    }
+
     function apply(action: string, field: string, value: var): void {
         if (effect.pending)
             return;
@@ -99,8 +108,15 @@ Singleton {
         command: ["/usr/bin/python3", root.script, "status"]
         stdout: StdioCollector { id: listing }
         onExited: exitCode => {
-            if (exitCode === 0)
+            if (exitCode === 0) {
                 root.state = JSON.parse(listing.text);
+                if (!root.ready)
+                    root.ready = true;
+            }
+            if (root.refreshQueued) {
+                root.refreshQueued = false;
+                stateRead.running = true;
+            }
         }
     }
 

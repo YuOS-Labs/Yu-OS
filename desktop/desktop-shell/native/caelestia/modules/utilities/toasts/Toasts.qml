@@ -23,15 +23,25 @@ Item {
         return false;
     }
 
-    implicitWidth: Tokens.sizes.utilities.toastWidth - Tokens.padding.medium * 2
+    implicitWidth: {
+        root.flag;
+        let w = 0;
+        for (let i = 0; i < repeater.count; i++) {
+            const item = repeater.itemAt(i) as ToastWrapper;
+            if (item && !item.modelData.closed && !item.previewHidden)
+                w = Math.max(w, item.width);
+        }
+        return w;
+    }
     implicitHeight: {
+        root.flag;
         let h = -spacing;
         for (let i = 0; i < repeater.count; i++) {
             const item = repeater.itemAt(i) as ToastWrapper;
-            if (!item.modelData.closed && !item.previewHidden)
+            if (item && !item.modelData.closed && !item.previewHidden)
                 h += item.implicitHeight + spacing;
         }
-        return h;
+        return Math.max(0, h);
     }
 
     Repeater {

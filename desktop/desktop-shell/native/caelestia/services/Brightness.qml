@@ -11,10 +11,19 @@ import qs.components.misc
 Singleton {
     id: root
 
+    property bool ready: false
+    property bool refreshQueued: false
     readonly property string script: Quickshell.shellPath("utils/scripts/brightness_control.py")
     property var state: ({})
     readonly property var backlight: state.outputs?.length === 1 && state.backlights?.length === 1
         && state.backlights[0].maximum > 0 ? state.backlights[0] : null
+
+    function refresh(): void {
+        if (stateRead.running)
+            refreshQueued = true;
+        else
+            stateRead.running = true;
+    }
 
     function getMonitorForScreen(screen: ShellScreen): var {
         return variants.instances.find(monitor => monitor.modelData === screen);
@@ -46,6 +55,12 @@ Singleton {
         stdout: StdioCollector { id: listing }
         onExited: exitCode => {
             root.state = exitCode === 0 ? JSON.parse(listing.text) : ({});
+            if (exitCode === 0 && !root.ready)
+                root.ready = true;
+            if (root.refreshQueued) {
+                root.refreshQueued = false;
+                stateRead.running = true;
+            }
         }
     }
 

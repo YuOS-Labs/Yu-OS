@@ -36,6 +36,7 @@ StyledWindow {
         Region { item: panels.sidebar.visible ? panels.sidebar : null }
         Region { item: panels.osd.visible ? panels.osdWrapper : null }
         Region { item: panels.utilities.visible ? panels.utilities : null }
+        Region { item: panels.toasts.implicitHeight > 0 ? panels.toasts : null }
         Region { item: panels.popouts.visible ? panels.popoutsWrapper : null }
         Region { item: dockPreview.visible ? dockPreview : null }
     }
@@ -60,8 +61,6 @@ StyledWindow {
         Surface { panel: panels.dashboard }
         Surface { panel: panels.sessionWrapper; visible: panels.session.visible }
         Surface { panel: panels.sidebar }
-        Surface { panel: panels.osdWrapper; visible: panels.osd.visible }
-        Surface { panel: panels.notifications }
         Surface { panel: panels.utilities }
         Surface { panel: panels.popoutsWrapper; visible: panels.popouts.visible }
     }

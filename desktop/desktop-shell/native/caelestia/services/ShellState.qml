@@ -10,6 +10,7 @@ Singleton {
     id: root
 
     property ShellRoot shellRoot
+    signal osdRequested(string kind)
 
     readonly property var ungrantedOptionalNeeds: {
         const raw = Quickshell.env("YUOS_APP_OPTIONAL_NEEDS_UNGRANTED_JSON");

@@ -12,20 +12,37 @@ import qs.components.effects
 import qs.services
 import qs.utils
 
-StyledRect {
+Rectangle {
     id: root
 
     required property NotifData modelData
     readonly property bool hasImage: modelData.image.length > 0
     readonly property bool hasAppIcon: modelData.appIcon.length > 0
+    readonly property bool isCritical: modelData.urgency === NotificationUrgency.Critical || Notifs.isError(modelData)
+    readonly property color accentColour: isCritical
+        ? "#F04438"
+        : (modelData.urgency === NotificationUrgency.Low ? Quiet.dim : Quiet.accent)
     readonly property int bodyTextFormat: Text.PlainText
-    readonly property int nonAnimHeight: summary.implicitHeight + (root.expanded ? Tokens.spacing.extraSmall * 2 + appName.height + body.height + actions.height + actions.anchors.topMargin : bodyPreview.height) + inner.anchors.margins * 2
+    readonly property int nonAnimHeight: summary.implicitHeight + (root.expanded ? Tokens.spacing.extraSmall * 2 + appName.height + body.height + actions.height + actions.anchors.topMargin : bodyPreview.height) + inner.anchors.topMargin + inner.anchors.bottomMargin
     property bool expanded: Config.notifs.openExpanded
 
-    color: root.modelData.urgency === NotificationUrgency.Critical ? Colours.palette.m3secondaryContainer : Colours.tPalette.m3surfaceContainer
-    radius: Tokens.rounding.large
+    color: Quiet.panel
+    radius: 10
+    border.width: 1
+    border.color: Quiet.floatingLine
 
-    implicitHeight: inner.implicitHeight
+    implicitHeight: Math.max(58, inner.implicitHeight)
+
+    Rectangle {
+        width: 3
+        anchors.left: parent.left
+        anchors.top: parent.top
+        anchors.bottom: parent.bottom
+        anchors.topMargin: 10
+        anchors.bottomMargin: 10
+        radius: 3
+        color: root.accentColour
+    }
 
     x: implicitWidth
     Component.onCompleted: {
@@ -95,7 +112,10 @@ StyledRect {
             anchors.left: parent.left
             anchors.right: parent.right
             anchors.top: parent.top
-            anchors.margins: Tokens.padding.medium
+            anchors.leftMargin: 16
+            anchors.rightMargin: 14
+            anchors.topMargin: 12
+            anchors.bottomMargin: 12
 
             implicitHeight: root.nonAnimHeight
 
@@ -111,22 +131,22 @@ StyledRect {
 
                 anchors.left: parent.left
                 anchors.top: parent.top
-                width: TokenConfig.sizes.notifs.image
-                height: TokenConfig.sizes.notifs.image
+                width: 36
+                height: 36
                 visible: root.hasImage || root.hasAppIcon
 
                 sourceComponent: ClipRect {
-                    radius: Tokens.rounding.full
-                    color: root.modelData.urgency === NotificationUrgency.Critical ? Colours.palette.m3error : root.modelData.urgency === NotificationUrgency.Low ? Colours.layer(Colours.palette.m3surfaceContainerHighest, 2) : Colours.palette.m3secondaryContainer
-                    implicitWidth: TokenConfig.sizes.notifs.image
-                    implicitHeight: TokenConfig.sizes.notifs.image
+                    radius: 8
+                    color: Quiet.field
+                    implicitWidth: 36
+                    implicitHeight: 36
 
                     Image {
                         anchors.fill: parent
                         source: Qt.resolvedUrl(root.modelData.image)
                         fillMode: Image.PreserveAspectCrop
                         sourceSize: {
-                            const size = TokenConfig.sizes.notifs.image * ((QsWindow.window as QsWindow)?.devicePixelRatio ?? 1);
+                            const size = 36 * ((QsWindow.window as QsWindow)?.devicePixelRatio ?? 1);
                             return Qt.size(size, size);
                         }
                         cache: false
@@ -146,11 +166,11 @@ StyledRect {
                 anchors.right: root.hasImage ? image.right : undefined
                 anchors.bottom: root.hasImage ? image.bottom : undefined
 
-                sourceComponent: StyledRect {
-                    radius: Tokens.rounding.full
-                    color: root.modelData.urgency === NotificationUrgency.Critical ? Colours.palette.m3error : root.modelData.urgency === NotificationUrgency.Low ? Colours.layer(Colours.palette.m3surfaceContainerHighest, 2) : Colours.palette.m3secondaryContainer
-                    implicitWidth: root.hasImage ? Tokens.sizes.notifs.badge : TokenConfig.sizes.notifs.image
-                    implicitHeight: root.hasImage ? Tokens.sizes.notifs.badge : TokenConfig.sizes.notifs.image
+                sourceComponent: Rectangle {
+                    radius: root.hasImage ? 9 : 8
+                    color: Quiet.field
+                    implicitWidth: root.hasImage ? 18 : 36
+                    implicitHeight: root.hasImage ? 18 : 36
 
                     Loader {
                         id: icon
@@ -166,7 +186,7 @@ StyledRect {
                         sourceComponent: ColouredIcon {
                             anchors.fill: parent
                             source: Quickshell.iconPath(root.modelData.appIcon)
-                            colour: root.modelData.urgency === NotificationUrgency.Critical ? Colours.palette.m3onError : root.modelData.urgency === NotificationUrgency.Low ? Colours.palette.m3onSurface : Colours.palette.m3onSecondaryContainer
+                            colour: root.isCritical ? root.accentColour : Quiet.ink
                             layer.enabled: root.modelData.appIcon.endsWith("symbolic")
                         }
                     }
@@ -179,7 +199,8 @@ StyledRect {
 
                         sourceComponent: MaterialIcon {
                             text: Icons.getNotifIcon(root.modelData.summary, root.modelData.urgency)
-                            color: root.modelData.urgency === NotificationUrgency.Critical ? Colours.palette.m3onError : root.modelData.urgency === NotificationUrgency.Low ? Colours.palette.m3onSurface : Colours.palette.m3onSecondaryContainer
+                            color: root.accentColour
+                            grade: Quiet.light ? 0 : -25
                             fontStyle: Tokens.font.icon.medium
                         }
                     }
@@ -189,6 +210,7 @@ StyledRect {
             Shape {
                 id: progressIndicator
 
+                visible: root.modelData.hints.value !== undefined
                 anchors.centerIn: appIcon
                 width: appIcon.implicitWidth + progressShape.strokeWidth * 2
                 height: appIcon.implicitHeight + progressShape.strokeWidth * 2
@@ -200,7 +222,7 @@ StyledRect {
                     capStyle: ShapePath.RoundCap
                     fillColor: "transparent"
                     strokeWidth: 2
-                    strokeColor: Colours.palette.m3primary
+                    strokeColor: root.accentColour
 
                     PathAngleArc {
                         id: progressArc
@@ -232,7 +254,7 @@ StyledRect {
                 animate: true
                 text: appNameMetrics.elidedText
                 maximumLineCount: 1
-                color: Colours.palette.m3onSurfaceVariant
+                color: Quiet.dim
                 font: Tokens.font.label.medium
 
                 opacity: root.expanded ? 1 : 0
@@ -250,7 +272,7 @@ StyledRect {
                 text: root.modelData.appName
                 font: appName.font
                 elide: Text.ElideRight
-                elideWidth: expandBtn.x - time.width - timeSep.width - summary.x - root.Tokens.spacing.small * 3
+                elideWidth: Math.max(40, (reportBtn.visible ? reportBtn.x : expandBtn.x) - time.width - timeSep.width - summary.x - root.Tokens.spacing.small * 3)
             }
 
             StyledText {
@@ -262,6 +284,8 @@ StyledRect {
 
                 animate: true
                 text: summaryMetrics.elidedText
+                color: Quiet.ink
+                font: Tokens.font.title.small
                 maximumLineCount: 1
                 height: implicitHeight
 
@@ -304,7 +328,7 @@ StyledRect {
                 text: root.modelData.summary
                 font: summary.font
                 elide: Text.ElideRight
-                elideWidth: expandBtn.x - time.width - timeSep.width - summary.x - root.Tokens.spacing.small * 3
+                elideWidth: Math.max(40, (reportBtn.visible ? reportBtn.x : expandBtn.x) - time.width - timeSep.width - summary.x - root.Tokens.spacing.small * 3)
             }
 
             StyledText {
@@ -315,7 +339,7 @@ StyledRect {
                 anchors.leftMargin: Tokens.spacing.small
 
                 text: "•"
-                color: Colours.palette.m3onSurfaceVariant
+                color: Quiet.dim
                 font: Tokens.font.body.small
 
                 states: State {
@@ -343,54 +367,57 @@ StyledRect {
                 animate: true
                 horizontalAlignment: Text.AlignLeft
                 text: root.modelData.timeStr
-                color: Colours.palette.m3onSurfaceVariant
+                color: Quiet.dim
                 font: Tokens.font.body.small
             }
 
-            Item {
+            Rectangle {
                 id: reportBtn
 
                 visible: Notifs.isError(root.modelData)
                 anchors.right: expandBtn.left
                 anchors.rightMargin: Tokens.spacing.extraSmall
                 anchors.top: parent.top
-                anchors.topMargin: -Tokens.padding.extraSmall
+                anchors.topMargin: -2
 
-                implicitWidth: 20
-                implicitHeight: 20
-
-                StateLayer {
-                    radius: Tokens.rounding.full
-                    color: Colours.palette.m3error
-                    onClicked: {
-                        Notifs.reportIssue(root.modelData.summary, root.modelData.body);
-                        root.modelData.popup = false;
-                    }
-                }
+                implicitWidth: 22
+                implicitHeight: 22
+                radius: 11
+                color: reportMouse.containsMouse ? Quiet.field : "transparent"
 
                 MaterialIcon {
                     anchors.centerIn: parent
                     text: "error_outline"
-                    color: Colours.palette.m3error
+                    color: "#F04438"
+                    grade: Quiet.light ? 0 : -25
                     fontStyle: Tokens.font.icon.small
+                }
+
+                MouseArea {
+                    id: reportMouse
+
+                    anchors.fill: parent
+                    hoverEnabled: true
+                    cursorShape: Qt.PointingHandCursor
+                    onClicked: mouse => {
+                        mouse.accepted = true;
+                        Notifs.reportIssue(root.modelData.summary, root.modelData.body);
+                        root.modelData.popup = false;
+                    }
                 }
             }
 
-            Item {
+            Rectangle {
                 id: expandBtn
 
                 anchors.right: parent.right
                 anchors.top: parent.top
-                anchors.topMargin: -Tokens.padding.extraSmall
+                anchors.topMargin: -2
 
-                implicitWidth: expandIcon.implicitHeight
-                implicitHeight: expandIcon.implicitHeight
-
-                StateLayer {
-                    radius: Tokens.rounding.full
-                    color: root.modelData.urgency === NotificationUrgency.Critical ? Colours.palette.m3onSecondaryContainer : Colours.palette.m3onSurface
-                    onClicked: root.expanded = !root.expanded
-                }
+                implicitWidth: 22
+                implicitHeight: 22
+                radius: 11
+                color: expandMouse.containsMouse ? Quiet.field : "transparent"
 
                 MaterialIcon {
                     id: expandIcon
@@ -398,6 +425,8 @@ StyledRect {
                     anchors.centerIn: parent
                     anchors.verticalCenterOffset: root.expanded ? -1 : 1
                     text: "expand_more"
+                    color: Quiet.dim
+                    grade: Quiet.light ? 0 : -25
                     fontStyle: Tokens.font.icon.medium
                     rotation: root.expanded ? 180 : 0
 
@@ -407,6 +436,18 @@ StyledRect {
 
                     Behavior on rotation {
                         Anim {}
+                    }
+                }
+
+                MouseArea {
+                    id: expandMouse
+
+                    anchors.fill: parent
+                    hoverEnabled: true
+                    cursorShape: Qt.PointingHandCursor
+                    onClicked: mouse => {
+                        mouse.accepted = true;
+                        root.expanded = !root.expanded;
                     }
                 }
             }
@@ -422,7 +463,7 @@ StyledRect {
                 animate: true
                 textFormat: root.bodyTextFormat
                 text: bodyPreviewMetrics.elidedText
-                color: Colours.palette.m3onSurfaceVariant
+                color: Quiet.dim
                 font: Tokens.font.body.small
 
                 opacity: root.expanded ? 0 : 1
@@ -454,7 +495,7 @@ StyledRect {
                 animate: true
                 textFormat: root.bodyTextFormat
                 text: root.modelData.body
-                color: Colours.palette.m3onSurfaceVariant
+                color: Quiet.dim
                 font: Tokens.font.body.small
                 wrapMode: Text.WrapAtWordBoundaryOrAnywhere
                 height: text ? implicitHeight : 0
@@ -494,11 +535,11 @@ StyledRect {
                 }
 
                 IconButton {
-                    isRound: true
-                    shapeMorph: true
+                    isRound: false
+                    shapeMorph: false
                     fillWidth: root.modelData.actions.length === 0
-                    inactiveColour: root.modelData.urgency === NotificationUrgency.Critical ? Colours.palette.m3secondary : Colours.layer(Colours.palette.m3surfaceContainerHighest, 2)
-                    inactiveOnColour: root.modelData.urgency === NotificationUrgency.Critical ? Colours.palette.m3onSecondary : Colours.palette.m3onSurfaceVariant
+                    inactiveColour: Quiet.field
+                    inactiveOnColour: Quiet.ink
                     icon: "close"
                     padding: Tokens.padding.extraSmall
                     onClicked: root.modelData.close()
@@ -510,11 +551,11 @@ StyledRect {
                     TextButton {
                         required property var modelData
 
-                        isRound: true
-                        shapeMorph: true
+                        isRound: false
+                        shapeMorph: false
                         fillWidth: true
-                        inactiveColour: root.modelData.urgency === NotificationUrgency.Critical ? Colours.palette.m3secondary : Colours.layer(Colours.palette.m3surfaceContainerHighest, 2)
-                        inactiveOnColour: root.modelData.urgency === NotificationUrgency.Critical ? Colours.palette.m3onSecondary : Colours.palette.m3onSurfaceVariant
+                        inactiveColour: Quiet.field
+                        inactiveOnColour: Quiet.ink
                         text: modelData.text
                         onClicked: modelData.invoke()
 
@@ -529,11 +570,11 @@ StyledRect {
                 }
 
                 IconButton {
-                    isRound: true
-                    shapeMorph: true
+                    isRound: false
+                    shapeMorph: false
                     fillWidth: root.modelData.actions.length === 0
-                    inactiveColour: root.modelData.urgency === NotificationUrgency.Critical ? Colours.palette.m3secondary : Colours.layer(Colours.palette.m3surfaceContainerHighest, 2)
-                    inactiveOnColour: root.modelData.urgency === NotificationUrgency.Critical ? Colours.palette.m3onSecondary : Colours.palette.m3onSurfaceVariant
+                    inactiveColour: Quiet.field
+                    inactiveOnColour: Quiet.ink
                     icon: copyTimer.running ? "inventory" : "content_copy"
                     padding: Tokens.padding.extraSmall
                     onClicked: {

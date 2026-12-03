@@ -2,134 +2,183 @@ pragma ComponentBehavior: Bound
 
 import QtQuick
 import QtQuick.Layouts
-import Caelestia
 import Caelestia.Config
 import qs.components
-import qs.components.controls
 import qs.services
 import qs.utils
 
-Item {
+Rectangle {
     id: root
 
     required property Brightness.Monitor monitor
-    required property ScreenState screenState
+    required property string kind
+    readonly property bool interacting: hoverHandler.hovered || barMouse.pressed
 
-    required property real volume
-    required property bool muted
-    required property real sourceVolume
-    required property bool sourceMuted
-    required property real brightness
+    readonly property bool isMic: kind === "mic"
+    readonly property bool isBrightness: kind === "brightness"
+    readonly property bool isMuted: isBrightness ? false : (isMic ? Audio.sourceMuted : Audio.muted)
+    readonly property real rawValue: isBrightness
+        ? (monitor?.brightness ?? 0)
+        : (isMic ? Audio.sourceVolume : Audio.volume)
+    readonly property real displayValue: isMuted ? 0 : rawValue
+    readonly property real fillRatio: Math.max(0, Math.min(1, displayValue))
+    readonly property color accentColor: {
+        if (isMuted)
+            return Quiet.dim;
+        if (!isBrightness && !isMic && rawValue > 1.0)
+            return "#F5A524";
+        return Quiet.accent;
+    }
+    readonly property string iconName: {
+        if (isBrightness)
+            return `brightness_${Math.max(1, Math.min(7, Math.round(rawValue * 6) + 1))}`;
+        if (isMic)
+            return Icons.getMicVolumeIcon(Audio.sourceVolume, Audio.sourceMuted);
+        return Icons.getVolumeIcon(Audio.volume, Audio.muted);
+    }
 
-    implicitWidth: layout.implicitWidth + Tokens.padding.large + layout.anchors.horizontalCenterOffset * 2
-    implicitHeight: layout.implicitHeight + Tokens.padding.large * 2
-
-    ColumnLayout {
-        id: layout
-
-        anchors.centerIn: parent
-        anchors.horizontalCenterOffset: CUtils.clamp(Tokens.padding.large - Config.border.thickness, 0, Tokens.padding.large) / 2
-        spacing: Tokens.spacing.medium
-
-        // Speaker volume
-        CustomMouseArea {
-            function onWheel(event: WheelEvent) {
-                if (event.angleDelta.y > 0)
-                    Audio.incrementVolume();
-                else if (event.angleDelta.y < 0)
-                    Audio.decrementVolume();
-            }
-
-            implicitWidth: Tokens.sizes.osd.sliderWidth
-            implicitHeight: Tokens.sizes.osd.sliderHeight
-            enabled: Audio.canSetOutput
-
-            FilledSlider {
-                anchors.fill: parent
-
-                icon: Icons.getVolumeIcon(value, root.muted)
-                value: root.volume
-                to: GlobalConfig.services.maxVolume
-                onMoved: Audio.setVolume(value)
-            }
-        }
-
-        // Microphone volume
-        WrappedLoader {
-            shouldBeActive: Config.osd.enableMicrophone && (!Config.osd.enableBrightness || !root.screenState.session)
-
-            sourceComponent: CustomMouseArea {
-                function onWheel(event: WheelEvent) {
-                    if (event.angleDelta.y > 0)
-                        Audio.incrementSourceVolume();
-                    else if (event.angleDelta.y < 0)
-                        Audio.decrementSourceVolume();
-                }
-
-                implicitWidth: Tokens.sizes.osd.sliderWidth
-                implicitHeight: Tokens.sizes.osd.sliderHeight
-                enabled: Audio.canSetInput
-
-                FilledSlider {
-                    anchors.fill: parent
-
-                    icon: Icons.getMicVolumeIcon(value, root.sourceMuted)
-                    value: root.sourceVolume
-                    to: GlobalConfig.services.maxVolume
-                    onMoved: Audio.setSourceVolume(value)
-                }
-            }
-        }
-
-        // Brightness
-        WrappedLoader {
-            shouldBeActive: Config.osd.enableBrightness && (root.monitor?.available ?? false)
-
-            sourceComponent: CustomMouseArea {
-                function onWheel(event: WheelEvent) {
-                    const monitor = root.monitor;
-                    if (!monitor)
-                        return;
-                    if (event.angleDelta.y > 0)
-                        monitor.setBrightness(monitor.brightness + GlobalConfig.services.brightnessIncrement);
-                    else if (event.angleDelta.y < 0)
-                        monitor.setBrightness(monitor.brightness - GlobalConfig.services.brightnessIncrement);
-                }
-
-                implicitWidth: Tokens.sizes.osd.sliderWidth
-                implicitHeight: Tokens.sizes.osd.sliderHeight
-
-                FilledSlider {
-                    anchors.fill: parent
-
-                    icon: `brightness_${(Math.round(value * 6) + 1)}`
-                    value: root.brightness
-                    enabled: root.monitor?.adjustable ?? false
-                    onMoved: root.monitor?.setBrightness(value)
-                }
-            }
+    function applyValue(v: real): void {
+        const clamped = Math.max(0, Math.min(1, v));
+        if (isBrightness) {
+            monitor?.setBrightness(Math.max(0.01, clamped));
+        } else if (isMic) {
+            Audio.setSourceVolume(clamped);
+        } else {
+            Audio.setVolume(clamped);
         }
     }
 
-    component WrappedLoader: Loader {
-        required property bool shouldBeActive
+    function stepValue(delta: int): void {
+        if (isBrightness) {
+            if (!monitor)
+                return;
+            const step = GlobalConfig.services.brightnessIncrement;
+            monitor.setBrightness(monitor.brightness + (delta > 0 ? step : -step));
+        } else if (isMic) {
+            if (delta > 0)
+                Audio.incrementSourceVolume();
+            else
+                Audio.decrementSourceVolume();
+        } else {
+            if (delta > 0)
+                Audio.incrementVolume();
+            else
+                Audio.decrementVolume();
+        }
+    }
 
-        asynchronous: true
-        Layout.preferredHeight: shouldBeActive ? Tokens.sizes.osd.sliderHeight : 0
-        opacity: shouldBeActive ? 1 : 0
-        active: opacity > 0
-        visible: active
+    implicitWidth: 248
+    implicitHeight: 44
+    radius: 10
+    color: Quiet.panel
+    border.width: 1
+    border.color: Quiet.floatingLine
 
-        Behavior on Layout.preferredHeight {
-            Anim {
-                type: Anim.Emphasized
+    Rectangle {
+        width: 3
+        anchors.left: parent.left
+        anchors.top: parent.top
+        anchors.bottom: parent.bottom
+        anchors.topMargin: 8
+        anchors.bottomMargin: 8
+        radius: 3
+        color: root.accentColor
+    }
+
+    HoverHandler {
+        id: hoverHandler
+    }
+
+    WheelHandler {
+        onWheel: event => root.stepValue(event.angleDelta.y)
+    }
+
+    RowLayout {
+        anchors.fill: parent
+        anchors.leftMargin: 16
+        anchors.rightMargin: 14
+        spacing: 12
+
+        Rectangle {
+            implicitWidth: 26
+            implicitHeight: 26
+            radius: 13
+            color: !root.isBrightness && iconMouse.containsMouse ? Quiet.field : "transparent"
+
+            MaterialIcon {
+                anchors.centerIn: parent
+                text: root.iconName
+                color: root.accentColor
+                grade: Quiet.light ? 0 : -25
+                fontStyle: Tokens.font.icon.medium
+            }
+
+            MouseArea {
+                id: iconMouse
+
+                anchors.fill: parent
+                enabled: !root.isBrightness
+                hoverEnabled: enabled
+                cursorShape: enabled ? Qt.PointingHandCursor : Qt.ArrowCursor
+                onClicked: Audio.setMuted(root.isMic, !root.isMuted)
             }
         }
 
-        Behavior on opacity {
-            Anim {
-                type: Anim.DefaultEffects
+        Item {
+            id: bar
+
+            Layout.fillWidth: true
+            Layout.preferredHeight: 24
+
+            Rectangle {
+                id: track
+
+                anchors.verticalCenter: parent.verticalCenter
+                anchors.left: parent.left
+                anchors.right: parent.right
+                height: 4
+                radius: 2
+                color: Quiet.field
+
+                Rectangle {
+                    anchors.left: parent.left
+                    anchors.top: parent.top
+                    anchors.bottom: parent.bottom
+                    width: Math.round(track.width * root.fillRatio)
+                    radius: 2
+                    color: root.accentColor
+
+                    Behavior on width {
+                        enabled: !barMouse.pressed
+                        NumberAnimation {
+                            duration: 70
+                            easing.type: Easing.OutCubic
+                        }
+                    }
+                }
             }
+
+            MouseArea {
+                id: barMouse
+
+                anchors.fill: parent
+                cursorShape: Qt.PointingHandCursor
+                onPressed: mouse => root.applyValue(mouse.x / width)
+                onPositionChanged: mouse => {
+                    if (pressed)
+                        root.applyValue(mouse.x / width);
+                }
+            }
+        }
+
+        Text {
+            Layout.preferredWidth: 36
+            horizontalAlignment: Text.AlignRight
+            text: `${Math.round(root.displayValue * 100)}%`
+            color: root.isMuted ? Quiet.dim : Quiet.ink
+            font.pixelSize: 12
+            font.weight: Font.DemiBold
+            textFormat: Text.PlainText
         }
     }
 }

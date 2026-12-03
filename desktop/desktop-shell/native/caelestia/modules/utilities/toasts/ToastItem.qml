@@ -4,99 +4,115 @@ import Caelestia
 import Caelestia.Config
 import Caelestia.I18n
 import qs.components
-import qs.components.effects
 import qs.services
 
-StyledRect {
+Rectangle {
     id: root
 
     required property Toast modelData
 
     readonly property color accentColour: {
         if (root.modelData.type === Toast.Success)
-            return Colours.palette.m3success;
+            return "#1DB954";
         if (root.modelData.type === Toast.Warning)
-            return Colours.palette.m3secondary;
+            return "#F5A524";
         if (root.modelData.type === Toast.Error)
-            return Colours.palette.m3error;
-        return Colours.palette.m3primary;
+            return "#F04438";
+        return Quiet.accent;
     }
 
-    implicitWidth: Math.min(layout.implicitWidth + Tokens.padding.large * 2, Tokens.sizes.utilities.toastWidth - Tokens.padding.medium * 2)
-    implicitHeight: layout.implicitHeight + Tokens.padding.medium * 2
+    readonly property int maxWidth: 340
+    readonly property int reportSlot: reportBtn.visible ? reportBtn.implicitWidth + 8 : 0
 
-    radius: Tokens.rounding.medium
-    color: Colours.palette.m3surfaceContainerHigh
+    implicitWidth: Math.min(maxWidth, Math.ceil(Math.max(titleMetrics.advanceWidth, titleMetrics.boundingRect.width)) + 2 + icon.implicitWidth + 10 + reportSlot + 16 + 14)
+    implicitHeight: Math.max(40, Math.ceil(title.implicitHeight) + 20)
 
-    Elevation {
-        anchors.fill: parent
-        radius: parent.radius
-        opacity: parent.opacity
-        z: -1
-        level: 3
-    }
-
-    RowLayout {
-        id: layout
-
-        anchors.fill: parent
-        anchors.topMargin: Tokens.padding.medium
-        anchors.bottomMargin: Tokens.padding.medium
-        anchors.leftMargin: Tokens.padding.large
-        anchors.rightMargin: Tokens.padding.large
-        spacing: Tokens.spacing.medium
-
-        MaterialIcon {
-            id: icon
-
-            text: root.modelData.icon
-            color: root.accentColour
-            fontStyle: Tokens.font.icon.builders.large.build()
-        }
-
-        ColumnLayout {
-            Layout.fillWidth: true
-            Layout.minimumWidth: 0
-
-            StyledText {
-                id: title
-
-                Layout.fillWidth: true
-                text: Tr.trMarked(root.modelData.title)
-                color: Colours.palette.m3onSurface
-                font: Tokens.font.title.small
-                elide: Text.ElideRight
-            }
-        }
-
-        Item {
-            visible: root.modelData.type === Toast.Error
-            Layout.preferredWidth: 20
-            Layout.preferredHeight: 20
-
-            StateLayer {
-                radius: Tokens.rounding.full
-                color: root.accentColour
-                onClicked: Notifs.reportIssue(root.modelData.title, root.modelData.message || root.modelData.title)
-            }
-
-            MaterialIcon {
-                anchors.centerIn: parent
-                text: "error_outline"
-                color: root.accentColour
-                fontStyle: Tokens.font.icon.small
-            }
-        }
-    }
+    radius: 10
+    color: Quiet.panel
+    border.width: 1
+    border.color: Quiet.floatingLine
 
     Rectangle {
         width: 3
         anchors.left: parent.left
         anchors.top: parent.top
         anchors.bottom: parent.bottom
-        anchors.topMargin: Tokens.padding.small
-        anchors.bottomMargin: Tokens.padding.small
+        anchors.topMargin: 8
+        anchors.bottomMargin: 8
         color: root.accentColour
-        radius: width
+        radius: 3
+    }
+
+    TextMetrics {
+        id: titleMetrics
+
+        font: title.font
+        text: title.text
+    }
+
+    RowLayout {
+        id: layout
+
+        anchors.fill: parent
+        anchors.topMargin: 10
+        anchors.bottomMargin: 10
+        anchors.leftMargin: 16
+        anchors.rightMargin: 14
+        spacing: 10
+
+        MaterialIcon {
+            id: icon
+
+            text: root.modelData.icon
+            color: root.accentColour
+            grade: Quiet.light ? 0 : -25
+            fontStyle: Tokens.font.icon.medium
+        }
+
+        Text {
+            id: title
+
+            Layout.fillWidth: true
+            Layout.minimumWidth: 0
+            text: Tr.trMarked(root.modelData.title)
+            color: Quiet.ink
+            font.pixelSize: 13
+            font.weight: Font.DemiBold
+            textFormat: Text.PlainText
+            maximumLineCount: 1
+            elide: Text.ElideRight
+            verticalAlignment: Text.AlignVCenter
+        }
+
+        Rectangle {
+            id: reportBtn
+
+            visible: root.modelData.type === Toast.Error
+            implicitWidth: 22
+            implicitHeight: 22
+            radius: 11
+            color: reportMouse.containsMouse ? Quiet.field : "transparent"
+
+            MaterialIcon {
+                anchors.centerIn: parent
+                text: "error_outline"
+                color: root.accentColour
+                grade: Quiet.light ? 0 : -25
+                fontStyle: Tokens.font.icon.small
+            }
+
+            MouseArea {
+                id: reportMouse
+
+                anchors.fill: parent
+                hoverEnabled: true
+                cursorShape: Qt.PointingHandCursor
+                onClicked: mouse => {
+                    mouse.accepted = true;
+                    Notifs.reportIssue(root.modelData.title, root.modelData.message || root.modelData.title);
+                    root.modelData.close();
+                }
+            }
+        }
     }
 }

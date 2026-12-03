@@ -22,7 +22,11 @@ Scope {
         if (root.lastPercentage >= 0) {
             for (const level of root.warnLevels) {
                 if (p <= level.level && root.lastPercentage > level.level) {
-                    Toaster.toast(Tr.trMarked(level.title ?? Tr.tr("Battery warning")), Tr.trMarked(level.message ?? Tr.tr("Battery level is low")), level.icon ?? "battery_android_alert", level.critical ? Toast.Error : Toast.Warning);
+                    const pct = Math.round(p);
+                    const title = level.critical
+                        ? Tr.tr("Battery critically low · %1%").arg(pct)
+                        : Tr.tr("Battery low · %1%").arg(pct);
+                    Toaster.toast(title, Tr.trMarked(level.message ?? Tr.tr("Battery level is low")), level.icon ?? "battery_android_alert", level.critical ? Toast.Error : Toast.Warning);
                     break;
                 }
             }
@@ -30,7 +34,7 @@ Scope {
 
         const critical = GlobalConfig.general.battery.criticalLevel;
         if (root.lastPercentage > critical && p <= critical) {
-            Toaster.toast(Tr.tr("Battery critically low"), Tr.tr("Plug in the charger to prevent data loss."), "battery_android_alert", Toast.Error);
+            Toaster.toast(Tr.tr("Battery critically low · %1%").arg(Math.round(p)), Tr.tr("Plug in the charger to prevent data loss."), "battery_android_alert", Toast.Error);
         }
 
         root.lastPercentage = p;
