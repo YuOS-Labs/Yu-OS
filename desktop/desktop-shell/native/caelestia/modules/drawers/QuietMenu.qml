@@ -26,7 +26,10 @@ StyledWindow {
     property string displayedPage
     property real reveal: opened ? 1 : 0
     readonly property bool pinMenu: displayedPage === "pin"
-    readonly property int slideDistance: pinMenu ? 0 : 4
+    readonly property bool barContextMenu: displayedPage === "bar"
+    readonly property bool contextMenu: pinMenu || barContextMenu
+    readonly property int slideDistance: contextMenu ? 0 : 4
+    readonly property int barOffset: Quiet.barAutoHide ? bar.barThickness : 0
     readonly property var backlight: screen ? Brightness.getMonitorForScreen(screen) : null
     property real virtualBrightness: 0.85
     property int calYear: Time.date.getFullYear()
@@ -92,28 +95,30 @@ StyledWindow {
     visible: opened || reveal > 0
     // Menus open next to the buttons that requested them: status buttons sit at the
     // bottom of a vertical panel, while its dock pins open beside the pressed icon.
-    readonly property bool fromBottom: Quiet.barPosition === "bottom" || (Quiet.barVertical && !pinMenu)
+    readonly property bool fromBottom: Quiet.barPosition === "bottom" || (Quiet.barVertical && !contextMenu)
     anchors {
         top: !root.fromBottom
         bottom: root.fromBottom
-        left: Quiet.barPosition === "left" || (!Quiet.barVertical && root.pinMenu)
-        right: Quiet.barPosition === "right" || (!Quiet.barVertical && !root.pinMenu)
+        left: Quiet.barPosition === "left" || (!Quiet.barVertical && root.contextMenu)
+        right: Quiet.barPosition === "right" || (!Quiet.barVertical && !root.contextMenu)
     }
     margins {
         top: root.fromBottom ? 0 : Quiet.barVertical
             ? Math.max(8, Math.min(root.pinX, root.screen.height - root.implicitHeight - 8))
-            : (root.pinMenu ? 0 : 6 - root.slideDistance)
-        bottom: !root.fromBottom ? 0 : (root.pinMenu ? 0 : (Quiet.barVertical ? 10 : 6) - root.slideDistance)
-        left: Quiet.barPosition === "left" ? 6 : (root.pinMenu
+            : root.barOffset + (root.contextMenu ? 4 : 6) - root.slideDistance
+        bottom: !root.fromBottom ? 0 : (Quiet.barVertical
+            ? (root.contextMenu ? 4 : 8) - root.slideDistance
+            : root.barOffset + (root.contextMenu ? 4 : 6) - root.slideDistance)
+        left: Quiet.barPosition === "left" ? root.barOffset + 6 : (root.contextMenu
             ? Math.max(8, Math.min(root.pinX, root.screen.width - root.implicitWidth - 8))
             : 0)
-        right: Quiet.barPosition === "right" ? 6 : (root.pinMenu ? 0 : 10)
+        right: Quiet.barPosition === "right" ? root.barOffset + 6 : (root.contextMenu ? 0 : 8)
     }
     exclusiveZone: 0
-    implicitWidth: Math.min(pinMenu ? 168 : displayedPage === "overview" ? 520 : 348, screen.width - 16)
+    implicitWidth: Math.min(contextMenu ? 176 : displayedPage === "overview" ? 520 : 348, screen.width - 16)
     implicitHeight: slideDistance
-        + Math.max(1, Math.min(body.implicitHeight + (pinMenu ? 8 : 28),
-            screen.height - (Quiet.barVertical ? 0 : bar.implicitHeight) - 16))
+        + Math.max(1, Math.min(body.implicitHeight + (contextMenu ? 8 : 28),
+            screen.height - (Quiet.barVertical ? 0 : bar.barThickness) - 16))
     WlrLayershell.layer: WlrLayer.Overlay
     WlrLayershell.keyboardFocus: opened ? WlrKeyboardFocus.OnDemand : WlrKeyboardFocus.None
 
@@ -141,6 +146,13 @@ StyledWindow {
         page = "pin";
     }
 
+    function openBarMenu(pos: real): void {
+        displayedPage = "bar";
+        pinId = "";
+        pinX = pos;
+        page = "bar";
+    }
+
     function settings(): void {
         page = "";
         Quiet.activate("com.yuos.Settings");
@@ -159,14 +171,14 @@ StyledWindow {
         height: Math.max(0, parent.height - root.slideDistance)
         y: root.slideDistance * (root.fromBottom ? 1 - root.reveal : root.reveal)
         opacity: root.reveal
-        radius: root.pinMenu ? 8 : 12
+        radius: root.contextMenu ? 8 : 12
         border.color: Quiet.floatingLine
 
         ScrollView {
             id: scroll
 
             anchors.fill: parent
-            anchors.margins: root.pinMenu ? 4 : 14
+            anchors.margins: root.contextMenu ? 4 : 14
             contentWidth: availableWidth
             clip: true
             enabled: root.opened
@@ -179,7 +191,7 @@ StyledWindow {
                 id: body
 
                 width: scroll.availableWidth
-                spacing: root.pinMenu ? 2 : 8
+                spacing: root.contextMenu ? 2 : 8
 
                 RowLayout {
                     visible: root.displayedPage === "wifi" || root.displayedPage === "bluetooth" || root.displayedPage === "notifications"
@@ -790,6 +802,18 @@ StyledWindow {
                             if (win)
                                 Hypr.act("close", win.identifier, "");
                         }
+                    }
+                }
+
+                ColumnLayout {
+                    visible: root.barContextMenu
+                    Layout.fillWidth: true
+                    spacing: 1
+
+                    PinMenuItem {
+                        label: Tr.tr("Panel settings")
+                        drawing: "M2.5 4.5 H13.5 M2.5 8 H13.5 M2.5 11.5 H13.5 M5.5 3 V6 M10.5 6.5 V9.5 M6.5 10 V13"
+                        onClicked: root.settings()
                     }
                 }
             }

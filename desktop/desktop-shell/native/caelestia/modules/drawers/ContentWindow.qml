@@ -65,17 +65,19 @@ StyledWindow {
         Surface { panel: panels.popoutsWrapper; visible: panels.popouts.visible }
     }
 
+    readonly property int barAutoHideOffset: Quiet.barAutoHide ? root.topBar.barThickness : 0
+
     Rectangle {
         id: dockLabel
 
         // Keep the label out of the input mask so it cannot intercept clicks.
         visible: root.topBar.dockTooltip !== ""
-        x: Quiet.barPosition === "left" ? 6
-            : Quiet.barPosition === "right" ? parent.width - width - 6
+        x: Quiet.barPosition === "left" ? root.barAutoHideOffset + 6
+            : Quiet.barPosition === "right" ? parent.width - width - root.barAutoHideOffset - 6
             : Math.max(6, Math.min(parent.width - width - 6, Math.round(root.topBar.dockTooltipPos - width / 2)))
         y: Quiet.barVertical
             ? Math.max(6, Math.min(parent.height - height - 6, Math.round(root.topBar.dockTooltipPos - height / 2)))
-            : Quiet.barPosition === "bottom" ? parent.height - height - 6 : 6
+            : Quiet.barPosition === "bottom" ? parent.height - height - root.barAutoHideOffset - 6 : root.barAutoHideOffset + 6
         width: Math.min(label.implicitWidth + 16, 176, Math.max(0, parent.width - 12))
         height: label.implicitHeight + 8
         radius: 5
@@ -110,12 +112,12 @@ StyledWindow {
         width: (Quiet.barVertical ? previewCol.implicitWidth : previewRow.implicitWidth) + 16
         height: (Quiet.barVertical ? previewCol.implicitHeight : previewRow.implicitHeight) + 16
 
-        x: Quiet.barPosition === "left" ? 6
-            : Quiet.barPosition === "right" ? Math.max(6, parent.width - width - 6)
+        x: Quiet.barPosition === "left" ? root.barAutoHideOffset + 6
+            : Quiet.barPosition === "right" ? Math.max(6, parent.width - width - root.barAutoHideOffset - 6)
             : Math.max(8, Math.min(parent.width - width - 8, Math.round(root.topBar.previewAnchorPos - width / 2)))
         y: Quiet.barVertical
             ? Math.max(8, Math.min(parent.height - height - 8, Math.round(root.topBar.previewAnchorPos - height / 2)))
-            : Quiet.barPosition === "bottom" ? Math.max(6, parent.height - height - 6) : 6
+            : Quiet.barPosition === "bottom" ? Math.max(6, parent.height - height - root.barAutoHideOffset - 6) : root.barAutoHideOffset + 6
 
         HoverHandler {
             id: previewHover

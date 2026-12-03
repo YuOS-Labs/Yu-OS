@@ -94,6 +94,44 @@ Singleton {
         return (pos === "bottom" || pos === "left" || pos === "right") ? pos : "top";
     }
     readonly property bool barVertical: barPosition === "left" || barPosition === "right"
+    readonly property string barAlignment: (preferences.barAlignment || "left").toLowerCase() === "center" ? "center" : "left"
+    readonly property int barHeight: Math.max(36, Math.min(64, Math.round(Number(preferences.barHeight) || 44)))
+    readonly property string barIconSize: {
+        const sz = (preferences.barIconSize || "medium").toLowerCase();
+        return (sz === "small" || sz === "large") ? sz : "medium";
+    }
+    readonly property int barIconPx: barIconSize === "small" ? 20 : (barIconSize === "large" ? 28 : 24)
+    readonly property bool barAutoHide: Boolean(preferences.barAutoHide)
+    readonly property bool barShowAllDisplays: preferences.barShowAllDisplays !== false
+    readonly property real barOpacity: {
+        const v = Number(preferences.barOpacity);
+        return isFinite(v) && v > 0 ? Math.max(0.5, Math.min(1.0, v)) : 0.94;
+    }
+    readonly property string barAppearance: {
+        const a = (preferences.barAppearance || "match").toLowerCase();
+        return (a === "light" || a === "dark") ? a : "match";
+    }
+    readonly property bool barShowAgent: preferences.barShowAgent !== false
+    readonly property bool barShowMedia: preferences.barShowMedia !== false
+    readonly property bool barShowBadges: preferences.barShowBadges !== false
+    readonly property bool barShowSeconds: Boolean(preferences.barShowSeconds)
+    readonly property bool barShowDate: preferences.barShowDate !== false
+    readonly property bool barShowBatteryPercent: preferences.barShowBatteryPercent !== false
+
+    readonly property var barPalette: barAppearance === "light"
+        ? palettes.daylight
+        : barAppearance === "dark"
+            ? (activePalette.light ? palettes.obsidian : activePalette)
+            : activePalette
+    readonly property color barPanel: Qt.alpha(barPalette.panel, barOpacity)
+    readonly property color barPanelTop: Qt.alpha(barPalette.panelTop, barOpacity)
+    readonly property color barInk: barPalette.ink
+    readonly property color barDim: barPalette.dim
+    readonly property color barLine: barPalette.line
+    readonly property color barField: barPalette.field
+    readonly property color barSelected: barPalette.selected
+    readonly property color barPressed: barPalette.pressed
+    readonly property color barAccent: barPalette.accent
 
     property bool reordering: false
     readonly property list<string> defaultPins: [
@@ -465,6 +503,19 @@ Singleton {
             property string appearance: "dark"
             property string themePreset: ""
             property string barPosition: "top"
+            property string barAlignment: "left"
+            property int barHeight: 44
+            property string barIconSize: "medium"
+            property bool barAutoHide: false
+            property bool barShowAllDisplays: true
+            property real barOpacity: 0.94
+            property string barAppearance: "match"
+            property bool barShowAgent: true
+            property bool barShowMedia: true
+            property bool barShowBadges: true
+            property bool barShowSeconds: false
+            property bool barShowDate: true
+            property bool barShowBatteryPercent: true
         }
     }
 }

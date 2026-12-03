@@ -17,6 +17,7 @@ StyledWindow {
 
     signal menuRequested(string name)
     signal pinMenuRequested(string desktopId, real position)
+    signal barMenuRequested(real position)
     signal launched()
 
     property string menuPage
@@ -24,7 +25,26 @@ StyledWindow {
     property string previewDesktopId: ""
     property real previewAnchorPos: 0
     property bool previewPopupHovered: false
+    property bool autoHideRevealed: false
+
     readonly property bool isVertical: Quiet.barVertical
+    readonly property int barThickness: Quiet.barHeight
+    readonly property int padCross: barThickness <= 38 ? 3 : (barThickness <= 48 ? 5 : 6)
+    readonly property int btnSize: Math.max(28, barThickness - padCross * 2)
+    readonly property int itemWidth: isVertical ? btnSize : Math.max(32, btnSize + 4)
+    readonly property int itemHeight: isVertical ? Math.max(32, btnSize + 4) : btnSize
+    readonly property int itemSpacing: barThickness >= 52 ? 4 : 3
+    readonly property int itemStep: (isVertical ? itemHeight : itemWidth) + itemSpacing
+    readonly property int iconPx: Math.min(Quiet.barIconPx, Math.max(16, btnSize - 6))
+    readonly property real logoScale: Math.min(26, Math.max(18, iconPx)) / 24.0
+    readonly property bool barShown: !Quiet.barAutoHide
+        || autoHideRevealed
+        || barHover.hovered
+        || root.menuPage !== ""
+        || root.previewDesktopId !== ""
+        || root.previewPopupHovered
+        || Quiet.reordering
+    property real slideProgress: barShown ? 1 : 0
     readonly property var previewWindows: Quiet.windowsFor(previewDesktopId)
     readonly property string dockTooltip: {
         if (!hoveredApp || hoverDelay.running || hoveredApp.view.moving || previewDesktopId !== "")
@@ -38,6 +58,39 @@ StyledWindow {
     readonly property real dockTooltipPos: !hoveredApp ? 0 : isVertical
         ? verticalLeading.y + vDock.y + hoveredApp.y - vDock.contentY + hoveredApp.height / 2
         : leading.x + dock.x + hoveredApp.x - dock.contentX + hoveredApp.width / 2
+
+    Behavior on slideProgress {
+        NumberAnimation {
+            duration: 180
+            easing.type: Easing.OutCubic
+        }
+    }
+
+    onMenuPageChanged: {
+        if (menuPage === "" && Quiet.barAutoHide && !barHover.hovered)
+            autoHideTimer.restart();
+    }
+
+    onBarShownChanged: {
+        if (barShown)
+            autoHideTimer.stop();
+    }
+
+    Timer {
+        id: autoHideTimer
+        interval: 450
+        onTriggered: root.autoHideRevealed = false
+    }
+
+    Connections {
+        target: Quiet
+        function onBarAutoHideChanged(): void {
+            if (!Quiet.barAutoHide) {
+                autoHideTimer.stop();
+                root.autoHideRevealed = false;
+            }
+        }
+    }
 
     function closePreview(): void {
         previewOpenTimer.stop();
@@ -110,38 +163,94 @@ StyledWindow {
         left: Quiet.barPosition !== "right"
         right: Quiet.barPosition !== "left"
     }
-    implicitWidth: isVertical ? 54 : (screen ? screen.width : 1280)
-    implicitHeight: isVertical ? (screen ? screen.height : 800) : 48
-    exclusiveZone: isVertical ? implicitWidth : implicitHeight
+    implicitWidth: isVertical ? barThickness : (screen ? screen.width : 1280)
+    implicitHeight: isVertical ? (screen ? screen.height : 800) : barThickness
+    exclusiveZone: !visible || Quiet.barAutoHide ? 0 : barThickness
     WlrLayershell.layer: WlrLayer.Top
     WlrLayershell.keyboardFocus: WlrKeyboardFocus.None
 
-    QuietSurface {
-        id: barSurface
-        anchors.left: parent.left
-        anchors.right: parent.right
-        anchors.top: parent.top
-        anchors.bottom: parent.bottom
-        anchors.leftMargin: root.isVertical ? (Quiet.barPosition === "left" ? 6 : 4) : 10
-        anchors.rightMargin: root.isVertical ? (Quiet.barPosition === "right" ? 6 : 4) : 10
-        anchors.topMargin: root.isVertical ? 10 : (Quiet.barPosition === "top" ? 6 : 4)
-        anchors.bottomMargin: root.isVertical ? 10 : (Quiet.barPosition === "bottom" ? 6 : 4)
-        radius: 12
-        border.width: 1
-        border.color: Quiet.floatingLine
+    mask: Region {
+        readonly property bool collapsed: Quiet.barAutoHide && !root.barShown
+        x: collapsed && Quiet.barPosition === "right" ? Math.max(0, root.width - 4) : 0
+        y: collapsed && Quiet.barPosition === "bottom" ? Math.max(0, root.height - 4) : 0
+        width: collapsed && root.isVertical ? 4 : root.width
+        height: collapsed && !root.isVertical ? 4 : root.height
     }
+
+    Item {
+        id: hoverRoot
+        anchors.fill: parent
+
+        HoverHandler {
+            id: barHover
+            onHoveredChanged: {
+                if (hovered) {
+                    autoHideTimer.stop();
+                    root.autoHideRevealed = true;
+                } else if (Quiet.barAutoHide) {
+                    autoHideTimer.restart();
+                }
+            }
+        }
+
+        Item {
+            id: barContainer
+            width: parent.width
+            height: parent.height
+        x: !root.isVertical ? 0 : (Quiet.barPosition === "left"
+            ? -(1 - root.slideProgress) * root.barThickness
+            : (1 - root.slideProgress) * root.barThickness)
+        y: root.isVertical ? 0 : (Quiet.barPosition === "top"
+            ? -(1 - root.slideProgress) * root.barThickness
+            : (1 - root.slideProgress) * root.barThickness)
+
+        Rectangle {
+            id: barSurface
+            anchors.fill: parent
+            radius: 0
+            border.width: 0
+            gradient: Gradient {
+                GradientStop { position: 0; color: Quiet.barPanelTop }
+                GradientStop { position: 1; color: Quiet.barPanel }
+            }
+
+            MouseArea {
+                anchors.fill: parent
+                acceptedButtons: Qt.RightButton
+                onClicked: mouse => root.barMenuRequested(root.isVertical ? mouse.y : mouse.x)
+            }
+
+            // Clean 1px inner edge hairline facing the workspace (Windows taskbar style).
+            Rectangle {
+                z: 5
+                color: Quiet.barLine
+                x: Quiet.barPosition === "left" ? parent.width - 1 : 0
+                y: Quiet.barPosition === "top" ? parent.height - 1 : 0
+                width: root.isVertical ? 1 : parent.width
+                height: root.isVertical ? parent.height : 1
+            }
+        }
 
     Column {
         id: verticalLeading
         visible: root.isVertical
-        anchors.top: barSurface.top
-        anchors.topMargin: 6
+        readonly property int prefixHeight: Quiet.barShowAgent ? (root.btnSize + 1 + spacing * 2) : 0
+        y: {
+            if (Quiet.barAlignment === "center") {
+                const centered = Math.round((barSurface.height - height) / 2);
+                const maxY = Math.max(8, verticalStatus.y - height - 8);
+                return Math.max(8, Math.min(centered, maxY));
+            }
+            return 8;
+        }
         anchors.horizontalCenter: barSurface.horizontalCenter
-        spacing: 6
+        spacing: root.itemSpacing + 2
 
         QuietButton {
-            width: 34
-            height: 34
+            visible: Quiet.barShowAgent
+            barTone: true
+            width: root.btnSize
+            height: root.btnSize
             anchors.horizontalCenter: parent.horizontalCenter
             Accessible.name: Tr.tr("Yu Agent")
             onClicked: {
@@ -150,60 +259,67 @@ StyledWindow {
             }
 
             contentItem: Item {
-                Shape {
+                Item {
                     anchors.centerIn: parent
                     width: 24
                     height: 24
-                    preferredRendererType: Shape.CurveRenderer
+                    scale: root.logoScale
 
-                    ShapePath {
-                        strokeColor: Quiet.ink
-                        strokeWidth: 2.643
-                        capStyle: ShapePath.RoundCap
-                        fillColor: "transparent"
-                        PathSvg { path: "M11.577 3.546 2.822 20.013" }
+                    Shape {
+                        anchors.fill: parent
+                        preferredRendererType: Shape.CurveRenderer
+
+                        ShapePath {
+                            strokeColor: Quiet.barInk
+                            strokeWidth: 2.643
+                            capStyle: ShapePath.RoundCap
+                            fillColor: "transparent"
+                            PathSvg { path: "M11.577 3.546 2.822 20.013" }
+                        }
+                        ShapePath {
+                            strokeColor: Quiet.barInk
+                            strokeWidth: 2.496
+                            capStyle: ShapePath.RoundCap
+                            fillColor: "transparent"
+                            PathSvg { path: "M14.643 9.381 8.990 20.013" }
+                        }
+                        ShapePath {
+                            strokeColor: Quiet.barInk
+                            strokeWidth: 2.35
+                            capStyle: ShapePath.RoundCap
+                            fillColor: "transparent"
+                            PathSvg { path: "M18.449 13.271 14.864 20.013" }
+                        }
                     }
-                    ShapePath {
-                        strokeColor: Quiet.ink
-                        strokeWidth: 2.496
-                        capStyle: ShapePath.RoundCap
-                        fillColor: "transparent"
-                        PathSvg { path: "M14.643 9.381 8.990 20.013" }
+                    Rectangle {
+                        x: 19.563
+                        y: 18.838
+                        width: 2.937
+                        height: width
+                        radius: width / 2
+                        color: "#005CFE"
                     }
-                    ShapePath {
-                        strokeColor: Quiet.ink
-                        strokeWidth: 2.35
-                        capStyle: ShapePath.RoundCap
-                        fillColor: "transparent"
-                        PathSvg { path: "M18.449 13.271 14.864 20.013" }
-                    }
-                }
-                Rectangle {
-                    x: (parent.width - 24) / 2 + 19.563
-                    y: (parent.height - 24) / 2 + 18.838
-                    width: 2.937
-                    height: width
-                    radius: width / 2
-                    color: "#005CFE"
                 }
             }
         }
 
         Rectangle {
+            visible: Quiet.barShowAgent
             anchors.horizontalCenter: parent.horizontalCenter
-            width: 20
+            width: Math.max(16, Math.round(root.btnSize * 0.58))
             height: 1
-            color: Quiet.line
+            color: Quiet.barLine
         }
 
         ListView {
             id: vDock
-            width: 34
-            height: Math.min(Math.max(0, count * 40 - 4), Math.max(0, verticalStatus.y - verticalLeading.y - 57))
+            width: root.itemWidth
+            height: Math.min(Math.max(0, count * root.itemStep - root.itemSpacing),
+                Math.max(0, verticalStatus.y - 16 - verticalLeading.prefixHeight))
             anchors.horizontalCenter: parent.horizontalCenter
             orientation: ListView.Vertical
             boundsBehavior: Flickable.StopAtBounds
-            spacing: 4
+            spacing: root.itemSpacing
             clip: true
             reuseItems: true
             model: Quiet.dock
@@ -227,14 +343,15 @@ StyledWindow {
         id: verticalStatus
         visible: root.isVertical
         anchors.bottom: barSurface.bottom
-        anchors.bottomMargin: 6
+        anchors.bottomMargin: 8
         anchors.horizontalCenter: barSurface.horizontalCenter
-        spacing: 6
+        spacing: 4
 
         QuietButton {
             visible: InputMethod.available
-            width: 34
-            height: 28
+            barTone: true
+            width: root.btnSize
+            height: Math.max(24, root.btnSize - 4)
             padding: 0
             anchors.horizontalCenter: parent.horizontalCenter
             Accessible.name: Tr.tr("Input method")
@@ -242,7 +359,7 @@ StyledWindow {
 
             contentItem: Text {
                 text: InputMethod.label
-                color: Quiet.ink
+                color: Quiet.barInk
                 font.pixelSize: 11
                 font.weight: Font.DemiBold
                 horizontalAlignment: Text.AlignHCenter
@@ -252,25 +369,27 @@ StyledWindow {
         }
 
         QuietButton {
-            width: 34
-            height: 34
+            barTone: true
+            width: root.btnSize
+            height: root.btnSize
             anchors.horizontalCenter: parent.horizontalCenter
             highlighted: root.menuPage === "notifications"
             Accessible.name: Tr.tr("Notifications")
             onClicked: root.menuRequested("notifications")
+
             contentItem: Item {
                 StatusIcon {
                     anchors.centerIn: parent
                     drawing: "M8 2.2 C5.6 2.2 4 4 4 6.5 V10 L2.6 11.6 H13.4 L12 10 V6.5 C12 4 10.4 2.2 8 2.2 Z M6.6 13.2 A1.5 1.5 0 0 0 9.4 13.2"
                 }
                 Rectangle {
-                    visible: Notifs.notClosed.length > 0
+                    visible: Quiet.barShowBadges && Notifs.notClosed.length > 0
                     anchors.right: parent.right
                     anchors.top: parent.top
                     width: Math.max(14, vBadgeCount.implicitWidth + 6)
                     height: 14
                     radius: 7
-                    color: Quiet.accent
+                    color: Quiet.barAccent
                     Text {
                         id: vBadgeCount
                         anchors.centerIn: parent
@@ -284,8 +403,9 @@ StyledWindow {
         }
 
         QuietButton {
-            width: 34
-            height: 34
+            barTone: true
+            width: root.btnSize
+            height: root.btnSize
             anchors.horizontalCenter: parent.horizontalCenter
             highlighted: root.menuPage === "control"
             Accessible.name: Tr.tr("Control Center")
@@ -302,8 +422,9 @@ StyledWindow {
         }
 
         QuietButton {
-            width: 36
-            height: 34
+            barTone: true
+            width: Math.max(root.btnSize, 32)
+            height: root.btnSize
             padding: 0
             anchors.horizontalCenter: parent.horizontalCenter
             highlighted: root.menuPage === "overview"
@@ -317,17 +438,18 @@ StyledWindow {
 
                     Text {
                         anchors.horizontalCenter: parent.horizontalCenter
-                        text: Time.format("hh:mm")
-                        color: Quiet.ink
-                        font.pixelSize: 10
+                        text: Time.format(Quiet.barShowSeconds ? "hh:mm:ss" : "hh:mm")
+                        color: Quiet.barInk
+                        font.pixelSize: Quiet.barShowSeconds ? 9 : 10
                         font.weight: Font.Medium
                         lineHeight: 1.0
                         textFormat: Text.PlainText
                     }
                     Text {
+                        visible: Quiet.barShowDate
                         anchors.horizontalCenter: parent.horizontalCenter
                         text: Time.format("M/d")
-                        color: Quiet.ink
+                        color: Quiet.barInk
                         font.pixelSize: 10
                         font.weight: Font.Medium
                         lineHeight: 1.0
@@ -338,8 +460,9 @@ StyledWindow {
         }
 
         QuietButton {
-            width: 34
-            height: 34
+            barTone: true
+            width: root.btnSize
+            height: root.btnSize
             anchors.horizontalCenter: parent.horizontalCenter
             highlighted: root.menuPage === "power" || root.menuPage === "logout"
             Accessible.name: Tr.tr("Power menu")
@@ -356,16 +479,25 @@ StyledWindow {
     Row {
         id: leading
         visible: !root.isVertical
+        readonly property int prefixWidth: Quiet.barShowAgent ? (root.btnSize + 1 + spacing * 2) : 0
 
-        anchors.left: barSurface.left
-        anchors.leftMargin: 6
+        x: {
+            if (Quiet.barAlignment === "center") {
+                const centered = Math.round((barSurface.width - width) / 2);
+                const maxX = Math.max(8, status.x - width - 8);
+                return Math.max(8, Math.min(centered, maxX));
+            }
+            return 8;
+        }
         anchors.verticalCenter: barSurface.verticalCenter
-        height: 34
-        spacing: 5
+        height: root.btnSize
+        spacing: root.itemSpacing + 2
 
         QuietButton {
-            width: 34
-            height: 34
+            visible: Quiet.barShowAgent
+            barTone: true
+            width: root.btnSize
+            height: root.btnSize
             anchors.verticalCenter: parent.verticalCenter
             objectName: "taskbarLogo"
             Accessible.name: Tr.tr("Yu Agent")
@@ -375,62 +507,68 @@ StyledWindow {
             }
 
             contentItem: Item {
-                Shape {
+                Item {
                     anchors.centerIn: parent
                     width: 24
                     height: 24
-                    preferredRendererType: Shape.CurveRenderer
+                    scale: root.logoScale
 
-                    ShapePath {
-                        strokeColor: Quiet.ink
-                        strokeWidth: 2.643
-                        capStyle: ShapePath.RoundCap
-                        fillColor: "transparent"
-                        PathSvg { path: "M11.577 3.546 2.822 20.013" }
+                    Shape {
+                        anchors.fill: parent
+                        preferredRendererType: Shape.CurveRenderer
+
+                        ShapePath {
+                            strokeColor: Quiet.barInk
+                            strokeWidth: 2.643
+                            capStyle: ShapePath.RoundCap
+                            fillColor: "transparent"
+                            PathSvg { path: "M11.577 3.546 2.822 20.013" }
+                        }
+                        ShapePath {
+                            strokeColor: Quiet.barInk
+                            strokeWidth: 2.496
+                            capStyle: ShapePath.RoundCap
+                            fillColor: "transparent"
+                            PathSvg { path: "M14.643 9.381 8.990 20.013" }
+                        }
+                        ShapePath {
+                            strokeColor: Quiet.barInk
+                            strokeWidth: 2.35
+                            capStyle: ShapePath.RoundCap
+                            fillColor: "transparent"
+                            PathSvg { path: "M18.449 13.271 14.864 20.013" }
+                        }
                     }
-                    ShapePath {
-                        strokeColor: Quiet.ink
-                        strokeWidth: 2.496
-                        capStyle: ShapePath.RoundCap
-                        fillColor: "transparent"
-                        PathSvg { path: "M14.643 9.381 8.990 20.013" }
+                    Rectangle {
+                        x: 19.563
+                        y: 18.838
+                        width: 2.937
+                        height: width
+                        radius: width / 2
+                        color: "#005CFE"
                     }
-                    ShapePath {
-                        strokeColor: Quiet.ink
-                        strokeWidth: 2.35
-                        capStyle: ShapePath.RoundCap
-                        fillColor: "transparent"
-                        PathSvg { path: "M18.449 13.271 14.864 20.013" }
-                    }
-                }
-                Rectangle {
-                    x: (parent.width - 24) / 2 + 19.563
-                    y: (parent.height - 24) / 2 + 18.838
-                    width: 2.937
-                    height: width
-                    radius: width / 2
-                    color: "#005CFE"
                 }
             }
         }
 
         Rectangle {
+            visible: Quiet.barShowAgent
             anchors.verticalCenter: parent.verticalCenter
             width: 1
-            height: 20
-            color: Quiet.line
+            height: Math.max(16, Math.round(root.btnSize * 0.58))
+            color: Quiet.barLine
         }
 
         ListView {
             id: dock
 
-            width: Math.min(Math.max(0, count * 39 - 3),
-                Math.max(0, status.x - leading.x - 57))
-            height: 34
+            width: Math.min(Math.max(0, count * root.itemStep - root.itemSpacing),
+                Math.max(0, status.x - 16 - leading.prefixWidth))
+            height: root.itemHeight
             anchors.verticalCenter: parent.verticalCenter
             orientation: ListView.Horizontal
             boundsBehavior: Flickable.StopAtBounds
-            spacing: 3
+            spacing: root.itemSpacing
             clip: true
             reuseItems: true
             model: Quiet.dock
@@ -462,14 +600,15 @@ StyledWindow {
         visible: !root.isVertical
 
         anchors.right: barSurface.right
-        anchors.rightMargin: 6
+        anchors.rightMargin: 8
         anchors.verticalCenter: barSurface.verticalCenter
-        height: 34
+        height: root.btnSize
         spacing: 4
 
         QuietButton {
-            visible: Players.active !== null
-            height: 34
+            visible: Quiet.barShowMedia && Players.active !== null
+            barTone: true
+            height: root.btnSize
             leftPadding: 10
             rightPadding: 12
             highlighted: root.menuPage === "overview"
@@ -489,7 +628,7 @@ StyledWindow {
                             width: 2.4
                             height: Players.active?.isPlaying ? Math.round(12 * modelData) : 4
                             radius: 1.2
-                            color: Quiet.accent
+                            color: Quiet.barAccent
                             Behavior on height { Anim { type: Anim.FastEffects } }
                         }
                     }
@@ -498,7 +637,7 @@ StyledWindow {
                     anchors.verticalCenter: parent.verticalCenter
                     width: Math.min(140, implicitWidth)
                     text: Players.active?.trackTitle || Players.active?.identity || ""
-                    color: Quiet.ink
+                    color: Quiet.barInk
                     font.pixelSize: 12
                     font.weight: Font.Medium
                     elide: Text.ElideRight
@@ -509,15 +648,16 @@ StyledWindow {
 
         QuietButton {
             visible: InputMethod.available
-            width: 32
-            height: 34
+            barTone: true
+            width: Math.max(28, root.btnSize - 2)
+            height: root.btnSize
             padding: 0
             Accessible.name: Tr.tr("Input method")
             onClicked: InputMethod.toggle()
 
             contentItem: Text {
                 text: InputMethod.label
-                color: Quiet.ink
+                color: Quiet.barInk
                 font.pixelSize: 11
                 font.weight: Font.DemiBold
                 horizontalAlignment: Text.AlignHCenter
@@ -527,8 +667,9 @@ StyledWindow {
         }
 
         QuietButton {
-            width: Notifs.notClosed.length > 0 ? 48 : 34
-            height: 34
+            barTone: true
+            width: (Quiet.barShowBadges && Notifs.notClosed.length > 0) ? Math.max(46, root.btnSize + 14) : root.btnSize
+            height: root.btnSize
             highlighted: root.menuPage === "notifications"
             Accessible.name: Tr.tr("Notifications")
             onClicked: root.menuRequested("notifications")
@@ -542,12 +683,12 @@ StyledWindow {
                         drawing: "M8 2.2 C5.6 2.2 4 4 4 6.5 V10 L2.6 11.6 H13.4 L12 10 V6.5 C12 4 10.4 2.2 8 2.2 Z M6.6 13.2 A1.5 1.5 0 0 0 9.4 13.2"
                     }
                     Rectangle {
-                        visible: Notifs.notClosed.length > 0
+                        visible: Quiet.barShowBadges && Notifs.notClosed.length > 0
                         anchors.verticalCenter: parent.verticalCenter
                         width: Math.max(16, badgeCount.implicitWidth + 8)
                         height: 16
                         radius: 8
-                        color: Quiet.accent
+                        color: Quiet.barAccent
                         Text {
                             id: badgeCount
                             anchors.centerIn: parent
@@ -562,8 +703,11 @@ StyledWindow {
         }
 
         QuietButton {
-            width: UPower.displayDevice.isLaptopBattery ? 124 : 74
-            height: 34
+            barTone: true
+            width: UPower.displayDevice.isLaptopBattery
+                ? (Quiet.barShowBatteryPercent ? 124 : 96)
+                : 74
+            height: root.btnSize
             highlighted: root.menuPage === "control"
             Accessible.name: Tr.tr("Control Center")
             onClicked: root.menuRequested("control")
@@ -605,7 +749,7 @@ StyledWindow {
                             radius: 2.5
                             color: "transparent"
                             border.width: 1.2
-                            border.color: Quiet.ink
+                            border.color: Quiet.barInk
 
                             Rectangle {
                                 x: 2
@@ -615,7 +759,7 @@ StyledWindow {
                                 radius: 1.2
                                 color: UPower.displayDevice.state === UPowerDeviceState.Charging
                                     ? "#32d74b"
-                                    : (UPower.displayDevice.percentage < 0.2 ? "#ff453a" : Quiet.ink)
+                                    : (UPower.displayDevice.percentage < 0.2 ? "#ff453a" : Quiet.barInk)
                             }
                         }
                         Rectangle {
@@ -624,15 +768,15 @@ StyledWindow {
                             width: 1.8
                             height: 4
                             radius: 0.9
-                            color: Quiet.ink
+                            color: Quiet.barInk
                         }
                     }
                     Text {
                         anchors.verticalCenter: parent.verticalCenter
-                        text: UPower.displayDevice.isLaptopBattery
+                        text: UPower.displayDevice.isLaptopBattery && Quiet.barShowBatteryPercent
                             ? `${Math.round(UPower.displayDevice.percentage * 100)}%` : ""
                         visible: text.length > 0
-                        color: Quiet.ink
+                        color: Quiet.barInk
                         font.pixelSize: 11
                         font.weight: Font.Medium
                     }
@@ -641,7 +785,8 @@ StyledWindow {
         }
 
         QuietButton {
-            height: 34
+            barTone: true
+            height: root.btnSize
             topPadding: 0
             bottomPadding: 0
             leftPadding: 8
@@ -651,33 +796,38 @@ StyledWindow {
             onClicked: root.menuRequested("overview")
 
             contentItem: Item {
-                implicitWidth: Math.max(clockTime.implicitWidth, clockDate.implicitWidth)
+                implicitWidth: Quiet.barShowDate
+                    ? Math.max(clockTime.implicitWidth, clockDate.implicitWidth)
+                    : clockTime.implicitWidth
                 implicitHeight: clockCol.implicitHeight
 
                 Column {
                     id: clockCol
                     anchors.centerIn: parent
                     width: parent.implicitWidth
-                    spacing: 1
+                    spacing: root.barThickness <= 38 ? 0 : 1
 
                     Text {
                         id: clockTime
                         width: parent.width
-                        horizontalAlignment: Text.AlignRight
-                        text: Time.format("hh:mm")
-                        color: Quiet.ink
-                        font.pixelSize: 11
+                        horizontalAlignment: Quiet.barShowDate ? Text.AlignRight : Text.AlignHCenter
+                        text: Time.format(Quiet.barShowSeconds ? "hh:mm:ss" : "hh:mm")
+                        color: Quiet.barInk
+                        font.pixelSize: Quiet.barShowDate
+                            ? (root.barThickness <= 38 ? 10 : (root.barThickness >= 50 ? 12 : 11))
+                            : (root.barThickness >= 50 ? 13 : 12)
                         font.weight: Font.Medium
                         lineHeight: 1.0
                         textFormat: Text.PlainText
                     }
                     Text {
                         id: clockDate
+                        visible: Quiet.barShowDate
                         width: parent.width
                         horizontalAlignment: Text.AlignRight
                         text: Time.format("yyyy/M/d")
-                        color: Quiet.ink
-                        font.pixelSize: 11
+                        color: Quiet.barInk
+                        font.pixelSize: root.barThickness <= 38 ? 10 : (root.barThickness >= 50 ? 12 : 11)
                         font.weight: Font.Medium
                         lineHeight: 1.0
                         textFormat: Text.PlainText
@@ -687,8 +837,9 @@ StyledWindow {
         }
 
         QuietButton {
-            width: 34
-            height: 34
+            barTone: true
+            width: root.btnSize
+            height: root.btnSize
             highlighted: root.menuPage === "power" || root.menuPage === "logout"
             Accessible.name: Tr.tr("Power menu")
             contentItem: Item {
@@ -699,6 +850,8 @@ StyledWindow {
             }
             onClicked: root.menuRequested("power")
         }
+    }
+    }
     }
 
     component DockItem: QuietButton {
@@ -722,7 +875,7 @@ StyledWindow {
                 return true;
             return appActive || Quiet.windowsFor(desktopId).some(tl => tl.activated);
         }
-        readonly property real iconSize: 24
+        readonly property real iconSize: bar.iconPx
         readonly property real hoverScale: 1.12
         // Qt applies the output's DPR to image-provider requests. Budget only for peak hover.
         readonly property int iconLoadSize: Math.ceil(iconSize * hoverScale)
@@ -738,8 +891,9 @@ StyledWindow {
             return app.vertical ? p.y + app.view.contentY : p.x + app.view.contentX;
         }
 
-        width: vertical ? 34 : 36
-        height: vertical ? 36 : 34
+        barTone: true
+        width: bar.itemWidth
+        height: bar.itemHeight
         padding: 0
         z: reordering ? 10 : 0
         down: dragArea.pressed && (dragArea.pressedButtons & Qt.LeftButton) && !reordering
@@ -780,9 +934,9 @@ StyledWindow {
                 width: app.vertical ? 3 : length
                 height: app.vertical ? length : 3
                 radius: 1.5
-                color: app.highlighted ? Quiet.accent : app.waiting ? "transparent" : Quiet.ink
+                color: app.highlighted ? Quiet.barAccent : app.waiting ? "transparent" : Quiet.barInk
                 opacity: app.highlighted || app.waiting ? 1.0 : 0.62
-                border.color: Quiet.accent
+                border.color: Quiet.barAccent
                 border.width: app.waiting && !app.highlighted ? 1 : 0
                 visible: app.isRunning || app.waiting
 
@@ -837,7 +991,7 @@ StyledWindow {
                     app.view.interactive = false;
                 }
                 if (app.reordering) {
-                    const step = app.vertical ? 40 : 39;
+                    const step = app.bar.itemStep;
                     const target = Math.max(0, Math.min(app.view.count - 1, Math.floor(pos / step)));
                     if (target !== app.index) {
                         Quiet.moveItem(app.index, target);
@@ -883,7 +1037,7 @@ StyledWindow {
         height: 16
         preferredRendererType: Shape.CurveRenderer
         ShapePath {
-            strokeColor: Quiet.ink
+            strokeColor: Quiet.barInk
             strokeWidth: 1.4
             capStyle: ShapePath.RoundCap
             joinStyle: ShapePath.RoundJoin

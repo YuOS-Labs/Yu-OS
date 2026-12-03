@@ -6,13 +6,14 @@ import qs.services
 Button {
     id: root
 
+    property bool barTone: false
     padding: 8
     hoverEnabled: true
     font.pixelSize: 13
 
     contentItem: Text {
         text: root.text
-        color: root.enabled ? Quiet.ink : Quiet.dim
+        color: root.enabled ? (root.barTone ? Quiet.barInk : Quiet.ink) : (root.barTone ? Quiet.barDim : Quiet.dim)
         textFormat: Text.PlainText
         font: root.font
         horizontalAlignment: Text.AlignHCenter
@@ -20,20 +21,25 @@ Button {
         elide: Text.ElideRight
     }
     background: Rectangle {
+        readonly property color fieldCol: root.barTone ? Quiet.barField : Quiet.field
+        readonly property color selectedCol: root.barTone ? Quiet.barSelected : Quiet.selected
+        readonly property color pressedCol: root.barTone ? Quiet.barPressed : Quiet.pressed
+        readonly property color accentCol: root.barTone ? Quiet.barAccent : Quiet.accent
+
         implicitHeight: 32
         radius: Tokens.rounding.small
         color: {
             if (root.enabled) {
                 if (root.down)
-                    return Quiet.pressed;
+                    return pressedCol;
                 if (root.checked || root.highlighted)
-                    return Quiet.selected;
+                    return selectedCol;
                 if (root.hovered)
-                    return Quiet.field;
+                    return fieldCol;
             }
-            return Qt.alpha(Quiet.field, 0);
+            return Qt.alpha(fieldCol, 0);
         }
-        border.color: root.visualFocus ? Quiet.accent : "transparent"
+        border.color: root.visualFocus ? accentCol : "transparent"
 
         Behavior on color {
             ColorAnimation {
