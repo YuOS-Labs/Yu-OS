@@ -183,12 +183,19 @@ end
 -- macOS-style multi-finger touchpad gestures:
 -- 3-finger / 4-finger horizontal swipe switches workspaces;
 -- 3-finger / 4-finger vertical swipe scrubs Mission Control (follow-fingers fan-out / fly-back).
-_G.__yuos_gestures_v5 = true
+_G.__yuos_gestures_v6 = true
 
 local mc_dir = (os.getenv("HOME") or "") .. "/.cache/yuos"
 local mc_open_file = mc_dir .. "/mc-open"
 local mc_gesture_file = mc_dir .. "/mc-gesture"
 pcall(os.execute, "mkdir -p '" .. mc_dir .. "'")
+do
+    local f = io.open(mc_open_file, "w")
+    if f then
+        f:write("0")
+        f:close()
+    end
+end
 
 local function yuos_mc_is_open()
     local f = io.open(mc_open_file, "r")
@@ -248,7 +255,7 @@ local function yuos_mc_vertical_gesture()
             if math.abs(p - mc_drag.last_sent) >= 0.012 then
                 mc_drag.last_sent = p
                 mc_drag.tick = mc_drag.tick + 1
-                yuos_mc_emit(string.format("scrub:%.3f", p), (mc_drag.tick % 4) == 0)
+                yuos_mc_emit(string.format("scrub:%.3f", p), (mc_drag.tick % 2) == 0)
             end
         end,
         finish = function(e)
