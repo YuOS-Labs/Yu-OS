@@ -46,14 +46,16 @@ and stale stream-event handling.
 
 On Yu Desktop, hold **left Ctrl + left Alt** (either press order) to dictate
 into the focused application's text cursor; release either key to transcribe.
-The non-focusable recording overlay reuses the configured STT and never
+The non-focusable recording overlay is a small microphone at the screen
+center whose halo follows the input level (a spinning arc while
+transcribing). It reuses the configured STT and never
 submits an Agent task. **Super + Shift + A** still speaks to the Agent.
 Dictation uses its own `yuos-dictation-overlay.sock` and on-demand overlay
 instance, so it remains independent of an Agent conversation or recording.
 The transcript is pasted as text, bypassing input-method composition, and
 remains on the clipboard. The desktop's `ydotool.service` supplies the input
 socket; a missing clipboard/input service is an explicit insertion error.
-Dictation errors appear in the existing overlay; an insertion failure retains
+Dictation errors open the chat overlay; an insertion failure retains
 the transcript for recovery instead of replaying the keystrokes.
 
 The standalone sidebar exposes Activities without changing the private

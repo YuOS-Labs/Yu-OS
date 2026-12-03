@@ -329,6 +329,12 @@ impl App {
     }
 
     pub(super) fn view_overlay(&self) -> Element<'_, Message> {
+        if self.flags.dictation {
+            let energy = self.voice.metrics().map(|metrics| metrics.peak);
+            return container(agent_mark::dictation_mic(energy, 120.0))
+                .center(Length::Fill)
+                .into();
+        }
         if self.voice.is_active() || self.overlay.is_voice_hud() {
             return self.voice_overlay();
         }

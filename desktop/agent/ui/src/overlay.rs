@@ -39,18 +39,27 @@ impl OverlayKind {
     const fn dimensions(self) -> (u32, u32) {
         match self {
             Self::Voice => (360, 440),
-            Self::Dictation => (280, 220),
+            Self::Dictation => (120, 120),
             Self::Chat => (480, 460),
         }
     }
 
     const fn anchor(self) -> Anchor {
-        Anchor::TOP.union(Anchor::RIGHT)
+        match self {
+            Self::Dictation => Anchor::empty(),
+            Self::Voice | Self::Chat => Anchor::TOP.union(Anchor::RIGHT),
+        }
     }
 
     const fn margin(self) -> IcedMargin {
         match self {
-            Self::Voice | Self::Dictation => IcedMargin {
+            Self::Dictation => IcedMargin {
+                top: 0,
+                right: 0,
+                bottom: 0,
+                left: 0,
+            },
+            Self::Voice => IcedMargin {
                 top: 10,
                 right: 14,
                 bottom: 0,

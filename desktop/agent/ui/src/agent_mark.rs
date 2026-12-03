@@ -369,3 +369,103 @@ pub(crate) fn voice_emblem<'a, Message: 'a>(
         .height(Length::Fixed(height))
         .into()
 }
+
+/// Cursor dictation mark: a small microphone whose halo follows the input
+/// level while recording (`Some(peak)`) and shows a spinning arc while
+/// transcribing (`None`).
+struct DictationMic {
+    energy: Option<f32>,
+}
+
+impl<Message> canvas::Program<Message, Theme, Renderer> for DictationMic {
+    type State = VoiceEmblemState;
+
+    fn update(
+        &self,
+        state: &mut Self::State,
+        event: &Event,
+        _bounds: Rectangle,
+        _cursor: mouse::Cursor,
+    ) -> Option<canvas::Action<Message>> {
+        match event {
+            Event::Window(window::Event::RedrawRequested(now)) => {
+                let target = self.energy.map_or(0.0, |e| e.clamp(0.0, 1.0).powf(0.6));
+                state.smoothed_energy += (target - state.smoothed_energy) * 0.3;
+                Some(canvas::Action::request_redraw_at(*now + VOICE_FRAME_INTERVAL))
+            }
+            _ => None,
+        }
+    }
+
+    fn draw(
+        &self,
+        state: &Self::State,
+        renderer: &Renderer,
+        _theme: &Theme,
+        bounds: Rectangle,
+        _cursor: mouse::Cursor,
+    ) -> Vec<Geometry<Renderer>> {
+        let mut frame = Frame::new(renderer, bounds.size());
+        let t = EPOCH.elapsed().as_secs_f32();
+        let e = state.smoothed_energy;
+        let s = bounds.width.min(bounds.height) / 120.0;
+        let c = Point::new(bounds.width / 2.0, bounds.height / 2.0);
+        let r = 30.0 * s;
+
+        if self.energy.is_some() {
+            for offset in [0.0, 0.5] {
+                let rip = (t * 0.9 + offset).fract();
+                frame.stroke(
+                    &Path::circle(c, r + rip * (8.0 + e * 20.0) * s),
+                    Stroke::default()
+                        .with_color(Color { a: (1.0 - rip) * (0.25 + e * 0.5), ..BRAND_BLUE })
+                        .with_width(1.6 * s),
+                );
+            }
+            frame.fill(
+                &Path::circle(c, r + (3.0 + e * 14.0) * s),
+                Color { a: 0.18 + e * 0.22, ..BRAND_BLUE },
+            );
+        }
+
+        frame.fill(&Path::circle(c, r), Color::from_rgba8(0x11, 0x15, 0x21, 0.92));
+
+        if self.energy.is_none() {
+            let start = t * 5.2;
+            let arc = Path::new(|b| {
+                for i in 0..=24 {
+                    let a = start + std::f32::consts::PI * 0.7 * (i as f32 / 24.0);
+                    let pt = Point::new(c.x + a.cos() * r, c.y + a.sin() * r);
+                    if i == 0 { b.move_to(pt) } else { b.line_to(pt) }
+                }
+            });
+            frame.stroke(
+                &arc,
+                Stroke::default().with_color(SKY_ACCENT).with_width(2.4 * s).with_line_cap(LineCap::Round),
+            );
+        }
+
+        let ink = Stroke::default().with_color(Color::WHITE).with_line_cap(LineCap::Round);
+        let at = |x: f32, y: f32| Point::new(c.x + x * s, c.y + y * s);
+        frame.stroke(&Path::line(at(0.0, -9.0), at(0.0, 1.0)), ink.with_width(9.0 * s));
+        let cup = Path::new(|b| {
+            for i in 0..=20 {
+                let a = std::f32::consts::PI * (i as f32 / 20.0);
+                let pt = at(-a.cos() * 11.0, -1.0 + a.sin() * 10.0);
+                if i == 0 { b.move_to(pt) } else { b.line_to(pt) }
+            }
+        });
+        frame.stroke(&cup, ink.with_width(2.2 * s));
+        frame.stroke(&Path::line(at(0.0, 9.0), at(0.0, 14.0)), ink.with_width(2.2 * s));
+        frame.stroke(&Path::line(at(-5.0, 14.0), at(5.0, 14.0)), ink.with_width(2.2 * s));
+
+        vec![frame.into_geometry()]
+    }
+}
+
+pub(crate) fn dictation_mic<'a, Message: 'a>(energy: Option<f32>, size: f32) -> Element<'a, Message> {
+    Canvas::new(DictationMic { energy })
+        .width(Length::Fixed(size))
+        .height(Length::Fixed(size))
+        .into()
+}
