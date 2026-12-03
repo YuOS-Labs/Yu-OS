@@ -171,13 +171,83 @@ end
 
 -- macOS-style multi-finger touchpad gestures:
 -- 3-finger / 4-finger horizontal swipe switches workspaces;
--- 3-finger / 4-finger swipe up opens Mission Control (scaled overview of active workspace windows);
--- 3-finger / 4-finger swipe down closes Mission Control.
-_G.__yuos_gestures_v3 = true
+-- 3-finger / 4-finger vertical swipe scrubs Mission Control (follow-fingers fan-out / fly-back).
+_G.__yuos_gestures_v4 = true
 
-local function yuos_mission_control_cmd(action)
-    local shell_qml = "/usr/lib/yuos/system-desktop/resources/usr/share/yuos-desktop-shell/shell.qml"
-    return string.format("qs ipc -p '%s' call overview %s >/dev/null 2>&1 || true", shell_qml, action)
+local mc_dir = (os.getenv("HOME") or "") .. "/.cache/yuos"
+local mc_open_file = mc_dir .. "/mc-open"
+local mc_gesture_file = mc_dir .. "/mc-gesture"
+pcall(os.execute, "mkdir -p '" .. mc_dir .. "'")
+
+local function yuos_mc_is_open()
+    local f = io.open(mc_open_file, "r")
+    if not f then
+        return false
+    end
+    local s = f:read("*a")
+    f:close()
+    return s and s:sub(1, 1) == "1"
+end
+
+local function yuos_mc_emit(payload)
+    hl.dispatch(hl.dsp.event("yuos-mc:" .. payload))
+    local f = io.open(mc_gesture_file, "w")
+    if f then
+        f:write(payload)
+        f:close()
+    end
+end
+
+local mc_drag = { active = false, base = 0.0, accum_y = 0.0, progress = 0.0, last_dy = 0.0 }
+local MC_SWIPE_DIST = 90.0
+
+local function yuos_mc_vertical_gesture()
+    return {
+        start = function(e)
+            local opened = yuos_mc_is_open()
+            if (not opened and e.direction == "DOWN") or (opened and e.direction == "UP") then
+                mc_drag.active = false
+                return
+            end
+            mc_drag.active = true
+            mc_drag.base = opened and 1.0 or 0.0
+            mc_drag.accum_y = 0.0
+            mc_drag.last_dy = 0.0
+            mc_drag.progress = opened and 0.98 or 0.02
+            yuos_mc_emit(string.format("scrub:%.3f", mc_drag.progress))
+        end,
+        update = function(e)
+            if not mc_drag.active then
+                return
+            end
+            local dy = (e.delta and e.delta.y) or 0.0
+            mc_drag.accum_y = mc_drag.accum_y + dy
+            mc_drag.last_dy = dy
+            local p = mc_drag.base - (mc_drag.accum_y / MC_SWIPE_DIST)
+            if p < 0.0 then
+                p = 0.0
+            elseif p > 1.0 then
+                p = 1.0
+            end
+            mc_drag.progress = p
+            yuos_mc_emit(string.format("scrub:%.3f", p))
+        end,
+        finish = function(e)
+            if not mc_drag.active then
+                return
+            end
+            mc_drag.active = false
+            local target_open
+            if e and e.cancelled then
+                target_open = (mc_drag.base >= 0.5)
+            elseif mc_drag.base < 0.5 then
+                target_open = (mc_drag.progress >= 0.25) or (mc_drag.last_dy <= -2.5)
+            else
+                target_open = not ((mc_drag.progress <= 0.75) or (mc_drag.last_dy >= 2.5))
+            end
+            yuos_mc_emit(target_open and "settle:1" or "settle:0")
+        end,
+    }
 end
 
 -- Unminimize windows activated from the dock/toplevel switcher instead of leaving
@@ -204,10 +274,8 @@ end)
 
 hl.gesture({ fingers = 3, direction = "horizontal", action = "workspace", scale = 1.8 })
 hl.gesture({ fingers = 4, direction = "horizontal", action = "workspace", scale = 1.8 })
-hl.gesture({ fingers = 3, direction = "up",   action = function() hl.exec_cmd(yuos_mission_control_cmd("open")) end })
-hl.gesture({ fingers = 3, direction = "down", action = function() hl.exec_cmd(yuos_mission_control_cmd("close")) end })
-hl.gesture({ fingers = 4, direction = "up",   action = function() hl.exec_cmd(yuos_mission_control_cmd("open")) end })
-hl.gesture({ fingers = 4, direction = "down", action = function() hl.exec_cmd(yuos_mission_control_cmd("close")) end })
+hl.gesture({ fingers = 3, direction = "vertical", action = yuos_mc_vertical_gesture() })
+hl.gesture({ fingers = 4, direction = "vertical", action = yuos_mc_vertical_gesture() })
 
 if not _G.__yuos_user_hyprland_loading then
     local home = os.getenv("HOME")
