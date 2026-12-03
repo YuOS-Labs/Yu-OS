@@ -214,6 +214,9 @@ if [ "$1" = "configure" ]; then
             # A build-time hiccup must not abort package configuration.
             systemd-tmpfiles --create || true
         fi
+        if [ -d /run/systemd/system ] && command -v systemctl >/dev/null 2>&1; then
+            systemctl daemon-reload >/dev/null 2>&1 || true
+        fi
         /usr/libexec/yuos-desktop-locales
         plymouth-set-default-theme yuos
         if command -v update-initramfs >/dev/null 2>&1; then

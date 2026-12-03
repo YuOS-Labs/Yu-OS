@@ -134,6 +134,13 @@ case "$component" in
             usr/libexec/yuos-setup-update
             usr/lib/systemd/system/yuos-update-setup.service
             usr/lib/systemd/system/yuos-driver-online.service
+            usr/lib/systemd/system/plymouth-poweroff.service.d/yuos-desktop.conf
+            usr/lib/systemd/system/plymouth-reboot.service.d/yuos-desktop.conf
+            usr/lib/systemd/system/plymouth-halt.service.d/yuos-desktop.conf
+            usr/lib/systemd/system/plymouth-kexec.service.d/yuos-desktop.conf
+            usr/lib/systemd/system.conf.d/10-yuos-shutdown.conf
+            usr/lib/systemd/user.conf.d/10-yuos-shutdown.conf
+            usr/lib/systemd/user/mpris-proxy.service.d/10-yuos-shutdown.conf
             usr/lib/systemd/user/yuos-input-method.service
             usr/lib/NetworkManager/dispatcher.d/70-yuos-driver-setup
             usr/share/yuos/oobe/greeter.qml
