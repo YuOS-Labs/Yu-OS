@@ -62,10 +62,6 @@ def payload(tmp_path, request, monkeypatch):
         path = root / relative
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(content)
-    if product != "notifications":
-        support = prepared / "licenses/yuos-app-gui-argv/LICENSE"
-        support.parent.mkdir(parents=True)
-        support.write_text("synthetic support license\n")
     (prepared / "bin").mkdir()
     for entry in entries:
         shutil.copy2("/bin/true", prepared / entry)

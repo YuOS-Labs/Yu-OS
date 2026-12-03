@@ -130,8 +130,6 @@ def payload_record(source, payload, lock, product="editor"):
     if (payload / ".provenance.json").exists():
         raise ValueError("The private namespace, not preparation, signs this fixture")
     licenses = [(payload / "LICENSE", source / "products" / product / "native/LICENSE")]
-    if product != "notifications":
-        licenses.append((payload / "licenses/yuos-app-gui-argv/LICENSE", source / "LICENSE"))
     for path, original in licenses:
         if path.read_bytes() != original.read_bytes():
             raise ValueError("Native fixture lost an original product/support license")

@@ -219,9 +219,15 @@ impl App {
             )
             .push(bell)
             .push(container(vrule()).padding([0, 4]).height(Length::Fill))
-            .push(icon_button(icons::MINUS, 14, 32.0, Btn::Ghost, Some(Message::MinimizeWindow)))
-            .push(icon_button(icons::SQUARE, 13, 32.0, Btn::Ghost, Some(Message::ToggleMaximizeWindow)))
-            .push(icon_button(icons::X, 15, 32.0, Btn::Ghost, Some(Message::CloseWindow)))
+            .push(icon_button(icons::WINDOW_MINIMIZE, 16, 32.0, Btn::Ghost, Some(Message::MinimizeWindow)))
+            .push(icon_button(
+                if self.core.window.is_maximized { icons::WINDOW_RESTORE } else { icons::WINDOW_MAXIMIZE },
+                16,
+                32.0,
+                Btn::Ghost,
+                Some(Message::ToggleMaximizeWindow),
+            ))
+            .push(icon_button(icons::WINDOW_CLOSE, 16, 32.0, Btn::Ghost, Some(Message::CloseWindow)))
             .spacing(8)
             .align_y(Alignment::Center);
         container(row)

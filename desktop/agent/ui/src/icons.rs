@@ -65,6 +65,10 @@ pub(crate) const PLAY: &[u8] = include_bytes!("../assets/lucide/play.svg");
 pub(crate) const PAUSE: &[u8] = include_bytes!("../assets/lucide/pause.svg");
 pub(crate) const CLOCK: &[u8] = include_bytes!("../assets/lucide/clock.svg");
 pub(crate) const USER: &[u8] = include_bytes!("../assets/lucide/user.svg");
+pub(crate) const WINDOW_MINIMIZE: &[u8] = include_bytes!("../assets/lucide/window-minimize-symbolic.svg");
+pub(crate) const WINDOW_MAXIMIZE: &[u8] = include_bytes!("../assets/lucide/window-maximize-symbolic.svg");
+pub(crate) const WINDOW_RESTORE: &[u8] = include_bytes!("../assets/lucide/window-restore-symbolic.svg");
+pub(crate) const WINDOW_CLOSE: &[u8] = include_bytes!("../assets/lucide/window-close-symbolic.svg");
 
 /// Lucide glyph tinted by the surrounding widget's icon colour.
 pub(crate) fn lucide(bytes: &'static [u8], size: u16) -> icon::Icon {

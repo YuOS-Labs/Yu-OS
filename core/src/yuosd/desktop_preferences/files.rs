@@ -709,7 +709,7 @@ impl OwnerFiles {
                 let _ = std::fs::write(
                     &settings,
                     format!(
-                        "[Settings]\ngtk-application-prefer-dark-theme={}\ngtk-decoration-layout=appmenu:minimize,maximize,close\n",
+                        "[Settings]\ngtk-application-prefer-dark-theme={}\ngtk-icon-theme-name=Cosmic\ngtk-decoration-layout=appmenu:minimize,maximize,close\n",
                         u8::from(is_dark)
                     ),
                 );

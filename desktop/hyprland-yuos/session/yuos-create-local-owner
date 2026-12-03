@@ -144,6 +144,7 @@ def initialize_home(account, data):
         for gtk in ("gtk-3.0", "gtk-4.0"):
             write(config / gtk / "settings.ini",
                   f'[Settings]\ngtk-application-prefer-dark-theme={int(not data["light"])}\n'
+                  'gtk-icon-theme-name=Cosmic\n'
                   'gtk-decoration-layout=appmenu:minimize,maximize,close\n')
         is_dark_val = "false\n" if data["light"] else "true\n"
         write(config / "cosmic/com.yuos.Theme.Mode/v1/is_dark", is_dark_val)
