@@ -403,10 +403,6 @@ def create_owner():
             raise
         MARKER.unlink()
         FIRST_RUN.unlink(missing_ok=True)
-        auto_login = MARKER.with_name("desktop-auto-login.json")
-        auto_login.parent.mkdir(mode=0o755, exist_ok=True)
-        auto_login.write_text(json.dumps({"uid": account.pw_uid, "name": name}) + "\n", encoding="utf-8")
-        auto_login.chmod(0o644)
         updates_dir = Path("/var/lib/yuos-updates")
         updates_dir.mkdir(mode=0o755, exist_ok=True)
         (updates_dir / "setup-complete").touch(mode=0o644)
