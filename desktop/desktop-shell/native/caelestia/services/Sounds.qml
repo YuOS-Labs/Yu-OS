@@ -32,7 +32,7 @@ Singleton {
     function playStartupOnce(): void {
         Quickshell.execDetached([
             "/bin/sh", "-c",
-            "flag=\"${XDG_RUNTIME_DIR:-/tmp}/yuos-startup-sound\"; [ -e \"$flag\" ] && exit 0; : > \"$flag\"; sleep 0.6; exec /usr/bin/pw-play --media-role Notification --volume 0.85 /usr/share/yuos/sounds/startup.wav"
+            "flag=\"${XDG_RUNTIME_DIR:-/tmp}/yuos-startup-sound\"; [ -e \"$flag\" ] && exit 0; : > \"$flag\"; sleep 0.6; /usr/bin/wpctl set-volume @DEFAULT_AUDIO_SINK@ 30% 2>/dev/null || true; exec /usr/bin/pw-play --media-role Notification --volume 0.65 /usr/share/yuos/sounds/startup.wav"
         ]);
     }
 }
