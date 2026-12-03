@@ -47,7 +47,7 @@ use crate::bridge::{
     SessionSummary, SessionUpdateRequest, StreamEvent, validate_chat_attachments,
 };
 use crate::bridge_state::BridgeState;
-use crate::overlay::{OverlayActivation, OverlayState};
+use crate::overlay::{OverlayActivation, OverlayCommand, OverlayState};
 use crate::session::{HistoryState, LocalSession, SessionState};
 use crate::stream_state::{CancelRequest, StreamReduction, StreamState};
 use crate::voice::{VoiceState, VoiceTick};
@@ -61,6 +61,8 @@ static OVERLAY_ID: LazyLock<SurfaceId> = LazyLock::new(SurfaceId::unique);
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct Flags {
     pub overlay: bool,
+    #[serde(default)]
+    pub hidden: bool,
     #[serde(default)]
     pub nearby: bool,
     pub voice: bool,
@@ -144,12 +146,18 @@ pub enum Message {
     FocusSessionSearch,
     LinkClicked(String),
     ToggleMic,
+    StartVoicePtt,
     CancelVoice,
     VoiceTick,
+    VoicePartial {
+        generation: u64,
+        text: Option<String>,
+    },
     VoiceFinished {
         generation: u64,
         result: Result<(String, bool), String>,
     },
+    OverlayControl(OverlayCommand),
     SelectSession(usize),
     NewSession,
     SessionFilterChanged(String),
@@ -251,7 +259,11 @@ impl Application for App {
         let mut app = Self {
             core,
             flags: flags.clone(),
-            overlay: OverlayState::new(flags.overlay, flags.context.clone(), flags.query.is_some()),
+            overlay: OverlayState::new(
+                flags.overlay && !flags.hidden,
+                flags.context.clone(),
+                flags.query.is_some(),
+            ),
             bridge: BridgeState::connecting(),
             activities: activities::Activities::default(),
             memory: memory_center::MemoryCenter::default(),
@@ -296,12 +308,14 @@ impl Application for App {
         }
         if flags.nearby {app.nearby.show();}
         if flags.overlay {
-            tasks.push(app.overlay.open(*OVERLAY_ID));
+            if !flags.hidden {
+                tasks.push(app.overlay.open(*OVERLAY_ID));
+            }
         } else {
             tasks.push(focus_editor());
         }
         if flags.voice {
-            tasks.push(Task::done(cosmic::Action::App(Message::ToggleMic)));
+            tasks.push(Task::done(cosmic::Action::App(Message::StartVoicePtt)));
         }
         #[cfg(debug_assertions)]
         {
@@ -771,32 +785,111 @@ impl Application for App {
                 } else if self.voice.is_processing() {
                     Task::none()
                 } else {
-                    self.start_voice()
+                    self.start_voice_with_mode(false)
+                }
+            }
+            Message::StartVoicePtt => {
+                if self.voice.is_active() || self.stream.is_active() || self.stream.is_cancelling()
+                {
+                    Task::none()
+                } else {
+                    self.start_voice_with_mode(true)
                 }
             }
             Message::CancelVoice => self.cancel_voice(),
             Message::VoiceTick => self.voice_tick(),
+            Message::VoicePartial { generation, text } => {
+                self.voice.apply_partial(generation, text);
+                Task::none()
+            }
             Message::VoiceFinished { generation, result } => {
-                if !self.voice.finish(generation) {
+                let Some((auto_send, held_ms, partial_text)) = self.voice.finish_meta(generation)
+                else {
                     return Task::none();
-                }
+                };
                 match result {
                     Ok((_text, placeholder)) if placeholder => {
                         self.error = Some(fl!("voice-placeholder"));
+                        focus_editor()
                     }
-                    Ok((text, _)) if !text.trim().is_empty() => {
-                        let existing = self.input.text();
-                        self.input =
-                            text_editor::Content::with_text(&if existing.trim().is_empty() {
-                                text
-                            } else {
-                                format!("{existing} {text}")
-                            });
+                    Ok((text, _)) => {
+                        let final_text = if !text.trim().is_empty() {
+                            text.trim().to_string()
+                        } else {
+                            partial_text.trim().to_string()
+                        };
+                        if final_text.is_empty() {
+                            if !auto_send || held_ms >= 500 {
+                                self.error = Some(fl!("voice-empty"));
+                            }
+                            focus_editor()
+                        } else if auto_send {
+                            self.input = text_editor::Content::with_text(&final_text);
+                            self.submit()
+                        } else {
+                            let existing = self.input.text();
+                            self.input = text_editor::Content::with_text(
+                                &if existing.trim().is_empty() {
+                                    final_text
+                                } else {
+                                    format!("{existing} {final_text}")
+                                },
+                            );
+                            focus_editor()
+                        }
                     }
-                    Ok(_) => self.error = Some(fl!("voice-empty")),
-                    Err(error) => self.error = Some(error),
+                    Err(error) => {
+                        if auto_send && !partial_text.trim().is_empty() {
+                            self.input = text_editor::Content::with_text(partial_text.trim());
+                            self.submit()
+                        } else {
+                            self.error = Some(error);
+                            focus_editor()
+                        }
+                    }
                 }
-                focus_editor()
+            }
+            Message::OverlayControl(command) => {
+                if !self.flags.overlay {
+                    return Task::none();
+                }
+                match command {
+                    OverlayCommand::Open => {
+                        if !self.overlay.is_visible() {
+                            self.open_overlay()
+                        } else {
+                            focus_editor()
+                        }
+                    }
+                    OverlayCommand::Toggle => {
+                        if self.overlay.is_visible() && !self.voice.is_active() {
+                            self.close_overlay()
+                        } else if !self.overlay.is_visible() {
+                            self.open_overlay()
+                        } else {
+                            Task::none()
+                        }
+                    }
+                    OverlayCommand::VoiceStart => {
+                        if self.voice.is_recording() {
+                            return Task::none();
+                        }
+                        self.error = None;
+                        let mut tasks = Vec::new();
+                        if !self.overlay.is_visible() {
+                            tasks.push(self.open_overlay());
+                        }
+                        tasks.push(self.start_voice_with_mode(true));
+                        Task::batch(tasks)
+                    }
+                    OverlayCommand::VoiceStop => {
+                        if self.voice.is_recording() {
+                            self.stop_voice()
+                        } else {
+                            Task::none()
+                        }
+                    }
+                }
             }
             Message::SelectSession(index) => {
                 self.spaces.hide();
@@ -1150,6 +1243,15 @@ impl Application for App {
                 if self.spaces.is_visible(){
                     if let Some(request)=self.spaces.update(workspaces::Message::Refresh,true){tasks.push(effects::workspace_task(endpoint.clone(),request));}
                 }
+                if self.flags.overlay && self.voice.is_recording() {
+                    let ep = endpoint.clone();
+                    tasks.push(Task::perform(
+                        async move {
+                            recorder::warmup(ep).await;
+                        },
+                        |_| cosmic::Action::None,
+                    ));
+                }
                 if !self.flags.overlay {
                     tasks.push(effects::fetch_sessions_task(
                         endpoint,
@@ -1183,12 +1285,10 @@ impl Application for App {
             // Losing focus only detaches this viewer; the task keeps running.
             // Escape and the Stop button remain the explicit ways to stop it.
             Message::Layer(LayerEvent::Unfocused) => {
-                let action = if self.voice.is_active() {
-                    self.cancel_voice()
-                } else {
-                    Task::none()
-                };
-                Task::batch([action, self.close_overlay()])
+                if self.voice.is_active() {
+                    return Task::none();
+                }
+                self.close_overlay()
             }
             Message::Layer(LayerEvent::Done) => {
                 self.overlay.layer_done();
@@ -1222,6 +1322,7 @@ impl Application for App {
         if self.nearby.is_visible() {subscriptions.push(cosmic::iced::time::every(Duration::from_millis(1500)).map(|_|Message::NearbyTick));}
         if self.stream.is_active() { subscriptions.push(cosmic::iced::time::every(Duration::from_secs(3)).map(|_|Message::QueueTick)); }
         if self.flags.overlay {
+            subscriptions.push(overlay::control_subscription().map(Message::OverlayControl));
             subscriptions.push(event::listen_with(|event, status, _| match event {
                 cosmic::iced::Event::Keyboard(cosmic::iced::keyboard::Event::KeyPressed {
                     key: Key::Named(Named::Escape),
@@ -1616,12 +1717,22 @@ impl App {
         effects::cancel_stream(endpoint, task_id, generation)
     }
 
-    fn start_voice(&mut self) -> Task<Message> {
+    fn start_voice_with_mode(&mut self, auto_send: bool) -> Task<Message> {
         if self.stream.is_active() || self.stream.is_cancelling() {
             return Task::none();
         }
-        match self.voice.start() {
-            Ok(()) => self.error = None,
+        match self.voice.start_with_mode(auto_send) {
+            Ok(()) => {
+                self.error = None;
+                if let Some(endpoint) = self.bridge.endpoint().cloned() {
+                    return Task::perform(
+                        async move {
+                            recorder::warmup(endpoint).await;
+                        },
+                        |_| cosmic::Action::None,
+                    );
+                }
+            }
             Err(error) => self.error = Some(format!("{}: {error}", fl!("voice-unavailable"))),
         }
         Task::none()
@@ -1643,7 +1754,12 @@ impl App {
 
     fn voice_tick(&mut self) -> Task<Message> {
         match self.voice.tick() {
-            VoiceTick::Continue => Task::none(),
+            VoiceTick::Continue => {
+                if self.voice.auto_send() && overlay::is_ptt_released() {
+                    return self.stop_voice();
+                }
+                self.voice.poll_partial(self.bridge.endpoint().cloned())
+            }
             VoiceTick::Stop => self.stop_voice(),
             VoiceTick::Failed(error) => {
                 self.error = Some(error);
@@ -1668,25 +1784,80 @@ fn open_uri(uri: &str) -> std::io::Result<()> {
         .map(|_| ())
 }
 
-fn parse_arguments() -> (yuos_sdk::ask_yu::UiArguments,bool) {
+fn parse_arguments() -> (yuos_sdk::ask_yu::UiArguments, bool, bool) {
     let mut parsed = yuos_sdk::ask_yu::parse_ui_arguments(env::args().skip(1));
-    let count=parsed.unknown.iter().filter(|argument|argument.as_str()=="--nearby").count();
-    if count>1 || count>0 && (parsed.overlay || parsed.voice || parsed.query.is_some()
-        || parsed.context.is_some() || parsed.context_socket) {
-        eprintln!("--nearby opens a standalone sharing center and cannot be combined with chat/overlay activation.");
+    let count = parsed
+        .unknown
+        .iter()
+        .filter(|argument| argument.as_str() == "--nearby")
+        .count();
+    if count > 1
+        || count > 0
+            && (parsed.overlay
+                || parsed.voice
+                || parsed.query.is_some()
+                || parsed.context.is_some()
+                || parsed.context_socket)
+    {
+        eprintln!(
+            "--nearby opens a standalone sharing center and cannot be combined with chat/overlay activation."
+        );
         std::process::exit(2);
     }
-    let nearby=count==1;
-    parsed.unknown.retain(|argument|argument!="--nearby");
+    let nearby = count == 1;
+    let hidden = parsed
+        .unknown
+        .iter()
+        .any(|argument| argument.as_str() == "--hidden");
+    parsed
+        .unknown
+        .retain(|argument| argument != "--nearby" && argument != "--hidden");
     if parsed.help {
         eprintln!("{}", yuos_sdk::ask_yu::UI_USAGE);
-        eprintln!("yuos-agent-ui --nearby  Open Nearby Sharing without starting an Agent task");
+        eprintln!("yuos-agent-ui --nearby          Open Nearby Sharing without starting an Agent task");
+        eprintln!("yuos-agent-ui --toggle-overlay  Toggle the quick overlay composer");
+        eprintln!("yuos-agent-ui --ptt-start       Start push-to-talk voice overlay");
+        eprintln!("yuos-agent-ui --ptt-stop        Stop push-to-talk and send to Yu Agent");
         std::process::exit(0);
     }
     for argument in &parsed.unknown {
         eprintln!("warning: ignoring unknown flag: {argument}");
     }
-    (parsed,nearby)
+    (parsed, nearby, hidden)
+}
+
+fn spawn_detached_overlay(args: &[&str]) {
+    if let Ok(exe) = env::current_exe() {
+        let _ = std::process::Command::new(exe)
+            .args(args)
+            .stdin(std::process::Stdio::null())
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .spawn();
+    }
+}
+
+fn handle_fast_control_cli() -> bool {
+    let args: Vec<String> = env::args().skip(1).collect();
+    match args.first().map(String::as_str) {
+        Some("--ptt-start") => {
+            if !overlay::send_ptt_start() {
+                spawn_detached_overlay(&["--overlay", "--voice"]);
+            }
+            true
+        }
+        Some("--ptt-stop") => {
+            overlay::send_ptt_stop();
+            true
+        }
+        Some("--toggle-overlay") => {
+            if !overlay::send_toggle() {
+                spawn_detached_overlay(&["--overlay"]);
+            }
+            true
+        }
+        _ => false,
+    }
 }
 
 fn flags_from_arguments(parsed: yuos_sdk::ask_yu::UiArguments) -> Flags {
@@ -1711,7 +1882,8 @@ fn flags_from_arguments(parsed: yuos_sdk::ask_yu::UiArguments) -> Flags {
         .or(parsed.context);
     Flags {
         overlay: parsed.overlay,
-        nearby:false,
+        hidden: false,
+        nearby: false,
         voice,
         query,
         context,
@@ -1907,7 +2079,13 @@ fn resolve_user_profile() -> (
 }
 
 fn main() -> cosmic::iced::Result {
-    let (parsed,nearby) = parse_arguments();
+    if handle_fast_control_cli() {
+        return Ok(());
+    }
+    let (parsed, nearby, hidden) = parse_arguments();
+    if parsed.overlay && hidden && overlay::is_daemon_running() {
+        return Ok(());
+    }
     if !["WAYLAND_DISPLAY", "DISPLAY"]
         .iter()
         .any(|name| env::var_os(name).is_some_and(|value| !value.is_empty()))
@@ -1932,7 +2110,8 @@ fn main() -> cosmic::iced::Result {
         });
     }
     let mut flags = flags_from_arguments(parsed);
-    flags.nearby=nearby;
+    flags.nearby = nearby;
+    flags.hidden = hidden;
 
     let _ = tracing_subscriber::fmt()
         .with_env_filter(

@@ -1,4 +1,4 @@
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use cosmic::app::Task;
 use futures::future::{AbortHandle, Abortable};
@@ -14,9 +14,18 @@ enum VoicePhase {
         recorder: Recorder,
         generation: u64,
         metrics: RecordingMetrics,
+        auto_send: bool,
+        partial_text: String,
+        partial_in_flight: bool,
+        partial_abort: Option<AbortHandle>,
+        last_partial_samples: usize,
+        started_at: Instant,
     },
     Processing {
         generation: u64,
+        auto_send: bool,
+        partial_text: String,
+        held_ms: u64,
     },
 }
 
@@ -55,6 +64,23 @@ impl VoiceState {
         !matches!(self.phase, VoicePhase::Idle)
     }
 
+    pub(crate) fn auto_send(&self) -> bool {
+        match &self.phase {
+            VoicePhase::Recording { auto_send, .. } | VoicePhase::Processing { auto_send, .. } => {
+                *auto_send
+            }
+            VoicePhase::Idle => false,
+        }
+    }
+
+    pub(crate) fn partial_text(&self) -> &str {
+        match &self.phase {
+            VoicePhase::Recording { partial_text, .. }
+            | VoicePhase::Processing { partial_text, .. } => partial_text.as_str(),
+            VoicePhase::Idle => "",
+        }
+    }
+
     pub(crate) fn metrics(&self) -> Option<RecordingMetrics> {
         match &self.phase {
             VoicePhase::Recording { metrics, .. } => Some(*metrics),
@@ -62,7 +88,12 @@ impl VoiceState {
         }
     }
 
+    #[allow(dead_code)]
     pub(crate) fn start(&mut self) -> Result<(), String> {
+        self.start_with_mode(false)
+    }
+
+    pub(crate) fn start_with_mode(&mut self, auto_send: bool) -> Result<(), String> {
         let recorder = Recorder::start().map_err(|error| error.to_string())?;
         self.generation = self.generation.wrapping_add(1);
         let generation = self.generation;
@@ -71,8 +102,82 @@ impl VoiceState {
             recorder,
             generation,
             metrics,
+            auto_send,
+            partial_text: String::new(),
+            partial_in_flight: false,
+            partial_abort: None,
+            last_partial_samples: 0,
+            started_at: Instant::now(),
         };
         Ok(())
+    }
+
+    pub(crate) fn poll_partial(&mut self, endpoint: Option<BridgeEndpoint>) -> Task<Message> {
+        let Some(endpoint) = endpoint else {
+            return Task::none();
+        };
+        let VoicePhase::Recording {
+            recorder,
+            generation,
+            partial_in_flight,
+            partial_abort,
+            last_partial_samples,
+            ..
+        } = &mut self.phase
+        else {
+            return Task::none();
+        };
+        if *partial_in_flight {
+            return Task::none();
+        }
+        let Ok(Some((sample_count, wav))) = recorder.snapshot_wav(*last_partial_samples, 600)
+        else {
+            return Task::none();
+        };
+        *partial_in_flight = true;
+        *last_partial_samples = sample_count;
+        let generation = *generation;
+        let (abort_handle, abort_registration) = AbortHandle::new_pair();
+        *partial_abort = Some(abort_handle);
+        Task::perform(
+            async move {
+                let work = async move {
+                    recorder::upload(endpoint, wav)
+                        .await
+                        .ok()
+                        .filter(|resp| !resp.placeholder)
+                        .map(|resp| resp.text)
+                };
+                match Abortable::new(work, abort_registration).await {
+                    Ok(text) => text,
+                    Err(_) => None,
+                }
+            },
+            move |text| cosmic::Action::App(Message::VoicePartial { generation, text }),
+        )
+    }
+
+    pub(crate) fn apply_partial(&mut self, generation: u64, text: Option<String>) {
+        let VoicePhase::Recording {
+            generation: active,
+            partial_text,
+            partial_in_flight,
+            partial_abort,
+            ..
+        } = &mut self.phase
+        else {
+            return;
+        };
+        if *active != generation {
+            return;
+        }
+        *partial_in_flight = false;
+        *partial_abort = None;
+        if let Some(text) = text
+            && !text.trim().is_empty()
+        {
+            *partial_text = text.trim().to_string();
+        }
     }
 
     pub(crate) fn stop(
@@ -83,16 +188,29 @@ impl VoiceState {
         let VoicePhase::Recording {
             recorder,
             generation,
+            auto_send,
+            partial_text,
+            mut partial_abort,
+            started_at,
             ..
         } = phase
         else {
             self.phase = phase;
             return Ok(Task::none());
         };
+        if let Some(abort) = partial_abort.take() {
+            abort.abort();
+        }
         let Some(endpoint) = endpoint else {
             return Err(fl!("bridge-offline"));
         };
-        self.phase = VoicePhase::Processing { generation };
+        let held_ms = started_at.elapsed().as_millis() as u64;
+        self.phase = VoicePhase::Processing {
+            generation,
+            auto_send,
+            partial_text,
+            held_ms,
+        };
         let (abort_handle, abort_registration) = AbortHandle::new_pair();
         self.abort = Some(abort_handle);
         Ok(Task::perform(
@@ -123,27 +241,42 @@ impl VoiceState {
         }
         let phase = std::mem::replace(&mut self.phase, VoicePhase::Idle);
         match phase {
-            VoicePhase::Recording { recorder, .. } => Task::perform(
-                async move {
-                    tokio::task::spawn_blocking(move || recorder.cancel())
-                        .await
-                        .map_err(|error| error.to_string())
-                        .and_then(|result| result.map_err(|error| error.to_string()))
-                },
-                |_| cosmic::Action::None,
-            ),
+            VoicePhase::Recording {
+                recorder,
+                mut partial_abort,
+                ..
+            } => {
+                if let Some(abort) = partial_abort.take() {
+                    abort.abort();
+                }
+                Task::perform(
+                    async move {
+                        tokio::task::spawn_blocking(move || recorder.cancel())
+                            .await
+                            .map_err(|error| error.to_string())
+                            .and_then(|result| result.map_err(|error| error.to_string()))
+                    },
+                    |_| cosmic::Action::None,
+                )
+            }
             VoicePhase::Idle | VoicePhase::Processing { .. } => Task::none(),
         }
     }
 
     pub(crate) fn tick(&mut self) -> VoiceTick {
         let VoicePhase::Recording {
-            recorder, metrics, ..
+            recorder,
+            metrics,
+            partial_abort,
+            ..
         } = &mut self.phase
         else {
             return VoiceTick::Continue;
         };
         if let Some(error) = recorder.stream_error() {
+            if let Some(abort) = partial_abort.take() {
+                abort.abort();
+            }
             self.generation = self.generation.wrapping_add(1);
             self.phase = VoicePhase::Idle;
             return VoiceTick::Failed(error);
@@ -156,19 +289,33 @@ impl VoiceState {
         }
     }
 
+    #[allow(dead_code)]
     pub(crate) fn finish(&mut self, generation: u64) -> bool {
-        let accepted = generation == self.generation
+        self.finish_meta(generation).is_some()
+    }
+
+    pub(crate) fn finish_meta(&mut self, generation: u64) -> Option<(bool, u64, String)> {
+        let matches = generation == self.generation
             && matches!(
                 self.phase,
                 VoicePhase::Processing {
-                    generation: active
+                    generation: active,
+                    ..
                 } if active == generation
             );
-        if accepted {
-            self.abort = None;
-            self.phase = VoicePhase::Idle;
+        if !matches {
+            return None;
         }
-        accepted
+        self.abort = None;
+        match std::mem::replace(&mut self.phase, VoicePhase::Idle) {
+            VoicePhase::Processing {
+                auto_send,
+                partial_text,
+                held_ms,
+                ..
+            } => Some((auto_send, held_ms, partial_text)),
+            _ => None,
+        }
     }
 }
 

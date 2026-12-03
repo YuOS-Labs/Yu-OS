@@ -168,6 +168,22 @@ hl.bind("SUPER + T", hl.dsp.exec_cmd("/usr/lib/yuos/apps/yuos-term/bin/yuos-term
 hl.bind("SUPER + Return", hl.dsp.exec_cmd("/usr/lib/yuos/apps/yuos-term/bin/yuos-term"))
 hl.bind("SUPER + I", hl.dsp.exec_cmd("/usr/lib/yuos/apps/yuos-settings/bin/yuos-settings --gui"))
 hl.bind("SUPER + Space", hl.dsp.exec_cmd("/usr/lib/yuos/apps/yuos-launcher/bin/yuos-launcher --gui"))
+local agent_ui = "/usr/local/bin/yuos-agent-ui"
+hl.bind("SUPER + A", hl.dsp.exec_cmd(agent_ui .. " --toggle-overlay"))
+hl.bind("SUPER + SHIFT + A", hl.dsp.exec_cmd(agent_ui .. " --ptt-start"))
+hl.bind("SUPER + SHIFT + A", hl.dsp.exec_cmd(agent_ui .. " --ptt-stop"), { release = true })
+hl.bind("SUPER + SHIFT + code:201", hl.dsp.exec_cmd(agent_ui .. " --ptt-start"))
+hl.bind("SUPER + SHIFT + code:201", hl.dsp.exec_cmd(agent_ui .. " --ptt-stop"), { release = true })
+hl.bind("XF86Assistant", hl.dsp.exec_cmd(agent_ui .. " --ptt-start"))
+hl.bind("XF86Assistant", hl.dsp.exec_cmd(agent_ui .. " --ptt-stop"), { release = true })
+_G.__yuos_agent_ptt_v1 = true
+if os.getenv("WAYLAND_DISPLAY") and os.getenv("WAYLAND_DISPLAY") ~= "" then
+    pcall(hl.exec_cmd, agent_ui .. " --overlay --hidden")
+else
+    hl.on("hyprland.start", function()
+        pcall(hl.exec_cmd, agent_ui .. " --overlay --hidden")
+    end)
+end
 local shell_ipc = "qs ipc -p /usr/lib/yuos/system-desktop/resources/usr/share/yuos-desktop-shell/shell.qml call -- "
 hl.bind("Print", hl.dsp.exec_cmd(shell_ipc .. "screenshot capture"))
 hl.bind("SUPER + SHIFT + S", hl.dsp.exec_cmd(shell_ipc .. "screenshot capture"))

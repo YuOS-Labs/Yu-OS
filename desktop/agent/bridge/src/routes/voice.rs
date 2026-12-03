@@ -6,10 +6,11 @@ use std::{
     fmt::Write as _,
     fs::{self, OpenOptions},
     io::{self, Read as _},
-    os::unix::fs::{MetadataExt, OpenOptionsExt},
+    os::unix::fs::{DirBuilderExt, MetadataExt, OpenOptionsExt},
     path::{Path, PathBuf},
     process::Stdio,
-    time::Duration,
+    sync::OnceLock,
+    time::{Duration, Instant},
 };
 
 use axum::{
@@ -23,7 +24,9 @@ use yuos_agent_protocol::{ErrorCode, ErrorEnvelope, VoiceResponse};
 use serde::Deserialize;
 use tokio::{
     io::{AsyncRead, AsyncReadExt, AsyncWriteExt},
+    net::UnixStream,
     process::Command,
+    sync::Mutex,
     time::timeout,
 };
 
@@ -192,6 +195,17 @@ impl Drop for TempAudio {
     }
 }
 
+pub async fn warmup(State(_state): State<AppState>) -> StatusCode {
+    if resolve_local_stt_paths().is_some() {
+        tokio::spawn(async {
+            if let Err(error) = ensure_local_stt_ready().await {
+                tracing::warn!(%error, "local STT warmup failed");
+            }
+        });
+    }
+    StatusCode::ACCEPTED
+}
+
 pub async fn upload(
     State(_state): State<AppState>,
     headers: HeaderMap,
@@ -217,6 +231,21 @@ pub async fn upload(
         ValidationError::UnsupportedMediaType => VoiceApiError::UnsupportedMediaType,
     })?;
 
+    if env::var_os("YUOS_BIN").is_none() && resolve_local_stt_paths().is_some() {
+        let text = transcribe_local_resident(&body, &format)
+            .await
+            .map_err(|error| {
+                tracing::warn!(%error, "local resident STT transcription failed");
+                VoiceApiError::BackendFailed
+            })?;
+        return Ok(Json(VoiceResponse {
+            text,
+            bytes_received: body.len(),
+            mime_type: format.mime_type,
+            placeholder: false,
+        }));
+    }
+
     let runtime_dir = bridge_runtime_dir().map_err(|error| {
         tracing::error!(%error, "voice upload runtime directory is unavailable");
         VoiceApiError::RuntimeUnavailable
@@ -233,7 +262,7 @@ pub async fn upload(
         tracing::error!(%error, "failed to remove private voice upload");
         return Err(VoiceApiError::CleanupFailed);
     }
-    let text = transcription.map_err(map_transcription_error)?;
+    let text = clean_transcript(&transcription.map_err(map_transcription_error)?);
 
     Ok(Json(VoiceResponse {
         text,
@@ -535,6 +564,337 @@ fn map_transcription_error(error: TranscriptionError) -> VoiceApiError {
             VoiceApiError::InvalidBackendResponse
         }
     }
+}
+
+fn clean_transcript(raw: &str) -> String {
+    if let Some((_, text)) = raw.split_once("<asr_text>") {
+        text.trim().to_string()
+    } else {
+        raw.trim().to_string()
+    }
+}
+
+struct LocalSttPaths {
+    server_bin: PathBuf,
+    model_file: PathBuf,
+    mmproj_file: PathBuf,
+}
+
+fn local_stt_lock() -> &'static Mutex<()> {
+    static LOCK: OnceLock<Mutex<()>> = OnceLock::new();
+    LOCK.get_or_init(|| Mutex::new(()))
+}
+
+fn stt_runtime_dir() -> io::Result<PathBuf> {
+    let base = env::var_os("XDG_RUNTIME_DIR")
+        .filter(|v| !v.is_empty())
+        .map(PathBuf::from)
+        .ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "XDG_RUNTIME_DIR unset"))?;
+    let dir = base.join("yuos-stt");
+    if !dir.exists() {
+        fs::DirBuilder::new().recursive(true).mode(0o700).create(&dir)?;
+    }
+    Ok(dir)
+}
+
+fn stt_socket_path() -> io::Result<PathBuf> {
+    Ok(stt_runtime_dir()?.join("stt.sock"))
+}
+
+fn resolve_local_stt_paths() -> Option<LocalSttPaths> {
+    let home = env::var_os("YUOS_OWNER_HOME")
+        .or_else(|| env::var_os("HOME"))
+        .map(PathBuf::from)?;
+    let cfg_path = env::var_os("YUOS_USER_CONFIG_DIR")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| home.join(".config/yuos"))
+        .join("config.json");
+
+    let mut custom_model_dir: Option<PathBuf> = None;
+    if let Ok(raw) = fs::read_to_string(&cfg_path)
+        && let Ok(val) = serde_json::from_str::<serde_json::Value>(&raw)
+        && let Some(stt) = val.get("stt")
+    {
+        if let Some(provider) = stt.get("provider").and_then(|v| v.as_str()) {
+            let p = provider.trim().to_ascii_lowercase();
+            if !p.is_empty() && !matches!(p.as_str(), "none" | "local" | "qwen3-local" | "auto") {
+                return None;
+            }
+        }
+        if let Some(dir) = stt.get("model_dir").and_then(|v| v.as_str())
+            && !dir.trim().is_empty()
+        {
+            custom_model_dir = Some(PathBuf::from(dir.trim()));
+        }
+    }
+
+    let mut model_candidates = Vec::new();
+    if let Some(dir) = custom_model_dir {
+        model_candidates.push(dir);
+    }
+    model_candidates.push(home.join(".local/share/yuos/models/qwen3-asr-1.7b/v1"));
+    model_candidates.push(PathBuf::from("/var/lib/yuos/models/qwen3-asr-1.7b/v1"));
+
+    let (model_file, mmproj_file) = model_candidates
+        .into_iter()
+        .find_map(|dir| find_asr_gguf_pair(&dir))?;
+    let server_bin = find_llama_server(&home)?;
+
+    Some(LocalSttPaths {
+        server_bin,
+        model_file,
+        mmproj_file,
+    })
+}
+
+fn find_asr_gguf_pair(dir: &Path) -> Option<(PathBuf, PathBuf)> {
+    let entries = fs::read_dir(dir).ok()?;
+    let mut ggufs: Vec<PathBuf> = entries
+        .flatten()
+        .map(|e| e.path())
+        .filter(|p| p.is_file() && p.extension().and_then(|e| e.to_str()) == Some("gguf"))
+        .collect();
+    ggufs.sort();
+    let mmproj = ggufs.iter().find(|p| {
+        p.file_name()
+            .and_then(|n| n.to_str())
+            .is_some_and(|n| n.to_ascii_lowercase().contains("mmproj"))
+    })?.clone();
+    let model = ggufs.into_iter().find(|p| {
+        p.file_name()
+            .and_then(|n| n.to_str())
+            .is_some_and(|n| !n.to_ascii_lowercase().contains("mmproj"))
+    })?;
+    Some((model, mmproj))
+}
+
+fn find_llama_server(home: &Path) -> Option<PathBuf> {
+    let roots = [
+        home.join(".local/share/yuos/engines"),
+        PathBuf::from("/var/lib/yuos/engines"),
+    ];
+    for root in roots {
+        let index_path = root.join("engines.json");
+        if let Ok(raw) = fs::read_to_string(&index_path)
+            && let Ok(val) = serde_json::from_str::<serde_json::Value>(&raw)
+            && let Some(active) = val
+                .pointer("/engines/llama-cpp/active")
+                .and_then(|v| v.as_str())
+            && !active.is_empty()
+        {
+            let base = root.join("llama-cpp").join(active);
+            for candidate in [base.join("bin/llama-server"), base.join("llama-server")] {
+                if candidate.is_file() {
+                    return Some(candidate);
+                }
+            }
+        }
+    }
+    None
+}
+
+async fn local_stt_healthy(sock: &Path) -> bool {
+    let work = async {
+        let mut stream = UnixStream::connect(sock).await.ok()?;
+        stream
+            .write_all(b"GET /health HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n")
+            .await
+            .ok()?;
+        let mut buf = [0u8; 64];
+        let n = stream.read(&mut buf).await.ok()?;
+        let head = std::str::from_utf8(&buf[..n]).ok()?;
+        Some(head.starts_with("HTTP/1.1 200") || head.starts_with("HTTP/1.0 200"))
+    };
+    timeout(Duration::from_secs(2), work)
+        .await
+        .ok()
+        .flatten()
+        .unwrap_or(false)
+}
+
+async fn ensure_local_stt_ready() -> io::Result<PathBuf> {
+    let sock = stt_socket_path()?;
+    if sock.exists() && local_stt_healthy(&sock).await {
+        return Ok(sock);
+    }
+    let _guard = local_stt_lock().lock().await;
+    if sock.exists() && local_stt_healthy(&sock).await {
+        return Ok(sock);
+    }
+    let paths = resolve_local_stt_paths()
+        .ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "local STT model or llama-server not installed"))?;
+
+    let started_by_systemd = Command::new("systemctl")
+        .args(["--user", "start", "--no-block", "yuos-stt.service"])
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .status()
+        .await
+        .is_ok_and(|s| s.success());
+
+    if started_by_systemd {
+        let wait_systemd = Instant::now() + Duration::from_secs(12);
+        while Instant::now() < wait_systemd {
+            if sock.exists() && local_stt_healthy(&sock).await {
+                return Ok(sock);
+            }
+            tokio::time::sleep(Duration::from_millis(120)).await;
+        }
+    }
+
+    // Start detached resident llama-server directly on the shared socket.
+    let _ = fs::remove_file(&sock);
+    let threads = std::thread::available_parallelism()
+        .map(|n| n.get())
+        .unwrap_or(4)
+        .to_string();
+    let mut cmd = std::process::Command::new(&paths.server_bin);
+    cmd.arg("--model")
+        .arg(&paths.model_file)
+        .arg("--mmproj")
+        .arg(&paths.mmproj_file)
+        .arg("--host")
+        .arg(&sock)
+        .arg("--ctx-size")
+        .arg("4096")
+        .arg("--threads")
+        .arg(&threads)
+        .arg("--threads-batch")
+        .arg(&threads)
+        .arg("--flash-attn")
+        .arg("on")
+        .arg("--no-webui")
+        .arg("--log-disable")
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null());
+    if let Some(lib_dir) = paths.server_bin.parent() {
+        let mut ld = vec![lib_dir.to_path_buf()];
+        if let Some(existing) = env::var_os("LD_LIBRARY_PATH") {
+            ld.extend(env::split_paths(&existing));
+        }
+        if let Ok(joined) = env::join_paths(ld) {
+            cmd.env("LD_LIBRARY_PATH", joined);
+        }
+    }
+    let mut child = cmd.spawn()?;
+    if let Ok(dir) = stt_runtime_dir() {
+        let _ = fs::write(dir.join("stt.pid"), child.id().to_string());
+    }
+    std::thread::spawn(move || {
+        let _ = child.wait();
+    });
+
+    let deadline = Instant::now() + Duration::from_secs(60);
+    while Instant::now() < deadline {
+        if sock.exists() && local_stt_healthy(&sock).await {
+            return Ok(sock);
+        }
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    Err(io::Error::new(
+        io::ErrorKind::TimedOut,
+        "timed out waiting for local llama-server STT",
+    ))
+}
+
+async fn transcribe_local_resident(body: &[u8], format: &AudioFormat) -> io::Result<String> {
+    let sock = ensure_local_stt_ready().await?;
+    let _guard = local_stt_lock().lock().await;
+
+    let boundary = "----yuosVoiceBoundary7f9a2c4e";
+    let mut payload = Vec::with_capacity(body.len() + 512);
+    payload.extend_from_slice(
+        format!(
+            "--{boundary}\r\nContent-Disposition: form-data; name=\"file\"; filename=\"voice.{}\"\r\nContent-Type: {}\r\n\r\n",
+            format.extension, format.mime_type
+        )
+        .as_bytes(),
+    );
+    payload.extend_from_slice(body);
+    payload.extend_from_slice(
+        format!(
+            "\r\n--{boundary}\r\nContent-Disposition: form-data; name=\"model\"\r\n\r\nqwen3-asr-1.7b\r\n--{boundary}\r\nContent-Disposition: form-data; name=\"response_format\"\r\n\r\njson\r\n--{boundary}--\r\n"
+        )
+        .as_bytes(),
+    );
+
+    let header = format!(
+        "POST /v1/audio/transcriptions HTTP/1.1\r\nHost: localhost\r\nContent-Type: multipart/form-data; boundary={boundary}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+        payload.len()
+    );
+
+    let response_bytes = timeout(TRANSCRIPTION_TIMEOUT, async {
+        let mut stream = UnixStream::connect(&sock).await?;
+        stream.write_all(header.as_bytes()).await?;
+        stream.write_all(&payload).await?;
+        stream.flush().await?;
+        let mut raw = Vec::new();
+        stream.read_to_end(&mut raw).await?;
+        Ok::<_, io::Error>(raw)
+    })
+    .await
+    .map_err(|_| io::Error::new(io::ErrorKind::TimedOut, "local STT request timed out"))??;
+
+    let split = response_bytes
+        .windows(4)
+        .position(|w| w == b"\r\n\r\n")
+        .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidData, "malformed HTTP response"))?;
+    let head_str = std::str::from_utf8(&response_bytes[..split])
+        .map_err(|_| io::Error::new(io::ErrorKind::InvalidData, "invalid HTTP headers"))?;
+    let status_ok = head_str
+        .lines()
+        .next()
+        .is_some_and(|line| line.contains(" 200 "));
+    if !status_ok {
+        return Err(io::Error::other(format!(
+            "local STT HTTP error: {}",
+            head_str.lines().next().unwrap_or("")
+        )));
+    }
+    let chunked = head_str.lines().any(|line| {
+        let lower = line.to_ascii_lowercase();
+        lower.starts_with("transfer-encoding:") && lower.contains("chunked")
+    });
+    let raw_body = &response_bytes[split + 4..];
+    let json_bytes = if chunked {
+        decode_chunked(raw_body)?
+    } else {
+        raw_body.to_vec()
+    };
+
+    let text = parse_transcript_json(&json_bytes)
+        .map_err(|_| io::Error::new(io::ErrorKind::InvalidData, "invalid STT JSON"))?;
+    Ok(clean_transcript(&text))
+}
+
+fn decode_chunked(mut input: &[u8]) -> io::Result<Vec<u8>> {
+    let mut out = Vec::new();
+    loop {
+        let pos = input
+            .windows(2)
+            .position(|w| w == b"\r\n")
+            .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidData, "invalid chunk header"))?;
+        let size_str = std::str::from_utf8(&input[..pos])
+            .map_err(|_| io::Error::new(io::ErrorKind::InvalidData, "invalid chunk size"))?
+            .split(';')
+            .next()
+            .unwrap_or("")
+            .trim();
+        let size = usize::from_str_radix(size_str, 16)
+            .map_err(|_| io::Error::new(io::ErrorKind::InvalidData, "bad chunk hex"))?;
+        input = &input[pos + 2..];
+        if size == 0 {
+            break;
+        }
+        if input.len() < size + 2 {
+            return Err(io::Error::new(io::ErrorKind::UnexpectedEof, "truncated chunk"));
+        }
+        out.extend_from_slice(&input[..size]);
+        input = &input[size + 2..];
+    }
+    Ok(out)
 }
 
 #[cfg(test)]

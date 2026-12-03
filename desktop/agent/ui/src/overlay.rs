@@ -1,5 +1,10 @@
+use std::io::Write as _;
+use std::os::unix::fs::PermissionsExt;
+use std::os::unix::net::UnixStream as StdUnixStream;
+use std::path::PathBuf;
+
 use cosmic::app::Task;
-use cosmic::iced::Limits;
+use cosmic::iced::{Limits, Subscription};
 use cosmic::iced::platform_specific::runtime::wayland::layer_surface::{
     IcedMargin, SctkLayerSurfaceSettings,
 };
@@ -7,9 +12,115 @@ use cosmic::iced::platform_specific::shell::commands::layer_surface::{
     Anchor, KeyboardInteractivity, Layer, destroy_layer_surface, get_layer_surface,
 };
 use cosmic::iced::window::Id as SurfaceId;
+use tokio::io::AsyncReadExt;
+use tokio::net::UnixListener;
 
 use crate::Message;
 pub(crate) use yuos_sdk::ask_yu::Activation as OverlayActivation;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum OverlayCommand {
+    Open,
+    Toggle,
+    VoiceStart,
+    VoiceStop,
+}
+
+fn control_socket_path() -> Option<PathBuf> {
+    let dir = std::env::var_os("XDG_RUNTIME_DIR")
+        .filter(|v| !v.is_empty())
+        .map(PathBuf::from)?;
+    Some(dir.join("yuos-agent-overlay.sock"))
+}
+
+fn ptt_state_path() -> Option<PathBuf> {
+    let dir = std::env::var_os("XDG_RUNTIME_DIR")
+        .filter(|v| !v.is_empty())
+        .map(PathBuf::from)?;
+    Some(dir.join("yuos-agent-overlay.ptt"))
+}
+
+fn send_socket_command(cmd: &str) -> bool {
+    let Some(path) = control_socket_path() else {
+        return false;
+    };
+    let Ok(mut stream) = StdUnixStream::connect(&path) else {
+        return false;
+    };
+    let _ = stream.set_write_timeout(Some(std::time::Duration::from_millis(200)));
+    stream.write_all(cmd.as_bytes()).is_ok()
+}
+
+pub(crate) fn is_daemon_running() -> bool {
+    let Some(path) = control_socket_path() else {
+        return false;
+    };
+    StdUnixStream::connect(path).is_ok()
+}
+
+pub(crate) fn send_ptt_start() -> bool {
+    if let Some(state_path) = ptt_state_path() {
+        let _ = std::fs::write(state_path, "pressed");
+    }
+    send_socket_command("voice-start\n")
+}
+
+pub(crate) fn send_ptt_stop() -> bool {
+    if let Some(state_path) = ptt_state_path() {
+        let _ = std::fs::write(state_path, "released");
+    }
+    send_socket_command("voice-stop\n")
+}
+
+pub(crate) fn send_toggle() -> bool {
+    send_socket_command("toggle\n")
+}
+
+pub(crate) fn is_ptt_released() -> bool {
+    ptt_state_path()
+        .and_then(|p| std::fs::read_to_string(p).ok())
+        .is_some_and(|s| s.trim() == "released")
+}
+
+pub(crate) fn control_subscription() -> Subscription<OverlayCommand> {
+    Subscription::run(control_stream)
+}
+
+fn control_stream() -> impl futures::Stream<Item = OverlayCommand> {
+    async_stream::stream! {
+        let Some(path) = control_socket_path() else {
+            futures::future::pending::<()>().await;
+            return;
+        };
+        let _ = std::fs::remove_file(&path);
+        let Ok(listener) = UnixListener::bind(&path) else {
+            futures::future::pending::<()>().await;
+            return;
+        };
+        let _ = std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600));
+        loop {
+            let Ok((mut stream, _)) = listener.accept().await else {
+                continue;
+            };
+            let mut buf = String::new();
+            if stream.read_to_string(&mut buf).await.is_err() {
+                continue;
+            }
+            for line in buf.lines() {
+                let cmd = match line.trim() {
+                    "open" => Some(OverlayCommand::Open),
+                    "toggle" => Some(OverlayCommand::Toggle),
+                    "voice-start" => Some(OverlayCommand::VoiceStart),
+                    "voice-stop" => Some(OverlayCommand::VoiceStop),
+                    _ => None,
+                };
+                if let Some(cmd) = cmd {
+                    yield cmd;
+                }
+            }
+        }
+    }
+}
 
 #[derive(Debug, Clone)]
 pub(crate) struct DeferredSubmit {

@@ -43,6 +43,8 @@ pub struct Recorder {
     stop_tx: Option<mpsc::Sender<CaptureCommand>>,
     join: Option<JoinHandle<Result<Vec<u8>>>>,
     metrics: Arc<SharedMetrics>,
+    samples: Arc<Mutex<Vec<f32>>>,
+    source_rate: u32,
 }
 
 impl std::fmt::Debug for Recorder {
@@ -57,19 +59,21 @@ impl std::fmt::Debug for Recorder {
 impl Recorder {
     pub fn start() -> Result<Self> {
         let (stop_tx, stop_rx) = mpsc::channel();
-        let (ready_tx, ready_rx) = mpsc::channel::<Result<()>>();
+        let (ready_tx, ready_rx) = mpsc::channel::<Result<u32>>();
         let metrics = Arc::new(SharedMetrics {
             started: Instant::now(),
             peak_bits: AtomicU32::new(0.0f32.to_bits()),
             samples: AtomicUsize::new(0),
             stream_error: Mutex::new(None),
         });
+        let samples = Arc::new(Mutex::new(Vec::<f32>::new()));
         let capture_metrics = Arc::clone(&metrics);
+        let capture_samples = Arc::clone(&samples);
         let join = std::thread::Builder::new()
             .name("yuos-agent-ui:recorder".into())
             .spawn(move || {
                 let failure_tx = ready_tx.clone();
-                let result = run_capture(stop_rx, ready_tx, capture_metrics);
+                let result = run_capture(stop_rx, ready_tx, capture_metrics, capture_samples);
                 if let Err(error) = &result {
                     let _ = failure_tx.send(Err(anyhow!(error.to_string())));
                 }
@@ -78,10 +82,12 @@ impl Recorder {
             .context("spawn audio capture thread")?;
 
         match ready_rx.recv_timeout(Duration::from_secs(5)) {
-            Ok(Ok(())) => Ok(Self {
+            Ok(Ok(source_rate)) => Ok(Self {
                 stop_tx: Some(stop_tx),
                 join: Some(join),
                 metrics,
+                samples,
+                source_rate,
             }),
             Ok(Err(error)) => {
                 let _ = join.join();
@@ -97,6 +103,29 @@ impl Recorder {
                 Err(anyhow!("audio thread did not signal readiness in time"))
             }
         }
+    }
+
+    pub fn snapshot_wav(&self, last_samples: usize, min_new_ms: u64) -> Result<Option<(usize, Vec<u8>)>> {
+        if self.source_rate == 0 {
+            return Ok(None);
+        }
+        let min_initial = (self.source_rate as u64 * 550 / 1000) as usize;
+        let min_new = (self.source_rate as u64 * min_new_ms / 1000) as usize;
+        let captured = {
+            let guard = self.samples.lock().map_err(|_| anyhow!("samples lock poisoned"))?;
+            if guard.len() < min_initial || guard.len().saturating_sub(last_samples) < min_new {
+                return Ok(None);
+            }
+            let has_speech = guard.iter().any(|s| s.abs() >= 0.006);
+            if !has_speech {
+                return Ok(None);
+            }
+            guard.clone()
+        };
+        let count = captured.len();
+        let resampled = resample_to_16k(&captured, self.source_rate)?;
+        let wav = encode_wav(&resampled)?;
+        Ok(Some((count, wav)))
     }
 
     pub fn metrics(&self) -> RecordingMetrics {
@@ -156,8 +185,9 @@ impl Drop for Recorder {
 
 fn run_capture(
     stop_rx: mpsc::Receiver<CaptureCommand>,
-    ready_tx: mpsc::Sender<Result<()>>,
+    ready_tx: mpsc::Sender<Result<u32>>,
     metrics: Arc<SharedMetrics>,
+    samples: Arc<Mutex<Vec<f32>>>,
 ) -> Result<Vec<u8>> {
     let host = cpal::default_host();
     let device = host
@@ -171,9 +201,9 @@ fn run_capture(
     let channels = supported.channels() as usize;
     let config: cpal::StreamConfig = supported.into();
     let source_limit = source_rate.min(MAX_SOURCE_RATE) as usize * MAX_RECORDING_SECS as usize;
-    let samples = Arc::new(Mutex::new(Vec::<f32>::with_capacity(
-        (source_rate as usize * 30).min(source_limit),
-    )));
+    if let Ok(mut guard) = samples.lock() {
+        guard.reserve((source_rate as usize * 30).min(source_limit));
+    }
 
     let stream = match sample_format {
         cpal::SampleFormat::F32 => {
@@ -241,7 +271,7 @@ fn run_capture(
     .context("build input stream")?;
 
     stream.play().context("start audio stream")?;
-    let _ = ready_tx.send(Ok(()));
+    let _ = ready_tx.send(Ok(source_rate));
     let finish = loop {
         match stop_rx.recv_timeout(Duration::from_millis(50)) {
             Ok(CaptureCommand::Finish) => break true,
@@ -379,6 +409,20 @@ fn encode_wav(samples: &[i16]) -> Result<Vec<u8>> {
         writer.finalize().context("finalize WAV")?;
     }
     Ok(cursor.into_inner())
+}
+
+pub async fn warmup(endpoint: BridgeEndpoint) {
+    let url = bridge_url(&endpoint, "/api/voice/warmup");
+    let Ok(client) = reqwest::Client::builder()
+        .connect_timeout(Duration::from_secs(2))
+        .timeout(Duration::from_secs(3))
+        .build()
+    else {
+        return;
+    };
+    if let Ok((request_builder, _)) = versioned_request(client.post(&url), &endpoint) {
+        let _ = request_builder.bearer_auth(&endpoint.token).send().await;
+    }
 }
 
 pub async fn upload(endpoint: BridgeEndpoint, wav: Vec<u8>) -> Result<VoiceResponse> {

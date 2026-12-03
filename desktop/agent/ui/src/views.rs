@@ -362,20 +362,33 @@ impl App {
             })
             .spacing(12)
             .align_y(Alignment::Center);
-        container(
-            Column::new()
-                .push(text(fl!("app-name")).size(13.0).font(semibold()))
-                .push(orb)
-                .push(text(status).size(16.0))
-                .push(muted(elapsed, 12.0))
-                .push(controls)
-                .align_x(Alignment::Center)
-                .spacing(12)
-                .padding(16),
-        )
-        .width(Length::Fixed(280.0))
-        .class(theme::Container::custom(styles::card))
-        .into()
+        let live_text = self.voice.partial_text().trim();
+        let mut column = Column::new()
+            .push(text(fl!("app-name")).size(13.0).font(semibold()))
+            .push(orb)
+            .push(text(status).size(16.0));
+        if !live_text.is_empty() {
+            column = column.push(
+                container(
+                    text(live_text)
+                        .size(14.0)
+                        .wrapping(Wrapping::WordOrGlyph),
+                )
+                .width(Length::Fill)
+                .padding([8, 12])
+                .class(theme::Container::custom(styles::code_block)),
+            );
+        }
+        column = column
+            .push(muted(elapsed, 12.0))
+            .push(controls)
+            .align_x(Alignment::Center)
+            .spacing(12)
+            .padding(16);
+        container(column)
+            .width(Length::Fixed(340.0))
+            .class(theme::Container::custom(styles::card))
+            .into()
     }
 
     fn active_chat_body(&self, compact: bool) -> Element<'_, Message> {

@@ -133,4 +133,5 @@ pub fn api() -> Router<AppState> {
             "/voice/upload",
             post(voice::upload).layer(DefaultBodyLimit::max(VOICE_MAX_BYTES)),
         )
+        .route("/voice/warmup", post(voice::warmup))
 }
