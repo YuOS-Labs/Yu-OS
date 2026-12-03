@@ -34,6 +34,20 @@ def get_wpctl_volume(target: str) -> dict:
     }
 
 
+def read_status() -> dict:
+    return {
+        "provider": "wireplumber",
+        "defaults": {
+            "output": get_wpctl_volume("@DEFAULT_AUDIO_SINK@"),
+            "input": get_wpctl_volume("@DEFAULT_AUDIO_SOURCE@"),
+        },
+        "devices": [],
+        "sinks": [],
+        "sources": [],
+        "streams": [],
+    }
+
+
 def fallback_wpctl(action: str, fields: list[str]) -> dict:
     wpctl = "/usr/bin/wpctl"
     if os.path.exists(wpctl):
@@ -53,18 +67,8 @@ def fallback_wpctl(action: str, fields: list[str]) -> dict:
         except Exception:
             pass
     if action == "status":
-        return {
-            "provider": "wireplumber",
-            "defaults": {
-                "output": get_wpctl_volume("@DEFAULT_AUDIO_SINK@"),
-                "input": get_wpctl_volume("@DEFAULT_AUDIO_SOURCE@"),
-            },
-            "devices": [],
-            "sinks": [],
-            "sources": [],
-            "streams": [],
-        }
-    return {"action": action, "action_applied": True, "changed": True}
+        return read_status()
+    return {"action": action, "action_applied": True, "changed": True, "after": read_status()}
 
 
 def main(args: list[str]) -> int:

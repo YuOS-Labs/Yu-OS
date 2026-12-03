@@ -21,9 +21,11 @@ Singleton {
     readonly property var source: sources.find(node => node.id === state.defaults?.input?.id) ?? (sources[0] ?? null)
     property bool localMuted: false
     property real localVolume: 0.5
-    readonly property bool muted: state.defaults?.output?.volume?.muted ?? localMuted
+    property bool hasPendingOutput: false
+    property var queuedEffect: null
+    readonly property bool muted: hasPendingOutput ? localMuted : (state.defaults?.output?.volume?.muted ?? localMuted)
     readonly property bool sourceMuted: state.defaults?.input?.volume?.muted ?? false
-    readonly property real volume: state.defaults?.output?.volume?.linear ?? localVolume
+    readonly property real volume: hasPendingOutput ? localVolume : (state.defaults?.output?.volume?.linear ?? localVolume)
     readonly property real sourceVolume: state.defaults?.input?.volume?.linear ?? 0.5
     readonly property string script: Quickshell.shellPath("utils/scripts/audio_control.py")
     readonly property bool canSetOutput: true
@@ -35,6 +37,7 @@ Singleton {
         localVolume = clamped;
         if (clamped > 0)
             localMuted = false;
+        hasPendingOutput = true;
         apply("output-volume", "--value", Math.round(100 * clamped));
     }
 
@@ -70,8 +73,11 @@ Singleton {
     }
 
     function setMuted(input: bool, value: bool): void {
-        if (!input)
+        if (!input) {
+            localVolume = state.defaults?.output?.volume?.linear ?? localVolume;
             localMuted = value;
+            hasPendingOutput = true;
+        }
         apply(input ? "input-mute" : "output-mute", "--value", value ? "on" : "off");
     }
 
@@ -87,9 +93,10 @@ Singleton {
     }
 
     function apply(action: string, field: string, value: var): void {
-        if (effect.pending)
+        if (effect.running) {
+            queuedEffect = { action, field, value };
             return;
-        effect.pending = true;
+        }
         effect.command = ["/usr/bin/python3", root.script, action, field, String(value)];
         effect.running = true;
     }
@@ -109,7 +116,8 @@ Singleton {
         stdout: StdioCollector { id: listing }
         onExited: exitCode => {
             if (exitCode === 0) {
-                root.state = JSON.parse(listing.text);
+                if (!effect.running && root.queuedEffect === null && !root.hasPendingOutput)
+                    root.state = JSON.parse(listing.text);
                 if (!root.ready)
                     root.ready = true;
             }
@@ -123,15 +131,26 @@ Singleton {
     Process {
         id: effect
 
-        property bool pending: false
         stdout: StdioCollector { id: result }
         onExited: exitCode => {
-            pending = false;
-            stateRead.running = true;
-        }
-        onRunningChanged: {
-            if (pending && !running)
-                pending = false;
+            if (exitCode === 0) {
+                try {
+                    const parsed = JSON.parse(result.text);
+                    if (parsed?.after) {
+                        root.state = parsed.after;
+                        if (!root.ready)
+                            root.ready = true;
+                    }
+                } catch (_err) {}
+            }
+            if (root.queuedEffect !== null) {
+                const next = root.queuedEffect;
+                root.queuedEffect = null;
+                effect.command = ["/usr/bin/python3", root.script, next.action, next.field, String(next.value)];
+                effect.running = true;
+                return;
+            }
+            root.hasPendingOutput = false;
         }
     }
 }

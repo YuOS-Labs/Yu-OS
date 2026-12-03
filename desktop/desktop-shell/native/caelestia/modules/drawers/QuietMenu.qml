@@ -73,6 +73,9 @@ StyledWindow {
             if (page === "overview") {
                 calYear = Time.date.getFullYear();
                 calMonth = Time.date.getMonth();
+            } else if (page === "control") {
+                Audio.refresh();
+                Brightness.refresh();
             }
         }
     }
@@ -301,7 +304,7 @@ StyledWindow {
                             : "M2.5 6.2 H5.2 L8.8 3.2 V12.8 L5.2 9.8 H2.5 Z M11.2 5.4 Q13 8 11.2 10.6 M12.8 3.6 Q15.5 8 12.8 12.4"
                         available: true
                         adjustable: true
-                        reading: Audio.muted ? 0 : (Audio.sink !== null ? Audio.volume : 0.75)
+                        reading: Audio.muted ? 0 : Audio.volume
                         onIconClicked: Audio.setMuted(false, !Audio.muted)
                         onChangedByUser: value => Audio.setVolume(value)
                     }
@@ -1007,6 +1010,10 @@ StyledWindow {
         signal changedByUser(real value)
         signal iconClicked()
 
+        property bool dragging: false
+        property real dragValue: 0
+        readonly property real shownValue: Math.max(0, Math.min(1, dragging ? dragValue : reading))
+
         Layout.fillWidth: true
         implicitHeight: 42
         radius: 10
@@ -1021,8 +1028,9 @@ StyledWindow {
             spacing: 10
 
             MouseArea {
-                width: 20
-                height: 20
+                Layout.preferredWidth: 20
+                Layout.preferredHeight: 20
+                cursorShape: Qt.PointingHandCursor
                 onClicked: level.iconClicked()
                 ControlIcon {
                     anchors.centerIn: parent
@@ -1031,48 +1039,73 @@ StyledWindow {
                 }
             }
 
-            Slider {
-                id: slider
+            Item {
+                id: track
 
-                Layout.fillWidth: true
-                enabled: level.adjustable
-                live: true
-                Accessible.name: level.title
-                onMoved: level.changedByUser(value)
-                Binding {
-                    target: slider
-                    property: "value"
-                    value: level.reading
-                    when: !slider.pressed
+                readonly property real handleSize: 16
+                readonly property real travel: Math.max(1, width - handleSize)
+
+                function valueAt(mouseX: real): real {
+                    return Math.max(0, Math.min(1, (mouseX - handleSize / 2) / travel));
                 }
 
-                background: Rectangle {
-                    x: slider.leftPadding
-                    y: slider.topPadding + slider.availableHeight / 2 - height / 2
-                    implicitWidth: 160
-                    implicitHeight: 6
-                    width: slider.availableWidth
-                    height: implicitHeight
+                Layout.fillWidth: true
+                Layout.preferredHeight: 28
+                Accessible.name: level.title
+
+                Rectangle {
+                    anchors.left: parent.left
+                    anchors.right: parent.right
+                    anchors.verticalCenter: parent.verticalCenter
+                    height: 6
                     radius: 3
                     color: Quiet.selected
 
                     Rectangle {
-                        width: slider.visualPosition * parent.width
+                        width: Math.max(0, Math.min(parent.width, handle.x + handle.width / 2))
                         height: parent.height
                         radius: 3
                         color: Quiet.accent
                     }
                 }
 
-                handle: Rectangle {
-                    x: slider.leftPadding + slider.visualPosition * (slider.availableWidth - width)
-                    y: slider.topPadding + slider.availableHeight / 2 - height / 2
-                    implicitWidth: 16
-                    implicitHeight: 16
-                    radius: 8
+                Rectangle {
+                    id: handle
+
+                    x: level.shownValue * track.travel
+                    y: (parent.height - height) / 2
+                    width: track.handleSize
+                    height: track.handleSize
+                    radius: track.handleSize / 2
                     color: "#ffffff"
                     border.width: 1
                     border.color: Quiet.floatingLine
+                }
+
+                MouseArea {
+                    anchors.fill: parent
+                    enabled: level.adjustable
+                    preventStealing: true
+                    cursorShape: Qt.PointingHandCursor
+
+                    onPressed: mouse => {
+                        level.dragValue = track.valueAt(mouse.x);
+                        level.dragging = true;
+                        level.changedByUser(level.dragValue);
+                    }
+                    onPositionChanged: mouse => {
+                        if (!pressed)
+                            return;
+                        level.dragValue = track.valueAt(mouse.x);
+                        level.changedByUser(level.dragValue);
+                    }
+                    onReleased: level.dragging = false
+                    onCanceled: level.dragging = false
+                    onWheel: wheel => {
+                        const delta = wheel.angleDelta.y > 0 ? 0.05 : -0.05;
+                        level.changedByUser(Math.max(0, Math.min(1, level.shownValue + delta)));
+                        wheel.accepted = true;
+                    }
                 }
             }
         }

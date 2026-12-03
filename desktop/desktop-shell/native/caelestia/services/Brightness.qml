@@ -4,6 +4,7 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import Quickshell
 import Quickshell.Io
+import Caelestia
 import Caelestia.Config
 import Caelestia.I18n
 import qs.components.misc
@@ -13,6 +14,9 @@ Singleton {
 
     property bool ready: false
     property bool refreshQueued: false
+    property int optimisticPercent: -1
+    property string queuedDevice: ""
+    property int queuedPercent: -1
     readonly property string script: Quickshell.shellPath("utils/scripts/brightness_control.py")
     property var state: ({})
     readonly property var backlight: state.outputs?.length === 1 && state.backlights?.length === 1
@@ -23,6 +27,21 @@ Singleton {
             refreshQueued = true;
         else
             stateRead.running = true;
+    }
+
+    function requestBrightness(device: string, percent: int): void {
+        optimisticPercent = percent;
+        if (effect.running) {
+            queuedDevice = device;
+            queuedPercent = percent;
+            return;
+        }
+        if (root.backlight && percent === root.backlight.percent && queuedPercent < 0) {
+            optimisticPercent = -1;
+            return;
+        }
+        effect.command = ["/usr/bin/python3", root.script, "brightness", device, String(percent)];
+        effect.running = true;
     }
 
     function getMonitorForScreen(screen: ShellScreen): var {
@@ -54,9 +73,12 @@ Singleton {
         command: ["/usr/bin/python3", root.script, "status"]
         stdout: StdioCollector { id: listing }
         onExited: exitCode => {
-            root.state = exitCode === 0 ? JSON.parse(listing.text) : ({});
-            if (exitCode === 0 && !root.ready)
-                root.ready = true;
+            if (exitCode === 0) {
+                if (!effect.running && root.queuedPercent < 0)
+                    root.state = JSON.parse(listing.text);
+                if (!root.ready)
+                    root.ready = true;
+            }
             if (root.refreshQueued) {
                 root.refreshQueued = false;
                 stateRead.running = true;
@@ -68,10 +90,29 @@ Singleton {
         id: effect
         stdout: StdioCollector { id: result }
         onExited: exitCode => {
-            if (exitCode !== 0 || !JSON.parse(result.text).after)
+            let confirmed = false;
+            if (exitCode === 0) {
+                try {
+                    const parsed = JSON.parse(result.text);
+                    if (parsed?.after) {
+                        root.state = parsed.after;
+                        confirmed = true;
+                    }
+                } catch (_err) {}
+            }
+            if (root.queuedPercent >= 0) {
+                const dev = root.queuedDevice;
+                const pct = root.queuedPercent;
+                root.queuedDevice = "";
+                root.queuedPercent = -1;
+                effect.command = ["/usr/bin/python3", root.script, "brightness", dev, String(pct)];
+                effect.running = true;
+                return;
+            }
+            root.optimisticPercent = -1;
+            if (!confirmed)
                 Toaster.toast(Tr.tr("Brightness change not confirmed"),
                     Tr.tr("The OS display service refused or did not confirm the action."), "error");
-            stateRead.running = true;
         }
     }
 
@@ -92,16 +133,15 @@ Singleton {
         readonly property bool available: root.backlight !== null
             && root.state.outputs[0].name === modelData.name
         readonly property bool adjustable: available && ShellState.controlBrightness
-        readonly property real brightness: available ? root.backlight.percent / 100 : 0
+        readonly property real brightness: available
+            ? (root.optimisticPercent >= 0 ? root.optimisticPercent : root.backlight.percent) / 100
+            : 0
 
         function setBrightness(value: real): void {
-            if (!adjustable || !Number.isFinite(value) || effect.running)
+            if (!adjustable || !Number.isFinite(value))
                 return;
             const percent = Math.max(1, Math.min(100, Math.round(value * 100)));
-            if (percent === root.backlight.percent)
-                return;
-            effect.command = ["/usr/bin/python3", root.script, "brightness", root.backlight.name, String(percent)];
-            effect.running = true;
+            root.requestBrightness(root.backlight.name, percent);
         }
     }
 }
