@@ -400,7 +400,10 @@ def sof_firmware(archive, work, stage):
     for rel in ("sof-ipc4/lnl", "sof-ipc4-lib/lnl", "sof-ipc4-tplg"):
         src_dir = tree / rel
         if src_dir.is_dir():
-            shutil.copytree(src_dir, dst / rel, symlinks=True, dirs_exist_ok=True)
+            target = dst / rel
+            if target.exists():
+                shutil.rmtree(target)
+            shutil.copytree(src_dir, target, symlinks=True)
     tplg_dst = dst / "sof-ipc4-tplg"
     for required in ("sof-sdca-1amp-id2.tplg", "sof-hdmi-pcm5-id5.tplg"):
         if not (tplg_dst / required).is_file():
