@@ -194,6 +194,7 @@ Scope {
             required property ShellScreen modelData
             property real progress: root.targetProgress
             property var snapshotCards: []
+            property var snapshotMiniByWs: ({})
             property int snapshotWsId: -1
             property int snapshotWinCount: -1
 
@@ -242,72 +243,95 @@ Scope {
                 ids.sort((a, b) => a - b);
                 return ids.length > 0 ? ids : [1];
             }
-            readonly property int spacesBarH: 126
-            readonly property int thumbH: 76
+            readonly property int spacesBarH: 128
+            readonly property int thumbH: 80
             readonly property int thumbW: {
                 const sw = Math.max(640, overlay.width > 0 ? overlay.width : overlay.screen.width);
                 const sh = Math.max(400, overlay.height > 0 ? overlay.height : overlay.screen.height);
-                const baseW = Math.max(104, Math.min(156, Math.round(thumbH * (sw / sh))));
+                const baseW = Math.max(108, Math.min(156, Math.round(thumbH * (sw / sh))));
                 const count = Math.max(1, workspaceIds.length);
-                const maxTotal = Math.max(240, sw - 164);
-                const perSlot = Math.floor((maxTotal - (count - 1) * 16) / count);
-                return Math.max(64, Math.min(baseW, perSlot));
+                const maxTotal = Math.max(240, sw - 180);
+                const perSlot = Math.floor((maxTotal - (count - 1) * 18) / count);
+                return Math.max(68, Math.min(baseW, perSlot));
             }
             readonly property real labelOpacity: Math.max(0, Math.min(1, (progress - 0.52) / 0.48))
 
-            function miniWindowsFor(wsId: int): var {
-                const sw = Math.max(640, overlay.width > 0 ? overlay.width : overlay.screen.width);
-                const sh = Math.max(400, overlay.height > 0 ? overlay.height : overlay.screen.height);
-                const wins = Hypr.toplevelsForWs(wsId);
-                const out = [];
-                for (let i = 0; i < wins.length; ++i) {
-                    const w = wins[i];
-                    const at = w.lastIpcObject?.at ?? [0, 0];
-                    const sz = w.lastIpcObject?.size ?? [960, 640];
-                    const x = Math.max(0, Math.min(thumbW - 10, Math.round((at[0] / sw) * thumbW)));
-                    const y = Math.max(0, Math.min(thumbH - 8, Math.round((at[1] / sh) * thumbH)));
-                    const rw = Math.max(12, Math.min(thumbW - x, Math.round((sz[0] / sw) * thumbW)));
-                    const rh = Math.max(10, Math.min(thumbH - y, Math.round((sz[1] / sh) * thumbH)));
-                    const desktopId = Quiet.dockId(w.lastIpcObject?.class ?? "") || (w.lastIpcObject?.class ?? "");
-                    out.push({ x, y, width: rw, height: rh, active: !!w.active, desktopId });
-                }
-                return out;
-            }
-
             function buildCards(): void {
-                const wsWins = Hypr.toplevelsForWs(overlay.activeWsId);
                 const wlList = (typeof ToplevelManager !== "undefined" && ToplevelManager?.toplevels?.values)
                     ? ToplevelManager.toplevels.values
                     : [];
-                const used = new Set();
+                const usedAll = new Set();
 
-                function matchWayland(win) {
+                function matchWayland(win, usedSet) {
                     const cls = `${win.lastIpcObject?.class ?? ""}`.trim().toLowerCase();
                     const title = `${win.title ?? ""}`.trim();
                     for (let i = 0; i < wlList.length; ++i) {
-                        if (used.has(i))
+                        if (usedSet.has(i))
                             continue;
                         const tl = wlList[i];
                         const appId = `${tl.appId ?? ""}`.trim().toLowerCase();
                         const tlTitle = `${tl.title ?? ""}`.trim();
                         if (title && tlTitle === title && (!cls || appId === cls || Quiet.dockId(appId) === Quiet.dockId(cls))) {
-                            used.add(i);
+                            usedSet.add(i);
                             return tl;
                         }
                     }
                     for (let i = 0; i < wlList.length; ++i) {
-                        if (used.has(i))
+                        if (usedSet.has(i))
                             continue;
                         const tl = wlList[i];
                         const appId = `${tl.appId ?? ""}`.trim().toLowerCase();
                         if (cls && (appId === cls || Quiet.dockId(appId) === Quiet.dockId(cls))) {
-                            used.add(i);
+                            usedSet.add(i);
                             return tl;
                         }
                     }
                     return null;
                 }
 
+                const screenW = Math.max(640, overlay.width > 0 ? overlay.width : overlay.screen.width);
+                const screenH = Math.max(400, overlay.height > 0 ? overlay.height : overlay.screen.height);
+
+                // Match Wayland toplevels once across all workspaces so both space thumbnails
+                // and the main fan-out stage show live window contents.
+                const wlByWin = new Map();
+                for (const id of overlay.workspaceIds) {
+                    for (const w of Hypr.toplevelsForWs(id))
+                        wlByWin.set(w, matchWayland(w, usedAll));
+                }
+
+                const miniMap = {};
+                const tw = overlay.thumbW;
+                const th = overlay.thumbH;
+                for (const id of overlay.workspaceIds) {
+                    const wins = Hypr.toplevelsForWs(id);
+                    const minis = [];
+                    for (let i = 0; i < wins.length; ++i) {
+                        const w = wins[i];
+                        const at = w.lastIpcObject?.at ?? [0, 0];
+                        const sz = w.lastIpcObject?.size ?? [960, 640];
+                        const rx = Math.max(0, Math.min(tw - 10, Math.round((at[0] / screenW) * tw)));
+                        const ry = Math.max(0, Math.min(th - 8, Math.round((at[1] / screenH) * th)));
+                        const rw = Math.max(16, Math.min(tw - rx, Math.round((sz[0] / screenW) * tw)));
+                        const rh = Math.max(12, Math.min(th - ry, Math.round((sz[1] / screenH) * th)));
+                        const desktopId = Quiet.dockId(w.lastIpcObject?.class ?? "") || (w.lastIpcObject?.class ?? "");
+                        minis.push({
+                            key: `${id}-${w.identifier || i}`,
+                            x: rx,
+                            y: ry,
+                            width: rw,
+                            height: rh,
+                            active: !!w.active,
+                            zOrder: w.active ? 50 : (10 + i),
+                            desktopId,
+                            wayland: wlByWin.get(w) ?? null
+                        });
+                    }
+                    miniMap[id] = minis;
+                }
+                snapshotMiniByWs = miniMap;
+
+                const wsWins = Hypr.toplevelsForWs(overlay.activeWsId);
                 snapshotWsId = overlay.activeWsId;
                 snapshotWinCount = wsWins.length;
 
@@ -317,8 +341,6 @@ Scope {
                     return;
                 }
 
-                const screenW = Math.max(640, overlay.width > 0 ? overlay.width : overlay.screen.width);
-                const screenH = Math.max(400, overlay.height > 0 ? overlay.height : overlay.screen.height);
                 const stageX = 56;
                 const stageY = overlay.spacesBarH + 24;
                 const areaW = Math.max(320, screenW - stageX * 2);
@@ -376,7 +398,7 @@ Scope {
                         desktopId,
                         active: !!win.active,
                         baseZ: win.active ? 50 : (10 + idx),
-                        wayland: matchWayland(win),
+                        wayland: wlByWin.get(win) ?? null,
                         startX,
                         startY,
                         startW,
@@ -399,6 +421,7 @@ Scope {
                         keyCatcher.forceActiveFocus();
                 } else {
                     snapshotCards = [];
+                    snapshotMiniByWs = ({});
                     snapshotWsId = -1;
                     snapshotWinCount = -1;
                     root.selectedKey = "";
@@ -407,6 +430,11 @@ Scope {
 
             onActiveWsIdChanged: {
                 if (overlay.visible && overlay.activeWsId !== overlay.snapshotWsId)
+                    buildCards();
+            }
+
+            onWorkspaceIdsChanged: {
+                if (overlay.visible)
                     buildCards();
             }
 
@@ -454,7 +482,7 @@ Scope {
                     y: Math.round(-overlay.spacesBarH * (1 - overlay.progress))
                     width: parent.width
                     height: overlay.spacesBarH
-                    color: Quiet.light ? "#c8eef1f6" : "#b811151e"
+                    color: Quiet.light ? "#b8eef1f6" : "#8010141d"
                     opacity: Math.min(1, overlay.progress * 1.45)
                     z: 2000
 
@@ -463,14 +491,15 @@ Scope {
                         anchors.right: parent.right
                         anchors.bottom: parent.bottom
                         height: 1
-                        color: Quiet.light ? "#26000000" : "#22ffffff"
+                        color: Quiet.light ? "#1f000000" : "#1cffffff"
                     }
 
                     Row {
                         id: spacesBar
 
                         anchors.centerIn: parent
-                        spacing: 16
+                        anchors.verticalCenterOffset: 2
+                        spacing: 18
 
                         Repeater {
                             model: overlay.workspaceIds
@@ -481,7 +510,7 @@ Scope {
                                 required property int modelData
                                 readonly property bool isActive: overlay.activeWsId === modelData
                                 readonly property bool hovered: spaceMouse.containsMouse || removeSpaceMouse.containsMouse
-                                readonly property var miniWins: overlay.visible ? overlay.miniWindowsFor(modelData) : []
+                                readonly property var miniWins: overlay.snapshotMiniByWs[modelData] ?? []
 
                                 width: overlay.thumbW
                                 height: overlay.thumbH + 24
@@ -493,10 +522,10 @@ Scope {
                                     anchors.horizontalCenter: parent.horizontalCenter
                                     width: overlay.thumbW
                                     height: overlay.thumbH
-                                    radius: 8
-                                    color: "#1a1f2b"
+                                    radius: 7
+                                    color: "#151923"
                                     clip: true
-                                    scale: spaceSlot.hovered ? 1.035 : 1.0
+                                    scale: spaceSlot.hovered ? 1.03 : 1.0
 
                                     Behavior on scale {
                                         NumberAnimation {
@@ -513,11 +542,6 @@ Scope {
                                         smooth: true
                                     }
 
-                                    Rectangle {
-                                        anchors.fill: parent
-                                        color: "#14000000"
-                                    }
-
                                     Repeater {
                                         model: spaceSlot.miniWins
 
@@ -529,20 +553,36 @@ Scope {
                                             y: miniCard.modelData.y
                                             width: miniCard.modelData.width
                                             height: miniCard.modelData.height
+                                            z: miniCard.modelData.zOrder
                                             radius: 3
-                                            color: miniCard.modelData.active ? "#eb222836" : "#d4181d28"
+                                            color: "#e61b202b"
                                             border.width: 0.75
-                                            border.color: miniCard.modelData.active ? "#aaffffff" : "#55ffffff"
+                                            border.color: miniCard.modelData.active ? "#b8ffffff" : "#58ffffff"
+                                            clip: true
+
+                                            ScreencopyView {
+                                                id: miniLive
+
+                                                anchors.fill: parent
+                                                captureSource: overlay.visible ? miniCard.modelData.wayland : null
+                                                live: false
+                                                paintCursor: false
+                                                constraintSize: Qt.size(
+                                                    Math.max(180, miniCard.width * 2),
+                                                    Math.max(120, miniCard.height * 2)
+                                                )
+                                                visible: hasContent
+                                            }
 
                                             Image {
                                                 anchors.centerIn: parent
-                                                width: Math.min(12, parent.width - 4, parent.height - 4)
+                                                width: Math.min(18, parent.width - 4, parent.height - 4)
                                                 height: width
-                                                sourceSize: Qt.size(16, 16)
+                                                sourceSize: Qt.size(24, 24)
                                                 source: Quiet.icon(miniCard.modelData.desktopId)
                                                 fillMode: Image.PreserveAspectFit
-                                                visible: width >= 7
-                                                opacity: 0.9
+                                                visible: !miniLive.hasContent && width >= 8
+                                                opacity: 0.92
                                             }
                                         }
                                     }
@@ -564,12 +604,12 @@ Scope {
                                 Rectangle {
                                     anchors.fill: thumbFrame
                                     anchors.margins: -2
-                                    radius: 10
+                                    radius: 9
                                     color: "transparent"
                                     border.width: spaceSlot.isActive ? 2 : (spaceSlot.hovered ? 1.5 : 1)
                                     border.color: spaceSlot.isActive
-                                        ? Quiet.accent
-                                        : (spaceSlot.hovered ? "#88ffffff" : "#2effffff")
+                                        ? (Quiet.light ? "#007aff" : "#d8ffffff")
+                                        : (spaceSlot.hovered ? "#78ffffff" : "#26ffffff")
                                     scale: thumbFrame.scale
                                 }
 
@@ -580,15 +620,19 @@ Scope {
                                     width: 20
                                     height: 20
                                     radius: 10
-                                    color: removeSpaceMouse.containsMouse ? "#e5484d" : "#dd1b202b"
+                                    color: removeSpaceMouse.containsMouse
+                                        ? "#e5484d"
+                                        : (Quiet.light ? "#e8ffffff" : "#e0282e3b")
                                     border.width: 1
-                                    border.color: "#55ffffff"
+                                    border.color: Quiet.light ? "#30000000" : "#55ffffff"
                                     z: 5
 
                                     Text {
                                         anchors.centerIn: parent
                                         text: "\u00d7"
-                                        color: "#ffffff"
+                                        color: removeSpaceMouse.containsMouse
+                                            ? "#ffffff"
+                                            : (Quiet.light ? "#1f2937" : "#f3f4f6")
                                         font.pixelSize: 12
                                         font.weight: Font.Medium
                                     }
@@ -616,60 +660,61 @@ Scope {
                                 }
                             }
                         }
+                    }
 
-                        Item {
-                            visible: overlay.workspaceIds.length < 16
-                            width: 52
-                            height: overlay.thumbH + 24
+                    // macOS-style circular add-space button anchored at the right edge of the Spaces bar.
+                    Rectangle {
+                        id: addSpaceBtn
 
-                            Rectangle {
-                                id: addSpaceBtn
+                        visible: overlay.workspaceIds.length < 16
+                        anchors.right: parent.right
+                        anchors.rightMargin: 24
+                        anchors.verticalCenter: parent.verticalCenter
+                        anchors.verticalCenterOffset: -10
+                        width: 34
+                        height: 34
+                        radius: 17
+                        color: addSpaceMouse.pressed
+                            ? (Quiet.light ? "#2a000000" : "#3cffffff")
+                            : (addSpaceMouse.containsMouse
+                                ? (Quiet.light ? "#1c000000" : "#2cffffff")
+                                : (Quiet.light ? "#0f000000" : "#18ffffff"))
+                        border.width: 1
+                        border.color: addSpaceMouse.containsMouse
+                            ? (Quiet.light ? "#30000000" : "#4dffffff")
+                            : (Quiet.light ? "#1a000000" : "#28ffffff")
+                        scale: addSpaceMouse.pressed ? 0.94 : (addSpaceMouse.containsMouse ? 1.06 : 1.0)
 
-                                anchors.top: parent.top
-                                anchors.horizontalCenter: parent.horizontalCenter
-                                width: 48
-                                height: overlay.thumbH
-                                radius: 8
-                                color: addSpaceMouse.containsMouse
-                                    ? (Quiet.light ? "#28000000" : "#38ffffff")
-                                    : (Quiet.light ? "#14000000" : "#1effffff")
-                                border.width: 1
-                                border.color: addSpaceMouse.containsMouse
-                                    ? (Quiet.light ? "#44000000" : "#66ffffff")
-                                    : (Quiet.light ? "#22000000" : "#2effffff")
-                                scale: addSpaceMouse.containsMouse ? 1.035 : 1.0
-
-                                Behavior on scale {
-                                    NumberAnimation {
-                                        duration: 120
-                                        easing.type: Easing.OutCubic
-                                    }
-                                }
-
-                                Rectangle {
-                                    anchors.centerIn: parent
-                                    width: 16
-                                    height: 2
-                                    radius: 1
-                                    color: Quiet.light ? "#1d2430" : "#eef2f7"
-                                }
-
-                                Rectangle {
-                                    anchors.centerIn: parent
-                                    width: 2
-                                    height: 16
-                                    radius: 1
-                                    color: Quiet.light ? "#1d2430" : "#eef2f7"
-                                }
-
-                                MouseArea {
-                                    id: addSpaceMouse
-
-                                    anchors.fill: parent
-                                    hoverEnabled: true
-                                    onClicked: root.addSpace()
-                                }
+                        Behavior on scale {
+                            NumberAnimation {
+                                duration: 110
+                                easing.type: Easing.OutCubic
                             }
+                        }
+
+                        Rectangle {
+                            anchors.centerIn: parent
+                            width: 14
+                            height: 1.5
+                            radius: 0.75
+                            color: Quiet.light ? "#1d2430" : "#eef2f7"
+                        }
+
+                        Rectangle {
+                            anchors.centerIn: parent
+                            width: 1.5
+                            height: 14
+                            radius: 0.75
+                            color: Quiet.light ? "#1d2430" : "#eef2f7"
+                        }
+
+                        MouseArea {
+                            id: addSpaceMouse
+
+                            anchors.fill: parent
+                            hoverEnabled: true
+                            cursorShape: Qt.PointingHandCursor
+                            onClicked: root.addSpace()
                         }
                     }
                 }
