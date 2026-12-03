@@ -524,7 +524,15 @@ impl App {
                         );
                     }
                     if !message.content.trim().is_empty() {
-                        pill = pill.push(text(message.content.clone()).size(body_size));
+                        pill = pill.push(crate::selectable::plain_text(
+                            &message.content,
+                            body_size,
+                            None,
+                            None,
+                            Length::Shrink,
+                            self.text_selection.clone(),
+                            Self::is_dark(),
+                        ));
                     }
                     let mut user_row = Row::new()
                         .spacing(6)
@@ -567,7 +575,7 @@ impl App {
             ChatRole::Assistant => {
                 let mut column = Column::new().spacing(12).width(Length::Fill);
                 if !message.reasoning.is_empty() {
-                    column = column.push(Self::reasoning_card(&message.reasoning, index, message.details_open));
+                    column = column.push(self.reasoning_card(&message.reasoning, index, message.details_open));
                 }
                 let mut entries: Vec<(Option<&ToolCallView>, Option<&ToolResultView>)> = Vec::new();
                 for call in &message.tool_calls {
@@ -593,7 +601,12 @@ impl App {
                     column = column.push(Self::warning_card(warning));
                 }
                 if !message.segments.is_empty() {
-                    let md_style = styles::markdown_style(Self::is_dark());
+                    let dark = Self::is_dark();
+                    let md_style = styles::markdown_style(dark);
+                    let viewer = crate::selectable::SelectableMarkdownViewer {
+                        selection: self.text_selection.clone(),
+                        dark,
+                    };
                     let mut seg_col = Column::new().spacing(10).width(Length::Fill);
                     for seg in &message.segments {
                         match seg {
@@ -604,8 +617,7 @@ impl App {
                                 );
                                 settings.spacing = 8.0.into();
                                 seg_col = seg_col.push(
-                                    widget::markdown::view(items, settings)
-                                        .map(|uri| Message::LinkClicked(uri.to_string())),
+                                    widget::markdown::view_with(items, settings, &viewer),
                                 );
                             }
                             MessageSegment::Code { lang, code } => {
@@ -625,11 +637,15 @@ impl App {
                                     .push(container(header).padding([4, 10]))
                                     .push(hrule())
                                     .push(
-                                        container(
-                                            text(code.clone())
-                                                .size(12.0)
-                                                .font(cosmic::font::mono()),
-                                        )
+                                        container(crate::selectable::plain_text(
+                                            code,
+                                            12.0,
+                                            Some(cosmic::font::mono()),
+                                            None,
+                                            Length::Fill,
+                                            self.text_selection.clone(),
+                                            dark,
+                                        ))
                                         .padding([8, 12])
                                         .width(Length::Fill),
                                     );
@@ -643,20 +659,30 @@ impl App {
                     }
                     column = column.push(container(seg_col).padding([12, 0, 0, 0]));
                 } else if let Some(items) = message.parsed_markdown.as_ref() {
+                    let dark = Self::is_dark();
+                    let viewer = crate::selectable::SelectableMarkdownViewer {
+                        selection: self.text_selection.clone(),
+                        dark,
+                    };
                     let mut settings = widget::markdown::Settings::with_text_size(
                         body_size,
-                        styles::markdown_style(Self::is_dark()),
+                        styles::markdown_style(dark),
                     );
                     settings.spacing = 8.0.into();
                     column = column.push(
-                        container(
-                            widget::markdown::view(items, settings)
-                                .map(|uri| Message::LinkClicked(uri.to_string())),
-                        )
-                        .padding([12, 0, 0, 0]),
+                        container(widget::markdown::view_with(items, settings, &viewer))
+                            .padding([12, 0, 0, 0]),
                     );
                 } else if !message.content.is_empty() {
-                    column = column.push(text(message.content.clone()).size(body_size));
+                    column = column.push(crate::selectable::plain_text(
+                        &message.content,
+                        body_size,
+                        None,
+                        None,
+                        Length::Fill,
+                        self.text_selection.clone(),
+                        Self::is_dark(),
+                    ));
                 }
                 if !message.content.trim().is_empty() && !message.in_progress {
                     column = column.push(
@@ -740,28 +766,42 @@ impl App {
         }
     }
 
-    fn reasoning_card(summaries: &[String], index: usize, open: bool) -> Element<'_, Message> {
-        let mut column = Column::new().push(
+    fn reasoning_card<'a>(
+        &'a self,
+        summaries: &'a [String],
+        index: usize,
+        open: bool,
+    ) -> Element<'a, Message> {
+        let header = widget::mouse_area(
             Row::new()
                 .push(lucide(icons::BRAIN, 14))
                 .push(muted("Reasoning summary", 12.0))
                 .spacing(8)
+                .width(Length::Fill)
                 .align_y(Alignment::Center),
-        );
+        )
+        .on_press(Message::ToggleDetails(index));
+        let mut column = Column::new().push(header);
         if open {
             column = column.push(hrule());
+            let dark = Self::is_dark();
             for summary in summaries {
-                column = column.push(text(summary).size(12.0));
+                column = column.push(crate::selectable::plain_text(
+                    summary,
+                    12.0,
+                    None,
+                    None,
+                    Length::Fill,
+                    self.text_selection.clone(),
+                    dark,
+                ));
             }
         }
-        widget::mouse_area(
-            container(column.spacing(8))
-                .padding([8, 12])
-                .width(Length::Fill)
-                .class(theme::Container::custom(styles::outline_box)),
-        )
-        .on_press(Message::ToggleDetails(index))
-        .into()
+        container(column.spacing(8))
+            .padding([8, 12])
+            .width(Length::Fill)
+            .class(theme::Container::custom(styles::outline_box))
+            .into()
     }
 
     fn group_tool_entries<'a>(

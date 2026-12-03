@@ -34,6 +34,7 @@ mod queue_panel;
 mod overlay;
 mod pages;
 mod recorder;
+mod selectable;
 mod session;
 mod sse;
 mod stream_state;
@@ -122,6 +123,9 @@ pub enum Message {
     RetryMessage(usize),
     CopyAssistant(usize),
     CopyText(String),
+    CopySelection,
+    ClearSelection,
+    EndSelectionDrag,
     SystemThemeTick,
     UserProfileLoaded(String, Option<(std::path::PathBuf, Option<std::time::SystemTime>)>),
     ToggleDetails(usize),
@@ -216,6 +220,7 @@ pub struct App {
     user_avatar: Option<cosmic::widget::image::Handle>,
     avatar_cache: Option<(std::path::PathBuf, Option<std::time::SystemTime>)>,
     last_system_dark: Option<bool>,
+    text_selection: selectable::Selection,
 }
 
 impl Application for App {
@@ -279,6 +284,7 @@ impl Application for App {
             user_avatar,
             avatar_cache,
             last_system_dark: initial_dark,
+            text_selection: selectable::Selection::default(),
         };
         let mut tasks = vec![effects::connect_bridge()];
         if let Some(is_dark) = initial_dark {
@@ -334,6 +340,7 @@ impl Application for App {
         ) {
             self.page = Page::Chat;
             self.session_menu = None;
+            self.text_selection.clear();
         }
         if matches!(
             message,
@@ -498,6 +505,7 @@ impl Application for App {
                 }
             }
             Message::EditorAction(action) => {
+                self.text_selection.clear();
                 if !self.voice.is_active() && !self.queue_pending {
                     self.input.perform(action);
                 }
@@ -536,6 +544,21 @@ impl Application for App {
                 } else {
                     cosmic::iced::clipboard::write(content)
                 }
+            }
+            Message::CopySelection => {
+                if let Some(content) = self.text_selection.collect_text() {
+                    cosmic::iced::clipboard::write(content)
+                } else {
+                    Task::none()
+                }
+            }
+            Message::ClearSelection => {
+                self.text_selection.clear();
+                Task::none()
+            }
+            Message::EndSelectionDrag => {
+                self.text_selection.end_drag();
+                Task::none()
             }
             Message::SystemThemeTick => {
                 let mut tasks = Vec::new();
@@ -1199,18 +1222,36 @@ impl Application for App {
         if self.nearby.is_visible() {subscriptions.push(cosmic::iced::time::every(Duration::from_millis(1500)).map(|_|Message::NearbyTick));}
         if self.stream.is_active() { subscriptions.push(cosmic::iced::time::every(Duration::from_secs(3)).map(|_|Message::QueueTick)); }
         if self.flags.overlay {
-            subscriptions.push(event::listen_with(|event, _, _| match event {
+            subscriptions.push(event::listen_with(|event, status, _| match event {
                 cosmic::iced::Event::Keyboard(cosmic::iced::keyboard::Event::KeyPressed {
                     key: Key::Named(Named::Escape),
                     ..
                 }) => Some(Message::EscapePressed),
+                cosmic::iced::Event::Keyboard(cosmic::iced::keyboard::Event::KeyPressed {
+                    key: Key::Character(key),
+                    modifiers,
+                    ..
+                }) if status == event::Status::Ignored
+                    && modifiers.command()
+                    && !modifiers.shift()
+                    && !modifiers.alt()
+                    && key.eq_ignore_ascii_case("c") =>
+                {
+                    Some(Message::CopySelection)
+                }
+                cosmic::iced::Event::Mouse(cosmic::iced::mouse::Event::ButtonPressed(
+                    cosmic::iced::mouse::Button::Left,
+                )) if status == event::Status::Ignored => Some(Message::ClearSelection),
+                cosmic::iced::Event::Mouse(cosmic::iced::mouse::Event::ButtonReleased(
+                    cosmic::iced::mouse::Button::Left,
+                )) => Some(Message::EndSelectionDrag),
                 cosmic::iced::Event::PlatformSpecific(PlatformSpecific::Wayland(
                     wayland::Event::Layer(layer, ..),
                 )) => Some(Message::Layer(layer)),
                 _ => None,
             }));
         } else {
-            subscriptions.push(event::listen_with(|event, _, _| match event {
+            subscriptions.push(event::listen_with(|event, status, _| match event {
                 cosmic::iced::Event::Keyboard(cosmic::iced::keyboard::Event::KeyPressed {
                     key: Key::Character(key),
                     modifiers,
@@ -1219,9 +1260,18 @@ impl Application for App {
                     match key.as_str() {
                         "n" => Some(Message::NewSession),
                         "f" => Some(Message::FocusSessionSearch),
+                        "c" | "C" if status == event::Status::Ignored => {
+                            Some(Message::CopySelection)
+                        }
                         _ => None,
                     }
                 }
+                cosmic::iced::Event::Mouse(cosmic::iced::mouse::Event::ButtonPressed(
+                    cosmic::iced::mouse::Button::Left,
+                )) if status == event::Status::Ignored => Some(Message::ClearSelection),
+                cosmic::iced::Event::Mouse(cosmic::iced::mouse::Event::ButtonReleased(
+                    cosmic::iced::mouse::Button::Left,
+                )) => Some(Message::EndSelectionDrag),
                 _ => None,
             }));
         }
