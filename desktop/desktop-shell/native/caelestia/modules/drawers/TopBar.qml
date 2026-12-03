@@ -308,8 +308,8 @@ StyledWindow {
                         anchors.horizontalCenter: parent.horizontalCenter
                         text: Time.format("M/d")
                         color: Quiet.ink
-                        opacity: 0.8
-                        font.pixelSize: 9
+                        font.pixelSize: 10
+                        font.weight: Font.Medium
                         lineHeight: 1.0
                         textFormat: Text.PlainText
                     }
@@ -638,9 +638,8 @@ StyledWindow {
                         horizontalAlignment: Text.AlignRight
                         text: Time.format("yyyy/M/d")
                         color: Quiet.ink
-                        opacity: 0.85
-                        font.pixelSize: 10
-                        font.weight: Font.Normal
+                        font.pixelSize: 11
+                        font.weight: Font.Medium
                         lineHeight: 1.0
                         textFormat: Text.PlainText
                     }
