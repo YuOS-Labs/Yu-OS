@@ -245,6 +245,10 @@ impl OverlayState {
         self.visible && matches!(self.kind, Some(OverlayKind::Voice | OverlayKind::Dictation))
     }
 
+    pub(crate) fn is_dictation_hud(&self) -> bool {
+        self.visible && self.kind == Some(OverlayKind::Dictation)
+    }
+
     pub(crate) fn is_surface(&self, id: SurfaceId) -> bool {
         self.surface_id == Some(id)
     }
