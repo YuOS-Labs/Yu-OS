@@ -347,12 +347,33 @@ impl OwnerFiles {
         let tp_disable_while_typing =
             parse_bool_after(&input_touchpad, "disable_while_typing:").unwrap_or(true);
         let tp_natural_scroll =
-            parse_bool_after(&input_touchpad, "natural_scroll:").unwrap_or(false);
+            parse_bool_after(&input_touchpad, "natural_scroll:").unwrap_or(true);
         let tp_scroll_factor = parse_number_after(&input_touchpad, "scroll_factor:")
             .unwrap_or(1.0)
             .clamp(0.1, 10.0);
-        let tp_clickfinger = input_touchpad.contains("Clickfinger");
+        let tp_clickfinger = !input_touchpad.contains("ButtonAreas");
         let tp_tap_to_click = parse_bool_after(&input_touchpad, "enabled:").unwrap_or(true);
+        let tp_tap_button_map = if input_touchpad.contains("LeftMiddleRight") {
+            "lmr"
+        } else {
+            "lrm"
+        };
+        let tp_tap_and_drag = parse_bool_after(&input_touchpad, "drag:").unwrap_or(true);
+        let tp_drag_lock = if parse_bool_after(&input_touchpad, "drag_lock:").unwrap_or(false) {
+            1
+        } else {
+            0
+        };
+        let touchpad_gestures = self
+            .read_key(directory, "touchpad_gestures")
+            .ok()
+            .flatten()
+            .unwrap_or_default();
+        let tp_drag_3fg = if parse_bool_after(&touchpad_gestures, "drag_3fg:").unwrap_or(false) {
+            1
+        } else {
+            0
+        };
 
         let block = format!(
             "-- yuos-input-config-begin\n\
@@ -370,6 +391,10 @@ impl OwnerFiles {
              \x20           scroll_factor = {tp_scroll_factor:.2},\n\
              \x20           clickfinger_behavior = {tp_clickfinger},\n\
              \x20           tap_to_click = {tp_tap_to_click},\n\
+             \x20           tap_button_map = \"{tp_tap_button_map}\",\n\
+             \x20           tap_and_drag = {tp_tap_and_drag},\n\
+             \x20           drag_lock = {tp_drag_lock},\n\
+             \x20           drag_3fg = {tp_drag_3fg},\n\
              \x20       }},\n\
              \x20   }},\n\
              \x20   cursor = {{\n\

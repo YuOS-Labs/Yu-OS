@@ -47,6 +47,22 @@ hl.config({
             vibrancy = 0.22,
         },
     },
+    input = {
+        sensitivity = 0.0,
+        natural_scroll = false,
+        left_handed = false,
+        touchpad = {
+            clickfinger_behavior = true,
+            tap_to_click = true,
+            tap_button_map = "lrm",
+            tap_and_drag = true,
+            drag_lock = 0,
+            natural_scroll = true,
+            disable_while_typing = true,
+            scroll_factor = 1.0,
+            drag_3fg = 0,
+        },
+    },
     cursor = {
         no_warps = true,
     },
@@ -452,10 +468,186 @@ hl.on("window.active", function(win)
     }))
 end)
 
-hl.gesture({ fingers = 3, direction = "horizontal", action = "workspace", scale = 1.0 })
-hl.gesture({ fingers = 4, direction = "horizontal", action = "workspace", scale = 1.0 })
-hl.gesture({ fingers = 3, direction = "vertical", action = yuos_mc_vertical_gesture() })
-hl.gesture({ fingers = 4, direction = "vertical", action = yuos_mc_vertical_gesture() })
+-- Read user mouse/trackpad preferences from ~/.config/cosmic/com.yuos.Comp/v1
+-- with macOS-style trackpad defaults, and apply both libinput options and gestures.
+local function yuos_read_file(path)
+    local f = io.open(path, "r")
+    if not f then
+        return nil
+    end
+    local content = f:read("*a")
+    f:close()
+    return content
+end
+
+local function yuos_ron_bool(text, key, default)
+    if not text then
+        return default
+    end
+    local padded = " " .. text
+    local val = padded:match("[^%w_]" .. key .. "%s*:%s*Some%(%s*(%a+)%s*%)")
+        or padded:match("[^%w_]" .. key .. "%s*:%s*(%a+)")
+    if val == "true" then
+        return true
+    elseif val == "false" then
+        return false
+    end
+    return default
+end
+
+local function yuos_ron_num(text, key, default)
+    if not text then
+        return default
+    end
+    local padded = " " .. text
+    local val = padded:match("[^%w_]" .. key .. "%s*:%s*Some%(%s*([%+%-]?%d+%.?%d*)%s*%)")
+        or padded:match("[^%w_]" .. key .. "%s*:%s*([%+%-]?%d+%.?%d*)")
+    local num = tonumber(val)
+    return num or default
+end
+
+local function yuos_ron_ident(text, key, default)
+    if not text then
+        return default
+    end
+    local padded = " " .. text
+    local val = padded:match("[^%w_]" .. key .. "%s*:%s*Some%(%s*([%a%d_]+)%s*%)")
+        or padded:match("[^%w_]" .. key .. "%s*:%s*([%a%d_]+)")
+    return val or default
+end
+
+local function yuos_clamp(v, lo, hi)
+    if v < lo then
+        return lo
+    elseif v > hi then
+        return hi
+    end
+    return v
+end
+
+local function yuos_is_touchpad_name(name)
+    if not name then
+        return false
+    end
+    local lc = string.lower(name)
+    return lc:find("touchpad", 1, true) ~= nil
+        or lc:find("trackpad", 1, true) ~= nil
+        or lc:find("synaptics", 1, true) ~= nil
+        or lc:find("bcm5974", 1, true) ~= nil
+        or (lc:find("elan", 1, true) ~= nil and lc:find("mouse", 1, true) == nil)
+end
+
+local function yuos_launcher_pinch_gesture()
+    return {
+        finish = function(e)
+            if not (e and e.cancelled) then
+                hl.exec_cmd("/usr/lib/yuos/apps/yuos-launcher/bin/yuos-launcher --gui")
+            end
+        end,
+    }
+end
+
+local function yuos_apply_input_preferences()
+    local home = os.getenv("HOME") or ""
+    local comp_dir = home .. "/.config/cosmic/com.yuos.Comp/v1"
+    local mouse_raw = yuos_read_file(comp_dir .. "/input_default")
+    local tp_raw = yuos_read_file(comp_dir .. "/input_touchpad")
+    local gest_raw = yuos_read_file(comp_dir .. "/touchpad_gestures")
+
+    local m_speed = yuos_clamp(yuos_ron_num(mouse_raw, "speed", 0.0), -1.0, 1.0)
+    local m_accel = yuos_ron_ident(mouse_raw, "profile", "Adaptive") == "Flat" and "flat" or "adaptive"
+    local m_left = yuos_ron_bool(mouse_raw, "left_handed", false)
+    local m_natural = yuos_ron_bool(mouse_raw, "natural_scroll", false)
+    local m_scroll = yuos_clamp(yuos_ron_num(mouse_raw, "scroll_factor", 1.0), 0.1, 10.0)
+
+    local tp_speed = yuos_clamp(yuos_ron_num(tp_raw, "speed", 0.0), -1.0, 1.0)
+    local tp_accel = yuos_ron_ident(tp_raw, "profile", "Adaptive") == "Flat" and "flat" or "adaptive"
+    local tp_left = yuos_ron_bool(tp_raw, "left_handed", false)
+    local tp_clickfinger = yuos_ron_ident(tp_raw, "click_method", "Clickfinger") ~= "ButtonAreas"
+    local tp_tap = yuos_ron_bool(tp_raw, "enabled", true)
+    local tp_tap_map = yuos_ron_ident(tp_raw, "button_map", "LeftRightMiddle") == "LeftMiddleRight" and "lmr" or "lrm"
+    local tp_tap_drag = yuos_ron_bool(tp_raw, "drag", true)
+    local tp_drag_lock = yuos_ron_bool(tp_raw, "drag_lock", false) and 1 or 0
+    local tp_natural = yuos_ron_bool(tp_raw, "natural_scroll", true)
+    local tp_dwt = yuos_ron_bool(tp_raw, "disable_while_typing", true)
+    local tp_scroll = yuos_clamp(yuos_ron_num(tp_raw, "scroll_factor", 1.0), 0.1, 10.0)
+    local tp_scroll_method_raw = yuos_ron_ident(tp_raw, "method", "TwoFinger")
+    local tp_scroll_method = tp_scroll_method_raw == "Edge" and "edge"
+        or (tp_scroll_method_raw == "NoScroll" and "no_scroll" or "2fg")
+
+    local drag_3fg = yuos_ron_bool(gest_raw, "drag_3fg", false)
+    local switch_spaces = yuos_ron_ident(gest_raw, "switch_spaces", "Both")
+    local mission_control = yuos_ron_ident(gest_raw, "mission_control", "Both")
+    local launcher_pinch = yuos_ron_bool(gest_raw, "launcher_pinch", true)
+
+    hl.config({
+        input = {
+            sensitivity = m_speed,
+            accel_profile = m_accel,
+            left_handed = m_left,
+            natural_scroll = m_natural,
+            scroll_factor = m_scroll,
+            touchpad = {
+                clickfinger_behavior = tp_clickfinger,
+                tap_to_click = tp_tap,
+                tap_button_map = tp_tap_map,
+                tap_and_drag = tp_tap_drag,
+                drag_lock = tp_drag_lock,
+                natural_scroll = tp_natural,
+                disable_while_typing = tp_dwt,
+                scroll_factor = tp_scroll,
+                drag_3fg = drag_3fg and 1 or 0,
+            },
+        },
+        gestures = {
+            workspace_swipe_invert = tp_natural,
+        },
+    })
+
+    local function apply_tp_devices()
+        for _, dev in ipairs(hl.get_devices() or {}) do
+            if dev and dev.type == "pointer" and yuos_is_touchpad_name(dev.name) then
+                hl.device({
+                    name = dev.name,
+                    sensitivity = tp_speed,
+                    accel_profile = tp_accel,
+                    left_handed = tp_left,
+                    scroll_method = tp_scroll_method,
+                })
+            end
+        end
+    end
+    apply_tp_devices()
+    if not _G.__yuos_tp_dev_hooked then
+        _G.__yuos_tp_dev_hooked = true
+        hl.on("hyprland.start", apply_tp_devices)
+    end
+
+    -- When Three-Finger Drag is active, yield 3-finger swipes so libinput can drag cleanly.
+    local horiz_3 = (not drag_3fg) and (switch_spaces == "Three" or switch_spaces == "Both")
+    local horiz_4 = (switch_spaces == "Four" or switch_spaces == "Both") or (drag_3fg and switch_spaces == "Three")
+    local vert_3 = (not drag_3fg) and (mission_control == "Three" or mission_control == "Both")
+    local vert_4 = (mission_control == "Four" or mission_control == "Both") or (drag_3fg and mission_control == "Three")
+
+    if horiz_3 then
+        hl.gesture({ fingers = 3, direction = "horizontal", action = "workspace", scale = 1.0 })
+    end
+    if horiz_4 then
+        hl.gesture({ fingers = 4, direction = "horizontal", action = "workspace", scale = 1.0 })
+    end
+    if vert_3 then
+        hl.gesture({ fingers = 3, direction = "vertical", action = yuos_mc_vertical_gesture() })
+    end
+    if vert_4 then
+        hl.gesture({ fingers = 4, direction = "vertical", action = yuos_mc_vertical_gesture() })
+    end
+    if launcher_pinch then
+        hl.gesture({ fingers = 4, direction = "pinchin", action = yuos_launcher_pinch_gesture() })
+    end
+end
+
+_G.__yuos_trackpad_v10 = true
+_G.yuos_apply_input_preferences = yuos_apply_input_preferences
 
 if not _G.__yuos_user_hyprland_loading then
     local home = os.getenv("HOME")
@@ -470,4 +662,6 @@ if not _G.__yuos_user_hyprland_loading then
         end
     end
 end
+
+yuos_apply_input_preferences()
 _G.__yuos_etc_hyprland_loading = false
