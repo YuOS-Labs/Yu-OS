@@ -15,7 +15,7 @@ import threading
 from pathlib import Path
 from urllib.parse import urlsplit
 
-MAX_REQUEST = 64 * 1024
+MAX_REQUEST = 720 * 1024
 MAX_FRAME = 1024 * 1024
 PROTOCOL = 4
 TASK_ID = re.compile(r"[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}")
@@ -142,36 +142,48 @@ def relay_events(response: http.client.HTTPResponse) -> None:
     raise ValueError("Agent stream disconnected; the task may still be running.")
 
 
+assist_process: subprocess.Popen | None = None
+
+
 def exit_on_disconnect() -> None:
     # Each port carries one request. Closing the panel ends its HTTP stream,
     # not the durable Job; only the explicit cancel route cancels a Job.
+    # A Browser AI turn has no Job, so disconnecting stops its model call.
     os.read(sys.stdin.fileno(), 1)
+    if assist_process:
+        assist_process.kill()
     os._exit(0)
 
 
 def run_browser_ai_assist(request: dict) -> None:
+    global assist_process
     payload = request.get("payload")
-    if not isinstance(payload, dict):
+    if not isinstance(payload, dict) or not isinstance(payload.get("prompt"), str):
         raise ValueError("Invalid Browser AI payload.")
-    raw_payload = json.dumps(payload, ensure_ascii=False, separators=(",", ":"))
-    proc = subprocess.run(
-        ["/usr/local/bin/yu", "--json", "app", "web", "assist", raw_payload],
-        capture_output=True,
-        text=True,
-        timeout=120,
+    chat = {"prompt": payload["prompt"], "origin": "external-content"}
+    for key in ("system", "tools", "tool_turns"):
+        if payload.get(key):
+            chat[key] = payload[key]
+    assist_process = subprocess.Popen(
+        ["/usr/local/bin/yu", "--wire=1", "ai", "chat", "--request-stdin", "--stream"],
+        stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
     )
-    output = (proc.stdout or "").strip()
-    if not output:
-        err = (proc.stderr or "").strip() or "Browser AI returned no response."
-        post_frame({"event": "assistant_turn", "data": {"error": err}})
-        return
-    parsed = json.loads(output)
-    if isinstance(parsed, dict) and "data" in parsed and isinstance(parsed["data"], dict):
-        parsed = parsed["data"]
-    if not isinstance(parsed, dict):
-        post_frame({"event": "assistant_turn", "data": {"error": "Invalid Browser AI response."}})
-        return
-    post_frame({"event": "assistant_turn", "data": parsed})
+    with assist_process.stdin as pipe:
+        pipe.write(json.dumps(chat, ensure_ascii=False).encode())
+    final = {"error": "Browser AI returned no response."}
+    for line in assist_process.stdout:
+        record = json.loads(line)
+        if record.get("event") == "text_delta":
+            post_frame({"event": "delta", "data": {"text": record["text"]}})
+        elif isinstance(record.get("data"), dict):
+            data = record["data"]
+            final = {"text": data.get("text", ""), "tool_calls": data.get("tool_calls", [])}
+            if data.get("provider_state"):
+                final["provider_state"] = data["provider_state"]
+        else:
+            final = {"error": record.get("error") or "Browser AI failed."}
+    assist_process.wait()
+    post_frame({"event": "assistant_turn", "data": final})
 
 
 def main() -> None:
