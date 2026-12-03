@@ -25,7 +25,7 @@ Rectangle {
     readonly property real fillRatio: Math.max(0, Math.min(1, displayValue))
     readonly property color accentColor: {
         if (isIm)
-            return InputMethod.active ? Quiet.accent : Quiet.dim;
+            return Ime.active ? Quiet.accent : Quiet.dim;
         if (isMuted)
             return Quiet.dim;
         if (!isBrightness && !isMic && rawValue > 1.0)
@@ -210,7 +210,7 @@ Rectangle {
             Layout.preferredWidth: root.isIm ? -1 : 32
             Layout.fillWidth: root.isIm
             horizontalAlignment: root.isIm ? Text.AlignHCenter : Text.AlignRight
-            text: root.isIm ? InputMethod.label : `${Math.round(root.displayValue * 100)}%`
+            text: root.isIm ? Ime.label : `${Math.round(root.displayValue * 100)}%`
             color: root.isMuted ? Quiet.dim : Quiet.ink
             font.family: Tokens.font.body.small.family
             font.pixelSize: 12

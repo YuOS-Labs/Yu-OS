@@ -348,17 +348,17 @@ StyledWindow {
         spacing: 4
 
         QuietButton {
-            visible: InputMethod.available
+            visible: Ime.available
             barTone: true
             width: root.btnSize
             height: Math.max(24, root.btnSize - 4)
             padding: 0
             anchors.horizontalCenter: parent.horizontalCenter
             Accessible.name: Tr.tr("Input method")
-            onClicked: InputMethod.toggle()
+            onClicked: Ime.toggle()
 
             contentItem: Text {
-                text: InputMethod.label
+                text: Ime.label
                 color: Quiet.barInk
                 font.pixelSize: 11
                 font.weight: Font.DemiBold
@@ -647,16 +647,16 @@ StyledWindow {
         }
 
         QuietButton {
-            visible: InputMethod.available
+            visible: Ime.available
             barTone: true
             width: Math.max(28, root.btnSize - 2)
             height: root.btnSize
             padding: 0
             Accessible.name: Tr.tr("Input method")
-            onClicked: InputMethod.toggle()
+            onClicked: Ime.toggle()
 
             contentItem: Text {
-                text: InputMethod.label
+                text: Ime.label
                 color: Quiet.barInk
                 font.pixelSize: 11
                 font.weight: Font.DemiBold
