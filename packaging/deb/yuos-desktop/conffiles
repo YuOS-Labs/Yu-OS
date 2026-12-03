@@ -4,6 +4,7 @@
 /etc/profile.d/yuos-cursor.sh
 /etc/systemd/zram-generator.conf
 /etc/xdg/autostart/copyq.desktop
+/etc/xdg/fcitx5/config
 /etc/xdg/fcitx5/profile
 /etc/xdg/fcitx5/conf/classicui.conf
 /etc/xdg/mimeapps.list

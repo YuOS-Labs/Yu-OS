@@ -157,6 +157,7 @@ case "$component" in
             usr/share/polkit-1/actions/org.yuos.setup-update.policy
             usr/share/polkit-1/rules.d/yuos-setup-update.rules
             etc/xdg/hypr/hyprland.lua
+            etc/xdg/fcitx5/config
             etc/xdg/fcitx5/profile
             etc/xdg/fcitx5/conf/classicui.conf
             usr/share/wayland-sessions/yuos.desktop
