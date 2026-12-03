@@ -38,6 +38,7 @@ class CTextInputV1 {
         CSignalT<>                       disable;
         CSignalT<>                       reset;
         CSignalT<>                       destroy;
+        CSignalT<>                       cursorRectangleChanged;
     } m_events;
 
     struct SPendingSurr {
@@ -53,7 +54,8 @@ class CTextInputV1 {
         uint32_t purpose   = 0;
     } m_pendingContentType;
 
-    CBox m_cursorRectangle = {0, 0, 0, 0};
+    CBox m_cursorRectangle    = {0, 0, 0, 0};
+    bool m_hasCursorRectangle = false;
 
     friend class CTextInput;
     friend class CTextInputV1Protocol;

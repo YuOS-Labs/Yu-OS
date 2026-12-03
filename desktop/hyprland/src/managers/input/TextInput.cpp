@@ -29,11 +29,12 @@ void CTextInput::initCallbacks() {
     } else {
         const auto INPUT = m_v1Input.lock();
 
-        m_listeners.enable  = INPUT->m_events.enable.listen([this](const auto& surface) { onEnabled(surface); });
-        m_listeners.disable = INPUT->m_events.disable.listen([this] { onDisabled(); });
-        m_listeners.commit  = INPUT->m_events.onCommit.listen([this] { onCommit(); });
-        m_listeners.reset   = INPUT->m_events.reset.listen([this] { onReset(); });
-        m_listeners.destroy = INPUT->m_events.destroy.listen([this] { destroy(); });
+        m_listeners.enable                 = INPUT->m_events.enable.listen([this](const auto& surface) { onEnabled(surface); });
+        m_listeners.disable                = INPUT->m_events.disable.listen([this] { onDisabled(); });
+        m_listeners.commit                 = INPUT->m_events.onCommit.listen([this] { onCommit(); });
+        m_listeners.reset                  = INPUT->m_events.reset.listen([this] { onReset(); });
+        m_listeners.destroy                = INPUT->m_events.destroy.listen([this] { destroy(); });
+        m_listeners.cursorRectangleChanged = INPUT->m_events.cursorRectangleChanged.listen([] { g_pInputManager->m_relay.updateAllPopups(); });
     }
 }
 
@@ -297,7 +298,7 @@ void CTextInput::updateIMEState(SP<CInputMethodV2> ime) {
 }
 
 bool CTextInput::hasCursorRectangle() {
-    return !isV3() || m_v3Input->m_current.box.updated;
+    return isV3() ? m_v3Input->m_current.box.updated : m_v1Input->m_hasCursorRectangle;
 }
 
 CBox CTextInput::cursorBox() {

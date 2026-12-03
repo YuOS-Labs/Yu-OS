@@ -6,7 +6,6 @@ void CTextInputV3::SState::reset() {
     cause               = ZWP_TEXT_INPUT_V3_CHANGE_CAUSE_INPUT_METHOD;
     surrounding.updated = false;
     contentType.updated = false;
-    box.updated         = false;
 }
 
 CTextInputV3::CTextInputV3(SP<CZwpTextInputV3> resource_) : m_resource(resource_) {
@@ -53,6 +52,9 @@ CTextInputV3::CTextInputV3(SP<CZwpTextInputV3> resource_) : m_resource(resource_
     });
 
     m_resource->setSetCursorRectangle([this](CZwpTextInputV3* r, int32_t x, int32_t y, int32_t w, int32_t h) {
+        if (x == 0 && y == 0 && w <= 0 && h <= 0)
+            return;
+
         m_pending.box.updated   = true;
         m_pending.box.cursorBox = {x, y, w, h};
     });
@@ -78,6 +80,10 @@ void CTextInputV3::enter(SP<CWLSurfaceResource> surf) {
 }
 
 void CTextInputV3::leave(SP<CWLSurfaceResource> surf) {
+    m_pending.box.updated   = false;
+    m_pending.box.cursorBox = {};
+    m_current.box.updated   = false;
+    m_current.box.cursorBox = {};
     m_resource->sendLeave(surf->getResource()->resource());
 }
 

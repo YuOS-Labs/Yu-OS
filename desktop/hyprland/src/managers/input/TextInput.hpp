@@ -52,6 +52,7 @@ class CTextInput {
         CHyprSignalListener reset;
         CHyprSignalListener commit;
         CHyprSignalListener destroy;
+        CHyprSignalListener cursorRectangleChanged;
         CHyprSignalListener surfaceUnmap;
         CHyprSignalListener surfaceDestroy;
     } m_listeners;

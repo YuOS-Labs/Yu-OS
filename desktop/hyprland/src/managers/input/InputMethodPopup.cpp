@@ -7,6 +7,7 @@
 #include "../../output/Monitor.hpp"
 #include "../../state/MonitorState.hpp"
 #include "../../render/Renderer.hpp"
+#include <algorithm>
 
 CInputPopup::CInputPopup(SP<CInputMethodPopupV2> popup_) : m_popup(popup_) {
     m_listeners.commit  = popup_->m_events.commit.listen([this] { onCommit(); });
@@ -15,6 +16,16 @@ CInputPopup::CInputPopup(SP<CInputMethodPopupV2> popup_) : m_popup(popup_) {
     m_listeners.destroy = popup_->m_events.destroy.listen([this] { onDestroy(); });
     m_surface           = Desktop::View::CWLSurface::create();
     m_surface->assign(popup_->surface());
+
+    if (m_surface && m_surface->resource()) {
+        const auto OWNER     = queryOwner();
+        const auto PARENTBOX = OWNER ? OWNER->getSurfaceBoxGlobal().value_or(CBox{0, 0, 500, 500}) : CBox{0, 0, 500, 500};
+        if (const auto PMONITOR = State::monitorState()->query().vec(PARENTBOX.middle()).run(); PMONITOR) {
+            m_surface->resource()->enter(PMONITOR->m_self.lock());
+            PROTO::fractional->sendScale(m_surface->resource(), PMONITOR->m_scale);
+            m_lastMonitor = PMONITOR->m_id;
+        }
+    }
 }
 
 SP<Desktop::View::CWLSurface> CInputPopup::queryOwner() {
@@ -97,26 +108,41 @@ void CInputPopup::updateBox() {
     else
         parentBox = OWNER->getSurfaceBoxGlobal().value_or(CBox{0, 0, 500, 500});
 
+    Vector2D currentPopupSize = m_surface->resource()->m_current.size;
+
     if (!cursorRect) {
-        Vector2D coords = OWNER ? OWNER->getSurfaceBoxGlobal().value_or(CBox{0, 0, 500, 500}).pos() : Vector2D{0, 0};
-        parentBox       = {coords, {500, 500}};
-        cursorBoxParent = {0, 0, sc<int>(parentBox.w), sc<int>(parentBox.h)};
+        const Vector2D MOUSE = g_pInputManager->getMouseCoordsInternal();
+        if (parentBox.containsPoint(MOUSE)) {
+            cursorBoxParent = CBox{Vector2D{MOUSE.x - parentBox.x, MOUSE.y - parentBox.y}, Vector2D{1.0, 20.0}};
+        } else {
+            const double FALLBACK_X = std::max(0.0, (parentBox.w - currentPopupSize.x) / 2.0);
+            const double FALLBACK_Y = std::max(0.0, parentBox.h - currentPopupSize.y - 24.0);
+            cursorBoxParent         = CBox{Vector2D{FALLBACK_X, FALLBACK_Y}, Vector2D{1.0, 0.0}};
+        }
     }
 
-    Vector2D   currentPopupSize = m_surface->resource()->m_current.size;
-
     PHLMONITOR pMonitor = State::monitorState()->query().vec(parentBox.middle()).run();
+    if (!pMonitor)
+        return;
 
-    Vector2D   popupOffset(0, 0);
+    Vector2D popupOffset(0, 0);
 
     if (parentBox.y + cursorBoxParent.y + cursorBoxParent.height + currentPopupSize.y > pMonitor->m_position.y + pMonitor->m_size.y)
-        popupOffset.y -= currentPopupSize.y;
+        popupOffset.y = -currentPopupSize.y;
     else
         popupOffset.y = cursorBoxParent.height;
 
-    double popupOverflow = parentBox.x + cursorBoxParent.x + currentPopupSize.x - (pMonitor->m_position.x + pMonitor->m_size.x);
-    if (popupOverflow > 0)
-        popupOffset.x -= popupOverflow;
+    const double POPUP_GLOBAL_Y = parentBox.y + cursorBoxParent.y + popupOffset.y;
+    if (POPUP_GLOBAL_Y < pMonitor->m_position.y)
+        popupOffset.y += pMonitor->m_position.y - POPUP_GLOBAL_Y;
+
+    const double POPUP_OVERFLOW_R = parentBox.x + cursorBoxParent.x + currentPopupSize.x - (pMonitor->m_position.x + pMonitor->m_size.x);
+    if (POPUP_OVERFLOW_R > 0)
+        popupOffset.x -= POPUP_OVERFLOW_R;
+
+    const double POPUP_GLOBAL_X = parentBox.x + cursorBoxParent.x + popupOffset.x;
+    if (POPUP_GLOBAL_X < pMonitor->m_position.x)
+        popupOffset.x += pMonitor->m_position.x - POPUP_GLOBAL_X;
 
     CBox cursorBoxLocal({-popupOffset.x, -popupOffset.y}, cursorBoxParent.size());
     m_popup->sendInputRectangle(cursorBoxLocal);
@@ -142,6 +168,7 @@ void CInputPopup::updateBox() {
             m_surface->resource()->leave(PML->m_self.lock());
 
         m_surface->resource()->enter(pMonitor->m_self.lock());
+        PROTO::fractional->sendScale(m_surface->resource(), pMonitor->m_scale);
 
         m_lastMonitor = pMonitor->m_id;
     }

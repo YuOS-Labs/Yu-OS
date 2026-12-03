@@ -23,7 +23,9 @@ CTextInputV1::CTextInputV1(SP<CZwpTextInputV1> resource_) : m_resource(resource_
     });
 
     m_resource->setDeactivate([this](CZwpTextInputV1* pMgr, wl_resource* seat) {
-        m_active = false;
+        m_active             = false;
+        m_cursorRectangle    = {0, 0, 0, 0};
+        m_hasCursorRectangle = false;
         m_events.disable.emit();
     });
 
@@ -41,7 +43,14 @@ CTextInputV1::CTextInputV1(SP<CZwpTextInputV1> resource_) : m_resource(resource_
                                 purpose > sc<uint32_t>(ZWP_TEXT_INPUT_V1_CONTENT_PURPOSE_PASSWORD) ? hint + 1 : hint};
     });
 
-    m_resource->setSetCursorRectangle([this](CZwpTextInputV1* pMgr, int32_t x, int32_t y, int32_t width, int32_t height) { m_cursorRectangle = CBox{x, y, width, height}; });
+    m_resource->setSetCursorRectangle([this](CZwpTextInputV1* pMgr, int32_t x, int32_t y, int32_t width, int32_t height) {
+        if (x == 0 && y == 0 && width <= 0 && height <= 0)
+            return;
+
+        m_cursorRectangle    = CBox{x, y, width, height};
+        m_hasCursorRectangle = true;
+        m_events.cursorRectangleChanged.emit();
+    });
 
     m_resource->setCommitState([this](CZwpTextInputV1* pMgr, uint32_t serial_) {
         m_serial = serial_;
@@ -70,7 +79,9 @@ void CTextInputV1::enter(SP<CWLSurfaceResource> surface) {
 
 void CTextInputV1::leave() {
     m_resource->sendLeave();
-    m_active = false;
+    m_active             = false;
+    m_cursorRectangle    = {0, 0, 0, 0};
+    m_hasCursorRectangle = false;
 }
 
 void CTextInputV1::preeditCursor(int32_t index) {
