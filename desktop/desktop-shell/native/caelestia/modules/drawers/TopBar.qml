@@ -283,15 +283,38 @@ StyledWindow {
 
         QuietButton {
             width: 36
-            height: 32
-            padding: 2
+            height: 34
+            padding: 0
             anchors.horizontalCenter: parent.horizontalCenter
-            text: Time.format("hh:mm")
-            font.pixelSize: 10
-            font.weight: Font.DemiBold
             highlighted: root.menuPage === "overview"
             Accessible.name: Tr.tr("Desktop overview")
             onClicked: root.menuRequested("overview")
+
+            contentItem: Item {
+                Column {
+                    anchors.centerIn: parent
+                    spacing: 1
+
+                    Text {
+                        anchors.horizontalCenter: parent.horizontalCenter
+                        text: Time.format("hh:mm")
+                        color: Quiet.ink
+                        font.pixelSize: 10
+                        font.weight: Font.Medium
+                        lineHeight: 1.0
+                        textFormat: Text.PlainText
+                    }
+                    Text {
+                        anchors.horizontalCenter: parent.horizontalCenter
+                        text: Time.format("M/d")
+                        color: Quiet.ink
+                        opacity: 0.8
+                        font.pixelSize: 9
+                        lineHeight: 1.0
+                        textFormat: Text.PlainText
+                    }
+                }
+            }
         }
 
         QuietButton {
@@ -580,13 +603,49 @@ StyledWindow {
 
         QuietButton {
             height: 34
-            leftPadding: 10
-            rightPadding: 10
-            text: Time.format("MM-dd  hh:mm")
-            font.weight: Font.DemiBold
+            topPadding: 0
+            bottomPadding: 0
+            leftPadding: 8
+            rightPadding: 8
             highlighted: root.menuPage === "overview"
             Accessible.name: Tr.tr("Desktop overview")
             onClicked: root.menuRequested("overview")
+
+            contentItem: Item {
+                implicitWidth: Math.max(clockTime.implicitWidth, clockDate.implicitWidth)
+                implicitHeight: clockCol.implicitHeight
+
+                Column {
+                    id: clockCol
+                    anchors.centerIn: parent
+                    width: parent.implicitWidth
+                    spacing: 1
+
+                    Text {
+                        id: clockTime
+                        width: parent.width
+                        horizontalAlignment: Text.AlignRight
+                        text: Time.format("hh:mm")
+                        color: Quiet.ink
+                        font.pixelSize: 11
+                        font.weight: Font.Medium
+                        lineHeight: 1.0
+                        textFormat: Text.PlainText
+                    }
+                    Text {
+                        id: clockDate
+                        width: parent.width
+                        horizontalAlignment: Text.AlignRight
+                        text: Time.format("yyyy/M/d")
+                        color: Quiet.ink
+                        opacity: 0.85
+                        font.pixelSize: 10
+                        font.weight: Font.Normal
+                        lineHeight: 1.0
+                        textFormat: Text.PlainText
+                    }
+                }
+            }
         }
 
         QuietButton {
