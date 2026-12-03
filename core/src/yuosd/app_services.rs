@@ -1527,7 +1527,11 @@ async fn call_official_app_native(
 
     let call_res = tokio::time::timeout(
         timeout_dur,
-        client.call_tool(&prepared.tool, Some(prepared.arguments.clone())),
+        client.call_tool_with_context(
+            &prepared.tool,
+            Some(prepared.arguments.clone()),
+            prepared.context.clone(),
+        ),
     )
     .await
     .map_err(|_| BrokerError::unavailable("official App MCP tool call timed out"))?

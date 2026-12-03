@@ -503,15 +503,23 @@ impl SessionState {
         } else {
             ChatRole::User
         };
+        let (content, inline_reasoning) = if role == ChatRole::Assistant {
+            strip_inline_thoughts(&row.text)
+        } else {
+            (row.text, Vec::new())
+        };
         let mut message = ChatMessage {
             role: Some(role.clone()),
-            content: row.text,
+            content,
             tool_calls: row.tool_calls,
             tool_results: row.tool_results,
             task_id: row.task_id,
             ..ChatMessage::default()
         };
         if role == ChatRole::Assistant {
+            if !inline_reasoning.is_empty() {
+                message.append_reasoning(inline_reasoning);
+            }
             message.refresh_markdown();
         }
         message
@@ -921,6 +929,49 @@ fn parse_message_segments(content: &str) -> Vec<MessageSegment> {
         }
     }
     segments
+}
+
+fn strip_inline_thoughts(input: &str) -> (String, Vec<String>) {
+    const DELIMS: [(&str, &str); 3] = [
+        ("[::thought", "]::"),
+        ("<thought>", "</thought>"),
+        ("<think>", "</think>"),
+    ];
+    if !DELIMS.iter().any(|&(open, _)| input.contains(open)) {
+        return (input.to_string(), Vec::new());
+    }
+    let mut visible = String::with_capacity(input.len());
+    let mut thoughts = Vec::new();
+    let mut rest = input;
+    while !rest.is_empty() {
+        let earliest = DELIMS
+            .iter()
+            .filter_map(|&(open, close)| rest.find(open).map(|pos| (pos, open.len(), close)))
+            .min_by_key(|&(pos, _, _)| pos);
+        let Some((pos, open_len, close)) = earliest else {
+            visible.push_str(rest);
+            break;
+        };
+        visible.push_str(&rest[..pos]);
+        let after_open = &rest[pos + open_len..];
+        if let Some(end) = after_open.find(close) {
+            let trimmed = after_open[..end].trim();
+            if !trimmed.is_empty() {
+                thoughts.push(trimmed.to_string());
+            }
+            rest = &after_open[end + close.len()..];
+            if visible.is_empty() {
+                rest = rest.trim_start_matches(['\r', '\n']);
+            }
+        } else {
+            let trimmed = after_open.trim();
+            if !trimmed.is_empty() {
+                thoughts.push(trimmed.to_string());
+            }
+            break;
+        }
+    }
+    (visible, thoughts)
 }
 
 #[cfg(test)]

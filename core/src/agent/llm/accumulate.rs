@@ -61,6 +61,215 @@ impl StreamSink for NullSink {
     fn on_event(&self, _event: &StreamEvent) {}
 }
 
+const THOUGHT_DELIMITERS: [(&str, &str); 3] = [
+    ("[::thought", "]::"),
+    ("<thought>", "</thought>"),
+    ("<think>", "</think>"),
+];
+
+fn trailing_prefix_len(text: &str, delimiters: &[&str]) -> usize {
+    let mut keep = 0;
+    for &delim in delimiters {
+        let max_len = (delim.len() - 1).min(text.len());
+        for len in (1..=max_len).rev() {
+            if len > keep && text.ends_with(&delim[..len]) {
+                keep = len;
+                break;
+            }
+        }
+    }
+    keep
+}
+
+/// Strips inline model thought fences (`[::thought ... ]::`, `<thought>...</thought>`,
+/// `<think>...</think>`) across arbitrary streaming chunk boundaries, routing any
+/// non-empty thought text to `StreamEvent::Reasoning` and dropping empty blocks.
+struct ThoughtTagFilter {
+    pending: String,
+    in_thought: Option<&'static str>,
+    thought_buf: String,
+    emitted_visible: bool,
+    strip_leading_newlines: bool,
+}
+
+impl ThoughtTagFilter {
+    fn new() -> Self {
+        Self {
+            pending: String::new(),
+            in_thought: None,
+            thought_buf: String::new(),
+            emitted_visible: false,
+            strip_leading_newlines: false,
+        }
+    }
+
+    fn emit_visible(&mut self, slice: &str, out: &mut Vec<StreamEvent>) {
+        let text = if self.strip_leading_newlines {
+            slice.trim_start_matches(['\r', '\n'])
+        } else {
+            slice
+        };
+        if !text.is_empty() {
+            self.emitted_visible = true;
+            self.strip_leading_newlines = false;
+            out.push(StreamEvent::TextDelta {
+                text: text.to_string(),
+            });
+        }
+    }
+
+    fn emit_thought(&mut self, out: &mut Vec<StreamEvent>) {
+        let trimmed = self.thought_buf.trim();
+        if !trimmed.is_empty() {
+            out.push(StreamEvent::Reasoning {
+                id: String::new(),
+                summary: vec![trimmed.to_string()],
+                encrypted_content: None,
+            });
+        }
+        self.thought_buf.clear();
+    }
+
+    fn push(&mut self, chunk: &str) -> Vec<StreamEvent> {
+        let mut out = Vec::new();
+        if chunk.is_empty() {
+            return out;
+        }
+        self.pending.push_str(chunk);
+
+        loop {
+            if let Some(close) = self.in_thought {
+                if let Some(pos) = self.pending.find(close) {
+                    self.thought_buf.push_str(&self.pending[..pos]);
+                    self.emit_thought(&mut out);
+                    self.pending.drain(..pos + close.len());
+                    self.in_thought = None;
+                    if !self.emitted_visible {
+                        self.strip_leading_newlines = true;
+                    }
+                } else {
+                    let keep = trailing_prefix_len(&self.pending, &[close]);
+                    let take = self.pending.len() - keep;
+                    if take > 0 {
+                        self.thought_buf.push_str(&self.pending[..take]);
+                        self.pending.drain(..take);
+                    }
+                    break;
+                }
+            } else {
+                let earliest = THOUGHT_DELIMITERS
+                    .iter()
+                    .filter_map(|&(open, close)| {
+                        self.pending.find(open).map(|pos| (pos, open.len(), close))
+                    })
+                    .min_by_key(|&(pos, _, _)| pos);
+                if let Some((pos, open_len, close)) = earliest {
+                    if pos > 0 {
+                        let visible = self.pending[..pos].to_string();
+                        self.emit_visible(&visible, &mut out);
+                    }
+                    self.pending.drain(..pos + open_len);
+                    self.in_thought = Some(close);
+                } else {
+                    let opens = [
+                        THOUGHT_DELIMITERS[0].0,
+                        THOUGHT_DELIMITERS[1].0,
+                        THOUGHT_DELIMITERS[2].0,
+                    ];
+                    let keep = trailing_prefix_len(&self.pending, &opens);
+                    let take = self.pending.len() - keep;
+                    if take > 0 {
+                        let visible = self.pending[..take].to_string();
+                        self.emit_visible(&visible, &mut out);
+                        self.pending.drain(..take);
+                    }
+                    break;
+                }
+            }
+        }
+        out
+    }
+
+    fn flush_non_thought(&mut self) -> Vec<StreamEvent> {
+        let mut out = Vec::new();
+        if self.in_thought.is_none() && !self.pending.is_empty() {
+            let tail = std::mem::take(&mut self.pending);
+            self.emit_visible(&tail, &mut out);
+        }
+        out
+    }
+
+    fn flush(&mut self) -> Vec<StreamEvent> {
+        let mut out = Vec::new();
+        if self.in_thought.take().is_some() {
+            if !self.pending.is_empty() {
+                self.thought_buf.push_str(&self.pending);
+                self.pending.clear();
+            }
+            self.emit_thought(&mut out);
+        } else if !self.pending.is_empty() {
+            let tail = std::mem::take(&mut self.pending);
+            self.emit_visible(&tail, &mut out);
+        }
+        out
+    }
+}
+
+pub(crate) fn clean_response_thoughts(resp: &mut ChatResponse) {
+    let has_marker = resp.content.iter().any(|block| {
+        matches!(block, ContentBlock::Text { text }
+            if THOUGHT_DELIMITERS.iter().any(|&(open, _)| text.contains(open)))
+    });
+    if !has_marker {
+        return;
+    }
+    let mut cleaned = Vec::with_capacity(resp.content.len());
+    for block in std::mem::take(&mut resp.content) {
+        match block {
+            ContentBlock::Text { text } => {
+                let mut filter = ThoughtTagFilter::new();
+                let mut events = filter.push(&text);
+                events.extend(filter.flush());
+                let mut visible = String::new();
+                for event in events {
+                    match event {
+                        StreamEvent::TextDelta { text } => visible.push_str(&text),
+                        StreamEvent::Reasoning {
+                            id,
+                            summary,
+                            encrypted_content,
+                        } => cleaned.push(ContentBlock::Reasoning {
+                            id,
+                            summary,
+                            encrypted_content,
+                        }),
+                        _ => {}
+                    }
+                }
+                if !visible.is_empty() {
+                    cleaned.push(ContentBlock::Text { text: visible });
+                }
+            }
+            other => cleaned.push(other),
+        }
+    }
+    resp.content = cleaned;
+}
+
+async fn dispatch_event(
+    event: StreamEvent,
+    sink: &Arc<dyn StreamSink>,
+    accumulator: &mut Accumulator,
+) -> Result<bool> {
+    if let Some(ready) = sink.wait_ready() {
+        if !ready.await {
+            return Err(LlmError::Stream("stream sink closed".into()));
+        }
+    }
+    sink.on_event(&event);
+    Ok(accumulator.feed(event))
+}
+
 /// Drain the entire stream, forwarding each event to `sink`, and
 /// return a fully-assembled [`ChatResponse`].
 ///
@@ -72,17 +281,47 @@ pub async fn accumulate_stream(
     model: &str,
 ) -> Result<ChatResponse> {
     let mut accumulator = Accumulator::new(model);
+    let mut thought_filter = ThoughtTagFilter::new();
 
     while let Some(item) = stream.next().await {
-        let event = item?;
-        if let Some(ready) = sink.wait_ready() {
-            if !ready.await {
-                return Err(LlmError::Stream("stream sink closed".into()));
+        match item? {
+            StreamEvent::TextDelta { text } => {
+                for ev in thought_filter.push(&text) {
+                    if dispatch_event(ev, &sink, &mut accumulator).await? {
+                        return Ok(accumulator.finish());
+                    }
+                }
             }
-        }
-        sink.on_event(&event);
-        if accumulator.feed(event) {
-            return Ok(accumulator.finish());
+            StreamEvent::Message(mut resp) => {
+                for ev in thought_filter.flush() {
+                    let _ = dispatch_event(ev, &sink, &mut accumulator).await?;
+                }
+                clean_response_thoughts(&mut resp);
+                if dispatch_event(StreamEvent::Message(resp), &sink, &mut accumulator).await? {
+                    return Ok(accumulator.finish());
+                }
+            }
+            event @ (StreamEvent::ToolUseStart { .. } | StreamEvent::ToolUse(_)) => {
+                for ev in thought_filter.flush_non_thought() {
+                    let _ = dispatch_event(ev, &sink, &mut accumulator).await?;
+                }
+                if dispatch_event(event, &sink, &mut accumulator).await? {
+                    return Ok(accumulator.finish());
+                }
+            }
+            event @ StreamEvent::Done { .. } => {
+                for ev in thought_filter.flush() {
+                    let _ = dispatch_event(ev, &sink, &mut accumulator).await?;
+                }
+                if dispatch_event(event, &sink, &mut accumulator).await? {
+                    return Ok(accumulator.finish());
+                }
+            }
+            event => {
+                if dispatch_event(event, &sink, &mut accumulator).await? {
+                    return Ok(accumulator.finish());
+                }
+            }
         }
     }
 

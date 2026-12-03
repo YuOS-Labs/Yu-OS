@@ -450,7 +450,8 @@ async fn run_turn_inner(request: TurnRequest<'_>) -> Result<TurnReport, super::l
     let effective_model = provider.effective_model_name(model);
 
     let response = match chat_result {
-        Ok(resp) => {
+        Ok(mut resp) => {
+            crate::agent::llm::accumulate::clean_response_thoughts(&mut resp);
             let rec = LlmRunRecord::from_success(
                 &provider_name,
                 &effective_model,
