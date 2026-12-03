@@ -50,7 +50,11 @@ def focus_existing_window(selection: str, app_id: str | None) -> bool:
                 addr = client.get("address")
                 if addr:
                     subprocess.run(
-                        ["/usr/bin/hyprctl", "dispatch", "focuswindow", f"address:{addr}"],
+                        [
+                            "/usr/bin/hyprctl",
+                            "eval",
+                            f"local w = hl.get_window('address:{addr}'); if w then hl.dispatch(hl.dsp.focus({{ window = w }})); hl.dispatch(hl.dsp.window.alter_zorder({{ mode = 'top', window = w }})) end",
+                        ],
                         stdout=subprocess.DEVNULL,
                         stderr=subprocess.DEVNULL,
                         timeout=2,

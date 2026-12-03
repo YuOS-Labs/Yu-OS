@@ -14,6 +14,33 @@ CACHE_DIR = Path.home() / ".cache" / "yuos" / "runtime-icons"
 INDEX_FILE = CACHE_DIR / "index.json"
 
 
+def xdg_data_home() -> Path:
+    raw = os.environ.get("XDG_DATA_HOME", "").strip()
+    return Path(raw) if raw else Path.home() / ".local" / "share"
+
+
+def escape_desktop_exec_arg(path: str) -> str:
+    escaped = (
+        path.replace("\\", "\\\\")
+        .replace('"', '\\"')
+        .replace("`", "\\`")
+        .replace("$", "\\$")
+        .replace("%", "%%")
+    )
+    return f'"{escaped}"'
+
+
+def clean_desktop_value(value: str) -> str:
+    return re.sub(r"[\r\n\x00]+", " ", value or "").strip()
+
+
+def appimage_desktop_id(raw_key: str, fallback_seed: str) -> str:
+    slug = re.sub(r"[^a-z0-9._-]+", "-", (raw_key or "").lower()).strip("._-")
+    if not slug:
+        slug = hashlib.sha256(fallback_seed.encode("utf-8")).hexdigest()[:12]
+    return f"yuos-appimage-{slug[:80]}"
+
+
 def key_variants(raw: str) -> set[str]:
     text = (raw or "").strip()
     if not text:
@@ -58,7 +85,7 @@ def parse_desktop(path: Path) -> dict[str, str]:
         k, v = stripped.split("=", 1)
         k = k.strip()
         v = v.strip()
-        if k in ("Name", "StartupWMClass", "Icon", "Exec") and k not in info and v:
+        if k in ("Name", "Comment", "Categories", "Terminal", "StartupWMClass", "Icon", "Exec") and k not in info and v:
             info[k] = v
     return info
 
@@ -114,6 +141,91 @@ def find_icon_file(appdir: Path, icon_name: str) -> Path | None:
     except OSError:
         pass
     return None
+
+
+def write_if_changed(dest: Path, content: bytes) -> bool:
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    try:
+        if dest.is_file() and dest.read_bytes() == content:
+            return True
+        tmp = dest.parent / f".{dest.name}.{os.getpid()}.tmp"
+        tmp.write_bytes(content)
+        tmp.replace(dest)
+        return True
+    except OSError:
+        return False
+
+
+def install_xdg_icon(icon_name: str, icon_path: Path) -> str | None:
+    try:
+        data = icon_path.read_bytes()
+    except OSError:
+        return None
+    if not data:
+        return None
+    ext = detect_ext(icon_path, data)
+    subdir = "scalable" if ext == ".svg" else "256x256"
+    dest = xdg_data_home() / "icons" / "hicolor" / subdir / "apps" / f"{icon_name}{ext}"
+    if not write_if_changed(dest, data):
+        return None
+    return dest.as_uri()
+
+
+def integrate_appimage(
+    appimage_raw: str,
+    desktop_infos: list[dict[str, str]],
+    icon_file: Path | None,
+    primary_key: str,
+) -> tuple[str, str | None] | None:
+    abs_path = os.path.abspath(appimage_raw)
+    img_path = Path(abs_path)
+    if (
+        abs_path.startswith("/tmp/.mount_")
+        or not img_path.is_file()
+        or not os.access(img_path, os.X_OK)
+    ):
+        return None
+
+    info = desktop_infos[0] if desktop_infos else {}
+    wm_class = clean_desktop_value(
+        info.get("StartupWMClass")
+        or extract_exec_basename(info.get("Exec", ""))
+        or primary_key
+    )
+    desktop_id = appimage_desktop_id(wm_class or primary_key, abs_path)
+
+    icon_uri = install_xdg_icon(desktop_id, icon_file) if icon_file else None
+
+    name = clean_desktop_value(info.get("Name") or appimage_stem(abs_path) or wm_class or desktop_id)
+    comment = clean_desktop_value(info.get("Comment", ""))
+    categories = clean_desktop_value(info.get("Categories", ""))
+    terminal = "true" if info.get("Terminal", "").lower() == "true" else "false"
+
+    lines = [
+        "[Desktop Entry]",
+        "Version=1.0",
+        "Type=Application",
+        f"Name={name}",
+    ]
+    if comment:
+        lines.append(f"Comment={comment}")
+    lines.append(f"Exec={escape_desktop_exec_arg(abs_path)} %U")
+    if icon_uri:
+        lines.append(f"Icon={desktop_id}")
+    if wm_class:
+        lines.append(f"StartupWMClass={wm_class}")
+    if categories:
+        lines.append(f"Categories={categories}")
+    lines.extend([
+        f"Terminal={terminal}",
+        "NoDisplay=false",
+        f"X-YuOS-AppImage={clean_desktop_value(abs_path)}",
+        "",
+    ])
+
+    desktop_dest = xdg_data_home() / "applications" / f"{desktop_id}.desktop"
+    write_if_changed(desktop_dest, "\n".join(lines).encode("utf-8"))
+    return desktop_id, icon_uri
 
 
 def cache_icon(safe_key: str, icon_path: Path) -> str | None:
@@ -239,9 +351,16 @@ def main() -> None:
             primary_key = appdir.name
 
         icon_file = find_icon_file(appdir, icon_name)
-        if not icon_file:
-            continue
-        uri = cache_icon(primary_key, icon_file)
+        uri = None
+        for img in appimages:
+            integrated = integrate_appimage(img, desktop_infos, icon_file, primary_key)
+            if integrated:
+                desktop_id, xdg_uri = integrated
+                keys.update(key_variants(desktop_id))
+                if xdg_uri and not uri:
+                    uri = xdg_uri
+        if not uri and icon_file:
+            uri = cache_icon(primary_key, icon_file)
         if not uri:
             continue
         for k in keys:

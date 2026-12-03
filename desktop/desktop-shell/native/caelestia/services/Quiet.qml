@@ -105,7 +105,9 @@ Singleton {
     ]
     readonly property list<string> pins: {
         const raw = preferences.pins ?? [];
-        const valid = raw.filter(id => typeof id === "string" && id.trim().length > 0 && id.length <= 255);
+        const valid = raw
+            .filter(id => typeof id === "string" && id.trim().length > 0 && id.length <= 255)
+            .map(id => dockId(id) || id);
         const deduped = [...new Set(valid)].slice(0, 24);
         return deduped.length > 0 ? deduped : defaultPins;
     }
@@ -335,8 +337,13 @@ Singleton {
         if (desktopId === "com.yuos.Mail" || desktopId === "thunderbird" || desktopId === "org.mozilla.Thunderbird")
             return Quickshell.shellPath("assets/dock/mail.svg");
         const entry = desktopEntry(desktopId);
-        if (entry?.icon)
-            return Quickshell.iconPath(entry.icon, "application-x-executable");
+        if (entry?.icon) {
+            if (entry.icon.startsWith("/"))
+                return "file://" + entry.icon;
+            const entryIcon = Quickshell.iconPath(entry.icon, true);
+            if (entryIcon)
+                return entryIcon;
+        }
         const direct = Quickshell.iconPath(desktopId, true);
         if (direct)
             return direct;
@@ -379,10 +386,11 @@ Singleton {
     }
 
     function togglePin(id: string): void {
-        if (pins.includes(id))
-            preferences.pins = pins.filter(pin => pin !== id);
-        else if (pins.length < 24 && (desktopEntry(id) || dockRows.has(id)))
-            preferences.pins = [...pins, id];
+        const normalized = dockId(id) || id;
+        if (pins.includes(normalized))
+            preferences.pins = pins.filter(pin => pin !== normalized);
+        else if (pins.length < 24 && (desktopEntry(normalized) || dockRows.has(normalized)))
+            preferences.pins = [...pins, normalized];
     }
 
     function moveItem(fromIndex: int, toIndex: int): void {
@@ -393,9 +401,10 @@ Singleton {
     }
 
     function commitOrder(movedId: string): void {
+        const normalized = movedId ? (dockId(movedId) || movedId) : "";
         const pinnedSet = new Set(pins);
-        if (movedId && !pinnedSet.has(movedId) && pinnedSet.size < 24)
-            pinnedSet.add(movedId);
+        if (normalized && !pinnedSet.has(normalized) && pinnedSet.size < 24)
+            pinnedSet.add(normalized);
         const ordered = [];
         for (let i = 0; i < dock.count; ++i) {
             const id = dock.get(i).desktopId;
