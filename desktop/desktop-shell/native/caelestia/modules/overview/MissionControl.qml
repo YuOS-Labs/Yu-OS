@@ -15,6 +15,8 @@ Scope {
     property bool scrubbing: false
     property real targetProgress: 0
     property string selectedKey: ""
+    property string pendingFocusAddress: ""
+    property var pendingFocusToplevel: null
     property var savedSpaces: [1]
     property int liveActiveWsId: 1
     property var liveMonitors: []
@@ -87,10 +89,32 @@ Scope {
     }
 
     function focusWindow(address: string, tl: var): void {
-        if (address)
-            hyprSend(`eval hl.dispatch(hl.dsp.focus({ window = "address:${address}" }))`, false);
-        else if (tl)
+        if (address) {
+            hyprSend(
+                `eval hl.dispatch(hl.dsp.window.alter_zorder({ mode = "top", window = "address:${address}" })); hl.dispatch(hl.dsp.focus({ window = "address:${address}" }))`,
+                false
+            );
+        } else if (tl) {
             tl.activate();
+        }
+    }
+
+    function applyPendingFocus(clearAfter: bool): void {
+        if (pendingFocusAddress || pendingFocusToplevel)
+            focusWindow(pendingFocusAddress, pendingFocusToplevel);
+        if (clearAfter) {
+            pendingFocusAddress = "";
+            pendingFocusToplevel = null;
+        }
+    }
+
+    function selectAndClose(address: string, tl: var): void {
+        pendingFocusAddress = address || "";
+        pendingFocusToplevel = tl ?? null;
+        if (address)
+            hyprSend(`eval hl.dispatch(hl.dsp.window.alter_zorder({ mode = "top", window = "address:${address}" }))`, false);
+        close();
+        pendingFocusTimer.restart();
     }
 
     function closeWindow(address: string, tl: var): void {
@@ -120,6 +144,9 @@ Scope {
         spacesFile.reload();
         refreshHypr();
         selectedKey = "";
+        pendingFocusAddress = "";
+        pendingFocusToplevel = null;
+        pendingFocusTimer.stop();
         scrubbing = false;
         active = true;
         targetProgress = 0;
@@ -150,6 +177,9 @@ Scope {
             spacesFile.reload();
             refreshHypr();
             selectedKey = "";
+            pendingFocusAddress = "";
+            pendingFocusToplevel = null;
+            pendingFocusTimer.stop();
         }
         scrubbing = true;
         targetProgress = clamped;
@@ -249,6 +279,12 @@ Scope {
         id: hyprRefreshDebounce
         interval: 25
         onTriggered: root.refreshHypr()
+    }
+
+    Timer {
+        id: pendingFocusTimer
+        interval: 40
+        onTriggered: root.applyPendingFocus(false)
     }
 
     Timer {
@@ -794,6 +830,7 @@ Scope {
                     snapshotMiniSig = "";
                     snapshotWsId = -1;
                     root.selectedKey = "";
+                    root.applyPendingFocus(true);
                 }
             }
 
@@ -1245,8 +1282,7 @@ Scope {
                                     const addr = cardSlot.address;
                                     const tl = cardSlot.waylandObj;
                                     root.selectedKey = cardSlot.key;
-                                    root.focusWindow(addr, tl);
-                                    root.close();
+                                    root.selectAndClose(addr, tl);
                                 }
                             }
 
