@@ -34,11 +34,15 @@ Singleton {
 
     function setVolume(value: real): void {
         const clamped = Math.max(0, Math.min(1.5, GlobalConfig.services.maxVolume, value));
+        const pct = Math.round(100 * clamped);
+        const currentPct = Math.round(100 * volume);
+        if (pct === currentPct && (pct === 0 || !muted))
+            return;
         localVolume = clamped;
         if (clamped > 0)
             localMuted = false;
         hasPendingOutput = true;
-        apply("output-volume", "--value", Math.round(100 * clamped));
+        apply("output-volume", "--value", pct);
     }
 
     function setSourceVolume(value: real): void {
@@ -97,6 +101,8 @@ Singleton {
             queuedEffect = { action, field, value };
             return;
         }
+        effect.activeAction = action;
+        effect.activeValue = value;
         effect.command = ["/usr/bin/python3", root.script, action, field, String(value)];
         effect.running = true;
     }
@@ -131,8 +137,14 @@ Singleton {
     Process {
         id: effect
 
+        property string activeAction: ""
+        property var activeValue: null
+        property int lastSoundPercent: -1
+        property double lastSoundMs: 0
         stdout: StdioCollector { id: result }
         onExited: exitCode => {
+            const finishedAction = activeAction;
+            const finishedValue = Number(activeValue);
             if (exitCode === 0) {
                 try {
                     const parsed = JSON.parse(result.text);
@@ -142,14 +154,28 @@ Singleton {
                             root.ready = true;
                     }
                 } catch (_err) {}
+                if (finishedAction === "output-volume" && finishedValue > 0) {
+                    const now = Date.now();
+                    const settled = root.queuedEffect === null;
+                    if (finishedValue !== lastSoundPercent && (settled || now - lastSoundMs >= 150)) {
+                        lastSoundPercent = finishedValue;
+                        lastSoundMs = now;
+                        Sounds.play("volume", 0.72);
+                    }
+                }
             }
             if (root.queuedEffect !== null) {
                 const next = root.queuedEffect;
                 root.queuedEffect = null;
+                activeAction = next.action;
+                activeValue = next.value;
                 effect.command = ["/usr/bin/python3", root.script, next.action, next.field, String(next.value)];
                 effect.running = true;
                 return;
             }
+            activeAction = "";
+            activeValue = null;
+            lastSoundPercent = -1;
             root.hasPendingOutput = false;
         }
     }

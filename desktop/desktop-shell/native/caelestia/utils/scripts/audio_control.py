@@ -7,27 +7,20 @@ import subprocess
 import sys
 
 
-def get_wpctl_volume(target: str) -> dict:
-    try:
-        proc = subprocess.run(
-            ["/usr/bin/wpctl", "get-volume", target],
-            stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True, timeout=2, check=False,
-        )
-        if proc.returncode == 0 and "Volume:" in proc.stdout:
-            text = proc.stdout.strip()
-            muted = "[MUTED]" in text
-            parts = text.split()
-            linear = float(parts[1]) if len(parts) > 1 else 0.5
-            return {
-                "available": True,
-                "volume": {
-                    "linear": linear,
-                    "percent": round(linear * 100.0, 1),
-                    "muted": muted,
-                },
-            }
-    except Exception:
-        pass
+def parse_wpctl_volume(returncode: int, stdout: str) -> dict:
+    if returncode == 0 and "Volume:" in stdout:
+        text = stdout.strip()
+        muted = "[MUTED]" in text
+        parts = text.split()
+        linear = float(parts[1]) if len(parts) > 1 else 0.5
+        return {
+            "available": True,
+            "volume": {
+                "linear": linear,
+                "percent": round(linear * 100.0, 1),
+                "muted": muted,
+            },
+        }
     return {
         "available": False,
         "volume": {"linear": 0.5, "percent": 50.0, "muted": False},
@@ -35,12 +28,29 @@ def get_wpctl_volume(target: str) -> dict:
 
 
 def read_status() -> dict:
+    procs = {}
+    for key, target in (("output", "@DEFAULT_AUDIO_SINK@"), ("input", "@DEFAULT_AUDIO_SOURCE@")):
+        try:
+            procs[key] = subprocess.Popen(
+                ["/usr/bin/wpctl", "get-volume", target],
+                stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True,
+            )
+        except Exception:
+            procs[key] = None
+    defaults = {}
+    for key, proc in procs.items():
+        if proc is None:
+            defaults[key] = parse_wpctl_volume(1, "")
+            continue
+        try:
+            out, _ = proc.communicate(timeout=2)
+            defaults[key] = parse_wpctl_volume(proc.returncode, out)
+        except Exception:
+            proc.kill()
+            defaults[key] = parse_wpctl_volume(1, "")
     return {
         "provider": "wireplumber",
-        "defaults": {
-            "output": get_wpctl_volume("@DEFAULT_AUDIO_SINK@"),
-            "input": get_wpctl_volume("@DEFAULT_AUDIO_SOURCE@"),
-        },
+        "defaults": defaults,
         "devices": [],
         "sinks": [],
         "sources": [],

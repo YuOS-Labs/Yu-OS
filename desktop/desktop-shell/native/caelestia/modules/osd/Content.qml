@@ -70,7 +70,6 @@ Rectangle {
                 Audio.incrementVolume();
             else
                 Audio.decrementVolume();
-            Sounds.play("volume", 0.72);
         }
     }
 
