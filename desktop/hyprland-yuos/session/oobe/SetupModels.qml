@@ -23,7 +23,7 @@ Column {
     ]
     readonly property var providerOrder: ({
         text: ["openai", "anthropic", "gemini", "copilot", "ollama", "azure", "bedrock", "deepseek", "openrouter", "xai"],
-        stt: ["openai", "azure", "groq", "mistral"]
+        stt: ["local", "openai", "azure", "groq", "mistral"]
     })
     signal request(string action)
     signal reveal(Item item)

@@ -107,6 +107,7 @@ pub fn build_default() -> Result<Option<Box<dyn SpeechToText>>, String> {
 pub fn build_from(cfg: &SttConfig) -> Result<Option<Box<dyn SpeechToText>>, String> {
     match cfg.provider.as_str() {
         "none" | "" => Ok(None),
+        "local" | "qwen3-local" => Ok(Some(Box::new(super::llama_stt::build_from_config(cfg)))),
         alias if alias.trim().eq_ignore_ascii_case("azure") => {
             Ok(Some(Box::new(azure::AzureStt::from_config(cfg)?)))
         }

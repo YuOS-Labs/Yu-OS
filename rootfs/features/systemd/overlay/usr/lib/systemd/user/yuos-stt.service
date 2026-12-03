@@ -1,0 +1,17 @@
+[Unit]
+Description=Yu OS — Local Speech-to-Text Service (Qwen3-ASR)
+After=default.target
+ConditionPathIsExecutable=/usr/local/bin/yu
+StartLimitIntervalSec=300
+StartLimitBurst=5
+
+[Service]
+Type=simple
+ExecStart=/usr/local/bin/yu model stt-serve
+MemoryHigh=4G
+MemoryMax=6G
+Restart=on-failure
+RestartSec=10
+
+[Install]
+WantedBy=default.target

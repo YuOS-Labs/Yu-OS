@@ -110,8 +110,16 @@ pub(super) fn stt_spec() -> &'static ModalitySpec {
         config_block: "stt",
         headline: "yu agent setup stt — speech-to-text wizard",
         next_command_hint: "yu model transcribe path/to/audio.wav",
-        default_provider: "openai",
+        default_provider: "local",
         providers: &[
+            ProviderChoice {
+                name: "local",
+                label: "Local",
+                needs_credential: false,
+                default_env: "",
+                sample_models: &["qwen3-asr-1.7b"],
+                default_model: "qwen3-asr-1.7b",
+            },
             ProviderChoice {
                 name: "openai",
                 label: "OpenAI Whisper / gpt-4o-transcribe",
@@ -237,12 +245,22 @@ fn snapshot(block: &str) -> Value {
 
 const LOCAL_EMBED_PROVIDER: &str = "local";
 const LOCAL_EMBED_MODEL: &str = "qwen3-embedding-0.6b";
+const LOCAL_STT_PROVIDER: &str = "local";
+const LOCAL_STT_MODEL: &str = "qwen3-asr-1.7b";
 
 pub(super) fn is_embed_spec(spec: &ModalitySpec) -> bool {
     spec.name == "embed"
 }
 
 pub(super) fn is_local_embed_provider(provider: &str) -> bool {
+    matches!(provider, "local" | "qwen3-local")
+}
+
+pub(super) fn is_stt_spec(spec: &ModalitySpec) -> bool {
+    spec.name == "stt"
+}
+
+pub(super) fn is_local_stt_provider(provider: &str) -> bool {
     matches!(provider, "local" | "qwen3-local")
 }
 
@@ -267,9 +285,35 @@ fn local_embed_config_from_snapshot(
     }
 }
 
+fn local_stt_config_from_snapshot(
+    snap: &Value,
+    model: Option<&str>,
+) -> crate::config::SttConfig {
+    crate::config::SttConfig {
+        provider: LOCAL_STT_PROVIDER.to_string(),
+        model: model
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .unwrap_or(LOCAL_STT_MODEL)
+            .to_string(),
+        model_dir: snap
+            .get("model_dir")
+            .and_then(|v| v.as_str())
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(str::to_string),
+        ..Default::default()
+    }
+}
+
 pub(super) fn local_embed_precheck(snap: &Value, model: Option<&str>) -> Result<(), String> {
     let cfg = local_embed_config_from_snapshot(snap, model);
     crate::model::tasks::llama_embed::precheck(&cfg)
+}
+
+pub(super) fn local_stt_precheck(snap: &Value, model: Option<&str>) -> Result<(), String> {
+    let cfg = local_stt_config_from_snapshot(snap, model);
+    crate::model::tasks::llama_stt::precheck(&cfg)
 }
 
 pub(super) fn local_embed_unavailable_details(err: &str) -> String {
@@ -278,8 +322,28 @@ pub(super) fn local_embed_unavailable_details(err: &str) -> String {
     )
 }
 
+pub(super) fn local_stt_unavailable_details(err: &str) -> String {
+    format!(
+        "{err}. Configure another STT provider or download the local Qwen3-ASR-1.7B model."
+    )
+}
+
+pub(super) fn sync_local_stt_service(spec: &ModalitySpec, provider: &str, model: &str) {
+    if !is_stt_spec(spec) || cfg!(test) || std::env::var_os("YUOS_CONFIG_PATH").is_some() {
+        return;
+    }
+    if is_local_stt_provider(provider) {
+        let cfg = local_stt_config_from_snapshot(&snapshot(spec.config_block), Some(model));
+        crate::model::tasks::llama_stt::start_resident_background(&cfg);
+    } else {
+        crate::model::tasks::llama_stt::stop_resident();
+    }
+}
+
 pub(super) fn default_provider_for(spec: &ModalitySpec) -> &'static str {
     if is_embed_spec(spec) && local_embed_precheck(&json!({}), None).is_err() {
+        "openai"
+    } else if is_stt_spec(spec) && local_stt_precheck(&json!({}), None).is_err() {
         "openai"
     } else {
         spec.default_provider
@@ -375,6 +439,16 @@ pub(super) fn wizard_media(
                 "error": "local embedding stack unavailable",
                 "details": local_embed_unavailable_details(&err),
                 "fix": "yu agent setup embed",
+            })
+            .to_string());
+        }
+    }
+    if is_stt_spec(spec) && is_local_stt_provider(provider.name) {
+        if let Err(err) = local_stt_precheck(&json!({}), None) {
+            return Err(json!({
+                "error": "local speech-to-text stack unavailable",
+                "details": local_stt_unavailable_details(&err),
+                "fix": "yu agent setup stt",
             })
             .to_string());
         }
@@ -538,6 +612,7 @@ pub(super) fn wizard_media(
         block.remove("api_key_env");
     }
     write_config_atomic(&path, &cfg)?;
+    sync_local_stt_service(spec, provider.name, &model);
 
     let _ = writeln!(e);
     let _ = writeln!(e, "✓ config written to {}", path.display());
@@ -635,6 +710,8 @@ pub(super) fn status_media(modality: Modality) -> Value {
     } else if model.is_empty() && !is_azure_stt {
         if matches!(modality, Modality::Embed) && is_local_embed_provider(&provider) {
             model = LOCAL_EMBED_MODEL.to_string();
+        } else if matches!(modality, Modality::Stt) && is_local_stt_provider(&provider) {
+            model = LOCAL_STT_MODEL.to_string();
         } else if let Some(choice) = spec.providers.iter().find(|p| p.name == provider) {
             model = choice.default_model.to_string();
         }
@@ -725,6 +802,18 @@ pub(super) fn status_media(modality: Modality) -> Value {
                 }),
             ),
         }
+    } else if matches!(modality, Modality::Stt) && is_local_stt_provider(&provider) {
+        match local_stt_precheck(&snap, Some(&model)) {
+            Ok(()) => (true, Value::Null),
+            Err(err) => (
+                false,
+                json!({
+                    "error": "local speech-to-text stack unavailable",
+                    "details": local_stt_unavailable_details(&err),
+                    "fix": "yu agent setup stt",
+                }),
+            ),
+        }
     } else if let Some(Err(err)) = azure_resource {
         (
             false,
@@ -808,6 +897,9 @@ pub(super) fn reset_media(modality: Modality) -> Result<Value, String> {
     block.insert("api_key_credential".into(), Value::Null);
     block.remove("api_key_env");
     write_config_atomic(&path, &cfg)?;
+    if modality == Modality::Stt && !cfg!(test) && std::env::var_os("YUOS_CONFIG_PATH").is_none() {
+        crate::model::tasks::llama_stt::stop_resident();
+    }
     Ok(json!({
         "ok": true,
         "modality": block_name,
@@ -816,10 +908,49 @@ pub(super) fn reset_media(modality: Modality) -> Result<Value, String> {
     }))
 }
 
-/// Light verification for media modalities (credential-resolvable only —
-/// no upstream call yet).
+/// Light verification for media modalities (credential-resolvable only for cloud;
+/// resident server health check for local STT).
 pub(super) fn verify_media(modality: Modality) -> Value {
     let snap = status_media(modality);
+    let provider = snap.get("provider").and_then(Value::as_str).unwrap_or("");
+    let model = snap.get("model").and_then(Value::as_str).unwrap_or("");
+    if modality == Modality::Stt && is_local_stt_provider(provider) {
+        let cfg = local_stt_config_from_snapshot(&snapshot("stt"), Some(model));
+        let work = crate::model::tasks::llama_stt::verify_resident(&cfg);
+        let check = match tokio::runtime::Handle::try_current() {
+            Ok(handle) => tokio::task::block_in_place(|| handle.block_on(work)),
+            Err(_) => tokio::runtime::Builder::new_current_thread()
+                .enable_all()
+                .build()
+                .map_err(|e| e.to_string())
+                .and_then(|rt| rt.block_on(work)),
+        };
+        let (ok, reason) = match check {
+            Ok(()) => (true, Value::Null),
+            Err(err) => (
+                false,
+                json!({
+                    "error": "local speech-to-text service unavailable",
+                    "details": err,
+                    "fix": "yu agent setup stt",
+                }),
+            ),
+        };
+        return json!({
+            "modality": modality.name(),
+            "ok": ok,
+            "attempted": true,
+            "kind": "local resident server check",
+            "reason": reason,
+            "provider": snap.get("provider").cloned().unwrap_or(Value::Null),
+            "model": snap.get("model").cloned().unwrap_or(Value::Null),
+            "hint": if ok {
+                Value::Null
+            } else {
+                json!("run `yu agent setup stt` to reconfigure")
+            },
+        });
+    }
     let ready = snap.get("ready").and_then(|b| b.as_bool()).unwrap_or(false);
     json!({
         "modality": modality.name(),

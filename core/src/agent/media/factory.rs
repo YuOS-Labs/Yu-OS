@@ -60,7 +60,7 @@ use super::imagegen_fal::{FalImageGenConfig, FalImageGenProvider};
 use super::imagegen_openai::{OpenAiImageGenConfig, OpenAiImageGenProvider};
 use super::imagegen_xai::{XaiImageGenConfig, XaiImageGenProvider};
 use super::stt::{SttProvider, SttRegistry};
-use super::stt_cloud::{AzureSttProvider, CloudSttConfig, CloudSttProvider};
+use super::stt_cloud::{AzureSttProvider, CloudSttConfig, CloudSttProvider, LocalSttProvider};
 use super::tts::{TtsProvider, TtsRegistry};
 use super::tts_cloud::{CloudTtsConfig, CloudTtsProvider};
 use super::tts_edge::{EdgeTtsConfig, EdgeTtsProvider};
@@ -192,6 +192,10 @@ pub fn stt_registry_from_cfg(cfg: &YuConfig) -> SttRegistry {
     let p = &cfg.stt;
     let provider = p.provider.trim().to_lowercase();
     if provider.is_empty() || provider == "none" {
+        return reg;
+    }
+    if matches!(provider.as_str(), "local" | "qwen3-local") {
+        reg.register(Arc::new(LocalSttProvider::from_config(&provider, p)));
         return reg;
     }
     if provider == "azure" {

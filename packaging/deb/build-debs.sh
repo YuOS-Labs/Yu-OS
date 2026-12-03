@@ -572,6 +572,8 @@ install -m 644 "$USER_UNITS_SRC/yuos-recoll-index.service" \
     "$CORE_STAGE/usr/lib/systemd/user/yuos-recoll-index.service"
 install -m 644 "$USER_UNITS_SRC/yuos-semantic.service" \
     "$CORE_STAGE/usr/lib/systemd/user/yuos-semantic.service"
+install -m 644 "$USER_UNITS_SRC/yuos-stt.service" \
+    "$CORE_STAGE/usr/lib/systemd/user/yuos-stt.service"
 
 # The graphical Agent owns its runtime dependencies, independently of Desktop.
 AGENT_GUI_ELFS=()

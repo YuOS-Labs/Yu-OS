@@ -2,20 +2,22 @@ use std::io::{Read, Write};
 use std::path::Path;
 use std::process::Stdio;
 
+use base64::{engine::general_purpose::STANDARD, Engine};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use yuos_embed::{EmbedRequest, Embedder};
 
-use crate::config::{DecisionConfig, EmbedConfig};
+use crate::config::{DecisionConfig, EmbedConfig, SttConfig};
 use crate::model::tasks::{
     decision::{DecisionModel, DecisionRequest},
-    llama_embed,
+    llama_embed, llama_stt,
+    stt::{SpeechToText, SttMode, SttRequest},
 };
 
 const WORKER: &str = "/usr/local/bin/yu";
 const WORKER_ARG: &str = "__app-local-model";
-const REQUEST_BYTES: u64 = 64 * 1024;
+const REQUEST_BYTES: u64 = 1024 * 1024;
 const RESPONSE_BYTES: u64 = 512 * 1024;
 
 #[derive(Serialize, Deserialize)]
@@ -24,6 +26,11 @@ pub(super) enum Task {
     Embed {
         config: EmbedConfig,
         text: String,
+    },
+    Stt {
+        config: SttConfig,
+        audio_base64: String,
+        filename: String,
     },
     Decide {
         config: DecisionConfig,
@@ -136,6 +143,30 @@ pub fn serve_local() -> Result<(), String> {
                     .await
                     .map_err(|error| error.to_string())?;
                 serde_json::to_vec(&reply).map_err(|error| error.to_string())
+            }
+            Task::Stt {
+                config,
+                audio_base64,
+                filename,
+            } => {
+                let audio = STANDARD
+                    .decode(audio_base64)
+                    .map_err(|error| error.to_string())?;
+                let provider = llama_stt::build_from_config(&config);
+                let reply = provider
+                    .transcribe(SttRequest {
+                        audio,
+                        filename,
+                        language: None,
+                        prompt: None,
+                        response_format: Some("json".into()),
+                        temperature: None,
+                        mode: SttMode::Transcribe,
+                    })
+                    .await
+                    .map_err(|error| error.to_string())?;
+                serde_json::to_vec(&serde_json::json!({ "text": reply.text }))
+                    .map_err(|error| error.to_string())
             }
             Task::Decide { config, request } => {
                 let provider =

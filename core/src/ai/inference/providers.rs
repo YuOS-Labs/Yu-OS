@@ -8,8 +8,8 @@ use yuos_embed::{EmbedRequest, EmbedResponse, Embedder};
 use crate::agent::media::{imagegen, stt, tts};
 use crate::ai::model_service;
 use crate::caps::Verb;
-use crate::config::{DecisionConfig, EmbedConfig, YuConfig};
-use crate::model::tasks::{decision, embed, llama_embed};
+use crate::config::{DecisionConfig, EmbedConfig, SttConfig, YuConfig};
+use crate::model::tasks::{decision, embed, llama_embed, llama_stt};
 
 use super::{local, AiError, Prepared, MEDIA_OUTPUT_BYTES};
 
@@ -18,6 +18,7 @@ enum Backend {
     LocalEmbed(EmbedConfig),
     Speech(Arc<dyn tts::TtsProvider>),
     Transcribe(Arc<dyn stt::SttProvider>),
+    LocalStt(SttConfig),
     Image(Arc<dyn imagegen::ImageGenProvider>),
     Decision(DecisionConfig),
 }
@@ -63,15 +64,22 @@ impl Target {
                     backend: Backend::Speech(provider),
                 }
             }
-            Verb::AI_AUDIO_STT => {
-                let provider = model_service::configured_stt(config)
-                    .ok_or_else(|| unconfigured("stt"))?;
-                Self {
-                    provider: provider.name().into(),
-                    model: config.stt.model.clone(),
-                    backend: Backend::Transcribe(provider),
+            Verb::AI_AUDIO_STT => match config.stt.provider.as_str() {
+                "local" | "qwen3-local" => Self {
+                    provider: "qwen3-local".into(),
+                    model: llama_stt::MODEL_NAME.into(),
+                    backend: Backend::LocalStt(config.stt.clone()),
+                },
+                _ => {
+                    let provider = model_service::configured_stt(config)
+                        .ok_or_else(|| unconfigured("stt"))?;
+                    Self {
+                        provider: provider.name().into(),
+                        model: config.stt.model.clone(),
+                        backend: Backend::Transcribe(provider),
+                    }
                 }
-            }
+            },
             Verb::AI_IMAGE_GENERATE => {
                 let provider = model_service::configured_imagegen(config)
                     .ok_or_else(|| unconfigured("imagegen"))?;
@@ -111,7 +119,7 @@ impl Target {
             Backend::Speech(provider) => provider.is_configured(),
             Backend::Transcribe(provider) => provider.is_configured(),
             Backend::Image(provider) => provider.is_configured(),
-            Backend::LocalEmbed(_) | Backend::Decision(_) => true,
+            Backend::LocalEmbed(_) | Backend::LocalStt(_) | Backend::Decision(_) => true,
         }
     }
 
@@ -166,6 +174,23 @@ impl Target {
                     .await
                     .map_err(|_| "transcription provider failed")?;
                 Ok(json!({"kind": "stt", "text": response.text}))
+            }
+            (Backend::LocalStt(config), Prepared::Stt(audio, format)) => {
+                let response = local::run(
+                    owner,
+                    home,
+                    &local::Task::Stt {
+                        config: config.clone(),
+                        audio_base64: STANDARD.encode(&audio),
+                        filename: format!("audio.{}", format.extension()),
+                    },
+                )
+                .await?;
+                let text = response
+                    .get("text")
+                    .and_then(Value::as_str)
+                    .ok_or("invalid local transcription reply")?;
+                Ok(json!({"kind": "stt", "text": text}))
             }
             (Backend::Image(provider), Prepared::Imagegen(prompt)) => {
                 let response = provider

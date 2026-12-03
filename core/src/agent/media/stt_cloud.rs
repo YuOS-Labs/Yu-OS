@@ -202,6 +202,70 @@ impl SttProvider for AzureSttProvider {
     }
 }
 
+pub(super) struct LocalSttProvider {
+    alias: String,
+    inner: crate::model::tasks::llama_stt::LlamaStt,
+}
+
+impl LocalSttProvider {
+    pub(super) fn from_config(alias: &str, cfg: &SttConfig) -> Self {
+        Self {
+            alias: alias.to_string(),
+            inner: crate::model::tasks::llama_stt::build_from_config(cfg),
+        }
+    }
+}
+
+#[async_trait]
+impl SttProvider for LocalSttProvider {
+    fn name(&self) -> &str {
+        &self.alias
+    }
+
+    fn is_configured(&self) -> bool {
+        self.inner.is_configured()
+    }
+
+    async fn transcribe(&self, request: SttRequest) -> Result<SttResponse, MediaError> {
+        request.validate()?;
+        if !self.inner.is_configured() {
+            return Err(MediaError::NotConfigured(self.alias.clone()));
+        }
+        let response = self
+            .inner
+            .transcribe(model_stt::SttRequest {
+                audio: request.audio,
+                filename: audio_format_filename(request.format).0.into(),
+                language: request.language,
+                prompt: None,
+                response_format: Some("json".into()),
+                temperature: None,
+                mode: SttMode::Transcribe,
+            })
+            .await
+            .map_err(|error| match error {
+                SttError::NotConfigured => MediaError::NotConfigured(self.alias.clone()),
+                error @ SttError::Auth => MediaError::Provider {
+                    status: 401,
+                    message: error.to_string(),
+                },
+                error @ SttError::RateLimited { .. } => MediaError::Provider {
+                    status: 429,
+                    message: error.to_string(),
+                },
+                SttError::Provider { status, message } => MediaError::Provider { status, message },
+                SttError::Transport(message) => MediaError::Transport(message),
+                SttError::Parse(message) => MediaError::Parse(message),
+                SttError::InvalidInput(message) => MediaError::InvalidRequest(message),
+            })?;
+        Ok(SttResponse {
+            text: response.text,
+            language: response.language,
+            segments: Vec::new(),
+        })
+    }
+}
+
 #[async_trait]
 impl SttProvider for CloudSttProvider {
     fn name(&self) -> &str {

@@ -5,7 +5,10 @@
 
 use std::fs;
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::Mutex;
 
+use futures_util::future::try_join_all;
 use serde_json::{json, Value};
 
 use super::paths;
@@ -80,6 +83,14 @@ impl Drop for StagingGuard {
 }
 
 #[derive(Debug, Clone, Copy)]
+pub struct CatalogFile {
+    pub filename: &'static str,
+    pub url: &'static str,
+    pub sha256: &'static str,
+    pub size_bytes: u64,
+}
+
+#[derive(Debug, Clone, Copy)]
 pub struct CatalogModel {
     pub id: &'static str,
     pub name: &'static str,
@@ -87,28 +98,59 @@ pub struct CatalogModel {
     pub task_label: &'static str,
     pub quant: &'static str,
     pub version: &'static str,
-    pub filename: &'static str,
-    pub url: &'static str,
-    pub sha256: &'static str,
-    pub size_bytes: u64,
+    pub files: &'static [CatalogFile],
     pub arch: &'static str,
     pub min_llama_version: &'static str,
 }
 
-const CATALOG: &[CatalogModel] = &[CatalogModel {
-    id: "qwen3-embedding-0.6b",
-    name: "Qwen3-Embedding-0.6B",
-    task: Task::Embed,
-    task_label: "embed",
-    quant: "Q8_0",
-    version: "v1",
-    filename: "Qwen3-Embedding-0.6B-Q8_0.gguf",
-    url: "https://huggingface.co/Qwen/Qwen3-Embedding-0.6B-GGUF/resolve/370f27d7550e0def9b39c1f16d3fbaa13aa67728/Qwen3-Embedding-0.6B-Q8_0.gguf",
-    sha256: "06507c7b42688469c4e7298b0a1e16deff06caf291cf0a5b278c308249c3e439",
-    size_bytes: 639_150_592,
-    arch: "qwen3",
-    min_llama_version: engine_pkg::LLAMA_CPP_KNOWN_GOOD_VERSION,
-}];
+impl CatalogModel {
+    pub fn total_size_bytes(&self) -> u64 {
+        self.files.iter().map(|f| f.size_bytes).sum()
+    }
+}
+
+const CATALOG: &[CatalogModel] = &[
+    CatalogModel {
+        id: "qwen3-embedding-0.6b",
+        name: "Qwen3-Embedding-0.6B",
+        task: Task::Embed,
+        task_label: "embed",
+        quant: "Q8_0",
+        version: "v1",
+        files: &[CatalogFile {
+            filename: "Qwen3-Embedding-0.6B-Q8_0.gguf",
+            url: "https://huggingface.co/Qwen/Qwen3-Embedding-0.6B-GGUF/resolve/370f27d7550e0def9b39c1f16d3fbaa13aa67728/Qwen3-Embedding-0.6B-Q8_0.gguf",
+            sha256: "06507c7b42688469c4e7298b0a1e16deff06caf291cf0a5b278c308249c3e439",
+            size_bytes: 639_150_592,
+        }],
+        arch: "qwen3",
+        min_llama_version: engine_pkg::LLAMA_CPP_KNOWN_GOOD_VERSION,
+    },
+    CatalogModel {
+        id: "qwen3-asr-1.7b",
+        name: "Qwen3-ASR-1.7B",
+        task: Task::Stt,
+        task_label: "stt",
+        quant: "Q4_K_M",
+        version: "v1",
+        files: &[
+            CatalogFile {
+                filename: "Qwen3-ASR-1.7B.Q4_K_M.gguf",
+                url: "https://huggingface.co/mradermacher/Qwen3-ASR-1.7B-GGUF/resolve/664b960e358348943aefcdc26b3cf09eff1fb0ac/Qwen3-ASR-1.7B.Q4_K_M.gguf",
+                sha256: "3893b8926065bbff3da7586d21d8711a9b4fa4fa8f12cd0cefad58e31b2660b6",
+                size_bytes: 1_282_435_552,
+            },
+            CatalogFile {
+                filename: "Qwen3-ASR-1.7B.mmproj-Q8_0.gguf",
+                url: "https://huggingface.co/mradermacher/Qwen3-ASR-1.7B-GGUF/resolve/664b960e358348943aefcdc26b3cf09eff1fb0ac/Qwen3-ASR-1.7B.mmproj-Q8_0.gguf",
+                sha256: "780b5b48dfbc23c219cc9d3da9fdaccc7da567fa661b3724d19bda50fbcfc8c3",
+                size_bytes: 355_709_472,
+            },
+        ],
+        arch: "qwen3",
+        min_llama_version: engine_pkg::LLAMA_CPP_KNOWN_GOOD_VERSION,
+    },
+];
 
 pub fn catalog() -> &'static [CatalogModel] {
     CATALOG
@@ -118,9 +160,13 @@ pub fn find(id: &str) -> Option<&'static CatalogModel> {
     CATALOG.iter().find(|entry| entry.id == id)
 }
 
+fn dir_has_all_files(dir: &std::path::Path, entry: &CatalogModel) -> bool {
+    entry.files.iter().all(|f| dir.join(f.filename).is_file())
+}
+
 fn installed_dir(entry: &CatalogModel) -> Option<PathBuf> {
     let primary = paths::model_version_dir(entry.id, entry.version);
-    if primary.join(entry.filename).is_file() {
+    if dir_has_all_files(&primary, entry) {
         return Some(primary);
     }
     #[cfg(unix)]
@@ -128,7 +174,7 @@ fn installed_dir(entry: &CatalogModel) -> Option<PathBuf> {
         let sys = PathBuf::from("/var/lib/yuos/models")
             .join(entry.id)
             .join(entry.version);
-        if sys.join(entry.filename).is_file() {
+        if dir_has_all_files(&sys, entry) {
             return Some(sys);
         }
     }
@@ -151,7 +197,7 @@ pub fn status_json() -> Value {
                 "task": entry.task_label,
                 "quant": entry.quant,
                 "version": entry.version,
-                "size_bytes": entry.size_bytes,
+                "size_bytes": entry.total_size_bytes(),
                 "installed": is_installed(entry),
             })
         })
@@ -166,11 +212,11 @@ pub fn status_json() -> Value {
     })
 }
 
-/// Download the `llama-cpp` engine (if missing) and the cataloged GGUF model,
+/// Download the `llama-cpp` engine (if missing) and the cataloged GGUF model files,
 /// verifying SHA-256 and writing its registry manifest atomically.
 pub async fn download<F>(id: &str, mut on_progress: F) -> Result<Value, DownloadFailure>
 where
-    F: FnMut(&str, u64, u64),
+    F: FnMut(&str, u64, u64) + Send,
 {
     let entry = find(id).ok_or_else(|| DownloadFailure {
         kind: "unknown",
@@ -184,9 +230,10 @@ where
             .map_err(classify_engine_error)?;
     }
 
+    let total_expected = entry.total_size_bytes();
     let target_dir = paths::model_version_dir(entry.id, entry.version);
-    if target_dir.join(entry.filename).is_file() && target_dir.join("manifest.json").is_file() {
-        on_progress("model", entry.size_bytes, entry.size_bytes);
+    if dir_has_all_files(&target_dir, entry) && target_dir.join("manifest.json").is_file() {
+        on_progress("model", total_expected, total_expected);
         return Ok(json!({
             "status": "already_installed",
             "id": entry.id,
@@ -214,23 +261,51 @@ where
     })?;
     let mut guard = StagingGuard(Some(staging.clone()));
 
-    let model_dest = staging.join(entry.filename);
-    let expected_total = entry.size_bytes;
-    let (bytes, sha256) = engine_pkg::download::stream_to_path(
-        &model_dest,
-        &DownloadOpts {
-            url: entry.url,
-            headers: &[],
-            expected_sha256: Some(entry.sha256),
-            label: entry.id,
-        },
-        |done, total| {
-            let total = if total > 0 { total } else { expected_total };
-            on_progress("model", done, total);
-        },
-    )
-    .await
-    .map_err(|err| classify_download_error(&err))?;
+    let per_file_done: Vec<AtomicU64> = entry.files.iter().map(|_| AtomicU64::new(0)).collect();
+    let per_file_total: Vec<AtomicU64> = entry
+        .files
+        .iter()
+        .map(|f| AtomicU64::new(f.size_bytes))
+        .collect();
+    let progress_cb = Mutex::new(on_progress);
+
+    let downloads = entry.files.iter().enumerate().map(|(idx, file)| {
+        let dest = staging.join(file.filename);
+        let per_done = &per_file_done;
+        let per_total = &per_file_total;
+        let cb = &progress_cb;
+        async move {
+            engine_pkg::download::stream_to_path(
+                &dest,
+                &DownloadOpts {
+                    url: file.url,
+                    headers: &[],
+                    expected_sha256: Some(file.sha256),
+                    label: file.filename,
+                },
+                |done, total| {
+                    per_done[idx].store(done, Ordering::Relaxed);
+                    if total > 0 {
+                        per_total[idx].store(total, Ordering::Relaxed);
+                    }
+                    let sum_done: u64 = per_done.iter().map(|a| a.load(Ordering::Relaxed)).sum();
+                    let sum_total: u64 = per_total.iter().map(|a| a.load(Ordering::Relaxed)).sum();
+                    if let Ok(mut f) = cb.lock() {
+                        f("model", sum_done, sum_total);
+                    }
+                },
+            )
+            .await
+            .map_err(|err| classify_download_error(&err))
+        }
+    });
+
+    let results = try_join_all(downloads).await?;
+    let bytes: u64 = results.iter().map(|(b, _)| *b).sum();
+    let sha256 = results
+        .first()
+        .map(|(_, s)| s.clone())
+        .unwrap_or_default();
 
     let manifest = Manifest {
         name: entry.id.to_string(),
@@ -240,7 +315,7 @@ where
         format: Format::Gguf,
         sha256: sha256.clone(),
         size: bytes,
-        files: vec![entry.filename.to_string()],
+        files: entry.files.iter().map(|f| f.filename.to_string()).collect(),
         default_device: None,
         params: Value::Object(serde_json::Map::new()),
         requires_engine: Some(EngineRequirement {

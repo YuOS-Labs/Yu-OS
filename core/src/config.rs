@@ -648,10 +648,10 @@ pub struct ImageGenConfig {
 /// Speech-to-text config. Reads from `[stt]` block.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct SttConfig {
-    /// `"none"` (disabled) | `"openai"` | `"azure"` | other cloud aliases.
+    /// `"none"` (disabled) | `"local"` | `"openai"` | `"azure"` | other cloud aliases.
     #[serde(default = "default_stt_provider")]
     pub provider: String,
-    /// Model name (e.g. `"whisper-1"`), or deployment name for `"azure"`.
+    /// Model name (e.g. `"qwen3-asr-1.7b"`, `"whisper-1"`), or deployment name for `"azure"`.
     #[serde(default = "default_stt_model")]
     pub model: String,
     #[serde(default)]
@@ -668,6 +668,10 @@ pub struct SttConfig {
     /// Default response shape, e.g. `"json"`, `"text"`, `"verbose_json"`.
     #[serde(default = "default_stt_response_format")]
     pub default_response_format: String,
+    /// Local model directory (used when `provider = "local"` / `"qwen3-local"`).
+    /// When unset, defaults to `<models_dir>/qwen3-asr-1.7b/v1/`.
+    #[serde(default)]
+    pub model_dir: Option<String>,
 }
 
 /// Text-to-speech config. Reads from `[tts]` block.
@@ -912,6 +916,7 @@ impl Default for SttConfig {
             extra_headers: std::collections::HashMap::new(),
             request_timeout: default_agent_request_timeout(),
             default_response_format: default_stt_response_format(),
+            model_dir: None,
         }
     }
 }

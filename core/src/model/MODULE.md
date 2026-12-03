@@ -23,6 +23,7 @@ implementations outside the conversational provider layer.
 | `mod.rs` | CLI/task dispatch and exports |
 | `local_embedding.rs` | Versioned fixed-Qwen3 pipe for installed file indexers and Root-produced non-root owner helpers |
 | `tasks/decision.rs` | Bounded decision inference over the owner's private System One socket |
+| `tasks/llama_stt.rs` | Resident local `Qwen3-ASR-1.7B` speech-to-text over `$XDG_RUNTIME_DIR/yuos-stt/stt.sock` (`yuos-stt.service`) |
 | `tasks/stt/azure.rs` | Azure OpenAI deployment audio transport, shared by model CLI and Agent media |
 
 ## Dependencies

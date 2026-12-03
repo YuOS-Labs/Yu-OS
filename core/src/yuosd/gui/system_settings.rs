@@ -289,7 +289,7 @@ async fn model_settings(
                 dl.model_id = id_owned.clone();
                 dl.phase = "engine".to_string();
                 dl.downloaded_bytes = 0;
-                dl.total_bytes = entry.size_bytes;
+                dl.total_bytes = entry.total_size_bytes();
                 dl.error = None;
                 dl.error_kind = None;
                 dl.abort = None;

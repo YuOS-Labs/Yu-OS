@@ -45,6 +45,7 @@ pub fn run(command: &str, args: &[String]) -> Result<Value, String> {
         "image" | "imagegen" => run_imagegen(args),
         "transcribe" | "stt" => run_transcribe(args, SttMode::Transcribe),
         "translate" => run_transcribe(args, SttMode::Translate),
+        "stt-serve" => tasks::llama_stt::serve(),
         "speak" | "tts" => run_speak(args),
         "status" => Ok(json!({
             "status": "ok",
@@ -745,6 +746,11 @@ fn run_transcribe(args: &[String], mode: SttMode) -> Result<Value, String> {
             "STT is disabled (provider=\"none\"). Set [stt] in config.json".to_string()
         })?;
     if !stt_impl.is_configured() {
+        if matches!(cfg.provider.as_str(), "local" | "qwen3-local") {
+            if let Err(err) = tasks::llama_stt::precheck(&cfg) {
+                return Err(format!("local stt provider not configured: {err}"));
+            }
+        }
         return Err(format!(
             "stt provider \"{}\" missing API key (set api_key_credential or api_key_env)",
             cfg.provider

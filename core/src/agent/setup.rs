@@ -1716,6 +1716,16 @@ fn apply_media(spec: &'static media::ModalitySpec, args: ApplyArgs) -> Result<Va
             .to_string());
         }
     }
+    if media::is_stt_spec(spec) && media::is_local_stt_provider(provider.name) {
+        if let Err(err) = media::local_stt_precheck(&json!({}), Some(&model)) {
+            return Err(json!({
+                "error": "local speech-to-text stack unavailable",
+                "details": media::local_stt_unavailable_details(&err),
+                "fix": "yu agent setup stt",
+            })
+            .to_string());
+        }
+    }
 
     let resolved_base_url = if spec.name == "stt" && provider.name == "azure" {
         Some(media::resolve_azure_stt_base_url(
@@ -1757,6 +1767,7 @@ fn apply_media(spec: &'static media::ModalitySpec, args: ApplyArgs) -> Result<Va
     apply_credential_to_block(block, credential_name.as_deref(), credential_env.as_deref());
     apply_base_url_to_block(block, resolved_base_url.as_deref());
     write_config_atomic(&path, &cfg)?;
+    media::sync_local_stt_service(spec, provider.name, &model);
 
     Ok(json!({
         "ok": true,

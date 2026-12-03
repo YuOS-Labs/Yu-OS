@@ -68,7 +68,7 @@ case "$1" in
         fi
 
         mkdir -p "$DPKG_ROOT/etc/systemd/user/default.target.wants"
-        for unit in yuos-recoll-index.service yuos-semantic.service; do
+        for unit in yuos-recoll-index.service yuos-semantic.service yuos-stt.service; do
             ln -sf "/usr/lib/systemd/user/$unit" \
                 "$DPKG_ROOT/etc/systemd/user/default.target.wants/$unit"
         done
