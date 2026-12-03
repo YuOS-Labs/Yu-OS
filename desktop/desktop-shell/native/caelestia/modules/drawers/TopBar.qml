@@ -736,12 +736,21 @@ StyledWindow {
                         opacity: Audio.muted ? 0.45 : 1
                     }
                     Item {
+                        id: batteryIcon
+
+                        readonly property bool charging: [
+                            UPowerDeviceState.Charging,
+                            UPowerDeviceState.PendingCharge,
+                            UPowerDeviceState.FullyCharged
+                        ].includes(UPower.displayDevice.state)
+
                         anchors.verticalCenter: parent.verticalCenter
                         visible: UPower.displayDevice.isLaptopBattery
                         width: 18
-                        height: 11
+                        height: 13
 
                         Rectangle {
+                            id: batteryBody
                             anchors.left: parent.left
                             anchors.verticalCenter: parent.verticalCenter
                             width: 15
@@ -754,10 +763,10 @@ StyledWindow {
                             Rectangle {
                                 x: 2
                                 y: 2
-                                width: Math.max(2, Math.round(UPower.displayDevice.percentage * 10))
+                                width: Math.max(2, Math.round(UPower.displayDevice.percentage * 11))
                                 height: 6
                                 radius: 1.2
-                                color: UPower.displayDevice.state === UPowerDeviceState.Charging
+                                color: batteryIcon.charging
                                     ? "#32d74b"
                                     : (UPower.displayDevice.percentage < 0.2 ? "#ff453a" : Quiet.barInk)
                             }
@@ -769,6 +778,28 @@ StyledWindow {
                             height: 4
                             radius: 0.9
                             color: Quiet.barInk
+                        }
+                        Shape {
+                            visible: batteryIcon.charging
+                            anchors.centerIn: batteryBody
+                            width: 9
+                            height: 13
+                            preferredRendererType: Shape.CurveRenderer
+
+                            ShapePath {
+                                strokeColor: Qt.rgba(Quiet.barPanel.r, Quiet.barPanel.g, Quiet.barPanel.b, 1)
+                                strokeWidth: 1.8
+                                capStyle: ShapePath.RoundCap
+                                joinStyle: ShapePath.RoundJoin
+                                fillColor: "transparent"
+                                PathSvg { path: "M5.6 0.5 L1.4 7.2 H4.4 L3.4 12.5 L7.6 5.8 H4.6 Z" }
+                            }
+                            ShapePath {
+                                strokeColor: "transparent"
+                                strokeWidth: 0
+                                fillColor: Quiet.barInk
+                                PathSvg { path: "M5.6 0.5 L1.4 7.2 H4.4 L3.4 12.5 L7.6 5.8 H4.6 Z" }
+                            }
                         }
                     }
                     Text {
