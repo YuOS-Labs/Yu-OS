@@ -391,24 +391,20 @@ def configs(fixes, stage):
 
 
 def sof_firmware(archive, work, stage):
-    """Install Lunar Lake SOF IPC4 firmware and SDCA function topologies into /usr/lib/firmware/updates."""
+    """Install Lunar Lake SOF IPC4 firmware and full IPC4 function topologies into /usr/lib/firmware/updates."""
     tree = work / "sof-bin"
     extract(archive, tree, prefixes=(
         "LICENCE.Intel", "sof-ipc4/lnl/", "sof-ipc4-lib/lnl/", "sof-ipc4-tplg/",
     ))
     dst = stage / "usr/lib/firmware/updates/intel"
-    for rel in ("sof-ipc4/lnl", "sof-ipc4-lib/lnl"):
+    for rel in ("sof-ipc4/lnl", "sof-ipc4-lib/lnl", "sof-ipc4-tplg"):
         src_dir = tree / rel
         if src_dir.is_dir():
             shutil.copytree(src_dir, dst / rel, symlinks=True, dirs_exist_ok=True)
     tplg_dst = dst / "sof-ipc4-tplg"
-    tplg_dst.mkdir(parents=True, exist_ok=True)
-    tplg_src = tree / "sof-ipc4-tplg"
-    for pattern in ("sof-sdca-*.tplg", "sof-lnl-*.tplg", "sof-hda-generic-ace3*.tplg"):
-        for path in sorted(tplg_src.glob(pattern)):
-            shutil.copy2(path, tplg_dst / path.name, follow_symlinks=False)
-    if not (tplg_dst / "sof-sdca-1amp-id2.tplg").is_file():
-        raise ValueError("sof-bin archive missing sof-sdca-1amp-id2.tplg")
+    for required in ("sof-sdca-1amp-id2.tplg", "sof-hdmi-pcm5-id5.tplg"):
+        if not (tplg_dst / required).is_file():
+            raise ValueError(f"sof-bin archive missing {required}")
     for root_dir in (stage / "usr/lib/firmware/updates", dst):
         if root_dir.is_dir():
             root_dir.chmod(0o755)
