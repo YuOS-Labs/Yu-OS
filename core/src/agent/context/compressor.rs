@@ -249,6 +249,56 @@ pub fn estimate_total_tokens(system: Option<&str>, messages: &[Message]) -> u32 
     total
 }
 
+/// Replace oversized tool results in `message` with a digest marker.
+/// Returns the number of results pruned.
+pub(crate) fn prune_tool_results(message: &mut Message) -> usize {
+    let mut count = 0;
+    for block in &mut message.content {
+        match block {
+            ContentBlock::ToolResult {
+                content, is_error, ..
+            } if content.chars().count() > DEFAULT_TOOL_RESULT_PRUNE_CHARS => {
+                let digest = hex::encode(Sha256::digest(content.as_bytes()));
+                let chars = content.chars().count();
+                *content = format!(
+                    "[tool result pruned: error={is_error} chars={chars} sha256={digest}]"
+                );
+                count += 1;
+            }
+            ContentBlock::Text { text } => {
+                let trimmed = text.trim_start();
+                let marker = if trimmed.starts_with("[tool result error]") {
+                    Some("[tool result error]")
+                } else if trimmed.starts_with("[tool result]") {
+                    Some("[tool result]")
+                } else if trimmed.starts_with("[tool_result:error]") {
+                    Some("[tool_result:error]")
+                } else if trimmed.starts_with("[tool_result]") {
+                    Some("[tool_result]")
+                } else {
+                    None
+                };
+                let Some(marker) = marker else {
+                    continue;
+                };
+                let body = trimmed
+                    .strip_prefix(marker)
+                    .unwrap_or_default()
+                    .trim_start();
+                if body.chars().count() <= DEFAULT_TOOL_RESULT_PRUNE_CHARS {
+                    continue;
+                }
+                let digest = hex::encode(Sha256::digest(body.as_bytes()));
+                let chars = body.chars().count();
+                *text = format!("{marker} [pruned chars={chars} sha256={digest}]");
+                count += 1;
+            }
+            _ => {}
+        }
+    }
+    count
+}
+
 /// Estimate the fixed token cost of model-visible tool definitions.
 ///
 /// Provider requests resend each tool's name, description, and JSON Schema.
@@ -500,52 +550,7 @@ impl LlmCompressor {
 
     fn prune_old_tool_results(messages: &[Message]) -> (Vec<Message>, usize) {
         let mut pruned = messages.to_vec();
-        let mut count = 0;
-        for message in &mut pruned {
-            for block in &mut message.content {
-                match block {
-                    ContentBlock::ToolResult {
-                        content, is_error, ..
-                    } if content.chars().count() > DEFAULT_TOOL_RESULT_PRUNE_CHARS => {
-                        let digest = hex::encode(Sha256::digest(content.as_bytes()));
-                        let chars = content.chars().count();
-                        *content = format!(
-                            "[tool result pruned: error={is_error} chars={chars} sha256={digest}]"
-                        );
-                        count += 1;
-                    }
-                    ContentBlock::Text { text } => {
-                        let trimmed = text.trim_start();
-                        let marker = if trimmed.starts_with("[tool result error]") {
-                            Some("[tool result error]")
-                        } else if trimmed.starts_with("[tool result]") {
-                            Some("[tool result]")
-                        } else if trimmed.starts_with("[tool_result:error]") {
-                            Some("[tool_result:error]")
-                        } else if trimmed.starts_with("[tool_result]") {
-                            Some("[tool_result]")
-                        } else {
-                            None
-                        };
-                        let Some(marker) = marker else {
-                            continue;
-                        };
-                        let body = trimmed
-                            .strip_prefix(marker)
-                            .unwrap_or_default()
-                            .trim_start();
-                        if body.chars().count() <= DEFAULT_TOOL_RESULT_PRUNE_CHARS {
-                            continue;
-                        }
-                        let digest = hex::encode(Sha256::digest(body.as_bytes()));
-                        let chars = body.chars().count();
-                        *text = format!("{marker} [pruned chars={chars} sha256={digest}]");
-                        count += 1;
-                    }
-                    _ => {}
-                }
-            }
-        }
+        let count = pruned.iter_mut().map(prune_tool_results).sum();
         (pruned, count)
     }
 
