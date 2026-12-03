@@ -15,6 +15,7 @@ Scope {
     property bool active: false
 
     function open(): void {
+        Quiet.refreshRuntimeIcons();
         active = true;
     }
 
