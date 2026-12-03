@@ -24,18 +24,22 @@ pub enum OverlayCommand {
     Toggle,
     VoiceStart,
     VoiceStop,
+    DictationStart,
+    DictationStop,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum OverlayKind {
     Voice,
+    Dictation,
     Chat,
 }
 
 impl OverlayKind {
     const fn dimensions(self) -> (u32, u32) {
         match self {
-            Self::Voice => (280, 220),
+            Self::Voice => (360, 440),
+            Self::Dictation => (280, 220),
             Self::Chat => (480, 460),
         }
     }
@@ -46,7 +50,7 @@ impl OverlayKind {
 
     const fn margin(self) -> IcedMargin {
         match self {
-            Self::Voice => IcedMargin {
+            Self::Voice | Self::Dictation => IcedMargin {
                 top: 10,
                 right: 14,
                 bottom: 0,
@@ -62,11 +66,15 @@ impl OverlayKind {
     }
 }
 
-fn control_socket_path() -> Option<PathBuf> {
+fn control_socket_path(dictation: bool) -> Option<PathBuf> {
     let dir = std::env::var_os("XDG_RUNTIME_DIR")
         .filter(|v| !v.is_empty())
         .map(PathBuf::from)?;
-    Some(dir.join("yuos-agent-overlay.sock"))
+    Some(dir.join(if dictation {
+        "yuos-dictation-overlay.sock"
+    } else {
+        "yuos-agent-overlay.sock"
+    }))
 }
 
 fn ptt_state_path() -> Option<PathBuf> {
@@ -76,8 +84,12 @@ fn ptt_state_path() -> Option<PathBuf> {
     Some(dir.join("yuos-agent-overlay.ptt"))
 }
 
-fn send_socket_command(cmd: &str) -> bool {
-    let Some(path) = control_socket_path() else {
+fn dictation_state_path() -> Option<PathBuf> {
+    Some(control_socket_path(true)?.with_extension("dictation"))
+}
+
+fn send_socket_command(cmd: &str, dictation: bool) -> bool {
+    let Some(path) = control_socket_path(dictation) else {
         return false;
     };
     let Ok(mut stream) = StdUnixStream::connect(&path) else {
@@ -87,8 +99,8 @@ fn send_socket_command(cmd: &str) -> bool {
     stream.write_all(cmd.as_bytes()).is_ok()
 }
 
-pub(crate) fn is_daemon_running() -> bool {
-    let Some(path) = control_socket_path() else {
+pub(crate) fn is_daemon_running(dictation: bool) -> bool {
+    let Some(path) = control_socket_path(dictation) else {
         return false;
     };
     StdUnixStream::connect(path).is_ok()
@@ -98,18 +110,38 @@ pub(crate) fn send_ptt_start() -> bool {
     if let Some(state_path) = ptt_state_path() {
         let _ = std::fs::write(state_path, "pressed");
     }
-    send_socket_command("voice-start\n")
+    send_socket_command("voice-start\n", false)
 }
 
 pub(crate) fn send_ptt_stop() -> bool {
     if let Some(state_path) = ptt_state_path() {
         let _ = std::fs::write(state_path, "released");
     }
-    send_socket_command("voice-stop\n")
+    send_socket_command("voice-stop\n", false)
 }
 
 pub(crate) fn send_toggle() -> bool {
-    send_socket_command("toggle\n")
+    send_socket_command("toggle\n", false)
+}
+
+pub(crate) fn send_dictation_start() -> bool {
+    if let Some(path) = dictation_state_path() {
+        let _ = std::fs::write(path, "pressed");
+    }
+    send_socket_command("dictation-start\n", true)
+}
+
+pub(crate) fn send_dictation_stop() -> bool {
+    if let Some(path) = dictation_state_path() {
+        let _ = std::fs::write(path, "released");
+    }
+    send_socket_command("dictation-stop\n", true)
+}
+
+pub(crate) fn is_dictation_released() -> bool {
+    dictation_state_path()
+        .and_then(|path| std::fs::read_to_string(path).ok())
+        .is_some_and(|state| state.trim() == "released")
 }
 
 pub(crate) fn is_ptt_released() -> bool {
@@ -118,13 +150,13 @@ pub(crate) fn is_ptt_released() -> bool {
         .is_some_and(|s| s.trim() == "released")
 }
 
-pub(crate) fn control_subscription() -> Subscription<OverlayCommand> {
-    Subscription::run(control_stream)
+pub(crate) fn control_subscription(dictation: bool) -> Subscription<OverlayCommand> {
+    Subscription::run_with(dictation, |dictation| control_stream(*dictation))
 }
 
-fn control_stream() -> impl futures::Stream<Item = OverlayCommand> {
+fn control_stream(dictation: bool) -> impl futures::Stream<Item = OverlayCommand> {
     async_stream::stream! {
-        let Some(path) = control_socket_path() else {
+        let Some(path) = control_socket_path(dictation) else {
             futures::future::pending::<()>().await;
             return;
         };
@@ -148,6 +180,8 @@ fn control_stream() -> impl futures::Stream<Item = OverlayCommand> {
                     "toggle" => Some(OverlayCommand::Toggle),
                     "voice-start" => Some(OverlayCommand::VoiceStart),
                     "voice-stop" => Some(OverlayCommand::VoiceStop),
+                    "dictation-start" => Some(OverlayCommand::DictationStart),
+                    "dictation-stop" => Some(OverlayCommand::DictationStop),
                     _ => None,
                 };
                 if let Some(cmd) = cmd {
@@ -196,6 +230,10 @@ impl OverlayState {
 
     pub(crate) fn is_visible(&self) -> bool {
         self.visible
+    }
+
+    pub(crate) fn is_voice_hud(&self) -> bool {
+        self.visible && matches!(self.kind, Some(OverlayKind::Voice | OverlayKind::Dictation))
     }
 
     pub(crate) fn is_surface(&self, id: SurfaceId) -> bool {
@@ -276,7 +314,11 @@ impl OverlayState {
         tasks.push(get_layer_surface(SctkLayerSurfaceSettings {
             id,
             layer: Layer::Overlay,
-            keyboard_interactivity: KeyboardInteractivity::OnDemand,
+            keyboard_interactivity: if kind == OverlayKind::Dictation {
+                KeyboardInteractivity::None
+            } else {
+                KeyboardInteractivity::OnDemand
+            },
             anchor: kind.anchor(),
             output: Default::default(),
             namespace: "yuos-agent".into(),

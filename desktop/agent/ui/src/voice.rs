@@ -8,13 +8,20 @@ use crate::bridge::BridgeEndpoint;
 use crate::fl;
 use crate::recorder::{self, Recorder, RecordingMetrics};
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum VoiceMode {
+    Draft,
+    Agent,
+    Dictation,
+}
+
 enum VoicePhase {
     Idle,
     Recording {
         recorder: Recorder,
         generation: u64,
         metrics: RecordingMetrics,
-        auto_send: bool,
+        mode: VoiceMode,
         partial_text: String,
         partial_in_flight: bool,
         partial_abort: Option<AbortHandle>,
@@ -23,7 +30,7 @@ enum VoicePhase {
     },
     Processing {
         generation: u64,
-        auto_send: bool,
+        mode: VoiceMode,
         partial_text: String,
         held_ms: u64,
     },
@@ -65,11 +72,23 @@ impl VoiceState {
     }
 
     pub(crate) fn auto_send(&self) -> bool {
+        self.mode() == VoiceMode::Agent
+    }
+
+    pub(crate) fn is_dictation(&self) -> bool {
+        self.mode() == VoiceMode::Dictation
+    }
+
+    pub(crate) fn is_ptt(&self) -> bool {
+        self.is_active() && self.mode() != VoiceMode::Draft
+    }
+
+    fn mode(&self) -> VoiceMode {
         match &self.phase {
-            VoicePhase::Recording { auto_send, .. } | VoicePhase::Processing { auto_send, .. } => {
-                *auto_send
+            VoicePhase::Recording { mode, .. } | VoicePhase::Processing { mode, .. } => {
+                *mode
             }
-            VoicePhase::Idle => false,
+            VoicePhase::Idle => VoiceMode::Draft,
         }
     }
 
@@ -90,10 +109,10 @@ impl VoiceState {
 
     #[allow(dead_code)]
     pub(crate) fn start(&mut self) -> Result<(), String> {
-        self.start_with_mode(false)
+        self.start_with_mode(VoiceMode::Draft)
     }
 
-    pub(crate) fn start_with_mode(&mut self, auto_send: bool) -> Result<(), String> {
+    pub(crate) fn start_with_mode(&mut self, mode: VoiceMode) -> Result<(), String> {
         let recorder = Recorder::start().map_err(|error| error.to_string())?;
         self.generation = self.generation.wrapping_add(1);
         let generation = self.generation;
@@ -102,7 +121,7 @@ impl VoiceState {
             recorder,
             generation,
             metrics,
-            auto_send,
+            mode,
             partial_text: String::new(),
             partial_in_flight: false,
             partial_abort: None,
@@ -113,9 +132,6 @@ impl VoiceState {
     }
 
     pub(crate) fn poll_partial(&mut self, endpoint: Option<BridgeEndpoint>) -> Task<Message> {
-        let Some(endpoint) = endpoint else {
-            return Task::none();
-        };
         let VoicePhase::Recording {
             recorder,
             generation,
@@ -145,8 +161,8 @@ impl VoiceState {
                     recorder::upload(endpoint, wav)
                         .await
                         .ok()
-                        .filter(|resp| !resp.placeholder)
-                        .map(|resp| resp.text)
+                        .filter(|(resp, _)| !resp.placeholder)
+                        .map(|(resp, _)| resp.text)
                 };
                 match Abortable::new(work, abort_registration).await {
                     Ok(text) => text,
@@ -188,7 +204,7 @@ impl VoiceState {
         let VoicePhase::Recording {
             recorder,
             generation,
-            auto_send,
+            mode,
             partial_text,
             mut partial_abort,
             started_at,
@@ -201,13 +217,10 @@ impl VoiceState {
         if let Some(abort) = partial_abort.take() {
             abort.abort();
         }
-        let Some(endpoint) = endpoint else {
-            return Err(fl!("bridge-offline"));
-        };
         let held_ms = started_at.elapsed().as_millis() as u64;
         self.phase = VoicePhase::Processing {
             generation,
-            auto_send,
+            mode,
             partial_text,
             held_ms,
         };
@@ -220,10 +233,10 @@ impl VoiceState {
                         .await
                         .map_err(|error| format!("{}: {error}", fl!("recorder-task-error")))?
                         .map_err(|error| format!("{}: {error}", fl!("recording-error")))?;
-                    let response = recorder::upload(endpoint, wav)
+                    let (response, fresh_endpoint) = recorder::upload(endpoint, wav)
                         .await
                         .map_err(|error| format!("{}: {error}", fl!("upload-error")))?;
-                    Ok((response.text, response.placeholder))
+                    Ok((response.text, response.placeholder, fresh_endpoint))
                 };
                 match Abortable::new(work, abort_registration).await {
                     Ok(result) => result,
@@ -294,7 +307,7 @@ impl VoiceState {
         self.finish_meta(generation).is_some()
     }
 
-    pub(crate) fn finish_meta(&mut self, generation: u64) -> Option<(bool, u64, String)> {
+    pub(crate) fn finish_meta(&mut self, generation: u64) -> Option<(VoiceMode, u64, String)> {
         let matches = generation == self.generation
             && matches!(
                 self.phase,
@@ -309,11 +322,11 @@ impl VoiceState {
         self.abort = None;
         match std::mem::replace(&mut self.phase, VoicePhase::Idle) {
             VoicePhase::Processing {
-                auto_send,
+                mode,
                 partial_text,
                 held_ms,
                 ..
-            } => Some((auto_send, held_ms, partial_text)),
+            } => Some((mode, held_ms, partial_text)),
             _ => None,
         }
     }

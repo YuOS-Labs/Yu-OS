@@ -131,6 +131,53 @@ fn date_bucket(timestamp: Option<i64>) -> usize {
 
 const BUCKETS: [&str; 4] = ["TODAY", "YESTERDAY", "LAST 7 DAYS", "OLDER"];
 
+fn char_display_units(ch: char) -> usize {
+    if ch.is_ascii() { 1 } else { 2 }
+}
+
+fn clean_lyric_line(line: &str) -> String {
+    let trimmed = line.trim();
+    let trimmed = trimmed.trim_start_matches('#').trim_start();
+    let trimmed = if let Some(rest) = trimmed.strip_prefix("- ").or_else(|| trimmed.strip_prefix("* ")) {
+        format!("· {rest}")
+    } else {
+        trimmed.to_string()
+    };
+    trimmed
+        .replace("**", "")
+        .replace("__", "")
+        .replace('`', "")
+}
+
+fn lyric_lines(raw: &str, max_units: usize, max_lines: usize) -> Vec<String> {
+    let mut out = Vec::new();
+    for raw_line in raw.lines() {
+        let cleaned = clean_lyric_line(raw_line);
+        if cleaned.is_empty() {
+            continue;
+        }
+        let mut cur = String::new();
+        let mut units = 0usize;
+        for ch in cleaned.chars() {
+            let u = char_display_units(ch);
+            if units + u > max_units && !cur.is_empty() {
+                out.push(cur.trim().to_string());
+                cur.clear();
+                units = 0;
+            }
+            cur.push(ch);
+            units += u;
+        }
+        if !cur.trim().is_empty() {
+            out.push(cur.trim().to_string());
+        }
+    }
+    if out.len() > max_lines {
+        out.drain(..out.len() - max_lines);
+    }
+    out
+}
+
 impl App {
     fn route_title(&self) -> &'static str {
         if self.spaces.is_visible() {
@@ -282,7 +329,7 @@ impl App {
     }
 
     pub(super) fn view_overlay(&self) -> Element<'_, Message> {
-        if self.voice.is_active() {
+        if self.voice.is_active() || self.overlay.is_voice_hud() {
             return self.voice_overlay();
         }
         let header = Row::new()
@@ -311,34 +358,142 @@ impl App {
     }
 
     fn voice_overlay(&self) -> Element<'_, Message> {
-        let (peak, processing) = if let Some(metrics) = self.voice.metrics() {
-            (metrics.peak, false)
+        let ai_reply = self
+            .voice_prompt
+            .as_ref()
+            .and_then(|_| {
+                self.active_session().and_then(|session| {
+                    session
+                        .messages
+                        .iter()
+                        .rev()
+                        .find(|m| m.role() == ChatRole::Assistant)
+                        .map(|m| m.content.trim())
+                        .filter(|s| !s.is_empty())
+                })
+            })
+            .unwrap_or("");
+
+        let (phase, peak) = if let Some(metrics) = self.voice.metrics() {
+            (agent_mark::VoiceOrbPhase::Listening, metrics.peak)
         } else if self.voice.is_processing() {
-            (0.22, true)
+            (agent_mark::VoiceOrbPhase::Thinking, 0.22)
+        } else if self.stream.is_active() {
+            if ai_reply.is_empty() {
+                (agent_mark::VoiceOrbPhase::Thinking, 0.22)
+            } else {
+                (agent_mark::VoiceOrbPhase::Speaking, 0.30)
+            }
         } else {
-            (0.0, false)
+            (agent_mark::VoiceOrbPhase::Idle, 0.0)
         };
-        let orb = agent_mark::voice_emblem(peak, processing, 148.0, 148.0);
+
+        let p = styles::active();
+        let orb = agent_mark::voice_emblem(phase, peak, 136.0, 136.0);
         let mut column = Column::new()
             .push(orb)
             .align_x(Alignment::End)
             .spacing(8)
             .width(Length::Fill);
 
-        let live_text = self.voice.partial_text().trim();
-        if !live_text.is_empty() {
-            let transcript_pill = container(
-                text(live_text)
-                    .size(13.5)
-                    .wrapping(Wrapping::WordOrGlyph),
-            )
-            .padding([8, 14])
-            .max_width(268.0)
-            .class(theme::Container::custom(styles::voice_transcript(processing)));
-            column = column.push(transcript_pill);
+        let spoken = if self.voice.is_active() {
+            self.voice.partial_text().trim()
+        } else {
+            self.voice_prompt.as_deref().unwrap_or("").trim()
+        };
+
+        if !spoken.is_empty() {
+            let show_caret = self.voice.is_recording();
+            let dimmed = !self.voice.is_active() && !ai_reply.is_empty();
+            let spoken_lines = lyric_lines(spoken, 34, if dimmed { 2 } else { 4 });
+            let mut spoken_col = Column::new()
+                .align_x(Alignment::End)
+                .spacing(3)
+                .width(Length::Fill);
+            let total = spoken_lines.len();
+            for (idx, line) in spoken_lines.into_iter().enumerate() {
+                let is_last = idx + 1 == total;
+                let content = if show_caret && is_last {
+                    format!("{line} ▍")
+                } else {
+                    line
+                };
+                let (size, color) = if dimmed {
+                    (12.5, styles::alpha(p.muted_foreground, 0.78))
+                } else {
+                    let dist = total - 1 - idx;
+                    let a = match dist {
+                        0 | 1 => 0.96,
+                        2 => 0.72,
+                        _ => 0.50,
+                    };
+                    (15.0, styles::alpha(p.foreground, a))
+                };
+                let mut t = text(content)
+                    .size(size)
+                    .align_x(cosmic::iced::alignment::Horizontal::Right)
+                    .wrapping(Wrapping::WordOrGlyph)
+                    .class(theme::Text::Color(color));
+                if !dimmed {
+                    t = t.font(medium());
+                }
+                spoken_col = spoken_col.push(t);
+            }
+            column = column.push(container(spoken_col).padding([0, 8, 0, 8]).width(Length::Fill));
         }
 
-        if !self.voice.auto_send() {
+        if !self.voice.is_active() && !ai_reply.is_empty() {
+            let streaming = self.stream.is_active();
+            let lines = lyric_lines(ai_reply, 34, 7);
+            let total = lines.len();
+            let mut lyrics = Column::new()
+                .align_x(Alignment::End)
+                .spacing(4)
+                .width(Length::Fill);
+            for (idx, line) in lines.into_iter().enumerate() {
+                let dist = total - 1 - idx;
+                let is_last = dist == 0;
+                let content = if streaming && is_last {
+                    format!("{line} ▍")
+                } else {
+                    line
+                };
+                let (size, a, bold) = match dist {
+                    0 | 1 => (15.5, 0.98, true),
+                    2 => (15.0, 0.80, false),
+                    3 => (14.5, 0.64, false),
+                    4 => (14.0, 0.48, false),
+                    _ => (13.5, 0.34, false),
+                };
+                let mut t = text(content)
+                    .size(size)
+                    .align_x(cosmic::iced::alignment::Horizontal::Right)
+                    .wrapping(Wrapping::WordOrGlyph)
+                    .class(theme::Text::Color(styles::alpha(p.foreground, a)));
+                if bold {
+                    t = t.font(medium());
+                }
+                lyrics = lyrics.push(t);
+            }
+            column = column.push(container(lyrics).padding([4, 8, 0, 8]).width(Length::Fill));
+        } else if !self.voice.is_active()
+            && let Some(err) = self.error.as_deref()
+        {
+            column = column.push(
+                container(
+                    text(err)
+                        .size(13.0)
+                        .align_x(cosmic::iced::alignment::Horizontal::Right)
+                        .wrapping(Wrapping::WordOrGlyph)
+                        .class(theme::Text::Color(p.destructive)),
+                )
+                .padding([2, 8, 0, 8])
+                .width(Length::Fill),
+            );
+        }
+
+        if self.voice.is_active() && !self.voice.is_ptt() {
+            let processing = self.voice.is_processing();
             let controls = Row::new()
                 .push(if processing {
                     icon_button(icons::X, 14, 32.0, Btn::Destructive, Some(Message::CancelVoice))
@@ -352,7 +507,7 @@ impl App {
                 })
                 .spacing(10)
                 .align_y(Alignment::Center);
-            column = column.push(container(controls).padding([0, 34, 0, 0]));
+            column = column.push(container(controls).padding([4, 30, 0, 0]));
         }
 
         container(column)

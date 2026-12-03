@@ -209,6 +209,10 @@ if not _G.__yuos_ptt_release_hooked then
     end)
 end
 _G.__yuos_agent_ptt_v2 = true
+hl.bind("CTRL_L + ALT_L", hl.dsp.exec_cmd(agent_ui .. " --dictation-start"))
+hl.bind("ALT_L + CTRL_L", hl.dsp.exec_cmd(agent_ui .. " --dictation-start"))
+hl.bind("CTRL_L + ALT_L", hl.dsp.exec_cmd(agent_ui .. " --dictation-stop"), { release = true, ignore_mods = true })
+hl.bind("ALT_L + CTRL_L", hl.dsp.exec_cmd(agent_ui .. " --dictation-stop"), { release = true, ignore_mods = true })
 if os.getenv("WAYLAND_DISPLAY") and os.getenv("WAYLAND_DISPLAY") ~= "" then
     pcall(hl.exec_cmd, agent_ui .. " --overlay --hidden")
 else

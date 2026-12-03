@@ -28,6 +28,7 @@ session lifetime, not a Yu-desktop prerequisite.
 | `src/bridge_state.rs` | Bridge connection, model availability, failure, and reconnect state |
 | `src/effects.rs` | Async bridge, history, new/existing Job streams, durable follow-up, and cancellation effects that emit typed UI messages |
 | `src/voice.rs` | Recording/processing lifecycle, abort generation, and stale completion rejection |
+| `src/dictation.rs` | Unicode cursor insertion through the desktop clipboard and `ydotool` paste chord; no Agent submission |
 | `src/memory_center.rs` | Generation-safe fetched memory sources, checked note drafts and explicit learned-entry forgetting; no local memory store or authority |
 | `src/nearby.rs` | Independent Nearby Sharing center, local file chooser, exact offer/peer controls, fetched progress and generation-safe responses; no local transfer or radio authority |
 | `src/workspaces.rs`, `src/bridge/workspaces.rs` | Fluent semantic Workspace center, exact context/sharing revisions, local file/folder selection and scoped source/search/index presentation over shared DTOs |
@@ -42,6 +43,18 @@ State modules do not call one another through a service locator or global
 mutable state. `main.rs` composes their typed transitions and dispatches
 effects. The stream reducer is the only owner of active, terminal, cancelled,
 and stale stream-event handling.
+
+On Yu Desktop, hold **left Ctrl + left Alt** (either press order) to dictate
+into the focused application's text cursor; release either key to transcribe.
+The non-focusable recording overlay reuses the configured STT and never
+submits an Agent task. **Super + Shift + A** still speaks to the Agent.
+Dictation uses its own `yuos-dictation-overlay.sock` and on-demand overlay
+instance, so it remains independent of an Agent conversation or recording.
+The transcript is pasted as text, bypassing input-method composition, and
+remains on the clipboard. The desktop's `ydotool.service` supplies the input
+socket; a missing clipboard/input service is an explicit insertion error.
+Dictation errors appear in the existing overlay; an insertion failure retains
+the transcript for recovery instead of replaying the keystrokes.
 
 The standalone sidebar exposes Activities without changing the private
 chat/voice overlay. Activity requests go through the same owner-scoped broker

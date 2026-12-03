@@ -172,6 +172,12 @@ workspace slides. Only the `caelestia-yuos-top-menu` layer skips compositor
 animation because the Shell's QML already animates it. The config
 supplies native window/workspace bindings without launching a second panel,
 wallpaper process or terminal.
+Holding left Ctrl + left Alt starts cursor dictation through the Agent UI's
+shared recorder/STT transport. Releasing either key inserts the transcript
+into the still-focused application using the already-packaged clipboard and
+`ydotool` paste chord;
+the recording layer never requests keyboard focus or sends an Agent prompt.
+Super + Shift + A retains its separate Agent push-to-talk behavior.
 
 ## Required contracts
 

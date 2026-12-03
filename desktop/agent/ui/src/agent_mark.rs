@@ -26,14 +26,22 @@ const DOT_RADIUS: f32 = 3.916;
 const BRAND_BLUE: Color = Color::from_rgb8(0, 92, 254);
 const SKY_ACCENT: Color = Color::from_rgb8(56, 189, 248);
 const FRAME_INTERVAL: Duration = Duration::from_millis(33);
-const VOICE_FRAME_INTERVAL: Duration = Duration::from_millis(16);
+const VOICE_FRAME_INTERVAL: Duration = Duration::from_millis(33);
 
 struct Speaking;
 struct Symbol;
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum VoiceOrbPhase {
+    Listening,
+    Thinking,
+    Speaking,
+    Idle,
+}
+
 struct VoiceEmblem {
+    phase: VoiceOrbPhase,
     energy: f32,
-    processing: bool,
 }
 
 #[derive(Default)]
@@ -152,15 +160,20 @@ impl<Message> canvas::Program<Message, Theme, Renderer> for VoiceEmblem {
     ) -> Option<canvas::Action<Message>> {
         match event {
             Event::Window(window::Event::RedrawRequested(now)) => {
-                let target = if self.processing {
-                    0.22
-                } else {
-                    self.energy.clamp(0.0, 1.0).powf(0.65).max(0.08)
+                let target = match self.phase {
+                    VoiceOrbPhase::Listening => self.energy.clamp(0.0, 1.0).powf(0.65).max(0.08),
+                    VoiceOrbPhase::Thinking => 0.22,
+                    VoiceOrbPhase::Speaking => 0.30,
+                    VoiceOrbPhase::Idle => 0.0,
                 };
-                state.smoothed_energy += (target - state.smoothed_energy) * 0.22;
-                Some(canvas::Action::request_redraw_at(
-                    *now + VOICE_FRAME_INTERVAL,
-                ))
+                state.smoothed_energy += (target - state.smoothed_energy) * 0.24;
+                if self.phase == VoiceOrbPhase::Idle && state.smoothed_energy < 0.01 {
+                    None
+                } else {
+                    Some(canvas::Action::request_redraw_at(
+                        *now + VOICE_FRAME_INTERVAL,
+                    ))
+                }
             }
             _ => None,
         }
@@ -177,33 +190,42 @@ impl<Message> canvas::Program<Message, Theme, Renderer> for VoiceEmblem {
         let mut frame = Frame::new(renderer, bounds.size());
         let is_dark = theme.cosmic().is_dark;
         let t = EPOCH.elapsed().as_secs_f32();
-        let e = state.smoothed_energy.clamp(0.06, 1.0);
+        let e = state.smoothed_energy.clamp(0.0, 1.0);
+        let thinking = self.phase == VoiceOrbPhase::Thinking;
+        let speaking = self.phase == VoiceOrbPhase::Speaking;
+        let listening = self.phase == VoiceOrbPhase::Listening;
 
         let cx = bounds.width / 2.0;
         let cy = bounds.height / 2.0;
         let scale = (bounds.width.min(bounds.height) / 196.0).max(0.5);
-        let orb_r = (54.0 + e * 9.0) * scale;
+        let orb_r = (54.0 + e * 8.0) * scale;
 
-        // Expanding acoustic ripple rings (two staggered phases).
-        for phase_offset in [0.0_f32, 0.5] {
-            let rip = (t * 0.85 + phase_offset).fract();
-            let alpha = (1.0 - rip) * (0.34 + e * 0.36);
-            frame.stroke(
-                &Path::circle(Point::new(cx, cy), orb_r + rip * (28.0 + e * 24.0) * scale),
-                Stroke::default()
-                    .with_color(Color { a: alpha, ..BRAND_BLUE })
-                    .with_width(1.5 * scale),
-            );
+        // Expanding acoustic ripple rings while listening or speaking.
+        if listening || speaking {
+            let count: &[f32] = if listening { &[0.0, 0.5] } else { &[0.0] };
+            let speed = if listening { 0.85 } else { 0.55 };
+            for &phase_offset in count {
+                let rip = (t * speed + phase_offset).fract();
+                let alpha = (1.0 - rip) * (if listening { 0.34 + e * 0.36 } else { 0.24 });
+                frame.stroke(
+                    &Path::circle(Point::new(cx, cy), orb_r + rip * (28.0 + e * 22.0) * scale),
+                    Stroke::default()
+                        .with_color(Color { a: alpha, ..BRAND_BLUE })
+                        .with_width(1.5 * scale),
+                );
+            }
         }
 
         // Subtle ambient aura behind the emblem orb.
-        frame.fill(
-            &Path::circle(Point::new(cx, cy), orb_r + (10.0 + e * 8.0) * scale),
-            Color {
-                a: if is_dark { 0.11 + e * 0.10 } else { 0.06 + e * 0.07 },
-                ..BRAND_BLUE
-            },
-        );
+        if self.phase != VoiceOrbPhase::Idle {
+            frame.fill(
+                &Path::circle(Point::new(cx, cy), orb_r + (10.0 + e * 7.0) * scale),
+                Color {
+                    a: if is_dark { 0.10 + e * 0.10 } else { 0.055 + e * 0.065 },
+                    ..BRAND_BLUE
+                },
+            );
+        }
 
         // Soft circular drop shadow so the orb floats cleanly with no outer box.
         let shadow_base = if is_dark { 0.18_f32 } else { 0.075_f32 };
@@ -229,8 +251,8 @@ impl<Message> canvas::Program<Message, Theme, Renderer> for VoiceEmblem {
         };
         frame.fill(&Path::circle(Point::new(cx, cy), orb_r), orb_gradient);
 
-        // Crisp orb rim; highlights in brand blue while transcribing/sending.
-        let rim_color = if self.processing {
+        // Crisp orb rim; highlights in brand blue while transcribing/thinking.
+        let rim_color = if thinking {
             BRAND_BLUE
         } else if is_dark {
             Color { r: 1.0, g: 1.0, b: 1.0, a: 0.14 }
@@ -241,11 +263,11 @@ impl<Message> canvas::Program<Message, Theme, Renderer> for VoiceEmblem {
             &Path::circle(Point::new(cx, cy), orb_r),
             Stroke::default()
                 .with_color(rim_color)
-                .with_width((if self.processing { 2.2 } else { 1.2 }) * scale),
+                .with_width((if thinking { 2.2 } else { 1.2 }) * scale),
         );
 
-        // Orbiting progress highlight arc while transcribing/sending.
-        if self.processing {
+        // Orbiting progress highlight arc while transcribing/waiting for first token.
+        if thinking {
             let start = t * 5.2;
             let arc = Path::new(|b| {
                 let steps = 28;
@@ -280,12 +302,18 @@ impl<Message> canvas::Program<Message, Theme, Renderer> for VoiceEmblem {
             Color::from_rgb8(0x0f, 0x17, 0x2a)
         };
 
-        for (index, [x1, y1, x2, y2, width, _, _]) in BARS.iter().copied().enumerate() {
+        for (index, [x1, y1, x2, y2, width, period, lead]) in BARS.iter().copied().enumerate() {
             let (speed, phase) = VOICE_WAVE[index];
-            let len = if self.processing {
-                0.62 + 0.34 * (0.5 + 0.5 * (t * 4.5 + phase).sin())
-            } else {
-                (0.58 + (0.20 + e * 0.55) * (0.5 + 0.5 * (t * speed + phase).sin())).min(1.12)
+            let len = match self.phase {
+                VoiceOrbPhase::Listening => {
+                    (0.58 + (0.20 + e * 0.55) * (0.5 + 0.5 * (t * speed + phase).sin())).min(1.12)
+                }
+                VoiceOrbPhase::Thinking => 0.64 + 0.30 * (0.5 + 0.5 * (t * 4.5 + phase).sin()),
+                VoiceOrbPhase::Speaking => {
+                    let p = ((t + lead) / period).fract();
+                    1.0 - 0.24 * (1.0 - (std::f32::consts::TAU * p).cos())
+                }
+                VoiceOrbPhase::Idle => 1.0,
             };
             frame.stroke(
                 &Path::line(
@@ -301,12 +329,14 @@ impl<Message> canvas::Program<Message, Theme, Renderer> for VoiceEmblem {
 
         // Brand blue accent dot with soft layered halo glow.
         let dot_center = at(DOT.x, DOT.y);
-        let dot_r = (DOT_RADIUS + e * 2.1 + if self.processing { 1.6 } else { 0.0 }) * emblem;
-        for (mult, alpha) in [(2.6_f32, 0.14_f32), (1.85, 0.26), (1.35, 0.45)] {
-            frame.fill(
-                &Path::circle(dot_center, dot_r * mult),
-                Color { a: alpha * (0.75 + e * 0.45), ..BRAND_BLUE },
-            );
+        let dot_r = (DOT_RADIUS + e * 2.0 + if thinking { 1.4 } else { 0.0 }) * emblem;
+        if self.phase != VoiceOrbPhase::Idle {
+            for (mult, alpha) in [(2.6_f32, 0.14_f32), (1.85, 0.26), (1.35, 0.45)] {
+                frame.fill(
+                    &Path::circle(dot_center, dot_r * mult),
+                    Color { a: alpha * (0.75 + e * 0.45), ..BRAND_BLUE },
+                );
+            }
         }
         frame.fill(&Path::circle(dot_center, dot_r), BRAND_BLUE);
 
@@ -329,12 +359,12 @@ pub(crate) fn speaking<'a, Message: 'a>(size: f32) -> Element<'a, Message> {
 }
 
 pub(crate) fn voice_emblem<'a, Message: 'a>(
+    phase: VoiceOrbPhase,
     energy: f32,
-    processing: bool,
     width: f32,
     height: f32,
 ) -> Element<'a, Message> {
-    Canvas::new(VoiceEmblem { energy, processing })
+    Canvas::new(VoiceEmblem { phase, energy })
         .width(Length::Fixed(width))
         .height(Length::Fixed(height))
         .into()

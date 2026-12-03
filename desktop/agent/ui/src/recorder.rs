@@ -411,43 +411,94 @@ fn encode_wav(samples: &[i16]) -> Result<Vec<u8>> {
     Ok(cursor.into_inner())
 }
 
-pub async fn warmup(endpoint: BridgeEndpoint) {
-    let url = bridge_url(&endpoint, "/api/voice/warmup");
-    let Ok(client) = reqwest::Client::builder()
+pub async fn warmup(endpoint: Option<BridgeEndpoint>) -> Option<BridgeEndpoint> {
+    let client = reqwest::Client::builder()
         .connect_timeout(Duration::from_secs(2))
         .timeout(Duration::from_secs(3))
         .build()
-    else {
-        return;
+        .ok()?;
+    let active = match endpoint {
+        Some(ep) => ep,
+        None => crate::bridge::ensure_bridge_endpoint().await.ok()?,
     };
-    if let Ok((request_builder, _)) = versioned_request(client.post(&url), &endpoint) {
-        let _ = request_builder.bearer_auth(&endpoint.token).send().await;
+    let send = |ep: &BridgeEndpoint| {
+        let url = bridge_url(ep, "/api/voice/warmup");
+        versioned_request(client.post(&url), ep).map(|(req, _)| req.bearer_auth(&ep.token).send())
+    };
+    let needs_refresh = match send(&active) {
+        Ok(fut) => match fut.await {
+            Ok(resp) => resp.status() == reqwest::StatusCode::UNAUTHORIZED,
+            Err(_) => true,
+        },
+        Err(_) => true,
+    };
+    if !needs_refresh {
+        return Some(active);
     }
+    let fresh = crate::bridge::ensure_bridge_endpoint().await.ok()?;
+    if let Ok(fut) = send(&fresh) {
+        let _ = fut.await;
+    }
+    Some(fresh)
 }
 
-pub async fn upload(endpoint: BridgeEndpoint, wav: Vec<u8>) -> Result<VoiceResponse> {
-    let url = bridge_url(&endpoint, "/api/voice/upload");
-    let client = reqwest::Client::builder()
-        .connect_timeout(Duration::from_secs(5))
-        .timeout(Duration::from_secs(135))
-        .build()
-        .context("build voice upload client")?;
-    let (request_builder, selected) = versioned_request(client.post(&url), &endpoint)?;
+async fn send_upload(
+    client: &reqwest::Client,
+    endpoint: &BridgeEndpoint,
+    wav: Vec<u8>,
+) -> std::result::Result<VoiceResponse, (anyhow::Error, bool)> {
+    let url = bridge_url(endpoint, "/api/voice/upload");
+    let (request_builder, selected) = versioned_request(client.post(&url), endpoint)
+        .map_err(|error| (error, false))?;
     let response = request_builder
         .bearer_auth(&endpoint.token)
         .header("Content-Type", "audio/wav")
         .body(wav)
         .send()
         .await
-        .context("POST /api/voice/upload")?;
-    validate_response_protocol(&response, selected)?;
+        .map_err(|error| {
+            let retryable = error.is_connect() || error.is_request();
+            (anyhow::Error::from(error).context("POST /api/voice/upload"), retryable)
+        })?;
+    if response.status() == reqwest::StatusCode::UNAUTHORIZED {
+        let error = response_error(response, &url).await;
+        return Err((error, true));
+    }
+    validate_response_protocol(&response, selected).map_err(|error| (error, false))?;
     if !response.status().is_success() {
-        return Err(response_error(response, &url).await);
+        return Err((response_error(response, &url).await, false));
     }
     response
         .json::<VoiceResponse>()
         .await
         .context("decode voice upload response")
+        .map_err(|error| (error, false))
+}
+
+pub async fn upload(
+    endpoint: Option<BridgeEndpoint>,
+    wav: Vec<u8>,
+) -> Result<(VoiceResponse, BridgeEndpoint)> {
+    let client = reqwest::Client::builder()
+        .connect_timeout(Duration::from_secs(5))
+        .timeout(Duration::from_secs(135))
+        .build()
+        .context("build voice upload client")?;
+    let active = match endpoint {
+        Some(ep) => ep,
+        None => crate::bridge::ensure_bridge_endpoint().await?,
+    };
+    match send_upload(&client, &active, wav.clone()).await {
+        Ok(resp) => Ok((resp, active)),
+        Err((_err, true)) => {
+            let fresh = crate::bridge::ensure_bridge_endpoint().await?;
+            let resp = send_upload(&client, &fresh, wav)
+                .await
+                .map_err(|(error, _)| error)?;
+            Ok((resp, fresh))
+        }
+        Err((err, false)) => Err(err),
+    }
 }
 
 #[cfg(test)]
