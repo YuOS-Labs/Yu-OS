@@ -135,7 +135,10 @@ def initialize_home(account, data):
         method = data["inputMethod"] or "rime"
         layout = data["keyboard"] or "us"
         extra = f"\n[Groups/0/Items/2]\nName={method}\nLayout=\n" if method != "rime" else ""
-        write(config / "fcitx5/config", "[Behavior]\nShareInputState=All\n")
+        write(
+            config / "fcitx5/config",
+            "[Behavior]\nShareInputState=All\nShowInputMethodInformation=False\nshowInputMethodInformationWhenFocusIn=False\n",
+        )
         write(config / "fcitx5/profile",
               f"[Groups/0]\nName=Default\nDefault Layout={layout}\nDefaultIM={method}\n\n"
               f"[Groups/0/Items/0]\nName=keyboard-{layout}\nLayout=\n\n"

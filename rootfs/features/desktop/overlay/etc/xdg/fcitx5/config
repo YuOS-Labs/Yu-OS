@@ -1,2 +1,4 @@
 [Behavior]
 ShareInputState=All
+ShowInputMethodInformation=False
+showInputMethodInformationWhenFocusIn=False

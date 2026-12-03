@@ -24,6 +24,7 @@ ShellRoot {
         Notifs;
         Players;
         Brightness;
+        InputMethod;
         Weather.reload();
         Sounds.playStartupOnce();
 

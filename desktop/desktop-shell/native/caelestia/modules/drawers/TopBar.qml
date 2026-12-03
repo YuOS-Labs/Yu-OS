@@ -232,6 +232,26 @@ StyledWindow {
         spacing: 6
 
         QuietButton {
+            visible: InputMethod.available
+            width: 34
+            height: 28
+            padding: 0
+            anchors.horizontalCenter: parent.horizontalCenter
+            Accessible.name: Tr.tr("Input method")
+            onClicked: InputMethod.toggle()
+
+            contentItem: Text {
+                text: InputMethod.label
+                color: Quiet.ink
+                font.pixelSize: 11
+                font.weight: Font.DemiBold
+                horizontalAlignment: Text.AlignHCenter
+                verticalAlignment: Text.AlignVCenter
+                textFormat: Text.PlainText
+            }
+        }
+
+        QuietButton {
             width: 34
             height: 34
             anchors.horizontalCenter: parent.horizontalCenter
@@ -484,6 +504,25 @@ StyledWindow {
                     elide: Text.ElideRight
                     textFormat: Text.PlainText
                 }
+            }
+        }
+
+        QuietButton {
+            visible: InputMethod.available
+            width: 32
+            height: 34
+            padding: 0
+            Accessible.name: Tr.tr("Input method")
+            onClicked: InputMethod.toggle()
+
+            contentItem: Text {
+                text: InputMethod.label
+                color: Quiet.ink
+                font.pixelSize: 11
+                font.weight: Font.DemiBold
+                horizontalAlignment: Text.AlignHCenter
+                verticalAlignment: Text.AlignVCenter
+                textFormat: Text.PlainText
             }
         }
 

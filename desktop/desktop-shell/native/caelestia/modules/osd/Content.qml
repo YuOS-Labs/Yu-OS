@@ -12,17 +12,20 @@ Rectangle {
 
     required property Brightness.Monitor monitor
     required property string kind
-    readonly property bool interacting: hoverHandler.hovered || barMouse.pressed
+    readonly property bool interacting: hoverHandler.hovered || (!isIm && barMouse.pressed)
 
+    readonly property bool isIm: kind === "im"
     readonly property bool isMic: kind === "mic"
     readonly property bool isBrightness: kind === "brightness"
-    readonly property bool isMuted: isBrightness ? false : (isMic ? Audio.sourceMuted : Audio.muted)
+    readonly property bool isMuted: (isIm || isBrightness) ? false : (isMic ? Audio.sourceMuted : Audio.muted)
     readonly property real rawValue: isBrightness
         ? (monitor?.brightness ?? 0)
         : (isMic ? Audio.sourceVolume : Audio.volume)
     readonly property real displayValue: isMuted ? 0 : rawValue
     readonly property real fillRatio: Math.max(0, Math.min(1, displayValue))
     readonly property color accentColor: {
+        if (isIm)
+            return InputMethod.active ? Quiet.accent : Quiet.dim;
         if (isMuted)
             return Quiet.dim;
         if (!isBrightness && !isMic && rawValue > 1.0)
@@ -30,6 +33,8 @@ Rectangle {
         return Quiet.accent;
     }
     readonly property string iconPath: {
+        if (isIm)
+            return "M8 2.2 A5.8 5.8 0 1 1 7.99 2.2 Z M2.4 8 H13.6 M8 2.2 C6.1 4.2 6.1 11.8 8 13.8 M8 2.2 C9.9 4.2 9.9 11.8 8 13.8";
         if (isBrightness)
             return "M8 5.2 A2.8 2.8 0 1 1 7.99 5.2 Z M8 1.5 V3.1 M8 12.9 V14.5 M1.5 8 H3.1 M12.9 8 H14.5 M3.4 3.4 L4.5 4.5 M11.5 11.5 L12.6 12.6 M12.6 3.4 L11.5 4.5 M4.5 11.5 L3.4 12.6";
         if (isMic)
@@ -44,6 +49,8 @@ Rectangle {
     }
 
     function applyValue(v: real): void {
+        if (isIm)
+            return;
         const clamped = Math.max(0, Math.min(1, v));
         if (isBrightness) {
             monitor?.setBrightness(Math.max(0.01, clamped));
@@ -55,6 +62,8 @@ Rectangle {
     }
 
     function stepValue(delta: int): void {
+        if (isIm)
+            return;
         if (isBrightness) {
             if (!monitor)
                 return;
@@ -73,8 +82,8 @@ Rectangle {
         }
     }
 
-    implicitWidth: 224
-    implicitHeight: 38
+    implicitWidth: isIm ? 76 : 224
+    implicitHeight: isIm ? 34 : 38
     radius: 9
     color: Quiet.light ? "#ffffff" : "#16181e"
     border.width: 1
@@ -111,14 +120,14 @@ Rectangle {
         anchors.fill: parent
         anchors.leftMargin: 15
         anchors.rightMargin: 13
-        spacing: 10
+        spacing: root.isIm ? 7 : 10
 
         Rectangle {
             Layout.alignment: Qt.AlignVCenter
             implicitWidth: 22
             implicitHeight: 22
             radius: 11
-            color: !root.isBrightness && iconMouse.containsMouse ? Quiet.field : "transparent"
+            color: !root.isIm && !root.isBrightness && iconMouse.containsMouse ? Quiet.field : "transparent"
 
             Shape {
                 anchors.centerIn: parent
@@ -140,7 +149,7 @@ Rectangle {
                 id: iconMouse
 
                 anchors.fill: parent
-                enabled: !root.isBrightness
+                enabled: !root.isIm && !root.isBrightness
                 hoverEnabled: enabled
                 cursorShape: enabled ? Qt.PointingHandCursor : Qt.ArrowCursor
                 onClicked: Audio.setMuted(root.isMic, !root.isMuted)
@@ -150,6 +159,7 @@ Rectangle {
         Item {
             id: bar
 
+            visible: !root.isIm
             Layout.fillWidth: true
             Layout.alignment: Qt.AlignVCenter
             Layout.preferredHeight: 22
@@ -197,13 +207,14 @@ Rectangle {
 
         Text {
             Layout.alignment: Qt.AlignVCenter
-            Layout.preferredWidth: 32
-            horizontalAlignment: Text.AlignRight
-            text: `${Math.round(root.displayValue * 100)}%`
+            Layout.preferredWidth: root.isIm ? -1 : 32
+            Layout.fillWidth: root.isIm
+            horizontalAlignment: root.isIm ? Text.AlignHCenter : Text.AlignRight
+            text: root.isIm ? InputMethod.label : `${Math.round(root.displayValue * 100)}%`
             color: root.isMuted ? Quiet.dim : Quiet.ink
             font.family: Tokens.font.body.small.family
             font.pixelSize: 12
-            font.weight: Font.Medium
+            font.weight: root.isIm ? Font.DemiBold : Font.Medium
             textFormat: Text.PlainText
             renderType: Text.NativeRendering
         }

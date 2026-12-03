@@ -85,7 +85,7 @@ Item {
     Timer {
         id: timer
 
-        interval: root.Config.osd.hideDelay
+        interval: root.activeKind === "im" ? 900 : root.Config.osd.hideDelay
         onTriggered: {
             if (!root.hovered)
                 root.screenState.osd = false;
