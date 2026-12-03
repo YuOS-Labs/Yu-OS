@@ -99,6 +99,12 @@ hl.layer_rule({
     no_anim = true,
 })
 
+hl.layer_rule({
+    name = "yuos-area-picker",
+    match = { namespace = "^caelestia-yuos-area-picker$" },
+    no_anim = true,
+})
+
 hl.window_rule({
     name = "yuos-all-floating",
     match = { class = "^.*$" },
@@ -145,11 +151,12 @@ hl.bind("SUPER + T", hl.dsp.exec_cmd("/usr/lib/yuos/apps/yuos-term/bin/yuos-term
 hl.bind("SUPER + Return", hl.dsp.exec_cmd("/usr/lib/yuos/apps/yuos-term/bin/yuos-term"))
 hl.bind("SUPER + I", hl.dsp.exec_cmd("/usr/lib/yuos/apps/yuos-settings/bin/yuos-settings --gui"))
 hl.bind("SUPER + Space", hl.dsp.exec_cmd("/usr/lib/yuos/apps/yuos-launcher/bin/yuos-launcher --gui"))
-hl.bind("Print", hl.dsp.exec_cmd("/usr/lib/yuos/apps/yuos-screenshot/bin/yuos-screenshot"))
-hl.bind("SUPER + SHIFT + S", hl.dsp.exec_cmd("/usr/lib/yuos/apps/yuos-screenshot/bin/yuos-screenshot"))
+local shell_ipc = "qs ipc -p /usr/lib/yuos/system-desktop/resources/usr/share/yuos-desktop-shell/shell.qml call -- "
+hl.bind("Print", hl.dsp.exec_cmd(shell_ipc .. "screenshot capture"))
+hl.bind("SUPER + SHIFT + S", hl.dsp.exec_cmd(shell_ipc .. "screenshot capture"))
 hl.bind("SUPER + mouse:272", hl.dsp.window.drag(),   { mouse = true })
 hl.bind("SUPER + mouse:273", hl.dsp.window.resize(), { mouse = true })
-local osd_ipc = "qs ipc -p /usr/lib/yuos/system-desktop/resources/usr/share/yuos-desktop-shell/shell.qml call -- osd show "
+local osd_ipc = shell_ipc .. "osd show "
 local function yuos_backlight_cmd(delta_pct)
     return string.format(
         [[(python3 -c 'import glob,pathlib,subprocess
@@ -202,12 +209,13 @@ end
 -- Default to a single desktop space; users add/remove spaces from Mission Control's top bar.
 -- 3-finger / 4-finger horizontal swipe switches between existing spaces;
 -- 3-finger / 4-finger vertical swipe scrubs Mission Control (follow-fingers fan-out / fly-back).
-_G.__yuos_gestures_v8 = true
+_G.__yuos_gestures_v9 = true
 
 local mc_dir = (os.getenv("HOME") or "") .. "/.cache/yuos"
 local mc_open_file = mc_dir .. "/mc-open"
 local mc_gesture_file = mc_dir .. "/mc-gesture"
 local mc_spaces_file = mc_dir .. "/spaces"
+local mc_active_space_file = mc_dir .. "/active-space"
 pcall(os.execute, "mkdir -p '" .. mc_dir .. "'")
 do
     local f = io.open(mc_open_file, "w")
@@ -216,6 +224,20 @@ do
         f:close()
     end
 end
+
+local function yuos_write_active_space(ws)
+    if not ws or not ws.id or ws.id < 1 then
+        return
+    end
+    local f = io.open(mc_active_space_file, "w")
+    if f then
+        f:write(tostring(ws.id))
+        f:close()
+    end
+end
+
+yuos_write_active_space(hl.get_active_workspace())
+hl.on("workspace.active", yuos_write_active_space)
 
 local function yuos_load_spaces()
     local ids = {}

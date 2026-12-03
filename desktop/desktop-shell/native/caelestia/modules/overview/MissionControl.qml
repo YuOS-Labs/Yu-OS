@@ -24,12 +24,6 @@ Scope {
     property bool hyprQueryPending: false
 
     readonly property string cacheDir: `${Quickshell.env("HOME") || ""}/.cache/yuos`
-    readonly property string wallpaperUrl: {
-        const raw = `${Wallpapers.current || Wallpapers.systemWallpaper || "/usr/share/backgrounds/yuos/yuos-default.jpg"}`.trim();
-        if (!raw)
-            return "";
-        return raw.startsWith("file://") ? raw : `file://${raw}`;
-    }
 
     readonly property string hyprQueryScript:
         "import glob,json,os,socket\n"
@@ -77,6 +71,7 @@ Scope {
             return;
         savedSpaces = savedSpaces.filter(id => id !== wsId);
         liveWorkspaces = liveWorkspaces.filter(ws => ws?.id !== wsId);
+        Wallpapers.removeWorkspaceWallpaper(wsId);
         hyprSend(`eval _G.yuos_remove_space(${wsId})`, true);
     }
 
@@ -744,7 +739,7 @@ Scope {
 
                                 Image {
                                     anchors.fill: parent
-                                    source: root.wallpaperUrl
+                                    source: Wallpapers.urlForWorkspace(spaceSlot.wsId)
                                     fillMode: Image.PreserveAspectCrop
                                     asynchronous: true
                                     smooth: true

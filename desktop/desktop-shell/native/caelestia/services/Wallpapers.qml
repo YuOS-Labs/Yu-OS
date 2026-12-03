@@ -12,15 +12,59 @@ Searcher {
     id: root
 
     readonly property string currentNamePath: `${Paths.state}/wallpaper/path.txt`
+    readonly property string cacheDir: `${Quickshell.env("HOME") || ""}/.cache/yuos`
+    readonly property string activeSpacePath: `${cacheDir}/active-space`
+    readonly property string spaceWallpapersPath: `${cacheDir}/space-wallpapers.json`
     readonly property list<string> smartArg: GlobalConfig.services.smartScheme ? [] : ["--no-smart"]
     readonly property string systemWallpaper: "/usr/share/backgrounds/yuos/yuos-default.jpg"
 
     property bool showPreview: false
-    readonly property string current: showPreview ? previewPath : actualCurrent
+    property int activeWorkspaceId: 1
+    property var spaceWallpapers: ({})
+    property bool pathChangedByWatch: false
+    readonly property string current: showPreview ? previewPath : forWorkspace(activeWorkspaceId)
     property string previewPath
     property string actualCurrent
     property bool previewColourLock
     property bool pendingPreviewClear
+
+    function forWorkspace(wsId: int): string {
+        const key = String(wsId > 0 ? wsId : 1);
+        const mapped = spaceWallpapers ? spaceWallpapers[key] : "";
+        if (typeof mapped === "string" && mapped.length > 0)
+            return mapped;
+        return actualCurrent || systemWallpaper;
+    }
+
+    function urlForWorkspace(wsId: int): string {
+        const raw = `${forWorkspace(wsId) || ""}`.trim();
+        if (!raw)
+            return "";
+        return raw.startsWith("file://") ? raw : `file://${raw}`;
+    }
+
+    function setWallpaperForWorkspace(wsId: int, path: string): void {
+        const clean = `${path || ""}`.trim();
+        if (!clean)
+            return;
+        const key = String(wsId > 0 ? wsId : 1);
+        const next = Object.assign({}, spaceWallpapers || {});
+        if (next[key] === clean)
+            return;
+        next[key] = clean;
+        spaceWallpapers = next;
+        spaceWallpapersFile.setText(JSON.stringify(next));
+    }
+
+    function removeWorkspaceWallpaper(wsId: int): void {
+        const key = String(wsId);
+        if (!spaceWallpapers || !(key in spaceWallpapers))
+            return;
+        const next = Object.assign({}, spaceWallpapers);
+        delete next[key];
+        spaceWallpapers = next;
+        spaceWallpapersFile.setText(JSON.stringify(next));
+    }
 
     function getCategoryFor(w: FileSystemEntry): string {
         let category = w.parentDir.slice(Paths.wallsdir.length + 1);
@@ -34,6 +78,7 @@ Searcher {
     }
 
     function setWallpaper(path: string): void {
+        setWallpaperForWorkspace(activeWorkspaceId, path);
         actualCurrent = path;
         Quickshell.execDetached(["caelestia", "wallpaper", "-f", path, ...smartArg]);
     }
@@ -68,11 +113,19 @@ Searcher {
 
     IpcHandler {
         function get(): string {
-            return root.actualCurrent;
+            return root.current;
         }
 
         function set(path: string): void {
             root.setWallpaper(path);
+        }
+
+        function setForWorkspace(wsId: int, path: string): void {
+            root.setWallpaperForWorkspace(wsId, path);
+        }
+
+        function getForWorkspace(wsId: int): string {
+            return root.forWorkspace(wsId);
         }
 
         function list(): string {
@@ -83,12 +136,46 @@ Searcher {
     }
 
     FileView {
-        path: root.currentNamePath
+        id: activeSpaceFile
+        path: root.activeSpacePath
         watchChanges: true
         printErrors: false
         onFileChanged: reload()
         onLoaded: {
+            const n = parseInt(text().trim(), 10);
+            if (!isNaN(n) && n >= 1)
+                root.activeWorkspaceId = n;
+        }
+    }
+
+    FileView {
+        id: spaceWallpapersFile
+        path: root.spaceWallpapersPath
+        watchChanges: true
+        printErrors: false
+        atomicWrites: false
+        onFileChanged: reload()
+        onLoaded: {
+            try {
+                const parsed = JSON.parse(text());
+                if (parsed && typeof parsed === "object" && !Array.isArray(parsed))
+                    root.spaceWallpapers = parsed;
+            } catch (error) {}
+        }
+    }
+
+    FileView {
+        path: root.currentNamePath
+        watchChanges: true
+        printErrors: false
+        onFileChanged: {
+            root.pathChangedByWatch = true;
+            reload();
+        }
+        onLoaded: {
             const wall = text().trim();
+            const userChanged = root.pathChangedByWatch;
+            root.pathChangedByWatch = false;
             // Older releases could persist the bundled default as a selection.
             if (wall === Quickshell.shellPath("assets/wallpaper.webp")) {
                 root.actualCurrent = root.systemWallpaper;
@@ -98,13 +185,19 @@ Searcher {
                         setText(root.systemWallpaper);
                 });
             } else if (wall) {
-                root.actualCurrent = wall;
+                if (userChanged) {
+                    // Apply wallpaper changes from Settings to the currently active desktop space.
+                    root.setWallpaperForWorkspace(root.activeWorkspaceId, wall);
+                } else {
+                    root.actualCurrent = wall;
+                }
             } else {
                 root.setWallpaper(root.systemWallpaper);
             }
             root.previewColourLock = false;
         }
         onLoadFailed: {
+            root.pathChangedByWatch = false;
             root.setWallpaper(root.systemWallpaper);
             root.previewColourLock = false;
         }
