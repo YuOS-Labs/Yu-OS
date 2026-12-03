@@ -26,7 +26,6 @@ StyledWindow {
     property string displayedPage
     property real reveal: opened ? 1 : 0
     readonly property bool pinMenu: displayedPage === "pin"
-    readonly property bool centerMenu: displayedPage === "overview"
     readonly property int slideDistance: pinMenu ? 0 : 4
     readonly property var backlight: screen ? Brightness.getMonitorForScreen(screen) : null
     property real virtualBrightness: 0.85
@@ -94,8 +93,8 @@ StyledWindow {
     anchors {
         top: !root.fromBottom
         bottom: root.fromBottom
-        left: Quiet.barPosition === "left" || (!Quiet.barVertical && (root.pinMenu || root.centerMenu))
-        right: Quiet.barPosition === "right" || (!Quiet.barVertical && !root.pinMenu && !root.centerMenu)
+        left: Quiet.barPosition === "left" || (!Quiet.barVertical && root.pinMenu)
+        right: Quiet.barPosition === "right" || (!Quiet.barVertical && !root.pinMenu)
     }
     margins {
         top: root.fromBottom ? 0 : Quiet.barVertical
@@ -104,11 +103,11 @@ StyledWindow {
         bottom: !root.fromBottom ? 0 : (root.pinMenu ? 0 : (Quiet.barVertical ? 10 : 6) - root.slideDistance)
         left: Quiet.barPosition === "left" ? 6 : (root.pinMenu
             ? Math.max(8, Math.min(root.pinX, root.screen.width - root.implicitWidth - 8))
-            : (root.centerMenu ? Math.max(8, Math.round((root.screen.width - root.implicitWidth) / 2)) : 0))
-        right: Quiet.barPosition === "right" ? 6 : (root.pinMenu || root.centerMenu ? 0 : 10)
+            : 0)
+        right: Quiet.barPosition === "right" ? 6 : (root.pinMenu ? 0 : 10)
     }
     exclusiveZone: 0
-    implicitWidth: Math.min(pinMenu ? 168 : centerMenu ? 520 : 348, screen.width - 16)
+    implicitWidth: Math.min(pinMenu ? 168 : displayedPage === "overview" ? 520 : 348, screen.width - 16)
     implicitHeight: slideDistance
         + Math.max(1, Math.min(body.implicitHeight + (pinMenu ? 8 : 28),
             screen.height - (Quiet.barVertical ? 0 : bar.implicitHeight) - 16))

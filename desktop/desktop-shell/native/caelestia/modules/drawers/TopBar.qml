@@ -189,44 +189,6 @@ StyledWindow {
             }
         }
 
-        Column {
-            anchors.horizontalCenter: parent.horizontalCenter
-            spacing: 5
-            topPadding: 2
-            bottomPadding: 2
-
-            Repeater {
-                model: [1, 2, 3, 4, 5]
-
-                delegate: Item {
-                    id: vWsPill
-                    required property int modelData
-                    readonly property bool active: Hypr.activeWsId === modelData
-                    readonly property bool occupied: Hypr.workspaces.values.some(
-                        ws => ws.id === modelData && ws.toplevels.values.length > 0
-                    )
-
-                    width: 20
-                    height: vPillRect.height
-
-                    Rectangle {
-                        id: vPillRect
-                        anchors.horizontalCenter: parent.horizontalCenter
-                        width: 8
-                        height: vWsPill.active ? 20 : 8
-                        radius: 4
-                        color: vWsPill.active ? Quiet.accent : (vWsPill.occupied ? Quiet.ink : Quiet.dim)
-                        opacity: vWsPill.active ? 1 : (vWsPill.occupied ? 0.65 : 0.35)
-                    }
-
-                    MouseArea {
-                        anchors.fill: parent
-                        onClicked: Hypr.focusWorkspace(vWsPill.modelData)
-                    }
-                }
-            }
-        }
-
         Rectangle {
             anchors.horizontalCenter: parent.horizontalCenter
             width: 20
@@ -237,7 +199,7 @@ StyledWindow {
         ListView {
             id: vDock
             width: 34
-            height: Math.min(Math.max(0, count * 40 - 4), Math.max(0, barSurface.height - 290))
+            height: Math.min(Math.max(0, count * 40 - 4), Math.max(0, verticalStatus.y - verticalLeading.y - 57))
             anchors.horizontalCenter: parent.horizontalCenter
             orientation: ListView.Vertical
             boundsBehavior: Flickable.StopAtBounds
@@ -268,19 +230,6 @@ StyledWindow {
         anchors.bottomMargin: 6
         anchors.horizontalCenter: barSurface.horizontalCenter
         spacing: 6
-
-        QuietButton {
-            width: 36
-            height: 32
-            padding: 2
-            anchors.horizontalCenter: parent.horizontalCenter
-            text: Time.format("hh:mm")
-            font.pixelSize: 10
-            font.weight: Font.DemiBold
-            highlighted: root.menuPage === "overview"
-            Accessible.name: Tr.tr("Desktop overview")
-            onClicked: root.menuRequested("overview")
-        }
 
         QuietButton {
             width: 34
@@ -330,6 +279,19 @@ StyledWindow {
                     opacity: Nmcli.activeEthernet || Nmcli.active ? 1 : 0.45
                 }
             }
+        }
+
+        QuietButton {
+            width: 36
+            height: 32
+            padding: 2
+            anchors.horizontalCenter: parent.horizontalCenter
+            text: Time.format("hh:mm")
+            font.pixelSize: 10
+            font.weight: Font.DemiBold
+            highlighted: root.menuPage === "overview"
+            Accessible.name: Tr.tr("Desktop overview")
+            onClicked: root.menuRequested("overview")
         }
 
         QuietButton {
@@ -409,52 +371,6 @@ StyledWindow {
             }
         }
 
-        Row {
-            id: workspacesRow
-            anchors.verticalCenter: parent.verticalCenter
-            spacing: 5
-            leftPadding: 4
-            rightPadding: 4
-
-            Repeater {
-                model: [1, 2, 3, 4, 5]
-
-                delegate: Item {
-                    id: wsPill
-                    required property int modelData
-                    readonly property bool active: Hypr.activeWsId === modelData
-                    readonly property bool occupied: Hypr.workspaces.values.some(
-                        ws => ws.id === modelData && ws.toplevels.values.length > 0
-                    )
-
-                    width: pillRect.width
-                    height: 20
-
-                    Rectangle {
-                        id: pillRect
-                        anchors.verticalCenter: parent.verticalCenter
-                        width: wsPill.active ? 22 : 8
-                        height: 8
-                        radius: 4
-                        color: wsPill.active ? Quiet.accent : (wsPill.occupied ? Quiet.ink : Quiet.dim)
-                        opacity: wsPill.active ? 1 : (wsPill.occupied ? 0.65 : 0.35)
-
-                        Behavior on width {
-                            Anim { type: Anim.FastEffects }
-                        }
-                        Behavior on color {
-                            ColorAnimation { duration: 150 }
-                        }
-                    }
-
-                    MouseArea {
-                        anchors.fill: parent
-                        onClicked: Hypr.focusWorkspace(wsPill.modelData)
-                    }
-                }
-            }
-        }
-
         Rectangle {
             anchors.verticalCenter: parent.verticalCenter
             width: 1
@@ -466,7 +382,7 @@ StyledWindow {
             id: dock
 
             width: Math.min(Math.max(0, count * 39 - 3),
-                Math.max(0, centerHub.x - leading.x - workspacesRow.width - 70))
+                Math.max(0, status.x - leading.x - 57))
             height: 34
             anchors.verticalCenter: parent.verticalCenter
             orientation: ListView.Horizontal
@@ -499,26 +415,18 @@ StyledWindow {
     }
 
     Row {
-        id: centerHub
+        id: status
         visible: !root.isVertical
-        anchors.centerIn: barSurface
-        height: 32
-        spacing: 6
 
-        QuietButton {
-            height: 32
-            leftPadding: 12
-            rightPadding: 12
-            text: Time.format("MM-dd  hh:mm")
-            font.weight: Font.DemiBold
-            highlighted: root.menuPage === "overview"
-            Accessible.name: Tr.tr("Desktop overview")
-            onClicked: root.menuRequested("overview")
-        }
+        anchors.right: barSurface.right
+        anchors.rightMargin: 6
+        anchors.verticalCenter: barSurface.verticalCenter
+        height: 34
+        spacing: 4
 
         QuietButton {
             visible: Players.active !== null
-            height: 32
+            height: 34
             leftPadding: 10
             rightPadding: 12
             highlighted: root.menuPage === "overview"
@@ -555,17 +463,6 @@ StyledWindow {
                 }
             }
         }
-    }
-
-    Row {
-        id: status
-        visible: !root.isVertical
-
-        anchors.right: barSurface.right
-        anchors.rightMargin: 6
-        anchors.verticalCenter: barSurface.verticalCenter
-        height: 34
-        spacing: 4
 
         QuietButton {
             width: Notifs.notClosed.length > 0 ? 48 : 34
@@ -679,6 +576,17 @@ StyledWindow {
                     }
                 }
             }
+        }
+
+        QuietButton {
+            height: 34
+            leftPadding: 10
+            rightPadding: 10
+            text: Time.format("MM-dd  hh:mm")
+            font.weight: Font.DemiBold
+            highlighted: root.menuPage === "overview"
+            Accessible.name: Tr.tr("Desktop overview")
+            onClicked: root.menuRequested("overview")
         }
 
         QuietButton {
