@@ -58,8 +58,8 @@ hl.config({
         workspace_swipe_cancel_ratio = 0.25,
         workspace_swipe_min_speed_to_force = 6,
         workspace_swipe_invert = true,
-        workspace_swipe_create_new = true,
-        workspace_swipe_use_r = true,
+        workspace_swipe_create_new = false,
+        workspace_swipe_use_r = false,
     },
     debug = {
         suppress_errors = true,
@@ -182,14 +182,16 @@ for workspace = 1, 9 do
     hl.bind("SUPER + SHIFT + " .. workspace, hl.dsp.window.move({ workspace = workspace }))
 end
 
--- macOS-style multi-finger touchpad gestures:
--- 3-finger / 4-finger horizontal swipe switches workspaces;
+-- macOS-style multi-finger touchpad gestures & dynamic Spaces:
+-- Default to a single desktop space; users add/remove spaces from Mission Control's top bar.
+-- 3-finger / 4-finger horizontal swipe switches between existing spaces;
 -- 3-finger / 4-finger vertical swipe scrubs Mission Control (follow-fingers fan-out / fly-back).
-_G.__yuos_gestures_v7 = true
+_G.__yuos_gestures_v8 = true
 
 local mc_dir = (os.getenv("HOME") or "") .. "/.cache/yuos"
 local mc_open_file = mc_dir .. "/mc-open"
 local mc_gesture_file = mc_dir .. "/mc-gesture"
+local mc_spaces_file = mc_dir .. "/spaces"
 pcall(os.execute, "mkdir -p '" .. mc_dir .. "'")
 do
     local f = io.open(mc_open_file, "w")
@@ -197,6 +199,116 @@ do
         f:write("0")
         f:close()
     end
+end
+
+local function yuos_load_spaces()
+    local ids = {}
+    local seen = {}
+    local f = io.open(mc_spaces_file, "r")
+    if f then
+        local text = f:read("*a") or ""
+        f:close()
+        for num in string.gmatch(text, "%d+") do
+            local id = tonumber(num)
+            if id and id >= 1 and id <= 16 and not seen[id] then
+                seen[id] = true
+                table.insert(ids, id)
+            end
+        end
+    end
+    if #ids == 0 then
+        ids = { 1 }
+    end
+    table.sort(ids)
+    return ids
+end
+
+local function yuos_save_spaces(ids)
+    table.sort(ids)
+    local parts = {}
+    for _, id in ipairs(ids) do
+        table.insert(parts, tostring(id))
+    end
+    local f = io.open(mc_spaces_file, "w")
+    if f then
+        f:write(table.concat(parts, ",") .. "\n")
+        f:close()
+    end
+end
+
+do
+    local ids = yuos_load_spaces()
+    for _, id in ipairs(ids) do
+        hl.workspace_rule({ workspace = tostring(id), persistent = true })
+    end
+    yuos_save_spaces(ids)
+end
+
+_G.yuos_add_space = function()
+    local ids = yuos_load_spaces()
+    if #ids >= 16 then
+        return
+    end
+    local used = {}
+    for _, id in ipairs(ids) do
+        used[id] = true
+    end
+    for _, ws in ipairs(hl.get_workspaces() or {}) do
+        if ws.id and ws.id >= 1 then
+            used[ws.id] = true
+        end
+    end
+    local next_id = 1
+    while used[next_id] and next_id <= 16 do
+        next_id = next_id + 1
+    end
+    if next_id > 16 then
+        return
+    end
+    table.insert(ids, next_id)
+    yuos_save_spaces(ids)
+    hl.workspace_rule({ workspace = tostring(next_id), persistent = true })
+    hl.dispatch(hl.dsp.event("yuos-mc:spaces"))
+end
+
+_G.yuos_remove_space = function(target_id)
+    target_id = tonumber(target_id)
+    if not target_id then
+        return
+    end
+    local ids = yuos_load_spaces()
+    local remaining = {}
+    for _, id in ipairs(ids) do
+        if id ~= target_id then
+            table.insert(remaining, id)
+        end
+    end
+    if #remaining == 0 then
+        return
+    end
+    local fallback = remaining[1]
+    for _, id in ipairs(remaining) do
+        if id < target_id then
+            fallback = id
+        end
+    end
+    local ws = hl.get_workspace(target_id)
+    if ws then
+        for _, win in ipairs(ws:get_windows() or {}) do
+            hl.dispatch(hl.dsp.window.move({
+                workspace = fallback,
+                follow = false,
+                window = win,
+            }))
+        end
+    end
+    local active = hl.get_active_workspace()
+    if active and active.id == target_id then
+        hl.dispatch(hl.dsp.focus({ workspace = fallback }))
+    end
+    yuos_save_spaces(remaining)
+    hl.workspace_rule({ workspace = tostring(target_id), persistent = false })
+    hl.dispatch(hl.dsp.event("yuos-mc:spaces"))
 end
 
 local function yuos_mc_is_open()
