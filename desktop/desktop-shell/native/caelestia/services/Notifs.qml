@@ -110,6 +110,8 @@ Singleton {
                 popup
             });
             list = [entry, ...list];
+            if (popup)
+                Sounds.play(root.isError(command) ? "error" : "notification");
             enqueue({
                 kind: "presented", handle: entry.handle, token: entry.token,
                 card: entry.ephemeral ? null : JSON.stringify({

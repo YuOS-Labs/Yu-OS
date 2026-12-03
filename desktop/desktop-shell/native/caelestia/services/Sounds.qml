@@ -1,0 +1,38 @@
+pragma Singleton
+
+import QtQuick
+import Quickshell
+import Caelestia.State
+
+Singleton {
+    id: root
+
+    readonly property string dir: "/usr/share/yuos/sounds"
+    property double lastVolumeMs: 0
+
+    function play(name: string, gain = 0.82): void {
+        if (!name)
+            return;
+        if (name === "notification" && PersistentState.doNotDisturb)
+            return;
+        if (name === "volume") {
+            const now = Date.now();
+            if (now - lastVolumeMs < 60)
+                return;
+            lastVolumeMs = now;
+        }
+        Quickshell.execDetached([
+            "/usr/bin/pw-play",
+            "--media-role", "Notification",
+            "--volume", String(gain),
+            `${dir}/${name}.wav`
+        ]);
+    }
+
+    function playStartupOnce(): void {
+        Quickshell.execDetached([
+            "/bin/sh", "-c",
+            "flag=\"${XDG_RUNTIME_DIR:-/tmp}/yuos-startup-sound\"; [ -e \"$flag\" ] && exit 0; : > \"$flag\"; sleep 0.6; exec /usr/bin/pw-play --media-role Notification --volume 0.85 /usr/share/yuos/sounds/startup.wav"
+        ]);
+    }
+}

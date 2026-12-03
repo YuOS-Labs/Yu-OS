@@ -111,7 +111,15 @@ Item {
         acceptedButtons: Qt.LeftButton | Qt.MiddleButton | Qt.RightButton
         onClicked: modelData.close()
 
-        Component.onCompleted: modelData.lock(this)
+        Component.onCompleted: {
+            modelData.lock(this);
+            if (!toast.previewHidden && !toast.modelData.closed) {
+                if (toast.modelData.type === Toast.Error)
+                    Sounds.play("error");
+                else if (toast.modelData.type === Toast.Success && toast.modelData.icon !== "photo_camera")
+                    Sounds.play("success");
+            }
+        }
 
         Anim {
             id: initAnim

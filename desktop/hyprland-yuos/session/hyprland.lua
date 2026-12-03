@@ -172,8 +172,9 @@ for p in sorted(map(pathlib.Path,glob.glob("/sys/class/backlight/*"))):
         delta_pct
     )
 end
-hl.bind("XF86AudioRaiseVolume",  hl.dsp.exec_cmd("(wpctl set-volume -l 1.5 @DEFAULT_AUDIO_SINK@ 5%+ && wpctl set-mute @DEFAULT_AUDIO_SINK@ 0 || amixer -q sset Master 5%+ unmute); " .. osd_ipc .. "volume >/dev/null 2>&1 &"), { locked = true, repeating = true })
-hl.bind("XF86AudioLowerVolume",  hl.dsp.exec_cmd("(wpctl set-volume @DEFAULT_AUDIO_SINK@ 5%- || amixer -q sset Master 5%-); " .. osd_ipc .. "volume >/dev/null 2>&1 &"), { locked = true, repeating = true })
+local vol_sound = "pw-play --media-role Notification --volume 0.72 /usr/share/yuos/sounds/volume.wav >/dev/null 2>&1 &"
+hl.bind("XF86AudioRaiseVolume",  hl.dsp.exec_cmd("(wpctl set-volume -l 1.5 @DEFAULT_AUDIO_SINK@ 5%+ && wpctl set-mute @DEFAULT_AUDIO_SINK@ 0 || amixer -q sset Master 5%+ unmute); " .. osd_ipc .. "volume >/dev/null 2>&1 & " .. vol_sound), { locked = true, repeating = true })
+hl.bind("XF86AudioLowerVolume",  hl.dsp.exec_cmd("(wpctl set-volume @DEFAULT_AUDIO_SINK@ 5%- || amixer -q sset Master 5%-); " .. osd_ipc .. "volume >/dev/null 2>&1 & " .. vol_sound), { locked = true, repeating = true })
 hl.bind("XF86AudioMute",         hl.dsp.exec_cmd("(wpctl set-mute @DEFAULT_AUDIO_SINK@ toggle || amixer -q sset Master toggle); " .. osd_ipc .. "volume >/dev/null 2>&1 &"), { locked = true })
 hl.bind("XF86AudioMicMute",      hl.dsp.exec_cmd("(wpctl set-mute @DEFAULT_AUDIO_SOURCE@ toggle || amixer -q sset Capture toggle); " .. osd_ipc .. "mic >/dev/null 2>&1 &"), { locked = true })
 hl.bind("XF86AudioPlay",         hl.dsp.exec_cmd("playerctl play-pause || true"), { locked = true })

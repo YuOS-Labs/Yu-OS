@@ -1475,6 +1475,7 @@ impl App {
 
     fn handle_stream_event(&mut self, generation: u64, event: StreamEvent) -> Task<Message> {
         let task_started = matches!(event, StreamEvent::TaskStarted(_));
+        let stream_done = matches!(event, StreamEvent::Done(_));
         let stream_session_index = self.stream.session_index();
         let had_task_id = self.stream.task_id().is_some();
         let reduction = self.stream.reduce(generation, event, &mut self.sessions);
@@ -1488,6 +1489,7 @@ impl App {
         match reduction {
             StreamReduction::CancelRemote { task_id } => self.cancel_task(task_id, generation),
             StreamReduction::Failed { session_index } => {
+                play_system_sound("error", "0.80");
                 let mut tasks = vec![
                     self.confirm_provisional_session(session_index),
                     scroll_to_bottom(),
@@ -1501,6 +1503,9 @@ impl App {
                 Task::batch(tasks)
             }
             StreamReduction::Terminal => {
+                if stream_done {
+                    play_system_sound("agent", "0.80");
+                }
                 let confirm = stream_session_index
                     .map(|index| self.confirm_provisional_session(index))
                     .unwrap_or_else(Task::none);
@@ -1892,6 +1897,19 @@ fn main() -> cosmic::iced::Result {
     } else {
         cosmic::app::run::<App>(settings, flags)
     }
+}
+
+fn play_system_sound(name: &str, volume: &str) {
+    let path = format!("/usr/share/yuos/sounds/{name}.wav");
+    if !std::path::Path::new(&path).is_file() {
+        return;
+    }
+    let _ = std::process::Command::new("/usr/bin/pw-play")
+        .args(["--media-role", "Notification", "--volume", volume, &path])
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .spawn();
 }
 
 #[cfg(test)]

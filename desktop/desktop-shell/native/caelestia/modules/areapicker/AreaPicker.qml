@@ -132,8 +132,10 @@ Scope {
                 return;
             }
             const saved = cropOut.text.trim();
-            if (saved)
+            if (saved) {
+                Sounds.play("screenshot");
                 Toaster.toast(Tr.tr("Screenshot saved"), saved, "photo_camera", Toast.Success);
+            }
         }
     }
 

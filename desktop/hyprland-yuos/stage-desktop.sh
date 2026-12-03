@@ -154,6 +154,9 @@ if [[ -d "$cached_stage" && -s "$cached_deps" \
     for file in "$project"/assets/brand/avatars/*.png; do
         install -Dm0644 "$file" "$stage/usr/share/yuos/avatars/${file##*/}"
     done
+    for file in "$project"/assets/brand/sounds/*.wav; do
+        install -Dm0644 "$file" "$stage/usr/share/yuos/sounds/${file##*/}"
+    done
     for wall in yuos-default.jpg yuos-aurora.jpg yuos-daylight.jpg yuos-sunset.jpg yuos-ocean.jpg yuos-forest.jpg; do
         install -Dm0644 "$project/assets/brand/wallpaper/$wall" "$stage/usr/share/backgrounds/yuos/$wall"
     done
@@ -323,6 +326,9 @@ for file in "$session"/oobe/*; do
 done
 for file in "$project"/assets/brand/avatars/*.png; do
     install -Dm0644 "$file" "$stage/usr/share/yuos/avatars/${file##*/}"
+done
+for file in "$project"/assets/brand/sounds/*.wav; do
+    install -Dm0644 "$file" "$stage/usr/share/yuos/sounds/${file##*/}"
 done
 for wall in yuos-default.jpg yuos-aurora.jpg yuos-daylight.jpg yuos-sunset.jpg yuos-ocean.jpg yuos-forest.jpg; do
     install -Dm0644 "$project/assets/brand/wallpaper/$wall" "$stage/usr/share/backgrounds/yuos/$wall"

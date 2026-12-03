@@ -25,6 +25,7 @@ ShellRoot {
         Players;
         Brightness;
         Weather.reload();
+        Sounds.playStartupOnce();
 
         if (GlobalConfig.utilities.vpn.enabled)
             VPN;
