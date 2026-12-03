@@ -823,8 +823,11 @@ impl Application for App {
                 }
             }
             Message::StartDictation => {
-                if self.voice.is_active() || overlay::is_dictation_released() {
+                if self.voice.is_active() {
                     return Task::none();
+                }
+                if overlay::is_dictation_released() {
+                    return self.close_overlay();
                 }
                 let start = self.start_voice_with_mode(VoiceMode::Dictation);
                 let show = if self.error.is_some() {
@@ -1408,6 +1411,9 @@ impl Application for App {
                 Task::batch(tasks)
             }
             Message::BridgeConnected(Err(error)) => {
+                if self.flags.dictation {
+                    warn!("dictation bridge connection failed: {error}");
+                }
                 self.bridge.connection_failed(error);
                 Task::none()
             }
@@ -1889,7 +1895,10 @@ impl App {
                     },
                 );
             }
-            Err(error) => self.error = Some(format!("{}: {error}", fl!("voice-unavailable"))),
+            Err(error) => {
+                warn!("voice recording unavailable: {error}");
+                self.error = Some(format!("{}: {error}", fl!("voice-unavailable")));
+            }
         }
         Task::none()
     }
@@ -2045,7 +2054,7 @@ fn handle_fast_control_cli() -> bool {
         }
         Some("--dictation-start") => {
             if !overlay::send_dictation_start() {
-                spawn_detached_overlay(&["--overlay", "--hidden", "--dictation"]);
+                spawn_detached_overlay(&["--overlay", "--dictation"]);
             }
             true
         }
@@ -2326,7 +2335,7 @@ fn main() -> cosmic::iced::Result {
         .with_writer(std::io::stderr)
         .try_init();
     localize::localize();
-    if launch_mode == UiLaunchMode::SharedOverlay && !flags.hidden {
+    if launch_mode == UiLaunchMode::SharedOverlay && !flags.hidden && !flags.dictation {
         cosmic::app::run_single_instance::<App>(settings, flags)
     } else {
         cosmic::app::run::<App>(settings, flags)

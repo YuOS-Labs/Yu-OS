@@ -209,10 +209,25 @@ if not _G.__yuos_ptt_release_hooked then
     end)
 end
 _G.__yuos_agent_ptt_v2 = true
-hl.bind("CTRL_L + ALT_L", hl.dsp.exec_cmd(agent_ui .. " --dictation-start"))
-hl.bind("ALT_L + CTRL_L", hl.dsp.exec_cmd(agent_ui .. " --dictation-start"))
-hl.bind("CTRL_L + ALT_L", hl.dsp.exec_cmd(agent_ui .. " --dictation-stop"), { release = true, ignore_mods = true })
-hl.bind("ALT_L + CTRL_L", hl.dsp.exec_cmd(agent_ui .. " --dictation-stop"), { release = true, ignore_mods = true })
+_G.__yuos_dictation_ui = agent_ui
+local function yuos_dictation_start()
+    if _G.__yuos_dictation_active then
+        return
+    end
+    _G.__yuos_dictation_active = true
+    hl.exec_cmd(_G.__yuos_dictation_ui .. " --dictation-start")
+end
+hl.bind("CTRL_L + ALT_L", yuos_dictation_start)
+hl.bind("ALT_L + CTRL_L", yuos_dictation_start)
+if not _G.__yuos_dictation_release_hooked then
+    _G.__yuos_dictation_release_hooked = true
+    hl.on("input.keyboard.key", function(keycode, _time, state)
+        if state == 0 and (keycode == 37 or keycode == 64) and _G.__yuos_dictation_active then
+            _G.__yuos_dictation_active = false
+            hl.exec_cmd(_G.__yuos_dictation_ui .. " --dictation-stop")
+        end
+    end)
+end
 if os.getenv("WAYLAND_DISPLAY") and os.getenv("WAYLAND_DISPLAY") ~= "" then
     pcall(hl.exec_cmd, agent_ui .. " --overlay --hidden")
 else
