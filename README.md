@@ -164,11 +164,29 @@ for model-specific profiles, firmware requirements, and limitations. Apple
 Silicon uses the [Asahi installation path](docs/image-architecture.md#experimental-vendor-kernels)
 instead of Calamares.
 
-Models without a check mark have hardware-specific enablement in the
-repository but have not been verified on hardware. Individual adaptations do
-not imply that every device or feature works.
+**Common hardware support on every installation.** Yu OS uses the Debian
+kernel from the hardware backports pin and includes:
 
-| Models / family | Verified | Hardware enablement |
+- **Graphics:** Mesa OpenGL/Vulkan drivers, Intel/AMD/NVIDIA GPU firmware and
+  VA-API video decoding. Install the proprietary NVIDIA driver on demand with
+  `yuos-gpu-setup`.
+- **Wi-Fi and Bluetooth:** Intel, Realtek, Qualcomm Atheros, Broadcom, Marvell
+  and MediaTek firmware, NetworkManager and BlueZ.
+- **Audio:** Intel SOF/HDA and Cirrus amplifier firmware, ALSA UCM profiles and
+  PipeWire.
+- **Input:** libinput keyboards, touchpads and touchscreens; libwacom pens.
+- **Cameras:** USB/V4L2 webcams and libcamera through PipeWire.
+- **Power:** UPower, power-profiles-daemon, display brightness control, Intel/AMD
+  CPU microcode and, on x86, thermald.
+- **Other devices:** fingerprint readers (fprintd), printers and scanners
+  (CUPS/SANE), mobile broadband (ModemManager), firmware updates (fwupd) and,
+  on arm64, Qualcomm SoC firmware.
+
+Whether a component works depends on its upstream Linux driver. The table lists
+model-specific additions on top of this common support; models without a check
+mark have not been verified on hardware.
+
+| Models / family | Verified | Model-specific additions |
 | --- | :---: | --- |
 | Microsoft Surface Laptop for Business 7th Edition, Intel (Surface Laptop 7) | ✅ | Surface driver pack: keyboard, touchpad, battery, audio, cameras, backlight, and sleep |
 | Microsoft Surface Laptop 7, Snapdragon (13.8-inch and 15-inch) |  | Model-specific kernel, device trees, input, camera, firmware, and experimental audio/compute |
@@ -177,10 +195,10 @@ not imply that every device or feature works.
 | Lenovo ThinkPad T14s Gen 6, Snapdragon (`21N1` / `21N2`, LCD and OLED) |  | Board boot entry, camera device trees, and audio configuration |
 | Samsung Galaxy Book4 Edge 14 |  | Board boot entry; keeps AOSS awake for resume |
 | Lenovo Yoga Slim 7x |  | Board boot entry; bypasses simpledrm before the native display driver |
-| ASUS Vivobook S 15 (X Elite and X1P-42-100); Zenbook A14 UX3407RA and UX3407QA (LCD and OLED) |  | Snapdragon board boot entries |
-| Dell XPS 13 9345; Latitude 7455; Inspiron 14 Plus 7441 |  | Snapdragon board boot entries |
-| HP EliteBook Ultra G1q; OmniBook X 14-fe0 and 14-fe1 |  | Snapdragon board boot entries |
-| Lenovo ThinkBook 16 Gen 7 QOY; Medion SPRCHRGD 14 S1 |  | Snapdragon board boot entries |
+| ASUS Vivobook S 15 (X Elite and X1P-42-100); Zenbook A14 UX3407RA and UX3407QA (LCD and OLED) |  | Device-tree boot entry; other components depend on upstream Linux support for the board |
+| Dell XPS 13 9345; Latitude 7455; Inspiron 14 Plus 7441 |  | Device-tree boot entry; other components depend on upstream Linux support for the board |
+| HP EliteBook Ultra G1q; OmniBook X 14-fe0 and 14-fe1 |  | Device-tree boot entry; other components depend on upstream Linux support for the board |
+| Lenovo ThinkBook 16 Gen 7 QOY; Medion SPRCHRGD 14 S1 |  | Device-tree boot entry; other components depend on upstream Linux support for the board |
 | Lenovo Yoga Pro 7 14IAH10 |  | Audio routing |
 | Acer Aspire 16 AI A16-11M |  | Audio configuration |
 | ASUS ProArt PZ13 HT5306QA; Zenbook 14 UX3480QA; Zenbook A16 UX3607OA |  | Audio configuration; board-specific sleep and disk-unlock settings on the Zenbooks |
