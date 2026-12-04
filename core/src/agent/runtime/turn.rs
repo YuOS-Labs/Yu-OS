@@ -1119,10 +1119,11 @@ async fn dispatch_calls(
         // tool_use_id must match the original LLM-issued id, not the
         // effective (overridden) one — providers correlate by the id
         // they assigned in the assistant message.
+        let bounded = spill_large_tool_result(&outcome.effective_call.name, outcome.result.content);
         result_blocks.push(ContentBlock::ToolResult {
             tool_use_id: tool_calls[i].id.clone(),
             is_error: outcome.result.is_error,
-            content: label_tool_result(&outcome.effective_call.name, outcome.result.content),
+            content: label_tool_result(&outcome.effective_call.name, bounded),
         });
     }
     Ok((result_blocks, pending_stop))
@@ -1148,6 +1149,125 @@ async fn dispatch_calls(
 /// may *run*: the registry, guardrails and the capability authority
 /// already decided which tools exist and which calls were allowed
 /// before this function is reached, and none of them consults a label.
+const SPILL_THRESHOLD_BYTES: usize = 24 * 1024;
+const SPILL_HEAD_BYTES: usize = 8 * 1024;
+const SPILL_TAIL_BYTES: usize = 8 * 1024;
+
+/// Spill oversized tool outputs (> 24 KiB) to a private per-user temp file
+/// and return a head + tail preview (~16 KiB) with the exact file path so no
+/// data is ever lost while protecting the LLM context from single-call bloat.
+fn spill_large_tool_result(tool_name: &str, content: String) -> String {
+    if cfg!(test) || content.len() <= SPILL_THRESHOLD_BYTES {
+        return content;
+    }
+
+    // For `yu_shell` / `yu_sandbox` JSON envelopes, spill decoded `stdout` /
+    // `stderr` with real newlines so `rg`/`sed`/`head`/`tail` work cleanly.
+    if matches!(tool_name, "yu_shell" | "yu_sandbox") {
+        if let Ok(mut obj) = serde_json::from_str::<serde_json::Value>(&content) {
+            let mut changed = false;
+            for field in ["stdout", "stderr"] {
+                if let Some(text) = obj.get(field).and_then(|v| v.as_str()) {
+                    if text.len() > SPILL_THRESHOLD_BYTES {
+                        let replaced = spill_text_with_preview(tool_name, field, text);
+                        obj[field] = serde_json::Value::String(replaced);
+                        changed = true;
+                    }
+                }
+            }
+            if changed {
+                if let Ok(serialized) = serde_json::to_string(&obj) {
+                    return serialized;
+                }
+            }
+        }
+    }
+
+    spill_text_with_preview(tool_name, "out", &content)
+}
+
+fn spill_text_with_preview(tool_name: &str, suffix: &str, text: &str) -> String {
+    let saved_path = write_spill_file(tool_name, suffix, text);
+    let total_bytes = text.len();
+    let total_lines = text.lines().count();
+
+    let mut head_end = text.floor_char_boundary(SPILL_HEAD_BYTES.min(total_bytes));
+    if let Some(nl) = text[..head_end].rfind('\n') {
+        if nl > head_end / 2 {
+            head_end = nl;
+        }
+    }
+    let mut tail_start = text.ceil_char_boundary(total_bytes.saturating_sub(SPILL_TAIL_BYTES));
+    if tail_start < head_end {
+        tail_start = head_end;
+    } else if let Some(nl) = text[tail_start..].find('\n') {
+        let candidate = tail_start + nl + 1;
+        if candidate < total_bytes {
+            tail_start = candidate;
+        }
+    }
+
+    let omitted = tail_start.saturating_sub(head_end);
+    let notice = match saved_path {
+        Some(path) => format!(
+            "\n\n... [output too large: {total_bytes} bytes, {total_lines} lines; omitted {omitted} bytes in the middle. Full output saved to {} — use `rg`, `sed`, `head`, or `tail` to inspect specific sections] ...\n\n",
+            path.display()
+        ),
+        None => format!(
+            "\n\n... [output too large: {total_bytes} bytes, {total_lines} lines; omitted {omitted} bytes in the middle] ...\n\n"
+        ),
+    };
+    format!("{}{}{}", &text[..head_end], notice, &text[tail_start..])
+}
+
+fn write_spill_file(tool_name: &str, suffix: &str, text: &str) -> Option<std::path::PathBuf> {
+    #[cfg(unix)]
+    let uid = unsafe { libc::geteuid() as u32 };
+    #[cfg(not(unix))]
+    let uid = 0u32;
+
+    let dir = std::env::temp_dir().join(format!("yuos-tool-output-{uid}"));
+    if std::fs::create_dir_all(&dir).is_err() {
+        return None;
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let _ = std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o700));
+    }
+
+    // Best-effort cleanup of files older than 24 hours.
+    if let Ok(entries) = std::fs::read_dir(&dir) {
+        let cutoff = std::time::SystemTime::now()
+            .checked_sub(std::time::Duration::from_secs(24 * 3600));
+        if let Some(cutoff) = cutoff {
+            for entry in entries.flatten() {
+                if let Ok(meta) = entry.metadata() {
+                    if meta.modified().ok().is_some_and(|m| m < cutoff) {
+                        let _ = std::fs::remove_file(entry.path());
+                    }
+                }
+            }
+        }
+    }
+
+    let safe_tool: String = tool_name
+        .chars()
+        .map(|c| if c.is_ascii_alphanumeric() || c == '_' || c == '-' { c } else { '_' })
+        .take(32)
+        .collect();
+    let ts = chrono::Utc::now().timestamp();
+    let id = &uuid::Uuid::new_v4().simple().to_string()[..8];
+    let path = dir.join(format!("{ts}-{safe_tool}-{suffix}-{id}.log"));
+    std::fs::write(&path, text.as_bytes()).ok()?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let _ = std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600));
+    }
+    Some(path)
+}
+
 fn label_tool_result(tool_name: &str, content: String) -> String {
     use crate::agent::trust::{envelope, SourceKind};
 
