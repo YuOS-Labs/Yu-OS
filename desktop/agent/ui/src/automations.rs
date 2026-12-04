@@ -45,6 +45,13 @@ pub enum ViewTab {
     All,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum StatusFilter {
+    Active,
+    Past,
+    Paused,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum Cadence {
     #[default]
@@ -68,6 +75,8 @@ pub enum Message {
     Refresh,
     Loaded(Result<Value, String>),
     Tab(ViewTab),
+    FilterStatus(StatusFilter),
+    ClearStatusFilter,
     SelectDate(NaiveDate),
     ClearDateFilter,
     PrevMonth,
@@ -179,6 +188,23 @@ impl Automation {
 
     fn is_agent(&self) -> bool {
         self.prompt.is_some()
+    }
+
+    fn is_past(&self) -> bool {
+        !self.enabled && self.one_shot && self.last_finished.is_some()
+    }
+
+    fn is_paused(&self) -> bool {
+        !self.enabled && !self.is_past()
+    }
+
+    fn last_session_id(&self) -> Option<&str> {
+        let out = self.last_output.as_deref()?;
+        let start = out.find("(session ")?;
+        let rest = &out[start + 9..];
+        let end = rest.find(')')?;
+        let sid = rest[..end].trim();
+        (!sid.is_empty()).then_some(sid)
     }
 
     fn preview(&self) -> &str {
@@ -342,6 +368,7 @@ impl Draft {
 pub struct Automations {
     jobs: Option<Result<Vec<Automation>, String>>,
     tab: ViewTab,
+    status_filter: Option<StatusFilter>,
     /// Calendar month currently shown in the right rail (`(year, month 1..=12)`).
     cal_ym: (i32, u32),
     /// When set, filters the left Upcoming pane to that exact date.
@@ -359,6 +386,7 @@ impl Default for Automations {
         Self {
             jobs: None,
             tab: ViewTab::Upcoming,
+            status_filter: None,
             cal_ym: (today.year(), today.month()),
             selected_date: None,
             expanded: HashSet::new(),
@@ -412,6 +440,7 @@ impl Automations {
         endpoint: Option<BridgeEndpoint>,
     ) -> Task<AppMessage> {
         self.selected_date = None;
+        self.status_filter = None;
         self.creating = false;
         if let Some(id) = job_id.filter(|s| !s.trim().is_empty()) {
             self.tab = ViewTab::All;
@@ -439,7 +468,22 @@ impl Automations {
                         .unwrap_or_default()
                 }));
             }
-            Message::Tab(tab) => self.tab = tab,
+            Message::Tab(tab) => {
+                self.tab = tab;
+                if tab == ViewTab::Upcoming {
+                    self.status_filter = None;
+                }
+            }
+            Message::FilterStatus(filter) => {
+                if self.tab == ViewTab::All && self.status_filter == Some(filter) {
+                    self.status_filter = None;
+                } else {
+                    self.tab = ViewTab::All;
+                    self.selected_date = None;
+                    self.status_filter = Some(filter);
+                }
+            }
+            Message::ClearStatusFilter => self.status_filter = None,
             Message::SelectDate(date) => {
                 if self.selected_date == Some(date) {
                     self.selected_date = None;
@@ -880,7 +924,8 @@ impl Automations {
     fn summary_rail_card<'a>(&'a self, jobs: &'a [Automation]) -> Element<'a, AppMessage> {
         let p = styles::active();
         let active_count = jobs.iter().filter(|j| j.enabled).count();
-        let paused_count = jobs.len().saturating_sub(active_count);
+        let past_count = jobs.iter().filter(|j| j.is_past()).count();
+        let paused_count = jobs.iter().filter(|j| j.is_paused()).count();
 
         let next_job = jobs
             .iter()
@@ -892,19 +937,33 @@ impl Automations {
             })
             .min_by_key(|(ts, _)| *ts);
 
-        let mut col = Column::new().spacing(8).push(
-            Row::new()
-                .align_y(Alignment::Center)
-                .push(colored("Active", 12.0, p.muted_foreground).width(Length::Fill))
-                .push(semibold(active_count.to_string(), 13.0)),
-        );
-        if paused_count > 0 {
-            col = col.push(
+        let stat_row = |label: &'static str, count: usize, filter: StatusFilter| {
+            let selected = self.tab == ViewTab::All && self.status_filter == Some(filter);
+            let fg = if selected { p.ring } else { p.muted_foreground };
+            button::custom(
                 Row::new()
                     .align_y(Alignment::Center)
-                    .push(colored("Paused", 12.0, p.muted_foreground).width(Length::Fill))
-                    .push(medium(paused_count.to_string(), 13.0)),
-            );
+                    .push(colored(label, 12.5, fg).width(Length::Fill))
+                    .push(if selected {
+                        colored(count.to_string(), 13.0, p.ring)
+                    } else {
+                        semibold(count.to_string(), 13.0)
+                    }),
+            )
+            .padding([6, 8])
+            .width(Length::Fill)
+            .class(styles::btn(if selected { Btn::Secondary } else { Btn::Ghost }))
+            .on_press(wrap(Message::FilterStatus(filter)))
+        };
+
+        let mut col = Column::new()
+            .spacing(2)
+            .push(stat_row("Active", active_count, StatusFilter::Active));
+        if past_count > 0 {
+            col = col.push(stat_row("Past", past_count, StatusFilter::Past));
+        }
+        if paused_count > 0 {
+            col = col.push(stat_row("Paused", paused_count, StatusFilter::Paused));
         }
         if let Some((_, job)) = next_job {
             let when = job
@@ -913,14 +972,14 @@ impl Automations {
                 .and_then(format_local_iso)
                 .unwrap_or_default();
             col = col
-                .push(hairline())
-                .push(colored("Next up", 11.0, p.muted_foreground))
-                .push(medium(truncate_chars(&job.title, 32), 13.0))
-                .push(colored(when, 12.0, p.ring));
+                .push(container(hairline()).padding([6, 0]))
+                .push(container(colored("Next up", 11.0, p.muted_foreground)).padding([0, 8]))
+                .push(container(medium(truncate_chars(&job.title, 32), 13.0)).padding([0, 8]))
+                .push(container(colored(when, 12.0, p.ring)).padding([0, 8]));
         }
 
         container(col)
-            .padding(14)
+            .padding([8, 6])
             .width(Length::Fill)
             .class(theme::Container::custom(styles::card))
             .into()
@@ -1017,23 +1076,32 @@ impl Automations {
         }
 
         if !rendered_any {
+            let mut actions = Row::new().spacing(8).align_y(Alignment::Center).push(
+                button::custom(
+                    Row::new()
+                        .spacing(5)
+                        .align_y(Alignment::Center)
+                        .push(lucide(icons::PLUS, 13))
+                        .push(medium("New automation", 12.5)),
+                )
+                .padding([6, 12])
+                .class(styles::btn(Btn::Outline))
+                .on_press(wrap(Message::ToggleCreator)),
+            );
+            if !jobs.is_empty() {
+                actions = actions.push(
+                    button::custom(medium(format!("View all ({})", jobs.len()), 12.5))
+                        .padding([6, 12])
+                        .class(styles::btn(Btn::Ghost))
+                        .on_press(wrap(Message::Tab(ViewTab::All))),
+                );
+            }
             let empty_inner = Column::new()
                 .spacing(10)
                 .align_x(Alignment::Center)
                 .push(lucide(icons::CLOCK, 22))
                 .push(muted("No upcoming automations", 13.5))
-                .push(
-                    button::custom(
-                        Row::new()
-                            .spacing(5)
-                            .align_y(Alignment::Center)
-                            .push(lucide(icons::PLUS, 13))
-                            .push(medium("New automation", 12.5)),
-                    )
-                    .padding([6, 12])
-                    .class(styles::btn(Btn::Outline))
-                    .on_press(wrap(Message::ToggleCreator)),
-                );
+                .push(actions);
             col = col.push(
                 container(empty_inner)
                     .center_x(Length::Fill)
@@ -1074,11 +1142,38 @@ impl Automations {
         }
 
         let active: Vec<&Automation> = jobs.iter().filter(|j| j.enabled).collect();
-        let paused: Vec<&Automation> = jobs.iter().filter(|j| !j.enabled).collect();
+        let past: Vec<&Automation> = jobs.iter().filter(|j| j.is_past()).collect();
+        let paused: Vec<&Automation> = jobs.iter().filter(|j| j.is_paused()).collect();
 
         let mut col = Column::new().spacing(22).width(Length::Fill);
 
-        if !active.is_empty() {
+        if let Some(filter) = self.status_filter {
+            let name = match filter {
+                StatusFilter::Active => "Active",
+                StatusFilter::Past => "Past",
+                StatusFilter::Paused => "Paused",
+            };
+            col = col.push(
+                Row::new()
+                    .spacing(8)
+                    .align_y(Alignment::Center)
+                    .push(colored(name, 12.5, p.muted_foreground))
+                    .push(
+                        button::custom(colored("Show all", 12.0, p.ring))
+                            .padding([2, 6])
+                            .class(styles::btn(Btn::Ghost))
+                            .on_press(wrap(Message::ClearStatusFilter)),
+                    ),
+            );
+        }
+
+        let show_active = matches!(self.status_filter, None | Some(StatusFilter::Active));
+        let show_past = matches!(self.status_filter, None | Some(StatusFilter::Past));
+        let show_paused = matches!(self.status_filter, None | Some(StatusFilter::Paused));
+
+        let mut shown = false;
+        if show_active && !active.is_empty() {
+            shown = true;
             let mut sec = Column::new().spacing(2).push(
                 Column::new()
                     .spacing(6)
@@ -1091,7 +1186,22 @@ impl Automations {
             col = col.push(sec);
         }
 
-        if !paused.is_empty() {
+        if show_past && !past.is_empty() {
+            shown = true;
+            let mut sec = Column::new().spacing(2).push(
+                Column::new()
+                    .spacing(6)
+                    .push(colored(format!("Past ({})", past.len()), 12.0, p.muted_foreground))
+                    .push(hairline()),
+            );
+            for job in past {
+                sec = sec.push(self.agenda_row(format!("all:{}", job.id), None, job));
+            }
+            col = col.push(sec);
+        }
+
+        if show_paused && !paused.is_empty() {
+            shown = true;
             let mut sec = Column::new().spacing(2).push(
                 Column::new()
                     .spacing(6)
@@ -1102,6 +1212,21 @@ impl Automations {
                 sec = sec.push(self.agenda_row(format!("all:{}", job.id), None, job));
             }
             col = col.push(sec);
+        }
+
+        if !shown {
+            let label = match self.status_filter {
+                Some(StatusFilter::Active) => "No active automations",
+                Some(StatusFilter::Past) => "No past automations",
+                Some(StatusFilter::Paused) => "No paused automations",
+                None => "No automations yet",
+            };
+            col = col.push(
+                container(muted(label, 13.5))
+                    .center_x(Length::Fill)
+                    .padding([36, 16])
+                    .width(Length::Fill),
+            );
         }
 
         col.into()
@@ -1238,10 +1363,27 @@ impl Automations {
             p.muted_foreground
         };
 
-        let footer = Row::new()
+        let mut footer = Row::new()
             .spacing(8)
             .align_y(Alignment::Center)
-            .push(colored(meta_parts.join("   •   "), 11.5, meta_color).width(Length::Fill))
+            .push(colored(meta_parts.join("   •   "), 11.5, meta_color).width(Length::Fill));
+        if let Some(sid) = job.last_session_id() {
+            footer = footer.push(
+                button::custom(
+                    Row::new()
+                        .spacing(5)
+                        .align_y(Alignment::Center)
+                        .push(medium("View result", 12.0))
+                        .push(lucide(icons::EXTERNAL_LINK, 11)),
+                )
+                .padding([5, 10])
+                .class(styles::btn(Btn::Outline))
+                .on_press(AppMessage::AppControl(crate::overlay::AppCommand::OpenSession(
+                    Some(sid.to_string()),
+                ))),
+            );
+        }
+        footer = footer
             .push(
                 button::custom(
                     Row::new()

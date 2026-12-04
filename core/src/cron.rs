@@ -2487,25 +2487,37 @@ fn publish_cron_result(job: &CronJob, result: &CronRunResult) {
     let Some(owner_uid) = job.owner_uid.filter(|uid| *uid != 0) else {
         return;
     };
+    // Prompt automations enqueue an Agent task whose completion notification
+    // carries the actual reminder/response text; avoid emitting a premature
+    // generic "Cron job finished" toast on enqueue success.
+    if result.status == "success" && job.prompt.as_deref().is_some_and(|p| !p.trim().is_empty()) {
+        return;
+    }
     let (kind, severity, title, body) = match result.status.as_str() {
         "success" => (
             "cron.completed",
             crate::notifications::Severity::Info,
-            "Scheduled task completed",
-            format!("Cron job `{}` finished successfully.", job.id),
+            job.display_title().to_string(),
+            result
+                .stdout_tail
+                .as_deref()
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .map(|s| s.chars().take(200).collect::<String>())
+                .unwrap_or_else(|| format!("{} finished.", job.display_title())),
         ),
         "timeout" => (
             "cron.timeout",
             crate::notifications::Severity::Error,
-            "Scheduled task timed out",
-            format!("Cron job `{}` exceeded its time limit.", job.id),
+            format!("{} timed out", job.display_title()),
+            format!("Automation `{}` exceeded its time limit.", job.id),
         ),
         _ => (
             "cron.failed",
             crate::notifications::Severity::Error,
-            "Scheduled task failed",
+            format!("{} failed", job.display_title()),
             format!(
-                "Cron job `{}` failed. Open its run history for details.",
+                "Automation `{}` failed. Open Automations for details.",
                 job.id
             ),
         ),
@@ -2514,6 +2526,12 @@ fn publish_cron_result(job: &CronJob, result: &CronRunResult) {
     let mut draft =
         crate::notifications::NotificationDraft::new("cron", kind, severity, title, body)
             .dedupe(format!("cron:{}:{run_id}:{}", job.id, result.status));
+    draft.presentation = Some(crate::notifications::NotificationPresentation {
+        app_name: "Yu OS Automations".to_string(),
+        icon: "com.yuos.Agent".to_string(),
+        expire_ms: 10_000,
+        transient: false,
+    });
     draft.job_id = Some(job.id.clone());
     draft
         .actions

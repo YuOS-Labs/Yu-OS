@@ -797,6 +797,7 @@ fn present(handle: u32, entry: &Entry) -> Value {
         "Yu OS Agent"
     };
     json!({"kind":"present","handle":handle,"token":entry.token,"replaces":entry.replaces,
+        "source":record.source,"event_kind":record.kind,
         "app_name":presentation.map_or(default_app, |value| value.app_name.as_str()),
         "icon":presentation.map_or("com.yuos.Agent", |value| value.icon.as_str()),
         "summary":record.title,"body":record.body,

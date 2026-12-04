@@ -3147,7 +3147,18 @@ fn agent_ui_is_open(owner_uid: u32) -> bool {
         if let Ok(comm) = std::fs::read_to_string(path.join("comm")) {
             let trimmed = comm.trim();
             if trimmed == "yuos-agent-ui" || trimmed == "yuos-agent" {
-                return true;
+                // Ignore the background `--overlay` / `--dictation` daemons so
+                // they never silence desktop notifications when no chat window
+                // is actually open.
+                let is_overlay = std::fs::read(path.join("cmdline"))
+                    .ok()
+                    .is_some_and(|raw| {
+                        raw.split(|b| *b == 0)
+                            .any(|arg| arg == b"--overlay" || arg == b"--dictation")
+                    });
+                if !is_overlay {
+                    return true;
+                }
             }
         }
     }
@@ -3167,7 +3178,16 @@ fn task_notification_draft(
     if matches!(phase, "submitted" | "started" | "resumed" | "recovered") {
         return None;
     }
-    if matches!(phase, "completed" | "cancelled" | "failed") {
+    let session_meta = job
+        .session_id
+        .as_deref()
+        .and_then(|session_id| session_id.parse::<crate::session::SessionId>().ok())
+        .and_then(|session_id| crate::session::get_meta(&session_id).ok());
+    let scheduled_trigger = job.client.source == crate::session::SessionSource::ScheduledTrigger
+        || session_meta
+            .as_ref()
+            .is_some_and(|meta| meta.origin == Some(crate::session::SessionOrigin::TriggerDelegation));
+    if matches!(phase, "completed" | "cancelled" | "failed") && !scheduled_trigger {
         if agent_ui_is_open(owner_uid) {
             return None;
         }
@@ -3181,14 +3201,8 @@ fn task_notification_draft(
             }
         }
     }
-    let trigger = job
-        .session_id
-        .as_deref()
-        .and_then(|session_id| session_id.parse::<crate::session::SessionId>().ok())
-        .and_then(|session_id| crate::session::get_meta(&session_id).ok())
-        .is_some_and(|meta| meta.origin == Some(crate::session::SessionOrigin::TriggerDelegation));
-    let source = if trigger { "trigger" } else { "agent" };
-    let kind = if trigger {
+    let source = if scheduled_trigger { "trigger" } else { "agent" };
+    let kind = if scheduled_trigger {
         format!("trigger.agent.{phase}")
     } else {
         format!("agent.{phase}")
@@ -3196,23 +3210,48 @@ fn task_notification_draft(
     let (severity, title, body) = match phase {
         "waiting" => (
             crate::notifications::Severity::Warning,
-            "Agent task needs approval",
-            "A background Agent task is waiting for a permission decision.",
+            "Agent task needs approval".to_string(),
+            "A background Agent task is waiting for a permission decision.".to_string(),
         ),
+        "completed" if scheduled_trigger => {
+            let clean_title = session_meta
+                .as_ref()
+                .map(|m| m.purpose.trim())
+                .and_then(|p| p.strip_prefix("Automation:").map(str::trim))
+                .filter(|s| !s.is_empty())
+                .map(ToOwned::to_owned)
+                .unwrap_or_else(|| job.preview(64));
+            let clean_body = job
+                .response
+                .as_deref()
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .map(|s| {
+                    let mut chars = s.chars();
+                    let head: String = chars.by_ref().take(240).collect();
+                    if chars.next().is_some() {
+                        format!("{head}…")
+                    } else {
+                        head
+                    }
+                })
+                .unwrap_or_else(|| "Scheduled automation finished.".to_string());
+            (crate::notifications::Severity::Info, clean_title, clean_body)
+        }
         "completed" => (
             crate::notifications::Severity::Info,
-            "Agent task completed",
-            "A background Agent task finished successfully.",
+            "Agent task completed".to_string(),
+            "A background Agent task finished successfully.".to_string(),
         ),
         "cancelled" => (
             crate::notifications::Severity::Warning,
-            "Agent task cancelled",
-            "A background Agent task was cancelled.",
+            "Agent task cancelled".to_string(),
+            "A background Agent task was cancelled.".to_string(),
         ),
         _ => (
             crate::notifications::Severity::Error,
-            "Agent task failed",
-            "A background Agent task failed. Open the Agent to inspect the result.",
+            "Agent task failed".to_string(),
+            "A background Agent task failed. Open the Agent to inspect the result.".to_string(),
         ),
     };
     let dedupe_key = job
@@ -3223,6 +3262,14 @@ fn task_notification_draft(
     let mut draft =
         crate::notifications::NotificationDraft::new(source, kind, severity, title, body)
             .dedupe(dedupe_key);
+    if scheduled_trigger {
+        draft.presentation = Some(crate::notifications::NotificationPresentation {
+            app_name: "Yu OS Automations".to_string(),
+            icon: "com.yuos.Agent".to_string(),
+            expire_ms: 10_000,
+            transient: false,
+        });
+    }
     if job.activity_id.is_some() {
         draft = draft.activity();
     }

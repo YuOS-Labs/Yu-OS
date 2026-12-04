@@ -212,6 +212,14 @@ Singleton {
         const appName = root.normalizeAppToken(command.app_name);
         const iconName = root.normalizeAppToken(command.icon);
         const sourceName = root.normalizeAppToken(command.source);
+        const eventKind = `${command.event_kind || ""}`.toLowerCase();
+        // Scheduled reminders and automations must always pop up even when
+        // the Agent window is open.
+        if (sourceName === "trigger" || sourceName === "cron" || sourceName === "nudge"
+            || eventKind.startsWith("trigger.") || eventKind.startsWith("cron.")
+            || appName === "yu os automations") {
+            return false;
+        }
         const summaryText = `${command.summary || ""}`.toLowerCase();
         const isAgentNotif = appName === "agent" || appName === "yu os agent" || appName === "yu agent"
             || appName === "com.yuos.agent" || iconName === "com.yuos.agent" || sourceName === "agent"
