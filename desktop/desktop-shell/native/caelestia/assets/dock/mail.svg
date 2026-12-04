@@ -1,15 +1,31 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 256 256" fill="none">
   <defs>
-    <linearGradient id="ym_env" x1="24" y1="68" x2="232" y2="216" gradientUnits="userSpaceOnUse">
-      <stop offset="0" stop-color="#38BDF8"/>
-      <stop offset="1" stop-color="#2563EB"/>
+    <linearGradient id="ym_bg" x1="128" y1="24" x2="128" y2="232" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#3CC8FF"/>
+      <stop offset="0.52" stop-color="#1E88FF"/>
+      <stop offset="1" stop-color="#005CFE"/>
     </linearGradient>
+    <linearGradient id="ym_body" x1="128" y1="74" x2="128" y2="184" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#FFFFFF"/>
+      <stop offset="1" stop-color="#EAF3FF"/>
+    </linearGradient>
+    <linearGradient id="ym_flap" x1="128" y1="74" x2="128" y2="142" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#FFFFFF"/>
+      <stop offset="1" stop-color="#F5F9FF"/>
+    </linearGradient>
+    <clipPath id="ym_env_clip">
+      <rect x="50" y="74" width="156" height="110" rx="18"/>
+    </clipPath>
   </defs>
-  <!-- Back envelope body -->
-  <rect x="24" y="64" width="208" height="152" rx="34" fill="#1D4ED8"/>
-  <!-- Warm amber letter card peeking out -->
-  <rect x="52" y="38" width="152" height="110" rx="20" fill="#FBBF24"/>
-  <rect x="78" y="64" width="68" height="12" rx="6" fill="#FFFFFF"/>
-  <!-- Front envelope V-pocket -->
-  <path d="M24 96L128 160L232 96V182C232 200.778 216.778 216 198 216H58C39.222 216 24 200.778 24 182V96Z" fill="url(#ym_env)"/>
+  <rect x="24" y="24" width="208" height="208" rx="52" fill="url(#ym_bg)"/>
+  <rect x="25.5" y="25.5" width="205" height="205" rx="50.5" stroke="#FFFFFF" stroke-opacity="0.22" stroke-width="3"/>
+  <rect x="50" y="78" width="156" height="110" rx="18" fill="#003599" opacity="0.22"/>
+  <g clip-path="url(#ym_env_clip)">
+    <rect x="50" y="74" width="156" height="110" rx="18" fill="url(#ym_body)"/>
+    <path d="M50 184L108 130H148L206 184H50Z" fill="#DCEBFF"/>
+    <path d="M50 184L108 130M206 184L148 130" stroke="#BDD7FA" stroke-width="3" stroke-linecap="round"/>
+    <path d="M48 79L121 142C125 145.5 131 145.5 135 142L208 79V74H48V79Z" fill="#0A4CC2" opacity="0.14"/>
+    <path d="M48 74L121 136C125 139.4 131 139.4 135 136L208 74H48Z" fill="url(#ym_flap)"/>
+    <path d="M52 76L121 134.8C125 138.2 131 138.2 135 134.8L204 76" stroke="#C6DFFC" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>
+  </g>
 </svg>

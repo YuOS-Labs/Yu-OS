@@ -327,6 +327,7 @@ Singleton {
             "com.yuos.calendar": "com.yuos.Calendar",
             "yuos-mail": "com.yuos.Mail",
             "com.yuos.mail": "com.yuos.Mail",
+            "chrome-127.0.0.1__email_-default": "com.yuos.Mail",
             "yuos-browser": DesktopMenu.browser,
             "helium": DesktopMenu.browser,
             "helium-browser": DesktopMenu.browser,
@@ -335,6 +336,8 @@ Singleton {
         };
         if (builtinAliases[lower])
             return builtinAliases[lower];
+        if (lower.startsWith("chrome-127.0.0.1__email"))
+            return "com.yuos.Mail";
         if (lower.startsWith("com.yuos.settings."))
             return "com.yuos.Settings";
         return desktopEntry(trimmed)?.id
