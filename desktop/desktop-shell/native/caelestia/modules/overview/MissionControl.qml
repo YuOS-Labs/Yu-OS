@@ -706,7 +706,7 @@ Scope {
             WlrLayershell.keyboardFocus: (root.active || root.scrubbing) ? WlrKeyboardFocus.Exclusive : WlrKeyboardFocus.None
 
             Behavior on progress {
-                enabled: !root.scrubbing
+                enabled: !root.scrubbing && !root.closingForSpaceSwitch
                 NumberAnimation {
                     duration: 260
                     easing.type: Easing.OutCubic
