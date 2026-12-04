@@ -4,6 +4,7 @@ import QtQuick
 import Quickshell
 import Quickshell.Io
 import Quickshell.Wayland
+import Quickshell.Widgets
 import qs.components
 import qs.components.containers
 import qs.services
@@ -1000,7 +1001,7 @@ Scope {
                             width: overlay.thumbW
                             height: overlay.thumbH + 28
 
-                            Rectangle {
+                            ClippingRectangle {
                                 id: thumbFrame
 
                                 anchors.top: parent.top
@@ -1009,8 +1010,8 @@ Scope {
                                 width: overlay.thumbW
                                 height: overlay.thumbH
                                 radius: 7
+                                antialiasing: true
                                 color: "#151923"
-                                clip: true
                                 scale: spaceSlot.hovered ? 1.03 : 1.0
 
                                 Behavior on scale {
@@ -1031,7 +1032,7 @@ Scope {
                                 Repeater {
                                     model: spaceSlot.miniWins
 
-                                    delegate: Rectangle {
+                                    delegate: ClippingRectangle {
                                         id: miniCard
 
                                         required property var modelData
@@ -1041,10 +1042,11 @@ Scope {
                                         height: miniCard.modelData.height
                                         z: miniCard.modelData.zOrder
                                         radius: 3
-                                        color: "#f01b202b"
-                                        border.width: 0.75
+                                        antialiasing: true
+                                        contentUnderBorder: true
+                                        color: miniLive.hasContent ? "transparent" : "#f01b202b"
+                                        border.width: 1
                                         border.color: miniCard.modelData.active ? "#c8ffffff" : "#55000000"
-                                        clip: true
 
                                         ScreencopyView {
                                             id: miniLive
@@ -1072,18 +1074,18 @@ Scope {
                                         }
                                     }
                                 }
+                            }
 
-                                MouseArea {
-                                    id: spaceMouse
+                            MouseArea {
+                                id: spaceMouse
 
-                                    anchors.fill: parent
-                                    hoverEnabled: true
-                                    onClicked: {
-                                        if (spaceSlot.isActive)
-                                            root.close();
-                                        else
-                                            root.focusWorkspace(spaceSlot.wsId);
-                                    }
+                                anchors.fill: thumbFrame
+                                hoverEnabled: true
+                                onClicked: {
+                                    if (spaceSlot.isActive)
+                                        root.close();
+                                    else
+                                        root.focusWorkspace(spaceSlot.wsId);
                                 }
                             }
 
@@ -1254,15 +1256,15 @@ Scope {
                                 }
                             }
 
-                            Rectangle {
+                            ClippingRectangle {
                                 id: frame
 
                                 anchors.fill: parent
                                 radius: 12
+                                antialiasing: true
                                 color: livePreview.hasContent
                                     ? "transparent"
                                     : (cardSlot.waylandObj && !overlay.captureTimedOut ? "transparent" : "#12151c")
-                                clip: true
 
                                 ScreencopyView {
                                     id: livePreview
