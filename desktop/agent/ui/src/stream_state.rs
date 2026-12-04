@@ -12,7 +12,7 @@ struct ActiveStream {
     abort: Option<AbortHandle>,
     markdown: markdown::Content,
     pending_stop: Option<String>,
-    need_turn_break: bool,
+    replace_on_next_text: bool,
 }
 
 impl ActiveStream {
@@ -20,15 +20,10 @@ impl ActiveStream {
         if delta.is_empty() {
             return;
         }
-        if self.need_turn_break {
-            self.need_turn_break = false;
-            if !message.content.is_empty()
-                && !message.content.ends_with('\n')
-                && !delta.starts_with('\n')
-            {
-                message.content.push_str("\n\n");
-                self.markdown.push_str("\n\n");
-            }
+        if self.replace_on_next_text {
+            self.replace_on_next_text = false;
+            message.content.clear();
+            self.markdown = markdown::Content::new();
         }
         message.content.push_str(delta);
         self.markdown.push_str(delta);
@@ -38,7 +33,7 @@ impl ActiveStream {
 
     fn mark_tool_boundary(&mut self, message: &ChatMessage) {
         if !message.content.trim().is_empty() {
-            self.need_turn_break = true;
+            self.replace_on_next_text = true;
         }
     }
 }
@@ -123,7 +118,7 @@ impl StreamState {
             abort: Some(abort),
             markdown: markdown::Content::new(),
             pending_stop: None,
-            need_turn_break: false,
+            replace_on_next_text: false,
         });
         generation
     }

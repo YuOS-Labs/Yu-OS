@@ -764,8 +764,11 @@ impl SessionState {
         if message.role() != ChatRole::Assistant {
             return;
         }
-        if message.content.trim().is_empty() {
-            if let Some(answer) = fallback.filter(|answer| !answer.trim().is_empty()) {
+        let clean_fallback = fallback.filter(|answer| !answer.trim().is_empty());
+        if !interrupted && let Some(answer) = clean_fallback {
+            message.content = answer;
+        } else if message.content.trim().is_empty() {
+            if let Some(answer) = clean_fallback {
                 message.content = answer;
             } else if interrupted {
                 message.content = fl!("interrupted");
