@@ -400,6 +400,26 @@ Singleton {
         return Quickshell.iconPath("application-x-executable");
     }
 
+    function supportsNewWindow(desktopId: string): bool {
+        const normalized = (dockId(desktopId) || desktopId || "").toLowerCase();
+        return normalized !== ""
+            && normalized !== "com.yuos.settings"
+            && normalized !== "yuos-settings"
+            && normalized !== "com.yuos.launcher"
+            && normalized !== "yuos-launcher";
+    }
+
+    function launchNewWindow(desktopId: string): void {
+        const normalized = dockId(desktopId) || desktopId;
+        if (!normalized)
+            return;
+        if (!supportsNewWindow(normalized)) {
+            activate(normalized);
+            return;
+        }
+        DesktopMenu.launch(normalized);
+    }
+
     function activate(desktopId: string): void {
         const list = ToplevelManager.toplevels?.values ?? [];
         if (desktopId === DesktopMenu.agent) {

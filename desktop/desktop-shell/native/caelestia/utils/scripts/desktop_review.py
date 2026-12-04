@@ -4,6 +4,7 @@ import json
 import os
 from pathlib import Path
 import re
+import shlex
 import subprocess
 import sys
 
@@ -15,11 +16,14 @@ DESKTOP_ID_MAP = {
     "com.yuos.Store": "yuos-store",
     "com.yuos.Edit": "yuos-edit",
     "com.yuos.Player": "yuos-player",
+    "com.yuos.MediaPlayer": "yuos-player",
+    "com.yuos.Screenshot": "yuos-screenshot",
     "com.yuos.Screenshots": "yuos-screenshot",
     "com.yuos.Launcher": "yuos-launcher",
     "com.yuos.Notifications": "yuos-notifications",
     "com.yuos.Browser": "yuos-browser",
 }
+SINGLE_INSTANCE_APPS = {"yuos-settings", "yuos-launcher"}
 
 
 def emit(**fields) -> None:
@@ -97,7 +101,7 @@ def take_pending_browser_url(home: Path) -> str | None:
     return None
 
 
-def launch_browser(home: Path) -> bool:
+def launch_browser(home: Path, new_window: bool = False) -> bool:
     for candidate in (
         "/usr/lib/yuos/apps/yuos-browser/bin/yuos-browser",
         "/opt/helium/helium",
@@ -111,6 +115,8 @@ def launch_browser(home: Path) -> bool:
             if (ext / "manifest.json").is_file():
                 argv.append(f"--load-extension={ext}")
             url = take_pending_browser_url(home)
+            if new_window and not url and not candidate.endswith("yuos-browser"):
+                argv.append("--new-window")
             if url:
                 argv.append(url)
             subprocess.Popen(
@@ -125,11 +131,62 @@ def launch_browser(home: Path) -> bool:
     return False
 
 
+def launch_desktop_new_window(selection: str, home: Path) -> bool:
+    clean = selection.removesuffix(".desktop")
+    dirs = [
+        home / ".local/share/applications",
+        Path("/usr/local/share/applications"),
+        Path("/usr/share/applications"),
+    ]
+    desktop_file = next(
+        (d / f"{clean}.desktop" for d in dirs if (d / f"{clean}.desktop").is_file()),
+        None,
+    )
+    if desktop_file is None:
+        return False
+    section = ""
+    exec_line = None
+    try:
+        for raw in desktop_file.read_text(encoding="utf-8", errors="ignore").splitlines():
+            line = raw.strip()
+            if line.startswith("[") and line.endswith("]"):
+                section = line[1:-1]
+            elif section.lower() in (
+                "desktop action new-window",
+                "desktop action new-empty-window",
+            ) and line.startswith("Exec="):
+                exec_line = line[5:].strip()
+                break
+    except OSError:
+        return False
+    if not exec_line:
+        return False
+    argv = [
+        tok
+        for tok in shlex.split(exec_line)
+        if tok not in ("%u", "%U", "%f", "%F", "%i", "%c", "%k")
+    ]
+    if not argv:
+        return False
+    try:
+        subprocess.Popen(
+            argv,
+            cwd=str(home),
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            start_new_session=True,
+        )
+        return True
+    except OSError:
+        return False
+
+
 def launch_yuos_app(app_dir: Path, kind: str, selection: str, home: Path) -> bool:
     manifest = json.loads((app_dir / "app.json").read_text(encoding="utf-8"))
     app_id = manifest["id"]
     desktop = manifest.get("desktop") or {}
-    single_instance = bool(desktop.get("single_instance")) or app_id == "yuos-settings"
+    single_instance = bool(desktop.get("single_instance")) or app_id in SINGLE_INSTANCE_APPS
     if (kind == "activate" or single_instance) and focus_existing_window(selection, app_id):
         return True
 
@@ -246,12 +303,16 @@ def main(args: list[str]) -> int:
         if kind == "activate" and focus_existing_window(selection, "yuos-browser"):
             emit(submitted=True)
             return 0
-        if launch_browser(home):
+        if launch_browser(home, new_window=(kind == "launch")):
             emit(submitted=True)
             return 0
 
     app_dir = resolve_app_dir(selection)
     if app_dir is not None and launch_yuos_app(app_dir, kind, selection, home):
+        emit(submitted=True)
+        return 0
+
+    if kind == "launch" and launch_desktop_new_window(selection, home):
         emit(submitted=True)
         return 0
 

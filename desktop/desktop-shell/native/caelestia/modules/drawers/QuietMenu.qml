@@ -769,12 +769,18 @@ StyledWindow {
                     spacing: 1
 
                     PinMenuItem {
-                        label: Quiet.title(root.pinId)
+                        readonly property bool newWindowAction: Quiet.dockWindows.has(root.pinId) && Quiet.supportsNewWindow(root.pinId)
+                        label: newWindowAction ? Tr.tr("New window") : Quiet.title(root.pinId)
                         iconSource: root.pinId ? Quiet.icon(root.pinId).toString() : ""
                         onClicked: {
                             const id = root.pinId;
+                            const openNew = newWindowAction;
                             root.page = "";
-                            if (id)
+                            if (!id)
+                                return;
+                            if (openNew)
+                                Quiet.launchNewWindow(id);
+                            else
                                 Quiet.activate(id);
                         }
                     }
@@ -799,8 +805,10 @@ StyledWindow {
                         onClicked: {
                             const win = Quiet.dockWindows.get(root.pinId);
                             root.page = "";
-                            if (win)
-                                Hypr.act("close", win.identifier, "");
+                            if (win && typeof win.close === "function")
+                                win.close();
+                            else if (win && (win._hyprId || win.identifier))
+                                Hypr.act("close", win._hyprId || win.identifier, "");
                         }
                     }
                 }
