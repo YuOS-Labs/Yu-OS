@@ -1,0 +1,716 @@
+#!/usr/bin/env python3
+"""Yu OS XDG Desktop Portal FileChooser implementation.
+
+Bridges org.freedesktop.impl.portal.FileChooser to the live yuos-desktop-shell
+FilePicker overlay over a user-private Unix socket.
+"""
+
+from datetime import datetime
+import fnmatch
+import json
+import mimetypes
+import os
+from pathlib import Path
+import socket
+import sys
+from urllib.parse import unquote, urlparse
+import uuid
+import xml.etree.ElementTree as ET
+
+import dbus
+import dbus.mainloop.glib
+import dbus.service
+from gi.repository import GLib
+
+BUS_NAME = "org.freedesktop.impl.portal.desktop.yuos"
+OBJ_PATH = "/org/freedesktop/portal/desktop"
+CHOOSER_IFACE = "org.freedesktop.impl.portal.FileChooser"
+REQUEST_IFACE = "org.freedesktop.impl.portal.Request"
+
+IMAGE_EXTS = {"png", "jpg", "jpeg", "webp", "gif", "bmp", "svg", "ico"}
+VIDEO_EXTS = {"mp4", "mkv", "webm", "mov", "avi", "m4v"}
+AUDIO_EXTS = {"mp3", "wav", "flac", "ogg", "oga", "opus", "m4a", "aac"}
+ARCHIVE_EXTS = {"zip", "tar", "gz", "xz", "zst", "bz2", "7z", "rar", "deb", "rpm", "appimage"}
+CODE_EXTS = {
+    "rs", "py", "js", "ts", "tsx", "jsx", "qml", "c", "h", "cpp", "hpp",
+    "go", "java", "sh", "lua", "json", "yaml", "yml", "toml", "ron",
+    "html", "css", "xml", "sql", "nix", "cmake",
+}
+TEXT_EXTS = {"txt", "md", "log", "csv", "ini", "conf", "cfg", "rtf"}
+
+EXTRA_MIME = {
+    ".webp": "image/webp",
+    ".avif": "image/avif",
+    ".svg": "image/svg+xml",
+    ".ron": "text/plain",
+    ".toml": "application/toml",
+    ".yaml": "application/yaml",
+    ".yml": "application/yaml",
+    ".md": "text/markdown",
+    ".mkv": "video/x-matroska",
+    ".flac": "audio/flac",
+    ".opus": "audio/opus",
+    ".zst": "application/zstd",
+    ".appimage": "application/x-executable",
+}
+
+IMAGE_TITLE_HINTS = (
+    "wallpaper", "image", "photo", "picture", "avatar", "icon",
+    "壁纸", "图片", "照片", "头像", "图像",
+)
+
+
+def decode_dbus_path(raw) -> str:
+    if isinstance(raw, (bytes, bytearray)):
+        data = bytes(raw)
+    elif isinstance(raw, str):
+        return raw
+    else:
+        data = bytes(int(b) for b in raw)
+    return data.rstrip(b"\x00").decode("utf-8", "surrogateescape")
+
+
+def format_size(size: int) -> str:
+    if size < 1024:
+        return f"{size} B"
+    val = float(size)
+    for unit in ("KB", "MB", "GB", "TB"):
+        val /= 1024.0
+        if val < 1024.0 or unit == "TB":
+            return f"{val:.1f} {unit}" if val < 10 else f"{round(val)} {unit}"
+    return f"{size} B"
+
+
+def format_mtime(ts: float) -> str:
+    try:
+        dt = datetime.fromtimestamp(ts)
+        now = datetime.now()
+        if dt.date() == now.date():
+            return dt.strftime("%H:%M")
+        if dt.year == now.year:
+            return dt.strftime("%b %-d, %H:%M")
+        return dt.strftime("%Y-%m-%d")
+    except Exception:
+        return ""
+
+
+def guess_mime(name: str) -> str:
+    ext = os.path.splitext(name)[1].lower()
+    if ext in EXTRA_MIME:
+        return EXTRA_MIME[ext]
+    mime, _ = mimetypes.guess_type(name)
+    return (mime or "application/octet-stream").lower()
+
+
+def classify_file(name: str, is_dir: bool) -> tuple[str, bool, str]:
+    if is_dir:
+        return "folder", False, ""
+    ext = os.path.splitext(name)[1].lstrip(".").lower()
+    if ext in IMAGE_EXTS:
+        return "image", True, ext
+    if ext in VIDEO_EXTS:
+        return "video", False, ext
+    if ext in AUDIO_EXTS:
+        return "audio", False, ext
+    if ext == "pdf":
+        return "pdf", False, ext
+    if ext in ARCHIVE_EXTS:
+        return "archive", False, ext
+    if ext in CODE_EXTS:
+        return "code", False, ext
+    if ext in TEXT_EXTS:
+        return "text", False, ext
+    return "file", False, ext
+
+
+def parse_filter_item(item) -> dict | None:
+    try:
+        label = str(item[0])
+        rules = []
+        for rule in item[1]:
+            rules.append([int(rule[0]), str(rule[1])])
+        return {"label": label, "rules": rules, "synthetic": False}
+    except Exception:
+        return None
+
+
+def parse_filters(options: dict) -> tuple[list[dict], int]:
+    filters = []
+    if "filters" in options:
+        for item in options["filters"]:
+            parsed = parse_filter_item(item)
+            if parsed:
+                filters.append(parsed)
+    active = 0
+    if "current_filter" in options:
+        cur = parse_filter_item(options["current_filter"])
+        if cur:
+            matched = next(
+                (i for i, f in enumerate(filters) if f["label"] == cur["label"] and f["rules"] == cur["rules"]),
+                -1,
+            )
+            if matched >= 0:
+                active = matched
+            else:
+                filters.insert(0, cur)
+                active = 0
+    if filters:
+        has_all = any(
+            any(r[0] == 0 and r[1] in ("*", "*.*") for r in f["rules"])
+            for f in filters
+        )
+        if not has_all:
+            filters.append({"label": "All files", "rules": [[0, "*"]], "synthetic": True})
+    return filters, active
+
+
+def matches_filter(name: str, flt: dict | None) -> bool:
+    if not flt or not flt.get("rules"):
+        return True
+    name_low = name.lower()
+    mime = None
+    for rule_type, pattern in flt["rules"]:
+        pat = pattern.lower()
+        if rule_type == 0:
+            if pat in ("*", "*.*") or fnmatch.fnmatchcase(name_low, pat):
+                return True
+        elif rule_type == 1:
+            if mime is None:
+                mime = guess_mime(name)
+            if fnmatch.fnmatchcase(mime, pat):
+                return True
+    return False
+
+
+def is_image_request(title: str, filters: list[dict], active_filter: int) -> bool:
+    low = (title or "").lower()
+    if any(hint in low for hint in IMAGE_TITLE_HINTS):
+        return True
+    if 0 <= active_filter < len(filters):
+        rules = filters[active_filter].get("rules") or []
+        if rules and all(
+            (r[0] == 1 and r[1].lower().startswith("image/"))
+            or (r[0] == 0 and os.path.splitext(r[1])[1].lstrip(".").lower() in IMAGE_EXTS)
+            for r in rules
+        ):
+            return True
+    return False
+
+
+def build_places(save_mode: bool) -> list[dict]:
+    home = os.path.expanduser("~")
+    places = []
+    if not save_mode:
+        places.append({"id": "recent", "label": "Recent", "icon": "schedule", "path": "__recent__"})
+    places.append({"id": "home", "label": "Home", "icon": "home", "path": home})
+    candidates = [
+        ("desktop", "Desktop", "desktop_windows", os.path.join(home, "Desktop")),
+        ("downloads", "Downloads", "download", os.path.join(home, "Downloads")),
+        ("documents", "Documents", "description", os.path.join(home, "Documents")),
+        ("pictures", "Pictures", "image", os.path.join(home, "Pictures")),
+        ("videos", "Videos", "movie", os.path.join(home, "Videos")),
+        ("music", "Music", "music_note", os.path.join(home, "Music")),
+        ("wallpapers", "Wallpapers", "wallpaper", "/usr/share/backgrounds/yuos"),
+    ]
+    for pid, label, icon, path in candidates:
+        if os.path.isdir(path):
+            places.append({"id": pid, "label": label, "icon": icon, "path": path})
+    return places
+
+
+def build_breadcrumbs(path: str) -> list[dict]:
+    if path == "__recent__":
+        return [{"label": "Recent", "path": "__recent__"}]
+    norm = os.path.normpath(path)
+    wall_root = "/usr/share/backgrounds/yuos"
+    if norm == wall_root:
+        return [{"label": "Wallpapers", "path": wall_root}]
+    if norm.startswith(wall_root + os.sep):
+        crumbs = [{"label": "Wallpapers", "path": wall_root}]
+        cur = wall_root
+        for part in os.path.relpath(norm, wall_root).split(os.sep):
+            cur = os.path.join(cur, part)
+            crumbs.append({"label": part, "path": cur})
+        return crumbs
+    home = os.path.realpath(os.path.expanduser("~"))
+    if norm == home:
+        return [{"label": "Home", "path": home}]
+    if norm.startswith(home + os.sep):
+        crumbs = [{"label": "Home", "path": home}]
+        rel = os.path.relpath(norm, home)
+        cur = home
+        for part in rel.split(os.sep):
+            cur = os.path.join(cur, part)
+            crumbs.append({"label": part, "path": cur})
+        return crumbs
+    crumbs = [{"label": "/", "path": "/"}]
+    cur = ""
+    for part in norm.strip(os.sep).split(os.sep):
+        if not part:
+            continue
+        cur = cur + os.sep + part
+        crumbs.append({"label": part, "path": cur})
+    return crumbs
+
+
+def list_recent(flt: dict | None, dirs_only: bool, query: str) -> list[dict]:
+    xbel = Path.home() / ".local/share/recently-used.xbel"
+    if not xbel.is_file():
+        return []
+    q = (query or "").strip().lower()
+    items = []
+    seen = set()
+    try:
+        tree = ET.parse(xbel)
+        bookmarks = tree.getroot().findall("bookmark")
+    except Exception:
+        return []
+    raw_entries = []
+    for bm in bookmarks:
+        href = bm.attrib.get("href", "")
+        if not href.startswith("file://"):
+            continue
+        parsed = urlparse(href)
+        path = unquote(parsed.path)
+        if not path or path in seen or not os.path.exists(path):
+            continue
+        seen.add(path)
+        visited = bm.attrib.get("visited") or bm.attrib.get("modified") or ""
+        raw_entries.append((visited, path))
+    raw_entries.sort(key=lambda pair: pair[0], reverse=True)
+    for _, path in raw_entries:
+        name = os.path.basename(path)
+        if not name:
+            continue
+        if q and q not in name.lower():
+            continue
+        try:
+            st = os.stat(path)
+        except OSError:
+            continue
+        is_dir = os.path.isdir(path)
+        if dirs_only and not is_dir:
+            continue
+        if not is_dir and not matches_filter(name, flt):
+            continue
+        kind, is_img, ext = classify_file(name, is_dir)
+        items.append({
+            "name": name,
+            "path": path,
+            "isDir": is_dir,
+            "isImage": is_img,
+            "size": 0 if is_dir else st.st_size,
+            "sizeText": "" if is_dir else format_size(st.st_size),
+            "mtime": st.st_mtime,
+            "mtimeText": format_mtime(st.st_mtime),
+            "kind": kind,
+            "ext": ext,
+        })
+        if len(items) >= 200:
+            break
+    return items
+
+
+def list_directory(
+    directory: str,
+    flt: dict | None,
+    dirs_only: bool,
+    show_hidden: bool,
+    query: str,
+    sort_by: str = "name",
+    sort_asc: bool = True,
+) -> tuple[list[dict], str]:
+    if directory == "__recent__":
+        return list_recent(flt, dirs_only, query), ""
+    q = (query or "").strip().lower()
+    entries = []
+    try:
+        with os.scandir(directory) as it:
+            for de in it:
+                name = de.name
+                if not show_hidden and name.startswith("."):
+                    continue
+                if q and q not in name.lower():
+                    continue
+                try:
+                    is_dir = de.is_dir(follow_symlinks=True)
+                    st = de.stat(follow_symlinks=True)
+                except OSError:
+                    continue
+                if dirs_only and not is_dir:
+                    continue
+                if not is_dir and not matches_filter(name, flt):
+                    continue
+                kind, is_img, ext = classify_file(name, is_dir)
+                entries.append({
+                    "name": name,
+                    "path": de.path,
+                    "isDir": is_dir,
+                    "isImage": is_img,
+                    "size": 0 if is_dir else st.st_size,
+                    "sizeText": "" if is_dir else format_size(st.st_size),
+                    "mtime": st.st_mtime,
+                    "mtimeText": format_mtime(st.st_mtime),
+                    "kind": kind,
+                    "ext": ext,
+                })
+    except OSError as exc:
+        return [], str(exc)
+
+    def sort_key(item: dict):
+        if sort_by == "mtime":
+            val = item["mtime"]
+        elif sort_by == "size":
+            val = item["size"]
+        else:
+            val = item["name"].lower()
+        return val
+
+    dirs = [e for e in entries if e["isDir"]]
+    files = [e for e in entries if not e["isDir"]]
+    dirs.sort(key=sort_key, reverse=not sort_asc)
+    files.sort(key=sort_key, reverse=not sort_asc)
+    return dirs + files, ""
+
+
+class RequestObject(dbus.service.Object):
+    def __init__(self, bus, object_path, on_close):
+        super().__init__(bus, object_path)
+        self._on_close = on_close
+
+    @dbus.service.method(REQUEST_IFACE, in_signature="", out_signature="")
+    def Close(self):
+        self._on_close()
+
+
+class PickerSession:
+    def __init__(
+        self,
+        portal,
+        handle: str,
+        mode: str,
+        title: str,
+        options: dict,
+        ok_cb,
+        err_cb,
+    ):
+        self.portal = portal
+        self.id = uuid.uuid4().hex
+        self.handle = str(handle)
+        self.mode = mode
+        self.title = title or ("Save File" if mode == "save" else "Select Folder" if mode in ("folder", "save_files") else "Open File")
+        self.options = options
+        self.ok_cb = ok_cb
+        self.err_cb = err_cb
+        self.done = False
+        self.sock: socket.socket | None = None
+        self.watch_id: int | None = None
+        self.out_watch_id: int | None = None
+        self.buf = b""
+        self.out_buf = b""
+        self.save_files_names: list[str] = []
+        if mode == "save_files" and "files" in options:
+            self.save_files_names = [decode_dbus_path(f) for f in options["files"]]
+
+        self.filters, self.active_filter = parse_filters(options)
+        self.dirs_only = mode in ("folder", "save_files")
+        self.req_obj = RequestObject(portal.bus, self.handle, self.close_from_dbus)
+
+    def _resolve_initial_dir_and_name(self) -> tuple[str, str]:
+        home = os.path.expanduser("~")
+        current_name = str(self.options.get("current_name", ""))
+        current_dir = ""
+
+        if "current_file" in self.options:
+            cf = decode_dbus_path(self.options["current_file"])
+            if cf:
+                parent = os.path.dirname(cf)
+                if parent and os.path.isdir(parent):
+                    current_dir = parent
+                if not current_name:
+                    current_name = os.path.basename(cf)
+
+        if not current_dir and "current_folder" in self.options:
+            folder = decode_dbus_path(self.options["current_folder"])
+            if folder and os.path.isdir(folder):
+                current_dir = folder
+
+        if not current_dir:
+            if is_image_request(self.title, self.filters, self.active_filter):
+                pics = os.path.join(home, "Pictures")
+                if os.path.isdir(pics):
+                    current_dir = pics
+            if not current_dir:
+                current_dir = home
+
+        return os.path.normpath(current_dir), current_name
+
+    def start(self) -> None:
+        runtime = os.environ.get("XDG_RUNTIME_DIR") or f"/run/user/{os.getuid()}"
+        sock_path = os.path.join(runtime, "yuos-file-picker.sock")
+        try:
+            sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+            sock.connect(sock_path)
+            sock.setblocking(False)
+            self.sock = sock
+        except OSError:
+            self.finish(2, [])
+            return
+
+        current_dir, current_name = self._resolve_initial_dir_and_name()
+        img_mode = is_image_request(self.title, self.filters, self.active_filter)
+        flt = self.filters[self.active_filter] if 0 <= self.active_filter < len(self.filters) else None
+        entries, err = list_directory(current_dir, flt, self.dirs_only, False, "")
+        accept_label = str(self.options.get("accept_label", "")).replace("_", "").strip()
+        if not accept_label:
+            accept_label = "Save" if self.mode in ("save", "save_files") else "Select"
+
+        default_view = "grid" if (
+            img_mode
+            or os.path.basename(current_dir).lower() in ("pictures", "screenshots", "wallpapers", "yuos")
+        ) else "list"
+
+        payload = {
+            "type": "open",
+            "id": self.id,
+            "mode": self.mode,
+            "title": self.title,
+            "acceptLabel": accept_label,
+            "currentDir": current_dir,
+            "currentName": current_name,
+            "filters": self.filters,
+            "activeFilter": self.active_filter,
+            "places": build_places(self.mode in ("save", "save_files")),
+            "defaultView": default_view,
+            "showHidden": False,
+            "entries": entries,
+            "breadcrumbs": build_breadcrumbs(current_dir),
+            "error": err,
+        }
+        self._send(payload)
+        self.watch_id = GLib.io_add_watch(
+            self.sock.fileno(),
+            GLib.IO_IN | GLib.IO_HUP | GLib.IO_ERR,
+            self._on_io,
+        )
+
+    def _send(self, msg: dict) -> None:
+        if not self.sock or self.done:
+            return
+        data = (json.dumps(msg, separators=(",", ":"), ensure_ascii=False) + "\n").encode("utf-8")
+        self.out_buf += data
+        self._flush_out()
+
+    def _flush_out(self, *_args) -> bool:
+        if self.done or not self.sock:
+            self.out_watch_id = None
+            return False
+        while self.out_buf:
+            try:
+                sent = self.sock.send(self.out_buf)
+            except BlockingIOError:
+                if self.out_watch_id is None:
+                    self.out_watch_id = GLib.io_add_watch(
+                        self.sock.fileno(),
+                        GLib.IO_OUT | GLib.IO_ERR | GLib.IO_HUP,
+                        self._flush_out,
+                    )
+                return True
+            except OSError:
+                self.out_watch_id = None
+                self.finish(1, [])
+                return False
+            if sent == 0:
+                self.out_watch_id = None
+                self.finish(1, [])
+                return False
+            self.out_buf = self.out_buf[sent:]
+        self.out_watch_id = None
+        return False
+
+    def _on_io(self, fd, condition) -> bool:
+        if self.done or not self.sock:
+            return False
+        if condition & GLib.IO_IN:
+            try:
+                chunk = self.sock.recv(65536)
+            except BlockingIOError:
+                return True
+            except OSError:
+                self.finish(1, [])
+                return False
+            if not chunk:
+                self.finish(1, [])
+                return False
+            self.buf += chunk
+            while b"\n" in self.buf:
+                line, self.buf = self.buf.split(b"\n", 1)
+                if line:
+                    self._handle_line(line)
+                    if self.done:
+                        return False
+        if condition & (GLib.IO_HUP | GLib.IO_ERR):
+            self.finish(1, [])
+            return False
+        return True
+
+    def _handle_line(self, line: bytes) -> None:
+        try:
+            msg = json.loads(line.decode("utf-8", "replace"))
+        except Exception:
+            return
+        mtype = msg.get("type")
+        if mtype == "list":
+            directory = msg.get("dir") or os.path.expanduser("~")
+            fidx = int(msg.get("filterIndex", -1))
+            flt = self.filters[fidx] if 0 <= fidx < len(self.filters) else None
+            show_hidden = bool(msg.get("showHidden", False))
+            query = str(msg.get("query", ""))
+            sort_by = str(msg.get("sortBy", "name"))
+            sort_asc = bool(msg.get("sortAsc", True))
+            entries, err = list_directory(
+                directory, flt, self.dirs_only, show_hidden, query, sort_by, sort_asc
+            )
+            self._send({
+                "type": "listing",
+                "seq": int(msg.get("seq", 0)),
+                "dir": directory,
+                "breadcrumbs": build_breadcrumbs(directory),
+                "entries": entries,
+                "error": err,
+            })
+        elif mtype == "mkdir":
+            parent = str(msg.get("dir", ""))
+            name = str(msg.get("name", "")).strip()
+            if not parent or parent == "__recent__" or not name or "/" in name or name in (".", ".."):
+                self._send({"type": "mkdir_done", "path": "", "error": "Invalid folder name"})
+                return
+            target = os.path.join(parent, name)
+            try:
+                os.makedirs(target, exist_ok=False)
+                self._send({"type": "mkdir_done", "path": target, "error": ""})
+            except OSError as exc:
+                self._send({"type": "mkdir_done", "path": "", "error": str(exc)})
+        elif mtype == "result":
+            response = int(msg.get("response", 1))
+            paths = [str(p) for p in (msg.get("paths") or []) if p]
+            fidx = int(msg.get("filterIndex", self.active_filter))
+            self.active_filter = fidx
+            self.finish(response, paths)
+
+    def close_from_dbus(self) -> None:
+        if self.done:
+            return
+        self._send({"type": "cancel", "id": self.id})
+        self.finish(1, [])
+
+    def finish(self, response: int, paths: list[str]) -> None:
+        if self.done:
+            return
+        self.done = True
+        if self.watch_id is not None:
+            GLib.source_remove(self.watch_id)
+            self.watch_id = None
+        if self.out_watch_id is not None:
+            GLib.source_remove(self.out_watch_id)
+            self.out_watch_id = None
+        if self.sock is not None:
+            try:
+                self.sock.close()
+            except OSError:
+                pass
+            self.sock = None
+        try:
+            self.req_obj.remove_from_connection()
+        except Exception:
+            pass
+        if self.portal.active is self:
+            self.portal.active = None
+
+        results = dbus.Dictionary({}, signature="sv")
+        if response == 0 and paths:
+            if self.mode == "save_files" and self.save_files_names:
+                dest_dir = paths[0]
+                uris = [
+                    dbus.String(Path(os.path.abspath(os.path.join(dest_dir, fname))).as_uri())
+                    for fname in self.save_files_names
+                ]
+            else:
+                uris = [dbus.String(Path(os.path.abspath(p)).as_uri()) for p in paths]
+            results["uris"] = dbus.Array(uris, signature="s")
+            if 0 <= self.active_filter < len(self.filters):
+                flt = self.filters[self.active_filter]
+                if not flt.get("synthetic"):
+                    rule_structs = dbus.Array(
+                        [dbus.Struct((dbus.UInt32(r[0]), dbus.String(r[1])), signature="us") for r in flt["rules"]],
+                        signature="(us)",
+                    )
+                    results["current_filter"] = dbus.Struct(
+                        (dbus.String(flt["label"]), rule_structs),
+                        signature="sa(us)",
+                    )
+        else:
+            response = 1 if response == 0 else response
+
+        self.ok_cb(dbus.UInt32(response), results)
+
+
+class FileChooserPortal(dbus.service.Object):
+    def __init__(self, bus):
+        super().__init__(bus, OBJ_PATH)
+        self.bus = bus
+        self.active: PickerSession | None = None
+
+    def _begin(self, handle, mode: str, title: str, options: dict, ok_cb, err_cb):
+        if self.active is not None:
+            self.active.close_from_dbus()
+        session = PickerSession(self, handle, mode, str(title), dict(options), ok_cb, err_cb)
+        self.active = session
+        session.start()
+
+    @dbus.service.method(
+        CHOOSER_IFACE,
+        in_signature="osssa{sv}",
+        out_signature="ua{sv}",
+        async_callbacks=("ok_cb", "err_cb"),
+    )
+    def OpenFile(self, handle, app_id, parent_window, title, options, ok_cb, err_cb):
+        directory = bool(options.get("directory", False))
+        multiple = bool(options.get("multiple", False))
+        mode = "folder" if directory else ("open_multiple" if multiple else "open")
+        self._begin(handle, mode, title, options, ok_cb, err_cb)
+
+    @dbus.service.method(
+        CHOOSER_IFACE,
+        in_signature="osssa{sv}",
+        out_signature="ua{sv}",
+        async_callbacks=("ok_cb", "err_cb"),
+    )
+    def SaveFile(self, handle, app_id, parent_window, title, options, ok_cb, err_cb):
+        self._begin(handle, "save", title, options, ok_cb, err_cb)
+
+    @dbus.service.method(
+        CHOOSER_IFACE,
+        in_signature="osssa{sv}",
+        out_signature="ua{sv}",
+        async_callbacks=("ok_cb", "err_cb"),
+    )
+    def SaveFiles(self, handle, app_id, parent_window, title, options, ok_cb, err_cb):
+        self._begin(handle, "save_files", title, options, ok_cb, err_cb)
+
+
+def main() -> int:
+    dbus.mainloop.glib.DBusGMainLoop(set_as_default=True)
+    bus = dbus.SessionBus()
+    _bus_name = dbus.service.BusName(BUS_NAME, bus)
+    _portal = FileChooserPortal(bus)
+    loop = GLib.MainLoop()
+    try:
+        loop.run()
+    except KeyboardInterrupt:
+        pass
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

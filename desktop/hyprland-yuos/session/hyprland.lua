@@ -123,6 +123,12 @@ hl.layer_rule({
 })
 
 hl.layer_rule({
+    name = "yuos-file-picker",
+    match = { namespace = "^caelestia-yuos-file-picker$" },
+    no_anim = true,
+})
+
+hl.layer_rule({
     name = "yuos-launcher",
     match = { namespace = "^launcher$" },
     no_anim = true,

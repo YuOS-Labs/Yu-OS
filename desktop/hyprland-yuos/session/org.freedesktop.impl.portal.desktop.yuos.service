@@ -1,0 +1,4 @@
+[D-BUS Service]
+Name=org.freedesktop.impl.portal.desktop.yuos
+Exec=/usr/libexec/yuos-file-portal
+SystemdService=yuos-file-portal.service

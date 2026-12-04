@@ -1,0 +1,9 @@
+[Unit]
+Description=Yu OS File Chooser Portal
+PartOf=graphical-session.target
+After=graphical-session.target
+
+[Service]
+Type=dbus
+BusName=org.freedesktop.impl.portal.desktop.yuos
+ExecStart=/usr/libexec/yuos-file-portal

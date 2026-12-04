@@ -299,7 +299,8 @@ Singleton {
             return "";
         const trimmed = `${app}`.trim().replace(/\.desktop$/i, "");
         const lower = trimmed.toLowerCase();
-        if (!lower || lower === "com.yuos.agent" || lower === "yuos-agent" || lower === "yuos-agent-ui" || lower === "yuos-desktop-reviews")
+        if (!lower || lower === "com.yuos.agent" || lower === "yuos-agent" || lower === "yuos-agent-ui"
+            || lower === "yuos-desktop-reviews" || lower.startsWith("xdg-desktop-portal"))
             return "";
         const builtinAliases = {
             "yuos-term": "com.yuos.Term",
