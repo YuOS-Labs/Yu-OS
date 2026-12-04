@@ -176,8 +176,12 @@ Variants {
             onPressed: mouse => {
                 if (mouse.button === Qt.RightButton) {
                     desktopIcons.dismissItemMenu();
-                    win.menuX = Math.max(8, Math.min(parent.width - contextMenu.width - 8, mouse.x));
-                    win.menuY = Math.max(8, Math.min(parent.height - contextMenu.height - 8, mouse.y));
+                    const leftMin = desktopIcons.anchors.leftMargin + 8;
+                    const rightMax = parent.width - desktopIcons.anchors.rightMargin - contextMenu.width - 8;
+                    const topMin = desktopIcons.anchors.topMargin + 8;
+                    const bottomMax = parent.height - desktopIcons.anchors.bottomMargin - contextMenu.height - 8;
+                    win.menuX = Math.max(leftMin, Math.min(rightMax, mouse.x));
+                    win.menuY = Math.max(topMin, Math.min(bottomMax, mouse.y));
                     win.contextMenuOpen = true;
                     contextMenu.forceActiveFocus();
                 } else {

@@ -16,14 +16,23 @@ Item {
 
     required property ShellScreen screen
 
+    readonly property bool hasReservedBar: !Quiet.barAutoHide
+        && (Quiet.barShowAllDisplays || screen === Screens.screens[0])
+    readonly property int barInset: hasReservedBar ? Quiet.barHeight : 0
+    readonly property real edgeMargin: 24
     readonly property real cellWidth: 112
     readonly property real cellHeight: 128
-    readonly property int columns: Math.max(1, Math.floor((width - 48) / cellWidth))
+    readonly property int columns: Math.max(1, Math.floor((width - edgeMargin * 2) / cellWidth))
+    readonly property int rows: Math.max(1, Math.floor((height - edgeMargin * 2) / cellHeight))
     property string selectedPath: ""
     property real menuX: 0
     property real menuY: 0
 
     anchors.fill: parent
+    anchors.topMargin: Quiet.barPosition === "top" ? barInset : 0
+    anchors.bottomMargin: Quiet.barPosition === "bottom" ? barInset : 0
+    anchors.leftMargin: Quiet.barPosition === "left" ? barInset : 0
+    anchors.rightMargin: Quiet.barPosition === "right" ? barInset : 0
 
     function openPath(path: string): void {
         if (!Qt.openUrlExternally(Qt.resolvedUrl(path)))
@@ -66,11 +75,18 @@ Item {
 
             readonly property var initialPosition: DesktopLayout.position(
                 root.screen.name, modelData.path, index, root.columns, root.cellWidth, root.cellHeight)
-            x: Math.max(0, Math.min(root.width - width, initialPosition.x))
-            y: Math.max(0, Math.min(root.height - height, initialPosition.y))
-            onInitialPositionChanged: {
-                x = Math.max(0, Math.min(root.width - width, initialPosition.x));
-                y = Math.max(0, Math.min(root.height - height, initialPosition.y));
+
+            Binding {
+                target: tile
+                property: "x"
+                when: !pointer.drag.active
+                value: Math.max(0, Math.min(Math.max(0, root.width - tile.width), tile.initialPosition.x))
+            }
+            Binding {
+                target: tile
+                property: "y"
+                when: !pointer.drag.active
+                value: Math.max(0, Math.min(Math.max(0, root.height - tile.height), tile.initialPosition.y))
             }
 
             StyledRect {
@@ -126,9 +142,9 @@ Item {
                     drag.target: tile
                     drag.axis: Drag.XAndYAxis
                     drag.minimumX: 0
-                    drag.maximumX: root.width - tile.width
+                    drag.maximumX: Math.max(0, root.width - tile.width)
                     drag.minimumY: 0
-                    drag.maximumY: root.height - tile.height
+                    drag.maximumY: Math.max(0, root.height - tile.height)
 
                     onPositionChanged: {
                         if (drag.active)
@@ -140,13 +156,13 @@ Item {
                             let x = tile.x;
                             let y = tile.y;
                             if (DesktopLayout.alignToGrid) {
-                                x = Math.round((x - 24) / root.cellWidth) * root.cellWidth + 24;
-                                y = Math.round((y - 24) / root.cellHeight) * root.cellHeight + 24;
+                                const col = Math.max(0, Math.min(root.columns - 1, Math.round((x - root.edgeMargin) / root.cellWidth)));
+                                const row = Math.max(0, Math.min(root.rows - 1, Math.round((y - root.edgeMargin) / root.cellHeight)));
+                                x = col * root.cellWidth + root.edgeMargin;
+                                y = row * root.cellHeight + root.edgeMargin;
                             }
-                            x = Math.max(0, Math.min(root.width - tile.width, x));
-                            y = Math.max(0, Math.min(root.height - tile.height, y));
-                            tile.x = x;
-                            tile.y = y;
+                            x = Math.max(0, Math.min(Math.max(0, root.width - tile.width), x));
+                            y = Math.max(0, Math.min(Math.max(0, root.height - tile.height), y));
                             DesktopLayout.setPosition(root.screen.name, tile.modelData.path, x, y);
                         }
                     }
