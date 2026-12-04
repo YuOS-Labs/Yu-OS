@@ -20,6 +20,7 @@ Scope {
     property string exposeAppClass: ""
     property string selectedKey: ""
     property bool closingForSpaceSwitch: false
+    property bool suppressWsSlide: false
     property string pendingFocusAddress: ""
     property var pendingFocusToplevel: null
     property var savedSpaces: [1]
@@ -121,8 +122,11 @@ Scope {
             return c;
         });
         root.liveClients = nextClients;
-        if (root.liveActiveWsId in remap)
+        if (root.liveActiveWsId in remap) {
+            root.suppressWsSlide = true;
             root.liveActiveWsId = remap[root.liveActiveWsId];
+            root.suppressWsSlide = false;
+        }
         root.hyprRev += 1;
         const srcLua = oldIds.join(",");
         const dstLua = newIds.join(",");
@@ -362,6 +366,12 @@ Scope {
         if (sep <= 0)
             return;
         const ev = line.slice(0, sep);
+        const evData = line.slice(sep + 2);
+        if (ev === "workspacev2" || ev === "workspace") {
+            const wsId = parseInt(evData.split(",")[0], 10);
+            if (!isNaN(wsId) && wsId >= 1 && wsId !== root.liveActiveWsId)
+                root.liveActiveWsId = wsId;
+        }
         if (ev === "openwindow" || ev === "closewindow" || ev === "movewindow" || ev === "movewindowv2"
             || ev === "workspace" || ev === "workspacev2" || ev === "focusedmon" || ev === "focusedmonv2"
             || ev === "activewindow" || ev === "activewindowv2" || ev === "createworkspace"
@@ -651,6 +661,10 @@ Scope {
             property real spaceDragContentX: 0
             property real spaceDragGrabX: 0
             property bool spaceDropSettling: false
+            property int prevWsId: 0
+            property int wsSlideDir: 1
+            property real wsSlideX: 0
+            readonly property real wsSlideStride: overlay.stageW + 48
 
             screen: modelData
             name: "yuos-mission-control"
@@ -703,6 +717,22 @@ Scope {
                 id: spaceDropSettleTimer
                 interval: 200
                 onTriggered: overlay.spaceDropSettling = false
+            }
+
+            NumberAnimation {
+                id: wsSlideAnim
+
+                target: overlay
+                property: "wsSlideX"
+                to: 0
+                duration: 320
+                easing.type: Easing.OutQuart
+                onFinished: {
+                    overlay.prevWsId = 0;
+                    overlay.wsSlideX = 0;
+                    if (overlay.visible && (root.active || root.scrubbing))
+                        overlay.buildCards();
+                }
             }
 
             function clearSpaceDrag(animateSettle: bool): void {
@@ -1039,86 +1069,89 @@ Scope {
                 }
                 snapshotWsId = overlay.activeWsId;
 
-                const n = wsWins.length;
-                if (n === 0) {
-                    syncCardsModel([], {});
-                    updateStageReady();
-                    return;
-                }
-
                 const stageX = 56;
                 const stageY = isExpose ? 64 : (overlay.spacesBarH + 24);
                 const areaW = Math.max(320, screenW - stageX * 2);
                 const areaH = Math.max(200, screenH - stageY - 72);
-
-                const cols = n <= 1 ? 1 : (n <= 2 ? 2 : (n <= 4 ? 2 : (n <= 6 ? 3 : (n <= 9 ? 3 : Math.ceil(Math.sqrt(n))))));
-                const rows = Math.ceil(n / cols);
                 const gap = 28;
                 const footerH = 28;
 
-                const rawCellW = (areaW - gap * (cols - 1)) / cols;
-                const rawCellH = (areaH - gap * (rows - 1)) / rows;
-                const cellW = n === 1 ? Math.min(rawCellW, areaW * 0.66) : rawCellW;
-                const cellH = n === 1 ? Math.min(rawCellH, areaH * 0.70) : rawCellH;
-
-                const totalH = rows * cellH + (rows - 1) * gap;
-                const originY = stageY + Math.max(0, (areaH - totalH) / 2);
-
                 const result = [];
                 const wlMap = {};
-                for (let idx = 0; idx < n; ++idx) {
-                    const c = wsWins[idx];
-                    const row = Math.floor(idx / cols);
-                    const col = idx % cols;
-                    const rowCount = row === rows - 1 ? (n - row * cols) : cols;
-                    const rowW = rowCount * cellW + (rowCount - 1) * gap;
-                    const rowOriginX = stageX + Math.max(0, (areaW - rowW) / 2);
 
-                    const at = c.at || [Math.round((screenW - 960) / 2), Math.round((screenH - 640) / 2)];
-                    const sz = c.size || [960, 640];
-                    const startW = Math.max(120, sz[0] > 0 ? sz[0] : 960);
-                    const startH = Math.max(90, sz[1] > 0 ? sz[1] : 640);
-                    const startX = (at[0] || 0) - monX;
-                    const startY = (at[1] || 0) - monY;
+                function appendWsCards(wsId, wins) {
+                    const n = wins.length;
+                    if (n === 0)
+                        return;
+                    const cols = n <= 1 ? 1 : (n <= 2 ? 2 : (n <= 4 ? 2 : (n <= 6 ? 3 : (n <= 9 ? 3 : Math.ceil(Math.sqrt(n))))));
+                    const rows = Math.ceil(n / cols);
+                    const rawCellW = (areaW - gap * (cols - 1)) / cols;
+                    const rawCellH = (areaH - gap * (rows - 1)) / rows;
+                    const cellW = n === 1 ? Math.min(rawCellW, areaW * 0.66) : rawCellW;
+                    const cellH = n === 1 ? Math.min(rawCellH, areaH * 0.70) : rawCellH;
+                    const totalH = rows * cellH + (rows - 1) * gap;
+                    const originY = stageY + Math.max(0, (areaH - totalH) / 2);
 
-                    const aspect = startW / startH;
-                    const maxPW = Math.max(80, cellW - 12);
-                    const maxPH = Math.max(60, cellH - footerH - 12);
-                    let pw = maxPW;
-                    let ph = pw / aspect;
-                    if (ph > maxPH) {
-                        ph = maxPH;
-                        pw = ph * aspect;
+                    for (let idx = 0; idx < n; ++idx) {
+                        const c = wins[idx];
+                        const row = Math.floor(idx / cols);
+                        const col = idx % cols;
+                        const rowCount = row === rows - 1 ? (n - row * cols) : cols;
+                        const rowW = rowCount * cellW + (rowCount - 1) * gap;
+                        const rowOriginX = stageX + Math.max(0, (areaW - rowW) / 2);
+
+                        const at = c.at || [Math.round((screenW - 960) / 2), Math.round((screenH - 640) / 2)];
+                        const sz = c.size || [960, 640];
+                        const startW = Math.max(120, sz[0] > 0 ? sz[0] : 960);
+                        const startH = Math.max(90, sz[1] > 0 ? sz[1] : 640);
+                        const startX = (at[0] || 0) - monX;
+                        const startY = (at[1] || 0) - monY;
+
+                        const aspect = startW / startH;
+                        const maxPW = Math.max(80, cellW - 12);
+                        const maxPH = Math.max(60, cellH - footerH - 12);
+                        let pw = maxPW;
+                        let ph = pw / aspect;
+                        if (ph > maxPH) {
+                            ph = maxPH;
+                            pw = ph * aspect;
+                        }
+
+                        const targetW = Math.round(pw);
+                        const targetH = Math.round(ph);
+                        const targetX = Math.round(rowOriginX + col * (cellW + gap) + (cellW - targetW) / 2);
+                        const targetY = Math.round(originY + row * (cellH + gap) + (cellH - footerH - targetH) / 2);
+                        const desktopId = Quiet.dockId(c["class"] ?? "") || (c["class"] ?? "");
+                        const fh = typeof c.focusHistoryID === "number" ? c.focusHistoryID : idx;
+                        const cardKey = c.address || `${desktopId}-${idx}`;
+                        wlMap[cardKey] = wlByAddr.get(c.address) ?? null;
+
+                        result.push({
+                            key: cardKey,
+                            wsId,
+                            address: c.address || "",
+                            title: c.title || Quiet.title(desktopId),
+                            desktopId,
+                            active: fh === 0,
+                            baseZ: 200 - fh,
+                            startX,
+                            startY,
+                            startW,
+                            startH,
+                            targetX,
+                            targetY,
+                            targetW,
+                            targetH,
+                            captureW: Math.min(startW, Math.max(targetW, 640)),
+                            captureH: Math.min(startH, Math.max(targetH, 420))
+                        });
                     }
-
-                    const targetW = Math.round(pw);
-                    const targetH = Math.round(ph);
-                    const targetX = Math.round(rowOriginX + col * (cellW + gap) + (cellW - targetW) / 2);
-                    const targetY = Math.round(originY + row * (cellH + gap) + (cellH - footerH - targetH) / 2);
-                    const desktopId = Quiet.dockId(c["class"] ?? "") || (c["class"] ?? "");
-                    const fh = typeof c.focusHistoryID === "number" ? c.focusHistoryID : idx;
-                    const cardKey = c.address || `${desktopId}-${idx}`;
-                    wlMap[cardKey] = wlByAddr.get(c.address) ?? null;
-
-                    result.push({
-                        key: cardKey,
-                        address: c.address || "",
-                        title: c.title || Quiet.title(desktopId),
-                        desktopId,
-                        active: fh === 0,
-                        baseZ: 200 - fh,
-                        startX,
-                        startY,
-                        startW,
-                        startH,
-                        targetX,
-                        targetY,
-                        targetW,
-                        targetH,
-                        captureW: Math.min(startW, Math.max(targetW, 640)),
-                        captureH: Math.min(startH, Math.max(targetH, 420))
-                    });
                 }
+
+                if (!isExpose && overlay.prevWsId > 0 && overlay.prevWsId !== overlay.activeWsId)
+                    appendWsCards(overlay.prevWsId, clientsForWs(overlay.prevWsId));
+                appendWsCards(overlay.activeWsId, wsWins);
+
                 syncCardsModel(result, wlMap);
                 updateStageReady();
             }
@@ -1127,6 +1160,9 @@ Scope {
 
             onVisibleChanged: {
                 if (visible) {
+                    wsSlideAnim.stop();
+                    prevWsId = 0;
+                    wsSlideX = 0;
                     stageReady = false;
                     captureTimedOut = false;
                     syncSpacesModel();
@@ -1137,6 +1173,9 @@ Scope {
                         keyCatcher.forceActiveFocus();
                 } else {
                     captureFallbackTimer.stop();
+                    wsSlideAnim.stop();
+                    prevWsId = 0;
+                    wsSlideX = 0;
                     clearDrag(false);
                     clearSpaceDrag(false);
                     stageReady = false;
@@ -1154,8 +1193,25 @@ Scope {
             }
 
             onActiveWsIdChanged: {
-                if (overlay.visible && (root.active || root.scrubbing) && overlay.activeWsId !== overlay.snapshotWsId)
+                if (!overlay.visible || !(root.active || root.scrubbing))
+                    return;
+                const prev = overlay.snapshotWsId;
+                const next = overlay.activeWsId;
+                if (next === prev)
+                    return;
+                if (!root.exposeMode && !root.closingForSpaceSwitch && !root.suppressWsSlide && root.active && !root.scrubbing && prev >= 1) {
+                    wsSlideAnim.stop();
+                    overlay.prevWsId = prev;
+                    overlay.wsSlideDir = next > prev ? 1 : -1;
+                    overlay.wsSlideX = overlay.wsSlideDir * overlay.wsSlideStride;
                     buildCards();
+                    wsSlideAnim.restart();
+                } else {
+                    wsSlideAnim.stop();
+                    overlay.prevWsId = 0;
+                    overlay.wsSlideX = 0;
+                    buildCards();
+                }
             }
 
             onWorkspaceIdsChanged: syncSpacesModel()
@@ -1206,12 +1262,51 @@ Scope {
                         root.close();
                 }
 
+                // Black gap visible between horizontally sliding desktops (matching Hyprland gaps_workspaces = 48).
+                Rectangle {
+                    anchors.fill: parent
+                    color: "#000000"
+                    visible: overlay.prevWsId > 0
+                    opacity: backdrop.opacity
+                }
+
+                // Outgoing desktop wallpaper during horizontal space-switch slide.
+                Rectangle {
+                    id: outgoingBackdrop
+
+                    visible: overlay.prevWsId > 0
+                    x: overlay.wsSlideX - overlay.wsSlideDir * overlay.wsSlideStride
+                    y: 0
+                    width: parent.width
+                    height: parent.height
+                    color: "#151923"
+                    opacity: backdrop.opacity
+
+                    Image {
+                        anchors.fill: parent
+                        source: overlay.prevWsId > 0 ? Wallpapers.urlForWorkspace(overlay.prevWsId) : ""
+                        fillMode: Image.PreserveAspectCrop
+                        sourceSize: Qt.size(overlay.stageW, overlay.stageH)
+                        smooth: true
+                        cache: true
+                    }
+
+                    Rectangle {
+                        anchors.fill: parent
+                        color: "#0b0f18"
+                        opacity: 0.22 * overlay.progress
+                    }
+                }
+
                 // Opaque desktop wallpaper backdrop (macOS-style) so underlying real windows
                 // never bleed through or double-up behind the fanned-out previews.
                 Rectangle {
                     id: backdrop
 
-                    anchors.fill: parent
+                    x: overlay.wsSlideX
+                    y: 0
+                    width: parent.width
+                    height: parent.height
                     color: "#151923"
                     opacity: overlay.stageReady
                         ? (root.closingForSpaceSwitch ? overlay.progress : Math.min(1, overlay.progress * 5.0))
@@ -1242,7 +1337,7 @@ Scope {
                 }
 
                 // Unified dark frosted Spaces bar (matching macOS Mission Control; hidden in App Exposé)
-                Rectangle {
+                Item {
                     id: spacesStrip
 
                     visible: !root.exposeMode
@@ -1250,9 +1345,38 @@ Scope {
                     y: Math.round(-overlay.spacesBarH * (1 - overlay.progress))
                     width: parent.width
                     height: overlay.spacesBarH
-                    color: "#8c11151f"
                     opacity: overlay.stageReady ? Math.min(1, overlay.progress * 1.45) : 0
                     z: 2000
+
+                    // Keep the Spaces bar backdrop uninterrupted while desktops slide horizontally underneath.
+                    Item {
+                        anchors.fill: parent
+                        clip: true
+                        visible: overlay.prevWsId > 0
+
+                        Image {
+                            x: 0
+                            y: -spacesStrip.y
+                            width: overlay.stageW
+                            height: overlay.stageH
+                            source: Wallpapers.urlForWorkspace(overlay.activeWsId)
+                            fillMode: Image.PreserveAspectCrop
+                            sourceSize: Qt.size(overlay.stageW, overlay.stageH)
+                            smooth: true
+                            cache: true
+                        }
+
+                        Rectangle {
+                            anchors.fill: parent
+                            color: "#0b0f18"
+                            opacity: 0.22 * overlay.progress
+                        }
+                    }
+
+                    Rectangle {
+                        anchors.fill: parent
+                        color: "#8c11151f"
+                    }
 
                     Rectangle {
                         anchors.left: parent.left
@@ -1659,6 +1783,7 @@ Scope {
                         id: cardSlot
 
                         required property string key
+                        required property int wsId
                         required property string address
                         required property string title
                         required property string desktopId
@@ -1681,8 +1806,12 @@ Scope {
                         readonly property bool isDragged: overlay.dragKey !== "" && overlay.dragKey === cardSlot.key
                         readonly property bool hovered: overlay.dragKey === "" && root.active && !root.scrubbing && (cardMouse.containsMouse || closeMouse.containsMouse)
                         readonly property bool isSelected: root.selectedKey !== "" && root.selectedKey === cardSlot.key
-                        readonly property bool holdAtTarget: root.closingForSpaceSwitch || (root.selectedKey !== "" && !isSelected)
-                        readonly property real restX: holdAtTarget ? targetX : (startX + (targetX - startX) * p)
+                        readonly property bool isOutgoingWs: overlay.prevWsId > 0 && cardSlot.wsId === overlay.prevWsId
+                        readonly property bool holdAtTarget: root.closingForSpaceSwitch || isOutgoingWs || (root.selectedKey !== "" && !isSelected)
+                        readonly property real wsOffsetX: isOutgoingWs
+                            ? (overlay.wsSlideX - overlay.wsSlideDir * overlay.wsSlideStride)
+                            : overlay.wsSlideX
+                        readonly property real restX: (holdAtTarget ? targetX : (startX + (targetX - startX) * p)) + wsOffsetX
                         readonly property real restY: holdAtTarget ? targetY : (startY + (targetY - startY) * p)
                         readonly property real restW: holdAtTarget ? targetW : (startW + (targetW - startW) * p)
                         readonly property real restH: holdAtTarget ? targetH : (startH + (targetH - startH) * p)
@@ -1810,6 +1939,7 @@ Scope {
                             property bool dragging: false
 
                             anchors.fill: frame
+                            enabled: !cardSlot.isOutgoingWs
                             hoverEnabled: true
                             preventStealing: true
                             cursorShape: dragging ? Qt.ClosedHandCursor : Qt.ArrowCursor
