@@ -29,27 +29,20 @@ Headless screenshot output is a bounded PNG returned only to the requesting
 App, which writes it to a new authorized file. No renderer path or profile
 is copied to the desktop.
 
-## Yu OS Agent chat side panel
+## Independent Browser AI side panel
 
-Pin and click the Yu OS Agent extension in Helium to open chat beside the page.
-It uses the same model configuration and durable Jobs as the desktop Agent.
-The panel shows streamed replies, approval waits, and Stop cancels the current
-Job. Closing the panel detaches the view, not the Job; reopening it in the same
-browser window reattaches. Private windows do not run the extension.
+The Helium extension provides its own Browser AI conversation, model request,
+and per-tab browser controls. The panel calls the configured chat model through
+`yu ai chat`; it does not call the system Agent, create Agent Jobs, or connect
+to the Agent bridge. Browser AI history remains in the extension's local
+storage. The system Agent can separately operate the same browser through the
+`browser-attached` App and its ordinary capability checks.
 
-Select **Use current tab** (or **Summarize this page**) to attach its tab ID and
-origin as labelled request context. No page body, full URL, title, or cookies are
-collected by the panel. Actual reads and actions still require the ordinary
-`browser-attached` tool capability for that origin; providing context is not
-authorization. Switch tabs or origins to clear the selection. **Pause tab
-access** disconnects browser control for new operations until resumed; it
-does not undo actions already started, or stop ordinary chat.
-
-The `yuos-core` package owns `/usr/lib/yuos/browser-chat-native-host`. This separate
-unprivileged Native Messaging client accepts only chat, stream, and cancel and
-relays them to the existing owner-authenticated desktop Agent bridge. It
-does not return the bridge token to Helium, expose a new TCP listener, or turn
-the Root-only browser control transport into a browser-callable RPC.
+The `yuos-core` package owns `/usr/lib/yuos/browser-chat-native-host`. This
+unprivileged Native Messaging host accepts only Browser AI assist requests and
+starts the model chat command directly. It has no Agent-bridge endpoint,
+credentials, or chat/stream/cancel proxy routes. On browser startup, the
+extension closes any side panel restored from the previous session.
 
 ## Authority and data flow
 
@@ -170,9 +163,9 @@ registration remain unchanged. Reload the extension/browser explicitly.
 | `/usr/share/yuos/extensions/yuos-agent-browser/` | unpacked extension |
 | `/etc/chromium/policies/managed/yuos-agent.json` | extension policy |
 | `/etc/chromium/native-messaging-hosts/com.yuos.browser.json` | native-host registration pinned to the extension id |
-| `/etc/chromium/native-messaging-hosts/com.yuos.browser_chat.json` | `yuos-core` registration for the separate chat host |
+| `/etc/chromium/native-messaging-hosts/com.yuos.browser_chat.json` | `yuos-core` registration for the independent Browser AI host |
 | `/usr/lib/yuos/yuos-browser-host` | fixed native-host launcher |
-| `/usr/lib/yuos/browser-chat-native-host` | Agent-owned client for the existing local Agent bridge |
+| `/usr/lib/yuos/browser-chat-native-host` | Native Messaging host for the independent Browser AI model client |
 | `$XDG_RUNTIME_DIR/yuos-browser.sock` | owner-owned mode-`0600` socket; root clients only |
 
 The Native Messaging host validates that `XDG_RUNTIME_DIR` resolves exactly to
