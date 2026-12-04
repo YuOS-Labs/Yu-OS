@@ -55,6 +55,8 @@ use crate::voice::{VoiceMode, VoiceState, VoiceTick};
 
 static EDITOR_ID: LazyLock<widget::Id> = LazyLock::new(|| widget::Id::new("agent-composer"));
 static CHAT_SCROLL_ID: LazyLock<widget::Id> = LazyLock::new(|| widget::Id::new("agent-transcript"));
+static VOICE_SCROLL_ID: LazyLock<widget::Id> =
+    LazyLock::new(|| widget::Id::new("agent-voice-transcript"));
 static SESSION_SEARCH_ID: LazyLock<widget::Id> =
     LazyLock::new(|| widget::Id::new("agent-session-search"));
 
@@ -186,6 +188,7 @@ pub enum Message {
     VoiceTick,
     VoiceHudTick,
     VoiceHudHover(bool),
+    VoiceOrbClicked,
     DismissVoiceHud,
     VoicePartial {
         generation: u64,
@@ -914,6 +917,13 @@ impl Application for App {
                 };
                 let cancel_stream = self.detach_active_voice_stream();
                 Task::batch([cancel_voice, cancel_stream, self.close_overlay()])
+            }
+            Message::VoiceOrbClicked => {
+                if !self.voice.is_active() && !self.stream.is_active() {
+                    self.close_overlay()
+                } else {
+                    Task::none()
+                }
             }
             Message::VoicePartial { generation, text } => {
                 self.voice.apply_partial(generation, text);
@@ -1714,22 +1724,23 @@ impl App {
         self.overlay.close_surface()
     }
 
-    pub(crate) fn voice_hud_reply(&self) -> (&str, Option<&str>) {
+    pub(crate) fn voice_hud_message(&self) -> Option<&session::ChatMessage> {
         if self.voice_hud.prompt.is_none() {
-            return ("", None);
+            return None;
         }
-        let Some(session) = self.active_session() else {
-            return ("", None);
-        };
+        let session = self.active_session()?;
         let slice = session
             .messages
             .get(self.voice_hud.min_message_index..)
             .unwrap_or(&[]);
-        let Some(msg) = slice
+        slice
             .iter()
             .rev()
             .find(|m| m.role() == session::ChatRole::Assistant)
-        else {
+    }
+
+    pub(crate) fn voice_hud_reply(&self) -> (&str, Option<&str>) {
+        let Some(msg) = self.voice_hud_message() else {
             return ("", None);
         };
         (msg.content.trim(), msg.error.as_deref())
@@ -1759,7 +1770,7 @@ impl App {
             let step = (remaining / 8).clamp(1, 6);
             self.voice_hud.revealed_chars = (self.voice_hud.revealed_chars + step).min(total_chars);
             self.voice_hud.finished_at = None;
-            return Task::none();
+            return operation::snap_to_end(VOICE_SCROLL_ID.clone());
         }
         if self.stream.is_active() {
             self.voice_hud.finished_at = None;
@@ -1773,7 +1784,7 @@ impl App {
             .voice_hud
             .finished_at
             .get_or_insert_with(std::time::Instant::now);
-        if finished_at.elapsed() >= Duration::from_secs(18) {
+        if finished_at.elapsed() >= Duration::from_secs(25) {
             return self.close_overlay();
         }
         Task::none()

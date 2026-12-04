@@ -38,7 +38,7 @@ pub(crate) enum OverlayKind {
 impl OverlayKind {
     const fn dimensions(self) -> (u32, u32) {
         match self {
-            Self::Voice => (380, 520),
+            Self::Voice => (356, 520),
             Self::Dictation => (72, 72),
             Self::Chat => (480, 460),
         }

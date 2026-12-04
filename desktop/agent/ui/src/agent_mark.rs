@@ -358,6 +358,59 @@ pub(crate) fn speaking<'a, Message: 'a>(size: f32) -> Element<'a, Message> {
         .into()
 }
 
+struct ThinkingDots;
+
+impl<Message> canvas::Program<Message, Theme, Renderer> for ThinkingDots {
+    type State = ();
+
+    fn update(
+        &self,
+        _state: &mut (),
+        event: &Event,
+        _bounds: Rectangle,
+        _cursor: mouse::Cursor,
+    ) -> Option<canvas::Action<Message>> {
+        match event {
+            Event::Window(window::Event::RedrawRequested(now)) => {
+                Some(canvas::Action::request_redraw_at(*now + VOICE_FRAME_INTERVAL))
+            }
+            _ => None,
+        }
+    }
+
+    fn draw(
+        &self,
+        _state: &(),
+        renderer: &Renderer,
+        _theme: &Theme,
+        bounds: Rectangle,
+        _cursor: mouse::Cursor,
+    ) -> Vec<Geometry<Renderer>> {
+        let mut frame = Frame::new(renderer, bounds.size());
+        let t = EPOCH.elapsed().as_secs_f32();
+        let cy = bounds.height / 2.0;
+        for i in 0..3 {
+            let phase = (t * 4.4 - i as f32 * 0.65).sin();
+            let lift = phase.max(0.0);
+            let cx = 6.0 + i as f32 * 12.0;
+            let r = 2.4 + lift * 0.9;
+            let alpha = 0.32 + lift * 0.68;
+            frame.fill(
+                &Path::circle(Point::new(cx, cy - lift * 2.5), r),
+                Color { a: alpha, ..BRAND_BLUE },
+            );
+        }
+        vec![frame.into_geometry()]
+    }
+}
+
+pub(crate) fn thinking_dots<'a, Message: 'a>() -> Element<'a, Message> {
+    Canvas::new(ThinkingDots)
+        .width(Length::Fixed(38.0))
+        .height(Length::Fixed(16.0))
+        .into()
+}
+
 pub(crate) fn voice_emblem<'a, Message: 'a>(
     phase: VoiceOrbPhase,
     energy: f32,
