@@ -147,6 +147,10 @@ Build a bootable desktop VM disk image and load it in VMware — see
 [Building the Yu OS Desktop Image](docs/building-desktop.md) for the steps on
 Windows (WSL2), macOS, and Linux.
 
+<p align="center">
+  <img src="assets/screenshots/yuos-desktop-preview.png" alt="Yu OS desktop with Agent chat, file manager, terminal, and wallpaper settings" width="1000">
+</p>
+
 </details>
 
 <details>
