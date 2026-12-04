@@ -8,15 +8,17 @@ use yuos_agent_protocol::{
 
 use super::{
     Action, Activities, ActivityDetailResponse, AppMessage, Column, Element, Length,
-    Message as ActivityMessage, Request, Row, container, control, fl, styles, text, theme, widget,
+    Message as ActivityMessage, Request, Row, container, fl, styles, text, theme, widget,
 };
-use cosmic::iced::{Alignment, widget::text::LineHeight};
-use crate::pages::{dropdown, hrule, md_button, sm_button};
+use cosmic::iced::Alignment;
+use crate::icons::{self, lucide};
+use crate::pages::{md_button, sm_button};
 use crate::styles::Btn;
 use crate::views::{colored, medium, muted};
 
 #[derive(Debug, Clone)]
 pub enum Message {
+    TogglePanel,
     Export,
     ImportText(String),
     SelectLocalPlacement,
@@ -30,6 +32,7 @@ pub enum Message {
 
 #[derive(Debug, Default)]
 pub(super) struct State {
+    panel_open: bool,
     exported: Option<Exported>,
     import_text: String,
     placement: Option<ActivityExecutionPlacement>,
@@ -48,6 +51,13 @@ struct Exported {
 impl State {
     pub(super) fn is_editing(&self) -> bool {
         !self.import_text.is_empty() || self.placement.is_some()
+    }
+
+    pub(super) fn is_panel_open(&self) -> bool {
+        self.panel_open
+            || self.is_editing()
+            || !self.file_name.is_empty()
+            || self.input_error.is_some()
     }
 }
 
@@ -70,6 +80,14 @@ impl Activities {
             return None;
         }
         match message {
+            Message::TogglePanel => {
+                if self.continuity.is_panel_open() {
+                    self.continuity = State::default();
+                } else {
+                    self.continuity.panel_open = true;
+                }
+                None
+            }
             Message::Export => {
                 let id = self.selected.clone()?;
                 let detail = self.detail.as_ref()?;
@@ -117,7 +135,10 @@ impl Activities {
                 None
             }
             Message::File(result) => {
-                self.continuity = State::default();
+                self.continuity = State {
+                    panel_open: true,
+                    ..State::default()
+                };
                 match result {
                     Ok((name, content)) => {
                         self.continuity.file_name = name;
@@ -245,56 +266,47 @@ impl Activities {
         detail: &'a ActivityDetailResponse,
         available: bool,
     ) -> Element<'a, AppMessage> {
-        let mut card =
-            Column::new()
-                .spacing(8)
-                .push(text(fl!("activity-continuity")).size(18.0))
-                .push(text(fl!("activity-continuity-safe-contents")).size(12.0))
-                .push(text(fl!("activity-continuity-non-goals")).size(12.0))
-                .push(text(fl!("activity-continuity-copy-paste-only")).size(12.0))
-                .push(
-                    Row::new()
-                        .spacing(8)
-                        .push(continuity_control(
-                            fl!("activity-continuity-export"),
-                            Message::Export,
-                            available,
-                        ))
-                        .push(copy_control(
-                            fl!("activity-continuity-copy"),
-                            available
-                                && self.continuity.exported.as_ref().is_some_and(|exported| {
-                                    exported.activity_id == detail.activity.id
-                                }),
-                        )),
-                );
-        if let Some(exported) = self
+        let exported = self
             .continuity
             .exported
             .as_ref()
-            .filter(|exported| exported.activity_id == detail.activity.id)
-        {
-            card = card
-                .push(
-                    text(fl!(
-                        "activity-continuity-lineage",
-                        id = exported.document.lineage.id.clone(),
-                        revision = exported.document.lineage.revision.to_string()
-                    ))
-                    .size(12.0),
-                )
-                .push(
-                    text(fl!(
-                        "activity-continuity-snapshot",
-                        digest = exported.document.snapshot.clone()
-                    ))
-                    .size(12.0),
-                );
+            .filter(|exported| exported.activity_id == detail.activity.id);
+        let mut row = Row::new()
+            .spacing(8)
+            .align_y(Alignment::Center)
+            .push(text("Export").size(13.5).font(medium()).width(Length::Fill))
+            .push(sm_button(
+                None,
+                if matches!(self.pending, Some(super::Action::ExportContinuity(_))) {
+                    "Exporting…"
+                } else {
+                    "Export JSON"
+                },
+                Btn::Outline,
+                available.then_some(cont(Message::Export)),
+            ));
+        if exported.is_some() {
+            row = row.push(sm_button(
+                Some(icons::COPY),
+                "Copy JSON",
+                Btn::Outline,
+                available.then_some(AppMessage::CopyActivityContinuity),
+            ));
+        }
+        let mut card = Column::new().spacing(6).push(row);
+        if let Some(exported) = exported {
+            card = card.push(muted(
+                format!(
+                    "Ready · rev {} · {}",
+                    exported.document.lineage.revision, exported.document.lineage.id
+                ),
+                12.0,
+            ));
         }
         container(card)
-            .padding(12)
+            .padding([10, 14])
             .width(Length::Fill)
-            .class(theme::Container::custom(styles::tool_card))
+            .class(theme::Container::custom(styles::card))
             .into()
     }
 
@@ -302,108 +314,97 @@ impl Activities {
         let state = &self.continuity;
         let document = ActivityContinuityDocument::from_json(state.import_text.as_bytes()).ok();
         let local = state.placement == Some(ActivityExecutionPlacement::Local);
-        let exported = self.continuity.exported.as_ref().filter(|exported| {
-            self.detail.as_ref().is_some_and(|detail| detail.activity.id == exported.activity_id)
-        });
-        let mut actions = Row::new().spacing(8).align_y(Alignment::Center);
-        if exported.is_some() {
-            actions = actions.push(sm_button(None, "Copy JSON", Btn::Outline, available.then_some(AppMessage::CopyActivityContinuity)));
-        }
-        actions = actions.push(sm_button(
-            None,
-            if matches!(self.pending, Some(super::Action::ExportContinuity(_))) { "Exporting…" } else { "Export selected Activity" },
-            Btn::Outline,
-            (available && self.detail.is_some()).then_some(cont(Message::Export)),
-        ));
+        let enabled = available && document.is_some();
+
+        let picker = widget::button::custom(
+            Row::new()
+                .spacing(6)
+                .align_y(Alignment::Center)
+                .push(lucide(icons::FILE_TEXT, 13))
+                .push(
+                    text(if state.file_name.is_empty() {
+                        "Choose JSON file…"
+                    } else {
+                        state.file_name.as_str()
+                    })
+                    .size(13.0)
+                    .font(medium()),
+                ),
+        )
+        .padding([6, 12])
+        .class(styles::btn(Btn::Outline))
+        .on_press_maybe(available.then_some(AppMessage::PickActivityContinuityFile));
+
         let mut card = Column::new()
             .spacing(12)
             .push(
                 Row::new()
-                    .spacing(12)
+                    .spacing(8)
                     .align_y(Alignment::Center)
+                    .push(text("Import activity").size(15.0).font(medium()).width(Length::Fill))
                     .push(
-                        Column::new()
-                            .width(Length::Fill)
-                            .push(text("Portable Activity continuity").size(14.0).font(medium()).line_height(LineHeight::Absolute(20.0.into())))
-                            .push(muted("Explicitly export the selected Activity or import a bounded JSON file.", 12.0)),
-                    )
-                    .push(actions),
+                        widget::button::custom(lucide(icons::X, 14))
+                            .padding([4, 6])
+                            .class(styles::btn(Btn::Ghost))
+                            .on_press(cont(Message::ClearImport)),
+                    ),
             )
-            .push(muted("Continuity preserves only intent, semantic references, safe finite rules, and scheduling preference. It is not live sync or backup/restore. Imports create a new paused Activity and start no work. Credentials, grants, approvals, capability policy, monetary settings or ledger, Jobs, Sessions, receipts, effects, results, object state or history, audit evidence, and execution proof do not migrate.", 12.0).line_height(LineHeight::Absolute(16.0.into())));
-        if self.selected.is_none() {
-            card = card.push(muted("Select an Activity before exporting. Export never changes the source Activity or its work.", 12.0));
-        }
-        if let Some(exported) = exported {
-            card = card.push(muted(
-                format!(
-                    "Exported continuity v1 revision {}. Lineage {} · snapshot {}",
-                    exported.document.lineage.revision, exported.document.lineage.id, exported.document.snapshot
-                ),
-                12.0,
-            ));
-        }
-        let picker = widget::button::custom(
-            Row::new()
-                .spacing(4)
-                .push(text("Choose File").size(14.0))
-                .push(text(if state.file_name.is_empty() { "No file chosen" } else { state.file_name.as_str() }).size(14.0)),
-        )
-        .padding(0)
-        .class(styles::btn(Btn::Ghost))
-        .on_press_maybe(available.then_some(AppMessage::PickActivityContinuityFile));
-        let mut import = Column::new()
-            .spacing(12)
-            .push(Column::new().spacing(6).push(text("Continuity JSON file").size(14.0)).push(picker))
-            .push(muted(
-                format!("Yu Agent reads one local file of at most {MAX_ACTIVITY_CONTINUITY_DOCUMENT_BYTES} bytes. No server path is accepted or sent."),
-                12.0,
-            ));
-        if !state.file_name.is_empty() {
-            import = import.push(muted(format!("Selected file: {}", state.file_name), 12.0));
-        }
+            .push(Row::new().spacing(8).align_y(Alignment::Center).push(picker));
+
         if let Some(document) = &document {
-            import = import.push(
-                Column::new()
-                    .spacing(4)
-                    .push(Row::new().push(text("Validated title: ").size(14.0).font(medium())).push(text(document.intent.title.clone()).size(14.0)))
-                    .push(Row::new().push(text("Lineage: ").size(14.0).font(medium())).push(text(document.lineage.id.clone()).size(13.0).font(cosmic::iced::Font::MONOSPACE)))
-                    .push(Row::new().push(text("Revision: ").size(14.0).font(medium())).push(text(document.lineage.revision.to_string()).size(14.0))),
-            );
+            let mut confirm = widget::checkbox(state.confirmed)
+                .label("Import as paused local activity")
+                .size(13.0)
+                .text_size(13.0);
+            if enabled && local {
+                confirm = confirm.on_toggle(|value| cont(Message::Confirm(value)));
+            }
+            card = card
+                .push(
+                    Row::new()
+                        .spacing(8)
+                        .align_y(Alignment::Center)
+                        .push(text(document.intent.title.clone()).size(13.5).font(medium()))
+                        .push(muted(format!("rev {}", document.lineage.revision), 12.0)),
+                )
+                .push(
+                    Row::new()
+                        .spacing(8)
+                        .align_y(Alignment::Center)
+                        .push(sm_button(
+                            None,
+                            "Local machine",
+                            if local { Btn::Secondary } else { Btn::Outline },
+                            enabled.then_some(cont(if local {
+                                Message::ClearPlacement
+                            } else {
+                                Message::SelectLocalPlacement
+                            })),
+                        ))
+                        .push(confirm),
+                );
         }
-        let enabled = available && document.is_some();
-        let placement = dropdown(
-            local.then(|| "Local machine".to_string()),
-            "Choose placement…",
-            vec![
-                ("Choose placement…".to_string(), cont(Message::ClearPlacement)),
-                ("Local machine".to_string(), cont(Message::SelectLocalPlacement)),
-            ],
-            state.placement_open,
-            enabled.then_some(cont(Message::PlacementMenu(!state.placement_open))),
-            cont(Message::PlacementMenu(false)),
-            400.0,
-            true,
-        );
-        let mut confirm = widget::checkbox(state.confirmed)
-            .label("I confirm local placement. Import creates a new paused Activity and starts no work; destination capability, approval, budget, and worker controls remain authoritative.")
-            .size(13.0)
-            .text_size(14.0);
-        if enabled && local {
-            confirm = confirm.on_toggle(|value| cont(Message::Confirm(value)));
+
+        if let Some(error) = &state.input_error {
+            card = card.push(colored(error.as_str(), 12.5, styles::active().destructive));
         }
-        import = import
-            .push(Column::new().spacing(6).push(text("Execution placement").size(14.0)).push(placement))
-            .push(confirm)
+
+        let footer = Row::new()
+            .spacing(8)
+            .push(widget::space::horizontal())
+            .push(sm_button(None, "Cancel", Btn::Ghost, Some(cont(Message::ClearImport))))
             .push(md_button(
                 None,
-                if matches!(self.pending, Some(super::Action::ImportContinuity { .. })) { "Importing…" } else { "Import paused Activity" },
+                if matches!(self.pending, Some(super::Action::ImportContinuity { .. })) {
+                    "Importing…"
+                } else {
+                    "Import"
+                },
                 Btn::Primary,
                 (enabled && local && state.confirmed).then_some(cont(Message::Import)),
             ));
-        card = card.push(hrule()).push(import);
-        if let Some(error) = &state.input_error {
-            card = card.push(colored(error.as_str(), 14.0, styles::active().destructive));
-        }
+        card = card.push(footer);
+
         container(card)
             .padding(16)
             .width(Length::Fill)
@@ -414,21 +415,6 @@ impl Activities {
 
 fn cont(message: Message) -> AppMessage {
     AppMessage::Activities(ActivityMessage::Continuity(message))
-}
-fn continuity_control(
-    label: String,
-    message: Message,
-    enabled: bool,
-) -> Element<'static, AppMessage> {
-    control(label, ActivityMessage::Continuity(message), enabled)
-}
-
-fn copy_control(label: String, enabled: bool) -> Element<'static, AppMessage> {
-    let mut button = widget::button::text(label);
-    if enabled {
-        button = button.on_press(AppMessage::CopyActivityContinuity);
-    }
-    button.into()
 }
 
 #[cfg(test)]

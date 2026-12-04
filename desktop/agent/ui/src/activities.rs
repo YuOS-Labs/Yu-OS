@@ -27,6 +27,7 @@ use yuos_agent_protocol::{
 };
 use cosmic::iced::{Alignment, Length, widget::text::LineHeight};
 use cosmic::widget::{Column, Row, button, container, scrollable, text};
+use cosmic::iced::{Background, Border};
 use cosmic::{Element, theme, widget};
 
 use crate::bridge::{
@@ -44,7 +45,7 @@ use crate::bridge::{
     CancelResponse, ObjectStateEntry,
 };
 use crate::{Message as AppMessage, fl, icons, styles};
-use crate::pages::{dropdown, sm_button};
+use crate::pages::sm_button;
 use crate::styles::Btn;
 use crate::views::{colored, medium, muted, semibold};
 
@@ -1160,141 +1161,219 @@ impl Activities {
             && self.monetary_budget.form.is_none()
             && self.scheduling_priority.form.is_none()
             && self.capability_policy.form.is_none();
-        let mut header = Row::new().spacing(12).align_y(Alignment::Center).push(
-            Column::new()
-                .push(text("Activities").size(20.0).font(semibold()).line_height(LineHeight::Absolute(28.0.into())))
-                .push(muted("Persistent goals, shared with the terminal and native desktop.", 12.0)),
-        ).push(widget::space::horizontal());
+
+        // Linear-style compact segmented state filter in the header
+        let mut filter_row = Row::new().spacing(2);
+        for (opt, label) in [
+            (None, "All"),
+            (Some(ActivityState::Active), "Active"),
+            (Some(ActivityState::Paused), "Paused"),
+            (Some(ActivityState::Completed), "Done"),
+        ] {
+            let active = self.filter == opt;
+            filter_row = filter_row.push(
+                button::custom(text(label).size(12.5).font(medium()))
+                    .padding([5, 11])
+                    .class(theme::Button::Custom {
+                        active: Box::new(move |_, t| {
+                            let p = styles::palette(t);
+                            let tc = if active { p.foreground } else { p.muted_foreground };
+                            button::Style {
+                                background: active.then_some(Background::Color(p.card)),
+                                text_color: Some(tc),
+                                icon_color: Some(tc),
+                                border_radius: 6.0.into(),
+                                ..Default::default()
+                            }
+                        }),
+                        hovered: Box::new(move |_, t| {
+                            let p = styles::palette(t);
+                            button::Style {
+                                background: Some(Background::Color(if active { p.card } else { p.accent })),
+                                text_color: Some(p.foreground),
+                                icon_color: Some(p.foreground),
+                                border_radius: 6.0.into(),
+                                ..Default::default()
+                            }
+                        }),
+                        pressed: Box::new(|_, t| {
+                            let p = styles::palette(t);
+                            button::Style {
+                                background: Some(Background::Color(p.card)),
+                                text_color: Some(p.foreground),
+                                icon_color: Some(p.foreground),
+                                border_radius: 6.0.into(),
+                                ..Default::default()
+                            }
+                        }),
+                        disabled: Box::new(|t| {
+                            let tc = styles::palette(t).muted_foreground;
+                            button::Style {
+                                text_color: Some(tc),
+                                icon_color: Some(tc),
+                                ..Default::default()
+                            }
+                        }),
+                    })
+                    .on_press_maybe(available.then_some(AppMessage::Activities(Message::Filter(opt)))),
+            );
+        }
+        let filter_bar = container(filter_row)
+            .padding(3)
+            .class(theme::Container::custom(|t| {
+                let p = styles::palette(t);
+                cosmic::widget::container::Style {
+                    background: Some(Background::Color(p.secondary)),
+                    border: Border {
+                        radius: 8.0.into(),
+                        width: 1.0,
+                        color: p.border,
+                    },
+                    ..Default::default()
+                }
+            }));
+
+        let import_btn = button::custom(icons::lucide(icons::DOWNLOAD, 14))
+            .padding([7, 9])
+            .class(styles::btn(if self.continuity.is_panel_open() {
+                Btn::Secondary
+            } else {
+                Btn::Ghost
+            }))
+            .on_press_maybe(available.then_some(AppMessage::Activities(Message::Continuity(
+                continuity::Message::TogglePanel,
+            ))));
+
+        let refresh_btn = button::custom(icons::lucide(icons::REFRESH_CW, 14))
+            .padding([7, 9])
+            .class(styles::btn(Btn::Ghost))
+            .on_press_maybe(available.then_some(AppMessage::Activities(Message::Refresh)));
+
+        let mut header = Row::new()
+            .spacing(10)
+            .align_y(Alignment::Center)
+            .push(text("Activities").size(20.0).font(semibold()))
+            .push(widget::space::horizontal())
+            .push(filter_bar)
+            .push(import_btn)
+            .push(refresh_btn);
         if !connected || self.error.is_some() {
             header = header.push(sm_button(None, "Reconnect", Btn::Outline, Some(AppMessage::Reconnect)));
         }
         header = header.push(sm_button(
             Some(icons::PLUS),
-            "New activity",
+            "New",
             Btn::Primary,
             (idle && self.pending.is_none()).then_some(AppMessage::Activities(Message::New)),
         ));
-        let mut content = Column::new().spacing(20).max_width(1232).push(header);
+
+        let mut content = Column::new().spacing(18).max_width(1040).push(header);
         if !connected {
-            content = content.push(muted(fl!("bridge-offline"), 14.0));
+            content = content.push(muted(fl!("bridge-offline"), 13.0));
+        }
+        if let Some(error) = &self.error {
+            content = content.push(colored(error.as_str(), 13.0, styles::active().destructive));
         }
         if let Some(notice) = &self.notice {
-            content = content.push(muted(notice.as_str(), 14.0));
+            content = content.push(muted(notice.as_str(), 13.0));
         }
-        content = content.push(self.continuity_import_view(available));
-        let side: Element<'_, AppMessage> = if let Some(form) = &self.form {
-            panel(self.form_view(form, available))
+        if self.continuity.is_panel_open() {
+            content = content.push(self.continuity_import_view(available));
+        }
+
+        if let Some(form) = &self.form {
+            content = content.push(container(panel(self.form_view(form, available))).max_width(720));
         } else if let Some(form) = &self.object_form {
-            panel(self.object_form_view(form, available))
-        } else if let Some(detail) = &self.detail {
-            panel(self.detail_view(detail, available))
-        } else if self.selected.is_some() {
-            panel(muted(fl!("activity-loading"), 14.0).into())
-        } else {
-            let icon = icons::lucide(icons::TARGET, 32).class(theme::Svg::Custom(std::rc::Rc::new(|t: &cosmic::Theme| {
-                cosmic::iced::widget::svg::Style { color: Some(styles::palette(t).muted_foreground) }
-            })));
-            container(
-                Column::new()
-                    .spacing(12)
+            content = content.push(container(panel(self.object_form_view(form, available))).max_width(720));
+        } else if self.list.is_empty() && self.detail.is_none() && self.selected.is_none() {
+            if self.pending.is_some() {
+                content = content.push(
+                    container(muted("Loading…", 13.5))
+                        .center_x(Length::Fill)
+                        .padding([48, 16])
+                        .width(Length::Fill),
+                );
+            } else {
+                let icon = icons::lucide(icons::TARGET, 26).class(theme::Svg::Custom(std::rc::Rc::new(
+                    |t: &cosmic::Theme| cosmic::iced::widget::svg::Style {
+                        color: Some(styles::palette(t).muted_foreground),
+                    },
+                )));
+                let empty_msg = if self.filter.is_some() {
+                    "No matching activities"
+                } else {
+                    "No activities yet"
+                };
+                let mut empty = Column::new()
+                    .spacing(10)
                     .align_x(Alignment::Center)
                     .push(icon)
-                    .push(text("Choose an Activity").size(16.0).font(medium()))
-                    .push(
-                        container(
-                            muted("Keep a goal, completion criteria, planning boundaries, and references together. Submit durable background work, then review the results before confirming completion.", 14.0)
-                                .align_x(Alignment::Center)
-                                .line_height(LineHeight::Absolute(20.0.into())),
-                        )
-                        .max_width(448),
-                    ),
-            )
-            .padding(32)
-            .width(Length::Fill)
-            .center_x(Length::Fill)
-            .class(theme::Container::custom(styles::card))
-            .into()
-        };
-        content = content.push(
-            Row::new()
-                .spacing(16)
-                .push(container(self.list_view(available)).width(Length::Fixed(288.0)))
-                .push(container(side).width(Length::Fill)),
-        );
-        scrollable(container(content).padding(24).center_x(Length::Fill))
-            .height(Length::Fill)
-            .into()
+                    .push(muted(empty_msg, 14.0));
+                if self.filter.is_none() {
+                    empty = empty.push(sm_button(
+                        Some(icons::PLUS),
+                        "New activity",
+                        Btn::Outline,
+                        (idle && self.pending.is_none()).then_some(AppMessage::Activities(Message::New)),
+                    ));
+                }
+                content = content.push(
+                    container(empty)
+                        .padding([52, 16])
+                        .width(Length::Fill)
+                        .center_x(Length::Fill)
+                        .class(theme::Container::custom(styles::card)),
+                );
+            }
+        } else if self.detail.is_some() || self.selected.is_some() {
+            let side: Element<'_, AppMessage> = if let Some(detail) = &self.detail {
+                panel(self.detail_view(detail, available))
+            } else {
+                panel(muted(fl!("activity-loading"), 13.5).into())
+            };
+            content = content.push(
+                Row::new()
+                    .spacing(18)
+                    .align_y(Alignment::Start)
+                    .push(container(self.list_view(available)).width(Length::Fixed(280.0)))
+                    .push(container(side).width(Length::Fill)),
+            );
+        } else {
+            content = content.push(self.list_view(available));
+        }
+
+        scrollable(
+            container(content)
+                .padding([24, 28])
+                .center_x(Length::Fill)
+                .width(Length::Fill),
+        )
+        .height(Length::Fill)
+        .into()
     }
 
-    fn list_view(&self, available: bool) -> Element<'_, AppMessage> {
-        let mut options = vec![("All states".to_string(), AppMessage::Activities(Message::Filter(None)))];
-        for state in [
-            ActivityState::Active,
-            ActivityState::Paused,
-            ActivityState::Completed,
-            ActivityState::Cancelled,
-        ] {
-            options.push((state_label(state), AppMessage::Activities(Message::Filter(Some(state)))));
-        }
-        let filter = dropdown(
-            self.filter.map(state_label),
-            "All states",
-            options,
-            self.filter_open,
-            available.then_some(AppMessage::Activities(Message::FilterMenu(!self.filter_open))),
-            AppMessage::Activities(Message::FilterMenu(false)),
-            200.0,
-            true,
-        );
-        let mut list = Column::new().spacing(12).push(
-            Row::new()
+    fn list_view(&self, _available: bool) -> Element<'_, AppMessage> {
+        let mut cards = Column::new().spacing(8).width(Length::Fill);
+        for activity in &self.list {
+            let goal: String = activity.goal.chars().take(100).collect();
+            let head = Row::new()
                 .spacing(8)
                 .align_y(Alignment::Center)
-                .push(container(filter).width(Length::Fill))
-                .push(sm_button(None, "Refresh", Btn::Outline, available.then_some(AppMessage::Activities(Message::Refresh)))),
-        );
-        if let Some(error) = &self.error {
-            list = list.push(colored(error.as_str(), 14.0, styles::active().destructive));
-        }
-        if self.pending.is_some() && self.list.is_empty() {
-            list = list.push(muted("Loading activities…", 14.0));
-        }
-        if self.list.is_empty() && self.pending.is_none() {
-            list = list.push(
-                container(muted(
-                    if self.filter.is_some() {
-                        "No activities in this state."
-                    } else {
-                        "No activities yet. Create a goal to get started."
-                    },
-                    14.0,
-                ))
-                .padding(16)
-                .width(Length::Fill)
-                .class(theme::Container::custom(styles::card)),
-            );
-        }
-        let mut cards = Column::new().spacing(8);
-        for activity in &self.list {
-            let goal: String = activity.goal.chars().take(90).collect();
-            let summary = Column::new()
-                .spacing(8)
-                .push(text(&activity.title).size(14.0).font(medium()))
-                .push(muted(goal, 12.0).line_height(LineHeight::Absolute(16.0.into())))
+                .push(text(&activity.title).size(14.0).font(medium()).width(Length::Fill))
                 .push(state_badge(activity.state));
+            let mut summary = Column::new().spacing(4).push(head);
+            if !goal.trim().is_empty() {
+                summary = summary.push(muted(goal, 12.5).line_height(LineHeight::Absolute(17.0.into())));
+            }
             cards = cards.push(
                 button::custom(summary)
                     .width(Length::Fill)
-                    .padding(16)
+                    .padding([12, 14])
                     .class(styles::select_card(self.selected.as_deref() == Some(activity.id.as_str())))
                     .on_press(AppMessage::Activities(Message::Open(activity.id.clone()))),
             );
         }
-        list = list.push(cards);
-        if self.list.len() >= 100 {
-            list = list.push(muted("Showing up to 100 activities. Filter by state to narrow the list.", 12.0));
-        }
-        list.into()
+        cards.into()
     }
     fn form_view<'a>(
         &'a self,

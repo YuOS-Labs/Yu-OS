@@ -851,6 +851,37 @@ impl App {
         trimmed.to_string()
     }
 
+    fn format_tool_error_preview(raw: &str) -> String {
+        let trimmed = raw.trim();
+        let text = if let Ok(v) = serde_json::from_str::<serde_json::Value>(trimmed) {
+            if let Some(code) = v.get("exit_code").and_then(|c| c.as_i64()) {
+                let stderr = v.get("stderr").and_then(|s| s.as_str()).unwrap_or("").trim();
+                let stdout = v.get("stdout").and_then(|s| s.as_str()).unwrap_or("").trim();
+                if !stderr.is_empty() {
+                    format!("Exit code {code}: {stderr}")
+                } else if !stdout.is_empty() {
+                    format!("Exit code {code}\n{stdout}")
+                } else {
+                    format!("Exit code {code}")
+                }
+            } else if let Some(err) = v.get("error").and_then(|s| s.as_str()) {
+                err.trim().to_string()
+            } else {
+                trimmed.to_string()
+            }
+        } else {
+            trimmed.to_string()
+        };
+        const MAX_CHARS: usize = 360;
+        let mut chars = text.chars();
+        let head: String = chars.by_ref().take(MAX_CHARS).collect();
+        if chars.next().is_some() {
+            format!("{head}…")
+        } else {
+            head
+        }
+    }
+
     fn tool_activity_section<'a>(
         &'a self,
         entries: Vec<(Option<&'a ToolCallView>, Option<&'a ToolResultView>)>,
@@ -864,7 +895,6 @@ impl App {
         let mut running = 0usize;
         let mut total_latency_ms = 0u64;
         let mut has_latency = false;
-        let mut first_error: Option<(String, &str)> = None;
         let mut active_name: Option<String> = None;
         let mut last_name: Option<String> = None;
 
@@ -881,14 +911,7 @@ impl App {
                 .unwrap_or(ToolPhase::Unconfirmed);
             match phase {
                 ToolPhase::Completed => completed += 1,
-                ToolPhase::Failed => {
-                    failed += 1;
-                    if first_error.is_none() {
-                        if let Some(preview) = result.and_then(|r| r.error_preview.as_deref()) {
-                            first_error = Some((name.clone(), preview));
-                        }
-                    }
-                }
+                ToolPhase::Failed => failed += 1,
                 ToolPhase::Preparing | ToolPhase::Running | ToolPhase::Unconfirmed => {
                     running += 1;
                     active_name = Some(name.clone());
@@ -925,7 +948,7 @@ impl App {
             format!("Ran {primary} and {} other tool calls", total - 1)
         };
 
-        let label_color = if failed > 0 {
+        let label_color = if failed > 0 && failed == total {
             p.destructive
         } else {
             p.muted_foreground
@@ -1021,12 +1044,13 @@ impl App {
                 }
                 list = list.push(item_row);
                 if let Some(preview) = result.and_then(|r| r.error_preview.as_deref()) {
+                    let display = Self::format_tool_error_preview(preview);
                     list = list.push(
                         container(
                             Row::new()
                                 .push(
                                     crate::selectable::plain_text(
-                                        preview,
+                                        &display,
                                         11.5,
                                         Some(cosmic::font::mono()),
                                         Some(p.destructive),
@@ -1056,38 +1080,6 @@ impl App {
                     .padding([8, 12])
                     .width(Length::Fill)
                     .class(theme::Container::custom(styles::tool_drawer)),
-            );
-        } else if let Some((err_tool, preview)) = first_error {
-            col = col.push(
-                container(
-                    Column::new()
-                        .push(
-                            Row::new()
-                                .push(colored(format!("{err_tool} error"), 11.5, p.destructive))
-                                .push(widget::space::horizontal())
-                                .push(icon_button(
-                                    icons::COPY,
-                                    12,
-                                    22.0,
-                                    Btn::Ghost,
-                                    Some(Message::CopyText(preview.to_string())),
-                                ))
-                                .align_y(Alignment::Center),
-                        )
-                        .push(crate::selectable::plain_text(
-                            preview,
-                            11.5,
-                            Some(cosmic::font::mono()),
-                            None,
-                            Length::Fill,
-                            self.text_selection.clone(),
-                            Self::is_dark(),
-                        ))
-                        .spacing(4),
-                )
-                .padding([8, 12])
-                .width(Length::Fill)
-                .class(theme::Container::custom(styles::tool_error_card)),
             );
         }
 
