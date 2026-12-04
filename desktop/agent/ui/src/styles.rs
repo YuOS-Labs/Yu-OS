@@ -269,6 +269,45 @@ pub(crate) fn pill(theme: &Theme) -> container::Style {
     surface(None, p.foreground, bordered(p.border, 999.0))
 }
 
+/// Interactive post-reply quick-jump chip: rounded pill with quiet hairline border.
+pub(crate) fn action_chip() -> theme::Button {
+    let style = |t: &Theme, hovered: bool| {
+        let p = palette(t);
+        let bg = if hovered {
+            p.accent
+        } else if p.dark {
+            rgb(0x161b22)
+        } else {
+            rgb(0xf8fafc)
+        };
+        let border = if hovered {
+            if p.dark { white(0.22) } else { rgb(0xb8c2cc) }
+        } else if p.dark {
+            white(0.11)
+        } else {
+            rgb(0xd8dee4)
+        };
+        button::Style {
+            shadow_offset: Vector::ZERO,
+            background: Some(Background::Color(bg)),
+            overlay: None,
+            border_radius: 999.0.into(),
+            border_width: 1.0,
+            border_color: border,
+            outline_width: 0.0,
+            outline_color: Color::TRANSPARENT,
+            icon_color: Some(p.foreground),
+            text_color: Some(p.foreground),
+        }
+    };
+    theme::Button::Custom {
+        active: Box::new(move |_, t| style(t, false)),
+        disabled: Box::new(move |t| style(t, false)),
+        hovered: Box::new(move |_, t| style(t, true)),
+        pressed: Box::new(move |_, t| style(t, true)),
+    }
+}
+
 /// Selectable list card: `rounded-xl border bg-card hover:bg-accent`, selected `border-primary bg-accent`.
 pub(crate) fn select_card(selected: bool) -> theme::Button {
     let style = move |t: &Theme, hovered: bool| {

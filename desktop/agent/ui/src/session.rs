@@ -581,11 +581,20 @@ impl SessionState {
                 }
                 continue;
             }
+            let mut saved_inputs: std::collections::HashMap<String, std::collections::VecDeque<serde_json::Value>> =
+                std::collections::HashMap::new();
             for message in messages
                 .iter_mut()
                 .filter(|message| message.task_id.as_deref() == Some(job.id.as_str()))
             {
-                message.tool_calls.clear();
+                for call in message.tool_calls.drain(..) {
+                    if !call.name.is_empty() && !call.input.is_null() {
+                        saved_inputs
+                            .entry(call.name)
+                            .or_default()
+                            .push_back(call.input);
+                    }
+                }
                 message.tool_results.clear();
             }
             let message = &mut messages[index];
@@ -597,10 +606,14 @@ impl SessionState {
                 cache_write_tokens: usage.cache_write_tokens,
             });
             for tool in &presentation.tools {
+                let input = saved_inputs
+                    .get_mut(&tool.name)
+                    .and_then(|q| q.pop_front())
+                    .unwrap_or(serde_json::Value::Null);
                 message.upsert_tool_call(ToolCallView {
                     id: tool.id.clone(),
                     name: tool.name.clone(),
-                    input: serde_json::Value::Null,
+                    input,
                     partial_json: String::new(),
                     in_progress: false,
                     phase: Some(match tool.ok {

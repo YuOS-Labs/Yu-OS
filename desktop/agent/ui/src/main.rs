@@ -36,6 +36,7 @@ mod workspaces;
 mod queue_panel;
 mod overlay;
 mod pages;
+mod quick_actions;
 mod recorder;
 mod selectable;
 mod session;
@@ -76,6 +77,8 @@ pub struct Flags {
     pub dictation: bool,
     #[serde(default)]
     pub open_session: Option<String>,
+    #[serde(default)]
+    pub open_view: Option<String>,
     pub query: Option<String>,
     pub context: Option<String>,
     #[serde(skip)]
@@ -176,6 +179,7 @@ pub enum Message {
     Navigate(Page),
     Pages(pages::Message),
     Automations(automations::Message),
+    RunQuickAction(quick_actions::ActionTarget),
     ToggleTheme,
     ToggleSidebar,
     ToggleNavSection,
@@ -446,6 +450,28 @@ impl Application for App {
             }));
         }
         if flags.nearby {app.nearby.show();}
+        if let Some(view) = flags.open_view.as_deref() {
+            if let Some(rest) = view.strip_prefix("automations:") {
+                app.page = Page::Automations;
+                let _ = app.automations.focus_job(Some(rest.to_string()), None);
+            } else {
+                match view {
+                    "automations" => app.page = Page::Automations,
+                    "inbox" => app.page = Page::Inbox,
+                    "memory" => tasks.push(Task::done(cosmic::Action::App(Message::Memory(
+                        memory_center::Message::Show,
+                    )))),
+                    "workspaces" => tasks.push(Task::done(cosmic::Action::App(Message::Workspaces(
+                        workspaces::Message::Show,
+                    )))),
+                    "nearby" => app.nearby.show(),
+                    "activities" => tasks.push(Task::done(cosmic::Action::App(Message::Activities(
+                        activities::Message::Show,
+                    )))),
+                    _ => {}
+                }
+            }
+        }
         if flags.overlay {
             if !flags.hidden {
                 let kind = if flags.dictation {
@@ -530,6 +556,7 @@ impl Application for App {
             Message::Automations(message) => {
                 self.automations.update(message, self.bridge.endpoint().cloned())
             }
+            Message::RunQuickAction(target) => self.run_quick_action(target),
             Message::ToggleTheme => cosmic::command::set_theme(if theme::active().theme_type.is_dark() {
                 cosmic::Theme::light()
             } else {
@@ -1184,6 +1211,26 @@ impl Application for App {
                     Some(id) => self.open_remote_session(id),
                     None => Task::none(),
                 }
+            }
+            Message::AppControl(AppCommand::OpenAutomations(job_id)) => {
+                if self.flags.overlay {
+                    return Task::none();
+                }
+                self.run_quick_action(quick_actions::ActionTarget::Automations { job_id })
+            }
+            Message::AppControl(AppCommand::OpenView(view)) => {
+                if self.flags.overlay {
+                    return Task::none();
+                }
+                let target = match view.as_str() {
+                    "memory" => quick_actions::ActionTarget::Memory,
+                    "workspaces" => quick_actions::ActionTarget::Workspaces,
+                    "nearby" => quick_actions::ActionTarget::Nearby,
+                    "activities" => quick_actions::ActionTarget::Activities,
+                    "inbox" => quick_actions::ActionTarget::Inbox,
+                    _ => return Task::none(),
+                };
+                self.run_quick_action(target)
             }
             Message::VoiceOrbClicked => {
                 if !self.voice.is_active() && !self.stream.is_active() {
@@ -2232,6 +2279,97 @@ impl App {
         (msg.content.trim(), msg.error.as_deref())
     }
 
+    fn run_quick_action(&mut self, target: quick_actions::ActionTarget) -> Task<Message> {
+        use quick_actions::ActionTarget;
+        match target {
+            ActionTarget::Automations { job_id } => {
+                if self.flags.overlay {
+                    let payload = match job_id.as_deref().filter(|s| !s.is_empty()) {
+                        Some(id) => format!("open-automations {id}\n"),
+                        None => "open-automations\n".to_string(),
+                    };
+                    if !overlay::send_app_command(&payload) {
+                        match job_id.as_deref().filter(|s| !s.is_empty()) {
+                            Some(id) => spawn_detached_overlay(&[
+                                "--open-view",
+                                &format!("automations:{id}"),
+                            ]),
+                            None => spawn_detached_overlay(&["--open-view", "automations"]),
+                        }
+                    }
+                    return self.close_overlay();
+                }
+                self.activities.hide();
+                self.memory.hide();
+                self.nearby.hide();
+                self.spaces.hide();
+                self.session_menu = None;
+                self.page = Page::Automations;
+                self.automations
+                    .focus_job(job_id, self.bridge.endpoint().cloned())
+            }
+            ActionTarget::Memory => {
+                if self.flags.overlay {
+                    if !overlay::send_app_command("open-view memory\n") {
+                        spawn_detached_overlay(&["--open-view", "memory"]);
+                    }
+                    return self.close_overlay();
+                }
+                Task::done(cosmic::Action::App(Message::Memory(
+                    memory_center::Message::Show,
+                )))
+            }
+            ActionTarget::Workspaces => {
+                if self.flags.overlay {
+                    if !overlay::send_app_command("open-view workspaces\n") {
+                        spawn_detached_overlay(&["--open-view", "workspaces"]);
+                    }
+                    return self.close_overlay();
+                }
+                Task::done(cosmic::Action::App(Message::Workspaces(
+                    workspaces::Message::Show,
+                )))
+            }
+            ActionTarget::Nearby => {
+                if self.flags.overlay {
+                    if !overlay::send_app_command("open-view nearby\n") {
+                        spawn_detached_overlay(&["--open-view", "nearby"]);
+                    }
+                    return self.close_overlay();
+                }
+                Task::done(cosmic::Action::App(Message::Nearby(nearby::Message::Show)))
+            }
+            ActionTarget::Activities => {
+                if self.flags.overlay {
+                    if !overlay::send_app_command("open-view activities\n") {
+                        spawn_detached_overlay(&["--open-view", "activities"]);
+                    }
+                    return self.close_overlay();
+                }
+                Task::done(cosmic::Action::App(Message::Activities(
+                    activities::Message::Show,
+                )))
+            }
+            ActionTarget::Inbox => {
+                if self.flags.overlay {
+                    if !overlay::send_app_command("open-view inbox\n") {
+                        spawn_detached_overlay(&["--open-view", "inbox"]);
+                    }
+                    return self.close_overlay();
+                }
+                Task::done(cosmic::Action::App(Message::Navigate(Page::Inbox)))
+            }
+            external => {
+                quick_actions::launch_external(&external);
+                if self.flags.overlay {
+                    self.close_overlay()
+                } else {
+                    Task::none()
+                }
+            }
+        }
+    }
+
     fn detach_active_voice_stream(&mut self) -> Task<Message> {
         self.cancel_voice_reply();
         if !self.stream.is_active() && !self.stream.is_cancelling() {
@@ -3037,10 +3175,18 @@ fn open_session_in_app(session_id: Option<&str>) {
     }
 }
 
-fn parse_arguments() -> (yuos_sdk::ask_yu::UiArguments, bool, bool, bool, Option<String>) {
+fn parse_arguments() -> (
+    yuos_sdk::ask_yu::UiArguments,
+    bool,
+    bool,
+    bool,
+    Option<String>,
+    Option<String>,
+) {
     let mut raw_args = env::args().skip(1);
     let mut filtered = Vec::new();
     let mut open_session = None;
+    let mut open_view = None;
     while let Some(arg) = raw_args.next() {
         if arg == "--session" {
             if let Some(id) = raw_args.next() {
@@ -3051,6 +3197,16 @@ fn parse_arguments() -> (yuos_sdk::ask_yu::UiArguments, bool, bool, bool, Option
         } else if let Some(id) = arg.strip_prefix("--session=") {
             if !id.trim().is_empty() {
                 open_session = Some(id.to_string());
+            }
+        } else if arg == "--open-view" {
+            if let Some(view) = raw_args.next() {
+                if !view.trim().is_empty() {
+                    open_view = Some(view);
+                }
+            }
+        } else if let Some(view) = arg.strip_prefix("--open-view=") {
+            if !view.trim().is_empty() {
+                open_view = Some(view.to_string());
             }
         } else {
             filtered.push(arg);
@@ -3097,7 +3253,7 @@ fn parse_arguments() -> (yuos_sdk::ask_yu::UiArguments, bool, bool, bool, Option
     for argument in &parsed.unknown {
         eprintln!("warning: ignoring unknown flag: {argument}");
     }
-    (parsed, nearby, hidden, dictation, open_session)
+    (parsed, nearby, hidden, dictation, open_session, open_view)
 }
 
 fn spawn_detached_overlay(args: &[&str]) {
@@ -3175,6 +3331,7 @@ fn flags_from_arguments(parsed: yuos_sdk::ask_yu::UiArguments) -> Flags {
         nearby: false,
         dictation: false,
         open_session: None,
+        open_view: None,
         voice,
         query,
         context,
@@ -3373,7 +3530,7 @@ fn main() -> cosmic::iced::Result {
     if handle_fast_control_cli() {
         return Ok(());
     }
-    let (parsed, nearby, hidden, dictation, open_session) = parse_arguments();
+    let (parsed, nearby, hidden, dictation, open_session, open_view) = parse_arguments();
     if parsed.overlay && hidden && overlay::is_daemon_running(dictation) {
         return Ok(());
     }
@@ -3406,6 +3563,7 @@ fn main() -> cosmic::iced::Result {
     flags.hidden = hidden;
     flags.dictation = dictation;
     flags.open_session = open_session;
+    flags.open_view = open_view;
 
     let _ = tracing_subscriber::fmt()
         .with_env_filter(

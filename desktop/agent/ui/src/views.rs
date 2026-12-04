@@ -679,6 +679,25 @@ impl App {
                         Some(Message::StopVoicePlayback),
                     ));
                 }
+                if !self.stream.is_active()
+                    && let Some(primary_action) = self
+                        .voice_hud_message()
+                        .and_then(|m| crate::quick_actions::extract(m).into_iter().next())
+                {
+                    actions = actions.push(
+                        button::custom(
+                            Row::new()
+                                .push(lucide(primary_action.icon, 12))
+                                .push(text(primary_action.label).size(11.5).font(medium()))
+                                .push(lucide(icons::EXTERNAL_LINK, 10))
+                                .spacing(5)
+                                .align_y(Alignment::Center),
+                        )
+                        .padding([3, 9])
+                        .class(styles::action_chip())
+                        .on_press(Message::RunQuickAction(primary_action.target)),
+                    );
+                }
                 actions = actions.push(widget::space::horizontal());
                 if has_session {
                     actions = actions.push(icon_button(
@@ -1306,6 +1325,36 @@ impl App {
                             .spacing(8)
                             .align_y(Alignment::Center),
                     );
+                }
+                if !message.in_progress {
+                    let quick_actions = crate::quick_actions::extract(message);
+                    if !quick_actions.is_empty() {
+                        let chips: Vec<Element<'_, Message>> = quick_actions
+                            .into_iter()
+                            .map(|action| {
+                                button::custom(
+                                    Row::new()
+                                        .push(lucide(action.icon, 13))
+                                        .push(text(action.label).size(12.5).font(medium()))
+                                        .push(lucide(icons::EXTERNAL_LINK, 11))
+                                        .spacing(6)
+                                        .align_y(Alignment::Center),
+                                )
+                                .padding([5, 11])
+                                .class(styles::action_chip())
+                                .on_press(Message::RunQuickAction(action.target))
+                                .into()
+                            })
+                            .collect();
+                        column = column.push(
+                            container(
+                                widget::flex_row(chips)
+                                    .column_spacing(8)
+                                    .row_spacing(6),
+                            )
+                            .padding([4, 0, 2, 0]),
+                        );
+                    }
                 }
                 if !message.in_progress
                     && (!message.content.trim().is_empty() || message.usage.is_some())

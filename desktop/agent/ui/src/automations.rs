@@ -406,6 +406,20 @@ impl Automations {
         call_cron(endpoint, "list", Vec::new(), Message::Loaded)
     }
 
+    pub fn focus_job(
+        &mut self,
+        job_id: Option<String>,
+        endpoint: Option<BridgeEndpoint>,
+    ) -> Task<AppMessage> {
+        self.selected_date = None;
+        self.creating = false;
+        if let Some(id) = job_id.filter(|s| !s.trim().is_empty()) {
+            self.tab = ViewTab::All;
+            self.expanded.insert(format!("all:{id}"));
+        }
+        self.load(endpoint)
+    }
+
     pub fn update(
         &mut self,
         msg: Message,

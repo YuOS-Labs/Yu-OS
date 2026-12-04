@@ -30,6 +30,8 @@ pub enum OverlayCommand {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum AppCommand {
     OpenSession(Option<String>),
+    OpenAutomations(Option<String>),
+    OpenView(String),
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -438,6 +440,14 @@ fn app_control_socket_path() -> Option<PathBuf> {
 }
 
 pub(crate) fn send_open_in_app(session_id: Option<&str>) -> bool {
+    let payload = match session_id.map(str::trim).filter(|id| !id.is_empty()) {
+        Some(id) => format!("open-session {id}\n"),
+        None => "open-session\n".to_string(),
+    };
+    send_app_command(&payload)
+}
+
+pub(crate) fn send_app_command(payload: &str) -> bool {
     let Some(path) = app_control_socket_path() else {
         return false;
     };
@@ -445,10 +455,6 @@ pub(crate) fn send_open_in_app(session_id: Option<&str>) -> bool {
         return false;
     };
     let _ = stream.set_write_timeout(Some(std::time::Duration::from_millis(250)));
-    let payload = match session_id.map(str::trim).filter(|id| !id.is_empty()) {
-        Some(id) => format!("open-session {id}\n"),
-        None => "open-session\n".to_string(),
-    };
     if stream.write_all(payload.as_bytes()).is_err() {
         return false;
     }
@@ -555,6 +561,15 @@ fn app_control_stream() -> impl futures::Stream<Item = AppCommand> {
                     let id = rest.trim();
                     let session_id = (!id.is_empty()).then(|| id.to_string());
                     yield AppCommand::OpenSession(session_id);
+                } else if let Some(rest) = trimmed.strip_prefix("open-automations") {
+                    let id = rest.trim();
+                    let job_id = (!id.is_empty()).then(|| id.to_string());
+                    yield AppCommand::OpenAutomations(job_id);
+                } else if let Some(rest) = trimmed.strip_prefix("open-view") {
+                    let view = rest.trim();
+                    if !view.is_empty() {
+                        yield AppCommand::OpenView(view.to_string());
+                    }
                 }
             }
         }
