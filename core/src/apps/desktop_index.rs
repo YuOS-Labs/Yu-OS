@@ -667,21 +667,31 @@ pub(crate) fn collect_owner_desktop_env(uid: u32, home: &Path) -> BTreeMap<Strin
         }
     }
 
+    let mut best_live: Option<(std::time::SystemTime, String)> = None;
+    let mut best_any: Option<(std::time::SystemTime, String)> = None;
     for hypr_base in [format!("{runtime_dir}/hypr"), "/tmp/hypr".to_string()] {
         if let Ok(entries) = fs::read_dir(&hypr_base) {
             for item in entries.flatten() {
-                if item.path().join(".socket.sock").exists() {
-                    env.insert(
-                        "HYPRLAND_INSTANCE_SIGNATURE".to_string(),
-                        item.file_name().to_string_lossy().into_owned(),
-                    );
-                    break;
+                let sock = item.path().join(".socket.sock");
+                let Ok(meta) = fs::metadata(&sock) else {
+                    continue;
+                };
+                let mtime = meta.modified().unwrap_or(std::time::UNIX_EPOCH);
+                let sig = item.file_name().to_string_lossy().into_owned();
+                if best_any.as_ref().is_none_or(|(best, _)| mtime > *best) {
+                    best_any = Some((mtime, sig.clone()));
+                }
+                #[cfg(unix)]
+                if std::os::unix::net::UnixStream::connect(&sock).is_ok()
+                    && best_live.as_ref().is_none_or(|(best, _)| mtime > *best)
+                {
+                    best_live = Some((mtime, sig));
                 }
             }
         }
-        if env.contains_key("HYPRLAND_INSTANCE_SIGNATURE") {
-            break;
-        }
+    }
+    if let Some((_, sig)) = best_live.or(best_any) {
+        env.insert("HYPRLAND_INSTANCE_SIGNATURE".to_string(), sig);
     }
 
     let mut data_dirs = vec![

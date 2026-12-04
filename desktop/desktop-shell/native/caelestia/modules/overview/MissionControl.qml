@@ -299,11 +299,36 @@ Scope {
     Process {
         id: hyprSockDiscoverProc
 
-        command: ["/bin/sh", "-c", "ls -1d \"${XDG_RUNTIME_DIR:-/run/user/$(id -u)}\"/hypr/*/.socket.sock 2>/dev/null | head -n 1"]
+        command: [
+            "/usr/bin/python3",
+            "-c",
+            "import glob,os,socket\n"
+            + "rt=os.environ.get('XDG_RUNTIME_DIR') or f'/run/user/{os.getuid()}'\n"
+            + "cands=[]\n"
+            + "his=os.environ.get('HYPRLAND_INSTANCE_SIGNATURE')\n"
+            + "if his:\n"
+            + " cands.append(os.path.join(rt,'hypr',his,'.socket.sock'))\n"
+            + "for base in (os.path.join(rt,'hypr'),'/tmp/hypr'):\n"
+            + " found=glob.glob(os.path.join(base,'*','.socket.sock'))\n"
+            + " found.sort(key=lambda p:os.path.getmtime(p),reverse=True)\n"
+            + " cands.extend(found)\n"
+            + "seen=set()\n"
+            + "for p in cands:\n"
+            + " if p in seen: continue\n"
+            + " seen.add(p)\n"
+            + " try:\n"
+            + "  s=socket.socket(socket.AF_UNIX,socket.SOCK_STREAM); s.settimeout(0.3); s.connect(p); s.close(); print(p); raise SystemExit(0)\n"
+            + " except OSError:\n"
+            + "  pass\n"
+            + "raise SystemExit(1)\n"
+        ]
         stdout: StdioCollector { id: hyprSockOut }
         onExited: exitCode => {
             const p = (hyprSockOut.text || "").trim();
             if (exitCode === 0 && p.endsWith("/.socket.sock")) {
+                const changed = p !== root.hyprSockPath;
+                if (changed && hyprEventsSock.connected)
+                    hyprEventsSock.connected = false;
                 root.hyprSockPath = p;
                 root.hyprSock2Path = p.slice(0, -".socket.sock".length) + ".socket2.sock";
                 if (!hyprEventsSock.connected)
@@ -365,6 +390,7 @@ Scope {
                 root.queryBuf = "";
                 root.hyprQueryInFlight = false;
                 root.hyprQueryPending = false;
+                hyprReconnectTimer.restart();
             }
         }
     }
