@@ -111,6 +111,31 @@ pub async fn list(
         );
     }
 
+    let running_sessions: BTreeSet<String> = state
+        .yuosd
+        .call(Command::TaskList, json!({ "limit": 200 }))
+        .await
+        .ok()
+        .and_then(|val| val.get("jobs").and_then(Value::as_array).cloned())
+        .into_iter()
+        .flatten()
+        .filter(|job| {
+            matches!(
+                job.get("status").and_then(Value::as_str),
+                Some("running" | "pending" | "waiting_approval")
+            )
+        })
+        .filter_map(|job| {
+            job.get("session_id")
+                .and_then(Value::as_str)
+                .map(ToOwned::to_owned)
+        })
+        .collect();
+
+    for session in &mut sessions {
+        session.running = running_sessions.contains(&session.id);
+    }
+
     sessions.sort_by_key(|session| std::cmp::Reverse(session.last_ts_ms.unwrap_or_default()));
     Ok(Json(sessions))
 }
@@ -293,6 +318,7 @@ fn summary(
         archived: conversation.archived,
         manageable,
         legacy,
+        running: false,
         parent_id: conversation.parent_id,
         workspace_id:conversation.workspace_id,
         activity_id:conversation.activity_id,

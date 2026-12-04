@@ -1675,19 +1675,37 @@ impl App {
 
     fn session_row<'a>(&'a self, session: &'a LocalSession, index: usize) -> Element<'a, Message> {
         let active = !self.page_open() && index == self.sessions.active_index();
+        let working = session.running
+            || ((self.stream.is_active() || self.stream.is_cancelling())
+                && self.stream.session_index() == Some(index));
+        let indicator: Element<'_, Message> = if working {
+            agent_mark::braille_spinner(14.0)
+        } else {
+            container(
+                widget::Space::new()
+                    .width(Length::Fixed(6.0))
+                    .height(Length::Fixed(6.0)),
+            )
+            .class(theme::Container::custom(styles::session_idle_dot))
+            .into()
+        };
         let mut label = Row::new()
             .push(
+                container(indicator)
+                    .width(Length::Fixed(16.0))
+                    .height(Length::Fixed(16.0))
+                    .center_x(Length::Fixed(16.0))
+                    .center_y(Length::Fixed(16.0)),
+            )
+            .push(
                 text(session.display_title())
-                    .size(12.0)
+                    .size(12.5)
                     .font(if active { medium() } else { cosmic::font::default() })
                     .wrapping(Wrapping::None)
                     .width(Length::Fill),
             )
-            .spacing(6)
+            .spacing(8)
             .align_y(Alignment::Center);
-        if self.stream.is_active() && self.stream.session_index() == Some(index) {
-            label = label.push(agent_mark::speaking(12.0));
-        }
         if session.legacy {
             label = label.push(muted("READ ONLY", 9.0));
         }

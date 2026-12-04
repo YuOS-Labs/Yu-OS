@@ -102,6 +102,8 @@ pub enum Command {
     TaskWorkspaceResolve,
     #[serde(rename = "task.get")]
     TaskGet,
+    #[serde(rename = "task.list")]
+    TaskList,
     #[serde(rename = "task.retry")]
     TaskRetry,
     #[serde(rename = "task.stream")]
@@ -191,7 +193,7 @@ impl Command {
         )
     }
 
-    pub const ALL: [Self; 78] = [
+    pub const ALL: [Self; 79] = [
         Self::WorkspaceList,
         Self::WorkspaceGet,
         Self::WorkspaceControl,
@@ -235,6 +237,7 @@ impl Command {
         Self::TaskSubmit,
         Self::TaskWorkspaceResolve,
         Self::TaskGet,
+        Self::TaskList,
         Self::TaskRetry,
         Self::TaskStream,
         Self::TaskCancel,
@@ -317,6 +320,7 @@ impl Command {
             Self::TaskSubmit => "task.submit",
             Self::TaskWorkspaceResolve => "task.workspace.resolve",
             Self::TaskGet => "task.get",
+            Self::TaskList => "task.list",
             Self::TaskRetry => "task.retry",
             Self::TaskStream => "task.stream",
             Self::TaskCancel => "task.cancel",

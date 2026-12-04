@@ -404,6 +404,73 @@ impl<Message> canvas::Program<Message, Theme, Renderer> for ThinkingDots {
     }
 }
 
+struct BrailleSpinner;
+
+impl<Message> canvas::Program<Message, Theme, Renderer> for BrailleSpinner {
+    type State = ();
+
+    fn update(
+        &self,
+        _state: &mut (),
+        event: &Event,
+        _bounds: Rectangle,
+        _cursor: mouse::Cursor,
+    ) -> Option<canvas::Action<Message>> {
+        match event {
+            Event::Window(window::Event::RedrawRequested(now)) => {
+                Some(canvas::Action::request_redraw_at(*now + FRAME_INTERVAL))
+            }
+            _ => None,
+        }
+    }
+
+    fn draw(
+        &self,
+        _state: &(),
+        renderer: &Renderer,
+        theme: &Theme,
+        bounds: Rectangle,
+        _cursor: mouse::Cursor,
+    ) -> Vec<Geometry<Renderer>> {
+        let mut frame = Frame::new(renderer, bounds.size());
+        let t = EPOCH.elapsed().as_secs_f32() * 5.2;
+        let is_dark = theme.cosmic().is_dark;
+        let base = if is_dark {
+            Color::from_rgb8(0xc9, 0xd1, 0xd9)
+        } else {
+            Color::from_rgb8(0x42, 0x4a, 0x53)
+        };
+        let dx = bounds.width * 0.28;
+        let dy = bounds.height * 0.22;
+        let cx = bounds.width / 2.0;
+        let cy = bounds.height / 2.0;
+        let base_r = (bounds.width.min(bounds.height) * 0.088).max(1.0);
+
+        for row in 0..4 {
+            for col in 0..2 {
+                let phase = t - (row as f32 * 0.65) - (col as f32 * 0.45);
+                let wave = 0.5 + 0.5 * phase.sin();
+                let alpha = 0.22 + wave * 0.78;
+                let r = base_r * (0.82 + wave * 0.30);
+                let x = cx + (col as f32 - 0.5) * dx;
+                let y = cy + (row as f32 - 1.5) * dy;
+                frame.fill(
+                    &Path::circle(Point::new(x, y), r),
+                    Color { a: alpha, ..base },
+                );
+            }
+        }
+        vec![frame.into_geometry()]
+    }
+}
+
+pub(crate) fn braille_spinner<'a, Message: 'a>(size: f32) -> Element<'a, Message> {
+    Canvas::new(BrailleSpinner)
+        .width(Length::Fixed(size))
+        .height(Length::Fixed(size))
+        .into()
+}
+
 pub(crate) fn thinking_dots<'a, Message: 'a>() -> Element<'a, Message> {
     Canvas::new(ThinkingDots)
         .width(Length::Fixed(38.0))

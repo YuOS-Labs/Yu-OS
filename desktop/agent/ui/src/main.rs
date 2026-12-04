@@ -1247,6 +1247,9 @@ impl Application for App {
                         return Task::none();
                     }
                     if let Some(previous) = self.stream.detach(&mut self.sessions) {
+                        if let Some(prev) = self.sessions.get_mut(previous) {
+                            prev.running = true;
+                        }
                         self.sessions.invalidate_history(previous);
                     }
                 }
@@ -1282,6 +1285,9 @@ impl Application for App {
                         return Task::none();
                     }
                     if let Some(previous) = self.stream.detach(&mut self.sessions) {
+                        if let Some(prev) = self.sessions.get_mut(previous) {
+                            prev.running = true;
+                        }
                         self.sessions.invalidate_history(previous);
                     }
                 }

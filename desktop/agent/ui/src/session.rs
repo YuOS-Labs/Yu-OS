@@ -173,6 +173,7 @@ pub(crate) struct LocalSession {
     pub(crate) archived: bool,
     pub(crate) manageable: bool,
     pub(crate) legacy: bool,
+    pub(crate) running: bool,
 }
 
 impl LocalSession {
@@ -191,6 +192,7 @@ impl LocalSession {
             archived: false,
             manageable: true,
             legacy: false,
+            running: false,
         }
     }
 
@@ -209,6 +211,7 @@ impl LocalSession {
             archived: summary.archived,
             manageable: summary.manageable,
             legacy: summary.legacy,
+            running: summary.running,
         }
     }
 
@@ -338,6 +341,7 @@ impl SessionState {
                 existing.last_ts_ms = summary.last_ts_ms.or(existing.last_ts_ms);
                 existing.message_count = existing.message_count.max(summary.message_count);
                 existing.archived = summary.archived;
+                existing.running = summary.running;
                 existing.manageable = summary.manageable;
                 existing.legacy = summary.legacy;
                 existing.workspace_id = summary.workspace_id;

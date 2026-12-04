@@ -230,6 +230,8 @@ pub struct SessionSummary {
     pub manageable: bool,
     #[serde(default)]
     pub legacy: bool,
+    #[serde(default)]
+    pub running: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub parent_id: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]

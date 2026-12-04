@@ -496,6 +496,53 @@ pub(crate) fn circle_btn(kind: Btn) -> theme::Button {
     }
 }
 
+pub(crate) fn slider() -> theme::iced::Slider {
+    let make = |t: &Theme, hovered: bool, dragging: bool| {
+        let p = palette(t);
+        let fill = rgb(0x005cfe);
+        let track = if p.dark { white(0.16) } else { rgb(0xd8dee4) };
+        let thumb_bg = if p.dark { rgb(0xe6edf3) } else { rgb(0xffffff) };
+        let thumb_border = if dragging || hovered {
+            fill
+        } else if p.dark {
+            white(0.28)
+        } else {
+            rgb(0xc8d1da)
+        };
+        cosmic::iced::widget::slider::Style {
+            rail: cosmic::iced::widget::slider::Rail {
+                backgrounds: (Background::Color(fill), Background::Color(track)),
+                width: 4.0,
+                border: Border {
+                    radius: 999.0.into(),
+                    width: 0.0,
+                    color: Color::TRANSPARENT,
+                },
+            },
+            handle: cosmic::iced::widget::slider::Handle {
+                shape: cosmic::iced::widget::slider::HandleShape::Circle {
+                    radius: if dragging { 8.0 } else { 7.5 },
+                },
+                background: Background::Color(thumb_bg),
+                border_width: 1.5,
+                border_color: thumb_border,
+            },
+            breakpoint: cosmic::iced::widget::slider::Breakpoint { color: track },
+        }
+    };
+    theme::iced::Slider::Custom {
+        active: std::rc::Rc::new(move |t| make(t, false, false)),
+        hovered: std::rc::Rc::new(move |t| make(t, true, false)),
+        dragging: std::rc::Rc::new(move |t| make(t, true, true)),
+    }
+}
+
+pub(crate) fn session_idle_dot(theme: &Theme) -> container::Style {
+    let p = palette(theme);
+    let color = if p.dark { rgb(0x30363d) } else { rgb(0xd0d7de) };
+    surface(Some(color), color, Border { radius: 999.0.into(), ..Border::default() })
+}
+
 pub(crate) fn btn(kind: Btn) -> theme::Button {
     theme::Button::Custom {
         active: Box::new(move |_, t| button_style(kind, t, false, false)),

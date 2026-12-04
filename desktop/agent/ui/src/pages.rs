@@ -823,42 +823,92 @@ impl Pages {
     }
 
     fn event_row<'a>(&'a self, i: usize, event: &'a Value) -> Element<'a, AppMessage> {
-        let kind: String = {
-            let k = str_of(event, &["kind", "type", "source"]);
-            if k.is_empty() { "event" } else { k }
-        }
-        .chars()
-        .take(28)
-        .collect();
-        let summary = {
-            let s = str_of(event, &["summary", "message", "title", "body", "text"]);
-            if s.is_empty() { event.to_string().chars().take(200).collect() } else { s.to_string() }
+        let p = styles::active();
+        let source = str_of(event, &["source", "kind", "type"]);
+        let event_type = str_of(event, &["event_type"]);
+        let payload = event.get("payload");
+        let payload_msg = payload
+            .map(|pl| str_of(pl, &["message", "summary", "title", "reason", "body", "text"]))
+            .unwrap_or("");
+        let top_msg = str_of(event, &["summary", "message", "title", "body", "text"]);
+        let summary = if !payload_msg.is_empty() {
+            payload_msg.to_string()
+        } else if !top_msg.is_empty() {
+            top_msg.to_string()
+        } else if !event_type.is_empty() {
+            event_type.replace(['_', '.'], " ")
+        } else {
+            "System event".to_string()
+        };
+        let severity = payload
+            .map(|pl| str_of(pl, &["severity", "level"]))
+            .filter(|s| !s.is_empty())
+            .unwrap_or_else(|| str_of(event, &["severity", "level"]));
+        let dot_color = match severity.to_ascii_lowercase().as_str() {
+            "critical" | "error" | "fatal" => p.destructive,
+            "warning" | "warn" => AMBER_500,
+            "info" | "ok" | "recovered" => EMERALD_500,
+            _ if event_type.contains("recovered") || event_type.contains("ok") => EMERALD_500,
+            _ if event_type.contains("critical") || event_type.contains("error") => p.destructive,
+            _ if event_type.contains("warn") || event_type.contains("low") => AMBER_500,
+            _ => p.muted_foreground,
+        };
+        let meta = match (source.is_empty(), event_type.is_empty()) {
+            (false, false) => format!("{source} · {event_type}"),
+            (false, true) => source.to_string(),
+            (true, false) => event_type.to_string(),
+            (true, true) => "event".to_string(),
         };
         let ts = ["timestamp", "time", "ts"]
             .iter()
             .find_map(|k| event.get(*k))
             .map(|v| parse_time(v).map(locale).unwrap_or_else(|| v.as_str().unwrap_or_default().to_string()))
             .unwrap_or_default();
+        let dot = container(widget::Space::new())
+            .width(Length::Fixed(7.0))
+            .height(Length::Fixed(7.0))
+            .class(theme::Container::custom(move |_| cosmic::widget::container::Style {
+                background: Some(Background::Color(dot_color)),
+                border: Border {
+                    radius: 999.0.into(),
+                    ..Border::default()
+                },
+                ..Default::default()
+            }));
+        let main_col = Column::new()
+            .push(text(summary).size(13.0).font(medium()).width(Length::Fill))
+            .push(muted(meta, 11.5))
+            .spacing(3)
+            .width(Length::Fill);
         let row = Row::new()
-            .push(muted(kind, 12.0).width(Length::Fixed(120.0)))
-            .push(text(summary).size(12.0).font(medium()).width(Length::Fill))
-            .push(muted(ts, 10.0))
-            .spacing(12);
+            .push(container(dot).padding([5, 0, 0, 0]))
+            .push(main_col)
+            .push(muted(ts, 11.0))
+            .spacing(10)
+            .align_y(Alignment::Start);
         let mut body = Column::new().push(
-            button::custom(row).padding(0).width(Length::Fill).class(styles::btn(Btn::Subtle)).on_press(AppMessage::Pages(Message::ToggleEvent(i))),
+            button::custom(row)
+                .padding(0)
+                .width(Length::Fill)
+                .class(styles::btn(Btn::Subtle))
+                .on_press(AppMessage::Pages(Message::ToggleEvent(i))),
         );
         if self.open_events.contains(&i) {
             body = body.push(
                 container(
-                    container(text(serde_json::to_string_pretty(event).unwrap_or_default()).size(11.0).font(mono()))
-                        .padding([4, 8])
+                    container(text(serde_json::to_string_pretty(event).unwrap_or_default()).size(11.5).font(mono()))
+                        .padding([8, 10])
                         .width(Length::Fill)
-                        .class(style(|p| boxed(Some(p.secondary), p.foreground, None, 4.0))),
+                        .class(theme::Container::custom(styles::code_block)),
                 )
                 .padding([8, 0, 0, 0]),
             );
         }
-        container(body).padding([8, 12]).width(Length::Fill).class(theme::Container::custom(styles::card)).into()
+        container(body)
+            .padding([12, 16])
+            .width(Length::Fill)
+            .class(theme::Container::custom(styles::card))
+            .into()
     }
 
     fn inbox_view(&self) -> Element<'_, AppMessage> {
@@ -1206,7 +1256,25 @@ impl Pages {
 
     fn appearance_view(&self, chat_font_size: f32) -> Element<'_, AppMessage> {
         let px = chat_font_size.round() as u32;
-        let controls = Row::new()
+
+        let mut header_row = Row::new()
+            .push(text("Chat font size").size(14.0).font(medium()))
+            .push(widget::space::horizontal())
+            .push(muted(format!("{px} px"), 12.5))
+            .spacing(8)
+            .align_y(Alignment::Center)
+            .width(Length::Fill);
+        if px != 14 {
+            header_row = header_row.push(crate::views::icon_button(
+                icons::ROTATE_CCW,
+                13,
+                26.0,
+                Btn::Ghost,
+                Some(AppMessage::ResetChatFontSize),
+            ));
+        }
+
+        let slider_row = Row::new()
             .push(crate::views::icon_button(
                 icons::MINUS,
                 14,
@@ -1218,7 +1286,8 @@ impl Pages {
                 widget::slider(11..=24, px, |v| {
                     AppMessage::SetChatFontSize(v as f32)
                 })
-                .width(Length::Fixed(180.0)),
+                .class(styles::slider())
+                .width(Length::Fill),
             )
             .push(crate::views::icon_button(
                 icons::PLUS,
@@ -1227,51 +1296,28 @@ impl Pages {
                 Btn::Outline,
                 (px < 24).then_some(AppMessage::AdjustChatFontSize(1.0)),
             ))
-            .push(
-                text(format!("{px} px"))
-                    .size(13.0)
-                    .font(mono())
-                    .width(Length::Fixed(46.0)),
-            )
-            .push(crate::views::text_button(
-                None,
-                "Reset",
-                Btn::Ghost,
-                28.0,
-                (px != 14).then_some(AppMessage::ResetChatFontSize),
-            ))
-            .spacing(10)
-            .align_y(Alignment::Center);
-
-        let font_row = Row::new()
-            .push(
-                Column::new()
-                    .push(text("Chat font size").size(14.0).font(medium()))
-                    .push(muted("Ctrl + / Ctrl - / Ctrl 0", 12.0))
-                    .spacing(2)
-                    .width(Length::Fill),
-            )
-            .push(controls)
-            .spacing(16)
-            .align_y(Alignment::Center);
+            .spacing(12)
+            .align_y(Alignment::Center)
+            .width(Length::Fill);
 
         let preview = container(
             Column::new()
                 .push(text("Hello — 你好，Yu OS Agent 对话字号预览。").size(chat_font_size))
                 .push(
-                    text("let font_size = 14;")
+                    text(format!("let font_size = {px};"))
                         .size((chat_font_size - 1.5).max(10.5))
                         .font(mono()),
                 )
-                .spacing(8),
+                .spacing(6),
         )
         .padding([12, 16])
         .width(Length::Fill)
         .class(theme::Container::custom(styles::code_block));
 
         let card = Column::new()
-            .spacing(16)
-            .push(font_row)
+            .spacing(14)
+            .push(header_row)
+            .push(slider_row)
             .push(preview);
 
         container(
@@ -1288,10 +1334,12 @@ impl Pages {
                         .padding([16, 0, 0, 0]),
                     ),
             )
-            .max_width(672.0)
+            .max_width(640.0)
+            .width(Length::Fill)
             .padding(24),
         )
         .center_x(Length::Fill)
+        .width(Length::Fill)
         .into()
     }
 
