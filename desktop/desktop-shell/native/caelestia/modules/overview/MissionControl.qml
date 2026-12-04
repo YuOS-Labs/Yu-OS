@@ -19,6 +19,7 @@ Scope {
     readonly property bool exposeMode: mode === "expose"
     property string exposeAppClass: ""
     property string selectedKey: ""
+    property bool closingForSpaceSwitch: false
     property string pendingFocusAddress: ""
     property var pendingFocusToplevel: null
     property var savedSpaces: [1]
@@ -88,6 +89,11 @@ Scope {
     }
 
     function focusWorkspace(wsId: int): void {
+        selectedKey = "";
+        pendingFocusAddress = "";
+        pendingFocusToplevel = null;
+        pendingFocusTimer.stop();
+        closingForSpaceSwitch = true;
         liveActiveWsId = wsId;
         close();
         hyprSend(`eval hl.dispatch(hl.dsp.focus({ workspace = ${wsId} }))`, true);
@@ -156,6 +162,7 @@ Scope {
     }
 
     function selectAndClose(address: string, tl: var): void {
+        closingForSpaceSwitch = false;
         pendingFocusAddress = address || "";
         pendingFocusToplevel = tl ?? null;
         if (address)
@@ -193,6 +200,7 @@ Scope {
         spacesFile.reload();
         refreshHypr();
         selectedKey = "";
+        closingForSpaceSwitch = false;
         pendingFocusAddress = "";
         pendingFocusToplevel = null;
         pendingFocusTimer.stop();
@@ -240,6 +248,7 @@ Scope {
             spacesFile.reload();
             refreshHypr();
             selectedKey = "";
+            closingForSpaceSwitch = false;
             pendingFocusAddress = "";
             pendingFocusToplevel = null;
             pendingFocusTimer.stop();
@@ -625,7 +634,7 @@ Scope {
             Behavior on progress {
                 enabled: !root.scrubbing
                 NumberAnimation {
-                    duration: 320
+                    duration: root.closingForSpaceSwitch ? 160 : 260
                     easing.type: Easing.OutCubic
                 }
             }
@@ -1056,25 +1065,26 @@ Scope {
                     snapshotMiniSig = "";
                     snapshotWsId = -1;
                     root.selectedKey = "";
+                    root.closingForSpaceSwitch = false;
                     root.exposeAppClass = "";
                     root.applyPendingFocus(true);
                 }
             }
 
             onActiveWsIdChanged: {
-                if (overlay.visible && overlay.activeWsId !== overlay.snapshotWsId)
+                if (overlay.visible && (root.active || root.scrubbing) && overlay.activeWsId !== overlay.snapshotWsId)
                     buildCards();
             }
 
             onWorkspaceIdsChanged: syncSpacesModel()
 
             onStageWChanged: {
-                if (overlay.visible)
+                if (overlay.visible && (root.active || root.scrubbing))
                     buildCards();
             }
 
             onStageHChanged: {
-                if (overlay.visible)
+                if (overlay.visible && (root.active || root.scrubbing))
                     buildCards();
             }
 
@@ -1085,15 +1095,15 @@ Scope {
                         keyCatcher.forceActiveFocus();
                 }
                 function onModeChanged(): void {
-                    if (overlay.visible)
+                    if (overlay.visible && (root.active || root.scrubbing))
                         overlay.buildCards();
                 }
                 function onExposeAppClassChanged(): void {
-                    if (overlay.visible && root.exposeMode)
+                    if (overlay.visible && (root.active || root.scrubbing) && root.exposeMode)
                         overlay.buildCards();
                 }
                 function onHyprRevChanged(): void {
-                    if (overlay.visible) {
+                    if (overlay.visible && (root.active || root.scrubbing)) {
                         overlay.syncSpacesModel();
                         overlay.buildCards();
                     }
@@ -1314,7 +1324,7 @@ Scope {
                             MouseArea {
                                 id: spaceMouse
 
-                                anchors.fill: thumbFrame
+                                anchors.fill: parent
                                 hoverEnabled: true
                                 onClicked: {
                                     if (spaceSlot.isActive)
@@ -1480,8 +1490,11 @@ Scope {
                         readonly property bool isDragged: overlay.dragKey !== "" && overlay.dragKey === cardSlot.key
                         readonly property bool hovered: overlay.dragKey === "" && root.active && !root.scrubbing && (cardMouse.containsMouse || closeMouse.containsMouse)
                         readonly property bool isSelected: root.selectedKey !== "" && root.selectedKey === cardSlot.key
-                        readonly property real restX: startX + (targetX - startX) * p
-                        readonly property real restY: startY + (targetY - startY) * p
+                        readonly property bool holdAtTarget: root.closingForSpaceSwitch || (root.selectedKey !== "" && !isSelected)
+                        readonly property real restX: holdAtTarget ? targetX : (startX + (targetX - startX) * p)
+                        readonly property real restY: holdAtTarget ? targetY : (startY + (targetY - startY) * p)
+                        readonly property real restW: holdAtTarget ? targetW : (startW + (targetW - startW) * p)
+                        readonly property real restH: holdAtTarget ? targetH : (startH + (targetH - startH) * p)
                         readonly property real dragShrinkT: isDragged
                             ? Math.max(0, Math.min(1, (overlay.spacesBarH + 140 - overlay.dragPointerY) / 140))
                             : 0
@@ -1490,10 +1503,16 @@ Scope {
 
                         x: isDragged ? (overlay.dragPointerX - overlay.dragGrabOffsetX * dragScale - width / 2) : restX
                         y: isDragged ? (overlay.dragPointerY - overlay.dragGrabOffsetY * dragScale - height / 2) : restY
-                        width: startW + (targetW - startW) * p
-                        height: startH + (targetH - startH) * p
+                        width: restW
+                        height: restH
                         z: isDragged ? 3000 : (isSelected ? 1000 : (hovered ? 500 : baseZ))
-                        opacity: (overlay.stageReady && previewReady) ? (isDragged ? 0.92 : 1) : 0
+                        opacity: (overlay.stageReady && previewReady)
+                            ? (isDragged
+                                ? 0.92
+                                : (root.closingForSpaceSwitch
+                                    ? overlay.progress
+                                    : (root.selectedKey !== "" && !isSelected ? overlay.progress * overlay.progress : 1)))
+                            : 0
                         scale: isDragged ? dragScale : (hovered ? 1.022 : 1.0)
 
                         onPreviewReadyChanged: overlay.updateStageReady()
