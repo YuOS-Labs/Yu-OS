@@ -142,9 +142,11 @@ The subscriber's `--desktop` mode attaches to the Root login binding. It runs
 post-login configuration only on installed profiles that request it, starts
 the FileManager1 facade, and asks the Root supervisor to launch the OS-owned
 system shell with its fixed [desktop startup rights](../../core/src/yuosd/gui/MODULE.md).
-The desktop session target initializes the owner's `~/Desktop` directory.
-The system Shell displays its files and provides the desktop context menu,
-independently of the Files application.
+The desktop session target also starts the installed Files desktop applet
+through its named GUI entry. It displays the owner's desktop files and
+shortcuts and supplies the desktop's file context menu above the Shell's
+wallpaper layer. The unit initializes the default `~/Desktop` directory and
+stops with the session; without the applet, the Shell's wallpaper menu remains.
 The [desktop review presenter](session/yuos-desktop-reviews) opens a compact,
 centered window for one pending request. It puts the action, target and choices
 first; full disclosure remains available under **Request details**. Accepting

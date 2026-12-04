@@ -1,10 +1,13 @@
 [Unit]
-Description=Initialize the Yu OS desktop directory
+Description=Yu OS desktop files
 PartOf=yuos-desktop-session.target
+ConditionFileIsExecutable=/usr/bin/yuos-files-applet
 
 [Service]
-Type=oneshot
-ExecStart=/usr/bin/mkdir -p -m 0700 -- %h/Desktop
+Type=exec
+ExecStartPre=/usr/bin/mkdir -p -m 0700 -- %h/Desktop
+ExecStart=/usr/bin/yuos-files-applet
+Environment=ICED_BACKEND=wgpu
 
 [Install]
 WantedBy=yuos-desktop-session.target
