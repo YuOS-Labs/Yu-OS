@@ -195,7 +195,7 @@ local function yuos_ptt_stop()
     _G.__yuos_ptt_key = nil
     pcall(hl.exec_cmd, agent_ui .. " --ptt-stop")
 end
-hl.bind("SUPER + A", hl.dsp.exec_cmd(agent_ui .. " --toggle-overlay"))
+hl.bind("SUPER + A", hl.dsp.exec_cmd(agent_ui .. " --open-app"))
 hl.bind("SUPER + SHIFT + A", function() yuos_ptt_start(38) end)
 hl.bind("SUPER + SHIFT + code:201", function() yuos_ptt_start(201) end)
 hl.bind("XF86Assistant", function() yuos_ptt_start(591) end)

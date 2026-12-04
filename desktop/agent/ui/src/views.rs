@@ -379,32 +379,7 @@ impl App {
                 .center(Length::Fill)
                 .into();
         }
-        if self.voice.is_active() || self.overlay.is_voice_hud() {
-            return self.voice_overlay();
-        }
-        let header = Row::new()
-            .push(Self::brand_symbol(20.0))
-            .push(text(fl!("app-name")).size(13.0).font(semibold()))
-            .push(widget::space::horizontal())
-            .push(muted(fl!("close-hint"), 11.0))
-            .align_y(Alignment::Center)
-            .spacing(8);
-        let inner = Column::new()
-            .push(container(header).padding([10, 12, 6, 12]))
-            .push(
-                container(self.active_chat_body(true))
-                    .width(Length::Fill)
-                    .height(Length::Fill)
-                    .padding([0, 8]),
-            )
-            .push(container(self.input_card(true)).padding(8))
-            .spacing(4)
-            .height(Length::Fill);
-        container(inner)
-            .width(Length::Fill)
-            .height(Length::Fill)
-            .class(theme::Container::custom(styles::card))
-            .into()
+        self.voice_overlay()
     }
 
     fn voice_overlay(&self) -> Element<'_, Message> {

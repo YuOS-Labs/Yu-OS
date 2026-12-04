@@ -476,10 +476,8 @@ impl Application for App {
             if !flags.hidden {
                 let kind = if flags.dictation {
                     OverlayKind::Dictation
-                } else if flags.voice {
-                    OverlayKind::Voice
                 } else {
-                    OverlayKind::Chat
+                    OverlayKind::Voice
                 };
                 if kind != OverlayKind::Voice || !app.overlay.refresh_panel_anchor() {
                     tasks.push(app.overlay.open_kind(kind));
@@ -1135,15 +1133,9 @@ impl Application for App {
                 self.close_overlay()
             }
             Message::CancelVoice => {
-                let was_ptt = self.voice.is_ptt();
-                let was_dictation = self.voice.is_dictation() || self.flags.dictation;
                 let cancel = self.cancel_voice();
                 if self.flags.overlay {
-                    if was_ptt || was_dictation {
-                        Task::batch([cancel, self.close_overlay()])
-                    } else {
-                        Task::batch([cancel, self.open_chat_overlay(), focus_editor()])
-                    }
+                    Task::batch([cancel, self.close_overlay()])
                 } else {
                     cancel
                 }
@@ -1201,15 +1193,16 @@ impl Application for App {
                 if self.flags.overlay {
                     return Task::none();
                 }
-                self.activities.hide();
-                self.memory.hide();
-                self.nearby.hide();
-                self.spaces.hide();
-                self.page = Page::Chat;
-                self.session_menu = None;
-                match session_id {
-                    Some(id) => self.open_remote_session(id),
-                    None => Task::none(),
+                if let Some(id) = session_id {
+                    self.activities.hide();
+                    self.memory.hide();
+                    self.nearby.hide();
+                    self.spaces.hide();
+                    self.page = Page::Chat;
+                    self.session_menu = None;
+                    self.open_remote_session(id)
+                } else {
+                    Task::none()
                 }
             }
             Message::AppControl(AppCommand::OpenAutomations(job_id)) => {
@@ -1277,21 +1270,16 @@ impl Application for App {
                 }
                 let auto_send = mode == VoiceMode::Agent;
                 let stay_in_hud = auto_send && self.flags.overlay;
-                let to_chat = |app: &mut Self, extra: Task<Message>| -> Task<Message> {
-                    if app.flags.overlay && app.overlay.is_visible() {
-                        Task::batch([app.open_chat_overlay(), extra])
-                    } else {
-                        extra
-                    }
-                };
                 match result {
                     Ok((_text, placeholder)) if placeholder => {
                         self.error = Some(fl!("voice-placeholder"));
                         if stay_in_hud {
                             self.voice_hud.finished_at = Some(std::time::Instant::now());
                             self.open_voice_overlay()
+                        } else if self.flags.overlay {
+                            self.close_overlay()
                         } else {
-                            to_chat(self, focus_editor())
+                            focus_editor()
                         }
                     }
                     Ok((text, _)) => {
@@ -1301,11 +1289,11 @@ impl Application for App {
                             partial_text.trim().to_string()
                         };
                         if final_text.is_empty() {
-                            if stay_in_hud {
+                            if self.flags.overlay {
                                 self.close_overlay()
                             } else {
                                 self.error = Some(fl!("voice-empty"));
-                                to_chat(self, focus_editor())
+                                focus_editor()
                             }
                         } else if auto_send {
                             self.error = None;
@@ -1324,7 +1312,7 @@ impl Application for App {
                             if stay_in_hud {
                                 Task::batch([self.open_voice_overlay(), submit])
                             } else {
-                                to_chat(self, submit)
+                                submit
                             }
                         } else {
                             let existing = self.input.text();
@@ -1335,7 +1323,11 @@ impl Application for App {
                                     format!("{existing} {final_text}")
                                 },
                             );
-                            to_chat(self, focus_editor())
+                            if self.flags.overlay {
+                                self.close_overlay()
+                            } else {
+                                focus_editor()
+                            }
                         }
                     }
                     Err(error) => {
@@ -1353,7 +1345,7 @@ impl Application for App {
                             if stay_in_hud {
                                 Task::batch([self.open_voice_overlay(), submit])
                             } else {
-                                to_chat(self, submit)
+                                submit
                             }
                         } else if stay_in_hud && held_ms < 500 {
                             self.close_overlay()
@@ -1362,8 +1354,10 @@ impl Application for App {
                             if stay_in_hud {
                                 self.voice_hud.finished_at = Some(std::time::Instant::now());
                                 self.open_voice_overlay()
+                            } else if self.flags.overlay {
+                                self.close_overlay()
                             } else {
-                                to_chat(self, focus_editor())
+                                focus_editor()
                             }
                         }
                     }
@@ -1374,24 +1368,6 @@ impl Application for App {
                     return Task::none();
                 }
                 match command {
-                    OverlayCommand::Open => {
-                        self.voice_hud.clear();
-                        if !self.overlay.is_visible() || self.overlay.is_voice_hud() {
-                            self.open_chat_overlay()
-                        } else {
-                            focus_editor()
-                        }
-                    }
-                    OverlayCommand::Toggle => {
-                        if self.overlay.is_visible() && !self.voice.is_active() {
-                            self.close_overlay()
-                        } else if !self.overlay.is_visible() {
-                            self.voice_hud.clear();
-                            self.open_chat_overlay()
-                        } else {
-                            Task::none()
-                        }
-                    }
                     OverlayCommand::VoiceStart => {
                         if self.voice.is_active() {
                             return Task::none();
@@ -2124,10 +2100,6 @@ impl App {
         self.sessions.active()
     }
 
-    fn open_chat_overlay(&mut self) -> Task<Message> {
-        self.overlay.open_kind(OverlayKind::Chat)
-    }
-
     fn open_voice_overlay(&mut self) -> Task<Message> {
         self.overlay.open_kind(OverlayKind::Voice)
     }
@@ -2430,15 +2402,10 @@ impl App {
             self.input = text_editor::Content::with_text(&query);
         }
         let mut tasks = Vec::new();
-        let kind = if voice {
-            OverlayKind::Voice
-        } else {
-            OverlayKind::Chat
-        };
-        if !self.overlay.is_visible() {
-            tasks.push(self.overlay.open_kind(kind));
-        } else if voice {
-            tasks.push(self.open_voice_overlay());
+        if self.flags.overlay {
+            if voice {
+                tasks.push(self.open_voice_overlay());
+            }
         } else {
             tasks.push(focus_editor());
         }
@@ -2957,8 +2924,9 @@ impl App {
                     self.close_overlay()
                 } else {
                     self.error = Some(error);
-                    if self.flags.overlay && !self.overlay.is_voice_hud() {
-                        self.open_chat_overlay()
+                    if self.flags.overlay {
+                        self.voice_hud.finished_at = Some(std::time::Instant::now());
+                        self.open_voice_overlay()
                     } else {
                         Task::none()
                     }
@@ -3237,14 +3205,17 @@ fn parse_arguments() -> (
         .iter()
         .any(|argument| argument.as_str() == "--hidden");
     let dictation = parsed.unknown.iter().any(|argument| argument == "--dictation");
-    parsed
-        .unknown
-        .retain(|argument| argument != "--nearby" && argument != "--hidden" && argument != "--dictation");
+    parsed.unknown.retain(|argument| {
+        argument != "--nearby"
+            && argument != "--hidden"
+            && argument != "--dictation"
+            && argument != "--open-app"
+    });
     if parsed.help {
         eprintln!("{}", yuos_sdk::ask_yu::UI_USAGE);
+        eprintln!("yuos-agent-ui --open-app        Focus or launch the Yu Agent app window");
         eprintln!("yuos-agent-ui --session <id>    Open a specific conversation in the Agent app");
         eprintln!("yuos-agent-ui --nearby          Open Nearby Sharing without starting an Agent task");
-        eprintln!("yuos-agent-ui --toggle-overlay  Toggle the quick overlay composer");
         eprintln!("yuos-agent-ui --ptt-start       Start push-to-talk voice overlay");
         eprintln!("yuos-agent-ui --ptt-stop        Stop push-to-talk and send to Yu Agent");
         eprintln!("yuos-agent-ui --dictation-toggle Start cursor dictation, or stop it and type into the focused application");
@@ -3286,12 +3257,7 @@ fn handle_fast_control_cli() -> bool {
             }
             true
         }
-        Some("--toggle-overlay") => {
-            if !overlay::send_toggle() {
-                spawn_detached_overlay(&["--overlay"]);
-            }
-            true
-        }
+        Some("--open-app") => overlay::send_open_in_app(None),
         Some("--session") => {
             let id = args.get(1).map(String::as_str);
             overlay::send_open_in_app(id)
@@ -3542,13 +3508,19 @@ fn main() -> cosmic::iced::Result {
         std::process::exit(1);
     }
     let launch_mode = UiLaunchMode::from_arguments(&parsed);
-    let mut settings = match launch_mode {
-        UiLaunchMode::Window => {
-            Settings::default().size_limits(Limits::NONE.min_width(640.0).min_height(420.0))
-        }
-        UiLaunchMode::SharedOverlay | UiLaunchMode::PrivateOverlay => {
-            overlay_settings(launch_mode.exits_on_close())
-        }
+    let mut flags = flags_from_arguments(parsed);
+    let use_layer_overlay = flags.overlay && (hidden || dictation || flags.voice);
+    flags.overlay = use_layer_overlay;
+    flags.private_overlay = use_layer_overlay && launch_mode == UiLaunchMode::PrivateOverlay;
+    flags.nearby = nearby;
+    flags.hidden = hidden;
+    flags.dictation = dictation;
+    flags.open_session = open_session;
+    flags.open_view = open_view;
+    let mut settings = if use_layer_overlay {
+        overlay_settings(launch_mode.exits_on_close())
+    } else {
+        Settings::default().size_limits(Limits::NONE.min_width(640.0).min_height(420.0))
     };
     if let Some(is_dark) = detect_system_dark_mode() {
         settings = settings.theme(if is_dark {
@@ -3557,13 +3529,6 @@ fn main() -> cosmic::iced::Result {
             cosmic::Theme::light()
         });
     }
-    let mut flags = flags_from_arguments(parsed);
-    flags.private_overlay = launch_mode == UiLaunchMode::PrivateOverlay;
-    flags.nearby = nearby;
-    flags.hidden = hidden;
-    flags.dictation = dictation;
-    flags.open_session = open_session;
-    flags.open_view = open_view;
 
     let _ = tracing_subscriber::fmt()
         .with_env_filter(
@@ -3573,15 +3538,7 @@ fn main() -> cosmic::iced::Result {
         .with_writer(std::io::stderr)
         .try_init();
     localize::localize();
-    if launch_mode == UiLaunchMode::SharedOverlay
-        && !flags.hidden
-        && !flags.dictation
-        && !flags.voice
-    {
-        cosmic::app::run_single_instance::<App>(settings, flags)
-    } else {
-        cosmic::app::run::<App>(settings, flags)
-    }
+    cosmic::app::run::<App>(settings, flags)
 }
 
 fn play_system_sound(name: &str, volume: &str) {

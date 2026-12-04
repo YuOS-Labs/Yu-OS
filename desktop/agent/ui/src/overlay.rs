@@ -20,8 +20,6 @@ pub(crate) use yuos_sdk::ask_yu::Activation as OverlayActivation;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum OverlayCommand {
-    Open,
-    Toggle,
     VoiceStart,
     VoiceStop,
     DictationToggle,
@@ -325,7 +323,6 @@ impl PanelBridge {
 pub(crate) enum OverlayKind {
     Voice,
     Dictation,
-    Chat,
 }
 
 impl OverlayKind {
@@ -333,14 +330,13 @@ impl OverlayKind {
         match self {
             Self::Voice => (356, 520),
             Self::Dictation => (72, 72),
-            Self::Chat => (480, 460),
         }
     }
 
     const fn anchor(self) -> Anchor {
         match self {
             Self::Dictation => Anchor::BOTTOM,
-            Self::Voice | Self::Chat => Anchor::TOP.union(Anchor::RIGHT),
+            Self::Voice => Anchor::TOP.union(Anchor::RIGHT),
         }
     }
 
@@ -355,12 +351,6 @@ impl OverlayKind {
             Self::Voice => IcedMargin {
                 top: 10,
                 right: 14,
-                bottom: 0,
-                left: 0,
-            },
-            Self::Chat => IcedMargin {
-                top: 14,
-                right: 18,
                 bottom: 0,
                 left: 0,
             },
@@ -416,10 +406,6 @@ pub(crate) fn send_ptt_stop() -> bool {
         let _ = std::fs::write(state_path, "released");
     }
     send_socket_command("voice-stop\n", false)
-}
-
-pub(crate) fn send_toggle() -> bool {
-    send_socket_command("toggle\n", false)
 }
 
 pub(crate) fn send_dictation_toggle() -> bool {
@@ -602,8 +588,6 @@ fn control_stream(dictation: bool) -> impl futures::Stream<Item = OverlayCommand
             }
             for line in buf.lines() {
                 let cmd = match line.trim() {
-                    "open" => Some(OverlayCommand::Open),
-                    "toggle" => Some(OverlayCommand::Toggle),
                     "voice-start" => Some(OverlayCommand::VoiceStart),
                     "voice-stop" => Some(OverlayCommand::VoiceStop),
                     "dictation-toggle" => Some(OverlayCommand::DictationToggle),
