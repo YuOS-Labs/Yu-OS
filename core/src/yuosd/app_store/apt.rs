@@ -337,7 +337,8 @@ pub(crate) fn download_budget(text: &str) -> Result<(), String> {
     let mut count = 0;
     for line in text.lines().filter(|line| line.starts_with('\'')) {
         let fields = line.split_whitespace().collect::<Vec<_>>();
-        if fields.len() != 4 || !fields[0].ends_with('\'') {
+        // apt prints only MD5Sum in the fourth column; repositories without MD5 omit it.
+        if !(3..=4).contains(&fields.len()) || !fields[0].ends_with('\'') {
             return Err("APT download-size plan has an unsupported shape".into());
         }
         let size = fields[2]
