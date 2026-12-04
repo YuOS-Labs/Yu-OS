@@ -256,8 +256,7 @@ fn is_safe_noninteractive_app_launcher(args: &[String]) -> bool {
     let apps_dir = std::env::var_os("YUOS_APPS_DIR")
         .map(std::path::PathBuf::from)
         .unwrap_or_else(|| std::path::PathBuf::from("/usr/lib/yuos/apps"));
-    let apps = crate::apps::discover_verified(&apps_dir);
-    let Some(app) = apps.get(app_id) else {
+    let Ok(app) = crate::apps::find_verified(&apps_dir, app_id) else {
         return false;
     };
     if app
