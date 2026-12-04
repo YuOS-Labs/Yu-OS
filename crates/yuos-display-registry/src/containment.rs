@@ -117,7 +117,11 @@ impl Containment {
                 "cgroup.subtree_control",
                 b"+cpu +memory +pids",
             )?;
-            write_file(workload.as_fd(), "memory.oom.group", b"1")?;
+            // Do not set memory.oom.group=1 on the shared desktop workload:
+            // an OOM in one app or build must kill only that process instead
+            // of tearing down Hyprland and the whole user session. Explicit
+            // session retirement uses cgroup.kill=1.
+            write_file(workload.as_fd(), "memory.oom.group", b"0")?;
             std::fs::create_dir(&compositor_path)?;
             preparation.compositor_created = true;
             let compositor = open_directory(&compositor_path)?;
