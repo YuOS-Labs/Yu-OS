@@ -597,34 +597,35 @@ impl OwnerFiles {
         )
         .unwrap_or(Some(1_800_000));
 
-        let (lock_enabled, lock_sec, dpms_sec) = match screen_off {
-            Some(ms) if ms > 0 => {
-                let sec = (ms / 1000).max(60);
-                (true, sec, sec + 300)
-            }
-            _ => (false, 86_400, 86_400),
-        };
-        let (suspend_enabled, suspend_sec) = match suspend_ac.or(suspend_bat) {
-            Some(ms) if ms > 0 => (true, (ms / 1000).max(lock_sec + 300)),
+        let seconds = |ms: Option<u64>| match ms {
+            Some(ms) if ms > 0 => (true, (ms / 1000).max(60)),
             _ => (false, 86_400),
         };
+        let (screen_enabled, screen_sec) = seconds(screen_off);
+        let (ac_enabled, ac_sec) = seconds(suspend_ac);
+        let (bat_enabled, bat_sec) = seconds(suspend_bat);
 
         let timeouts = serde_json::json!([
             {
-                "enabled": lock_enabled,
-                "timeout": lock_sec,
+                "enabled": screen_enabled,
+                "timeout": screen_sec,
                 "idleAction": "lock"
             },
             {
-                "enabled": lock_enabled,
-                "timeout": dpms_sec,
+                "enabled": screen_enabled,
+                "timeout": screen_sec,
                 "idleAction": "dpms off",
                 "returnAction": "dpms on"
             },
             {
-                "enabled": suspend_enabled,
-                "timeout": suspend_sec,
-                "idleAction": ["suspendThenHibernate"]
+                "enabled": ac_enabled,
+                "timeout": ac_sec,
+                "idleAction": "suspend-ac"
+            },
+            {
+                "enabled": bat_enabled,
+                "timeout": bat_sec,
+                "idleAction": "suspend-battery"
             }
         ]);
 

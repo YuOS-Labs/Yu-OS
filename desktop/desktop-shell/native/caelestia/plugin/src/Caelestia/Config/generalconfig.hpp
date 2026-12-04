@@ -49,13 +49,13 @@ class GeneralIdle : public settings::ObjectNode {
                 { u"idleAction"_s, u"lock"_s },
             }),
             vmap({
-                { u"timeout"_s, 1200 },
+                { u"timeout"_s, 900 },
                 { u"idleAction"_s, u"dpms off"_s },
                 { u"returnAction"_s, u"dpms on"_s },
             }),
             vmap({
                 { u"timeout"_s, 1800 },
-                { u"idleAction"_s, QStringList{ u"suspendThenHibernate"_s } },
+                { u"idleAction"_s, u"suspend-battery"_s },
             }),
         }))
 };

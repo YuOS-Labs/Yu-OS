@@ -253,6 +253,44 @@ else
     end)
 end
 local shell_ipc = "qs ipc -p /usr/lib/yuos/system-desktop/resources/usr/share/yuos-desktop-shell/shell.qml call -- "
+local desktop_lock = "/usr/bin/python3 /usr/lib/yuos/system-desktop/resources/usr/share/yuos-desktop-shell/utils/scripts/desktop_lock.py"
+local function yuos_lid_action()
+    local on_ac = false
+    local p = io.popen("cat /sys/class/power_supply/*/online 2>/dev/null")
+    if p then
+        on_ac = (p:read("*a") or ""):find("1") ~= nil
+        p:close()
+    end
+    local f = io.open((os.getenv("HOME") or "") .. "/.config/cosmic/com.yuos.Idle/v1/lid_close_on_" .. (on_ac and "ac" or "battery"))
+    local action = f and (f:read("*a") or ""):match("%a+")
+    if f then
+        f:close()
+    end
+    return action or "suspend"
+end
+hl.bind("switch:on:Lid Switch", function()
+    if #hl.get_monitors() > 1 then
+        return
+    end
+    local action = yuos_lid_action()
+    if action == "suspend" then
+        hl.exec_cmd("systemctl suspend")
+    elseif action == "lock" then
+        hl.exec_cmd(desktop_lock)
+        hl.dispatch(hl.dsp.dpms({ action = "off" }))
+    end
+end, { locked = true })
+hl.bind("switch:off:Lid Switch", function()
+    hl.dispatch(hl.dsp.dpms({ action = "on" }))
+end, { locked = true })
+local lid_inhibit = "flock -n \"$XDG_RUNTIME_DIR/yuos-lid.lock\" systemd-inhibit --what=handle-lid-switch --who='Yu OS' --why='Yu OS handles the lid' --mode=block tail --pid=\"$(pgrep -nxu \"$(id -u)\" Hyprland)\" -f /dev/null"
+if os.getenv("WAYLAND_DISPLAY") and os.getenv("WAYLAND_DISPLAY") ~= "" then
+    pcall(hl.exec_cmd, lid_inhibit)
+else
+    hl.on("hyprland.start", function()
+        pcall(hl.exec_cmd, lid_inhibit)
+    end)
+end
 hl.bind("Print", hl.dsp.exec_cmd(shell_ipc .. "screenshot capture"))
 hl.bind("SUPER + SHIFT + S", hl.dsp.exec_cmd(shell_ipc .. "screenshot capture"))
 hl.bind("SUPER + mouse:272", hl.dsp.window.drag(),   { mouse = true })
