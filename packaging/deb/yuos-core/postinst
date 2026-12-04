@@ -108,6 +108,8 @@ case "$1" in
                 fi
                 deb-systemd-invoke restart yuosd.service >/dev/null 2>&1 || deb-systemd-invoke start yuosd.service >/dev/null 2>&1 || true
             fi
+            # Hotkey voice overlays stay resident; the next press relaunches the new binary.
+            pkill -x -f '/usr/local/bin/yuos-agent-ui --overlay --(voice|dictation).*' >/dev/null 2>&1 || true
         fi
         ;;
     abort-upgrade)

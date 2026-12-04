@@ -821,11 +821,19 @@ fn default_stt_model() -> String {
 fn default_stt_response_format() -> String {
     "json".into()
 }
+fn local_tts_available() -> bool {
+    crate::model::catalog::runtime_model_dir(crate::model::catalog::MELOTTS_ID).is_some()
+}
 fn default_tts_provider() -> String {
-    "none".into()
+    if local_tts_available() { "local" } else { "none" }.into()
 }
 fn default_tts_model() -> String {
-    "tts-1".into()
+    if local_tts_available() {
+        crate::model::catalog::MELOTTS_ID
+    } else {
+        "tts-1"
+    }
+    .into()
 }
 fn default_tts_voice() -> String {
     "alloy".into()
