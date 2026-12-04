@@ -122,6 +122,12 @@ hl.layer_rule({
     no_anim = true,
 })
 
+hl.layer_rule({
+    name = "yuos-launcher",
+    match = { namespace = "^launcher$" },
+    no_anim = true,
+})
+
 hl.window_rule({
     name = "yuos-all-floating",
     match = { class = "^.*$" },
