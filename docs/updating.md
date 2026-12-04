@@ -1546,18 +1546,18 @@ sudo apt install yuos-desktop-ubuntu
 ```
 
 APT asks for the default display manager. Choose `yuos-desktop-ubuntu` to
-sign in to the Yu OS desktop, or keep `gdm3` to sign in to the Ubuntu desktop.
-The Yu OS desktop starts only from the Yu OS login screen. Non-interactive
-installs keep `gdm3`. Switch later with:
+sign in to the Yu OS desktop, or `gdm3` to sign in to the Ubuntu desktop.
+The Yu OS desktop starts only from the Yu OS login screen, which is the
+default, including for non-interactive installs. Switch later with:
 
 ```bash
 sudo dpkg-reconfigure yuos-desktop-ubuntu
 ```
 
 Each account runs the Yu OS first-run setup (network and models) on its first
-Yu OS sign-in. Removing the package hands the login back to `gdm3`. Existing sign-in accounts
-join `yuos-desktop-users` at install time; add accounts created later with
-`sudo usermod -aG yuos-desktop-users <user>`.
+Yu OS sign-in. Sign-in accounts, including ones created later with any Ubuntu
+tool, join `yuos-desktop-users` automatically. Removing the package hands the
+login back to `gdm3`.
 
 ## Image-specific guidance
 

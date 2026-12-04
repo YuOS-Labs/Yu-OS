@@ -1,0 +1,10 @@
+#!/bin/sh
+# Admit Ubuntu sign-in accounts to the yuosd desktop route set. This grants
+# no sudo or device access.
+set -e
+
+awk -F: '$3 >= 1000 && $3 < 60000 && $7 !~ /\/(false|nologin)$/ {print $1}' /etc/passwd |
+    while IFS= read -r user; do
+        id -nG -- "$user" | grep -qw yuos-desktop-users \
+            || usermod --append --groups yuos-desktop-users -- "$user"
+    done

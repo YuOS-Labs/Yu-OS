@@ -1,0 +1,6 @@
+[Unit]
+Description=Enroll new accounts in the Yu OS desktop
+
+[Service]
+Type=oneshot
+ExecStart=/usr/libexec/yuos-desktop-enroll-users

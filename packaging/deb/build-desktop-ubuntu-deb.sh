@@ -62,6 +62,7 @@ for unit in halt kexec poweroff reboot; do
     rm -f -- "$stage/usr/lib/systemd/system/plymouth-$unit.service.d/yuos-desktop.conf"
 done
 
+cp -a -- "$META/files/." "$stage/"
 sed -i 's/^OnlyShowIn=.*/OnlyShowIn=Hyprland;/' "$stage/etc/xdg/autostart/copyq.desktop"
 
 # Session-scoped through pam_env instead of the host-wide /etc/environment.

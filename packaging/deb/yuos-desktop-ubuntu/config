@@ -13,6 +13,10 @@ if [ "$OWNERS" != "$RET" ]; then
     db_subst shared/default-x-display-manager choices "$OWNERS"
     db_fset shared/default-x-display-manager seen false
 fi
+# A fresh install signs in to Yu OS unless the administrator picks otherwise.
+if [ -z "${2:-}" ]; then
+    db_set shared/default-x-display-manager yuos-desktop-ubuntu
+fi
 db_input high shared/default-x-display-manager || true
 db_go
 

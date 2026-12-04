@@ -27,21 +27,12 @@ select_display_manager() {
     ln -sf "$service" "$target"
 }
 
-enroll_desktop_accounts() {
-    # Grants only the yuosd desktop route set; sudo and device groups stay
-    # under Ubuntu's control.
-    systemd-sysusers /usr/lib/sysusers.d/yuos-desktop-users.conf
-    awk -F: '$3 >= 1000 && $3 < 60000 && $7 !~ /\/(false|nologin)$/ {print $1}' /etc/passwd |
-        while IFS= read -r user; do
-            usermod --append --groups yuos-desktop-users -- "$user"
-        done
-}
-
 case "$1" in
     configure)
         if [ -z "${DPKG_ROOT:-}" ]; then
             select_display_manager
-            enroll_desktop_accounts
+            systemd-sysusers /usr/lib/sysusers.d/yuos-desktop-users.conf
+            /usr/libexec/yuos-desktop-enroll-users
             # Every account runs Yu OS first-run setup (network, models) on
             # its first Yu OS sign-in, as on an installed Yu OS image.
             [ -e /etc/yuos/first-run ] || install -Dm0644 /dev/null /etc/yuos/first-run
@@ -49,6 +40,7 @@ case "$1" in
             systemd-tmpfiles --create || true
             if [ -d /run/systemd/system ]; then
                 systemctl daemon-reload >/dev/null 2>&1 || true
+                systemctl start yuos-desktop-enroll-users.path >/dev/null 2>&1 || true
             fi
             update-desktop-database /usr/share/applications >/dev/null 2>&1 || true
             touch /usr/lib/yuos/system-desktop/resources/usr/share/yuos-desktop-shell/shell.qml 2>/dev/null || true

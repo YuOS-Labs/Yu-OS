@@ -1,0 +1,8 @@
+[Unit]
+Description=Watch for new Yu OS desktop accounts
+
+[Path]
+PathChanged=/etc/passwd
+
+[Install]
+WantedBy=paths.target
