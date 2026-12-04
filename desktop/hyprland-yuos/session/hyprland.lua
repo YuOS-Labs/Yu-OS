@@ -217,13 +217,7 @@ end
 _G.__yuos_agent_ptt_v2 = true
 _G.__yuos_dictation_ui = agent_ui
 local function yuos_dictation_toggle()
-    if _G.__yuos_dictation_toggle_active then
-        _G.__yuos_dictation_toggle_active = false
-        hl.exec_cmd(_G.__yuos_dictation_ui .. " --dictation-stop")
-    else
-        _G.__yuos_dictation_toggle_active = true
-        hl.exec_cmd(_G.__yuos_dictation_ui .. " --dictation-start")
-    end
+    hl.exec_cmd(_G.__yuos_dictation_ui .. " --dictation-toggle")
 end
 if not _G.__yuos_dictation_toggle_hooked then
     _G.__yuos_dictation_toggle_hooked = true

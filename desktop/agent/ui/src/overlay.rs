@@ -24,8 +24,7 @@ pub enum OverlayCommand {
     Toggle,
     VoiceStart,
     VoiceStop,
-    DictationStart,
-    DictationStop,
+    DictationToggle,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -385,10 +384,6 @@ fn ptt_state_path() -> Option<PathBuf> {
     Some(dir.join("yuos-agent-overlay.ptt"))
 }
 
-fn dictation_state_path() -> Option<PathBuf> {
-    Some(control_socket_path(true)?.with_extension("dictation"))
-}
-
 fn send_socket_command(cmd: &str, dictation: bool) -> bool {
     let Some(path) = control_socket_path(dictation) else {
         return false;
@@ -425,24 +420,8 @@ pub(crate) fn send_toggle() -> bool {
     send_socket_command("toggle\n", false)
 }
 
-pub(crate) fn send_dictation_start() -> bool {
-    if let Some(path) = dictation_state_path() {
-        let _ = std::fs::write(path, "pressed");
-    }
-    send_socket_command("dictation-start\n", true)
-}
-
-pub(crate) fn send_dictation_stop() -> bool {
-    if let Some(path) = dictation_state_path() {
-        let _ = std::fs::write(path, "released");
-    }
-    send_socket_command("dictation-stop\n", true)
-}
-
-pub(crate) fn is_dictation_released() -> bool {
-    dictation_state_path()
-        .and_then(|path| std::fs::read_to_string(path).ok())
-        .is_some_and(|state| state.trim() == "released")
+pub(crate) fn send_dictation_toggle() -> bool {
+    send_socket_command("dictation-toggle\n", true)
 }
 
 pub(crate) fn is_ptt_released() -> bool {
@@ -612,8 +591,7 @@ fn control_stream(dictation: bool) -> impl futures::Stream<Item = OverlayCommand
                     "toggle" => Some(OverlayCommand::Toggle),
                     "voice-start" => Some(OverlayCommand::VoiceStart),
                     "voice-stop" => Some(OverlayCommand::VoiceStop),
-                    "dictation-start" => Some(OverlayCommand::DictationStart),
-                    "dictation-stop" => Some(OverlayCommand::DictationStop),
+                    "dictation-toggle" => Some(OverlayCommand::DictationToggle),
                     _ => None,
                 };
                 if let Some(cmd) = cmd {

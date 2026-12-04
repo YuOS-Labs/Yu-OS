@@ -1093,9 +1093,6 @@ impl Application for App {
                 if self.voice.is_active() {
                     return Task::none();
                 }
-                if overlay::is_dictation_released() {
-                    return self.close_overlay();
-                }
                 let start = self.start_voice_with_mode(VoiceMode::Dictation);
                 if let Some(error) = self.error.take() {
                     warn!("cursor dictation failed to start: {error}");
@@ -1384,14 +1381,11 @@ impl Application for App {
                             Task::none()
                         }
                     }
-                    OverlayCommand::DictationStart => {
-                        Task::done(cosmic::Action::App(Message::StartDictation))
-                    }
-                    OverlayCommand::DictationStop => {
+                    OverlayCommand::DictationToggle => {
                         if self.voice.is_dictation() && self.voice.is_recording() {
                             self.stop_voice()
                         } else {
-                            Task::none()
+                            Task::done(cosmic::Action::App(Message::StartDictation))
                         }
                     }
                 }
@@ -2812,12 +2806,7 @@ impl App {
     fn voice_tick(&mut self) -> Task<Message> {
         match self.voice.tick() {
             VoiceTick::Continue => {
-                let released = if self.voice.is_dictation() {
-                    overlay::is_dictation_released()
-                } else {
-                    self.voice.auto_send() && overlay::is_ptt_released()
-                };
-                if released {
+                if self.voice.auto_send() && overlay::is_ptt_released() {
                     return self.stop_voice();
                 }
                 self.voice.poll_partial(self.bridge.endpoint().cloned())
@@ -3102,8 +3091,7 @@ fn parse_arguments() -> (yuos_sdk::ask_yu::UiArguments, bool, bool, bool, Option
         eprintln!("yuos-agent-ui --toggle-overlay  Toggle the quick overlay composer");
         eprintln!("yuos-agent-ui --ptt-start       Start push-to-talk voice overlay");
         eprintln!("yuos-agent-ui --ptt-stop        Stop push-to-talk and send to Yu Agent");
-        eprintln!("yuos-agent-ui --dictation-start Start cursor dictation without an Agent task");
-        eprintln!("yuos-agent-ui --dictation-stop  Stop dictation and type into the focused application");
+        eprintln!("yuos-agent-ui --dictation-toggle Start cursor dictation, or stop it and type into the focused application");
         std::process::exit(0);
     }
     for argument in &parsed.unknown {
@@ -3136,14 +3124,10 @@ fn handle_fast_control_cli() -> bool {
             overlay::send_ptt_stop();
             true
         }
-        Some("--dictation-start") => {
-            if !overlay::send_dictation_start() {
+        Some("--dictation-toggle") => {
+            if !overlay::send_dictation_toggle() {
                 spawn_detached_overlay(&["--overlay", "--dictation"]);
             }
-            true
-        }
-        Some("--dictation-stop") => {
-            overlay::send_dictation_stop();
             true
         }
         Some("--toggle-overlay") => {
