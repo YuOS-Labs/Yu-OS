@@ -11,7 +11,8 @@ use cosmic::{
     widget::{self, Column, Row, button, container, scrollable, text},
 };
 
-use crate::pages::{hrule, page_header, sm_button, text_field};
+use crate::icons::{self, lucide};
+use crate::pages::{hrule, sm_button, text_field};
 use crate::styles::{self, Btn};
 use crate::views::{colored, medium, muted, semibold};
 
@@ -302,127 +303,319 @@ impl MemoryCenter {
     pub fn view(&self) -> Element<'_, AppMessage> {
         let on = |message: Message| (!self.busy).then_some(AppMessage::Memory(message));
         let p = styles::active();
-        let mut content = Column::new().spacing(16).push(page_header(
-            "Memory",
-            Some("Owner-scoped remembered data, not system authority or proof of current state."),
-            Some(sm_button(None, "Refresh memory", Btn::Outline, on(Message::Refresh))),
-        ));
-        let mut tabs = Row::new().spacing(8);
+
+        let mut tabs_row = Row::new().spacing(2);
         for (kind, label) in [
-            (MemoryKind::Notes, "Notes: user, system understanding and Agent experience"),
-            (MemoryKind::Apps, "App-reported memory"),
-            (MemoryKind::Conversations, "Recorded interactions"),
-            (MemoryKind::Semantic, "Derived semantic index"),
+            (MemoryKind::Notes, "Notes"),
+            (MemoryKind::Apps, "Apps"),
+            (MemoryKind::Conversations, "Chats"),
+            (MemoryKind::Semantic, "Index"),
         ] {
-            tabs = tabs.push(sm_button(None, label, if self.kind == kind { Btn::Secondary } else { Btn::Outline }, on(Message::Kind(kind))));
+            let active = self.kind == kind;
+            tabs_row = tabs_row.push(
+                button::custom(text(label).size(12.5).font(medium()))
+                    .padding([5, 12])
+                    .class(theme::Button::Custom {
+                        active: Box::new(move |_, t| {
+                            let p = styles::palette(t);
+                            let tc = if active { p.foreground } else { p.muted_foreground };
+                            button::Style {
+                                background: active.then_some(Background::Color(p.card)),
+                                text_color: Some(tc),
+                                icon_color: Some(tc),
+                                border_radius: 6.0.into(),
+                                ..Default::default()
+                            }
+                        }),
+                        hovered: Box::new(move |_, t| {
+                            let p = styles::palette(t);
+                            button::Style {
+                                background: Some(Background::Color(if active { p.card } else { p.accent })),
+                                text_color: Some(p.foreground),
+                                icon_color: Some(p.foreground),
+                                border_radius: 6.0.into(),
+                                ..Default::default()
+                            }
+                        }),
+                        pressed: Box::new(|_, t| {
+                            let p = styles::palette(t);
+                            button::Style {
+                                background: Some(Background::Color(p.card)),
+                                text_color: Some(p.foreground),
+                                icon_color: Some(p.foreground),
+                                border_radius: 6.0.into(),
+                                ..Default::default()
+                            }
+                        }),
+                        disabled: Box::new(|t| {
+                            let tc = styles::palette(t).muted_foreground;
+                            button::Style {
+                                text_color: Some(tc),
+                                icon_color: Some(tc),
+                                ..Default::default()
+                            }
+                        }),
+                    })
+                    .on_press_maybe(on(Message::Kind(kind))),
+            );
         }
-        let mut search = text_field("Search remembered text or source...", &self.query).width(Length::Fill);
-        if !self.busy {
-            search = search.on_input(|value| AppMessage::Memory(Message::Query(value))).on_submit(|_| AppMessage::Memory(Message::Refresh));
-        }
-        let mut coverage = self.inventory.coverage.clone();
-        if self.inventory.has_more {
-            coverage.push_str(" More matches exist; refine the query.");
-        }
-        content = content
-            .push(tabs)
-            .push(Row::new().spacing(8).align_y(Alignment::Center).push(search).push(sm_button(None, "Search", Btn::Primary, on(Message::Refresh))))
-            .push(if coverage.is_empty() { Element::from(widget::Space::new().height(0)) } else { muted(coverage, 12.0).into() });
-        let gap = if self.inventory.coverage.is_empty() { 16 } else { 0 };
-        if let Some(error) = &self.error {
-            content = content.push(container(colored(format!("{error} No edit was retried. Refresh before deciding again."), 14.0, p.destructive)).padding([gap, 0, 0, 0]));
-        }
-        let mut left = Column::new().spacing(8).width(Length::Fill);
+
+        let tab_bar = container(tabs_row).padding(3).class(theme::Container::custom(|t| {
+            let p = styles::palette(t);
+            cosmic::widget::container::Style {
+                background: Some(Background::Color(p.secondary)),
+                border: cosmic::iced::Border {
+                    radius: 8.0.into(),
+                    width: 1.0,
+                    color: p.border,
+                },
+                ..Default::default()
+            }
+        }));
+
+        let refresh_btn = button::custom(lucide(icons::REFRESH_CW, 14))
+            .padding([7, 9])
+            .class(styles::btn(Btn::Ghost))
+            .on_press_maybe(on(Message::Refresh));
+
+        let new_btn = button::custom(
+            Row::new()
+                .spacing(6)
+                .align_y(Alignment::Center)
+                .push(lucide(icons::PLUS, 14))
+                .push(text("New").size(13.0).font(medium())),
+        )
+        .padding([6, 13])
+        .class(styles::btn(Btn::Primary))
+        .on_press_maybe(on(Message::New));
+
+        let mut header = Row::new()
+            .spacing(10)
+            .align_y(Alignment::Center)
+            .push(text("Memory").size(20.0).font(semibold()))
+            .push(widget::space::horizontal())
+            .push(tab_bar)
+            .push(refresh_btn);
         if self.kind == MemoryKind::Notes {
-            left = left.push(
-                button::custom(container(text("New memory note").size(14.0).font(medium())).center(Length::Fill))
+            header = header.push(new_btn);
+        }
+
+        let placeholder = match self.kind {
+            MemoryKind::Notes => "Search saved notes…",
+            MemoryKind::Apps => "Search app memories…",
+            MemoryKind::Conversations => "Search past chats…",
+            MemoryKind::Semantic => "Search indexed memories…",
+        };
+        let mut search = text_field(placeholder, &self.query).width(Length::Fill);
+        if !self.busy {
+            search = search
+                .on_input(|value| AppMessage::Memory(Message::Query(value)))
+                .on_submit(|_| AppMessage::Memory(Message::Refresh));
+        }
+
+        let mut content = Column::new()
+            .spacing(18)
+            .max_width(960)
+            .push(header)
+            .push(
+                Row::new()
+                    .spacing(8)
+                    .align_y(Alignment::Center)
+                    .push(search)
+                    .push(sm_button(None, "Search", Btn::Outline, on(Message::Refresh))),
+            );
+
+        if let Some(error) = &self.error {
+            content = content.push(
+                container(colored(error, 13.0, p.destructive))
+                    .padding([8, 12])
                     .width(Length::Fill)
-                    .height(Length::Fixed(36.0))
-                    .class(styles::btn(Btn::Outline))
-                    .on_press_maybe(on(Message::New)),
+                    .class(theme::Container::custom(move |_| cosmic::widget::container::Style {
+                        background: Some(Background::Color(styles::alpha(p.destructive, 0.08))),
+                        border: cosmic::iced::Border {
+                            radius: 8.0.into(),
+                            width: 1.0,
+                            color: styles::alpha(p.destructive, 0.25),
+                        },
+                        ..Default::default()
+                    })),
             );
         }
+
+        let mut list = Column::new().spacing(2).width(Length::Fill);
         for entry in &self.inventory.entries {
-            let selected = self.selected.as_ref().is_some_and(|s| s.reference == entry.reference);
-            let time = entry.recorded_at_ms.map_or_else(|| "Time unavailable".to_string(), crate::pages::locale);
-            let body = Column::new()
-                .push(text(&entry.source).size(14.0).font(medium()))
-                .push(muted(format!("{} · {time}", entry.category), 11.0))
-                .push(container(text(&entry.content).size(12.0)).padding([4, 0, 0, 0]));
-            left = left.push(
-                button::custom(body)
-                    .width(Length::Fill)
-                    .padding(12)
-                    .class(entry_style(selected))
-                    .on_press_maybe(on(Message::Open(entry.reference.clone()))),
-            );
-        }
-        if self.inventory.entries.is_empty() && self.error.is_none() {
-            left = left.push(muted("No remembered entries in this bounded view.", 14.0));
-        }
-        let mut right = Column::new().spacing(12).width(Length::Fill);
-        if let Some(entry) = &self.selected {
-            let mut card = Column::new()
-                .spacing(8)
-                .push(text(&entry.source).size(14.0).font(semibold()))
-                .push(muted(&entry.provenance, 12.0))
-                .push(muted(format!("Source revision: {}", entry.revision), 11.0))
-                .push(text(&entry.content).size(12.0));
-            let mut actions = Row::new().spacing(8);
-            if entry.editable && matches!(entry.reference, MemoryReference::Note { .. }) {
-                actions = actions.push(sm_button(None, "Edit memory note", Btn::Primary, on(Message::Edit)));
-            }
-            if !entry.editable {
-                actions = actions.push(sm_button(None, "Add owner correction", Btn::Outline, on(Message::Correction)));
-            }
-            if entry.deletable {
-                actions = actions.push(sm_button(None, "Forget learned entry", Btn::Outline, on(Message::AskForget)));
-            }
-            card = card.push(actions);
-            if self.confirm {
-                card = card.push(hrule()).push(
-                    Column::new()
-                        .spacing(8)
-                        .push(text("Forget this exact learned source? Conversation and execution evidence will be preserved. This does not undo any OS/App effects.").size(12.0))
-                        .push(
-                            Row::new()
-                                .spacing(8)
-                                .push(sm_button(None, "Confirm forget", Btn::Destructive, on(Message::Forget)))
-                                .push(sm_button(None, "Keep entry", Btn::Outline, Some(AppMessage::Memory(Message::Keep)))),
-                        ),
-                );
-            }
-            right = right.push(container(card).padding(12).width(Length::Fill).class(theme::Container::custom(styles::card)));
-        }
-        if let Some(editor) = &self.editor {
-            let mut name = text_field("", &editor.name);
-            if !self.busy && editor.revision == "new" {
-                name = name.on_input(|value| AppMessage::Memory(Message::Name(value)));
-            }
-            let card = Column::new()
-                .spacing(8)
-                .push(muted("Owner/Agent note only. This cannot change system policy, capabilities or another source's provenance.", 12.0))
-                .push(Column::new().spacing(4).push(text("Memory note name").size(12.0)).push(name))
-                .push(
-                    Column::new().spacing(4).push(text("Memory note content").size(12.0)).push(
-                        widget::text_editor(&editor.content)
-                            .height(Length::Fixed(264.0))
-                            .padding([8, 12])
-                            .size(14.0)
-                            .class(cosmic::theme::iced::TextEditor::Custom(Box::new(styles::editor)))
-                            .on_action(|action| AppMessage::Memory(Message::Content(action))),
-                    ),
-                )
+            let selected = self
+                .selected
+                .as_ref()
+                .is_some_and(|s| s.reference == entry.reference);
+            let time = entry
+                .recorded_at_ms
+                .map(crate::pages::locale)
+                .unwrap_or_default();
+            let preview = single_line_preview(&entry.content, 110);
+            let row = Column::new()
+                .spacing(3)
                 .push(
                     Row::new()
                         .spacing(8)
-                        .push(sm_button(None, "Save memory note", Btn::Primary, on(Message::Save)))
-                        .push(sm_button(None, "Cancel edit", Btn::Outline, on(Message::CancelEdit))),
-                );
-            right = right.push(container(card).padding(12).width(Length::Fill).class(theme::Container::custom(styles::card)));
+                        .align_y(Alignment::Center)
+                        .push(text(&entry.source).size(13.5).font(medium()).width(Length::Fill))
+                        .push(muted(time, 11.5)),
+                )
+                .push(muted(preview, 12.5));
+            list = list
+                .push(
+                    button::custom(row)
+                        .width(Length::Fill)
+                        .padding([10, 12])
+                        .class(entry_style(selected))
+                        .on_press_maybe(on(Message::Open(entry.reference.clone()))),
+                )
+                .push(hrule());
         }
-        content = content.push(Row::new().spacing(12).push(left).push(right));
-        scrollable(container(content).padding(24).width(Length::Fill)).height(Length::Fill).into()
+
+        if self.inventory.entries.is_empty() && self.error.is_none() {
+            let empty_msg = if self.kind == MemoryKind::Conversations && self.query.trim().is_empty() {
+                "Enter a keyword to search past chats"
+            } else {
+                "No memories yet"
+            };
+            let mut empty = Column::new()
+                .spacing(10)
+                .align_x(Alignment::Center)
+                .push(lucide(icons::BRAIN, 22))
+                .push(muted(empty_msg, 13.5));
+            if self.kind == MemoryKind::Notes {
+                empty = empty.push(
+                    button::custom(
+                        Row::new()
+                            .spacing(5)
+                            .align_y(Alignment::Center)
+                            .push(lucide(icons::PLUS, 13))
+                            .push(text("Add memory").size(12.5).font(medium())),
+                    )
+                    .padding([6, 12])
+                    .class(styles::btn(Btn::Outline))
+                    .on_press_maybe(on(Message::New)),
+                );
+            }
+            list = list.push(
+                container(empty)
+                    .center_x(Length::Fill)
+                    .padding([44, 16])
+                    .width(Length::Fill),
+            );
+        }
+
+        let has_pane = self.selected.is_some() || self.editor.is_some();
+        if has_pane {
+            let mut right = Column::new().spacing(12).width(Length::Fill);
+            if let Some(editor) = &self.editor {
+                let mut name = text_field("Title (e.g. preferences.md)", &editor.name);
+                if !self.busy && editor.revision == "new" {
+                    name = name.on_input(|value| AppMessage::Memory(Message::Name(value)));
+                }
+                let card = Column::new()
+                    .spacing(10)
+                    .push(text(if editor.revision == "new" { "New memory" } else { "Edit memory" }).size(15.0).font(semibold()))
+                    .push(name)
+                    .push(
+                        widget::text_editor(&editor.content)
+                            .height(Length::Fixed(240.0))
+                            .padding([8, 12])
+                            .size(13.5)
+                            .class(cosmic::theme::iced::TextEditor::Custom(Box::new(styles::editor)))
+                            .on_action(|action| AppMessage::Memory(Message::Content(action))),
+                    )
+                    .push(
+                        Row::new()
+                            .spacing(8)
+                            .push(widget::space::horizontal())
+                            .push(sm_button(None, "Cancel", Btn::Ghost, on(Message::CancelEdit)))
+                            .push(sm_button(None, "Save", Btn::Primary, on(Message::Save))),
+                    );
+                right = right.push(
+                    container(card)
+                        .padding(16)
+                        .width(Length::Fill)
+                        .class(theme::Container::custom(styles::card)),
+                );
+            } else if let Some(entry) = &self.selected {
+                let mut actions = Row::new().spacing(6).align_y(Alignment::Center);
+                if entry.editable && matches!(entry.reference, MemoryReference::Note { .. }) {
+                    actions = actions.push(sm_button(Some(icons::PENCIL), "Edit", Btn::Outline, on(Message::Edit)));
+                }
+                if !entry.editable {
+                    actions = actions.push(sm_button(Some(icons::PLUS), "Add note", Btn::Outline, on(Message::Correction)));
+                }
+                if entry.deletable {
+                    actions = actions.push(
+                        button::custom(lucide(icons::TRASH_2, 14))
+                            .padding([6, 8])
+                            .class(styles::btn(Btn::Ghost))
+                            .on_press_maybe(on(Message::AskForget)),
+                    );
+                }
+
+                let mut card = Column::new()
+                    .spacing(12)
+                    .push(
+                        Row::new()
+                            .spacing(8)
+                            .align_y(Alignment::Center)
+                            .push(text(&entry.source).size(15.0).font(semibold()).width(Length::Fill))
+                            .push(actions),
+                    )
+                    .push(hrule())
+                    .push(text(&entry.content).size(13.5));
+
+                if self.confirm {
+                    card = card.push(hrule()).push(
+                        Row::new()
+                            .spacing(8)
+                            .align_y(Alignment::Center)
+                            .push(muted("Remove this memory?", 12.5).width(Length::Fill))
+                            .push(sm_button(None, "Cancel", Btn::Ghost, Some(AppMessage::Memory(Message::Keep))))
+                            .push(sm_button(None, "Delete", Btn::Destructive, on(Message::Forget))),
+                    );
+                }
+                right = right.push(
+                    container(card)
+                        .padding(16)
+                        .width(Length::Fill)
+                        .class(theme::Container::custom(styles::card)),
+                );
+            }
+            content = content.push(
+                Row::new()
+                    .spacing(20)
+                    .align_y(Alignment::Start)
+                    .push(list)
+                    .push(right),
+            );
+        } else {
+            content = content.push(list);
+        }
+
+        scrollable(
+            container(content)
+                .padding([24, 28])
+                .center_x(Length::Fill)
+                .width(Length::Fill),
+        )
+        .height(Length::Fill)
+        .into()
+    }
+}
+
+fn single_line_preview(s: &str, max: usize) -> String {
+    let flat = s.replace('\n', " ");
+    let mut chars = flat.chars();
+    let head: String = chars.by_ref().take(max).collect();
+    if chars.next().is_some() {
+        format!("{head}…")
+    } else {
+        head
     }
 }
 
@@ -430,10 +623,14 @@ fn entry_style(selected: bool) -> theme::Button {
     let style = move |t: &cosmic::Theme, hovered: bool| {
         let p = styles::palette(t);
         button::Style {
-            background: (selected || hovered).then(|| Background::Color(p.secondary)),
-            border_radius: 4.0.into(),
-            border_width: 1.0,
-            border_color: p.border,
+            background: if selected {
+                Some(Background::Color(styles::alpha(p.ring, if p.dark { 0.16 } else { 0.08 })))
+            } else if hovered {
+                Some(Background::Color(p.accent))
+            } else {
+                None
+            },
+            border_radius: 8.0.into(),
             text_color: Some(p.foreground),
             icon_color: Some(p.foreground),
             ..button::Style::new()

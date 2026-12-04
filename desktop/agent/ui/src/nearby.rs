@@ -7,7 +7,8 @@ use cosmic::{
     theme,
     widget::{self, Column, Row, Space, container, scrollable, text},
 };
-use crate::pages::{hrule, md_button, text_field};
+use crate::icons::{self, lucide};
+use crate::pages::{hrule, md_button};
 use crate::styles::{self, Btn};
 use crate::views::{colored, medium, muted, semibold};
 
@@ -282,28 +283,66 @@ impl Nearby {
 
     pub fn view(&self) -> Element<'_, AppMessage> {
         let on = |message: Message, enabled: bool| enabled.then_some(AppMessage::Nearby(message));
-        let sm = |value: String| -> Element<'_, AppMessage> { text(value).size(14.0).into() };
-        let xs = |value: &'static str| -> Element<'_, AppMessage> { muted(value, 12.0).into() };
+        let p = styles::active();
+
+        let refresh_btn = widget::button::custom(lucide(icons::REFRESH_CW, 14))
+            .padding([7, 9])
+            .class(styles::btn(Btn::Ghost))
+            .on_press_maybe(on(Message::Refresh, !self.busy));
+
+        let header = Row::new()
+            .spacing(10)
+            .align_y(Alignment::Center)
+            .push(text("Nearby Sharing").size(20.0).font(semibold()))
+            .push(widget::space::horizontal())
+            .push(refresh_btn);
+
         let mut content = Column::new()
-            .spacing(16)
-            .max_width(896)
-            .push(
-                Row::new()
-                    .align_y(Alignment::Center)
-                    .push(text("Nearby Sharing").size(20.0).font(semibold()))
-                    .push(widget::space::horizontal())
-                    .push(md_button(None, "Refresh nearby sharing", Btn::Outline, on(Message::Refresh, !self.busy))),
-            )
-            .push(muted("AirDrop files with an iPhone using its built-in share sheet. No phone App, Agent task or Activity is needed. Set the iPhone to Everyone for 10 minutes.", 14.0))
-            .push(xs("Device names are unverified. Files and names are untrusted; receiving never opens, executes or uploads them to a model. Interrupted sends are not automatically retried."));
+            .spacing(18)
+            .max_width(880)
+            .push(header);
+
         if let Some(error) = &self.error {
-            content = content.push(colored(format!("{error} Permission requests can be reviewed in Approvals; retry only the action you intend."), 16.0, styles::active().destructive));
+            content = content.push(
+                container(colored(error, 13.0, p.destructive))
+                    .padding([10, 14])
+                    .width(Length::Fill)
+                    .class(theme::Container::custom(move |_| cosmic::widget::container::Style {
+                        background: Some(cosmic::iced::Background::Color(styles::alpha(p.destructive, 0.08))),
+                        border: cosmic::iced::Border {
+                            radius: 8.0.into(),
+                            width: 1.0,
+                            color: styles::alpha(p.destructive, 0.25),
+                        },
+                        ..Default::default()
+                    })),
+            );
         }
+
         let Some(view) = &self.view else {
-            return page(content.push(text("Loading nearby sharing...").size(16.0)));
+            let loading = Column::new()
+                .spacing(10)
+                .align_x(Alignment::Center)
+                .push(lucide(icons::WIFI, 24))
+                .push(muted("Checking nearby radio…", 13.5));
+            return page(
+                content.push(
+                    container(loading)
+                        .center_x(Length::Fill)
+                        .padding([52, 16])
+                        .width(Length::Fill)
+                        .class(theme::Container::custom(styles::card)),
+                ),
+            );
         };
+
         let session = view.session.as_ref();
-        let active = session.is_some_and(|s| matches!(s.phase, SessionPhase::Starting | SessionPhase::Ready | SessionPhase::Stopping));
+        let active = session.is_some_and(|s| {
+            matches!(
+                s.phase,
+                SessionPhase::Starting | SessionPhase::Ready | SessionPhase::Stopping
+            )
+        });
         let ready = session.is_some_and(|s| s.phase == SessionPhase::Ready);
         let disabled = self.busy || self.error.is_some();
         let disruptive = view.probe.mode.is_some_and(|mode| mode != RadioMode::Shared);
@@ -312,207 +351,421 @@ impl Nearby {
             && (!disruptive || self.disruption)
             && self.seconds.parse::<u32>().is_ok_and(|s| (30..=600).contains(&s));
 
-        let mut radio = Column::new().push(sm(format!(
-            "Backend: {} · Mode: {} · Driver: {}",
-            if view.probe.available { "available" } else { "unavailable" },
-            view.probe.mode.map_or("unsupported", mode_label),
-            view.probe.driver.as_deref().unwrap_or("unknown")
-        )));
-        for diagnostic in &view.probe.diagnostics {
-            radio = radio.push(sm(diagnostic.clone()));
-        }
-        if disruptive {
-            radio = radio.push(colored("This radio mode can disconnect Wi-Fi and interrupt remote access or cloud model requests.", 14.0, cosmic::iced::Color::from_rgb8(0xd9, 0x77, 0x06)));
-        }
-        let mut acknowledge = widget::checkbox(self.disruption).label("I acknowledge possible Wi-Fi interruption").size(13.0).text_size(14.0);
-        if !self.busy && !active {
-            acknowledge = acknowledge.on_toggle(|_| AppMessage::Nearby(Message::ToggleDisruption));
-        }
-        let mut seconds = text_field("", &self.seconds).width(Length::Fill);
-        if !self.busy && !active {
-            seconds = seconds.on_input(|value| AppMessage::Nearby(Message::Seconds(value)));
-        }
-        let mut buttons = Row::new()
-            .spacing(8)
-            .push(md_button(None, "Open send window", Btn::Primary, on(Message::Open(false), !disabled && can_open)))
-            .push(md_button(None, "Receive files for this window", Btn::Primary, on(Message::Open(true), !disabled && can_open)));
-        if let Some(session) = session.filter(|_| active) {
-            buttons = buttons.push(md_button(None, "Stop sharing and restore radio", Btn::Outline, on(Message::Action(NearbyAction::Stop { session_id: session.id.clone() }), !self.busy && session.phase != SessionPhase::Stopping)));
-        }
-        radio = radio
-            .push(acknowledge)
-            .push(Column::new().spacing(4).push(text("Window duration in seconds (30-600)").size(14.0)).push(seconds))
-            .push(buttons);
-        if let Some(session) = session {
-            radio = radio.push(sm(format!(
-                "Window {} · expires {}{}",
-                session_label(session.phase),
-                session.expires_at,
-                if session.receive { " · receiving with per-offer confirmation" } else { "" }
-            )));
-            if let Some(message) = &session.message {
-                radio = radio.push(sm(message.clone()));
-            }
-        }
-        content = content.push(card("Radio and receive window", radio));
-
-        let chosen = match self.files.len() {
-            0 => "No file chosen".to_string(),
-            1 => self.files[0].rsplit('/').next().unwrap_or_default().to_string(),
-            count => format!("{count} files"),
+        // 1. AirDrop / LocalSend top status & action bar
+        let status_color = if active {
+            cosmic::iced::Color::from_rgb(0.10, 0.53, 0.33)
+        } else if view.probe.available {
+            p.ring
+        } else {
+            p.muted_foreground
         };
-        let picker = widget::button::custom(
-            container(
-                Row::new()
-                    .spacing(4)
-                    .align_y(Alignment::Center)
-                    .push(text("Choose Files").size(14.0).font(medium()))
-                    .push(text(chosen).size(14.0)),
-            )
-            .center_y(Length::Fill),
-        )
-        .width(Length::Fill)
-        .height(Length::Fixed(36.0))
-        .padding([0, 12])
-        .class(styles::btn(Btn::Outline))
-        .on_press_maybe(on(Message::PickFile, !self.busy));
-        let mut stage = Column::new()
-            .push(xs("Up to 16 regular files, 128 MiB each and 512 MiB total. Directories and automatic link opening are not supported."))
-            .push(picker);
-        for path in &self.files {
-            stage = stage.push(
-                Row::new()
-                    .spacing(8)
-                    .align_y(Alignment::Center)
-                    .push(sm(path.clone()))
-                    .push(owned(format!("Remove {}", path.rsplit('/').next().unwrap_or_default()), Btn::Ghost, on(Message::RemoveFile(path.clone()), !self.busy))),
-            );
-        }
-        for item in &view.uploads {
-            let mut check = widget::checkbox(self.uploads.contains(&item.id))
-                .label(format!("{} · {}/{} bytes · {}", item.name, item.written, item.bytes, if item.ready { "ready" } else { "partial" }))
-                .size(13.0)
-                .text_size(14.0);
-            if !self.busy && item.ready {
-                let id = item.id.clone();
-                check = check.on_toggle(move |_| AppMessage::Nearby(Message::Upload(id.clone())));
-            }
-            stage = stage.push(
-                Row::new()
-                    .spacing(8)
-                    .align_y(Alignment::Center)
-                    .push(check)
-                    .push(owned(format!("Delete staged {}", item.name), Btn::Ghost, on(Message::Action(NearbyAction::UploadDelete { upload_id: item.id.clone() }), !self.busy))),
-            );
-        }
-        content = content.push(card("Stage files before activating a disruptive radio", stage));
+        let status_dot = container(Space::new())
+            .width(Length::Fixed(8.0))
+            .height(Length::Fixed(8.0))
+            .class(theme::Container::custom(move |_| cosmic::widget::container::Style {
+                background: Some(cosmic::iced::Background::Color(status_color)),
+                border: cosmic::iced::Border { radius: 999.0.into(), ..Default::default() },
+                ..Default::default()
+            }));
 
-        let mut receivers = Column::new().push(owned(
-            if session.is_some_and(|s| s.discovering) { "Discovering receivers...".into() } else { "Discover nearby receivers".into() },
-            Btn::Outline,
-            session.and_then(|s| on(Message::Action(NearbyAction::Discover { session_id: s.id.clone() }), !disabled && ready && !s.discovering)),
-        ));
-        let selected = !self.uploads.is_empty() || !self.files.is_empty();
-        for peer in session.map(|s| s.peers.as_slice()).unwrap_or_default() {
-            let checked = self.peer.as_ref() == Some(&peer.id);
-            let dot = container(if checked { container(Space::new()).width(7).height(7).class(theme::Container::custom(styles::radio_dot)) } else { container(Space::new()) })
-                .center(Length::Fixed(13.0))
-                .class(theme::Container::custom(styles::radio_ring));
-            receivers = receivers.push(
-                widget::mouse_area(
+        let status_label = if let Some(s) = session.filter(|_| active) {
+            if s.receive {
+                "Receiving"
+            } else {
+                "Ready to send"
+            }
+        } else if view.probe.available {
+            "Ready"
+        } else {
+            "Unavailable"
+        };
+
+        let mut duration_pills = Row::new().spacing(4).align_y(Alignment::Center);
+        for (secs, label) in [("60", "1m"), ("300", "5m"), ("600", "10m")] {
+            let selected = self.seconds == secs;
+            duration_pills = duration_pills.push(pill_btn(
+                label,
+                selected,
+                on(Message::Seconds(secs.to_string()), !self.busy && !active),
+            ));
+        }
+
+        let mut status_row = Row::new()
+            .spacing(10)
+            .align_y(Alignment::Center)
+            .push(status_dot)
+            .push(text(status_label).size(15.0).font(medium()));
+        if let Some(mode) = view.probe.mode {
+            status_row = status_row.push(muted(mode_label(mode), 12.0));
+        }
+        if let Some(driver) = view.probe.driver.as_deref() {
+            status_row = status_row.push(muted(format!("· {driver}"), 12.0));
+        }
+        status_row = status_row
+            .push(widget::space::horizontal())
+            .push(duration_pills);
+
+        let mut actions = Row::new().spacing(8).align_y(Alignment::Center);
+        if let Some(session) = session.filter(|_| active) {
+            actions = actions.push(md_button(
+                Some(icons::SQUARE),
+                "Stop",
+                Btn::Outline,
+                on(
+                    Message::Action(NearbyAction::Stop {
+                        session_id: session.id.clone(),
+                    }),
+                    !self.busy && session.phase != SessionPhase::Stopping,
+                ),
+            ));
+            actions = actions.push(muted(
+                format!("{} · until {}", session_label(session.phase), session.expires_at),
+                12.0,
+            ));
+        } else {
+            actions = actions
+                .push(md_button(
+                    Some(icons::SEND),
+                    "Send",
+                    Btn::Primary,
+                    on(Message::Open(false), !disabled && can_open),
+                ))
+                .push(md_button(
+                    Some(icons::DOWNLOAD),
+                    "Receive",
+                    Btn::Outline,
+                    on(Message::Open(true), !disabled && can_open),
+                ));
+        }
+
+        let mut hero = Column::new()
+            .spacing(12)
+            .push(status_row)
+            .push(actions);
+
+        if disruptive && !active {
+            let mut ack = widget::checkbox(self.disruption)
+                .label("Allow temporary Wi-Fi pause")
+                .size(13.0)
+                .text_size(13.0);
+            if !self.busy {
+                ack = ack.on_toggle(|_| AppMessage::Nearby(Message::ToggleDisruption));
+            }
+            hero = hero.push(ack);
+        }
+        if !view.probe.available {
+            if let Some(first_diag) = view.probe.diagnostics.first() {
+                hero = hero.push(muted(first_diag.as_str(), 12.5));
+            }
+        }
+        if let Some(msg) = session.and_then(|s| s.message.as_deref()) {
+            hero = hero.push(muted(msg, 12.5));
+        }
+
+        content = content.push(
+            container(hero)
+                .padding(16)
+                .width(Length::Fill)
+                .class(theme::Container::custom(styles::card)),
+        );
+
+        // 2. LocalSend-inspired 2-column Files + Devices split
+        let mut files_col = Column::new().spacing(10).push(
+            Row::new()
+                .align_y(Alignment::Center)
+                .push(text("Files").size(14.0).font(semibold()))
+                .push(widget::space::horizontal())
+                .push(
+                    widget::button::custom(
+                        Row::new()
+                            .spacing(5)
+                            .align_y(Alignment::Center)
+                            .push(lucide(icons::PLUS, 13))
+                            .push(text("Add").size(12.5).font(medium())),
+                    )
+                    .padding([5, 10])
+                    .class(styles::btn(Btn::Outline))
+                    .on_press_maybe(on(Message::PickFile, !self.busy)),
+                ),
+        );
+
+        if self.files.is_empty() && view.uploads.is_empty() {
+            files_col = files_col.push(
+                container(muted("No files selected", 13.0))
+                    .padding([20, 0])
+                    .center_x(Length::Fill)
+                    .width(Length::Fill),
+            );
+        } else {
+            for path in &self.files {
+                let name = path.rsplit('/').next().unwrap_or(path);
+                files_col = files_col.push(
                     Row::new()
                         .spacing(8)
                         .align_y(Alignment::Center)
-                        .push(dot)
-                        .push(sm(peer.name.clone()))
-                        .push(text(peer.id.clone()).size(12.0).font(cosmic::iced::Font::MONOSPACE)),
-                )
-                .on_press(AppMessage::Nearby(Message::Peer(peer.id.clone()))),
-            );
-        }
-        let peer_ok = session.is_some_and(|s| self.peer.as_ref().is_some_and(|id| s.peers.iter().any(|peer| &peer.id == id)));
-        receivers = receivers.push(owned("Send selected files to selected device".into(), Btn::Primary, on(Message::Send, !disabled && ready && peer_ok && selected)));
-        content = content.push(card("Nearby receivers", receivers));
-
-        let mut offers = Column::new().push(xs("Confirm each exact offer before its protocol deadline. Timeout declines it; no auto-accept preference exists."));
-        if let Some(session) = session {
-            for offer in &session.offers {
-                let mut block = Column::new().spacing(8).push(sm(format!("{} · {} · expires {}", offer.sender, transfer_label(offer.phase), offer.expires_at)));
-                for file in &offer.files {
-                    block = block.push(sm(format!("{} · {} bytes", file.name, file.bytes.map_or("unknown".into(), |b| b.to_string()))));
+                        .push(lucide(icons::FILE_TEXT, 14))
+                        .push(text(name).size(13.0).width(Length::Fill))
+                        .push(
+                            widget::button::custom(lucide(icons::X, 13))
+                                .padding([4, 6])
+                                .class(styles::btn(Btn::Ghost))
+                                .on_press_maybe(on(Message::RemoveFile(path.clone()), !self.busy)),
+                        ),
+                );
+            }
+            for item in &view.uploads {
+                let mut check = widget::checkbox(self.uploads.contains(&item.id))
+                    .label(item.name.clone())
+                    .size(13.0)
+                    .text_size(13.0);
+                if !self.busy && item.ready {
+                    let id = item.id.clone();
+                    check = check.on_toggle(move |_| AppMessage::Nearby(Message::Upload(id.clone())));
                 }
-                let pending = offer.phase == TransferPhase::Offered;
-                let decide = |accept| Message::Action(NearbyAction::Decide { session_id: session.id.clone(), offer_id: offer.id.clone(), accept });
-                block = block.push(
+                files_col = files_col.push(
                     Row::new()
                         .spacing(8)
-                        .push(owned(format!("Accept from {}", offer.sender), Btn::Primary, on(decide(true), !disabled && ready && pending)))
-                        .push(owned(format!("Decline from {}", offer.sender), Btn::Outline, on(decide(false), !self.busy && pending))),
+                        .align_y(Alignment::Center)
+                        .push(check)
+                        .push(widget::space::horizontal())
+                        .push(
+                            widget::button::custom(lucide(icons::TRASH_2, 13))
+                                .padding([4, 6])
+                                .class(styles::btn(Btn::Ghost))
+                                .on_press_maybe(on(
+                                    Message::Action(NearbyAction::UploadDelete {
+                                        upload_id: item.id.clone(),
+                                    }),
+                                    !self.busy,
+                                )),
+                        ),
                 );
-                offers = offers.push(Column::new().spacing(8).push(hrule()).push(block));
             }
         }
-        content = content.push(card("Incoming offers", offers));
 
-        let mut transfers = Column::new().push(
+        let mut devices_col = Column::new().spacing(10).push(
             Row::new()
-                .push(muted("Inbox: ", 12.0))
-                .push(text(view.inbox.clone()).size(12.0).font(cosmic::iced::Font::MONOSPACE).class(theme::Text::Custom(|t| cosmic::iced::widget::text::Style { color: Some(styles::palette(t).muted_foreground) })))
-                .push(muted(". Delivered means protocol acknowledgement, not proof a person read the file.", 12.0)),
+                .align_y(Alignment::Center)
+                .push(text("Devices").size(14.0).font(semibold()))
+                .push(widget::space::horizontal())
+                .push(
+                    widget::button::custom(
+                        Row::new()
+                            .spacing(5)
+                            .align_y(Alignment::Center)
+                            .push(lucide(icons::WIFI, 13))
+                            .push(
+                                text(if session.is_some_and(|s| s.discovering) {
+                                    "Scanning…"
+                                } else {
+                                    "Scan"
+                                })
+                                .size(12.5)
+                                .font(medium()),
+                            ),
+                    )
+                    .padding([5, 10])
+                    .class(styles::btn(Btn::Outline))
+                    .on_press_maybe(session.and_then(|s| {
+                        on(
+                            Message::Action(NearbyAction::Discover {
+                                session_id: s.id.clone(),
+                            }),
+                            !disabled && ready && !s.discovering,
+                        )
+                    })),
+                ),
         );
-        if let Some(session) = session {
-            for transfer in &session.transfers {
-                let mut block = Column::new().spacing(4).push(sm(format!(
-                    "{} {} · {} · {}/{} {}",
-                    if transfer.incoming { "From" } else { "To" },
-                    transfer.peer,
-                    transfer_label(transfer.phase),
-                    transfer.bytes,
-                    transfer.total_bytes.map_or("unknown".into(), |b| b.to_string()),
-                    if transfer.incoming { "persisted file bytes (live receive progress unavailable)" } else { "wire bytes" }
-                )));
-                for file in &transfer.files {
-                    block = block.push(sm(file.name.clone()));
-                }
-                for path in &transfer.received_paths {
-                    block = block.push(text(path.clone()).size(14.0).font(cosmic::iced::Font::MONOSPACE));
-                }
-                if let Some(message) = &transfer.message {
-                    block = block.push(sm(message.clone()));
-                }
-                if !transfer.incoming && transfer.phase == TransferPhase::Sending {
-                    block = block.push(owned(
-                        format!("Interrupt send to {}", transfer.peer),
-                        Btn::Outline,
-                        on(Message::Action(NearbyAction::Cancel { session_id: session.id.clone(), transfer_id: transfer.id.clone() }), !self.busy && ready),
-                    ));
-                }
-                transfers = transfers.push(Column::new().spacing(8).push(hrule()).push(block));
+
+        let peers = session.map(|s| s.peers.as_slice()).unwrap_or_default();
+        if peers.is_empty() {
+            devices_col = devices_col.push(
+                container(muted("No nearby devices", 13.0))
+                    .padding([20, 0])
+                    .center_x(Length::Fill)
+                    .width(Length::Fill),
+            );
+        } else {
+            for peer in peers {
+                let checked = self.peer.as_ref() == Some(&peer.id);
+                let dot = container(if checked {
+                    container(Space::new())
+                        .width(7)
+                        .height(7)
+                        .class(theme::Container::custom(styles::radio_dot))
+                } else {
+                    container(Space::new())
+                })
+                .center(Length::Fixed(13.0))
+                .class(theme::Container::custom(styles::radio_ring));
+                devices_col = devices_col.push(
+                    widget::button::custom(
+                        Row::new()
+                            .spacing(10)
+                            .align_y(Alignment::Center)
+                            .push(dot)
+                            .push(text(peer.name.clone()).size(13.5).font(medium())),
+                    )
+                    .width(Length::Fill)
+                    .padding([8, 10])
+                    .class(styles::btn(if checked { Btn::Secondary } else { Btn::Ghost }))
+                    .on_press(AppMessage::Nearby(Message::Peer(peer.id.clone()))),
+                );
             }
         }
-        content = content.push(card("Transfers", transfers));
+
+        let selected = !self.uploads.is_empty() || !self.files.is_empty();
+        let peer_ok = session.is_some_and(|s| {
+            self.peer
+                .as_ref()
+                .is_some_and(|id| s.peers.iter().any(|peer| &peer.id == id))
+        });
+        if peer_ok && selected && ready {
+            devices_col = devices_col.push(md_button(
+                Some(icons::SEND),
+                "Send files",
+                Btn::Primary,
+                on(Message::Send, !disabled),
+            ));
+        }
+
+        let split = Row::new()
+            .spacing(14)
+            .align_y(Alignment::Start)
+            .push(
+                container(files_col)
+                    .padding(16)
+                    .width(Length::FillPortion(1))
+                    .class(theme::Container::custom(styles::card)),
+            )
+            .push(
+                container(devices_col)
+                    .padding(16)
+                    .width(Length::FillPortion(1))
+                    .class(theme::Container::custom(styles::card)),
+            );
+        content = content.push(split);
+
+        // 3. Incoming offers (shown only when present)
+        if let Some(session) = session {
+            if !session.offers.is_empty() {
+                let mut offers = Column::new().spacing(10);
+                for offer in &session.offers {
+                    let pending = offer.phase == TransferPhase::Offered;
+                    let decide = |accept| {
+                        Message::Action(NearbyAction::Decide {
+                            session_id: session.id.clone(),
+                            offer_id: offer.id.clone(),
+                            accept,
+                        })
+                    };
+                    let names: Vec<&str> = offer.files.iter().map(|f| f.name.as_str()).collect();
+                    let row = Row::new()
+                        .spacing(10)
+                        .align_y(Alignment::Center)
+                        .push(
+                            Column::new()
+                                .spacing(2)
+                                .width(Length::Fill)
+                                .push(text(offer.sender.clone()).size(14.0).font(medium()))
+                                .push(muted(names.join(", "), 12.5)),
+                        )
+                        .push(md_button(
+                            None,
+                            "Accept",
+                            Btn::Primary,
+                            on(decide(true), !disabled && ready && pending),
+                        ))
+                        .push(md_button(
+                            None,
+                            "Decline",
+                            Btn::Outline,
+                            on(decide(false), !self.busy && pending),
+                        ));
+                    offers = offers.push(row);
+                }
+                content = content.push(card("Incoming", offers));
+            }
+
+            if !session.transfers.is_empty() {
+                let mut transfers = Column::new().spacing(10);
+                for transfer in &session.transfers {
+                    let mut block = Column::new().spacing(4).push(
+                        Row::new()
+                            .spacing(8)
+                            .align_y(Alignment::Center)
+                            .push(
+                                text(format!(
+                                    "{} {}",
+                                    if transfer.incoming { "From" } else { "To" },
+                                    transfer.peer
+                                ))
+                                .size(13.5)
+                                .font(medium())
+                                .width(Length::Fill),
+                            )
+                            .push(muted(transfer_label(transfer.phase), 12.0)),
+                    );
+                    let names: Vec<&str> = transfer.files.iter().map(|f| f.name.as_str()).collect();
+                    if !names.is_empty() {
+                        block = block.push(muted(names.join(", "), 12.0));
+                    }
+                    if !transfer.incoming && transfer.phase == TransferPhase::Sending {
+                        block = block.push(md_button(
+                            None,
+                            "Cancel",
+                            Btn::Outline,
+                            on(
+                                Message::Action(NearbyAction::Cancel {
+                                    session_id: session.id.clone(),
+                                    transfer_id: transfer.id.clone(),
+                                }),
+                                !self.busy && ready,
+                            ),
+                        ));
+                    }
+                    transfers = transfers.push(block).push(hrule());
+                }
+                content = content.push(card("Transfers", transfers));
+            }
+        }
+
+        content = content.push(
+            Row::new()
+                .spacing(6)
+                .align_y(Alignment::Center)
+                .push(lucide(icons::FOLDER, 13))
+                .push(muted(view.inbox.as_str(), 12.0)),
+        );
+
         page(content)
     }
 }
 
-fn card<'a>(heading: &'static str, body: Column<'a, AppMessage, cosmic::Theme>) -> Element<'a, AppMessage> {
-    container(Column::new().spacing(12).push(text(heading).size(16.0).font(medium()).line_height(LineHeight::Absolute(24.0.into()))).push(body.spacing(12)))
-        .padding(16)
-        .width(Length::Fill)
-        .class(theme::Container::custom(styles::card))
+fn pill_btn<'a>(label: &'a str, active: bool, on: Option<AppMessage>) -> Element<'a, AppMessage> {
+    widget::button::custom(text(label).size(12.0).font(medium()))
+        .padding([4, 9])
+        .class(styles::btn(if active { Btn::Secondary } else { Btn::Ghost }))
+        .on_press_maybe(on)
         .into()
 }
 
-fn page(content: Column<'_, AppMessage, cosmic::Theme>) -> Element<'_, AppMessage> {
-    scrollable(container(content).padding(16).center_x(Length::Fill)).into()
+fn card<'a>(heading: &'static str, body: Column<'a, AppMessage, cosmic::Theme>) -> Element<'a, AppMessage> {
+    container(
+        Column::new()
+            .spacing(12)
+            .push(text(heading).size(14.0).font(semibold()).line_height(LineHeight::Absolute(20.0.into())))
+            .push(body.spacing(10)),
+    )
+    .padding(16)
+    .width(Length::Fill)
+    .class(theme::Container::custom(styles::card))
+    .into()
 }
 
-fn owned<'a>(label: String, kind: Btn, on: Option<AppMessage>) -> Element<'a, AppMessage> {
-    widget::button::custom(container(text(label).size(14.0).font(medium())).center_y(Length::Fill))
-        .height(Length::Fixed(36.0))
-        .padding([0, 16])
-        .class(styles::btn(kind))
-        .on_press_maybe(on)
+fn page(content: Column<'_, AppMessage, cosmic::Theme>) -> Element<'_, AppMessage> {
+    scrollable(container(content).padding([24, 28]).center_x(Length::Fill).width(Length::Fill))
+        .height(Length::Fill)
         .into()
 }
 #[cfg(test)]

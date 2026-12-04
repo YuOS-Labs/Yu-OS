@@ -1546,16 +1546,6 @@ impl App {
             .spacing(8)
             .align_y(Alignment::Center);
 
-        if !compact
-            && let Some(model) = self
-                .bridge
-                .models()
-                .map(|m| m.model.trim())
-                .filter(|m| !m.is_empty())
-        {
-            toolbar = toolbar.push(muted(model.to_string(), 12.5));
-        }
-
         toolbar = toolbar.push(widget::space::horizontal());
 
         toolbar = toolbar.push(if self.voice.is_recording() {
