@@ -134,6 +134,39 @@ Singleton {
     readonly property color barAccent: barPalette.accent
 
     property bool reordering: false
+    readonly property string runtimeDir: Quickshell.env("XDG_RUNTIME_DIR") || ""
+    property string agentVoicePhase: "idle"
+    property real agentVoicePeak: 0.0
+    readonly property bool agentVoiceActive: agentVoicePhase !== "idle"
+    property string _lastAgentAnchorJson: ""
+    property var _activeVoiceSocket: null
+
+    function updateAgentAnchor(anchor: var): void {
+        if (!runtimeDir)
+            return;
+        const json = JSON.stringify(anchor);
+        if (json === _lastAgentAnchorJson)
+            return;
+        _lastAgentAnchorJson = json;
+        agentAnchorFile.setText(json);
+    }
+
+    function applyAgentVoiceLine(sock: var, line: string): void {
+        const trimmed = (line || "").trim();
+        if (!trimmed)
+            return;
+        try {
+            const msg = JSON.parse(trimmed);
+            const p = msg.phase;
+            if (p === "listening" || p === "thinking" || p === "speaking" || p === "idle") {
+                _activeVoiceSocket = sock;
+                agentVoicePhase = p;
+                const pk = Number(msg.peak);
+                agentVoicePeak = (p === "listening" && isFinite(pk)) ? Math.max(0.0, Math.min(1.0, pk)) : 0.0;
+            }
+        } catch (err) {}
+    }
+
     readonly property list<string> defaultPins: [
         DesktopMenu.files,
         DesktopMenu.browser,
@@ -493,6 +526,34 @@ Singleton {
         const idx = themeOrder.indexOf(themePreset);
         const next = themeOrder[(idx + 1) % themeOrder.length];
         setThemePreset(next);
+    }
+
+    FileView {
+        id: agentAnchorFile
+
+        path: root.runtimeDir ? `${root.runtimeDir}/yuos-agent-panel-anchor.json` : ""
+        printErrors: false
+    }
+
+    SocketServer {
+        id: agentVoiceServer
+
+        active: root.runtimeDir !== ""
+        path: root.runtimeDir ? `${root.runtimeDir}/yuos-agent-panel.sock` : ""
+        handler: Socket {
+            id: voiceClient
+
+            onConnectedChanged: {
+                if (!connected && root._activeVoiceSocket === voiceClient) {
+                    root._activeVoiceSocket = null;
+                    root.agentVoicePhase = "idle";
+                    root.agentVoicePeak = 0.0;
+                }
+            }
+            parser: SplitParser {
+                onRead: line => root.applyAgentVoiceLine(voiceClient, line)
+            }
+        }
     }
 
     FileView {

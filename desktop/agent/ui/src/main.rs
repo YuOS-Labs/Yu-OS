@@ -404,7 +404,9 @@ impl Application for App {
                 } else {
                     OverlayKind::Chat
                 };
-                tasks.push(app.overlay.open_kind(kind));
+                if kind != OverlayKind::Voice || !app.overlay.refresh_panel_anchor() {
+                    tasks.push(app.overlay.open_kind(kind));
+                }
             }
         } else {
             tasks.push(focus_editor());
@@ -439,6 +441,7 @@ impl Application for App {
     }
 
     fn update(&mut self, message: Message) -> Task<Message> {
+        let task = (|| -> Task<Message> {
         if matches!(
             message,
             Message::SelectSession(_)
@@ -980,10 +983,16 @@ impl Application for App {
                     let cancel_prev = self.detach_active_voice_stream();
                     self.error = None;
                     self.voice_hud.clear();
+                    self.text_selection.clear();
                     if self.flags.overlay {
+                        let surface = if self.overlay.refresh_panel_anchor() {
+                            self.overlay.close_surface()
+                        } else {
+                            self.open_voice_overlay()
+                        };
                         Task::batch([
                             cancel_prev,
-                            self.open_voice_overlay(),
+                            surface,
                             self.start_voice_with_mode(VoiceMode::Agent),
                         ])
                     } else {
@@ -1117,14 +1126,17 @@ impl Application for App {
                     warn!("cursor dictation chunk insertion failed: {error}");
                     self.error = Some(error);
                 }
+                let mut tasks = Vec::new();
                 if self.voice.auto_send() && !self.voice.partial_text().trim().is_empty() {
                     self.input = text_editor::Content::with_text(self.voice.partial_text());
+                    if self.flags.overlay && !self.overlay.is_visible() {
+                        tasks.push(self.open_voice_overlay());
+                    }
                 }
                 if stop_requested {
-                    self.stop_voice()
-                } else {
-                    Task::none()
+                    tasks.push(self.stop_voice());
                 }
+                Task::batch(tasks)
             }
             Message::VoiceFinished { generation, result } => {
                 let Some((mode, held_ms, partial_text)) = self.voice.finish_meta(generation)
@@ -1154,7 +1166,8 @@ impl Application for App {
                     Ok((_text, placeholder)) if placeholder => {
                         self.error = Some(fl!("voice-placeholder"));
                         if stay_in_hud {
-                            Task::none()
+                            self.voice_hud.finished_at = Some(std::time::Instant::now());
+                            self.open_voice_overlay()
                         } else {
                             to_chat(self, focus_editor())
                         }
@@ -1187,7 +1200,7 @@ impl Application for App {
                             self.input = text_editor::Content::with_text(&final_text);
                             let submit = self.submit();
                             if stay_in_hud {
-                                submit
+                                Task::batch([self.open_voice_overlay(), submit])
                             } else {
                                 to_chat(self, submit)
                             }
@@ -1216,7 +1229,7 @@ impl Application for App {
                             self.input = text_editor::Content::with_text(&text);
                             let submit = self.submit();
                             if stay_in_hud {
-                                submit
+                                Task::batch([self.open_voice_overlay(), submit])
                             } else {
                                 to_chat(self, submit)
                             }
@@ -1226,7 +1239,7 @@ impl Application for App {
                             self.error = Some(error);
                             if stay_in_hud {
                                 self.voice_hud.finished_at = Some(std::time::Instant::now());
-                                Task::none()
+                                self.open_voice_overlay()
                             } else {
                                 to_chat(self, focus_editor())
                             }
@@ -1264,9 +1277,15 @@ impl Application for App {
                         let cancel_prev = self.detach_active_voice_stream();
                         self.error = None;
                         self.voice_hud.clear();
+                        self.text_selection.clear();
+                        let surface = if self.overlay.refresh_panel_anchor() {
+                            self.overlay.close_surface()
+                        } else {
+                            self.open_voice_overlay()
+                        };
                         Task::batch([
                             cancel_prev,
-                            self.open_voice_overlay(),
+                            surface,
                             self.start_voice_with_mode(VoiceMode::Agent),
                         ])
                     }
@@ -1766,6 +1785,11 @@ impl Application for App {
                 }
             }
         }
+        })();
+        if self.flags.overlay {
+            self.sync_panel_voice_state();
+        }
+        task
     }
 
     fn view(&self) -> Element<'_, Message> {
@@ -2000,7 +2024,37 @@ impl App {
         {
             self.sessions.new_session();
         }
+        self.overlay.report_panel_voice("idle", 0.0);
         self.overlay.close_surface()
+    }
+
+    fn sync_panel_voice_state(&mut self) {
+        if !self.flags.overlay || self.voice.is_dictation() {
+            return;
+        }
+        let (phase, peak) = if let Some(metrics) = self.voice.metrics() {
+            ("listening", metrics.peak)
+        } else if self.voice.is_processing() {
+            ("thinking", 0.0)
+        } else if self.overlay.is_voice_hud() {
+            let (full_reply, _) = self.voice_hud_reply();
+            let full_chars = full_reply.chars().count();
+            let shown_chars = self.voice_hud.revealed_chars.min(full_chars);
+            if self.stream.is_active() {
+                if shown_chars == 0 {
+                    ("thinking", 0.0)
+                } else {
+                    ("speaking", 0.0)
+                }
+            } else if shown_chars < full_chars {
+                ("speaking", 0.0)
+            } else {
+                ("idle", 0.0)
+            }
+        } else {
+            ("idle", 0.0)
+        };
+        self.overlay.report_panel_voice(phase, peak);
     }
 
     pub(crate) fn voice_hud_session_id(&self) -> Option<String> {

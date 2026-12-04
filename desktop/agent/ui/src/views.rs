@@ -429,15 +429,27 @@ impl App {
         };
 
         let p = styles::active();
-        let orb = widget::mouse_area(agent_mark::voice_emblem(phase, peak, 112.0, 112.0))
-            .on_press(Message::VoiceOrbClicked)
-            .on_enter(Message::VoiceHudHover(true))
-            .on_exit(Message::VoiceHudHover(false));
+        let docked = self.overlay.is_panel_docked();
+        let panel_pos = self.overlay.panel_position();
+        let align_x = if docked {
+            match panel_pos {
+                Some(crate::overlay::PanelPosition::Right) => Alignment::End,
+                _ => Alignment::Start,
+            }
+        } else {
+            Alignment::End
+        };
         let mut column = Column::new()
-            .push(orb)
-            .align_x(Alignment::End)
+            .align_x(align_x)
             .spacing(2)
             .width(Length::Fill);
+        if !docked {
+            let orb = widget::mouse_area(agent_mark::voice_emblem(phase, peak, 112.0, 112.0))
+                .on_press(Message::VoiceOrbClicked)
+                .on_enter(Message::VoiceHudHover(true))
+                .on_exit(Message::VoiceHudHover(false));
+            column = column.push(orb);
+        }
 
         let spoken = if self.voice.is_active() {
             self.voice.partial_text().trim()
@@ -452,10 +464,11 @@ impl App {
         let has_tools = !self.voice.is_active()
             && visible_reply.is_empty()
             && msg.is_some_and(|m| !m.tool_calls.is_empty());
-        let is_waiting = !self.voice.is_active()
-            && visible_reply.is_empty()
-            && err_text.is_none()
-            && (self.stream.is_active() || self.voice_hud.prompt.is_some());
+        let is_waiting = (self.voice.is_processing() && !spoken.is_empty())
+            || (!self.voice.is_active()
+                && visible_reply.is_empty()
+                && err_text.is_none()
+                && (self.stream.is_active() || self.voice_hud.prompt.is_some()));
         let show_card = !spoken.is_empty()
             || !visible_reply.is_empty()
             || err_text.is_some()
@@ -516,8 +529,9 @@ impl App {
                 );
             }
 
-            let has_body = !self.voice.is_active()
-                && (!visible_reply.is_empty() || err_text.is_some() || has_tools || is_waiting);
+            let has_body = is_waiting
+                || (!self.voice.is_active()
+                    && (!visible_reply.is_empty() || err_text.is_some() || has_tools));
             if has_body && !spoken.is_empty() {
                 card = card.push(
                     container(widget::Space::new().height(Length::Fixed(1.0)))
@@ -554,7 +568,7 @@ impl App {
                 card = card.push(
                     container(scroller)
                         .width(Length::Fill)
-                        .max_height(260.0),
+                        .max_height(if docked { 232.0 } else { 260.0 }),
                 );
             } else if has_tools {
                 let mut row = Row::new().spacing(6).align_y(Alignment::Center);
@@ -696,10 +710,21 @@ impl App {
             );
         }
 
+        let (pad, align_y) = if docked {
+            match panel_pos {
+                Some(crate::overlay::PanelPosition::Bottom) => ([24, 20, 6, 8], Alignment::End),
+                Some(crate::overlay::PanelPosition::Left) => ([6, 20, 24, 6], Alignment::Start),
+                Some(crate::overlay::PanelPosition::Right) => ([6, 6, 24, 20], Alignment::Start),
+                _ => ([6, 20, 24, 8], Alignment::Start),
+            }
+        } else {
+            ([0, 14, 16, 14], Alignment::Start)
+        };
         container(column)
             .width(Length::Fill)
             .height(Length::Fill)
-            .padding([0, 14, 16, 14])
+            .align_y(align_y)
+            .padding(pad)
             .class(theme::Container::custom(styles::transparent))
             .into()
     }

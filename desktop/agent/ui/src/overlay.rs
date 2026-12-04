@@ -34,6 +34,126 @@ pub enum AppCommand {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum PanelPosition {
+    Top,
+    Bottom,
+    Left,
+    Right,
+}
+
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct PanelAnchor {
+    pub(crate) position: PanelPosition,
+    pub(crate) x: i32,
+    pub(crate) y: i32,
+    pub(crate) bar_thickness: i32,
+    pub(crate) auto_hide: bool,
+    pub(crate) screen_width: i32,
+    pub(crate) screen_height: i32,
+}
+
+fn panel_socket_path() -> Option<PathBuf> {
+    let dir = std::env::var_os("XDG_RUNTIME_DIR")
+        .filter(|v| !v.is_empty())
+        .map(PathBuf::from)?;
+    Some(dir.join("yuos-agent-panel.sock"))
+}
+
+fn panel_anchor_path() -> Option<PathBuf> {
+    let dir = std::env::var_os("XDG_RUNTIME_DIR")
+        .filter(|v| !v.is_empty())
+        .map(PathBuf::from)?;
+    Some(dir.join("yuos-agent-panel-anchor.json"))
+}
+
+#[derive(Debug, Default)]
+struct PanelBridge {
+    stream: Option<StdUnixStream>,
+    last_phase: Option<&'static str>,
+}
+
+impl PanelBridge {
+    fn connect(&mut self) -> bool {
+        if self.stream.is_some() {
+            return true;
+        }
+        let Some(path) = panel_socket_path() else {
+            return false;
+        };
+        let Ok(stream) = StdUnixStream::connect(&path) else {
+            return false;
+        };
+        let _ = stream.set_write_timeout(Some(std::time::Duration::from_millis(50)));
+        self.stream = Some(stream);
+        true
+    }
+
+    fn report(&mut self, phase: &'static str, peak: f32) {
+        if phase != "listening" && self.last_phase == Some(phase) && self.stream.is_some() {
+            return;
+        }
+        if phase == "idle" && self.stream.is_none() && self.last_phase.is_none() {
+            return;
+        }
+        let clamped = if phase == "listening" {
+            peak.clamp(0.0, 1.0)
+        } else {
+            0.0
+        };
+        let payload = format!("{{\"phase\":\"{phase}\",\"peak\":{clamped:.3}}}\n");
+        if self.connect() {
+            if let Some(stream) = self.stream.as_mut() {
+                if stream.write_all(payload.as_bytes()).is_ok() {
+                    self.last_phase = Some(phase);
+                    return;
+                }
+            }
+            self.stream = None;
+            if phase != "idle" && self.connect() {
+                if let Some(stream) = self.stream.as_mut() {
+                    if stream.write_all(payload.as_bytes()).is_ok() {
+                        self.last_phase = Some(phase);
+                        return;
+                    }
+                }
+                self.stream = None;
+            }
+        }
+        if phase == "idle" {
+            self.last_phase = Some("idle");
+        }
+    }
+
+    fn read_anchor(&mut self) -> Option<PanelAnchor> {
+        // Require a live panel socket so we never dock to a stale anchor file.
+        if !self.connect() {
+            return None;
+        }
+        let path = panel_anchor_path()?;
+        let raw = std::fs::read_to_string(path).ok()?;
+        let val: serde_json::Value = serde_json::from_str(&raw).ok()?;
+        if !val.get("visible").and_then(|v| v.as_bool()).unwrap_or(false) {
+            return None;
+        }
+        let position = match val.get("position").and_then(|v| v.as_str()).unwrap_or("top") {
+            "bottom" => PanelPosition::Bottom,
+            "left" => PanelPosition::Left,
+            "right" => PanelPosition::Right,
+            _ => PanelPosition::Top,
+        };
+        Some(PanelAnchor {
+            position,
+            x: val.get("x").and_then(|v| v.as_i64()).unwrap_or(8) as i32,
+            y: val.get("y").and_then(|v| v.as_i64()).unwrap_or(0) as i32,
+            bar_thickness: val.get("barThickness").and_then(|v| v.as_i64()).unwrap_or(44) as i32,
+            auto_hide: val.get("autoHide").and_then(|v| v.as_bool()).unwrap_or(false),
+            screen_width: val.get("screenWidth").and_then(|v| v.as_i64()).unwrap_or(0) as i32,
+            screen_height: val.get("screenHeight").and_then(|v| v.as_i64()).unwrap_or(0) as i32,
+        })
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum OverlayKind {
     Voice,
     Dictation,
@@ -356,6 +476,8 @@ pub(crate) struct OverlayState {
     auto_submit: bool,
     deferred_submit: Option<DeferredSubmit>,
     file_picker_open: bool,
+    panel: PanelBridge,
+    panel_anchor: Option<PanelAnchor>,
 }
 
 impl OverlayState {
@@ -370,7 +492,26 @@ impl OverlayState {
             auto_submit,
             deferred_submit: None,
             file_picker_open: false,
+            panel: PanelBridge::default(),
+            panel_anchor: None,
         }
+    }
+
+    pub(crate) fn report_panel_voice(&mut self, phase: &'static str, peak: f32) {
+        self.panel.report(phase, peak);
+    }
+
+    pub(crate) fn refresh_panel_anchor(&mut self) -> bool {
+        self.panel_anchor = self.panel.read_anchor();
+        self.panel_anchor.is_some()
+    }
+
+    pub(crate) fn is_panel_docked(&self) -> bool {
+        self.panel_anchor.is_some()
+    }
+
+    pub(crate) fn panel_position(&self) -> Option<PanelPosition> {
+        self.panel_anchor.map(|a| a.position)
     }
 
     pub(crate) fn is_visible(&self) -> bool {
@@ -459,7 +600,79 @@ impl OverlayState {
         self.surface_id = Some(id);
         self.kind = Some(kind);
         self.visible = true;
-        let (width, height) = kind.dimensions();
+        if kind == OverlayKind::Voice {
+            self.panel_anchor = self.panel.read_anchor();
+        }
+        let (width, height, anchor, margin) = if kind == OverlayKind::Voice {
+            if let Some(pa) = self.panel_anchor {
+                let (w, h) = (352u32, 400u32);
+                let bar_offset = if pa.auto_hide { pa.bar_thickness.max(0) } else { 0 };
+                match pa.position {
+                    PanelPosition::Top => {
+                        let raw_left = (pa.x - 8).max(0);
+                        let left = if pa.screen_width > w as i32 {
+                            raw_left.min(pa.screen_width - w as i32)
+                        } else {
+                            raw_left
+                        };
+                        (
+                            w,
+                            h,
+                            Anchor::TOP.union(Anchor::LEFT),
+                            IcedMargin { top: bar_offset, left, right: 0, bottom: 0 },
+                        )
+                    }
+                    PanelPosition::Bottom => {
+                        let raw_left = (pa.x - 8).max(0);
+                        let left = if pa.screen_width > w as i32 {
+                            raw_left.min(pa.screen_width - w as i32)
+                        } else {
+                            raw_left
+                        };
+                        (
+                            w,
+                            h,
+                            Anchor::BOTTOM.union(Anchor::LEFT),
+                            IcedMargin { top: 0, left, right: 0, bottom: bar_offset },
+                        )
+                    }
+                    PanelPosition::Left => {
+                        let raw_top = (pa.y - 6).max(0);
+                        let top = if pa.screen_height > h as i32 {
+                            raw_top.min(pa.screen_height - h as i32)
+                        } else {
+                            raw_top
+                        };
+                        (
+                            w,
+                            h,
+                            Anchor::TOP.union(Anchor::LEFT),
+                            IcedMargin { top, left: bar_offset, right: 0, bottom: 0 },
+                        )
+                    }
+                    PanelPosition::Right => {
+                        let raw_top = (pa.y - 6).max(0);
+                        let top = if pa.screen_height > h as i32 {
+                            raw_top.min(pa.screen_height - h as i32)
+                        } else {
+                            raw_top
+                        };
+                        (
+                            w,
+                            h,
+                            Anchor::TOP.union(Anchor::RIGHT),
+                            IcedMargin { top, left: 0, right: bar_offset, bottom: 0 },
+                        )
+                    }
+                }
+            } else {
+                let (w, h) = kind.dimensions();
+                (w, h, kind.anchor(), kind.margin())
+            }
+        } else {
+            let (w, h) = kind.dimensions();
+            (w, h, kind.anchor(), kind.margin())
+        };
         tasks.push(get_layer_surface(SctkLayerSurfaceSettings {
             id,
             layer: Layer::Overlay,
@@ -468,10 +681,10 @@ impl OverlayState {
             } else {
                 KeyboardInteractivity::OnDemand
             },
-            anchor: kind.anchor(),
+            anchor,
             output: Default::default(),
             namespace: "yuos-agent".into(),
-            margin: kind.margin(),
+            margin,
             size: Some((Some(width), Some(height))),
             exclusive_zone: 0,
             size_limits: Limits::NONE
