@@ -1299,47 +1299,50 @@ impl Pages {
         ));
         if oauth {
             let label = entry.map(provider_label).unwrap_or_else(|| s.provider.clone());
-            let mut block = Column::new()
-                .spacing(12)
-                .push(
-                    Column::new()
-                        .spacing(4)
-                        .push(text(format!("{label} sign-in")).size(14.0).font(medium()))
-                        .push(muted(
-                            format!("{label} uses GitHub device-flow authorization — no API key.{}", if authed { " A GitHub sign-in is saved." } else { "" }),
-                            12.0,
-                        )),
+            if authed && s.device.is_none() && !s.busy {
+                card = card.push(
+                    Row::new()
+                        .spacing(8)
+                        .align_y(Alignment::Center)
+                        .push(
+                            container(lucide(icons::CIRCLE_CHECK, 15))
+                                .class(style(|_| boxed(None, EMERALD_500, None, 0.0))),
+                        )
+                        .push(muted(format!("Connected to {label}"), 13.0)),
                 );
-            if let Some(device) = &s.device {
-                block = block.push(
-                    container(
-                        Column::new()
-                            .spacing(4)
-                            .push(muted("Open this URL on any device, then enter the code:", 12.0))
-                            .push(text(str_of(device, &["verification_uri"]).to_string()).size(12.0).font(mono()))
-                            .push(text(str_of(device, &["user_code"]).to_string()).size(18.0).font(Font { weight: cosmic::iced::font::Weight::Semibold, ..Font::MONOSPACE })),
-                    )
-                    .padding(12)
-                    .width(Length::Fill)
-                    .class(style(|p| boxed(Some(p.background), p.foreground, Some(p.border), 8.0))),
+            } else {
+                let mut block = Column::new()
+                    .spacing(12)
+                    .push(text(format!("Sign in to {label}")).size(14.0).font(medium()));
+                if let Some(device) = &s.device {
+                    block = block.push(
+                        container(
+                            Column::new()
+                                .spacing(4)
+                                .push(muted("Open this URL on any device, then enter the code:", 12.0))
+                                .push(text(str_of(device, &["verification_uri"]).to_string()).size(12.0).font(mono()))
+                                .push(text(str_of(device, &["user_code"]).to_string()).size(18.0).font(Font { weight: cosmic::iced::font::Weight::Semibold, ..Font::MONOSPACE })),
+                        )
+                        .padding(12)
+                        .width(Length::Fill)
+                        .class(style(|p| boxed(Some(p.background), p.foreground, Some(p.border), 8.0))),
+                    );
+                }
+                let btn_label = if s.device.is_some() {
+                    "Waiting for GitHub approval…"
+                } else if s.busy {
+                    "Completing Copilot setup…"
+                } else {
+                    "Sign in with GitHub"
+                };
+                block = block.push(md_button(None, btn_label, Btn::Primary, (!s.busy).then(|| AppMessage::Pages(Message::OAuthStart))));
+                card = card.push(
+                    container(block)
+                        .padding(16)
+                        .width(Length::Fill)
+                        .class(style(|p| boxed(Some(styles::alpha(p.secondary, 0.3)), p.foreground, Some(p.border), 8.0))),
                 );
             }
-            let label = if s.device.is_some() {
-                "Waiting for GitHub approval…"
-            } else if s.busy {
-                "Completing Copilot setup…"
-            } else if authed {
-                "Sign in again"
-            } else {
-                "Sign in with GitHub"
-            };
-            block = block.push(md_button(None, label, Btn::Primary, (!s.busy).then(|| AppMessage::Pages(Message::OAuthStart))));
-            card = card.push(
-                container(block)
-                    .padding(16)
-                    .width(Length::Fill)
-                    .class(style(|p| boxed(Some(styles::alpha(p.secondary, 0.3)), p.foreground, Some(p.border), 8.0))),
-            );
         } else {
             for f in entry.map(|e| list(e, "extra_fields")).unwrap_or_default() {
                 let key = str_of(&f, &["key"]).to_string();

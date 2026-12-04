@@ -143,6 +143,7 @@ pub async fn submit(params: Value, client: &ClientIdentity) -> Result<Value, Str
         }
     }
     let session_client = SessionClient::new(SessionSource::BrokerTask, false, true);
+    let created_new_session = session_id.is_none();
     let session_id = match session_id {
         Some(session_id) => {
             prepare_task_session_with_client(&session_id, owner_uid, &owner_home, session_client)?;
@@ -154,6 +155,11 @@ pub async fn submit(params: Value, client: &ClientIdentity) -> Result<Value, Str
             &owner_home,
             session_client,
         )?),
+    };
+    let created_sid = if created_new_session {
+        session_id.clone()
+    } else {
+        None
     };
     let mut job = Job::new_pending_with_client(
         prompt,
@@ -187,8 +193,18 @@ pub async fn submit(params: Value, client: &ClientIdentity) -> Result<Value, Str
         }
     }
     let task_id = job.id.clone();
-    let job = with_presence_publication(&task_id, client, unix_now_ms(), || store.publish_in_context(job))
-        .map_err(|err| err.to_string())?;
+    let job = match with_presence_publication(&task_id, client, unix_now_ms(), || {
+        store.publish_in_context(job)
+    }) {
+        Ok(job) => job,
+        Err(err) => {
+            if let Some(sid) = created_sid.as_deref().and_then(|s| s.parse::<session::SessionId>().ok()) {
+                let _ = crate::paths::RoutedPathContext::for_owner(owner_uid, owner_home.clone())
+                    .scope_sync(|| session::end(&sid, session::Status::Failed));
+            }
+            return Err(err.to_string());
+        }
+    };
     Ok(job_value(job))
 }
 

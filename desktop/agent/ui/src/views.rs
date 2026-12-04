@@ -1548,20 +1548,6 @@ impl App {
 
         toolbar = toolbar.push(widget::space::horizontal());
 
-        toolbar = toolbar.push(if self.voice.is_recording() {
-            circle_icon_button(icons::SQUARE, 13, 30.0, Btn::Destructive, Some(Message::ToggleMic))
-        } else if self.voice.is_processing() {
-            circle_icon_button(icons::X, 14, 30.0, Btn::Destructive, Some(Message::CancelVoice))
-        } else {
-            circle_icon_button(
-                icons::MIC,
-                15,
-                30.0,
-                Btn::Ghost,
-                (!streaming && !cancelling).then_some(Message::ToggleMic),
-            )
-        });
-
         if streaming {
             toolbar = toolbar.push(circle_icon_button(
                 icons::SQUARE,

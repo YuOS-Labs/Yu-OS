@@ -126,14 +126,19 @@ pub(super) fn list(params: Value, client: &ClientIdentity) -> Result<Value, Stri
         return Err("owner memory summary count changed".to_string());
     }
 
-    let mut conversations = sessions
-        .into_iter()
-        .zip(summaries)
-        .map(|(meta, summary)| {
-            let presentation = read_presentation(&meta.id)?;
-            presentation_metadata(&meta, presentation, summary.metadata)
-        })
-        .collect::<Result<Vec<_>, String>>()?;
+    let mut conversations = Vec::with_capacity(sessions.len());
+    for (meta, summary) in sessions.into_iter().zip(summaries) {
+        if meta.purpose.starts_with("agent task: ")
+            && summary.metadata.updated_at_ms.is_none()
+            && jobs::load(&meta.id, owner_uid)
+                .map(|j| j.job_count == 0)
+                .unwrap_or(false)
+        {
+            continue;
+        }
+        let presentation = read_presentation(&meta.id)?;
+        conversations.push(presentation_metadata(&meta, presentation, summary.metadata)?);
+    }
     conversations.retain(|value| !value.deleted && value.archived == archived);
     conversations.sort_by(|left, right| {
         timestamp(&right.updated_at)
