@@ -82,6 +82,26 @@ pub(crate) fn icon_button(
     .into()
 }
 
+pub(crate) fn circle_icon_button(
+    icon: &'static [u8],
+    icon_size: u16,
+    size: f32,
+    kind: Btn,
+    on_press: Option<Message>,
+) -> Element<'static, Message> {
+    button::custom(
+        container(lucide(icon, icon_size))
+            .center_x(Length::Fill)
+            .center_y(Length::Fill),
+    )
+    .width(Length::Fixed(size))
+    .height(Length::Fixed(size))
+    .padding(0)
+    .class(styles::circle_btn(kind))
+    .on_press_maybe(on_press)
+    .into()
+}
+
 pub(crate) fn text_button<'a>(
     icon: Option<&'static [u8]>,
     label: impl Into<std::borrow::Cow<'a, str>> + 'a,
@@ -1403,10 +1423,10 @@ impl App {
             .id(EDITOR_ID.clone())
             .placeholder(placeholder)
             .height(Length::Shrink)
-            .min_height(if compact { 28.0 } else { 36.0 })
+            .min_height(if compact { 28.0 } else { 40.0 })
             .max_height(180.0)
             .size(14.0)
-            .padding(if compact { [8, 10, 4, 10] } else { [12, 14, 6, 14] })
+            .padding(if compact { [8, 10, 4, 10] } else { [12, 16, 8, 16] })
             .class(cosmic::theme::iced::TextEditor::Custom(Box::new(
                 styles::composer_editor,
             )))
@@ -1437,61 +1457,62 @@ impl App {
         let attach = icon_button(
             icons::PLUS,
             16,
-            28.0,
+            30.0,
             Btn::Ghost,
             (!self.voice.is_active()).then_some(Message::AttachFile),
         );
 
         let mut toolbar = Row::new()
             .push(attach)
-            .spacing(6)
+            .spacing(8)
             .align_y(Alignment::Center);
 
-        if compact {
-            toolbar = toolbar.push(if self.voice.is_recording() {
-                icon_button(icons::SQUARE, 15, 28.0, Btn::Destructive, Some(Message::ToggleMic))
-            } else if self.voice.is_processing() {
-                icon_button(icons::X, 15, 28.0, Btn::Destructive, Some(Message::CancelVoice))
-            } else {
-                icon_button(
-                    icons::MIC,
-                    15,
-                    28.0,
-                    Btn::Ghost,
-                    (!streaming && !cancelling).then_some(Message::ToggleMic),
-                )
-            });
-        } else if let Some(model) = self
-            .bridge
-            .models()
-            .map(|m| m.model.trim())
-            .filter(|m| !m.is_empty())
+        if !compact
+            && let Some(model) = self
+                .bridge
+                .models()
+                .map(|m| m.model.trim())
+                .filter(|m| !m.is_empty())
         {
-            toolbar = toolbar.push(muted(model.to_string(), 11.5));
+            toolbar = toolbar.push(muted(model.to_string(), 12.5));
         }
 
         toolbar = toolbar.push(widget::space::horizontal());
 
+        toolbar = toolbar.push(if self.voice.is_recording() {
+            circle_icon_button(icons::SQUARE, 13, 30.0, Btn::Destructive, Some(Message::ToggleMic))
+        } else if self.voice.is_processing() {
+            circle_icon_button(icons::X, 14, 30.0, Btn::Destructive, Some(Message::CancelVoice))
+        } else {
+            circle_icon_button(
+                icons::MIC,
+                15,
+                30.0,
+                Btn::Ghost,
+                (!streaming && !cancelling).then_some(Message::ToggleMic),
+            )
+        });
+
         if streaming {
-            toolbar = toolbar.push(icon_button(
+            toolbar = toolbar.push(circle_icon_button(
                 icons::SQUARE,
-                13,
-                28.0,
+                12,
+                30.0,
                 Btn::Outline,
                 Some(Message::StopStream),
             ));
         } else if cancelling {
-            toolbar = toolbar.push(icon_button(
+            toolbar = toolbar.push(circle_icon_button(
                 icons::LOADER_CIRCLE,
                 13,
-                28.0,
+                30.0,
                 Btn::Outline,
                 None,
             ));
         }
 
         let has_payload = has_text || !self.attachments.is_empty();
-        toolbar = toolbar.push(icon_button(
+        toolbar = toolbar.push(circle_icon_button(
             icons::ARROW_UP,
             15,
             30.0,
@@ -1551,7 +1572,7 @@ impl App {
         }
         composer_inner = composer_inner
             .push(editor)
-            .push(container(toolbar).padding([4, 10, 8, 10]));
+            .push(container(toolbar).padding([4, 12, 10, 9]));
 
         let composer = container(composer_inner)
             .width(Length::Fill)

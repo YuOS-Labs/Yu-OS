@@ -482,6 +482,20 @@ fn button_style(kind: Btn, theme: &Theme, hovered: bool, disabled: bool) -> butt
     }
 }
 
+pub(crate) fn circle_btn(kind: Btn) -> theme::Button {
+    let make = move |t: &Theme, hovered: bool, disabled: bool| {
+        let mut s = button_style(kind, t, hovered, disabled);
+        s.border_radius = 999.0.into();
+        s
+    };
+    theme::Button::Custom {
+        active: Box::new(move |_, t| make(t, false, false)),
+        disabled: Box::new(move |t| make(t, false, true)),
+        hovered: Box::new(move |_, t| make(t, true, false)),
+        pressed: Box::new(move |_, t| make(t, true, false)),
+    }
+}
+
 pub(crate) fn btn(kind: Btn) -> theme::Button {
     theme::Button::Custom {
         active: Box::new(move |_, t| button_style(kind, t, false, false)),
