@@ -15,6 +15,9 @@ Scope {
     property bool active: false
     property bool scrubbing: false
     property real targetProgress: 0
+    property string mode: "mission"
+    readonly property bool exposeMode: mode === "expose"
+    property string exposeAppClass: ""
     property string selectedKey: ""
     property string pendingFocusAddress: ""
     property var pendingFocusToplevel: null
@@ -141,7 +144,9 @@ Scope {
         savedSpaces = out.length > 0 ? out : [1];
     }
 
-    function open(): void {
+    function open(nextMode: string, appClass: string): void {
+        mode = nextMode === "expose" ? "expose" : "mission";
+        exposeAppClass = mode === "expose" ? (appClass || "") : "";
         spacesFile.reload();
         refreshHypr();
         selectedKey = "";
@@ -158,6 +163,10 @@ Scope {
         });
     }
 
+    function openExpose(appClass: string): void {
+        open("expose", appClass || "");
+    }
+
     function close(): void {
         scrubbing = false;
         active = false;
@@ -169,24 +178,38 @@ Scope {
         if (active)
             close();
         else
-            open();
+            open("mission", "");
     }
 
-    function scrub(p: real): void {
+    function toggleExpose(): void {
+        if (active && exposeMode)
+            close();
+        else
+            openExpose("");
+    }
+
+    function scrub(p: real, nextMode: string, appClass: string): void {
         const clamped = Math.max(0, Math.min(1, p));
+        const resolvedMode = nextMode === "expose" ? "expose" : (nextMode === "mission" ? "mission" : mode);
         if (!scrubbing && !active && clamped > 0) {
+            mode = resolvedMode;
+            exposeAppClass = resolvedMode === "expose" ? (appClass || "") : "";
             spacesFile.reload();
             refreshHypr();
             selectedKey = "";
             pendingFocusAddress = "";
             pendingFocusToplevel = null;
             pendingFocusTimer.stop();
+        } else if (resolvedMode === "expose" && appClass) {
+            exposeAppClass = appClass;
         }
         scrubbing = true;
         targetProgress = clamped;
     }
 
-    function settle(shouldOpen: bool): void {
+    function settle(shouldOpen: bool, nextMode: string): void {
+        if (nextMode === "expose" || nextMode === "mission")
+            mode = nextMode;
         scrubbing = false;
         if (shouldOpen) {
             active = true;
@@ -207,19 +230,36 @@ Scope {
     }
 
     function syncOpenFlag(): void {
-        openStateFile.setText(active ? "1" : "0");
+        openStateFile.setText(active ? (exposeMode ? "2" : "1") : "0");
     }
 
     function handleGesturePayload(raw: string): void {
         const msg = (raw || "").trim();
         if (msg.startsWith("scrub:")) {
-            const v = parseFloat(msg.slice(6));
-            if (!isNaN(v))
-                scrub(v);
-        } else if (msg === "settle:1") {
-            settle(true);
-        } else if (msg === "settle:0") {
-            settle(false);
+            const rest = msg.slice(6);
+            if (rest.startsWith("expose:") || rest.startsWith("mission:")) {
+                const firstColon = rest.indexOf(":");
+                const gMode = rest.slice(0, firstColon);
+                const afterMode = rest.slice(firstColon + 1);
+                const secondColon = afterMode.indexOf(":");
+                const valStr = secondColon >= 0 ? afterMode.slice(0, secondColon) : afterMode;
+                const appClass = secondColon >= 0 ? afterMode.slice(secondColon + 1) : "";
+                const v = parseFloat(valStr);
+                if (!isNaN(v))
+                    scrub(v, gMode, appClass);
+            } else {
+                const v = parseFloat(rest);
+                if (!isNaN(v))
+                    scrub(v, "mission", "");
+            }
+        } else if (msg === "settle:expose:1") {
+            settle(true, "expose");
+        } else if (msg === "settle:expose:0") {
+            settle(false, "expose");
+        } else if (msg === "settle:mission:1" || msg === "settle:1") {
+            settle(true, "mission");
+        } else if (msg === "settle:mission:0" || msg === "settle:0") {
+            settle(false, "mission");
         } else if (msg === "spaces") {
             spacesFile.reload();
             refreshHypr();
@@ -468,7 +508,11 @@ Scope {
         target: "overview"
 
         function open(): void {
-            root.open();
+            root.open("mission", "");
+        }
+
+        function openExpose(): void {
+            root.openExpose("");
         }
 
         function close(): void {
@@ -479,12 +523,16 @@ Scope {
             root.toggle();
         }
 
+        function toggleExpose(): void {
+            root.toggleExpose();
+        }
+
         function scrub(progress: real): void {
-            root.scrub(progress);
+            root.scrub(progress, "mission", "");
         }
 
         function settle(shouldOpen: bool): void {
-            root.settle(shouldOpen);
+            root.settle(shouldOpen, "mission");
         }
 
         function isOpen(): bool {
@@ -657,6 +705,14 @@ Scope {
                 return out;
             }
 
+            function appGroupKey(cls: string): string {
+                const raw = `${cls ?? ""}`.trim();
+                if (!raw)
+                    return "";
+                const dock = `${Quiet.dockId(raw) ?? ""}`.trim().toLowerCase();
+                return dock || raw.toLowerCase();
+            }
+
             function buildCards(): void {
                 const wlList = (typeof ToplevelManager !== "undefined" && ToplevelManager?.toplevels?.values)
                     ? ToplevelManager.toplevels.values
@@ -709,46 +765,71 @@ Scope {
                         wlByAddr.set(c.address, matchWayland(c, usedAll));
                 }
 
-                const miniMap = {};
-                const miniSigParts = [];
-                const tw = overlay.thumbW;
-                const th = overlay.thumbH;
-                for (const id of overlay.workspaceIds) {
-                    const wins = clientsForWs(id);
-                    const minis = [];
-                    for (let i = 0; i < wins.length; ++i) {
-                        const c = wins[i];
-                        const at = c.at || [0, 0];
-                        const sz = c.size || [960, 640];
-                        const rx = Math.max(0, Math.min(tw - 10, Math.round(((at[0] - monX) / screenW) * tw)));
-                        const ry = Math.max(0, Math.min(th - 8, Math.round(((at[1] - monY) / screenH) * th)));
-                        const rw = Math.max(16, Math.min(tw - rx, Math.round((sz[0] / screenW) * tw)));
-                        const rh = Math.max(12, Math.min(th - ry, Math.round((sz[1] / screenH) * th)));
-                        const desktopId = Quiet.dockId(c["class"] ?? "") || (c["class"] ?? "");
-                        const fh = typeof c.focusHistoryID === "number" ? c.focusHistoryID : i;
-                        const k = `${id}-${c.address || i}`;
-                        minis.push({
-                            key: k,
-                            x: rx,
-                            y: ry,
-                            width: rw,
-                            height: rh,
-                            active: fh === 0,
-                            zOrder: 100 - fh,
-                            desktopId,
-                            wayland: wlByAddr.get(c.address) ?? null
-                        });
-                        miniSigParts.push(`${k}:${rx},${ry},${rw},${rh},${fh}`);
+                const isExpose = root.exposeMode;
+                if (!isExpose) {
+                    const miniMap = {};
+                    const miniSigParts = [];
+                    const tw = overlay.thumbW;
+                    const th = overlay.thumbH;
+                    for (const id of overlay.workspaceIds) {
+                        const wins = clientsForWs(id);
+                        const minis = [];
+                        for (let i = 0; i < wins.length; ++i) {
+                            const c = wins[i];
+                            const at = c.at || [0, 0];
+                            const sz = c.size || [960, 640];
+                            const rx = Math.max(0, Math.min(tw - 10, Math.round(((at[0] - monX) / screenW) * tw)));
+                            const ry = Math.max(0, Math.min(th - 8, Math.round(((at[1] - monY) / screenH) * th)));
+                            const rw = Math.max(16, Math.min(tw - rx, Math.round((sz[0] / screenW) * tw)));
+                            const rh = Math.max(12, Math.min(th - ry, Math.round((sz[1] / screenH) * th)));
+                            const desktopId = Quiet.dockId(c["class"] ?? "") || (c["class"] ?? "");
+                            const fh = typeof c.focusHistoryID === "number" ? c.focusHistoryID : i;
+                            const k = `${id}-${c.address || i}`;
+                            minis.push({
+                                key: k,
+                                x: rx,
+                                y: ry,
+                                width: rw,
+                                height: rh,
+                                active: fh === 0,
+                                zOrder: 100 - fh,
+                                desktopId,
+                                wayland: wlByAddr.get(c.address) ?? null
+                            });
+                            miniSigParts.push(`${k}:${rx},${ry},${rw},${rh},${fh}`);
+                        }
+                        miniMap[id] = minis;
                     }
-                    miniMap[id] = minis;
-                }
-                const miniSig = miniSigParts.join("|");
-                if (miniSig !== snapshotMiniSig) {
-                    snapshotMiniSig = miniSig;
-                    snapshotMiniByWs = miniMap;
+                    const miniSig = miniSigParts.join("|");
+                    if (miniSig !== snapshotMiniSig) {
+                        snapshotMiniSig = miniSig;
+                        snapshotMiniByWs = miniMap;
+                    }
+                } else if (snapshotMiniSig !== "") {
+                    snapshotMiniSig = "";
+                    snapshotMiniByWs = ({});
                 }
 
-                const wsWins = clientsForWs(overlay.activeWsId);
+                const allWsWins = clientsForWs(overlay.activeWsId);
+                let wsWins = allWsWins;
+                if (isExpose && allWsWins.length > 0) {
+                    let targetKey = appGroupKey(root.exposeAppClass);
+                    if (!targetKey) {
+                        let bestFh = Number.MAX_SAFE_INTEGER;
+                        for (const c of allWsWins) {
+                            const fh = typeof c.focusHistoryID === "number" ? c.focusHistoryID : Number.MAX_SAFE_INTEGER - 1;
+                            if (fh < bestFh) {
+                                bestFh = fh;
+                                targetKey = appGroupKey(c["class"] ?? "");
+                            }
+                        }
+                    }
+                    if (targetKey) {
+                        const filtered = allWsWins.filter(c => appGroupKey(c["class"] ?? "") === targetKey);
+                        if (filtered.length > 0)
+                            wsWins = filtered;
+                    }
+                }
                 snapshotWsId = overlay.activeWsId;
 
                 const n = wsWins.length;
@@ -759,7 +840,7 @@ Scope {
                 }
 
                 const stageX = 56;
-                const stageY = overlay.spacesBarH + 24;
+                const stageY = isExpose ? 64 : (overlay.spacesBarH + 24);
                 const areaW = Math.max(320, screenW - stageX * 2);
                 const areaH = Math.max(200, screenH - stageY - 72);
 
@@ -857,6 +938,7 @@ Scope {
                     snapshotMiniSig = "";
                     snapshotWsId = -1;
                     root.selectedKey = "";
+                    root.exposeAppClass = "";
                     root.applyPendingFocus(true);
                 }
             }
@@ -873,6 +955,14 @@ Scope {
                 function onActiveChanged(): void {
                     if (root.active)
                         keyCatcher.forceActiveFocus();
+                }
+                function onModeChanged(): void {
+                    if (overlay.visible)
+                        overlay.buildCards();
+                }
+                function onExposeAppClassChanged(): void {
+                    if (overlay.visible && root.exposeMode)
+                        overlay.buildCards();
                 }
                 function onHyprRevChanged(): void {
                     if (overlay.visible) {
@@ -900,10 +990,11 @@ Scope {
                     }
                 }
 
-                // Unified dark frosted Spaces bar (matching macOS Mission Control)
+                // Unified dark frosted Spaces bar (matching macOS Mission Control; hidden in App Exposé)
                 Rectangle {
                     id: spacesStrip
 
+                    visible: !root.exposeMode
                     x: 0
                     y: Math.round(-overlay.spacesBarH * (1 - overlay.progress))
                     width: parent.width

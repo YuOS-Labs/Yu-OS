@@ -445,14 +445,18 @@ _G.yuos_remove_space = function(target_id)
     hl.dispatch(hl.dsp.event("yuos-mc:spaces"))
 end
 
-local function yuos_mc_is_open()
+local function yuos_mc_state()
     local f = io.open(mc_open_file, "r")
     if not f then
-        return false
+        return "0"
     end
     local s = f:read("*a")
     f:close()
-    return s and s:sub(1, 1) == "1"
+    local ch = s and s:sub(1, 1) or "0"
+    if ch == "1" or ch == "2" then
+        return ch
+    end
+    return "0"
 end
 
 local function yuos_mc_emit(payload, write_file)
@@ -466,25 +470,83 @@ local function yuos_mc_emit(payload, write_file)
     end
 end
 
-local mc_drag = { active = false, base = 0.0, accum_y = 0.0, progress = 0.0, last_sent = -1.0, last_dy = 0.0, tick = 0 }
+local function yuos_expose_target_class()
+    local ws = hl.get_active_workspace()
+    local active_win = hl.get_active_window()
+    local cls = ""
+    if active_win and active_win.mapped and not active_win.hidden then
+        local aw_ws = active_win.workspace
+        if not ws or (aw_ws and aw_ws.id == ws.id) then
+            cls = active_win.class or ""
+        end
+    end
+    if cls == "" and ws then
+        local best_fh = nil
+        for _, w in ipairs(ws:get_windows() or {}) do
+            if w and w.mapped and not w.hidden then
+                local fh = w.focus_history_id or 999999
+                if not best_fh or fh < best_fh then
+                    best_fh = fh
+                    cls = w.class or ""
+                end
+            end
+        end
+    end
+    return (cls:gsub("[\r\n:]", ""))
+end
+
+local mc_drag = { active = false, mode = "mission", sign = -1.0, base = 0.0, accum_y = 0.0, progress = 0.0, last_sent = -1.0, last_dy = 0.0, tick = 0 }
 local MC_SWIPE_DIST = 140.0
 
 local function yuos_mc_vertical_gesture()
     return {
         start = function(e)
-            local opened = yuos_mc_is_open()
-            if (not opened and e.direction == "DOWN") or (opened and e.direction == "UP") then
+            local state = yuos_mc_state()
+            local mode, base, sign, extra
+            if state == "0" then
+                if e.direction == "UP" then
+                    mode, base, sign = "mission", 0.0, -1.0
+                elseif e.direction == "DOWN" then
+                    local cls = yuos_expose_target_class()
+                    if cls == "" then
+                        mc_drag.active = false
+                        return
+                    end
+                    mode, base, sign, extra = "expose", 0.0, 1.0, cls
+                else
+                    mc_drag.active = false
+                    return
+                end
+            elseif state == "1" then
+                if e.direction ~= "DOWN" then
+                    mc_drag.active = false
+                    return
+                end
+                mode, base, sign = "mission", 1.0, -1.0
+            elseif state == "2" then
+                if e.direction ~= "UP" then
+                    mc_drag.active = false
+                    return
+                end
+                mode, base, sign = "expose", 1.0, 1.0
+            else
                 mc_drag.active = false
                 return
             end
             mc_drag.active = true
-            mc_drag.base = opened and 1.0 or 0.0
+            mc_drag.mode = mode
+            mc_drag.sign = sign
+            mc_drag.base = base
             mc_drag.accum_y = 0.0
             mc_drag.last_dy = 0.0
             mc_drag.tick = 0
-            mc_drag.progress = opened and 0.98 or 0.02
+            mc_drag.progress = base >= 0.5 and 0.98 or 0.02
             mc_drag.last_sent = mc_drag.progress
-            yuos_mc_emit(string.format("scrub:%.3f", mc_drag.progress), true)
+            if extra and extra ~= "" then
+                yuos_mc_emit(string.format("scrub:%s:%.3f:%s", mode, mc_drag.progress, extra), true)
+            else
+                yuos_mc_emit(string.format("scrub:%s:%.3f", mode, mc_drag.progress), true)
+            end
         end,
         update = function(e)
             if not mc_drag.active then
@@ -493,7 +555,7 @@ local function yuos_mc_vertical_gesture()
             local dy = (e.delta and e.delta.y) or 0.0
             mc_drag.accum_y = mc_drag.accum_y + dy
             mc_drag.last_dy = dy
-            local p = mc_drag.base - (mc_drag.accum_y / MC_SWIPE_DIST)
+            local p = mc_drag.base + mc_drag.sign * (mc_drag.accum_y / MC_SWIPE_DIST)
             if p < 0.0 then
                 p = 0.0
             elseif p > 1.0 then
@@ -503,7 +565,7 @@ local function yuos_mc_vertical_gesture()
             if math.abs(p - mc_drag.last_sent) >= 0.012 then
                 mc_drag.last_sent = p
                 mc_drag.tick = mc_drag.tick + 1
-                yuos_mc_emit(string.format("scrub:%.3f", p), (mc_drag.tick % 2) == 0)
+                yuos_mc_emit(string.format("scrub:%s:%.3f", mc_drag.mode, p), (mc_drag.tick % 2) == 0)
             end
         end,
         finish = function(e)
@@ -515,11 +577,11 @@ local function yuos_mc_vertical_gesture()
             if e and e.cancelled then
                 target_open = (mc_drag.base >= 0.5)
             elseif mc_drag.base < 0.5 then
-                target_open = (mc_drag.progress >= 0.22) or (mc_drag.last_dy <= -2.5)
+                target_open = (mc_drag.progress >= 0.22) or ((mc_drag.sign * mc_drag.last_dy) >= 2.5)
             else
-                target_open = not ((mc_drag.progress <= 0.78) or (mc_drag.last_dy >= 2.5))
+                target_open = not ((mc_drag.progress <= 0.78) or ((mc_drag.sign * mc_drag.last_dy) <= -2.5))
             end
-            yuos_mc_emit(target_open and "settle:1" or "settle:0", true)
+            yuos_mc_emit(string.format("settle:%s:%d", mc_drag.mode, target_open and 1 or 0), true)
         end,
     }
 end
@@ -725,6 +787,7 @@ local function yuos_apply_input_preferences()
 end
 
 _G.__yuos_trackpad_v10 = true
+_G.__yuos_expose_v11 = true
 _G.yuos_apply_input_preferences = yuos_apply_input_preferences
 
 if not _G.__yuos_user_hyprland_loading then
