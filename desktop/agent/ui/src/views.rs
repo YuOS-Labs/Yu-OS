@@ -210,7 +210,6 @@ impl App {
         } else {
             match self.page {
                 Page::Chat => "Chat",
-                Page::Apps => "Apps",
                 Page::Approvals => "Approvals",
                 Page::Inbox => "Inbox",
                 Page::Automations => "Automations",
@@ -1877,7 +1876,6 @@ impl App {
                 && !self.spaces.is_visible() && !self.memory.is_visible() && !self.nearby.is_visible();
             nav = nav.push(
                 Column::new()
-                    .push(Self::nav_item(icons::PACKAGE, "Apps", page(Page::Apps), Some(Message::Navigate(Page::Apps)), 0))
                     .push(Self::nav_item(
                         icons::TARGET,
                         "Activities",
@@ -1909,7 +1907,6 @@ impl App {
                     ))
                     .push(Self::nav_item(icons::INBOX, "Inbox", page(Page::Inbox), Some(Message::Navigate(Page::Inbox)), 0))
                     .push(Self::nav_item(icons::CLOCK, "Automations", page(Page::Automations), Some(Message::Navigate(Page::Automations)), 0))
-                    .push(Self::nav_item(icons::SETTINGS, "Settings", page(Page::Settings), Some(Message::Navigate(Page::Settings)), 0))
                     .spacing(4),
             );
         }
@@ -2074,6 +2071,11 @@ impl App {
                 .class(theme::Container::custom(styles::avatar))
                 .into()
         };
+        let settings_active = self.page == Page::Settings
+            && !self.activities.is_visible()
+            && !self.spaces.is_visible()
+            && !self.memory.is_visible()
+            && !self.nearby.is_visible();
         let footer = button::custom(
             Row::new()
                 .push(avatar_badge)
@@ -2100,7 +2102,7 @@ impl App {
         )
         .width(Length::Fill)
         .padding([6, 8])
-        .class(styles::btn(Btn::Nav { active: false }))
+        .class(styles::btn(Btn::Nav { active: settings_active }))
         .on_press(Message::Navigate(Page::Settings));
 
         Column::new()

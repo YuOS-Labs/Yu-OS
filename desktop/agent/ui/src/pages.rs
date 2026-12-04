@@ -1,4 +1,4 @@
-//! Native counterparts of the Agent Web pages: Apps, Inbox, Approvals and Settings.
+//! Native counterparts of the Agent Web pages: Inbox, Approvals and Settings.
 
 use std::collections::HashSet;
 
@@ -16,8 +16,6 @@ use crate::{Message as AppMessage, Page};
 
 #[derive(Debug, Clone)]
 pub enum Message {
-    Apps(Result<Value, String>),
-    OpenApp(String),
     Inbox(Result<Value, String>),
     UnreadOnly(bool),
     Notify(&'static str, Option<String>),
@@ -41,7 +39,6 @@ struct Settings {
 
 #[derive(Default)]
 pub struct Pages {
-    apps: Option<Result<Vec<Value>, String>>,
     inbox: Option<Result<Value, String>>,
     unread_only: bool,
     toggled_notices: HashSet<String>,
@@ -243,7 +240,6 @@ impl Pages {
     pub fn load(&mut self, page: Page, endpoint: Option<BridgeEndpoint>) -> Task<AppMessage> {
         self.notice_menu = None;
         match page {
-            Page::Apps => system(endpoint, "app_store.installed", json!({}), Message::Apps),
             Page::Inbox => system(endpoint, "notification.list", json!({"include_dismissed": false, "limit": 100}), Message::Inbox),
             Page::Approvals => self.load_approvals(endpoint),
             Page::Settings => {
@@ -263,14 +259,6 @@ impl Pages {
 
     pub fn update(&mut self, message: Message, endpoint: Option<BridgeEndpoint>) -> Task<AppMessage> {
         match message {
-            Message::Apps(r) => {
-                self.apps = Some(r.map(|v| {
-                    list(&v, "apps").into_iter().filter(|a| str_of(a, &["state"]) == "installed").collect()
-                }));
-            }
-            Message::OpenApp(id) => {
-                let _ = std::process::Command::new("yu").args(["__desktop-menu", "run", &id]).spawn();
-            }
             Message::Inbox(r) => self.inbox = Some(r),
             Message::UnreadOnly(v) => self.unread_only = v,
             Message::Notify(command, id) => {
@@ -339,49 +327,11 @@ impl Pages {
         voice_prefs: crate::overlay::VoicePrefs,
     ) -> Element<'_, AppMessage> {
         match page {
-            Page::Apps => self.apps_view(),
             Page::Inbox => self.inbox_view(),
             Page::Approvals => self.approvals_view(),
             Page::Settings => self.settings_view(provider, model, hostname, chat_font_size, voice_prefs),
             Page::Chat | Page::Automations => widget::Space::new().into(),
         }
-    }
-
-    fn apps_view(&self) -> Element<'_, AppMessage> {
-        let p = styles::active();
-        let mut page = Column::new()
-            .push(title("Apps"))
-            .push(container(muted("Installed Yu OS Web Apps. Ordinary operations do not require an AI task.", 14.0)).padding([4, 0, 0, 0]));
-        match &self.apps {
-            None => {}
-            Some(Err(e)) => page = page.push(container(colored(e.as_str(), 14.0, p.destructive)).padding([20, 0, 0, 0])),
-            Some(Ok(apps)) if apps.is_empty() => {
-                page = page.push(
-                    container(
-                        container(muted("No Apps are installed. Choose a signed release in Yu OS Store.", 14.0))
-                            .center_x(Length::Fill)
-                            .padding(32)
-                            .class(style(|p| boxed(None, p.foreground, Some(p.border), 10.0))),
-                    )
-                    .padding([32, 0, 0, 0]),
-                );
-            }
-            Some(Ok(apps)) => {
-                let mut grid = Column::new().spacing(16);
-                for chunk in apps.chunks(3) {
-                    let mut row = Row::new().spacing(16);
-                    for app in chunk {
-                        row = row.push(app_card(app));
-                    }
-                    for _ in chunk.len()..3 {
-                        row = row.push(widget::Space::new().width(Length::Fill));
-                    }
-                    grid = grid.push(row);
-                }
-                page = page.push(container(grid).padding([20, 0, 0, 0]));
-            }
-        }
-        scrollable(container(page).padding(24).width(Length::Fill)).height(Length::Fill).into()
     }
 
     fn inbox_view(&self) -> Element<'_, AppMessage> {
@@ -896,40 +846,6 @@ impl Pages {
         .into()
     }
 
-}
-
-fn app_card(app: &Value) -> Element<'static, AppMessage> {
-    let id = str_of(app, &["id"]).to_string();
-    let name = { let n = str_of(app, &["name"]); if n.is_empty() { id.clone() } else { n.to_string() } };
-    let info = Row::new()
-        .push(lucide(icons::PACKAGE, 28).class(theme::Svg::Custom(std::rc::Rc::new(|t: &Theme| cosmic::iced::widget::svg::Style { color: Some(styles::palette(t).primary) }))))
-        .push(
-            Column::new()
-                .push(text(name).size(16.0).font(medium()))
-                .push(muted(format!("{id} · {}", str_of(app, &["version"])), 12.0))
-                .width(Length::Fill),
-        )
-        .spacing(12)
-        .align_y(Alignment::Start);
-    let open = button::custom(
-        container(
-            Row::new()
-                .push(lucide(icons::EXTERNAL_LINK, 16))
-                .push(text("Open App").size(14.0).font(medium()))
-                .spacing(8)
-                .align_y(Alignment::Center),
-        )
-        .center(Length::Fill),
-    )
-    .width(Length::Fill)
-    .height(Length::Fixed(36.0))
-    .class(styles::btn(Btn::Outline))
-    .on_press(AppMessage::Pages(Message::OpenApp(id)));
-    container(Column::new().push(info).push(container(open).padding([40, 0, 0, 0])))
-        .padding(17)
-        .width(Length::Fill)
-        .class(theme::Container::custom(styles::card))
-        .into()
 }
 
 fn menu_item(icon: &'static [u8], label: &'static str, _shortcut: Option<&str>, message: Message) -> Element<'static, AppMessage> {
