@@ -167,7 +167,7 @@ hl.bind("SUPER + E", hl.dsp.exec_cmd("/usr/lib/yuos/apps/yuos-files/bin/yuos-fil
 hl.bind("SUPER + T", hl.dsp.exec_cmd("/usr/lib/yuos/apps/yuos-term/bin/yuos-term"))
 hl.bind("SUPER + Return", hl.dsp.exec_cmd("/usr/lib/yuos/apps/yuos-term/bin/yuos-term"))
 hl.bind("SUPER + I", hl.dsp.exec_cmd("/usr/lib/yuos/apps/yuos-settings/bin/yuos-settings --gui"))
-hl.bind("SUPER + Space", hl.dsp.exec_cmd("/usr/lib/yuos/apps/yuos-launcher/bin/yuos-launcher --gui"))
+hl.bind("SUPER + Space", hl.dsp.exec_cmd("/usr/bin/yuos-launcher"))
 local agent_ui = "/usr/local/bin/yuos-agent-ui"
 local function yuos_ptt_start(trigger_kc)
     if _G.__yuos_ptt_key then
@@ -681,7 +681,7 @@ local function yuos_launcher_pinch_gesture()
     return {
         finish = function(e)
             if not (e and e.cancelled) then
-                hl.exec_cmd("/usr/lib/yuos/apps/yuos-launcher/bin/yuos-launcher --gui")
+                hl.exec_cmd("/usr/bin/yuos-launcher")
             end
         end,
     }
