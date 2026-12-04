@@ -193,6 +193,7 @@ pub enum Message {
     VoicePartial {
         generation: u64,
         text: Option<String>,
+        sample_count: Option<usize>,
     },
     VoiceFinished {
         generation: u64,
@@ -216,6 +217,7 @@ pub enum Message {
         result: Result<yuos_agent_protocol::TaskStarted, String>,
     },
     RetryHistory,
+    SessionsTick,
     SessionsFetched(Result<Vec<SessionSummary>, String>),
     HistoryFetched {
         session_id: String,
@@ -925,9 +927,19 @@ impl Application for App {
                     Task::none()
                 }
             }
-            Message::VoicePartial { generation, text } => {
-                self.voice.apply_partial(generation, text);
-                Task::none()
+            Message::VoicePartial {
+                generation,
+                text,
+                sample_count,
+            } => {
+                if self
+                    .voice
+                    .apply_partial(generation, text, sample_count)
+                {
+                    self.stop_voice()
+                } else {
+                    Task::none()
+                }
             }
             Message::VoiceFinished { generation, result } => {
                 let Some((mode, held_ms, partial_text)) = self.voice.finish_meta(generation)
@@ -1336,9 +1348,22 @@ impl Application for App {
                     effects::connect_bridge()
                 }
             }
+            Message::SessionsTick => {
+                if self.flags.overlay
+                    || self.renaming_session.is_some()
+                    || self.stream.is_active()
+                    || self.stream.is_cancelling()
+                {
+                    return Task::none();
+                }
+                let Some(endpoint) = self.bridge.endpoint().cloned() else {
+                    return Task::none();
+                };
+                effects::fetch_sessions_task(endpoint, self.show_archived_sessions)
+            }
             Message::SessionsFetched(Ok(summaries)) => {
                 self.sessions.set_error(None);
-                self.sessions.merge_remote(summaries);
+                let active_updated = self.sessions.merge_remote(summaries);
                 // Debug builds can open a session directly for UI parity screenshots.
                 #[cfg(debug_assertions)]
                 if let Ok(target) = env::var("YUOS_SHOT_SESSION") {
@@ -1348,7 +1373,11 @@ impl Application for App {
                         }
                     }
                 }
-                scroll_to_bottom()
+                if active_updated && !self.stream.is_active() && !self.stream.is_cancelling() {
+                    self.maybe_fetch_history(self.sessions.active_index())
+                } else {
+                    Task::none()
+                }
             }
             Message::SessionsFetched(Err(error)) => {
                 self.sessions.set_error(Some(error));
@@ -1623,12 +1652,16 @@ impl Application for App {
                 cosmic::iced::time::every(Duration::from_millis(50)).map(|_| Message::VoiceTick),
             );
         }
-        if !self.flags.overlay && self.bridge.endpoint().is_some() && self.activities.should_poll()
-        {
+        if !self.flags.overlay && self.bridge.endpoint().is_some() {
             subscriptions.push(
-                cosmic::iced::time::every(Duration::from_secs(5))
-                    .map(|_| Message::Activities(activities::Message::Tick)),
+                cosmic::iced::time::every(Duration::from_secs(4)).map(|_| Message::SessionsTick),
             );
+            if self.activities.should_poll() {
+                subscriptions.push(
+                    cosmic::iced::time::every(Duration::from_secs(5))
+                        .map(|_| Message::Activities(activities::Message::Tick)),
+                );
+            }
         }
         if self.bridge.endpoint().is_none() && !self.bridge.is_connecting() {
             subscriptions.push(
@@ -1721,6 +1754,12 @@ impl App {
         self.input = text_editor::Content::new();
         self.voice_hud.clear();
         self.error = None;
+        if self
+            .active_session()
+            .is_some_and(|session| session.remote_id.is_some() || !session.messages.is_empty())
+        {
+            self.sessions.new_session();
+        }
         self.overlay.close_surface()
     }
 

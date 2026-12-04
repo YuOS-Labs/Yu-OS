@@ -322,26 +322,36 @@ impl SessionState {
         self.active = self.sessions.len() - 1;
     }
 
-    pub(crate) fn merge_remote(&mut self, summaries: Vec<SessionSummary>) {
+    pub(crate) fn merge_remote(&mut self, summaries: Vec<SessionSummary>) -> bool {
+        let mut active_updated = false;
         for summary in summaries {
-            if let Some(existing) = self.sessions.iter_mut().find(|session| {
+            if let Some((index, existing)) = self.sessions.iter_mut().enumerate().find(|(_, session)| {
                 session.remote_id.as_deref() == Some(summary.id.as_str())
                     || session.provisional_remote_id.as_deref() == Some(summary.id.as_str())
             }) {
-                if existing.title.trim().is_empty() && !summary.title.trim().is_empty() {
+                if !summary.title.trim().is_empty() {
                     existing.title = summary.title;
                 }
+                let newer = summary.last_ts_ms > existing.last_ts_ms
+                    || summary.message_count > existing.message_count;
                 existing.last_ts_ms = summary.last_ts_ms.or(existing.last_ts_ms);
                 existing.message_count = existing.message_count.max(summary.message_count);
                 existing.archived = summary.archived;
                 existing.manageable = summary.manageable;
                 existing.legacy = summary.legacy;
-                existing.workspace_id=summary.workspace_id;
+                existing.workspace_id = summary.workspace_id;
+                if newer && matches!(existing.history, HistoryState::Loaded) {
+                    existing.history = HistoryState::NotLoaded;
+                    if index == self.active {
+                        active_updated = true;
+                    }
+                }
                 continue;
             }
 
             self.sessions.push(LocalSession::from_summary(&summary));
         }
+        active_updated
     }
 
     pub(crate) fn apply_remote_summary(&mut self, summary: SessionSummary, select: bool) -> usize {
