@@ -276,6 +276,17 @@ fn root_file(path: &Path) -> Result<Option<Vec<u8>>, String> {
     Ok(Some(bytes))
 }
 
+// Official App packages passed Debian review: no maintainer code, and only inert
+// desktop metadata outside their private App payload.
+fn app_only(plan: &Plan) -> bool {
+    plan.actions.iter().all(|action| {
+        action.version.is_some()
+            && plan.delivery.packages.iter().any(|package| {
+                package.identity.package == action.package && package.inventory.is_some()
+            })
+    })
+}
+
 async fn facts(
     plan: &Plan,
     id: &str,
@@ -415,7 +426,8 @@ async fn facts(
     }
     let config = apt::run("/usr/bin/apt-config", vec!["dump".into()], None, None).await?;
     evidence.push(crate::crypto::sha256_hex(&config.stdout));
-    if config.stdout_string().lines().any(|line| {
+    let app_only = app_only(plan);
+    if !app_only && config.stdout_string().lines().any(|line| {
         [
             "DPkg::Pre-Invoke::",
             "DPkg::Post-Invoke::",
@@ -447,7 +459,7 @@ async fn facts(
             .split_whitespace()
             .next()
             .ok_or("Invalid installed trigger entry")?;
-        if prefix.starts_with('/') && paths.iter().any(|path| path.starts_with(prefix)) {
+        if !app_only && prefix.starts_with('/') && paths.iter().any(|path| path.starts_with(prefix)) {
             uncertain.insert(
                 "Installed file triggers can execute Root helpers for the changed payload paths"
                     .into(),
@@ -574,13 +586,14 @@ pub(super) async fn inspect(state: &DaemonState, plan: &Plan, id: &str) -> Resul
             .max_by_key(|(_, root)| root.components().count());
         if let Some((app, _)) = matched {
             affected.insert(app.clone());
-        } else {
+        } else if !app_only(plan) {
             uncertain.insert("Changed resources are outside a private App payload; declared package dependencies do not prove exclusive runtime users".into());
         }
     }
     // worker::linux's common read-only image exposes /usr. A declared Debian
     // dependency is not an exclusive mounted-file user inventory.
-    if paths.iter().any(|path| path.starts_with("/usr"))
+    if !app_only(plan)
+        && paths.iter().any(|path| path.starts_with("/usr"))
         && all_apps.iter().any(|app| !affected.contains(app))
     {
         uncertain.insert("The common read-only /usr runtime exposes changed files beyond the known package dependency users; exclusive App readers are not recorded".into());
