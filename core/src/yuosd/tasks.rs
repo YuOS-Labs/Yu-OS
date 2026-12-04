@@ -802,30 +802,31 @@ fn with_presence_publication<T, E>(
     now_ms: u64,
     publish: impl FnOnce() -> Result<T, E>,
 ) -> Result<T, E> {
-    let mut leases = presence_leases()
-        .lock()
-        .unwrap_or_else(|poisoned| poisoned.into_inner());
-    leases.retain(|_, lease| lease.expires_at_ms >= now_ms);
-    let (Some(owner_uid), Some(pid), Some(start_time_ticks)) =
-        (client.uid, client.pid, client.start_time_ticks)
-    else {
-        return publish();
+    let inserted = {
+        let mut leases = presence_leases()
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        leases.retain(|_, lease| lease.expires_at_ms >= now_ms);
+        match (client.attended_local, client.uid, client.pid, client.start_time_ticks) {
+            (true, Some(owner_uid), Some(pid), Some(start_time_ticks)) => {
+                leases.insert(
+                    task_id.to_string(),
+                    PendingPresence {
+                        owner_uid,
+                        pid,
+                        start_time_ticks,
+                        expires_at_ms: now_ms.saturating_add(SUBMISSION_PRESENCE_TTL_MS),
+                    },
+                );
+                true
+            }
+            _ => false,
+        }
     };
-    if client.attended_local {
-        leases.insert(
-            task_id.to_string(),
-            PendingPresence {
-                owner_uid,
-                pid,
-                start_time_ticks,
-                expires_at_ms: now_ms.saturating_add(SUBMISSION_PRESENCE_TTL_MS),
-            },
-        );
-    }
 
     let result = publish();
-    if result.is_err() {
-        leases.remove(task_id);
+    if result.is_err() && inserted {
+        drop_presence(task_id);
     }
     result
 }
@@ -848,14 +849,18 @@ fn claim_job_with_presence_at(
     execution_ttl_ms: u64,
     process_is_live: impl Fn(u32, u64, u32) -> bool,
 ) -> std::io::Result<Option<(Job, Option<crate::session::SessionPresence>)>> {
-    let mut leases = presence_leases()
-        .lock()
-        .unwrap_or_else(|poisoned| poisoned.into_inner());
-    leases.retain(|_, lease| lease.expires_at_ms >= now_ms);
-    let Some(job) = store.claim_one()? else {
+    let job = store.claim_one()?;
+    let pending = {
+        let mut leases = presence_leases()
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        leases.retain(|_, lease| lease.expires_at_ms >= now_ms);
+        job.as_ref().and_then(|job| leases.remove(&job.id))
+    };
+    let Some(job) = job else {
         return Ok(None);
     };
-    let presence = leases.remove(&job.id).and_then(|pending| {
+    let presence = pending.and_then(|pending| {
         (job.recovery_count == 0
             && job.owner_uid == Some(pending.owner_uid)
             && now_ms <= pending.expires_at_ms

@@ -219,7 +219,15 @@ pub async fn run_with_store_and_broker(
         let Ok(permit) = permits.clone().acquire_owned().await else {
             break;
         };
-        let claimed = match crate::yuosd::tasks::claim_job_with_presence(&store, config.lease) {
+        let claim_store = store.clone();
+        let claim_lease = config.lease;
+        let claimed = match tokio::task::spawn_blocking(move || {
+            crate::yuosd::tasks::claim_job_with_presence(&claim_store, claim_lease)
+        })
+        .await
+        .map_err(std::io::Error::other)
+        .and_then(|res| res)
+        {
             Ok(claimed) => claimed,
             Err(error) => {
                 tracing::warn!(error = %error, "agentd supervisor failed to claim a task");
