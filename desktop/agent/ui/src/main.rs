@@ -125,6 +125,14 @@ pub enum Page {
 }
 
 #[derive(Debug, Clone)]
+pub enum ClipboardPaste {
+    Image(ChatAttachment),
+    Text(String),
+    Error(String),
+    Empty,
+}
+
+#[derive(Debug, Clone)]
 pub enum Message {
     Navigate(Page),
     Pages(pages::Message),
@@ -170,6 +178,9 @@ pub enum Message {
     ScrollToBottom,
     AttachFile,
     FileAttached(Result<Option<ChatAttachment>, String>),
+    PasteFromClipboard,
+    ClipboardPasted(ClipboardPaste),
+    RemoveAttachment(usize),
     ClearAttachments,
     Stream(u64, StreamEvent),
     TransportError(u64, String),
@@ -256,6 +267,7 @@ pub struct App {
     stream: StreamState,
     input: text_editor::Content,
     attachments: Vec<ChatAttachment>,
+    attachment_previews: Vec<Option<cosmic::widget::image::Handle>>,
     session_filter: String,
     show_archived_sessions: bool,
     renaming_session: Option<usize>,
@@ -328,6 +340,7 @@ impl Application for App {
             stream: StreamState::default(),
             input: text_editor::Content::with_text(flags.query.as_deref().unwrap_or_default()),
             attachments: Vec::new(),
+            attachment_previews: Vec::new(),
             session_filter: String::new(),
             show_archived_sessions: false,
             renaming_session: None,
@@ -514,7 +527,7 @@ impl Application for App {
                         if let Some(session)=self.sessions.get_mut(index){session.history=HistoryState::Loaded;}
                         if select{
                             self.spaces.hide();self.activities.hide();self.memory.hide();self.nearby.hide();
-                            self.input=text_editor::Content::new();self.attachments.clear();self.error=None;
+                            self.input=text_editor::Content::new();self.clear_attachments();self.error=None;
                         }
                         focus_editor()
                     }
@@ -733,9 +746,6 @@ impl Application for App {
             }
             Message::ScrollToBottom => self.snap_bottom(),
             Message::AttachFile => {
-                if self.queue_pending {
-                    return Task::none();
-                }
                 self.overlay.set_file_picker_open(true);
                 Task::perform(
                     async {
@@ -779,15 +789,7 @@ impl Application for App {
             }
             Message::FileAttached(Ok(Some(attachment))) => {
                 self.overlay.set_file_picker_open(false);
-                let mut attachments = self.attachments.clone();
-                attachments.push(attachment);
-                match validate_chat_attachments(&attachments) {
-                    Ok(()) => {
-                        self.attachments = attachments;
-                        self.error = None;
-                    }
-                    Err(error) => self.error = Some(error.to_string()),
-                }
+                self.try_push_attachment(attachment);
                 focus_editor()
             }
             Message::FileAttached(Ok(None)) => {
@@ -799,8 +801,43 @@ impl Application for App {
                 self.error = Some(format!("{}: {error}", fl!("attachment-error")));
                 Task::none()
             }
+            Message::PasteFromClipboard => {
+                if self.voice.is_active() {
+                    return Task::none();
+                }
+                Task::perform(read_clipboard_paste(), |paste| {
+                    cosmic::Action::App(Message::ClipboardPasted(paste))
+                })
+            }
+            Message::ClipboardPasted(ClipboardPaste::Image(attachment)) => {
+                self.try_push_attachment(attachment);
+                focus_editor()
+            }
+            Message::ClipboardPasted(ClipboardPaste::Text(text)) => {
+                if !text.is_empty() && !self.voice.is_active() {
+                    self.input.perform(text_editor::Action::Edit(
+                        text_editor::Edit::Paste(std::sync::Arc::new(text)),
+                    ));
+                }
+                Task::none()
+            }
+            Message::ClipboardPasted(ClipboardPaste::Error(error)) => {
+                self.error = Some(format!("{}: {error}", fl!("attachment-error")));
+                focus_editor()
+            }
+            Message::ClipboardPasted(ClipboardPaste::Empty) => Task::none(),
+            Message::RemoveAttachment(index) => {
+                if index < self.attachments.len() {
+                    self.attachments.remove(index);
+                    if index < self.attachment_previews.len() {
+                        self.attachment_previews.remove(index);
+                    }
+                    self.error = None;
+                }
+                focus_editor()
+            }
             Message::ClearAttachments => {
-                self.attachments.clear();
+                self.clear_attachments();
                 self.error = None;
                 focus_editor()
             }
@@ -1185,7 +1222,7 @@ impl Application for App {
                     return Task::none();
                 }
                 self.activities.hide();
-                self.attachments.clear();
+                self.clear_attachments();
                 self.renaming_session = None;
                 self.queued_followups = 0;
                 self.queue_tail_task_id = None;
@@ -1219,7 +1256,7 @@ impl Application for App {
                 self.activities.hide();
                 self.sessions.new_session();
                 self.input = text_editor::Content::new();
-                self.attachments.clear();
+                self.clear_attachments();
                 self.renaming_session = None;
                 self.queued_followups = 0;
                 self.queue_tail_task_id = None;
@@ -1372,7 +1409,7 @@ impl Application for App {
                 self.queued_followups = self.queued_followups.saturating_add(1);
                 if self.input.text().trim() == prompt {
                     self.input = text_editor::Content::new();
-                    self.attachments.clear();
+                    self.clear_attachments();
                 }
                 self.overlay.consume_stream_context();
                 self.error = None;
@@ -1673,10 +1710,13 @@ impl Application for App {
                 }) if status == event::Status::Ignored
                     && modifiers.command()
                     && !modifiers.shift()
-                    && !modifiers.alt()
-                    && key.eq_ignore_ascii_case("c") =>
+                    && !modifiers.alt() =>
                 {
-                    Some(Message::CopySelection)
+                    match key.as_str() {
+                        "c" | "C" => Some(Message::CopySelection),
+                        "v" | "V" => Some(Message::PasteFromClipboard),
+                        _ => None,
+                    }
                 }
                 cosmic::iced::Event::Mouse(cosmic::iced::mouse::Event::ButtonPressed(
                     cosmic::iced::mouse::Button::Left,
@@ -1701,6 +1741,9 @@ impl Application for App {
                         "f" => Some(Message::FocusSessionSearch),
                         "c" | "C" if status == event::Status::Ignored => {
                             Some(Message::CopySelection)
+                        }
+                        "v" | "V" if status == event::Status::Ignored => {
+                            Some(Message::PasteFromClipboard)
                         }
                         _ => None,
                     }
@@ -1984,13 +2027,51 @@ impl App {
         prompts
     }
 
+    fn try_push_attachment(&mut self, attachment: ChatAttachment) {
+        use base64::Engine as _;
+        let mut next = self.attachments.clone();
+        next.push(attachment.clone());
+        match validate_chat_attachments(&next) {
+            Ok(()) => {
+                let preview = base64::engine::general_purpose::STANDARD
+                    .decode(attachment.data.as_bytes())
+                    .ok()
+                    .map(cosmic::widget::image::Handle::from_bytes);
+                self.attachments = next;
+                self.attachment_previews.push(preview);
+                self.error = None;
+            }
+            Err(error) => self.error = Some(error.to_string()),
+        }
+    }
+
+    fn clear_attachments(&mut self) {
+        self.attachments.clear();
+        self.attachment_previews.clear();
+    }
+
+    fn take_attachments(&mut self) -> Vec<ChatAttachment> {
+        self.attachment_previews.clear();
+        std::mem::take(&mut self.attachments)
+    }
+
+    fn restore_attachments(&mut self, attachments: Vec<ChatAttachment>) {
+        self.clear_attachments();
+        for attachment in attachments {
+            self.try_push_attachment(attachment);
+        }
+    }
+
     fn submit(&mut self) -> Task<Message> {
-        let prompt = self.input.text().trim().to_string();
-        if prompt.is_empty() {
+        let mut prompt = self.input.text().trim().to_string();
+        if prompt.is_empty() && self.attachments.is_empty() {
             return Task::none();
         }
+        if prompt.is_empty() {
+            prompt = "Please inspect the attached image.".to_string();
+        }
         if self.stream.is_active() || self.stream.is_cancelling() || self.queue_pending {
-            let attachments = std::mem::take(&mut self.attachments);
+            let attachments = self.take_attachments();
             self.input = text_editor::Content::new();
             self.error = None;
             self.pending_followups.push_back((prompt, attachments));
@@ -2007,7 +2088,7 @@ impl App {
         if !self.sessions.history_ready() {
             return self.maybe_fetch_history(self.sessions.active_index());
         }
-        let attachments = std::mem::take(&mut self.attachments);
+        let attachments = self.take_attachments();
         self.input = text_editor::Content::new();
         self.start_new_stream(prompt, attachments)
     }
@@ -2021,7 +2102,7 @@ impl App {
         let Some(endpoint) = self.bridge.endpoint().cloned() else {
             self.error = Some(fl!("bridge-offline"));
             self.input = text_editor::Content::with_text(&prompt);
-            self.attachments = attachments;
+            self.restore_attachments(attachments);
             if self.bridge.begin_connect() {
                 return Task::batch([cancel_voice, effects::connect_bridge()]);
             }
@@ -2293,6 +2374,101 @@ impl App {
         warn!("dictation transcription failed: {error}");
         self.error = Some(error);
         self.open_chat_overlay()
+    }
+}
+
+async fn run_wl_paste(args: &[&str]) -> Option<Vec<u8>> {
+    let output = tokio::time::timeout(
+        Duration::from_secs(3),
+        tokio::process::Command::new("/usr/bin/wl-paste")
+            .args(args)
+            .stdin(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .output(),
+    )
+    .await
+    .ok()?
+    .ok()?;
+    output.status.success().then_some(output.stdout)
+}
+
+async fn read_clipboard_paste() -> ClipboardPaste {
+    let types_raw = match run_wl_paste(&["--list-types"]).await {
+        Some(bytes) => String::from_utf8_lossy(&bytes).into_owned(),
+        None => return ClipboardPaste::Empty,
+    };
+    let types: Vec<&str> = types_raw
+        .lines()
+        .map(str::trim)
+        .filter(|t| !t.is_empty())
+        .collect();
+
+    const IMAGE_MIMES: [(&str, &str); 4] = [
+        ("image/png", "png"),
+        ("image/jpeg", "jpg"),
+        ("image/webp", "webp"),
+        ("image/gif", "gif"),
+    ];
+    for &(mime, ext) in &IMAGE_MIMES {
+        if types.iter().any(|t| t.eq_ignore_ascii_case(mime)) {
+            let Some(bytes) = run_wl_paste(&["--no-newline", "--type", mime]).await else {
+                continue;
+            };
+            let stamp = crate::session::now_ms();
+            let name = format!("clipboard-{stamp}.{ext}");
+            return match ChatAttachment::from_bytes(name, &bytes) {
+                Ok(att) => ClipboardPaste::Image(att),
+                Err(err) => ClipboardPaste::Error(err.to_string()),
+            };
+        }
+    }
+
+    if types.iter().any(|t| t.eq_ignore_ascii_case("text/uri-list"))
+        && let Some(raw) = run_wl_paste(&["--no-newline", "--type", "text/uri-list"]).await
+    {
+        let list = String::from_utf8_lossy(&raw);
+        for line in list.lines().map(str::trim) {
+            if line.is_empty() || line.starts_with('#') {
+                continue;
+            }
+            if let Ok(url) = url::Url::parse(line)
+                && let Ok(path) = url.to_file_path()
+                && let Ok(meta) = tokio::fs::metadata(&path).await
+                && meta.is_file()
+                && meta.len() > 0
+                && meta.len() <= MAX_CHAT_ATTACHMENT_BYTES as u64
+                && let Some(name) = path.file_name().and_then(|n| n.to_str())
+                && let Ok(file) = tokio::fs::File::open(&path).await
+            {
+                let mut bytes = Vec::new();
+                if file
+                    .take(MAX_CHAT_ATTACHMENT_BYTES as u64 + 1)
+                    .read_to_end(&mut bytes)
+                    .await
+                    .is_ok()
+                    && let Ok(att) = ChatAttachment::from_bytes(name.to_string(), &bytes)
+                {
+                    return ClipboardPaste::Image(att);
+                }
+            }
+        }
+    }
+
+    let text_bytes = match run_wl_paste(&["--no-newline", "--type", "text/plain;charset=utf-8"]).await
+    {
+        Some(bytes) => Some(bytes),
+        None => run_wl_paste(&["--no-newline"]).await,
+    };
+    match text_bytes {
+        Some(bytes) => {
+            let text = String::from_utf8_lossy(&bytes).into_owned();
+            if text.is_empty() {
+                ClipboardPaste::Empty
+            } else {
+                ClipboardPaste::Text(text)
+            }
+        }
+        None => ClipboardPaste::Empty,
     }
 }
 

@@ -211,6 +211,44 @@ pub(crate) fn tool_drawer(theme: &Theme) -> container::Style {
     surface(Some(bg), p.foreground, bordered(border, 10.0))
 }
 
+pub(crate) fn thumb_card(theme: &Theme) -> container::Style {
+    let p = palette(theme);
+    let bg = if p.dark { rgb(0x0d1117) } else { rgb(0xf6f8fa) };
+    let border = if p.dark { white(0.14) } else { rgb(0xd8dee4) };
+    surface(Some(bg), p.foreground, bordered(border, 10.0))
+}
+
+pub(crate) fn thumb_close_btn() -> theme::Button {
+    let style = |theme: &Theme, hovered: bool| {
+        let p = palette(theme);
+        let bg = if p.dark {
+            if hovered { rgb(0x30363d) } else { rgb(0x21262d) }
+        } else if hovered {
+            rgb(0xe5e7eb)
+        } else {
+            rgb(0xffffff)
+        };
+        button::Style {
+            shadow_offset: Vector::ZERO,
+            background: Some(Background::Color(bg)),
+            overlay: None,
+            border_radius: 999.0.into(),
+            border_width: 1.0,
+            border_color: if p.dark { white(0.18) } else { rgb(0xd0d7de) },
+            outline_width: 0.0,
+            outline_color: Color::TRANSPARENT,
+            icon_color: Some(p.foreground),
+            text_color: Some(p.foreground),
+        }
+    };
+    theme::Button::Custom {
+        active: Box::new(move |_, t| style(t, false)),
+        disabled: Box::new(move |t| style(t, false)),
+        hovered: Box::new(move |_, t| style(t, true)),
+        pressed: Box::new(move |_, t| style(t, true)),
+    }
+}
+
 pub(crate) fn active_pill(theme: &Theme) -> container::Style {
     let p = palette(theme);
     surface(Some(p.secondary), p.foreground, Border { radius: 999.0.into(), ..Border::default() })

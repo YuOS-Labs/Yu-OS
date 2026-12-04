@@ -1413,7 +1413,13 @@ impl App {
             .on_action(Message::EditorAction)
             .key_binding(move |press| {
                 let focused = matches!(press.status, text_editor::Status::Focused { .. });
-                if focused && matches!(press.key, Key::Named(Named::Enter)) {
+                if focused
+                    && press.modifiers.command()
+                    && !press.modifiers.alt()
+                    && press.key.to_latin(press.physical_key) == Some('v')
+                {
+                    Some(text_editor::Binding::Custom(Message::PasteFromClipboard))
+                } else if focused && matches!(press.key, Key::Named(Named::Enter)) {
                     if press.modifiers.shift() {
                         Some(text_editor::Binding::Enter)
                     } else if can_submit {
@@ -1429,8 +1435,8 @@ impl App {
             });
 
         let attach = icon_button(
-            icons::PAPERCLIP,
-            15,
+            icons::PLUS,
+            16,
             28.0,
             Btn::Ghost,
             (!self.voice.is_active()).then_some(Message::AttachFile),
@@ -1484,41 +1490,64 @@ impl App {
             ));
         }
 
+        let has_payload = has_text || !self.attachments.is_empty();
         toolbar = toolbar.push(icon_button(
             icons::ARROW_UP,
             15,
             30.0,
             Btn::Primary,
-            (has_text && can_submit).then_some(Message::Submit),
+            (has_payload && can_submit).then_some(Message::Submit),
         ));
 
         let mut composer_inner = Column::new().spacing(2).width(Length::Fill);
         if !self.attachments.is_empty() {
-            let names = self
-                .attachments
-                .iter()
-                .map(|attachment| attachment.name.as_str())
-                .collect::<Vec<_>>()
-                .join(", ");
-            composer_inner = composer_inner.push(
-                container(
-                    Row::new()
-                        .push(muted(
-                            format!("{} ({}): {names}", fl!("attached-images"), self.attachments.len()),
-                            11.5,
-                        ))
-                        .push(widget::space::horizontal())
-                        .push(icon_button(
-                            icons::X,
-                            12,
-                            22.0,
-                            Btn::Ghost,
-                            Some(Message::ClearAttachments),
-                        ))
-                        .align_y(Alignment::Center),
+            let mut thumbs = Row::new().spacing(8).align_y(Alignment::Center);
+            for (idx, attachment) in self.attachments.iter().enumerate() {
+                let preview: Element<'_, Message> = if let Some(handle) =
+                    self.attachment_previews.get(idx).and_then(|h| h.clone())
+                {
+                    cosmic::iced::widget::image(handle)
+                        .width(Length::Fixed(56.0))
+                        .height(Length::Fixed(56.0))
+                        .content_fit(cosmic::iced::ContentFit::Cover)
+                        .border_radius(9.0)
+                        .into()
+                } else {
+                    container(muted(&attachment.name, 10.0))
+                        .width(Length::Fixed(56.0))
+                        .height(Length::Fixed(56.0))
+                        .center_x(Length::Fill)
+                        .center_y(Length::Fill)
+                        .into()
+                };
+                let card = container(preview)
+                    .width(Length::Fixed(58.0))
+                    .height(Length::Fixed(58.0))
+                    .padding(1)
+                    .class(theme::Container::custom(styles::thumb_card));
+                let remove = button::custom(
+                    container(lucide(icons::X, 10))
+                        .center_x(Length::Fill)
+                        .center_y(Length::Fill),
                 )
-                .padding([8, 12, 0, 14]),
-            );
+                .width(Length::Fixed(18.0))
+                .height(Length::Fixed(18.0))
+                .padding(0)
+                .class(styles::thumb_close_btn())
+                .on_press(Message::RemoveAttachment(idx));
+                let tile = cosmic::iced::widget::Stack::new()
+                    .push(card)
+                    .push(
+                        container(remove)
+                            .width(Length::Fixed(58.0))
+                            .height(Length::Fixed(58.0))
+                            .align_x(Alignment::End)
+                            .align_y(Alignment::Start)
+                            .padding([3, 3, 0, 0]),
+                    );
+                thumbs = thumbs.push(tile);
+            }
+            composer_inner = composer_inner.push(container(thumbs).padding([10, 14, 2, 14]));
         }
         composer_inner = composer_inner
             .push(editor)
