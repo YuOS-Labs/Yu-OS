@@ -1,7 +1,6 @@
 //! Native counterparts of the Agent Web pages: Apps, Inbox, Approvals and Settings.
 
-use std::collections::{BTreeMap, HashSet};
-use std::time::Duration;
+use std::collections::HashSet;
 
 use cosmic::app::Task;
 use cosmic::iced::{Alignment, Background, Border, Color, Font, Length, Shadow, Vector};
@@ -14,14 +13,6 @@ use crate::icons::{self, lucide};
 use crate::styles::{self, Btn};
 use crate::views::{colored, medium, muted, semibold};
 use crate::{Message as AppMessage, Page};
-
-const MODALITIES: [(&str, &str); 5] = [
-    ("text", "Text"),
-    ("embed", "Embeddings"),
-    ("tts", "Text → speech"),
-    ("stt", "Speech → text"),
-    ("imagegen", "Image gen"),
-];
 
 #[derive(Debug, Clone)]
 pub enum Message {
@@ -41,42 +32,11 @@ pub enum Message {
     Deny(String),
     Denied(Result<Value, String>),
     SettingsTab(&'static str),
-    Setup(Result<(Value, Value), String>),
-    OpenSelect(Option<&'static str>),
-    Provider(String),
-    Models(Result<Value, String>),
-    Model(String),
-    ApiKey(String),
-    Extra(String, String),
-    Apply(bool),
-    Applied(bool, Result<Value, String>),
-    Verify,
-    Verified(Result<Value, String>),
-    Reset,
-    ResetDone(Result<Value, String>),
-    OAuthStart,
-    OAuthStarted(Result<Value, String>),
-    OAuthPolled(Result<Value, String>),
-    OAuthModels(Result<Value, String>),
-    OAuthApplied(String, Result<Value, String>),
 }
 
 #[derive(Default)]
 struct Settings {
     tab: &'static str,
-    status: Option<Value>,
-    providers: Vec<Value>,
-    provider: String,
-    model: String,
-    models: Vec<String>,
-    api_key: String,
-    extras: BTreeMap<String, String>,
-    msg: Option<(bool, String)>,
-    busy: bool,
-    loading: bool,
-    select: Option<&'static str>,
-    device: Option<Value>,
-    oauth_signed_in: bool,
 }
 
 #[derive(Default)]
@@ -116,103 +76,12 @@ fn system(
     }
 }
 
-async fn setup(args: Vec<String>) -> anyhow::Result<Value> {
-    let output = tokio::process::Command::new("yu")
-        // Model setup uses the owner's data directory, not the launching App's.
-        .env_remove("YUOS_DATA_DIR")
-        .args(["--json", "agent", "setup"])
-        .args(&args)
-        .output()
-        .await?;
-    let stdout = String::from_utf8_lossy(&output.stdout);
-    let stderr = String::from_utf8_lossy(&output.stderr);
-    let value = serde_json::from_str::<Value>(stdout.trim())
-        .or_else(|_| serde_json::from_str::<Value>(stderr.trim()));
-    match value {
-        Ok(value) if output.status.success() => Ok(value),
-        Ok(value) => Err(anyhow::anyhow!(error_text(&value))),
-        Err(_) if output.status.success() => Ok(Value::Null),
-        Err(_) => Err(anyhow::anyhow!("{}", stderr.trim())),
-    }
-}
-
-fn setup_task(args: Vec<String>, map: impl Fn(Result<Value, String>) -> Message + Send + 'static) -> Task<AppMessage> {
-    task(setup(args), map)
-}
-
-fn error_text(value: &Value) -> String {
-    for key in ["error", "message", "details"] {
-        if let Some(text) = value.get(key).and_then(Value::as_str) {
-            return text.to_string();
-        }
-    }
-    value.to_string()
-}
-
 fn str_of<'a>(value: &'a Value, keys: &[&str]) -> &'a str {
     keys.iter().find_map(|k| value.get(*k).and_then(Value::as_str).filter(|s| !s.is_empty())).unwrap_or("")
 }
 
 fn list(value: &Value, key: &str) -> Vec<Value> {
     value.get(key).and_then(Value::as_array).cloned().unwrap_or_default()
-}
-
-fn provider_id(p: &Value) -> String {
-    str_of(p, &["id", "key", "name", "label"]).to_string()
-}
-
-fn provider_label(p: &Value) -> String {
-    let id = provider_id(p);
-    if id == "copilot" {
-        return "GitHub Copilot".into();
-    }
-    let label = str_of(p, &["label", "display", "name"]);
-    if label.is_empty() { id } else { label.to_string() }
-}
-
-fn is_oauth(p: Option<&Value>) -> bool {
-    p.and_then(|p| p.get("auth_kind")).and_then(Value::as_str) == Some("oauth_device")
-}
-
-fn uses_api_key(p: Option<&Value>) -> bool {
-    !is_oauth(p)
-        && p.and_then(|p| p.get("needs_credential"))
-            .and_then(Value::as_bool)
-            == Some(true)
-}
-
-fn model_ids(value: &Value) -> Vec<String> {
-    let items = value.as_array().cloned().unwrap_or_else(|| list(value, "models"));
-    items
-        .iter()
-        .filter_map(|m| m.as_str().map(str::to_string).or_else(|| {
-            let id = str_of(m, &["id", "name"]);
-            (!id.is_empty()).then(|| id.to_string())
-        }))
-        .collect()
-}
-
-fn extract_providers(value: &Value) -> Vec<Value> {
-    if let Some(items) = value.as_array() {
-        return items.clone();
-    }
-    if let Some(items) = value.get("providers").and_then(Value::as_array) {
-        return items.clone();
-    }
-    value
-        .as_object()
-        .map(|map| {
-            map.iter()
-                .map(|(k, v)| {
-                    let mut v = v.clone();
-                    if let Some(o) = v.as_object_mut() {
-                        o.entry("id").or_insert_with(|| json!(k));
-                    }
-                    v
-                })
-                .collect()
-        })
-        .unwrap_or_default()
 }
 
 // ---------- colours ----------
@@ -223,9 +92,7 @@ fn emerald(dark: bool) -> Color {
 fn amber(dark: bool) -> Color {
     if dark { Color::from_rgb8(0xfb, 0xbf, 0x24) } else { Color::from_rgb8(0xd9, 0x77, 0x06) }
 }
-const EMERALD_500: Color = Color { r: 0x10 as f32 / 255.0, g: 0xb9 as f32 / 255.0, b: 0x81 as f32 / 255.0, a: 1.0 };
 const AMBER_500: Color = Color { r: 0xf5 as f32 / 255.0, g: 0x9e as f32 / 255.0, b: 0x0b as f32 / 255.0, a: 1.0 };
-const YELLOW_500: Color = Color { r: 0xea as f32 / 255.0, g: 0xb3 as f32 / 255.0, b: 0x08 as f32 / 255.0, a: 1.0 };
 
 pub(crate) fn boxed(fill: Option<Color>, fg: Color, border: Option<Color>, radius: f32) -> container::Style {
     container::Style {
@@ -375,16 +242,15 @@ fn parse_time(value: &Value) -> Option<i64> {
 impl Pages {
     pub fn load(&mut self, page: Page, endpoint: Option<BridgeEndpoint>) -> Task<AppMessage> {
         self.notice_menu = None;
-        self.settings.select = None;
         match page {
             Page::Apps => system(endpoint, "app_store.installed", json!({}), Message::Apps),
             Page::Inbox => system(endpoint, "notification.list", json!({"include_dismissed": false, "limit": 100}), Message::Inbox),
             Page::Approvals => self.load_approvals(endpoint),
             Page::Settings => {
                 if self.settings.tab.is_empty() {
-                    self.settings.tab = "text";
+                    self.settings.tab = "appearance";
                 }
-                self.load_settings(false)
+                Task::none()
             }
             Page::Chat | Page::Automations => Task::none(),
         }
@@ -393,70 +259,6 @@ impl Pages {
     fn load_approvals(&self, endpoint: Option<BridgeEndpoint>) -> Task<AppMessage> {
         let command = if self.recent { "permission.recent" } else { "permission.pending" };
         system(endpoint, command, json!({"limit": 100}), Message::Approvals)
-    }
-
-    fn load_settings(&mut self, preserve: bool) -> Task<AppMessage> {
-        let m = self.settings.tab;
-        if m == "about" {
-            return Task::none();
-        }
-        self.settings.loading = true;
-        let args = |a: &[&str]| a.iter().map(|s| s.to_string()).collect::<Vec<_>>();
-        let (status, providers) = (args(&[m, "--status"]), args(&["providers", m]));
-        task(
-            async move {
-                let (st, pv) = tokio::join!(setup(status), setup(providers));
-                Ok((st?, pv?))
-            },
-            move |r| match r {
-                Ok(v) if preserve => Message::Setup(Ok((json!({"__preserve": true, "status": v.0}), v.1))),
-                r => Message::Setup(r),
-            },
-        )
-    }
-
-    fn provider_entry(&self) -> Option<&Value> {
-        self.settings.providers.iter().find(|p| provider_id(p) == self.settings.provider)
-    }
-
-    fn load_models(&mut self) -> Task<AppMessage> {
-        let s = &self.settings;
-        if s.provider.is_empty() {
-            return Task::none();
-        }
-        let entry = self.provider_entry();
-        if let Some(models) = entry.and_then(|p| p.get("models")).and_then(Value::as_array).filter(|m| !m.is_empty()) {
-            self.settings.models = model_ids(&Value::Array(models.clone()));
-            return Task::none();
-        }
-        let status = s.status.clone().unwrap_or_default();
-        if is_oauth(entry) && (str_of(&status, &["provider"]) != s.provider || status.get("ready") != Some(&json!(true))) {
-            self.settings.models.clear();
-            return Task::none();
-        }
-        let args = vec!["models".into(), s.tab.into(), "--provider".into(), s.provider.clone()];
-        setup_task(args, Message::Models)
-    }
-
-    fn apply_args(&self, verify: bool) -> Vec<String> {
-        let s = &self.settings;
-        let mut args = vec!["apply".to_string(), s.tab.into(), "--provider".into(), s.provider.clone()];
-        if !s.model.is_empty() {
-            args.extend(["--model".into(), s.model.clone()]);
-        }
-        if uses_api_key(self.provider_entry()) && !s.api_key.is_empty() {
-            args.extend(["--api-key".into(), s.api_key.clone()]);
-        }
-        if let Some(v) = s.extras.get("base_url").filter(|v| !v.is_empty()) {
-            args.extend(["--base-url".into(), v.clone()]);
-        }
-        if let Some(v) = s.extras.get("api_version").filter(|v| !v.is_empty()) {
-            args.extend(["--api-version".into(), v.clone()]);
-        }
-        if !verify {
-            args.push("--no-verify".into());
-        }
-        args
     }
 
     pub fn update(&mut self, message: Message, endpoint: Option<BridgeEndpoint>) -> Task<AppMessage> {
@@ -517,216 +319,10 @@ impl Pages {
     }
 
     fn update_settings(&mut self, message: Message) -> Task<AppMessage> {
-        let s = &mut self.settings;
-        match message {
-            Message::SettingsTab(tab) => {
-                *s = Settings { tab, ..Settings::default() };
-                return self.load_settings(false);
-            }
-            Message::Setup(Ok((st, pv))) => {
-                s.loading = false;
-                s.providers = extract_providers(&pv);
-                if st.get("__preserve").is_some() {
-                    s.status = st.get("status").cloned();
-                } else {
-                    let first = s.providers.first().map(provider_id).unwrap_or_default();
-                    let cur = str_of(&st, &["provider", "current"]);
-                    s.provider = if cur.is_empty() { first } else { cur.to_string() };
-                    s.model = str_of(&st, &["model", "current_model"]).to_string();
-                    s.extras = ["base_url", "api_version", "endpoint"]
-                        .iter()
-                        .filter_map(|k| st.get(*k).and_then(Value::as_str).map(|v| (k.to_string(), v.to_string())))
-                        .collect();
-                    s.status = Some(st);
-                }
-                return self.load_models();
-            }
-            Message::Setup(Err(e)) => {
-                s.loading = false;
-                s.msg = Some((false, e));
-            }
-            Message::OpenSelect(which) => s.select = which,
-            Message::Provider(id) => {
-                s.select = None;
-                if s.provider != id {
-                    s.api_key.clear();
-                }
-                s.provider = id;
-                s.device = None;
-                s.msg = None;
-                return self.load_models();
-            }
-            Message::Models(r) => {
-                s.models = r.as_ref().map(model_ids).unwrap_or_default();
-            }
-            Message::Model(m) => {
-                s.select = None;
-                s.model = m;
-            }
-            Message::ApiKey(k) => s.api_key = k,
-            Message::Extra(k, v) => {
-                s.extras.insert(k, v);
-            }
-            Message::Apply(verify) => {
-                s.busy = true;
-                s.msg = None;
-                return setup_task(self.apply_args(verify), move |r| Message::Applied(verify, r));
-            }
-            Message::Applied(verify, r) => match r {
-                Ok(_) if verify => {
-                    s.api_key.clear();
-                    return setup_task(vec![s.tab.into(), "--verify-only".into()], |r| {
-                        Message::Verified(r.map(|v| json!({"after_apply": true, "result": v})))
-                    });
-                }
-                Ok(_) => {
-                    s.busy = false;
-                    s.api_key.clear();
-                    s.msg = Some((true, "Applied.".into()));
-                    return self.load_settings(false);
-                }
-                Err(e) => {
-                    s.busy = false;
-                    s.msg = Some((false, e));
-                }
-            },
-            Message::Verify => {
-                s.busy = true;
-                s.msg = None;
-                return setup_task(vec![s.tab.into(), "--verify-only".into()], Message::Verified);
-            }
-            Message::Verified(r) => {
-                s.busy = false;
-                let after = r.as_ref().is_ok_and(|v| v.get("after_apply").is_some());
-                let r = r.map(|v| if after { v["result"].clone() } else { v });
-                s.msg = Some(match r {
-                    Ok(v) if v.get("ok") == Some(&json!(true)) => {
-                        let text = str_of(&v, &["message", "kind"]).to_string();
-                        let text = if !text.is_empty() {
-                            text
-                        } else if v.get("attempted") == Some(&json!(false)) {
-                            "Configured; no live model request was made.".into()
-                        } else {
-                            "Verified.".into()
-                        };
-                        (true, if after { format!("Settings saved. {text}") } else { text })
-                    }
-                    Ok(v) => {
-                        let probe = v.pointer("/probe/error_message").and_then(Value::as_str).unwrap_or("Provider verification failed.");
-                        (false, if after { format!("Settings saved, but verification failed: {probe}") } else { probe.to_string() })
-                    }
-                    Err(e) => (false, if after { format!("Settings saved, but verification failed: {e}") } else { e }),
-                });
-                return self.load_settings(after);
-            }
-            Message::Reset => {
-                s.busy = true;
-                s.msg = None;
-                return setup_task(vec![s.tab.into(), "--reset".into()], Message::ResetDone);
-            }
-            Message::ResetDone(r) => {
-                let tab = s.tab;
-                *s = Settings { tab, ..Settings::default() };
-                s.msg = Some(match r {
-                    Ok(_) => (true, "Reset.".into()),
-                    Err(e) => (false, e),
-                });
-                return self.load_settings(false);
-            }
-            Message::OAuthStart => {
-                s.busy = true;
-                s.msg = None;
-                if s.oauth_signed_in {
-                    return self.oauth_finalize();
-                }
-                let args = vec!["oauth-start".into(), s.tab.into(), "--provider".into(), s.provider.clone()];
-                return setup_task(args, Message::OAuthStarted);
-            }
-            Message::OAuthStarted(Ok(v)) if v.get("device_code").is_some() => {
-                s.device = Some(v);
-                return self.oauth_step("pending".into());
-            }
-            Message::OAuthPolled(Ok(v)) if v.get("status").is_some() => {
-                let status = str_of(&v, &["status"]).to_string();
-                return self.oauth_step(status);
-            }
-            Message::OAuthStarted(r) | Message::OAuthPolled(r) => {
-                s.busy = false;
-                s.device = None;
-                s.msg = Some((false, r.err().unwrap_or_else(|| "GitHub sign-in failed.".into())));
-            }
-            Message::OAuthModels(r) => match r {
-                Ok(v) => {
-                    let ids = model_ids(&v);
-                    s.models = ids.clone();
-                    let preferred = self.provider_entry().map(|p| str_of(p, &["default_model"]).to_string()).unwrap_or_default();
-                    let s = &mut self.settings;
-                    let Some(pick) = (if ids.contains(&preferred) { Some(preferred) } else { ids.first().cloned() }) else {
-                        s.busy = false;
-                        s.msg = Some((false, "Copilot returned no selectable chat models. Check Copilot access or enter a model manually and click Apply.".into()));
-                        return Task::none();
-                    };
-                    s.model = pick.clone();
-                    let args = vec!["apply".into(), s.tab.into(), "--provider".into(), s.provider.clone(), "--model".into(), pick.clone()];
-                    return setup_task(args, move |r| Message::OAuthApplied(pick.clone(), r));
-                }
-                Err(e) => {
-                    s.busy = false;
-                    s.msg = Some((false, e));
-                }
-            },
-            Message::OAuthApplied(pick, r) => {
-                s.busy = false;
-                s.device = None;
-                s.msg = Some(match r {
-                    Ok(_) => (true, format!("Copilot configured with {pick}.")),
-                    Err(e) => (false, e),
-                });
-                return self.load_settings(false);
-            }
-            _ => {}
+        if let Message::SettingsTab(tab) = message {
+            self.settings.tab = tab;
         }
         Task::none()
-    }
-
-    fn oauth_step(&mut self, status: String) -> Task<AppMessage> {
-        let s = &mut self.settings;
-        let Some(device) = s.device.clone() else { return Task::none() };
-        match status.as_str() {
-            "ok" => {
-                s.oauth_signed_in = true;
-                s.device = None;
-                self.oauth_finalize()
-            }
-            "expired" | "denied" => {
-                s.busy = false;
-                s.device = None;
-                s.msg = Some((false, format!("GitHub sign-in {status}.")));
-                Task::none()
-            }
-            _ => {
-                let interval = device.get("interval").and_then(Value::as_u64).unwrap_or(5).max(1);
-                let interval = if status == "slow_down" { interval + 5 } else { interval };
-                let args = vec![
-                    "oauth-poll".into(), s.tab.into(), "--provider".into(), s.provider.clone(),
-                    "--device-code".into(), str_of(&device, &["device_code"]).into(),
-                ];
-                task(
-                    async move {
-                        tokio::time::sleep(Duration::from_secs(interval)).await;
-                        setup(args).await
-                    },
-                    Message::OAuthPolled,
-                )
-            }
-        }
-    }
-
-    fn oauth_finalize(&mut self) -> Task<AppMessage> {
-        let s = &mut self.settings;
-        s.msg = Some((true, "Signed in. Configuring Copilot…".into()));
-        let args = vec!["models".into(), s.tab.into(), "--provider".into(), s.provider.clone()];
-        setup_task(args, Message::OAuthModels)
     }
 }
 
@@ -1111,17 +707,12 @@ impl Pages {
                 .on_press(AppMessage::Pages(Message::SettingsTab(key)))
                 .into()
         };
-        for (key, label) in MODALITIES {
-            nav = nav.push(item(key, label));
-        }
         nav = nav
-            .push(container(hrule()).padding([8, 0]))
             .push(item("appearance", "Appearance"))
             .push(item("about", "About"));
         let panel = match s.tab {
-            "appearance" => self.appearance_view(chat_font_size),
             "about" => self.about_view(provider, model, hostname),
-            _ => self.modality_view(),
+            _ => self.appearance_view(chat_font_size),
         };
         Row::new()
             .push(container(nav).width(Length::Fixed(224.0)).height(Length::Fill).padding(12))
@@ -1243,194 +834,6 @@ impl Pages {
         .into()
     }
 
-    fn modality_view(&self) -> Element<'_, AppMessage> {
-        let s = &self.settings;
-        let p = styles::active();
-        let st = s.status.clone().unwrap_or_default();
-        let cur = str_of(&st, &["provider", "current"]);
-        let configured = st.get("configured").and_then(Value::as_bool).unwrap_or(!matches!(cur, "" | "none" | "mock"));
-        let ready = st.get("ready") == Some(&json!(true));
-        let reason = match st.get("reason") {
-            Some(Value::String(r)) => r.clone(),
-            Some(r @ Value::Object(_)) => ["error", "details", "fix"].iter().filter_map(|k| r.get(*k).and_then(Value::as_str)).collect::<Vec<_>>().join(" "),
-            _ => String::new(),
-        };
-        let (glyph, label, color) = if ready {
-            (icons::CIRCLE_CHECK, "configured", EMERALD_500)
-        } else if configured {
-            (icons::TRIANGLE_ALERT, "configured · needs attention", AMBER_500)
-        } else {
-            (icons::CIRCLE_X, "not configured", YELLOW_500)
-        };
-        let badge = Row::new()
-            .push(lucide(glyph, 14).class(theme::Svg::Custom(std::rc::Rc::new(move |_| cosmic::iced::widget::svg::Style { color: Some(color) }))))
-            .push(colored(label, 12.0, color))
-            .spacing(4)
-            .align_y(Alignment::Center);
-        let name = MODALITIES.iter().find(|(k, _)| *k == s.tab).map_or(s.tab, |(k, _)| k);
-        let mut cap = name.to_string();
-        if let Some(first) = cap.get_mut(0..1) {
-            first.make_ascii_uppercase();
-        }
-        let header = Row::new()
-            .push(Column::new().push(title(cap)).push(muted(format!("Configure the {name} provider for yu agent."), 12.0)).width(Length::Fill))
-            .push(badge)
-            .align_y(Alignment::Center);
-        let mut page = Column::new().push(header);
-        if s.loading && s.status.is_none() {
-            page = page.push(
-                container(Row::new().push(lucide(icons::LOADER_CIRCLE, 16)).push(muted("Loading…", 14.0)).spacing(8).align_y(Alignment::Center)).padding([16, 0, 0, 0]),
-            );
-            return container(container(page).max_width(672.0).padding(24)).center_x(Length::Fill).into();
-        }
-        let entry = self.provider_entry();
-        let oauth = is_oauth(entry);
-        let authed = s.oauth_signed_in || (cur == s.provider && ready);
-        let provider_options: Vec<(String, String)> = s
-            .providers
-            .iter()
-            .map(|p| (provider_id(p), format!("{}{}", provider_label(p), if is_oauth(Some(p)) { " · OAuth" } else { "" })))
-            .collect();
-        let current_label = provider_options.iter().find(|(id, _)| *id == s.provider).map(|(_, l)| l.clone());
-        let mut card = Column::new().spacing(14).push(field(
-            "Provider",
-            false,
-            select("provider", current_label, "Choose…", provider_options, s.select == Some("provider"), !s.busy, Message::Provider),
-        ));
-        if oauth {
-            let label = entry.map(provider_label).unwrap_or_else(|| s.provider.clone());
-            if authed && s.device.is_none() && !s.busy {
-                card = card.push(
-                    Row::new()
-                        .spacing(8)
-                        .align_y(Alignment::Center)
-                        .push(
-                            container(lucide(icons::CIRCLE_CHECK, 15))
-                                .class(style(|_| boxed(None, EMERALD_500, None, 0.0))),
-                        )
-                        .push(muted(format!("Connected to {label}"), 13.0)),
-                );
-            } else {
-                let mut block = Column::new()
-                    .spacing(12)
-                    .push(text(format!("Sign in to {label}")).size(14.0).font(medium()));
-                if let Some(device) = &s.device {
-                    block = block.push(
-                        container(
-                            Column::new()
-                                .spacing(4)
-                                .push(muted("Open this URL on any device, then enter the code:", 12.0))
-                                .push(text(str_of(device, &["verification_uri"]).to_string()).size(12.0).font(mono()))
-                                .push(text(str_of(device, &["user_code"]).to_string()).size(18.0).font(Font { weight: cosmic::iced::font::Weight::Semibold, ..Font::MONOSPACE })),
-                        )
-                        .padding(12)
-                        .width(Length::Fill)
-                        .class(style(|p| boxed(Some(p.background), p.foreground, Some(p.border), 8.0))),
-                    );
-                }
-                let btn_label = if s.device.is_some() {
-                    "Waiting for GitHub approval…"
-                } else if s.busy {
-                    "Completing Copilot setup…"
-                } else {
-                    "Sign in with GitHub"
-                };
-                block = block.push(md_button(None, btn_label, Btn::Primary, (!s.busy).then(|| AppMessage::Pages(Message::OAuthStart))));
-                card = card.push(
-                    container(block)
-                        .padding(16)
-                        .width(Length::Fill)
-                        .class(style(|p| boxed(Some(styles::alpha(p.secondary, 0.3)), p.foreground, Some(p.border), 8.0))),
-                );
-            }
-        } else {
-            for f in entry.map(|e| list(e, "extra_fields")).unwrap_or_default() {
-                let key = str_of(&f, &["key"]).to_string();
-                let label = { let l = str_of(&f, &["label"]); if l.is_empty() { key.clone() } else { l.to_string() } };
-                let value = s.extras.get(&key).cloned().unwrap_or_default();
-                let mut input = widget::text_input(str_of(&f, &["placeholder"]).to_string(), value)
-                    .size(14.0)
-                    .padding([8, 12])
-                    .style(styles::input())
-                    .on_input({ let key = key.clone(); move |v| AppMessage::Pages(Message::Extra(key.clone(), v)) });
-                if f.get("secret") == Some(&json!(true)) {
-                    input = input.password();
-                }
-                let mut col = Column::new().spacing(6).push(field_label(label, f.get("required") == Some(&json!(true)))).push(input);
-                let help = str_of(&f, &["help"]);
-                if !help.is_empty() {
-                    col = col.push(muted(help.to_string(), 11.0));
-                }
-                card = card.push(col);
-            }
-            if uses_api_key(entry) {
-                let default_env = entry.map(|e| str_of(e, &["default_env"])).unwrap_or_default();
-                let placeholder = if default_env.is_empty() {
-                    "Paste an API key".to_string()
-                } else {
-                    format!("from env {default_env}, or paste here")
-                };
-                card = card.push(field(
-                    "API key",
-                    false,
-                    widget::text_input(placeholder, s.api_key.as_str())
-                        .password()
-                        .size(14.0)
-                        .padding([8, 12])
-                        .style(styles::input())
-                        .on_input(|v| AppMessage::Pages(Message::ApiKey(v)))
-                        .into(),
-                ));
-            }
-        }
-        if configured && !ready && !reason.is_empty() {
-            let fg = if p.dark { Color::from_rgb8(0xfc, 0xd3, 0x4d) } else { Color::from_rgb8(0xb4, 0x53, 0x09) };
-            card = card.push(
-                container(text(reason).size(12.0))
-                    .padding([8, 12])
-                    .width(Length::Fill)
-                    .class(style(move |_| boxed(Some(styles::alpha(AMBER_500, 0.05)), fg, Some(styles::alpha(AMBER_500, 0.3)), 8.0))),
-            );
-        }
-        if let Some((ok, msg)) = &s.msg {
-            card = card.push(colored(msg.as_str(), 14.0, if *ok { EMERALD_500 } else { p.destructive }));
-        }
-        let model_field: Element<'_, AppMessage> = if s.models.is_empty() {
-            let input = widget::text_input(if oauth && !authed { "Sign in first to fetch the model list" } else { "model id" }, s.model.as_str())
-                .size(14.0)
-                .padding([8, 12])
-                .style(styles::input());
-            if s.busy { input.into() } else { input.on_input(|v| AppMessage::Pages(Message::Model(v))).into() }
-        } else {
-            let current = (!s.model.is_empty()).then(|| s.model.clone());
-            select("model", current, "Choose model…", s.models.iter().map(|m| (m.clone(), m.clone())).collect(), s.select == Some("model"), !s.busy, Message::Model)
-        };
-        card = card.push(field("Model", false, model_field));
-        let can_apply = !s.busy && !s.provider.is_empty() && (!oauth || authed);
-        let reset = button::custom(
-            container(Row::new().push(lucide(icons::ROTATE_CCW, 16)).push(text("Reset").size(14.0).font(medium())).spacing(8).align_y(Alignment::Center)).center_y(Length::Fill),
-        )
-        .height(Length::Fixed(36.0))
-        .padding([0, 16])
-        .class(theme::Button::Custom {
-            active: Box::new(|_, t| destructive_ghost(t, false)),
-            disabled: Box::new(|t| destructive_ghost(t, false)),
-            hovered: Box::new(|_, t| destructive_ghost(t, true)),
-            pressed: Box::new(|_, t| destructive_ghost(t, true)),
-        })
-        .on_press_maybe((!s.busy).then(|| AppMessage::Pages(Message::Reset)));
-        card = card.push(
-            Row::new()
-                .push(md_button(None, "Apply & verify", Btn::Primary, can_apply.then(|| AppMessage::Pages(Message::Apply(true)))))
-                .push(md_button(None, "Apply", Btn::Outline, can_apply.then(|| AppMessage::Pages(Message::Apply(false)))))
-                .push(md_button(None, "Verify", Btn::Outline, (!s.busy && ready).then(|| AppMessage::Pages(Message::Verify))))
-                .push(widget::Space::new().width(Length::Fill))
-                .push(reset)
-                .spacing(8),
-        );
-        page = page.push(container(container(card).padding(20).width(Length::Fill).class(theme::Container::custom(styles::card))).padding([16, 0, 0, 0]));
-        container(container(page).max_width(672.0).padding(24)).center_x(Length::Fill).into()
-    }
 }
 
 fn app_card(app: &Value) -> Element<'static, AppMessage> {
@@ -1474,39 +877,6 @@ fn menu_item(icon: &'static [u8], label: &'static str, _shortcut: Option<&str>, 
         .class(styles::btn(Btn::Ghost))
         .on_press(AppMessage::Pages(message))
         .into()
-}
-
-fn field_label(label: String, required: bool) -> Element<'static, AppMessage> {
-    let mut row = Row::new().push(text(label).size(14.0).font(medium()));
-    if required {
-        row = row.push(colored(" *", 14.0, styles::active().destructive));
-    }
-    row.into()
-}
-
-fn field<'a>(label: &'static str, required: bool, input: Element<'a, AppMessage>) -> Element<'a, AppMessage> {
-    Column::new().spacing(2).push(field_label(label.into(), required)).push(input).into()
-}
-
-fn select<'a>(
-    key: &'static str,
-    current: Option<String>,
-    placeholder: &'static str,
-    options: Vec<(String, String)>,
-    open: bool,
-    enabled: bool,
-    on: fn(String) -> Message,
-) -> Element<'a, AppMessage> {
-    dropdown(
-        current,
-        placeholder,
-        options.into_iter().map(|(value, label)| (label, AppMessage::Pages(on(value)))).collect(),
-        open,
-        enabled.then(|| AppMessage::Pages(Message::OpenSelect(if open { None } else { Some(key) }))),
-        AppMessage::Pages(Message::OpenSelect(None)),
-        576.0,
-        false,
-    )
 }
 
 /// Native `<select>` look-alike: bordered trigger with a chevron and a card popup.
@@ -1618,7 +988,3 @@ fn select_style(t: &Theme) -> button::Style {
     button_from(Some(if p.dark { styles::alpha(p.input, 0.3) } else { Color::TRANSPARENT }), p.foreground, Some(p.input), 8.0, false)
 }
 
-fn destructive_ghost(t: &Theme, hovered: bool) -> button::Style {
-    let p = styles::palette(t);
-    button_from(hovered.then_some(p.accent), p.destructive, None, 8.0, false)
-}

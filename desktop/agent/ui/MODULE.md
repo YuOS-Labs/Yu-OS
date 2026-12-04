@@ -44,9 +44,8 @@ mutable state. `main.rs` composes their typed transitions and dispatches
 effects. The stream reducer is the only owner of active, terminal, cancelled,
 and stale stream-event handling.
 
-Model Settings runs `yu agent setup` against the user's model store rather
-than the launching App's data directory. The provider catalogue controls
-whether Settings shows and submits an API key.
+Agent Settings only covers Appearance and About. Model providers and local
+model downloads are configured in the system Settings App.
 
 On Yu Desktop, press **left Ctrl + left Alt** (either press order) once to start
 cursor dictation and press the chord again to stop. Each completed transcript
