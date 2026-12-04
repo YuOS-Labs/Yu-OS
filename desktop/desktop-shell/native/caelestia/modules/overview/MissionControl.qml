@@ -21,6 +21,7 @@ Scope {
     property string selectedKey: ""
     property bool closingForSpaceSwitch: false
     property bool suppressWsSlide: false
+    property int pendingWorkspaceId: 0
     property string pendingFocusAddress: ""
     property var pendingFocusToplevel: null
     property var savedSpaces: [1]
@@ -95,8 +96,17 @@ Scope {
         pendingFocusToplevel = null;
         pendingFocusTimer.stop();
         closingForSpaceSwitch = true;
+        pendingWorkspaceId = wsId;
         liveActiveWsId = wsId;
         close();
+        pendingWorkspaceTimer.restart();
+    }
+
+    function applyPendingWorkspace(): void {
+        const wsId = pendingWorkspaceId;
+        if (wsId < 1)
+            return;
+        pendingWorkspaceId = 0;
         hyprSend(`eval hl.dispatch(hl.dsp.focus({ workspace = ${wsId} }))`, true);
     }
 
@@ -200,6 +210,8 @@ Scope {
 
     function selectAndClose(address: string, tl: var): void {
         closingForSpaceSwitch = false;
+        pendingWorkspaceId = 0;
+        pendingWorkspaceTimer.stop();
         pendingFocusAddress = address || "";
         pendingFocusToplevel = tl ?? null;
         if (address)
@@ -238,6 +250,8 @@ Scope {
         refreshHypr();
         selectedKey = "";
         closingForSpaceSwitch = false;
+        pendingWorkspaceId = 0;
+        pendingWorkspaceTimer.stop();
         pendingFocusAddress = "";
         pendingFocusToplevel = null;
         pendingFocusTimer.stop();
@@ -286,6 +300,8 @@ Scope {
             refreshHypr();
             selectedKey = "";
             closingForSpaceSwitch = false;
+            pendingWorkspaceId = 0;
+            pendingWorkspaceTimer.stop();
             pendingFocusAddress = "";
             pendingFocusToplevel = null;
             pendingFocusTimer.stop();
@@ -421,6 +437,12 @@ Scope {
         id: pendingFocusTimer
         interval: 40
         onTriggered: root.applyPendingFocus(false)
+    }
+
+    Timer {
+        id: pendingWorkspaceTimer
+        interval: 30
+        onTriggered: root.applyPendingWorkspace()
     }
 
     Timer {
@@ -668,7 +690,7 @@ Scope {
 
             screen: modelData
             name: "yuos-mission-control"
-            visible: root.active || root.scrubbing || progress > 0.005
+            visible: root.active || root.scrubbing || (!root.closingForSpaceSwitch && progress > 0.005)
             implicitWidth: modelData.width
             implicitHeight: modelData.height
             anchors {
@@ -685,7 +707,7 @@ Scope {
             Behavior on progress {
                 enabled: !root.scrubbing
                 NumberAnimation {
-                    duration: root.closingForSpaceSwitch ? 160 : 260
+                    duration: 260
                     easing.type: Easing.OutCubic
                 }
             }
@@ -1188,7 +1210,10 @@ Scope {
                     root.selectedKey = "";
                     root.closingForSpaceSwitch = false;
                     root.exposeAppClass = "";
-                    root.applyPendingFocus(true);
+                    if (root.pendingWorkspaceId > 0)
+                        pendingWorkspaceTimer.restart();
+                    else
+                        root.applyPendingFocus(true);
                 }
             }
 
