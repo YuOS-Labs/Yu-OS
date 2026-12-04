@@ -186,27 +186,11 @@ impl Recorder {
         let source_rate = self.source_rate;
         let wav = self.finish_capture()?;
         if from_sample == 0 {
-            let chunks = split_wav_from_source_sample(&wav, source_rate, 0)?;
-            return Ok((
-                if chunks.is_empty() {
-                    vec![wav]
-                } else {
-                    chunks
-                },
-                true,
-            ));
+            return Ok((split_wav_from_source_sample(&wav, source_rate, 0)?, true));
         }
         let chunks = split_wav_from_source_sample(&wav, source_rate, from_sample)?;
         if chunks.is_empty() && fallback_to_full {
-            let chunks = split_wav_from_source_sample(&wav, source_rate, 0)?;
-            return Ok((
-                if chunks.is_empty() {
-                    vec![wav]
-                } else {
-                    chunks
-                },
-                true,
-            ));
+            return Ok((split_wav_from_source_sample(&wav, source_rate, 0)?, true));
         }
         Ok((chunks, false))
     }
@@ -489,7 +473,12 @@ fn split_wav_from_source_sample(
         cursor = next;
     }
     let tail = &speech[cursor..];
-    if tail.iter().any(|sample| sample.abs() >= 0.006) {
+    let frame_samples = (TARGET_RATE as usize * DICTATION_FRAME_MS / 1000).max(1);
+    let tail_has_speech = tail.chunks(frame_samples).any(|frame| {
+        (frame.iter().map(|sample| sample * sample).sum::<f32>() / frame.len() as f32).sqrt()
+            >= 0.006
+    });
+    if tail_has_speech {
         let tail: Vec<i16> = tail
             .iter()
             .map(|sample| (sample.clamp(-1.0, 1.0) * i16::MAX as f32) as i16)
