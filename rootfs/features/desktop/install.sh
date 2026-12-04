@@ -54,6 +54,8 @@ elif [[ "${DESKTOP_PACKAGE_ONLY:-0}" == 1 || ! -f "$DESKTOP_DEB" ]]; then
         "$inside/source" "$inside/package" "$inside" "$inside/cache"
     YUOS_DESKTOP_RUNTIME_DEPS="$(cat "$work/runtime-depends")" \
         "$PROJECT_DIR/packaging/deb/build-desktop-deb.sh" "$stage"
+    YUOS_DESKTOP_RUNTIME_DEPS="$(cat "$work/runtime-depends")" \
+        "$PROJECT_DIR/packaging/deb/build-desktop-ubuntu-deb.sh" "$stage" "$ROOTFS"
 
     if [[ "${DESKTOP_PACKAGE_ONLY:-0}" == 1 ]]; then
         exit 0

@@ -1,0 +1,22 @@
+#!/bin/sh
+set -e
+
+DPKG_ROOT="${DPKG_ROOT:-}"
+
+case "$1" in
+    upgrade|failed-upgrade)
+        ;;
+    remove|deconfigure)
+        # Do not boot into an offline transaction after its service is removed.
+        marker="$DPKG_ROOT/system-update"
+        if [ -L "$marker" ] && [ "$(readlink "$marker")" = /var/lib/yuos-updates ]; then
+            rm -- "$marker"
+        fi
+        ;;
+    *)
+        echo "prerm called with unknown argument '$1'" >&2
+        exit 1
+        ;;
+esac
+
+exit 0

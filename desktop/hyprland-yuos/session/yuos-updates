@@ -17,7 +17,7 @@ import tempfile
 import time
 
 
-PACKAGES = ("yuos-core", "yuos-base", "yuos-desktop")
+PACKAGES = ("yuos-core", "yuos-base", "yuos-desktop", "yuos-desktop-ubuntu")
 # The yuos-core merge unified yuos-framework and yuos-agent. Pre-merge systems
 # receive yuos-core as a new install while APT removes the retired packages.
 SPLIT_PACKAGES = ("yuos-core",)
@@ -352,7 +352,7 @@ def coherent_packages(state):
     # Base and Desktop run on yuos-core; a pre-merge system still carries
     # yuos-framework or yuos-agent until it is updated.
     current = set(installed())
-    return ({"yuos-base", "yuos-desktop"} <= current
+    return (({"yuos-base", "yuos-desktop"} <= current or "yuos-desktop-ubuntu" in current)
             and bool(current & {"yuos-core", "yuos-framework", "yuos-agent"})
             and not run("/usr/bin/dpkg", "--audit", capture=True, timeout=15).strip())
 

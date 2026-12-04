@@ -1535,6 +1535,28 @@ dependency pulls in the same `yuos-core` package used by Ubuntu:
 sudo apt install yuos-base
 ```
 
+### Yu OS desktop on Ubuntu 26.04
+
+After adding the repository, install the desktop as an ordinary Ubuntu
+package. It conflicts with `yuos-desktop` and does not install `yuos-base`;
+Ubuntu keeps its own boot, update, power-off and system policy.
+
+```bash
+sudo apt install yuos-desktop-ubuntu
+```
+
+APT asks for the default display manager. Choose `yuos-desktop-ubuntu` for
+the Yu OS login screen, or keep `gdm3` and pick the Yu OS session there.
+Non-interactive installs keep `gdm3`. Switch later with:
+
+```bash
+sudo dpkg-reconfigure yuos-desktop-ubuntu
+```
+
+Removing the package hands the login back to `gdm3`. Existing sign-in accounts
+join `yuos-desktop-users` at install time; add accounts created later with
+`sudo usermod -aG yuos-desktop-users <user>`.
+
 ## Image-specific guidance
 
 APT is sufficient for changes delivered by the Yu OS Debian packages,

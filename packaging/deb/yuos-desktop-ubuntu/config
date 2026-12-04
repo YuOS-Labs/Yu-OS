@@ -1,0 +1,25 @@
+#!/bin/sh
+set -e
+
+. /usr/share/debconf/confmodule
+
+# Same shared display-manager question that gdm3 and lightdm use.
+db_get shared/default-x-display-manager
+OLD_DEFAULT="$RET"
+db_metaget shared/default-x-display-manager owners
+OWNERS="$RET"
+db_metaget shared/default-x-display-manager choices
+if [ "$OWNERS" != "$RET" ]; then
+    db_subst shared/default-x-display-manager choices "$OWNERS"
+    db_fset shared/default-x-display-manager seen false
+fi
+db_input high shared/default-x-display-manager || true
+db_go
+
+db_get shared/default-x-display-manager
+if [ "$OLD_DEFAULT" != "$RET" ]; then
+    mkdir -p /etc/X11
+    touch /etc/X11/default-display-manager.debconf-update
+fi
+
+exit 0

@@ -11,9 +11,11 @@ packaging/
 ├── deb/                       Debian package definitions
 │   ├── build-debs.sh          Build Core, Base, or both into build/debs/
 │   ├── build-desktop-deb.sh   Wrap a staged desktop root into a .deb
+│   ├── build-desktop-ubuntu-deb.sh Derive the Ubuntu desktop .deb from that stage
 │   ├── yuos-core/             Unified Yu OS core runtime and official Yu Agent
 │   ├── yuos-base/          Yu OS distribution integration
 │   ├── yuos-desktop/       Optional graphical desktop metadata
+│   ├── yuos-desktop-ubuntu/ Desktop metadata for an existing Ubuntu system
 │   └── common/                Shared downgrade-protection preinst, APT hook
 ├── release-security/
 │   ├── policy.json            Security epoch, ABI, protocols, tracked components
@@ -39,6 +41,7 @@ packaging/
 | `yuos-core` | Unified Yu OS core and official Yu Agent: `yu` with the Yu OS-owned TUI, `yuosd`, `yuos-agentd`, `yuos-extension-host`, semantic and nearby binaries, SDK/runtime, skills, approval/audit/session services, App host and isolation, trust roots, system/user units, App/Helium channel configuration, and the graphical Agent (Agent UI, bridge, Ask launcher, browser chat host and XDG autostart/launcher entries); no App payloads | `amd64`, `arm64` | Debian/Ubuntu core runtime libraries, `systemd`, `pkexec`, and scanned native/display libraries for the graphical Agent; recommends `yuos-apps-agent` (no browser/Chromium GUI library hard-deps) |
 | `yuos-base` | `yuos-init`, managed agent-home setup, Yu OS boot/service policy, and model-specific udev/libinput rules | `all` | `yuos-core` |
 | `yuos-desktop` | Protected Hyprland, Root PAM/display activation, `yuos-file-manager`, lockscreen, graphical login, system services, and the OS-owned Desktop Shell (Quickshell, Caelestia and private Qt) | `amd64`, `arm64` | `yuos-core`, `yuos-base`, every individual graphical Yu OS App package and the Thunderbird integration |
+| `yuos-desktop-ubuntu` | The `yuos-desktop` payload for an existing Ubuntu 26.04 system, without Yu OS boot, update, power-off, font, MIME or global polkit policy; bundles the Debian-only shared libraries it needs, and offers the Yu greetd login as an optional display manager | `amd64`, `arm64` | `yuos-core`, Ubuntu packages and every graphical Yu OS App package; conflicts with `yuos-desktop` |
 
 Images install `yuos-core` and `yuos-base` together, including desktop images.
 With a graphical login the XDG autostart entry starts the bridge, not a chat
@@ -579,6 +582,7 @@ python3 scripts/app_packages.py prepare --variant agent --architecture amd64
 
 # The desktop rootfs feature builds Desktop independently:
 # -> build/debs/yuos-desktop_<version>_amd64.deb
+# -> build/debs/yuos-desktop-ubuntu_<version>_amd64.deb
 
 # Assemble the signed APT repository
 GPG_KEY_ID=<signing-key-fingerprint> ./packaging/apt-repo/build-repo.sh

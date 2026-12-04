@@ -1,0 +1,35 @@
+#!/bin/sh
+set -e
+
+if [ -f /usr/share/debconf/confmodule ]; then
+    . /usr/share/debconf/confmodule
+fi
+
+# Hand the login back to GDM when the Yu login screen goes away.
+restore_gdm() {
+    file=/etc/X11/default-display-manager
+    [ "$(cat "$file" 2>/dev/null)" = /usr/sbin/greetd ] || return 0
+    [ -x /usr/sbin/gdm3 ] || return 0
+    echo /usr/sbin/gdm3 > "$file"
+    ln -sf /lib/systemd/system/gdm3.service /etc/systemd/system/display-manager.service
+    if command -v db_set >/dev/null 2>&1; then
+        db_set shared/default-x-display-manager gdm3 || true
+    fi
+}
+
+case "$1" in
+    remove|purge)
+        restore_gdm
+        if [ "$1" = purge ] && command -v db_purge >/dev/null 2>&1; then
+            db_purge
+        fi
+        ;;
+    upgrade|failed-upgrade|abort-install|abort-upgrade|disappear)
+        ;;
+    *)
+        echo "postrm called with unknown argument '$1'" >&2
+        exit 1
+        ;;
+esac
+
+exit 0

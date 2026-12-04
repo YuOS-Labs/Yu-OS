@@ -247,7 +247,9 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: yuos-desktop-${{ matrix.arch }}
-          path: build/debs/yuos-desktop_*_${{ matrix.arch }}.deb
+          path: |
+            build/debs/yuos-desktop_*_${{ matrix.arch }}.deb
+            build/debs/yuos-desktop-ubuntu_*_${{ matrix.arch }}.deb
           if-no-files-found: error
           retention-days: 30
           overwrite: true

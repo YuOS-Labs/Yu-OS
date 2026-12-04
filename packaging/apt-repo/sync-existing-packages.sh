@@ -40,6 +40,8 @@ targets=(
     "yuos-base|all|amd64|yuos-base"
     "yuos-desktop|amd64|amd64|yuos-desktop:amd64"
     "yuos-desktop|arm64|arm64|yuos-desktop:arm64"
+    "yuos-desktop-ubuntu|amd64|amd64|yuos-desktop-ubuntu:amd64"
+    "yuos-desktop-ubuntu|arm64|arm64|yuos-desktop-ubuntu:arm64"
 )
 
 inrelease_url="$EXISTING_APT_REPO_URL/dists/$SUITE/InRelease"
