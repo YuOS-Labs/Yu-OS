@@ -104,6 +104,7 @@ Scope {
 
     function applyPendingWorkspace(): void {
         const wsId = pendingWorkspaceId;
+        closingForSpaceSwitch = false;
         if (wsId < 1)
             return;
         pendingWorkspaceId = 0;
@@ -1208,7 +1209,6 @@ Scope {
                     snapshotMiniSig = "";
                     snapshotWsId = -1;
                     root.selectedKey = "";
-                    root.closingForSpaceSwitch = false;
                     root.exposeAppClass = "";
                     if (root.pendingWorkspaceId > 0)
                         pendingWorkspaceTimer.restart();
