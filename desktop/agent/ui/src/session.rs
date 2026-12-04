@@ -338,7 +338,10 @@ impl SessionState {
                 }
                 let newer = summary.last_ts_ms > existing.last_ts_ms
                     || summary.message_count > existing.message_count;
-                existing.last_ts_ms = summary.last_ts_ms.or(existing.last_ts_ms);
+                existing.last_ts_ms = match (existing.last_ts_ms, summary.last_ts_ms) {
+                    (Some(a), Some(b)) => Some(a.max(b)),
+                    (a, b) => a.or(b),
+                };
                 existing.message_count = existing.message_count.max(summary.message_count);
                 existing.archived = summary.archived;
                 existing.running = summary.running;
@@ -696,6 +699,7 @@ impl SessionState {
         if session.title.trim().is_empty() {
             session.title = title_from_prompt(&prompt);
         }
+        session.last_ts_ms = Some(now_ms());
         let remote_id = session.remote_id.clone();
         let persistent_context = session
             .persistent_context

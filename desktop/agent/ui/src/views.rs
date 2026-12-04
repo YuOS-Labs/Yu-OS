@@ -138,13 +138,18 @@ fn vrule() -> Element<'static, Message> {
 }
 
 fn date_bucket(timestamp: Option<i64>) -> usize {
-    const DAY: i64 = 86_400_000;
+    use chrono::{Local, TimeZone};
     let Some(timestamp) = timestamp else { return 3 };
-    let today = crate::session::now_ms().div_euclid(DAY);
-    match today - timestamp.div_euclid(DAY) {
-        days if days <= 0 => 0,
+    let Some(dt) = chrono::DateTime::from_timestamp_millis(timestamp) else {
+        return 3;
+    };
+    let today = Local::now().date_naive();
+    let date = Local.from_utc_datetime(&dt.naive_utc()).date_naive();
+    let days = (today - date).num_days();
+    match days {
+        d if d <= 0 => 0,
         1 => 1,
-        days if days <= 7 => 2,
+        d if d <= 7 => 2,
         _ => 3,
     }
 }
@@ -1995,6 +2000,13 @@ impl App {
                     continue;
                 }
                 buckets[date_bucket(session.last_ts_ms)].push((index, session));
+            }
+            for list in &mut buckets {
+                list.sort_by(|(idx_a, a), (idx_b, b)| {
+                    b.last_ts_ms
+                        .cmp(&a.last_ts_ms)
+                        .then_with(|| idx_b.cmp(idx_a))
+                });
             }
             if buckets.iter().all(Vec::is_empty) {
                 sessions = sessions.push(
