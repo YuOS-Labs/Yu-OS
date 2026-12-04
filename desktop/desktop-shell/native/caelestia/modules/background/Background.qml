@@ -205,13 +205,15 @@ Variants {
             z: 3
             Keys.onEscapePressed: win.contextMenuOpen = false
             items: [
-                { label: Tr.tr("Open Desktop Folder"), action: "open-desktop" },
+                { label: Tr.tr("View"), icon: "grid_view", submenu: [
+                    { label: Tr.tr("Auto arrange icons"), action: "auto-arrange", checked: DesktopLayout.autoArrange },
+                    { label: Tr.tr("Align icons to grid"), action: "align-grid", checked: DesktopLayout.alignToGrid }
+                ] },
+                { label: Tr.tr("Arrange icons"), icon: "sort", action: "arrange" },
                 { separator: true },
-                { label: Tr.tr("Arrange Icons"), action: "arrange" },
-                { label: Tr.tr("Auto Arrange"), action: "auto-arrange", checked: DesktopLayout.autoArrange },
-                { label: Tr.tr("Align to Grid"), action: "align-grid", checked: DesktopLayout.alignToGrid },
+                { label: Tr.tr("Open desktop folder"), icon: "folder_open", action: "open-desktop" },
                 { separator: true },
-                { label: Tr.tr("Change Wallpaper..."), action: "wallpaper" }
+                { label: Tr.tr("Change wallpaper"), icon: "wallpaper", action: "wallpaper" }
             ]
 
             onTriggered: action => {

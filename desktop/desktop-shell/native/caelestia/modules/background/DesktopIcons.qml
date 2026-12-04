@@ -181,9 +181,9 @@ Item {
         y: root.menuY
         z: 2
         items: [
-            { label: Tr.tr("Open"), action: "open" },
+            { label: Tr.tr("Open"), icon: "open_in_new", action: "open" },
             { separator: true },
-            { label: Tr.tr("Open Containing Folder"), action: "folder" }
+            { label: Tr.tr("Open file location"), icon: "folder_open", action: "folder" }
         ]
 
         onTriggered: action => {
