@@ -39,6 +39,8 @@ trap 'rm -rf -- "$stage"' EXIT
 rm -rf -- "$stage/DEBIAN"
 
 # Ubuntu owns boot, updates, power-off, fonts, MIME defaults and global policy.
+# The Yu OS session needs the Yu OS login's display host, so other display
+# managers must not list it.
 rm -rf -- \
     "$stage/etc/default/grub.d/60-yuos-desktop-recovery.cfg" \
     "$stage/etc/systemd/zram-generator.conf" \
@@ -54,7 +56,8 @@ rm -rf -- \
     "$stage/usr/lib/systemd/user/mpris-proxy.service.d/10-yuos-shutdown.conf" \
     "$stage/usr/lib/systemd/system/multi-user.target.wants/bluetooth.service" \
     "$stage/usr/lib/systemd/system/multi-user.target.wants/yuos-driver-online.service" \
-    "$stage/usr/lib/systemd/system/yuos-driver-online.service"
+    "$stage/usr/lib/systemd/system/yuos-driver-online.service" \
+    "$stage/usr/share/wayland-sessions/yuos.desktop"
 for unit in halt kexec poweroff reboot; do
     rm -f -- "$stage/usr/lib/systemd/system/plymouth-$unit.service.d/yuos-desktop.conf"
 done

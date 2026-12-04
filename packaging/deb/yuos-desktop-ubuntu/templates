@@ -7,7 +7,8 @@ Template: shared/default-x-display-manager
 Type: select
 Choices: ${choices}
 Description: Default display manager:
- Choose yuos-desktop-ubuntu to sign in with the Yu OS login screen, or keep
- gdm3 for the Ubuntu login screen. Both can start the Yu OS session.
+ Choose yuos-desktop-ubuntu to sign in to the Yu OS desktop, or keep gdm3
+ to sign in to the Ubuntu desktop. The Yu OS desktop starts only from the
+ Yu OS login screen.
  .
  Change this later with: sudo dpkg-reconfigure yuos-desktop-ubuntu

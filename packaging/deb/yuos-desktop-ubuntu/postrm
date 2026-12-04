@@ -20,8 +20,11 @@ restore_gdm() {
 case "$1" in
     remove|purge)
         restore_gdm
-        if [ "$1" = purge ] && command -v db_purge >/dev/null 2>&1; then
-            db_purge
+        if [ "$1" = purge ]; then
+            rm -f /etc/yuos/first-run
+            if command -v db_purge >/dev/null 2>&1; then
+                db_purge
+            fi
         fi
         ;;
     upgrade|failed-upgrade|abort-install|abort-upgrade|disappear)

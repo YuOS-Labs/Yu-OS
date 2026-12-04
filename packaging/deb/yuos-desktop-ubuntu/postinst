@@ -42,6 +42,9 @@ case "$1" in
         if [ -z "${DPKG_ROOT:-}" ]; then
             select_display_manager
             enroll_desktop_accounts
+            # Every account runs Yu OS first-run setup (network, models) on
+            # its first Yu OS sign-in, as on an installed Yu OS image.
+            [ -e /etc/yuos/first-run ] || install -Dm0644 /dev/null /etc/yuos/first-run
             systemd-sysusers || true
             systemd-tmpfiles --create || true
             if [ -d /run/systemd/system ]; then
