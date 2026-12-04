@@ -198,12 +198,41 @@ impl Drop for TempAudio {
 pub async fn warmup(State(_state): State<AppState>) -> StatusCode {
     if resolve_local_stt_paths().is_some() {
         tokio::spawn(async {
-            if let Err(error) = ensure_local_stt_ready().await {
+            // A real inference pages the GPU weights back in while the user is still speaking;
+            // the driver evicts them after ~1 minute idle, which otherwise stalls the first result.
+            if local_stt_lock().try_lock().is_err() {
+                return;
+            }
+            let format = AudioFormat {
+                mime_type: "audio/wav".into(),
+                extension: "wav",
+            };
+            if let Err(error) = transcribe_local_resident(&silent_wav(), &format).await {
                 tracing::warn!(%error, "local STT warmup failed");
             }
         });
     }
     StatusCode::ACCEPTED
+}
+
+fn silent_wav() -> Vec<u8> {
+    const SAMPLES: u32 = 8_000;
+    let data_len = SAMPLES * 2;
+    let mut wav = Vec::with_capacity(44 + data_len as usize);
+    wav.extend_from_slice(b"RIFF");
+    wav.extend_from_slice(&(36 + data_len).to_le_bytes());
+    wav.extend_from_slice(b"WAVEfmt ");
+    wav.extend_from_slice(&16u32.to_le_bytes());
+    wav.extend_from_slice(&1u16.to_le_bytes());
+    wav.extend_from_slice(&1u16.to_le_bytes());
+    wav.extend_from_slice(&16_000u32.to_le_bytes());
+    wav.extend_from_slice(&32_000u32.to_le_bytes());
+    wav.extend_from_slice(&2u16.to_le_bytes());
+    wav.extend_from_slice(&16u16.to_le_bytes());
+    wav.extend_from_slice(b"data");
+    wav.extend_from_slice(&data_len.to_le_bytes());
+    wav.resize(44 + data_len as usize, 0);
+    wav
 }
 
 pub async fn upload(
