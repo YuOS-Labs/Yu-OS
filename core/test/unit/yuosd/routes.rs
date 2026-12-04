@@ -7,24 +7,13 @@ const EXPECTED_USER_COMMANDS: &[&str] = &[
     "provenance.trust_withdrawal",
     "ai.chat",
     "ai.infer",
-    "gui.file.read.request",
-    "gui.file.read.status",
-    "gui.file.write.request",
-    "gui.file.write.status",
-    "gui.file.save.reserve",
-    "gui.file.create.request",
-    "gui.file.create.status",
-    "gui.file.create.reserve",
     "gui.package.intent",
     "gui.capture.control",
-    "gui.media.exchange",
-    "gui.audio.control",
     "gui.file.picker",
     "gui.notification.exchange",
     "gui.desktop.events",
     "gui.desktop.launch",
     "gui.desktop.lock",
-    "gui.power.review",
     "gui.system-settings",
     "notification.presentation.control",
     "daemon.health",
@@ -107,53 +96,21 @@ const EXPECTED_USER_COMMANDS: &[&str] = &[
     "nearby.status",
     "system.app-event.publish",
     "system.channel.control",
-    "system.audio.control",
-    "system.desktop-preferences.control",
     "system.app-permissions",
     "permission.apps",
-    "system.accessibility.control",
-    "system.backup.control",
-    "system.bluetooth.control",
-    "system.camera.control",
     "system.clipboard.control",
-    "system.container.control",
-    "system.config.control",
-    "system.crash.inspect",
     "system.desktop.control",
-    "system.filesystem.read",
-    "system.filesystem.write",
     "system.screenshot.capture",
-    "system.media-player.control",
-    "system.observation.query",
     "system.notification.control",
     "system.browser.control",
     "system.browser.render",
-    "system.display.control",
-    "system.events.control",
-    "system.file.replace",
-    "system.app-file.transfer",
-    "system.app-file.commit",
-    "system.firewall.control",
-    "system.hardware.inspect",
-    "system.location.query",
-    "system.network.control",
-    "system.network.diagnose",
     "system.package.query",
     "system.package.install",
     "system.package.control",
     "system.package.restore",
     "system.package.status",
     "system.package.recover",
-    "system.power.control",
-    "system.printer.control",
-    "system.regional-settings.control",
-    "system.security.inspect",
-    "system.service.control",
     "system.service.restore",
-    "system.snapshot.control",
-    "system.storage.control",
-    "system.usb.control",
-    "system.users.control",
     "scheduler.run",
     "app_store.list",
     "app_store.installed",
@@ -166,7 +123,6 @@ const EXPECTED_USER_COMMANDS: &[&str] = &[
     "app.gui.launch",
     "app.gui.stop",
     "app.gui.wait",
-    "app_session.register_native",
     "mcp_session.register",
     "app_session.bind",
     "app_session.check_live",
@@ -406,7 +362,7 @@ fn cli_and_private_app_service_routes_are_separate() {
 }
 
 #[test]
-fn root_only_commands_are_not_reachable_by_a_user_peer() {
+fn root_routes_admit_only_root_or_the_explicit_local_user_exceptions() {
     let user = ClientIdentity {
         pid: Some(42),
         uid: Some(1000),
@@ -427,11 +383,12 @@ fn root_only_commands_are_not_reachable_by_a_user_peer() {
     };
     for command in EXPECTED_ROOT_COMMANDS {
         let route = Command::parse(command).unwrap().route();
-        assert_eq!(
-            route.authorize(&user),
-            Err(Fault::NotAuthorized),
-            "{command}"
-        );
+        let expected = match *command {
+            "app.directory_install" | "journal.mutation.resolve" | "permission.revoke"
+            | "system.review.decide" => Ok(()),
+            _ => Err(Fault::NotAuthorized),
+        };
+        assert_eq!(route.authorize(&user), expected, "{command}");
         assert_eq!(route.authorize(&root), Ok(()), "{command}");
     }
     let health = Command::DaemonHealth.route();
@@ -510,30 +467,6 @@ fn system_review_typed_wire_is_closed_bounded_and_separates_owner_cancellation()
     let legacy =
         json!({"id":"rv-0123456789abcdef0123456789abcdef","owner_uid":1000,"decision":"approve"});
     assert_eq!((decide.decode)(legacy.clone()).unwrap(), legacy);
-}
-
-#[test]
-fn file_replace_is_a_session_authorized_mutation_with_no_content_audit_fields() {
-    let route = Command::SystemFileReplace.route();
-    assert_eq!(route.name, "system.file.replace");
-    assert_eq!(route.access, Access::User);
-    assert_eq!(route.kind, Kind::Mutation);
-    assert_eq!(route.budget.deadline, Deadline::Uninterruptible);
-    assert_eq!(route.authority.subject, SubjectSource::Session);
-    assert_eq!(route.authority.audience, Audience::SystemService);
-    assert_eq!(
-        (route.authority.requirement)(&json!({})).unwrap(),
-        authority::Requirement::RouteDerived
-    );
-    let facts = crate::audit_policy::request_facts_for_route(
-        route.name,
-        route.audit_fields,
-        &json!({"session":"session-1","path":"/private/file","content_base64":"private-content","expected":{"sha256":"private-hash"}}),
-    );
-    let recorded = serde_json::to_string(&facts).unwrap();
-    for private in ["/private/file", "private-content", "private-hash"] {
-        assert!(!recorded.contains(private));
-    }
 }
 
 #[test]
@@ -634,7 +567,7 @@ fn read_only_routes_are_classified_as_queries() {
         "context.event.query",
         "permission.status",
         "system.operations",
-        "system.hardware.inspect",
+        "system.package.query",
         "transaction.list",
     ] {
         assert_eq!(

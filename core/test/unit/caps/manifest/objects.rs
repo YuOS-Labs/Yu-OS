@@ -4,6 +4,7 @@ use serde_json::{json, Value};
 fn manifest() -> Value {
     json!({
         "id": "demo", "version": "1", "name": {"en": "Demo"},
+        "permissions": ["files"],
         "objects": {
             "entry": {
                 "label": {"en": "Entry"},
@@ -17,12 +18,7 @@ fn manifest() -> Value {
                     {"name": "key", "kind": "name", "required": true},
                     {"name": "revision", "kind": "text", "binding": "flag"},
                     {"name": "verbose", "kind": "bool"}
-                ],
-                "needs": [{
-                    "verb": "data.kv.read",
-                    "scope": {"kind": "from-arg", "arg": "key"},
-                    "why": {"en": "Read only the requested key."}
-                }]
+                ]
             }
         }
     })
@@ -33,13 +29,14 @@ fn parse(value: Value) -> Result<Manifest, ManifestError> {
 }
 
 #[test]
-fn object_declarations_are_optional_and_preserve_operation_needs() {
+fn object_declarations_are_optional_and_preserve_operations_and_permissions() {
     let declared = parse(manifest()).unwrap();
     let mut legacy = manifest();
     legacy.as_object_mut().unwrap().remove("objects");
     let legacy = parse(legacy).unwrap();
     assert!(legacy.objects.is_empty());
     assert_eq!(declared.objects["entry"].resolve.id_arg, "key");
+    assert_eq!(declared.permissions, legacy.permissions);
     assert_eq!(
         serde_json::to_value(&declared.operations).unwrap(),
         serde_json::to_value(&legacy.operations).unwrap()
@@ -54,13 +51,13 @@ fn object_resolver_uses_mcp_command_metadata_without_a_legacy_operation() {
     value.as_object_mut().unwrap().remove("operations");
     value["mcp"] = json!({"tools":[{
         "name":"demo.get", "summary":{"en":"Read a key"},
-        "args":operation["args"], "needs":operation["needs"]
+        "args":operation["args"]
     }]});
     let parsed = parse(value.clone()).unwrap();
     assert!(parsed.operations.is_empty());
     let args = parsed.objects["entry"].resolve.arguments(&parsed).unwrap();
     assert_eq!(args[0].name, "key");
-    assert_eq!(parsed.mcp_tool_for_command("get").unwrap().needs.len(), 1);
+    assert_eq!(parsed.mcp_tool_for_command("get").unwrap().name, "demo.get");
     value["objects"]["entry"]["resolve"]["operation"] = json!("demo.get");
     assert!(
         parse(value).is_err(),

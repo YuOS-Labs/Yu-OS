@@ -2,7 +2,6 @@ use super::*;
 
 fn policy(safety: AiSafety, origins: Vec<PromptOrigin>) -> AiPolicy {
     AiPolicy {
-        legacy_budget: None,
         safety,
         origins,
         tools: Vec::new(),

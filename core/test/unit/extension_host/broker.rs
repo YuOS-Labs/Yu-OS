@@ -28,55 +28,21 @@ fn session(id: &str, parent: &str, group: &str) -> crate::proc::SessionInfo {
 
 #[test]
 fn child_proxy_is_an_explicit_session_route_allowlist() {
-    for route in crate::yuosd::routes::ROUTES {
-        let expected = route.access == Access::User
-            && !matches!(
-                route.authority.audience,
-                crate::yuosd::authority::Audience::GuiResource
-                    | crate::yuosd::authority::Audience::AppFile
-            )
-            && matches!(
-                route.authority.subject,
-                crate::yuosd::authority::SubjectSource::Session
-                    | crate::yuosd::authority::SubjectSource::PeerSession
-            );
-        assert_eq!(child_route(route), expected, "route {}", route.name);
+    use Command::*;
+    let expected = [
+        AiChat, AiInference, CredentialOauthRefresh, SystemAppCall,
+        SystemAppEventPublish, SystemAppPermissions, SystemBrowserControl,
+        SystemBrowserRender, SystemChannelControl, SystemClipboardControl,
+        SystemDesktopControl, SystemNotificationControl, SystemPackageControl,
+        SystemPackageInstall, SystemPackageQuery, SystemPackageRestore,
+        SystemScreenshotCapture, SystemServiceRestore,
+    ];
+    for &command in Command::ALL {
+        assert_eq!(child_route(command.route()), expected.contains(&command), "{command}");
+        if expected.contains(&command) {
+            assert!(!host_lifecycle_route(command), "{command}");
+        }
     }
-    assert!(child_route(Command::AiInference.route()));
-    assert!(!host_lifecycle_route(Command::AiInference));
-    assert!(child_route(Command::SystemPackageQuery.route()));
-    assert!(!host_lifecycle_route(Command::SystemPackageQuery));
-    assert!(child_route(Command::SystemFileReplace.route()));
-    assert!(!host_lifecycle_route(Command::SystemFileReplace));
-    assert!(child_route(Command::SystemObservationQuery.route()));
-    assert!(!host_lifecycle_route(Command::SystemObservationQuery));
-    assert!(!child_route(Command::TaskList.route()));
-    assert!(child_route(Command::SystemRegionalSettingsControl.route()));
-    assert!(!host_lifecycle_route(
-        Command::SystemRegionalSettingsControl
-    ));
-    assert!(child_route(Command::SystemNotificationControl.route()));
-    assert!(!host_lifecycle_route(Command::SystemNotificationControl));
-    assert!(!child_route(Command::NotificationList.route()));
-    assert!(!child_route(Command::NotificationDismiss.route()));
-    assert!(child_route(Command::SystemMediaPlayerControl.route()));
-    assert!(!host_lifecycle_route(Command::SystemMediaPlayerControl));
-    assert!(child_route(Command::SystemAppPermissions.route()));
-    assert!(!child_route(Command::PermissionApps.route()));
-    assert!(child_route(Command::SystemFilesystemRead.route()));
-    assert!(child_route(Command::AiChat.route()));
-    assert!(child_route(Command::SystemFilesystemWrite.route()));
-    assert!(child_route(Command::SystemBrowserControl.route()));
-    assert!(child_route(Command::SystemBrowserRender.route()));
-    assert!(child_route(Command::SystemNetworkDiagnose.route()));
-    assert!(!child_route(Command::TaskCancel.route()));
-    assert!(!child_route(Command::AppSessionRegister.route()));
-    assert!(!child_route(Command::AppSessionRelay.route()));
-    assert!(!child_route(Command::GuiFileReadRequest.route()));
-    assert!(!child_route(Command::GuiFileReadStatus.route()));
-    assert!(!child_route(Command::SystemAppFileTransfer.route()));
-    assert!(!child_route(Command::SystemAppFileCommit.route()));
-    assert!(!child_route(Command::PermissionDecide.route()));
 }
 
 #[test]
@@ -101,7 +67,6 @@ fn host_lifecycle_never_exposes_admin_or_decision_routes() {
         Command::SystemPackageInstall,
         Command::SystemPackageControl,
         Command::SystemPackageRestore,
-        Command::SystemFilesystemWrite,
     ] {
         assert!(!host_lifecycle_route(refused), "{}", refused.as_str());
     }
@@ -111,19 +76,19 @@ fn host_lifecycle_never_exposes_admin_or_decision_routes() {
 fn a_child_cannot_name_the_host_or_a_sibling_session() {
     let own = session("app-own", "extension-a", "app");
     let own_request = Request::build(
-        Command::SystemAudioControl,
+        Command::SystemNotificationControl,
         serde_json::json!({"session":"app-own"}),
     );
     assert!(session_matches_request(&own, "extension-a", &own_request));
 
     let host_request = Request::build(
-        Command::SystemAudioControl,
+        Command::SystemNotificationControl,
         serde_json::json!({"session":"extension-a"}),
     );
     assert!(!session_matches_request(&own, "extension-a", &host_request));
 
     let sibling_request = Request::build(
-        Command::SystemAudioControl,
+        Command::SystemNotificationControl,
         serde_json::json!({"session":"app-sibling"}),
     );
     assert!(!session_matches_request(
@@ -141,7 +106,7 @@ fn a_child_cannot_name_the_host_or_a_sibling_session() {
 
     let app_mcp = session("app-mcp-own", "extension-a", "app-mcp");
     let app_mcp_request = Request::build(
-        Command::SystemAudioControl,
+        Command::SystemNotificationControl,
         serde_json::json!({"session":"app-mcp-own"}),
     );
     assert!(session_matches_request(

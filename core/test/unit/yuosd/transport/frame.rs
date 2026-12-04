@@ -144,7 +144,7 @@ async fn an_oversized_frame_is_refused_at_the_header() {
 }
 
 #[tokio::test]
-async fn a_pre_v1_newline_request_is_recognised_and_never_parsed() {
+async fn a_pre_v1_newline_request_is_rejected_as_an_unsupported_frame() {
     let (mut server, mut client) = peer_pair();
     write_all(
         &mut client,
@@ -152,10 +152,10 @@ async fn a_pre_v1_newline_request_is_recognised_and_never_parsed() {
     )
     .await;
 
-    assert!(matches!(
-        server.read_request(MAX_REQUEST_BYTES).await.unwrap(),
-        ReadOutcome::Legacy
-    ));
+    assert_eq!(
+        server.read_request(MAX_REQUEST_BYTES).await.err(),
+        Some(Fault::UnsupportedFrame),
+    );
 }
 
 #[tokio::test]

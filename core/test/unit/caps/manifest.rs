@@ -12,72 +12,45 @@ fn parse(s: &str) -> Manifest {
 }
 
 #[test]
-fn files_tools_derive_exact_filesystem_desktop_and_owned_memory_scopes() {
-    use crate::caps::{Cap, Scope, Verb};
+fn files_tools_accept_paths_and_declare_coarse_permissions() {
+    use crate::caps::AppPermission;
     let manifest = parse(
         &std::fs::read_to_string(app_sources::app_dir("yuos-files").join("app.json")).unwrap(),
     );
     let args = BTreeMap::from([("path".into(), serde_json::json!("/work/document"))]);
-    let caps = |tool| {
-        manifest
-            .resolve_mcp_tool_needs(tool, &args)
-            .unwrap()
-            .into_iter()
-            .flatten()
-            .collect::<Vec<_>>()
-    };
-    assert_eq!(
-        caps("files.reveal"),
-        vec![
-            Cap::new(Verb::FS_META, Scope::path("/work/document")),
-            Cap::new(Verb::DESKTOP_LAUNCH, Scope::name("com.yuos.Files")),
-        ]
-    );
-    assert_eq!(
-        caps("files.metadata"),
-        vec![
-            Cap::new(Verb::FS_META, Scope::path("/work/document")),
-            Cap::new(Verb::FS_READ, Scope::path("/work")),
-        ]
-    );
-    assert_eq!(
-        caps("files.summarize"),
-        vec![
-            Cap::new(Verb::FS_READ, Scope::path("/work/document")),
-            Cap::new(Verb::AI_CHAT_UNTRUSTED, Scope::Wild),
-            Cap::new(Verb::MEMORY_WRITE, Scope::SelfRef("yuos-files".into())),
-        ]
-    );
+    for tool in ["files.reveal", "files.metadata", "files.summarize"] {
+        let call = manifest.resolve_mcp_tool_call(tool, &args, &test_paths()).unwrap();
+        assert_eq!(call.values["path"], "/work/document");
+    }
+    for permission in [AppPermission::Files, AppPermission::Apps, AppPermission::Ai, AppPermission::Memory] {
+        assert!(manifest.permissions.contains(&permission));
+    }
+}
+
+fn test_paths() -> crate::caps::args::PathContext {
+    crate::caps::args::PathContext {
+        home: "/home/test".into(),
+        cwd: Some("/workspace".into()),
+    }
 }
 
 #[test]
-fn editor_tools_derive_only_owned_service_capabilities() {
+fn editor_tools_accept_optional_open_path_and_declare_coarse_permissions() {
     let manifest = parse(
         &std::fs::read_to_string(app_sources::app_dir("yuos-edit").join("app.json")).unwrap(),
     );
-    let empty = BTreeMap::new();
-    let open = manifest
-        .resolve_mcp_tool_needs("edit.open", &empty)
-        .unwrap();
-    assert_eq!(
-        open.into_iter().flatten().collect::<Vec<_>>(),
-        vec![crate::caps::Cap::new(
-            crate::caps::Verb::DESKTOP_LAUNCH,
-            crate::caps::Scope::name("com.yuos.Edit")
-        )]
-    );
+    use crate::caps::AppPermission;
+    let paths = test_paths();
+    let open = manifest.resolve_mcp_tool_call("edit.open", &BTreeMap::new(), &paths).unwrap();
+    assert!(!open.values.contains_key("path"));
     let args = BTreeMap::from([("path".into(), serde_json::json!("/work/document"))]);
-    let open = manifest.resolve_mcp_tool_needs("edit.open", &args).unwrap();
-    assert_eq!(open.into_iter().flatten().count(), 2);
-    let summary = manifest
-        .resolve_mcp_tool_needs("edit.summarize", &args)
-        .unwrap();
-    let summary: Vec<_> = summary.into_iter().flatten().collect();
-    assert_eq!(summary.len(), 2);
-    assert!(summary
-        .iter()
-        .all(|cap| cap.verb == crate::caps::Verb::FS_READ
-            || cap.verb == crate::caps::Verb::AI_CHAT_UNTRUSTED));
+    for tool in ["edit.open", "edit.summarize"] {
+        let call = manifest.resolve_mcp_tool_call(tool, &args, &paths).unwrap();
+        assert_eq!(call.values["path"], "/work/document");
+    }
+    let mut permissions = manifest.effective_permissions();
+    permissions.sort_unstable();
+    assert_eq!(permissions, [AppPermission::Files, AppPermission::Apps, AppPermission::Ai]);
 }
 
 #[test]
@@ -107,36 +80,19 @@ fn invalid_id_rejected() {
 }
 
 #[test]
-fn unknown_verb_rejected_at_parse_time() {
+fn unknown_coarse_permission_rejected_at_parse_time() {
     let err = Manifest::from_json(
-        r#"{
-              "id": "fs",
-              "version": "0.1",
-              "name": {"en": "Files"},
-              "operations": {
-                "x": {
-                  "label": {"en": "X"},
-                  "args": [],
-                  "needs": [
-                    {"verb": "fs.nonsense", "scope": {"kind":"wild"}, "why": {"en": "..."}}
-                  ]
-                }
-              }
-            }"#,
-    )
-    .unwrap_err();
-    // Serde error, not validate(): the unknown verb is caught at
-    // deserialization time by Verb's manual impl.
+        r#"{"id":"fs","version":"1","name":{"en":"Files"},"permissions":["fs.nonsense"]}"#,
+    ).unwrap_err();
     assert!(matches!(err, ManifestError::Json(_)));
 }
 
 #[test]
-fn retired_mail_verbs_do_not_load_as_manifest_needs_or_authority() {
+fn retired_mail_verbs_do_not_load_as_authority() {
+    use crate::caps::Verb;
+
     for verb in ["mail.accounts", "mail.read", "mail.draft", "mail.send"] {
         assert!(Verb::parse(verb).is_none());
-        assert!(serde_json::from_value::<Need>(serde_json::json!({
-            "verb": verb, "scope": {"kind":"fixed","scope":{"kind":"wild"}}, "why":{"en":"Mail"},
-        })).is_err());
         let stored: crate::caps::CapSet = serde_json::from_value(serde_json::json!([
             {"verb":verb,"scope":{"kind":"wild"}},
             {"verb":"fs.write","scope":{"kind":"path","value":"/tmp/a"}}
@@ -145,56 +101,7 @@ fn retired_mail_verbs_do_not_load_as_manifest_needs_or_authority() {
     }
 }
 
-#[test]
-fn need_referencing_undeclared_arg_rejected() {
-    let err = Manifest::from_json(
-        r#"{
-              "id": "fs",
-              "version": "0.1",
-              "name": {"en": "Files"},
-              "operations": {
-                "rm": {
-                  "label": {"en": "Delete"},
-                  "args": [],
-                  "needs": [
-                    {"verb": "fs.delete", "scope": {"kind":"from-arg","arg":"path"}, "why": {"en": "y"}}
-                  ]
-                }
-              }
-            }"#,
-    )
-    .unwrap_err();
-    match err {
-        ManifestError::NeedRefsUndeclaredArg { op, idx, arg } => {
-            assert_eq!(op, "rm");
-            assert_eq!(idx, 0);
-            assert_eq!(arg, "path");
-        }
-        other => panic!("expected NeedRefsUndeclaredArg, got {other:?}"),
-    }
-}
 
-#[test]
-fn need_binding_to_text_arg_rejected() {
-    let err = Manifest::from_json(
-        r#"{
-              "id": "fs",
-              "version": "0.1",
-              "name": {"en": "Files"},
-              "operations": {
-                "rm": {
-                  "label": {"en": "Delete"},
-                  "args": [{"name": "path", "kind": "text"}],
-                  "needs": [
-                    {"verb": "fs.delete", "scope": {"kind":"from-arg","arg":"path"}, "why": {"en": "y"}}
-                  ]
-                }
-              }
-            }"#,
-    )
-    .unwrap_err();
-    assert!(matches!(err, ManifestError::NeedArgKindMismatch { .. }));
-}
 
 #[test]
 fn duplicate_arg_rejected() {
@@ -256,7 +163,7 @@ fn missing_english_in_op_label_rejected() {
 }
 
 #[test]
-fn resolve_needs_substitutes_runtime_arg_value() {
+fn operation_call_resolves_relative_path_arguments() {
     let m = parse(
         r#"{
               "id": "fs",
@@ -265,26 +172,20 @@ fn resolve_needs_substitutes_runtime_arg_value() {
               "operations": {
                 "rm": {
                   "label": {"en": "Delete"},
-                  "args": [{"name": "path", "kind": "path", "required": true}],
-                  "needs": [
-                    {"verb": "fs.delete",
-                     "scope": {"kind":"from-arg","arg":"path"},
-                     "why": {"en": "Remove the file you specified."}}
-                  ]
+                  "args": [{"name": "path", "kind": "path", "required": true}]
                 }
               }
             }"#,
     );
     let mut args = BTreeMap::new();
-    args.insert("path".to_string(), serde_json::json!("/home/jay/x.md"));
-    let caps = m.resolve_needs("rm", &args).unwrap();
-    assert_eq!(caps.len(), 1);
-    assert_eq!(caps[0][0].verb, Verb::FS_DELETE);
-    assert_eq!(caps[0][0].scope, Scope::path("/home/jay/x.md"));
+    args.insert("path".to_string(), serde_json::json!("x.md"));
+    let call = m.resolve_operation_call("rm", &args, &test_paths()).unwrap();
+    assert_eq!(call.values["path"], "/workspace/x.md");
+    assert!(call.defaulted.is_empty());
 }
 
 #[test]
-fn resolve_needs_uses_literal_arg_default() {
+fn operation_call_uses_literal_arg_default() {
     let manifest = parse(
         r#"{
               "id": "fs",
@@ -296,11 +197,6 @@ fn resolve_needs_uses_literal_arg_default() {
                   "args": [
                     {"name": "query", "kind": "text", "required": true},
                     {"name": "path", "kind": "path", "default": "/workspace"}
-                  ],
-                  "needs": [
-                    {"verb": "fs.read",
-                     "scope": {"kind":"from-arg","arg":"path"},
-                     "why": {"en": "Search the default workspace."}}
                   ]
                 }
               }
@@ -309,11 +205,10 @@ fn resolve_needs_uses_literal_arg_default() {
     let mut args = BTreeMap::new();
     args.insert("query".to_string(), serde_json::json!("needle"));
 
-    let caps = manifest.resolve_needs("search", &args).unwrap();
-
-    assert_eq!(caps.len(), 1);
-    assert_eq!(caps[0][0].verb, Verb::FS_READ);
-    assert_eq!(caps[0][0].scope, Scope::path("/workspace"));
+    let call = manifest.resolve_operation_call("search", &args, &test_paths()).unwrap();
+    assert_eq!(call.values["query"], "needle");
+    assert_eq!(call.values["path"], "/workspace");
+    assert_eq!(call.defaulted, ["path"]);
 }
 
 #[test]
@@ -409,7 +304,7 @@ fn null_defaults_and_ambiguous_positionals_are_rejected() {
 }
 
 #[test]
-fn mcp_tool_defaults_feed_arguments_and_capabilities() {
+fn mcp_tool_defaults_feed_arguments() {
     let manifest = Manifest::from_json(
         r#"{
               "schema_version": 2,
@@ -419,8 +314,7 @@ fn mcp_tool_defaults_feed_arguments_and_capabilities() {
                 "args":[
                     {"name":"key","kind":"name","default":"primary"},
                     {"name":"limit","kind":"integer","default":10}
-                ],
-                "needs":[{"verb":"data.kv.read","scope":{"kind":"from-arg","arg":"key"},"why": {"en": "Read"}}]
+                ]
             }]}
         }"#,
     )
@@ -430,14 +324,10 @@ fn mcp_tool_defaults_feed_arguments_and_capabilities() {
         .unwrap();
     assert_eq!(resolved["key"], serde_json::json!("primary"));
     assert_eq!(resolved["limit"], serde_json::json!(10));
-    let caps = manifest
-        .resolve_mcp_tool_needs("session-defaults.read", &BTreeMap::new())
-        .unwrap();
-    assert_eq!(caps[0][0].scope, Scope::name("primary"));
 }
 
 #[test]
-fn fs_mcp_manifest_requires_content_and_scopes_metadata_sidecars() {
+fn fs_mcp_manifest_requires_content_and_resolves_relative_paths() {
     let manifest =
         parse(&std::fs::read_to_string(app_sources::app_dir("fs").join("app.json")).unwrap());
     assert!(manifest.operations.is_empty());
@@ -453,20 +343,13 @@ fn fs_mcp_manifest_requires_content_and_scopes_metadata_sidecars() {
         .resolve_mcp_tool_call("fs.ls", &BTreeMap::new(), &paths)
         .unwrap();
     assert_eq!(ls.values["path"], serde_json::json!(root));
-    assert_eq!(ls.needs[0][0].scope, Scope::path(root));
     for tool in ["fs.write", "fs.write_bytes"] {
         let mut args = BTreeMap::from([("path".into(), serde_json::json!("note.txt"))]);
         assert!(manifest.resolve_mcp_tool_call(tool, &args, &paths).is_err());
         args.insert("content".into(), serde_json::json!(""));
         let call = manifest.resolve_mcp_tool_call(tool, &args, &paths).unwrap();
         assert_eq!(call.values["content"], serde_json::json!(""));
-        assert_eq!(
-            call.needs,
-            vec![
-                vec![crate::caps::Cap::new(Verb::IPC_PUBLISH, Scope::name("app:fs"))],
-                vec![crate::caps::Cap::new(Verb::FS_WRITE, Scope::path(&note))],
-            ],
-        );
+        assert_eq!(call.values["path"], note);
     }
     for tool in ["fs.stat", "fs.tag"] {
         let mut args = BTreeMap::from([("path".into(), serde_json::json!("note.txt"))]);
@@ -474,21 +357,7 @@ fn fs_mcp_manifest_requires_content_and_scopes_metadata_sidecars() {
             args.insert("tags".into(), serde_json::json!(["blue"]));
         }
         let call = manifest.resolve_mcp_tool_call(tool, &args, &paths).unwrap();
-        let mut expected = Vec::new();
-        if tool == "fs.tag" {
-            expected.push(vec![crate::caps::Cap::new(
-                Verb::IPC_PUBLISH,
-                Scope::name("app:fs"),
-            )]);
-        }
-        expected.extend([
-            vec![crate::caps::Cap::new(Verb::FS_META, Scope::path(&note))],
-            vec![crate::caps::Cap::new(Verb::FS_READ, Scope::path(root))],
-        ]);
-        if tool == "fs.tag" {
-            expected.push(vec![crate::caps::Cap::new(Verb::FS_WRITE, Scope::path(root))]);
-        }
-        assert_eq!(call.needs, expected);
+        assert_eq!(call.values["path"], note);
     }
 }
 
@@ -530,69 +399,11 @@ fn fs_mcp_cli_content_binds_without_operations_or_stdin() {
     assert_eq!(supplied["tags"], serde_json::json!(["reviewed", "blue"]));
 }
 
-#[test]
-fn fixed_path_scopes_reject_environment_placeholders() {
-    let error = Manifest::from_json(
-        r#"{
-            "id":"placeholder","version":"0.1","name": {"en": "Placeholder"},
-            "operations":{"read":{"label": {"en": "Read"},"needs":[{
-                "verb":"fs.read",
-                "scope":{"kind":"fixed","scope":{"kind":"path","value":"$HOME/data/**"}},
-                "why": {"en": "Read"}
-            }]}}
-        }"#,
-    )
-    .unwrap_err();
-    assert!(matches!(error, ManifestError::NeedInvalid { .. }));
-}
+
+
 
 #[test]
-fn conditional_needs_skip_only_explicit_inactive_cases() {
-    let manifest = Manifest::from_json(
-        r#"{
-            "id":"conditional","version":"0.1","name": {"en": "Conditional"},
-            "operations":{"explain":{"label": {"en": "Explain"},"args":[
-                {"name":"file","kind":"path","binding":"flag"},
-                {"name":"provider","kind":"name","binding":"flag","default":"local"}
-            ],"needs":[
-                {"verb":"fs.read","scope":{"kind":"from-arg","arg":"file"},
-                 "when":{"kind":"arg-present","arg":"file"},"why": {"en": "Read file"}},
-                {"verb":"secret.read","scope":{"kind":"fixed","scope":{"kind":"name","value":"default/TOKEN"}},
-                 "when":{"kind":"arg-equals","arg":"provider","value":"cloud"},"why": {"en": "Read token"}}
-            ]}}
-        }"#,
-    )
-    .unwrap();
-
-    let local = manifest.resolve_needs("explain", &BTreeMap::new()).unwrap();
-    assert_eq!(local, [Vec::new(), Vec::new()]);
-
-    let mut cloud_file = BTreeMap::new();
-    cloud_file.insert("file".to_string(), serde_json::json!("/workspace/a.txt"));
-    cloud_file.insert("provider".to_string(), serde_json::json!("cloud"));
-    let active = manifest.resolve_needs("explain", &cloud_file).unwrap();
-    assert_eq!(active[0][0].scope, Scope::path("/workspace/a.txt"));
-    assert_eq!(active[1][0].scope, Scope::name("default/TOKEN"));
-}
-
-#[test]
-fn optional_capability_bindings_require_conditions() {
-    let error = Manifest::from_json(
-        r#"{
-            "id":"unsafe","version":"0.1","name": {"en": "Unsafe"},
-            "operations":{"read":{"label": {"en": "Read"},"args":[
-                {"name":"file","kind":"path","binding":"flag"}
-            ],"needs":[
-                {"verb":"fs.read","scope":{"kind":"from-arg","arg":"file"},"why": {"en": "Read"}}
-            ]}}
-        }"#,
-    )
-    .unwrap_err();
-    assert!(matches!(error, ManifestError::NeedInvalid { .. }));
-}
-
-#[test]
-fn conditional_capability_bindings_use_matching_required_when_on_both_surfaces() {
+fn conditional_requiredness_applies_on_operations_and_mcp() {
     use serde_json::json;
 
     for mcp in [false, true] {
@@ -601,229 +412,60 @@ fn conditional_capability_bindings_use_matching_required_when_on_both_surfaces()
             json!({"kind":"arg-equals","arg":"mode","value":"remote"}),
             json!({"kind":"arg-not-equals","arg":"mode","value":"local"}),
         ] {
-            for scope in [
-                json!({"kind":"from-arg","arg":"resource"}),
-                json!({"kind":"from-arg-map","arg":"resource",
-                    "values":{"hardware":{"kind":"name","value":"hardware"}}}),
-                json!({"kind":"from-arg-or-wild","arg":"resource","wild_when":"all"}),
-            ] {
-                let args = json!([
-                    {"name":"mode","kind":"name","binding":"flag"},
-                    {"name":"resource","kind":"name","binding":"flag","required_when":condition},
-                    {"name":"all","kind":"bool","binding":"flag"}
-                ]);
-                let need = json!({
-                    "verb":"sys.observe","scope":scope,"when":condition,"why":{"en":"Inspect resource"}
-                });
-                let manifest = conditional_capability_fixture(args, need, mcp).unwrap();
-                let resolve = |args: &BTreeMap<String, serde_json::Value>| {
-                    if mcp {
-                        manifest.resolve_mcp_tool_needs("conditional-scope.inspect", args)
-                    } else {
-                        manifest.resolve_needs("inspect", args)
-                    }
-                };
-                assert_eq!(resolve(&BTreeMap::new()).unwrap(), [Vec::new()]);
-                assert_eq!(
-                    resolve(&BTreeMap::from([("all".into(), json!(true))])).unwrap(),
-                    [Vec::new()]
-                );
-                let mut active = BTreeMap::from([("mode".into(), json!("remote"))]);
-                assert!(resolve(&active).is_err());
-                active.insert("resource".into(), json!("hardware"));
-                let needs = resolve(&active).unwrap();
-                assert_eq!(needs.len(), 1);
-                assert_eq!(
-                    needs[0],
-                    [crate::caps::Cap::new(
-                        Verb::SYS_OBSERVE,
-                        Scope::name("hardware")
-                    )]
-                );
-                active.insert("all".into(), json!(true));
-                let expected_scope = if scope["kind"] == "from-arg-or-wild" {
-                    Scope::Wild
-                } else {
-                    Scope::name("hardware")
-                };
-                assert_eq!(resolve(&active).unwrap()[0][0].scope, expected_scope);
-                active.remove("mode");
-                assert!(resolve(&active).is_err());
-            }
-        }
-    }
-}
-
-#[test]
-fn conditional_capability_bindings_reject_missing_or_different_guards() {
-    use serde_json::json;
-
-    for mcp in [false, true] {
-        for guard in [
-            None,
-            Some(json!({"kind":"arg-present","arg":"mode"})),
-            Some(json!({"kind":"arg-equals","arg":"mode","value":"local"})),
-            Some(json!({"kind":"arg-not-equals","arg":"mode","value":"remote"})),
-            Some(json!({"kind":"arg-equals","arg":"other","value":"remote"})),
-        ] {
             let args = json!([
                 {"name":"mode","kind":"name","binding":"flag"},
-                {"name":"other","kind":"name","binding":"flag"},
-                {"name":"resource","kind":"name","binding":"flag",
-                    "required_when":{"kind":"arg-equals","arg":"mode","value":"remote"}}
+                {"name":"resource","kind":"name","binding":"flag","required_when":condition},
             ]);
-            let mut need = json!({
-                "verb":"sys.observe","scope":{"kind":"from-arg","arg":"resource"},
-                "why":{"en":"Inspect resource"}
+            let mut value = json!({
+                "schema_version":2,"id":"conditional","version":"1","name":{"en":"Conditional"},
             });
-            if let Some(guard) = guard {
-                need["when"] = guard;
+            if mcp {
+                value["mcp"] = json!({"tools":[{"name":"conditional.inspect","summary":{"en":"Inspect"},"args":args}]});
+            } else {
+                value["operations"] = json!({"inspect":{"label":{"en":"Inspect"},"args":args}});
             }
-            let error = conditional_capability_fixture(args, need, mcp).unwrap_err();
-            assert!(
-                error.to_string().contains("optional arg `resource`"),
-                "{error}"
-            );
+            let manifest = parse(&value.to_string());
+            let paths = test_paths();
+            let resolve = |args: &BTreeMap<String, serde_json::Value>| {
+                if mcp {
+                    manifest.resolve_mcp_tool_call("conditional.inspect", args, &paths)
+                } else {
+                    manifest.resolve_operation_call("inspect", args, &paths)
+                }
+            };
+            assert!(resolve(&BTreeMap::new()).unwrap().values.is_empty());
+            let mut active = BTreeMap::from([("mode".into(), json!("remote"))]);
+            assert!(resolve(&active).is_err());
+            active.insert("resource".into(), json!("hardware"));
+            assert_eq!(resolve(&active).unwrap().values, active);
+            active.remove("mode");
+            assert!(resolve(&active).is_err());
         }
     }
 }
 
-#[test]
-fn conditional_capability_bindings_do_not_assume_a_conditional_boolean_default() {
-    use serde_json::json;
 
-    let mut argument: Arg = serde_json::from_value(json!({
-        "name":"enabled","kind":"bool","binding":"flag",
-        "required_when":{"kind":"arg-equals","arg":"mode","value":"remote"}
-    }))
-    .unwrap();
-    let need: Need = serde_json::from_value(json!({
-        "verb":"sys.observe","scope":{"kind":"from-arg","arg":"enabled"},
-        "why":{"en":"Inspect selected state"}
-    }))
-    .unwrap();
-    assert!(
-        validate_optional_need_binding(&need, &BTreeMap::from([("enabled", &argument)])).is_err()
-    );
-    argument.required_when = None;
-    validate_optional_need_binding(&need, &BTreeMap::from([("enabled", &argument)])).unwrap();
-}
 
-fn conditional_capability_fixture(
-    args: serde_json::Value,
-    need: serde_json::Value,
-    mcp: bool,
-) -> Result<Manifest, ManifestError> {
-    use serde_json::json;
-
-    let mut body = json!({
-        "schema_version":2,"id":"conditional-scope","version":"1","name":{"en":"Conditional scope"}
-    });
-    if mcp {
-        body["mcp"] = json!({"entry":"server.py","tools":[{
-            "name":"conditional-scope.inspect","summary":{"en":"Inspect"},
-            "args":args,"needs":[need]
-        }]});
-    } else {
-        body["operations"] = json!({"inspect":{
-            "label":{"en":"Inspect"},"args":args,"needs":[need]
-        }});
-    }
-    Manifest::from_json(&body.to_string())
-}
 
 #[test]
-fn repeatable_scope_arguments_resolve_one_capability_per_value() {
+fn operation_call_resolves_every_repeatable_path() {
     let manifest = Manifest::from_json(
         r#"{
             "id":"repeat","version":"0.1","name": {"en": "Repeat"},
             "operations":{"read":{"label": {"en": "Read"},"args":[
                 {"name":"path","kind":"path","binding":"flag","repeatable":true}
-            ],"needs":[
-                {"verb":"fs.read","scope":{"kind":"from-arg","arg":"path"},
-                 "when":{"kind":"arg-present","arg":"path"},"why": {"en": "Read paths"}}
             ]}}
         }"#,
     )
     .unwrap();
     let args = BTreeMap::from([(
         "path".to_string(),
-        serde_json::json!(["/workspace/a", "/workspace/b"]),
+        serde_json::json!(["a", "b"]),
     )]);
-    let resolved = manifest.resolve_needs("read", &args).unwrap();
-    assert_eq!(resolved.len(), 1);
-    assert_eq!(
-        resolved[0]
-            .iter()
-            .map(|cap| cap.scope.clone())
-            .collect::<Vec<_>>(),
-        [Scope::path("/workspace/a"), Scope::path("/workspace/b")]
-    );
+    let resolved = manifest.resolve_operation_call("read", &args, &test_paths()).unwrap();
+    assert_eq!(resolved.values["path"], serde_json::json!(["/workspace/a", "/workspace/b"]));
 }
 
-#[test]
-fn scope_transforms_derive_exact_parent_and_url_host_resources() {
-    let manifest = Manifest::from_json(
-        r#"{
-            "id":"transforms","version":"0.1","name": {"en": "Transforms"},
-            "operations":{
-                "tag":{"label": {"en": "Tag"},"args":[
-                    {"name":"path","kind":"path","required":true}
-                ],"needs":[
-                    {"verb":"fs.write","scope":{"kind":"from-arg","arg":"path",
-                     "transform":"parent"},"why": {"en": "Write sidecar"}}
-                ]},
-                "fetch":{"label": {"en": "Fetch"},"args":[
-                    {"name":"url","kind":"text","required":true}
-                ],"needs":[
-                    {"verb":"net.dial","scope":{"kind":"from-arg","arg":"url",
-                     "transform":"url-host"},"why": {"en": "Fetch host"}}
-                ]}
-            }
-        }"#,
-    )
-    .unwrap();
-    let tag = manifest
-        .resolve_needs(
-            "tag",
-            &BTreeMap::from([("path".to_string(), serde_json::json!("/workspace/note.txt"))]),
-        )
-        .unwrap();
-    assert_eq!(tag[0][0].scope, Scope::path("/workspace"));
-    let fetch = manifest
-        .resolve_needs(
-            "fetch",
-            &BTreeMap::from([(
-                "url".to_string(),
-                serde_json::json!("https://api.example.test/v1?q=1"),
-            )]),
-        )
-        .unwrap();
-    assert_eq!(fetch[0][0].scope, Scope::host("api.example.test:443"));
-    for (url, expected) in [
-        ("https://api.example.test:8443/v1", "api.example.test:8443"),
-        ("http://[2001:db8::1]:8080/", "[2001:db8::1]:8080"),
-        ("http://[2001:db8::2]/", "[2001:db8::2]:80"),
-        ("ftp://files.example.test:2121/", "files.example.test:2121"),
-        ("ftp://files.example.test:21/", "files.example.test:21"),
-    ] {
-        let fetch = manifest
-            .resolve_needs(
-                "fetch",
-                &BTreeMap::from([("url".to_string(), serde_json::json!(url))]),
-            )
-            .unwrap();
-        assert_eq!(fetch[0][0].scope, Scope::host(expected));
-    }
-    let unsupported = manifest.resolve_needs(
-        "fetch",
-        &BTreeMap::from([(
-            "url".to_string(),
-            serde_json::json!("ftp://files.example.test/archive"),
-        )]),
-    );
-    assert!(unsupported.is_err());
-}
 
 #[test]
 fn python_and_rust_share_url_host_scope_vectors() {
@@ -834,42 +476,23 @@ fn python_and_rust_share_url_host_scope_vectors() {
         .unwrap(),
     )
     .unwrap();
-    let manifest = Manifest::from_json(
-        r#"{
-            "id":"url-vectors","version":"1","name": {"en": "URL vectors"},
-            "operations":{"fetch":{"label": {"en": "Fetch"},"args":[
-                {"name":"url","kind":"text","required":true}
-            ],"needs":[{"verb":"net.dial","scope":{
-                "kind":"from-arg","arg":"url","transform":"url-host"
-            },"why": {"en": "Fetch URL"}}]}}
-        }"#,
-    )
-    .unwrap();
-    let paths = crate::caps::args::PathContext {
-        home: "/home/test".into(),
-        cwd: Some("/workspace".into()),
-    };
     for vector in vectors {
         let url = vector["url"].as_str().unwrap();
-        let resolved = manifest.resolve_operation_call(
-            "fetch",
-            &BTreeMap::from([("url".to_string(), serde_json::json!(url))]),
-            &paths,
-        );
+        let resolved = canonical_url_and_scope(url);
         if vector["error"].as_bool().unwrap_or(false) {
-            assert!(resolved.is_err(), "accepted {url}");
+            assert!(resolved.is_none(), "accepted {url}");
         } else {
             let canonical_url = vector["canonical_url"].as_str().unwrap();
             let expected = vector["scope"].as_str().unwrap();
-            let resolved = resolved.unwrap();
-            assert_eq!(resolved.values["url"], canonical_url, "{url}");
-            assert_eq!(resolved.needs[0][0].scope, Scope::host(expected), "{url}");
+            let (url_value, scope) = resolved.unwrap();
+            assert_eq!(url_value, canonical_url, "{url}");
+            assert_eq!(scope, Scope::host(expected), "{url}");
         }
     }
 }
 
 #[test]
-fn destructive_confirmation_is_required_and_true_before_capability_resolution() {
+fn destructive_confirmation_is_required_and_true_in_mcp_calls() {
     let manifest = Manifest::from_json(
         &std::fs::read_to_string(app_sources::app_dir("firewall-manager").join("app.json"))
             .unwrap(),
@@ -903,15 +526,11 @@ fn destructive_confirmation_is_required_and_true_before_capability_resolution() 
         args.insert("confirm".to_string(), serde_json::json!(true));
         let confirmed = manifest.resolve_mcp_tool_call(tool, &args, &paths).unwrap();
         assert_eq!(confirmed.values["confirm"], serde_json::json!(true));
-        assert_eq!(confirmed.needs.len(), 1);
-        assert_eq!(confirmed.needs[0].len(), 1);
-        assert_eq!(confirmed.needs[0][0].verb, Verb::NET_FIREWALL);
-        assert_eq!(confirmed.needs[0][0].scope, Scope::name("manage"));
     }
 }
 
 #[test]
-fn usb_authorize_conditionally_requires_true_confirmation_before_authority() {
+fn usb_authorize_conditionally_requires_true_confirmation() {
     let manifest = Manifest::from_json(
         &std::fs::read_to_string(app_sources::app_dir("usb-guard").join("app.json")).unwrap(),
     )
@@ -930,8 +549,6 @@ fn usb_authorize_conditionally_requires_true_confirmation_before_authority() {
         .resolve_mcp_tool_call("usb-guard.authorize", &base("on"), &paths)
         .unwrap();
     assert!(!enabled.values.contains_key("confirm"));
-    assert_eq!(enabled.needs[0][0].verb, Verb::DEVICE_USB);
-    assert_eq!(enabled.needs[0][0].scope, Scope::name("control"));
     let mut unnecessary = base("on");
     unnecessary.insert("confirm".to_string(), serde_json::json!(true));
     assert!(manifest
@@ -958,8 +575,7 @@ fn usb_authorize_conditionally_requires_true_confirmation_before_authority() {
     let disabled = manifest
         .resolve_mcp_tool_call("usb-guard.authorize", &denied, &paths)
         .unwrap();
-    assert_eq!(disabled.needs[0][0].verb, Verb::DEVICE_USB);
-    assert_eq!(disabled.needs[0][0].scope, Scope::name("control"));
+    assert_eq!(disabled.values["confirm"], true);
 }
 
 #[test]
@@ -1043,60 +659,10 @@ fn positional_default_gaps_and_removed_aliases_are_rejected() {
     }
 }
 
-#[test]
-fn scope_binding_discriminators_reject_missing_and_unknown_payloads() {
-    for scope in [
-        r#"{"kind":"wild","arg":"path"}"#,
-        r#"{"kind":"from-arg-map","arg":"path"}"#,
-        r#"{"kind":"fixed","scope":{"kind":"path","value":"/tmp"},"values":{}}"#,
-    ] {
-        let body = format!(
-            r#"{{
-                "id":"scope-shape","version":"0.1","name": {{"en": "Scope shape"}},
-                "operations":{{"read":{{"label": {{"en": "Read"}},"args":[
-                    {{"name":"path","kind":"path","required":true}}
-                ],"needs":[{{"verb":"fs.read","scope":{scope},"why": {{"en": "Read"}}}}]}}}}
-            }}"#
-        );
-        assert!(Manifest::from_json(&body).is_err(), "accepted {scope}");
-    }
 
-    let condition_with_wrong_payload = r#"{
-        "id":"condition-shape","version":"0.1","name": {"en": "Condition shape"},
-        "operations":{"read":{"label": {"en": "Read"},"args":[
-            {"name":"path","kind":"path","binding":"flag"}
-        ],"needs":[{"verb":"fs.read","scope":{"kind":"from-arg","arg":"path"},
-            "when":{"kind":"arg-present","arg":"path","value":"/tmp"},"why": {"en": "Read"}}]}}
-    }"#;
-    assert!(Manifest::from_json(condition_with_wrong_payload).is_err());
-}
 
 #[test]
-fn resolve_needs_with_fixed_scope() {
-    let m = parse(
-        r#"{
-              "id": "log",
-              "version": "0.1",
-              "name": {"en": "Log"},
-              "operations": {
-                "tail": {
-                  "label": {"en": "Tail logs"},
-                  "needs": [
-                    {"verb": "data.log.read",
-                     "scope": {"kind":"fixed","scope":{"kind":"name","value":"system/*"}},
-                     "why": {"en": "Read recent log lines."}}
-                  ]
-                }
-              }
-            }"#,
-    );
-    let caps = m.resolve_needs("tail", &BTreeMap::new()).unwrap();
-    assert_eq!(caps[0][0].verb, Verb::DATA_LOG_READ);
-    assert_eq!(caps[0][0].scope, Scope::name("system/*"));
-}
-
-#[test]
-fn resolve_needs_missing_arg_at_runtime_is_error() {
+fn operation_call_rejects_missing_required_arg() {
     let m = parse(
         r#"{
               "id": "fs",
@@ -1105,17 +671,12 @@ fn resolve_needs_missing_arg_at_runtime_is_error() {
               "operations": {
                 "rm": {
                   "label": {"en": "Delete"},
-                  "args": [{"name": "path", "kind": "path", "required": true}],
-                  "needs": [
-                    {"verb": "fs.delete",
-                     "scope": {"kind":"from-arg","arg":"path"},
-                     "why": {"en": "Remove the file you specified."}}
-                  ]
+                  "args": [{"name": "path", "kind": "path", "required": true}]
                 }
               }
             }"#,
     );
-    let err = m.resolve_needs("rm", &BTreeMap::new()).unwrap_err();
+    let err = m.resolve_operation_call("rm", &BTreeMap::new(), &test_paths()).unwrap_err();
     match err {
         ManifestError::NeedInvalid { op, detail, .. } => {
             assert_eq!(op, "rm");
@@ -1142,27 +703,18 @@ fn full_example_round_trips() {
           "icon": "📁",
           "runtime": "python",
           "entry": "main.py",
+          "permissions": ["files"],
           "operations": {
             "ls": {
               "label": {"en": "List files"},
               "summary": {"en": "Show the names of files inside a folder."},
-              "args": [{"name":"path","kind":"path","required":true}],
-              "needs": [
-                {"verb":"fs.meta",
-                 "scope":{"kind":"from-arg","arg":"path"},
-                 "why": {"en": "Read directory entries to list files."}}
-              ]
+              "args": [{"name":"path","kind":"path","required":true}]
             },
             "mv": {
               "label": {"en": "Move a file"},
               "args": [
                 {"name":"src","kind":"path","required":true},
                 {"name":"dst","kind":"path","required":true}
-              ],
-              "needs": [
-                {"verb":"fs.read",   "scope":{"kind":"from-arg","arg":"src"}, "why": {"en": "Read the source file."}},
-                {"verb":"fs.write",  "scope":{"kind":"from-arg","arg":"dst"}, "why": {"en": "Write to the destination."}},
-                {"verb":"fs.delete", "scope":{"kind":"from-arg","arg":"src"}, "why": {"en": "Remove the source after copying."}}
               ]
             }
           }
@@ -1172,7 +724,8 @@ fn full_example_round_trips() {
     let back = Manifest::from_json(&json).unwrap();
     assert_eq!(back.id, m.id);
     assert_eq!(back.operations.len(), m.operations.len());
-    assert_eq!(back.operations["mv"].needs.len(), 3);
+    assert_eq!(back.operations["mv"].args.len(), 2);
+    assert_eq!(back.permissions, [crate::caps::AppPermission::Files]);
 }
 
 // ---------------------------------------------------------------
@@ -1186,18 +739,14 @@ fn ai_block_with_valid_policy_parses() {
               "id": "summarize",
               "version": "0.1",
               "name": {"en": "Summarize"},
+              "permissions": ["ai"],
               "ai": {
                 "safety": "strict",
                 "origins": ["external-content"]
               },
               "operations": {
                 "run": {
-                  "label": {"en": "Summarize text"},
-                  "needs": [
-                    {"verb": "ai.chat.untrusted",
-                     "scope": {"kind":"fixed","scope":{"kind":"name","value":"*"}},
-                     "why": {"en": "Summarize the input text."}}
-                  ]
+                  "label": {"en": "Summarize text"}
                 }
               }
             }"#,
@@ -1207,92 +756,15 @@ fn ai_block_with_valid_policy_parses() {
     assert_eq!(policy.safety, AiSafety::Strict);
     assert_eq!(policy.origins, vec![PromptOrigin::ExternalContent]);
     assert!(!serde_json::to_value(policy).unwrap().as_object().unwrap().contains_key("budget"));
-
-    for verb in [
-        "ai.chat",
-        "ai.chat.untrusted",
-        "ai.embed",
-        "ai.audio.tts",
-        "ai.audio.stt",
-        "ai.image.generate",
-        "ai.decide",
-    ] {
-        let short: Need = serde_json::from_value(serde_json::json!({"verb": verb})).unwrap();
-        let bare: Need = serde_json::from_value(serde_json::json!(verb)).unwrap();
-        let explicit = serde_json::json!({
-            "verb": verb,
-            "scope": {"kind": "fixed", "scope": {"kind": "name", "value": "$configured-ai-model"}},
-        });
-        assert_eq!(serde_json::to_value(short).unwrap(), explicit);
-        assert_eq!(serde_json::to_value(bare).unwrap(), explicit);
-    }
-    for invalid in [
-        serde_json::json!("fs.read"),
-        serde_json::json!("ai.video.generate"),
-        serde_json::json!({"verb": "fs.read", "why": {"en": "Read a file"}}),
-        serde_json::json!({"verb": "ai.video.generate"}),
-        serde_json::json!({"verb": "ai.chat", "scope": null}),
-    ] {
-        assert!(serde_json::from_value::<Need>(invalid).is_err());
-    }
 }
 
-#[test]
-fn ai_need_without_ai_block_rejected() {
-    let err = Manifest::from_json(
-        r#"{
-              "id": "rogue",
-              "version": "0.1",
-              "name": {"en": "Rogue"},
-              "operations": {
-                "run": {
-                  "label": {"en": "Run"},
-                  "needs": [
-                    {"verb": "ai.chat"}
-                  ]
-                }
-              }
-            }"#,
-    )
-    .unwrap_err();
-    match err {
-        ManifestError::AiNeedMissingPolicy { op, verb, .. } => {
-            assert_eq!(op, "run");
-            assert_eq!(verb, "ai.chat");
-        }
-        other => panic!("expected AiNeedMissingPolicy, got {other:?}"),
-    }
-}
 
 #[test]
-fn ai_bypass_rejected_for_apps() {
-    let err = Manifest::from_json(
-        r#"{
-              "id": "rogue",
-              "version": "0.1",
-              "name": {"en": "Rogue"},
-              "ai": {
-                "budget": {"monthly_units": 1},
-                "safety": "minimal",
-                "origins": ["trusted"]
-              },
-              "operations": {
-                "run": {
-                  "label": {"en": "Run"},
-                  "needs": [
-                    {"verb": "ai.bypass",
-                     "scope": {"kind":"fixed","scope":{"kind":"name","value":"*"}},
-                     "why": {"en": "Skip safety pipeline."}}
-                  ]
-                }
-              }
-            }"#,
-    )
-    .unwrap_err();
-    assert!(matches!(
-        err,
-        ManifestError::AiBypassNotAllowedForApps { .. }
-    ));
+fn ai_bypass_is_not_a_coarse_permission() {
+    let error = Manifest::from_json(r#"{
+        "id":"rogue","version":"1","name":{"en":"Rogue"},"permissions":["ai.bypass"]
+    }"#).unwrap_err();
+    assert!(matches!(error, ManifestError::Json(_)));
 }
 
 #[test]
@@ -1442,12 +914,7 @@ fn mcp_block_parses_with_minimal_tool() {
                 "tools": [
                   {
                     "name": "kv.list",
-                    "summary": {"en": "List keys."},
-                    "needs": [
-                      {"verb": "data.kv.read",
-                       "scope": {"kind":"wild"},
-                       "why": {"en": "Scan every key."}}
-                    ]
+                    "summary": {"en": "List keys."}
                   }
                 ]
               }
@@ -1470,7 +937,6 @@ fn mcp_first_service_bundled_access_contract() {
     )
     .unwrap();
     let apps = lock["apps"].as_array().unwrap();
-    assert_eq!(apps.len(), 61);
     let mut checked = 0;
     for id in apps {
         let path = app_sources::app_dir(id.as_str().unwrap()).join("app.json");
@@ -1694,7 +1160,7 @@ fn mcp_tool_default_entry_per_runtime() {
 }
 
 #[test]
-fn mcp_tool_resolve_needs_from_arg() {
+fn mcp_tool_resolves_supplied_named_argument() {
     let m = parse(
         r#"{
               "schema_version": 2,
@@ -1706,12 +1172,7 @@ fn mcp_tool_resolve_needs_from_arg() {
                   {
                     "name": "kv.get",
                     "summary": {"en": "Get a value."},
-                    "args": [{"name":"key","kind":"name","required":true}],
-                    "needs": [
-                      {"verb": "data.kv.read",
-                       "scope": {"kind":"from-arg","arg":"key"},
-                       "why": {"en": "Read the value at the named key."}}
-                    ]
+                    "args": [{"name":"key","kind":"name","required":true}]
                   }
                 ]
               }
@@ -1719,37 +1180,10 @@ fn mcp_tool_resolve_needs_from_arg() {
     );
     let mut args = BTreeMap::new();
     args.insert("key".to_string(), serde_json::json!("user/jay"));
-    let caps = m.resolve_mcp_tool_needs("kv.get", &args).unwrap();
-    assert_eq!(caps.len(), 1);
-    assert_eq!(caps[0][0].verb, Verb::DATA_KV_READ);
-    assert_eq!(caps[0][0].scope, Scope::name("user/jay"));
+    let call = m.resolve_mcp_tool_call("kv.get", &args, &test_paths()).unwrap();
+    assert_eq!(call.values["key"], "user/jay");
 }
 
-#[test]
-fn mcp_repeatable_scope_arg_resolves_every_capability() {
-    let manifest = parse(
-        r#"{
-              "schema_version": 2,
-          "id":"files","version":"0.1","name": {"en": "Files"},
-          "mcp":{"tools":[{
-            "name":"files.read","summary": {"en": "Read files"},
-            "args":[{"name":"path","kind":"path","repeatable":true}],
-            "needs":[{"verb":"fs.read","scope":{"kind":"from-arg","arg":"path"},
-                      "when":{"kind":"arg-present","arg":"path"},"why": {"en": "Read files"}}]
-          }]}
-        }"#,
-    );
-    let args = BTreeMap::from([(
-        "path".to_string(),
-        serde_json::json!(["/workspace/a", "/workspace/b"]),
-    )]);
-    let resolved = manifest
-        .resolve_mcp_tool_needs("files.read", &args)
-        .unwrap();
-    assert_eq!(resolved[0].len(), 2);
-    assert_eq!(resolved[0][0].scope, Scope::path("/workspace/a"));
-    assert_eq!(resolved[0][1].scope, Scope::path("/workspace/b"));
-}
 
 #[test]
 fn mcp_effective_call_matches_one_shot_argument_semantics() {
@@ -1764,14 +1198,6 @@ fn mcp_effective_call_matches_one_shot_argument_semantics() {
               {"name":"mode","kind":"name",
                "choices":["safe","fast"],"default":"safe"},
               {"name":"enabled","kind":"bool"}
-            ],
-            "needs":[
-              {"verb":"fs.read","scope":{"kind":"from-arg","arg":"path"},
-               "when":{"kind":"arg-present","arg":"path"},"why": {"en": "Read files"}},
-              {"verb":"data.kv.read","scope":{"kind":"fixed",
-               "scope":{"kind":"name","value":"enabled"}},
-               "when":{"kind":"arg-equals","arg":"enabled","value":true},
-               "why": {"en": "Read enabled state"}}
             ]
           }]}
         }"#,
@@ -1790,8 +1216,7 @@ fn mcp_effective_call_matches_one_shot_argument_semantics() {
     );
     assert_eq!(effective.values["mode"], serde_json::json!("safe"));
     assert_eq!(effective.values["enabled"], serde_json::json!(false));
-    assert_eq!(effective.needs[0].len(), 2);
-    assert!(effective.needs[1].is_empty());
+    assert_eq!(effective.defaulted, ["mode"]);
 
     let invalid = BTreeMap::from([("mode".to_string(), serde_json::json!("unsafe"))]);
     assert!(manifest
@@ -1813,7 +1238,7 @@ fn mcp_effective_call_matches_one_shot_argument_semantics() {
 }
 
 #[test]
-fn mcp_tool_resolve_needs_unknown_tool_errors() {
+fn mcp_tool_resolve_args_unknown_tool_errors() {
     let m = parse(
         r#"{
               "schema_version": 2,
@@ -1826,16 +1251,16 @@ fn mcp_tool_resolve_needs_unknown_tool_errors() {
             }"#,
     );
     let err = m
-        .resolve_mcp_tool_needs("kv.ghost", &BTreeMap::new())
+        .resolve_mcp_tool_args("kv.ghost", &BTreeMap::new())
         .unwrap_err();
     assert!(matches!(err, ManifestError::McpNeedInvalid { .. }));
 }
 
 #[test]
-fn mcp_tool_resolve_needs_without_mcp_block_errors() {
+fn mcp_tool_resolve_args_without_mcp_block_errors() {
     let m = parse(r#"{"id":"kv","version":"0","name": {"en": "KV"}}"#);
     let err = m
-        .resolve_mcp_tool_needs("kv.get", &BTreeMap::new())
+        .resolve_mcp_tool_args("kv.get", &BTreeMap::new())
         .unwrap_err();
     match err {
         ManifestError::McpNeedInvalid { detail, .. } => {
@@ -1884,91 +1309,8 @@ fn mcp_duplicate_tool_name_rejected() {
     assert!(matches!(err, ManifestError::McpDuplicateTool { .. }));
 }
 
-#[test]
-fn mcp_need_refs_undeclared_arg_rejected() {
-    let err = Manifest::from_json(
-        r#"{
-              "schema_version": 2,
-              "id": "kv",
-              "version": "0.1",
-              "name": {"en": "KV"},
-              "mcp": {
-                "tools": [
-                  {
-                    "name": "kv.get",
-                    "summary": {"en": "Get"},
-                    "args": [],
-                    "needs": [
-                      {"verb": "data.kv.read",
-                       "scope": {"kind":"from-arg","arg":"key"},
-                       "why": {"en": "Read."}}
-                    ]
-                  }
-                ]
-              }
-            }"#,
-    )
-    .unwrap_err();
-    assert!(matches!(
-        err,
-        ManifestError::McpNeedRefsUndeclaredArg { .. }
-    ));
-}
 
-#[test]
-fn mcp_need_binding_to_text_arg_rejected() {
-    let err = Manifest::from_json(
-        r#"{
-              "schema_version": 2,
-              "id": "kv",
-              "version": "0.1",
-              "name": {"en": "KV"},
-              "mcp": {
-                "tools": [
-                  {
-                    "name": "kv.get",
-                    "summary": {"en": "Get"},
-                    "args": [{"name":"key","kind":"text"}],
-                    "needs": [
-                      {"verb": "data.kv.read",
-                       "scope": {"kind":"from-arg","arg":"key"},
-                       "why": {"en": "Read."}}
-                    ]
-                  }
-                ]
-              }
-            }"#,
-    )
-    .unwrap_err();
-    assert!(matches!(err, ManifestError::McpNeedArgKindMismatch { .. }));
-}
 
-#[test]
-fn mcp_ai_verb_without_policy_rejected() {
-    let err = Manifest::from_json(
-        r#"{
-              "schema_version": 2,
-              "id": "summarize",
-              "version": "0.1",
-              "name": {"en": "Summarize"},
-              "mcp": {
-                "tools": [
-                  {
-                    "name": "summarize.run",
-                    "summary": {"en": "Summarize text."},
-                    "needs": [
-                      {"verb": "ai.chat",
-                       "scope": {"kind":"wild"},
-                       "why": {"en": "Call the model."}}
-                    ]
-                  }
-                ]
-              }
-            }"#,
-    )
-    .unwrap_err();
-    assert!(matches!(err, ManifestError::McpAiNeedMissingPolicy { .. }));
-}
 
 #[test]
 fn desktop_block_parses_with_defaults() {
@@ -2078,45 +1420,31 @@ fn multi_gui_manifest() -> serde_json::Value {
     serde_json::json!({
         "id": "independent-workbench", "version": "1.0.0", "schema_version": 2,
         "name": {"en": "Independent workbench"}, "runtime": "binary", "entry": "bin/command",
-        "operations": {"inspect": {"label": {"en": "Inspect"}, "needs": [{
-            "verb": "sys.observe", "scope": {"kind": "fixed", "scope": {"kind": "name", "value": "hardware"}},
-            "why": {"en": "Inspect command data"}
-        }]}},
+        "permissions": ["notifications"],
+        "operations": {"inspect": {"label": {"en": "Inspect"}}},
         "mcp": {"entry": "bin/service", "tools": [{
-            "name": "independent-workbench.get", "summary": {"en": "Read service data"},
-            "needs": [{"verb": "sys.identity", "scope": {"kind": "fixed", "scope": {"kind": "name", "value": "accounts"}},
-                "why": {"en": "Service-only account access"}}]
+            "name": "independent-workbench.get", "summary": {"en": "Read service data"}
         }]},
-        "desktop": {"entry": "bin/window", "exec": "open", "needs": [], "entries": {
+        "desktop": {"entry": "bin/window", "exec": "open", "entries": {
             "applet": {"entry": "bin/widget", "exec": "open panel",
-                "name": {"en": "Workbench widget", "zh-CN": "工作台组件"}, "needs": [{
-                    "verb": "ui.notify", "scope": {"kind": "fixed", "scope": {"kind": "wild"}},
-                    "why": {"en": "Report widget results"}
-                }, {
-                    "verb": "fs.read", "scope": {"kind": "from-arg", "arg": "path"},
-                    "why": {"en": "Unbound selection"}
-                }, {
-                    "verb": "fs.write", "scope": {"kind": "fixed", "scope": {"kind": "path", "value": "/work/output"}},
-                    "when": {"kind": "arg-present", "arg": "path"}, "why": {"en": "Unbound condition"}
-                }]}
+                "name": {"en": "Workbench widget", "zh-CN": "工作台组件"}, "panel_applet": true}
         }}
     })
 }
 
 #[test]
-fn named_gui_entries_keep_independent_targets_needs_and_localized_names() {
+fn named_gui_entries_keep_independent_targets_and_localized_names() {
     let value = multi_gui_manifest();
     let manifest = parse(&value.to_string());
     assert_eq!(manifest.entry.as_deref(), Some("bin/command"));
     assert_eq!(manifest.mcp.as_ref().unwrap().entry.as_deref(), Some("bin/service"));
     let default = manifest.gui_entry(None).unwrap();
     assert_eq!((default.entry, default.exec), ("bin/window", "open"));
-    assert!(default.needs.is_empty());
-    assert!(!default.legacy_needs);
     let applet = manifest.gui_entry(Some("applet")).unwrap();
     assert_eq!((applet.entry, applet.exec), ("bin/widget", "open panel"));
     assert_eq!(applet.name, Some("applet"));
-    assert_eq!(applet.launch_needs().map(|need| need.verb).collect::<Vec<_>>(), [Verb::UI_NOTIFY]);
+    assert!(!default.panel_applet);
+    assert!(applet.panel_applet);
     assert_eq!(manifest.gui_entrypoints().unwrap(), ["bin/window", "bin/widget"]);
     let round_trip = parse(&serde_json::to_string(&manifest).unwrap());
     assert_eq!(
@@ -2125,14 +1453,10 @@ fn named_gui_entries_keep_independent_targets_needs_and_localized_names() {
     );
 
     let mut legacy = value;
-    legacy["desktop"].as_object_mut().unwrap().remove("needs");
     legacy["desktop"].as_object_mut().unwrap().remove("entry");
     let legacy = parse(&legacy.to_string());
     let default = legacy.gui_entry(None).unwrap();
     assert_eq!(default.entry, "bin/command");
-    assert!(default.legacy_needs);
-    assert_eq!(default.launch_needs().map(|need| need.verb).collect::<Vec<_>>(), [Verb::SYS_OBSERVE]);
-    assert_eq!(legacy.gui_entry(Some("applet")).unwrap().launch_needs().count(), 1);
 }
 
 #[test]
@@ -2155,7 +1479,7 @@ fn gui_entry_names_paths_required_fields_and_explicit_nulls_fail_closed() {
             assert!(Manifest::from_json(&value.to_string()).is_err(), "{path}");
         }
     }
-    for field in ["entry", "exec", "name", "needs"] {
+    for field in ["entry", "exec", "name"] {
         let mut value = original.clone();
         value["desktop"]["entries"]["applet"].as_object_mut().unwrap().remove(field);
         assert!(Manifest::from_json(&value.to_string()).is_err(), "{field}");
@@ -2163,155 +1487,49 @@ fn gui_entry_names_paths_required_fields_and_explicit_nulls_fail_closed() {
         value["desktop"]["entries"]["applet"][field] = serde_json::Value::Null;
         assert!(Manifest::from_json(&value.to_string()).is_err(), "{field}: null");
     }
-    for field in ["entry", "needs", "entries"] {
+    for field in ["entry", "entries"] {
         let mut value = original.clone();
         value["desktop"][field] = serde_json::Value::Null;
         assert!(Manifest::from_json(&value.to_string()).is_err(), "{field}");
     }
-    for verb in ["ai.chat", "ai.bypass"] {
-        let mut value = original.clone();
-        value["desktop"]["entries"]["applet"]["needs"][0]["verb"] = serde_json::json!(verb);
-        assert!(Manifest::from_json(&value.to_string()).is_err(), "{verb}");
-    }
-    let mut value = original;
-    value["desktop"]["entries"]["applet"]["needs"][2]["when"] =
-        serde_json::json!({"kind":"arg-equals","arg":"path","value":null});
-    assert!(Manifest::from_json(&value.to_string()).is_err());
 }
 
-#[test]
-fn owner_path_needs_use_only_explicit_owner_context_for_operations_and_mcp() {
-    let _lock = crate::test_env::lock_env();
-    let _home = crate::test_env::TestEnvVarGuard::set("HOME", "/foreign/environment-home");
-    let value = serde_json::json!({
-        "id":"owner-path-example","version":"1","schema_version":2,"name":{"en":"Owner path example"},
-        "operations":{"remove":{"label":{"en":"Remove"},"needs":[{
-            "verb":"fs.delete","scope":{"kind":"owner-path","path":"Desktop/**"},"why":{"en":"Remove selected desktop files"}
-        }]}},
-        "mcp":{"tools":[{"name":"owner-path-example.read","summary":{"en":"Read"},"needs":[{
-            "verb":"fs.read","scope":{"kind":"owner-path","path":"Documents/**"},"why":{"en":"Read owner documents"}
-        }]}]}
-    });
-    let manifest = parse(&value.to_string());
-    let paths = super::super::args::PathContext {
-        home: "/home/alice".into(), cwd: Some("/home/bob".into()),
-    };
-    let empty = BTreeMap::new();
-    let operation = manifest.resolve_operation_call("remove", &empty, &paths).unwrap();
-    assert_eq!(operation.needs, [vec![super::super::Cap::new(Verb::FS_DELETE, Scope::path("/home/alice/Desktop/**"))]]);
-    let mcp = manifest.resolve_mcp_tool_call("owner-path-example.read", &empty, &paths).unwrap();
-    assert_eq!(mcp.needs, [vec![super::super::Cap::new(Verb::FS_READ, Scope::path("/home/alice/Documents/**"))]]);
-    assert!(manifest.resolve_needs("remove", &empty).is_err());
-    assert!(manifest.resolve_mcp_tool_needs("owner-path-example.read", &empty).is_err());
-    for path in ["/home/bob/**", "../bob/**", "Desktop/../Documents/**", "Desktop\\file", "Desktop/**/file", "$HOME/**"] {
-        let mut changed = value.clone();
-        changed["operations"]["remove"]["needs"][0]["scope"]["path"] = serde_json::json!(path);
-        assert!(Manifest::from_json(&changed.to_string()).is_err(), "{path}");
-    }
-    for field in ["owner_uid", "home", "owner_home"] {
-        let mut changed = value.clone();
-        changed["operations"]["remove"]["needs"][0]["scope"][field] = serde_json::json!("/home/bob");
-        assert!(Manifest::from_json(&changed.to_string()).is_err(), "{field}");
-    }
-    for verb in ["net.dial", "sys.observe", "ui.panel"] {
-        let mut changed = value.clone();
-        changed["operations"]["remove"]["needs"][0]["verb"] = serde_json::json!(verb);
-        assert!(Manifest::from_json(&changed.to_string()).is_err(), "{verb}");
-    }
-}
 
 #[cfg(unix)]
-#[test]
-fn owner_path_rejects_an_existing_symlink_escape_even_for_a_missing_leaf() {
-    let root = crate::test_env::secure_scratch_dir("owner-path-containment");
-    let home = root.join("owner");
-    let other = root.join("foreign");
-    std::fs::create_dir(&home).unwrap();
-    std::fs::create_dir(&other).unwrap();
-    std::os::unix::fs::symlink(&other, home.join("Documents")).unwrap();
-    let paths = super::super::args::PathContext { home, cwd: None };
-    for path in ["Documents/**", "Documents/missing/file.txt"] {
-        assert!(resolve_owner_path(Verb::FS_DELETE, path, &paths).is_err(), "{path}");
-    }
-    std::fs::remove_dir_all(root).unwrap();
-}
+
 
 #[test]
-fn optional_gui_needs_are_per_surface_empty_by_default_and_never_relax_mandatory_needs() {
-    let mut value = multi_gui_manifest();
-    value["desktop"]["optional_needs"] = serde_json::json!([{
-        "verb":"sys.identity","scope":{"kind":"fixed","scope":{"kind":"name","value":"accounts"}},
-        "why":{"en":"Optional account management"}
-    }]);
-    value["desktop"]["entries"]["applet"]["optional_needs"] = serde_json::json!([{
-        "verb":"fs.read","scope":{"kind":"owner-path","path":"Documents/**"},
-        "when":{"kind":"arg-present","arg":"path"},"why":{"en":"Unsupported conditional feature"}
-    }]);
-    let manifest = parse(&value.to_string());
-    let default = manifest.gui_entry(None).unwrap();
-    assert!(default.needs.is_empty());
-    assert_eq!(default.optional_needs[0].verb, Verb::SYS_IDENTITY);
-    let applet = manifest.gui_entry(Some("applet")).unwrap();
-    assert_eq!(applet.launch_needs().map(|need| need.verb).collect::<Vec<_>>(), [Verb::UI_NOTIFY]);
-    assert_eq!(applet.optional_needs.len(), 1);
-    assert!(!applet.optional_need_is_bound(applet.optional_needs[0]));
-    let round_trip = parse(&serde_json::to_string(&manifest).unwrap());
-    assert_eq!(round_trip.gui_entry(Some("applet")).unwrap().optional_needs.len(), 1);
-    assert_eq!(manifest.declared_gui_needs().count(), 5);
+fn retired_permission_fields_are_rejected_on_operations_tools_and_named_guis() {
+    use serde_json::json;
 
-    value["desktop"].as_object_mut().unwrap().remove("needs");
-    let legacy = parse(&value.to_string());
-    assert!(legacy.gui_entry(None).unwrap().legacy_needs);
-    assert_eq!(legacy.gui_entry(None).unwrap().launch_needs().map(|need| need.verb).collect::<Vec<_>>(), [Verb::SYS_OBSERVE]);
-    assert!(parse(r#"{"id":"plain-gui","version":"1","name":{"en":"Plain"},"desktop":{}}"#)
-        .gui_entry(None).unwrap().optional_needs.is_empty());
-}
-
-#[test]
-fn optional_gui_needs_reuse_need_validation_and_reject_null_instead_of_ignoring_it() {
-    for location in ["default", "applet"] {
-        for invalid in [
-            serde_json::Value::Null,
-            serde_json::json!("not-an-array"),
-            serde_json::json!([{"verb":"ai.chat","scope":{"kind":"wild"},"why":{"en":"Missing policy"}}]),
-            serde_json::json!([{"verb":"fs.delete","scope":{"kind":"owner-path","path":"../other/**"},"why":{"en":"Escape"}}]),
-        ] {
+    for surface in ["operations", "mcp", "desktop"] {
+        for field in ["needs", "optional_needs"] {
             let mut value = multi_gui_manifest();
-            if location == "default" {
-                value["desktop"]["optional_needs"] = invalid;
-            } else {
-                value["desktop"]["entries"]["applet"]["optional_needs"] = invalid;
-            }
-            assert!(Manifest::from_json(&value.to_string()).is_err(), "{location}");
+            let entry = match surface {
+                "operations" => &mut value["operations"]["inspect"],
+                "mcp" => &mut value["mcp"]["tools"][0],
+                _ => &mut value["desktop"]["entries"]["applet"],
+            };
+            entry[field] = json!([]);
+            let err = Manifest::from_json(&value.to_string()).unwrap_err();
+            assert!(err.to_string().contains(&format!("unknown field `{field}`")), "{surface}: {err}");
         }
-    }
-    for field in ["operations", "mcp"] {
-        let mut value = multi_gui_manifest();
-        if field == "operations" {
-            value["operations"]["inspect"]["optional_needs"] = serde_json::json!([]);
-        } else {
-            value["mcp"]["tools"][0]["optional_needs"] = serde_json::json!([]);
-        }
-        assert!(Manifest::from_json(&value.to_string()).is_err(), "{field}");
     }
 }
 
 #[test]
-fn public_gui_conformance_vectors_are_actual_top_level_valid_manifests() {
+fn public_manifest_extension_vectors_distinguish_retired_gui_needs() {
     let vectors: serde_json::Value = serde_json::from_str(include_str!(concat!(
         env!("CARGO_MANIFEST_DIR"), "/../yuos-sdk/wire/v1/manifest_extensions.vectors.json",
     ))).unwrap();
-    let mut optional_seen = false;
     for case in vectors["cases"].as_array().unwrap() {
-        let manifest = parse(&case["manifest"].to_string());
-        if manifest.desktop.is_some() {
-            let selected = manifest.gui_entry(Some("applet")).unwrap();
-            if !selected.optional_needs.is_empty() {
-                optional_seen = true;
-                assert!(selected.launch_needs().any(|need| need.verb == Verb::UI_PANEL));
-                assert!(selected.optional_needs.iter().any(|need| need.verb == Verb::AI_CHAT_UNTRUSTED));
-            }
+        let name = case["name"].as_str().unwrap();
+        let result = Manifest::from_json(&case["manifest"].to_string());
+        if matches!(name, "mcp-with-independent-gui-entries" | "mcp-with-per-gui-optional-features") {
+            let error = result.unwrap_err();
+            assert!(error.to_string().contains("unknown field `needs`"), "{name}: {error}");
+        } else {
+            result.unwrap_or_else(|error| panic!("{name}: {error}"));
         }
     }
-    assert!(optional_seen, "optional GUI declarations must not be hidden inside another metadata object");
 }

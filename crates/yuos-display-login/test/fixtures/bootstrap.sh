@@ -83,7 +83,6 @@ elif [[ $# == 13 ]]; then
     case "${13}" in
         --session-startup-only) selection=startup ;;
         --file-manager-only) selection=file-manager ;;
-        --native-fs-only) selection=native-fs ;;
         --native-package-only) selection=native-package ;;
         *) exit 64 ;;
     esac
@@ -338,7 +337,6 @@ BUS
     case "$selection" in
         startup) fixture_test=yuosd::server::gui_fixture::private_session_startup_failure ;;
         file-manager) fixture_test=yuosd::server::gui_fixture::private_file_manager_session ;;
-        native-fs) fixture_test=yuosd::server::gui_fixture::private_native_fs_kernel ;;
         native-editor) fixture_test=yuosd::server::gui_fixture::native_products::private_native_editor ;;
         native-files) fixture_test=yuosd::server::gui_fixture::native_products::private_native_files ;;
         native-terminal) fixture_test=yuosd::server::gui_fixture::native_products::private_native_terminal ;;

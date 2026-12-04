@@ -10,8 +10,6 @@ use zbus::Connection;
 const DESTINATION: &str = "org.freedesktop.portal.Desktop";
 const SAVED: &str = "/run/display-home/native capture saved.png";
 const CONTENT: &[u8] = b"private synthetic portal-owned bytes; not a physical screenshot";
-const PNG: &[u8] = b"\x89PNG\r\n\x1a\nactual-private-portal-output";
-const IMAGE: &str = "/run/display-home/native portal temporary.png";
 
 struct Call {
     sender: String,
@@ -60,10 +58,7 @@ impl Portal {
         #[zbus(connection)] connection: &Connection,
     ) -> zbus::fdo::Result<OwnedObjectPath> {
         assert!(parent.is_empty());
-        assert_eq!(
-            bool::try_from(options.remove("interactive").unwrap()).unwrap(),
-            self.0.case != 39
-        );
+        assert!(bool::try_from(options.remove("interactive").unwrap()).unwrap());
         assert_eq!(
             bool::try_from(options.remove("modal").unwrap()).unwrap(),
             !matches!(self.0.case, 35 | 37)
@@ -302,7 +297,7 @@ fn notifications() -> Vec<crate::notifications::Notification> {
         .notifications
 }
 
-async fn run_case(group: &std::fs::File, case: usize, collision: bool) -> serde_json::Value {
+async fn run_case(group: &std::fs::File, case: usize) -> serde_json::Value {
     let product = Product { case, ..CAPTURE };
     let fixture = Fixture::start(case).await;
     let (control, child_control) = bootstrap::pair().unwrap();
@@ -349,37 +344,33 @@ async fn run_case(group: &std::fs::File, case: usize, collision: bool) -> serde_
     );
     let parent = launch_parent(&launcher, case);
     command(&control, b"RUN!");
-    let approvals = approve_native_startup(&mut pam, product, &parent).await;
-    assert_eq!(approvals.len(), 3);
-    let deadline = Instant::now() + Duration::from_secs(20);
-    let metadata = loop {
-        if let Some(request) = crate::approvals::list_pending_for_owner(Some(OWNER))
-            .into_iter()
-            .find(|request| {
-                request.verb == "fs.meta"
-                    && request.session.starts_with("app-")
-                    && request.operation_digest.is_some()
-            })
-        {
-            break request;
-        }
-        assert!(
-            Instant::now() < deadline,
-            "{}",
-            diagnostic("Capture window metadata consent")
-        );
-        assert_eq!(fixture.control.calls.load(Ordering::SeqCst), 0);
-        tokio::time::sleep(Duration::from_millis(10)).await;
-    };
-    approve_native_resource(&metadata.id).await;
+    let screen = crate::caps::AppPermission::Screen;
+    let prompt_session = crate::approvals::app_policy::coarse_prompt_session(OWNER, product.app, screen);
+    let mut protected_startup_decisions = 0;
+    if case == 34 {
+        let deadline = Instant::now() + Duration::from_secs(20);
+        let request = loop {
+            if let Some(request) = crate::approvals::list_pending_for_owner(Some(OWNER))
+                .into_iter()
+                .find(|request| request.session == prompt_session)
+            {
+                break request;
+            }
+            assert!(Instant::now() < deadline, "{}", diagnostic("Capture screen permission"));
+            assert_eq!(fixture.control.calls.load(Ordering::SeqCst), 0);
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        };
+        assert_eq!(request.verb, Verb::DESKTOP_CAPTURE.as_str());
+        approve_native_resource(&request.id).await;
+        protected_startup_decisions += 1;
+    }
     let deadline = Instant::now() + Duration::from_secs(25);
     let (session, retained, native) = loop {
         if let Some(session) = bound_gui_session(&parent, product) {
             let retained = retained_instance(&session);
             if let Some(native) = find_native(&retained, product) {
-                if case == 39
-                    || (fixture.control.calls.load(Ordering::SeqCst) == 1
-                        && fixture.control.call.lock().unwrap().is_some())
+                if fixture.control.calls.load(Ordering::SeqCst) == 1
+                    && fixture.control.call.lock().unwrap().is_some()
                 {
                     break (session, retained, native);
                 }
@@ -401,128 +392,10 @@ async fn run_case(group: &std::fs::File, case: usize, collision: bool) -> serde_
     let runtime =
         Path::new("/run/yuos/gui").join(yuos_display_control::Epoch(retained.instance.0).label());
     assert!(runtime.is_dir());
-    let metadata_root = std::fs::metadata(runtime.join("home-metadata")).unwrap();
-    let exposed_home = std::fs::metadata(guest.join("run/display-home")).unwrap();
-    assert_eq!(
-        (exposed_home.dev(), exposed_home.ino()),
-        (metadata_root.dev(), metadata_root.ino()),
-        "the App must see this window's controlled metadata projection"
-    );
-    assert_ne!(
-        exposed_home.dev(),
-        std::fs::metadata("/run/display-home").unwrap().dev(),
-        "raw owner Home reached the App"
-    );
-    // Earlier rounds' saved names are metadata, never a selected content read.
-    if Path::new(SAVED).exists() {
-        let error = std::fs::File::open(guest.join("run/display-home/native capture saved.png"))
-            .expect_err("metadata alone exposed the portal-owned saved bytes");
-        assert_eq!(error.kind(), std::io::ErrorKind::PermissionDenied);
-    }
     let environment = std::fs::read(format!("/proc/{}/environ", native.identity.pid())).unwrap();
     assert!(!environment
         .split(|byte| *byte == 0)
         .any(|entry| entry.starts_with(b"DBUS_SESSION_BUS_ADDRESS=")));
-    let mut created_target = None;
-    if case == 39 {
-        let deadline = Instant::now() + Duration::from_secs(20);
-        let create = loop {
-            if let Some(request) = crate::approvals::list_pending_for_owner(Some(OWNER))
-                .into_iter()
-                .find(|request| {
-                    request.verb == "fs.write"
-                        && request.session.starts_with("gui-create-")
-                        && request.operation_digest.is_some()
-                })
-            {
-                break request;
-            }
-            assert!(
-                Instant::now() < deadline,
-                "{}",
-                diagnostic("Capture exact output consent")
-            );
-            tokio::time::sleep(Duration::from_millis(10)).await;
-        };
-        assert_eq!(
-            fixture.control.calls.load(Ordering::SeqCst),
-            0,
-            "capture preceded the exact one-shot output decision"
-        );
-        let target = create
-            .reason
-            .strip_prefix("Create ONLY absent regular file ")
-            .unwrap()
-            .split_once(" once, without replacing an existing target;")
-            .unwrap()
-            .0;
-        assert!(
-            target.starts_with("/run/display-home/Pictures/Screenshot_")
-                && target.ends_with(".png")
-        );
-        created_target = Some(std::path::PathBuf::from(target));
-        if collision {
-            {
-                let _owner = crate::yuosd::client_identity::FsIdentityGuard::enter(OWNER).unwrap();
-                std::fs::write(target, b"existing output must survive").unwrap();
-            }
-            approve_native_resource(&create.id).await;
-            command(&control, b"WAIT");
-            assert_eq!(
-                status(&control, &pam, Instant::now() + Duration::from_secs(15)),
-                *b"FAIL",
-                "racing screenshot output was incorrectly overwritten"
-            );
-            command(&control, b"CLSE");
-            let deadline = Instant::now() + Duration::from_secs(15);
-            loop {
-                if let Some(status) = pam.try_wait().unwrap() {
-                    assert!(status.success());
-                    break;
-                }
-                assert!(Instant::now() < deadline);
-                tokio::time::sleep(Duration::from_millis(10)).await;
-            }
-            assert_eq!(
-                std::fs::read(target).unwrap(),
-                b"existing output must survive"
-            );
-            assert_eq!(fixture.control.calls.load(Ordering::SeqCst), 0);
-            assert!(yuos_display_control::identity::pidfd_exited(native.pidfd.as_fd()).unwrap());
-            assert!(
-                yuos_display_control::identity::pidfd_exited(retained.process.as_fd()).unwrap()
-            );
-            assert!(!runtime.exists());
-            assert!(
-                std::fs::read_link(format!("/proc/self/fd/{}", retained.group.as_raw_fd()))
-                    .unwrap()
-                    .as_os_str()
-                    .as_encoded_bytes()
-                    .ends_with(b" (deleted)")
-            );
-            fixture.stop().await;
-            return serde_json::json!({"case":case,"racing_target_preserved":true,
-                "portal_calls":0,"checked_retired":true});
-        }
-        approve_native_resource(&create.id).await;
-        startup_authority(&session, &parent, product);
-        let deadline = Instant::now() + Duration::from_secs(10);
-        while fixture.control.call.lock().unwrap().is_none() {
-            assert!(
-                Instant::now() < deadline,
-                "{}",
-                diagnostic("Capture image helper dispatch")
-            );
-            tokio::time::sleep(Duration::from_millis(10)).await;
-        }
-        {
-            let _owner = crate::yuosd::client_identity::FsIdentityGuard::enter(OWNER).unwrap();
-            std::fs::write(IMAGE, PNG).unwrap();
-        }
-        fixture
-            .response(0, url::Url::from_file_path(IMAGE).unwrap().as_str(), false)
-            .await;
-    }
     let initial_notifications = if case == 34 { 0 } else { notifications().len() };
     let mut logout = false;
     if case <= 36 {
@@ -595,7 +468,7 @@ async fn run_case(group: &std::fs::File, case: usize, collision: bool) -> serde_
         command(&control, b"WAIT");
         assert_eq!(
             status(&control, &pam, Instant::now() + Duration::from_secs(15)),
-            if case <= 36 || case == 39 {
+            if case <= 36 {
                 *b"PASS"
             } else {
                 *b"FAIL"
@@ -649,8 +522,6 @@ async fn run_case(group: &std::fs::File, case: usize, collision: bool) -> serde_
             "saved"
         } else if case == 35 {
             "clipboard"
-        } else if case == 39 {
-            "image"
         } else {
             "cancelled"
         }
@@ -675,17 +546,6 @@ async fn run_case(group: &std::fs::File, case: usize, collision: bool) -> serde_
         assert!(presentation.transient);
     }
     assert_eq!(std::fs::read(SAVED).unwrap(), CONTENT);
-    if let Some(target) = &created_target {
-        assert_eq!(std::fs::read(target).unwrap(), PNG);
-        let metadata = std::fs::metadata(target).unwrap();
-        assert_eq!(metadata.uid(), OWNER);
-        assert_eq!(metadata.mode() & 0o777, 0o600);
-        assert_eq!(metadata.nlink(), 1);
-        assert!(
-            !Path::new(IMAGE).exists(),
-            "OS helper did not consume its private portal image"
-        );
-    }
     let output = std::fs::read_to_string("/run/gui-fixture/pam-native-product.log").unwrap();
     if case == 34 {
         assert!(
@@ -709,10 +569,8 @@ async fn run_case(group: &std::fs::File, case: usize, collision: bool) -> serde_
         "case": case, "session": session, "outcome": event["portal_outcome"],
         "request_id": event["request_id"], "actual_helper_pid": helper_pid,
         "actual_helper_elf": "/usr/local/bin/yuosd", "owner_uid": OWNER,
-        "protected_startup_decisions": approvals.len(), "raw_app_bus": false,
-        "controlled_home_metadata": true,
+        "protected_startup_decisions": protected_startup_decisions, "raw_app_bus": false,
         "portal_calls": 1, "portal_close_acknowledged": matches!(case, 37 | 38),
-        "one_shot_created":created_target,
         "helper_exited": true, "native_exited": true, "cgroup_removed": true,
         "runtime_removed": true, "pam_exited": true,
     });
@@ -724,25 +582,16 @@ pub(super) async fn run(first_group: &std::fs::File) {
     let path = std::fs::read_link(format!("/proc/self/fd/{}", first_group.as_raw_fd())).unwrap();
     let root = path.parent().unwrap().parent().unwrap();
     let mut cases = Vec::new();
-    {
-        let _owner = crate::yuosd::client_identity::FsIdentityGuard::enter(OWNER).unwrap();
-        std::fs::create_dir("/run/display-home/Pictures").unwrap();
-    }
-    for case in 34..=39 {
+    for case in 34..=38 {
         let group = if case == 34 {
             first_group.try_clone().unwrap()
         } else {
             session_group(root, &case.to_string())
         };
-        cases.push(run_case(&group, case, false).await);
+        cases.push(run_case(&group, case).await);
         println!(
             "private actual Capture case {case}: correlated outcome and checked retirement passed"
         );
-        if case == 39 {
-            // The product's original screenshot names have one-second precision.
-            tokio::time::sleep(Duration::from_secs(1)).await;
-            cases.push(run_case(&group, case, true).await);
-        }
     }
     std::fs::write(
         "/run/gui-fixture/native-capture-consumer.json",

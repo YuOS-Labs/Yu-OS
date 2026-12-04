@@ -362,50 +362,5 @@ external-writer concurrency, complete external inotify behavior, real OS
 picker UI, persistent grants, SDK publication and real Files/Editor
 adapters remain publication gates. No fixed-folder or read-only release is implied.
 
-## Private Linux kernel check
-
-Build on Linux with the existing toolchain (Rust 1.90+ for the existing native
-probe); do not build native products on Windows/NTFS:
-
-```sh
-bash scripts/ci/test-boundaries.sh native-fs
-
-# The underlying compiler commands:
-cargo test --locked -p yu --bin yu --no-run
-cargo build --locked --manifest-path desktop/comp/test/display-control/Cargo.toml --bin yuos-gui-probe
-```
-
-Use compiler-selected Root test and probe ELFs, not a guessed binary filename
-or production SDK payload. Run the existing fourteen-input private bootstrap
-with its additional `--native-fs-only` selector:
-
-```sh
-sudo unshare --mount --net --fork bash "$BOOTSTRAP_SCRIPT" \
-  "$ROOT_TEST_ELF" "$DISPLAY_HOST_ELF" "$COMPOSITOR_ELF" "$PAM_MODULE_SO" \
-  "$PAM_FIXTURE_ELF" "$PRIVATE_LINUX_DIRECTORY" "$YUOS_ELF" "$GUI_RUNNER_ELF" \
-  "$APP_RUNNER_ELF" "$PROBE_ELF" "$DISPLAY_SESSION_ELF" "$COSMIC_SESSION_ELF" \
-  "$FILE_MANAGER_ELF" "$FILE_MANAGER_AUTOSTART" --native-fs-only
-```
-
-`BOOTSTRAP_SCRIPT` is `crates/yuos-display-login/test/fixtures/bootstrap.sh`.
-The private directory must be a fresh, project-owned directory on a Linux
-filesystem. Prerequisites are real `/dev/fuse`, Root mount/network namespace
-privileges, writable delegated cgroup v2 with cpu/memory/pids controllers,
-bubblewrap 0.8+ with unprivileged user namespaces/seccomp, and the existing
-bootstrap's PAM/NSS/overlay utilities and matching compiler-selected helpers.
-No libfuse development package or fusermount privilege is needed by this
-manual Root mount with `fuser = 0.16.0`, default features disabled.
-
-This selector runs only `yuosd::server::gui_fixture::private_native_fs_kernel`;
-it does not alter baseline GUI/PAM cases. One existing test exercises metadata
-without content, exact file and directory selection, binary/non-UTF8 names,
-native mmap-before-read and seek, forbidden/alias/owner-permission refusal,
-readonly behavior, retained FD/mapping plus a `setsid` descendant, monotonic
-expiry and actual in-process FUSE worker failure. Its write branch exercises
-independent write/read refusal, native binary write/seek/truncate/fsync,
-reserved atomic save and retained old/new FDs, no sibling/delete/exec authority,
-canonical inverse and MAC-chain correlation, real poll/inotify/cache updates,
-refusal before an unrecordable start and unresolved post-effect completion with
-checked process retirement. Root fixture choices are
-not the final authenticated selection UI. Root-daemon crash/restart recovery
-and production GUI/selection integration are not established by this test.
+The former `native-fs` CI mode exercised the retired GUI selected-file relay.
+It is no longer an acceptance check for the current desktop file picker.

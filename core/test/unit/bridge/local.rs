@@ -1,26 +1,16 @@
 use super::*;
 use crate::approvals::system_review::{self as reviews, ReviewKind, ReviewState};
 use crate::bridge::{AppIdentitySession, LaunchRequest};
-use crate::caps::{Cap, Scope, Verb};
+use crate::caps::AppPermission;
 use crate::test_env::{TestEnvVarGuard, TestSessionGuard};
 use serde_json::{json, Value};
 use std::cell::Cell;
 use std::path::Path;
 
-fn launch(root: &Path, app_id: &str, cap: Option<&Cap>) -> AppLaunch {
+fn launch(root: &Path, app_id: &str, permission: Option<AppPermission>) -> AppLaunch {
     let directory = root.join(app_id);
     std::fs::create_dir_all(&directory).unwrap();
-    let needs = cap
-        .map(|cap| {
-            vec![json!({
-                "verb": cap.verb,
-                "scope": crate::caps::manifest::ScopeBinding::Fixed {
-                    scope: cap.scope.clone(),
-                },
-                "why": {"en": "Inspect the requested hardware"},
-            })]
-        })
-        .unwrap_or_default();
+    let permissions: Vec<_> = permission.into_iter().collect();
     std::fs::write(
         directory.join("app.json"),
         json!({
@@ -29,9 +19,10 @@ fn launch(root: &Path, app_id: &str, cap: Option<&Cap>) -> AppLaunch {
             "schema_version": 2,
             "name": {"en": "Reviewed local fixture"},
             "runtime": "python",
+            "permissions": permissions,
             "desktop": {"exec": "--gui"},
             "operations": {
-                "probe": {"label": {"en": "Probe"}, "stdin": true, "needs": needs},
+                "probe": {"label": {"en": "Probe"}, "stdin": true},
             },
             "mcp": {
                 "transport": "stdio",
@@ -39,7 +30,6 @@ fn launch(root: &Path, app_id: &str, cap: Option<&Cap>) -> AppLaunch {
                 "tools": [{
                     "name": format!("{app_id}.probe"),
                     "summary": {"en": "Probe"},
-                    "needs": [],
                 }],
             },
         })
@@ -229,9 +219,9 @@ fn check_root_broker_registration(root: &Path, parent_caps: &CapSet) {
     use std::os::unix::net::UnixListener;
     use std::time::{Duration, Instant};
 
-    let cap = Cap::new(Verb::SYS_OBSERVE, Scope::name("hardware"));
-    let launch = launch(root, "broker-review", Some(&cap));
-    let granted = CapSet::from_caps([cap]);
+    let permission = AppPermission::Notifications;
+    let launch = launch(root, "broker-review", Some(permission));
+    let granted = CapSet::from_caps([permission.representative_cap()]);
     for private in [false, true] {
         let directory = root.join(if private { "private" } else { "ordinary" });
         std::fs::create_dir(&directory).unwrap();
@@ -447,7 +437,7 @@ fn root_local_registration_requires_protected_owner_review() {
         root.path().join("no-broker.sock"),
     );
     let _fixture = TestEnvVarGuard::remove("YUOS_TEST_LOCAL_APP_SESSIONS");
-    let owner = 42_424;
+    let owner = 0;
     let other_owner = 42_425;
     let _parent = TestSessionGuard::admin(&Path::new("/run/yuos/caps").join(owner.to_string()));
     let original = launch(root.path(), "local-review", None);
@@ -473,142 +463,131 @@ fn root_local_registration_requires_protected_owner_review() {
     assert!(!derived.get());
     assert_eq!(reviews::get(0, &root_review).unwrap().owner_uid, 0);
     assert_eq!(crate::proc::registry_sessions().len(), before);
-    let runtime = tokio::runtime::Builder::new_current_thread()
-        .enable_all()
-        .build()
-        .unwrap();
-    runtime.block_on(crate::paths::with_user_override(
-        owner,
-        root.path().join("owner-home"),
-        async {
-            assert!(!use_yuosd_backend().unwrap());
-            let operation =
-                || AppIdentitySession::for_operation(&original, original.app_id(), "probe", &[]);
-            let error = refused(operation());
-            let pending = review_id(&error, original.app_id());
-            let gui = refused(AppIdentitySession::for_gui(
-                &original,
-                original.app_id(),
-                "--gui",
-            ));
-            let mcp = refused(AppIdentitySession::for_mcp(&original, "local-review.probe"));
-            assert_eq!(review_id(&gui, original.app_id()), pending);
-            assert_eq!(review_id(&mcp, original.app_id()), pending);
-            let record = reviews::get(owner, &pending).unwrap();
-            assert_eq!(record.owner_uid, owner);
-            assert_eq!(record.package, original.package_ref());
-            assert!(record.requester.contains(&parent.session_id));
-            assert_eq!(crate::proc::registry_sessions().len(), before);
-            assert_eq!(reviews::pending(owner, 100).unwrap().len(), 1);
-            assert_eq!(reviews::pending(0, 100).unwrap()[0].id, root_review);
-
-            reviews::decide(owner, &pending, false, None).unwrap();
-            let denied_retry = review_id(&refused(operation()), original.app_id());
-            assert_eq!(
-                reviews::get(owner, &pending).unwrap().state,
-                ReviewState::Denied
-            );
-            assert_eq!(crate::proc::registry_sessions().len(), before);
-            let other = reviews::submit(
-                other_owner,
-                ReviewKind::AppActivation,
-                original.package(),
-                "different owner".into(),
-            )
-            .unwrap();
-            reviews::decide(other_owner, &other.id, true, Some(original.package())).unwrap();
-            reviews::consume(other_owner, &other.id, original.package()).unwrap();
-            assert_eq!(
-                review_id(&refused(operation()), original.app_id()),
-                denied_retry
-            );
-            assert!(!reviews::has_accepted(owner, original.package()).unwrap());
-
-            reviews::decide(owner, &denied_retry, true, Some(original.package())).unwrap();
-            {
-                let (operation, args) = operation().unwrap();
-                let gui =
-                    AppIdentitySession::for_gui(&original, original.app_id(), "--gui").unwrap();
-                let mcp = AppIdentitySession::for_mcp(&original, "local-review.probe").unwrap();
-                assert!(args.is_empty());
-                for session in [&operation, &gui, &mcp] {
-                    assert!(session.uses_local_backend());
-                    assert!(session.granted_caps().is_empty());
-                    assert_eq!(session.package, original.package_ref());
-                    let row = crate::proc::session_info_by_id(session.id()).unwrap();
-                    assert!(row.pending_bind);
-                    assert_eq!(row.pid, 0);
-                    assert_eq!(row.parent.as_deref(), Some(parent.session_id.as_str()));
-                }
-            }
-            assert_eq!(crate::proc::registry_sessions().len(), before);
-            assert_eq!(
-                reviews::get(owner, &denied_retry).unwrap().state,
-                ReviewState::Consumed
-            );
-
-            let cap = Cap::new(Verb::SYS_OBSERVE, Scope::name("hardware"));
-            let changed = launch(
-                &root.path().join("changed-contract"),
-                "local-review",
-                Some(&cap),
-            );
-            let changed_operation =
-                || AppIdentitySession::for_operation(&changed, changed.app_id(), "probe", &[]);
-            let changed_review = review_id(&refused(changed_operation()), changed.app_id());
-            assert_ne!(changed_review, denied_retry);
-            assert_eq!(crate::proc::registry_sessions().len(), before);
-            reviews::decide(owner, &changed_review, true, Some(changed.package())).unwrap();
-            crate::approvals::app_policy::revoke(owner, changed.app_id(), cap.clone()).unwrap();
-            let error = refused(changed_operation());
-            assert!(reviews::has_accepted(owner, changed.package()).unwrap());
-            assert_eq!(
-                error,
-                crate::approvals::app_policy::require(
-                    owner,
-                    changed.app_id(),
-                    &CapSet::from_caps([cap])
-                )
-                .unwrap_err()
-            );
-            assert_eq!(crate::proc::registry_sessions().len(), before);
-
-            let mut nested = parent.clone();
-            nested.client.source = crate::session::SessionSource::App;
-            let nested_error =
-                crate::proc::with_trusted_session_override(nested, async { refused(operation()) })
-                    .await;
-            assert!(
-                nested_error.contains("cannot orchestrate App calls"),
-                "{nested_error}"
-            );
-            let mut unprivileged = parent.clone();
-            unprivileged.caps = Some(CapSet::new());
-            let no_invoke = crate::proc::with_trusted_session_override(unprivileged, async {
-                refused(operation())
+    let operation_request = LaunchRequest::Operation { operation: "probe", args: &[] };
+    let gui_request = LaunchRequest::Gui { exec: "--gui", gui_entry: None };
+    let mcp_request = LaunchRequest::Mcp { tool: "local-review.probe" };
+    let coarse_caps = |app: &AppLaunch| {
+        let manifest = app.manifest();
+        let caps = manifest.expand_coarse_caps(root.path(), &manifest.permissions);
+        app.ceiling().clamp(&caps).0
+    };
+    let register = |parent: &SessionInfo, app: &AppLaunch, request: &LaunchRequest<'_>| {
+        AppIdentitySession::register_local(parent, app, request, parent.caps.clone().unwrap(), |_| {
+            Ok(if matches!(request, LaunchRequest::Mcp { .. }) {
+                CapSet::new()
+            } else {
+                coarse_caps(app)
             })
-            .await;
-            assert!(no_invoke.contains("cannot invoke"), "{no_invoke}");
-            assert_eq!(crate::proc::registry_sessions().len(), before);
+        })
+    };
+    let operation = || register(&parent, &original, &operation_request);
+    let error = refused(operation());
+    let pending = review_id(&error, original.app_id());
+    let gui = refused(register(&parent, &original, &gui_request));
+    let mcp = refused(register(&parent, &original, &mcp_request));
+    assert_eq!(review_id(&gui, original.app_id()), pending);
+    assert_eq!(review_id(&mcp, original.app_id()), pending);
+    let record = reviews::get(owner, &pending).unwrap();
+    assert_eq!(record.owner_uid, owner);
+    assert_eq!(record.package, original.package_ref());
+    assert!(record.requester.contains(&parent.session_id));
+    assert_eq!(crate::proc::registry_sessions().len(), before);
+    assert_eq!(reviews::pending(owner, 100).unwrap().len(), 1);
+    assert_eq!(pending, root_review);
 
-            crate::approvals::generations::revoke(&crate::approvals::RevocationScope::Owner {
-                uid: Some(owner),
-            })
-            .unwrap();
-            review_id(&refused(operation()), original.app_id());
-            assert_eq!(crate::proc::registry_sessions().len(), before);
-            std::fs::write(
-                caps_root
-                    .join("approvals/system-reviews")
-                    .join(format!("{denied_retry}.json")),
-                b"invalid protected review",
-            )
-            .unwrap();
-            let unavailable = refused(operation());
-            assert!(unavailable.contains("parse system review"), "{unavailable}");
-            assert_eq!(crate::proc::registry_sessions().len(), before);
-        },
-    ));
+    reviews::decide(owner, &pending, false, None).unwrap();
+    let denied_retry = review_id(&refused(operation()), original.app_id());
+    assert_eq!(
+        reviews::get(owner, &pending).unwrap().state,
+        ReviewState::Denied
+    );
+    assert_eq!(crate::proc::registry_sessions().len(), before);
+    let other = reviews::submit(
+        other_owner,
+        ReviewKind::AppActivation,
+        original.package(),
+        "different owner".into(),
+    )
+    .unwrap();
+    reviews::decide(other_owner, &other.id, true, Some(original.package())).unwrap();
+    reviews::consume(other_owner, &other.id, original.package()).unwrap();
+    assert_eq!(
+        review_id(&refused(operation()), original.app_id()),
+        denied_retry
+    );
+    assert!(!reviews::has_accepted(owner, original.package()).unwrap());
+
+    reviews::decide(owner, &denied_retry, true, Some(original.package())).unwrap();
+    {
+        let operation = operation().unwrap();
+        let gui = register(&parent, &original, &gui_request).unwrap();
+        let mcp = register(&parent, &original, &mcp_request).unwrap();
+        assert_eq!(operation.granted_caps(), &coarse_caps(&original));
+        assert_eq!(gui.granted_caps(), operation.granted_caps());
+        assert!(mcp.granted_caps().is_empty());
+        for session in [&operation, &gui, &mcp] {
+            assert!(session.uses_local_backend());
+            assert_eq!(session.package, original.package_ref());
+            let row = crate::proc::session_info_by_id(session.id()).unwrap();
+            assert!(row.pending_bind);
+            assert_eq!(row.pid, 0);
+            assert_eq!(row.parent.as_deref(), Some(parent.session_id.as_str()));
+        }
+    }
+    assert_eq!(crate::proc::registry_sessions().len(), before);
+    assert_eq!(
+        reviews::get(owner, &denied_retry).unwrap().state,
+        ReviewState::Consumed
+    );
+
+    let permission = AppPermission::Notifications;
+    let cap = permission.representative_cap();
+    let changed = launch(
+        &root.path().join("changed-contract"),
+        "local-review",
+        Some(permission),
+    );
+    let changed_operation = || register(&parent, &changed, &operation_request);
+    let changed_review = review_id(&refused(changed_operation()), changed.app_id());
+    assert_ne!(changed_review, denied_retry);
+    assert_eq!(crate::proc::registry_sessions().len(), before);
+    reviews::decide(owner, &changed_review, true, Some(changed.package())).unwrap();
+    crate::approvals::app_policy::revoke(owner, changed.app_id(), cap.clone()).unwrap();
+    let error = refused(changed_operation());
+    assert!(reviews::has_accepted(owner, changed.package()).unwrap());
+    assert_eq!(
+        error,
+        crate::approvals::app_policy::require(
+            owner,
+            changed.app_id(),
+            &CapSet::from_caps([cap])
+        )
+        .unwrap_err()
+    );
+    assert_eq!(crate::proc::registry_sessions().len(), before);
+
+    let mut nested = parent.clone();
+    nested.client.source = crate::session::SessionSource::App;
+    let nested_error = refused(register(&nested, &original, &operation_request));
+    assert!(nested_error.contains("cannot orchestrate App calls"), "{nested_error}");
+    assert_eq!(crate::proc::registry_sessions().len(), before);
+
+    crate::approvals::generations::revoke(&crate::approvals::RevocationScope::Owner {
+        uid: Some(owner),
+    })
+    .unwrap();
+    review_id(&refused(operation()), original.app_id());
+    assert_eq!(crate::proc::registry_sessions().len(), before);
+    std::fs::write(
+        caps_root
+            .join("approvals/system-reviews")
+            .join(format!("{denied_retry}.json")),
+        b"invalid protected review",
+    )
+    .unwrap();
+    let unavailable = refused(operation());
+    assert!(unavailable.contains("parse system review"), "{unavailable}");
+    assert_eq!(crate::proc::registry_sessions().len(), before);
     assert!(!root.path().join("no-broker.sock").exists());
     check_root_broker_registration(root.path(), parent.caps.as_ref().unwrap());
     assert_eq!(crate::proc::registry_sessions().len(), before);

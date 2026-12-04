@@ -1,5 +1,4 @@
 use super::*;
-use crate::caps::Verb;
 
 mod app_sources {
     include!(concat!(env!("CARGO_MANIFEST_DIR"), "/test/support/app_sources.rs"));
@@ -299,7 +298,7 @@ fn run_python_app_handles_stdout_larger_than_pipe_buffer() {
 }
 
 #[test]
-fn operation_defaults_and_explicit_args_bind_the_same_argv_and_narrow_caps() {
+fn operation_defaults_and_explicit_args_bind_the_same_argv() {
     let manifest = Manifest::from_json(
         r#"{
               "id": "defaults",
@@ -308,23 +307,13 @@ fn operation_defaults_and_explicit_args_bind_the_same_argv_and_narrow_caps() {
               "operations": {
                 "ls": {
                   "label": {"en": "List"},
-                  "args": [{"name": "path", "kind": "path", "default": "."}],
-                  "needs": [
-                    {"verb": "fs.read",
-                     "scope": {"kind": "from-arg", "arg": "path"},
-                     "why": {"en": "List the current directory."}}
-                  ]
+                  "args": [{"name": "path", "kind": "path", "default": "."}]
                 },
                 "search": {
                   "label": {"en": "Search"},
                   "args": [
                     {"name": "query", "kind": "text", "required": true},
                     {"name": "path", "kind": "path", "default": "/workspace"}
-                  ],
-                  "needs": [
-                    {"verb": "fs.read",
-                     "scope": {"kind": "from-arg", "arg": "path"},
-                     "why": {"en": "Search the workspace."}}
                   ]
                 },
                 "download": {
@@ -332,11 +321,6 @@ fn operation_defaults_and_explicit_args_bind_the_same_argv_and_narrow_caps() {
                   "args": [
                     {"name": "url", "kind": "text", "required": true},
                     {"name": "output", "kind": "path", "required": true}
-                  ],
-                  "needs": [
-                    {"verb": "fs.write",
-                     "scope": {"kind": "from-arg", "arg": "output"},
-                     "why": {"en": "Save the download."}}
                   ]
                 }
               }
@@ -347,23 +331,7 @@ fn operation_defaults_and_explicit_args_bind_the_same_argv_and_narrow_caps() {
     let current_dir = std::env::current_dir().unwrap().canonicalize().unwrap();
     let ls = bind_operation_args(&manifest.operations["ls"], &[]).unwrap();
     assert_eq!(ls.argv, vec![current_dir.to_string_lossy()]);
-    let mut ls_parent = CapSet::new();
-    ls_parent.insert(Cap::new(
-        Verb::FS_READ,
-        Scope::path(current_dir.to_string_lossy()),
-    ));
-    let ls_resolved = manifest.resolve_needs("ls", &ls.values).unwrap();
-    let ls_caps = constrained_operation_caps(
-        &ls_parent,
-        true,
-        &manifest.operations["ls"].needs,
-        &ls_resolved,
-    )
-    .unwrap();
-    assert!(ls_caps.covers(&Cap::new(
-        Verb::FS_READ,
-        Scope::path(current_dir.to_string_lossy()),
-    )));
+    assert_eq!(ls.values["path"], serde_json::json!(current_dir));
 
     let search =
         bind_operation_args(&manifest.operations["search"], &["needle".to_string()]).unwrap();
@@ -371,17 +339,7 @@ fn operation_defaults_and_explicit_args_bind_the_same_argv_and_narrow_caps() {
     assert!(bind_operation_args(&manifest.operations["search"], &[])
         .unwrap_err()
         .contains("argument `query` is required"));
-    let mut search_parent = CapSet::new();
-    search_parent.insert(Cap::new(Verb::FS_READ, Scope::path("/workspace")));
-    let search_resolved = manifest.resolve_needs("search", &search.values).unwrap();
-    let search_caps = constrained_operation_caps(
-        &search_parent,
-        true,
-        &manifest.operations["search"].needs,
-        &search_resolved,
-    )
-    .unwrap();
-    assert!(search_caps.covers(&Cap::new(Verb::FS_READ, Scope::path("/workspace"))));
+    assert_eq!(search.values["path"], "/workspace");
 
     let output_dir = tempfile::tempdir().unwrap();
     let explicit_output = output_dir.path().join("chosen.bin");
@@ -394,25 +352,6 @@ fn operation_defaults_and_explicit_args_bind_the_same_argv_and_narrow_caps() {
     let explicit_args = vec![url, explicit_output.to_string_lossy().into_owned()];
     let explicit = bind_operation_args(&manifest.operations["download"], &explicit_args).unwrap();
     assert_eq!(explicit.argv, explicit_args);
-    let mut explicit_parent = CapSet::new();
-    explicit_parent.insert(Cap::new(
-        Verb::FS_WRITE,
-        Scope::path(explicit_output.to_string_lossy()),
-    ));
-    let explicit_resolved = manifest
-        .resolve_needs("download", &explicit.values)
-        .unwrap();
-    let explicit_caps = constrained_operation_caps(
-        &explicit_parent,
-        true,
-        &manifest.operations["download"].needs,
-        &explicit_resolved,
-    )
-    .unwrap();
-    assert!(explicit_caps.covers(&Cap::new(
-        Verb::FS_WRITE,
-        Scope::path(explicit_output.to_string_lossy()),
-    )));
 }
 
 #[test]
@@ -490,11 +429,6 @@ fn defaulted_bool_args_never_shift_the_effective_argv() {
                     {"name": "target", "kind": "name", "default": "primary"},
                     {"name": "limit", "kind": "integer", "binding": "flag",
                      "default": 10}
-                  ],
-                  "needs": [
-                    {"verb": "data.kv.read",
-                     "scope": {"kind": "from-arg", "arg": "target"},
-                     "why": {"en": "Read the target store."}}
                   ]
                 }
               }
@@ -521,18 +455,10 @@ fn defaulted_bool_args_never_shift_the_effective_argv() {
     );
     assert_eq!(bound.values["limit"], serde_json::json!(10));
 
-    // The authority re-binds this argv and must reach the same values,
-    // otherwise the scope it derives would name a different resource.
     let rebound = crate::caps::args::bind_cli_args(&operation.args, &bound.argv).unwrap();
     assert_eq!(rebound["target"], bound.values["target"]);
     assert_eq!(rebound["recursive"], bound.values["recursive"]);
     assert_eq!(rebound["limit"], bound.values["limit"]);
-
-    let mut parent = CapSet::new();
-    parent.insert(Cap::new(Verb::DATA_KV_READ, Scope::name("primary")));
-    let resolved = manifest.resolve_needs("sync", &rebound).unwrap();
-    let caps = constrained_operation_caps(&parent, true, &operation.needs, &resolved).unwrap();
-    assert!(caps.covers(&Cap::new(Verb::DATA_KV_READ, Scope::name("primary"))));
 }
 
 #[test]
@@ -638,17 +564,12 @@ fn repeatable_flags_round_trip_through_canonical_argv() {
 }
 
 #[test]
-fn explicit_false_overrides_true_default_for_authority_and_child() {
+fn explicit_false_overrides_true_default_when_rebinding_child_argv() {
     let manifest = Manifest::from_json(
         r#"{
             "id":"boolean","version":"0.1","name": {"en": "Boolean"},
             "operations":{"run":{"label": {"en": "Run"},"args":[
                 {"name":"enabled","kind":"bool","binding":"flag","default":true}
-            ],"needs":[
-                {"verb":"data.kv.read","scope":{"kind":"fixed",
-                 "scope":{"kind":"name","value":"enabled"}},
-                 "when":{"kind":"arg-equals","arg":"enabled","value":true},
-                 "why": {"en": "Read enabled data"}}
             ]}}
         }"#,
     )
@@ -659,29 +580,11 @@ fn explicit_false_overrides_true_default_for_authority_and_child() {
     assert_eq!(bound.values["enabled"], serde_json::json!(false));
     let rebound = crate::caps::args::bind_cli_args(&operation.args, &bound.argv).unwrap();
     assert_eq!(rebound, bound.values);
-    assert_eq!(
-        manifest.resolve_needs("run", &rebound).unwrap(),
-        [Vec::new()]
-    );
 }
 
-#[test]
-fn in_process_wild_need_rejects_typed_wildcard_authority() {
-    let manifest = Manifest::from_json(
-        r#"{"id":"wild","version":"1","name": {"en": "Wild"},
-             "operations":{"dial":{"label": {"en": "Dial"},"needs":[
-               {"verb":"net.dial","scope":{"kind":"wild"},"why": {"en": "Dial"}}
-             ]}}}"#,
-    )
-    .unwrap();
-    let operation = &manifest.operations["dial"];
-    let resolved = manifest.resolve_needs("dial", &BTreeMap::new()).unwrap();
-    let parent = CapSet::from_caps([Cap::new(Verb::NET_DIAL, Scope::host("**"))]);
-    assert!(constrained_operation_caps(&parent, true, &operation.needs, &resolved).is_err());
-}
 
 #[test]
-fn explicit_email_provider_and_host_drive_capability_derivation() {
+fn explicit_email_provider_and_host_round_trip_through_argv() {
     let manifest = Manifest::from_json(
         r#"{
             "id":"email","version":"0.1","name": {"en": "Email"},
@@ -691,13 +594,7 @@ fn explicit_email_provider_and_host_drive_capability_derivation() {
                  "required":true},
                 {"name":"host","kind":"host","binding":"flag",
                  "required":true}
-            ],"needs":[{"verb":"secret.read","scope":{
-                "kind":"from-arg-map","arg":"provider","values":{
-                    "smtp":{"kind":"name","value":"default/SMTP_PASSWORD"},
-                    "gmail":{"kind":"name","value":"default/GOOGLE_ACCESS_TOKEN"}
-                }},"why": {"en": "Read provider credential"}},
-                {"verb":"net.dial","scope":{"kind":"from-arg","arg":"host"},
-                 "why": {"en": "Connect to provider"}}]}}
+            ]}}
         }"#,
     )
     .unwrap();
@@ -713,68 +610,20 @@ fn explicit_email_provider_and_host_drive_capability_derivation() {
     assert_eq!(bound.values["provider"], serde_json::json!("smtp"));
     assert_eq!(bound.values["host"], serde_json::json!("mail.example.test"));
     assert_eq!(bound.argv, explicit);
-
-    let resolved = manifest.resolve_needs("send", &bound.values).unwrap();
-    assert_eq!(resolved[0][0].scope, Scope::name("default/SMTP_PASSWORD"));
-    assert_eq!(resolved[1][0].scope, Scope::host("mail.example.test"));
 }
 
 #[test]
-fn explicit_calendar_provider_selects_only_its_capabilities() {
+fn explicit_calendar_provider_round_trips_through_argv() {
     let app_dir = app_sources::app_dir("calendar");
     let manifest = load_manifest(&app_dir).unwrap().unwrap();
     let operation = &manifest.operations["today"];
     assert!(bind_operation_args(operation, &[]).is_err());
     let bound = bind_operation_args(operation, &["--provider".into(), "local".into()]).unwrap();
-    let resolved = manifest.resolve_needs("today", &bound.values).unwrap();
-
-    let mut parent = CapSet::new();
-    parent.insert(Cap::new(Verb::DATA_DB_READ, Scope::name("calendar")));
-    parent.insert(Cap::new(
-        Verb::SECRET_READ,
-        Scope::name("default/GOOGLE_ACCESS_TOKEN"),
-    ));
-    parent.insert(Cap::new(Verb::NET_DIAL, Scope::host("www.googleapis.com")));
-    let caps = constrained_operation_caps(&parent, true, &operation.needs, &resolved).unwrap();
-    assert!(caps.covers(&Cap::new(Verb::DATA_DB_READ, Scope::name("calendar"))));
-    assert!(!caps.covers(&Cap::new(
-        Verb::SECRET_READ,
-        Scope::name("default/GOOGLE_ACCESS_TOKEN")
-    )));
-    assert!(!caps.covers(&Cap::new(Verb::NET_DIAL, Scope::host("www.googleapis.com"))));
-
+    assert_eq!(bound.values["provider"], "local");
     let google = bind_operation_args(operation, &["--provider".into(), "google".into()]).unwrap();
-    let google_resolved = manifest.resolve_needs("today", &google.values).unwrap();
-    assert!(google_resolved[0].is_empty());
-    assert_eq!(
-        google_resolved[1][0].scope,
-        Scope::host("www.googleapis.com")
-    );
-    assert_eq!(
-        google_resolved[2][0].scope,
-        Scope::name("default/GOOGLE_ACCESS_TOKEN")
-    );
+    assert_eq!(google.values["provider"], "google");
 }
 
-#[test]
-fn explicit_ntfy_server_drives_exact_host_capability() {
-    let manifest = Manifest::from_json(
-        &std::fs::read_to_string(app_sources::app_dir("gateway/ntfy").join("app.json")).unwrap(),
-    )
-    .unwrap();
-    let operation = &manifest.operations["send"];
-    let explicit = [
-        "hello".into(),
-        "--server".into(),
-        "https://notify.example:8443".into(),
-    ];
-    let bound = bind_operation_args(operation, &explicit).unwrap();
-    let needs = manifest.resolve_needs("send", &bound.values).unwrap();
-    assert!(needs
-        .into_iter()
-        .flatten()
-        .any(|cap| cap.verb == Verb::NET_DIAL && cap.scope == Scope::host("notify.example:8443")));
-}
 
 #[test]
 fn ntfy_server_is_required_for_every_operation() {
@@ -797,7 +646,7 @@ fn ntfy_server_is_required_for_every_operation() {
     .unwrap();
     assert_eq!(
         explicit.values["server"],
-        serde_json::json!("https://explicit.example:7443/")
+        serde_json::json!("https://explicit.example:7443")
     );
     let status_bound = bind_operation_args(
         status,
@@ -840,7 +689,7 @@ fn usb_conditional_confirmation_is_enforced_by_canonical_binder() {
 }
 
 #[test]
-fn canonical_url_is_materialized_in_child_argv_before_authority() {
+fn mcp_text_url_is_preserved_in_effective_args() {
     let directory = app_sources::app_dir("net");
     let manifest = Manifest::from_json(
         &std::fs::read_to_string(directory.join("app.json")).unwrap(),
@@ -864,13 +713,12 @@ fn canonical_url_is_materialized_in_child_argv_before_authority() {
         .unwrap();
     assert_eq!(
         call.values["url"],
-        serde_json::json!("https://example.com/path")
+        serde_json::json!("https://exam\u{ad}ple.com:/path")
     );
-    assert_eq!(call.needs[0][0].scope, Scope::host("example.com:443"));
 }
 
 #[test]
-fn web_scrape_canonical_urls_are_materialized_in_child_argv() {
+fn web_scrape_text_urls_are_preserved_in_child_argv() {
     let web = Manifest::from_json(
         &std::fs::read_to_string(app_sources::app_dir("web").join("app.json")).unwrap(),
     )
@@ -886,11 +734,11 @@ fn web_scrape_canonical_urls_are_materialized_in_child_argv() {
     .unwrap();
     assert_eq!(
         bound.values["urls"],
-        serde_json::json!(["https://xn--bcher-kva.example/a", "https://example.com/b"])
+        serde_json::json!(["https://bücher.example/a", "https://example.com:/b"])
     );
     assert_eq!(
         &bound.argv[..2],
-        ["https://xn--bcher-kva.example/a", "https://example.com/b"]
+        ["https://bücher.example/a", "https://example.com:/b"]
     );
 }
 
@@ -1039,8 +887,6 @@ fn bundled_lone_limits_bind_before_optional_selectors() {
 
 #[test]
 fn container_mcp_logs_bind_limits_before_namespace() {
-    use crate::caps::Cap;
-
     let containers = Manifest::from_json(
         &std::fs::read_to_string(app_sources::app_dir("container-manager").join("app.json")).unwrap(),
     )
@@ -1066,11 +912,6 @@ fn container_mcp_logs_bind_limits_before_namespace() {
             values.get("namespace").and_then(|value| value.as_str()),
             namespace
         );
-        let caps = containers.resolve_mcp_tool_needs(&logs.name, &values).unwrap();
-        assert_eq!(
-            caps,
-            vec![vec![Cap::new(Verb::SYS_CONTAINER, Scope::name("observe"))]]
-        );
     }
     let args = std::collections::BTreeMap::from([
         ("runtime".into(), serde_json::json!("containerd")),
@@ -1081,8 +922,6 @@ fn container_mcp_logs_bind_limits_before_namespace() {
 
 #[test]
 fn container_mcp_removal_requires_explicit_confirmation() {
-    use crate::caps::Cap;
-
     let containers = Manifest::from_json(
         &std::fs::read_to_string(app_sources::app_dir("container-manager").join("app.json")).unwrap(),
     )
@@ -1096,11 +935,8 @@ fn container_mcp_removal_requires_explicit_confirmation() {
     args.insert("confirm".into(), serde_json::json!(false));
     assert!(containers.resolve_mcp_tool_args(tool, &args).is_err());
     args.insert("confirm".into(), serde_json::json!(true));
-    let caps = containers.resolve_mcp_tool_needs(tool, &args).unwrap();
-    assert_eq!(
-        caps,
-        vec![vec![Cap::new(Verb::SYS_CONTAINER, Scope::name("control"))]]
-    );
+    let values = containers.resolve_mcp_tool_args(tool, &args).unwrap();
+    assert_eq!(values["confirm"], true);
 }
 
 fn recipient_flag_manifest(kind: &str, required: bool) -> Manifest {

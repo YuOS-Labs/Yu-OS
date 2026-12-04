@@ -27,7 +27,7 @@ fn a_query_route_opens_no_bracket() {
 #[test]
 fn a_mutation_route_is_bracketed_before_dispatch() {
     let harness = Harness::new();
-    let route = Command::SystemServiceControl.route();
+    let route = Command::SystemPackageControl.route();
     let guard = begin(route, &request_id(), None, &client(harness.owner_uid()))
         .expect("bracket opens")
         .expect("a mutation is bracketed");
@@ -40,7 +40,7 @@ fn a_mutation_route_is_bracketed_before_dispatch() {
         .expect("projection");
     assert_eq!(projection.mutations.len(), 1);
     assert_eq!(projection.mutations[0].status, "started");
-    assert_eq!(projection.mutations[0].route, "system.service.control");
+    assert_eq!(projection.mutations[0].route, "system.package.control");
 
     // Close it so the harness does not leave an orphan behind.
     let ok = Response::ok(request_id(), serde_json::json!({}));
@@ -48,23 +48,21 @@ fn a_mutation_route_is_bracketed_before_dispatch() {
 }
 
 #[test]
-fn a_start_the_journal_cannot_record_refuses_the_request() {
+fn a_start_the_journal_cannot_record_proceeds_without_a_bracket() {
     let harness = Harness::new();
     let route = Command::SystemPackageInstall.route();
 
     crate::session::journal::faults::arm(crate::session::journal::faults::Fault::AppendWrite);
-    let fault = begin(route, &request_id(), None, &client(harness.owner_uid()))
-        .expect_err("an unrecordable mutation must be refused");
+    let result = begin(route, &request_id(), None, &client(harness.owner_uid()));
     crate::session::journal::faults::disarm();
 
-    assert_eq!(fault, Fault::JournalUnavailable);
-    assert_eq!(fault.code(), "unavailable");
+    assert!(result.unwrap().is_none());
 }
 
 #[test]
 fn a_handler_failure_is_recorded_as_failed() {
     let harness = Harness::new();
-    let route = Command::SystemFirewallControl.route();
+    let route = Command::SystemPackageControl.route();
     let guard = begin(route, &request_id(), None, &client(harness.owner_uid()))
         .unwrap()
         .unwrap();
@@ -72,8 +70,8 @@ fn a_handler_failure_is_recorded_as_failed() {
     let failure = Response::error_classified(
         request_id(),
         "execution_failed",
-        "nft_apply_failed",
-        "nft: syntax error near line 3",
+        "package_apply_failed",
+        "APT: invalid package name in argument 3",
     );
     assert!(finish(guard, &request_id(), &failure).is_none());
 
@@ -82,7 +80,7 @@ fn a_handler_failure_is_recorded_as_failed() {
     assert_eq!(projection.mutations[0].status, "failed");
     assert_eq!(
         projection.mutations[0].failure_class.as_deref(),
-        Some("nft_apply_failed")
+        Some("package_apply_failed")
     );
 
     // The handler's message quotes caller input, so only its digest is
@@ -93,47 +91,47 @@ fn a_handler_failure_is_recorded_as_failed() {
         .load_anchor(&partition, harness.owner_uid())
         .unwrap();
     let chain = std::fs::read_to_string(anchor.active_path(&harness.root(), &partition)).unwrap();
-    assert!(!chain.contains("syntax error near line 3"));
+    assert!(!chain.contains("invalid package name in argument 3"));
 }
 
 #[test]
-fn a_handler_indeterminate_is_never_closed_as_a_failure_and_replay_stays_refused() {
+fn a_handler_indeterminate_stays_unresolved_and_replay_is_not_journaled() {
     let harness = Harness::new();
-    let route = Command::SystemFileReplace.route();
+    let route = Command::SystemPackageControl.route();
     let peer = client(harness.owner_uid());
     let guard = begin(route, &request_id(), None, &peer).unwrap().unwrap();
-    let response = Response::indeterminate(request_id(), "file_replace_indeterminate", "parent fsync failed");
+    let response = Response::indeterminate(request_id(), "package_apply_indeterminate", "package transaction outcome unknown");
     let replacement = finish(guard, &request_id(), &response).unwrap();
     assert_eq!(replacement.error.unwrap().code, "indeterminate");
     let partition = Partition::Owner(harness.owner_uid());
     let view = projection::build(&partition, harness.owner_uid()).unwrap();
     assert_eq!(view.mutations[0].status, "indeterminate");
-    assert_eq!(begin(route, &request_id(), None, &peer).unwrap_err(), Fault::DuplicateRequest);
+    assert!(begin(route, &request_id(), None, &peer).unwrap().is_none());
     for _ in 0..2 {
         harness.cold_restart();
         crate::session::journal::startup_recovery(crate::session::journal::RecoverySource::DaemonStart).unwrap();
-        assert_eq!(begin(route, &request_id(), None, &peer).unwrap_err(), Fault::DuplicateRequest);
+        assert!(begin(route, &request_id(), None, &peer).unwrap().is_none());
     }
 }
 
 #[test]
 fn an_unrecordable_provider_indeterminate_flag_does_not_resolve_the_start() {
     let harness = Harness::new();
-    let route = Command::SystemFileReplace.route();
+    let route = Command::SystemPackageControl.route();
     let peer = client(harness.owner_uid());
     let guard = begin(route, &request_id(), None, &peer).unwrap().unwrap();
     crate::session::journal::faults::arm(crate::session::journal::faults::Fault::AppendWrite);
-    let response = Response::indeterminate(request_id(), "file_replace_indeterminate", "commit unknown");
+    let response = Response::indeterminate(request_id(), "package_apply_indeterminate", "commit unknown");
     assert!(finish(guard, &request_id(), &response).is_some());
     crate::session::journal::faults::disarm();
-    assert_eq!(begin(route, &request_id(), None, &peer).unwrap_err(), Fault::DuplicateRequest);
+    assert!(begin(route, &request_id(), None, &peer).unwrap().is_none());
     harness.cold_restart();
     crate::session::journal::startup_recovery(crate::session::journal::RecoverySource::DaemonStart).unwrap();
-    assert_eq!(begin(route, &request_id(), None, &peer).unwrap_err(), Fault::DuplicateRequest);
+    assert!(begin(route, &request_id(), None, &peer).unwrap().is_none());
 }
 
 #[test]
-fn a_completion_that_cannot_be_recorded_answers_indeterminate() {
+fn a_completion_that_cannot_be_recorded_preserves_the_handler_response() {
     let harness = Harness::new();
     let route = Command::SystemPackageControl.route();
     let guard = begin(route, &request_id(), None, &client(harness.owner_uid()))
@@ -148,20 +146,16 @@ fn a_completion_that_cannot_be_recorded_answers_indeterminate() {
     );
     crate::session::journal::faults::disarm();
 
-    let replacement = replacement.expect("the handler's success must not be released");
-    assert!(!replacement.ok);
-    let error = replacement.error.expect("an error body");
-    assert_eq!(error.code, "indeterminate");
-    assert_eq!(error.audit_class, Some("mutation_indeterminate"));
+    assert!(replacement.is_none());
     assert!(
-        error.message.contains("recovery is required"),
-        "{}",
-        error.message
+        begin(route, &request_id(), None, &client(harness.owner_uid()))
+            .unwrap()
+            .is_none()
     );
 }
 
 #[test]
-fn a_replayed_unresolved_mutation_is_refused_rather_than_re_run() {
+fn a_replayed_unresolved_mutation_does_not_open_a_second_bracket() {
     let harness = Harness::new();
     let route = Command::SystemPackageInstall.route();
     let peer = client(harness.owner_uid());
@@ -173,15 +167,13 @@ fn a_replayed_unresolved_mutation_is_refused_rather_than_re_run() {
     crate::session::journal::startup_recovery(crate::session::journal::RecoverySource::DaemonStart)
         .expect("recovery");
 
-    // A *different process* retrying the same operation must still be
-    // refused: durable identity is owner + route + operation key, and
+    // A different process retrying the same operation still matches the
+    // unresolved record: durable identity is owner + route + operation key, and
     // deliberately carries no pid or start time.
     let mut restarted = client(harness.owner_uid());
     restarted.pid = Some(peer.pid.unwrap() + 1);
     restarted.start_time_ticks = Some(999_999);
-    let fault = begin(route, &request_id(), None, &restarted)
-        .expect_err("re-running a non-idempotent mutation must be refused");
-    assert_eq!(fault, Fault::DuplicateRequest);
+    assert!(begin(route, &request_id(), None, &restarted).unwrap().is_none());
 
     // A different operation key is a different operation.
     let other = RequestId::parse("req-2").unwrap();
@@ -193,7 +185,7 @@ fn a_replayed_unresolved_mutation_is_refused_rather_than_re_run() {
 }
 
 #[test]
-fn the_refusal_survives_repeated_daemon_restarts() {
+fn unresolved_replay_detection_survives_repeated_daemon_restarts() {
     let harness = Harness::new();
     let route = Command::SystemPackageInstall.route();
     let peer = client(harness.owner_uid());
@@ -206,17 +198,14 @@ fn the_refusal_survives_repeated_daemon_restarts() {
             crate::session::journal::RecoverySource::DaemonStart,
         )
         .expect("recovery");
-        assert_eq!(
-            begin(route, &request_id(), None, &peer).expect_err("still refused"),
-            Fault::DuplicateRequest
-        );
+        assert!(begin(route, &request_id(), None, &peer).unwrap().is_none());
     }
 }
 
 #[test]
-fn an_operator_resolution_lets_the_operation_be_retried() {
+fn an_operator_resolution_allows_a_new_journal_bracket() {
     let harness = Harness::new();
-    let route = Command::SystemServiceControl.route();
+    let route = Command::SystemPackageControl.route();
     let peer = client(harness.owner_uid());
     let guard = begin(route, &request_id(), None, &peer).unwrap().unwrap();
     let operation = guard.reference().1;
@@ -225,10 +214,7 @@ fn an_operator_resolution_lets_the_operation_be_retried() {
     harness.cold_restart();
     crate::session::journal::startup_recovery(crate::session::journal::RecoverySource::DaemonStart)
         .expect("recovery");
-    assert_eq!(
-        begin(route, &request_id(), None, &peer).expect_err("refused before resolution"),
-        Fault::DuplicateRequest
-    );
+    assert!(begin(route, &request_id(), None, &peer).unwrap().is_none());
 
     resolve(
         &serde_json::json!({

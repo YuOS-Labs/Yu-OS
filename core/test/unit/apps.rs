@@ -149,31 +149,14 @@ fn known_first_party_schema_drift_is_resolved_in_manifests() {
     )
     .unwrap();
     assert!(is_mcp_only_cli(&fs));
-    for command in ["rename", "move", "copy", "read_bytes", "write_bytes"] {
-        assert!(
-            mcp_tool_for_command(&fs, command).is_ok(),
-            "fs manifest omitted `{command}`"
-        );
-    }
-    for (command, source_verb) in [
-        ("rename", crate::caps::Verb::FS_DELETE),
-        ("move", crate::caps::Verb::FS_DELETE),
-        ("copy", crate::caps::Verb::FS_READ),
-    ] {
+    for command in ["rename", "move", "copy"] {
+        let tool = mcp_tool_for_command(&fs, command).unwrap();
         assert_eq!(
-            mcp_tool_for_command(&fs, command)
-                .unwrap()
-                .needs
-                .iter()
-                .map(|need| need.verb)
-                .collect::<Vec<_>>(),
-            [
-                crate::caps::Verb::IPC_PUBLISH,
-                source_verb,
-                crate::caps::Verb::FS_WRITE,
-            ],
+            tool.args.iter().map(|arg| arg.name.as_str()).collect::<Vec<_>>(),
+            ["src", "dst"]
         );
     }
+    assert!(mcp_tool_for_command(&fs, "write_bytes").is_ok());
     assert_eq!(
         mcp_tool_for_command(&fs, "read_bytes").unwrap().args[1].effective_binding(),
         crate::caps::manifest::ArgBinding::Flag
@@ -182,8 +165,6 @@ fn known_first_party_schema_drift_is_resolved_in_manifests() {
 
 #[test]
 fn slack_schema_preserves_outbound_send_and_brokered_channel_controls() {
-    use crate::caps::{Cap, Scope, Verb};
-
     let slack = Manifest::from_json(
         &std::fs::read_to_string(app_sources::app_dir("gateway/slack").join("app.json")).unwrap(),
     )
@@ -209,86 +190,44 @@ fn slack_schema_preserves_outbound_send_and_brokered_channel_controls() {
         } else {
             BTreeMap::new()
         };
-        assert_eq!(
-            slack.resolve_needs(command, &args).unwrap(),
-            vec![vec![Cap::new(
-                Verb::IPC_PUBLISH,
-                Scope::name("channel:gateway-slack"),
-            )]],
-        );
+        slack
+            .resolve_operation_call(
+                command,
+                &args,
+                &crate::caps::args::PathContext {
+                    home: "/home/tester".into(),
+                    cwd: None,
+                },
+            )
+            .unwrap();
     }
 }
 
 #[test]
-fn bundled_conditional_capabilities_are_exact() {
-    let active = |caps: Vec<Vec<crate::caps::Cap>>| caps.into_iter().flatten().collect::<Vec<_>>();
-
-    let calendar = Manifest::from_json(
-        &std::fs::read_to_string(app_sources::app_dir("calendar").join("app.json")).unwrap(),
-    )
-    .unwrap();
-    let local = active(
-        calendar
-            .resolve_needs(
-                "today",
-                &BTreeMap::from([("provider".to_string(), serde_json::json!("local"))]),
-            )
-            .unwrap(),
-    );
-    assert!(local
-        .iter()
-        .all(|cap| cap.verb != crate::caps::Verb::SECRET_READ));
-    assert!(local
-        .iter()
-        .all(|cap| cap.verb != crate::caps::Verb::NET_DIAL));
-    let google = active(
-        calendar
-            .resolve_needs(
-                "today",
-                &BTreeMap::from([("provider".to_string(), serde_json::json!("google"))]),
-            )
-            .unwrap(),
-    );
-    assert!(google.iter().any(|cap| {
-        cap.verb == crate::caps::Verb::SECRET_READ
-            && cap.scope == crate::caps::Scope::name("default/GOOGLE_ACCESS_TOKEN")
-    }));
-    assert!(google.iter().any(|cap| {
-        cap.verb == crate::caps::Verb::NET_DIAL
-            && cap.scope == crate::caps::Scope::host("www.googleapis.com")
-    }));
-    assert!(google
-        .iter()
-        .all(|cap| cap.verb != crate::caps::Verb::DATA_DB_READ));
-    assert!(!google
-        .iter()
-        .any(|cap| { cap.scope == crate::caps::Scope::name("default/MICROSOFT_ACCESS_TOKEN") }));
-
+fn doc_summarize_supports_stdin_and_an_explicit_file_argument() {
     let doc = Manifest::from_json(
         &std::fs::read_to_string(app_sources::app_dir("doc").join("app.json")).unwrap(),
     )
     .unwrap();
-    let stdin = active(doc.resolve_needs("summarize", &BTreeMap::new()).unwrap());
-    assert!(stdin
-        .iter()
-        .all(|cap| cap.verb != crate::caps::Verb::FS_READ));
-    let file = active(
-        doc.resolve_needs(
+    assert!(doc.operations["summarize"].stdin);
+    let paths = crate::caps::args::PathContext {
+        home: "/home/tester".into(),
+        cwd: Some("/workspace".into()),
+    };
+    let stdin = doc.resolve_operation_call("summarize", &BTreeMap::new(), &paths).unwrap();
+    assert!(!stdin.values.contains_key("file"));
+    let file = doc
+        .resolve_operation_call(
             "summarize",
-            &BTreeMap::from([("file".to_string(), serde_json::json!("/workspace/a.md"))]),
+            &BTreeMap::from([("file".into(), json!("a.md"))]),
+            &paths,
         )
-        .unwrap(),
-    );
-    assert!(file.iter().any(|cap| {
-        cap.verb == crate::caps::Verb::FS_READ
-            && cap.scope == crate::caps::Scope::path("/workspace/a.md")
-    }));
+        .unwrap();
+    assert_eq!(file.values["file"], "/workspace/a.md");
 }
 
 #[test]
-fn network_manager_mcp_capabilities_are_exact() {
-    use crate::caps::{Cap, Scope, Verb};
-
+fn network_manager_mcp_validates_commands_and_optional_credential() {
     let network = Manifest::from_json(
         &std::fs::read_to_string(app_sources::app_dir("network-manager").join("app.json")).unwrap(),
     )
@@ -296,120 +235,67 @@ fn network_manager_mcp_capabilities_are_exact() {
     assert!(network.operations.is_empty());
     for credential in [None, Some("wifi/home")] {
         let mut args = BTreeMap::from([("ssid".to_string(), serde_json::json!("Cafe"))]);
-        let mut expected = vec![Cap::new(Verb::NET_MANAGE, Scope::name("wifi"))];
         if let Some(reference) = credential {
             args.insert("credential".to_string(), serde_json::json!(reference));
-            expected.push(Cap::new(Verb::SECRET_READ, Scope::name(reference)));
         }
-        let caps = network
-            .resolve_mcp_tool_needs("network-manager.wifi-connect", &args)
-            .unwrap()
-            .into_iter()
-            .flatten()
-            .collect::<Vec<_>>();
-        assert_eq!(caps, expected);
+        let values = network.resolve_mcp_tool_args("network-manager.wifi-connect", &args).unwrap();
+        assert_eq!(values["ssid"], "Cafe");
+        assert_eq!(values.get("credential").and_then(Value::as_str), credential);
     }
-    for (tool, arg, verb, scope) in [
-        ("status", None, Verb::SYS_OBSERVE, "network"),
-        ("wifi-list", None, Verb::SYS_OBSERVE, "network"),
-        ("connection-list", None, Verb::SYS_OBSERVE, "network"),
-        ("vpn-list", None, Verb::SYS_OBSERVE, "network"),
+    for (tool, arg) in [
+        ("status", None),
+        ("wifi-list", None),
+        ("connection-list", None),
+        ("vpn-list", None),
         (
             "wifi-toggle",
             Some(("state", "off")),
-            Verb::NET_MANAGE,
-            "wifi",
         ),
         (
             "airplane",
             Some(("state", "on")),
-            Verb::NET_MANAGE,
-            "airplane",
         ),
         (
             "wifi-disconnect",
             Some(("device", "wlan0")),
-            Verb::NET_MANAGE,
-            "wifi",
         ),
         (
             "wifi-forget",
             Some(("connection", "Cafe")),
-            Verb::NET_MANAGE,
-            "wifi",
         ),
-        ("vpn-up", Some(("profile", "work")), Verb::NET_MANAGE, "vpn"),
+        ("vpn-up", Some(("profile", "work"))),
         (
             "vpn-down",
             Some(("profile", "work")),
-            Verb::NET_MANAGE,
-            "vpn",
         ),
     ] {
         let args = arg
             .into_iter()
             .map(|(name, value)| (name.to_string(), serde_json::json!(value)))
             .collect();
-        let caps = network
-            .resolve_mcp_tool_needs(&format!("network-manager.{tool}"), &args)
-            .unwrap()
-            .into_iter()
-            .flatten()
-            .collect::<Vec<_>>();
-        assert_eq!(caps, [Cap::new(verb, Scope::name(scope))], "{tool}");
+        network.resolve_mcp_tool_args(&format!("network-manager.{tool}"), &args).unwrap();
     }
 }
 
 #[test]
-fn search_mcp_provider_capabilities_are_exact() {
-    use crate::caps::{Scope, Verb};
-
+fn search_mcp_provider_choices_are_validated() {
     let search = Manifest::from_json(
         &std::fs::read_to_string(app_sources::app_dir("search").join("app.json")).unwrap(),
     )
     .unwrap();
     assert!(search.operations.is_empty());
     for tool in ["search.web", "search.image"] {
-        for (provider, host, secrets) in [
-            (
-                "brave",
-                "api.search.brave.com",
-                vec![Scope::name("default/BRAVE_SEARCH_API_KEY")],
-            ),
-            (
-                "google",
-                "www.googleapis.com",
-                vec![
-                    Scope::name("default/GOOGLE_SEARCH_API_KEY"),
-                    Scope::name("default/GOOGLE_SEARCH_ENGINE_ID"),
-                ],
-            ),
-        ] {
-            let caps = search
-                .resolve_mcp_tool_needs(
-                    tool,
-                    &BTreeMap::from([
-                        ("provider".to_string(), serde_json::json!(provider)),
-                        ("query".to_string(), serde_json::json!("yuos")),
-                    ]),
-                )
-                .unwrap()
-                .into_iter()
-                .flatten()
-                .collect::<Vec<_>>();
-            let scopes = |verb| {
-                caps.iter()
-                    .filter(|cap| cap.verb == verb)
-                    .map(|cap| cap.scope.clone())
-                    .collect::<Vec<_>>()
-            };
-            assert_eq!(scopes(Verb::SECRET_READ), secrets, "{tool}: {provider}");
-            assert_eq!(
-                scopes(Verb::NET_DIAL),
-                [Scope::host(host)],
-                "{tool}: {provider}"
-            );
-            assert!(caps.iter().all(|cap| cap.scope != Scope::Wild));
+        for provider in ["brave", "google", "unknown"] {
+            let args = BTreeMap::from([
+                ("provider".into(), json!(provider)),
+                ("query".into(), json!("yuos")),
+            ]);
+            let call = search.resolve_mcp_tool_args(tool, &args);
+            if provider == "unknown" {
+                assert!(call.is_err(), "{tool}: accepted an unknown provider");
+            } else {
+                assert_eq!(call.unwrap()["provider"], provider, "{tool}");
+            }
         }
     }
 }
@@ -539,13 +425,13 @@ fn mcp_only_cli_command_lookup_and_schema() {
 }
 
 #[test]
-fn notify_product_cli_aliases_input_bindings_and_distinct_grants_are_preserved() {
-    use crate::caps::{Cap, Scope, Verb};
+fn notify_product_cli_aliases_input_bindings_and_coarse_permission_are_preserved() {
     let manifest = Manifest::from_json(
         &std::fs::read_to_string(app_sources::app_dir("notify").join("app.json")).unwrap(),
     )
     .unwrap();
     assert!(is_mcp_only_cli(&manifest));
+    assert_eq!(manifest.effective_permissions(), [crate::caps::AppPermission::Notifications]);
     let send = mcp_tool_for_command(&manifest, "send").unwrap();
     let list = mcp_tool_for_command(&manifest, "list").unwrap();
     assert_eq!(send.name, "notify.send");
@@ -557,26 +443,8 @@ fn notify_product_cli_aliases_input_bindings_and_distinct_grants_are_preserved()
             .unwrap();
     assert_eq!(values["message"], "Plain message");
     assert_eq!(values["urgent"], true);
-    assert_eq!(
-        manifest
-            .resolve_mcp_tool_needs(&send.name, &values)
-            .unwrap()
-            .into_iter()
-            .flatten()
-            .collect::<Vec<_>>(),
-        vec![Cap::unscoped(Verb::UI_NOTIFY)]
-    );
     let values = crate::caps::args::bind_cli_args(&list.args, &[]).unwrap();
     assert_eq!(values["limit"], 20);
-    assert_eq!(
-        manifest
-            .resolve_mcp_tool_needs(&list.name, &values)
-            .unwrap()
-            .into_iter()
-            .flatten()
-            .collect::<Vec<_>>(),
-        vec![Cap::new(Verb::DATA_INBOX_READ, Scope::Wild)]
-    );
     assert_eq!(tool_schema(send)["parameters"][0]["binding"], "positional");
     assert_eq!(tool_schema(send)["parameters"][1]["binding"], "flag");
     assert_eq!(tool_schema(list)["parameters"][0]["type"], "integer");

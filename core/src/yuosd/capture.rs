@@ -1,10 +1,11 @@
 //! Screen capture authority and portal I/O stay in the OS. Workers receive
 //! neither the owner's session bus nor a host temporary-file path.
 
+use std::ffi::CString;
 use std::fs;
 use std::io::Write;
-use std::os::fd::AsRawFd;
-use std::os::unix::fs::{FileTypeExt, MetadataExt};
+use std::os::fd::{AsRawFd, FromRawFd};
+use std::os::unix::fs::{FileTypeExt, MetadataExt, OpenOptionsExt};
 use std::os::unix::net::UnixStream;
 use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
@@ -115,26 +116,54 @@ async fn capture_to(
 ) -> Result<Value, String> {
     let caps = requested_caps(directory);
     let _authorized = authority.require_all(&caps)?;
-    let path = directory.join(
-        chrono::Local::now()
-            .format("Screenshot_%Y-%m-%d_%H-%M-%S.png")
-            .to_string(),
-    );
+    let name = chrono::Local::now()
+        .format("Screenshot_%Y-%m-%d_%H-%M-%S.png")
+        .to_string();
+    let target = {
+        let _identity = FsIdentityGuard::enter(authority.owner_uid())?;
+        open_capture_directory(directory)?
+    };
     let png = run_capture(command, timeout).await?;
     if png.is_empty() {
         return Ok(json!({"cancelled": true, "path": null}));
     }
     let _authorized = authority.require_all(&caps)?;
     let _identity = FsIdentityGuard::enter(authority.owner_uid())?;
-    let mut file = fs::OpenOptions::new()
-        .write(true)
-        .create_new(true)
-        .open(&path)
-        .map_err(|error| format!("create screenshot {}: {error}", path.display()))?;
-    file.write_all(&png)
+    let original = target.metadata().map_err(|error| error.to_string())?;
+    let current = fs::symlink_metadata(directory)
+        .map_err(|error| format!("capture directory changed: {error}"))?;
+    if (original.dev(), original.ino()) != (current.dev(), current.ino()) {
+        return Err("capture directory changed while the portal ran".into());
+    }
+    write_capture(&target, &name, &png)?;
+    Ok(json!({"cancelled": false, "path": directory.join(name)}))
+}
+
+fn open_capture_directory(path: &Path) -> Result<fs::File, String> {
+    fs::OpenOptions::new()
+        .read(true)
+        .custom_flags(libc::O_DIRECTORY | libc::O_NOFOLLOW)
+        .open(path)
+        .map_err(|error| format!("open capture directory: {error}"))
+}
+
+fn write_capture(directory: &fs::File, name: &str, png: &[u8]) -> Result<(), String> {
+    let name = CString::new(name).map_err(|error| error.to_string())?;
+    let fd = unsafe {
+        libc::openat(
+            directory.as_raw_fd(),
+            name.as_ptr(),
+            libc::O_WRONLY | libc::O_CREAT | libc::O_EXCL | libc::O_CLOEXEC,
+            0o600,
+        )
+    };
+    if fd < 0 {
+        return Err(format!("create screenshot: {}", std::io::Error::last_os_error()));
+    }
+    let mut file = unsafe { fs::File::from_raw_fd(fd) };
+    file.write_all(png)
         .and_then(|()| file.sync_all())
-        .map_err(|error| format!("write screenshot {}: {error}", path.display()))?;
-    Ok(json!({"cancelled": false, "path": path}))
+        .map_err(|error| format!("write screenshot: {error}"))
 }
 
 struct ProcessGroup(i32);

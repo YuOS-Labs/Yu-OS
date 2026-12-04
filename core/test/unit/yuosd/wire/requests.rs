@@ -284,129 +284,18 @@ fn activity_scheduling_wire_is_closed_and_only_selects_pending_admission_class()
     assert!(serde_json::from_value::<ActivitySchedulingPolicySet>(invalid).is_err());
 }
 
-fn file_replace_body() -> serde_json::Value {
-    json!({
-        "session":"session-1",
-        "path":"/home/owner/document",
-        "expected":{
-            "sha256":format!("sha256:{}", "a".repeat(64)), "size":65536,
-            "device":1, "inode":2, "mode":33152,
-            "modified_ns":-1, "changed_ns":1
-        },
-        "content_base64":""
-    })
-}
-
 #[test]
-fn file_replace_wire_is_closed_and_requires_an_explicit_nullable_precondition() {
-    let body = file_replace_body();
-    assert!(serde_json::from_value::<FileReplace>(body.clone()).is_ok());
-    let mut absent = body.clone();
-    absent["expected"] = serde_json::Value::Null;
-    let canonical =
-        serde_json::to_value(serde_json::from_value::<FileReplace>(absent.clone()).unwrap())
-            .unwrap();
-    assert!(canonical.get("expected").unwrap().is_null());
-    absent.as_object_mut().unwrap().remove("expected");
-    assert!(serde_json::from_value::<FileReplace>(absent).is_err());
-    for field in [
-        "owner_uid",
-        "grant",
-        "directory",
-        "force",
-        "follow_symlinks",
-    ] {
-        let mut forged = body.clone();
-        forged[field] = json!(true);
-        assert!(
-            serde_json::from_value::<FileReplace>(forged).is_err(),
-            "{field}"
-        );
-    }
-    for field in ["uid", "gid", "owner_uid", "grant", "link_count"] {
-        let mut forged = body.clone();
-        forged["expected"][field] = json!(0);
-        assert!(
-            serde_json::from_value::<FileReplace>(forged).is_err(),
-            "{field}"
-        );
-    }
-    for key in [
-        "sha256",
-        "size",
-        "device",
-        "inode",
-        "mode",
-        "modified_ns",
-        "changed_ns",
-    ] {
-        let mut missing = body.clone();
-        missing["expected"].as_object_mut().unwrap().remove(key);
-        assert!(
-            serde_json::from_value::<FileReplace>(missing).is_err(),
-            "{key}"
-        );
-    }
-}
-
-#[test]
-fn file_replace_wire_enforces_hash_integer_path_and_content_bounds() {
-    let body = file_replace_body();
-    for hash in [
-        "sha256:ABC".to_string(),
-        format!("sha256:{}", "A".repeat(64)),
-        "a".repeat(64),
-        format!("sha256:{}", "f".repeat(65)),
-    ] {
-        let mut bad = body.clone();
-        bad["expected"]["sha256"] = json!(hash);
-        assert!(serde_json::from_value::<FileReplace>(bad).is_err());
-    }
-    for (field, value) in [
-        ("size", json!(65537)),
-        ("size", json!(-1)),
-        ("size", json!(true)),
-        ("device", json!(-1)),
-        ("inode", json!("3")),
-        ("mode", json!(u64::from(u32::MAX) + 1)),
-        ("modified_ns", json!(u64::MAX)),
-        ("changed_ns", json!(1.5)),
-    ] {
-        let mut bad = body.clone();
-        bad["expected"][field] = value;
-        assert!(
-            serde_json::from_value::<FileReplace>(bad).is_err(),
-            "{field}"
-        );
-    }
-    for (field, size) in [("path", 4097), ("content_base64", 90001), ("session", 129)] {
-        let mut bad = body.clone();
-        bad[field] = json!("x".repeat(size));
-        assert!(
-            serde_json::from_value::<FileReplace>(bad).is_err(),
-            "{field}"
-        );
-    }
-    let mut exact = body;
-    exact["path"] = json!("x".repeat(4096));
-    exact["content_base64"] = json!("x".repeat(90000));
-    assert!(serde_json::from_value::<FileReplace>(exact).is_ok());
-}
-
-#[test]
-fn file_replace_relay_payload_retains_inner_route_validation_and_structured_bounds() {
+fn relay_payload_retains_inner_route_validation_and_structured_bounds() {
     use crate::yuosd::routes::Command;
 
-    let mut body = file_replace_body();
-    body["content_base64"] = json!("A".repeat(87384));
-    assert!(Structured::parse(body.clone()).is_err());
-    let relay = json!({"session_id":"session-1","handle":"opaque","command":"system.file.replace","params":body});
+    let body = json!({"session":"session-1","action":"status"});
+    let relay = json!({"session_id":"session-1","handle":"opaque","command":"system.package.control","params":body});
     let decoded: AppSessionRelay = serde_json::from_value(relay.clone()).unwrap();
     assert_eq!(serde_json::to_value(decoded).unwrap(), relay);
     let mut forged = relay.clone();
     forged["params"]["unexpected"] = json!("extra");
     let forged: AppSessionRelay = serde_json::from_value(forged).unwrap();
-    assert!((Command::SystemFileReplace.route().decode)(
+    assert!((Command::SystemPackageControl.route().decode)(
         serde_json::to_value(forged.params.unwrap()).unwrap()
     )
     .is_err());
@@ -414,7 +303,7 @@ fn file_replace_relay_payload_retains_inner_route_validation_and_structured_boun
     unrelated["params"] = json!({"large_text":"x".repeat(65537)});
     assert!(Structured::parse(unrelated["params"].clone()).is_err());
     let unrelated: AppSessionRelay = serde_json::from_value(unrelated).unwrap();
-    assert!((Command::SystemFileReplace.route().decode)(
+    assert!((Command::SystemPackageControl.route().decode)(
         serde_json::to_value(unrelated.params.unwrap()).unwrap()
     )
     .is_err());
@@ -691,29 +580,24 @@ fn a_task_submission_is_closed_and_bounded() {
 #[test]
 fn a_control_route_refuses_a_field_it_never_declared() {
     let ok = json!({"session": "sess-1", "action": "status"});
-    assert!(serde_json::from_value::<AudioControl>(ok).is_ok());
+    assert!(serde_json::from_value::<PackageControl>(ok).is_ok());
 
     let extra = json!({"session": "sess-1", "action": "status", "sudo": true});
-    assert!(serde_json::from_value::<AudioControl>(extra).is_err());
+    assert!(serde_json::from_value::<PackageControl>(extra).is_err());
 
     let missing = json!({"action": "status"});
-    assert!(serde_json::from_value::<AudioControl>(missing).is_err());
+    assert!(serde_json::from_value::<PackageControl>(missing).is_err());
 }
 
 #[test]
 fn optional_fields_round_trip_to_the_shape_handlers_read() {
-    let decoded: PowerControl =
-        serde_json::from_value(json!({"session": "s", "action": "suspend"})).unwrap();
-    let canonical = serde_json::to_value(decoded).unwrap();
-    assert_eq!(canonical, json!({"session": "s", "action": "suspend"}));
-    assert!(canonical.get("confirm").is_none());
-
-    let with_flag: PowerControl =
-        serde_json::from_value(json!({"session": "s", "action": "off", "confirm": true})).unwrap();
-    assert_eq!(
-        serde_json::to_value(with_flag).unwrap(),
-        json!({"session": "s", "action": "off", "confirm": true})
-    );
+    for body in [
+        json!({"session": "s", "action": "status"}),
+        json!({"session": "s", "action": "status", "package": "fixture"}),
+    ] {
+        let decoded: PackageControl = serde_json::from_value(body.clone()).unwrap();
+        assert_eq!(serde_json::to_value(decoded).unwrap(), body);
+    }
 }
 
 #[test]

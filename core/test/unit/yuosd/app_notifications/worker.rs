@@ -109,7 +109,6 @@ async fn notification_broker(
             let frame = match outcome {
                 ReadOutcome::Frame(frame) => frame,
                 ReadOutcome::Closed => continue,
-                ReadOutcome::Legacy => panic!("notification fixture used legacy framing"),
             };
             let client = ClientIdentity::from_peer(peer::verify(frame.credentials).unwrap());
             assert_eq!(client.uid, Some(uid));

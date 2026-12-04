@@ -183,7 +183,14 @@ fn notification_action_app_and_capability_matrix_is_exact() {
     );
     assert!(apply(&service, list(), uid, &named, until()).is_err());
     let unbound = decision_for_app(None, vec![Cap::unscoped(Verb::UI_NOTIFY)]);
-    assert!(apply(&service, intent(request()), uid, &unbound, until()).is_err());
+    let host = apply(&service, intent(request()), uid, &unbound, until());
+    if (1000..60_000).contains(&uid) {
+        let id = host.unwrap()["id"].as_str().unwrap().to_owned();
+        let page = service.list_source(uid, "app:yuos-host", 10).unwrap();
+        assert!(page.notifications.iter().any(|notification| notification.id == id));
+    } else {
+        assert!(host.is_err());
+    }
 }
 
 #[test]

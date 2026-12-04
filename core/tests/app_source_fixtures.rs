@@ -338,10 +338,8 @@ fn published_doc_fixture_preserves_its_manifest_and_six_operations() {
 }
 
 #[test]
-fn published_db_fixture_preserves_mcp_cli_arguments_and_exact_database_scopes() {
+fn published_db_fixture_preserves_mcp_cli_arguments_without_external_permissions() {
     use std::collections::BTreeMap;
-
-    use yu::caps::{Cap, Scope, Verb};
 
     let directory = app_sources::app_dir("db");
     assert!(directory.ends_with("capabilities/storage-sdk/apps/db"));
@@ -350,6 +348,7 @@ fn published_db_fixture_preserves_mcp_cli_arguments_and_exact_database_scopes() 
     )
     .unwrap();
     assert_eq!(manifest.id, "db");
+    assert!(manifest.permissions.is_empty());
     assert!(yu::apps::is_mcp_only_cli(&manifest));
     let service = manifest.mcp.as_ref().unwrap();
     let entry = service
@@ -377,41 +376,31 @@ fn published_db_fixture_preserves_mcp_cli_arguments_and_exact_database_scopes() 
         home: directory.clone(),
         cwd: None,
     };
-    for (command, argv, expected, verb, scope) in [
+    for (command, argv, expected) in [
         (
             "query",
             vec!["personal", "SELECT * FROM items"],
             json!({"database": "personal", "sql": "SELECT * FROM items"}),
-            Verb::DATA_DB_READ,
-            Scope::name("personal"),
         ),
         (
             "exec",
             vec!["personal", "CREATE TABLE items (id)"],
             json!({"database": "personal", "sql": "CREATE TABLE items (id)"}),
-            Verb::DATA_DB_WRITE,
-            Scope::name("personal"),
         ),
         (
             "tables",
             vec!["personal"],
             json!({"database": "personal"}),
-            Verb::DATA_DB_READ,
-            Scope::name("personal"),
         ),
         (
             "schema",
             vec!["personal", "items"],
             json!({"database": "personal", "table": "items"}),
-            Verb::DATA_DB_READ,
-            Scope::name("personal"),
         ),
         (
             "databases",
             vec![],
             json!({}),
-            Verb::DATA_DB_READ,
-            Scope::Wild,
         ),
     ] {
         let tool = yu::apps::mcp_tool_for_command(&manifest, command).unwrap();
@@ -431,10 +420,6 @@ fn published_db_fixture_preserves_mcp_cli_arguments_and_exact_database_scopes() 
             .resolve_mcp_tool_call(&tool.name, &supplied, &paths)
             .unwrap();
         assert_eq!(call.values, expected);
-        assert_eq!(
-            call.needs.into_iter().flatten().collect::<Vec<_>>(),
-            vec![Cap::new(verb, scope)]
-        );
     }
     for arguments in [
         json!({"database": "personal"}),
@@ -450,8 +435,8 @@ fn published_db_fixture_preserves_mcp_cli_arguments_and_exact_database_scopes() 
 }
 
 #[test]
-fn published_net_fixture_preserves_mcp_bindings_and_exact_destination_scopes() {
-    use yu::caps::{Cap, Scope, Verb};
+fn published_net_fixture_preserves_mcp_bindings_and_coarse_permissions() {
+    use yu::caps::permissions::AppPermission;
 
     let directory = app_sources::app_dir("net");
     assert!(directory.ends_with("capabilities/http/apps/net"));
@@ -459,6 +444,7 @@ fn published_net_fixture_preserves_mcp_bindings_and_exact_destination_scopes() {
         &std::fs::read_to_string(directory.join("app.json")).unwrap(),
     )
     .unwrap();
+    assert_eq!(manifest.permissions, [AppPermission::Files, AppPermission::Network]);
     assert!(yu::apps::is_mcp_only_cli(&manifest));
     let service = manifest.mcp.as_ref().unwrap();
     assert!(service.access.system_agent);
@@ -501,10 +487,6 @@ fn published_net_fixture_preserves_mcp_bindings_and_exact_destination_scopes() {
     );
     assert_eq!(call.values["method"], "GET");
     assert_eq!(call.values["timeout"], 30);
-    assert_eq!(
-        call.needs.into_iter().flatten().collect::<Vec<_>>(),
-        [Cap::new(Verb::NET_DIAL, Scope::host("example.test:443"))]
-    );
     let output = tempfile::tempdir().unwrap();
     let destination = output.path().join("download.bin");
     let download = yu::apps::mcp_tool_for_command(&manifest, "download").unwrap();
@@ -522,13 +504,8 @@ fn published_net_fixture_preserves_mcp_bindings_and_exact_destination_scopes() {
             &paths,
         )
         .unwrap();
-    assert_eq!(
-        call.needs.into_iter().flatten().collect::<Vec<_>>(),
-        [
-            Cap::new(Verb::NET_DIAL, Scope::host("example.test:8080")),
-            Cap::new(Verb::FS_WRITE, Scope::path(destination.to_string_lossy())),
-        ]
-    );
+    assert_eq!(call.values["url"], "http://example.test:8080/resource");
+    assert_eq!(call.values["output"], json!(destination));
     assert!(manifest
         .resolve_mcp_tool_call(
             &download.name,
@@ -552,10 +529,7 @@ fn published_net_fixture_preserves_mcp_bindings_and_exact_destination_scopes() {
 }
 
 #[test]
-fn published_kv_fixture_preserves_cli_defaults_and_separate_key_and_store_scopes() {
-    use yu::caps::manifest::ScopeBinding;
-    use yu::caps::{Cap, Scope, Verb};
-
+fn published_kv_fixture_preserves_cli_defaults_without_external_permissions() {
     let directory = app_sources::app_dir("kv");
     assert!(directory.ends_with("capabilities/storage-sdk/apps/kv"));
     let manifest = yu::caps::manifest::Manifest::from_json(
@@ -563,6 +537,7 @@ fn published_kv_fixture_preserves_cli_defaults_and_separate_key_and_store_scopes
     )
     .unwrap();
     assert_eq!(manifest.id, "kv");
+    assert!(manifest.permissions.is_empty());
     assert!(yu::apps::is_mcp_only_cli(&manifest));
     let service = manifest.mcp.as_ref().unwrap();
     let entry = service
@@ -584,42 +559,36 @@ fn published_kv_fixture_preserves_cli_defaults_and_separate_key_and_store_scopes
         home: directory.clone(),
         cwd: None,
     };
-    for (command, argv, values, required) in [
+    for (command, argv, values) in [
         (
             "get",
             vec!["alpha"],
             json!({"key": "alpha"}),
-            Cap::new(Verb::DATA_KV_READ, Scope::name("alpha")),
         ),
         (
             "set",
             vec!["alpha", "value"],
             json!({"key": "alpha", "value": "value"}),
-            Cap::new(Verb::DATA_KV_WRITE, Scope::name("alpha")),
         ),
         (
             "del",
             vec!["alpha"],
             json!({"key": "alpha"}),
-            Cap::new(Verb::DATA_KV_DELETE, Scope::name("alpha")),
         ),
         (
             "list",
             vec![],
             json!({"pattern": "*"}),
-            Cap::new(Verb::DATA_KV_READ, Scope::Wild),
         ),
         (
             "list",
             vec!["alpha*"],
             json!({"pattern": "alpha*"}),
-            Cap::new(Verb::DATA_KV_READ, Scope::Wild),
         ),
         (
             "dump",
             vec![],
             json!({}),
-            Cap::new(Verb::DATA_KV_READ, Scope::Wild),
         ),
     ] {
         let tool = yu::apps::mcp_tool_for_command(&manifest, command).unwrap();
@@ -629,16 +598,6 @@ fn published_kv_fixture_preserves_cli_defaults_and_separate_key_and_store_scopes
             .resolve_mcp_tool_call(&tool.name, &supplied, &paths)
             .unwrap();
         assert_eq!(serde_json::to_value(effective.values).unwrap(), values);
-        assert_eq!(
-            effective.needs.into_iter().flatten().collect::<Vec<_>>(),
-            [required]
-        );
-        if matches!(command, "list" | "dump") {
-            assert!(matches!(
-                tool.needs[0].scope,
-                ScopeBinding::Fixed { scope: Scope::Wild }
-            ));
-        }
     }
     for (tool, arguments) in [
         ("kv.get", json!({})),
@@ -659,7 +618,7 @@ fn published_kv_fixture_preserves_cli_defaults_and_separate_key_and_store_scopes
 #[test]
 fn published_summarize_preserves_cli_ai_consent_and_independent_memory_contract() {
     use yu::caps::manifest::{AiPolicy, Manifest};
-    use yu::caps::{Cap, Scope, Verb};
+    use yu::caps::permissions::AppPermission;
 
     let directory = app_sources::app_dir("summarize");
     assert!(directory.ends_with("capabilities/ai-helpers/apps/summarize"));
@@ -692,15 +651,8 @@ fn published_summarize_preserves_cli_ai_consent_and_independent_memory_contract(
         .resolve_mcp_tool_call(&tool.name, &supplied, &paths)
         .unwrap();
     assert_eq!(call.values, supplied);
-    assert_eq!(
-        call.needs.into_iter().flatten().collect::<Vec<_>>(),
-        [
-            Cap::new(Verb::AI_CHAT_UNTRUSTED, Scope::Wild),
-            Cap::new(Verb::MEMORY_WRITE, Scope::self_ref("summarize")),
-        ]
-    );
+    assert_eq!(manifest.permissions, [AppPermission::Ai, AppPermission::Memory]);
     let original: AiPolicy = serde_json::from_value(json!({
-        "budget": {"monthly_units": 100000},
         "safety": "strict", "origins": ["external-content"],
     }))
     .unwrap();

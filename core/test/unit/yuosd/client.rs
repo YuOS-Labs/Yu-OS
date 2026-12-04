@@ -35,10 +35,8 @@ fn system_review_refuses_a_user_owned_broker_before_sending_any_data() {
             serde_json::json!({"limit": 100})),
         Request::build(super::super::routes::Command::GuiCaptureControl,
             serde_json::json!({"session":"window","action":"status","request_id":"a".repeat(32)})),
-        Request::build(super::super::routes::Command::GuiMediaExchange,
-            serde_json::json!({"session":"window","reply":null})),
-        Request::build(super::super::routes::Command::GuiAudioControl,
-            serde_json::json!({"session":"window","action":"open","stream_id":"a".repeat(32)})),
+        Request::build(super::super::routes::Command::GuiSystemSettings,
+            serde_json::json!({"action":"status"})),
         Request::build(super::super::routes::Command::GuiFilePicker,
             serde_json::json!({"session":"window","action":"status","request_id":"a".repeat(32)})),
         Request::build(super::super::routes::Command::GuiNotificationExchange,
@@ -132,7 +130,7 @@ async fn async_app_registration_refuses_a_user_owned_broker_before_sending_data(
 }
 
 #[test]
-fn peer_authentication_includes_registration_without_changing_legacy_native_routes() {
+fn peer_authentication_requires_root_for_registration_review_and_settings() {
     use super::super::routes::Command;
 
     assert!(requires_root_peer(Command::AppSessionRegister));
@@ -144,11 +142,10 @@ fn peer_authentication_includes_registration_without_changing_legacy_native_rout
     assert!(requires_root_peer(Command::SystemReviewDecide));
     assert!(requires_root_peer(Command::SystemReviewConsume));
     assert!(requires_root_peer(Command::SystemReviewCancel));
-    assert!(requires_root_peer(Command::SystemRegionalSettingsControl));
+    assert!(requires_root_peer(Command::GuiSystemSettings));
     assert!(!requires_root_peer(Command::SystemClipboardControl));
     assert!(!requires_root_peer(Command::DaemonHealth));
     assert!(!requires_root_peer(Command::PermissionStatus));
-    assert!(!requires_root_peer(Command::AppSessionRegisterNative));
 }
 
 #[cfg(target_os = "linux")]

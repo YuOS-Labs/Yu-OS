@@ -327,7 +327,7 @@ display() {
         crates/yuos-display-login/test/fixtures/pam_login.c \
         -lpam -ldl -o "$CARGO_TARGET_DIR/pam-login-fixture"
     mkdir -p "$GITHUB_WORKSPACE/build"
-    if [[ "$selection" == display || "$selection" == native-fs || "$selection" == native-editor || "$selection" == native-files || "$selection" == native-capture || "$selection" == native-media-player ]]; then
+    if [[ "$selection" == display || "$selection" == native-editor || "$selection" == native-files || "$selection" == native-capture || "$selection" == native-media-player ]]; then
         test -c /dev/fuse
     fi
     local rounds=("$selection")
@@ -342,9 +342,7 @@ display() {
         private="$GITHUB_WORKSPACE/build/$fixture_mode-authenticated.$BASHPID"
         mkdir -m0700 "$private"
         local selectors=()
-        if [[ "$fixture_mode" == native-fs ]]; then
-            selectors=(--native-fs-only)
-        elif [[ "$fixture_mode" == native-launcher ]]; then
+        if [[ "$fixture_mode" == native-launcher ]]; then
             selectors=("--$fixture_mode-only" "$GITHUB_WORKSPACE/build/$fixture_mode-input"
                 "$CARGO_TARGET_DIR/native-launcher-service/release/pop-launcher-bin")
         elif [[ "$fixture_mode" == native-capture ]]; then
@@ -451,7 +449,6 @@ case "${1:-}" in
     nearby) nearby ;;
     extensions) extensions ;;
     display) display ;;
-    native-fs) display native-fs ;;
     file-manager) display file-manager ;;
     native-package) display native-package ;;
     native-editor) display native-editor ;;
@@ -464,7 +461,7 @@ case "${1:-}" in
     native-notifications) display native-notifications ;;
     native-media-player) display native-media-player ;;
     *)
-        echo "usage: $0 {app-apt|app-bind|capture|nearby|extensions|display|native-fs|file-manager|native-package|native-editor|native-files|native-terminal|native-store|native-launcher|native-settings|native-capture|native-notifications|native-media-player}" >&2
+        echo "usage: $0 {app-apt|app-bind|capture|nearby|extensions|display|file-manager|native-package|native-editor|native-files|native-terminal|native-store|native-launcher|native-settings|native-capture|native-notifications|native-media-player}" >&2
         exit 2
         ;;
 esac

@@ -159,8 +159,8 @@ async fn capture_persists_private_png_and_never_clobbers_existing_output() {
     assert_eq!(fs::metadata(path).unwrap().uid(), unsafe {
         libc::geteuid()
     });
-    let target = Target::open(path, unsafe { libc::geteuid() }).unwrap();
-    assert!(target.write_new(b"replacement", &allowed).is_err());
+    let target = open_capture_directory(dir.path()).unwrap();
+    assert!(write_capture(&target, path.file_name().unwrap().to_str().unwrap(), b"replacement").is_err());
     assert_eq!(fs::read(path).unwrap(), b"\x89PNG\r\n\x1a\nfixture");
     assert_eq!(fs::read_dir(dir.path()).unwrap().count(), 1);
 }

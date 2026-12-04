@@ -446,7 +446,6 @@ mod process {
                 capability_generation: "fixture".into(),
                 package: spec.package.clone(),
                 caps: crate::caps::CapSet::from_caps([]),
-                brokered_file: None,
                 placement: crate::agent::tools::yu_apps_session::CallPlacement::Reusable,
                 authorized_mounts: vec![],
                 lifecycle: spec.lifecycle,

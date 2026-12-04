@@ -100,45 +100,27 @@ fn private_presentation_contract_rejects_authority_paths_and_unbounded_handles()
 }
 
 #[test]
-fn display_binding_is_generic_but_requires_this_surface_panel_and_exact_topic_declarations() {
-    let panel = json!({"verb":"ui.panel","scope":{"kind":"fixed","scope":{"kind":"wild"}},
-        "why":{"en":"Present native popup surfaces."}});
-    let topic = json!({"verb":"ipc.subscribe","scope":{"kind":"fixed",
-        "scope":{"kind":"name","value":"notifications.presentation"}},"why":{"en":"Present notification data."}});
+fn display_binding_is_generic_but_requires_the_selected_surface_to_be_a_panel() {
     let mut value = json!({"id":"independent-renderer","version":"1.0.0","name":{"en":"Independent"},
-        "runtime":"binary","entry":"main","desktop":{"exec":"--gui","needs":[panel,topic]}});
-    let eligible = |value: Value| {
+        "runtime":"binary","entry":"main","desktop":{"exec":"--gui","panel_applet":true,
+        "entries":{"window":{"entry":"main","exec":"--window","name":{"en":"Window"}}}}});
+    let eligible = |value: Value, entry| {
         let manifest: crate::caps::manifest::Manifest = serde_json::from_value(value).unwrap();
-        let selected = manifest.gui_entry(None).unwrap();
+        let selected = manifest.gui_entry(entry).unwrap();
         declares_resource(&selected, Verb::UI_PANEL)
             && declares_resource(&selected, Verb::IPC_SUBSCRIBE)
     };
-    assert!(eligible(value.clone()));
+    assert!(eligible(value.clone(), None));
+    assert!(!eligible(value.clone(), Some("window")));
     for id in ["yuos-notifications", "notify", "another-signed-renderer"] {
         value["id"] = json!(id);
         assert!(
-            eligible(value.clone()),
+            eligible(value.clone(), None),
             "an App name became an entitlement or exclusion"
         );
     }
-    for needs in [json!([panel]), json!([topic]), json!([])] {
-        let mut bad = value.clone();
-        bad["desktop"]["needs"] = needs;
-        bad["desktop"]["optional_needs"] = json!([panel, topic]);
-        assert!(
-            !eligible(bad),
-            "another surface or optional parent authority selected the resource"
-        );
-    }
-    let mut bad = value.clone();
-    bad["desktop"]["needs"][1]["scope"] = json!({"kind":"wild"});
-    assert!(
-        !eligible(bad),
-        "an unbound inherited topic became explicit display selection"
-    );
-    let mut bad = value;
-    bad["desktop"]["needs"][1]["scope"]["scope"]["value"] = json!("another.topic");
-    assert!(!eligible(bad));
+    value["desktop"]["panel_applet"] = json!(false);
+    assert!(!eligible(value, None));
 }
 
 #[test]

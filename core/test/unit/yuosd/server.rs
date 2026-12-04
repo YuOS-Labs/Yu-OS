@@ -49,17 +49,14 @@ fn gui_resource_scopes_do_not_multiply_dispatch_storage() {
         )
     });
     let scoped = future_size(
-        |(notifications, picker, audio, capture, request, client, state, admission)| {
+        |(notifications, picker, capture, request, client, state, admission)| {
             crate::yuosd::notifications::gui::within(
                 notifications,
                 crate::yuosd::gui::file_picker::within(
                     picker,
-                    crate::yuosd::gui::audio::within(
-                        audio,
-                        crate::yuosd::capture::gui::within(
-                            capture,
-                            dispatch_verified_request(request, client, state, admission),
-                        ),
+                    crate::yuosd::capture::gui::within(
+                        capture,
+                        dispatch_verified_request(request, client, state, admission),
                     ),
                 ),
             )
@@ -550,12 +547,15 @@ async fn a_pipelined_second_frame_refuses_the_whole_exchange() {
 }
 
 #[tokio::test]
-async fn a_pre_v1_client_gets_one_actionable_line_and_nothing_else() {
+async fn a_pre_v1_client_gets_a_framed_unsupported_frame_refusal() {
     let _data = DataDir::new();
-    let raw = exchange_legacy(b"{\"command\":\"daemon.health\",\"params\":{}}\n").await;
-    assert!(raw.ends_with(b"\n"));
-    let parsed: Value = serde_json::from_slice(&raw[..raw.len() - 1]).expect("json line");
+    let parsed = exchange(
+        b"{\"command\":\"daemon.health\",\"params\":{}}\n",
+        Limits::default(),
+    )
+    .await;
     assert_eq!(parsed["ok"], json!(false));
+    assert_eq!(parsed["error"]["code"], json!(Fault::UnsupportedFrame.code()));
     assert_eq!(
         parsed["error"]["message"],
         json!(Fault::UnsupportedFrame.message())
@@ -564,24 +564,6 @@ async fn a_pre_v1_client_gets_one_actionable_line_and_nothing_else() {
         parsed.get("result").is_none(),
         "a pre-v1 request must never be served"
     );
-}
-
-async fn exchange_legacy(request: &[u8]) -> Vec<u8> {
-    let state = DaemonState::try_new().expect("daemon state");
-    let (server, mut client) = UnixStream::pair().expect("socketpair");
-    let serving = tokio::spawn(serve_connection(
-        server,
-        state,
-        Admission::new(Limits::default()),
-    ));
-
-    use tokio::io::{AsyncReadExt, AsyncWriteExt};
-    client.write_all(request).await.expect("write");
-    client.flush().await.expect("flush");
-    let mut buf = Vec::new();
-    client.read_to_end(&mut buf).await.expect("read");
-    serving.await.expect("serving task");
-    buf
 }
 
 #[tokio::test]

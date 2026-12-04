@@ -22,7 +22,6 @@ fn picker_requires_retirement_and_projects_only_installed_open_access() {
             portal_retired: true,
         }),
         open_access: None,
-        selection: None,
         cancelled: Arc::new(AtomicBool::new(false)),
         slot: None,
     };

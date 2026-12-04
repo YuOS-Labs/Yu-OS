@@ -1,5 +1,5 @@
 use super::*;
-use std::os::unix::fs::OpenOptionsExt;
+use std::os::unix::fs::{MetadataExt, OpenOptionsExt};
 use std::path::PathBuf;
 
 const AUTHORED: &str = "editor ui save as scoped bytes\nsecond line\n";
@@ -113,64 +113,13 @@ impl Driver<'_> {
         }
     }
 
-    async fn review(&mut self, access: &str, path: &Path) -> crate::approvals::Request {
-        let deadline = Instant::now() + Duration::from_secs(25);
-        let prefix = format!("gui-{access}-{}-", self.window);
-        loop {
-            native_process(
-                self.retained,
-                self.process,
-                "Editor UI protected write review",
-            );
-            if let Some(request) = crate::approvals::list_pending_for_owner(Some(OWNER))
-                .into_iter()
-                .find(|request| request.verb == "fs.write" && request.session.starts_with(&prefix))
-            {
-                let purpose = if access == "create" {
-                    format!("Create ONLY absent regular file {} once,", path.display())
-                } else {
-                    format!("Write ONLY selected existing file {},", path.display())
-                };
-                assert!(
-                    request.reason.starts_with(&purpose),
-                    "UI selected an unexpected target"
-                );
-                assert!(request.reason.contains(&format!("window {}", self.window)));
-                assert_eq!(request.owner_uid, Some(OWNER));
-                assert_eq!(request.scope, Scope::path("/run/display-home/**"));
-                assert!(request.operation_digest.is_some());
-                return request;
-            }
-            if Instant::now() >= deadline {
-                self.fail("Editor UI protected write review deadline").await;
-            }
-            tokio::time::sleep(Duration::from_millis(20)).await;
-        }
-    }
 }
 
-pub(super) struct Saved {
-    path: PathBuf,
-    overwrite: String,
-    journal: crate::session::SessionId,
-}
+pub(super) struct Saved(PathBuf);
 
 impl Saved {
     pub(super) fn verify_after_retirement(&self) {
-        assert_eq!(std::fs::read(&self.path).unwrap(), AUTHORED.as_bytes());
-        assert!(matches!(
-            crate::approvals::status_for_owner(&self.overwrite, Some(OWNER)),
-            crate::approvals::RequestStatus::Denied
-        ));
-        let context =
-            crate::paths::RoutedPathContext::for_owner(OWNER, PathBuf::from("/run/display-home"));
-        assert_eq!(
-            context
-                .scope_sync(|| crate::session::get_meta(&self.journal))
-                .unwrap()
-                .status,
-            crate::session::Status::Done
-        );
+        assert_eq!(std::fs::read(&self.0).unwrap(), AUTHORED.as_bytes());
     }
 }
 
@@ -248,20 +197,8 @@ pub(super) async fn run(
         .await;
     driver.key("auxiliary", "key", "ctrl-a").await;
     driver.key("auxiliary", "text", &leaf).await;
+    let before_save = observe().unwrap()["buffer_commits"].as_u64().unwrap();
     driver.key("auxiliary", "key", "enter").await;
-    let create = driver.review("create", &path).await;
-    assert!(create
-        .reason
-        .contains("without replacing an existing target"));
-    assert!(create.reason.contains("parent native node 1"));
-    assert!(
-        !path.exists(),
-        "UI creation happened before independent protected consent"
-    );
-    let before_approval = observe().unwrap()["buffer_commits"].as_u64().unwrap();
-    let approved = approve_native_resource(&create.id).await;
-    assert_eq!(approved.id, create.id);
-
     let deadline = Instant::now() + Duration::from_secs(25);
     loop {
         native_process(retained, process, "durable actual Editor Save As");
@@ -273,90 +210,15 @@ pub(super) async fn run(
         }
         tokio::time::sleep(Duration::from_millis(20)).await;
     }
-    assert!(matches!(
-        crate::approvals::status_for_owner(&create.id, Some(OWNER)),
-        crate::approvals::RequestStatus::Consumed
-    ));
     driver
         .frame("Editor chooser closed after native Save As", |record| {
             buffered_window(record, &window)
                 && record["auxiliary"]["open"] == false
-                && record["buffer_commits"].as_u64().unwrap() > before_approval
+                && record["buffer_commits"].as_u64().unwrap() > before_save
         })
         .await;
     assert_eq!(authority_snapshot(session, parent), original);
 
-    let context =
-        crate::paths::RoutedPathContext::for_owner(OWNER, PathBuf::from("/run/display-home"));
-    let journal = crate::yuosd::gui::selected_mutation_session(OWNER, session).unwrap();
-    let mutations = context
-        .clone()
-        .scope_sync(|| crate::session::iter_mutations(&journal))
-        .unwrap();
-    assert_eq!(mutations.len(), 1);
-    assert!(matches!(&mutations[0].mutation,
-        crate::session::Mutation::FsWrite { path: written, prev_blob: None } if Path::new(written) == path));
-    let projection = loop {
-        native_process(
-            retained,
-            process,
-            "canonical actual Editor Save As completion",
-        );
-        if Instant::now() >= deadline {
-            driver
-                .fail("actual Editor Save As canonical completion")
-                .await;
-        }
-        let projection = context
-            .clone()
-            .scope_sync(|| {
-                crate::session::journal::projection::build(
-                    &crate::session::journal::Partition::Session(journal.clone()),
-                    OWNER,
-                )
-            })
-            .unwrap();
-        assert!(projection.health.is_verified());
-        assert_eq!(projection.mutations.len(), 1);
-        if projection.mutations[0].status == "committed" {
-            break projection;
-        }
-        assert_eq!(projection.mutations[0].status, "started");
-        tokio::time::sleep(Duration::from_millis(20)).await;
-    };
-    assert_eq!(projection.mutations[0].status, "committed");
-    assert_eq!(
-        projection.mutations[0].session_mutation,
-        Some(mutations[0].seq)
-    );
-    assert!(context
-        .clone()
-        .scope_sync(|| crate::session::get_caps(&journal))
-        .unwrap()
-        .is_empty());
-
-    // A real subsequent UI save must ask separately; the one-shot creation cannot overwrite.
-    driver.key("primary", "key", "ctrl-a").await;
-    driver
-        .key("primary", "text", "unapproved overwrite\n")
-        .await;
-    driver.key("primary", "key", "ctrl-s").await;
-    let overwrite = driver.review("write", &path).await;
-    assert_ne!(overwrite.id, create.id);
-    assert_ne!(overwrite.operation_digest, create.operation_digest);
-    assert_eq!(std::fs::read(&path).unwrap(), AUTHORED.as_bytes());
-    assert_eq!(
-        context
-            .scope_sync(|| crate::session::iter_mutations(&journal))
-            .unwrap()
-            .len(),
-        1
-    );
-    assert_eq!(authority_snapshot(session, parent), original);
-    println!("private actual Editor UI Save As: exact durable bytes, canonical Missing inverse, independent creation and separately pending overwrite passed");
-    Saved {
-        path,
-        overwrite: overwrite.id,
-        journal,
-    }
+    assert_eq!(std::fs::metadata(&path).unwrap().uid(), OWNER);
+    Saved(path)
 }

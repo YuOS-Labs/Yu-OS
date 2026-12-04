@@ -2,7 +2,6 @@ use super::*;
 
 fn policy(safety: AiSafety, origins: Vec<PromptOrigin>) -> AiPolicy {
     AiPolicy {
-        legacy_budget: None,
         safety,
         origins,
         tools: Vec::new(),
@@ -16,16 +15,6 @@ fn freshness_fresh_when_policy_unchanged() {
     let p = policy(AiSafety::Standard, vec![PromptOrigin::Trusted]);
     let c = Consent::approve(p.clone());
     assert_eq!(freshness(&p, &c), Freshness::Fresh);
-}
-
-#[test]
-fn removing_a_legacy_budget_keeps_consent_fresh() {
-    let legacy = serde_json::from_str(r#"{
-        "safety":"standard", "origins":["trusted"], "budget":{"monthly_units":1000}
-    }"#).unwrap();
-    let c = Consent::approve(legacy);
-    let updated = policy(AiSafety::Standard, vec![PromptOrigin::Trusted]);
-    assert_eq!(freshness(&updated, &c), Freshness::Fresh);
 }
 
 #[test]

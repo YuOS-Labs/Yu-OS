@@ -59,12 +59,7 @@ fn write_kv_app(root: &Path) {
                     {
                         "name": "kv.get",
                         "summary": {"en": "Read a value."},
-                        "args": [{"name":"key","kind":"name","required":true}],
-                        "needs": [
-                            {"verb":"data.kv.read",
-                             "scope":{"kind":"from-arg","arg":"key"},
-                             "why":{"en":"Read by key."}}
-                        ]
+                        "args": [{"name":"key","kind":"name","required":true}]
                     }
                 ]
             }
@@ -781,64 +776,30 @@ fn signed_probe_app(apps: &Path, id: &str, body: &str) -> std::path::PathBuf {
                     {
                         "name": "probe.hold",
                         "summary": {"en": "Hold the call open."},
-                        "args": [{"name": "key", "kind": "name", "required": true}],
-                        "needs": [
-                            {"verb": "data.kv.read",
-                             "scope": {"kind": "from-arg", "arg": "key"},
-                             "why": {"en": "Read by key."}}
-                        ]
+                        "args": [{"name": "key", "kind": "name", "required": true}]
                     },
                     {
                         "name": "probe.flood",
                         "summary": {"en": "Emit an oversized frame."},
-                        "args": [],
-                        "needs": []
+                        "args": []
                     },
                     {
                         "name": "probe.echo",
                         "summary": {"en": "Echo a value."},
-                        "args": [{"name": "key", "kind": "name", "required": true}],
-                        "needs": []
+                        "args": [{"name": "key", "kind": "name", "required": true}]
                     },
                     {
                         "name": "probe.write",
                         "summary": {"en": "Write into a granted directory."},
-                        "args": [{"name": "dir", "kind": "path", "required": true}],
-                        "needs": [
-                            {"verb": "fs.write",
-                             "scope": {"kind": "from-arg", "arg": "dir"},
-                             "why": {"en": "Write the file."}}
-                        ]
+                        "args": [{"name": "dir", "kind": "path", "required": true}]
                     },
                     {
-                        "name": "probe.write_error",
-                        "summary": {"en": "Fail inside a granted directory."},
-                        "args": [{"name": "dir", "kind": "path", "required": true}],
-                        "needs": [
-                            {"verb": "fs.write",
-                             "scope": {"kind": "from-arg", "arg": "dir"},
-                             "why": {"en": "Write the file."}}
-                        ]
+                        "name": "probe.error",
+                        "summary": {"en": "Report a tool error."}
                     },
                     {
-                        "name": "probe.write_hang",
-                        "summary": {"en": "Never answer, holding a grant."},
-                        "args": [{"name": "dir", "kind": "path", "required": true}],
-                        "needs": [
-                            {"verb": "fs.write",
-                             "scope": {"kind": "from-arg", "arg": "dir"},
-                             "why": {"en": "Write the file."}}
-                        ]
-                    },
-                    {
-                        "name": "probe.anywhere",
-                        "summary": {"en": "Ask for every path at once."},
-                        "args": [],
-                        "needs": [
-                            {"verb": "fs.write",
-                             "scope": {"kind": "wild"},
-                             "why": {"en": "Unbounded."}}
-                        ]
+                        "name": "probe.hang",
+                        "summary": {"en": "Never answer."}
                     }
                 ]
             }
@@ -861,9 +822,8 @@ TOOLS = [
     {"name": "probe.flood", "inputSchema": {"type": "object"}},
     {"name": "probe.echo", "inputSchema": {"type": "object"}},
     {"name": "probe.write", "inputSchema": {"type": "object"}},
-    {"name": "probe.write_error", "inputSchema": {"type": "object"}},
-    {"name": "probe.write_hang", "inputSchema": {"type": "object"}},
-    {"name": "probe.anywhere", "inputSchema": {"type": "object"}},
+    {"name": "probe.error", "inputSchema": {"type": "object"}},
+    {"name": "probe.hang", "inputSchema": {"type": "object"}},
 ]
 
 
@@ -914,13 +874,13 @@ for line in sys.stdin:
             continue
         if name == "probe.hold":
             body = hold()
-        elif name == "probe.write_error":
+        elif name == "probe.error":
             send({"jsonrpc": "2.0", "id": ident, "result": {
                 "content": [{"type": "text", "text": "fixture refused"}],
                 "isError": True,
             }})
             continue
-        elif name == "probe.write_hang":
+        elif name == "probe.hang":
             time.sleep(3600)
         elif name == "probe.write":
             target = os.path.join(params.get("arguments", {})["dir"], "written.txt")
@@ -1039,7 +999,7 @@ fn tool_context() -> crate::agent::tools::exposure::ToolExposureContext {
 }
 
 async fn exec_tool(tool: &AppSessionTool, input: Value) -> ToolResult {
-    let (_, caps, _) =
+    let (_, caps) =
         match resolve_daemon_authorized_call(&tool.manifest, &tool.manifest_tool_name, &input) {
             Ok(resolved) => resolved,
             Err(error) => return ToolResult::err(error),
@@ -1099,7 +1059,7 @@ async fn session_is_open(app_id: &str, apps_root: &Path) -> bool {
 
 #[cfg(unix)]
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-async fn the_transient_grant_exists_only_while_the_call_is_in_flight() {
+async fn an_in_flight_mcp_call_does_not_derive_capabilities_from_the_manifest() {
     let _lock = env_lock();
     require_sandbox!();
     let fixture = ProbeFixture::new("session-transient", "probe");
@@ -1144,14 +1104,10 @@ async fn the_transient_grant_exists_only_while_the_call_is_in_flight() {
         assert!(Instant::now() < deadline, "the probe call never started");
         tokio::time::sleep(Duration::from_millis(25)).await;
     }
-    let during = transient(&session_id);
-    assert_eq!(
-        during.len(),
-        1,
-        "expected exactly one transient cap: {during:?}"
+    assert!(
+        transient(&session_id).is_empty(),
+        "an MCP argument must not derive a transient grant"
     );
-    assert_eq!(during[0].verb, crate::caps::Verb::DATA_KV_READ);
-    assert_eq!(during[0].scope, crate::caps::Scope::name("x"));
 
     std::fs::write(&go, "1").unwrap();
     let result = ok_text(call.await.expect("join"));
@@ -1395,8 +1351,6 @@ fn the_call_classifier_separates_brokered_from_resource_bearing_calls() {
 fn service_host_does_not_recanonicalize_daemon_authorized_paths() {
     use std::os::unix::fs::symlink;
 
-    use crate::caps::{Cap, Scope, Verb};
-
     let manifest: Manifest = serde_json::from_value(serde_json::json!({
         "schema_version": 2,
         "id": "path-probe",
@@ -1410,12 +1364,7 @@ fn service_host_does_not_recanonicalize_daemon_authorized_paths() {
             "tools": [{
                 "name": "probe.read",
                 "summary": {"en": "Read a path."},
-                "args": [{"name": "path", "kind": "path", "required": true}],
-                "needs": [{
-                    "verb": "fs.read",
-                    "scope": {"kind": "from-arg", "arg": "path"},
-                    "why": {"en": "Read the selected path."}
-                }]
+                "args": [{"name": "path", "kind": "path", "required": true}]
             }]
         }
     }))
@@ -1436,16 +1385,6 @@ fn service_host_does_not_recanonicalize_daemon_authorized_paths() {
             },
         )
         .expect("daemon resolution");
-    let daemon_caps = effective
-        .needs
-        .iter()
-        .flatten()
-        .cloned()
-        .collect::<Vec<_>>();
-    let authorized_mounts = crate::worker::derive::authorize_granted_path_mounts(
-        &crate::caps::CapSet::from_caps(daemon_caps),
-    )
-    .expect("daemon mount authorization");
     symlink(&secret, &requested).expect("replace path with symlink");
     assert_eq!(
         std::fs::canonicalize(&requested).expect("canonicalized replacement"),
@@ -1453,45 +1392,13 @@ fn service_host_does_not_recanonicalize_daemon_authorized_paths() {
     );
 
     let input = Value::Object(effective.values.into_iter().collect());
-    let (args, caps, _) =
+    let (args, caps) =
         resolve_daemon_authorized_call(&manifest, "probe.read", &input).expect("host resolution");
     assert_eq!(
         args.get("path"),
         Some(&Value::String(requested_text.clone()))
     );
-    assert_eq!(
-        caps,
-        vec![Cap::new(Verb::FS_READ, Scope::path(requested_text))]
-    );
-    let error = crate::worker::derive::bind_authorized_path_mounts(
-        &crate::caps::CapSet::from_caps(caps),
-        &authorized_mounts,
-    )
-    .expect_err("changed mount resolution must fail");
-    assert!(error.contains("changed after authorization"), "{error}");
-}
-
-#[cfg(unix)]
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn an_unbounded_resource_grant_is_refused_at_authorization() {
-    let _lock = env_lock();
-    require_sandbox!();
-    let fixture = ProbeFixture::new("session-unbounded", "probe");
-    let _ = close_session_at(&fixture.id, &fixture.apps).await;
-
-    // `probe.anywhere` asks for `fs.write` over everything. The
-    // launcher says so, with the reason, instead of granting it and
-    // letting the App discover a permission error mid-operation.
-    let error = err_text(exec_tool(&fixture.tool("probe.anywhere"), json!({})).await);
-    assert!(
-        error.contains("cannot be authorized"),
-        "unexpected: {error}"
-    );
-    assert!(error.contains("fs.write"), "unexpected: {error}");
-    assert!(
-        !session_is_open(&fixture.id, &fixture.apps).await,
-        "a refused call still brought a session up"
-    );
+    assert!(caps.is_empty());
 }
 
 #[cfg(unix)]
@@ -1550,86 +1457,6 @@ async fn a_single_call_app_cannot_execute_before_its_grant_is_installed() {
     worker.destroy();
 }
 
-#[cfg(unix)]
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn a_resource_bearing_call_runs_in_its_own_worker_and_leaves_nothing_behind() {
-    let _lock = env_lock();
-    require_sandbox!();
-    let fixture = ProbeFixture::new("session-ephemeral", "probe");
-    let _ = close_session_at(&fixture.id, &fixture.apps).await;
-
-    // Warm the reusable session with a brokered call so there is
-    // something for the ephemeral worker to be distinct from.
-    ok_text(exec_tool(&fixture.tool("probe.echo"), json!({"key": "a"})).await);
-    assert!(session_is_open(&fixture.id, &fixture.apps).await);
-    let (reusable_pid, reusable_session) = {
-        let key = session_key(&fixture.id, &fixture.apps).unwrap();
-        let table = manager().lock().await;
-        let session = table.get(&key).expect("session");
-        (session.child_pid, session.identity.id().to_string())
-    };
-
-    let granted = fixture.root.join("granted");
-    std::fs::create_dir_all(&granted).unwrap();
-    let sibling = fixture.root.join("private");
-    std::fs::create_dir_all(&sibling).unwrap();
-    std::fs::write(sibling.join("secret.txt"), "owner only").unwrap();
-
-    let body = ok_text(
-        exec_tool(
-            &fixture.tool("probe.write"),
-            json!({"dir": granted.to_string_lossy()}),
-        )
-        .await,
-    );
-    let body = crate::agent::trust::envelope::parse(&body).expect("labelled App result");
-    let body: serde_json::Value = serde_json::from_str(&body.payload).expect("tool body");
-    assert_eq!(
-        body["wrote"].as_str().map(std::path::PathBuf::from),
-        Some(granted.join("written.txt")),
-        "{body}"
-    );
-    assert_eq!(
-        std::fs::read_to_string(granted.join("written.txt")).expect("granted write"),
-        "ephemeral"
-    );
-
-    // A different process entirely — the reusable server never saw the
-    // grant and never had the mount.
-    assert_ne!(
-        body["pid"].as_u64(),
-        Some(reusable_pid as u64),
-        "the resource-bearing call ran in the reusable worker: {body}"
-    );
-
-    // The reusable session is still the one it was, still holds nothing
-    // at rest, and never acquired the mount.
-    {
-        let key = session_key(&fixture.id, &fixture.apps).unwrap();
-        let table = manager().lock().await;
-        let session = table.get(&key).expect("session");
-        assert_eq!(session.child_pid, reusable_pid);
-        assert_eq!(session.identity.id(), reusable_session);
-    }
-    let transient = crate::proc::session_info_by_id(&reusable_session)
-        .and_then(|row| row.transient_caps)
-        .map(|caps| caps.iter().count())
-        .unwrap_or(0);
-    assert_eq!(transient, 0, "the reusable session kept a transient grant");
-
-    // And the ephemeral worker's own kernel session is gone: nothing
-    // it held outlived the response.
-    let owner = crate::provenance::runtime::current_owner();
-    let running = crate::provenance::runtime::running_instances(owner).unwrap_or_default();
-    assert!(
-        running.len() <= 1,
-        "a single-call worker's instance record outlived it: {:?}",
-        running.keys().collect::<Vec<_>>()
-    );
-
-    let _ = close_session_at(&fixture.id, &fixture.apps).await;
-}
-
 // ---------------------------------------------------------------------------
 // The shipped MCP Apps
 // ---------------------------------------------------------------------------
@@ -1654,8 +1481,7 @@ const SHIPPED_NATIVE_MCP_APPS: &[&str] = &[
 ///
 /// These are the Apps that actually ship an `mcp` block, and this is
 /// the check that the launcher can still make sense of each one: the
-/// entry resolves, every tool's arguments bind, and the capabilities
-/// each call needs land somewhere the launcher can actually put them.
+/// entry resolves and the host accepts the daemon-resolved arguments.
 fn shipped_manifest(id: &str) -> crate::caps::manifest::Manifest {
     let path = app_sources::app_dir(id).join("app.json");
     let text =
@@ -1698,7 +1524,7 @@ fn every_shipped_mcp_app_resolves_its_entry_and_its_calls() {
                 .iter()
                 .filter(|arg| arg.required)
                 .map(|arg| {
-                    let value = match arg.kind {
+                    let value = arg.choices.first().cloned().unwrap_or_else(|| match arg.kind {
                         crate::caps::manifest::ArgKind::Bool => serde_json::json!(true),
                         crate::caps::manifest::ArgKind::Number
                         | crate::caps::manifest::ArgKind::Integer => serde_json::json!(1),
@@ -1706,39 +1532,23 @@ fn every_shipped_mcp_app_resolves_its_entry_and_its_calls() {
                             serde_json::json!("/home/tester/Pictures")
                         }
                         _ => serde_json::json!("probe"),
-                    };
+                    });
                     (arg.name.clone(), value)
                 })
                 .collect();
             let effective = manifest
                 .resolve_mcp_tool_call(&tool.name, &supplied, &paths)
                 .unwrap_or_else(|e| panic!("`{id}` tool `{}`: {e}", tool.name));
-            let caps: Vec<_> = effective.needs.into_iter().flatten().collect();
-            // Every shipped call must be placeable. `Unsupported` here
-            // would mean the App ships a tool the launcher can only
-            // refuse.
-            match classify_call(&caps) {
-                CallPlacement::Unsupported(reason) => {
-                    panic!("`{id}` tool `{}` cannot be authorized: {reason}", tool.name)
-                }
-                placement => {
-                    // The screenshot tool writes a file, so it must be
-                    // the one that gets its own worker.
-                    if id == "yuos-screenshot" {
-                        assert_eq!(
-                            placement,
-                            CallPlacement::Ephemeral,
-                            "the screenshot capture must run in a single-call worker"
-                        );
-                    }
-                }
-            }
+            let input = Value::Object(effective.values.into_iter().collect());
+            resolve_daemon_authorized_call(&manifest, &tool.name, &input).unwrap_or_else(|e| {
+                panic!("`{id}` tool `{}` host rejected resolved input: {e}", tool.name)
+            });
         }
     }
 }
 
 #[test]
-fn media_player_signed_manifest_has_seven_exact_brokered_calls() {
+fn media_player_signed_manifest_has_seven_argumentless_calls() {
     let _lock = crate::test_env::lock_env();
     let root = crate::test_env::secure_scratch_dir("player-manifest");
     let _data = crate::test_env::TestEnvVarGuard::set("YUOS_DATA_DIR", root.join("data"));
@@ -1783,32 +1593,10 @@ fn media_player_signed_manifest_has_seven_exact_brokered_calls() {
         let call = manifest
             .resolve_mcp_tool_call(name, &BTreeMap::new(), &paths)
             .unwrap();
-        let caps: Vec<_> = call.needs.into_iter().flatten().collect();
-        assert_eq!(
-            caps,
-            vec![crate::caps::Cap::new(
-                if name == "player.status" {
-                    crate::caps::Verb::DESKTOP_MEDIA_OBSERVE
-                } else {
-                    crate::caps::Verb::DESKTOP_MEDIA_CONTROL
-                },
-                crate::caps::Scope::name("yuos-player"),
-            )]
-        );
-        assert_eq!(
-            classify_app_call("yuos-player", &caps),
-            CallPlacement::Reusable
-        );
+        assert!(call.values.is_empty());
     }
-    let mut missing_reason: serde_json::Value = serde_json::from_str(&text).unwrap();
-    missing_reason["mcp"]["tools"][0]["needs"][0]
-        .as_object_mut()
-        .unwrap()
-        .remove("why");
-    assert!(crate::caps::manifest::Manifest::from_json(&missing_reason.to_string()).is_err());
-
     let mut tampered: serde_json::Value = serde_json::from_str(&text).unwrap();
-    tampered["mcp"]["tools"][0]["needs"] = serde_json::json!([]);
+    tampered["mcp"]["tools"][0]["name"] = serde_json::json!("player.other");
     std::fs::write(directory.join("app.json"), tampered.to_string()).unwrap();
     assert!(crate::provenance::verify::verify_package(&directory, &options, &trust).is_err());
     let _ = std::fs::remove_dir_all(root);
@@ -1863,29 +1651,18 @@ fn every_shipped_native_desktop_app_binds_its_declared_mcp_entry() {
 }
 
 #[test]
-fn the_screenshot_call_is_bound_to_the_directory_it_was_given() {
+fn the_screenshot_call_resolves_the_default_and_supplied_directory() {
     let manifest = shipped_manifest("yuos-screenshot");
     let paths = crate::caps::args::PathContext {
         home: std::path::PathBuf::from("/home/tester"),
         cwd: None,
     };
-    // With no `save_dir` the manifest default applies, and the grant
-    // follows it rather than covering every path.
     let effective = manifest
         .resolve_mcp_tool_call("screenshot.capture", &BTreeMap::new(), &paths)
         .expect("default capture");
-    let caps: Vec<_> = effective.needs.into_iter().flatten().collect();
-    assert_eq!(caps.len(), 2);
-    assert_eq!(caps[0].verb, crate::caps::Verb::DESKTOP_CAPTURE);
-    assert_eq!(caps[0].scope, crate::caps::Scope::name("screen"));
-    assert_eq!(caps[1].verb, crate::caps::Verb::FS_WRITE);
-    assert_eq!(
-        caps[1].scope,
-        crate::caps::Scope::path("/home/tester/Pictures")
-    );
+    assert_eq!(effective.values["save_dir"], "/home/tester/Pictures");
+    assert!(effective.defaulted.iter().any(|name| name == "save_dir"));
 
-    // And an explicit directory moves the grant with it — it is never
-    // wider than the argument.
     let supplied = BTreeMap::from([(
         "save_dir".to_string(),
         serde_json::json!("/home/tester/shots"),
@@ -1893,14 +1670,8 @@ fn the_screenshot_call_is_bound_to_the_directory_it_was_given() {
     let effective = manifest
         .resolve_mcp_tool_call("screenshot.capture", &supplied, &paths)
         .expect("explicit capture");
-    let caps: Vec<_> = effective.needs.into_iter().flatten().collect();
-    assert_eq!(caps.len(), 2);
-    assert_eq!(caps[0].scope, crate::caps::Scope::name("screen"));
-    assert_eq!(
-        caps[1].scope,
-        crate::caps::Scope::path("/home/tester/shots")
-    );
-    assert_ne!(caps[1].scope, crate::caps::Scope::Wild);
+    assert_eq!(effective.values["save_dir"], "/home/tester/shots");
+    assert!(!effective.defaulted.iter().any(|name| name == "save_dir"));
 }
 
 #[test]
@@ -1964,14 +1735,6 @@ fn only_the_allowlisted_ids_may_name_a_program_outside_their_package() {
     let _ = std::fs::remove_dir_all(&root);
 }
 
-/// Instances the runtime registry still believes are running.
-fn live_instance_count() -> usize {
-    let owner = crate::provenance::runtime::current_owner();
-    crate::provenance::runtime::running_instances(owner)
-        .map(|rows| rows.len())
-        .unwrap_or(0)
-}
-
 /// Transient capabilities currently installed on `session_id`.
 fn transient_count(session_id: &str) -> usize {
     crate::proc::session_info_by_id(session_id)
@@ -1982,67 +1745,27 @@ fn transient_count(session_id: &str) -> usize {
 
 #[cfg(unix)]
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn a_single_call_worker_is_torn_down_on_error_and_on_timeout() {
+async fn a_reusable_worker_survives_tool_errors_but_is_retired_on_timeout() {
     let _lock = env_lock();
     require_sandbox!();
     let fixture = ProbeFixture::new("session-teardown", "probe");
-    let _ = close_session_at(&fixture.id, &fixture.apps).await;
-    let granted = fixture.root.join("granted");
-    std::fs::create_dir_all(&granted).unwrap();
-    let args = json!({"dir": granted.to_string_lossy()});
-
-    // Warm the reusable session so "nothing leaked into it" is a claim
-    // about a session that actually exists.
     ok_text(exec_tool(&fixture.tool("probe.echo"), json!({"key": "warm"})).await);
-    let reusable = {
-        let key = session_key(&fixture.id, &fixture.apps).unwrap();
-        let table = manager().lock().await;
-        table.get(&key).expect("session").identity.id().to_string()
-    };
-    let baseline = live_instance_count();
+    let key = session_key(&fixture.id, &fixture.apps).unwrap();
+    let reusable = manager().lock().await.get(&key).unwrap().identity.id().to_string();
 
-    // A tool error: the grant is cleared and the worker destroyed on
-    // the way out, exactly as on the success path.
-    let error = err_text(exec_tool(&fixture.tool("probe.write_error"), args.clone()).await);
+    let error = err_text(exec_tool(&fixture.tool("probe.error"), json!({})).await);
     assert!(error.contains("fixture refused"), "unexpected: {error}");
-    assert_eq!(
-        transient_count(&reusable),
-        0,
-        "the error path leaked a grant"
-    );
-    assert_eq!(
-        live_instance_count(),
-        baseline,
-        "the error path left a single-call instance behind"
-    );
+    assert_eq!(manager().lock().await.get(&key).unwrap().identity.id(), reusable);
+    assert_eq!(transient_count(&reusable), 0);
 
-    // A server that never answers: the launcher owns the clock, and
-    // the timeout path runs the same teardown.
-    let mut tool = fixture.tool("probe.write_hang");
+    let mut tool = fixture.tool("probe.hang");
     tool.timeout = Duration::from_secs(3);
     let started = Instant::now();
-    let error = err_text(exec_tool(&tool, args).await);
+    let error = err_text(exec_tool(&tool, json!({})).await);
     assert!(error.contains("timed out"), "unexpected: {error}");
-    assert!(
-        started.elapsed() < Duration::from_secs(30),
-        "the launcher waited on a peer that had decided not to reply"
-    );
-    assert_eq!(
-        transient_count(&reusable),
-        0,
-        "the timeout path leaked a grant"
-    );
-    assert_eq!(
-        live_instance_count(),
-        baseline,
-        "the timeout path left a single-call instance behind"
-    );
-
-    // And through all of it the reusable worker is untouched.
-    assert!(session_is_open(&fixture.id, &fixture.apps).await);
-    ok_text(exec_tool(&fixture.tool("probe.echo"), json!({"key": "after"})).await);
-
-    let _ = close_session_at(&fixture.id, &fixture.apps).await;
+    assert!(started.elapsed() < Duration::from_secs(30));
+    assert!(!session_is_open(&fixture.id, &fixture.apps).await);
+    assert_eq!(transient_count(&reusable), 0);
 }
 
 #[cfg(unix)]
@@ -2051,29 +1774,25 @@ async fn a_cancelled_call_still_clears_its_grant_and_kills_its_worker() {
     let _lock = env_lock();
     require_sandbox!();
     let fixture = ProbeFixture::new("session-cancel", "probe");
-    let _ = close_session_at(&fixture.id, &fixture.apps).await;
-    let granted = fixture.root.join("granted");
-    std::fs::create_dir_all(&granted).unwrap();
-    let baseline = live_instance_count();
-
-    // Drop the future mid-call. The grant lives in a `Drop` guard and
-    // the worker in another, so cancellation runs the same teardown a
-    // return would: nothing here is on a success path.
-    let tool = fixture.tool("probe.write_hang");
-    let dir = granted.to_string_lossy().to_string();
-    let call = tokio::spawn(async move { exec_tool(&tool, json!({"dir": dir})).await });
-    tokio::time::sleep(Duration::from_secs(3)).await;
+    ok_text(exec_tool(&fixture.tool("probe.echo"), json!({"key": "warm"})).await);
+    let key = session_key(&fixture.id, &fixture.apps).unwrap();
+    let (session_id, poisoned) = {
+        let sessions = manager().lock().await;
+        let session = sessions.get(&key).unwrap();
+        (session.identity.id().to_string(), Arc::clone(&session.poisoned))
+    };
+    let ready = fixture.partition().join("ready");
+    let tool = fixture.tool("probe.hold");
+    let call = tokio::spawn(async move { exec_tool(&tool, json!({"key": "x"})).await });
+    let deadline = Instant::now() + Duration::from_secs(20);
+    while !ready.exists() {
+        assert!(Instant::now() < deadline, "the probe call never started");
+        tokio::time::sleep(Duration::from_millis(25)).await;
+    }
     call.abort();
-    let _ = call.await;
-
-    // The abort unwinds the task; give the detached reap a moment.
-    tokio::time::sleep(Duration::from_secs(2)).await;
-    assert_eq!(
-        live_instance_count(),
-        baseline,
-        "a cancelled call left a single-call instance behind"
-    );
-
+    assert!(call.await.unwrap_err().is_cancelled());
+    assert!(poisoned.load(Ordering::SeqCst));
+    assert_eq!(transient_count(&session_id), 0);
     let _ = close_session_at(&fixture.id, &fixture.apps).await;
 }
 

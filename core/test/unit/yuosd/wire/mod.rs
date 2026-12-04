@@ -113,24 +113,3 @@ fn public_failure_categories_are_stable_and_distinct() {
     assert_eq!(Fault::RouteTimeout.code(), "unavailable");
     assert_eq!(Fault::UnsupportedVersion.code(), "protocol_error");
 }
-
-#[test]
-fn the_legacy_notice_is_one_json_line_and_names_no_caller_input() {
-    let notice = legacy_upgrade_notice();
-    assert!(notice.ends_with(b"\n"));
-    let parsed: Value = serde_json::from_slice(&notice[..notice.len() - 1]).unwrap();
-    assert_eq!(parsed["ok"], json!(false));
-    assert_eq!(
-        parsed["error"]["message"],
-        json!(Fault::UnsupportedFrame.message())
-    );
-}
-
-#[test]
-fn legacy_detection_only_matches_a_json_object_opener() {
-    assert!(looks_like_legacy_request(b"{\"command\""));
-    assert!(looks_like_legacy_request(b"   {"));
-    assert!(!looks_like_legacy_request(&MAGIC));
-    assert!(!looks_like_legacy_request(b""));
-    assert!(!looks_like_legacy_request(b"GET / HTTP/1.1"));
-}

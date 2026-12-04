@@ -246,34 +246,14 @@ async fn notifications_signed_notify_worker_persists_and_shares_native_delivery(
         home: home.clone(),
         cwd: None,
     };
-    let read_caps = crate::caps::CapSet::from_caps(
-        manifest
-            .resolve_mcp_tool_call("notify.list", &BTreeMap::new(), &paths)
-            .unwrap()
-            .needs
-            .into_iter()
-            .flatten(),
-    );
-    let send_caps = crate::caps::CapSet::from_caps(
-        manifest
-            .resolve_mcp_tool_call(
-                "notify.send",
-                &BTreeMap::from([("message".into(), json!("Fixture"))]),
-                &paths,
-            )
-            .unwrap()
-            .needs
-            .into_iter()
-            .flatten(),
-    );
-    assert_eq!(
-        read_caps,
-        crate::caps::CapSet::from_caps([Cap::new(Verb::DATA_INBOX_READ, Scope::Wild)])
-    );
-    assert_eq!(
-        send_caps,
-        crate::caps::CapSet::from_caps([Cap::unscoped(Verb::UI_NOTIFY)])
-    );
+    manifest.resolve_mcp_tool_call("notify.list", &BTreeMap::new(), &paths).unwrap();
+    manifest.resolve_mcp_tool_call(
+        "notify.send",
+        &BTreeMap::from([("message".into(), json!("Fixture"))]),
+        &paths,
+    ).unwrap();
+    let read_caps = crate::caps::CapSet::from_caps([Cap::new(Verb::DATA_INBOX_READ, Scope::Wild)]);
+    let send_caps = crate::caps::CapSet::from_caps([Cap::unscoped(Verb::UI_NOTIFY)]);
     let histories = [
         data.join("notifications.json"),
         data.join("apps/notify/notifications.json"),

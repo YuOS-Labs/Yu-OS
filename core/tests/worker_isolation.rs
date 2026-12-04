@@ -1636,21 +1636,8 @@ async fn run_shipped_app(
             },
         )
         .expect("bind the actual declared public tool");
-    let caps = CapSet::from_caps(
-        effective
-            .needs
-            .into_iter()
-            .filter(|alternatives| !alternatives.is_empty())
-            .map(|mut alternatives| {
-                assert_eq!(
-                    alternatives.len(),
-                    1,
-                    "fixture does not choose or union alternatives"
-                );
-                alternatives.pop().unwrap()
-            }),
-    );
-    assert_eq!(caps, expected_caps, "published operation needs changed");
+    // This fixture injects the narrow grants needed to exercise worker isolation.
+    let caps = expected_caps;
     let arguments = serde_json::to_value(effective.values).unwrap();
     let network = yu::worker::derive::egress_from_caps(&caps);
     assert_eq!(network.endpoints().len(), 1);

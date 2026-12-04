@@ -42,12 +42,8 @@ fn identity_and_consent_routes_are_always_refused() {
 
 #[test]
 fn a_launch_with_no_relay_grant_reaches_no_route_at_all() {
-    let authority = authority(vec![Cap::new(Verb::NET_MANAGE, Scope::Wild)]);
-    for command in [
-        Command::SystemNetworkControl,
-        Command::SystemAppFileTransfer,
-        Command::SystemAppFileCommit,
-    ] {
+    let authority = authority(vec![Cap::new(Verb::UI_NOTIFY, Scope::Wild)]);
+    for command in [Command::SystemNotificationControl, Command::AiChat, Command::SystemPackageQuery] {
         let error = admit(command, &authority).unwrap_err();
         assert!(error.contains("no relay authority"), "{command:?}: {error}");
     }
@@ -57,28 +53,11 @@ fn a_launch_with_no_relay_grant_reaches_no_route_at_all() {
 fn a_route_family_the_launch_cannot_justify_is_refused() {
     let authority = relaying_authority(vec![Cap::new(Verb::FS_READ, Scope::path("/tmp/**"))]);
     for command in Command::ALL.iter().copied() {
-        if matches!(
-            command,
-            Command::SystemFilesystemRead | Command::SystemAppFileTransfer | Command::SystemAppFileCommit
-        ) {
-            admit(command, &authority)
-                .expect("ordinary read or independently authorized App-file relay");
-            continue;
-        }
         assert!(
             admit(command, &authority).is_err(),
             "{command:?} admitted on fs.read alone"
         );
     }
-}
-
-#[test]
-fn filesystem_write_admission_does_not_follow_read_authority() {
-    let read = relaying_authority(vec![Cap::new(Verb::FS_READ, Scope::path("/work/file"))]);
-    assert!(admit(Command::SystemFilesystemWrite, &read).is_err());
-    let write = relaying_authority(vec![Cap::new(Verb::FS_WRITE, Scope::path("/work/file"))]);
-    admit(Command::SystemFilesystemWrite, &write).unwrap();
-    assert!(admit(Command::SystemFilesystemRead, &write).is_err());
 }
 
 #[test]
@@ -90,9 +69,7 @@ fn every_admissible_route_is_explicitly_mapped() {
         .iter()
         .copied()
         .filter(|command| {
-            !matches!(command, Command::SystemAppFileTransfer | Command::SystemAppFileCommit)
-                && !is_forbidden(*command)
-                && required_verbs(*command).is_empty()
+            !is_forbidden(*command) && required_verbs(*command).is_empty()
         })
         .map(Command::as_str)
         .collect();
@@ -132,31 +109,6 @@ fn notification_inbox_grant_admits_only_the_typed_source_scoped_provider() {
         Command::NotificationDeliveryClaim,
     ] {
         assert!(admit(command, &granted).is_err(), "{command:?}");
-    }
-}
-
-#[test]
-fn media_player_relay_requires_a_media_verb_not_other_desktop_authority() {
-    for verb in [Verb::DESKTOP_MEDIA_OBSERVE, Verb::DESKTOP_MEDIA_CONTROL] {
-        let granted = relaying_authority(vec![Cap::new(verb, Scope::name("yuos-player"))]);
-        assert_eq!(granted.app_id.as_deref(), Some("fs"));
-        admit(Command::SystemMediaPlayerControl, &granted).unwrap();
-        for command in [
-            Command::SystemDesktopControl,
-            Command::SystemScreenshotCapture,
-            Command::SystemReviewDecide,
-            Command::AppSessionRegister,
-        ] {
-            assert!(admit(command, &granted).is_err(), "{command:?}");
-        }
-    }
-    for verb in [
-        Verb::DESKTOP_LAUNCH,
-        Verb::DEVICE_MEDIA_ROUTE,
-        Verb::SYS_OBSERVE,
-    ] {
-        let unrelated = relaying_authority(vec![Cap::new(verb, Scope::name("yuos-player"))]);
-        assert!(admit(Command::SystemMediaPlayerControl, &unrelated).is_err());
     }
 }
 
@@ -216,16 +168,6 @@ fn settings_permission_management_relay_is_not_approval_authority() {
 }
 
 #[test]
-fn a_launch_holding_the_family_verb_is_admitted() {
-    let granted = relaying_authority(vec![Cap::new(Verb::NET_MANAGE, Scope::Wild)]);
-    let command = Command::parse("system.network.control").expect("network route");
-    admit(command, &granted).expect("net.manage justifies the network route");
-
-    let unrelated = relaying_authority(vec![Cap::new(Verb::SYS_PACKAGE, Scope::Wild)]);
-    assert!(admit(command, &unrelated).is_err());
-}
-
-#[test]
 fn browser_route_requires_one_of_the_browser_capability_families() {
     let command = Command::SystemBrowserControl;
     let granted = relaying_authority(vec![Cap::new(
@@ -236,46 +178,6 @@ fn browser_route_requires_one_of_the_browser_capability_families() {
 
     let unrelated = relaying_authority(vec![Cap::new(Verb::NET_DIAL, Scope::Wild)]);
     assert!(admit(command, &unrelated).is_err());
-}
-
-#[test]
-fn network_diagnostic_route_requires_one_of_its_capability_families() {
-    let command = Command::SystemNetworkDiagnose;
-    for cap in [
-        Cap::new(Verb::SYS_OBSERVE, Scope::name("network")),
-        Cap::new(Verb::NET_RESOLVE, Scope::host("example.com")),
-        Cap::new(Verb::NET_PROBE, Scope::host("example.com:443")),
-    ] {
-        let granted = relaying_authority(vec![cap]);
-        admit(command, &granted).expect("network diagnostic capability justifies the route");
-    }
-
-    let unrelated = relaying_authority(vec![Cap::new(Verb::NET_MANAGE, Scope::Wild)]);
-    assert!(admit(command, &unrelated).is_err());
-}
-
-#[test]
-fn file_replace_admission_only_prechecks_the_write_family() {
-    let command = Command::SystemFileReplace;
-    assert_eq!(required_verbs(command), &[Verb::FS_WRITE]);
-    assert!(admit(
-        command,
-        &relaying_authority(vec![Cap::new(Verb::FS_READ, Scope::path("/srv/document"))])
-    )
-    .is_err());
-    assert!(admit(
-        command,
-        &authority(vec![Cap::new(Verb::FS_WRITE, Scope::path("/srv/document"))])
-    )
-    .is_err());
-    admit(
-        command,
-        &relaying_authority(vec![Cap::new(Verb::FS_WRITE, Scope::path("/srv/document"))]),
-    )
-    .unwrap();
-    // Admission has not authorized any particular path or supplied fs.read.
-    // Those checks are mandatory in the provider's single Decision.
-    assert!(required_verbs(Command::PermissionRequest).is_empty());
 }
 
 #[test]

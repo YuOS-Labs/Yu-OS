@@ -4,7 +4,7 @@ use std::os::unix::fs::MetadataExt;
 const OBSERVER: &str = "/run/user/62050/native-product-observer/window.json";
 const TARGET: &str = "/run/display-home/native-editor-startup.txt";
 const CONTENT: &[u8] =
-    b"Actual product-owned Editor startup.\nMetadata consent is not content consent.\n";
+    b"Actual product-owned Editor startup.\n";
 
 mod editor_save_as {
     include!(concat!(
@@ -231,8 +231,6 @@ pub(super) struct Product {
     pub(super) case: usize,
     desktop_id: &'static str,
     entries: &'static [&'static str],
-    ungranted: &'static [usize],
-    home_metadata: bool,
     selector: &'static str,
     panel: bool,
     interactive_panel: bool,
@@ -245,8 +243,6 @@ pub(super) const EDITOR: Product = Product {
     case: 25,
     desktop_id: "com.yuos.Edit",
     entries: &["bin/yuos-edit"],
-    ungranted: &[0, 1, 2],
-    home_metadata: true,
     selector: "--gui",
     panel: false,
     interactive_panel: false,
@@ -255,13 +251,13 @@ pub(super) const EDITOR: Product = Product {
 pub(super) const NOTIFICATIONS: Product = Product {
     name: "notifications", app: "yuos-notifications", case: 42,
     desktop_id: "com.yuos.Notifications", entries: &["bin/yuos-notifications"],
-    ungranted: &[], home_metadata: false, selector: "--gui", panel: true,
+    selector: "--gui", panel: true,
     interactive_panel: false, observation: None,
 };
 pub(super) const MEDIA: Product = Product {
     name: "media-player", app: "yuos-player", case: 40,
     desktop_id: "com.yuos.Player", entries: &["bin/yuos-player"],
-    ungranted: &[0, 1], home_metadata: true, selector: "--gui", panel: false,
+    selector: "--gui", panel: false,
     interactive_panel: false, observation: None,
 };
 pub(super) const FILES: Product = Product {
@@ -270,8 +266,6 @@ pub(super) const FILES: Product = Product {
     case: 26,
     desktop_id: "com.yuos.Files",
     entries: &["bin/yuos-files", "bin/yuos-files-applet"],
-    ungranted: &[0, 1, 2, 3],
-    home_metadata: true,
     selector: "--gui",
     panel: false,
     interactive_panel: false,
@@ -283,8 +277,6 @@ pub(super) const TERMINAL: Product = Product {
     case: 27,
     desktop_id: "com.yuos.Term",
     entries: &["bin/yuos-term"],
-    ungranted: &[],
-    home_metadata: false,
     selector: "--gui",
     panel: false,
     interactive_panel: false,
@@ -296,8 +288,6 @@ pub(super) const STORE: Product = Product {
     case: 29,
     desktop_id: "com.yuos.Store",
     entries: &["bin/yuos-store"],
-    ungranted: &[0],
-    home_metadata: false,
     selector: "--gui",
     panel: false,
     interactive_panel: false,
@@ -309,8 +299,6 @@ pub(super) const LAUNCHER: Product = Product {
     case: 32,
     desktop_id: "com.yuos.Launcher",
     entries: &["bin/yuos-launcher"],
-    ungranted: &[0],
-    home_metadata: false,
     selector: "--gui",
     panel: true,
     interactive_panel: true,
@@ -322,8 +310,6 @@ pub(super) const SETTINGS: Product = Product {
     case: 33,
     desktop_id: "com.yuos.Settings",
     entries: &["bin/yuos-settings"],
-    ungranted: &[],
-    home_metadata: false,
     selector: "--gui",
     panel: false,
     interactive_panel: false,
@@ -335,8 +321,6 @@ pub(super) const CAPTURE: Product = Product {
     case: 34,
     desktop_id: "com.yuos.Screenshot",
     entries: &["bin/yuos-screenshot"],
-    ungranted: &[0],
-    home_metadata: true,
     selector: "--gui",
     panel: false,
     interactive_panel: false,
@@ -345,39 +329,11 @@ pub(super) const CAPTURE: Product = Product {
 
 impl Product {
     pub(super) fn for_case(case: usize) -> Option<Self> {
-        if (34..=39).contains(&case) { return Some(Self { case, ..CAPTURE }); }
+        if (34..=38).contains(&case) { return Some(Self { case, ..CAPTURE }); }
         if (42..=43).contains(&case) { return Some(Self { case, ..NOTIFICATIONS }); }
         if (40..=41).contains(&case) { return Some(Self { case, ..MEDIA }); }
         [EDITOR, FILES, TERMINAL, STORE, LAUNCHER, SETTINGS]
             .into_iter().find(|product| product.case == case)
-    }
-
-    fn startup_needs(self) -> Vec<Cap> {
-        if self.name == "media-player" {
-            return vec![Cap::new(Verb::DEVICE_AUDIO, Scope::name("output")), Cap::unscoped(Verb::UI_PROMPT)];
-        }
-        if self.name == "notifications" {
-            return vec![
-                Cap::unscoped(Verb::UI_PANEL),
-                Cap::new(Verb::IPC_SUBSCRIBE, Scope::name("notifications.presentation")),
-                Cap::new(Verb::IPC_INVOKE, Scope::name("notifications.presentation")),
-            ];
-        }
-        if self.name == "capture" {
-            return vec![
-                Cap::new(Verb::DESKTOP_CAPTURE, Scope::name("screen")),
-                Cap::unscoped(Verb::UI_NOTIFY),
-                Cap::new(Verb::FS_META, Scope::path("/run/display-home/**")),
-            ];
-        }
-        if self.interactive_panel {
-            return vec![Cap::unscoped(Verb::UI_PANEL)];
-        }
-        let mut needs = Vec::new();
-        if let Some(domain) = self.observation {
-            needs.push(Cap::new(Verb::SYS_OBSERVE, Scope::name(domain)));
-        }
-        needs
     }
 
     fn directory(self) -> std::path::PathBuf {
@@ -408,18 +364,14 @@ pub(super) fn install(key: &crate::provenance::sign::SigningKeyFile, product: Pr
     use std::io::Write;
     use std::os::unix::fs::OpenOptionsExt;
 
-    let needs = product.startup_needs();
-    let has_selection = |verb| needs.iter().any(|cap| {
-        cap.verb == verb && cap.scope == Scope::name("selection")
-    });
     let mut projection = std::fs::OpenOptions::new().write(true).create_new(true)
         .mode(0o644).custom_flags(libc::O_NOFOLLOW)
         .open("/run/gui-public/native-product-selection.json").unwrap();
     projection.set_permissions(std::fs::Permissions::from_mode(0o644)).unwrap();
     projection.write_all(&serde_json::to_vec(&serde_json::json!({
         "schema":"yuos.private-native-selection/v2",
-        "selection_read":has_selection(Verb::CLIPBOARD_READ),
-        "selection_write":has_selection(Verb::CLIPBOARD_WRITE),
+        "selection_read":false,
+        "selection_write":false,
         "interactive_layer":product.interactive_panel,
     })).unwrap()).unwrap();
     drop(projection);
@@ -541,11 +493,21 @@ pub(super) fn install(key: &crate::provenance::sign::SigningKeyFile, product: Pr
         signed, payload.payload_inventory,
         "signed App must retain every actual installer/resource/license byte and mode"
     );
-    approve_fixture_app(
-        &package,
-        format!("private real {} acceptance controller", product.name),
-        product.name != "settings",
-    );
+    use crate::caps::AppPermission;
+    if product.name == "capture" {
+        approve_fixture_app(&package, "private Capture acceptance controller".into(), true);
+    } else {
+        crate::yuosd::app_sessions::verify_vendor_app(&package, &crate::provenance::trust_store())
+            .unwrap();
+    }
+    let manifest = crate::apps::AppManifest::from_json(&package.manifest_text().unwrap()).unwrap();
+    for permission in manifest.effective_permissions() {
+        if product.name == "capture" && permission == AppPermission::Screen {
+            continue;
+        }
+        crate::approvals::app_policy::set_coarse_permission(OWNER, product.app, permission, true)
+            .unwrap();
+    }
     println!(
         "private actual {} input: App revision {revision}, signed ELF/resources/licenses verified",
         product.name
@@ -852,23 +814,10 @@ fn process_failure_evidence(
         }).collect::<Vec<_>>()
             })
             .unwrap_or_default();
-    let provider_tasks = std::fs::read_dir("/proc/self/task")
-        .map(|tasks| tasks.filter_map(Result::ok).take(256).filter_map(|task| {
-            let path = task.path();
-            let name = std::fs::read_to_string(path.join("comm")).ok()?;
-            name.trim().starts_with("yuos-native-fs").then(|| serde_json::json!({
-                "tid": task.file_name().to_string_lossy(), "name": name.trim(),
-                "stat": read(&path.join("stat")), "wchan": read(&path.join("wchan")),
-                "syscall": read(&path.join("syscall")), "stack": read(&path.join("stack")),
-            }))
-        }).take(16).collect::<Vec<_>>())
-        .unwrap_or_default();
     let group = std::fs::read_link(format!("/proc/self/fd/{}", retained.group.as_raw_fd()));
     serde_json::json!({
         "cmdline": read(&root.join("cmdline")), "stat": read(&root.join("stat")),
         "task_limit": 32, "tasks": tasks,
-        "provider_task_limit": 16, "provider_tasks": provider_tasks,
-        "native_fs_io_counters": crate::worker::native_fs::fixture_io_counters(),
         "syscall_path": syscall_path, "path_environment": paths,
         "data_mount_limit": 24, "data_mounts": data_mounts,
         "cgroup_cpu": group.as_ref().map(|path| read(&path.join("cpu.stat"))).ok(),
@@ -932,13 +881,7 @@ async fn renderer_failure(
         .as_encoded_bytes()
         .ends_with(b" (deleted)");
     let runtime = Path::new("/run/yuos/gui").join(&window);
-    let mountpoint = runtime.join("home-metadata");
-    let runtime_removed = !runtime.exists()
-        && !mountpoint.exists()
-        && !std::fs::read_to_string("/proc/self/mountinfo")
-            .unwrap()
-            .lines()
-            .any(|line| line.split_whitespace().nth(4) == mountpoint.to_str());
+    let runtime_removed = !runtime.exists();
     let retired = revoked && host_exited && editor_exited && group_deleted && runtime_removed;
     let mut report = serde_json::json!({
         "stage": stage, "checked_retired": retired, "retirement_error": error,
@@ -976,69 +919,18 @@ fn startup_authority(session: &str, parent: &str, product: Product) -> (CapSet, 
             let gui = crate::proc::session_info_by_id(session).unwrap();
             assert_eq!(gui.app_id.as_deref(), Some(product.app));
             let gui = gui.caps.unwrap();
-            let parent = crate::proc::session_info_by_id(parent)
-                .unwrap()
-                .caps
-                .unwrap();
-            let mut expected_gui = CapSet::from_caps(product.startup_needs());
-            let mut expected_parent = CapSet::new();
-            if product.home_metadata {
-                let metadata = Cap::new(Verb::FS_META, Scope::path("/run/display-home/**"));
-                expected_gui.insert(metadata.clone());
-                if product.name != "capture" { expected_parent.insert(metadata); }
+            let parent = crate::proc::session_info_by_id(parent).unwrap().caps.unwrap();
+            assert!(parent.is_empty(), "the fixture launcher must not supply App authority");
+            if product.name == "capture" {
+                assert!(gui.covers(&Cap::new(Verb::DESKTOP_CAPTURE, Scope::name("screen"))));
+                assert!(gui.covers(&Cap::unscoped(Verb::UI_NOTIFY)));
+                assert!(!gui.covers(&Cap::unscoped(Verb::FS_WRITE)));
+            } else {
+                assert!(crate::caps::ALL_VERBS.iter().all(|&verb| gui.covers(&Cap::new(verb, Scope::Wild))),
+                    "the installed vendor GUI did not receive its current native authority");
             }
-            assert_eq!(
-                (gui.len(), gui.iter().collect::<std::collections::HashSet<_>>()),
-                (
-                    expected_gui.len(),
-                    expected_gui.iter().collect::<std::collections::HashSet<_>>()
-                ),
-                "GUI startup must not inherit MCP, content, process or AI authority"
-            );
-            assert_eq!(
-                parent, expected_parent,
-                "launcher must not borrow a model, Admin or content grant"
-            );
             (gui, parent)
         })
-}
-
-async fn approve_native_startup(
-    pam: &mut Child,
-    product: Product,
-    parent: &str,
-) -> Vec<crate::approvals::Request> {
-    let mut approved: Vec<crate::approvals::Request> = Vec::new();
-    let deadline = Instant::now() + Duration::from_secs(20);
-    for Cap { verb, scope } in product.startup_needs() {
-        let request = loop {
-            if let Some(request) = crate::approvals::list_pending_for_owner(Some(OWNER))
-                .into_iter()
-                .find(|request| {
-                    request.session == parent && request.verb == verb.as_str() && request.scope == scope
-                })
-            {
-                break request;
-            }
-            assert!(
-                pam.try_wait().unwrap().is_none() && Instant::now() < deadline,
-                "{}",
-                diagnostic("ordinary mandatory native owner review")
-            );
-            tokio::time::sleep(Duration::from_millis(20)).await;
-        };
-        assert_eq!(request.owner_uid, Some(OWNER));
-        assert!(request.operation_digest.is_none());
-        if let Some(first) = approved.first() {
-            assert_eq!(request.session, first.session);
-        }
-        assert!(
-            observe().is_none(),
-            "native App ran before mandatory owner decisions"
-        );
-        approved.push(approve_protected_owner_request(&request.id).await);
-    }
-    approved
 }
 
 fn registered_gui_session<'a>(
@@ -1080,7 +972,9 @@ pub(super) async fn run(group: &std::fs::File, product: Product) {
     assert!(!package_owned || product.name == "store");
     let mut notification_fixture = (product.name == "notifications")
         .then(|| notifications::Fixture::prepare(product.case));
-    let media_fixture = (product.name == "media-player").then(media_player_fixture::Fixture::prepare);
+    if product.name == "media-player" {
+        media_player_fixture::prepare_input();
+    }
     let store_fixture = product.observation.is_some().then(|| store_catalog::Fixture::prepare(package_owned));
     let home = Path::new("/run/display-home");
     {
@@ -1143,52 +1037,9 @@ pub(super) async fn run(group: &std::fs::File, product: Product) {
     );
     let parent = launch_parent(&launcher, product.case);
     command(&control, b"RUN!");
-    let panel_approvals = approve_native_startup(&mut pam, product, &parent).await;
-    let metadata = if product.home_metadata {
-        let deadline = Instant::now() + Duration::from_secs(20);
-        let metadata = loop {
-            if let Some(request) = crate::approvals::list_pending_for_owner(Some(OWNER))
-                .into_iter()
-                .find(|request| {
-                    request.verb == "fs.meta"
-                        && request.scope == Scope::path("/run/display-home/**")
-                        && request.session.starts_with("app-")
-                        && request.operation_digest.is_some()
-                })
-            {
-                break request;
-            }
-            assert!(
-                pam.try_wait().unwrap().is_none() && Instant::now() < deadline,
-                "{}",
-                diagnostic("per-window metadata review")
-            );
-            tokio::time::sleep(Duration::from_millis(20)).await;
-        };
-        assert_ne!(metadata.session, parent);
-        assert!(
-            observe().is_none(),
-            "actual App code ran before per-window metadata consent"
-        );
-        assert!(
-            !crate::approvals::list_pending_for_owner(Some(OWNER))
-                .iter()
-                .any(|request| request.verb == "fs.read"),
-            "content selection preceded metadata consent"
-        );
-        approve_native_resource(&metadata.id).await;
-        Some(metadata)
-    } else {
-        None
-    };
-
     let deadline = Instant::now() + Duration::from_secs(25);
     let (session, retained) = loop {
-        let session = metadata
-            .as_ref()
-            .map(|request| request.session.clone())
-            .or_else(|| bound_gui_session(&parent, product));
-        if let Some(session) = session {
+        if let Some(session) = bound_gui_session(&parent, product) {
             let bound = crate::paths::RoutedPathContext::for_owner(OWNER, home.to_path_buf())
                 .scope_sync(|| {
                     crate::proc::session_info_by_id(&session)
@@ -1214,7 +1065,6 @@ pub(super) async fn run(group: &std::fs::File, product: Product) {
     };
     let window = yuos_display_control::Epoch(retained.instance.0).label();
     let runtime = Path::new("/run/yuos/gui").join(&window);
-    let mountpoint = runtime.join("home-metadata");
     let process = loop {
         host_live(&retained, "signed native ELF startup/foreground lifetime");
         if let Some(process) = find_native(&retained, product) {
@@ -1228,13 +1078,6 @@ pub(super) async fn run(group: &std::fs::File, product: Product) {
         tokio::time::sleep(Duration::from_millis(10)).await;
     };
     let original = startup_authority(&session, &parent, product);
-    for request in &panel_approvals {
-        assert_eq!(request.session, parent);
-        assert!(matches!(
-            crate::approvals::status_for_owner(&request.id, Some(OWNER)),
-            crate::approvals::RequestStatus::Consumed
-        ));
-    }
     let environment = std::fs::read(format!("/proc/{}/environ", process.identity.pid())).unwrap();
     let value = |key: &str| {
         environment
@@ -1267,11 +1110,7 @@ pub(super) async fn run(group: &std::fs::File, product: Product) {
     }
     assert_ne!(value("HOME"), Some(b"/run/display-home".as_slice()));
     let data_source = home.join(".local/share/yuos/apps").join(product.app);
-    let data_target = if product.home_metadata {
-        Path::new("/run/yuos/app-data")
-    } else {
-        data_source.as_path()
-    };
+    let data_target = data_source.as_path();
     assert_eq!(value("YUOS_DATA_DIR"), Some(data_target.as_os_str().as_encoded_bytes()));
     assert_eq!(value("HOME"), value("YUOS_DATA_DIR"));
     let source = std::fs::metadata(&data_source).unwrap();
@@ -1284,25 +1123,7 @@ pub(super) async fn run(group: &std::fs::File, product: Product) {
     assert_eq!(exposed.uid(), OWNER);
     assert_eq!(exposed.mode() & 0o077, 0);
     assert_ne!(value("YUOS_MCP_SERVER"), Some(b"1".as_slice()));
-    let expected_ungranted = if product.name == "settings" {
-        let package = crate::provenance::verify::verify_package(
-            &product.directory(),
-            &crate::provenance::VerifyOptions::new(crate::provenance::PackageKind::App).expect_id(product.app),
-            &crate::provenance::trust_store(),
-        ).unwrap();
-        let manifest = crate::apps::AppManifest::from_json(&package.manifest_text().unwrap()).unwrap();
-        (0..manifest.gui_entry(None).unwrap().optional_needs.len()).collect::<Vec<_>>()
-    } else {
-        product.ungranted.to_vec()
-    };
-    if expected_ungranted.is_empty() {
-        assert!(value("YUOS_APP_OPTIONAL_NEEDS_UNGRANTED_JSON").is_none());
-    } else {
-        let ungranted: Vec<usize> =
-            serde_json::from_slice(value("YUOS_APP_OPTIONAL_NEEDS_UNGRANTED_JSON").unwrap())
-                .unwrap();
-        assert_eq!(ungranted, expected_ungranted);
-    }
+    assert!(value("YUOS_APP_OPTIONAL_NEEDS_UNGRANTED_JSON").is_none());
     let args = if product.name == "media-player" {
         "[\"/run/display-home/native-player.webm\"]".into()
     } else if editor {
@@ -1312,7 +1133,6 @@ pub(super) async fn run(group: &std::fs::File, product: Product) {
     };
     assert_eq!(value("YUOS_ARGS_JSON"), Some(args.as_bytes()));
 
-    let mut read = None;
     let startup = Instant::now();
     let mut startup_samples = 0;
     let mut next_startup_sample = startup;
@@ -1331,19 +1151,10 @@ pub(super) async fn run(group: &std::fs::File, product: Product) {
         if product.name == "files" && startup_samples < 8 && Instant::now() >= next_startup_sample {
             eprintln!("private actual Files startup sample {}", serde_json::json!({
                 "instance": window, "elapsed_ms": startup.elapsed().as_millis(),
-                "io": crate::worker::native_fs::fixture_io_counters(),
                 "syscall_path": native_metadata_syscall_path(&process),
             }));
             startup_samples += 1;
             next_startup_sample = Instant::now() + Duration::from_secs(3);
-        }
-        if editor && read.is_none() {
-            read = crate::approvals::list_pending_for_owner(Some(OWNER))
-                .into_iter()
-                .find(|request| {
-                    request.verb == "fs.read"
-                        && request.session.starts_with(&format!("gui-read-{window}-"))
-                });
         }
         if let Some(record) = observe().filter(|record| {
             (if product.name == "notifications" {
@@ -1354,7 +1165,7 @@ pub(super) async fn run(group: &std::fs::File, product: Product) {
                 buffered_panel(record, &window, product.desktop_id)
             } else {
                 buffered_window(record, &window) && record["app_id"] == product.desktop_id
-            }) && (!editor || read.is_some())
+            }) && (!editor || loaded(record))
         }) {
             break record;
         }
@@ -1375,89 +1186,17 @@ pub(super) async fn run(group: &std::fs::File, product: Product) {
         }
         tokio::time::sleep(Duration::from_millis(20)).await;
     };
-    if let Some(fixture) = &media_fixture {
-        if let Err(error) = fixture.consume(&window, &session, &launcher,
-            || check_native_process(&retained, &process)).await
-        {
-            renderer_failure(&control, &mut pam, &retained, &process, &session, &error).await;
-        }
-    }
     if product.name == "files" {
         let evidence = process_failure_evidence(&retained, &process);
         eprintln!("private actual Files first-frame profile {}", serde_json::json!({
             "instance": window, "elapsed_ms": startup.elapsed().as_millis(),
-            "startup_samples": startup_samples, "io": evidence["native_fs_io_counters"],
+            "startup_samples": startup_samples,
             "path_environment": evidence["path_environment"],
             "data_mounts": evidence["data_mounts"], "cgroup_cpu": evidence["cgroup_cpu"],
         }));
     }
-    if editor {
-        assert!(
-            !loaded(&before),
-            "startup file was loaded before independent content consent"
-        );
-    } else {
-        assert!(!crate::approvals::list_pending_for_owner(Some(OWNER))
-            .iter()
-            .any(|request| request.verb == "fs.read"));
-    }
-    if let Some(metadata) = &metadata {
-        assert!(matches!(
-            crate::approvals::status_for_owner(&metadata.id, Some(OWNER)),
-            crate::approvals::RequestStatus::Consumed
-        ));
-    }
-    if let Some(read) = &read {
-        let metadata = metadata.as_ref().unwrap();
-        assert_eq!(read.owner_uid, Some(OWNER));
-        assert_eq!(read.scope, Scope::path("/run/display-home/**"));
-        assert_ne!(read.session, metadata.session);
-        assert!(
-            read.operation_digest.is_some() && read.operation_digest != metadata.operation_digest
-        );
-        println!(
-            "private actual Editor window ready; separate startup-file fs.read remains pending"
-        );
-        approve_native_resource(&read.id).await;
-        let deadline = Instant::now() + Duration::from_secs(25);
-        loop {
-            native_process(
-                &retained,
-                &process,
-                "actual native file load after independent consent",
-            );
-            if observe().is_some_and(|record| {
-                buffered_window(&record, &window)
-                    && loaded(&record)
-                    && record["buffer_commits"].as_u64().unwrap()
-                        > before["buffer_commits"].as_u64().unwrap()
-            }) {
-                break;
-            }
-            if Instant::now() >= deadline {
-                renderer_failure(
-                    &control,
-                    &mut pam,
-                    &retained,
-                    &process,
-                    &session,
-                    "actual loaded-tab title and a newly rendered native frame",
-                )
-                .await;
-            }
-            tokio::time::sleep(Duration::from_millis(20)).await;
-        }
-        assert!(matches!(
-            crate::approvals::status_for_owner(&read.id, Some(OWNER)),
-            crate::approvals::RequestStatus::Consumed
-        ));
-    }
     assert_eq!(startup_authority(&session, &parent, product), original);
     let saved = if editor {
-        assert!(
-            read.is_some(),
-            "Editor Save As must follow its accepted startup read"
-        );
         Some(editor_save_as::run(&control, &mut pam, &retained, &process, &session, &parent).await)
     } else {
         None
@@ -1504,14 +1243,6 @@ pub(super) async fn run(group: &std::fs::File, product: Product) {
         }
         assert_eq!(startup_authority(&session, &parent, product), original);
     }
-    assert_eq!(
-        std::fs::read_to_string("/proc/self/mountinfo")
-            .unwrap()
-            .lines()
-            .any(|line| line.split_whitespace().nth(4) == mountpoint.to_str()),
-        product.home_metadata,
-        "only a metadata-authorized App may have the controlled Home mount"
-    );
     let group_path =
         std::fs::read_link(format!("/proc/self/fd/{}", retained.group.as_raw_fd())).unwrap();
     let processes = std::fs::read_to_string(group_path.join("cgroup.procs"))
@@ -1543,8 +1274,7 @@ pub(super) async fn run(group: &std::fs::File, product: Product) {
                 crate::yuosd::routes::Command::PermissionRevoke,
                 serde_json::json!({
                     "owner_uid": OWNER,
-                    "session": read.as_ref().map(|request| request.session.as_str())
-                        .unwrap_or(&session),
+                    "session": session,
                 }),
             ),
         )
@@ -1588,14 +1318,7 @@ pub(super) async fn run(group: &std::fs::File, product: Product) {
             .as_encoded_bytes()
             .ends_with(b" (deleted)")
     );
-    assert!(
-        !runtime.exists() && !mountpoint.exists(),
-        "actual native runtime/provider cleanup was not acknowledged"
-    );
-    assert!(!std::fs::read_to_string("/proc/self/mountinfo")
-        .unwrap()
-        .lines()
-        .any(|line| line.split_whitespace().nth(4) == mountpoint.to_str()));
+    assert!(!runtime.exists(), "actual native runtime cleanup was not acknowledged");
     let deadline = Instant::now() + Duration::from_secs(5);
     loop {
         if observe().is_some_and(|record| {
@@ -1643,16 +1366,13 @@ pub(super) async fn run(group: &std::fs::File, product: Product) {
     if let Some(fixture) = notification_fixture {
         fixture.verify_after_retirement().await;
     }
-    if let Some(fixture) = &media_fixture {
-        fixture.verify_after_retirement();
-        // Keep verified playback evidence separate from the windowless thumbnail phases.
+    if product.name == "media-player" {
         std::fs::write(
             "/run/gui-fixture/native-media-player-consumer.json",
             serde_json::to_vec_pretty(&serde_json::json!({
                 "case":40,
                 "initial_window":before,
                 "retired_window":observe().unwrap(),
-                "actual_audio_stream_retired":true,
             })).unwrap(),
         ).unwrap();
         std::fs::remove_file(OBSERVER).unwrap();
@@ -1663,21 +1383,19 @@ pub(super) async fn run(group: &std::fs::File, product: Product) {
         product.name,
         if editor {
             "/file load"
-        } else if product.home_metadata {
-            "/metadata-only Home"
         } else if product.panel {
-            "/Layer Shell panel with independent protected owner approvals"
+            "/Layer Shell panel"
         } else if package_applied.is_some() {
             "/retained original-UI package self-handoff"
         } else if product.observation.is_some() {
             "/protected ordinary package observation"
         } else if pty.is_some() {
-            "/empty-authority private PTY"
+            "/private PTY"
         } else {
             ""
         },
         if editor {
-            "UI Save As and separately pending overwrite verified"
+            "UI Save As and durable owner file verified"
         } else if pty.is_some() {
             "typed shell command, real PTY/shell/child identities and descendant retirement verified"
         } else if product.interactive_panel {

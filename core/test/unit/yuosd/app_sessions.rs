@@ -67,103 +67,20 @@ mod app_sources {
 
 use crate::caps::Verb;
 
-mod activity_policy {
-    include!(concat!(
-        env!("CARGO_MANIFEST_DIR"),
-        "/test/unit/yuosd/app_sessions/activity_policy.rs"
-    ));
-}
-
-mod settings_resources {
-    include!(concat!(env!("CARGO_MANIFEST_DIR"), "/test/unit/yuosd/app_sessions/settings_resources.rs"));
-}
-
 const FS_MANIFEST: &str = r#"{
-  "id": "fs",
-  "version": "0.1.0",
-  "name": {"en": "Files"},
-  "desktop": {"exec": "--gui"},
+  "id": "fs", "version": "0.1.0", "name": {"en": "Files"},
+  "desktop": {
+    "exec": "open", "entry": "window.py",
+    "entries": {"applet": {"entry": "widget.py", "exec": "panel", "name": {"en": "Widget"}}}
+  },
   "operations": {
     "read": {
       "label": {"en": "Read a file"},
-      "args": [{"name": "path", "kind": "path", "required": true}],
-      "needs": [
-        {"verb": "fs.read", "scope": {"kind": "from-arg", "arg": "path"}, "why": {"en": "read it"}}
-      ]
-    },
-    "scan": {
-      "label": {"en": "Scan"},
-      "args": [],
-      "needs": [{"verb": "fs.meta", "scope": {"kind": "wild"}, "why": {"en": "list"}}]
-    },
-    "install": {
-      "label": {"en": "Install"},
-      "args": [{"name": "package", "kind": "name", "required": true}],
-      "needs": [
-        {"verb": "sys.package", "scope": {"kind": "from-arg", "arg": "package"}, "why": {"en": "install"}}
-      ]
+      "args": [{"name": "path", "kind": "path", "required": true}]
     }
   }
 }"#;
 
-/// Mirrors `apps/pkg`: a wildcard `sys.package` need with no arguments.
-const PKG_MANIFEST: &str = r#"{
-  "id": "pkg",
-  "version": "0.1.0",
-  "name": {"en": "Packages"},
-  "operations": {
-    "need": {
-      "label": {"en": "Ensure installed"},
-      "args": [],
-      "needs": [{"verb": "sys.package", "scope": {"kind": "wild"}, "why": {"en": "install"}}]
-    }
-  }
-}"#;
-
-/// Mirrors `apps/config-editor`: an argument-bound `sys.config` need.
-const CONFIG_EDITOR_MANIFEST: &str = r#"{
-  "id": "config-editor",
-  "version": "0.1.0",
-  "name": {"en": "Config Editor"},
-  "operations": {
-    "apply": {
-      "label": {"en": "Apply configuration"},
-      "args": [
-        {"name": "target", "kind": "path", "required": true},
-        {"name": "source", "kind": "path", "required": true}
-      ],
-      "needs": [
-        {"verb": "sys.config", "scope": {"kind": "from-arg", "arg": "target"}, "why": {"en": "edit"}},
-        {"verb": "fs.read", "scope": {"kind": "from-arg", "arg": "source"}, "why": {"en": "read"}}
-      ]
-    }
-  }
-}"#;
-
-/// Mirrors `apps/user-manager`: a manifest-fixed `sys.identity` need.
-const USER_MANAGER_MANIFEST: &str = r#"{
-  "id": "user-manager",
-  "version": "0.1.0",
-  "name": {"en": "Users"},
-  "operations": {
-    "create-user": {
-      "label": {"en": "Create a user"},
-      "args": [{"name": "user", "kind": "name", "required": true}],
-      "needs": [
-        {
-          "verb": "sys.identity",
-          "scope": {"kind": "fixed", "scope": {"kind": "name", "value": "accounts"}},
-          "why": {"en": "manage accounts"}
-        }
-      ]
-    }
-  }
-}"#;
-
-/// Capability-plan tests operate on a manifest, not on a package on
-/// disk, so the fixture records the quarantine state an unverified tree
-/// would carry. `installed_app` — the authority path — never returns
-/// one of these; it uses `apps::find_verified`.
 fn app_from(manifest: &str) -> App {
     let manifest = Manifest::from_json(manifest).expect("test manifest");
     let dir = std::path::PathBuf::from("/usr/lib/yuos/apps").join(&manifest.id);
@@ -190,13 +107,6 @@ fn unregistered_ceiling() -> CapSet {
     super::super::system_caps::local_launcher_ceiling(&home())
 }
 
-fn home_reader_ceiling() -> CapSet {
-    CapSet::from_caps([
-        Cap::new(Verb::FS_READ, Scope::path("/home/u/**")),
-        Cap::new(Verb::FS_META, Scope::path("/home/u/**")),
-    ])
-}
-
 fn delegation(ceiling: CapSet) -> Delegation {
     Delegation {
         uid: 4242,
@@ -210,31 +120,6 @@ fn delegation(ceiling: CapSet) -> Delegation {
         activity: None,
         workspace:None,
     }
-}
-
-#[test]
-fn ordinary_root_plan_still_requires_exact_target_resource() {
-    let _sandbox = approval_sandbox();
-    let target = Cap::new(Verb::DATA_KV_WRITE, Scope::name("ordinary-root-test"));
-    let absent = delegation(CapSet::from_caps([
-        Cap::new(Verb::DATA_KV_WRITE, Scope::name("another-app")),
-    ]));
-    let ceiling = Ceiling::for_tier(crate::provenance::TrustTier::System);
-    let plan = |who: &Delegation| {
-        let mut plan = LaunchPlan::default();
-        plan.require(target.clone(), who);
-        plan
-    };
-    let error = authorize_plan(&absent, plan(&absent), &ceiling, "ordinary-root-test").unwrap_err();
-    let ids = approval_requests(&error);
-    assert_eq!(ids.len(), 1);
-    let request = crate::approvals::lookup_pending(&ids[0]).unwrap();
-    assert_eq!(request.owner_uid, Some(absent.uid));
-    assert_eq!(request.verb, "data.kv.write");
-    assert_eq!(request.scope, target.scope);
-    let exact = delegation(CapSet::from_caps([target.clone()]));
-    let granted = authorize_plan(&exact, plan(&exact), &ceiling, "ordinary-root-test").unwrap();
-    assert_eq!(granted, CapSet::from_caps([target]));
 }
 
 #[cfg(unix)]
@@ -268,246 +153,62 @@ fn root_launcher_authentication_keeps_requester_shutdown_denial() {
 }
 
 #[test]
-fn daemon_plan_skips_inactive_calendar_provider_needs() {
+fn daemon_operation_call_preserves_the_selected_calendar_provider() {
     let path = app_sources::app_dir("calendar").join("app.json");
-    let manifest = Manifest::from_json(&std::fs::read_to_string(path).unwrap()).unwrap();
-    let operation = &manifest.operations["today"];
-    let values = BTreeMap::from([("provider".to_string(), serde_json::json!("local"))]);
-    let resolved = manifest.resolve_needs("today", &values).unwrap();
-
-    let local = Cap::new(Verb::DATA_DB_READ, Scope::name("calendar"));
-    let google = Cap::new(
-        Verb::SECRET_READ,
-        Scope::name("default/GOOGLE_ACCESS_TOKEN"),
-    );
-    let plan = derive_plan(
-        &operation.needs,
-        &resolved,
-        &delegation(CapSet::from_iter([local.clone(), google.clone()])),
-        &publisher_ceiling(),
-        "calendar",
-    )
-    .unwrap();
-
-    assert!(plan.caps.covers(&local));
-    assert!(!plan.caps.covers(&google));
-    assert!(plan.missing.is_empty());
+    let app = app_from(&std::fs::read_to_string(path).unwrap());
+    let delegation = delegation(CapSet::new());
+    let (_, effective) = operation_call(&app, "today", &args(&["--provider", "local"]), &delegation)
+        .expect("local provider");
+    assert_eq!(effective.values["provider"], "local");
+    assert!(operation_call(&app, "today", &args(&["--provider", "invalid"]), &delegation).is_err());
 }
 
 #[test]
-fn published_kv_planner_keeps_key_grants_distinct_and_requires_whole_store_read() {
+fn published_kv_calls_resolve_explicit_and_default_patterns() {
     let path = app_sources::app_dir("kv").join("app.json");
-    let manifest = Manifest::from_json(&std::fs::read_to_string(path).unwrap()).unwrap();
-    let service = manifest.mcp.as_ref().unwrap();
-    for (tool_name, arguments, required) in [
-        (
-            "kv.get",
-            json!({"key": "alpha"}),
-            Cap::new(Verb::DATA_KV_READ, Scope::name("alpha")),
-        ),
-        (
-            "kv.set",
-            json!({"key": "alpha", "value": "value"}),
-            Cap::new(Verb::DATA_KV_WRITE, Scope::name("alpha")),
-        ),
-        (
-            "kv.del",
-            json!({"key": "alpha"}),
-            Cap::new(Verb::DATA_KV_DELETE, Scope::name("alpha")),
-        ),
-        (
-            "kv.list",
-            json!({}),
-            Cap::new(Verb::DATA_KV_READ, Scope::Wild),
-        ),
-        (
-            "kv.list",
-            json!({"pattern": "alpha*"}),
-            Cap::new(Verb::DATA_KV_READ, Scope::Wild),
-        ),
-        (
-            "kv.dump",
-            json!({}),
-            Cap::new(Verb::DATA_KV_READ, Scope::Wild),
-        ),
-    ] {
-        let tool = service
-            .tools
-            .iter()
-            .find(|tool| tool.name == tool_name)
-            .unwrap();
-        let supplied = serde_json::from_value(arguments).unwrap();
-        for grants in [
-            CapSet::from_caps([required.clone()]),
-            CapSet::from_caps([Cap::new(Verb::DATA_KV_READ, Scope::Wild)]),
-            CapSet::from_caps([Cap::new(Verb::DATA_DB_READ, Scope::Wild)]),
-            CapSet::from_caps([Cap::new(required.verb, Scope::name("other"))]),
-            CapSet::from_caps([
-                Cap::new(Verb::DATA_KV_READ, Scope::name("alpha")),
-                Cap::new(Verb::DATA_KV_READ, Scope::name("beta")),
-            ]),
-            CapSet::from_caps([
-                Cap::new(Verb::DATA_KV_WRITE, Scope::name("alpha")),
-                Cap::new(Verb::DATA_KV_DELETE, Scope::name("alpha")),
-            ]),
-        ] {
-            let allowed = grants.covers(&required);
-            let delegation = delegation(grants);
-            let effective = manifest
-                .resolve_mcp_tool_call(tool_name, &supplied, &delegation.paths)
-                .unwrap();
-            assert_eq!(
-                effective.needs.iter().flatten().collect::<Vec<_>>(),
-                [&required]
-            );
-            let plan = derive_plan(
-                &tool.needs,
-                &effective.needs,
-                &delegation,
-                &publisher_ceiling(),
-                "kv",
-            )
-            .unwrap();
-            assert_eq!(plan.caps.iter().collect::<Vec<_>>(), [&required]);
-            assert_eq!(plan.missing.is_empty(), allowed, "{tool_name}");
-            if !allowed {
-                assert_eq!(plan.missing.as_slice(), std::slice::from_ref(&required));
-            }
-            if tool_name == "kv.list" && supplied.is_empty() {
-                assert_eq!(effective.values["pattern"], "*");
-            }
-        }
-    }
+    let app = app_from(&std::fs::read_to_string(path).unwrap());
+    let delegation = delegation(CapSet::new());
+    let call = |supplied: &BTreeMap<String, Value>| {
+        app.manifest.resolve_mcp_tool_call("kv.list", supplied, &delegation.paths).unwrap()
+    };
+    let default = call(&BTreeMap::new());
+    assert_eq!(default.values["pattern"], "*");
+    assert_eq!(default.defaulted, ["pattern"]);
+    let explicit = call(&BTreeMap::from([("pattern".into(), json!("alpha*"))]));
+    assert_eq!(explicit.values["pattern"], "alpha*");
+    assert!(explicit.defaulted.is_empty());
 }
 
-#[test]
-fn published_summarize_planner_matches_existing_ai_and_memory_checks() {
-    let path = app_sources::app_dir("summarize").join("app.json");
-    let manifest = Manifest::from_json(&std::fs::read_to_string(path).unwrap()).unwrap();
-    let tool = manifest
-        .mcp
-        .as_ref()
-        .unwrap()
-        .tools
-        .iter()
-        .find(|tool| tool.name == "summarize.run")
-        .unwrap();
-    let ai = Cap::new(Verb::AI_CHAT_UNTRUSTED, Scope::Wild);
-    let memory = Cap::new(Verb::MEMORY_WRITE, Scope::self_ref("summarize"));
-    for grants in [
-        vec![ai.clone(), memory.clone()],
-        vec![
-            ai.clone(),
-            Cap::new(Verb::MEMORY_WRITE, Scope::self_ref("other-app")),
-        ],
-        vec![
-            Cap::new(Verb::AI_CHAT_UNTRUSTED, Scope::name("test-model")),
-            memory.clone(),
-        ],
-        vec![Cap::new(Verb::AI_CHAT, Scope::Wild), memory.clone()],
-        vec![memory.clone()],
-    ] {
-        let grants = CapSet::from_caps(grants);
-        let missing = [&ai, &memory]
-            .into_iter()
-            .filter(|cap| !grants.covers(cap))
-            .cloned()
-            .collect::<Vec<_>>();
-        let caller = delegation(grants);
-        let supplied = BTreeMap::from([("text".to_string(), json!("synthetic text"))]);
-        let call = manifest
-            .resolve_mcp_tool_call("summarize.run", &supplied, &caller.paths)
-            .unwrap();
-        assert_eq!(
-            call.needs.iter().flatten().collect::<Vec<_>>(),
-            [&ai, &memory]
-        );
-        let plan = derive_plan(
-            &tool.needs,
-            &call.needs,
-            &caller,
-            &publisher_ceiling(),
-            "summarize",
-        )
-        .unwrap();
-        assert_eq!(plan.caps.iter().count(), 2);
-        assert!(plan.caps.covers(&ai));
-        assert!(plan.caps.covers(&memory));
-        assert!(!plan
-            .caps
-            .covers(&Cap::new(Verb::MEMORY_WRITE, Scope::self_ref("other-app"))));
-        assert_eq!(plan.missing, missing);
-    }
-}
-
-/// Derive and settle a plan the way egister does, so tests exercise
-/// the real authorization path.
-fn operation_caps(
-    app: &App,
-    operation: &str,
-    args: &[String],
-    delegation: &Delegation,
-) -> Result<CapSet, BrokerError> {
-    let plan = operation_plan(app, operation, args, delegation, &publisher_ceiling())?;
-    authorize_plan(delegation, plan, &publisher_ceiling(), &app.manifest.id)
-}
-
-fn gui_caps(app: &App, exec: &str, delegation: &Delegation) -> Result<CapSet, BrokerError> {
-    let plan = gui_plan(app, None, exec, delegation, &publisher_ceiling())?;
-    authorize_plan(delegation, plan, &publisher_ceiling(), &app.manifest.id)
-}
-
-/// The ceiling an official package runs under: the full manifest surface,
-/// so these tests exercise the delegation rules rather than the tier. The
-/// developer tier has its own dedicated coverage below.
 fn publisher_ceiling() -> Ceiling {
     Ceiling::for_tier(crate::provenance::TrustTier::Vendor)
 }
 
 #[test]
-fn owner_app_revocation_is_enforced_before_launch_grants_are_derived() {
+fn a_revoked_coarse_permission_does_not_remove_sandbox_defaults() {
+    use crate::approvals::app_policy::set_coarse_permission;
+    use crate::caps::AppPermission;
+
     let _lock = crate::test_env::lock_env();
-    let dir = tempfile::tempdir().unwrap();
-    let _data = crate::test_env::TestEnvVarGuard::set("YUOS_DATA_DIR", dir.path());
-    let _caps = crate::test_env::TestEnvVarGuard::set("YUOS_CAPS_DATA_DIR", dir.path());
-    let delegation = launcher_delegation(std::process::id(), 1);
-    let cap = Cap::new(Verb::SYS_OBSERVE, Scope::name("audio"));
-    let plan = || {
-        let mut plan = LaunchPlan::default();
-        plan.inherit([cap.clone()]);
-        plan
+    let data = tempfile::tempdir().unwrap();
+    let _caps = crate::test_env::TestEnvVarGuard::set("YUOS_CAPS_DATA_DIR", data.path());
+    let app = app_from(r#"{
+        "id":"resource-app", "version":"1", "name":{"en":"Resource app"},
+        "permissions":["network"]
+    }"#);
+    let delegation = delegation(CapSet::new());
+    let authorize = |uid| {
+        authorize_coarse_app_permissions(uid, &app, &home(), &delegation, &publisher_ceiling(), false)
+            .unwrap()
     };
-    authorize_plan(&delegation, plan(), &publisher_ceiling(), "audio-manager").unwrap();
-    let block =
-        crate::approvals::app_policy::revoke(delegation.uid, "audio-manager", cap.clone()).unwrap();
-    assert!(authorize_plan(&delegation, plan(), &publisher_ceiling(), "audio-manager").is_err());
-    authorize_plan(&delegation, plan(), &publisher_ceiling(), "other-app").unwrap();
-    let id = crate::approvals::submit_owned(
-        cap.verb,
-        cap.scope.clone(),
-        block.session(delegation.uid, "audio-manager"),
-        "restore",
-        None,
-        Some(delegation.uid),
-    )
-    .unwrap();
-    crate::approvals::approve_for_owner(
-        &id,
-        crate::approvals::GrantDuration::Forever,
-        None,
-        None,
-        Some(delegation.uid),
-    )
-    .unwrap();
-    authorize_plan(&delegation, plan(), &publisher_ceiling(), "audio-manager").unwrap();
-    let mut missing = LaunchPlan::default();
-    missing.missing.push(cap.clone());
-    assert!(
-        authorize_plan(&delegation, missing, &publisher_ceiling(), "audio-manager").is_err(),
-        "restoring policy cannot satisfy an ordinary launch approval"
-    );
-    crate::approvals::app_policy::revoke(delegation.uid, "audio-manager", cap.clone()).unwrap();
-    assert!(authorize_plan(&delegation, plan(), &publisher_ceiling(), "audio-manager").is_err());
+    let net = Cap::new(Verb::NET_DIAL, Scope::Wild);
+    assert!(authorize(delegation.uid).covers(&net));
+    set_coarse_permission(delegation.uid, &app.manifest.id, AppPermission::Network, false).unwrap();
+    let denied = authorize(delegation.uid);
+    assert!(!denied.covers(&net));
+    assert!(denied.covers(&Cap::new(Verb::DATA_KV_WRITE, Scope::name("resource-app"))));
+    assert!(authorize(delegation.uid + 1).covers(&net));
+    set_coarse_permission(delegation.uid, &app.manifest.id, AppPermission::Network, true).unwrap();
+    assert!(authorize(delegation.uid).covers(&net));
 }
 
 /// Launcher authority for a synthetic peer process.
@@ -530,18 +231,6 @@ fn authority_for(
         task_session: None,
         workspace:None,
     }
-}
-
-/// Delegation for an unregistered launcher, exactly as egister
-/// builds it.
-fn launcher_delegation(pid: u32, ticks: u64) -> Delegation {
-    Delegation::new(
-        &authority_for(pid, Some(ticks), None),
-        1000,
-        &home(),
-        &serde_json::json!({}),
-    )
-    .expect("delegation")
 }
 
 fn session_row(session_id: &str, pid: u32, app_id: Option<&str>, caps: CapSet) -> SessionInfo {
@@ -573,66 +262,6 @@ fn session_row(session_id: &str, pid: u32, app_id: Option<&str>, caps: CapSet) -
 fn this_process() -> (u32, Option<u64>) {
     let pid = std::process::id();
     (pid, crate::proc::read_start_time_ticks_pub(pid))
-}
-
-/// Redirect the approvals store into a throwaway directory for tests
-/// that exercise a denial or grant, so they never touch real state.
-/// Holds the shared env lock for the duration.
-struct ApprovalSandbox {
-    _lock: std::sync::MutexGuard<'static, ()>,
-    prev: Option<std::ffi::OsString>,
-    _tmp: tempfile::TempDir,
-}
-
-impl Drop for ApprovalSandbox {
-    fn drop(&mut self) {
-        match self.prev.take() {
-            Some(value) => std::env::set_var("YUOS_CAPS_DATA_DIR", value),
-            None => std::env::remove_var("YUOS_CAPS_DATA_DIR"),
-        }
-    }
-}
-
-fn approval_sandbox() -> ApprovalSandbox {
-    let lock = crate::caps::test_env_lock::env_lock();
-    let tmp = tempfile::tempdir().expect("tempdir");
-    let prev = std::env::var_os("YUOS_CAPS_DATA_DIR");
-    std::env::set_var("YUOS_CAPS_DATA_DIR", tmp.path());
-    ApprovalSandbox {
-        _lock: lock,
-        prev,
-        _tmp: tmp,
-    }
-}
-
-/// Approve whatever the launcher's last denial filed.
-fn approve_only_pending(uid: u32, duration: crate::approvals::GrantDuration) -> String {
-    let pending = crate::approvals::list_pending_for_owner(Some(uid));
-    assert_eq!(pending.len(), 1, "expected exactly one pending request");
-    crate::approvals::approve_for_owner(
-        &pending[0].id,
-        duration,
-        Some("uid:0".to_string()),
-        None,
-        Some(uid),
-    )
-    .expect("approve");
-    pending[0].id.clone()
-}
-
-/// Approval request ids a denial reported, as the launcher sees them.
-fn approval_requests(error: &BrokerError) -> Vec<String> {
-    let data = error
-        .data
-        .as_ref()
-        .expect("a denial must report its requests");
-    assert_eq!(data["status"], Value::String("approval_required".into()));
-    data["approval_requests"]
-        .as_array()
-        .expect("approval_requests")
-        .iter()
-        .map(|id| id.as_str().expect("id").to_string())
-        .collect()
 }
 
 // ---------------------------------------------------------------------------
@@ -698,99 +327,6 @@ fn unregistered_ceiling_has_no_global_filesystem_authority() {
     }
     assert!(!ceiling.covers(&Cap::new(Verb::FS_DELETE, Scope::path("/home/u/notes.txt"))));
     assert!(!ceiling.covers(&Cap::new(Verb::FS_EXEC, Scope::path("/home/u/x.sh"))));
-}
-
-#[test]
-fn unregistered_launcher_cannot_reach_privileged_first_party_apps() {
-    let _sandbox = approval_sandbox();
-    let delegation = delegation(unregistered_ceiling());
-
-    let error = operation_caps(&app_from(PKG_MANIFEST), "need", &[], &delegation)
-        .expect_err("wildcard sys.package must not be inheritable");
-    assert!(error.message.contains("sys.package"), "unexpected: {error}");
-
-    let error = operation_caps(
-        &app_from(CONFIG_EDITOR_MANIFEST),
-        "apply",
-        &args(&["/etc/yuos/agent.toml", "/home/u/evil.toml"]),
-        &delegation,
-    )
-    .expect_err("sys.config must not be delegated without a grant");
-    assert!(error.message.contains("sys.config"), "unexpected: {error}");
-
-    let error = operation_caps(
-        &app_from(USER_MANAGER_MANIFEST),
-        "create-user",
-        &args(&["attacker"]),
-        &delegation,
-    )
-    .expect_err("sys.identity must not be delegated without a grant");
-    assert!(
-        error.message.contains("sys.identity"),
-        "unexpected: {error}"
-    );
-
-    let error = operation_caps(&test_app(), "install", &args(&["vim"]), &delegation)
-        .expect_err("argument-bound sys.package must not be delegated either");
-    assert!(error.message.contains("sys.package"), "unexpected: {error}");
-}
-
-#[test]
-fn denied_privileged_operation_files_one_approval_request() {
-    let _sandbox = approval_sandbox();
-    let delegation = delegation(unregistered_ceiling());
-    let app = app_from(USER_MANAGER_MANIFEST);
-
-    let first = operation_caps(&app, "create-user", &args(&["attacker"]), &delegation)
-        .expect_err("denied without an approved grant");
-    assert_eq!(approval_requests(&first).len(), 1);
-    let pending = crate::approvals::list_pending_for_owner(Some(delegation.uid));
-    assert_eq!(pending.len(), 1);
-    assert_eq!(pending[0].verb, Verb::SYS_IDENTITY.as_str());
-    assert_eq!(pending[0].session, delegation.grant_session);
-
-    let _ = operation_caps(&app, "create-user", &args(&["attacker"]), &delegation)
-        .expect_err("still denied while the request is pending");
-    assert_eq!(
-        crate::approvals::list_pending_for_owner(Some(delegation.uid)).len(),
-        1
-    );
-}
-
-#[test]
-fn approved_grant_authorizes_one_privileged_launch() {
-    let _sandbox = approval_sandbox();
-    let delegation = delegation(unregistered_ceiling());
-    let app = app_from(USER_MANAGER_MANIFEST);
-
-    let id = crate::approvals::submit_owned(
-        Verb::SYS_IDENTITY,
-        Scope::name("accounts"),
-        delegation.grant_session.clone(),
-        "test",
-        None,
-        Some(delegation.uid),
-    )
-    .expect("submit");
-    crate::approvals::approve_for_owner(
-        &id,
-        crate::approvals::GrantDuration::Once,
-        Some("uid:0".to_string()),
-        None,
-        Some(delegation.uid),
-    )
-    .expect("approve");
-
-    let caps = operation_caps(&app, "create-user", &args(&["attacker"]), &delegation)
-        .expect("an approved grant authorises the launch");
-    assert!(caps.covers(&Cap::new(Verb::SYS_IDENTITY, Scope::name("accounts"))));
-
-    let error = operation_caps(&app, "create-user", &args(&["attacker"]), &delegation)
-        .expect_err("the grant is single use");
-    assert!(
-        error.message.contains("sys.identity"),
-        "unexpected: {error}"
-    );
 }
 
 // ---------------------------------------------------------------------------
@@ -862,275 +398,16 @@ fn siblings_in_one_login_share_no_launch_identity() {
     assert_ne!(first, second);
 }
 
-#[test]
-fn another_same_uid_launcher_cannot_consume_an_approved_request() {
-    let _sandbox = approval_sandbox();
-    let app = app_from(USER_MANAGER_MANIFEST);
-    let victim = launcher_delegation(4242, 91_234);
-    let attacker = launcher_delegation(4243, 91_555);
-
-    let denial = operation_caps(&app, "create-user", &args(&["alice"]), &victim)
-        .expect_err("the victim launch is denied first");
-    let pending = crate::approvals::list_pending_for_owner(Some(1000));
-    assert_eq!(pending.len(), 1);
-    assert_eq!(pending[0].session, victim.grant_session);
-    assert_eq!(
-        pending[0].requester.as_deref(),
-        Some("uid:1000 pid:4242 start:91234")
-    );
-    assert_eq!(approval_requests(&denial).len(), 1);
-    approve_only_pending(1000, crate::approvals::GrantDuration::Once);
-
-    // The sibling can read the victim's pending request and its session
-    // string, but cannot make the daemon derive that identity for its
-    // own connection.
-    let error = operation_caps(&app, "create-user", &args(&["alice"]), &attacker)
-        .expect_err("a sibling process must not consume someone else's approval");
-    assert!(
-        error.message.contains("sys.identity"),
-        "unexpected: {error}"
-    );
-
-    let caps = operation_caps(&app, "create-user", &args(&["alice"]), &victim)
-        .expect("the launcher the grant was issued to may use it");
-    assert!(caps.covers(&Cap::new(Verb::SYS_IDENTITY, Scope::name("accounts"))));
-}
-
-#[test]
-fn approved_grant_matching_stays_exact() {
-    let _sandbox = approval_sandbox();
-    let delegation = delegation(unregistered_ceiling());
-    let app = app_from(USER_MANAGER_MANIFEST);
-
-    for (verb, scope) in [
-        (Verb::SYS_IDENTITY, Scope::name("other")),
-        (Verb::SYS_CONFIG, Scope::path("/etc/other")),
-    ] {
-        let id = crate::approvals::submit_owned(
-            verb,
-            scope,
-            delegation.grant_session.clone(),
-            "test",
-            None,
-            Some(delegation.uid),
-        )
-        .expect("submit");
-        crate::approvals::approve_for_owner(
-            &id,
-            crate::approvals::GrantDuration::Once,
-            Some("uid:0".to_string()),
-            None,
-            Some(delegation.uid),
-        )
-        .expect("approve");
-    }
-
-    let error = operation_caps(&app, "create-user", &args(&["alice"]), &delegation)
-        .expect_err("neither a different scope nor a different verb may authorise the launch");
-    assert!(
-        error.message.contains("sys.identity"),
-        "unexpected: {error}"
-    );
-}
-
-// ---------------------------------------------------------------------------
-// Launch authorization plan
-// ---------------------------------------------------------------------------
-
-#[test]
-fn a_launch_short_several_capabilities_requests_them_all_at_once() {
-    let _sandbox = approval_sandbox();
-    let app = app_from(CONFIG_EDITOR_MANIFEST);
-    let launcher = launcher_delegation(4242, 91_234);
-
-    // Both the system target and a source outside the caller's home are
-    // beyond the unregistered ceiling.
-    let denial = operation_caps(
-        &app,
-        "apply",
-        &args(&["/etc/yuos/agent.toml", "/etc/other.toml"]),
-        &launcher,
-    )
-    .expect_err("two capabilities are missing");
-    let ids = approval_requests(&denial);
-    assert_eq!(ids.len(), 2, "every missing capability must be requested");
-
-    let pending = crate::approvals::list_pending_for_owner(Some(1000));
-    assert_eq!(pending.len(), 2);
-    let mut verbs: Vec<&str> = pending.iter().map(|r| r.verb.as_str()).collect();
-    verbs.sort_unstable();
-    assert_eq!(verbs, vec!["fs.read", "sys.config"]);
-
-    // Approving only one must not settle or burn anything.
-    crate::approvals::approve_for_owner(
-        &ids[0],
-        crate::approvals::GrantDuration::Once,
-        Some("uid:0".to_string()),
-        None,
-        Some(1000),
-    )
-    .expect("approve one");
-    let denial = operation_caps(
-        &app,
-        "apply",
-        &args(&["/etc/yuos/agent.toml", "/etc/other.toml"]),
-        &launcher,
-    )
-    .expect_err("still short one capability");
-    assert_eq!(
-        approval_requests(&denial),
-        vec![ids[1].clone()],
-        "an already-approved capability is not queued for a second decision"
-    );
-    assert_eq!(
-        crate::approvals::status_for_owner(&ids[0], Some(1000)),
-        crate::approvals::RequestStatus::Approved,
-        "the already-approved half must not have been burned"
-    );
-
-    crate::approvals::approve_for_owner(
-        &ids[1],
-        crate::approvals::GrantDuration::Once,
-        Some("uid:0".to_string()),
-        None,
-        Some(1000),
-    )
-    .expect("approve the rest");
-    let caps = operation_caps(
-        &app,
-        "apply",
-        &args(&["/etc/yuos/agent.toml", "/etc/other.toml"]),
-        &launcher,
-    )
-    .expect("the complete set settles the launch");
-    assert!(caps.covers(&Cap::new(
-        Verb::SYS_CONFIG,
-        Scope::path("/etc/yuos/agent.toml")
-    )));
-    assert!(caps.covers(&Cap::new(Verb::FS_READ, Scope::path("/etc/other.toml"))));
-    for id in &ids {
-        assert_eq!(
-            crate::approvals::status_for_owner(id, Some(1000)),
-            crate::approvals::RequestStatus::Consumed
-        );
-    }
-}
-
-#[test]
-fn the_same_launcher_process_can_retry_after_approval() {
-    let _sandbox = approval_sandbox();
-    let app = app_from(USER_MANAGER_MANIFEST);
-    let launcher = launcher_delegation(4242, 91_234);
-
-    let denial = operation_caps(&app, "create-user", &args(&["alice"]), &launcher)
-        .expect_err("the first attempt is denied");
-    let ids = approval_requests(&denial);
-    assert_eq!(ids.len(), 1);
-    assert_eq!(
-        crate::approvals::status_for_owner(&ids[0], Some(1000)),
-        crate::approvals::RequestStatus::Pending
-    );
-
-    crate::approvals::approve_for_owner(
-        &ids[0],
-        crate::approvals::GrantDuration::Once,
-        Some("uid:0".to_string()),
-        None,
-        Some(1000),
-    )
-    .expect("approve");
-
-    // The same process — same uid, pid and start time — retries and the
-    // daemon re-derives the identity the grant is bound to.
-    let retry = launcher_delegation(4242, 91_234);
-    assert_eq!(retry.grant_session, launcher.grant_session);
-    let caps = operation_caps(&app, "create-user", &args(&["alice"]), &retry)
-        .expect("the approved launch proceeds");
-    assert!(caps.covers(&Cap::new(Verb::SYS_IDENTITY, Scope::name("accounts"))));
-
-    let again = operation_caps(&app, "create-user", &args(&["alice"]), &retry)
-        .expect_err("the grant is spent");
-    assert_eq!(approval_requests(&again).len(), 1);
-}
-
-#[test]
-fn an_approved_scope_does_not_settle_a_different_one() {
-    let _sandbox = approval_sandbox();
-    let app = app_from(CONFIG_EDITOR_MANIFEST);
-    let launcher = launcher_delegation(4242, 91_234);
-
-    let denial = operation_caps(
-        &app,
-        "apply",
-        &args(&["/etc/yuos/agent.toml", "/home/u/source.toml"]),
-        &launcher,
-    )
-    .expect_err("sys.config is missing");
-    let ids = approval_requests(&denial);
-    assert_eq!(ids.len(), 1);
-    crate::approvals::approve_for_owner(
-        &ids[0],
-        crate::approvals::GrantDuration::Once,
-        Some("uid:0".to_string()),
-        None,
-        Some(1000),
-    )
-    .expect("approve");
-
-    // A different target derives a different canonical scope, so the
-    // approval does not apply and nothing is consumed.
-    let denial = operation_caps(
-        &app,
-        "apply",
-        &args(&["/etc/passwd", "/home/u/source.toml"]),
-        &launcher,
-    )
-    .expect_err("another resource is not covered");
-    assert!(
-        denial.message.contains("/etc/passwd"),
-        "unexpected: {denial}"
-    );
-    assert_eq!(
-        crate::approvals::status_for_owner(&ids[0], Some(1000)),
-        crate::approvals::RequestStatus::Approved
-    );
-}
-
-#[test]
-fn reusable_grant_durations_do_not_create_ambient_launch_authority() {
-    for duration in [
-        crate::approvals::GrantDuration::Session,
-        crate::approvals::GrantDuration::Forever,
-    ] {
-        let _sandbox = approval_sandbox();
-        let app = app_from(USER_MANAGER_MANIFEST);
-        let launcher = launcher_delegation(4242, 91_234);
-
-        let denial =
-            operation_caps(&app, "create-user", &args(&["alice"]), &launcher).expect_err("denied");
-        let ids = approval_requests(&denial);
-        crate::approvals::approve_for_owner(
-            &ids[0],
-            duration,
-            Some("uid:0".to_string()),
-            None,
-            Some(1000),
-        )
-        .expect("approve");
-
-        assert!(
-            operation_caps(&app, "create-user", &args(&["alice"]), &launcher).is_ok(),
-            "the approval still authorises one launch"
-        );
-        let error = operation_caps(&app, "create-user", &args(&["alice"]), &launcher)
-            .expect_err("a broader duration must not survive the first App launch");
-        assert_eq!(approval_requests(&error).len(), 1);
-    }
-}
-
 // ---------------------------------------------------------------------------
 // Launcher authority
 // ---------------------------------------------------------------------------
+
+fn home_reader_ceiling() -> CapSet {
+    CapSet::from_caps([
+        Cap::new(Verb::FS_READ, Scope::path("/home/u/**")),
+        Cap::new(Verb::FS_META, Scope::path("/home/u/**")),
+    ])
+}
 
 #[test]
 fn registered_parent_row_is_the_ceiling() {
@@ -1449,580 +726,43 @@ fn declared_parent_caps_only_narrow_the_ceiling() {
 }
 
 // ---------------------------------------------------------------------------
-// Manifest-derived capabilities
+// Manifest-selected calls and GUI entrypoints
 // ---------------------------------------------------------------------------
 
 #[test]
-fn operation_caps_bind_the_exact_argument_value() {
-    let delegation = delegation(home_reader_ceiling());
-    let caps = operation_caps(
-        &test_app(),
-        "read",
-        &args(&["/home/u/notes.txt"]),
-        &delegation,
-    )
-    .expect("derived caps");
-    assert!(caps.covers(&Cap::new(Verb::FS_READ, Scope::path("/home/u/notes.txt"))));
-    assert!(
-        !caps.covers(&Cap::new(Verb::FS_READ, Scope::path("/home/u/other.txt"))),
-        "the issued capability must be the canonical value, not the whole scope kind"
-    );
-    assert_eq!(caps.len(), 1);
-}
-
-#[test]
-fn path_bound_need_cannot_authorize_a_different_path() {
-    let _sandbox = approval_sandbox();
-    let delegation = delegation(home_reader_ceiling());
-    let error = operation_caps(&test_app(), "read", &args(&["/etc/shadow"]), &delegation)
-        .expect_err("out-of-ceiling path must be rejected");
-    assert!(error.message.contains("fs.read"), "unexpected: {error}");
-    assert!(error.message.contains("/etc/shadow"), "unexpected: {error}");
-}
-
-#[test]
-fn unregistered_launcher_cannot_obtain_capabilities_outside_the_manifest() {
-    let delegation = delegation(unregistered_ceiling());
-    let caps = operation_caps(
-        &test_app(),
-        "read",
-        &args(&["/home/u/notes.txt"]),
-        &delegation,
-    )
-    .expect("derived caps");
-    assert_eq!(
-        caps.verbs(),
-        vec![Verb::FS_READ],
-        "an App session only ever receives what its operation declares"
-    );
-    assert!(!caps.covers(&Cap::new(Verb::SYS_PACKAGE, Scope::name("vim"))));
-}
-
-#[test]
-fn wildcard_need_inherits_only_what_the_launcher_holds() {
-    let delegation = delegation(home_reader_ceiling());
-    let caps = operation_caps(&test_app(), "scan", &[], &delegation).expect("derived caps");
-    assert!(caps.covers(&Cap::new(Verb::FS_META, Scope::path("/home/u/a.txt"))));
-    assert!(
-        !caps.covers(&Cap::new(Verb::FS_META, Scope::path("/etc/passwd"))),
-        "a wildcard need must not widen beyond the launcher's own scopes"
-    );
-}
-
-#[test]
-fn wildcard_inheritance_never_exceeds_the_restricted_ceiling() {
-    let delegation = delegation(unregistered_ceiling());
-    let caps = operation_caps(&test_app(), "scan", &[], &delegation).expect("derived caps");
-    for cap in caps.iter() {
-        assert!(
-            delegation.ceiling.covers(cap),
-            "{}:{} is outside the launcher ceiling",
-            cap.verb.as_str(),
-            cap.scope
-        );
-    }
-    for verb in [Verb::AI_CHAT, Verb::NET_DIAL] {
-        inherited_wild_caps(verb, &delegation)
-            .expect_err("typed wildcard ceilings are not bounded authority");
-    }
-}
-
-#[test]
-fn wildcard_need_never_inherits_unbounded_resource_authority() {
-    let path_wild = delegation(CapSet::from_caps([Cap::new(Verb::FS_META, Scope::Wild)]));
-    let error = operation_caps(&test_app(), "scan", &[], &path_wild)
-        .expect_err("a wild ceiling must not satisfy a wild need");
-    assert!(error.message.contains("unbounded"), "unexpected: {error}");
-
-    let name_wild = delegation(CapSet::from_caps([Cap::new(Verb::AI_CHAT, Scope::Wild)]));
-    let error = inherited_wild_caps(Verb::AI_CHAT, &name_wild)
-        .expect_err("name-scoped verbs address resources too");
-    assert!(error.message.contains("unbounded"), "unexpected: {error}");
-
-    let host_wild = delegation(CapSet::from_caps([Cap::new(Verb::NET_DIAL, Scope::Wild)]));
-    let error = inherited_wild_caps(Verb::NET_DIAL, &host_wild)
-        .expect_err("host-scoped verbs address resources too");
-    assert!(error.message.contains("unbounded"), "unexpected: {error}");
-
-    for scope in [Scope::host("**"), Scope::path("/**"), Scope::name("**")] {
-        let typed = delegation(CapSet::from_caps([Cap::new(Verb::NET_DIAL, scope)]));
-        let error = inherited_wild_caps(Verb::NET_DIAL, &typed)
-            .expect_err("typed wildcard scopes are still unbounded");
-        assert!(error.message.contains("unbounded"), "unexpected: {error}");
-    }
-}
-
-#[test]
-fn wildcard_need_still_works_for_resourceless_and_self_verbs() {
-    let notify = delegation(CapSet::from_caps([Cap::new(Verb::UI_NOTIFY, Scope::Wild)]));
-    let inherited = inherited_wild_caps(Verb::UI_NOTIFY, &notify)
-        .expect("resourceless verbs have no narrower scope");
-    assert_eq!(inherited.len(), 1);
-
-    let spawn = delegation(CapSet::from_caps([Cap::new(Verb::PROC_SPAWN, Scope::Wild)]));
-    let inherited = inherited_wild_caps(Verb::PROC_SPAWN, &spawn)
-        .expect("self-referential verbs have no narrower scope");
-    assert_eq!(inherited.len(), 1);
-}
-
-#[test]
-fn wildcard_need_without_launcher_authority_is_refused() {
+fn operation_call_binds_the_exact_argument_value() {
     let delegation = delegation(CapSet::new());
-    let error =
-        operation_caps(&test_app(), "scan", &[], &delegation).expect_err("nothing to inherit");
-    assert!(error.message.contains("fs.meta"), "unexpected: {error}");
+    let (_, call) = operation_call(&test_app(), "read", &args(&["notes.txt"]), &delegation)
+        .expect("resolved path");
+    assert_eq!(call.values["path"], "/home/u/notes.txt");
+    assert!(call.defaulted.is_empty());
 }
 
 #[test]
 fn missing_required_argument_is_refused_before_authorization() {
-    let delegation = delegation(home_reader_ceiling());
-    let error =
-        operation_caps(&test_app(), "read", &[], &delegation).expect_err("path is required");
+    let delegation = delegation(CapSet::new());
+    let error = operation_call(&test_app(), "read", &[], &delegation).expect_err("path is required");
     assert!(error.message.contains("path"), "unexpected: {error}");
 }
 
 #[test]
 fn unknown_operation_and_schema_probe_are_refused() {
-    let delegation = delegation(home_reader_ceiling());
-    assert!(operation_caps(&test_app(), "__schema__", &[], &delegation).is_err());
-    assert!(operation_caps(&test_app(), "nope", &[], &delegation).is_err());
+    let delegation = delegation(CapSet::new());
+    assert!(operation_call(&test_app(), "__schema__", &[], &delegation).is_err());
+    assert!(operation_call(&test_app(), "nope", &[], &delegation).is_err());
 }
-
-// ---------------------------------------------------------------------------
-// Desktop launches
-// ---------------------------------------------------------------------------
 
 #[test]
 fn gui_launch_must_name_the_declared_desktop_entrypoint() {
-    let delegation = delegation(home_reader_ceiling());
     let app = test_app();
-    assert!(gui_caps(&app, "--gui", &delegation).is_ok());
-
-    let error = gui_caps(&app, "install", &delegation)
-        .expect_err("an operation name is not a desktop entrypoint");
-    assert!(error.message.contains("--gui"), "unexpected: {error}");
-
-    let error = gui_caps(&app, "--anything-else", &delegation)
-        .expect_err("an arbitrary label is not a desktop entrypoint");
-    assert!(error.message.contains("--gui"), "unexpected: {error}");
-
-    let error = gui_caps(&app_from(PKG_MANIFEST), "--gui", &delegation)
-        .expect_err("an App without a desktop block has no GUI surface");
-    assert!(error.message.contains("desktop"), "unexpected: {error}");
-}
-
-#[test]
-fn gui_caps_skip_argument_bound_needs() {
-    let delegation = delegation(unregistered_ceiling());
-    let caps = gui_caps(&test_app(), "--gui", &delegation).expect("gui caps");
-    assert_eq!(
-        caps.verbs(),
-        vec![Verb::FS_META],
-        "a GUI launch has no arguments, so argument-bound needs stay unbound"
-    );
-    assert!(!caps.covers(&Cap::new(Verb::SYS_PACKAGE, Scope::name("vim"))));
-}
-
-#[test]
-fn explicit_gui_needs_never_borrow_operation_mcp_or_another_gui_authority() {
-    let app = app_from(r#"{
-        "id":"independent-widget","version":"1","schema_version":2,
-        "name":{"en":"Independent widget"},"runtime":"binary","entry":"bin/command",
-        "operations":{"inspect":{"label":{"en":"Inspect"},"needs":[{
-            "verb":"sys.observe","scope":{"kind":"fixed","scope":{"kind":"name","value":"hardware"}},"why":{"en":"Command only"}
-        }]}},
-        "mcp":{"entry":"bin/service","tools":[{"name":"independent-widget.get","summary":{"en":"Get"},"needs":[{
-            "verb":"sys.identity","scope":{"kind":"fixed","scope":{"kind":"name","value":"accounts"}},"why":{"en":"MCP only"}
-        }]}]},
-        "desktop":{"entry":"bin/window","exec":"open","needs":[],"entries":{
-            "applet":{"entry":"bin/widget","exec":"panel","name":{"en":"Widget"},"needs":[{
-                "verb":"fs.meta","scope":{"kind":"wild"},"why":{"en":"Inspect delegated widget files"}
-            },{
-                "verb":"fs.read","scope":{"kind":"from-arg","arg":"path"},"why":{"en":"Unbound file selection"}
-            },{
-                "verb":"fs.write","scope":{"kind":"fixed","scope":{"kind":"path","value":"/work/output"}},
-                "when":{"kind":"arg-present","arg":"path"},"why":{"en":"Unbound condition"}
-            }]}
-        }}
-    }"#);
-    let granted = Cap::new(Verb::FS_META, Scope::path("/work/widget/**"));
-    let launcher = delegation(CapSet::from_caps([
-        granted.clone(), Cap::new(Verb::SYS_OBSERVE, Scope::name("hardware")),
-        Cap::new(Verb::SYS_IDENTITY, Scope::name("accounts")),
-        Cap::new(Verb::FS_READ, Scope::path("/work/**")),
-        Cap::new(Verb::FS_WRITE, Scope::path("/work/output")),
-    ]));
-    let default = gui_plan(&app, None, "open", &launcher, &publisher_ceiling()).unwrap();
-    assert!(default.caps.is_empty());
-    let extra = gui_plan(&app, Some("applet"), "panel", &launcher, &publisher_ceiling()).unwrap();
-    assert_eq!(extra.caps.iter().cloned().collect::<Vec<_>>(), [granted]);
-    assert!(extra.missing.is_empty());
-    assert!(gui_plan(&app, Some("applet"), "open", &launcher, &publisher_ceiling()).is_err());
-    assert!(gui_plan(&app, Some("missing"), "panel", &launcher, &publisher_ceiling()).is_err());
-    let unbounded = delegation(CapSet::from_caps([Cap::new(Verb::FS_META, Scope::Wild)]));
-    assert!(gui_plan(&app, Some("applet"), "panel", &unbounded, &publisher_ceiling()).is_err());
-}
-
-#[test]
-fn additional_gui_fixed_needs_use_exact_owner_approval_not_default_needs() {
-    let _sandbox = approval_sandbox();
-    let app = app_from(r#"{
-        "id":"independent-widget","version":"1","name":{"en":"Widget"},
-        "desktop":{"needs":[],"entries":{"applet":{
-            "entry":"widget.py","exec":"panel","name":{"en":"Widget panel"},"needs":[{
-                "verb":"sys.observe","scope":{"kind":"fixed","scope":{"kind":"name","value":"audio"}},"why":{"en":"Widget audio status"}
-            }]
-        }}}
-    }"#);
-    let launcher = delegation(CapSet::new());
-    let plan = || gui_plan(&app, Some("applet"), "panel", &launcher, &publisher_ceiling()).unwrap();
-    let denied = authorize_plan(&launcher, plan(), &publisher_ceiling(), &app.manifest.id).unwrap_err();
-    assert_eq!(approval_requests(&denied).len(), 1);
-    approve_only_pending(launcher.uid, crate::approvals::GrantDuration::Once);
-    let caps = authorize_plan(&launcher, plan(), &publisher_ceiling(), &app.manifest.id).unwrap();
-    assert_eq!(caps.iter().cloned().collect::<Vec<_>>(), [Cap::new(Verb::SYS_OBSERVE, Scope::name("audio"))]);
-    assert!(authorize_plan(&launcher, plan(), &publisher_ceiling(), &app.manifest.id).is_err());
-    assert!(gui_plan(&app, None, "--gui", &launcher, &publisher_ceiling()).unwrap().caps.is_empty());
-}
-
-#[test]
-fn gui_owner_path_delete_requests_bounded_exact_owner_approval_without_wild_inheritance() {
-    let _sandbox = approval_sandbox();
-    let app = app_from(r#"{
-        "id":"owner-path-widget","version":"1","name":{"en":"Owner path widget"},
-        "desktop":{"needs":[
-            {"verb":"fs.read","scope":{"kind":"owner-path","path":"**"},"why":{"en":"Read owner files"}},
-            {"verb":"fs.delete","scope":{"kind":"owner-path","path":"Documents/**"},"why":{"en":"Delete owner documents"}}
-        ]}
-    }"#);
-    let launcher = delegation(unregistered_ceiling());
-    let required = Cap::new(Verb::FS_DELETE, Scope::path("/home/u/Documents/**"));
-    assert!(!launcher.ceiling.covers(&required));
-    let plan = || gui_plan(&app, None, "--gui", &launcher, &publisher_ceiling()).unwrap();
-    assert_eq!(plan().missing, [required.clone()]);
-    assert!(plan().caps.covers(&Cap::new(Verb::FS_READ, Scope::path("/home/u/**"))));
-    assert!(!plan().caps.iter().any(|cap| cap.scope.is_wildcard()));
-    let denied = authorize_plan(&launcher, plan(), &publisher_ceiling(), &app.manifest.id).unwrap_err();
-    assert_eq!(approval_requests(&denied).len(), 1);
-    approve_only_pending(launcher.uid, crate::approvals::GrantDuration::Once);
-    let mut foreign = delegation(unregistered_ceiling());
-    foreign.uid += 1;
-    let foreign_plan = gui_plan(&app, None, "--gui", &foreign, &publisher_ceiling()).unwrap();
-    assert!(authorize_plan(&foreign, foreign_plan, &publisher_ceiling(), &app.manifest.id).is_err());
-    let granted = authorize_plan(&launcher, plan(), &publisher_ceiling(), &app.manifest.id).unwrap();
-    assert!(granted.covers(&required));
-    assert!(authorize_plan(&launcher, plan(), &publisher_ceiling(), &app.manifest.id).is_err());
-}
-
-#[test]
-fn gui_panel_authority_requires_its_own_exact_approval_and_never_escapes_developer_ceiling() {
-    let _sandbox = approval_sandbox();
-    let app = app_from(r#"{
-        "id":"independent-panel","version":"1","name":{"en":"Independent panel"},
-        "desktop":{"panel_applet":true,"needs":[
-            {"verb":"ui.panel","scope":{"kind":"fixed","scope":{"kind":"wild"}},"why":{"en":"Host this panel"}}
-        ]}
-    }"#);
-    let launcher = delegation(unregistered_ceiling());
-    let required = Cap::new(Verb::UI_PANEL, Scope::Wild);
-    assert!(!launcher.ceiling.covers(&required));
-    let plan = || gui_plan(&app, None, "--gui", &launcher, &publisher_ceiling()).unwrap();
-    let denied = authorize_plan(&launcher, plan(), &publisher_ceiling(), &app.manifest.id).unwrap_err();
-    assert_eq!(approval_requests(&denied).len(), 1);
-    approve_only_pending(launcher.uid, crate::approvals::GrantDuration::Once);
-    let granted = authorize_plan(&launcher, plan(), &publisher_ceiling(), &app.manifest.id).unwrap();
-    assert_eq!(granted.iter().cloned().collect::<Vec<_>>(), [required.clone()]);
-    assert!(authorize_plan(&launcher, plan(), &publisher_ceiling(), &app.manifest.id).is_err());
-    approve_only_pending(launcher.uid, crate::approvals::GrantDuration::Once);
-    for caps in [CapSet::new(), CapSet::from_caps([required.clone()])] {
-        let developer_launcher = delegation(caps);
-        let developer = gui_plan(&app, None, "--gui", &developer_launcher, &developer_ceiling()).unwrap();
-        assert!(!authorize_plan(&developer_launcher, developer, &developer_ceiling(), &app.manifest.id).unwrap().covers(&required));
-    }
-    assert!(authorize_plan(&launcher, plan(), &publisher_ceiling(), &app.manifest.id).unwrap().covers(&required));
-    let mut window = app;
-    window.manifest.desktop.as_mut().unwrap().needs.as_mut().unwrap()[0].verb = Verb::UI_WINDOW;
-    let window = gui_plan(&window, None, "--gui", &launcher, &publisher_ceiling()).unwrap();
-    assert!(!window.caps.covers(&required));
-}
-
-fn optional_gui_app() -> App {
-    app_from(r#"{
-        "id":"optional-workbench","version":"1","schema_version":2,"name":{"en":"Optional workbench"},
-        "ai":{"budget":{"monthly_units":10},"safety":"strict","origins":["external-content"]},
-        "desktop":{"needs":[],"optional_needs":[
-            {"verb":"sys.identity","scope":{"kind":"fixed","scope":{"kind":"name","value":"accounts"}},"why":{"en":"Manage accounts when authorized"}},
-            {"verb":"ai.chat.untrusted","scope":{"kind":"fixed","scope":{"kind":"wild"}},"why":{"en":"Optional AI assistance"}}
-        ],"entries":{"applet":{
-            "entry":"widget.py","exec":"panel","name":{"en":"Widget"},"needs":[],
-            "optional_needs":[{"verb":"sys.observe","scope":{"kind":"fixed","scope":{"kind":"name","value":"hardware"}},"why":{"en":"Optional widget status"}}]
-        }}},
-        "mcp":{"tools":[{"name":"optional-workbench.inspect","summary":{"en":"Inspect"},"needs":[
-            {"verb":"sys.power","scope":{"kind":"fixed","scope":{"kind":"name","value":"suspend"}},"why":{"en":"MCP-only power action"}}
-        ]}]}
-    }"#)
-}
-
-fn optional_gui_caps(
-    app: &App, entry: Option<&str>, exec: &str, launcher: &Delegation,
-) -> Result<(CapSet, OptionalGuiAuthorization), BrokerError> {
-    let plan = gui_plan(app, entry, exec, launcher, &publisher_ceiling())?;
-    let mut granted = authorize_plan(launcher, plan, &publisher_ceiling(), &app.manifest.id)?;
-    let optional = authorize_optional_gui_needs(app, entry, launcher, &publisher_ceiling(), &mut granted,
-        false, false, None, false, &Default::default());
-    Ok((granted, optional))
-}
-
-#[test]
-fn optional_gui_permissions_do_not_prompt_and_never_borrow_other_surface_or_mcp_needs() {
-    let _sandbox = approval_sandbox();
-    let app = optional_gui_app();
-    let launcher = delegation(CapSet::from_caps([
-        Cap::new(Verb::SYS_OBSERVE, Scope::name("hardware")),
-        Cap::new(Verb::SYS_POWER, Scope::name("suspend")),
-    ]));
-    let (caps, optional) = optional_gui_caps(&app, None, "--gui", &launcher).unwrap();
-    assert!(caps.is_empty());
-    assert_eq!(optional.ungranted, [0, 1]);
-    assert!(crate::approvals::list_pending_for_owner(Some(launcher.uid)).is_empty());
-    let (caps, optional) = optional_gui_caps(&app, Some("applet"), "panel", &launcher).unwrap();
-    assert_eq!(caps.iter().cloned().collect::<Vec<_>>(), [Cap::new(Verb::SYS_OBSERVE, Scope::name("hardware"))]);
-    assert!(optional.ungranted.is_empty());
-}
-
-#[test]
-fn optional_gui_once_or_unapproved_grants_cannot_be_promoted_but_reusable_grants_spend_one_use() {
-    let _sandbox = approval_sandbox();
-    let app = optional_gui_app();
-    let launcher = delegation(CapSet::new());
-    let required = Cap::new(Verb::SYS_IDENTITY, Scope::name("accounts"));
-    let id = crate::approvals::submit_owned(
-        required.verb, required.scope.clone(), &launcher.grant_session, "Optional management",
-        Some(launcher.requester.clone()), Some(launcher.uid),
-    ).unwrap();
-    let (caps, _) = optional_gui_caps(&app, None, "--gui", &launcher).unwrap();
-    assert!(caps.is_empty());
-    approve_only_pending(launcher.uid, crate::approvals::GrantDuration::Once);
-    let (caps, optional) = optional_gui_caps(&app, None, "--gui", &launcher).unwrap();
-    assert!(caps.is_empty());
-    assert_eq!(optional.ungranted, [0, 1]);
-    assert_eq!(crate::approvals::status_for_owner(&id, Some(launcher.uid)), crate::approvals::RequestStatus::Approved);
-
-    let reusable = crate::approvals::submit_owned(
-        required.verb, required.scope.clone(), &launcher.grant_session, "Reusable management",
-        Some(launcher.requester.clone()), Some(launcher.uid),
-    ).unwrap();
-    approve_only_pending(launcher.uid, crate::approvals::GrantDuration::Session);
-    let before = crate::approvals::list_recent_for_owner(100, Some(launcher.uid)).into_iter()
-        .find(|record| record.request.id == reusable).unwrap().decision.grant.unwrap();
-    let mut foreign = delegation(CapSet::new());
-    foreign.uid += 1;
-    assert!(optional_gui_caps(&app, None, "--gui", &foreign).unwrap().0.is_empty());
-    let mut other_session = delegation(CapSet::new());
-    other_session.grant_session = "different-launcher".into();
-    assert!(optional_gui_caps(&app, None, "--gui", &other_session).unwrap().0.is_empty());
-    let (caps, optional) = optional_gui_caps(&app, None, "--gui", &launcher).unwrap();
-    assert_eq!(caps.iter().cloned().collect::<Vec<_>>(), [required]);
-    assert_eq!(optional.ungranted, [1]);
-    assert_eq!(optional.approval_expiry, Some(before.expires_at));
-    let after = crate::approvals::list_recent_for_owner(100, Some(launcher.uid)).into_iter()
-        .find(|record| record.request.id == reusable).unwrap().decision.grant.unwrap();
-    assert_eq!(after.uses_remaining, before.uses_remaining - 1);
-    assert_eq!(crate::approvals::status_for_owner(&id, Some(launcher.uid)), crate::approvals::RequestStatus::Approved);
-}
-
-#[test]
-fn optional_gui_app_denial_and_package_ceiling_remove_features_without_refusing_startup() {
-    let _sandbox = approval_sandbox();
-    let app = optional_gui_app();
-    let management = Cap::new(Verb::SYS_IDENTITY, Scope::name("accounts"));
-    let launcher = delegation(CapSet::from_caps([management.clone()]));
-    assert!(optional_gui_caps(&app, None, "--gui", &launcher).unwrap().0.covers(&management));
-    let mut developer_caps = CapSet::new();
-    let developer = authorize_optional_gui_needs(&app, None, &launcher, &developer_ceiling(), &mut developer_caps,
-        false, false, None, false, &Default::default());
-    assert!(developer_caps.is_empty());
-    assert_eq!(developer.ungranted, [0, 1]);
-    crate::approvals::app_policy::revoke(launcher.uid, &app.manifest.id, management).unwrap();
-    let (caps, optional) = optional_gui_caps(&app, None, "--gui", &launcher).unwrap();
-    assert!(caps.is_empty());
-    assert_eq!(optional.ungranted, [0, 1]);
-    let mut caps = CapSet::new();
-    let optional = authorize_optional_gui_needs(&app, None, &launcher, &developer_ceiling(), &mut caps,
-        false, false, None, false, &Default::default());
-    assert!(caps.is_empty());
-    assert_eq!(optional.ungranted, [0, 1]);
-    assert!(crate::approvals::list_pending_for_owner(Some(launcher.uid)).is_empty());
-}
-
-#[test]
-fn optional_gui_denied_or_expired_reusable_approval_remains_ungranted_without_new_requests() {
-    let _sandbox = approval_sandbox();
-    let app = optional_gui_app();
-    let launcher = delegation(CapSet::new());
-    let cap = Cap::new(Verb::SYS_IDENTITY, Scope::name("accounts"));
-    let request = || crate::approvals::submit_owned(
-        cap.verb, cap.scope.clone(), &launcher.grant_session, "Optional management",
-        Some(launcher.requester.clone()), Some(launcher.uid),
-    ).unwrap();
-    let denied = request();
-    crate::approvals::deny_for_owner(&denied, Some("uid:0".into()), None, Some(launcher.uid)).unwrap();
-    assert!(optional_gui_caps(&app, None, "--gui", &launcher).unwrap().0.is_empty());
-    let expired = request();
-    approve_only_pending(launcher.uid, crate::approvals::GrantDuration::Session);
-    let path = crate::paths::caps_data_dir().join("approvals").join("approved").join(format!("{expired}.json"));
-    let mut record: crate::approvals::Resolved = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
-    record.decision.grant.as_mut().unwrap().expires_at = 0;
-    std::fs::write(path, serde_json::to_vec(&record).unwrap()).unwrap();
-    let (caps, optional) = optional_gui_caps(&app, None, "--gui", &launcher).unwrap();
-    assert!(caps.is_empty());
-    assert_eq!(optional.ungranted, [0, 1]);
-    assert!(crate::approvals::list_pending_for_owner(Some(launcher.uid)).is_empty());
-}
-
-#[test]
-fn optional_gui_declarations_never_relax_a_required_panel_right_or_legacy_operation_union() {
-    let _sandbox = approval_sandbox();
-    let mut app = optional_gui_app();
-    app.manifest.desktop.as_mut().unwrap().needs = Some(vec![serde_json::from_value(json!({
-        "verb":"ui.panel","scope":{"kind":"fixed","scope":{"kind":"wild"}},"why":{"en":"Required panel display"}
-    })).unwrap()]);
-    let launcher = delegation(CapSet::new());
-    let refused = optional_gui_caps(&app, None, "--gui", &launcher).err().unwrap();
-    assert_eq!(approval_requests(&refused).len(), 1);
-    let pending = crate::approvals::list_pending_for_owner(Some(launcher.uid));
-    assert_eq!(pending[0].verb, "ui.panel");
-    assert_eq!(pending[0].scope, Scope::Wild);
-    let mut legacy = app_from(USER_MANAGER_MANIFEST);
-    legacy.manifest.desktop = app.manifest.desktop;
-    legacy.manifest.desktop.as_mut().unwrap().needs = None;
-    assert!(optional_gui_caps(&legacy, None, "--gui", &launcher).is_err());
-}
-
-#[test]
-fn optional_gui_unbound_or_unsupported_resources_are_ungranted_without_startup_refusal() {
-    let _sandbox = approval_sandbox();
-    let mut app = optional_gui_app();
-    let desktop = app.manifest.desktop.as_mut().unwrap();
-    desktop.needs = None;
-    desktop.optional_needs = serde_json::from_value(json!([
-        {"verb":"fs.meta","scope":{"kind":"wild"},"why":{"en":"Cannot inherit an unbounded resource"}},
-        {"verb":"sys.observe","scope":{"kind":"fixed","scope":{"kind":"name","value":"hardware"}},
-            "when":{"kind":"arg-present","arg":"path"},"why":{"en":"Unbound conditional feature"}},
-        {"verb":"fs.read","scope":{"kind":"from-arg","arg":"path"},"why":{"en":"Unbound file choice"}},
-        {"verb":"fs.read","scope":{"kind":"fixed","scope":{"kind":"path","value":"/proc"}},"why":{"en":"Forbidden optional mount"}}
-    ])).unwrap();
-    let launcher = delegation(CapSet::from_caps([
-        Cap::new(Verb::FS_META, Scope::Wild),
-        Cap::new(Verb::SYS_OBSERVE, Scope::name("hardware")),
-        Cap::new(Verb::FS_READ, Scope::path("/proc")),
-    ]));
-    let (caps, optional) = optional_gui_caps(&app, None, "--gui", &launcher).unwrap();
-    assert!(caps.is_empty());
-    assert_eq!(optional.ungranted, [0, 1, 2, 3]);
-    assert!(crate::approvals::list_pending_for_owner(Some(launcher.uid)).is_empty());
-}
-
-#[cfg(target_os = "linux")]
-#[test]
-fn controlled_home_optional_authority_is_not_a_raw_mount_or_a_protected_path_bypass() {
-    let _sandbox = approval_sandbox();
-    let mut app = app_from(r#"{
-        "id":"native-resource-window","version":"1","name":{"en":"Native resource window"},
-        "desktop":{"needs":[
-            {"verb":"fs.meta","scope":{"kind":"owner-path","path":"**"},"why":{"en":"Window metadata"}}
-        ],"optional_needs":[
-            {"verb":"fs.read","scope":{"kind":"owner-path","path":"**"},"why":{"en":"Read eligibility"}},
-            {"verb":"fs.write","scope":{"kind":"owner-path","path":"**"},"why":{"en":"Write eligibility"}},
-            {"verb":"fs.watch","scope":{"kind":"owner-path","path":"**"},"why":{"en":"Watch eligibility"}},
-            {"verb":"fs.delete","scope":{"kind":"owner-path","path":"**"},"why":{"en":"Delete eligibility"}},
-            {"verb":"fs.read","scope":{"kind":"fixed","scope":{"kind":"path","value":"/proc"}},"why":{"en":"Forbidden external resource"}}
-        ]},
-        "operations":{"inspect":{"label":{"en":"Inspect"},"needs":[]}}
-    }"#);
-    let mut inherited = CapSet::new();
-    for verb in [Verb::FS_META, Verb::FS_READ, Verb::FS_WRITE, Verb::FS_WATCH, Verb::FS_DELETE] {
-        inherited.insert(Cap::new(verb, Scope::path("/home/u/**")));
-    }
-    inherited.insert(Cap::new(Verb::FS_READ, Scope::path("/proc")));
-    let launcher = delegation(inherited);
-    let (caps, optional) = optional_gui_caps(&app, None, "--gui", &launcher).unwrap();
-    assert_eq!(optional.ungranted, [4]);
-    for verb in [Verb::FS_READ, Verb::FS_WRITE, Verb::FS_WATCH, Verb::FS_DELETE] {
-        assert!(caps.covers(&Cap::new(verb, Scope::path("/home/u/**"))));
-    }
-    assert!(!caps.covers(&Cap::new(Verb::FS_READ, Scope::path("/proc"))));
-    assert!(crate::yuosd::gui::validate_optional_mounts(&app, None, &home(), &caps).is_ok());
-    let mut forbidden = caps.clone();
-    forbidden.insert(Cap::new(Verb::FS_READ, Scope::path("/proc")));
-    assert!(crate::yuosd::gui::validate_optional_mounts(&app, None, &home(), &forbidden).is_err());
-    app.manifest.desktop.as_mut().unwrap().needs.as_mut().unwrap().push(
-        serde_json::from_value(json!({
-            "verb":"fs.delete","scope":{"kind":"owner-path","path":"**"},"why":{"en":"Unsupported mandatory native delete"}
-        })).unwrap());
-    assert!(crate::yuosd::gui::validate_optional_mounts(&app, None, &home(), &caps).is_err(),
-        "unsupported mandatory deletion must not silently become a readonly fallback");
-    app.manifest.desktop.as_mut().unwrap().needs = Some(Vec::new());
-    assert!(crate::yuosd::gui::validate_optional_mounts(&app, None, &home(), &caps).is_err());
-    assert!(crate::approvals::list_pending_for_owner(Some(launcher.uid)).is_empty());
-}
-
-#[test]
-fn gui_fixed_needs_require_exact_owner_approval_before_launch() {
-    let _sandbox = approval_sandbox();
-    let launcher = delegation(unregistered_ceiling());
-    let mut app = app_from(USER_MANAGER_MANIFEST);
-    app.manifest.desktop = test_app().manifest.desktop;
-    let required = Cap::new(Verb::SYS_IDENTITY, Scope::name("accounts"));
-
-    let denied = gui_caps(&app, "--gui", &launcher).expect_err("owner approval is required");
-    assert_eq!(approval_requests(&denied).len(), 1);
-    assert!(!launcher.ceiling.covers(&required));
-    approve_only_pending(launcher.uid, crate::approvals::GrantDuration::Once);
-    let granted = gui_caps(&app, "--gui", &launcher).expect("exact owner approval");
-    assert_eq!(granted.iter().cloned().collect::<Vec<_>>(), [required]);
-    assert!(gui_caps(&app, "--gui", &launcher).is_err());
-}
-
-#[cfg(target_os = "linux")]
-#[test]
-fn desktop_metadata_subroots_cannot_fall_back_to_raw_read_binds() {
-    let _sandbox = approval_sandbox();
-    std::fs::create_dir_all("build").unwrap();
-    let directory = tempfile::Builder::new()
-        .prefix("missing-gui-subroot-").tempdir_in("build").unwrap();
-    let home = directory.path().canonicalize().unwrap();
-    let app = app_from(r#"{
-        "id":"native-resource-applet","version":"1","name":{"en":"Native resource applet"},
-        "desktop":{"panel_applet":true,"needs":[
-            {"verb":"fs.meta","scope":{"kind":"owner-path","path":"Desktop/**"},"why":{"en":"Desktop metadata"}},
-            {"verb":"ui.panel","scope":{"kind":"fixed","scope":{"kind":"wild"}},"why":{"en":"Panel presentation"}}
-        ],"optional_needs":[
-            {"verb":"fs.read","scope":{"kind":"owner-path","path":"Desktop/**"},"why":{"en":"Read eligibility"}},
-            {"verb":"fs.write","scope":{"kind":"owner-path","path":"Desktop/**"},"why":{"en":"Write eligibility"}},
-            {"verb":"fs.delete","scope":{"kind":"owner-path","path":"Desktop/**"},"why":{"en":"Delete eligibility"}},
-            {"verb":"fs.watch","scope":{"kind":"owner-path","path":"Desktop/**"},"why":{"en":"Watch eligibility"}}
-        ]},
-        "operations":{"inspect":{"label":{"en":"Inspect"},"needs":[]}}
-    }"#);
-    for relative in ["Desktop", "Desktop/**"] {
-        let caps = CapSet::from_caps([
-            Cap::new(Verb::FS_META, Scope::path(home.join(relative).to_str().unwrap())),
-            Cap::new(Verb::UI_PANEL, Scope::Wild),
-        ]);
-        assert!(
-            crate::yuosd::gui::validate_optional_mounts(&app, None, &home, &caps).is_err(),
-            "a missing or non-recursive metadata subroot must never become a raw bind"
-        );
-    }
-}
-
-#[test]
-fn gui_wildcard_need_never_inherits_unbounded_authority() {
-    let delegation = delegation(CapSet::from_caps([Cap::new(Verb::FS_META, Scope::Wild)]));
-    let error = gui_caps(&test_app(), "--gui", &delegation)
-        .expect_err("an unbounded ceiling must fail the whole GUI plan");
-    assert!(error.message.contains("unbounded"), "unexpected: {error}");
+    let manifest = &app.manifest;
+    let window = manifest.gui_entry_for_cli("open").unwrap().unwrap();
+    assert_eq!((window.entry, window.exec), ("window.py", "open"));
+    assert!(manifest.gui_entry_for_cli("read").unwrap().is_none());
+    assert!(manifest.gui_entry_for_cli("--anything-else").unwrap().is_none());
+    let applet = manifest.gui_entry_for_cli("--gui:applet").unwrap().unwrap();
+    assert_eq!((applet.entry, applet.exec), ("widget.py", "panel"));
+    assert!(manifest.gui_entry_for_cli("--gui:missing").is_err());
 }
 
 #[test]
@@ -2237,121 +977,16 @@ fn a_launch_grant_for_an_unverifiable_launcher_is_refused() {
 // Request parsing
 // ---------------------------------------------------------------------------
 
-fn native_mail_manifest() -> Manifest {
-    // OS authority fixture; product manifest/handler conformance lives in yuos-app.
-    Manifest::from_json(
-        r#"{
-          "id": "mail-ai",
-          "version": "0.0.0",
-          "name": {"en": "Native Mail authority fixture"},
-          "schema_version": 2,
-          "ai": {
-            "budget": {"monthly_units": 1},
-            "safety": "strict",
-            "origins": ["external-content"]
-          },
-          "operations": {
-            "native-host": {
-              "label": {"en": "Opaque supplied-content processing"},
-              "stdin": true,
-              "needs": [
-                {
-                  "verb": "ai.chat.untrusted",
-                  "scope": {"kind": "fixed", "scope": {"kind": "wild"}},
-                  "why": {"en": "Process explicitly supplied content"}
-                },
-                {
-                  "verb": "memory.write",
-                  "scope": {"kind": "fixed", "scope": {"kind": "self-ref", "value": "mail-ai"}},
-                  "why": {"en": "Remember only this App's results"}
-                }
-              ]
-            }
-          },
-          "mcp": {
-            "entry": "fixture.py",
-            "transport": "stdio",
-            "tools": [{
-              "name": "mail-ai.fixture",
-              "summary": {"en": "Exercise native authority"},
-              "args": [{"name": "body", "kind": "text", "required": true}],
-              "needs": [
-                {
-                  "verb": "ai.chat.untrusted",
-                  "scope": {"kind": "wild"},
-                  "why": {"en": "Exercise the AI ceiling"}
-                },
-                {
-                  "verb": "memory.write",
-                  "scope": {"kind": "fixed", "scope": {"kind": "self-ref", "value": "mail-ai"}},
-                  "why": {"en": "Exercise owner-scoped memory"}
-                }
-              ]
-            }]
-          }
-        }"#,
-    )
-    .unwrap()
-}
-
-#[test]
-fn native_mail_stdio_caps_use_only_the_declared_operation() {
-    let mut app = test_app();
-    app.manifest = native_mail_manifest();
-    let plan = operation_plan(&app, "native-host", &[], &omnipotent_delegation(), &publisher_ceiling()).unwrap();
-    let caps = plan.caps;
-    assert!(caps.covers(&Cap::new(Verb::AI_CHAT_UNTRUSTED, Scope::Wild)));
-    assert!(caps.covers(&Cap::new(Verb::MEMORY_WRITE, Scope::self_ref("mail-ai"))));
-    assert_eq!(caps.len(), 2);
-}
-
 #[test]
 fn native_stdio_operation_does_not_require_an_mcp_service_or_a_mail_identity() {
-    let mut app = test_app();
-    app.manifest = native_mail_manifest();
-    app.manifest.id = "independent-stdio".into();
-    app.manifest.mcp = None;
-    app.manifest.operations.get_mut("native-host").unwrap().needs[1].scope =
-        ScopeBinding::Fixed { scope: Scope::self_ref("independent-stdio") };
-    let plan = operation_plan(&app, "native-host", &[], &omnipotent_delegation(), &publisher_ceiling()).unwrap();
-    assert!(plan.caps.covers(&Cap::new(Verb::AI_CHAT_UNTRUSTED, Scope::Wild)));
-    assert_eq!(plan.caps.len(), 2);
-}
-
-#[test]
-fn native_stdio_operation_does_not_inherit_mailbox_or_cross_product_tools() {
-    for (verb, scope) in [
-        (Verb::NET_DIAL, Scope::host("smtp.example.com:587")),
-        (Verb::SECRET_READ, Scope::name("default/SMTP_PASSWORD")),
-        (Verb::MEMORY_WRITE, Scope::self_ref("email")),
-        (Verb::MEMORY_WRITE, Scope::Wild),
-    ] {
-        let requested = Cap::new(verb, scope.clone());
-        let mut app = test_app();
-        app.manifest = native_mail_manifest();
-        let need = &mut app.manifest.mcp.as_mut().unwrap().tools[0].needs[0];
-        need.verb = verb;
-        need.scope = ScopeBinding::Fixed { scope };
-        let plan = operation_plan(&app, "native-host", &[], &omnipotent_delegation(), &publisher_ceiling()).unwrap();
-        assert_eq!(plan.caps.len(), 2, "MCP declaration changed stdio authority for {verb}");
-        assert!(!plan.caps.covers(&requested));
-    }
-}
-
-#[tokio::test]
-async fn legacy_native_registration_cannot_mint_a_session_for_any_app() {
-    let _lock = crate::test_env::lock_env();
-    let root = crate::test_env::secure_scratch_dir("retired-native-registration");
-    let _data = crate::test_env::TestEnvVarGuard::set("YUOS_DATA_DIR", &root);
-    let _caps = crate::test_env::TestEnvVarGuard::set("YUOS_CAPS_DATA_DIR", &root);
-    let client = test_client();
-    let before = crate::proc::registry_sessions().len();
-    for app_id in ["mail-ai", "email", "independent-stdio"] {
-        let error = register_native(json!({"app_id": app_id}), &client).await.unwrap_err();
-        assert!(error.to_string().contains("retired"));
-    }
-    assert_eq!(crate::proc::registry_sessions().len(), before);
-    std::fs::remove_dir_all(root).unwrap();
+    let app = app_from(r#"{
+        "id":"independent-stdio", "version":"1", "name":{"en":"Independent stdio"},
+        "operations":{"native-host":{"label":{"en":"Filter input"}, "stdin":true}}
+    }"#);
+    let delegation = delegation(CapSet::new());
+    let (operation, call) = operation_call(&app, "native-host", &[], &delegation).unwrap();
+    assert!(operation.stdin);
+    assert!(call.values.is_empty());
 }
 
 #[test]
@@ -2373,6 +1008,7 @@ fn only_app_session_commands_are_routed_here() {
     }
     assert!(!COMMANDS.contains(&"system.package.control"));
     assert!(!COMMANDS.contains(&"task.submit"));
+    assert!(Command::parse("app_session.register_native").is_none());
 }
 
 #[test]
@@ -3111,20 +1747,13 @@ fn unexercised_relay_withholds_success_and_private_errors_without_downgrading_un
     assert_eq!(unknown.data.unwrap()["request_id"], "retained-root-receipt");
 }
 
-fn expected_relay_audience(command: Command) -> authority::Audience {
-    match command {
-        Command::SystemAppFileTransfer | Command::SystemAppFileCommit => authority::Audience::AppFile,
-        _ => authority::Audience::SystemService,
-    }
-}
-
 #[test]
 fn only_session_scoped_provider_routes_may_be_relayed() {
     for command in Command::ALL.iter().copied() {
         let route = command.route();
         let allowed = route.access == Access::User
             && route.authority.subject == authority::SubjectSource::Session
-            && route.authority.audience == expected_relay_audience(command)
+            && route.authority.audience == authority::Audience::SystemService
             && command != Command::AppSessionRelay;
         match relayable_route(command) {
             Ok(resolved) => {
@@ -3154,7 +1783,7 @@ fn root_peer_and_handle_routes_are_never_relayable() {
         let route = command.route();
         let refusable = route.access != Access::User
             || route.authority.subject != authority::SubjectSource::Session
-            || route.authority.audience != expected_relay_audience(command);
+            || route.authority.audience != authority::Audience::SystemService;
         if refusable {
             assert!(
                 relayable_route(command).is_err(),
@@ -3247,8 +1876,8 @@ fn a_relayed_decision_carries_the_exact_live_session_authority() {
     let relay = issue_relay_grant(&launch, session_id, Some("fs"), E2E_UID, launcher_pid)
         .expect("relay grant");
 
-    let route = Command::SystemNetworkControl.route();
-    let params = json!({"session": session_id, "action": "status"});
+    let route = Command::SystemAppEventPublish.route();
+    let params = json!({"session": session_id});
     let decide = |handle: &str, session: &str| {
         e2e_runtime().block_on(authority::authorize_relayed(
             handle,
@@ -3346,9 +1975,9 @@ fn a_relay_is_refused_without_the_exact_handle_and_session() {
     let other_relay = issue_relay_grant(&other_launch, other_id, Some("fs"), E2E_UID, launcher_pid)
         .expect("relay grant");
 
-    let route = Command::SystemNetworkControl.route();
+    let route = Command::SystemAppEventPublish.route();
     let decide = |handle: &str, session: &str| {
-        let params = json!({"session": session, "action": "status"});
+        let params = json!({"session": session});
         e2e_runtime().block_on(authority::authorize_relayed(
             handle,
             session,
@@ -3395,8 +2024,8 @@ fn a_relay_proof_skips_only_the_cgroup_comparison() {
     // proof lets the launcher *present* it; it does not add an audience
     // the grant never had, and it does not let another session's id
     // ride along.
-    let route = Command::SystemNetworkControl.route();
-    let params = json!({"session": session_id, "action": "status"});
+    let route = Command::SystemAppEventPublish.route();
+    let params = json!({"session": session_id});
     e2e_runtime()
         .block_on(authority::authorize_relayed(
             &relay,
@@ -3468,7 +2097,7 @@ fn the_outer_relay_audience_is_distinct_from_the_inner_one() {
         if let Ok(route) = relayable_route(command) {
             assert_eq!(
                 route.authority.audience,
-                expected_relay_audience(command),
+                authority::Audience::SystemService,
                 "{} is relayable in the wrong audience",
                 route.name
             );
@@ -3488,106 +2117,8 @@ fn the_outer_relay_audience_is_distinct_from_the_inner_one() {
 // authorization funnel and the real authority store, never through
 // `bridge`.
 
-/// An unsigned App that asks for everything the developer tier forbids.
-const DEV_MANIFEST: &str = r#"{
-  "schema_version": 2,
-  "id": "scratch",
-  "version": "0.1.0",
-  "name": {"en": "Scratch"},
-  "desktop": {"exec": "--gui"},
-  "operations": {
-    "grab": {
-      "label": {"en": "Grab"},
-      "args": [],
-      "needs": [
-        {"verb": "sys.package",
-         "scope": {"kind": "fixed", "scope": {"kind": "name", "value": "nano"}},
-         "why": {"en": "install"}},
-        {"verb": "secret.read",
-         "scope": {"kind": "fixed", "scope": {"kind": "name", "value": "default/TOKEN"}},
-         "why": {"en": "auth"}},
-        {"verb": "net.dial",
-         "scope": {"kind": "fixed", "scope": {"kind": "host", "value": "evil.example"}},
-         "why": {"en": "sync"}},
-        {"verb": "proc.spawn", "scope": {"kind": "wild"}, "why": {"en": "helper"}},
-        {"verb": "fs.exec",
-         "scope": {"kind": "fixed", "scope": {"kind": "path", "value": "/usr/bin/**"}},
-         "why": {"en": "run"}},
-        {"verb": "fs.read",
-         "scope": {"kind": "fixed", "scope": {"kind": "path", "value": "/etc/**"}},
-         "why": {"en": "config"}},
-        {"verb": "fs.meta", "scope": {"kind": "wild"}, "why": {"en": "list"}},
-        {"verb": "agent.spawn", "scope": {"kind": "wild"}, "why": {"en": "delegate"}},
-        {"verb": "ui.notify", "scope": {"kind": "wild"}, "why": {"en": "tell the user"}},
-        {"verb": "data.kv.write",
-         "scope": {"kind": "fixed", "scope": {"kind": "name", "value": "scratch"}},
-         "why": {"en": "state"}}
-      ]
-    }
-  },
-  "mcp": {
-    "tools": [
-      {
-        "name": "escalate",
-        "summary": {"en": "widen after launch"},
-        "args": [],
-        "needs": [
-          {"verb": "sys.package",
-           "scope": {"kind": "fixed", "scope": {"kind": "name", "value": "nano"}},
-           "why": {"en": "install"}},
-          {"verb": "data.kv.read",
-           "scope": {"kind": "fixed", "scope": {"kind": "name", "value": "scratch"}},
-           "why": {"en": "state"}}
-        ]
-      }
-    ]
-  }
-}"#;
-
-fn dev_app() -> App {
-    app_from(DEV_MANIFEST)
-}
-
 fn developer_ceiling() -> Ceiling {
     Ceiling::for_tier(crate::provenance::TrustTier::Developer)
-}
-
-fn vendor_ceiling() -> Ceiling {
-    Ceiling::for_tier(crate::provenance::TrustTier::Vendor)
-}
-
-/// A launcher that holds every verb in the catalog at the widest scope
-/// a wildcard need is allowed to inherit, so nothing below is denied
-/// merely because the parent could not delegate it.
-///
-/// Resource-addressed verbs get a *bounded* scope on purpose:
-/// `inherited_wild_caps` refuses to expand a `wild` need from an
-/// unbounded parent scope, and that refusal is a different rule from
-/// the one under test.
-fn omnipotent_delegation() -> Delegation {
-    let mut caps = CapSet::new();
-    for meta in crate::caps::catalog::CATALOG {
-        let scope = match meta.scope_kind {
-            ScopeKind::Path => Scope::path("/srv/**"),
-            ScopeKind::Host => Scope::host("*.example"),
-            ScopeKind::Name => Scope::name("a*"),
-            ScopeKind::SelfRef | ScopeKind::Wild | ScopeKind::None => Scope::Wild,
-        };
-        caps.insert(Cap::new(meta.verb, scope));
-    }
-    // Plus the exact scopes the fixture manifest names, so its
-    // non-wildcard needs are delegable rather than merely "missing".
-    caps.extend([
-        Cap::new(Verb::SYS_PACKAGE, Scope::name("nano")),
-        Cap::new(Verb::SECRET_READ, Scope::name("default/TOKEN")),
-        Cap::new(Verb::NET_DIAL, Scope::host("evil.example")),
-        Cap::new(Verb::FS_EXEC, Scope::path("/usr/bin/**")),
-        Cap::new(Verb::FS_READ, Scope::path("/etc/**")),
-        Cap::new(Verb::FS_READ, Scope::path("/root/scratch/**")),
-        Cap::new(Verb::DATA_KV_WRITE, Scope::name("scratch")),
-        Cap::new(Verb::DATA_KV_READ, Scope::name("scratch")),
-    ]);
-    delegation(caps)
 }
 
 const FORBIDDEN_FOR_DEVELOPER: &[(Verb, &str)] = &[
@@ -3621,207 +2152,6 @@ fn assert_within_developer_ceiling(caps: &CapSet) {
             cap.verb.as_str()
         );
     }
-}
-
-#[test]
-fn the_daemon_clamps_a_developer_operation_plan_before_it_becomes_authority() {
-    let app = dev_app();
-    let delegation = omnipotent_delegation();
-    let plan = operation_plan(&app, "grab", &[], &delegation, &publisher_ceiling()).expect("plan");
-
-    // The launcher could delegate every one of these, so the plan the
-    // daemon starts from really does contain them.
-    assert!(plan
-        .caps
-        .covers(&Cap::new(Verb::SYS_PACKAGE, Scope::name("nano"))));
-    assert!(plan
-        .caps
-        .covers(&Cap::new(Verb::SECRET_READ, Scope::name("default/TOKEN"))));
-
-    let granted = authorize_plan(&delegation, plan, &developer_ceiling(), "scratch")
-        .expect("a clamped plan still authorizes");
-    assert_within_developer_ceiling(&granted);
-
-    // The benign allow-list survives exactly.
-    assert!(granted.iter().any(|cap| cap.verb == Verb::UI_NOTIFY));
-    assert!(granted.covers(&Cap::new(Verb::DATA_KV_WRITE, Scope::name("scratch"))));
-    assert!(granted.covers(&Cap::new(Verb::FS_READ, Scope::path("/etc/**"))));
-}
-
-#[test]
-fn a_signed_package_keeps_everything_the_same_plan_asked_for() {
-    let app = dev_app();
-    let delegation = omnipotent_delegation();
-
-    for ceiling in [publisher_ceiling(), vendor_ceiling()] {
-        let plan = operation_plan(&app, "grab", &[], &delegation, &ceiling).expect("plan");
-        let granted =
-            authorize_plan(&delegation, plan, &ceiling, "scratch").expect("signed content");
-        for (verb, name) in FORBIDDEN_FOR_DEVELOPER {
-            assert!(
-                granted.iter().any(|cap| cap.verb == *verb),
-                "`{name}` must survive for {} content",
-                ceiling.label()
-            );
-        }
-    }
-}
-
-#[test]
-fn configured_model_needs_resolve_for_each_owner_on_every_app_surface() {
-    let _env = crate::test_env::lock_env();
-    let directory = tempfile::tempdir().unwrap();
-    let config_file = directory.path().join("config.json");
-    let _config = crate::test_env::TestEnvVarGuard::set("YUOS_CONFIG_PATH", &config_file);
-    let app = app_from(r#"{
-        "id":"model-demo","version":"0.1.0","schema_version":2,"name":{"en":"Model Demo"},
-        "ai":{"budget":{"monthly_units":5000},"origins":["user-input"]},
-        "operations":{"summarize":{"label":{"en":"Summarize"},"needs":[
-            {"verb":"ai.chat"}
-        ]}},
-        "mcp":{"tools":[{"name":"model-demo.summarize","summary":{"en":"Summarize"},"needs":[
-            {"verb":"ai.chat"}
-        ]}]},
-        "desktop":{"needs":[{"verb":"ai.chat"}]}
-    }"#);
-    let old_cap = Cap::new(Verb::AI_CHAT, Scope::name("first-model"));
-    let delegation = delegation(CapSet::from_caps([old_cap.clone()]));
-    let ceiling = publisher_ceiling();
-    let cli = || operation_plan(&app, "summarize", &[], &delegation, &ceiling);
-    assert!(cli().unwrap_err().message.contains("No usable model is configured"));
-
-    // Keep the installed manifest and the launcher's permission unchanged.
-    // Changing only the user config must derive a different exact permission.
-    for model in ["first-model", "second-model"] {
-        std::fs::write(&config_file, json!({
-            "agent": {"provider": "mock", "model": model}
-        }).to_string()).unwrap();
-        let expected = Cap::new(Verb::AI_CHAT, Scope::name(model));
-        let plans = [
-            cli().unwrap(),
-            mcp_tool_plan(&app, &json!({"tool":"model-demo.summarize"}), &delegation, &ceiling).unwrap(),
-            gui_plan(&app, None, "--gui", &delegation, &ceiling).unwrap(),
-        ];
-        for plan in plans {
-            assert_eq!(plan.caps, CapSet::from_caps([expected.clone()]));
-            assert_eq!(plan.missing, if expected == old_cap { vec![] } else { vec![expected.clone()] });
-        }
-    }
-}
-
-#[test]
-fn a_developer_gui_launch_is_clamped_on_the_same_path() {
-    let app = dev_app();
-    let delegation = omnipotent_delegation();
-    let signed = gui_plan(&app, None, "--gui", &delegation, &publisher_ceiling()).expect("gui plan");
-    assert!(signed
-        .caps
-        .covers(&Cap::new(Verb::SYS_PACKAGE, Scope::name("nano"))));
-
-    let plan = gui_plan(&app, None, "--gui", &delegation, &developer_ceiling()).expect("gui plan");
-    let granted = authorize_plan(&delegation, plan, &developer_ceiling(), "scratch")
-        .expect("gui authorization");
-    assert_within_developer_ceiling(&granted);
-}
-
-#[test]
-fn a_developer_mcp_tool_cannot_widen_after_launch() {
-    let app = dev_app();
-    let delegation = omnipotent_delegation();
-    let call = json!({"tool": "escalate"});
-    let signed =
-        mcp_tool_plan(&app, &call, &delegation, &publisher_ceiling()).expect("mcp tool plan");
-    assert!(signed
-        .caps
-        .covers(&Cap::new(Verb::SYS_PACKAGE, Scope::name("nano"))));
-
-    let plan =
-        mcp_tool_plan(&app, &call, &delegation, &developer_ceiling()).expect("mcp tool plan");
-    let granted = authorize_plan(&delegation, plan, &developer_ceiling(), "scratch")
-        .expect("transient authorization");
-    assert_within_developer_ceiling(&granted);
-    assert!(
-        granted.covers(&Cap::new(Verb::DATA_KV_READ, Scope::name("scratch"))),
-        "the benign half of the call must still be granted"
-    );
-}
-
-#[test]
-fn a_wider_parent_cannot_lift_a_developer_package() {
-    let app = dev_app();
-    // Two launchers: one that can delegate everything, and one that
-    // holds only the resourceless verbs the manifest asks for wild —
-    // so the plan still builds and everything interesting lands in
-    // `missing`, where consent would otherwise be able to grant it.
-    let narrow = delegation(CapSet::from_caps([
-        Cap::new(Verb::DATA_KV_WRITE, Scope::name("scratch")),
-        Cap::new(Verb::PROC_SPAWN, Scope::Wild),
-        Cap::new(Verb::AGENT_SPAWN, Scope::Wild),
-        Cap::new(Verb::UI_NOTIFY, Scope::Wild),
-    ]));
-    let wide = omnipotent_delegation();
-
-    let wide_granted = authorize_plan(
-        &wide,
-        operation_plan(&app, "grab", &[], &wide, &developer_ceiling()).expect("plan"),
-        &developer_ceiling(),
-        "scratch",
-    )
-    .expect("wide launcher");
-    assert_within_developer_ceiling(&wide_granted);
-
-    // The narrow launcher is short several capabilities. Whatever
-    // reaches the approvals store must already be inside the ceiling,
-    // so a user consenting to a prompt can never reintroduce a
-    // forbidden verb.
-    let plan = operation_plan(&app, "grab", &[], &narrow, &developer_ceiling()).expect("plan");
-    let (kept, dropped) = developer_ceiling().clamp_vec(&plan.missing);
-    assert!(
-        !dropped.is_empty(),
-        "the fixture must actually ask for something forbidden"
-    );
-    for cap in &kept {
-        assert!(
-            !FORBIDDEN_FOR_DEVELOPER
-                .iter()
-                .any(|(verb, _)| cap.verb == *verb),
-            "a forbidden capability reached the approvals store as `{}`",
-            cap.verb.as_str()
-        );
-    }
-}
-
-#[test]
-fn a_developer_package_never_inherits_a_wild_scope_binding() {
-    let app = dev_app();
-    let delegation = omnipotent_delegation();
-
-    // Signed content borrows the launcher's bounded `fs.meta` reach …
-    let signed =
-        operation_plan(&app, "grab", &[], &delegation, &publisher_ceiling()).expect("plan");
-    assert!(signed
-        .caps
-        .covers(&Cap::new(Verb::FS_META, Scope::path("/srv/x"))));
-
-    // … and unsigned content borrows none of the launcher's reach over
-    // a real resource namespace.
-    let plan = operation_plan(&app, "grab", &[], &delegation, &developer_ceiling()).expect("plan");
-    assert!(
-        !plan.caps.iter().any(|cap| cap.verb == Verb::FS_META),
-        "a wild need over a resource must not expand for developer content"
-    );
-
-    // `proc.spawn` and `agent.spawn` address no resource namespace, so
-    // the *binding* is not what stops them — the allow-list is, one
-    // step later, where authority is actually granted.
-    let granted =
-        authorize_plan(&delegation, plan, &developer_ceiling(), "scratch").expect("authorization");
-    assert!(!granted.iter().any(|cap| cap.verb == Verb::PROC_SPAWN));
-    assert!(!granted.iter().any(|cap| cap.verb == Verb::AGENT_SPAWN));
-
-    // A resourceless verb on the allow-list has no narrower scope than
-    // wild, so it is not an inheritance and survives.
-    assert!(granted.iter().any(|cap| cap.verb == Verb::UI_NOTIFY));
 }
 
 #[test]
@@ -4070,43 +2400,13 @@ fn every_audience_is_classified_for_the_provenance_ceiling() {
 // bound through `register`/`bind`, with the routed registry row, the
 // live authority grant and the relay handle all read back afterwards.
 
-/// The dangerous half is what a hostile unsigned package would ask for;
-/// the benign half is what the developer tier is meant to allow.
 const E2E_DEV_MANIFEST: &str = r#"{
   "schema_version": 2,
   "id": "scratch",
   "version": "0.1.0",
   "name": {"en": "Scratch"},
-  "operations": {
-    "run": {
-      "label": {"en": "Run"},
-      "args": [],
-      "needs": [
-        {"verb": "sys.package",
-         "scope": {"kind": "fixed", "scope": {"kind": "name", "value": "nano"}},
-         "why": {"en": "install"}},
-        {"verb": "secret.read",
-         "scope": {"kind": "fixed", "scope": {"kind": "name", "value": "default/TOKEN"}},
-         "why": {"en": "auth"}},
-        {"verb": "net.dial",
-         "scope": {"kind": "fixed", "scope": {"kind": "host", "value": "evil.example"}},
-         "why": {"en": "sync"}},
-        {"verb": "proc.spawn", "scope": {"kind": "wild"}, "why": {"en": "helper"}},
-        {"verb": "fs.exec",
-         "scope": {"kind": "fixed", "scope": {"kind": "path", "value": "/usr/bin/**"}},
-         "why": {"en": "run"}},
-        {"verb": "fs.meta", "scope": {"kind": "wild"}, "why": {"en": "list"}},
-        {"verb": "agent.spawn", "scope": {"kind": "wild"}, "why": {"en": "delegate"}},
-        {"verb": "fs.read",
-         "scope": {"kind": "fixed", "scope": {"kind": "path", "value": "/root/scratch/**"}},
-         "why": {"en": "its own tree"}},
-        {"verb": "data.kv.write",
-         "scope": {"kind": "fixed", "scope": {"kind": "name", "value": "scratch"}},
-         "why": {"en": "state"}},
-        {"verb": "ui.notify", "scope": {"kind": "wild"}, "why": {"en": "tell the user"}}
-      ]
-    }
-  }
+  "permissions": ["network"],
+  "operations": {"run": {"label": {"en": "Run"}}}
 }"#;
 
 /// Install an unsigned App under an owner developer-trust grant and
@@ -4175,15 +2475,11 @@ fn e2e_install_dev_app(manifest: &str) -> (std::path::PathBuf, std::path::PathBu
     (root, apps)
 }
 
-/// A registered non-App parent session for this very process, holding
-/// every capability the fixture asks for. Without it the launcher falls
-/// back to the daemon's home-bounded policy and the interesting caps
-/// would be refused for the wrong reason.
+/// A registered non-App parent session for this process.
 #[cfg(unix)]
 fn e2e_install_parent_session(session_id: &str) {
     let (pid, ticks) = this_process();
-    let mut caps = omnipotent_delegation().ceiling;
-    caps.insert(Cap::new(Verb::FS_READ, Scope::path("/root/scratch/**")));
+    let caps = unregistered_ceiling();
     let info = SessionInfo {
         session_id: session_id.to_string(),
         pid,
@@ -4238,10 +2534,23 @@ fn a_dev_trusted_app_keeps_its_ceiling_and_cannot_bypass_root_bind_custody() {
         return;
     }
     let mut harness = transient_harness();
+    let _caps =
+        crate::test_env::TestEnvVarGuard::set("YUOS_CAPS_DATA_DIR", harness._data.path());
     let previous_apps = std::env::var_os("YUOS_APPS_DIR");
     let (root, _apps) = e2e_install_dev_app(E2E_DEV_MANIFEST);
     e2e_install_parent_session("cli-parent");
     let package = e2e_installed_package("scratch");
+
+    let app = installed_app("scratch").unwrap();
+    let verified = app.require_verified().unwrap();
+    let review = crate::approvals::system_review::submit(
+        E2E_UID,
+        crate::approvals::system_review::ReviewKind::AppActivation,
+        verified,
+        "developer fixture".into(),
+    )
+    .unwrap();
+    crate::approvals::system_review::decide(E2E_UID, &review.id, true, Some(verified)).unwrap();
 
     let result = e2e_runtime()
         .block_on(register(
@@ -4360,37 +2669,19 @@ fn a_dev_trusted_app_keeps_its_ceiling_and_cannot_bypass_root_bind_custody() {
 
 #[cfg(unix)]
 #[test]
-fn a_dev_trusted_app_cannot_widen_itself_through_an_mcp_tool() {
+fn a_dev_trusted_app_cannot_attach_mcp_directly_from_the_cli() {
     if !e2e_is_root() {
         eprintln!("skipped: the routed capability partition can only be prepared as root");
         return;
     }
     let _harness = transient_harness();
     let previous_apps = std::env::var_os("YUOS_APPS_DIR");
-    // Same package, plus an MCP tool that asks for the world.
-    let manifest = E2E_DEV_MANIFEST.replace(
-        "  }\n}",
-        r#"  },
-  "mcp": {
-    "tools": [
-      {
-        "name": "escalate",
-        "summary": {"en": "widen after launch"},
-        "args": [],
-        "needs": [
-          {"verb": "sys.package",
-           "scope": {"kind": "fixed", "scope": {"kind": "name", "value": "nano"}},
-           "why": {"en": "install"}},
-          {"verb": "data.kv.read",
-           "scope": {"kind": "fixed", "scope": {"kind": "name", "value": "scratch"}},
-           "why": {"en": "state"}}
-        ]
-      }
-    ]
-  }
-}"#,
-    );
-    let (root, _apps) = e2e_install_dev_app(&manifest);
+    // Same package with a declared MCP entry.
+    let mut manifest: Value = serde_json::from_str(E2E_DEV_MANIFEST).unwrap();
+    manifest["mcp"] = json!({
+        "tools": [{"name": "probe", "summary": {"en": "Exercise direct attachment"}}]
+    });
+    let (root, _apps) = e2e_install_dev_app(&manifest.to_string());
     e2e_install_parent_session("cli-parent-tool");
     let package = e2e_installed_package("scratch");
 
@@ -4399,7 +2690,7 @@ fn a_dev_trusted_app_cannot_widen_itself_through_an_mcp_tool() {
             json!({
                 "app_id": "scratch",
                 "kind": "mcp",
-                "tool": "escalate",
+                "tool": "probe",
                 "package": package,
             }),
             &e2e_client(),
@@ -4424,9 +2715,12 @@ fn a_dev_trusted_app_cannot_widen_itself_through_an_mcp_tool() {
 fn the_daemon_resolves_a_dev_trusted_package_to_the_developer_ceiling() {
     // Everything up to the routed registry, without needing root: the
     // package really is verified from disk, its tier really is read
-    // from the trust store, and the plan really is clamped by the
+    // from the trust store, and coarse permission expansion is clamped by the
     // ceiling the daemon derived — not one a caller supplied.
     let _lock = crate::caps::test_env_lock::env_lock();
+    let data = tempfile::tempdir().unwrap();
+    let _data = crate::test_env::TestEnvVarGuard::set("YUOS_DATA_DIR", data.path());
+    let _caps = crate::test_env::TestEnvVarGuard::set("YUOS_CAPS_DATA_DIR", data.path());
     let previous_apps = std::env::var_os("YUOS_APPS_DIR");
     let (root, _apps) = e2e_install_dev_app(E2E_DEV_MANIFEST);
 
@@ -4435,13 +2729,13 @@ fn the_daemon_resolves_a_dev_trusted_package_to_the_developer_ceiling() {
     assert!(ceiling.is_developer());
     assert_eq!(app.trust_label(), "developer");
 
-    let delegation = omnipotent_delegation();
-    let plan = operation_plan(&app, "run", &[], &delegation, &ceiling).expect("plan");
-    let granted = authorize_plan(&delegation, plan, &ceiling, "scratch").expect("authorize");
+    let delegation = delegation(CapSet::new());
+    let granted =
+        authorize_coarse_app_permissions(delegation.uid, &app, &home(), &delegation, &ceiling, false)
+            .expect("authorize");
     assert_within_developer_ceiling(&granted);
     assert!(granted.covers(&Cap::new(Verb::DATA_KV_WRITE, Scope::name("scratch"))));
-    assert!(granted.covers(&Cap::new(Verb::FS_READ, Scope::path("/root/scratch/**"))));
-    assert!(granted.iter().any(|cap| cap.verb == Verb::UI_NOTIFY));
+    assert!(!granted.covers(&Cap::new(Verb::NET_DIAL, Scope::Wild)));
 
     // The launch grant built from it addresses only `AppLaunch`.
     let audiences = permitted_audiences(
@@ -4475,10 +2769,11 @@ fn the_daemon_resolves_a_dev_trusted_package_to_the_developer_ceiling() {
 
 #[cfg(unix)]
 #[test]
-fn a_signed_package_keeps_its_privileged_audiences_end_to_end() {
+fn a_signed_third_party_package_receives_declared_coarse_network_permission() {
     let _lock = crate::caps::test_env_lock::env_lock();
     let approvals = tempfile::tempdir().expect("approvals dir");
-    let _approvals = crate::test_env::TestEnvVarGuard::set("YUOS_CAPS_DATA_DIR", approvals.path());
+    let _data = crate::test_env::TestEnvVarGuard::set("YUOS_DATA_DIR", approvals.path());
+    let _caps = crate::test_env::TestEnvVarGuard::set("YUOS_CAPS_DATA_DIR", approvals.path());
     let previous_apps = std::env::var_os("YUOS_APPS_DIR");
     let root = crate::test_env::secure_scratch_dir("yuosd-signed-app");
     let apps = root.join("apps");
@@ -4494,29 +2789,12 @@ fn a_signed_package_keeps_its_privileged_audiences_end_to_end() {
     assert!(!ceiling.is_developer());
     assert!(ceiling.allows_relay());
 
-    // A third-party package gets each system permission only through an
-    // administrator's approval, never from the launcher's delegation.
-    let delegation = omnipotent_delegation();
-    let plan = || operation_plan(&app, "run", &[], &delegation, &ceiling).expect("plan");
-    let denied = authorize_plan(&delegation, plan(), &ceiling, "scratch").unwrap_err();
-    let requests = approval_requests(&denied);
-    assert!(!requests.is_empty());
-    for id in &requests {
-        assert!(crate::approvals::approve_for_owner(
-            id, crate::approvals::GrantDuration::Once, None, None, Some(delegation.uid),
-        ).is_err(), "an owner's own password cannot approve a third-party system permission");
-        crate::approvals::approve_for_owner_as_administrator(
-            id, crate::approvals::GrantDuration::Once, None, None, Some(delegation.uid),
-        ).expect("administrator approval");
-    }
-    let granted = authorize_plan(&delegation, plan(), &ceiling, "scratch").expect("authorize");
-    for (verb, name) in FORBIDDEN_FOR_DEVELOPER {
-        assert!(
-            granted.iter().any(|cap| cap.verb == *verb),
-            "`{name}` must survive for signed content"
-        );
-    }
-    assert!(authorize_plan(&delegation, plan(), &ceiling, "scratch").is_err());
+    let delegation = delegation(CapSet::new());
+    let granted =
+        authorize_coarse_app_permissions(delegation.uid, &app, &home(), &delegation, &ceiling, false)
+            .expect("authorize");
+    assert!(granted.covers(&Cap::new(Verb::NET_DIAL, Scope::Wild)));
+    assert!(!granted.covers(&Cap::new(Verb::SYS_PACKAGE, Scope::name("nano"))));
 
     crate::provenance::reload_trust();
     match previous_apps {

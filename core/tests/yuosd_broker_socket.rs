@@ -64,38 +64,6 @@ async fn serve_once(
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn filesystem_business_text_roundtrips_the_typed_socket_without_app_dispatch() {
-    let bound = bind();
-    let path = bound.path.clone();
-    let contents = "text é\0\n".repeat(32 * 1024);
-    let expected = contents.clone();
-    let server = tokio::spawn(serve_once(bound.listener, move |envelope| {
-        let params = (Command::SystemFilesystemWrite.route().decode)(envelope.params.clone())
-            .expect("typed filesystem parameters");
-        assert_eq!(params["request"]["content"], expected);
-        Response::ok(
-            envelope.id,
-            json!({"path": "/work/file", "bytes": expected.len()}),
-        )
-    }));
-    let request = Request::build(
-        Command::SystemFilesystemWrite,
-        json!({
-            "session": "authenticated-session",
-            "request": {"action": "write", "path": "/work/file", "content": contents},
-        }),
-    );
-    let response =
-        tokio::task::spawn_blocking(move || yu::yuosd::client::request_blocking(&path, request))
-            .await
-            .expect("client task")
-            .expect("filesystem response");
-    assert!(response.ok);
-    let (_, envelope) = server.await.expect("server task");
-    assert_eq!(envelope.command.as_str(), "system.filesystem.write");
-}
-
-#[tokio::test(flavor = "multi_thread")]
 async fn nearby_upload_chunks_use_the_ordinary_authenticated_typed_socket() {
     use base64::Engine;
     use yuosd_client::nearby::{NearbyAction,UPLOAD_CHUNK_BYTES};
@@ -248,26 +216,6 @@ async fn a_connected_client_is_identified_by_kernel_credentials_on_its_message()
     let process = peer::verify(credentials).expect("verify");
     assert_eq!(process.pid, std::process::id());
     assert!(process.start_time_ticks > 0);
-}
-
-#[tokio::test(flavor = "multi_thread")]
-async fn media_player_request_preserves_action_deadline_and_kernel_peer() {
-    let bound = bind();
-    let path = bound.path.clone();
-    let server = tokio::spawn(serve_once(bound.listener, |envelope| {
-        let params = (Command::SystemMediaPlayerControl.route().decode)(envelope.params).unwrap();
-        assert_eq!(params["action"], "status");
-        assert_eq!(params["deadline_unix_ms"], 123456);
-        Response::ok(envelope.id, json!({"status":"Paused","title":"fixture"}))
-    }));
-    let request = Request::build(Command::SystemMediaPlayerControl,
-        json!({"session":"media-session","action":"status","deadline_unix_ms":123456}));
-    let reply = tokio::task::spawn_blocking(move || yu::yuosd::client::request_blocking(&path, request))
-        .await.unwrap().unwrap();
-    assert_eq!(reply.result.unwrap()["title"], "fixture");
-    let (credentials, request) = server.await.unwrap();
-    assert_eq!(credentials.uid, unsafe { libc::getuid() });
-    assert_eq!(request.command.as_str(), "system.media-player.control");
 }
 
 #[tokio::test(flavor = "multi_thread")]

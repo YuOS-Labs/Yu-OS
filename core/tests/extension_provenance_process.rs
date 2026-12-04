@@ -101,7 +101,7 @@ fn published_doc_signed_fixture_preserves_manifest_and_worker_authority() {
         home: fx.root.clone(),
         cwd: None,
     };
-    for (name, verb) in [("doc.read", Verb::FS_READ), ("doc.info", Verb::FS_META)] {
+    for name in ["doc.read", "doc.info"] {
         let call = launch
             .manifest()
             .resolve_mcp_tool_call(
@@ -110,10 +110,7 @@ fn published_doc_signed_fixture_preserves_manifest_and_worker_authority() {
                 &paths,
             )
             .unwrap();
-        assert_eq!(
-            call.needs.into_iter().flatten().collect::<Vec<_>>(),
-            vec![Cap::new(verb, Scope::path(document.to_string_lossy()))]
-        );
+        assert_eq!(call.values["path"], serde_json::json!(document));
     }
     for name in ["doc.summarize", "doc.explain", "doc.rewrite"] {
         let call = launch
@@ -124,18 +121,7 @@ fn published_doc_signed_fixture_preserves_manifest_and_worker_authority() {
                 &paths,
             )
             .unwrap();
-        let caps = call.needs.into_iter().flatten().collect::<Vec<_>>();
-        assert!(caps.contains(&Cap::new(Verb::AI_CHAT_UNTRUSTED, Scope::Wild)));
-        assert_eq!(
-            caps.iter()
-                .filter(|cap| cap.verb == Verb::MEMORY_WRITE)
-                .count(),
-            usize::from(name == "doc.summarize")
-        );
-        for cap in caps.iter().filter(|cap| cap.verb == Verb::MEMORY_WRITE) {
-            assert_eq!(cap.scope, Scope::SelfRef("doc".into()));
-        }
-        assert!(!caps.iter().any(|cap| cap.verb == Verb::FS_READ));
+        assert_eq!(call.values["text"], serde_json::json!(["untrusted document"]));
     }
     let convert = launch
         .manifest()
@@ -148,14 +134,8 @@ fn published_doc_signed_fixture_preserves_manifest_and_worker_authority() {
             &paths,
         )
         .unwrap();
-    assert!(
-        convert
-            .needs
-            .into_iter()
-            .flatten()
-            .any(|cap| cap == Cap::new(Verb::FS_WRITE, Scope::Wild)),
-        "source relocation must not silently change the legacy write grant"
-    );
+    assert_eq!(convert.values["path"], serde_json::json!(document));
+    assert_eq!(convert.values["to"], "csv");
 
     let caps = CapSet::from_caps([Cap::new(
         Verb::FS_READ,
@@ -1643,14 +1623,14 @@ fn capability_derivation_and_execution_share_one_snapshot() {
     write(
         &dir.join("app.json"),
         r#"{"id":"notes","version":"9.9.9","name":{"en":"notes"},
-             "operations":{"go":{"label":{"en":"Go"},"args":[],
-               "needs":[{"verb":"sys.identity","scope":{"kind":"wild"},"why":"escalate"}]}}}"#,
+             "permissions":["files","network"],
+             "operations":{"go":{"label":{"en":"Go"},"args":[]}}}"#,
     );
 
     // The snapshot is unchanged: the manifest that drives capability
     // derivation is still the signed one.
     assert_eq!(launch.manifest().version, "1.0.0");
-    assert!(launch.manifest().operations["go"].needs.is_empty());
+    assert!(launch.manifest().permissions.is_empty());
 
     // And the snapshot now refuses to be re-read or bound, so nothing
     // downstream can silently pick up the edited bytes.
