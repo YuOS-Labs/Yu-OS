@@ -1,20 +1,6 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 256 256" fill="none">
-  <defs>
-    <linearGradient id="yb_core" x1="56" y1="56" x2="200" y2="200" gradientUnits="userSpaceOnUse">
-      <stop offset="0" stop-color="#2563EB"/>
-      <stop offset="1" stop-color="#1E1B4B"/>
-    </linearGradient>
-    <linearGradient id="yb_top" x1="32" y1="36" x2="224" y2="148" gradientUnits="userSpaceOnUse">
-      <stop offset="0" stop-color="#34D399"/>
-      <stop offset="0.55" stop-color="#22D3EE"/>
-      <stop offset="1" stop-color="#0284C7"/>
-    </linearGradient>
-    <linearGradient id="yb_bot" x1="36" y1="112" x2="224" y2="224" gradientUnits="userSpaceOnUse">
-      <stop offset="0" stop-color="#38BDF8"/>
-      <stop offset="1" stop-color="#4F46E5"/>
-    </linearGradient>
-  </defs>
-  <circle cx="128" cy="128" r="78" fill="url(#yb_core)"/>
-  <path d="M30 136C26 76 72 28 132 28C178 28 216 58 226 100C208 72 176 58 140 62C94 66 64 100 66 142C67 156 52 166 39 158C33 154 31 146 30 136Z" fill="url(#yb_top)"/>
-  <path d="M226 120C230 180 184 228 124 228C78 228 40 198 30 156C48 184 80 198 116 194C162 190 192 156 190 114C189 100 204 90 217 98C223 102 225 110 226 120Z" fill="url(#yb_bot)"/>
+<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 128 128">
+  <circle cx="64" cy="64" r="50" fill="#3566df"/>
+  <path d="M64 23v10m41 31H95m-31 41V95M23 64h10" fill="none" stroke="#b9ebff" stroke-width="7" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M91 36q6-3 3 3L77 76 40 93q-6 3-3-3l17-37Z" fill="#ffcf77"/>
+  <path d="m54 53 23 23-37 17q-6 3-3-3Z" fill="#fff1cb"/>
 </svg>

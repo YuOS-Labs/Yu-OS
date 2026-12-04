@@ -65,9 +65,10 @@ Host exposes it read-only under `/usr`. The Shell migrates only the exact
 saved path to its retired bundled default; custom selections still take
 precedence. The wallpaper fills each display with an aspect-preserving crop.
 
-The top Dock reads public desktop entries for labels and artwork. Files and
-Launcher use small, transparent SVGs in the Shell's private `assets/dock/`
-resources; their installed App icons and third-party icons are unchanged.
+The top Dock reads public desktop entries for labels and artwork. Selected
+entries use transparent SVG overrides in the Shell's private `assets/dock/`
+resources, including the Browser's blue compass. These overrides do not
+change the installed App icons.
 Qt loads artwork for the output's pixel ratio and the largest hover scale
 without cropping or changing the click or scroll geometry. Hover labels are
 single-line, click-through and sit below the bar.
