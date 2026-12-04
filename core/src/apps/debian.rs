@@ -93,7 +93,7 @@ fn data_path_allowed(path: &Path, directory: bool) -> bool {
     {
         return false;
     }
-    if path.components().any(|component| {
+    if !path.starts_with("usr/lib/yuos/apps") && path.components().any(|component| {
         matches!(
             component.as_os_str().to_str(),
             Some(
