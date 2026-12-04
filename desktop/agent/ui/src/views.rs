@@ -410,7 +410,6 @@ impl App {
         let full_chars = full_reply.chars().count();
         let shown_chars = self.voice_hud.revealed_chars.min(full_chars);
         let visible_reply = take_chars(full_reply, shown_chars);
-        let typing = self.stream.is_active() || shown_chars < full_chars;
 
         let (phase, peak) = if let Some(metrics) = self.voice.metrics() {
             (agent_mark::VoiceOrbPhase::Listening, metrics.peak)
@@ -481,7 +480,7 @@ impl App {
             if !spoken.is_empty() {
                 let live_recording = self.voice.is_recording();
                 let prompt_el: Element<'_, Message> = if live_recording {
-                    text(format!("{spoken} ▍"))
+                    text(spoken)
                         .size(12.5)
                         .font(medium())
                         .wrapping(Wrapping::WordOrGlyph)
@@ -543,17 +542,10 @@ impl App {
 
             if !self.voice.is_active() && !visible_reply.is_empty() {
                 let paragraphs = format_voice_reply_paragraphs(visible_reply);
-                let total = paragraphs.len();
                 let mut body = Column::new().spacing(5).width(Length::Fill);
-                for (idx, (para, is_heading)) in paragraphs.into_iter().enumerate() {
-                    let is_last = idx + 1 == total;
-                    let content = if typing && is_last {
-                        format!("{para} ▍")
-                    } else {
-                        para
-                    };
+                for (para, is_heading) in paragraphs {
                     body = body.push(crate::selectable::plain_text(
-                        &content,
+                        &para,
                         12.5,
                         is_heading.then(semibold),
                         Some(styles::alpha(p.foreground, 0.94)),

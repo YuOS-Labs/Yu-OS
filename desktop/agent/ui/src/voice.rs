@@ -144,13 +144,14 @@ impl VoiceState {
             partial_in_flight,
             partial_abort,
             last_partial_samples,
+            stop_requested,
             chunk_failed,
             ..
         } = &mut self.phase
         else {
             return Task::none();
         };
-        if *partial_in_flight || *chunk_failed {
+        if *partial_in_flight || *chunk_failed || *stop_requested {
             return Task::none();
         }
         let Ok(Some((sample_count, wav))) = recorder.snapshot_chunk_wav(*last_partial_samples)
@@ -228,9 +229,10 @@ impl VoiceState {
         }
         *partial_in_flight = false;
         *partial_abort = None;
+        let should_stop = std::mem::take(stop_requested);
         if insertion_error.is_some() {
             *chunk_failed = true;
-            return Some(*stop_requested);
+            return Some(should_stop);
         }
         if let Some(text) = text
             && !text.trim().is_empty()
@@ -242,7 +244,7 @@ impl VoiceState {
         } else {
             *chunk_failed = true;
         }
-        Some(*stop_requested)
+        Some(should_stop)
     }
 
     pub(crate) fn stop(
@@ -258,7 +260,6 @@ impl VoiceState {
             mut partial_abort,
             last_partial_samples,
             partial_in_flight,
-            stop_requested,
             chunk_failed,
             started_at,
             ..
@@ -267,7 +268,7 @@ impl VoiceState {
             self.phase = phase;
             return Ok(Task::none());
         };
-        if stop_requested || partial_in_flight {
+        if partial_in_flight {
             self.phase = VoicePhase::Recording {
                 metrics: recorder.metrics(),
                 recorder,
@@ -277,7 +278,7 @@ impl VoiceState {
                 partial_in_flight,
                 partial_abort,
                 last_partial_samples,
-                stop_requested: stop_requested || partial_in_flight,
+                stop_requested: true,
                 chunk_failed,
                 started_at,
             };
