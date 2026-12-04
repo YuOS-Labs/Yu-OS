@@ -558,6 +558,8 @@ Scope {
             screen: modelData
             name: "yuos-mission-control"
             visible: root.active || root.scrubbing || progress > 0.005
+            implicitWidth: modelData.width
+            implicitHeight: modelData.height
             anchors {
                 top: true
                 bottom: true
@@ -668,11 +670,13 @@ Scope {
                 ids.sort((a, b) => a - b);
                 return ids.length > 0 ? ids : [1];
             }
+            readonly property int stageW: Math.max(640, (overlay.screen?.width ?? 0) > 0 ? overlay.screen.width : overlay.width)
+            readonly property int stageH: Math.max(400, (overlay.screen?.height ?? 0) > 0 ? overlay.screen.height : overlay.height)
             readonly property int spacesBarH: 132
             readonly property int thumbH: 80
             readonly property int thumbW: {
-                const sw = Math.max(640, overlay.width > 0 ? overlay.width : overlay.screen.width);
-                const sh = Math.max(400, overlay.height > 0 ? overlay.height : overlay.screen.height);
+                const sw = overlay.stageW;
+                const sh = overlay.stageH;
                 const baseW = Math.max(108, Math.min(156, Math.round(thumbH * (sw / sh))));
                 const count = Math.max(1, workspaceIds.length);
                 const maxTotal = Math.max(240, sw - 180);
@@ -756,8 +760,8 @@ Scope {
                     }
                 }
 
-                const screenW = Math.max(640, overlay.width > 0 ? overlay.width : overlay.screen.width);
-                const screenH = Math.max(400, overlay.height > 0 ? overlay.height : overlay.screen.height);
+                const screenW = overlay.stageW;
+                const screenH = overlay.stageH;
 
                 const wlByAddr = new Map();
                 for (const id of overlay.workspaceIds) {
@@ -949,6 +953,16 @@ Scope {
             }
 
             onWorkspaceIdsChanged: syncSpacesModel()
+
+            onStageWChanged: {
+                if (overlay.visible)
+                    buildCards();
+            }
+
+            onStageHChanged: {
+                if (overlay.visible)
+                    buildCards();
+            }
 
             Connections {
                 target: root
