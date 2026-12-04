@@ -954,6 +954,26 @@ enum DesktopProcess {
     Agent,
 }
 
+fn discover_hyprland_signature(runtime: &str) -> Option<String> {
+    let mut newest: Option<(std::time::SystemTime, String)> = None;
+    for base in [format!("{runtime}/hypr"), "/tmp/hypr".to_string()] {
+        let Ok(entries) = std::fs::read_dir(&base) else {
+            continue;
+        };
+        for entry in entries.flatten() {
+            let sock = entry.path().join(".socket.sock");
+            let Ok(meta) = std::fs::metadata(&sock) else {
+                continue;
+            };
+            let mtime = meta.modified().unwrap_or(std::time::UNIX_EPOCH);
+            if newest.as_ref().is_none_or(|(best, _)| mtime > *best) {
+                newest = Some((mtime, entry.file_name().to_string_lossy().into_owned()));
+            }
+        }
+    }
+    newest.map(|(_, sig)| sig)
+}
+
 fn spawn_desktop_process(
     controllers: &Controllers,
     containment: &Containment,
@@ -1061,6 +1081,9 @@ fn spawn_desktop_process(
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::inherit());
+    if let Some(sig) = discover_hyprland_signature(&runtime) {
+        command.env("HYPRLAND_INSTANCE_SIGNATURE", sig);
+    }
     match process {
         DesktopProcess::App { target, .. } if target.app_id == "yuos-browser" => {
             command
