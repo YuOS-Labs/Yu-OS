@@ -797,7 +797,10 @@ fn run_transcribe(args: &[String], mode: SttMode) -> Result<Value, String> {
 /// `yu model speak <text> --out FILE [--voice alloy] [--format mp3]
 /// [--speed 1.0] [--instructions "..."] [--model NAME]`
 fn run_speak(args: &[String]) -> Result<Value, String> {
+    use std::io::Read;
     let mut text_parts: Vec<String> = Vec::new();
+    let mut stdin = false;
+    let mut play = false;
     let mut voice: Option<String> = None;
     let mut format: Option<String> = None;
     let mut speed: Option<f32> = None;
@@ -807,6 +810,14 @@ fn run_speak(args: &[String]) -> Result<Value, String> {
     let mut i = 0;
     while i < args.len() {
         match args[i].as_str() {
+            "--stdin" => {
+                stdin = true;
+                i += 1;
+            }
+            "--play" => {
+                play = true;
+                i += 1;
+            }
             "--voice" => {
                 voice = Some(
                     args.get(i + 1)
@@ -865,15 +876,30 @@ fn run_speak(args: &[String]) -> Result<Value, String> {
             }
         }
     }
-    if text_parts.is_empty() {
-        return Err(
-            "usage: yu model speak <text> --out FILE [--voice alloy] [--format mp3] [--speed 1.0]"
-                .into(),
-        );
+    if play && out_path.is_some() {
+        return Err("--play and --out are mutually exclusive".into());
     }
-    let text = text_parts.join(" ");
+    let text = match (stdin, text_parts.is_empty()) {
+        (true, true) => {
+            const MAX_STDIN_BYTES: u64 = 32 * 1024;
+            let mut text = String::new();
+            std::io::stdin()
+                .take(MAX_STDIN_BYTES + 1)
+                .read_to_string(&mut text)
+                .map_err(|e| format!("read speech text: {e}"))?;
+            if text.len() as u64 > MAX_STDIN_BYTES {
+                return Err("speech text exceeds 32 KiB".into());
+            }
+            text
+        }
+        (false, false) => text_parts.join(" "),
+        _ => return Err("usage: yu model speak (<text> | --stdin) [--out FILE | --play] [--format wav] [--speed 1.0]".into()),
+    };
 
     let mut cfg = crate::config::current_snapshot().tts.clone();
+    if play && cfg.provider == "none" {
+        return Ok(json!({"status": "disabled"}));
+    }
     if let Some(m) = model_override {
         cfg.model = m;
     }
@@ -889,7 +915,9 @@ fn run_speak(args: &[String]) -> Result<Value, String> {
         ));
     }
 
-    let chosen_format = format.clone().unwrap_or_else(|| cfg.default_format.clone());
+    if play && format.is_none() {
+        format = Some("wav".into());
+    }
     let rt = tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()
@@ -904,7 +932,21 @@ fn run_speak(args: &[String]) -> Result<Value, String> {
         }))
         .map_err(|e| e.to_string())?;
 
-    let path = out_path.unwrap_or_else(|| format!("yuos-speech.{chosen_format}"));
+    if play {
+        let dir = tempfile::tempdir().map_err(|e| e.to_string())?;
+        let path = dir.path().join(format!("speech.{}", resp.format));
+        std::fs::write(&path, &resp.audio).map_err(|e| format!("write speech audio: {e}"))?;
+        let status = std::process::Command::new("/usr/bin/pw-play")
+            .arg(&path)
+            .stdin(std::process::Stdio::null())
+            .status()
+            .map_err(|e| format!("start speech playback: {e}"))?;
+        if !status.success() {
+            return Err(format!("speech playback exited with {status}"));
+        }
+        return Ok(json!({"status": "played", "model": resp.model}));
+    }
+    let path = out_path.unwrap_or_else(|| format!("yuos-speech.{}", resp.format));
     std::fs::write(&path, &resp.audio).map_err(|e| format!("write {path}: {e}"))?;
     Ok(json!({
         "saved": path,

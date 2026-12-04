@@ -197,6 +197,7 @@ pub enum Message {
     Stream(u64, StreamEvent),
     TransportError(u64, String),
     StreamEnded(u64),
+    VoiceReplyFailed(String),
     CancelFinished {
         generation: u64,
         result: Result<(), String>,
@@ -292,7 +293,7 @@ pub struct App {
     queued_followups: usize,
     queue_tail_task_id: Option<String>,
     queue_pending: bool,
-    pending_followups: VecDeque<(String, Vec<ChatAttachment>)>,
+    pending_followups: VecDeque<(String, Vec<ChatAttachment>, bool)>,
     in_flight_followup: Option<String>,
     auto_scroll: bool,
     chat_font_size: f32,
@@ -300,6 +301,7 @@ pub struct App {
     error: Option<String>,
     voice: VoiceState,
     voice_hud: VoiceHudState,
+    voice_reply_generation: Option<u64>,
     page: Page,
     sidebar_open: bool,
     nav_open: bool,
@@ -377,6 +379,7 @@ impl Application for App {
             error: None,
             voice: VoiceState::default(),
             voice_hud: VoiceHudState::default(),
+            voice_reply_generation: None,
             page: Page::Chat,
             sidebar_open: true,
             nav_open: true,
@@ -652,7 +655,7 @@ impl Application for App {
                 self.input = text_editor::Content::with_text(&prompt);
                 focus_editor()
             }
-            Message::Submit => self.submit(),
+            Message::Submit => self.submit(false),
             Message::StopStream => self.stop_stream(),
             Message::RetryMessage(message_index) => {
                 let Some((prefix, prompt, context, title)) =
@@ -662,7 +665,7 @@ impl Application for App {
                 };
                 self.sessions.retry_session(prefix, context, title);
                 self.input = text_editor::Content::with_text(&prompt);
-                self.submit()
+                self.submit(false)
             }
             Message::CopyAssistant(index) => {
                 let Some(content) = self
@@ -911,6 +914,10 @@ impl Application for App {
                 focus_editor()
             }
             Message::Stream(generation, event) => self.handle_stream_event(generation, event),
+            Message::VoiceReplyFailed(error) => {
+                warn!("voice reply playback failed: {error}");
+                Task::none()
+            }
             Message::TransportError(generation, error) => {
                 match self
                     .stream
@@ -1222,7 +1229,7 @@ impl Application for App {
                             self.text_selection.clear();
                             self.voice_hud.begin_prompt(final_text.clone(), min_idx);
                             self.input = text_editor::Content::with_text(&final_text);
-                            let submit = self.submit();
+                            let submit = self.submit(true);
                             if stay_in_hud {
                                 Task::batch([self.open_voice_overlay(), submit])
                             } else {
@@ -1251,7 +1258,7 @@ impl Application for App {
                             self.text_selection.clear();
                             self.voice_hud.begin_prompt(text.clone(), min_idx);
                             self.input = text_editor::Content::with_text(&text);
-                            let submit = self.submit();
+                            let submit = self.submit(true);
                             if stay_in_hud {
                                 Task::batch([self.open_voice_overlay(), submit])
                             } else {
@@ -1705,7 +1712,7 @@ impl Application for App {
                     && deferred.activation_generation == self.overlay.activation_generation()
                 {
                     self.overlay.set_pending_context(deferred.context);
-                    return self.submit();
+                    return self.submit(deferred.voice_reply);
                 }
                 Task::none()
             }
@@ -2324,7 +2331,7 @@ impl App {
         if let Some(p) = &self.in_flight_followup {
             prompts.push(p.clone());
         }
-        for (p, _) in &self.pending_followups {
+        for (p, _, _) in &self.pending_followups {
             prompts.push(p.clone());
         }
         prompts
@@ -2365,7 +2372,7 @@ impl App {
         }
     }
 
-    fn submit(&mut self) -> Task<Message> {
+    fn submit(&mut self, voice_reply: bool) -> Task<Message> {
         let mut prompt = self.input.text().trim().to_string();
         if prompt.is_empty() && self.attachments.is_empty() {
             return Task::none();
@@ -2377,7 +2384,7 @@ impl App {
             let attachments = self.take_attachments();
             self.input = text_editor::Content::new();
             self.error = None;
-            self.pending_followups.push_back((prompt, attachments));
+            self.pending_followups.push_back((prompt, attachments, voice_reply));
             return Task::batch([self.flush_pending_followup(), focus_editor()]);
         }
         if self
@@ -2385,7 +2392,7 @@ impl App {
             .is_some_and(|session| session.provisional_remote_id.is_some())
         {
             let active = self.sessions.active_index();
-            self.overlay.defer_submit(active, prompt);
+            self.overlay.defer_submit(active, prompt, voice_reply);
             return self.confirm_provisional_session(active);
         }
         if !self.sessions.history_ready() {
@@ -2393,10 +2400,10 @@ impl App {
         }
         let attachments = self.take_attachments();
         self.input = text_editor::Content::new();
-        self.start_new_stream(prompt, attachments)
+        self.start_new_stream(prompt, attachments, voice_reply)
     }
 
-    fn start_new_stream(&mut self, prompt: String, attachments: Vec<ChatAttachment>) -> Task<Message> {
+    fn start_new_stream(&mut self, prompt: String, attachments: Vec<ChatAttachment>, voice_reply: bool) -> Task<Message> {
         let cancel_voice = if self.voice.is_active() {
             self.cancel_voice()
         } else {
@@ -2437,6 +2444,7 @@ impl App {
         let (abort_handle, abort_registration) = AbortHandle::new_pair();
         let queue_reset = self.queue.update(queue_panel::Message::Poll(None), None);
         let generation = self.stream.start(stream_session.index, abort_handle);
+        self.voice_reply_generation = voice_reply.then_some(generation);
         let stream_task = effects::open_stream(endpoint, request, generation, abort_registration);
         Task::batch([cancel_voice, stream_task, queue_reset, self.snap_bottom()])
     }
@@ -2446,6 +2454,10 @@ impl App {
             return Task::none();
         }
         if self.stream.is_active() {
+            // A voice follow-up needs its own live stream to play the final answer.
+            if self.pending_followups.front().is_some_and(|(_, _, voice_reply)| *voice_reply) {
+                return Task::none();
+            }
             let predecessor_id = self
                 .queue_tail_task_id
                 .clone()
@@ -2458,7 +2470,7 @@ impl App {
                 self.error = Some(fl!("bridge-offline"));
                 return Task::none();
             };
-            let Some((prompt, attachments)) = self.pending_followups.pop_front() else {
+            let Some((prompt, attachments, _)) = self.pending_followups.pop_front() else {
                 return Task::none();
             };
             let request = ChatRequest {
@@ -2481,8 +2493,8 @@ impl App {
             return effects::queue_follow_up_task(endpoint, predecessor_id, request, prompt);
         }
         if !self.stream.is_cancelling() && self.queued_followups == 0 {
-            if let Some((prompt, attachments)) = self.pending_followups.pop_front() {
-                return self.start_new_stream(prompt, attachments);
+            if let Some((prompt, attachments, voice_reply)) = self.pending_followups.pop_front() {
+                return self.start_new_stream(prompt, attachments, voice_reply);
             }
         }
         Task::none()
@@ -2491,6 +2503,7 @@ impl App {
     fn handle_stream_event(&mut self, generation: u64, event: StreamEvent) -> Task<Message> {
         let task_started = matches!(event, StreamEvent::TaskStarted(_));
         let stream_done = matches!(event, StreamEvent::Done(_));
+        let speak = stream_done && self.voice_reply_generation == Some(generation);
         let stream_session_index = self.stream.session_index();
         let had_task_id = self.stream.task_id().is_some();
         let reduction = self.stream.reduce(generation, event, &mut self.sessions);
@@ -2518,9 +2531,23 @@ impl App {
                 Task::batch(tasks)
             }
             StreamReduction::Terminal => {
-                if stream_done {
-                    play_system_sound("agent", "0.80");
-                }
+                self.voice_reply_generation = None;
+                let voice_answer = stream_session_index
+                    .filter(|_| speak)
+                    .and_then(|index| self.sessions.get(index))
+                    .and_then(|session| session.messages.last())
+                    .filter(|message| {
+                        message.role() == session::ChatRole::Assistant
+                            && !message.content.trim().is_empty()
+                    });
+                let playback = if let Some(answer) = voice_answer {
+                    effects::play_voice_reply(answer.content.clone())
+                } else {
+                    if stream_done {
+                        play_system_sound("agent", "0.80");
+                    }
+                    Task::none()
+                };
                 let confirm = stream_session_index
                     .map(|index| self.confirm_provisional_session(index))
                     .unwrap_or_else(Task::none);
@@ -2529,6 +2556,7 @@ impl App {
                 {
                     self.sessions.invalidate_history(session_index);
                     return Task::batch([
+                        playback,
                         confirm,
                         self.maybe_fetch_history(session_index),
                         self.maybe_scroll_to_bottom(),
@@ -2537,6 +2565,7 @@ impl App {
                 self.queue_tail_task_id = None;
                 if !self.pending_followups.is_empty() {
                     return Task::batch([
+                        playback,
                         confirm,
                         self.flush_pending_followup(),
                         self.maybe_scroll_to_bottom(),
@@ -2546,12 +2575,13 @@ impl App {
                 {
                     self.overlay.take_auto_submit();
                     Task::batch([
+                        playback,
                         confirm,
                         Task::done(cosmic::Action::App(Message::Submit)),
                         self.maybe_scroll_to_bottom(),
                     ])
                 } else {
-                    Task::batch([confirm, self.maybe_scroll_to_bottom()])
+                    Task::batch([playback, confirm, self.maybe_scroll_to_bottom()])
                 }
             }
             StreamReduction::Applied if task_started => Task::batch([

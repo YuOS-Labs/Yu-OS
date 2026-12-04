@@ -677,7 +677,7 @@ pub struct SttConfig {
 /// Text-to-speech config. Reads from `[tts]` block.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct TtsConfig {
-    /// `"none"` (disabled) | `"openai"` | self-hosted alias.
+    /// `"none"` (disabled) | `"local"` | `"openai"` | other cloud aliases.
     #[serde(default = "default_tts_provider")]
     pub provider: String,
     /// Model name (e.g. `"tts-1"`, `"tts-1-hd"`, `"gpt-4o-mini-tts"`).
@@ -699,6 +699,12 @@ pub struct TtsConfig {
     /// Default output format (`mp3` | `opus` | `aac` | `flac` | `wav` | `pcm`).
     #[serde(default = "default_tts_format")]
     pub default_format: String,
+    #[serde(default = "default_tts_speed")]
+    pub speed: f32,
+}
+
+fn default_tts_speed() -> f32 {
+    1.0
 }
 
 fn default_version() -> String {
@@ -933,6 +939,7 @@ impl Default for TtsConfig {
             request_timeout: default_agent_request_timeout(),
             default_voice: default_tts_voice(),
             default_format: default_tts_format(),
+            speed: default_tts_speed(),
         }
     }
 }

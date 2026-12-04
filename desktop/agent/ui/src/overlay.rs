@@ -630,6 +630,7 @@ pub(crate) struct DeferredSubmit {
     pub(crate) prompt: String,
     pub(crate) context: Option<String>,
     pub(crate) activation_generation: u64,
+    pub(crate) voice_reply: bool,
 }
 
 #[derive(Debug)]
@@ -727,12 +728,13 @@ impl OverlayState {
         std::mem::take(&mut self.auto_submit)
     }
 
-    pub(crate) fn defer_submit(&mut self, session_index: usize, prompt: String) {
+    pub(crate) fn defer_submit(&mut self, session_index: usize, prompt: String, voice_reply: bool) {
         self.deferred_submit = Some(DeferredSubmit {
             session_index,
             prompt,
             context: self.pending_context.clone(),
             activation_generation: self.activation_generation,
+            voice_reply,
         });
     }
 

@@ -51,6 +51,16 @@ pub fn select<'a>(
     ctx: &SelectionContext,
     assets: &'a [GhAsset],
 ) -> Option<&'a GhAsset> {
+    if engine == "sherpa-onnx" {
+        let suffix = match (ctx.os.as_str(), ctx.arch.as_str()) {
+            ("linux", "x86_64") => "-linux-x64-shared.tar.bz2",
+            ("linux", "aarch64") => "-linux-aarch64-shared-cpu.tar.bz2",
+            _ => return None,
+        };
+        return assets.iter().find(|asset| {
+            asset.name.starts_with("sherpa-onnx-v") && asset.name.ends_with(suffix)
+        });
+    }
     let rule = rule_for(engine)?;
     let want_tokens = rule.tokens(ctx);
     let want_neg = rule.negative_tokens();

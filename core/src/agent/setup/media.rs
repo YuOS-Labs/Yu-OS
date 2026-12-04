@@ -4,6 +4,7 @@ use serde_json::{json, Value};
 use std::io::{IsTerminal, Write};
 
 use crate::model::tasks::stt::azure as azure_stt;
+use crate::model::{catalog::MELOTTS_ID, tasks::tts::LocalMeloTts};
 
 use super::{
     config_path, read_config_or_empty, read_line, resolve_base_url_args,
@@ -40,9 +41,17 @@ pub(super) fn tts_spec() -> &'static ModalitySpec {
         name: "tts",
         config_block: "tts",
         headline: "yu agent setup tts — text-to-speech wizard",
-        next_command_hint: "yu agent voice 'hello world'",
-        default_provider: "edge",
+        next_command_hint: "yu model speak 'hello world' --play",
+        default_provider: "local",
         providers: &[
+            ProviderChoice {
+                name: "local",
+                label: "Local",
+                needs_credential: false,
+                default_env: "",
+                sample_models: &[MELOTTS_ID],
+                default_model: MELOTTS_ID,
+            },
             ProviderChoice {
                 name: "edge",
                 label: "Microsoft Edge voices (free, no API key required)",
@@ -316,6 +325,22 @@ pub(super) fn local_stt_precheck(snap: &Value, model: Option<&str>) -> Result<()
     crate::model::tasks::llama_stt::precheck(&cfg)
 }
 
+pub(super) fn local_tts_check(model: &str, speed: f32) -> Result<(), Value> {
+    let config = crate::config::TtsConfig {
+        provider: "local".into(),
+        model: model.into(),
+        speed,
+        ..Default::default()
+    };
+    LocalMeloTts::new(&config).map(|_| ()).map_err(|details| {
+        json!({
+            "error": "local text-to-speech unavailable",
+            "details": details,
+            "fix": format!("yu model download {MELOTTS_ID}"),
+        })
+    })
+}
+
 pub(super) fn local_embed_unavailable_details(err: &str) -> String {
     format!(
         "{err}. Configure another embedding provider or install the local GGUF model and llama-cpp runtime."
@@ -345,6 +370,8 @@ pub(super) fn default_provider_for(spec: &ModalitySpec) -> &'static str {
         "openai"
     } else if is_stt_spec(spec) && local_stt_precheck(&json!({}), None).is_err() {
         "openai"
+    } else if spec.name == "tts" && local_tts_check(MELOTTS_ID, 1.0).is_err() {
+        "edge"
     } else {
         spec.default_provider
     }
@@ -492,6 +519,9 @@ pub(super) fn wizard_media(
     } else {
         raw
     };
+    if spec.name == "tts" && provider.name == "local" {
+        local_tts_check(&model, 1.0).map_err(|reason| reason.to_string())?;
+    }
     let base_url = if azure_stt {
         let _ = write!(e, "Azure OpenAI resource root URL: ");
         let _ = e.flush();
@@ -775,7 +805,13 @@ pub(super) fn status_media(modality: Modality) -> Value {
     // via `is_ready`; emitting a plain string here used to make every
     // media settings page fail with "invalid status JSON: invalid type:
     // string, expected struct ErrorEnvelope".
-    let (ready, reason): (bool, Value) = if embed_auto && provider == "none" {
+    let speed = snap.get("speed").and_then(Value::as_f64).unwrap_or(1.0) as f32;
+    let (ready, reason): (bool, Value) = if modality == Modality::Tts && provider == "local" {
+        match local_tts_check(&model, speed) {
+            Ok(()) => (true, Value::Null),
+            Err(reason) => (false, reason),
+        }
+    } else if embed_auto && provider == "none" {
         let details = auto_local_precheck
             .and_then(Result::err)
             .map(|err| local_embed_unavailable_details(&err))
@@ -859,6 +895,7 @@ pub(super) fn status_media(modality: Modality) -> Value {
         "base_url": base_url_raw,
         "endpoint": endpoint,
         "api_version": api_version,
+        "speed": (modality == Modality::Tts && provider == "local").then_some(speed),
         "reason": reason,
     })
 }
@@ -956,7 +993,11 @@ pub(super) fn verify_media(modality: Modality) -> Value {
         "modality": modality.name(),
         "ok": ready,
         "attempted": true,
-        "kind": "credential-resolvable check (no upstream API call)",
+        "kind": if modality == Modality::Tts && provider == "local" {
+            "local model and engine check"
+        } else {
+            "credential-resolvable check (no upstream API call)"
+        },
         "reason": snap.get("reason").cloned().unwrap_or(Value::Null),
         "provider": snap.get("provider").cloned().unwrap_or(Value::Null),
         "model": snap.get("model").cloned().unwrap_or(Value::Null),

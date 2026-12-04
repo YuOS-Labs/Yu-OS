@@ -40,7 +40,8 @@ pub mod sources;
 
 /// All engine names YuOS knows how to manage. Used for input
 /// validation and CLI help.
-pub const KNOWN_ENGINES: &[&str] = &["llama-cpp"];
+pub const KNOWN_ENGINES: &[&str] = &["llama-cpp", "sherpa-onnx"];
+pub const SHERPA_ONNX_VERSION: &str = "v2.0.3";
 
 /// Known-good `llama.cpp` release verified against the bundled local
 /// Qwen3 embedding model.
@@ -660,8 +661,7 @@ fn cmd_update(args: &[String]) -> Result<Value, String> {
 }
 
 fn online_release_tag(engine: &str, requested: Option<String>) -> Option<String> {
-    let _ = engine;
-    requested
+    requested.or_else(|| (engine == "sherpa-onnx").then(|| SHERPA_ONNX_VERSION.into()))
 }
 
 /// Decide whether to allow installation of an asset that has no
@@ -894,7 +894,7 @@ pub async fn ensure_installed_online(engine: &str) -> Result<String, String> {
         engine.to_string(),
         spec,
         ctx,
-        None,
+        online_release_tag(engine, None),
         token,
         true,
         false,
@@ -902,11 +902,11 @@ pub async fn ensure_installed_online(engine: &str) -> Result<String, String> {
         false,
     )
     .await?;
-    Ok(res
+    res
         .get("tag")
         .and_then(|v| v.as_str())
-        .unwrap_or(LLAMA_CPP_KNOWN_GOOD_VERSION)
-        .to_string())
+        .map(str::to_string)
+        .ok_or_else(|| format!("{engine} install did not return a release tag"))
 }
 
 #[cfg(unix)]

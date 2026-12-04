@@ -1,6 +1,6 @@
 //! Local archive install — Phase 2.1.
 //!
-//! Lays a `.zip`, `.tar`, `.tar.gz`, or `.tgz` archive down at
+//! Lays a `.zip`, `.tar`, `.tar.gz`, `.tgz`, or `.tar.bz2` archive down at
 //! `<engines_dir>/<engine>/<version>/`, then registers the install in
 //! `engines.json`. **No network, no version inference**: caller passes
 //! `engine` + `version` + path to the archive.
@@ -42,7 +42,7 @@ pub enum InstallError {
     Registry(#[from] RegistryError),
     #[error("archive does not exist: {0}")]
     ArchiveMissing(PathBuf),
-    #[error("unsupported archive format: {0} (supported: .zip, .tar, .tar.gz, .tgz)")]
+    #[error("unsupported archive format: {0} (supported: .zip, .tar, .tar.gz, .tgz, .tar.bz2)")]
     UnsupportedFormat(String),
     #[error("archive is empty after extraction")]
     EmptyArchive,
@@ -143,6 +143,8 @@ fn extract(archive: &Path, dest: &Path) -> Result<ExtractStats, InstallError> {
         let file = File::open(archive)?;
         let gz = flate2::read::GzDecoder::new(file);
         extract_tar(gz, dest)
+    } else if name.ends_with(".tar.bz2") {
+        extract_tar(bzip2::read::BzDecoder::new(File::open(archive)?), dest)
     } else if name.ends_with(".tar") {
         let file = File::open(archive)?;
         extract_tar(file, dest)

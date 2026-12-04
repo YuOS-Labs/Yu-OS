@@ -1,7 +1,9 @@
 use std::time::Duration;
+use std::process::Stdio;
 
 use cosmic::app::Task;
 use futures::future::{AbortRegistration, Abortable};
+use tokio::io::AsyncWriteExt;
 
 use crate::Message;
 use crate::activities::{
@@ -21,6 +23,31 @@ pub(crate) fn connect_bridge() -> Task<Message> {
                 .map_err(|error| format!("{error:#}"))
         },
         |result| cosmic::Action::App(Message::BridgeConnected(result)),
+    )
+}
+
+pub(crate) fn play_voice_reply(answer: String) -> Task<Message> {
+    Task::perform(
+        async move {
+            let mut child = tokio::process::Command::new("/usr/local/bin/yu")
+                .args(["model", "speak", "--stdin", "--play"])
+                .stdin(Stdio::piped())
+                .stdout(Stdio::null())
+                .kill_on_drop(true)
+                .spawn()?;
+            if let Some(mut stdin) = child.stdin.take() {
+                stdin.write_all(answer.as_bytes()).await?;
+            }
+            let status = child.wait().await?;
+            if !status.success() {
+                return Err(std::io::Error::other(format!("yu model speak exited with {status}")));
+            }
+            Ok(())
+        },
+        |result| match result {
+            Ok(()) => cosmic::Action::None,
+            Err(error) => cosmic::Action::App(Message::VoiceReplyFailed(error.to_string())),
+        },
     )
 }
 

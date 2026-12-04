@@ -358,10 +358,12 @@ fn infer_kind(
         Some(e) => e,
         None => match format {
             Format::Gguf => Engine::Llama,
+            Format::Onnx => Engine::SherpaOnnx,
         },
     };
     let default_task = match format {
         Format::Gguf => Task::Llm,
+        Format::Onnx => Task::Tts,
     };
     Ok((format, engine, default_task))
 }

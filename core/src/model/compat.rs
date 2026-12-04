@@ -297,6 +297,10 @@ pub fn compare_versions(
     active: &str,
     operand: &str,
 ) -> Result<std::cmp::Ordering, String> {
+    if engine == "sherpa-onnx" {
+        let parse = |s: &str| semver::Version::parse(s.trim_start_matches('v')).map_err(|e| e.to_string());
+        return Ok(parse(active)?.cmp(&parse(operand)?));
+    }
     match version_scheme(engine) {
         VersionScheme::LlamaBuild => compare_llama_build(active, operand),
     }

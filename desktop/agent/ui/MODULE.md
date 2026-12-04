@@ -60,6 +60,9 @@ Agent voice and cursor dictation use the same silence-aware transcription
 pipeline: completed chunks are transcribed during recording, continuous speech
 is bounded to 12-second chunks with a short overlap, and only the unprocessed
 tail is transcribed after stopping.
+The voice shortcut also plays the final successful reply through the user's
+configured TTS. Typed chats, draft dictation and cursor dictation do not trigger
+playback.
 Dictation uses its own `yuos-dictation-overlay.sock` and on-demand overlay
 instance, so it remains independent of an Agent conversation or recording.
 The transcript is pasted as text, bypassing input-method composition, and

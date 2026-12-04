@@ -28,6 +28,8 @@ a success-shaped fallback.
 
 The Qwen3 image feature installs the validated `llama-cpp` version declared in
 `mod.rs` into the system registry.
+The MeloTTS catalog downloads the verified Linux sherpa-onnx shared build,
+which carries its own ONNX Runtime. No system-wide ONNX package is needed.
 
 ## Tests
 

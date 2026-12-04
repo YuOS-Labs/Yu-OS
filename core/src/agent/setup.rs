@@ -62,6 +62,7 @@ pub fn run(args: &[String]) -> Result<Value, String> {
     let mut apply_api_key_env: Option<String> = None;
     let mut apply_base_url: Option<String> = None;
     let mut apply_api_version: Option<String> = None;
+    let mut apply_speed: Option<f32> = None;
     let mut desktop_setup = false;
     let mut oauth_device_code: Option<String> = None;
     let mut oauth_device_code_stdin = false;
@@ -125,6 +126,13 @@ pub fn run(args: &[String]) -> Result<Value, String> {
                 }
                 apply_api_version = Some(args[i].clone());
             }
+            "--speed" => {
+                i += 1;
+                let speed = args.get(i).ok_or("--speed requires a value")?;
+                let speed = speed.parse().map_err(|_| "--speed requires a number")?;
+                crate::model::tasks::tts::validate_local_speed(speed)?;
+                apply_speed = Some(speed);
+            }
             "--device-code" => {
                 i += 1;
                 if i >= args.len() {
@@ -157,6 +165,13 @@ pub fn run(args: &[String]) -> Result<Value, String> {
         i += 1;
     }
 
+    if apply_speed.is_some()
+        && (sub != Some("apply")
+            || modality != Some(Modality::Tts)
+            || apply_provider.as_deref() != Some("local"))
+    {
+        return Err("--speed is only valid for `yu agent setup tts apply --provider local`".into());
+    }
     let apply_flags_set = apply_provider.is_some()
         || apply_model.is_some()
         || apply_api_key.is_some()
@@ -265,6 +280,7 @@ pub fn run(args: &[String]) -> Result<Value, String> {
         api_key_env: apply_api_key_env,
         base_url: apply_base_url,
         api_version: apply_api_version,
+        speed: apply_speed,
         desktop_setup,
     };
     match sub {
@@ -431,6 +447,7 @@ pub(crate) fn help_doc() -> Value {
             "--api-key-env E":  "(apply only) Don't store a key; persist a pointer to env var `$E`.",
             "--base-url URL":   "(apply only) Override the provider's default API endpoint. Azure requires the resource root, e.g. https://<resource>.openai.azure.com/, not a deployment URL.",
             "--api-version V":  "(apply only) Azure REST API version, e.g. 2024-12-01-preview. When set and --base-url has no `?`, gets appended as `?api-version=V`.",
+            "--speed N":        "(local TTS apply only) Set speech speed between 0.5 and 2.0.",
             "--device-code C":  "(oauth-poll only) The opaque device_code returned by `oauth-start`. The UI keeps it private and only forwards it to the kernel.",
             "--device-code-stdin": "(oauth-poll only) Read the opaque device code from stdin to keep it out of process arguments.",
         },
@@ -1407,6 +1424,7 @@ struct ApplyArgs {
     /// Azure REST API version. When set and `base_url` lacks a query
     /// string, gets appended as `?api-version=<value>` at persist time.
     api_version: Option<String>,
+    speed: Option<f32>,
     desktop_setup: bool,
 }
 
@@ -1726,6 +1744,10 @@ fn apply_media(spec: &'static media::ModalitySpec, args: ApplyArgs) -> Result<Va
             .to_string());
         }
     }
+    if spec.name == "tts" && provider.name == "local" {
+        media::local_tts_check(&model, args.speed.unwrap_or(1.0))
+            .map_err(|reason| reason.to_string())?;
+    }
 
     let resolved_base_url = if spec.name == "stt" && provider.name == "azure" {
         Some(media::resolve_azure_stt_base_url(
@@ -1764,6 +1786,9 @@ fn apply_media(spec: &'static media::ModalitySpec, args: ApplyArgs) -> Result<Va
     let block = block.as_object_mut().expect("ensured object above");
     block.insert("provider".into(), json!(provider.name));
     block.insert("model".into(), json!(model));
+    if let Some(speed) = args.speed {
+        block.insert("speed".into(), json!(speed));
+    }
     apply_credential_to_block(block, credential_name.as_deref(), credential_env.as_deref());
     apply_base_url_to_block(block, resolved_base_url.as_deref());
     write_config_atomic(&path, &cfg)?;

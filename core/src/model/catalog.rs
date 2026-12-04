@@ -1,4 +1,4 @@
-//! Curated downloadable local GGUF model catalog.
+//! Curated downloadable local model catalog.
 //!
 //! Single source of truth consumed by `yu model catalog`, `yu model download`,
 //! and `yuosd` system settings (`ModelsStatus` / `ModelDownload` / `ModelRemove`).
@@ -100,13 +100,33 @@ pub struct CatalogModel {
     pub version: &'static str,
     pub files: &'static [CatalogFile],
     pub arch: &'static str,
-    pub min_llama_version: &'static str,
+    pub engine: Engine,
 }
 
 impl CatalogModel {
     pub fn total_size_bytes(&self) -> u64 {
         self.files.iter().map(|f| f.size_bytes).sum()
     }
+
+    fn runtime(&self) -> (&'static str, &'static str) {
+        match self.engine {
+            Engine::Llama => ("llama-cpp", "llama-server"),
+            Engine::SherpaOnnx => ("sherpa-onnx", super::tasks::tts::SHERPA_BINARY),
+        }
+    }
+}
+
+pub const MELOTTS_ID: &str = "melotts-zh-en";
+
+macro_rules! melo_file {
+    ($name:literal, $sha:literal, $size:literal) => {
+        CatalogFile {
+            filename: $name,
+            url: concat!("https://huggingface.co/csukuangfj/vits-melo-tts-zh_en/resolve/a0d5c6a264c0ef92d70d8661d8cc502d79627cd6/", $name),
+            sha256: $sha,
+            size_bytes: $size,
+        }
+    };
 }
 
 const CATALOG: &[CatalogModel] = &[
@@ -124,7 +144,7 @@ const CATALOG: &[CatalogModel] = &[
             size_bytes: 639_150_592,
         }],
         arch: "qwen3",
-        min_llama_version: engine_pkg::LLAMA_CPP_KNOWN_GOOD_VERSION,
+        engine: Engine::Llama,
     },
     CatalogModel {
         id: "qwen3-asr-1.7b",
@@ -148,7 +168,26 @@ const CATALOG: &[CatalogModel] = &[
             },
         ],
         arch: "qwen3",
-        min_llama_version: engine_pkg::LLAMA_CPP_KNOWN_GOOD_VERSION,
+        engine: Engine::Llama,
+    },
+    CatalogModel {
+        id: MELOTTS_ID,
+        name: "MeloTTS (Chinese & English)",
+        task: Task::Tts,
+        task_label: "tts",
+        quant: "FP32",
+        version: "v1",
+        files: &[
+            melo_file!("model.onnx", "bf30582eb1b012250a35b1a4a80e7dfbcf8485e7bb9de0d95efbbeef0e4ad86d", 170_429_550),
+            melo_file!("lexicon.txt", "7236884b02435ac5d10cf69b4be40a61b45aa676b5300f0e412f185748fee528", 6_837_671),
+            melo_file!("tokens.txt", "d18664a7e12bd7ea1022ddaf951e534e136815016c5a809d6b64156bffb4369d", 655),
+            melo_file!("date.fst", "eb8aa079ae3cb81d8f4404992f39d61a0cb990947512b5b8d1e54d1f6980e718", 59_154),
+            melo_file!("number.fst", "743f402181fcfebf76cc2f0546b71fa26476e626fbe4e460fb7b4c3a7a8bd5bd", 64_482),
+            melo_file!("phone.fst", "1ac2b6fa56b1442320c4de7db08353bab8963a2b57f365eebcdd3a2d3562f8d7", 88_630),
+            melo_file!("new_heteronym.fst", "ca14b2127e27baa571664e4bb791e143e7425f56a6bc29db08d74f97e6aa4e29", 21_974),
+        ],
+        arch: "vits",
+        engine: Engine::SherpaOnnx,
     },
 ];
 
@@ -179,6 +218,17 @@ fn installed_dir(entry: &CatalogModel) -> Option<PathBuf> {
         }
     }
     None
+}
+
+pub(crate) fn runtime_model_dir(id: &str) -> Option<PathBuf> {
+    let entry = find(id)?;
+    if crate::paths::uses_shared_user_stores() {
+        let user = paths::user_model_version_dir(entry.id, entry.version);
+        if dir_has_all_files(&user, entry) {
+            return Some(user);
+        }
+    }
+    installed_dir(entry)
 }
 
 fn user_installed_dir(home: &std::path::Path, entry: &CatalogModel) -> Option<PathBuf> {
@@ -235,6 +285,7 @@ pub fn status_json_for_owner_home(home: Option<&std::path::Path>) -> Value {
                 "size_bytes": entry.total_size_bytes(),
                 "installed": installed,
                 "managed": managed,
+                "engine": entry.runtime().0,
             })
         })
         .collect();
@@ -248,7 +299,7 @@ pub fn status_json_for_owner_home(home: Option<&std::path::Path>) -> Value {
     })
 }
 
-/// Download the `llama-cpp` engine (if missing) and the cataloged GGUF model files,
+/// Download the model's engine (if missing) and its cataloged files,
 /// verifying SHA-256 and writing its registry manifest atomically.
 pub async fn download<F>(id: &str, mut on_progress: F) -> Result<Value, DownloadFailure>
 where
@@ -259,11 +310,15 @@ where
         detail: format!("unknown catalog model: {id}"),
     })?;
 
-    if !super::engines::llama_cpp::is_server_installed() {
+    let (engine, binary) = entry.runtime();
+    if engine_pkg::active_binary_path(engine, binary).is_none() {
         on_progress("engine", 0, 0);
-        engine_pkg::ensure_installed_online("llama-cpp")
+        engine_pkg::ensure_installed_online(engine)
             .await
             .map_err(classify_engine_error)?;
+        if engine_pkg::active_binary_path(engine, binary).is_none() {
+            return Err(classify_engine_error(format!("active {engine} is missing {binary}")));
+        }
     }
 
     let total_expected = entry.total_size_bytes();
@@ -347,18 +402,24 @@ where
         name: entry.id.to_string(),
         version: entry.version.to_string(),
         task: entry.task,
-        engine: Engine::Llama,
-        format: Format::Gguf,
+        engine: entry.engine,
+        format: match entry.engine {
+            Engine::Llama => Format::Gguf,
+            Engine::SherpaOnnx => Format::Onnx,
+        },
         sha256: sha256.clone(),
         size: bytes,
         files: entry.files.iter().map(|f| f.filename.to_string()).collect(),
         default_device: None,
         params: Value::Object(serde_json::Map::new()),
         requires_engine: Some(EngineRequirement {
-            name: "llama-cpp".to_string(),
-            version: format!(">={}", entry.min_llama_version),
+            name: engine.to_string(),
+            version: match entry.engine {
+                Engine::Llama => format!(">={}", engine_pkg::LLAMA_CPP_KNOWN_GOOD_VERSION),
+                Engine::SherpaOnnx => format!("={}", engine_pkg::SHERPA_ONNX_VERSION),
+            },
         }),
-        gguf_version: Some(3),
+        gguf_version: (entry.engine == Engine::Llama).then_some(3),
         arch: Some(entry.arch.to_string()),
     };
     let manifest_bytes = serde_json::to_vec_pretty(&manifest).map_err(|err| DownloadFailure {

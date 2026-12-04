@@ -24,12 +24,14 @@ pub enum Task {
 #[serde(rename_all = "kebab-case")]
 pub enum Engine {
     Llama,
+    SherpaOnnx,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum Format {
     Gguf,
+    Onnx,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

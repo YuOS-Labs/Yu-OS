@@ -1,8 +1,4 @@
-//! Text-to-speech task — text → audio bytes via OpenAI-compatible
-//! `/audio/speech`.
-//!
-//! Phase 1.5: cloud only. Local Piper / KittenTTS via ort lands when
-//! the user supplies ONNX files.
+//! Text-to-speech task — local MeloTTS and remote speech providers.
 
 use std::collections::HashMap;
 use std::time::Duration;
@@ -71,11 +67,119 @@ pub fn build_default() -> Result<Option<Box<dyn TextToSpeech>>, String> {
 pub fn build_from(cfg: &TtsConfig) -> Result<Option<Box<dyn TextToSpeech>>, String> {
     match cfg.provider.as_str() {
         "none" | "" => Ok(None),
+        "local" => Ok(Some(Box::new(LocalMeloTts::new(cfg)?))),
         "openai" | "xai" | "deepseek" | "openrouter" | "ollama" => {
             Ok(Some(Box::new(OpenAICompatTts::from_config(cfg))))
         }
         "edge" | "edge-tts" => Ok(Some(Box::new(EdgeTtsTask::from_config(cfg)))),
         other => Err(format!("unknown tts provider: {other}")),
+    }
+}
+
+pub const SHERPA_BINARY: &str = "sherpa-onnx-offline-tts";
+
+pub fn validate_local_speed(speed: f32) -> Result<(), String> {
+    if (0.5..=2.0).contains(&speed) {
+        Ok(())
+    } else {
+        Err("local TTS speed must be between 0.5 and 2.0".into())
+    }
+}
+
+pub struct LocalMeloTts {
+    bin: std::path::PathBuf,
+    model_dir: std::path::PathBuf,
+    speed: f32,
+    timeout: Duration,
+}
+
+impl LocalMeloTts {
+    pub fn new(cfg: &TtsConfig) -> Result<Self, String> {
+        use crate::model::catalog::{runtime_model_dir, MELOTTS_ID};
+        if cfg.model != MELOTTS_ID {
+            return Err(format!("local TTS requires model {MELOTTS_ID}"));
+        }
+        validate_local_speed(cfg.speed)?;
+        let model_dir = runtime_model_dir(MELOTTS_ID)
+            .ok_or_else(|| format!("local TTS model unavailable; run `yu model download {MELOTTS_ID}`"))?;
+        let bin = crate::engine_pkg::active_binary_path("sherpa-onnx", SHERPA_BINARY)
+            .ok_or_else(|| "sherpa-onnx is not installed; run `yu engine update sherpa-onnx`".to_string())?;
+        Ok(Self {
+            bin,
+            model_dir,
+            speed: cfg.speed,
+            timeout: Duration::from_secs(cfg.request_timeout),
+        })
+    }
+}
+
+#[async_trait]
+impl TextToSpeech for LocalMeloTts {
+    fn name(&self) -> &str {
+        "local"
+    }
+
+    fn model(&self) -> &str {
+        crate::model::catalog::MELOTTS_ID
+    }
+
+    fn is_configured(&self) -> bool {
+        true
+    }
+
+    async fn synthesize(&self, request: TtsRequest) -> Result<TtsResponse, TtsError> {
+        use std::process::Stdio;
+        if request.text.trim().is_empty() {
+            return Err(TtsError::InvalidInput("text must not be empty".into()));
+        }
+        if request.format.as_deref().is_some_and(|format| !format.eq_ignore_ascii_case("wav")) {
+            return Err(TtsError::InvalidInput("local TTS only supports WAV".into()));
+        }
+        let speed = request.speed.unwrap_or(self.speed);
+        validate_local_speed(speed).map_err(TtsError::InvalidInput)?;
+        #[cfg(unix)]
+        if unsafe { libc::geteuid() } == 0 {
+            return Err(TtsError::Transport("local TTS must run as a non-root user".into()));
+        }
+        let io_error = |error: std::io::Error| TtsError::Transport(error.to_string());
+        let dir = tempfile::tempdir().map_err(io_error)?;
+        let wav = dir.path().join("speech.wav");
+        let mut output_arg = std::ffi::OsString::from("--output-filename=");
+        output_arg.push(&wav);
+        let mut process = tokio::process::Command::new(&self.bin);
+        process
+            .current_dir(&self.model_dir)
+            .args([
+                "--vits-model=model.onnx",
+                "--vits-lexicon=lexicon.txt",
+                "--vits-tokens=tokens.txt",
+                "--tts-rule-fsts=date.fst,number.fst,phone.fst,new_heteronym.fst",
+                "--num-threads=4",
+            ])
+            .arg(format!("--vits-length-scale={}", speed.recip()))
+            .arg(output_arg)
+            .arg("--")
+            .arg(&request.text)
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .kill_on_drop(true);
+        let status = if self.timeout.is_zero() {
+            process.status().await
+        } else {
+            tokio::time::timeout(self.timeout, process.status())
+                .await
+                .map_err(|_| TtsError::Transport("local TTS timed out".into()))?
+        }.map_err(io_error)?;
+        if !status.success() {
+            return Err(TtsError::Transport(format!("sherpa-onnx exited with {status}")));
+        }
+        let audio = tokio::fs::read(wav).await.map_err(io_error)?;
+        Ok(TtsResponse {
+            audio,
+            format: "wav".into(),
+            model: self.model().into(),
+        })
     }
 }
 

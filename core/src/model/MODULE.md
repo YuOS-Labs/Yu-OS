@@ -25,6 +25,7 @@ implementations outside the conversational provider layer.
 | `tasks/decision.rs` | Bounded decision inference over the owner's private System One socket |
 | `tasks/llama_stt.rs` | Resident local `Qwen3-ASR-1.7B` speech-to-text over `$XDG_RUNTIME_DIR/yuos-stt/stt.sock` (`yuos-stt.service`) |
 | `tasks/stt/azure.rs` | Azure OpenAI deployment audio transport, shared by model CLI and Agent media |
+| `tasks/tts.rs` | Offline Chinese/English MeloTTS FP32 through the managed sherpa-onnx CLI, plus remote speech providers |
 
 ## Dependencies
 
@@ -51,6 +52,13 @@ Catalog downloads and local inference use the active user's shared
 `~/.local/share/yuos/{models,engines}` store, independent of an App's
 `YUOS_DATA_DIR`. The system catalog also recognizes existing system-managed
 models and engines under `/var/lib/yuos`.
+
+For offline voice replies, run `yu model download melotts-zh-en`, then
+`yu agent setup tts apply --provider local --model melotts-zh-en --speed 1.0`.
+`yu model speak '你好，hello' --play` plays a sample through PipeWire.
+`--speed` accepts 0.5–2.0 for local speech. The voice shortcut uses this
+configuration for completed Agent replies without changing typed chats or
+cursor dictation.
 
 The resident Qwen3-ASR service detects Vulkan devices from the active
 `llama-cpp` engine and offloads model layers when a Vulkan build is installed;

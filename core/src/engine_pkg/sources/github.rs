@@ -29,6 +29,10 @@ pub fn spec_for(engine: &str) -> Option<GhSpec> {
             owner: "ggml-org",
             repo: "llama.cpp",
         }),
+        "sherpa-onnx" => Some(GhSpec {
+            owner: "k2-fsa",
+            repo: "sherpa-onnx",
+        }),
         _ => None,
     }
 }
