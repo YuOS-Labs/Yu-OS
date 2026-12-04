@@ -124,6 +124,8 @@ fn system(
 
 async fn setup(args: Vec<String>) -> anyhow::Result<Value> {
     let output = tokio::process::Command::new("yu")
+        // Model setup uses the owner's data directory, not the launching App's.
+        .env_remove("YUOS_DATA_DIR")
         .args(["--json", "agent", "setup"])
         .args(&args)
         .output()
@@ -176,6 +178,13 @@ fn provider_label(p: &Value) -> String {
 
 fn is_oauth(p: Option<&Value>) -> bool {
     p.and_then(|p| p.get("auth_kind")).and_then(Value::as_str) == Some("oauth_device")
+}
+
+fn uses_api_key(p: Option<&Value>) -> bool {
+    !is_oauth(p)
+        && p.and_then(|p| p.get("needs_credential"))
+            .and_then(Value::as_bool)
+            == Some(true)
 }
 
 fn model_ids(value: &Value) -> Vec<String> {
@@ -442,7 +451,7 @@ impl Pages {
         if !s.model.is_empty() {
             args.extend(["--model".into(), s.model.clone()]);
         }
-        if !s.api_key.is_empty() {
+        if uses_api_key(self.provider_entry()) && !s.api_key.is_empty() {
             args.extend(["--api-key".into(), s.api_key.clone()]);
         }
         if let Some(v) = s.extras.get("base_url").filter(|v| !v.is_empty()) {
@@ -556,6 +565,9 @@ impl Pages {
             Message::OpenSelect(which) => s.select = which,
             Message::Provider(id) => {
                 s.select = None;
+                if s.provider != id {
+                    s.api_key.clear();
+                }
                 s.provider = id;
                 s.device = None;
                 s.msg = None;
@@ -1484,19 +1496,25 @@ impl Pages {
                 }
                 card = card.push(col);
             }
-            let default_env = entry.map(|e| str_of(e, &["default_env"])).unwrap_or_default();
-            let placeholder = if default_env.is_empty() { "Paste an API key".to_string() } else { format!("from env {default_env}, or paste here") };
-            card = card.push(field(
-                "API key",
-                false,
-                widget::text_input(placeholder, s.api_key.as_str())
-                    .password()
-                    .size(14.0)
-                    .padding([8, 12])
-                    .style(styles::input())
-                    .on_input(|v| AppMessage::Pages(Message::ApiKey(v)))
-                    .into(),
-            ));
+            if uses_api_key(entry) {
+                let default_env = entry.map(|e| str_of(e, &["default_env"])).unwrap_or_default();
+                let placeholder = if default_env.is_empty() {
+                    "Paste an API key".to_string()
+                } else {
+                    format!("from env {default_env}, or paste here")
+                };
+                card = card.push(field(
+                    "API key",
+                    false,
+                    widget::text_input(placeholder, s.api_key.as_str())
+                        .password()
+                        .size(14.0)
+                        .padding([8, 12])
+                        .style(styles::input())
+                        .on_input(|v| AppMessage::Pages(Message::ApiKey(v)))
+                        .into(),
+                ));
+            }
         }
         if configured && !ready && !reason.is_empty() {
             let fg = if p.dark { Color::from_rgb8(0xfc, 0xd3, 0x4d) } else { Color::from_rgb8(0xb4, 0x53, 0x09) };
