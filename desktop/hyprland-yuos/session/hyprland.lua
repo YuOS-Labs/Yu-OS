@@ -222,7 +222,7 @@ if not _G.__yuos_ptt_release_hooked then
 end
 _G.__yuos_agent_ptt_v2 = true
 _G.__yuos_dictation_ui = agent_ui
-local function yuos_dictation_toggle()
+_G.__yuos_dictation_toggle_fn = function()
     hl.exec_cmd(_G.__yuos_dictation_ui .. " --dictation-toggle")
 end
 if not _G.__yuos_dictation_toggle_hooked then
@@ -239,7 +239,9 @@ if not _G.__yuos_dictation_toggle_hooked then
         local combo_down = _G.__yuos_dictation_ctrl_down and _G.__yuos_dictation_alt_down
         if combo_down and not _G.__yuos_dictation_combo_active then
             _G.__yuos_dictation_combo_active = true
-            yuos_dictation_toggle()
+            if _G.__yuos_dictation_toggle_fn then
+                _G.__yuos_dictation_toggle_fn()
+            end
         elseif not combo_down then
             _G.__yuos_dictation_combo_active = false
         end
