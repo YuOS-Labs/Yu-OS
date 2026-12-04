@@ -229,6 +229,11 @@ where
         self
     }
 
+    pub(crate) fn line_height(mut self, line_height: impl Into<LineHeight>) -> Self {
+        self.line_height = line_height.into();
+        self
+    }
+
     pub(crate) fn font(mut self, font: Font) -> Self {
         self.font = Some(font);
         self
@@ -269,6 +274,7 @@ pub(crate) fn plain_text<'a, Message: 'a>(
     if !content.contains('\n') {
         let mut w = SelectableRich::plain(content.to_string(), selection, dark)
             .size(size)
+            .line_height(LineHeight::Relative(1.5))
             .width(width);
         if let Some(f) = font {
             w = w.font(f);
@@ -288,6 +294,7 @@ pub(crate) fn plain_text<'a, Message: 'a>(
         };
         let mut w = SelectableRich::plain(text, selection.clone(), dark)
             .size(size)
+            .line_height(LineHeight::Relative(1.5))
             .width(width);
         if let Some(f) = font {
             w = w.font(f);
@@ -801,13 +808,20 @@ impl<'a> markdown::Viewer<'a, crate::Message, Theme, Renderer> for SelectableMar
             markdown::HeadingLevel::H5 => settings.h5_size,
             markdown::HeadingLevel::H6 => settings.h6_size,
         };
-        container(
-            SelectableRich::with_spans(text.spans(settings.style), self.selection.clone(), self.dark)
-                .size(size)
-                .on_link_click(Self::on_link_click),
+        let mut w = SelectableRich::with_spans(
+            text.spans(settings.style),
+            self.selection.clone(),
+            self.dark,
         )
-        .padding([if index > 0 { settings.text_size.0 / 2.0 } else { 0.0 }, 0.0])
-        .into()
+        .size(size)
+        .line_height(LineHeight::Relative(1.4))
+        .font(crate::views::semibold())
+        .width(Length::Fill)
+        .on_link_click(Self::on_link_click);
+        let _ = &mut w;
+        container(w)
+            .padding([if index > 0 { 10.0 } else { 0.0 }, 0.0, 2.0, 0.0])
+            .into()
     }
 
     fn paragraph(
@@ -817,6 +831,7 @@ impl<'a> markdown::Viewer<'a, crate::Message, Theme, Renderer> for SelectableMar
     ) -> Element<'a, crate::Message, Theme, Renderer> {
         SelectableRich::with_spans(text.spans(settings.style), self.selection.clone(), self.dark)
             .size(settings.text_size)
+            .line_height(LineHeight::Relative(1.55))
             .width(Length::Fill)
             .on_link_click(Self::on_link_click)
             .into()
@@ -825,22 +840,313 @@ impl<'a> markdown::Viewer<'a, crate::Message, Theme, Renderer> for SelectableMar
     fn code_block(
         &self,
         _settings: markdown::Settings,
-        _language: Option<&'a str>,
+        language: Option<&'a str>,
         code: &'a str,
         _lines: &'a [markdown::Text],
     ) -> Element<'a, crate::Message, Theme, Renderer> {
-        container(plain_text(
-            code,
-            12.0,
-            Some(cosmic::font::mono()),
-            None,
-            Length::Fill,
-            self.selection.clone(),
-            self.dark,
+        code_block_view(language.unwrap_or(""), code, self.selection.clone(), self.dark)
+    }
+}
+
+fn display_lang_name(raw: &str) -> String {
+    let trimmed = raw.trim();
+    match trimmed.to_ascii_lowercase().as_str() {
+        "" => "Code".into(),
+        "sh" | "bash" | "zsh" | "shell" => "Bash".into(),
+        "rs" | "rust" => "Rust".into(),
+        "py" | "python" => "Python".into(),
+        "js" | "javascript" => "JavaScript".into(),
+        "ts" | "typescript" => "TypeScript".into(),
+        "tsx" => "TSX".into(),
+        "jsx" => "JSX".into(),
+        "json" => "JSON".into(),
+        "toml" => "TOML".into(),
+        "yaml" | "yml" => "YAML".into(),
+        "sql" => "SQL".into(),
+        "html" => "HTML".into(),
+        "css" => "CSS".into(),
+        "c" => "C".into(),
+        "cpp" | "c++" | "cxx" => "C++".into(),
+        "go" => "Go".into(),
+        "diff" => "Diff".into(),
+        "text" | "txt" | "plain" => "Text".into(),
+        _ => {
+            let mut chars = trimmed.chars();
+            match chars.next() {
+                Some(c) => c.to_uppercase().collect::<String>() + chars.as_str(),
+                None => "Code".into(),
+            }
+        }
+    }
+}
+
+#[derive(Clone, Copy)]
+struct CodePalette {
+    plain: Color,
+    keyword: Color,
+    string: Color,
+    comment: Color,
+    number: Color,
+    variable: Color,
+    added: Color,
+    removed: Color,
+}
+
+fn code_palette(dark: bool) -> CodePalette {
+    if dark {
+        CodePalette {
+            plain: Color::from_rgb8(0xe6, 0xed, 0xf3),
+            keyword: Color::from_rgb8(0xd2, 0xa8, 0xff),
+            string: Color::from_rgb8(0xa5, 0xd6, 0xff),
+            comment: Color::from_rgb8(0x8b, 0x94, 0x9e),
+            number: Color::from_rgb8(0x79, 0xc0, 0xff),
+            variable: Color::from_rgb8(0xff, 0xa6, 0x57),
+            added: Color::from_rgb8(0x7e, 0xe7, 0x87),
+            removed: Color::from_rgb8(0xff, 0xa1, 0x98),
+        }
+    } else {
+        CodePalette {
+            plain: Color::from_rgb8(0x1f, 0x23, 0x28),
+            keyword: Color::from_rgb8(0x82, 0x50, 0xdf),
+            string: Color::from_rgb8(0x0a, 0x30, 0x69),
+            comment: Color::from_rgb8(0x6e, 0x77, 0x81),
+            number: Color::from_rgb8(0x05, 0x50, 0xae),
+            variable: Color::from_rgb8(0x95, 0x38, 0x00),
+            added: Color::from_rgb8(0x11, 0x63, 0x29),
+            removed: Color::from_rgb8(0x82, 0x07, 0x1e),
+        }
+    }
+}
+
+fn is_keyword(lang: &str, word: &str) -> bool {
+    match lang {
+        "sh" | "bash" | "zsh" | "shell" => matches!(
+            word,
+            "if" | "then" | "else" | "elif" | "fi" | "for" | "in" | "do" | "done"
+                | "while" | "until" | "case" | "esac" | "function" | "local" | "export"
+                | "return" | "exit" | "trap" | "set" | "sudo" | "bash" | "sh" | "true" | "false"
+        ),
+        "rs" | "rust" => matches!(
+            word,
+            "fn" | "let" | "mut" | "pub" | "struct" | "enum" | "impl" | "trait" | "for"
+                | "in" | "if" | "else" | "match" | "return" | "use" | "mod" | "const"
+                | "static" | "async" | "await" | "where" | "type" | "self" | "Self"
+                | "true" | "false" | "while" | "loop" | "break" | "continue" | "crate" | "super"
+        ),
+        "py" | "python" => matches!(
+            word,
+            "def" | "class" | "import" | "from" | "as" | "if" | "elif" | "else" | "for"
+                | "in" | "while" | "return" | "yield" | "try" | "except" | "finally"
+                | "with" | "async" | "await" | "pass" | "break" | "continue" | "and"
+                | "or" | "not" | "is" | "None" | "True" | "False" | "lambda" | "raise"
+        ),
+        "js" | "javascript" | "ts" | "typescript" | "tsx" | "jsx" => matches!(
+            word,
+            "function" | "const" | "let" | "var" | "return" | "if" | "else" | "for" | "while"
+                | "import" | "export" | "from" | "default" | "async" | "await" | "class"
+                | "interface" | "type" | "new" | "try" | "catch" | "throw" | "true"
+                | "false" | "null" | "undefined"
+        ),
+        "json" => matches!(word, "true" | "false" | "null"),
+        "sql" => matches!(
+            word.to_ascii_uppercase().as_str(),
+            "SELECT" | "FROM" | "WHERE" | "INSERT" | "INTO" | "UPDATE" | "DELETE"
+                | "JOIN" | "LEFT" | "RIGHT" | "ON" | "AND" | "OR" | "ORDER" | "BY"
+                | "GROUP" | "LIMIT" | "AS" | "CREATE" | "TABLE" | "DROP" | "VALUES"
+        ),
+        _ => matches!(
+            word,
+            "if" | "else" | "for" | "while" | "return" | "true" | "false" | "null"
+        ),
+    }
+}
+
+fn highlight_code_line(lang: &str, line: &str, dark: bool) -> Vec<Span<'static, (), Font>> {
+    let pal = code_palette(dark);
+    let mono = cosmic::font::mono();
+    if line.is_empty() {
+        return vec![Span::new(" ").font(mono).color(pal.plain)];
+    }
+
+    let lower = lang.trim().to_ascii_lowercase();
+    if lower == "diff" {
+        let color = if line.starts_with('+') && !line.starts_with("+++") {
+            pal.added
+        } else if line.starts_with('-') && !line.starts_with("---") {
+            pal.removed
+        } else if line.starts_with("@@") {
+            pal.keyword
+        } else {
+            pal.plain
+        };
+        return vec![Span::new(line.to_string()).font(mono).color(color)];
+    }
+    if matches!(lower.as_str(), "text" | "txt" | "plain") {
+        return vec![Span::new(line.to_string()).font(mono).color(pal.plain)];
+    }
+
+    let is_shell = matches!(lower.as_str(), "sh" | "bash" | "zsh" | "shell");
+    let hash_comment = is_shell || matches!(lower.as_str(), "py" | "python" | "toml" | "yaml" | "yml");
+    let slash_comment = matches!(
+        lower.as_str(),
+        "rs" | "rust" | "js" | "javascript" | "ts" | "typescript" | "tsx" | "jsx" | "c" | "cpp" | "c++" | "go"
+    );
+
+    let bytes = line.as_bytes();
+    let mut spans = Vec::new();
+    let mut i = 0;
+
+    let push = |spans: &mut Vec<Span<'static, (), Font>>, slice: &str, color: Color| {
+        if !slice.is_empty() {
+            spans.push(Span::new(slice.to_string()).font(mono).color(color));
+        }
+    };
+
+    while i < bytes.len() {
+        let b = bytes[i];
+        // Comments
+        if hash_comment && b == b'#' && (i == 0 || bytes[i - 1].is_ascii_whitespace()) {
+            push(&mut spans, &line[i..], pal.comment);
+            break;
+        }
+        if slash_comment && b == b'/' && i + 1 < bytes.len() && bytes[i + 1] == b'/' {
+            push(&mut spans, &line[i..], pal.comment);
+            break;
+        }
+        // Quoted strings
+        if b == b'"' || b == b'\'' || b == b'`' {
+            let quote = b;
+            let start = i;
+            i += 1;
+            while i < bytes.len() {
+                if bytes[i] == b'\\' && quote != b'\'' && i + 1 < bytes.len() {
+                    i += 2;
+                    continue;
+                }
+                if bytes[i] == quote {
+                    i += 1;
+                    break;
+                }
+                i += 1;
+            }
+            push(&mut spans, &line[start..i], pal.string);
+            continue;
+        }
+        // Shell variables ($VAR / ${VAR})
+        if is_shell && b == b'$' {
+            let start = i;
+            i += 1;
+            if i < bytes.len() && bytes[i] == b'{' {
+                while i < bytes.len() && bytes[i] != b'}' {
+                    i += 1;
+                }
+                if i < bytes.len() {
+                    i += 1;
+                }
+            } else {
+                while i < bytes.len() && (bytes[i].is_ascii_alphanumeric() || bytes[i] == b'_') {
+                    i += 1;
+                }
+            }
+            push(&mut spans, &line[start..i], pal.variable);
+            continue;
+        }
+        // CLI flags in shell (-m, --flag)
+        if is_shell
+            && b == b'-'
+            && (i == 0 || bytes[i - 1].is_ascii_whitespace())
+            && i + 1 < bytes.len()
+            && (bytes[i + 1].is_ascii_alphanumeric() || bytes[i + 1] == b'-')
+        {
+            let start = i;
+            while i < bytes.len() && !bytes[i].is_ascii_whitespace() {
+                i += 1;
+            }
+            push(&mut spans, &line[start..i], pal.number);
+            continue;
+        }
+        // Numbers
+        if b.is_ascii_digit() && (i == 0 || !bytes[i - 1].is_ascii_alphanumeric()) {
+            let start = i;
+            while i < bytes.len()
+                && (bytes[i].is_ascii_hexdigit() || matches!(bytes[i], b'.' | b'_' | b'x' | b'X'))
+            {
+                i += 1;
+            }
+            push(&mut spans, &line[start..i], pal.number);
+            continue;
+        }
+        // Identifiers / keywords
+        if b.is_ascii_alphabetic() || b == b'_' {
+            let start = i;
+            while i < bytes.len() && (bytes[i].is_ascii_alphanumeric() || bytes[i] == b'_') {
+                i += 1;
+            }
+            let word = &line[start..i];
+            let color = if is_keyword(&lower, word) {
+                pal.keyword
+            } else if !is_shell
+                && word.chars().next().is_some_and(|c| c.is_ascii_uppercase())
+                && word.len() > 1
+            {
+                pal.variable
+            } else {
+                pal.plain
+            };
+            push(&mut spans, word, color);
+            continue;
+        }
+        // Advance one UTF-8 char
+        let ch = line[i..].chars().next().unwrap();
+        let next = i + ch.len_utf8();
+        push(&mut spans, &line[i..next], pal.plain);
+        i = next;
+    }
+
+    spans
+}
+
+/// Renders a GitHub Copilot-style rounded code card with header, language name,
+/// Copy button, and syntax-highlighted selectable lines.
+pub(crate) fn code_block_view<'a>(
+    lang: &str,
+    code: &str,
+    selection: Selection,
+    dark: bool,
+) -> Element<'a, crate::Message, Theme, Renderer> {
+    let lang_label = display_lang_name(lang);
+    let header = cosmic::widget::Row::new()
+        .push(crate::views::muted(lang_label, 12.0))
+        .push(cosmic::widget::space::horizontal())
+        .push(crate::views::icon_button(
+            crate::icons::COPY,
+            13,
+            26.0,
+            crate::styles::Btn::Ghost,
+            Some(crate::Message::CopyText(code.to_string())),
         ))
-        .padding([8, 12])
+        .align_y(cosmic::iced::Alignment::Center);
+
+    let line_widgets = code.split('\n').map(|line| {
+        let spans = highlight_code_line(lang, line, dark);
+        Element::new(
+            SelectableRich::with_spans(spans, selection.clone(), dark)
+                .size(12.5)
+                .line_height(LineHeight::Relative(1.5))
+                .font(cosmic::font::mono())
+                .width(Length::Fill),
+        )
+    });
+
+    let body = column(line_widgets).spacing(0).width(Length::Fill);
+
+    let block = cosmic::widget::Column::new()
+        .push(container(header).padding([6, 10, 2, 14]))
+        .push(container(body).padding([4, 14, 12, 14]).width(Length::Fill))
+        .width(Length::Fill);
+
+    container(block)
         .width(Length::Fill)
         .class(cosmic::theme::Container::custom(crate::styles::code_block))
         .into()
-    }
 }

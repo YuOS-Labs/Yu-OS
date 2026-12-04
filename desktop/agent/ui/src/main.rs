@@ -1,5 +1,6 @@
 //! Native Yu OS Agent chat UI.
 
+use std::collections::VecDeque;
 use std::env;
 use std::str::FromStr;
 use std::sync::LazyLock;
@@ -10,7 +11,7 @@ use cosmic::dbus_activation::Details;
 use cosmic::iced::keyboard::{Key, key::Named};
 use cosmic::iced::runtime::core::event::wayland::LayerEvent;
 use cosmic::iced::runtime::core::event::{PlatformSpecific, wayland};
-use cosmic::iced::widget::{operation, text_editor};
+use cosmic::iced::widget::{operation, scrollable, text_editor};
 use cosmic::iced::window::Id as SurfaceId;
 use cosmic::iced::{Limits, Subscription, event};
 use cosmic::widget::container;
@@ -163,7 +164,10 @@ pub enum Message {
     SystemThemeTick,
     UserProfileLoaded(String, Option<(std::path::PathBuf, Option<std::time::SystemTime>)>),
     ToggleDetails(usize),
+    ToggleTools(usize),
     ToggleToolGroup(usize, String),
+    ChatScrolled(scrollable::Viewport),
+    ScrollToBottom,
     AttachFile,
     FileAttached(Result<Option<ChatAttachment>, String>),
     ClearAttachments,
@@ -259,6 +263,9 @@ pub struct App {
     queued_followups: usize,
     queue_tail_task_id: Option<String>,
     queue_pending: bool,
+    pending_followups: VecDeque<(String, Vec<ChatAttachment>)>,
+    in_flight_followup: Option<String>,
+    auto_scroll: bool,
     error: Option<String>,
     voice: VoiceState,
     voice_hud: VoiceHudState,
@@ -328,6 +335,9 @@ impl Application for App {
             queued_followups: 0,
             queue_tail_task_id: None,
             queue_pending: false,
+            pending_followups: VecDeque::new(),
+            in_flight_followup: None,
+            auto_scroll: true,
             error: None,
             voice: VoiceState::default(),
             voice_hud: VoiceHudState::default(),
@@ -517,7 +527,20 @@ impl Application for App {
                 self.nearby.update(message,self.bridge.endpoint().cloned())
             }
             Message::NearbyTick=>self.nearby.update(nearby::Message::Poll,self.bridge.endpoint().cloned()),
-            Message::Queue(message) => self.queue.update(message,self.bridge.endpoint().cloned()),
+            Message::Queue(message) => {
+                let is_loaded = matches!(message, queue_panel::Message::Loaded(..));
+                let task = self.queue.update(message, self.bridge.endpoint().cloned());
+                if is_loaded && self.stream.is_active() {
+                    self.queued_followups = self.queue.count();
+                    if !self.queue_pending {
+                        self.queue_tail_task_id = self
+                            .queue
+                            .tail_task_id()
+                            .or_else(|| self.stream.task_id().map(str::to_string));
+                    }
+                }
+                task
+            }
             Message::QueueTick => self.queue.update(queue_panel::Message::Poll(self.stream.task_id().map(str::to_string)),self.bridge.endpoint().cloned()),
             Message::Memory(message) => {
                 if self.flags.overlay { return Task::none(); }
@@ -574,7 +597,7 @@ impl Application for App {
             }
             Message::EditorAction(action) => {
                 self.text_selection.clear();
-                if !self.voice.is_active() && !self.queue_pending {
+                if !self.voice.is_active() {
                     self.input.perform(action);
                 }
                 Task::none()
@@ -675,6 +698,16 @@ impl Application for App {
                 }
                 Task::none()
             }
+            Message::ToggleTools(index) => {
+                if let Some(message) = self
+                    .sessions
+                    .active_mut()
+                    .and_then(|session| session.messages.get_mut(index))
+                {
+                    message.tools_open = !message.tools_open;
+                }
+                Task::none()
+            }
             Message::ToggleToolGroup(index, name) => {
                 if let Some(message) = self
                     .sessions
@@ -687,6 +720,18 @@ impl Application for App {
                 }
                 Task::none()
             }
+            Message::ChatScrolled(viewport) => {
+                let max_y =
+                    (viewport.content_bounds().height - viewport.bounds().height).max(0.0);
+                if max_y <= 1.0 {
+                    self.auto_scroll = true;
+                } else {
+                    let dist = max_y - viewport.absolute_offset().y;
+                    self.auto_scroll = dist <= 48.0;
+                }
+                Task::none()
+            }
+            Message::ScrollToBottom => self.snap_bottom(),
             Message::AttachFile => {
                 if self.queue_pending {
                     return Task::none();
@@ -772,7 +817,7 @@ impl Application for App {
                             self.confirm_provisional_session(session_index),
                             self.maybe_fetch_history(session_index),
                             effects::connect_bridge(),
-                            scroll_to_bottom(),
+                            self.maybe_scroll_to_bottom(),
                         ])
                     }
                     StreamReduction::Stale | StreamReduction::Applied => Task::none(),
@@ -794,7 +839,7 @@ impl Application for App {
                             self.confirm_provisional_session(session_index),
                             self.maybe_fetch_history(session_index),
                             effects::connect_bridge(),
-                            scroll_to_bottom(),
+                            self.maybe_scroll_to_bottom(),
                         ])
                     }
                     _ => Task::none(),
@@ -808,7 +853,10 @@ impl Application for App {
                     .stream
                     .cancel_finished(generation, result, &mut self.sessions)
                 {
-                    scroll_to_bottom()
+                    Task::batch([
+                        self.maybe_scroll_to_bottom(),
+                        self.flush_pending_followup(),
+                    ])
                 } else {
                     Task::none()
                 }
@@ -1141,8 +1189,10 @@ impl Application for App {
                 self.renaming_session = None;
                 self.queued_followups = 0;
                 self.queue_tail_task_id = None;
+                self.pending_followups.clear();
+                self.in_flight_followup = None;
                 self.error = None;
-                Task::batch([self.maybe_fetch_history(index), scroll_to_bottom()])
+                Task::batch([self.maybe_fetch_history(index), self.snap_bottom()])
             }
             Message::NewSession => {
                 self.spaces.hide();
@@ -1173,8 +1223,10 @@ impl Application for App {
                 self.renaming_session = None;
                 self.queued_followups = 0;
                 self.queue_tail_task_id = None;
+                self.pending_followups.clear();
+                self.in_flight_followup = None;
                 self.error = None;
-                Task::batch([focus_editor(), scroll_to_bottom()])
+                Task::batch([focus_editor(), self.snap_bottom()])
             }
             Message::SessionFilterChanged(value) => {
                 self.session_filter = value;
@@ -1315,6 +1367,7 @@ impl Application for App {
                 result: Ok(started),
             } => {
                 self.queue_pending = false;
+                self.in_flight_followup = None;
                 self.queue_tail_task_id = Some(started.task_id);
                 self.queued_followups = self.queued_followups.saturating_add(1);
                 if self.input.text().trim() == prompt {
@@ -1323,22 +1376,29 @@ impl Application for App {
                 }
                 self.overlay.consume_stream_context();
                 self.error = None;
+                let flush = self.flush_pending_followup();
                 if self.stream.is_active() || self.stream.is_cancelling() {
                     Task::batch([
                         focus_editor(),
+                        flush,
                         Task::done(cosmic::Action::App(Message::QueueTick)),
                     ])
                 } else {
                     let session_index = self.sessions.active_index();
                     self.sessions.invalidate_history(session_index);
-                    Task::batch([self.maybe_fetch_history(session_index), focus_editor()])
+                    Task::batch([self.maybe_fetch_history(session_index), flush, focus_editor()])
                 }
             }
             Message::FollowUpQueued {
-                result: Err(error), ..
+                prompt,
+                result: Err(error),
             } => {
                 self.queue_pending = false;
+                self.in_flight_followup = None;
                 self.error = Some(error);
+                if self.input.text().trim().is_empty() {
+                    self.input = text_editor::Content::with_text(&prompt);
+                }
                 focus_editor()
             }
             Message::RetryHistory => {
@@ -1393,7 +1453,12 @@ impl Application for App {
                         self.queued_followups = 0;
                         self.queue_tail_task_id = None;
                     }
-                    return scroll_to_bottom();
+                    let flush = if is_active_session {
+                        self.flush_pending_followup()
+                    } else {
+                        Task::none()
+                    };
+                    return Task::batch([self.maybe_scroll_to_bottom(), flush]);
                 };
                 if !is_active_session {
                     self.sessions.invalidate_history(reattach.session_index);
@@ -1408,6 +1473,7 @@ impl Application for App {
                 let generation = self.stream.start(reattach.session_index, abort_handle);
                 self.queued_followups = reattach.queued_after;
                 self.queue_tail_task_id = Some(reattach.tail_id);
+                let flush = self.flush_pending_followup();
                 Task::batch([
                     effects::open_task_stream(
                         endpoint,
@@ -1415,7 +1481,8 @@ impl Application for App {
                         generation,
                         abort_registration,
                     ),
-                    scroll_to_bottom(),
+                    flush,
+                    self.maybe_scroll_to_bottom(),
                 ])
             }
             Message::ProvisionalResolved {
@@ -1891,13 +1958,43 @@ impl App {
         effects::confirm_provisional_task(endpoint, session_index, session_id)
     }
 
+    fn maybe_scroll_to_bottom(&self) -> Task<Message> {
+        if self.auto_scroll {
+            scroll_to_bottom()
+        } else {
+            Task::none()
+        }
+    }
+
+    fn snap_bottom(&mut self) -> Task<Message> {
+        self.auto_scroll = true;
+        scroll_to_bottom()
+    }
+
+    pub(crate) fn local_pending_prompts(&self) -> Vec<String> {
+        let mut prompts = Vec::with_capacity(
+            usize::from(self.in_flight_followup.is_some()) + self.pending_followups.len(),
+        );
+        if let Some(p) = &self.in_flight_followup {
+            prompts.push(p.clone());
+        }
+        for (p, _) in &self.pending_followups {
+            prompts.push(p.clone());
+        }
+        prompts
+    }
+
     fn submit(&mut self) -> Task<Message> {
         let prompt = self.input.text().trim().to_string();
-        if prompt.is_empty() || self.stream.is_cancelling() || self.queue_pending {
+        if prompt.is_empty() {
             return Task::none();
         }
-        if self.stream.is_active() {
-            return self.queue_follow_up(prompt);
+        if self.stream.is_active() || self.stream.is_cancelling() || self.queue_pending {
+            let attachments = std::mem::take(&mut self.attachments);
+            self.input = text_editor::Content::new();
+            self.error = None;
+            self.pending_followups.push_back((prompt, attachments));
+            return Task::batch([self.flush_pending_followup(), focus_editor()]);
         }
         if self
             .active_session()
@@ -1910,6 +2007,12 @@ impl App {
         if !self.sessions.history_ready() {
             return self.maybe_fetch_history(self.sessions.active_index());
         }
+        let attachments = std::mem::take(&mut self.attachments);
+        self.input = text_editor::Content::new();
+        self.start_new_stream(prompt, attachments)
+    }
+
+    fn start_new_stream(&mut self, prompt: String, attachments: Vec<ChatAttachment>) -> Task<Message> {
         let cancel_voice = if self.voice.is_active() {
             self.cancel_voice()
         } else {
@@ -1917,13 +2020,14 @@ impl App {
         };
         let Some(endpoint) = self.bridge.endpoint().cloned() else {
             self.error = Some(fl!("bridge-offline"));
+            self.input = text_editor::Content::with_text(&prompt);
+            self.attachments = attachments;
             if self.bridge.begin_connect() {
                 return Task::batch([cancel_voice, effects::connect_bridge()]);
             }
             return cancel_voice;
         };
 
-        self.input = text_editor::Content::new();
         self.error = None;
         self.queued_followups = 0;
         self.queue_tail_task_id = None;
@@ -1938,9 +2042,9 @@ impl App {
             .begin_stream_context(one_shot_context.is_some());
         let request = ChatRequest {
             prompt: Some(prompt),
-            attachments: self.attachments.clone(),
+            attachments,
             session_id: stream_session.remote_id,
-            workspace_id: self.active_session().and_then(|session|session.workspace_id.clone()),
+            workspace_id: self.active_session().and_then(|session| session.workspace_id.clone()),
             model: None,
             context: one_shot_context,
             branch_context: stream_session.persistent_context,
@@ -1950,38 +2054,54 @@ impl App {
         let queue_reset = self.queue.update(queue_panel::Message::Poll(None), None);
         let generation = self.stream.start(stream_session.index, abort_handle);
         let stream_task = effects::open_stream(endpoint, request, generation, abort_registration);
-        Task::batch([cancel_voice, stream_task, queue_reset, scroll_to_bottom()])
+        Task::batch([cancel_voice, stream_task, queue_reset, self.snap_bottom()])
     }
 
-    fn queue_follow_up(&mut self, prompt: String) -> Task<Message> {
-        let predecessor_id = self
-            .queue_tail_task_id
-            .clone()
-            .or_else(|| self.stream.task_id().map(str::to_string));
-        let Some(predecessor_id) = predecessor_id else {
+    fn flush_pending_followup(&mut self) -> Task<Message> {
+        if self.queue_pending || self.pending_followups.is_empty() {
             return Task::none();
-        };
-        let Some(endpoint) = self.bridge.endpoint().cloned() else {
-            self.error = Some(fl!("bridge-offline"));
-            return Task::none();
-        };
-        let request = ChatRequest {
-            prompt: Some(prompt.clone()),
-            attachments: self.attachments.clone(),
-            model: None,
-            context: self
-                .overlay
-                .pending_context()
-                .map(str::trim)
-                .filter(|context| !context.is_empty())
-                .map(ToOwned::to_owned),
-            branch_context: self
-                .active_session()
-                .and_then(|session| session.persistent_context.clone()),
-            ..ChatRequest::default()
-        };
-        self.queue_pending = true;
-        effects::queue_follow_up_task(endpoint, predecessor_id, request, prompt)
+        }
+        if self.stream.is_active() {
+            let predecessor_id = self
+                .queue_tail_task_id
+                .clone()
+                .or_else(|| self.stream.task_id().map(str::to_string));
+            let Some(predecessor_id) = predecessor_id else {
+                // TaskStarted has not arrived yet; handle_stream_event will flush once it lands.
+                return Task::none();
+            };
+            let Some(endpoint) = self.bridge.endpoint().cloned() else {
+                self.error = Some(fl!("bridge-offline"));
+                return Task::none();
+            };
+            let Some((prompt, attachments)) = self.pending_followups.pop_front() else {
+                return Task::none();
+            };
+            let request = ChatRequest {
+                prompt: Some(prompt.clone()),
+                attachments,
+                model: None,
+                context: self
+                    .overlay
+                    .pending_context()
+                    .map(str::trim)
+                    .filter(|context| !context.is_empty())
+                    .map(ToOwned::to_owned),
+                branch_context: self
+                    .active_session()
+                    .and_then(|session| session.persistent_context.clone()),
+                ..ChatRequest::default()
+            };
+            self.queue_pending = true;
+            self.in_flight_followup = Some(prompt.clone());
+            return effects::queue_follow_up_task(endpoint, predecessor_id, request, prompt);
+        }
+        if !self.stream.is_cancelling() && self.queued_followups == 0 {
+            if let Some((prompt, attachments)) = self.pending_followups.pop_front() {
+                return self.start_new_stream(prompt, attachments);
+            }
+        }
+        Task::none()
     }
 
     fn handle_stream_event(&mut self, generation: u64, event: StreamEvent) -> Task<Message> {
@@ -1994,7 +2114,6 @@ impl App {
             if self.queue_tail_task_id.is_none() {
                 self.queue_tail_task_id = self.stream.task_id().map(str::to_string);
             }
-            self.attachments.clear();
             self.overlay.consume_stream_context();
         }
         match reduction {
@@ -2003,13 +2122,14 @@ impl App {
                 play_system_sound("error", "0.80");
                 let mut tasks = vec![
                     self.confirm_provisional_session(session_index),
-                    scroll_to_bottom(),
+                    self.maybe_scroll_to_bottom(),
                 ];
                 if had_task_id || self.queued_followups > 0 {
                     self.sessions.invalidate_history(session_index);
                     tasks.push(self.maybe_fetch_history(session_index));
                 } else {
                     self.queue_tail_task_id = None;
+                    tasks.push(self.flush_pending_followup());
                 }
                 Task::batch(tasks)
             }
@@ -2020,34 +2140,42 @@ impl App {
                 let confirm = stream_session_index
                     .map(|index| self.confirm_provisional_session(index))
                     .unwrap_or_else(Task::none);
-                if self.queued_followups > 0
+                if (self.queued_followups > 0 || self.queue_pending)
                     && let Some(session_index) = stream_session_index
                 {
                     self.sessions.invalidate_history(session_index);
                     return Task::batch([
                         confirm,
                         self.maybe_fetch_history(session_index),
-                        scroll_to_bottom(),
+                        self.maybe_scroll_to_bottom(),
                     ]);
                 }
                 self.queue_tail_task_id = None;
+                if !self.pending_followups.is_empty() {
+                    return Task::batch([
+                        confirm,
+                        self.flush_pending_followup(),
+                        self.maybe_scroll_to_bottom(),
+                    ]);
+                }
                 if self.overlay.auto_submit() && (!self.flags.overlay || self.overlay.is_visible())
                 {
                     self.overlay.take_auto_submit();
                     Task::batch([
                         confirm,
                         Task::done(cosmic::Action::App(Message::Submit)),
-                        scroll_to_bottom(),
+                        self.maybe_scroll_to_bottom(),
                     ])
                 } else {
-                    Task::batch([confirm, scroll_to_bottom()])
+                    Task::batch([confirm, self.maybe_scroll_to_bottom()])
                 }
             }
             StreamReduction::Applied if task_started => Task::batch([
-                scroll_to_bottom(),
+                self.maybe_scroll_to_bottom(),
+                self.flush_pending_followup(),
                 Task::done(cosmic::Action::App(Message::QueueTick)),
             ]),
-            StreamReduction::Applied => scroll_to_bottom(),
+            StreamReduction::Applied => self.maybe_scroll_to_bottom(),
             StreamReduction::Stale => Task::none(),
         }
     }
@@ -2062,10 +2190,10 @@ impl App {
         };
         self.overlay.consume_stream_context();
         match request {
-            CancelRequest::AwaitTask => scroll_to_bottom(),
+            CancelRequest::AwaitTask => self.maybe_scroll_to_bottom(),
             CancelRequest::Remote { task_id, generation } => Task::batch([
                 self.cancel_task(task_id, generation),
-                scroll_to_bottom(),
+                self.maybe_scroll_to_bottom(),
             ]),
         }
     }

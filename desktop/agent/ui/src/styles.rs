@@ -37,39 +37,39 @@ pub(crate) struct Palette {
 
 const LIGHT: Palette = Palette {
     background: rgb(0xffffff),
-    foreground: rgb(0x09090b),
+    foreground: rgb(0x1f2328),
     card: rgb(0xffffff),
-    primary: rgb(0x18181b),
-    primary_foreground: rgb(0xfafafa),
-    secondary: rgb(0xf4f4f5),
-    muted_foreground: rgb(0x71717a),
-    accent: rgb(0xf4f4f5),
-    destructive: rgb(0xe7000b),
-    border: rgb(0xe4e4e7),
-    input: rgb(0xe4e4e7),
-    ring: rgb(0xa1a1aa),
-    sidebar: rgb(0xfafafa),
-    sidebar_accent: rgb(0xf4f4f5),
-    sidebar_primary: rgb(0x18181b),
+    primary: rgb(0x1f2328),
+    primary_foreground: rgb(0xffffff),
+    secondary: rgb(0xf6f8fa),
+    muted_foreground: rgb(0x656d76),
+    accent: rgb(0xf3f4f6),
+    destructive: rgb(0xd1242f),
+    border: rgb(0xe5e7eb),
+    input: rgb(0xd0d7de),
+    ring: rgb(0x005cfe),
+    sidebar: rgb(0xf6f8fa),
+    sidebar_accent: rgb(0xebedf0),
+    sidebar_primary: rgb(0x1f2328),
     dark: false,
 };
 
 const DARK: Palette = Palette {
-    background: rgb(0x09090b),
-    foreground: rgb(0xfafafa),
-    card: rgb(0x18181b),
-    primary: rgb(0xe4e4e7),
-    primary_foreground: rgb(0x18181b),
-    secondary: rgb(0x27272a),
-    muted_foreground: rgb(0xa1a1aa),
-    accent: rgb(0x27272a),
-    destructive: rgb(0xff6467),
+    background: rgb(0x0d1117),
+    foreground: rgb(0xe6edf3),
+    card: rgb(0x161b22),
+    primary: rgb(0xe6edf3),
+    primary_foreground: rgb(0x0d1117),
+    secondary: rgb(0x161b22),
+    muted_foreground: rgb(0x8b949e),
+    accent: rgb(0x21262d),
+    destructive: rgb(0xf85149),
     border: white(0.10),
-    input: white(0.15),
-    ring: rgb(0x71717a),
-    sidebar: rgb(0x18181b),
-    sidebar_accent: rgb(0x27272a),
-    sidebar_primary: rgb(0x1447e6),
+    input: white(0.16),
+    ring: rgb(0x58a6ff),
+    sidebar: rgb(0x161b22),
+    sidebar_accent: rgb(0x21262d),
+    sidebar_primary: rgb(0x1f6feb),
     dark: true,
 };
 
@@ -154,7 +154,61 @@ pub(crate) fn warning_card(theme: &Theme) -> container::Style {
 
 pub(crate) fn user_pill(theme: &Theme) -> container::Style {
     let p = palette(theme);
-    surface(Some(p.primary), p.primary_foreground, Border { radius: 16.0.into(), ..Border::default() })
+    let fill = if p.dark { rgb(0x21262d) } else { rgb(0xf3f4f6) };
+    let border = if p.dark { white(0.08) } else { rgb(0xe5e7eb) };
+    surface(Some(fill), p.foreground, bordered(border, 16.0))
+}
+
+pub(crate) fn composer_card(theme: &Theme) -> container::Style {
+    let p = palette(theme);
+    let bg = if p.dark { rgb(0x161b22) } else { rgb(0xffffff) };
+    let border = if p.dark { white(0.14) } else { rgb(0xd0d7de) };
+    container::Style {
+        shadow: Shadow {
+            color: Color {
+                r: 0.0,
+                g: 0.0,
+                b: 0.0,
+                a: if p.dark { 0.28 } else { 0.06 },
+            },
+            offset: Vector::new(0.0, 2.0),
+            blur_radius: 10.0,
+        },
+        ..surface(Some(bg), p.foreground, bordered(border, 14.0))
+    }
+}
+
+pub(crate) fn queue_tray(theme: &Theme) -> container::Style {
+    let p = palette(theme);
+    let bg = if p.dark { rgb(0x161b22) } else { rgb(0xf6f8fa) };
+    let border = if p.dark { white(0.10) } else { rgb(0xd8dee4) };
+    surface(Some(bg), p.foreground, bordered(border, 12.0))
+}
+
+pub(crate) fn jump_bottom_pill(theme: &Theme) -> container::Style {
+    let p = palette(theme);
+    let bg = if p.dark { rgb(0x21262d) } else { rgb(0xffffff) };
+    let border = if p.dark { white(0.14) } else { rgb(0xd0d7de) };
+    container::Style {
+        shadow: Shadow {
+            color: Color {
+                r: 0.0,
+                g: 0.0,
+                b: 0.0,
+                a: if p.dark { 0.36 } else { 0.10 },
+            },
+            offset: Vector::new(0.0, 2.0),
+            blur_radius: 8.0,
+        },
+        ..surface(Some(bg), p.foreground, bordered(border, 999.0))
+    }
+}
+
+pub(crate) fn tool_drawer(theme: &Theme) -> container::Style {
+    let p = palette(theme);
+    let bg = if p.dark { rgb(0x161b22) } else { rgb(0xf6f8fa) };
+    let border = if p.dark { white(0.08) } else { rgb(0xe5e7eb) };
+    surface(Some(bg), p.foreground, bordered(border, 10.0))
 }
 
 pub(crate) fn active_pill(theme: &Theme) -> container::Style {
@@ -213,7 +267,9 @@ pub(crate) fn avatar(theme: &Theme) -> container::Style {
 
 pub(crate) fn code_block(theme: &Theme) -> container::Style {
     let p = palette(theme);
-    surface(Some(p.secondary), p.foreground, bordered(p.border, 8.0))
+    let bg = if p.dark { rgb(0x161b22) } else { rgb(0xf6f8fa) };
+    let border = if p.dark { white(0.10) } else { rgb(0xd8dee4) };
+    surface(Some(bg), p.foreground, bordered(border, 10.0))
 }
 
 pub(crate) fn markdown_style(dark: bool) -> cosmic::widget::markdown::Style {
@@ -223,17 +279,25 @@ pub(crate) fn markdown_style(dark: bool) -> cosmic::widget::markdown::Style {
         cosmic::iced::theme::Palette::LIGHT
     };
     let mut style = cosmic::widget::markdown::Style::from_palette(base);
-    style.inline_code_padding = cosmic::iced::Padding::from([1.0, 5.0]);
+    style.inline_code_padding = cosmic::iced::Padding::from([1.5, 5.5]);
     if dark {
-        style.inline_code_highlight.background = Background::Color(rgb(0x27272a));
-        style.inline_code_highlight.border = bordered(white(0.10), 5.0);
-        style.inline_code_color = rgb(0xf4f4f5);
-        style.link_color = rgb(0x60a5fa);
+        style.inline_code_highlight.background = Background::Color(rgb(0x262c36));
+        style.inline_code_highlight.border = Border {
+            radius: 5.0.into(),
+            width: 0.0,
+            color: Color::TRANSPARENT,
+        };
+        style.inline_code_color = rgb(0xe6edf3);
+        style.link_color = rgb(0x58a6ff);
     } else {
-        style.inline_code_highlight.background = Background::Color(rgb(0xf1f3f5));
-        style.inline_code_highlight.border = bordered(rgb(0xe4e4e7), 5.0);
-        style.inline_code_color = rgb(0x18181b);
-        style.link_color = rgb(0x005cfe);
+        style.inline_code_highlight.background = Background::Color(rgb(0xeff1f3));
+        style.inline_code_highlight.border = Border {
+            radius: 5.0.into(),
+            width: 0.0,
+            color: Color::TRANSPARENT,
+        };
+        style.inline_code_color = rgb(0x1f2328);
+        style.link_color = rgb(0x0969da);
     }
     style
 }
@@ -424,5 +488,21 @@ pub(crate) fn editor(theme: &Theme, status: text_editor::Status) -> text_editor:
         placeholder: a.placeholder_color,
         value: a.text_color.unwrap_or(Color::BLACK),
         selection: a.selected_fill,
+    }
+}
+
+/// Borderless transparent editor embedded inside `composer_card`.
+pub(crate) fn composer_editor(theme: &Theme, _status: text_editor::Status) -> text_editor::Style {
+    let p = palette(theme);
+    text_editor::Style {
+        background: Background::Color(Color::TRANSPARENT),
+        border: Border::default(),
+        placeholder: p.muted_foreground,
+        value: p.foreground,
+        selection: if p.dark {
+            Color::from_rgba8(88, 166, 255, 0.32)
+        } else {
+            Color::from_rgba8(0, 92, 254, 0.20)
+        },
     }
 }

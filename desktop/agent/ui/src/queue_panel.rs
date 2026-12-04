@@ -1,10 +1,16 @@
+use crate::icons::{self, lucide};
+use crate::styles::{self, Btn};
+use crate::views::{icon_button, muted, text_button};
 use crate::{Message as AppMessage, bridge, fl};
-use yuos_agent_protocol::{BridgeEndpoint, FollowUp, FollowUpQueue};
 use cosmic::{
     Element,
     app::Task,
-    widget::{Column, Row, button, text},
+    iced::widget::text::Wrapping,
+    iced::{Alignment, Length},
+    theme,
+    widget::{Column, Row, container, text},
 };
+use yuos_agent_protocol::{BridgeEndpoint, FollowUp, FollowUpQueue};
 
 #[derive(Clone, Debug)]
 pub enum Message {
@@ -27,6 +33,17 @@ pub struct QueuePanel {
     error: Option<String>,
 }
 impl QueuePanel {
+    pub fn tail_task_id(&self) -> Option<String> {
+        self.queue
+            .as_ref()
+            .and_then(|q| q.tasks.last())
+            .map(|t| t.id.clone())
+    }
+
+    pub fn count(&self) -> usize {
+        self.queue.as_ref().map_or(0, |q| q.tasks.len())
+    }
+
     pub fn update(
         &mut self,
         message: Message,
@@ -150,58 +167,123 @@ impl QueuePanel {
             },
         )
     }
+
+    #[allow(dead_code)]
     pub fn view(&self) -> Element<'_, AppMessage> {
-        let mut content = Column::new().spacing(6);
+        self.view_with_local(&[])
+            .unwrap_or_else(|| Column::new().into())
+    }
+
+    pub fn view_with_local(&self, local_pending: &[String]) -> Option<Element<'_, AppMessage>> {
+        let server_tasks: &[FollowUp] = self
+            .selection
+            .as_deref()
+            .or_else(|| self.queue.as_ref().map(|q| q.tasks.as_slice()))
+            .unwrap_or(&[]);
+        let truncated = self.queue.as_ref().is_some_and(|q| q.truncated);
+        let has_items = !server_tasks.is_empty() || !local_pending.is_empty() || truncated;
+        if !has_items && self.error.is_none() {
+            return None;
+        }
+
+        let mut rows = Column::new().spacing(4).width(Length::Fill);
+
         if let Some(error) = &self.error {
-            content = content.push(text(error).size(11.0)).push(
-                button::text(fl!("queue-refresh"))
-                    .on_press(AppMessage::Queue(Message::Poll(self.task_id.clone()))),
-            );
-        }
-        let Some(queue) = &self.queue else {
-            return content.into();
-        };
-        if queue.tasks.is_empty() && !queue.truncated {
-            return content.into();
-        }
-        content = content
-            .push(text(fl!("queue-title")).size(12.0))
-            .push(text(fl!("queue-caveat")).size(10.0));
-        for task in self.selection.as_ref().unwrap_or(&queue.tasks) {
-            let mut cancel = button::text(fl!("queue-cancel-one"));
-            if !self.cancelling && !queue.tasks.is_empty() {
-                cancel = cancel.on_press(AppMessage::Queue(Message::Cancel(task.id.clone())))
-            }
-            content = content.push(
+            rows = rows.push(
                 Row::new()
+                    .push(
+                        text(error)
+                            .size(11.5)
+                            .class(theme::Text::Color(styles::active().destructive))
+                            .width(Length::Fill),
+                    )
+                    .push(icon_button(
+                        icons::REFRESH_CW,
+                        12,
+                        22.0,
+                        Btn::Ghost,
+                        Some(AppMessage::Queue(Message::Poll(self.task_id.clone()))),
+                    ))
+                    .spacing(6)
+                    .align_y(Alignment::Center),
+            );
+        }
+
+        for task in server_tasks {
+            let preview = task.prompt.lines().next().unwrap_or(&task.prompt).trim();
+            let cancel_msg = (!self.cancelling
+                && self.queue.as_ref().is_some_and(|q| !q.tasks.is_empty()))
+            .then_some(AppMessage::Queue(Message::Cancel(task.id.clone())));
+            rows = rows.push(
+                Row::new()
+                    .push(lucide(icons::CLOCK, 12))
+                    .push(
+                        text(preview)
+                            .size(12.5)
+                            .wrapping(Wrapping::None)
+                            .width(Length::Fill),
+                    )
+                    .push(icon_button(icons::X, 12, 22.0, Btn::Ghost, cancel_msg))
                     .spacing(8)
-                    .push(text(format!("{}: {}", task.status, task.prompt)).size(11.0))
-                    .push(cancel),
+                    .align_y(Alignment::Center),
             );
         }
-        if queue.truncated {
-            content = content.push(text(fl!("queue-truncated")).size(10.0))
-        }
-        if !self.cancelling {
-            content = content.push(
-                button::text(if self.selection.is_some() {
-                    fl!("queue-confirm-all")
-                } else {
-                    fl!("queue-cancel-all")
-                })
-                .on_press(AppMessage::Queue(if self.selection.is_some() {
-                    Message::CancelAll
-                } else {
-                    Message::AskAll
-                })),
+
+        for prompt in local_pending {
+            let preview = prompt.lines().next().unwrap_or(prompt).trim();
+            rows = rows.push(
+                Row::new()
+                    .push(lucide(icons::LOADER_CIRCLE, 12))
+                    .push(
+                        muted(preview.to_string(), 12.5)
+                            .wrapping(Wrapping::None)
+                            .width(Length::Fill),
+                    )
+                    .spacing(8)
+                    .align_y(Alignment::Center),
             );
+        }
+
+        if server_tasks.len() > 1 && !self.cancelling {
+            let mut footer = Row::new()
+                .push(cosmic::widget::space::horizontal())
+                .spacing(6)
+                .align_y(Alignment::Center);
             if self.selection.is_some() {
-                content = content.push(
-                    button::text(fl!("queue-keep")).on_press(AppMessage::Queue(Message::KeepAll)),
-                )
+                footer = footer
+                    .push(text_button(
+                        None,
+                        fl!("queue-keep"),
+                        Btn::Ghost,
+                        24.0,
+                        Some(AppMessage::Queue(Message::KeepAll)),
+                    ))
+                    .push(text_button(
+                        None,
+                        fl!("queue-confirm-all"),
+                        Btn::Destructive,
+                        24.0,
+                        Some(AppMessage::Queue(Message::CancelAll)),
+                    ));
+            } else {
+                footer = footer.push(text_button(
+                    None,
+                    "Clear",
+                    Btn::Ghost,
+                    22.0,
+                    Some(AppMessage::Queue(Message::AskAll)),
+                ));
             }
+            rows = rows.push(footer);
         }
-        content.into()
+
+        Some(
+            container(rows)
+                .padding([8, 12])
+                .width(Length::Fill)
+                .class(theme::Container::custom(styles::queue_tray))
+                .into(),
+        )
     }
 }
 

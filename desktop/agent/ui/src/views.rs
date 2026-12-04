@@ -286,14 +286,33 @@ impl App {
         if let Some(status) = self.connection_banner() {
             page = page.push(status).push(hrule());
         }
-        page.push(
+        page = page.push(
             container(self.active_chat_body(false))
                 .width(Length::Fill)
                 .height(Length::Fill),
-        )
-        .push(hrule())
-        .push(self.input_card(false))
-        .into()
+        );
+        if !self.auto_scroll {
+            let jump = button::custom(
+                container(
+                    Row::new()
+                        .push(lucide(icons::CHEVRON_DOWN, 14))
+                        .push(muted("Latest", 11.5))
+                        .spacing(4)
+                        .align_y(Alignment::Center),
+                )
+                .padding([4, 12])
+                .class(theme::Container::custom(styles::jump_bottom_pill)),
+            )
+            .padding(0)
+            .class(styles::btn(Btn::Subtle))
+            .on_press(Message::ScrollToBottom);
+            page = page.push(
+                container(jump)
+                    .center_x(Length::Fill)
+                    .padding([0, 0, 4, 0]),
+            );
+        }
+        page.push(self.input_card(false)).into()
     }
 
     fn connection_banner(&self) -> Option<Element<'_, Message>> {
@@ -734,22 +753,295 @@ impl App {
             .into()
     }
 
+    fn markdown_settings(body_size: f32, dark: bool) -> widget::markdown::Settings {
+        let mut settings = widget::markdown::Settings::with_text_size(
+            body_size,
+            styles::markdown_style(dark),
+        );
+        settings.h1_size = (body_size + 5.5).into();
+        settings.h2_size = (body_size + 3.0).into();
+        settings.h3_size = (body_size + 1.5).into();
+        settings.h4_size = body_size.into();
+        settings.h5_size = (body_size - 0.5).into();
+        settings.h6_size = (body_size - 1.0).into();
+        settings.spacing = 10.0.into();
+        settings
+    }
+
+    fn format_tool_label(raw: &str) -> String {
+        let trimmed = raw.trim();
+        if trimmed.is_empty() {
+            return fl!("tool-unnamed");
+        }
+        if let Some(rest) = trimmed.strip_prefix("app_") {
+            if let Some((app, op)) = rest.split_once("__") {
+                return format!("{app} · {}", op.replace(['_', '-'], " "));
+            }
+        }
+        trimmed.to_string()
+    }
+
+    fn tool_activity_section<'a>(
+        &'a self,
+        entries: Vec<(Option<&'a ToolCallView>, Option<&'a ToolResultView>)>,
+        msg_index: usize,
+        expanded: bool,
+    ) -> Element<'a, Message> {
+        let p = styles::active();
+        let total = entries.len();
+        let mut completed = 0usize;
+        let mut failed = 0usize;
+        let mut running = 0usize;
+        let mut total_latency_ms = 0u64;
+        let mut has_latency = false;
+        let mut first_error: Option<(String, &str)> = None;
+        let mut active_name: Option<String> = None;
+        let mut last_name: Option<String> = None;
+
+        for (call, result) in &entries {
+            let name = result
+                .map(|r| r.name.as_str())
+                .filter(|n| !n.is_empty())
+                .or_else(|| call.map(|c| c.name.as_str()).filter(|n| !n.is_empty()))
+                .map(Self::format_tool_label)
+                .unwrap_or_else(|| fl!("tool-unnamed"));
+            let phase = result
+                .map(|r| if r.is_error { ToolPhase::Failed } else { ToolPhase::Completed })
+                .or_else(|| call.and_then(|c| c.phase))
+                .unwrap_or(ToolPhase::Unconfirmed);
+            match phase {
+                ToolPhase::Completed => completed += 1,
+                ToolPhase::Failed => {
+                    failed += 1;
+                    if first_error.is_none() {
+                        if let Some(preview) = result.and_then(|r| r.error_preview.as_deref()) {
+                            first_error = Some((name.clone(), preview));
+                        }
+                    }
+                }
+                ToolPhase::Preparing | ToolPhase::Running | ToolPhase::Unconfirmed => {
+                    running += 1;
+                    active_name = Some(name.clone());
+                }
+            }
+            if let Some(ms) = result.and_then(|r| r.latency_ms) {
+                total_latency_ms = total_latency_ms.saturating_add(ms);
+                has_latency = true;
+            }
+            last_name = Some(name);
+        }
+
+        let primary = active_name
+            .or(last_name)
+            .unwrap_or_else(|| fl!("tool-unnamed"));
+        let summary_text = if running > 0 {
+            if total == 1 {
+                format!("Running {primary}…")
+            } else {
+                format!("Running {primary}… ({}/{total})", completed + failed)
+            }
+        } else if total == 1 {
+            if failed > 0 {
+                format!("{primary} failed")
+            } else {
+                format!("Ran {primary}")
+            }
+        } else if failed > 0 {
+            format!(
+                "Ran {primary} and {} other tool calls ({failed} failed)",
+                total - 1
+            )
+        } else {
+            format!("Ran {primary} and {} other tool calls", total - 1)
+        };
+
+        let label_color = if failed > 0 {
+            p.destructive
+        } else {
+            p.muted_foreground
+        };
+
+        let mut summary_row = Row::new()
+            .push(lucide(
+                if expanded {
+                    icons::CHEVRON_DOWN
+                } else {
+                    icons::CHEVRON_RIGHT
+                },
+                13,
+            ))
+            .push(colored(summary_text, 12.5, label_color))
+            .spacing(6)
+            .align_y(Alignment::Center);
+        if has_latency && running == 0 {
+            summary_row = summary_row.push(muted(format!("· {}", format_latency(total_latency_ms)), 11.5));
+        }
+        if running > 0 {
+            summary_row = summary_row.push(lucide(icons::LOADER_CIRCLE, 12));
+        }
+
+        let mut col = Column::new()
+            .push(
+                widget::mouse_area(
+                    container(summary_row)
+                        .padding([2, 0])
+                        .class(theme::Container::custom(move |_| cosmic::widget::container::Style {
+                            icon_color: Some(label_color),
+                            ..Default::default()
+                        })),
+                )
+                .on_press(Message::ToggleTools(msg_index)),
+            )
+            .spacing(6)
+            .width(Length::Fill);
+
+        if expanded {
+            let mut list = Column::new().spacing(6).width(Length::Fill);
+            for (call, result) in &entries {
+                let name = result
+                    .map(|r| r.name.as_str())
+                    .filter(|n| !n.is_empty())
+                    .or_else(|| call.map(|c| c.name.as_str()).filter(|n| !n.is_empty()))
+                    .map(Self::format_tool_label)
+                    .unwrap_or_else(|| fl!("tool-unnamed"));
+                let phase = result
+                    .map(|r| if r.is_error { ToolPhase::Failed } else { ToolPhase::Completed })
+                    .or_else(|| call.and_then(|c| c.phase))
+                    .unwrap_or(ToolPhase::Unconfirmed);
+                let (dot_color, status_text) = match phase {
+                    ToolPhase::Completed => (Color::from_rgb8(0x1a, 0x7f, 0x37), "completed"),
+                    ToolPhase::Failed => (p.destructive, "failed"),
+                    ToolPhase::Preparing => (p.muted_foreground, "preparing"),
+                    ToolPhase::Running | ToolPhase::Unconfirmed => (p.ring, "running…"),
+                };
+                let mut metrics = Vec::new();
+                if let Some(ms) = result.and_then(|r| r.latency_ms) {
+                    metrics.push(format_latency(ms));
+                }
+                if let Some(bytes) = result.and_then(|r| r.bytes_returned) {
+                    metrics.push(format_bytes(bytes));
+                }
+                let mut item_row = Row::new()
+                    .push(
+                        container(widget::Space::new())
+                            .width(Length::Fixed(6.0))
+                            .height(Length::Fixed(6.0))
+                            .class(theme::Container::custom(move |_| {
+                                cosmic::widget::container::Style {
+                                    background: Some(cosmic::iced::Background::Color(dot_color)),
+                                    border: cosmic::iced::Border {
+                                        radius: 999.0.into(),
+                                        ..Default::default()
+                                    },
+                                    ..Default::default()
+                                }
+                            })),
+                    )
+                    .push(text(name).size(12.0).font(medium()))
+                    .push(if matches!(phase, ToolPhase::Failed) {
+                        colored(status_text, 11.5, p.destructive)
+                    } else {
+                        muted(status_text, 11.5)
+                    })
+                    .push(widget::space::horizontal())
+                    .spacing(8)
+                    .align_y(Alignment::Center);
+                if !metrics.is_empty() {
+                    item_row = item_row.push(muted(metrics.join(" · "), 11.5));
+                }
+                list = list.push(item_row);
+                if let Some(preview) = result.and_then(|r| r.error_preview.as_deref()) {
+                    list = list.push(
+                        container(
+                            Row::new()
+                                .push(
+                                    crate::selectable::plain_text(
+                                        preview,
+                                        11.5,
+                                        Some(cosmic::font::mono()),
+                                        Some(p.destructive),
+                                        Length::Fill,
+                                        self.text_selection.clone(),
+                                        Self::is_dark(),
+                                    ),
+                                )
+                                .push(icon_button(
+                                    icons::COPY,
+                                    12,
+                                    22.0,
+                                    Btn::Ghost,
+                                    Some(Message::CopyText(preview.to_string())),
+                                ))
+                                .spacing(6)
+                                .align_y(Alignment::Start),
+                        )
+                        .padding([6, 10])
+                        .width(Length::Fill)
+                        .class(theme::Container::custom(styles::tool_error_card)),
+                    );
+                }
+            }
+            col = col.push(
+                container(list)
+                    .padding([8, 12])
+                    .width(Length::Fill)
+                    .class(theme::Container::custom(styles::tool_drawer)),
+            );
+        } else if let Some((err_tool, preview)) = first_error {
+            col = col.push(
+                container(
+                    Column::new()
+                        .push(
+                            Row::new()
+                                .push(colored(format!("{err_tool} error"), 11.5, p.destructive))
+                                .push(widget::space::horizontal())
+                                .push(icon_button(
+                                    icons::COPY,
+                                    12,
+                                    22.0,
+                                    Btn::Ghost,
+                                    Some(Message::CopyText(preview.to_string())),
+                                ))
+                                .align_y(Alignment::Center),
+                        )
+                        .push(crate::selectable::plain_text(
+                            preview,
+                            11.5,
+                            Some(cosmic::font::mono()),
+                            None,
+                            Length::Fill,
+                            self.text_selection.clone(),
+                            Self::is_dark(),
+                        ))
+                        .spacing(4),
+                )
+                .padding([8, 12])
+                .width(Length::Fill)
+                .class(theme::Container::custom(styles::tool_error_card)),
+            );
+        }
+
+        col.into()
+    }
+
     fn message_bubble<'a>(&'a self, message: &'a ChatMessage, index: usize, compact: bool) -> Element<'a, Message> {
         let body_size = if compact { 13.0 } else { 14.0 };
         match message.role() {
             ChatRole::User => {
-                let mut column = Column::new().spacing(12).width(Length::Fill);
+                let mut column = Column::new().spacing(10).width(Length::Fill);
                 if !message.content.trim().is_empty() || !message.attachments.is_empty() {
-                    let mut pill = Column::new().spacing(8);
+                    let mut pill = Column::new().spacing(6);
                     for attachment in &message.attachments {
                         pill = pill.push(
-                            text(format!(
-                                "{} · {} · {}",
-                                attachment.name,
-                                attachment.media_type,
-                                format_bytes(attachment.bytes),
-                            ))
-                            .size(12.0),
+                            muted(
+                                format!(
+                                    "{} · {} · {}",
+                                    attachment.name,
+                                    attachment.media_type,
+                                    format_bytes(attachment.bytes),
+                                ),
+                                12.0,
+                            ),
                         );
                     }
                     if !message.content.trim().is_empty() {
@@ -778,7 +1070,7 @@ impl App {
                     }
                     user_row = user_row.push(
                         container(pill)
-                            .padding([8, 16])
+                            .padding([10, 16])
                             .max_width(CONTENT_WIDTH * 0.8)
                             .class(theme::Container::custom(styles::user_pill)),
                     );
@@ -794,15 +1086,16 @@ impl App {
                         .iter()
                         .map(|result| (None, Some(result)))
                         .collect();
-                    for (name, items) in Self::group_tool_entries(entries) {
-                        let expanded = message.expanded_tool_groups.contains(&name);
-                        column = column.push(Self::tool_group_card(index, name, items, expanded));
-                    }
+                    column = column.push(self.tool_activity_section(
+                        entries,
+                        index,
+                        message.tools_open,
+                    ));
                 }
                 column.into()
             }
             ChatRole::Assistant => {
-                let mut column = Column::new().spacing(12).width(Length::Fill);
+                let mut column = Column::new().spacing(10).width(Length::Fill);
                 if !message.reasoning.is_empty() {
                     column = column.push(self.reasoning_card(&message.reasoning, index, message.details_open));
                 }
@@ -822,85 +1115,47 @@ impl App {
                 }) {
                     entries.push((None, Some(result)));
                 }
-                for (name, items) in Self::group_tool_entries(entries) {
-                    let expanded = message.expanded_tool_groups.contains(&name);
-                    column = column.push(Self::tool_group_card(index, name, items, expanded));
+                if !entries.is_empty() {
+                    column = column.push(self.tool_activity_section(
+                        entries,
+                        index,
+                        message.tools_open,
+                    ));
                 }
                 for warning in &message.warnings {
                     column = column.push(Self::warning_card(warning));
                 }
+                let dark = Self::is_dark();
+                let viewer = crate::selectable::SelectableMarkdownViewer {
+                    selection: self.text_selection.clone(),
+                    dark,
+                };
                 if !message.segments.is_empty() {
-                    let dark = Self::is_dark();
-                    let md_style = styles::markdown_style(dark);
-                    let viewer = crate::selectable::SelectableMarkdownViewer {
-                        selection: self.text_selection.clone(),
-                        dark,
-                    };
-                    let mut seg_col = Column::new().spacing(10).width(Length::Fill);
+                    let settings = Self::markdown_settings(body_size, dark);
+                    let mut seg_col = Column::new().spacing(12).width(Length::Fill);
                     for seg in &message.segments {
                         match seg {
                             MessageSegment::Prose(items) => {
-                                let mut settings = widget::markdown::Settings::with_text_size(
-                                    body_size,
-                                    md_style,
-                                );
-                                settings.spacing = 8.0.into();
                                 seg_col = seg_col.push(
                                     widget::markdown::view_with(items, settings, &viewer),
                                 );
                             }
                             MessageSegment::Code { lang, code } => {
-                                let lang_label = if lang.is_empty() { "code" } else { lang.as_str() };
-                                let header = Row::new()
-                                    .push(muted(lang_label, 11.0))
-                                    .push(widget::space::horizontal())
-                                    .push(text_button(
-                                        Some(icons::COPY),
-                                        "Copy",
-                                        Btn::Ghost,
-                                        24.0,
-                                        Some(Message::CopyText(code.clone())),
-                                    ))
-                                    .align_y(Alignment::Center);
-                                let block = Column::new()
-                                    .push(container(header).padding([4, 10]))
-                                    .push(hrule())
-                                    .push(
-                                        container(crate::selectable::plain_text(
-                                            code,
-                                            12.0,
-                                            Some(cosmic::font::mono()),
-                                            None,
-                                            Length::Fill,
-                                            self.text_selection.clone(),
-                                            dark,
-                                        ))
-                                        .padding([8, 12])
-                                        .width(Length::Fill),
-                                    );
-                                seg_col = seg_col.push(
-                                    container(block)
-                                        .width(Length::Fill)
-                                        .class(theme::Container::custom(styles::code_block)),
-                                );
+                                seg_col = seg_col.push(crate::selectable::code_block_view(
+                                    lang,
+                                    code,
+                                    self.text_selection.clone(),
+                                    dark,
+                                ));
                             }
                         }
                     }
-                    column = column.push(container(seg_col).padding([12, 0, 0, 0]));
+                    column = column.push(container(seg_col).padding([2, 0, 0, 0]));
                 } else if let Some(items) = message.parsed_markdown.as_ref() {
-                    let dark = Self::is_dark();
-                    let viewer = crate::selectable::SelectableMarkdownViewer {
-                        selection: self.text_selection.clone(),
-                        dark,
-                    };
-                    let mut settings = widget::markdown::Settings::with_text_size(
-                        body_size,
-                        styles::markdown_style(dark),
-                    );
-                    settings.spacing = 8.0.into();
+                    let settings = Self::markdown_settings(body_size, dark);
                     column = column.push(
                         container(widget::markdown::view_with(items, settings, &viewer))
-                            .padding([12, 0, 0, 0]),
+                            .padding([2, 0, 0, 0]),
                     );
                 } else if !message.content.is_empty() {
                     column = column.push(crate::selectable::plain_text(
@@ -910,22 +1165,8 @@ impl App {
                         None,
                         Length::Fill,
                         self.text_selection.clone(),
-                        Self::is_dark(),
+                        dark,
                     ));
-                }
-                if !message.content.trim().is_empty() && !message.in_progress {
-                    column = column.push(
-                        Row::new()
-                            .push(text_button(
-                                Some(icons::COPY),
-                                "Copy",
-                                Btn::Ghost,
-                                24.0,
-                                Some(Message::CopyText(message.content.clone())),
-                            ))
-                            .spacing(6)
-                            .align_y(Alignment::Center),
-                    );
                 }
                 if message.in_progress {
                     let row = if self.stream.is_cancelling() {
@@ -934,8 +1175,8 @@ impl App {
                             .push(muted("Stopping…", 12.0))
                     } else {
                         Row::new()
-                            .push(agent_mark::speaking(16.0))
-                            .push(muted("generating…", 12.0))
+                            .push(agent_mark::speaking(15.0))
+                            .push(muted("Thinking…", 12.0))
                     };
                     column = column.push(row.spacing(8).align_y(Alignment::Center));
                 }
@@ -954,16 +1195,33 @@ impl App {
                             .align_y(Alignment::Center),
                     );
                 }
-                if let Some(usage) = &message.usage {
-                    column = column.push(container(Self::usage_summary(usage)).padding([10, 0, 0, 0]));
+                if !message.in_progress
+                    && (!message.content.trim().is_empty() || message.usage.is_some())
+                {
+                    let mut footer = Row::new().spacing(10).align_y(Alignment::Center);
+                    if !message.content.trim().is_empty() {
+                        footer = footer.push(icon_button(
+                            icons::COPY,
+                            13,
+                            24.0,
+                            Btn::Ghost,
+                            Some(Message::CopyText(message.content.clone())),
+                        ));
+                    }
+                    if let Some(usage) = &message.usage {
+                        footer = footer.push(Self::usage_summary(usage));
+                    }
+                    column = column.push(container(footer).padding([2, 0, 0, 0]));
                 }
                 if !message.memory_sources.is_empty() {
                     let mut memory = Column::new().push(
-                        widget::mouse_area(text(format!(
-                            "Memory retrieved by this task ({})",
-                            message.memory_sources.len()
+                        widget::mouse_area(muted(
+                            format!(
+                                "Memory retrieved by this task ({})",
+                                message.memory_sources.len()
+                            ),
+                            12.0,
                         ))
-                        .size(12.0))
                         .on_press(Message::ToggleDetails(index)),
                     );
                     if message.details_open {
@@ -979,15 +1237,15 @@ impl App {
                                 None,
                                 "Open Memory",
                                 Btn::Outline,
-                                32.0,
+                                28.0,
                                 Some(Message::Memory(crate::memory_center::Message::Show)),
                             ));
                     }
                     column = column.push(
-                        container(memory.spacing(8))
+                        container(memory.spacing(6))
                             .padding([8, 12])
                             .width(Length::Fill)
-                            .class(theme::Container::custom(styles::outline_box)),
+                            .class(theme::Container::custom(styles::tool_drawer)),
                     );
                 }
                 column.into()
@@ -1001,333 +1259,52 @@ impl App {
         index: usize,
         open: bool,
     ) -> Element<'a, Message> {
+        let muted_color = styles::active().muted_foreground;
         let header = widget::mouse_area(
-            Row::new()
-                .push(lucide(icons::BRAIN, 14))
-                .push(muted("Reasoning summary", 12.0))
-                .spacing(8)
-                .width(Length::Fill)
-                .align_y(Alignment::Center),
+            container(
+                Row::new()
+                    .push(lucide(
+                        if open {
+                            icons::CHEVRON_DOWN
+                        } else {
+                            icons::CHEVRON_RIGHT
+                        },
+                        13,
+                    ))
+                    .push(muted("Reasoning", 12.5))
+                    .spacing(6)
+                    .align_y(Alignment::Center),
+            )
+            .padding([2, 0])
+            .class(theme::Container::custom(move |_| cosmic::widget::container::Style {
+                icon_color: Some(muted_color),
+                ..Default::default()
+            })),
         )
         .on_press(Message::ToggleDetails(index));
-        let mut column = Column::new().push(header);
+        let mut column = Column::new().push(header).spacing(6).width(Length::Fill);
         if open {
-            column = column.push(hrule());
             let dark = Self::is_dark();
+            let mut inner = Column::new().spacing(6).width(Length::Fill);
             for summary in summaries {
-                column = column.push(crate::selectable::plain_text(
+                inner = inner.push(crate::selectable::plain_text(
                     summary,
-                    12.0,
+                    12.5,
                     None,
-                    None,
+                    Some(muted_color),
                     Length::Fill,
                     self.text_selection.clone(),
                     dark,
                 ));
             }
+            column = column.push(
+                container(inner)
+                    .padding([8, 12])
+                    .width(Length::Fill)
+                    .class(theme::Container::custom(styles::tool_drawer)),
+            );
         }
-        container(column.spacing(8))
-            .padding([8, 12])
-            .width(Length::Fill)
-            .class(theme::Container::custom(styles::outline_box))
-            .into()
-    }
-
-    fn group_tool_entries<'a>(
-        entries: Vec<(Option<&'a ToolCallView>, Option<&'a ToolResultView>)>,
-    ) -> Vec<(String, Vec<(Option<&'a ToolCallView>, Option<&'a ToolResultView>)>)> {
-        let mut groups: Vec<(String, Vec<(Option<&'a ToolCallView>, Option<&'a ToolResultView>)>)> =
-            Vec::new();
-        for (call, result) in entries {
-            let name = result
-                .map(|r| r.name.as_str())
-                .filter(|n| !n.is_empty())
-                .or_else(|| call.map(|c| c.name.as_str()).filter(|n| !n.is_empty()))
-                .map(ToOwned::to_owned)
-                .unwrap_or_else(|| fl!("tool-unnamed"));
-            if let Some((_, list)) = groups.iter_mut().find(|(existing, _)| *existing == name) {
-                list.push((call, result));
-            } else {
-                groups.push((name, vec![(call, result)]));
-            }
-        }
-        groups
-    }
-
-    fn tool_group_card<'a>(
-        msg_index: usize,
-        name: String,
-        items: Vec<(Option<&'a ToolCallView>, Option<&'a ToolResultView>)>,
-        expanded: bool,
-    ) -> Element<'a, Message> {
-        if items.len() == 1 {
-            let (call, result) = items[0];
-            return Self::tool_card(call, result);
-        }
-        let p = styles::active();
-        let total = items.len();
-        let mut completed = 0usize;
-        let mut failed = 0usize;
-        let mut running = 0usize;
-        let mut total_latency_ms = 0u64;
-        let mut has_latency = false;
-        let mut total_bytes = 0u64;
-        let mut has_bytes = false;
-        let mut first_error_preview: Option<&str> = None;
-
-        for (call, result) in &items {
-            let phase = result
-                .map(|r| if r.is_error { ToolPhase::Failed } else { ToolPhase::Completed })
-                .or_else(|| call.and_then(|c| c.phase))
-                .unwrap_or(ToolPhase::Unconfirmed);
-            match phase {
-                ToolPhase::Completed => completed += 1,
-                ToolPhase::Failed => failed += 1,
-                ToolPhase::Preparing | ToolPhase::Running | ToolPhase::Unconfirmed => running += 1,
-            }
-            if let Some(ms) = result.and_then(|r| r.latency_ms) {
-                total_latency_ms = total_latency_ms.saturating_add(ms);
-                has_latency = true;
-            }
-            if let Some(bytes) = result.and_then(|r| r.bytes_returned) {
-                total_bytes = total_bytes.saturating_add(bytes);
-                has_bytes = true;
-            }
-            if first_error_preview.is_none() {
-                first_error_preview = result.and_then(|r| r.error_preview.as_deref());
-            }
-        }
-
-        let is_error = failed > 0;
-        let wrench: Element<'_, Message> = if is_error {
-            container(lucide(icons::WRENCH, 14))
-                .class(theme::Container::custom(move |_| cosmic::widget::container::Style {
-                    icon_color: Some(p.destructive),
-                    ..Default::default()
-                }))
-                .into()
-        } else {
-            lucide(icons::WRENCH, 14).into()
-        };
-        let status_label = if running > 0 {
-            format!("({}/{total} running…)", completed + failed)
-        } else if failed > 0 {
-            format!("{failed}/{total} failed")
-        } else {
-            "completed".to_string()
-        };
-        let mut metrics = Vec::new();
-        if has_latency {
-            metrics.push(format_latency(total_latency_ms));
-        }
-        if has_bytes {
-            metrics.push(format_bytes(total_bytes));
-        }
-
-        let mut header_row = Row::new()
-            .push(wrench)
-            .push(text(format!("{name} × {total}")).size(12.0).font(semibold()))
-            .push(muted(status_label, 12.0))
-            .push(widget::space::horizontal())
-            .spacing(8)
-            .align_y(Alignment::Center);
-        if !metrics.is_empty() {
-            header_row = header_row.push(muted(metrics.join(" · "), 12.0));
-        }
-        if running > 0 {
-            header_row = header_row.push(lucide(icons::LOADER_CIRCLE, 12));
-        }
-        header_row = header_row.push(lucide(
-            if expanded { icons::CHEVRON_DOWN } else { icons::CHEVRON_RIGHT },
-            12,
-        ));
-
-        let mut column = Column::new()
-            .push(
-                widget::mouse_area(header_row)
-                    .on_press(Message::ToggleToolGroup(msg_index, name)),
-            )
-            .spacing(8);
-
-        if expanded {
-            for (i, (call, result)) in items.iter().enumerate() {
-                let phase = result
-                    .map(|r| if r.is_error { ToolPhase::Failed } else { ToolPhase::Completed })
-                    .or_else(|| call.and_then(|c| c.phase))
-                    .unwrap_or(ToolPhase::Unconfirmed);
-                let item_status = match phase {
-                    ToolPhase::Preparing => "preparing",
-                    ToolPhase::Running => "running",
-                    ToolPhase::Completed => "completed",
-                    ToolPhase::Failed => "failed",
-                    ToolPhase::Unconfirmed => "running…",
-                };
-                let mut item_metrics = Vec::new();
-                if let Some(ms) = result.and_then(|r| r.latency_ms) {
-                    item_metrics.push(format_latency(ms));
-                }
-                if let Some(bytes) = result.and_then(|r| r.bytes_returned) {
-                    item_metrics.push(format_bytes(bytes));
-                }
-                let mut detail_row = Row::new()
-                    .push(muted(format!("#{}", i + 1), 11.0))
-                    .push(if matches!(phase, ToolPhase::Failed) {
-                        colored(item_status, 11.0, p.destructive)
-                    } else {
-                        muted(item_status, 11.0)
-                    })
-                    .push(widget::space::horizontal())
-                    .spacing(8)
-                    .align_y(Alignment::Center);
-                if !item_metrics.is_empty() {
-                    detail_row = detail_row.push(muted(item_metrics.join(" · "), 11.0));
-                }
-                column = column.push(hrule()).push(detail_row);
-                if let Some(preview) = result.and_then(|r| r.error_preview.as_deref()) {
-                    column = column
-                        .push(
-                            Row::new()
-                                .push(colored("Error details", 11.0, p.destructive))
-                                .push(widget::space::horizontal())
-                                .push(icon_button(
-                                    icons::COPY,
-                                    12,
-                                    22.0,
-                                    Btn::Ghost,
-                                    Some(Message::CopyText(preview.to_string())),
-                                ))
-                                .align_y(Alignment::Center),
-                        )
-                        .push(
-                            container(text(preview).size(11.0))
-                                .padding(8)
-                                .width(Length::Fill)
-                                .class(theme::Container::custom(styles::code_block)),
-                        );
-                }
-            }
-        } else if let Some(preview) = first_error_preview {
-            column = column
-                .push(hrule())
-                .push(
-                    Row::new()
-                        .push(colored("Error details", 11.0, p.destructive))
-                        .push(widget::space::horizontal())
-                        .push(icon_button(
-                            icons::COPY,
-                            12,
-                            22.0,
-                            Btn::Ghost,
-                            Some(Message::CopyText(preview.to_string())),
-                        ))
-                        .align_y(Alignment::Center),
-                )
-                .push(
-                    container(text(preview).size(11.0))
-                        .padding(8)
-                        .width(Length::Fill)
-                        .class(theme::Container::custom(styles::code_block)),
-                );
-        }
-
-        container(column)
-            .padding([8, 12])
-            .class(theme::Container::custom(styles::tool_card))
-            .width(Length::Fill)
-            .into()
-    }
-
-    fn tool_card<'a>(
-        call: Option<&'a ToolCallView>,
-        result: Option<&'a ToolResultView>,
-    ) -> Element<'a, Message> {
-        let p = styles::active();
-        let name = result
-            .map(|result| result.name.as_str())
-            .filter(|name| !name.is_empty())
-            .or_else(|| {
-                call.map(|call| call.name.as_str())
-                    .filter(|name| !name.is_empty())
-            })
-            .map(ToOwned::to_owned)
-            .unwrap_or_else(|| fl!("tool-unnamed"));
-        let phase = result
-            .map(|result| {
-                if result.is_error {
-                    ToolPhase::Failed
-                } else {
-                    ToolPhase::Completed
-                }
-            })
-            .or_else(|| call.and_then(|call| call.phase))
-            .unwrap_or(ToolPhase::Unconfirmed);
-        let status = match phase {
-            ToolPhase::Preparing => "preparing",
-            ToolPhase::Running => "running",
-            ToolPhase::Completed => "completed",
-            ToolPhase::Failed => "failed",
-            ToolPhase::Unconfirmed => "running…",
-        };
-        let mut metrics = Vec::new();
-        if let Some(latency_ms) = result.and_then(|result| result.latency_ms) {
-            metrics.push(format_latency(latency_ms));
-        }
-        if let Some(bytes_returned) = result.and_then(|result| result.bytes_returned) {
-            metrics.push(format_bytes(bytes_returned));
-        }
-        let is_error = result.is_some_and(|result| result.is_error);
-        let wrench: Element<'_, Message> = if is_error {
-            container(lucide(icons::WRENCH, 14))
-                .class(theme::Container::custom(move |_| cosmic::widget::container::Style {
-                    icon_color: Some(p.destructive),
-                    ..Default::default()
-                }))
-                .into()
-        } else {
-            lucide(icons::WRENCH, 14).into()
-        };
-        let mut row = Row::new()
-            .push(wrench)
-            .push(text(name).size(12.0).font(semibold()))
-            .push(muted(status, 12.0))
-            .push(widget::space::horizontal())
-            .spacing(8)
-            .align_y(Alignment::Center);
-        if !metrics.is_empty() {
-            row = row.push(muted(metrics.join(" · "), 12.0));
-        }
-        if matches!(phase, ToolPhase::Preparing | ToolPhase::Running) {
-            row = row.push(lucide(icons::LOADER_CIRCLE, 12));
-        }
-        let mut column = Column::new().push(row).spacing(8);
-        if let Some(preview) = result.and_then(|result| result.error_preview.as_deref()) {
-            column = column
-                .push(hrule())
-                .push(
-                    Row::new()
-                        .push(colored("Error details", 12.0, p.destructive))
-                        .push(widget::space::horizontal())
-                        .push(icon_button(
-                            icons::COPY,
-                            12,
-                            22.0,
-                            Btn::Ghost,
-                            Some(Message::CopyText(preview.to_string())),
-                        ))
-                        .align_y(Alignment::Center),
-                )
-                .push(
-                    container(text(preview).size(11.0))
-                        .padding(8)
-                        .width(Length::Fill)
-                        .class(theme::Container::custom(styles::code_block)),
-                );
-        }
-        container(column)
-            .padding([8, 12])
-            .class(theme::Container::custom(styles::tool_card))
-            .width(Length::Fill)
-            .into()
+        column.into()
     }
 
     fn usage_summary(usage: &TokenUsage) -> Element<'_, Message> {
@@ -1380,7 +1357,7 @@ impl App {
         compact: bool,
     ) -> Element<'a, Message> {
         let mut column = Column::new()
-            .spacing(if compact { 12 } else { 24 })
+            .spacing(if compact { 12 } else { 20 })
             .width(Length::Fill)
             .max_width(CONTENT_WIDTH);
         for (index, message) in session.messages.iter().enumerate() {
@@ -1392,11 +1369,14 @@ impl App {
         if let Some(error) = &self.error {
             column = column.push(Self::error_card(error, None));
         }
-        let padding: [u16; 2] = if compact { [0, 0] } else { [32, 16] };
+        let padding: [u16; 4] = if compact { [4, 4, 4, 4] } else { [24, 24, 16, 24] };
         scrollable(container(column).center_x(Length::Fill).padding(padding))
             .id(CHAT_SCROLL_ID.clone())
+            .on_scroll(Message::ChatScrolled)
             .direction(cosmic::iced::widget::scrollable::Direction::Vertical(
-                cosmic::iced::widget::scrollable::Scrollbar::new().width(0).scroller_width(0),
+                cosmic::iced::widget::scrollable::Scrollbar::new()
+                    .width(6)
+                    .scroller_width(4),
             ))
             .width(Length::Fill)
             .height(Length::Fill)
@@ -1404,30 +1384,32 @@ impl App {
     }
 
     fn input_card(&self, compact: bool) -> Element<'_, Message> {
+        let streaming = self.stream.is_active();
+        let cancelling = self.stream.is_cancelling();
         let placeholder = if self.voice.is_recording() {
             fl!("listening")
         } else if self.voice.is_processing() {
             fl!("transcribing")
-        } else if compact {
-            fl!("ask-anything")
+        } else if streaming {
+            "Send a follow-up…".to_string()
         } else {
-            String::new()
+            fl!("ask-anything")
         };
-        let can_submit = !self.voice.is_active()
-            && !self.queue_pending
-            && !self.stream.is_cancelling()
-            && self.active_history_ready()
-            && (!self.stream.is_active() || self.stream.task_id().is_some());
+        let can_submit = !self.voice.is_active() && self.active_history_ready();
         let voice_active = self.voice.is_active();
+        let has_text = !self.input.text().trim().is_empty();
+
         let editor = widget::text_editor(&self.input)
             .id(EDITOR_ID.clone())
             .placeholder(placeholder)
             .height(Length::Shrink)
-            .min_height(28.0)
-            .max_height(200.0)
+            .min_height(if compact { 28.0 } else { 36.0 })
+            .max_height(180.0)
             .size(14.0)
-            .padding([8, 12])
-            .class(cosmic::theme::iced::TextEditor::Custom(Box::new(styles::editor)))
+            .padding(if compact { [8, 10, 4, 10] } else { [12, 14, 6, 14] })
+            .class(cosmic::theme::iced::TextEditor::Custom(Box::new(
+                styles::composer_editor,
+            )))
             .on_action(Message::EditorAction)
             .key_binding(move |press| {
                 let focused = matches!(press.status, text_editor::Status::Focused { .. });
@@ -1445,67 +1427,72 @@ impl App {
                     text_editor::Binding::from_key_press(press)
                 }
             });
+
         let attach = icon_button(
             icons::PAPERCLIP,
-            16,
-            36.0,
+            15,
+            28.0,
             Btn::Ghost,
-            (!self.voice.is_active() && !self.queue_pending).then_some(Message::AttachFile),
+            (!self.voice.is_active()).then_some(Message::AttachFile),
         );
-        let mut row = Row::new().push(attach);
+
+        let mut toolbar = Row::new()
+            .push(attach)
+            .spacing(6)
+            .align_y(Alignment::Center);
+
         if compact {
-            row = row.push(if self.voice.is_recording() {
-                icon_button(icons::SQUARE, 16, 36.0, Btn::Destructive, Some(Message::ToggleMic))
+            toolbar = toolbar.push(if self.voice.is_recording() {
+                icon_button(icons::SQUARE, 15, 28.0, Btn::Destructive, Some(Message::ToggleMic))
             } else if self.voice.is_processing() {
-                icon_button(icons::X, 16, 36.0, Btn::Destructive, Some(Message::CancelVoice))
+                icon_button(icons::X, 15, 28.0, Btn::Destructive, Some(Message::CancelVoice))
             } else {
                 icon_button(
                     icons::MIC,
-                    16,
-                    36.0,
+                    15,
+                    28.0,
                     Btn::Ghost,
-                    (!self.stream.is_active() && !self.stream.is_cancelling())
-                        .then_some(Message::ToggleMic),
+                    (!streaming && !cancelling).then_some(Message::ToggleMic),
                 )
             });
+        } else if let Some(model) = self
+            .bridge
+            .models()
+            .map(|m| m.model.trim())
+            .filter(|m| !m.is_empty())
+        {
+            toolbar = toolbar.push(muted(model.to_string(), 11.5));
         }
-        row = row.push(editor);
-        if self.stream.is_active() {
-            if !self.input.text().trim().is_empty() && self.stream.task_id().is_some() {
-                row = row.push(icon_button(
-                    icons::LIST_PLUS,
-                    16,
-                    36.0,
-                    Btn::Secondary,
-                    (!self.queue_pending).then_some(Message::Submit),
-                ));
-            }
-            row = row.push(icon_button(
+
+        toolbar = toolbar.push(widget::space::horizontal());
+
+        if streaming {
+            toolbar = toolbar.push(icon_button(
                 icons::SQUARE,
-                16,
-                36.0,
-                Btn::Destructive,
+                13,
+                28.0,
+                Btn::Outline,
                 Some(Message::StopStream),
             ));
-        } else if self.stream.is_cancelling() {
-            row = row.push(icon_button(icons::LOADER_CIRCLE, 16, 36.0, Btn::Destructive, None));
-        } else {
-            let ready = !self.input.text().trim().is_empty()
-                && !self.voice.is_active()
-                && !self.queue_pending
-                && self.active_history_ready();
-            row = row.push(icon_button(
-                icons::ARROW_UP,
-                16,
-                36.0,
-                Btn::Primary,
-                ready.then_some(Message::Submit),
+        } else if cancelling {
+            toolbar = toolbar.push(icon_button(
+                icons::LOADER_CIRCLE,
+                13,
+                28.0,
+                Btn::Outline,
+                None,
             ));
         }
-        let mut content = Column::new().spacing(8).max_width(CONTENT_WIDTH);
-        if self.stream.is_active() || self.stream.is_cancelling() {
-            content = content.push(self.queue.view());
-        }
+
+        toolbar = toolbar.push(icon_button(
+            icons::ARROW_UP,
+            15,
+            30.0,
+            Btn::Primary,
+            (has_text && can_submit).then_some(Message::Submit),
+        ));
+
+        let mut composer_inner = Column::new().spacing(2).width(Length::Fill);
         if !self.attachments.is_empty() {
             let names = self
                 .attachments
@@ -1513,25 +1500,44 @@ impl App {
                 .map(|attachment| attachment.name.as_str())
                 .collect::<Vec<_>>()
                 .join(", ");
-            content = content.push(
-                Row::new()
-                    .push(muted(
-                        format!("{} ({}): {names}", fl!("attached-images"), self.attachments.len()),
-                        12.0,
-                    ))
-                    .push(widget::space::horizontal())
-                    .push(icon_button(
-                        icons::X,
-                        14,
-                        24.0,
-                        Btn::Ghost,
-                        Some(Message::ClearAttachments),
-                    ))
-                    .align_y(Alignment::Center),
+            composer_inner = composer_inner.push(
+                container(
+                    Row::new()
+                        .push(muted(
+                            format!("{} ({}): {names}", fl!("attached-images"), self.attachments.len()),
+                            11.5,
+                        ))
+                        .push(widget::space::horizontal())
+                        .push(icon_button(
+                            icons::X,
+                            12,
+                            22.0,
+                            Btn::Ghost,
+                            Some(Message::ClearAttachments),
+                        ))
+                        .align_y(Alignment::Center),
+                )
+                .padding([8, 12, 0, 14]),
             );
         }
-        content = content.push(row.spacing(8).align_y(Alignment::End));
-        let padding: [u16; 2] = if compact { [0, 0] } else { [12, 16] };
+        composer_inner = composer_inner
+            .push(editor)
+            .push(container(toolbar).padding([4, 10, 8, 10]));
+
+        let composer = container(composer_inner)
+            .width(Length::Fill)
+            .class(theme::Container::custom(styles::composer_card));
+
+        let mut content = Column::new().spacing(8).max_width(CONTENT_WIDTH);
+        let local_pending = self.local_pending_prompts();
+        if streaming || cancelling || !local_pending.is_empty() {
+            if let Some(tray) = self.queue.view_with_local(&local_pending) {
+                content = content.push(tray);
+            }
+        }
+        content = content.push(composer);
+
+        let padding: [u16; 4] = if compact { [0, 0, 0, 0] } else { [6, 20, 16, 20] };
         container(content)
             .center_x(Length::Fill)
             .padding(padding)
