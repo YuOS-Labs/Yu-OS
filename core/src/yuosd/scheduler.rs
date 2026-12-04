@@ -210,7 +210,21 @@ impl SchedulerCommand {
     fn delegated_caps(&self) -> Vec<Cap> {
         let mut caps = Vec::new();
         if matches!(self.command.as_str(), "add" | "enable" | "run") {
-            caps.push(Cap::new(self.subsystem.executor_verb(), Scope::Wild));
+            match self.subsystem {
+                Subsystem::Cron => {
+                    if self.command == "add" && flag(&self.args, "prompt").is_some() {
+                        caps.push(Cap::new(Verb::AGENT_SPAWN, Scope::Wild));
+                    } else if self.command == "add" {
+                        caps.push(Cap::new(Verb::PROC_SPAWN, Scope::Wild));
+                    } else {
+                        caps.push(Cap::new(Verb::PROC_SPAWN, Scope::Wild));
+                        caps.push(Cap::new(Verb::AGENT_SPAWN, Scope::Wild));
+                    }
+                }
+                Subsystem::Triggers => {
+                    caps.push(Cap::new(self.subsystem.executor_verb(), Scope::Wild));
+                }
+            }
         }
         for credential in &self.credentials {
             caps.push(Cap::new(

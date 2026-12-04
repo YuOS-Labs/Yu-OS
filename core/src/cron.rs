@@ -174,10 +174,17 @@ fn validated_owner_home(uid: u32, recorded: Option<&str>) -> Result<PathBuf, Str
 #[derive(Debug, Clone, Serialize, Deserialize)]
 struct CronJob {
     id: String,
+    #[serde(default)]
+    title: String,
     schedule: String,
+    #[serde(default)]
     command: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    prompt: Option<String>,
     #[serde(default)]
     description: String,
+    #[serde(default)]
+    one_shot: bool,
     #[serde(default)]
     tier: Option<u8>,
     #[serde(default)]
@@ -203,6 +210,24 @@ struct CronJob {
     caps: Option<CapSet>,
     #[serde(default)]
     role: Option<Role>,
+}
+
+impl CronJob {
+    fn is_agent_prompt(&self) -> bool {
+        self.prompt
+            .as_deref()
+            .is_some_and(|p| !p.trim().is_empty())
+    }
+
+    fn display_title(&self) -> &str {
+        if !self.title.trim().is_empty() {
+            self.title.trim()
+        } else if !self.description.trim().is_empty() {
+            self.description.trim()
+        } else {
+            &self.id
+        }
+    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, Default, PartialEq)]
@@ -326,7 +351,7 @@ fn job_logs_dir(id: &str) -> PathBuf {
 /// matches. This matches `cron(1)` on every mainstream Linux/BSD; the
 /// previous AND-based logic silently desynchronised users who
 /// imported a crontab written for vixie / systemd-cron.
-fn cron_matches(schedule: &str, time: &chrono::DateTime<chrono::Utc>) -> bool {
+fn cron_matches<Tz: chrono::TimeZone>(schedule: &str, time: &chrono::DateTime<Tz>) -> bool {
     let fields: Vec<&str> = schedule.split_whitespace().collect();
     if fields.len() != 5 {
         return false;
@@ -424,11 +449,11 @@ fn item_matches(item: &str, value: u32, min: u32, max: u32) -> bool {
 
 /// Compute the next time a cron schedule will fire, starting from `from`.
 ///
-/// Forward-scans minute by minute for up to 48 hours.
-fn next_run_time(
+/// Forward-scans minute by minute for up to 31 days.
+fn next_run_time<Tz: chrono::TimeZone>(
     schedule: &str,
-    from: &chrono::DateTime<chrono::Utc>,
-) -> Option<chrono::DateTime<chrono::Utc>> {
+    from: &chrono::DateTime<Tz>,
+) -> Option<chrono::DateTime<Tz>> {
     use chrono::Duration;
 
     // Start from the next full minute after `from`
@@ -437,7 +462,7 @@ fn next_run_time(
         .with_second(0)?
         .checked_add_signed(Duration::minutes(1))?;
 
-    let limit = 48 * 60; // 48 hours of minutes
+    let limit = 31 * 24 * 60; // 31 days of minutes
     for _ in 0..limit {
         if cron_matches(schedule, &candidate) {
             return Some(candidate);
@@ -445,6 +470,50 @@ fn next_run_time(
         candidate = candidate.checked_add_signed(Duration::minutes(1))?;
     }
     None
+}
+
+fn next_run_time_local(schedule: &str) -> Option<chrono::DateTime<chrono::Utc>> {
+    let now = chrono::Local::now();
+    next_run_time(schedule, &now).map(|t| t.with_timezone(&chrono::Utc))
+}
+
+/// Upcoming local-time occurrences for the next `days` calendar days (including
+/// today from 00:00 local time), capped at `max_items` to stay lightweight for
+/// high-frequency schedules like `*/5 * * * *`.
+fn upcoming_runs_local(
+    schedule: &str,
+    one_shot: bool,
+    days: i64,
+    max_items: usize,
+) -> Vec<String> {
+    use chrono::Duration;
+    let now = chrono::Local::now();
+    if one_shot {
+        return next_run_time(schedule, &now)
+            .map(|t| vec![t.format("%Y-%m-%dT%H:%M").to_string()])
+            .unwrap_or_default();
+    }
+    let Some(mut cursor) = now
+        .with_nanosecond(0)
+        .and_then(|t| t.with_second(0))
+        .and_then(|t| t.checked_add_signed(Duration::minutes(1)))
+    else {
+        return Vec::new();
+    };
+    let Some(end) = now.checked_add_signed(Duration::days(days)) else {
+        return Vec::new();
+    };
+    let mut out = Vec::new();
+    while cursor <= end && out.len() < max_items {
+        if cron_matches(schedule, &cursor) {
+            out.push(cursor.format("%Y-%m-%dT%H:%M").to_string());
+        }
+        let Some(next) = cursor.checked_add_signed(Duration::minutes(1)) else {
+            break;
+        };
+        cursor = next;
+    }
+    out
 }
 
 fn format_time(dt: &chrono::DateTime<chrono::Utc>) -> String {
@@ -602,9 +671,118 @@ fn tail_string(s: &str) -> String {
 // Job execution
 // ---------------------------------------------------------------------------
 
+fn execute_prompt_job(
+    job: &CronJob,
+    prompt: &str,
+    start: &chrono::DateTime<chrono::Utc>,
+    started_at: &str,
+) -> CronRunResult {
+    let owner_uid = match job.owner_uid {
+        Some(uid) if uid != 0 => uid,
+        _ => return failed_run(started_at, start, "automation has no non-root owner"),
+    };
+    let owner_home = match validated_owner_home(owner_uid, job.owner_home.as_deref()) {
+        Ok(home) => home,
+        Err(error) => return failed_run(started_at, start, &error),
+    };
+    let caps = match job.caps.clone() {
+        Some(caps) => {
+            let safe_caps = Role::AgentHost.caps_with_scopes(
+                Some(Scope::path(format!("{}/**", owner_home.display()))),
+                Some(Scope::Wild),
+                Some(Scope::Wild),
+            );
+            caps.intersect(&safe_caps)
+        }
+        None => return failed_run(started_at, start, "automation has no capability snapshot"),
+    };
+    if !caps.covers(&Cap::new(Verb::AGENT_SPAWN, Scope::Wild)) {
+        return failed_run(
+            started_at,
+            start,
+            "automation capability snapshot does not permit agent execution",
+        );
+    }
+    let tier = job
+        .tier
+        .unwrap_or(Role::AgentHost.credential_tier())
+        .max(Role::AgentHost.credential_tier());
+    let client = crate::session::SessionClient::new(
+        crate::session::SessionSource::ScheduledTrigger,
+        false,
+        true,
+    );
+    let session_title = format!("Automation: {}", job.display_title());
+    let session = match crate::session::create(session_title) {
+        Ok(session) => session,
+        Err(error) => return failed_run(started_at, start, &format!("create session: {error}")),
+    };
+    if let Err(error) = crate::session::update_meta(&session, |meta| {
+        meta.creator_runtime = Some("cron".to_string());
+        meta.role = Some(Role::AgentHost);
+        meta.credential_tier = Some(tier);
+        meta.owner_uid = Some(owner_uid);
+        meta.client = client.clone();
+        meta.origin = Some(crate::session::SessionOrigin::TriggerDelegation);
+    }) {
+        let _ = crate::session::end(&session, crate::session::Status::Failed);
+        return failed_run(started_at, start, &format!("configure session: {error}"));
+    }
+    if let Err(error) = crate::session::set_caps(&session, &caps) {
+        let _ = crate::session::end(&session, crate::session::Status::Failed);
+        return failed_run(started_at, start, &format!("set session caps: {error}"));
+    }
+    let pending = crate::agent::service::Job::new_pending_with_client(
+        prompt.to_string(),
+        None,
+        None,
+        Some(session.as_str().to_string()),
+        None,
+        Some(owner_uid),
+        Some(owner_home.to_string_lossy().into_owned()),
+        client,
+    );
+    let store = match crate::agent::service::Store::open_default() {
+        Ok(store) => store,
+        Err(error) => {
+            let _ = crate::session::end(&session, crate::session::Status::Failed);
+            return failed_run(started_at, start, &format!("open agent job store: {error}"));
+        }
+    };
+    let submitted = match store.publish(pending) {
+        Ok(submitted) => submitted,
+        Err(error) => {
+            let _ = crate::session::end(&session, crate::session::Status::Failed);
+            return failed_run(started_at, start, &format!("enqueue agent task: {error}"));
+        }
+    };
+    let end = chrono::Utc::now();
+    let duration = (end - *start).num_milliseconds().max(0) as u64;
+    CronRunResult {
+        started_at: started_at.to_string(),
+        finished_at: Some(format_time(&end)),
+        exit_code: Some(0),
+        status: "success".to_string(),
+        stdout_tail: Some(format!(
+            "Queued agent task {} (session {})",
+            submitted.id,
+            session.as_str()
+        )),
+        stderr_tail: None,
+        duration_ms: Some(duration),
+        run_id: None,
+        pid: None,
+        pid_start_time_ticks: None,
+    }
+}
+
 fn execute_job(job: &CronJob, run_id: &str) -> CronRunResult {
     let start = chrono::Utc::now();
     let started_at = format_time(&start);
+
+    if let Some(prompt) = job.prompt.as_deref().map(str::trim).filter(|p| !p.is_empty()) {
+        return execute_prompt_job(job, prompt, &start, &started_at);
+    }
 
     // Build the subprocess command
     #[cfg(unix)]
@@ -1470,6 +1648,40 @@ fn validate_id(id: &str) -> Result<(), String> {
 
 /// Route a cron subcommand.
 pub fn run(command: &str, args: &[String]) -> Result<Value, String> {
+    // Inside the group-stripped yuos-agentd worker, route cron commands
+    // through the owner host process so `yu cron` connects to `yuosd`
+    // (`scheduler.run`) and shares the exact same `/var/lib/yuos/cron` store
+    // as the Automations UI and kernel heartbeat.
+    if command != "tick" && crate::sandbox::has_host_exec_hook() {
+        let mut argv = Vec::with_capacity(args.len() + 3);
+        argv.push(
+            std::env::var("YUOS_BIN")
+                .ok()
+                .filter(|v| !v.trim().is_empty())
+                .unwrap_or_else(|| "/usr/local/bin/yu".to_string()),
+        );
+        argv.push("cron".to_string());
+        argv.push(command.to_string());
+        argv.extend(args.iter().cloned());
+        let env = std::collections::BTreeMap::new();
+        let value = crate::sandbox::exec_via_host_hook(&argv, "/", 30, false, false, &env)?;
+        let stdout = value.get("stdout").and_then(Value::as_str).unwrap_or("");
+        let stderr = value.get("stderr").and_then(Value::as_str).unwrap_or("");
+        let exit_code = value.get("exit_code").and_then(Value::as_i64).unwrap_or(-1);
+        if exit_code != 0 {
+            let msg = if !stderr.trim().is_empty() {
+                stderr.trim().to_string()
+            } else if !stdout.trim().is_empty() {
+                stdout.trim().to_string()
+            } else {
+                format!("yu cron {command} failed with exit code {exit_code}")
+            };
+            return Err(msg);
+        }
+        return serde_json::from_str::<Value>(stdout.trim())
+            .map_err(|e| format!("parse yu cron output: {e} ({stdout})"));
+    }
+
     match command {
         "add" => cmd_add(args),
         "remove" => cmd_remove(args),
@@ -1484,22 +1696,25 @@ pub fn run(command: &str, args: &[String]) -> Result<Value, String> {
     }
 }
 
-/// Register a new cron job.
+/// Register a new cron job / automation.
 ///
-/// Usage: yu cron add <id> --schedule "*/5 * * * *" --command "..." [options]
+/// Usage: yu cron add <id> --schedule "0 9 * * *" (--prompt "..." | --command "...") [options]
 fn cmd_add(args: &[String]) -> Result<Value, String> {
     require_or_json(Verb::TIME_CRON, Scope::wild()).map_err(|v| v.to_string())?;
 
     let id = args.first().ok_or(
-        "usage: yu cron add <id> --schedule \"EXPR\" --command \"CMD\" [--description TEXT] \
-         [--tier N] [--scope PATH] [--credentials k1,k2] [--overlap skip|queue|kill|allow] \
-         [--timeout SECS]",
+        "usage: yu cron add <id> --schedule \"EXPR\" (--prompt \"PROMPT\" | --command \"CMD\") \
+         [--title TEXT] [--description TEXT] [--once] [--tier N] [--scope PATH] \
+         [--credentials k1,k2] [--overlap skip|queue|kill|allow] [--timeout SECS]",
     )?;
     validate_id(id)?;
 
     let mut schedule: Option<String> = None;
     let mut command: Option<String> = None;
+    let mut prompt: Option<String> = None;
+    let mut title = String::new();
     let mut description = String::new();
+    let mut one_shot = false;
     let mut tier: Option<u8> = None;
     let mut scope: Option<String> = None;
     let mut credentials: Vec<String> = Vec::new();
@@ -1517,9 +1732,24 @@ fn cmd_add(args: &[String]) -> Result<Value, String> {
                 command = Some(args[i + 1].clone());
                 i += 2;
             }
+            "--prompt" if i + 1 < args.len() => {
+                let p = args[i + 1].trim().to_string();
+                if !p.is_empty() {
+                    prompt = Some(p);
+                }
+                i += 2;
+            }
+            "--title" if i + 1 < args.len() => {
+                title = args[i + 1].trim().to_string();
+                i += 2;
+            }
             "--description" if i + 1 < args.len() => {
                 description = args[i + 1].clone();
                 i += 2;
+            }
+            "--once" => {
+                one_shot = true;
+                i += 1;
             }
             "--tier" if i + 1 < args.len() => {
                 let t = args[i + 1]
@@ -1576,7 +1806,10 @@ fn cmd_add(args: &[String]) -> Result<Value, String> {
     }
 
     let schedule = schedule.ok_or("--schedule is required")?;
-    let command = command.ok_or("--command is required")?;
+    if prompt.is_none() && command.as_deref().map(str::trim).unwrap_or("").is_empty() {
+        return Err("either --prompt or --command is required".to_string());
+    }
+    let command = command.unwrap_or_default();
 
     // Validate the schedule parses correctly
     let fields: Vec<&str> = schedule.split_whitespace().collect();
@@ -1588,9 +1821,13 @@ fn cmd_add(args: &[String]) -> Result<Value, String> {
     }
 
     let now = chrono::Utc::now();
-    let next = next_run_time(&schedule, &now);
+    let next = next_run_time_local(&schedule);
     let owner = current_owner()?;
-    if !owner.caps.covers(&Cap::new(Verb::PROC_SPAWN, Scope::Wild)) {
+    if prompt.is_some() {
+        if !owner.caps.covers(&Cap::new(Verb::AGENT_SPAWN, Scope::Wild)) {
+            return Err("automation owner lacks agent.spawn:* for agent execution".to_string());
+        }
+    } else if !owner.caps.covers(&Cap::new(Verb::PROC_SPAWN, Scope::Wild)) {
         return Err("cron owner lacks proc.spawn:* for shell execution".to_string());
     }
     let tier = match (tier, owner.tier) {
@@ -1611,9 +1848,12 @@ fn cmd_add(args: &[String]) -> Result<Value, String> {
 
     let job = CronJob {
         id: id.clone(),
+        title,
         schedule: schedule.clone(),
         command,
+        prompt,
         description,
+        one_shot,
         tier,
         scope,
         credentials,
@@ -1633,7 +1873,9 @@ fn cmd_add(args: &[String]) -> Result<Value, String> {
 
     Ok(json!({
         "added": job.id,
+        "title": job.display_title(),
         "schedule": job.schedule,
+        "one_shot": job.one_shot,
         "next_run": job.next_run,
     }))
 }
@@ -1676,16 +1918,37 @@ fn cmd_list(_args: &[String]) -> Result<Value, String> {
     let job_list: Vec<Value> = jobs
         .iter()
         .map(|j| {
+            let next_run = if j.enabled {
+                next_run_time_local(&j.schedule).map(|t| format_time(&t))
+            } else {
+                None
+            };
+            let upcoming = if j.enabled {
+                upcoming_runs_local(&j.schedule, j.one_shot, 7, 28)
+            } else {
+                Vec::new()
+            };
             let mut entry = json!({
                 "id": j.id,
+                "title": j.display_title(),
+                "description": j.description,
                 "schedule": j.schedule,
+                "prompt": j.prompt,
+                "command": j.command,
+                "one_shot": j.one_shot,
                 "enabled": j.enabled,
-                "next_run": j.next_run,
+                "created_at": j.created_at,
+                "next_run": next_run,
+                "upcoming": upcoming,
             });
             if let Some(ref lr) = j.last_run {
                 entry["last_run"] = json!({
                     "status": lr.status,
+                    "started_at": lr.started_at,
                     "finished_at": lr.finished_at,
+                    "duration_ms": lr.duration_ms,
+                    "stdout_tail": lr.stdout_tail,
+                    "stderr_tail": lr.stderr_tail,
                 });
             }
             entry
@@ -1720,12 +1983,15 @@ fn cmd_enable(args: &[String]) -> Result<Value, String> {
 
     let id = args.first().ok_or("usage: yu cron enable <id>")?;
     let owner = current_owner()?;
-    if !owner.caps.covers(&Cap::new(Verb::PROC_SPAWN, Scope::Wild)) {
-        return Err("cron owner lacks proc.spawn:* for shell execution".to_string());
-    }
-    let now = chrono::Utc::now();
     let job = update_job(id, |mut job| {
         require_job_owner(&job, owner.uid)?;
+        if job.is_agent_prompt() {
+            if !owner.caps.covers(&Cap::new(Verb::AGENT_SPAWN, Scope::Wild)) {
+                return Err("automation owner lacks agent.spawn:* for agent execution".to_string());
+            }
+        } else if !owner.caps.covers(&Cap::new(Verb::PROC_SPAWN, Scope::Wild)) {
+            return Err("cron owner lacks proc.spawn:* for shell execution".to_string());
+        }
         match (job.tier, owner.tier) {
             (Some(job_tier), Some(owner_tier)) if job_tier < owner_tier => {
                 return Err(format!(
@@ -1745,7 +2011,7 @@ fn cmd_enable(args: &[String]) -> Result<Value, String> {
         job.caps = Some(owner.caps);
         job.role = owner.role;
         job.enabled = true;
-        job.next_run = next_run_time(&job.schedule, &now).map(|t| format_time(&t));
+        job.next_run = next_run_time_local(&job.schedule).map(|t| format_time(&t));
         Ok(job)
     })?;
 
@@ -1812,16 +2078,20 @@ fn cmd_logs(args: &[String]) -> Result<Value, String> {
 
 /// Manually trigger a job immediately.
 fn cmd_run(args: &[String]) -> Result<Value, String> {
-    require_or_json(Verb::PROC_SPAWN, Scope::wild()).map_err(|v| v.to_string())?;
-
     let id = args.first().ok_or("usage: yu cron run <id>")?;
-    let owner_uid = current_owner()?.uid;
+    let owner = current_owner()?;
+    let owner_uid = owner.uid;
 
     // Phase 1: claim the run slot atomically. update_job rejects
     // any concurrent claimant who saw is_running=true under Skip.
     let previous_to_kill = std::cell::RefCell::new(None);
     let job = update_job(id, |mut job| {
         require_job_owner(&job, owner_uid)?;
+        if job.is_agent_prompt() {
+            require_or_json(Verb::AGENT_SPAWN, Scope::wild()).map_err(|v| v.to_string())?;
+        } else {
+            require_or_json(Verb::PROC_SPAWN, Scope::wild()).map_err(|v| v.to_string())?;
+        }
         if is_running(&job) {
             match job.overlap_policy {
                 OverlapPolicy::Skip => return Err("__SKIPPED__".to_string()),
@@ -1926,9 +2196,8 @@ fn cmd_run(args: &[String]) -> Result<Value, String> {
             return Ok(job);
         }
         job.last_run = Some(result_for_close);
-        let now = chrono::Utc::now();
         job.next_run = if job.enabled {
-            next_run_time(&job.schedule, &now).map(|t| format_time(&t))
+            next_run_time_local(&job.schedule).map(|t| format_time(&t))
         } else {
             None
         };
@@ -1942,6 +2211,22 @@ fn cmd_run(args: &[String]) -> Result<Value, String> {
     Ok(value)
 }
 
+fn ran_in_minute(job: &CronJob, tick_local: &chrono::DateTime<chrono::Local>) -> bool {
+    use chrono::Datelike;
+    let Some(last) = job.last_run.as_ref() else {
+        return false;
+    };
+    let Ok(started) = chrono::DateTime::parse_from_rfc3339(&last.started_at) else {
+        return false;
+    };
+    let local = started.with_timezone(&chrono::Local);
+    local.year() == tick_local.year()
+        && local.month() == tick_local.month()
+        && local.day() == tick_local.day()
+        && local.hour() == tick_local.hour()
+        && local.minute() == tick_local.minute()
+}
+
 /// Process all due jobs. Called by an external scheduler (e.g., systemd timer)
 /// every minute.
 ///
@@ -1950,11 +2235,12 @@ fn cmd_tick(_args: &[String]) -> Result<Value, String> {
     require_or_json(Verb::SYS_KERNEL, Scope::wild()).map_err(|v| v.to_string())?;
 
     let now = chrono::Utc::now();
-    let tick_time = now
+    let now_local = chrono::Local::now();
+    let tick_time = now_local
         .with_nanosecond(0)
-        .unwrap_or(now)
+        .unwrap_or(now_local)
         .with_second(0)
-        .unwrap_or(now);
+        .unwrap_or(now_local);
     let jobs = list_all_jobs()?;
 
     let mut executed: Vec<Value> = Vec::new();
@@ -1965,6 +2251,9 @@ fn cmd_tick(_args: &[String]) -> Result<Value, String> {
             continue;
         }
         if !cron_matches(&job.schedule, &tick_time) {
+            continue;
+        }
+        if ran_in_minute(&job, &tick_time) {
             continue;
         }
         if job.owner_uid.is_none() || job.owner_home.is_none() || job.caps.is_none() {
@@ -2014,7 +2303,7 @@ fn cmd_tick(_args: &[String]) -> Result<Value, String> {
             if !j.enabled {
                 return Err("__DISABLED__".to_string());
             }
-            if !cron_matches(&j.schedule, &tick_time) {
+            if !cron_matches(&j.schedule, &tick_time) || ran_in_minute(&j, &tick_time) {
                 return Err("__NOT_DUE__".to_string());
             }
             if is_running(&j) {
@@ -2150,7 +2439,12 @@ fn cmd_tick(_args: &[String]) -> Result<Value, String> {
                 return Ok(j);
             }
             j.last_run = Some(result_for_close);
-            j.next_run = next_run_time(&j.schedule, &now).map(|t| format_time(&t));
+            if j.one_shot {
+                j.enabled = false;
+                j.next_run = None;
+            } else {
+                j.next_run = next_run_time_local(&j.schedule).map(|t| format_time(&t));
+            }
             Ok(j)
         }) {
             tracing::warn!(
@@ -2187,8 +2481,8 @@ fn publish_cron_started(job: &CronJob, run_id: &str) {
         "cron",
         "cron.started",
         crate::notifications::Severity::Info,
-        "Scheduled task started",
-        format!("Cron job `{}` has started.", job.id),
+        "Automation started",
+        format!("{} is running.", job.display_title()),
     )
     .activity()
     .dedupe(format!("cron:{}:{run_id}:started", job.id));

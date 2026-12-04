@@ -23,6 +23,7 @@ use tokio::io::AsyncReadExt;
 
 mod activities;
 mod agent_mark;
+mod automations;
 mod bridge;
 mod bridge_state;
 mod dictation;
@@ -49,7 +50,7 @@ use crate::bridge::{
     SessionSummary, SessionUpdateRequest, StreamEvent, validate_chat_attachments,
 };
 use crate::bridge_state::BridgeState;
-use crate::overlay::{OverlayActivation, OverlayCommand, OverlayKind, OverlayState};
+use crate::overlay::{AppCommand, OverlayActivation, OverlayCommand, OverlayKind, OverlayState};
 use crate::session::{HistoryState, LocalSession, SessionState};
 use crate::stream_state::{CancelRequest, StreamReduction, StreamState};
 use crate::voice::{VoiceMode, VoiceState, VoiceTick, uninserted_transcript};
@@ -73,6 +74,8 @@ pub struct Flags {
     pub voice: bool,
     #[serde(default)]
     pub dictation: bool,
+    #[serde(default)]
+    pub open_session: Option<String>,
     pub query: Option<String>,
     pub context: Option<String>,
     #[serde(skip)]
@@ -85,6 +88,7 @@ pub(crate) struct VoiceHudState {
     pub(crate) min_message_index: usize,
     pub(crate) revealed_chars: usize,
     pub(crate) finished_at: Option<std::time::Instant>,
+    pub(crate) copied_at: Option<std::time::Instant>,
     pub(crate) hovered: bool,
 }
 
@@ -94,6 +98,7 @@ impl VoiceHudState {
         self.min_message_index = 0;
         self.revealed_chars = 0;
         self.finished_at = None;
+        self.copied_at = None;
         self.hovered = false;
     }
 
@@ -102,6 +107,7 @@ impl VoiceHudState {
         self.min_message_index = min_message_index;
         self.revealed_chars = 0;
         self.finished_at = None;
+        self.copied_at = None;
     }
 }
 
@@ -120,7 +126,7 @@ pub enum Page {
     Apps,
     Approvals,
     Inbox,
-    Events,
+    Automations,
     Settings,
 }
 
@@ -136,6 +142,7 @@ pub enum ClipboardPaste {
 pub enum Message {
     Navigate(Page),
     Pages(pages::Message),
+    Automations(automations::Message),
     ToggleTheme,
     ToggleSidebar,
     ToggleNavSection,
@@ -208,6 +215,8 @@ pub enum Message {
     VoiceHudHover(bool),
     VoiceOrbClicked,
     DismissVoiceHud,
+    CopyVoiceReply,
+    OpenVoiceInApp,
     VoicePartial {
         generation: u64,
         text: Option<String>,
@@ -219,6 +228,7 @@ pub enum Message {
         result: Result<(String, bool, BridgeEndpoint), String>,
     },
     OverlayControl(OverlayCommand),
+    AppControl(AppCommand),
     SelectSession(usize),
     NewSession,
     SessionFilterChanged(String),
@@ -260,6 +270,7 @@ pub struct App {
     overlay: OverlayState,
     bridge: BridgeState,
     activities: activities::Activities,
+    automations: automations::Automations,
     memory: memory_center::MemoryCenter,
     pages: pages::Pages,
     nearby: nearby::Nearby,
@@ -297,6 +308,7 @@ pub struct App {
     avatar_cache: Option<(std::path::PathBuf, Option<std::time::SystemTime>)>,
     last_system_dark: Option<bool>,
     text_selection: selectable::Selection,
+    pending_open_session: Option<String>,
 }
 
 impl Application for App {
@@ -334,6 +346,7 @@ impl Application for App {
             ),
             bridge: BridgeState::connecting(),
             activities: activities::Activities::default(),
+            automations: automations::Automations::default(),
             memory: memory_center::MemoryCenter::default(),
             pages: pages::Pages::default(),
             nearby: nearby::Nearby::default(),
@@ -371,6 +384,7 @@ impl Application for App {
             avatar_cache,
             last_system_dark: initial_dark,
             text_selection: selectable::Selection::default(),
+            pending_open_session: flags.open_session.clone(),
         };
         let mut tasks = vec![effects::connect_bridge()];
         if let Some(is_dark) = initial_dark {
@@ -409,7 +423,7 @@ impl Application for App {
                 "apps" => Some(Message::Navigate(Page::Apps)),
                 "approvals" => Some(Message::Navigate(Page::Approvals)),
                 "inbox" => Some(Message::Navigate(Page::Inbox)),
-                "events" => Some(Message::Navigate(Page::Events)),
+                "automations" => Some(Message::Navigate(Page::Automations)),
                 "settings" => Some(Message::Navigate(Page::Settings)),
                 "activities" => Some(Message::Activities(activities::Message::Show)),
                 "memory" => Some(Message::Memory(memory_center::Message::Show)),
@@ -453,9 +467,16 @@ impl Application for App {
                 self.spaces.hide();
                 self.session_menu = None;
                 self.page = page;
-                self.pages.load(page, self.bridge.endpoint().cloned())
+                if page == Page::Automations {
+                    self.automations.load(self.bridge.endpoint().cloned())
+                } else {
+                    self.pages.load(page, self.bridge.endpoint().cloned())
+                }
             }
             Message::Pages(message) => self.pages.update(message, self.bridge.endpoint().cloned()),
+            Message::Automations(message) => {
+                self.automations.update(message, self.bridge.endpoint().cloned())
+            }
             Message::ToggleTheme => cosmic::command::set_theme(if theme::active().theme_type.is_dark() {
                 cosmic::Theme::light()
             } else {
@@ -646,18 +667,21 @@ impl Application for App {
                 else {
                     return Task::none();
                 };
-                cosmic::iced::clipboard::write(content)
+                write_clipboard(content)
             }
             Message::CopyText(content) => {
                 if content.is_empty() {
                     Task::none()
                 } else {
-                    cosmic::iced::clipboard::write(content)
+                    write_clipboard(content)
                 }
             }
             Message::CopySelection => {
                 if let Some(content) = self.text_selection.collect_text() {
-                    cosmic::iced::clipboard::write(content)
+                    if self.overlay.is_voice_hud() {
+                        self.voice_hud.copied_at = Some(std::time::Instant::now());
+                    }
+                    write_clipboard(content)
                 } else {
                     Task::none()
                 }
@@ -1024,6 +1048,50 @@ impl Application for App {
                 let cancel_stream = self.detach_active_voice_stream();
                 Task::batch([cancel_voice, cancel_stream, self.close_overlay()])
             }
+            Message::CopyVoiceReply => {
+                let content = self.text_selection.collect_text().or_else(|| {
+                    let full = self.voice_hud_reply().0;
+                    (!full.is_empty()).then(|| full.to_string())
+                });
+                if let Some(content) = content {
+                    self.voice_hud.copied_at = Some(std::time::Instant::now());
+                    if self.voice_hud.finished_at.is_some() {
+                        self.voice_hud.finished_at = Some(std::time::Instant::now());
+                    }
+                    write_clipboard(content)
+                } else {
+                    Task::none()
+                }
+            }
+            Message::OpenVoiceInApp => {
+                let session_id = self.voice_hud_session_id();
+                let cancel_voice = if self.voice.is_active() {
+                    self.cancel_voice()
+                } else {
+                    Task::none()
+                };
+                if self.stream.is_active() || self.stream.is_cancelling() {
+                    self.stream.detach(&mut self.sessions);
+                    self.overlay.consume_stream_context();
+                }
+                open_session_in_app(session_id.as_deref());
+                Task::batch([cancel_voice, self.close_overlay()])
+            }
+            Message::AppControl(AppCommand::OpenSession(session_id)) => {
+                if self.flags.overlay {
+                    return Task::none();
+                }
+                self.activities.hide();
+                self.memory.hide();
+                self.nearby.hide();
+                self.spaces.hide();
+                self.page = Page::Chat;
+                self.session_menu = None;
+                match session_id {
+                    Some(id) => self.open_remote_session(id),
+                    None => Task::none(),
+                }
+            }
             Message::VoiceOrbClicked => {
                 if !self.voice.is_active() && !self.stream.is_active() {
                     self.close_overlay()
@@ -1114,6 +1182,7 @@ impl Application for App {
                                 self.sessions.new_session();
                             }
                             let min_idx = self.active_session().map_or(0, |s| s.messages.len());
+                            self.text_selection.clear();
                             self.voice_hud.begin_prompt(final_text.clone(), min_idx);
                             self.input = text_editor::Content::with_text(&final_text);
                             let submit = self.submit();
@@ -1142,6 +1211,7 @@ impl Application for App {
                                 self.sessions.new_session();
                             }
                             let min_idx = self.active_session().map_or(0, |s| s.messages.len());
+                            self.text_selection.clear();
                             self.voice_hud.begin_prompt(text.clone(), min_idx);
                             self.input = text_editor::Content::with_text(&text);
                             let submit = self.submit();
@@ -1499,6 +1569,9 @@ impl Application for App {
             Message::SessionsFetched(Ok(summaries)) => {
                 self.sessions.set_error(None);
                 let active_updated = self.sessions.merge_remote(summaries);
+                if let Some(target_id) = self.pending_open_session.take() {
+                    return self.select_and_load_remote_session(target_id);
+                }
                 // Debug builds can open a session directly for UI parity screenshots.
                 #[cfg(debug_assertions)]
                 if let Ok(target) = env::var("YUOS_SHOT_SESSION") {
@@ -1611,7 +1684,9 @@ impl Application for App {
             Message::BridgeConnected(Ok(endpoint)) => {
                 self.bridge.connected(endpoint.clone());
                 let mut tasks = vec![effects::fetch_models_task(endpoint.clone())];
-                if self.page != Page::Settings {
+                if self.page == Page::Automations {
+                    tasks.push(self.automations.load(Some(endpoint.clone())));
+                } else if self.page != Page::Settings {
                     tasks.push(self.pages.load(self.page, Some(endpoint.clone())));
                 }
                 if self.memory.is_visible() {
@@ -1662,7 +1737,10 @@ impl Application for App {
                 Task::none()
             }
             Message::Layer(LayerEvent::Focused, id) => {
-                if self.overlay.is_surface(id) && !self.voice.is_dictation() {
+                if self.overlay.is_surface(id)
+                    && !self.voice.is_dictation()
+                    && !self.overlay.is_voice_hud()
+                {
                     focus_editor()
                 } else {
                     Task::none()
@@ -1727,6 +1805,7 @@ impl Application for App {
                             .map(|_| Message::VoiceHudTick),
                     );
                 } else if self.voice_hud.finished_at.is_some()
+                    || self.voice_hud_copied_recently()
                     || (!self.stream.is_active()
                         && (self.voice_hud.prompt.is_some() || self.error.is_some()))
                 {
@@ -1808,6 +1887,9 @@ impl Application for App {
             subscriptions.push(
                 cosmic::iced::time::every(Duration::from_millis(50)).map(|_| Message::VoiceTick),
             );
+        }
+        if !self.flags.overlay && !self.flags.nearby {
+            subscriptions.push(overlay::app_control_subscription().map(Message::AppControl));
         }
         if !self.flags.overlay && self.bridge.endpoint().is_some() {
             subscriptions.push(
@@ -1910,6 +1992,7 @@ impl App {
     fn close_overlay(&mut self) -> Task<Message> {
         self.input = text_editor::Content::new();
         self.voice_hud.clear();
+        self.text_selection.clear();
         self.error = None;
         if self
             .active_session()
@@ -1918,6 +2001,82 @@ impl App {
             self.sessions.new_session();
         }
         self.overlay.close_surface()
+    }
+
+    pub(crate) fn voice_hud_session_id(&self) -> Option<String> {
+        self.active_session().and_then(|s| {
+            s.remote_id
+                .clone()
+                .or_else(|| s.provisional_remote_id.clone())
+        })
+    }
+
+    pub(crate) fn voice_hud_copied_recently(&self) -> bool {
+        self.voice_hud
+            .copied_at
+            .is_some_and(|t| t.elapsed() < Duration::from_millis(1800))
+            || self.text_selection.recently_copied()
+    }
+
+    fn open_remote_session(&mut self, id: String) -> Task<Message> {
+        self.pending_open_session = Some(id.clone());
+        let found = self
+            .sessions
+            .iter()
+            .position(|session| session.remote_id.as_deref() == Some(&id));
+        if found.is_some() {
+            self.pending_open_session = None;
+            let mut tasks = vec![self.select_and_load_remote_session(id)];
+            if let Some(endpoint) = self.bridge.endpoint().cloned() {
+                tasks.push(effects::fetch_sessions_task(
+                    endpoint,
+                    self.show_archived_sessions,
+                ));
+            }
+            return Task::batch(tasks);
+        }
+        if let Some(endpoint) = self.bridge.endpoint().cloned() {
+            effects::fetch_sessions_task(endpoint, self.show_archived_sessions)
+        } else {
+            Task::none()
+        }
+    }
+
+    fn select_and_load_remote_session(&mut self, id: String) -> Task<Message> {
+        if !self
+            .sessions
+            .iter()
+            .any(|session| session.remote_id.as_deref() == Some(&id))
+        {
+            self.sessions.merge_remote(vec![SessionSummary {
+                id: id.clone(),
+                title: String::new(),
+                last_ts_ms: None,
+                message_count: 0,
+                manageable: true,
+                ..SessionSummary::default()
+            }]);
+        }
+        let Some(index) = self
+            .sessions
+            .iter()
+            .position(|session| session.remote_id.as_deref() == Some(&id))
+        else {
+            return Task::none();
+        };
+        if (!self.stream.is_active() || self.stream.session_index() != Some(index))
+            && let Some(session) = self.sessions.get_mut(index)
+        {
+            session.history = HistoryState::NotLoaded;
+        }
+        self.sessions.select(index);
+        self.activities.hide();
+        self.memory.hide();
+        self.nearby.hide();
+        self.spaces.hide();
+        self.page = Page::Chat;
+        self.error = None;
+        Task::batch([self.maybe_fetch_history(index), scroll_to_bottom()])
     }
 
     pub(crate) fn voice_hud_message(&self) -> Option<&session::ChatMessage> {
@@ -1960,6 +2119,13 @@ impl App {
         if !self.overlay.is_voice_hud() || self.voice.is_active() {
             return Task::none();
         }
+        if self
+            .voice_hud
+            .copied_at
+            .is_some_and(|t| t.elapsed() >= Duration::from_millis(1800))
+        {
+            self.voice_hud.copied_at = None;
+        }
         let total_chars = self.voice_hud_reply().0.chars().count();
         if self.voice_hud.revealed_chars < total_chars {
             let remaining = total_chars - self.voice_hud.revealed_chars;
@@ -1972,7 +2138,7 @@ impl App {
             self.voice_hud.finished_at = None;
             return Task::none();
         }
-        if self.voice_hud.hovered {
+        if self.voice_hud.hovered || self.text_selection.has_selection() {
             self.voice_hud.finished_at = Some(std::time::Instant::now());
             return Task::none();
         }
@@ -2603,8 +2769,41 @@ fn open_uri(uri: &str) -> std::io::Result<()> {
         .map(|_| ())
 }
 
-fn parse_arguments() -> (yuos_sdk::ask_yu::UiArguments, bool, bool, bool) {
-    let mut parsed = yuos_sdk::ask_yu::parse_ui_arguments(env::args().skip(1));
+fn write_clipboard(content: String) -> Task<Message> {
+    selectable::spawn_wl_copy(content.clone());
+    cosmic::iced::clipboard::write(content)
+}
+
+fn open_session_in_app(session_id: Option<&str>) {
+    if overlay::send_open_in_app(session_id) {
+        return;
+    }
+    match session_id.map(str::trim).filter(|id| !id.is_empty()) {
+        Some(id) => spawn_detached_overlay(&["--session", id]),
+        None => spawn_detached_overlay(&[]),
+    }
+}
+
+fn parse_arguments() -> (yuos_sdk::ask_yu::UiArguments, bool, bool, bool, Option<String>) {
+    let mut raw_args = env::args().skip(1);
+    let mut filtered = Vec::new();
+    let mut open_session = None;
+    while let Some(arg) = raw_args.next() {
+        if arg == "--session" {
+            if let Some(id) = raw_args.next() {
+                if !id.trim().is_empty() {
+                    open_session = Some(id);
+                }
+            }
+        } else if let Some(id) = arg.strip_prefix("--session=") {
+            if !id.trim().is_empty() {
+                open_session = Some(id.to_string());
+            }
+        } else {
+            filtered.push(arg);
+        }
+    }
+    let mut parsed = yuos_sdk::ask_yu::parse_ui_arguments(filtered);
     let count = parsed
         .unknown
         .iter()
@@ -2634,6 +2833,7 @@ fn parse_arguments() -> (yuos_sdk::ask_yu::UiArguments, bool, bool, bool) {
         .retain(|argument| argument != "--nearby" && argument != "--hidden" && argument != "--dictation");
     if parsed.help {
         eprintln!("{}", yuos_sdk::ask_yu::UI_USAGE);
+        eprintln!("yuos-agent-ui --session <id>    Open a specific conversation in the Agent app");
         eprintln!("yuos-agent-ui --nearby          Open Nearby Sharing without starting an Agent task");
         eprintln!("yuos-agent-ui --toggle-overlay  Toggle the quick overlay composer");
         eprintln!("yuos-agent-ui --ptt-start       Start push-to-talk voice overlay");
@@ -2645,7 +2845,7 @@ fn parse_arguments() -> (yuos_sdk::ask_yu::UiArguments, bool, bool, bool) {
     for argument in &parsed.unknown {
         eprintln!("warning: ignoring unknown flag: {argument}");
     }
-    (parsed, nearby, hidden, dictation)
+    (parsed, nearby, hidden, dictation, open_session)
 }
 
 fn spawn_detached_overlay(args: &[&str]) {
@@ -2688,6 +2888,14 @@ fn handle_fast_control_cli() -> bool {
             }
             true
         }
+        Some("--session") => {
+            let id = args.get(1).map(String::as_str);
+            overlay::send_open_in_app(id)
+        }
+        Some(arg) if arg.starts_with("--session=") => {
+            let id = arg.strip_prefix("--session=").filter(|s| !s.is_empty());
+            overlay::send_open_in_app(id)
+        }
         _ => false,
     }
 }
@@ -2718,6 +2926,7 @@ fn flags_from_arguments(parsed: yuos_sdk::ask_yu::UiArguments) -> Flags {
         hidden: false,
         nearby: false,
         dictation: false,
+        open_session: None,
         voice,
         query,
         context,
@@ -2916,7 +3125,7 @@ fn main() -> cosmic::iced::Result {
     if handle_fast_control_cli() {
         return Ok(());
     }
-    let (parsed, nearby, hidden, dictation) = parse_arguments();
+    let (parsed, nearby, hidden, dictation, open_session) = parse_arguments();
     if parsed.overlay && hidden && overlay::is_daemon_running(dictation) {
         return Ok(());
     }
@@ -2948,6 +3157,7 @@ fn main() -> cosmic::iced::Result {
     flags.nearby = nearby;
     flags.hidden = hidden;
     flags.dictation = dictation;
+    flags.open_session = open_session;
 
     let _ = tracing_subscriber::fmt()
         .with_env_filter(

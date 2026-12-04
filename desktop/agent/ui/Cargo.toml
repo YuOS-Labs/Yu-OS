@@ -29,6 +29,7 @@ async-stream = "0.3"
 bytes = "1"
 uuid = { version = "1", features = ["v4"] }
 url = "2"
+chrono = "0.4"
 yuos-agent-protocol = { workspace = true }
 yuos-sdk = { path = "../../../yuos-sdk/rust" }
 

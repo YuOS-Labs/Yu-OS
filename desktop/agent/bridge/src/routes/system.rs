@@ -19,6 +19,7 @@ const ALLOWED: &[Command] = &[
     Command::NotificationAcknowledge,
     Command::NotificationDismiss,
     Command::ContextEventQuery,
+    Command::SchedulerRun,
 ];
 
 pub async fn call(

@@ -174,6 +174,8 @@ pub enum Command {
     PermissionDecide,
     #[serde(rename = "context.event.query")]
     ContextEventQuery,
+    #[serde(rename = "scheduler.run")]
+    SchedulerRun,
 }
 
 impl Command {
@@ -193,7 +195,7 @@ impl Command {
         )
     }
 
-    pub const ALL: [Self; 79] = [
+    pub const ALL: [Self; 80] = [
         Self::WorkspaceList,
         Self::WorkspaceGet,
         Self::WorkspaceControl,
@@ -273,6 +275,7 @@ impl Command {
         Self::PermissionRecent,
         Self::PermissionDecide,
         Self::ContextEventQuery,
+        Self::SchedulerRun,
     ];
 
     pub const fn as_str(self) -> &'static str {
@@ -356,6 +359,7 @@ impl Command {
             Self::PermissionRecent => "permission.recent",
             Self::PermissionDecide => "permission.decide",
             Self::ContextEventQuery => "context.event.query",
+            Self::SchedulerRun => "scheduler.run",
         }
     }
 }

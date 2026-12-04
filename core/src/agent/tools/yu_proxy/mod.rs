@@ -375,8 +375,12 @@ const PRIMITIVES: &[PrimitiveSpec] = &[
     },
     PrimitiveSpec {
         name: "yu_cron",
-        description: "Schedule recurring jobs. Persists across reboots via yu \
-                      service. Cron expression syntax.",
+        description: "Create and manage scheduled Automations (visible in the Automations \
+                      calendar/schedule view and persisted across reboots). Supports AI Agent \
+                      prompt automations (`add <id> --title \"...\" --schedule \"MIN HOUR DOM MON DOW\" \
+                      --prompt \"<instruction>\" [--once]`) evaluated in local time, as well as shell \
+                      commands (`--command \"...\"`). Commands: add, list, status, enable, disable, \
+                      run, logs, remove.",
         primitive: crate::cron::run,
         commands: &[
             "add", "remove", "list", "status", "enable", "disable", "logs", "run", "tick",
@@ -386,6 +390,7 @@ const PRIMITIVES: &[PrimitiveSpec] = &[
             Verb::TIME_CRON,
             Verb::DATA_LOG_READ,
             Verb::PROC_SPAWN,
+            Verb::AGENT_SPAWN,
             Verb::SYS_KERNEL,
         ],
     },

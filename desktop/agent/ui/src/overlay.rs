@@ -1,4 +1,4 @@
-use std::io::Write as _;
+use std::io::{Read as _, Write as _};
 use std::os::unix::fs::PermissionsExt;
 use std::os::unix::net::UnixStream as StdUnixStream;
 use std::path::PathBuf;
@@ -26,6 +26,11 @@ pub enum OverlayCommand {
     VoiceStop,
     DictationStart,
     DictationStop,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum AppCommand {
+    OpenSession(Option<String>),
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -157,6 +162,137 @@ pub(crate) fn is_ptt_released() -> bool {
     ptt_state_path()
         .and_then(|p| std::fs::read_to_string(p).ok())
         .is_some_and(|s| s.trim() == "released")
+}
+
+fn app_control_socket_path() -> Option<PathBuf> {
+    let dir = std::env::var_os("XDG_RUNTIME_DIR")
+        .filter(|v| !v.is_empty())
+        .map(PathBuf::from)?;
+    Some(dir.join("yuos-agent-app.sock"))
+}
+
+pub(crate) fn send_open_in_app(session_id: Option<&str>) -> bool {
+    let Some(path) = app_control_socket_path() else {
+        return false;
+    };
+    let Ok(mut stream) = StdUnixStream::connect(&path) else {
+        return false;
+    };
+    let _ = stream.set_write_timeout(Some(std::time::Duration::from_millis(250)));
+    let payload = match session_id.map(str::trim).filter(|id| !id.is_empty()) {
+        Some(id) => format!("open-session {id}\n"),
+        None => "open-session\n".to_string(),
+    };
+    if stream.write_all(payload.as_bytes()).is_err() {
+        return false;
+    }
+    focus_agent_window();
+    true
+}
+
+fn hyprland_socket_path() -> Option<PathBuf> {
+    let dir = std::env::var_os("XDG_RUNTIME_DIR")
+        .filter(|v| !v.is_empty())
+        .map(PathBuf::from)?;
+    let hypr_dir = dir.join("hypr");
+    if let Some(sig) = std::env::var_os("HYPRLAND_INSTANCE_SIGNATURE").filter(|v| !v.is_empty()) {
+        let candidate = hypr_dir.join(sig).join(".socket.sock");
+        if StdUnixStream::connect(&candidate).is_ok() {
+            return Some(candidate);
+        }
+    }
+    let entries = std::fs::read_dir(&hypr_dir).ok()?;
+    for entry in entries.flatten() {
+        let candidate = entry.path().join(".socket.sock");
+        if StdUnixStream::connect(&candidate).is_ok() {
+            return Some(candidate);
+        }
+    }
+    None
+}
+
+fn hyprland_ipc(socket: &PathBuf, cmd: &str) -> Option<String> {
+    let mut stream = StdUnixStream::connect(socket).ok()?;
+    let timeout = Some(std::time::Duration::from_millis(400));
+    let _ = stream.set_read_timeout(timeout);
+    let _ = stream.set_write_timeout(timeout);
+    stream.write_all(cmd.as_bytes()).ok()?;
+    let mut out = String::new();
+    let _ = stream.read_to_string(&mut out);
+    Some(out)
+}
+
+pub(crate) fn focus_agent_window() {
+    let Some(sock) = hyprland_socket_path() else {
+        return;
+    };
+    let Some(raw) = hyprland_ipc(&sock, "j/clients") else {
+        return;
+    };
+    let Ok(clients) = serde_json::from_str::<Vec<serde_json::Value>>(&raw) else {
+        return;
+    };
+    let addr = clients.iter().find_map(|client| {
+        let cls = client.get("class").and_then(|v| v.as_str()).unwrap_or("");
+        let init = client
+            .get("initialClass")
+            .and_then(|v| v.as_str())
+            .unwrap_or("");
+        let matches = [cls, init].iter().any(|c| {
+            let lower = c.to_ascii_lowercase();
+            lower == "com.yuos.agent" || lower == "yuos-agent-ui"
+        });
+        if !matches {
+            return None;
+        }
+        let addr = client.get("address")?.as_str()?;
+        addr.starts_with("0x")
+            .then_some(addr)
+            .filter(|a| a[2..].chars().all(|ch| ch.is_ascii_hexdigit()))
+            .map(str::to_string)
+    });
+    if let Some(addr) = addr {
+        let eval = format!(
+            "eval local w = hl.get_window('address:{addr}'); if w then hl.dispatch(hl.dsp.window.alter_zorder({{ mode = 'top', window = w }})); hl.dispatch(hl.dsp.focus({{ window = w }})) end"
+        );
+        let _ = hyprland_ipc(&sock, &eval);
+    }
+}
+
+pub(crate) fn app_control_subscription() -> Subscription<AppCommand> {
+    Subscription::run(app_control_stream)
+}
+
+fn app_control_stream() -> impl futures::Stream<Item = AppCommand> {
+    async_stream::stream! {
+        let Some(path) = app_control_socket_path() else {
+            futures::future::pending::<()>().await;
+            return;
+        };
+        let _ = std::fs::remove_file(&path);
+        let Ok(listener) = UnixListener::bind(&path) else {
+            futures::future::pending::<()>().await;
+            return;
+        };
+        let _ = std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600));
+        loop {
+            let Ok((mut stream, _)) = listener.accept().await else {
+                continue;
+            };
+            let mut buf = String::new();
+            if stream.read_to_string(&mut buf).await.is_err() {
+                continue;
+            }
+            for line in buf.lines() {
+                let trimmed = line.trim();
+                if let Some(rest) = trimmed.strip_prefix("open-session") {
+                    let id = rest.trim();
+                    let session_id = (!id.is_empty()).then(|| id.to_string());
+                    yield AppCommand::OpenSession(session_id);
+                }
+            }
+        }
+    }
 }
 
 pub(crate) fn control_subscription(dictation: bool) -> Subscription<OverlayCommand> {
@@ -327,7 +463,7 @@ impl OverlayState {
         tasks.push(get_layer_surface(SctkLayerSurfaceSettings {
             id,
             layer: Layer::Overlay,
-            keyboard_interactivity: if matches!(kind, OverlayKind::Dictation | OverlayKind::Voice) {
+            keyboard_interactivity: if kind == OverlayKind::Dictation {
                 KeyboardInteractivity::None
             } else {
                 KeyboardInteractivity::OnDemand

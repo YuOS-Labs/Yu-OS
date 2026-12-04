@@ -429,6 +429,14 @@ pub(crate) fn voice_tool_dot(running: bool) -> impl Fn(&Theme) -> container::Sty
     }
 }
 
+pub(crate) fn voice_copied_icon(_theme: &Theme) -> container::Style {
+    container::Style {
+        icon_color: Some(rgb(0x10b981)),
+        text_color: Some(rgb(0x10b981)),
+        ..container::Style::default()
+    }
+}
+
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Btn {
     /// bg-primary text-primary-foreground

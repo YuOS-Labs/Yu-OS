@@ -213,7 +213,7 @@ impl App {
                 Page::Apps => "Apps",
                 Page::Approvals => "Approvals",
                 Page::Inbox => "Inbox",
-                Page::Events => "System Events",
+                Page::Automations => "Automations",
                 Page::Settings => "Settings",
             }
         }
@@ -236,6 +236,8 @@ impl App {
             self.memory.view()
         } else if self.activities.is_visible() {
             self.activities.view(self.bridge.endpoint().is_some())
+        } else if self.page == Page::Automations {
+            self.automations.view()
         } else if self.page != Page::Chat {
             let (provider, model) = self.bridge.models().map_or(("", ""), |m| (m.provider.as_str(), m.model.as_str()));
             self.pages.view(self.page, provider, model, &self.hostname, self.chat_font_size)
@@ -465,23 +467,25 @@ impl App {
 
             if !spoken.is_empty() {
                 let live_recording = self.voice.is_recording();
-                let prompt_text = if live_recording {
-                    format!("{spoken} ▍")
+                let prompt_el: Element<'_, Message> = if live_recording {
+                    text(format!("{spoken} ▍"))
+                        .size(12.5)
+                        .font(medium())
+                        .wrapping(Wrapping::WordOrGlyph)
+                        .width(Length::Fill)
+                        .class(theme::Text::Color(p.foreground))
+                        .into()
                 } else {
-                    spoken.to_string()
+                    crate::selectable::plain_text(
+                        spoken,
+                        12.0,
+                        None,
+                        Some(p.muted_foreground),
+                        Length::Fill,
+                        self.text_selection.clone(),
+                        p.dark,
+                    )
                 };
-                let mut prompt_el = text(prompt_text)
-                    .size(if live_recording { 12.5 } else { 12.0 })
-                    .wrapping(Wrapping::WordOrGlyph)
-                    .width(Length::Fill)
-                    .class(theme::Text::Color(if live_recording {
-                        p.foreground
-                    } else {
-                        p.muted_foreground
-                    }));
-                if live_recording {
-                    prompt_el = prompt_el.font(medium());
-                }
                 let mut header = Row::new()
                     .push(prompt_el)
                     .spacing(8)
@@ -534,15 +538,15 @@ impl App {
                     } else {
                         para
                     };
-                    let mut t = text(content)
-                        .size(12.5)
-                        .wrapping(Wrapping::WordOrGlyph)
-                        .width(Length::Fill)
-                        .class(theme::Text::Color(styles::alpha(p.foreground, 0.94)));
-                    if is_heading {
-                        t = t.font(semibold());
-                    }
-                    body = body.push(t);
+                    body = body.push(crate::selectable::plain_text(
+                        &content,
+                        12.5,
+                        is_heading.then(semibold),
+                        Some(styles::alpha(p.foreground, 0.94)),
+                        Length::Fill,
+                        self.text_selection.clone(),
+                        p.dark,
+                    ));
                 }
                 let scroller = scrollable(body)
                     .id(VOICE_SCROLL_ID.clone())
@@ -550,7 +554,7 @@ impl App {
                 card = card.push(
                     container(scroller)
                         .width(Length::Fill)
-                        .max_height(280.0),
+                        .max_height(260.0),
                 );
             } else if has_tools {
                 let mut row = Row::new().spacing(6).align_y(Alignment::Center);
@@ -609,12 +613,58 @@ impl App {
                 );
             } else if let Some(err) = err_text {
                 card = card.push(
-                    text(err)
-                        .size(12.0)
-                        .wrapping(Wrapping::WordOrGlyph)
-                        .width(Length::Fill)
-                        .class(theme::Text::Color(p.destructive)),
+                    crate::selectable::plain_text(
+                        err,
+                        12.0,
+                        None,
+                        Some(p.destructive),
+                        Length::Fill,
+                        self.text_selection.clone(),
+                        p.dark,
+                    ),
                 );
+            }
+
+            let has_session = self.voice_hud_session_id().is_some();
+            if !self.voice.is_active() && (!full_reply.is_empty() || has_session) {
+                let mut actions = Row::new()
+                    .spacing(4)
+                    .align_y(Alignment::Center)
+                    .width(Length::Fill);
+                if !full_reply.is_empty() {
+                    let copied = self.voice_hud_copied_recently();
+                    let copy_icon: Element<'_, Message> = if copied {
+                        container(lucide(icons::CHECK, 13))
+                            .center_x(Length::Fill)
+                            .center_y(Length::Fill)
+                            .class(theme::Container::custom(styles::voice_copied_icon))
+                            .into()
+                    } else {
+                        container(lucide(icons::COPY, 13))
+                            .center_x(Length::Fill)
+                            .center_y(Length::Fill)
+                            .into()
+                    };
+                    actions = actions.push(
+                        button::custom(copy_icon)
+                            .width(Length::Fixed(26.0))
+                            .height(Length::Fixed(26.0))
+                            .padding(0)
+                            .class(styles::btn(Btn::Ghost))
+                            .on_press(Message::CopyVoiceReply),
+                    );
+                }
+                actions = actions.push(widget::space::horizontal());
+                if has_session {
+                    actions = actions.push(icon_button(
+                        icons::EXTERNAL_LINK,
+                        13,
+                        26.0,
+                        Btn::Ghost,
+                        Some(Message::OpenVoiceInApp),
+                    ));
+                }
+                card = card.push(actions);
             }
 
             if self.voice.is_active() && !self.voice.is_ptt() {
@@ -1862,7 +1912,7 @@ impl App {
                         0,
                     ))
                     .push(Self::nav_item(icons::INBOX, "Inbox", page(Page::Inbox), Some(Message::Navigate(Page::Inbox)), 0))
-                    .push(Self::nav_item(icons::ACTIVITY, "System Events", page(Page::Events), Some(Message::Navigate(Page::Events)), 0))
+                    .push(Self::nav_item(icons::CLOCK, "Automations", page(Page::Automations), Some(Message::Navigate(Page::Automations)), 0))
                     .push(Self::nav_item(icons::SETTINGS, "Settings", page(Page::Settings), Some(Message::Navigate(Page::Settings)), 0))
                     .spacing(4),
             );

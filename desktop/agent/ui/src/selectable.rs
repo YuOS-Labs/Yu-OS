@@ -43,8 +43,35 @@ struct SelectionInner {
     drag: Option<DragGesture>,
     explicit: Option<ExplicitRange>,
     last_click: Option<(Instant, Point, u8)>,
+    last_copied: Option<Instant>,
     entries: BTreeMap<u64, (i32, i32, String)>,
     revision: u64,
+}
+
+/// Write text to Wayland clipboard via `wl-copy` so copied content persists
+/// even if an overlay layer surface loses focus or closes.
+pub(crate) fn spawn_wl_copy(text: String) {
+    if text.is_empty() || !std::path::Path::new("/usr/bin/wl-copy").is_file() {
+        return;
+    }
+    let _ = std::thread::Builder::new()
+        .name("yuos-wl-copy".into())
+        .spawn(move || {
+            use std::io::Write as _;
+            use std::process::{Command, Stdio};
+            if let Ok(mut child) = Command::new("/usr/bin/wl-copy")
+                .args(["--type", "text/plain;charset=utf-8"])
+                .stdin(Stdio::piped())
+                .stdout(Stdio::null())
+                .stderr(Stdio::null())
+                .spawn()
+            {
+                if let Some(mut stdin) = child.stdin.take() {
+                    let _ = stdin.write_all(text.as_bytes());
+                }
+                let _ = child.wait();
+            }
+        });
 }
 
 /// Shared cross-block text selection state owned by the chat UI window.
@@ -60,6 +87,22 @@ impl Selection {
             inner.entries.clear();
             inner.revision = inner.revision.wrapping_add(1);
         }
+    }
+
+    pub(crate) fn has_selection(&self) -> bool {
+        let inner = self.0.borrow();
+        !inner.entries.is_empty() || inner.drag.is_some_and(|d| d.dragging)
+    }
+
+    pub(crate) fn mark_copied(&self) {
+        self.0.borrow_mut().last_copied = Some(Instant::now());
+    }
+
+    pub(crate) fn recently_copied(&self) -> bool {
+        self.0
+            .borrow()
+            .last_copied
+            .is_some_and(|t| t.elapsed() < Duration::from_millis(1800))
     }
 
     pub(crate) fn end_drag(&self) {
@@ -471,7 +514,7 @@ where
                 align_x: Alignment::Default,
                 align_y: alignment::Vertical::Top,
                 shaping: Shaping::Advanced,
-                wrapping: Wrapping::default(),
+                wrapping: Wrapping::WordOrGlyph,
                 ellipsize: core_text::Ellipsize::default(),
             };
 
@@ -492,7 +535,7 @@ where
                     align_x: Alignment::Default,
                     align_y: alignment::Vertical::Top,
                     shaping: Shaping::Advanced,
-                    wrapping: Wrapping::default(),
+                    wrapping: Wrapping::WordOrGlyph,
                     ellipsize: core_text::Ellipsize::default(),
                 }) {
                     core_text::Difference::None => {}
@@ -598,8 +641,11 @@ where
                 && c.eq_ignore_ascii_case("c") =>
             {
                 if let Some(text) = self.selection.collect_text() {
-                    clipboard.write(clipboard::Kind::Standard, text);
+                    clipboard.write(clipboard::Kind::Standard, text.clone());
+                    spawn_wl_copy(text);
+                    self.selection.mark_copied();
                     shell.capture_event();
+                    shell.request_redraw();
                 }
             }
             _ => {}

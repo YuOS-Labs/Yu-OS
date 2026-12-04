@@ -571,9 +571,12 @@ fn test_cronjob_serialization_roundtrip() {
     perms_init();
     let job = CronJob {
         id: "roundtrip".to_string(),
+        title: String::new(),
         schedule: "*/10 * * * *".to_string(),
         command: "echo hello".to_string(),
+        prompt: None,
         description: "test roundtrip".to_string(),
+        one_shot: false,
         tier: Some(1),
         scope: Some("/home/yuos".to_string()),
         credentials: vec!["key1".to_string(), "key2".to_string()],
@@ -603,9 +606,12 @@ fn test_is_running() {
     perms_init();
     let mut job = CronJob {
         id: "run-check".to_string(),
+        title: String::new(),
         schedule: "* * * * *".to_string(),
         command: "echo hi".to_string(),
+        prompt: None,
         description: String::new(),
+        one_shot: false,
         tier: None,
         scope: None,
         credentials: Vec::new(),

@@ -1,5 +1,4 @@
-//! Native counterparts of the Agent Web pages: Apps, System Events,
-//! Inbox, Approvals and Settings.
+//! Native counterparts of the Agent Web pages: Apps, Inbox, Approvals and Settings.
 
 use std::collections::{BTreeMap, HashSet};
 use std::time::Duration;
@@ -28,9 +27,6 @@ const MODALITIES: [(&str, &str); 5] = [
 pub enum Message {
     Apps(Result<Value, String>),
     OpenApp(String),
-    RefreshEvents,
-    Events(Result<Value, String>),
-    ToggleEvent(usize),
     Inbox(Result<Value, String>),
     UnreadOnly(bool),
     Notify(&'static str, Option<String>),
@@ -86,8 +82,6 @@ struct Settings {
 #[derive(Default)]
 pub struct Pages {
     apps: Option<Result<Vec<Value>, String>>,
-    events: Option<Result<Vec<Value>, String>>,
-    open_events: HashSet<usize>,
     inbox: Option<Result<Value, String>>,
     unread_only: bool,
     toggled_notices: HashSet<String>,
@@ -384,7 +378,6 @@ impl Pages {
         self.settings.select = None;
         match page {
             Page::Apps => system(endpoint, "app_store.installed", json!({}), Message::Apps),
-            Page::Events => system(endpoint, "context.event.query", json!({"order": "desc", "limit": 100}), Message::Events),
             Page::Inbox => system(endpoint, "notification.list", json!({"include_dismissed": false, "limit": 100}), Message::Inbox),
             Page::Approvals => self.load_approvals(endpoint),
             Page::Settings => {
@@ -393,7 +386,7 @@ impl Pages {
                 }
                 self.load_settings(false)
             }
-            Page::Chat => Task::none(),
+            Page::Chat | Page::Automations => Task::none(),
         }
     }
 
@@ -475,16 +468,6 @@ impl Pages {
             }
             Message::OpenApp(id) => {
                 let _ = std::process::Command::new("yu").args(["__desktop-menu", "run", &id]).spawn();
-            }
-            Message::RefreshEvents => return self.load(Page::Events, endpoint),
-            Message::Events(r) => {
-                self.open_events.clear();
-                self.events = Some(r.map(|v| list(&v, "events")));
-            }
-            Message::ToggleEvent(i) => {
-                if !self.open_events.remove(&i) {
-                    self.open_events.insert(i);
-                }
             }
             Message::Inbox(r) => self.inbox = Some(r),
             Message::UnreadOnly(v) => self.unread_only = v,
@@ -760,11 +743,10 @@ impl Pages {
     ) -> Element<'_, AppMessage> {
         match page {
             Page::Apps => self.apps_view(),
-            Page::Events => self.events_view(),
             Page::Inbox => self.inbox_view(),
             Page::Approvals => self.approvals_view(),
             Page::Settings => self.settings_view(provider, model, hostname, chat_font_size),
-            Page::Chat => widget::Space::new().into(),
+            Page::Chat | Page::Automations => widget::Space::new().into(),
         }
     }
 
@@ -803,124 +785,6 @@ impl Pages {
             }
         }
         scrollable(container(page).padding(24).width(Length::Fill)).height(Length::Fill).into()
-    }
-
-    fn events_view(&self) -> Element<'_, AppMessage> {
-        let p = styles::active();
-        let header = Row::new()
-            .push(
-                Column::new()
-                    .push(title("System Events"))
-                    .push(muted("Raw context-event diagnostics from the last 256 KB of the journal.", 12.0))
-                    .width(Length::Fill),
-            )
-            .push(sm_button(None, "Refresh", Btn::Outline, pages(Message::RefreshEvents)))
-            .align_y(Alignment::Center);
-        let mut page = Column::new().spacing(16).push(header);
-        match &self.events {
-            None => {}
-            Some(Err(e)) => page = page.push(colored(e.as_str(), 14.0, p.destructive)),
-            Some(Ok(events)) if events.is_empty() => {
-                page = page.push(container(muted("No events.", 14.0)).center_x(Length::Fill).padding([24, 0]));
-            }
-            Some(Ok(events)) => {
-                let mut list = Column::new().spacing(8);
-                for (i, event) in events.iter().enumerate() {
-                    list = list.push(self.event_row(i, event));
-                }
-                page = page.push(list);
-            }
-        }
-        scrollable(container(page).padding(24).width(Length::Fill)).height(Length::Fill).into()
-    }
-
-    fn event_row<'a>(&'a self, i: usize, event: &'a Value) -> Element<'a, AppMessage> {
-        let p = styles::active();
-        let source = str_of(event, &["source", "kind", "type"]);
-        let event_type = str_of(event, &["event_type"]);
-        let payload = event.get("payload");
-        let payload_msg = payload
-            .map(|pl| str_of(pl, &["message", "summary", "title", "reason", "body", "text"]))
-            .unwrap_or("");
-        let top_msg = str_of(event, &["summary", "message", "title", "body", "text"]);
-        let summary = if !payload_msg.is_empty() {
-            payload_msg.to_string()
-        } else if !top_msg.is_empty() {
-            top_msg.to_string()
-        } else if !event_type.is_empty() {
-            event_type.replace(['_', '.'], " ")
-        } else {
-            "System event".to_string()
-        };
-        let severity = payload
-            .map(|pl| str_of(pl, &["severity", "level"]))
-            .filter(|s| !s.is_empty())
-            .unwrap_or_else(|| str_of(event, &["severity", "level"]));
-        let dot_color = match severity.to_ascii_lowercase().as_str() {
-            "critical" | "error" | "fatal" => p.destructive,
-            "warning" | "warn" => AMBER_500,
-            "info" | "ok" | "recovered" => EMERALD_500,
-            _ if event_type.contains("recovered") || event_type.contains("ok") => EMERALD_500,
-            _ if event_type.contains("critical") || event_type.contains("error") => p.destructive,
-            _ if event_type.contains("warn") || event_type.contains("low") => AMBER_500,
-            _ => p.muted_foreground,
-        };
-        let meta = match (source.is_empty(), event_type.is_empty()) {
-            (false, false) => format!("{source} · {event_type}"),
-            (false, true) => source.to_string(),
-            (true, false) => event_type.to_string(),
-            (true, true) => "event".to_string(),
-        };
-        let ts = ["timestamp", "time", "ts"]
-            .iter()
-            .find_map(|k| event.get(*k))
-            .map(|v| parse_time(v).map(locale).unwrap_or_else(|| v.as_str().unwrap_or_default().to_string()))
-            .unwrap_or_default();
-        let dot = container(widget::Space::new())
-            .width(Length::Fixed(7.0))
-            .height(Length::Fixed(7.0))
-            .class(theme::Container::custom(move |_| cosmic::widget::container::Style {
-                background: Some(Background::Color(dot_color)),
-                border: Border {
-                    radius: 999.0.into(),
-                    ..Border::default()
-                },
-                ..Default::default()
-            }));
-        let main_col = Column::new()
-            .push(text(summary).size(13.0).font(medium()).width(Length::Fill))
-            .push(muted(meta, 11.5))
-            .spacing(3)
-            .width(Length::Fill);
-        let row = Row::new()
-            .push(container(dot).padding([5, 0, 0, 0]))
-            .push(main_col)
-            .push(muted(ts, 11.0))
-            .spacing(10)
-            .align_y(Alignment::Start);
-        let mut body = Column::new().push(
-            button::custom(row)
-                .padding(0)
-                .width(Length::Fill)
-                .class(styles::btn(Btn::Subtle))
-                .on_press(AppMessage::Pages(Message::ToggleEvent(i))),
-        );
-        if self.open_events.contains(&i) {
-            body = body.push(
-                container(
-                    container(text(serde_json::to_string_pretty(event).unwrap_or_default()).size(11.5).font(mono()))
-                        .padding([8, 10])
-                        .width(Length::Fill)
-                        .class(theme::Container::custom(styles::code_block)),
-                )
-                .padding([8, 0, 0, 0]),
-            );
-        }
-        container(body)
-            .padding([12, 16])
-            .width(Length::Fill)
-            .class(theme::Container::custom(styles::card))
-            .into()
     }
 
     fn inbox_view(&self) -> Element<'_, AppMessage> {
