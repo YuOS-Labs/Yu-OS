@@ -154,6 +154,46 @@ Windows (WSL2), macOS, and Linux.
 </details>
 
 <details>
+<summary><strong>Bare-metal installation — hardware compatibility</strong></summary>
+
+Build an [installable ISO](CONTRIBUTING.md#build-an-installable-iso), write it
+to a USB drive, and boot it to install Yu OS with Calamares. Back up your data
+before changing disk partitions. See the [desktop build guide](docs/building-desktop.md)
+for prerequisites and [hardware enablement](docs/image-architecture.md#hardware-enablement)
+for model-specific profiles, firmware requirements, and limitations. Apple
+Silicon uses the [Asahi installation path](docs/image-architecture.md#experimental-vendor-kernels)
+instead of Calamares.
+
+**Verified on hardware:** Microsoft Surface Laptop for Business 7th Edition
+with Intel (Surface Laptop 7).
+
+The following models and families have hardware-specific enablement in the
+repository but have **not been verified on hardware**. Individual adaptations
+do not imply that every device or feature works.
+
+| Models / family | Hardware enablement |
+| --- | --- |
+| Microsoft Surface Laptop 7, Snapdragon (13.8-inch and 15-inch) | Model-specific kernel, device trees, input, camera, firmware, and experimental audio/compute |
+| Microsoft Surface Laptop 8, Snapdragon (13.8-inch and 15-inch) | Model-specific firmware, audio, input, and USB suspend integration |
+| Microsoft Surface Pro 11 (LCD and OLED) | Touch/pen, cameras, Flex Keyboard, experimental audio, and ambient-light sensor |
+| Lenovo ThinkPad T14s Gen 6, Snapdragon (`21N1` / `21N2`) | Camera device trees and audio configuration |
+| Lenovo Yoga Pro 7 14IAH10 | Audio routing |
+| Acer Aspire 16 AI A16-11M | Audio configuration |
+| ASUS ProArt PZ13 HT5306QA; Zenbook 14 UX3480QA; Zenbook A16 UX3607OA | Audio configuration |
+| ASUS ProArt P14 H7407BA (NVIDIA N1x) | Platform kernel, NVIDIA stack, and amplifier firmware/tuning |
+| ASUS ROG laptops, including Flow Z13 GZ302 | ASUS controls; detachable-touchpad classification on GZ302 |
+| ASUS ExpertBook B9406; Zenbook UX5406AA | Display/backlight workarounds; touchpad pressure quirk on matching B9406 hardware |
+| HP OmniBook 3 14-hz0 and 16-bz0, Snapdragon X | Audio configuration; excludes 16-ct0 |
+| Framework Laptop 16 | Keyboard QMK HID access |
+| Dell XPS with a Synaptics haptic touchpad (`VEN_06CB:00`) | Touchpad haptics |
+| TUXEDO laptops matched by the vendor driver | Keyboard/backlight modules |
+| Intel MacBook (`MacBook8,1`–`10,1`) and MacBook Pro (`MacBookPro13,1`–`14,3`) | NVMe resume workaround; matching Broadcom radio workarounds |
+| Apple T2 Macs | Platform kernel, internal input, audio, fans, and local wireless firmware import |
+| Apple Silicon M1–M3 models admitted by the installer; MacBook Neo J700 | Experimental Asahi boot/install path, matched kernel, graphics, and audio; excludes M3 Ultra and M4 or later |
+
+</details>
+
+<details>
 <summary><strong>Azure Compute Gallery — generalized fixed VHD</strong></summary>
 
 Build a generalized Hyper-V Generation 2 fixed VHD:
