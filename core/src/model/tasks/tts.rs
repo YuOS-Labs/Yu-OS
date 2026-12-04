@@ -1,6 +1,7 @@
 //! Text-to-speech task — local MeloTTS and remote speech providers.
 
 use std::collections::HashMap;
+use std::sync::OnceLock;
 use std::time::Duration;
 
 use async_trait::async_trait;
@@ -86,6 +87,87 @@ pub fn validate_local_speed(speed: f32) -> Result<(), String> {
     }
 }
 
+fn normalize_melo_text(text: &str) -> String {
+    let mut sentences = Vec::new();
+    for line in text.lines() {
+        let mut line = line.trim();
+        if line.is_empty() || line.starts_with("```") {
+            continue;
+        }
+        if let Some((number, label)) = line.split_once(". ") {
+            if !number.is_empty() && number.chars().all(|ch| ch.is_ascii_digit()) {
+                line = label;
+            }
+        }
+        for prefix in ["- ", "* ", "• ", "· ", "> ", "# ", "## ", "### "] {
+            if let Some(rest) = line.strip_prefix(prefix) {
+                line = rest.trim();
+                break;
+            }
+        }
+        let line = line
+            .replace("**", "")
+            .replace("__", "")
+            .replace("~~", "")
+            .replace('`', "")
+            .replace("（", "，")
+            .replace('）', " ")
+            .replace('(', "，")
+            .replace(')', " ")
+            .replace("°C", " 摄氏度")
+            .replace("°F", " 华氏度")
+            .replace("km/h", " 公里每小时")
+            .replace("mph", " 英里每小时")
+            .replace(" / ", "，")
+            .replace('~', " 到 ")
+            .replace('·', "，")
+            .replace(" — ", "，");
+        let line = line.trim();
+        if line.is_empty() {
+            continue;
+        }
+        let cjk = line.chars().any(|ch| matches!(ch as u32, 0x3400..=0x9fff));
+        static PERCENT: OnceLock<regex::Regex> = OnceLock::new();
+        let percent = PERCENT.get_or_init(|| {
+            regex::Regex::new(r"(\d+(?:\.\d+)?)\s*%").expect("valid percent pattern")
+        });
+        let line = percent
+            .replace_all(line, |captures: &regex::Captures<'_>| {
+                if cjk {
+                    format!("百分之{}", &captures[1])
+                } else {
+                    format!("{} percent", &captures[1])
+                }
+            })
+            .into_owned()
+            .replace('%', " percent");
+        let line = strip_markdown_links(&line);
+        let line = line.trim();
+        if line.is_empty() {
+            continue;
+        }
+        let line = if line
+            .chars()
+            .last()
+            .is_some_and(|ch| matches!(ch, '.' | '!' | '?' | '。' | '！' | '？' | ';' | '；'))
+        {
+            line.to_string()
+        } else {
+            format!("{line}。")
+        };
+        sentences.push(line);
+    }
+    sentences.join(" ")
+}
+
+fn strip_markdown_links(text: &str) -> String {
+    static MARKDOWN_LINK: OnceLock<regex::Regex> = OnceLock::new();
+    MARKDOWN_LINK
+        .get_or_init(|| regex::Regex::new(r"\[([^\]]+)\]\([^)]+\)").expect("valid link pattern"))
+        .replace_all(text, "$1")
+        .into_owned()
+}
+
 pub struct LocalMeloTts {
     bin: std::path::PathBuf,
     model_dir: std::path::PathBuf,
@@ -100,10 +182,12 @@ impl LocalMeloTts {
             return Err(format!("local TTS requires model {MELOTTS_ID}"));
         }
         validate_local_speed(cfg.speed)?;
-        let model_dir = runtime_model_dir(MELOTTS_ID)
-            .ok_or_else(|| format!("local TTS model unavailable; run `yu model download {MELOTTS_ID}`"))?;
-        let bin = crate::engine_pkg::active_binary_path("sherpa-onnx", SHERPA_BINARY)
-            .ok_or_else(|| "sherpa-onnx is not installed; run `yu engine update sherpa-onnx`".to_string())?;
+        let model_dir = runtime_model_dir(MELOTTS_ID).ok_or_else(|| {
+            format!("local TTS model unavailable; run `yu model download {MELOTTS_ID}`")
+        })?;
+        let bin = crate::engine_pkg::active_binary_path("sherpa-onnx", SHERPA_BINARY).ok_or_else(
+            || "sherpa-onnx is not installed; run `yu engine update sherpa-onnx`".to_string(),
+        )?;
         Ok(Self {
             bin,
             model_dir,
@@ -129,17 +213,24 @@ impl TextToSpeech for LocalMeloTts {
 
     async fn synthesize(&self, request: TtsRequest) -> Result<TtsResponse, TtsError> {
         use std::process::Stdio;
-        if request.text.trim().is_empty() {
+        let text = normalize_melo_text(&request.text);
+        if text.trim().is_empty() {
             return Err(TtsError::InvalidInput("text must not be empty".into()));
         }
-        if request.format.as_deref().is_some_and(|format| !format.eq_ignore_ascii_case("wav")) {
+        if request
+            .format
+            .as_deref()
+            .is_some_and(|format| !format.eq_ignore_ascii_case("wav"))
+        {
             return Err(TtsError::InvalidInput("local TTS only supports WAV".into()));
         }
         let speed = request.speed.unwrap_or(self.speed);
         validate_local_speed(speed).map_err(TtsError::InvalidInput)?;
         #[cfg(unix)]
         if unsafe { libc::geteuid() } == 0 {
-            return Err(TtsError::Transport("local TTS must run as a non-root user".into()));
+            return Err(TtsError::Transport(
+                "local TTS must run as a non-root user".into(),
+            ));
         }
         let io_error = |error: std::io::Error| TtsError::Transport(error.to_string());
         let dir = tempfile::tempdir().map_err(io_error)?;
@@ -155,11 +246,13 @@ impl TextToSpeech for LocalMeloTts {
                 "--vits-tokens=tokens.txt",
                 "--tts-rule-fsts=date.fst,number.fst,phone.fst,new_heteronym.fst",
                 "--num-threads=4",
+                "--tts-max-num-sentences=1",
+                "--tts-silence-scale=0.6",
             ])
             .arg(format!("--vits-length-scale={}", speed.recip()))
             .arg(output_arg)
             .arg("--")
-            .arg(&request.text)
+            .arg(&text)
             .stdin(Stdio::null())
             .stdout(Stdio::null())
             .stderr(Stdio::null())
@@ -170,9 +263,12 @@ impl TextToSpeech for LocalMeloTts {
             tokio::time::timeout(self.timeout, process.status())
                 .await
                 .map_err(|_| TtsError::Transport("local TTS timed out".into()))?
-        }.map_err(io_error)?;
+        }
+        .map_err(io_error)?;
         if !status.success() {
-            return Err(TtsError::Transport(format!("sherpa-onnx exited with {status}")));
+            return Err(TtsError::Transport(format!(
+                "sherpa-onnx exited with {status}"
+            )));
         }
         let audio = tokio::fs::read(wav).await.map_err(io_error)?;
         Ok(TtsResponse {

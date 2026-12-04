@@ -26,27 +26,30 @@ pub(crate) fn connect_bridge() -> Task<Message> {
     )
 }
 
-pub(crate) fn play_voice_reply(answer: String) -> Task<Message> {
+pub(crate) fn play_voice_reply(answer: String, generation: u64, abort_registration: AbortRegistration) -> Task<Message> {
     Task::perform(
-        async move {
+        Abortable::new(async move {
             let mut child = tokio::process::Command::new("/usr/local/bin/yu")
                 .args(["model", "speak", "--stdin", "--play"])
                 .stdin(Stdio::piped())
                 .stdout(Stdio::null())
                 .kill_on_drop(true)
-                .spawn()?;
+                .spawn()
+                .map_err(|error| error.to_string())?;
             if let Some(mut stdin) = child.stdin.take() {
-                stdin.write_all(answer.as_bytes()).await?;
+                stdin.write_all(answer.as_bytes()).await.map_err(|error| error.to_string())?;
             }
-            let status = child.wait().await?;
+            let status = child.wait().await.map_err(|error| error.to_string())?;
             if !status.success() {
-                return Err(std::io::Error::other(format!("yu model speak exited with {status}")));
+                return Err(format!("yu model speak exited with {status}"));
             }
             Ok(())
-        },
-        |result| match result {
-            Ok(()) => cosmic::Action::None,
-            Err(error) => cosmic::Action::App(Message::VoiceReplyFailed(error.to_string())),
+        }, abort_registration),
+        move |result| {
+            cosmic::Action::App(Message::VoiceReplyChunkFinished {
+                generation,
+                result: result.unwrap_or_else(|_| Err("speech cancelled".into())),
+            })
         },
     )
 }

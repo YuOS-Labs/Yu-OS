@@ -58,7 +58,12 @@ For offline voice replies, run `yu model download melotts-zh-en`, then
 `yu model speak '你好，hello' --play` plays a sample through PipeWire.
 `--speed` accepts 0.5–2.0 for local speech. The voice shortcut uses this
 configuration for completed Agent replies without changing typed chats or
-cursor dictation.
+cursor dictation. Local MeloTTS removes common Markdown formatting, expands
+common temperature and distance symbols, and asks sherpa-onnx for longer
+sentence pauses before synthesis. Voice replies are queued sentence-by-sentence
+as text streams in; Escape or the voice HUD pause button stops queued and current
+speech. These adjustments improve readability but do not change the model's
+underlying voice or pronunciation quality.
 
 The resident Qwen3-ASR service detects Vulkan devices from the active
 `llama-cpp` engine and offloads model layers when a Vulkan build is installed;

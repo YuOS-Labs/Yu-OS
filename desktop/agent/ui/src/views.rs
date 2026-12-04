@@ -670,6 +670,15 @@ impl App {
                             .on_press(Message::CopyVoiceReply),
                     );
                 }
+                if self.voice_reply_generation.is_some() {
+                    actions = actions.push(icon_button(
+                        icons::PAUSE,
+                        13,
+                        26.0,
+                        Btn::Ghost,
+                        Some(Message::StopVoicePlayback),
+                    ));
+                }
                 actions = actions.push(widget::space::horizontal());
                 if has_session {
                     actions = actions.push(icon_button(

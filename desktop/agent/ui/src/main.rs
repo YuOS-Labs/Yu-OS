@@ -111,6 +111,27 @@ impl VoiceHudState {
     }
 }
 
+fn next_voice_chunk_boundary(text: &str, flush: bool) -> Option<usize> {
+    for (index, ch) in text.char_indices() {
+        let end = index + ch.len_utf8();
+        let previous = text[..index].chars().next_back();
+        let next = text[end..].chars().next();
+        let boundary = match ch {
+            '。' | '！' | '？' | '!' | '?' | ';' | '；' | '\n' => true,
+            '.' => {
+                next.is_some_and(|next| next.is_whitespace() || matches!(next as u32, 0x3400..=0x9fff))
+                    && !previous.is_some_and(|previous| previous.is_ascii_digit())
+                    && !next.is_some_and(|next| next.is_ascii_digit())
+            }
+            _ => false,
+        };
+        if boundary && text[..end].trim().chars().count() >= 12 {
+            return Some(end);
+        }
+    }
+    (flush && !text.trim().is_empty()).then_some(text.len())
+}
+
 impl CosmicFlags for Flags {
     type SubCommand = OverlayActivation;
     type Args = Vec<String>;
@@ -197,7 +218,8 @@ pub enum Message {
     Stream(u64, StreamEvent),
     TransportError(u64, String),
     StreamEnded(u64),
-    VoiceReplyFailed(String),
+    VoiceReplyChunkFinished { generation: u64, result: Result<(), String> },
+    StopVoicePlayback,
     CancelFinished {
         generation: u64,
         result: Result<(), String>,
@@ -302,6 +324,11 @@ pub struct App {
     voice: VoiceState,
     voice_hud: VoiceHudState,
     voice_reply_generation: Option<u64>,
+    voice_reply_buffer: String,
+    voice_reply_chunks: VecDeque<String>,
+    voice_reply_stream_done: bool,
+    voice_reply_emitted: bool,
+    voice_playback_abort: Option<AbortHandle>,
     page: Page,
     sidebar_open: bool,
     nav_open: bool,
@@ -380,6 +407,11 @@ impl Application for App {
             voice: VoiceState::default(),
             voice_hud: VoiceHudState::default(),
             voice_reply_generation: None,
+            voice_reply_buffer: String::new(),
+            voice_reply_chunks: VecDeque::new(),
+            voice_reply_stream_done: false,
+            voice_reply_emitted: false,
+            voice_playback_abort: None,
             page: Page::Chat,
             sidebar_open: true,
             nav_open: true,
@@ -914,15 +946,23 @@ impl Application for App {
                 focus_editor()
             }
             Message::Stream(generation, event) => self.handle_stream_event(generation, event),
-            Message::VoiceReplyFailed(error) => {
-                warn!("voice reply playback failed: {error}");
+            Message::VoiceReplyChunkFinished { generation, result } => {
+                self.voice_reply_chunk_finished(generation, result)
+            }
+            Message::StopVoicePlayback => {
+                self.cancel_voice_reply();
                 Task::none()
             }
             Message::TransportError(generation, error) => {
-                match self
+                let reduction = self
                     .stream
-                    .transport_failed(generation, error.clone(), &mut self.sessions)
+                    .transport_failed(generation, error.clone(), &mut self.sessions);
+                if matches!(&reduction, StreamReduction::Failed { .. })
+                    && self.voice_reply_generation == Some(generation)
                 {
+                    self.cancel_voice_reply();
+                }
+                match reduction {
                     StreamReduction::Failed { session_index } => {
                         self.bridge.transport_failed(error);
                         self.sessions.invalidate_history(session_index);
@@ -941,10 +981,15 @@ impl Application for App {
             }
             Message::StreamEnded(generation) => {
                 let error = fl!("bridge-offline");
-                match self
+                let reduction = self
                     .stream
-                    .transport_failed(generation, error.clone(), &mut self.sessions)
+                    .transport_failed(generation, error.clone(), &mut self.sessions);
+                if matches!(&reduction, StreamReduction::Failed { .. })
+                    && self.voice_reply_generation == Some(generation)
                 {
+                    self.cancel_voice_reply();
+                }
+                match reduction {
                     StreamReduction::Failed { session_index } => {
                         self.bridge.transport_failed(error);
                         self.sessions.invalidate_history(session_index);
@@ -978,6 +1023,7 @@ impl Application for App {
                 if !self.flags.overlay {
                     return Task::none();
                 }
+                self.cancel_voice_reply();
                 let action = if self.voice.is_active() {
                     self.cancel_voice()
                 } else if self.stream.is_active() {
@@ -1076,6 +1122,7 @@ impl Application for App {
                 Task::none()
             }
             Message::DismissVoiceHud => {
+                self.cancel_voice_reply();
                 let cancel_voice = if self.voice.is_active() {
                     self.cancel_voice()
                 } else {
@@ -1100,6 +1147,7 @@ impl Application for App {
                 }
             }
             Message::OpenVoiceInApp => {
+                self.cancel_voice_reply();
                 let session_id = self.voice_hud_session_id();
                 let cancel_voice = if self.voice.is_active() {
                     self.cancel_voice()
@@ -2041,6 +2089,7 @@ impl App {
     }
 
     fn close_overlay(&mut self) -> Task<Message> {
+        self.cancel_voice_reply();
         self.input = text_editor::Content::new();
         self.voice_hud.clear();
         self.text_selection.clear();
@@ -2187,6 +2236,7 @@ impl App {
     }
 
     fn detach_active_voice_stream(&mut self) -> Task<Message> {
+        self.cancel_voice_reply();
         if !self.stream.is_active() && !self.stream.is_cancelling() {
             return Task::none();
         }
@@ -2400,6 +2450,7 @@ impl App {
     }
 
     fn start_new_stream(&mut self, prompt: String, attachments: Vec<ChatAttachment>, voice_reply: bool) -> Task<Message> {
+        self.cancel_voice_reply();
         let cancel_voice = if self.voice.is_active() {
             self.cancel_voice()
         } else {
@@ -2441,6 +2492,10 @@ impl App {
         let queue_reset = self.queue.update(queue_panel::Message::Poll(None), None);
         let generation = self.stream.start(stream_session.index, abort_handle);
         self.voice_reply_generation = voice_reply.then_some(generation);
+        self.voice_reply_buffer.clear();
+        self.voice_reply_chunks.clear();
+        self.voice_reply_stream_done = false;
+        self.voice_reply_emitted = false;
         let stream_task = effects::open_stream(endpoint, request, generation, abort_registration);
         Task::batch([cancel_voice, stream_task, queue_reset, self.snap_bottom()])
     }
@@ -2496,20 +2551,130 @@ impl App {
         Task::none()
     }
 
+    fn queue_voice_delta(&mut self, generation: u64, delta: &str) -> Task<Message> {
+        if self.voice_reply_generation != Some(generation) {
+            return Task::none();
+        }
+        self.voice_reply_buffer.push_str(delta);
+        while let Some(end) = next_voice_chunk_boundary(&self.voice_reply_buffer, false) {
+            let chunk = self.voice_reply_buffer.drain(..end).collect::<String>();
+            if !chunk.trim().is_empty() {
+                self.voice_reply_chunks.push_back(chunk);
+                self.voice_reply_emitted = true;
+            }
+        }
+        self.play_next_voice_chunk(generation)
+    }
+
+    fn finish_voice_reply(&mut self, generation: u64, fallback: Option<String>) -> Task<Message> {
+        if self.voice_reply_generation != Some(generation) {
+            return Task::none();
+        }
+        while let Some(end) = next_voice_chunk_boundary(&self.voice_reply_buffer, true) {
+            let chunk = self.voice_reply_buffer.drain(..end).collect::<String>();
+            if !chunk.trim().is_empty() {
+                self.voice_reply_chunks.push_back(chunk);
+                self.voice_reply_emitted = true;
+            }
+        }
+        if !self.voice_reply_emitted
+            && let Some(answer) = fallback.filter(|answer| !answer.trim().is_empty())
+        {
+            self.voice_reply_chunks.push_back(answer);
+            self.voice_reply_emitted = true;
+        }
+        self.voice_reply_stream_done = true;
+        self.play_next_voice_chunk(generation)
+    }
+
+    fn play_next_voice_chunk(&mut self, generation: u64) -> Task<Message> {
+        if self.voice_playback_abort.is_some() {
+            return Task::none();
+        }
+        if let Some(chunk) = self.voice_reply_chunks.pop_front() {
+            let (abort, registration) = AbortHandle::new_pair();
+            self.voice_playback_abort = Some(abort);
+            return effects::play_voice_reply(chunk, generation, registration);
+        }
+        if self.voice_reply_stream_done && self.voice_reply_generation == Some(generation) {
+            self.voice_reply_generation = None;
+            self.voice_reply_stream_done = false;
+            self.voice_reply_emitted = false;
+        }
+        Task::none()
+    }
+
+    fn voice_reply_chunk_finished(
+        &mut self,
+        generation: u64,
+        result: Result<(), String>,
+    ) -> Task<Message> {
+        if self.voice_reply_generation != Some(generation) {
+            return Task::none();
+        }
+        self.voice_playback_abort = None;
+        if let Err(error) = result {
+            warn!("voice reply playback failed: {error}");
+            self.cancel_voice_reply();
+            return Task::none();
+        }
+        self.play_next_voice_chunk(generation)
+    }
+
+    fn cancel_voice_reply(&mut self) {
+        self.voice_reply_generation = None;
+        self.voice_reply_buffer.clear();
+        self.voice_reply_chunks.clear();
+        self.voice_reply_stream_done = false;
+        self.voice_reply_emitted = false;
+        if let Some(abort) = self.voice_playback_abort.take() {
+            abort.abort();
+        }
+    }
+
     fn handle_stream_event(&mut self, generation: u64, event: StreamEvent) -> Task<Message> {
         let task_started = matches!(event, StreamEvent::TaskStarted(_));
         let stream_done = matches!(event, StreamEvent::Done(_));
-        let speak = stream_done && self.voice_reply_generation == Some(generation);
+        let voice_delta = if self.voice_reply_generation == Some(generation) {
+            match &event {
+                StreamEvent::Delta(delta) => Some(delta.text.clone()),
+                _ => None,
+            }
+        } else {
+            None
+        };
         let stream_session_index = self.stream.session_index();
         let had_task_id = self.stream.task_id().is_some();
         let reduction = self.stream.reduce(generation, event, &mut self.sessions);
+        let speech_task = match &reduction {
+            StreamReduction::Applied if let Some(delta) = voice_delta.as_deref() => {
+                self.queue_voice_delta(generation, delta)
+            }
+            StreamReduction::Terminal
+                if stream_done && self.voice_reply_generation == Some(generation) =>
+            {
+                let answer = stream_session_index
+                    .and_then(|index| self.sessions.get(index))
+                    .and_then(|session| session.messages.last())
+                    .filter(|message| message.role() == session::ChatRole::Assistant)
+                    .map(|message| message.content.clone());
+                self.finish_voice_reply(generation, answer)
+            }
+            StreamReduction::Failed { .. } | StreamReduction::Terminal
+                if self.voice_reply_generation == Some(generation) =>
+            {
+                self.cancel_voice_reply();
+                Task::none()
+            }
+            _ => Task::none(),
+        };
         if task_started && !matches!(reduction, StreamReduction::Stale) {
             if self.queue_tail_task_id.is_none() {
                 self.queue_tail_task_id = self.stream.task_id().map(str::to_string);
             }
             self.overlay.consume_stream_context();
         }
-        match reduction {
+        let ui_task = match reduction {
             StreamReduction::CancelRemote { task_id } => self.cancel_task(task_id, generation),
             StreamReduction::Failed { session_index } => {
                 play_system_sound("error", "0.80");
@@ -2527,22 +2692,8 @@ impl App {
                 Task::batch(tasks)
             }
             StreamReduction::Terminal => {
-                self.voice_reply_generation = None;
-                let voice_answer = stream_session_index
-                    .filter(|_| speak)
-                    .and_then(|index| self.sessions.get(index))
-                    .and_then(|session| session.messages.last())
-                    .filter(|message| {
-                        message.role() == session::ChatRole::Assistant
-                            && !message.content.trim().is_empty()
-                    });
-                let playback = if let Some(answer) = voice_answer {
-                    effects::play_voice_reply(answer.content.clone())
-                } else {
-                    if stream_done {
-                        play_system_sound("agent", "0.80");
-                    }
-                    Task::none()
+                if stream_done && self.voice_reply_generation != Some(generation) {
+                    play_system_sound("agent", "0.80");
                 };
                 let confirm = stream_session_index
                     .map(|index| self.confirm_provisional_session(index))
@@ -2551,33 +2702,31 @@ impl App {
                     && let Some(session_index) = stream_session_index
                 {
                     self.sessions.invalidate_history(session_index);
-                    return Task::batch([
-                        playback,
+                    Task::batch([
                         confirm,
                         self.maybe_fetch_history(session_index),
                         self.maybe_scroll_to_bottom(),
-                    ]);
-                }
-                self.queue_tail_task_id = None;
-                if !self.pending_followups.is_empty() {
-                    return Task::batch([
-                        playback,
+                    ])
+                } else if !self.pending_followups.is_empty() {
+                    self.queue_tail_task_id = None;
+                    Task::batch([
                         confirm,
                         self.flush_pending_followup(),
                         self.maybe_scroll_to_bottom(),
-                    ]);
-                }
-                if self.overlay.auto_submit() && (!self.flags.overlay || self.overlay.is_visible())
+                    ])
+                } else if self.overlay.auto_submit()
+                    && (!self.flags.overlay || self.overlay.is_visible())
                 {
+                    self.queue_tail_task_id = None;
                     self.overlay.take_auto_submit();
                     Task::batch([
-                        playback,
                         confirm,
                         Task::done(cosmic::Action::App(Message::Submit)),
                         self.maybe_scroll_to_bottom(),
                     ])
                 } else {
-                    Task::batch([playback, confirm, self.maybe_scroll_to_bottom()])
+                    self.queue_tail_task_id = None;
+                    Task::batch([confirm, self.maybe_scroll_to_bottom()])
                 }
             }
             StreamReduction::Applied if task_started => Task::batch([
@@ -2587,7 +2736,8 @@ impl App {
             ]),
             StreamReduction::Applied => self.maybe_scroll_to_bottom(),
             StreamReduction::Stale => Task::none(),
-        }
+        };
+        Task::batch([speech_task, ui_task])
     }
 
     fn active_history_ready(&self) -> bool {
@@ -2595,6 +2745,7 @@ impl App {
     }
 
     fn stop_stream(&mut self) -> Task<Message> {
+        self.cancel_voice_reply();
         let Some(request) = self.stream.request_cancel() else {
             return Task::none();
         };
