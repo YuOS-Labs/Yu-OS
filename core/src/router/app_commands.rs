@@ -34,13 +34,10 @@ pub(super) fn dispatch_app(
         return stdio_schema(&args[1..]);
     }
     let apps_dir = apps_dir();
-    // Listing includes quarantined installs on purpose: an operator has
-    // to be able to see that an App exists and why it will not run.
-    // `require_runnable` gates every path that executes App code.
-    let discovered = apps::discover(&apps_dir);
 
     // "yu app" with no further args (or with --help/help) → list apps.
     if args.is_empty() || matches!(args[0].as_str(), "--help" | "-h" | "help") {
+        let discovered = apps::discover(&apps_dir);
         return show_apps(&discovered);
     }
 
@@ -50,6 +47,7 @@ pub(super) fn dispatch_app(
     // import provider SDKs directly. Run before the "unknown app"
     // check so `lint` itself doesn't collide with an app name.
     if app_name == "lint" {
+        let discovered = apps::discover(&apps_dir);
         let target = args.get(1).map(String::as_str);
         return lint_apps(&discovered, target);
     }
@@ -59,6 +57,7 @@ pub(super) fn dispatch_app(
     // each app's manifest. Lives next to `lint` so authors can audit
     // what their app advertises to the kernel agent.
     if app_name == "tool" {
+        let discovered = apps::discover(&apps_dir);
         return tool_cmd(&args[1..], &discovered);
     }
 
@@ -83,6 +82,7 @@ pub(super) fn dispatch_app(
     // Lives in the `app` namespace because it is an inherently per-app
     // user decision.
     if app_name == "consent" {
+        let discovered = apps::discover(&apps_dir);
         return consent_cmd(&args[1..], &discovered);
     }
 
@@ -104,9 +104,12 @@ pub(super) fn dispatch_app(
         return dev_cmd(&args[1..], stdin_data);
     }
 
+    // Resolve only the requested App directory instead of hashing every installed App.
+    let target_app = apps::find(&apps_dir, app_name.as_str());
+
     // Also allow `yu app ./<dir> <command> [args...]` directly when the first
     // argument is a path to an App directory containing `app.json`.
-    if !discovered.contains_key(app_name.as_str())
+    if target_app.is_none()
         && (app_name.starts_with("./")
             || app_name.starts_with("../")
             || app_name.contains('/')
@@ -117,34 +120,32 @@ pub(super) fn dispatch_app(
     }
 
     // Check if it's a known app
-    if !discovered.contains_key(app_name.as_str()) {
+    let Some(app) = target_app else {
+        let discovered = apps::discover(&apps_dir);
         let names: Vec<&String> = discovered.keys().collect();
         return Err(format!("unknown app: {app_name}. installed: {names:?}"));
-    }
+    };
+    let app = &app;
 
     // "yu app <name>" / "yu app <name> --help|-h|help" → show app help.
     if args.len() == 1 || (args.len() == 2 && matches!(args[1].as_str(), "--help" | "-h" | "help"))
     {
-        return show_app_help(app_name, &discovered[app_name.as_str()]);
+        return show_app_help(app_name, app);
     }
 
     // yu app <name> --schema → show all command schemas for this app
     if args.len() == 2 && args[1] == "--schema" {
-        return show_app_schema(app_name, &discovered[app_name.as_str()]);
+        return show_app_schema(app_name, app);
     }
 
     // GUI selection consumes exactly one token; all following argv is literal.
-    {
-        let app = &discovered[app_name.as_str()];
-        if let Some(selected) = app.manifest.gui_entry_for_cli(&args[1])? {
-            require_runnable(app)?;
-            return launch_app_gui(app_name, selected.name, selected.exec, &args[2..], app);
-        }
+    if let Some(selected) = app.manifest.gui_entry_for_cli(&args[1])? {
+        require_runnable(app)?;
+        return launch_app_gui(app_name, selected.name, selected.exec, &args[2..], app);
     }
 
     let command = &args[1];
     let cmd_args: Vec<String> = args[2..].to_vec();
-    let app = &discovered[app_name.as_str()];
 
     // Only the option region may request schema. After `--`, the same token
     // is ordinary App data and must reach the manifest binder unchanged.

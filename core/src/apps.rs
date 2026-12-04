@@ -150,7 +150,7 @@ fn discover_all_with_cache(apps_dir: &Path, use_cache: bool) -> Discovery {
 }
 
 pub fn find(apps_dir: &Path, app_id: &str) -> Option<App> {
-    discover(apps_dir).remove(app_id)
+    find_with_cache(apps_dir, app_id, true)
 }
 
 /// Resolve one app and require a good provenance verdict.
@@ -171,16 +171,124 @@ pub fn find_verified(apps_dir: &Path, app_id: &str) -> Result<App, String> {
 /// trust generation are unchanged, but not that an owner-writable child file
 /// still has the signed content.
 pub fn find_verified_fresh(apps_dir: &Path, app_id: &str) -> Result<App, String> {
-    match discover_all_with_cache(apps_dir, false)
-        .all()
-        .remove(app_id)
-    {
+    match find_with_cache(apps_dir, app_id, false) {
         Some(app) => match &app.provenance {
             Ok(_) => Ok(app),
             Err(reason) => Err(reason.clone()),
         },
         None => Err(format!("app `{app_id}` is not installed")),
     }
+}
+
+fn find_with_cache(apps_dir: &Path, app_id: &str, use_cache: bool) -> Option<App> {
+    if app_id.is_empty()
+        || !app_id
+            .bytes()
+            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || matches!(b, b'-' | b'_'))
+    {
+        return None;
+    }
+
+    // Fast path: top-level `<apps_dir>/<app_id>` (depth 1) is always shallowest.
+    let direct = apps_dir.join(app_id);
+    if let Some(app) = load_app_dir(apps_dir, &direct, use_cache).filter(|app| app.manifest.id == app_id)
+    {
+        return Some(app);
+    }
+
+    // Fallback for nested layouts like `<apps_dir>/gateway/slack` -> `gateway-slack`:
+    // prune traversal strictly to `-`-delimited prefixes of `app_id`.
+    let mut best: Option<App> = None;
+    find_nested_dir(apps_dir, apps_dir, 0, app_id, use_cache, &mut best);
+    best
+}
+
+fn find_nested_dir(
+    root: &Path,
+    dir: &Path,
+    depth: usize,
+    target_id: &str,
+    use_cache: bool,
+    best: &mut Option<App>,
+) {
+    if depth > 8 {
+        return;
+    }
+    let mut entries = match fs::read_dir(dir) {
+        Ok(entries) => entries.flatten().collect::<Vec<_>>(),
+        Err(_) => return,
+    };
+    entries.sort_by_key(|entry| entry.path());
+
+    for entry in entries {
+        let path = entry.path();
+        let Ok(file_type) = entry.file_type() else {
+            continue;
+        };
+        if !file_type.is_dir() || file_type.is_symlink() {
+            continue;
+        }
+        let Some(prefix) = normalized_relative_id(root, &path) else {
+            continue;
+        };
+        if prefix == target_id {
+            if let Some(app) =
+                load_app_dir(root, &path, use_cache).filter(|app| app.manifest.id == target_id)
+            {
+                let replace = best
+                    .as_ref()
+                    .map(|existing| relative_depth(root, &path) < relative_depth(root, &existing.dir))
+                    .unwrap_or(true);
+                if replace {
+                    *best = Some(app);
+                }
+            }
+        } else if target_id.starts_with(&prefix)
+            && target_id.as_bytes().get(prefix.len()) == Some(&b'-')
+            && !path.join("app.json").is_file()
+        {
+            find_nested_dir(root, &path, depth + 1, target_id, use_cache, best);
+        }
+    }
+}
+
+fn load_app_dir(root: &Path, path: &Path, use_cache: bool) -> Option<App> {
+    let meta = fs::symlink_metadata(path).ok()?;
+    if !meta.is_dir() || meta.file_type().is_symlink() {
+        return None;
+    }
+    let manifest_path = path.join("app.json");
+    if !manifest_path.is_file() {
+        return None;
+    }
+    let data = fs::read_to_string(&manifest_path).ok()?;
+    let structural = AppManifest::from_json(&data).ok()?;
+    let normalized_id = normalized_relative_id(root, path)?;
+    if normalized_id != structural.id {
+        return None;
+    }
+    // Provenance decides which manifest bytes are authoritative. A
+    // verified App re-parses its manifest out of the verified
+    // snapshot so the bytes used for capability derivation are the
+    // bytes that were signed, not whatever the path holds now.
+    let provenance = verify_app_dir(path, &structural.id, use_cache);
+    let manifest = match &provenance {
+        Ok(pkg) => match pkg
+            .manifest_text()
+            .map_err(|e| e.to_string())
+            .and_then(|text| AppManifest::from_json(&text).map_err(|e| e.to_string()))
+        {
+            Ok(verified_manifest) if verified_manifest.id == structural.id => verified_manifest,
+            Ok(_) => return None,
+            Err(_) => return None,
+        },
+        Err(_) => structural,
+    };
+    Some(App {
+        manifest,
+        dir: path.to_path_buf(),
+        provenance,
+    })
 }
 
 fn verify_app_dir(dir: &Path, id: &str, use_cache: bool) -> Result<Arc<VerifiedPackage>, String> {
@@ -223,51 +331,15 @@ fn discover_dir(
             discover_dir(root, &path, depth + 1, use_cache, apps);
             continue;
         }
-        let data = match fs::read_to_string(&manifest_path) {
-            Ok(d) => d,
-            Err(_) => continue,
-        };
-        let structural = match AppManifest::from_json(&data) {
-            Ok(m) => m,
-            Err(_) => continue,
-        };
-        let normalized_id = match normalized_relative_id(root, &path) {
-            Some(id) => id,
-            None => continue,
-        };
-        if normalized_id != structural.id {
+        let Some(app) = load_app_dir(root, &path, use_cache) else {
             continue;
-        }
-        // Provenance decides which manifest bytes are authoritative. A
-        // verified App re-parses its manifest out of the verified
-        // snapshot so the bytes used for capability derivation are the
-        // bytes that were signed, not whatever the path holds now.
-        let provenance = verify_app_dir(&path, &structural.id, use_cache);
-        let manifest = match &provenance {
-            Ok(pkg) => match pkg
-                .manifest_text()
-                .map_err(|e| e.to_string())
-                .and_then(|text| AppManifest::from_json(&text).map_err(|e| e.to_string()))
-            {
-                Ok(verified_manifest) if verified_manifest.id == structural.id => verified_manifest,
-                Ok(_) => continue,
-                Err(_) => continue,
-            },
-            Err(_) => structural,
         };
         let replace = apps
-            .get(&manifest.id)
+            .get(&app.manifest.id)
             .map(|existing| relative_depth(root, &path) < relative_depth(root, &existing.dir))
             .unwrap_or(true);
         if replace {
-            apps.insert(
-                manifest.id.clone(),
-                App {
-                    manifest,
-                    dir: path,
-                    provenance,
-                },
-            );
+            apps.insert(app.manifest.id.clone(), app);
         }
     }
 }

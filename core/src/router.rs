@@ -1112,7 +1112,7 @@ fn dispatch_with_stdin_impl(
             // dispatch. Quarantined installs should still produce the
             // helpful hint rather than a bare "unknown command".
             if apps::direct_owner_frontend()
-                && apps::discover(&apps_dir).contains_key(name.as_str())
+                && apps::find(&apps_dir, name.as_str()).is_some()
             {
                 Err(format!(
                     "'{name}' is an app, not an OS primitive. Use: yu app {name} <command>"
