@@ -66,6 +66,26 @@ Searcher {
         spaceWallpapersFile.setText(JSON.stringify(next));
     }
 
+    function reorderWorkspaceWallpapers(oldIds: var, newIds: var): void {
+        if (!Array.isArray(oldIds) || !Array.isArray(newIds) || oldIds.length !== newIds.length)
+            return;
+        if (!spaceWallpapers || Object.keys(spaceWallpapers).length === 0)
+            return;
+        const next = Object.assign({}, spaceWallpapers);
+        const snap = [];
+        for (let i = 0; i < oldIds.length; ++i) {
+            const k = String(oldIds[i]);
+            snap.push((k in spaceWallpapers) ? spaceWallpapers[k] : "");
+            delete next[k];
+        }
+        for (let i = 0; i < newIds.length; ++i) {
+            if (snap[i])
+                next[String(newIds[i])] = snap[i];
+        }
+        spaceWallpapers = next;
+        spaceWallpapersFile.setText(JSON.stringify(next));
+    }
+
     function getCategoryFor(w: FileSystemEntry): string {
         let category = w.parentDir.slice(Paths.wallsdir.length + 1);
         if (category.includes("/"))

@@ -99,6 +99,39 @@ Scope {
         hyprSend(`eval hl.dispatch(hl.dsp.focus({ workspace = ${wsId} }))`, true);
     }
 
+    function reorderSpaces(oldIds: var, newIds: var): void {
+        if (!Array.isArray(oldIds) || !Array.isArray(newIds) || oldIds.length !== newIds.length || oldIds.length < 2)
+            return;
+        let changed = false;
+        const remap = {};
+        for (let i = 0; i < oldIds.length; ++i) {
+            remap[oldIds[i]] = newIds[i];
+            if (oldIds[i] !== newIds[i])
+                changed = true;
+        }
+        if (!changed)
+            return;
+        Wallpapers.reorderWorkspaceWallpapers(oldIds, newIds);
+        const nextClients = root.liveClients.map(c => {
+            const wid = c?.workspace?.id;
+            if (typeof wid === "number" && (wid in remap)) {
+                const dst = remap[wid];
+                return Object.assign({}, c, { workspace: { id: dst, name: `${dst}` } });
+            }
+            return c;
+        });
+        root.liveClients = nextClients;
+        if (root.liveActiveWsId in remap)
+            root.liveActiveWsId = remap[root.liveActiveWsId];
+        root.hyprRev += 1;
+        const srcLua = oldIds.join(",");
+        const dstLua = newIds.join(",");
+        hyprSend(
+            `eval local src={${srcLua}}; local dst={${dstLua}}; local b={}; local aw=hl.get_active_workspace(); local cur=aw and aw.id or 0; local nxt=0; for i=1,#src do local ws=hl.get_workspace(src[i]); b[i]=ws and ws:get_windows() or {}; if src[i]==cur then nxt=dst[i] end end; for i=1,#src do if src[i]~=dst[i] then for _,w in ipairs(b[i]) do hl.dispatch(hl.dsp.window.move({ workspace = dst[i], follow = false, window = w })) end end end; if nxt>0 and nxt~=cur then hl.dispatch(hl.dsp.focus({ workspace = nxt })) end`,
+            true
+        );
+    }
+
     function moveWindowToWorkspace(address: string, wsId: int): void {
         if (!address || wsId < 1)
             return;
@@ -614,6 +647,10 @@ Scope {
             property real dragGrabOffsetY: 0
             property int dropTargetWsId: 0
             property bool reflowAnimating: false
+            property int spaceDragWsId: 0
+            property real spaceDragContentX: 0
+            property real spaceDragGrabX: 0
+            property bool spaceDropSettling: false
 
             screen: modelData
             name: "yuos-mission-control"
@@ -662,6 +699,48 @@ Scope {
                 onTriggered: overlay.reflowAnimating = false
             }
 
+            Timer {
+                id: spaceDropSettleTimer
+                interval: 200
+                onTriggered: overlay.spaceDropSettling = false
+            }
+
+            function clearSpaceDrag(animateSettle: bool): void {
+                if (animateSettle) {
+                    spaceDropSettling = true;
+                    spaceDropSettleTimer.restart();
+                } else {
+                    spaceDropSettleTimer.stop();
+                    spaceDropSettling = false;
+                }
+                spaceDragWsId = 0;
+            }
+
+            function cancelSpaceDrag(): void {
+                clearSpaceDrag(true);
+                syncSpacesModel();
+            }
+
+            function finishSpaceDrag(): void {
+                const oldIds = [];
+                for (let i = 0; i < spacesModel.count; ++i)
+                    oldIds.push(spacesModel.get(i).wsId);
+                const newIds = oldIds.slice().sort((a, b) => a - b);
+                let changed = false;
+                for (let i = 0; i < oldIds.length; ++i) {
+                    if (oldIds[i] !== newIds[i]) {
+                        changed = true;
+                        break;
+                    }
+                }
+                clearSpaceDrag(true);
+                if (!changed)
+                    return;
+                for (let i = 0; i < newIds.length; ++i)
+                    spacesModel.setProperty(i, "wsId", newIds[i]);
+                root.reorderSpaces(oldIds, newIds);
+            }
+
             function hitTestDropTarget(px: real, py: real): int {
                 if (root.exposeMode || !spacesStrip.visible)
                     return 0;
@@ -688,9 +767,6 @@ Scope {
             }
 
             function clearDrag(animateReflow: bool): void {
-                dragKey = "";
-                dragAddress = "";
-                dropTargetWsId = 0;
                 if (animateReflow) {
                     reflowAnimating = true;
                     reflowAnimTimer.restart();
@@ -698,6 +774,9 @@ Scope {
                     reflowAnimTimer.stop();
                     reflowAnimating = false;
                 }
+                dragKey = "";
+                dragAddress = "";
+                dropTargetWsId = 0;
             }
 
             function finishDrag(): void {
@@ -808,6 +887,8 @@ Scope {
             readonly property real labelOpacity: Math.max(0, Math.min(1, (progress - 0.52) / 0.48))
 
             function syncSpacesModel(): void {
+                if (spaceDragWsId > 0)
+                    return;
                 const target = overlay.workspaceIds;
                 for (let i = spacesModel.count - 1; i >= 0; --i) {
                     if (!target.includes(spacesModel.get(i).wsId))
@@ -1057,6 +1138,7 @@ Scope {
                 } else {
                     captureFallbackTimer.stop();
                     clearDrag(false);
+                    clearSpaceDrag(false);
                     stageReady = false;
                     captureTimedOut = false;
                     cardsModel.clear();
@@ -1116,7 +1198,9 @@ Scope {
                 anchors.fill: parent
                 focus: true
                 Keys.onEscapePressed: {
-                    if (overlay.dragKey !== "")
+                    if (overlay.spaceDragWsId > 0)
+                        overlay.cancelSpaceDrag();
+                    else if (overlay.dragKey !== "")
                         overlay.clearDrag(true);
                     else
                         root.close();
@@ -1130,7 +1214,7 @@ Scope {
                     MouseArea {
                         anchors.fill: parent
                         onClicked: {
-                            if (overlay.dragKey === "")
+                            if (overlay.dragKey === "" && overlay.spaceDragWsId === 0)
                                 root.close();
                         }
                     }
@@ -1230,126 +1314,223 @@ Scope {
                         delegate: Item {
                             id: spaceSlot
 
+                            required property int index
                             required property int wsId
                             readonly property bool isActive: overlay.activeWsId === wsId
+                            readonly property bool isSpaceDragged: overlay.spaceDragWsId > 0 && overlay.spaceDragWsId === wsId
                             readonly property bool isDropTarget: overlay.dragKey !== "" && overlay.dropTargetWsId === wsId && !isActive
-                            readonly property bool hovered: overlay.dragKey === "" && (spaceMouse.containsMouse || removeSpaceMouse.containsMouse)
+                            readonly property bool hovered: overlay.dragKey === "" && overlay.spaceDragWsId === 0 && (spaceMouse.containsMouse || removeSpaceMouse.containsMouse)
                             readonly property var miniWins: overlay.snapshotMiniByWs[wsId] ?? []
+                            readonly property int displayWsId: overlay.spaceDragWsId > 0
+                                ? (overlay.workspaceIds[spaceSlot.index] ?? spaceSlot.wsId)
+                                : spaceSlot.wsId
 
                             width: overlay.thumbW
                             height: overlay.thumbH + 28
+                            z: isSpaceDragged ? 500 : 1
 
-                            ClippingRectangle {
-                                id: thumbFrame
+                            Item {
+                                id: slotBody
 
-                                anchors.top: parent.top
-                                anchors.topMargin: 4
-                                anchors.horizontalCenter: parent.horizontalCenter
-                                width: overlay.thumbW
-                                height: overlay.thumbH
-                                radius: 7
-                                antialiasing: true
-                                color: "#151923"
-                                scale: spaceSlot.isDropTarget ? 1.09 : (spaceSlot.hovered ? 1.03 : 1.0)
+                                x: spaceSlot.isSpaceDragged ? (overlay.spaceDragContentX - overlay.spaceDragGrabX - spaceSlot.x) : 0
+                                y: spaceSlot.isSpaceDragged ? -4 : 0
+                                width: parent.width
+                                height: parent.height
 
-                                Behavior on scale {
+                                Behavior on x {
+                                    enabled: overlay.spaceDropSettling && !spaceSlot.isSpaceDragged
                                     NumberAnimation {
-                                        duration: 120
+                                        duration: 180
                                         easing.type: Easing.OutCubic
                                     }
                                 }
 
-                                Image {
-                                    anchors.fill: parent
-                                    source: Wallpapers.urlForWorkspace(spaceSlot.wsId)
-                                    fillMode: Image.PreserveAspectCrop
-                                    asynchronous: true
-                                    smooth: true
+                                Behavior on y {
+                                    enabled: !spaceSlot.isSpaceDragged
+                                    NumberAnimation {
+                                        duration: 140
+                                        easing.type: Easing.OutCubic
+                                    }
                                 }
 
-                                Repeater {
-                                    model: spaceSlot.miniWins
+                                ClippingRectangle {
+                                    id: thumbFrame
 
-                                    delegate: ClippingRectangle {
-                                        id: miniCard
+                                    anchors.top: parent.top
+                                    anchors.topMargin: 4
+                                    anchors.horizontalCenter: parent.horizontalCenter
+                                    width: overlay.thumbW
+                                    height: overlay.thumbH
+                                    radius: 7
+                                    antialiasing: true
+                                    color: "#151923"
+                                    scale: spaceSlot.isSpaceDragged ? 1.08 : (spaceSlot.isDropTarget ? 1.09 : (spaceSlot.hovered ? 1.03 : 1.0))
 
-                                        required property var modelData
-                                        x: miniCard.modelData.x
-                                        y: miniCard.modelData.y
-                                        width: miniCard.modelData.width
-                                        height: miniCard.modelData.height
-                                        z: miniCard.modelData.zOrder
-                                        radius: 3
-                                        antialiasing: true
-                                        contentUnderBorder: true
-                                        color: miniLive.hasContent ? "transparent" : "#f01b202b"
-                                        border.width: 1
-                                        border.color: miniCard.modelData.active ? "#c8ffffff" : "#55000000"
-
-                                        ScreencopyView {
-                                            id: miniLive
-
-                                            anchors.fill: parent
-                                            captureSource: overlay.visible ? miniCard.modelData.wayland : null
-                                            live: false
-                                            paintCursor: false
-                                            constraintSize: Qt.size(
-                                                Math.max(180, miniCard.width * 2),
-                                                Math.max(120, miniCard.height * 2)
-                                            )
-                                            visible: hasContent
+                                    Behavior on scale {
+                                        NumberAnimation {
+                                            duration: 120
+                                            easing.type: Easing.OutCubic
                                         }
+                                    }
 
-                                        Image {
-                                            anchors.centerIn: parent
-                                            width: Math.min(18, parent.width - 4, parent.height - 4)
-                                            height: width
-                                            sourceSize: Qt.size(24, 24)
-                                            source: Quiet.icon(miniCard.modelData.desktopId)
-                                            fillMode: Image.PreserveAspectFit
-                                            visible: !miniLive.hasContent && width >= 8
-                                            opacity: 0.92
+                                    Image {
+                                        anchors.fill: parent
+                                        source: Wallpapers.urlForWorkspace(spaceSlot.wsId)
+                                        fillMode: Image.PreserveAspectCrop
+                                        asynchronous: true
+                                        smooth: true
+                                    }
+
+                                    Repeater {
+                                        model: spaceSlot.miniWins
+
+                                        delegate: ClippingRectangle {
+                                            id: miniCard
+
+                                            required property var modelData
+                                            x: miniCard.modelData.x
+                                            y: miniCard.modelData.y
+                                            width: miniCard.modelData.width
+                                            height: miniCard.modelData.height
+                                            z: miniCard.modelData.zOrder
+                                            radius: 3
+                                            antialiasing: true
+                                            contentUnderBorder: true
+                                            color: miniLive.hasContent ? "transparent" : "#f01b202b"
+                                            border.width: 1
+                                            border.color: miniCard.modelData.active ? "#c8ffffff" : "#55000000"
+
+                                            ScreencopyView {
+                                                id: miniLive
+
+                                                anchors.fill: parent
+                                                captureSource: overlay.visible ? miniCard.modelData.wayland : null
+                                                live: false
+                                                paintCursor: false
+                                                constraintSize: Qt.size(
+                                                    Math.max(180, miniCard.width * 2),
+                                                    Math.max(120, miniCard.height * 2)
+                                                )
+                                                visible: hasContent
+                                            }
+
+                                            Image {
+                                                anchors.centerIn: parent
+                                                width: Math.min(18, parent.width - 4, parent.height - 4)
+                                                height: width
+                                                sourceSize: Qt.size(24, 24)
+                                                source: Quiet.icon(miniCard.modelData.desktopId)
+                                                fillMode: Image.PreserveAspectFit
+                                                visible: !miniLive.hasContent && width >= 8
+                                                opacity: 0.92
+                                            }
                                         }
+                                    }
+
+                                    Rectangle {
+                                        anchors.fill: parent
+                                        color: "#334da3ff"
+                                        visible: spaceSlot.isDropTarget
+                                        z: 500
                                     }
                                 }
 
                                 Rectangle {
-                                    anchors.fill: parent
-                                    color: "#334da3ff"
-                                    visible: spaceSlot.isDropTarget
-                                    z: 500
+                                    anchors.fill: thumbFrame
+                                    anchors.margins: -2
+                                    radius: 9
+                                    color: "transparent"
+                                    border.width: (spaceSlot.isDropTarget || spaceSlot.isSpaceDragged) ? 2.5 : (spaceSlot.isActive ? 2 : (spaceSlot.hovered ? 1.5 : 1))
+                                    border.color: spaceSlot.isDropTarget
+                                        ? "#7cc4ff"
+                                        : (spaceSlot.isSpaceDragged || spaceSlot.isActive
+                                            ? "#e6ffffff"
+                                            : (spaceSlot.hovered ? "#80ffffff" : "#2cffffff"))
+                                    scale: thumbFrame.scale
+                                }
+
+                                Text {
+                                    anchors.top: thumbFrame.bottom
+                                    anchors.topMargin: 6
+                                    anchors.horizontalCenter: parent.horizontalCenter
+                                    text: `Desktop ${spaceSlot.displayWsId}`
+                                    color: (spaceSlot.isActive || spaceSlot.isSpaceDragged) ? "#f5f7fa" : "#a8b2c2"
+                                    font.pixelSize: 11
+                                    font.weight: (spaceSlot.isActive || spaceSlot.isSpaceDragged) ? Font.DemiBold : Font.Normal
+                                    textFormat: Text.PlainText
                                 }
                             }
 
                             MouseArea {
                                 id: spaceMouse
 
+                                property real pressX: 0
+                                property real pressY: 0
+                                property real grabOffX: 0
+                                property bool dragging: false
+
                                 anchors.fill: parent
                                 hoverEnabled: true
-                                onClicked: {
-                                    if (spaceSlot.isActive)
-                                        root.close();
-                                    else
-                                        root.focusWorkspace(spaceSlot.wsId);
+                                preventStealing: true
+                                cursorShape: dragging ? Qt.ClosedHandCursor : Qt.PointingHandCursor
+
+                                onPressed: mouse => {
+                                    const pt = spaceMouse.mapToItem(spacesList, mouse.x, mouse.y);
+                                    pressX = pt.x;
+                                    pressY = pt.y;
+                                    grabOffX = (pt.x + spacesList.contentX) - spaceSlot.x;
+                                    dragging = false;
+                                }
+
+                                onPositionChanged: mouse => {
+                                    if (!(mouse.buttons & Qt.LeftButton))
+                                        return;
+                                    if (!root.active || root.scrubbing || root.exposeMode || overlay.progress < 0.99 || overlay.dragKey !== "" || spacesModel.count < 2)
+                                        return;
+                                    const pt = spaceMouse.mapToItem(spacesList, mouse.x, mouse.y);
+                                    if (!dragging) {
+                                        if (Math.hypot(pt.x - pressX, pt.y - pressY) < 8)
+                                            return;
+                                        dragging = true;
+                                        spaceDropSettleTimer.stop();
+                                        overlay.spaceDropSettling = false;
+                                        overlay.spaceDragGrabX = grabOffX;
+                                        overlay.spaceDragWsId = spaceSlot.wsId;
+                                    }
+                                    const minCX = grabOffX - 24;
+                                    const maxCX = Math.max(minCX, spacesList.contentWidth - overlay.thumbW + grabOffX + 24);
+                                    const cx = Math.max(minCX, Math.min(maxCX, pt.x + spacesList.contentX));
+                                    overlay.spaceDragContentX = cx;
+                                    const stride = overlay.thumbW + spacesList.spacing;
+                                    const centerX = cx - grabOffX + overlay.thumbW / 2;
+                                    const targetIdx = Math.max(0, Math.min(spacesModel.count - 1, Math.floor(centerX / Math.max(1, stride))));
+                                    const curIdx = spaceSlot.index;
+                                    if (curIdx >= 0 && targetIdx !== curIdx)
+                                        spacesModel.move(curIdx, targetIdx, 1);
+                                }
+
+                                onReleased: {
+                                    if (dragging) {
+                                        dragging = false;
+                                        overlay.finishSpaceDrag();
+                                    } else if (spaceMouse.containsMouse) {
+                                        if (spaceSlot.isActive)
+                                            root.close();
+                                        else
+                                            root.focusWorkspace(spaceSlot.wsId);
+                                    }
+                                }
+
+                                onCanceled: {
+                                    if (dragging) {
+                                        dragging = false;
+                                        overlay.cancelSpaceDrag();
+                                    }
                                 }
                             }
 
                             Rectangle {
-                                anchors.fill: thumbFrame
-                                anchors.margins: -2
-                                radius: 9
-                                color: "transparent"
-                                border.width: spaceSlot.isDropTarget ? 2.5 : (spaceSlot.isActive ? 2 : (spaceSlot.hovered ? 1.5 : 1))
-                                border.color: spaceSlot.isDropTarget
-                                    ? "#7cc4ff"
-                                    : (spaceSlot.isActive
-                                        ? "#e6ffffff"
-                                        : (spaceSlot.hovered ? "#80ffffff" : "#2cffffff"))
-                                scale: thumbFrame.scale
-                            }
-
-                            Rectangle {
-                                visible: spacesModel.count > 1 && spaceSlot.hovered && overlay.dragKey === ""
+                                visible: spacesModel.count > 1 && spaceSlot.hovered && overlay.dragKey === "" && overlay.spaceDragWsId === 0
                                 x: -6
                                 y: -3
                                 width: 20
@@ -1376,17 +1557,6 @@ Scope {
                                     cursorShape: Qt.PointingHandCursor
                                     onClicked: root.removeSpace(spaceSlot.wsId)
                                 }
-                            }
-
-                            Text {
-                                anchors.top: thumbFrame.bottom
-                                anchors.topMargin: 6
-                                anchors.horizontalCenter: parent.horizontalCenter
-                                text: `Desktop ${spaceSlot.wsId}`
-                                color: spaceSlot.isActive ? "#f5f7fa" : "#a8b2c2"
-                                font.pixelSize: 11
-                                font.weight: spaceSlot.isActive ? Font.DemiBold : Font.Normal
-                                textFormat: Text.PlainText
                             }
                         }
                     }
