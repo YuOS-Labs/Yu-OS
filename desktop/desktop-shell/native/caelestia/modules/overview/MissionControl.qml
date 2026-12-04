@@ -92,6 +92,48 @@ Scope {
         hyprSend(`eval hl.dispatch(hl.dsp.focus({ workspace = ${wsId} }))`, true);
     }
 
+    function moveWindowToWorkspace(address: string, wsId: int): void {
+        if (!address || wsId < 1)
+            return;
+        let changed = false;
+        const nextClients = root.liveClients.map(c => {
+            if (c && c.address === address) {
+                changed = true;
+                return Object.assign({}, c, { workspace: { id: wsId, name: `${wsId}` } });
+            }
+            return c;
+        });
+        if (changed) {
+            root.liveClients = nextClients;
+            root.hyprRev += 1;
+        }
+        hyprSend(
+            `eval hl.dispatch(hl.dsp.window.move({ workspace = ${wsId}, follow = false, window = "address:${address}" }))`,
+            true
+        );
+    }
+
+    function moveWindowToNewSpace(address: string, nextId: int): void {
+        if (!address || nextId < 1 || nextId > 16)
+            return;
+        if (!savedSpaces.includes(nextId)) {
+            const nextSpaces = savedSpaces.concat([nextId]);
+            nextSpaces.sort((a, b) => a - b);
+            savedSpaces = nextSpaces;
+        }
+        const nextClients = root.liveClients.map(c => {
+            if (c && c.address === address)
+                return Object.assign({}, c, { workspace: { id: nextId, name: `${nextId}` } });
+            return c;
+        });
+        root.liveClients = nextClients;
+        root.hyprRev += 1;
+        hyprSend(
+            `eval _G.yuos_add_space(); hl.dispatch(hl.dsp.window.move({ workspace = ${nextId}, follow = false, window = "address:${address}" }))`,
+            true
+        );
+    }
+
     function focusWindow(address: string, tl: var): void {
         if (address) {
             hyprSend(
@@ -554,6 +596,14 @@ Scope {
             property var snapshotMiniByWs: ({})
             property string snapshotMiniSig: ""
             property int snapshotWsId: -1
+            property string dragKey: ""
+            property string dragAddress: ""
+            property real dragPointerX: 0
+            property real dragPointerY: 0
+            property real dragGrabOffsetX: 0
+            property real dragGrabOffsetY: 0
+            property int dropTargetWsId: 0
+            property bool reflowAnimating: false
 
             screen: modelData
             name: "yuos-mission-control"
@@ -593,6 +643,68 @@ Scope {
                 onTriggered: {
                     overlay.captureTimedOut = true;
                     overlay.updateStageReady();
+                }
+            }
+
+            Timer {
+                id: reflowAnimTimer
+                interval: 220
+                onTriggered: overlay.reflowAnimating = false
+            }
+
+            function hitTestDropTarget(px: real, py: real): int {
+                if (root.exposeMode || !spacesStrip.visible)
+                    return 0;
+                if (addSpaceBtn.visible) {
+                    const addPt = keyCatcher.mapToItem(addSpaceBtn, px, py);
+                    if (addPt.x >= -24 && addPt.x <= addSpaceBtn.width + 24
+                        && addPt.y >= -24 && addPt.y <= addSpaceBtn.height + 24) {
+                        return -1;
+                    }
+                }
+                const listPt = keyCatcher.mapToItem(spacesList, px, py);
+                if (listPt.x >= -10 && listPt.x <= spacesList.width + 10
+                    && listPt.y >= -14 && listPt.y <= spacesList.height + 14) {
+                    const maxX = Math.max(1, spacesList.contentWidth - 1);
+                    const cx = Math.max(1, Math.min(maxX, listPt.x + spacesList.contentX));
+                    const cy = Math.max(1, Math.min(Math.max(1, spacesList.height - 1), listPt.y));
+                    const hit = spacesList.itemAt(cx, cy)
+                        ?? spacesList.itemAt(Math.max(1, cx - 10), cy)
+                        ?? spacesList.itemAt(Math.min(maxX, cx + 10), cy);
+                    if (hit && typeof hit.wsId === "number" && hit.wsId >= 1)
+                        return hit.wsId;
+                }
+                return 0;
+            }
+
+            function clearDrag(animateReflow: bool): void {
+                dragKey = "";
+                dragAddress = "";
+                dropTargetWsId = 0;
+                if (animateReflow) {
+                    reflowAnimating = true;
+                    reflowAnimTimer.restart();
+                } else {
+                    reflowAnimTimer.stop();
+                    reflowAnimating = false;
+                }
+            }
+
+            function finishDrag(): void {
+                const addr = dragAddress;
+                const target = dropTargetWsId;
+                clearDrag(true);
+                if (!addr)
+                    return;
+                if (target === -1 && spacesModel.count < 16) {
+                    const used = new Set(overlay.workspaceIds);
+                    let nextId = 1;
+                    while (used.has(nextId) && nextId <= 16)
+                        nextId += 1;
+                    if (nextId <= 16)
+                        root.moveWindowToNewSpace(addr, nextId);
+                } else if (target > 0 && target !== overlay.activeWsId) {
+                    root.moveWindowToWorkspace(addr, target);
                 }
             }
 
@@ -934,6 +1046,7 @@ Scope {
                         keyCatcher.forceActiveFocus();
                 } else {
                     captureFallbackTimer.stop();
+                    clearDrag(false);
                     stageReady = false;
                     captureTimedOut = false;
                     cardsModel.clear();
@@ -991,7 +1104,12 @@ Scope {
 
                 anchors.fill: parent
                 focus: true
-                Keys.onEscapePressed: root.close()
+                Keys.onEscapePressed: {
+                    if (overlay.dragKey !== "")
+                        overlay.clearDrag(true);
+                    else
+                        root.close();
+                }
 
                 Rectangle {
                     anchors.fill: parent
@@ -1000,7 +1118,10 @@ Scope {
 
                     MouseArea {
                         anchors.fill: parent
-                        onClicked: root.close()
+                        onClicked: {
+                            if (overlay.dragKey === "")
+                                root.close();
+                        }
                     }
                 }
 
@@ -1022,7 +1143,7 @@ Scope {
                         anchors.right: parent.right
                         anchors.bottom: parent.bottom
                         height: 1
-                        color: "#22ffffff"
+                        color: overlay.dragKey !== "" ? "#44ffffff" : "#22ffffff"
                     }
 
                     ListView {
@@ -1100,7 +1221,8 @@ Scope {
 
                             required property int wsId
                             readonly property bool isActive: overlay.activeWsId === wsId
-                            readonly property bool hovered: spaceMouse.containsMouse || removeSpaceMouse.containsMouse
+                            readonly property bool isDropTarget: overlay.dragKey !== "" && overlay.dropTargetWsId === wsId && !isActive
+                            readonly property bool hovered: overlay.dragKey === "" && (spaceMouse.containsMouse || removeSpaceMouse.containsMouse)
                             readonly property var miniWins: overlay.snapshotMiniByWs[wsId] ?? []
 
                             width: overlay.thumbW
@@ -1117,7 +1239,7 @@ Scope {
                                 radius: 7
                                 antialiasing: true
                                 color: "#151923"
-                                scale: spaceSlot.hovered ? 1.03 : 1.0
+                                scale: spaceSlot.isDropTarget ? 1.09 : (spaceSlot.hovered ? 1.03 : 1.0)
 
                                 Behavior on scale {
                                     NumberAnimation {
@@ -1179,6 +1301,13 @@ Scope {
                                         }
                                     }
                                 }
+
+                                Rectangle {
+                                    anchors.fill: parent
+                                    color: "#334da3ff"
+                                    visible: spaceSlot.isDropTarget
+                                    z: 500
+                                }
                             }
 
                             MouseArea {
@@ -1199,15 +1328,17 @@ Scope {
                                 anchors.margins: -2
                                 radius: 9
                                 color: "transparent"
-                                border.width: spaceSlot.isActive ? 2 : (spaceSlot.hovered ? 1.5 : 1)
-                                border.color: spaceSlot.isActive
-                                    ? "#e6ffffff"
-                                    : (spaceSlot.hovered ? "#80ffffff" : "#2cffffff")
+                                border.width: spaceSlot.isDropTarget ? 2.5 : (spaceSlot.isActive ? 2 : (spaceSlot.hovered ? 1.5 : 1))
+                                border.color: spaceSlot.isDropTarget
+                                    ? "#7cc4ff"
+                                    : (spaceSlot.isActive
+                                        ? "#e6ffffff"
+                                        : (spaceSlot.hovered ? "#80ffffff" : "#2cffffff"))
                                 scale: thumbFrame.scale
                             }
 
                             Rectangle {
-                                visible: spacesModel.count > 1 && spaceSlot.hovered
+                                visible: spacesModel.count > 1 && spaceSlot.hovered && overlay.dragKey === ""
                                 x: -6
                                 y: -3
                                 width: 20
@@ -1253,6 +1384,8 @@ Scope {
                     Rectangle {
                         id: addSpaceBtn
 
+                        readonly property bool isDropTarget: overlay.dragKey !== "" && overlay.dropTargetWsId === -1
+
                         visible: spacesModel.count < 16
                         anchors.right: parent.right
                         anchors.rightMargin: 24
@@ -1261,12 +1394,18 @@ Scope {
                         width: 36
                         height: 36
                         radius: 18
-                        color: addSpaceMouse.pressed
-                            ? "#42ffffff"
-                            : (addSpaceMouse.containsMouse ? "#30ffffff" : "#1cffffff")
-                        border.width: 1
-                        border.color: addSpaceMouse.containsMouse ? "#60ffffff" : "#34ffffff"
-                        scale: addSpaceMouse.pressed ? 0.92 : (addSpaceMouse.containsMouse ? 1.08 : 1.0)
+                        color: isDropTarget
+                            ? "#484da3ff"
+                            : (addSpaceMouse.pressed
+                                ? "#42ffffff"
+                                : (addSpaceMouse.containsMouse ? "#30ffffff" : "#1cffffff"))
+                        border.width: isDropTarget ? 2 : 1
+                        border.color: isDropTarget
+                            ? "#7cc4ff"
+                            : (addSpaceMouse.containsMouse ? "#60ffffff" : "#34ffffff")
+                        scale: isDropTarget
+                            ? 1.18
+                            : (addSpaceMouse.pressed ? 0.92 : (addSpaceMouse.containsMouse ? 1.08 : 1.0))
 
                         Behavior on scale {
                             NumberAnimation {
@@ -1308,110 +1447,202 @@ Scope {
                     }
                 }
 
-                Item {
-                    anchors.fill: parent
+                Repeater {
+                    id: cardRepeater
 
-                    Repeater {
-                        id: cardRepeater
+                    model: cardsModel
+                    onCountChanged: overlay.updateStageReady()
 
-                        model: cardsModel
-                        onCountChanged: overlay.updateStageReady()
+                    delegate: Item {
+                        id: cardSlot
 
-                        delegate: Item {
-                            id: cardSlot
+                        required property string key
+                        required property string address
+                        required property string title
+                        required property string desktopId
+                        required property bool active
+                        required property int baseZ
+                        required property real startX
+                        required property real startY
+                        required property real startW
+                        required property real startH
+                        required property real targetX
+                        required property real targetY
+                        required property real targetW
+                        required property real targetH
+                        required property real captureW
+                        required property real captureH
 
-                            required property string key
-                            required property string address
-                            required property string title
-                            required property string desktopId
-                            required property bool active
-                            required property int baseZ
-                            required property real startX
-                            required property real startY
-                            required property real startW
-                            required property real startH
-                            required property real targetX
-                            required property real targetY
-                            required property real targetW
-                            required property real targetH
-                            required property real captureW
-                            required property real captureH
+                        readonly property var waylandObj: overlay.waylandByKey[cardSlot.key] ?? null
+                        readonly property bool previewReady: livePreview.hasContent || !cardSlot.waylandObj || overlay.captureTimedOut
+                        readonly property real p: overlay.progress
+                        readonly property bool isDragged: overlay.dragKey !== "" && overlay.dragKey === cardSlot.key
+                        readonly property bool hovered: overlay.dragKey === "" && root.active && !root.scrubbing && (cardMouse.containsMouse || closeMouse.containsMouse)
+                        readonly property bool isSelected: root.selectedKey !== "" && root.selectedKey === cardSlot.key
+                        readonly property real restX: startX + (targetX - startX) * p
+                        readonly property real restY: startY + (targetY - startY) * p
+                        readonly property real dragShrinkT: isDragged
+                            ? Math.max(0, Math.min(1, (overlay.spacesBarH + 140 - overlay.dragPointerY) / 140))
+                            : 0
+                        readonly property real dragMinScale: Math.max(0.22, Math.min(0.42, (overlay.thumbW * 1.15) / Math.max(1, width)))
+                        readonly property real dragScale: 0.96 + (dragMinScale - 0.96) * dragShrinkT
 
-                            readonly property var waylandObj: overlay.waylandByKey[cardSlot.key] ?? null
-                            readonly property bool previewReady: livePreview.hasContent || !cardSlot.waylandObj || overlay.captureTimedOut
-                            readonly property real p: overlay.progress
-                            readonly property bool hovered: root.active && !root.scrubbing && (cardMouse.containsMouse || closeMouse.containsMouse)
-                            readonly property bool isSelected: root.selectedKey !== "" && root.selectedKey === cardSlot.key
+                        x: isDragged ? (overlay.dragPointerX - overlay.dragGrabOffsetX * dragScale - width / 2) : restX
+                        y: isDragged ? (overlay.dragPointerY - overlay.dragGrabOffsetY * dragScale - height / 2) : restY
+                        width: startW + (targetW - startW) * p
+                        height: startH + (targetH - startH) * p
+                        z: isDragged ? 3000 : (isSelected ? 1000 : (hovered ? 500 : baseZ))
+                        opacity: (overlay.stageReady && previewReady) ? (isDragged ? 0.92 : 1) : 0
+                        scale: isDragged ? dragScale : (hovered ? 1.022 : 1.0)
 
-                            x: startX + (targetX - startX) * p
-                            y: startY + (targetY - startY) * p
-                            width: startW + (targetW - startW) * p
-                            height: startH + (targetH - startH) * p
-                            z: isSelected ? 1000 : (hovered ? 500 : baseZ)
-                            opacity: (overlay.stageReady && previewReady) ? 1 : 0
-                            scale: hovered ? 1.022 : 1.0
+                        onPreviewReadyChanged: overlay.updateStageReady()
+                        Component.onCompleted: overlay.updateStageReady()
+                        Component.onDestruction: {
+                            if (overlay.dragKey === cardSlot.key)
+                                overlay.clearDrag(false);
+                        }
 
-                            onPreviewReadyChanged: overlay.updateStageReady()
-                            Component.onCompleted: overlay.updateStageReady()
-
-                            Behavior on scale {
-                                NumberAnimation {
-                                    duration: 120
-                                    easing.type: Easing.OutCubic
-                                }
+                        Behavior on x {
+                            enabled: overlay.reflowAnimating && !cardSlot.isDragged
+                            NumberAnimation {
+                                duration: 200
+                                easing.type: Easing.OutCubic
                             }
+                        }
 
-                            ClippingRectangle {
-                                id: frame
+                        Behavior on y {
+                            enabled: overlay.reflowAnimating && !cardSlot.isDragged
+                            NumberAnimation {
+                                duration: 200
+                                easing.type: Easing.OutCubic
+                            }
+                        }
+
+                        Behavior on width {
+                            enabled: overlay.reflowAnimating && !cardSlot.isDragged
+                            NumberAnimation {
+                                duration: 200
+                                easing.type: Easing.OutCubic
+                            }
+                        }
+
+                        Behavior on height {
+                            enabled: overlay.reflowAnimating && !cardSlot.isDragged
+                            NumberAnimation {
+                                duration: 200
+                                easing.type: Easing.OutCubic
+                            }
+                        }
+
+                        Behavior on scale {
+                            enabled: !cardSlot.isDragged
+                            NumberAnimation {
+                                duration: 150
+                                easing.type: Easing.OutCubic
+                            }
+                        }
+
+                        ClippingRectangle {
+                            id: frame
+
+                            anchors.fill: parent
+                            radius: 12
+                            antialiasing: true
+                            color: livePreview.hasContent
+                                ? "transparent"
+                                : (cardSlot.waylandObj && !overlay.captureTimedOut ? "transparent" : "#12151c")
+
+                            ScreencopyView {
+                                id: livePreview
 
                                 anchors.fill: parent
-                                radius: 12
-                                antialiasing: true
-                                color: livePreview.hasContent
-                                    ? "transparent"
-                                    : (cardSlot.waylandObj && !overlay.captureTimedOut ? "transparent" : "#12151c")
-
-                                ScreencopyView {
-                                    id: livePreview
-
-                                    anchors.fill: parent
-                                    captureSource: overlay.visible ? cardSlot.waylandObj : null
-                                    live: overlay.visible && root.active && !root.scrubbing && overlay.progress >= 0.99
-                                    paintCursor: false
-                                    constraintSize: Qt.size(Math.round(cardSlot.captureW), Math.round(cardSlot.captureH))
-                                    visible: hasContent
-                                }
-
-                                Image {
-                                    anchors.centerIn: parent
-                                    width: 56
-                                    height: 56
-                                    sourceSize: Qt.size(56, 56)
-                                    source: Quiet.icon(cardSlot.desktopId)
-                                    fillMode: Image.PreserveAspectFit
-                                    visible: !livePreview.hasContent && (!cardSlot.waylandObj || overlay.captureTimedOut)
-                                    opacity: 0.85
-                                }
+                                captureSource: overlay.visible ? cardSlot.waylandObj : null
+                                live: overlay.visible && root.active && !root.scrubbing && overlay.progress >= 0.99
+                                paintCursor: false
+                                constraintSize: Qt.size(Math.round(cardSlot.captureW), Math.round(cardSlot.captureH))
+                                visible: hasContent
                             }
 
-                            Rectangle {
-                                anchors.fill: frame
-                                anchors.margins: -2
-                                radius: 14
-                                color: "transparent"
-                                border.width: cardSlot.hovered ? 2.5 : 1.5
-                                border.color: cardSlot.hovered
+                            Image {
+                                anchors.centerIn: parent
+                                width: 56
+                                height: 56
+                                sourceSize: Qt.size(56, 56)
+                                source: Quiet.icon(cardSlot.desktopId)
+                                fillMode: Image.PreserveAspectFit
+                                visible: !livePreview.hasContent && (!cardSlot.waylandObj || overlay.captureTimedOut)
+                                opacity: 0.85
+                            }
+                        }
+
+                        Rectangle {
+                            anchors.fill: frame
+                            anchors.margins: -2
+                            radius: 14
+                            color: "transparent"
+                            border.width: (cardSlot.hovered || cardSlot.isDragged) ? 2.5 : 1.5
+                            border.color: cardSlot.isDragged
+                                ? (overlay.dropTargetWsId !== 0 && overlay.dropTargetWsId !== overlay.activeWsId ? "#7cc4ff" : "#e6ffffff")
+                                : (cardSlot.hovered
                                     ? "#e6ffffff"
-                                    : (cardSlot.active ? "#88ffffff" : "#34ffffff")
-                                opacity: overlay.progress
+                                    : (cardSlot.active ? "#88ffffff" : "#34ffffff"))
+                            opacity: overlay.progress
+                        }
+
+                        MouseArea {
+                            id: cardMouse
+
+                            property real pressX: 0
+                            property real pressY: 0
+                            property real grabOffX: 0
+                            property real grabOffY: 0
+                            property bool dragging: false
+
+                            anchors.fill: frame
+                            hoverEnabled: true
+                            preventStealing: true
+                            cursorShape: dragging ? Qt.ClosedHandCursor : Qt.ArrowCursor
+
+                            onPressed: mouse => {
+                                const pt = cardMouse.mapToItem(keyCatcher, mouse.x, mouse.y);
+                                const sc = cardSlot.scale > 0 ? cardSlot.scale : 1;
+                                pressX = pt.x;
+                                pressY = pt.y;
+                                grabOffX = (pt.x - (cardSlot.x + cardSlot.width / 2)) / sc;
+                                grabOffY = (pt.y - (cardSlot.y + cardSlot.height / 2)) / sc;
+                                dragging = false;
                             }
 
-                            MouseArea {
-                                id: cardMouse
+                            onPositionChanged: mouse => {
+                                if (!(mouse.buttons & Qt.LeftButton))
+                                    return;
+                                if (!root.active || root.scrubbing || root.exposeMode || overlay.progress < 0.99 || !cardSlot.address)
+                                    return;
+                                const pt = cardMouse.mapToItem(keyCatcher, mouse.x, mouse.y);
+                                if (!dragging) {
+                                    if (Math.hypot(pt.x - pressX, pt.y - pressY) < 8)
+                                        return;
+                                    dragging = true;
+                                    reflowAnimTimer.stop();
+                                    overlay.reflowAnimating = false;
+                                    overlay.dragGrabOffsetX = grabOffX;
+                                    overlay.dragGrabOffsetY = grabOffY;
+                                    overlay.dragPointerX = pt.x;
+                                    overlay.dragPointerY = pt.y;
+                                    overlay.dragAddress = cardSlot.address;
+                                    overlay.dragKey = cardSlot.key;
+                                } else {
+                                    overlay.dragPointerX = pt.x;
+                                    overlay.dragPointerY = pt.y;
+                                }
+                                overlay.dropTargetWsId = overlay.hitTestDropTarget(pt.x, pt.y);
+                            }
 
-                                anchors.fill: frame
-                                hoverEnabled: true
-                                onClicked: {
+                            onReleased: {
+                                if (dragging) {
+                                    dragging = false;
+                                    overlay.finishDrag();
+                                } else if (cardMouse.containsMouse) {
                                     const addr = cardSlot.address;
                                     const tl = cardSlot.waylandObj;
                                     root.selectedKey = cardSlot.key;
@@ -1419,65 +1650,72 @@ Scope {
                                 }
                             }
 
-                            Rectangle {
-                                visible: cardSlot.hovered
-                                anchors.top: frame.top
-                                anchors.right: frame.right
-                                anchors.topMargin: 8
-                                anchors.rightMargin: 8
-                                width: 24
-                                height: 24
-                                radius: 12
-                                color: closeMouse.containsMouse ? "#e5484d" : "#cc181c24"
-                                border.width: 1
-                                border.color: "#44ffffff"
-                                z: 4
-
-                                Text {
-                                    anchors.centerIn: parent
-                                    text: "\u00d7"
-                                    color: "#ffffff"
-                                    font.pixelSize: 14
-                                    font.weight: Font.Medium
-                                }
-
-                                MouseArea {
-                                    id: closeMouse
-
-                                    anchors.fill: parent
-                                    hoverEnabled: true
-                                    onClicked: root.closeWindow(cardSlot.address, cardSlot.waylandObj)
+                            onCanceled: {
+                                if (dragging) {
+                                    dragging = false;
+                                    overlay.clearDrag(true);
                                 }
                             }
+                        }
 
-                            Row {
-                                anchors.top: frame.bottom
-                                anchors.topMargin: 8
-                                anchors.horizontalCenter: frame.horizontalCenter
-                                spacing: 6
-                                width: Math.min(implicitWidth, Math.max(40, cardSlot.width - 8))
-                                opacity: overlay.labelOpacity
+                        Rectangle {
+                            visible: cardSlot.hovered && !cardSlot.isDragged
+                            anchors.top: frame.top
+                            anchors.right: frame.right
+                            anchors.topMargin: 8
+                            anchors.rightMargin: 8
+                            width: 24
+                            height: 24
+                            radius: 12
+                            color: closeMouse.containsMouse ? "#e5484d" : "#cc181c24"
+                            border.width: 1
+                            border.color: "#44ffffff"
+                            z: 4
 
-                                Image {
-                                    width: 16
-                                    height: 16
-                                    sourceSize: Qt.size(16, 16)
-                                    source: Quiet.icon(cardSlot.desktopId)
-                                    fillMode: Image.PreserveAspectFit
-                                    anchors.verticalCenter: parent.verticalCenter
-                                }
+                            Text {
+                                anchors.centerIn: parent
+                                text: "\u00d7"
+                                color: "#ffffff"
+                                font.pixelSize: 14
+                                font.weight: Font.Medium
+                            }
 
-                                Text {
-                                    text: cardSlot.title
-                                    color: "#eef2f7"
-                                    font.pixelSize: 12
-                                    font.weight: Font.Medium
-                                    elide: Text.ElideRight
-                                    maximumLineCount: 1
-                                    width: Math.min(implicitWidth, Math.max(20, cardSlot.width - 34))
-                                    anchors.verticalCenter: parent.verticalCenter
-                                    textFormat: Text.PlainText
-                                }
+                            MouseArea {
+                                id: closeMouse
+
+                                anchors.fill: parent
+                                hoverEnabled: true
+                                onClicked: root.closeWindow(cardSlot.address, cardSlot.waylandObj)
+                            }
+                        }
+
+                        Row {
+                            anchors.top: frame.bottom
+                            anchors.topMargin: 8
+                            anchors.horizontalCenter: frame.horizontalCenter
+                            spacing: 6
+                            width: Math.min(implicitWidth, Math.max(40, cardSlot.width - 8))
+                            opacity: cardSlot.isDragged ? 0 : overlay.labelOpacity
+
+                            Image {
+                                width: 16
+                                height: 16
+                                sourceSize: Qt.size(16, 16)
+                                source: Quiet.icon(cardSlot.desktopId)
+                                fillMode: Image.PreserveAspectFit
+                                anchors.verticalCenter: parent.verticalCenter
+                            }
+
+                            Text {
+                                text: cardSlot.title
+                                color: "#eef2f7"
+                                font.pixelSize: 12
+                                font.weight: Font.Medium
+                                elide: Text.ElideRight
+                                maximumLineCount: 1
+                                width: Math.min(implicitWidth, Math.max(20, cardSlot.width - 34))
+                                anchors.verticalCenter: parent.verticalCenter
+                                textFormat: Text.PlainText
                             }
                         }
                     }
