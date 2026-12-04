@@ -883,15 +883,15 @@ def _assert_summarize_public_wire(app, python, root):
 def test_published_capability_pin_stages_all_partitions_and_real_agent_runtime(tmp_path):
     lock = sources.read_lock()
     assert lock["capabilities"] == ["document-engine", "storage-sdk", "http", "ai-helpers"]
-    assert len(lock["products"]) == 23
-    assert len(lock["apps"]) == 61
+    assert len(lock["products"]) == 26
+    assert len(lock["apps"]) == 62
     source = sources.prepare_sources(lock)
     lock = sources.resolved_lock(lock, source)
     snapshot = tmp_path / "selected-apps.json"
     sources.write_lock(snapshot, lock)
     expected = set(lock["apps"])
     desktop = expected & set(sources.desktop_apps())
-    assert len(desktop) == 11
+    assert len(desktop) == 12
     assert len(expected - desktop) == 50
     assert set(sources.stage_products(tmp_path / "all", lock=lock)) == expected
     assert set(sources.stage_products(tmp_path / "agent", "agent", lock=lock)) == expected - desktop
