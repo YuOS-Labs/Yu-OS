@@ -954,10 +954,11 @@ impl App {
             match phase {
                 ToolPhase::Completed => completed += 1,
                 ToolPhase::Failed => failed += 1,
-                ToolPhase::Preparing | ToolPhase::Running | ToolPhase::Unconfirmed => {
+                ToolPhase::Preparing | ToolPhase::Running => {
                     running += 1;
                     active_name = Some(name.clone());
                 }
+                ToolPhase::Unconfirmed => {}
             }
             if let Some(ms) = result.and_then(|r| r.latency_ms) {
                 total_latency_ms = total_latency_ms.saturating_add(ms);
@@ -1047,7 +1048,8 @@ impl App {
                     ToolPhase::Completed => (Color::from_rgb8(0x1a, 0x7f, 0x37), "completed"),
                     ToolPhase::Failed => (p.destructive, "failed"),
                     ToolPhase::Preparing => (p.muted_foreground, "preparing"),
-                    ToolPhase::Running | ToolPhase::Unconfirmed => (p.ring, "running…"),
+                    ToolPhase::Running => (p.ring, "running…"),
+                    ToolPhase::Unconfirmed => (p.muted_foreground, "interrupted"),
                 };
                 let mut metrics = Vec::new();
                 if let Some(ms) = result.and_then(|r| r.latency_ms) {

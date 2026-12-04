@@ -447,6 +447,36 @@ pub(crate) fn preflight_activity_command(
 
 /// CLI entry — dispatched from the router under `yu triggers`.
 pub fn run(command: &str, args: &[String]) -> Result<Value, String> {
+    if command != "tick" && crate::sandbox::has_host_exec_hook() {
+        let mut argv = Vec::with_capacity(args.len() + 3);
+        argv.push(
+            std::env::var("YUOS_BIN")
+                .ok()
+                .filter(|v| !v.trim().is_empty())
+                .unwrap_or_else(|| "/usr/local/bin/yu".to_string()),
+        );
+        argv.push("triggers".to_string());
+        argv.push(command.to_string());
+        argv.extend(args.iter().cloned());
+        let env = std::collections::BTreeMap::new();
+        let value = crate::sandbox::exec_via_host_hook(&argv, "/", 30, false, false, &env)?;
+        let stdout = value.get("stdout").and_then(Value::as_str).unwrap_or("");
+        let stderr = value.get("stderr").and_then(Value::as_str).unwrap_or("");
+        let exit_code = value.get("exit_code").and_then(Value::as_i64).unwrap_or(-1);
+        if exit_code != 0 {
+            let msg = if !stderr.trim().is_empty() {
+                stderr.trim().to_string()
+            } else if !stdout.trim().is_empty() {
+                stdout.trim().to_string()
+            } else {
+                format!("yu triggers {command} failed with exit code {exit_code}")
+            };
+            return Err(msg);
+        }
+        return serde_json::from_str::<Value>(stdout.trim())
+            .map_err(|e| format!("parse yu triggers output: {e} ({stdout})"));
+    }
+
     validate_arguments(command, args)?;
     match command {
         "add" => cmd_add(args),

@@ -695,24 +695,7 @@ fn execute_prompt_job(
         Ok(home) => home,
         Err(error) => return failed_run(started_at, start, &error),
     };
-    let caps = match job.caps.clone() {
-        Some(caps) => {
-            let safe_caps = Role::AgentHost.caps_with_scopes(
-                Some(Scope::path(format!("{}/**", owner_home.display()))),
-                Some(Scope::Wild),
-                Some(Scope::Wild),
-            );
-            caps.intersect(&safe_caps)
-        }
-        None => return failed_run(started_at, start, "automation has no capability snapshot"),
-    };
-    if !caps.covers(&Cap::new(Verb::AGENT_SPAWN, Scope::Wild)) {
-        return failed_run(
-            started_at,
-            start,
-            "automation capability snapshot does not permit agent execution",
-        );
-    }
+    let caps = crate::yuosd::system_caps::system_agent_caps(owner_uid, &owner_home);
     let tier = job
         .tier
         .unwrap_or(Role::AgentHost.credential_tier())

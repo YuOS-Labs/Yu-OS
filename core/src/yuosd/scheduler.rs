@@ -560,11 +560,7 @@ fn session_process_is_current(session: &SessionInfo) -> bool {
 /// stored snapshot is used, so what the daemon persists is exactly what
 /// it will later execute.
 fn scheduled_ceiling(home: &Path) -> CapSet {
-    Role::AgentHost.caps_with_scopes(
-        Some(Scope::path(format!("{}/**", home.display()))),
-        Some(Scope::Wild),
-        Some(Scope::Wild),
-    )
+    super::system_caps::system_agent_caps(0, home)
 }
 
 /// Human OS effects share the scheduler's exact kernel-peer and protected
@@ -663,7 +659,7 @@ fn authorize(
     caps.extend(request.owned_caps());
 
     let delegated = request.delegated_caps();
-    let missing: Vec<Cap> = if (1000..60_000).contains(&authority.uid) {
+    let missing: Vec<Cap> = if authority.uid == 0 || (1000..60_000).contains(&authority.uid) {
         Vec::new()
     } else {
         delegated

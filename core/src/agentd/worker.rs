@@ -1015,6 +1015,7 @@ where
             Ok(Some(BrokerFrame::Cancel { task_id: target })) if target == task_id => {
                 state.cancelled.store(true, Ordering::SeqCst);
                 crate::agent::runtime::interrupt::signal(&task_id);
+                break;
             }
             Ok(Some(BrokerFrame::Shutdown)) => break,
             Ok(Some(_)) => continue,

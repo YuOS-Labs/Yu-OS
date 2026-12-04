@@ -407,9 +407,7 @@ fn session_or_host() -> String {
 fn should_proxy_scheduler_command() -> bool {
     #[cfg(unix)]
     {
-        crate::paths::current_owner_uid_override().is_none()
-            && unsafe { libc::geteuid() } != 0
-            && !crate::caps::enforcement::process_has_no_new_privs()
+        crate::paths::current_owner_uid_override().is_none() && unsafe { libc::geteuid() } != 0
     }
     #[cfg(not(unix))]
     {
