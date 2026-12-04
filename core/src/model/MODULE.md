@@ -51,6 +51,13 @@ The resident Qwen3-ASR service detects Vulkan devices from the active
 `llama-cpp` engine and offloads model layers when a Vulkan build is installed;
 CPU-only engines continue to run without GPU flags.
 
+The Agent model catalog reports a model as installed when all catalog files
+exist either in the system model root or the active owner's default user model
+root. Only system-root models are removable through the system catalog UI.
+The GUI broker also avoids downloading a duplicate when the active owner
+already has every catalog file, and rejects removal unless the system copy is
+present.
+
 ## Azure OpenAI speech to text
 
 Deploy a Whisper or GPT transcription model in Azure OpenAI and use its

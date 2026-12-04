@@ -181,16 +181,36 @@ fn installed_dir(entry: &CatalogModel) -> Option<PathBuf> {
     None
 }
 
+fn user_installed_dir(home: &std::path::Path, entry: &CatalogModel) -> Option<PathBuf> {
+    let dir = home
+        .join(".local/share/yuos/models")
+        .join(entry.id)
+        .join(entry.version);
+    dir_has_all_files(&dir, entry).then_some(dir)
+}
+
+pub fn is_installed_for_owner(entry: &CatalogModel, home: &std::path::Path) -> bool {
+    is_installed(entry) || user_installed_dir(home, entry).is_some()
+}
+
 pub fn is_installed(entry: &CatalogModel) -> bool {
     installed_dir(entry).is_some()
 }
 
 pub fn status_json() -> Value {
+    status_json_for_owner_home(None)
+}
+
+pub fn status_json_for_owner_home(home: Option<&std::path::Path>) -> Value {
     let engine_info = engine_pkg::active_engine_info("llama-cpp");
     let engine_ready = super::engines::llama_cpp::is_server_installed();
     let models: Vec<Value> = CATALOG
         .iter()
         .map(|entry| {
+            let managed = is_installed(entry);
+            let installed = home
+                .map(|home| is_installed_for_owner(entry, home))
+                .unwrap_or(managed);
             json!({
                 "id": entry.id,
                 "name": entry.name,
@@ -198,7 +218,8 @@ pub fn status_json() -> Value {
                 "quant": entry.quant,
                 "version": entry.version,
                 "size_bytes": entry.total_size_bytes(),
-                "installed": is_installed(entry),
+                "installed": installed,
+                "managed": managed,
             })
         })
         .collect();
@@ -354,6 +375,14 @@ where
         "sha256": sha256,
         "path": target_dir.display().to_string(),
     }))
+}
+
+#[cfg(test)]
+mod tests {
+    include!(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/test/unit/model/catalog.rs"
+    ));
 }
 
 pub fn remove(id: &str) -> Result<bool, String> {

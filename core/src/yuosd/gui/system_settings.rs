@@ -241,8 +241,10 @@ async fn decision_settings(
     Ok(state)
 }
 
-fn models_state_json() -> Value {
-    let mut state = crate::model::catalog::status_json();
+fn models_state_json(owner: u32) -> Result<Value, BrokerError> {
+    let home =
+        crate::yuosd::system_caps::verified_owner_home(owner).map_err(BrokerError::execution)?;
+    let mut state = crate::model::catalog::status_json_for_owner_home(Some(&home));
     let dl = download_slot()
         .lock()
         .map(|s| {
@@ -261,7 +263,7 @@ fn models_state_json() -> Value {
     if let Some(obj) = state.as_object_mut() {
         obj.insert("download".into(), dl);
     }
-    state
+    Ok(state)
 }
 
 async fn model_settings(
@@ -270,11 +272,16 @@ async fn model_settings(
     owner: u32,
 ) -> Result<Value, BrokerError> {
     match action {
-        SystemSettingsAction::ModelsStatus => Ok(models_state_json()),
+        SystemSettingsAction::ModelsStatus => models_state_json(owner),
         SystemSettingsAction::ModelDownload => {
             let id = model_id.ok_or_else(|| BrokerError::execution("Missing model_id"))?;
             let entry = crate::model::catalog::find(id)
                 .ok_or_else(|| BrokerError::execution(format!("Unknown model: {id}")))?;
+            let home = crate::yuosd::system_caps::verified_owner_home(owner)
+                .map_err(BrokerError::execution)?;
+            if crate::model::catalog::is_installed_for_owner(entry, &home) {
+                return models_state_json(owner);
+            }
             let id_owned = entry.id.to_string();
             {
                 let mut dl = download_slot()
@@ -340,7 +347,7 @@ async fn model_settings(
                     task.abort();
                 }
             }
-            Ok(models_state_json())
+            models_state_json(owner)
         }
         SystemSettingsAction::ModelCancel => {
             if let Ok(mut dl) = download_slot().lock() {
@@ -357,10 +364,17 @@ async fn model_settings(
                 "desktop.system_settings",
                 json!({"owner_uid": owner, "action": action}),
             );
-            Ok(models_state_json())
+            models_state_json(owner)
         }
         SystemSettingsAction::ModelRemove => {
             let id = model_id.ok_or_else(|| BrokerError::execution("Missing model_id"))?;
+            let entry = crate::model::catalog::find(id)
+                .ok_or_else(|| BrokerError::execution(format!("Unknown model: {id}")))?;
+            if !crate::model::catalog::is_installed(entry) {
+                return Err(BrokerError::execution(
+                    "Model is not installed in the system model directory",
+                ));
+            }
             if let Ok(dl) = download_slot().lock() {
                 if dl.active && dl.model_id == id {
                     return Err(BrokerError::unavailable(
@@ -373,7 +387,7 @@ async fn model_settings(
                 "desktop.system_settings",
                 json!({"owner_uid": owner, "action": action, "model_id": id}),
             );
-            Ok(models_state_json())
+            models_state_json(owner)
         }
         _ => Err(BrokerError::execution("Invalid model settings action")),
     }
