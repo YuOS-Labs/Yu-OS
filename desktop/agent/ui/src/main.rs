@@ -176,6 +176,9 @@ pub enum Message {
     ToggleToolGroup(usize, String),
     ChatScrolled(scrollable::Viewport),
     ScrollToBottom,
+    SetChatFontSize(f32),
+    AdjustChatFontSize(f32),
+    ResetChatFontSize,
     AttachFile,
     FileAttached(Result<Option<ChatAttachment>, String>),
     PasteFromClipboard,
@@ -278,6 +281,7 @@ pub struct App {
     pending_followups: VecDeque<(String, Vec<ChatAttachment>)>,
     in_flight_followup: Option<String>,
     auto_scroll: bool,
+    chat_font_size: f32,
     error: Option<String>,
     voice: VoiceState,
     voice_hud: VoiceHudState,
@@ -351,6 +355,7 @@ impl Application for App {
             pending_followups: VecDeque::new(),
             in_flight_followup: None,
             auto_scroll: true,
+            chat_font_size: load_chat_font_size(),
             error: None,
             voice: VoiceState::default(),
             voice_hud: VoiceHudState::default(),
@@ -745,6 +750,18 @@ impl Application for App {
                 Task::none()
             }
             Message::ScrollToBottom => self.snap_bottom(),
+            Message::SetChatFontSize(size) => {
+                self.set_chat_font_size(size);
+                Task::none()
+            }
+            Message::AdjustChatFontSize(delta) => {
+                self.set_chat_font_size(self.chat_font_size + delta);
+                Task::none()
+            }
+            Message::ResetChatFontSize => {
+                self.set_chat_font_size(DEFAULT_CHAT_FONT_SIZE);
+                Task::none()
+            }
             Message::AttachFile => {
                 self.overlay.set_file_picker_open(true);
                 Task::perform(
@@ -1709,12 +1726,14 @@ impl Application for App {
                     ..
                 }) if status == event::Status::Ignored
                     && modifiers.command()
-                    && !modifiers.shift()
                     && !modifiers.alt() =>
                 {
                     match key.as_str() {
-                        "c" | "C" => Some(Message::CopySelection),
-                        "v" | "V" => Some(Message::PasteFromClipboard),
+                        "c" | "C" if !modifiers.shift() => Some(Message::CopySelection),
+                        "v" | "V" if !modifiers.shift() => Some(Message::PasteFromClipboard),
+                        "+" | "=" => Some(Message::AdjustChatFontSize(1.0)),
+                        "-" | "_" => Some(Message::AdjustChatFontSize(-1.0)),
+                        "0" if !modifiers.shift() => Some(Message::ResetChatFontSize),
                         _ => None,
                     }
                 }
@@ -1735,19 +1754,26 @@ impl Application for App {
                     key: Key::Character(key),
                     modifiers,
                     ..
-                }) if modifiers.command() && !modifiers.shift() && !modifiers.alt() => {
-                    match key.as_str() {
-                        "n" => Some(Message::NewSession),
-                        "f" => Some(Message::FocusSessionSearch),
-                        "c" | "C" if status == event::Status::Ignored => {
-                            Some(Message::CopySelection)
-                        }
-                        "v" | "V" if status == event::Status::Ignored => {
-                            Some(Message::PasteFromClipboard)
-                        }
-                        _ => None,
+                }) if modifiers.command() && !modifiers.alt() => match key.as_str() {
+                    "n" if !modifiers.shift() => Some(Message::NewSession),
+                    "f" if !modifiers.shift() => Some(Message::FocusSessionSearch),
+                    "c" | "C" if !modifiers.shift() && status == event::Status::Ignored => {
+                        Some(Message::CopySelection)
                     }
-                }
+                    "v" | "V" if !modifiers.shift() && status == event::Status::Ignored => {
+                        Some(Message::PasteFromClipboard)
+                    }
+                    "+" | "=" if status == event::Status::Ignored => {
+                        Some(Message::AdjustChatFontSize(1.0))
+                    }
+                    "-" | "_" if status == event::Status::Ignored => {
+                        Some(Message::AdjustChatFontSize(-1.0))
+                    }
+                    "0" if !modifiers.shift() && status == event::Status::Ignored => {
+                        Some(Message::ResetChatFontSize)
+                    }
+                    _ => None,
+                },
                 cosmic::iced::Event::Mouse(cosmic::iced::mouse::Event::ButtonPressed(
                     cosmic::iced::mouse::Button::Left,
                 )) if status == event::Status::Ignored => Some(Message::ClearSelection),
@@ -2006,6 +2032,14 @@ impl App {
             scroll_to_bottom()
         } else {
             Task::none()
+        }
+    }
+
+    fn set_chat_font_size(&mut self, size: f32) {
+        let clamped = size.clamp(MIN_CHAT_FONT_SIZE, MAX_CHAT_FONT_SIZE).round();
+        if (self.chat_font_size - clamped).abs() >= 0.5 {
+            self.chat_font_size = clamped;
+            save_chat_font_size(clamped);
         }
     }
 
@@ -2469,6 +2503,51 @@ async fn read_clipboard_paste() -> ClipboardPaste {
             }
         }
         None => ClipboardPaste::Empty,
+    }
+}
+
+const DEFAULT_CHAT_FONT_SIZE: f32 = 14.0;
+const MIN_CHAT_FONT_SIZE: f32 = 11.0;
+const MAX_CHAT_FONT_SIZE: f32 = 24.0;
+
+fn ui_prefs_path() -> Option<std::path::PathBuf> {
+    env::var_os("HOME").map(|home| std::path::PathBuf::from(home).join(".config/yuos/agent-ui.json"))
+}
+
+fn load_chat_font_size() -> f32 {
+    let Some(path) = ui_prefs_path() else {
+        return DEFAULT_CHAT_FONT_SIZE;
+    };
+    let Ok(raw) = std::fs::read_to_string(path) else {
+        return DEFAULT_CHAT_FONT_SIZE;
+    };
+    let Ok(val) = serde_json::from_str::<serde_json::Value>(&raw) else {
+        return DEFAULT_CHAT_FONT_SIZE;
+    };
+    val.get("chat_font_size")
+        .and_then(|v| v.as_f64())
+        .map(|v| (v as f32).clamp(MIN_CHAT_FONT_SIZE, MAX_CHAT_FONT_SIZE).round())
+        .unwrap_or(DEFAULT_CHAT_FONT_SIZE)
+}
+
+fn save_chat_font_size(size: f32) {
+    let Some(path) = ui_prefs_path() else {
+        return;
+    };
+    let mut obj = std::fs::read_to_string(&path)
+        .ok()
+        .and_then(|raw| serde_json::from_str::<serde_json::Value>(&raw).ok())
+        .and_then(|val| val.as_object().cloned())
+        .unwrap_or_default();
+    obj.insert(
+        "chat_font_size".into(),
+        serde_json::Value::from(size.round() as u32),
+    );
+    if let Some(parent) = path.parent() {
+        let _ = std::fs::create_dir_all(parent);
+    }
+    if let Ok(serialized) = serde_json::to_string(&serde_json::Value::Object(obj)) {
+        let _ = std::fs::write(&path, format!("{serialized}\n"));
     }
 }
 

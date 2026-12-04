@@ -738,13 +738,20 @@ impl Pages {
 // ---------- views ----------
 
 impl Pages {
-    pub fn view(&self, page: Page, provider: &str, model: &str, hostname: &str) -> Element<'_, AppMessage> {
+    pub fn view(
+        &self,
+        page: Page,
+        provider: &str,
+        model: &str,
+        hostname: &str,
+        chat_font_size: f32,
+    ) -> Element<'_, AppMessage> {
         match page {
             Page::Apps => self.apps_view(),
             Page::Events => self.events_view(),
             Page::Inbox => self.inbox_view(),
             Page::Approvals => self.approvals_view(),
-            Page::Settings => self.settings_view(provider, model, hostname),
+            Page::Settings => self.settings_view(provider, model, hostname, chat_font_size),
             Page::Chat => widget::Space::new().into(),
         }
     }
@@ -1153,7 +1160,13 @@ impl Pages {
         container(row).padding([12, 16]).width(Length::Fill).into()
     }
 
-    fn settings_view(&self, provider: &str, model: &str, hostname: &str) -> Element<'_, AppMessage> {
+    fn settings_view(
+        &self,
+        provider: &str,
+        model: &str,
+        hostname: &str,
+        chat_font_size: f32,
+    ) -> Element<'_, AppMessage> {
         let s = &self.settings;
         let mut nav = Column::new().spacing(2).push(
             container(text("SETTINGS").size(12.0).font(semibold()).class(theme::Text::Color(styles::active().muted_foreground))).padding([0, 8, 8, 8]),
@@ -1175,13 +1188,111 @@ impl Pages {
         for (key, label) in MODALITIES {
             nav = nav.push(item(key, label));
         }
-        nav = nav.push(container(hrule()).padding([8, 0])).push(item("about", "About"));
-        let panel = if s.tab == "about" { self.about_view(provider, model, hostname) } else { self.modality_view() };
+        nav = nav
+            .push(container(hrule()).padding([8, 0]))
+            .push(item("appearance", "Appearance"))
+            .push(item("about", "About"));
+        let panel = match s.tab {
+            "appearance" => self.appearance_view(chat_font_size),
+            "about" => self.about_view(provider, model, hostname),
+            _ => self.modality_view(),
+        };
         Row::new()
             .push(container(nav).width(Length::Fixed(224.0)).height(Length::Fill).padding(12))
             .push(vrule())
             .push(scrollable(panel).height(Length::Fill).width(Length::Fill))
             .into()
+    }
+
+    fn appearance_view(&self, chat_font_size: f32) -> Element<'_, AppMessage> {
+        let px = chat_font_size.round() as u32;
+        let controls = Row::new()
+            .push(crate::views::icon_button(
+                icons::MINUS,
+                14,
+                28.0,
+                Btn::Outline,
+                (px > 11).then_some(AppMessage::AdjustChatFontSize(-1.0)),
+            ))
+            .push(
+                widget::slider(11..=24, px, |v| {
+                    AppMessage::SetChatFontSize(v as f32)
+                })
+                .width(Length::Fixed(180.0)),
+            )
+            .push(crate::views::icon_button(
+                icons::PLUS,
+                14,
+                28.0,
+                Btn::Outline,
+                (px < 24).then_some(AppMessage::AdjustChatFontSize(1.0)),
+            ))
+            .push(
+                text(format!("{px} px"))
+                    .size(13.0)
+                    .font(mono())
+                    .width(Length::Fixed(46.0)),
+            )
+            .push(crate::views::text_button(
+                None,
+                "Reset",
+                Btn::Ghost,
+                28.0,
+                (px != 14).then_some(AppMessage::ResetChatFontSize),
+            ))
+            .spacing(10)
+            .align_y(Alignment::Center);
+
+        let font_row = Row::new()
+            .push(
+                Column::new()
+                    .push(text("Chat font size").size(14.0).font(medium()))
+                    .push(muted("Ctrl + / Ctrl - / Ctrl 0", 12.0))
+                    .spacing(2)
+                    .width(Length::Fill),
+            )
+            .push(controls)
+            .spacing(16)
+            .align_y(Alignment::Center);
+
+        let preview = container(
+            Column::new()
+                .push(text("Hello — 你好，Yu OS Agent 对话字号预览。").size(chat_font_size))
+                .push(
+                    text("let font_size = 14;")
+                        .size((chat_font_size - 1.5).max(10.5))
+                        .font(mono()),
+                )
+                .spacing(8),
+        )
+        .padding([12, 16])
+        .width(Length::Fill)
+        .class(theme::Container::custom(styles::code_block));
+
+        let card = Column::new()
+            .spacing(16)
+            .push(font_row)
+            .push(preview);
+
+        container(
+            container(
+                Column::new()
+                    .push(title("Appearance"))
+                    .push(
+                        container(
+                            container(card)
+                                .padding(20)
+                                .width(Length::Fill)
+                                .class(theme::Container::custom(styles::card)),
+                        )
+                        .padding([16, 0, 0, 0]),
+                    ),
+            )
+            .max_width(672.0)
+            .padding(24),
+        )
+        .center_x(Length::Fill)
+        .into()
     }
 
     fn about_view<'a>(&'a self, provider: &str, model: &str, hostname: &str) -> Element<'a, AppMessage> {

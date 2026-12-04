@@ -238,7 +238,7 @@ impl App {
             self.activities.view(self.bridge.endpoint().is_some())
         } else if self.page != Page::Chat {
             let (provider, model) = self.bridge.models().map_or(("", ""), |m| (m.provider.as_str(), m.model.as_str()));
-            self.pages.view(self.page, provider, model, &self.hostname)
+            self.pages.view(self.page, provider, model, &self.hostname, self.chat_font_size)
         } else {
             self.chat_page()
         };
@@ -1045,7 +1045,12 @@ impl App {
     }
 
     fn message_bubble<'a>(&'a self, message: &'a ChatMessage, index: usize, compact: bool) -> Element<'a, Message> {
-        let body_size = if compact { 13.0 } else { 14.0 };
+        let body_size = if compact {
+            (self.chat_font_size - 1.0).max(11.0)
+        } else {
+            self.chat_font_size
+        };
+        let code_size = (body_size - 1.5).max(10.5);
         match message.role() {
             ChatRole::User => {
                 let mut column = Column::new().spacing(10).width(Length::Fill);
@@ -1164,6 +1169,7 @@ impl App {
                                 seg_col = seg_col.push(crate::selectable::code_block_view(
                                     lang,
                                     code,
+                                    code_size,
                                     self.text_selection.clone(),
                                     dark,
                                 ));
@@ -1425,7 +1431,11 @@ impl App {
             .height(Length::Shrink)
             .min_height(if compact { 28.0 } else { 40.0 })
             .max_height(180.0)
-            .size(14.0)
+            .size(if compact {
+                (self.chat_font_size - 1.0).max(11.0)
+            } else {
+                self.chat_font_size
+            })
             .padding(if compact { [8, 10, 4, 10] } else { [12, 16, 8, 16] })
             .class(cosmic::theme::iced::TextEditor::Custom(Box::new(
                 styles::composer_editor,
@@ -1433,13 +1443,32 @@ impl App {
             .on_action(Message::EditorAction)
             .key_binding(move |press| {
                 let focused = matches!(press.status, text_editor::Status::Focused { .. });
-                if focused
-                    && press.modifiers.command()
-                    && !press.modifiers.alt()
-                    && press.key.to_latin(press.physical_key) == Some('v')
-                {
-                    Some(text_editor::Binding::Custom(Message::PasteFromClipboard))
-                } else if focused && matches!(press.key, Key::Named(Named::Enter)) {
+                if focused && press.modifiers.command() && !press.modifiers.alt() {
+                    if let Key::Character(c) = &press.key {
+                        match c.as_str() {
+                            "+" | "=" => {
+                                return Some(text_editor::Binding::Custom(
+                                    Message::AdjustChatFontSize(1.0),
+                                ));
+                            }
+                            "-" | "_" => {
+                                return Some(text_editor::Binding::Custom(
+                                    Message::AdjustChatFontSize(-1.0),
+                                ));
+                            }
+                            "0" if !press.modifiers.shift() => {
+                                return Some(text_editor::Binding::Custom(
+                                    Message::ResetChatFontSize,
+                                ));
+                            }
+                            _ => {}
+                        }
+                    }
+                    if press.key.to_latin(press.physical_key) == Some('v') {
+                        return Some(text_editor::Binding::Custom(Message::PasteFromClipboard));
+                    }
+                }
+                if focused && matches!(press.key, Key::Named(Named::Enter)) {
                     if press.modifiers.shift() {
                         Some(text_editor::Binding::Enter)
                     } else if can_submit {

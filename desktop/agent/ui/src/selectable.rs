@@ -839,12 +839,19 @@ impl<'a> markdown::Viewer<'a, crate::Message, Theme, Renderer> for SelectableMar
 
     fn code_block(
         &self,
-        _settings: markdown::Settings,
+        settings: markdown::Settings,
         language: Option<&'a str>,
         code: &'a str,
         _lines: &'a [markdown::Text],
     ) -> Element<'a, crate::Message, Theme, Renderer> {
-        code_block_view(language.unwrap_or(""), code, self.selection.clone(), self.dark)
+        let code_size = (settings.text_size.0 - 1.5).max(10.5);
+        code_block_view(
+            language.unwrap_or(""),
+            code,
+            code_size,
+            self.selection.clone(),
+            self.dark,
+        )
     }
 }
 
@@ -1111,12 +1118,13 @@ fn highlight_code_line(lang: &str, line: &str, dark: bool) -> Vec<Span<'static, 
 pub(crate) fn code_block_view<'a>(
     lang: &str,
     code: &str,
+    code_size: f32,
     selection: Selection,
     dark: bool,
 ) -> Element<'a, crate::Message, Theme, Renderer> {
     let lang_label = display_lang_name(lang);
     let header = cosmic::widget::Row::new()
-        .push(crate::views::muted(lang_label, 12.0))
+        .push(crate::views::muted(lang_label, (code_size - 0.5).max(11.0)))
         .push(cosmic::widget::space::horizontal())
         .push(crate::views::icon_button(
             crate::icons::COPY,
@@ -1131,7 +1139,7 @@ pub(crate) fn code_block_view<'a>(
         let spans = highlight_code_line(lang, line, dark);
         Element::new(
             SelectableRich::with_spans(spans, selection.clone(), dark)
-                .size(12.5)
+                .size(code_size)
                 .line_height(LineHeight::Relative(1.5))
                 .font(cosmic::font::mono())
                 .width(Length::Fill),
