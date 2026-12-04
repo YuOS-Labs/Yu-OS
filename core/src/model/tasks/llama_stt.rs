@@ -24,6 +24,10 @@ const SYSTEMD_UNIT: &str = "yuos-stt.service";
 const CTX_SIZE: &str = "4096";
 const STARTUP_TIMEOUT: Duration = Duration::from_secs(60);
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(180);
+// The published GGUF ships a generic ChatML template. llama.cpp switches to its
+// Qwen3-ASR prompt (no "Transcribe audio to text" user text, which the model
+// echoes on silence) only when the template source contains `<asr_text>`.
+const QWEN3_ASR_CHAT_TEMPLATE: &str = "{#- Qwen3-ASR <asr_text> -#}{% for message in messages %}{{'<|im_start|>' + message['role'] + '\\n' + message['content'] + '<|im_end|>' + '\\n'}}{% endfor %}{% if add_generation_prompt %}{{ '<|im_start|>assistant\\n' }}{% endif %}";
 
 pub struct LlamaStt {
     model_dir: PathBuf,
@@ -241,7 +245,9 @@ fn build_server_command(
         .arg("--flash-attn")
         .arg("on")
         .arg("--no-webui")
-        .arg("--log-disable");
+        .arg("--log-disable")
+        .arg("--chat-template")
+        .arg(QWEN3_ASR_CHAT_TEMPLATE);
 
     if let Some(device) = available_vulkan_device(server_bin) {
         cmd.arg("--device")
