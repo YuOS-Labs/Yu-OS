@@ -41,6 +41,173 @@ pub(crate) enum PanelPosition {
     Right,
 }
 
+pub(crate) const DEFAULT_ORB_X: f32 = 0.94;
+pub(crate) const DEFAULT_ORB_Y: f32 = 0.11;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum VoiceHudMode {
+    Panel,
+    Orb,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(crate) struct VoicePrefs {
+    pub(crate) mode: VoiceHudMode,
+    pub(crate) orb_x: f32,
+    pub(crate) orb_y: f32,
+}
+
+impl Default for VoicePrefs {
+    fn default() -> Self {
+        Self {
+            mode: VoiceHudMode::Panel,
+            orb_x: DEFAULT_ORB_X,
+            orb_y: DEFAULT_ORB_Y,
+        }
+    }
+}
+
+impl VoicePrefs {
+    pub(crate) fn is_default_orb_pos(self) -> bool {
+        (self.orb_x - DEFAULT_ORB_X).abs() < 0.01 && (self.orb_y - DEFAULT_ORB_Y).abs() < 0.01
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct OrbPlacement {
+    pub(crate) align_right: bool,
+    pub(crate) orb_bottom: bool,
+}
+
+impl Default for OrbPlacement {
+    fn default() -> Self {
+        Self {
+            align_right: true,
+            orb_bottom: false,
+        }
+    }
+}
+
+fn agent_ui_prefs_path() -> Option<PathBuf> {
+    std::env::var_os("HOME").map(|home| PathBuf::from(home).join(".config/yuos/agent-ui.json"))
+}
+
+pub(crate) fn load_voice_prefs() -> VoicePrefs {
+    let Some(path) = agent_ui_prefs_path() else {
+        return VoicePrefs::default();
+    };
+    let Ok(raw) = std::fs::read_to_string(path) else {
+        return VoicePrefs::default();
+    };
+    let Ok(val) = serde_json::from_str::<serde_json::Value>(&raw) else {
+        return VoicePrefs::default();
+    };
+    let mode = match val.get("voice_hud_mode").and_then(|v| v.as_str()) {
+        Some("orb") => VoiceHudMode::Orb,
+        _ => VoiceHudMode::Panel,
+    };
+    let orb_x = val
+        .get("voice_orb_x")
+        .and_then(|v| v.as_f64())
+        .map(|v| (v as f32).clamp(0.05, 0.95))
+        .unwrap_or(DEFAULT_ORB_X);
+    let orb_y = val
+        .get("voice_orb_y")
+        .and_then(|v| v.as_f64())
+        .map(|v| (v as f32).clamp(0.06, 0.94))
+        .unwrap_or(DEFAULT_ORB_Y);
+    VoicePrefs { mode, orb_x, orb_y }
+}
+
+pub(crate) fn save_voice_prefs(prefs: VoicePrefs) {
+    let Some(path) = agent_ui_prefs_path() else {
+        return;
+    };
+    let mut obj = std::fs::read_to_string(&path)
+        .ok()
+        .and_then(|raw| serde_json::from_str::<serde_json::Value>(&raw).ok())
+        .and_then(|val| val.as_object().cloned())
+        .unwrap_or_default();
+    let mode_str = match prefs.mode {
+        VoiceHudMode::Panel => "panel",
+        VoiceHudMode::Orb => "orb",
+    };
+    obj.insert("voice_hud_mode".into(), serde_json::Value::String(mode_str.into()));
+    let rx = ((prefs.orb_x.clamp(0.05, 0.95) * 1000.0).round() / 1000.0) as f64;
+    let ry = ((prefs.orb_y.clamp(0.06, 0.94) * 1000.0).round() / 1000.0) as f64;
+    obj.insert("voice_orb_x".into(), serde_json::Value::from(rx));
+    obj.insert("voice_orb_y".into(), serde_json::Value::from(ry));
+    if let Some(parent) = path.parent() {
+        let _ = std::fs::create_dir_all(parent);
+    }
+    if let Ok(serialized) = serde_json::to_string(&serde_json::Value::Object(obj)) {
+        let _ = std::fs::write(&path, format!("{serialized}\n"));
+    }
+}
+
+pub(crate) fn detect_panel_edge() -> PanelPosition {
+    let Some(path) = panel_anchor_path() else {
+        return PanelPosition::Top;
+    };
+    let Ok(raw) = std::fs::read_to_string(path) else {
+        return PanelPosition::Top;
+    };
+    let Ok(val) = serde_json::from_str::<serde_json::Value>(&raw) else {
+        return PanelPosition::Top;
+    };
+    match val.get("position").and_then(|v| v.as_str()).unwrap_or("top") {
+        "bottom" => PanelPosition::Bottom,
+        "left" => PanelPosition::Left,
+        "right" => PanelPosition::Right,
+        _ => PanelPosition::Top,
+    }
+}
+
+fn screen_workarea() -> (i32, i32) {
+    if let Some(path) = panel_anchor_path()
+        && let Ok(raw) = std::fs::read_to_string(path)
+        && let Ok(val) = serde_json::from_str::<serde_json::Value>(&raw)
+    {
+        let sw = val.get("screenWidth").and_then(|v| v.as_i64()).unwrap_or(0) as i32;
+        let sh = val.get("screenHeight").and_then(|v| v.as_i64()).unwrap_or(0) as i32;
+        if sw >= 400 && sh >= 400 {
+            let visible = val.get("visible").and_then(|v| v.as_bool()).unwrap_or(true);
+            let auto_hide = val.get("autoHide").and_then(|v| v.as_bool()).unwrap_or(false);
+            let thick = if visible && !auto_hide {
+                val.get("barThickness").and_then(|v| v.as_i64()).unwrap_or(44) as i32
+            } else {
+                0
+            };
+            return match val.get("position").and_then(|v| v.as_str()).unwrap_or("top") {
+                "left" | "right" => ((sw - thick).max(400), sh),
+                _ => (sw, (sh - thick).max(400)),
+            };
+        }
+    }
+    if let Some(sock) = hyprland_socket_path()
+        && let Some(raw) = hyprland_ipc(&sock, "j/monitors")
+        && let Ok(monitors) = serde_json::from_str::<Vec<serde_json::Value>>(&raw)
+    {
+        let mon = monitors
+            .iter()
+            .find(|m| m.get("focused").and_then(|v| v.as_bool()).unwrap_or(false))
+            .or_else(|| monitors.first());
+        if let Some(m) = mon {
+            let w = m.get("width").and_then(|v| v.as_f64()).unwrap_or(1536.0);
+            let h = m.get("height").and_then(|v| v.as_f64()).unwrap_or(1024.0);
+            let scale = m.get("scale").and_then(|v| v.as_f64()).unwrap_or(1.0).max(0.5);
+            let res = m.get("reserved").and_then(|v| v.as_array());
+            let r = |idx: usize| -> i32 {
+                res.and_then(|a| a.get(idx)).and_then(|v| v.as_i64()).unwrap_or(0) as i32
+            };
+            let uw = ((w / scale).round() as i32 - r(0) - r(2)).max(400);
+            let uh = ((h / scale).round() as i32 - r(1) - r(3)).max(400);
+            return (uw, uh);
+        }
+    }
+    (1536, 980)
+}
+
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct PanelAnchor {
     pub(crate) position: PanelPosition,
@@ -478,6 +645,7 @@ pub(crate) struct OverlayState {
     file_picker_open: bool,
     panel: PanelBridge,
     panel_anchor: Option<PanelAnchor>,
+    orb_placement: OrbPlacement,
 }
 
 impl OverlayState {
@@ -494,6 +662,7 @@ impl OverlayState {
             file_picker_open: false,
             panel: PanelBridge::default(),
             panel_anchor: None,
+            orb_placement: OrbPlacement::default(),
         }
     }
 
@@ -502,6 +671,10 @@ impl OverlayState {
     }
 
     pub(crate) fn refresh_panel_anchor(&mut self) -> bool {
+        if load_voice_prefs().mode == VoiceHudMode::Orb {
+            self.panel_anchor = None;
+            return false;
+        }
         self.panel_anchor = self.panel.read_anchor();
         self.panel_anchor.is_some()
     }
@@ -512,6 +685,10 @@ impl OverlayState {
 
     pub(crate) fn panel_position(&self) -> Option<PanelPosition> {
         self.panel_anchor.map(|a| a.position)
+    }
+
+    pub(crate) fn orb_placement(&self) -> OrbPlacement {
+        self.orb_placement
     }
 
     pub(crate) fn is_visible(&self) -> bool {
@@ -601,7 +778,12 @@ impl OverlayState {
         self.kind = Some(kind);
         self.visible = true;
         if kind == OverlayKind::Voice {
-            self.panel_anchor = self.panel.read_anchor();
+            let prefs = load_voice_prefs();
+            self.panel_anchor = if prefs.mode == VoiceHudMode::Panel {
+                self.panel.read_anchor()
+            } else {
+                None
+            };
         }
         let (width, height, anchor, margin) = if kind == OverlayKind::Voice {
             if let Some(pa) = self.panel_anchor {
@@ -666,8 +848,24 @@ impl OverlayState {
                     }
                 }
             } else {
+                let prefs = load_voice_prefs();
                 let (w, h) = kind.dimensions();
-                (w, h, kind.anchor(), kind.margin())
+                let (usable_w, usable_h) = screen_workarea();
+                let align_right = prefs.orb_x >= 0.5;
+                let orb_bottom = prefs.orb_y > 0.55;
+                self.orb_placement = OrbPlacement { align_right, orb_bottom };
+                let cx = (prefs.orb_x.clamp(0.05, 0.95) * usable_w as f32).round() as i32;
+                let cy = (prefs.orb_y.clamp(0.06, 0.94) * usable_h as f32).round() as i32;
+                let orb_local_x = if align_right { w as i32 - 70 } else { 70 };
+                let orb_local_y = if orb_bottom { h as i32 - 56 } else { 56 };
+                let left = (cx - orb_local_x).clamp(0, (usable_w - w as i32).max(0));
+                let top = (cy - orb_local_y).clamp(0, (usable_h - h as i32).max(0));
+                (
+                    w,
+                    h,
+                    Anchor::TOP.union(Anchor::LEFT),
+                    IcedMargin { top, left, right: 0, bottom: 0 },
+                )
             }
         } else {
             let (w, h) = kind.dimensions();

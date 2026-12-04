@@ -186,6 +186,9 @@ pub enum Message {
     SetChatFontSize(f32),
     AdjustChatFontSize(f32),
     ResetChatFontSize,
+    SetVoiceHudMode(overlay::VoiceHudMode),
+    SetVoiceOrbPos { x: f32, y: f32, save: bool },
+    ResetVoiceOrbPos,
     AttachFile,
     FileAttached(Result<Option<ChatAttachment>, String>),
     PasteFromClipboard,
@@ -294,6 +297,7 @@ pub struct App {
     in_flight_followup: Option<String>,
     auto_scroll: bool,
     chat_font_size: f32,
+    voice_prefs: overlay::VoicePrefs,
     error: Option<String>,
     voice: VoiceState,
     voice_hud: VoiceHudState,
@@ -370,6 +374,7 @@ impl Application for App {
             in_flight_followup: None,
             auto_scroll: true,
             chat_font_size: load_chat_font_size(),
+            voice_prefs: overlay::load_voice_prefs(),
             error: None,
             voice: VoiceState::default(),
             voice_hud: VoiceHudState::default(),
@@ -788,6 +793,27 @@ impl Application for App {
             }
             Message::ResetChatFontSize => {
                 self.set_chat_font_size(DEFAULT_CHAT_FONT_SIZE);
+                Task::none()
+            }
+            Message::SetVoiceHudMode(mode) => {
+                if self.voice_prefs.mode != mode {
+                    self.voice_prefs.mode = mode;
+                    overlay::save_voice_prefs(self.voice_prefs);
+                }
+                Task::none()
+            }
+            Message::SetVoiceOrbPos { x, y, save } => {
+                self.voice_prefs.orb_x = x.clamp(0.05, 0.95);
+                self.voice_prefs.orb_y = y.clamp(0.06, 0.94);
+                if save {
+                    overlay::save_voice_prefs(self.voice_prefs);
+                }
+                Task::none()
+            }
+            Message::ResetVoiceOrbPos => {
+                self.voice_prefs.orb_x = overlay::DEFAULT_ORB_X;
+                self.voice_prefs.orb_y = overlay::DEFAULT_ORB_Y;
+                overlay::save_voice_prefs(self.voice_prefs);
                 Task::none()
             }
             Message::AttachFile => {
@@ -2030,6 +2056,10 @@ impl App {
 
     fn sync_panel_voice_state(&mut self) {
         if !self.flags.overlay || self.voice.is_dictation() {
+            return;
+        }
+        if !self.overlay.is_panel_docked() {
+            self.overlay.report_panel_voice("idle", 0.0);
             return;
         }
         let (phase, peak) = if let Some(metrics) = self.voice.metrics() {

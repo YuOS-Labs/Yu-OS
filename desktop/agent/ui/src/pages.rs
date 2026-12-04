@@ -336,12 +336,13 @@ impl Pages {
         model: &str,
         hostname: &str,
         chat_font_size: f32,
+        voice_prefs: crate::overlay::VoicePrefs,
     ) -> Element<'_, AppMessage> {
         match page {
             Page::Apps => self.apps_view(),
             Page::Inbox => self.inbox_view(),
             Page::Approvals => self.approvals_view(),
-            Page::Settings => self.settings_view(provider, model, hostname, chat_font_size),
+            Page::Settings => self.settings_view(provider, model, hostname, chat_font_size, voice_prefs),
             Page::Chat | Page::Automations => widget::Space::new().into(),
         }
     }
@@ -688,6 +689,7 @@ impl Pages {
         model: &str,
         hostname: &str,
         chat_font_size: f32,
+        voice_prefs: crate::overlay::VoicePrefs,
     ) -> Element<'_, AppMessage> {
         let s = &self.settings;
         let mut nav = Column::new().spacing(2).push(
@@ -712,7 +714,7 @@ impl Pages {
             .push(item("about", "About"));
         let panel = match s.tab {
             "about" => self.about_view(provider, model, hostname),
-            _ => self.appearance_view(chat_font_size),
+            _ => self.appearance_view(chat_font_size, voice_prefs),
         };
         Row::new()
             .push(container(nav).width(Length::Fixed(224.0)).height(Length::Fill).padding(12))
@@ -721,7 +723,11 @@ impl Pages {
             .into()
     }
 
-    fn appearance_view(&self, chat_font_size: f32) -> Element<'_, AppMessage> {
+    fn appearance_view(
+        &self,
+        chat_font_size: f32,
+        voice_prefs: crate::overlay::VoicePrefs,
+    ) -> Element<'_, AppMessage> {
         let px = chat_font_size.round() as u32;
 
         let mut header_row = Row::new()
@@ -781,24 +787,80 @@ impl Pages {
         .width(Length::Fill)
         .class(theme::Container::custom(styles::code_block));
 
-        let card = Column::new()
+        let font_card = Column::new()
             .spacing(14)
             .push(header_row)
             .push(slider_row)
             .push(preview);
 
+        let is_orb = voice_prefs.mode == crate::overlay::VoiceHudMode::Orb;
+        let mut voice_header = Row::new()
+            .push(text("Voice").size(14.0).font(medium()))
+            .push(widget::space::horizontal())
+            .spacing(8)
+            .align_y(Alignment::Center)
+            .width(Length::Fill);
+        if is_orb && !voice_prefs.is_default_orb_pos() {
+            voice_header = voice_header.push(crate::views::icon_button(
+                icons::ROTATE_CCW,
+                13,
+                26.0,
+                Btn::Ghost,
+                Some(AppMessage::ResetVoiceOrbPos),
+            ));
+        }
+
+        let mode_choice = |label: &'static str, selected: bool, mode: crate::overlay::VoiceHudMode| -> Element<'static, AppMessage> {
+            button::custom(
+                container(text(label).size(13.0).font(if selected { semibold() } else { medium() }))
+                    .center_x(Length::Fill)
+                    .center_y(Length::Fill),
+            )
+            .width(Length::Fill)
+            .height(Length::Fixed(34.0))
+            .padding([0, 12])
+            .class(styles::btn(if selected { Btn::Primary } else { Btn::Outline }))
+            .on_press(AppMessage::SetVoiceHudMode(mode))
+            .into()
+        };
+
+        let mode_row = Row::new()
+            .spacing(8)
+            .width(Length::Fill)
+            .push(mode_choice("Panel", !is_orb, crate::overlay::VoiceHudMode::Panel))
+            .push(mode_choice("Floating orb", is_orb, crate::overlay::VoiceHudMode::Orb));
+
+        let mut voice_card = Column::new()
+            .spacing(14)
+            .push(voice_header)
+            .push(mode_row);
+
+        if is_orb {
+            let panel_edge = crate::overlay::detect_panel_edge();
+            voice_card = voice_card.push(crate::agent_mark::orb_position_picker(
+                voice_prefs.orb_x,
+                voice_prefs.orb_y,
+                panel_edge,
+                |x, y, save| AppMessage::SetVoiceOrbPos { x, y, save },
+            ));
+        }
+
         container(
             container(
                 Column::new()
+                    .spacing(16)
                     .push(title("Appearance"))
                     .push(
-                        container(
-                            container(card)
-                                .padding(20)
-                                .width(Length::Fill)
-                                .class(theme::Container::custom(styles::card)),
-                        )
-                        .padding([16, 0, 0, 0]),
+                        container(font_card)
+                            .padding(20)
+                            .width(Length::Fill)
+                            .class(theme::Container::custom(styles::card)),
+                    )
+                    .push(
+                        container(voice_card)
+                            .padding(20)
+                            .width(Length::Fill)
+                            .class(theme::Container::custom(styles::card)),
                     ),
             )
             .max_width(640.0)

@@ -240,7 +240,7 @@ impl App {
             self.automations.view()
         } else if self.page != Page::Chat {
             let (provider, model) = self.bridge.models().map_or(("", ""), |m| (m.provider.as_str(), m.model.as_str()));
-            self.pages.view(self.page, provider, model, &self.hostname, self.chat_font_size)
+            self.pages.view(self.page, provider, model, &self.hostname, self.chat_font_size, self.voice_prefs)
         } else {
             self.chat_page()
         };
@@ -430,24 +430,29 @@ impl App {
         let p = styles::active();
         let docked = self.overlay.is_panel_docked();
         let panel_pos = self.overlay.panel_position();
+        let orb_placement = self.overlay.orb_placement();
         let align_x = if docked {
             match panel_pos {
                 Some(crate::overlay::PanelPosition::Right) => Alignment::End,
                 _ => Alignment::Start,
             }
-        } else {
+        } else if orb_placement.align_right {
             Alignment::End
+        } else {
+            Alignment::Start
         };
         let mut column = Column::new()
             .align_x(align_x)
             .spacing(2)
             .width(Length::Fill);
-        if !docked {
-            let orb = widget::mouse_area(agent_mark::voice_emblem(phase, peak, 112.0, 112.0))
+        let make_orb = || {
+            widget::mouse_area(agent_mark::voice_emblem(phase, peak, 112.0, 112.0))
                 .on_press(Message::VoiceOrbClicked)
                 .on_enter(Message::VoiceHudHover(true))
-                .on_exit(Message::VoiceHudHover(false));
-            column = column.push(orb);
+                .on_exit(Message::VoiceHudHover(false))
+        };
+        if !docked && !orb_placement.orb_bottom {
+            column = column.push(make_orb());
         }
 
         let spoken = if self.voice.is_active() {
@@ -702,6 +707,10 @@ impl App {
             );
         }
 
+        if !docked && orb_placement.orb_bottom {
+            column = column.push(make_orb());
+        }
+
         let (pad, align_y) = if docked {
             match panel_pos {
                 Some(crate::overlay::PanelPosition::Bottom) => ([24, 20, 6, 8], Alignment::End),
@@ -709,6 +718,8 @@ impl App {
                 Some(crate::overlay::PanelPosition::Right) => ([6, 6, 24, 20], Alignment::Start),
                 _ => ([6, 20, 24, 8], Alignment::Start),
             }
+        } else if orb_placement.orb_bottom {
+            ([16, 14, 0, 14], Alignment::End)
         } else {
             ([0, 14, 16, 14], Alignment::Start)
         };

@@ -8,8 +8,10 @@ use std::time::{Duration, Instant};
 use cosmic::iced::widget::canvas::{
     self, Canvas, Event, Frame, Geometry, LineCap, Path, Stroke, gradient,
 };
-use cosmic::iced::{Color, Length, Point, Rectangle, mouse, window};
+use cosmic::iced::{Color, Length, Point, Rectangle, Size, mouse, window};
 use cosmic::{Element, Renderer, Theme};
+
+use crate::overlay::PanelPosition;
 
 static EPOCH: LazyLock<Instant> = LazyLock::new(Instant::now);
 
@@ -488,6 +490,325 @@ pub(crate) fn voice_emblem<'a, Message: 'a>(
         .width(Length::Fixed(width))
         .height(Length::Fixed(height))
         .into()
+}
+
+fn rounded_rect_path(x: f32, y: f32, w: f32, h: f32, r: f32) -> Path {
+    let r = r.min(w * 0.5).min(h * 0.5).max(0.0);
+    Path::new(|b| {
+        b.move_to(Point::new(x + r, y));
+        b.line_to(Point::new(x + w - r, y));
+        b.quadratic_curve_to(Point::new(x + w, y), Point::new(x + w, y + r));
+        b.line_to(Point::new(x + w, y + h - r));
+        b.quadratic_curve_to(Point::new(x + w, y + h), Point::new(x + w - r, y + h));
+        b.line_to(Point::new(x + r, y + h));
+        b.quadratic_curve_to(Point::new(x, y + h), Point::new(x, y + h - r));
+        b.line_to(Point::new(x, y + r));
+        b.quadratic_curve_to(Point::new(x, y), Point::new(x + r, y));
+        b.close();
+    })
+}
+
+struct OrbPositionPicker<Message> {
+    orb_x: f32,
+    orb_y: f32,
+    panel_edge: PanelPosition,
+    on_move: Box<dyn Fn(f32, f32, bool) -> Message>,
+}
+
+#[derive(Default)]
+struct OrbPickerState {
+    dragging: bool,
+    last_pos: Option<(f32, f32)>,
+}
+
+impl<Message> OrbPositionPicker<Message> {
+    fn usable_rect(&self, bounds: Rectangle) -> Rectangle {
+        let bar = 16.0;
+        let pad = 2.0;
+        match self.panel_edge {
+            PanelPosition::Top => Rectangle::new(
+                Point::new(pad, pad + bar),
+                Size::new((bounds.width - pad * 2.0).max(40.0), (bounds.height - pad * 2.0 - bar).max(40.0)),
+            ),
+            PanelPosition::Bottom => Rectangle::new(
+                Point::new(pad, pad),
+                Size::new((bounds.width - pad * 2.0).max(40.0), (bounds.height - pad * 2.0 - bar).max(40.0)),
+            ),
+            PanelPosition::Left => Rectangle::new(
+                Point::new(pad + bar, pad),
+                Size::new((bounds.width - pad * 2.0 - bar).max(40.0), (bounds.height - pad * 2.0).max(40.0)),
+            ),
+            PanelPosition::Right => Rectangle::new(
+                Point::new(pad, pad),
+                Size::new((bounds.width - pad * 2.0 - bar).max(40.0), (bounds.height - pad * 2.0).max(40.0)),
+            ),
+        }
+    }
+
+    fn normalize(&self, bounds: Rectangle, local: Point) -> (f32, f32) {
+        let u = self.usable_rect(bounds);
+        let nx = ((local.x - u.x) / u.width).clamp(0.05, 0.95);
+        let ny = ((local.y - u.y) / u.height).clamp(0.06, 0.94);
+        (nx, ny)
+    }
+
+    fn orb_center(&self, bounds: Rectangle, orb_x: f32, orb_y: f32) -> Point {
+        let u = self.usable_rect(bounds);
+        Point::new(
+            u.x + orb_x.clamp(0.05, 0.95) * u.width,
+            u.y + orb_y.clamp(0.06, 0.94) * u.height,
+        )
+    }
+}
+
+impl<Message> canvas::Program<Message, Theme, Renderer> for OrbPositionPicker<Message> {
+    type State = OrbPickerState;
+
+    fn update(
+        &self,
+        state: &mut Self::State,
+        event: &Event,
+        bounds: Rectangle,
+        cursor: mouse::Cursor,
+    ) -> Option<canvas::Action<Message>> {
+        match event {
+            Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left)) => {
+                let local = cursor.position_in(bounds)?;
+                let (nx, ny) = self.normalize(bounds, local);
+                state.dragging = true;
+                state.last_pos = Some((nx, ny));
+                Some(canvas::Action::publish((self.on_move)(nx, ny, true)).and_capture())
+            }
+            Event::Mouse(mouse::Event::CursorMoved { .. }) => {
+                if !state.dragging {
+                    return None;
+                }
+                let pos = cursor.position()?;
+                let local = Point::new(pos.x - bounds.x, pos.y - bounds.y);
+                let (nx, ny) = self.normalize(bounds, local);
+                state.last_pos = Some((nx, ny));
+                Some(canvas::Action::publish((self.on_move)(nx, ny, false)).and_capture())
+            }
+            Event::Mouse(mouse::Event::ButtonReleased(mouse::Button::Left)) => {
+                if !state.dragging {
+                    return None;
+                }
+                state.dragging = false;
+                let (nx, ny) = cursor
+                    .position()
+                    .map(|p| self.normalize(bounds, Point::new(p.x - bounds.x, p.y - bounds.y)))
+                    .or(state.last_pos)
+                    .unwrap_or((self.orb_x, self.orb_y));
+                state.last_pos = None;
+                Some(canvas::Action::publish((self.on_move)(nx, ny, true)).and_capture())
+            }
+            _ => None,
+        }
+    }
+
+    fn mouse_interaction(
+        &self,
+        state: &Self::State,
+        bounds: Rectangle,
+        cursor: mouse::Cursor,
+    ) -> mouse::Interaction {
+        if state.dragging {
+            return mouse::Interaction::Grabbing;
+        }
+        if let Some(local) = cursor.position_in(bounds) {
+            let center = self.orb_center(bounds, self.orb_x, self.orb_y);
+            if local.distance(center) <= 22.0 {
+                return mouse::Interaction::Grab;
+            }
+            return mouse::Interaction::Pointer;
+        }
+        mouse::Interaction::default()
+    }
+
+    fn draw(
+        &self,
+        state: &Self::State,
+        renderer: &Renderer,
+        theme: &Theme,
+        bounds: Rectangle,
+        _cursor: mouse::Cursor,
+    ) -> Vec<Geometry<Renderer>> {
+        let mut frame = Frame::new(renderer, bounds.size());
+        let is_dark = theme.cosmic().is_dark;
+        let w = bounds.width;
+        let h = bounds.height;
+
+        // Miniature desktop screen surface.
+        let bg = if is_dark {
+            gradient::Linear::new(Point::new(0.0, 0.0), Point::new(w, h))
+                .add_stop(0.0, Color::from_rgb8(0x11, 0x16, 0x24))
+                .add_stop(1.0, Color::from_rgb8(0x18, 0x20, 0x33))
+        } else {
+            gradient::Linear::new(Point::new(0.0, 0.0), Point::new(w, h))
+                .add_stop(0.0, Color::from_rgb8(0xee, 0xf2, 0xf9))
+                .add_stop(1.0, Color::from_rgb8(0xe2, 0xe9, 0xf5))
+        };
+        let screen_path = rounded_rect_path(1.0, 1.0, w - 2.0, h - 2.0, 12.0);
+        frame.fill(&screen_path, bg);
+
+        let border_col = if is_dark {
+            Color { r: 1.0, g: 1.0, b: 1.0, a: 0.12 }
+        } else {
+            Color { r: 0.06, g: 0.09, b: 0.16, a: 0.12 }
+        };
+        frame.stroke(&screen_path, Stroke::default().with_color(border_col).with_width(1.0));
+
+        // Faint rule-of-thirds alignment grid.
+        let u = self.usable_rect(bounds);
+        let grid_col = if is_dark {
+            Color { r: 1.0, g: 1.0, b: 1.0, a: 0.045 }
+        } else {
+            Color { r: 0.06, g: 0.09, b: 0.16, a: 0.055 }
+        };
+        for frac in [1.0 / 3.0, 2.0 / 3.0] {
+            let gx = u.x + u.width * frac;
+            let gy = u.y + u.height * frac;
+            frame.stroke(
+                &Path::line(Point::new(gx, u.y + 8.0), Point::new(gx, u.y + u.height - 8.0)),
+                Stroke::default().with_color(grid_col).with_width(1.0),
+            );
+            frame.stroke(
+                &Path::line(Point::new(u.x + 8.0, gy), Point::new(u.x + u.width - 8.0, gy)),
+                Stroke::default().with_color(grid_col).with_width(1.0),
+            );
+        }
+
+        // User's actual panel strip on its current edge.
+        let panel_bg = if is_dark {
+            Color { r: 0.06, g: 0.08, b: 0.12, a: 0.85 }
+        } else {
+            Color { r: 1.0, g: 1.0, b: 1.0, a: 0.85 }
+        };
+        let (px, py, pw, ph, dot_p) = match self.panel_edge {
+            PanelPosition::Top => (2.0, 2.0, w - 4.0, 14.0, Point::new(12.0, 9.0)),
+            PanelPosition::Bottom => (2.0, h - 16.0, w - 4.0, 14.0, Point::new(12.0, h - 9.0)),
+            PanelPosition::Left => (2.0, 2.0, 14.0, h - 4.0, Point::new(9.0, 12.0)),
+            PanelPosition::Right => (w - 16.0, 2.0, 14.0, h - 4.0, Point::new(w - 9.0, 12.0)),
+        };
+        frame.fill(&rounded_rect_path(px, py, pw, ph, 5.0), panel_bg);
+        frame.fill(&Path::circle(dot_p, 2.6), Color { a: 0.75, ..BRAND_BLUE });
+
+        let (ox_norm, oy_norm) = state.last_pos.unwrap_or((self.orb_x, self.orb_y));
+        let center = self.orb_center(bounds, ox_norm, oy_norm);
+        let orb_r = if state.dragging { 17.5 } else { 16.0 };
+
+        // Miniature reply card preview showing automatic expansion direction.
+        let card_w = (u.width * 0.25).clamp(76.0, 118.0);
+        let card_h = 36.0;
+        let align_right = ox_norm >= 0.5;
+        let orb_bottom = oy_norm > 0.55;
+        let card_x = if align_right {
+            (center.x + orb_r - card_w).clamp(u.x + 6.0, u.x + u.width - card_w - 6.0)
+        } else {
+            (center.x - orb_r).clamp(u.x + 6.0, u.x + u.width - card_w - 6.0)
+        };
+        let card_y = if orb_bottom {
+            (center.y - orb_r - 7.0 - card_h).max(u.y + 6.0)
+        } else {
+            (center.y + orb_r + 7.0).min(u.y + u.height - card_h - 6.0)
+        };
+        let card_path = rounded_rect_path(card_x, card_y, card_w, card_h, 7.0);
+        let card_bg = if is_dark {
+            Color { r: 0.09, g: 0.11, b: 0.16, a: 0.88 }
+        } else {
+            Color { r: 1.0, g: 1.0, b: 1.0, a: 0.90 }
+        };
+        frame.fill(&card_path, card_bg);
+        frame.stroke(&card_path, Stroke::default().with_color(border_col).with_width(1.0));
+        let line_col = if is_dark {
+            Color { r: 1.0, g: 1.0, b: 1.0, a: 0.22 }
+        } else {
+            Color { r: 0.06, g: 0.09, b: 0.16, a: 0.18 }
+        };
+        frame.fill(&rounded_rect_path(card_x + 8.0, card_y + 9.0, card_w * 0.56, 4.0, 2.0), line_col);
+        frame.fill(
+            &rounded_rect_path(card_x + 8.0, card_y + 18.0, card_w * 0.78, 3.5, 1.75),
+            Color { a: line_col.a * 0.7, ..line_col },
+        );
+        frame.fill(
+            &rounded_rect_path(card_x + 8.0, card_y + 25.0, card_w * 0.48, 3.5, 1.75),
+            Color { a: line_col.a * 0.7, ..line_col },
+        );
+
+        // Ambient brand-blue halo & draggable orb body.
+        frame.fill(
+            &Path::circle(center, orb_r + if state.dragging { 7.0 } else { 4.5 }),
+            Color {
+                a: if state.dragging { 0.22 } else { 0.11 },
+                ..BRAND_BLUE
+            },
+        );
+        let orb_grad = if is_dark {
+            gradient::Linear::new(
+                Point::new(center.x, center.y - orb_r),
+                Point::new(center.x, center.y + orb_r),
+            )
+            .add_stop(0.0, Color::from_rgb8(0x1e, 0x25, 0x38))
+            .add_stop(1.0, Color::from_rgb8(0x11, 0x15, 0x21))
+        } else {
+            gradient::Linear::new(
+                Point::new(center.x, center.y - orb_r),
+                Point::new(center.x, center.y + orb_r),
+            )
+            .add_stop(0.0, Color::from_rgb8(0xff, 0xff, 0xff))
+            .add_stop(1.0, Color::from_rgb8(0xee, 0xf3, 0xfc))
+        };
+        frame.fill(&Path::circle(center, orb_r), orb_grad);
+        frame.stroke(
+            &Path::circle(center, orb_r),
+            Stroke::default()
+                .with_color(if state.dragging { BRAND_BLUE } else { Color { a: 0.45, ..BRAND_BLUE } })
+                .with_width(if state.dragging { 2.0 } else { 1.3 }),
+        );
+
+        // Yu emblem 3 slanted bars + blue dot inside the draggable orb.
+        let unit = (orb_r * 1.15) / 64.0;
+        let ox = center.x - 32.0 * unit;
+        let oy = center.y - 32.0 * unit;
+        let at = |x: f32, y: f32| Point::new(ox + x * unit, oy + y * unit);
+        let ink = if is_dark {
+            Color::from_rgb8(0xf4, 0xf6, 0xfb)
+        } else {
+            Color::from_rgb8(0x0f, 0x17, 0x2a)
+        };
+        for [x1, y1, x2, y2, width, _, _] in BARS {
+            frame.stroke(
+                &Path::line(at(x1, y1), at(x2, y2)),
+                Stroke::default()
+                    .with_color(ink)
+                    .with_width((width * unit).max(1.3))
+                    .with_line_cap(LineCap::Round),
+            );
+        }
+        frame.fill(
+            &Path::circle(at(DOT.x, DOT.y), (DOT_RADIUS * unit).max(1.4)),
+            BRAND_BLUE,
+        );
+
+        vec![frame.into_geometry()]
+    }
+}
+
+pub(crate) fn orb_position_picker<'a, Message: 'static>(
+    orb_x: f32,
+    orb_y: f32,
+    panel_edge: PanelPosition,
+    on_move: impl Fn(f32, f32, bool) -> Message + 'static,
+) -> Element<'a, Message> {
+    Canvas::new(OrbPositionPicker {
+        orb_x,
+        orb_y,
+        panel_edge,
+        on_move: Box::new(on_move),
+    })
+    .width(Length::Fill)
+    .height(Length::Fixed(230.0))
+    .into()
 }
 
 /// Cursor dictation mark: a small microphone whose halo follows the input
