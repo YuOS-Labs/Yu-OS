@@ -1039,29 +1039,25 @@ impl Application for App {
                     return self.close_overlay();
                 }
                 let start = self.start_voice_with_mode(VoiceMode::Dictation);
-                let show = if self.error.is_some() {
-                    self.open_chat_overlay()
-                } else {
-                    self.overlay.open_kind(OverlayKind::Dictation)
-                };
-                Task::batch([show, start])
+                if let Some(error) = self.error.take() {
+                    warn!("cursor dictation failed to start: {error}");
+                    return Task::batch([self.close_overlay(), start]);
+                }
+                Task::batch([self.overlay.open_kind(OverlayKind::Dictation), start])
             }
-            Message::DictationInserted { text, result } => {
+            Message::DictationInserted { result, .. } => {
                 if let Err(error) = result {
                     warn!("cursor dictation failed: {error}");
-                    self.input = text_editor::Content::with_text(&text);
-                    self.error = Some(error);
-                    self.open_chat_overlay()
-                } else {
-                    self.error = None;
-                    Task::none()
                 }
+                self.error = None;
+                self.close_overlay()
             }
             Message::CancelVoice => {
                 let was_ptt = self.voice.is_ptt();
+                let was_dictation = self.voice.is_dictation() || self.flags.dictation;
                 let cancel = self.cancel_voice();
                 if self.flags.overlay {
-                    if was_ptt {
+                    if was_ptt || was_dictation {
                         Task::batch([cancel, self.close_overlay()])
                     } else {
                         Task::batch([cancel, self.open_chat_overlay(), focus_editor()])
@@ -2674,11 +2670,17 @@ impl App {
             }
             VoiceTick::Stop => self.stop_voice(),
             VoiceTick::Failed(error) => {
-                self.error = Some(error);
-                if self.flags.overlay && !self.overlay.is_voice_hud() {
-                    self.open_chat_overlay()
+                if self.flags.dictation || self.voice.is_dictation() {
+                    warn!("cursor dictation recording failed: {error}");
+                    self.error = None;
+                    self.close_overlay()
                 } else {
-                    Task::none()
+                    self.error = Some(error);
+                    if self.flags.overlay && !self.overlay.is_voice_hud() {
+                        self.open_chat_overlay()
+                    } else {
+                        Task::none()
+                    }
                 }
             }
         }
@@ -2690,15 +2692,16 @@ impl App {
         held_ms: u64,
         inserted_text: String,
     ) -> Task<Message> {
-        let error = match result {
-            Ok((_, true)) => fl!("voice-placeholder"),
+        match result {
+            Ok((_, true)) => {
+                warn!("cursor dictation returned placeholder transcript");
+            }
             Ok((text, false)) if !text.trim().is_empty() => {
                 let full_text = text.trim().to_string();
                 let Some(tail) = uninserted_transcript(&inserted_text, &full_text) else {
                     warn!("dictation transcript diverged from text already inserted");
-                    self.input = text_editor::Content::with_text(&full_text);
-                    self.error = Some(fl!("dictation-transcript-changed"));
-                    return self.open_chat_overlay();
+                    self.error = None;
+                    return self.close_overlay();
                 };
                 let tail = tail.to_string();
                 if tail.trim().is_empty() {
@@ -2716,13 +2719,19 @@ impl App {
                     }),
                 ]);
             }
-            Ok(_) if held_ms < 500 => return self.close_overlay(),
-            Ok(_) => fl!("voice-empty"),
-            Err(error) => error,
-        };
-        warn!("dictation transcription failed: {error}");
-        self.error = Some(error);
-        self.open_chat_overlay()
+            Ok(_) => {
+                if held_ms >= 500 {
+                    warn!("cursor dictation produced empty transcript");
+                }
+            }
+            Err(error) => {
+                if held_ms >= 500 {
+                    warn!("dictation transcription failed: {error}");
+                }
+            }
+        }
+        self.error = None;
+        self.close_overlay()
     }
 }
 
