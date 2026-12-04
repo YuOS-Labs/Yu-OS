@@ -62,6 +62,8 @@ static SESSION_SEARCH_ID: LazyLock<widget::Id> =
 pub struct Flags {
     pub overlay: bool,
     #[serde(default)]
+    pub private_overlay: bool,
+    #[serde(default)]
     pub hidden: bool,
     #[serde(default)]
     pub nearby: bool,
@@ -72,6 +74,32 @@ pub struct Flags {
     pub context: Option<String>,
     #[serde(skip)]
     activation: Option<OverlayActivation>,
+}
+
+#[derive(Debug, Default)]
+pub(crate) struct VoiceHudState {
+    pub(crate) prompt: Option<String>,
+    pub(crate) min_message_index: usize,
+    pub(crate) revealed_chars: usize,
+    pub(crate) finished_at: Option<std::time::Instant>,
+    pub(crate) hovered: bool,
+}
+
+impl VoiceHudState {
+    fn clear(&mut self) {
+        self.prompt = None;
+        self.min_message_index = 0;
+        self.revealed_chars = 0;
+        self.finished_at = None;
+        self.hovered = false;
+    }
+
+    fn begin_prompt(&mut self, prompt: String, min_message_index: usize) {
+        self.prompt = Some(prompt);
+        self.min_message_index = min_message_index;
+        self.revealed_chars = 0;
+        self.finished_at = None;
+    }
 }
 
 impl CosmicFlags for Flags {
@@ -156,6 +184,9 @@ pub enum Message {
     },
     CancelVoice,
     VoiceTick,
+    VoiceHudTick,
+    VoiceHudHover(bool),
+    DismissVoiceHud,
     VoicePartial {
         generation: u64,
         text: Option<String>,
@@ -225,7 +256,7 @@ pub struct App {
     queue_pending: bool,
     error: Option<String>,
     voice: VoiceState,
-    voice_prompt: Option<String>,
+    voice_hud: VoiceHudState,
     page: Page,
     sidebar_open: bool,
     nav_open: bool,
@@ -294,7 +325,7 @@ impl Application for App {
             queue_pending: false,
             error: None,
             voice: VoiceState::default(),
-            voice_prompt: None,
+            voice_hud: VoiceHudState::default(),
             page: Page::Chat,
             sidebar_open: true,
             nav_open: true,
@@ -811,15 +842,21 @@ impl Application for App {
             Message::StartVoicePtt => {
                 if self.flags.overlay && overlay::is_ptt_released() {
                     self.close_overlay()
-                } else if self.voice.is_active()
-                    || self.stream.is_active()
-                    || self.stream.is_cancelling()
-                {
+                } else if self.voice.is_active() {
                     Task::none()
-                } else if self.flags.overlay {
-                    Task::batch([self.open_voice_overlay(), self.start_voice_with_mode(VoiceMode::Agent)])
                 } else {
-                    self.start_voice_with_mode(VoiceMode::Agent)
+                    let cancel_prev = self.detach_active_voice_stream();
+                    self.error = None;
+                    self.voice_hud.clear();
+                    if self.flags.overlay {
+                        Task::batch([
+                            cancel_prev,
+                            self.open_voice_overlay(),
+                            self.start_voice_with_mode(VoiceMode::Agent),
+                        ])
+                    } else {
+                        Task::batch([cancel_prev, self.start_voice_with_mode(VoiceMode::Agent)])
+                    }
                 }
             }
             Message::StartDictation => {
@@ -861,6 +898,23 @@ impl Application for App {
                 }
             }
             Message::VoiceTick => self.voice_tick(),
+            Message::VoiceHudTick => self.voice_hud_tick(),
+            Message::VoiceHudHover(hovered) => {
+                self.voice_hud.hovered = hovered;
+                if hovered && self.voice_hud.finished_at.is_some() {
+                    self.voice_hud.finished_at = Some(std::time::Instant::now());
+                }
+                Task::none()
+            }
+            Message::DismissVoiceHud => {
+                let cancel_voice = if self.voice.is_active() {
+                    self.cancel_voice()
+                } else {
+                    Task::none()
+                };
+                let cancel_stream = self.detach_active_voice_stream();
+                Task::batch([cancel_voice, cancel_stream, self.close_overlay()])
+            }
             Message::VoicePartial { generation, text } => {
                 self.voice.apply_partial(generation, text);
                 Task::none()
@@ -913,7 +967,15 @@ impl Application for App {
                             }
                         } else if auto_send {
                             self.error = None;
-                            self.voice_prompt = Some(final_text.clone());
+                            if !self.sessions.history_ready()
+                                || self
+                                    .active_session()
+                                    .is_some_and(|s| s.provisional_remote_id.is_some())
+                            {
+                                self.sessions.new_session();
+                            }
+                            let min_idx = self.active_session().map_or(0, |s| s.messages.len());
+                            self.voice_hud.begin_prompt(final_text.clone(), min_idx);
                             self.input = text_editor::Content::with_text(&final_text);
                             let submit = self.submit();
                             if stay_in_hud {
@@ -937,7 +999,11 @@ impl Application for App {
                         if auto_send && !partial_text.trim().is_empty() {
                             let text = partial_text.trim().to_string();
                             self.error = None;
-                            self.voice_prompt = Some(text.clone());
+                            if !self.sessions.history_ready() {
+                                self.sessions.new_session();
+                            }
+                            let min_idx = self.active_session().map_or(0, |s| s.messages.len());
+                            self.voice_hud.begin_prompt(text.clone(), min_idx);
                             self.input = text_editor::Content::with_text(&text);
                             let submit = self.submit();
                             if stay_in_hud {
@@ -950,6 +1016,7 @@ impl Application for App {
                         } else {
                             self.error = Some(error);
                             if stay_in_hud {
+                                self.voice_hud.finished_at = Some(std::time::Instant::now());
                                 Task::none()
                             } else {
                                 to_chat(self, focus_editor())
@@ -964,7 +1031,7 @@ impl Application for App {
                 }
                 match command {
                     OverlayCommand::Open => {
-                        self.voice_prompt = None;
+                        self.voice_hud.clear();
                         if !self.overlay.is_visible() || self.overlay.is_voice_hud() {
                             self.open_chat_overlay()
                         } else {
@@ -975,7 +1042,7 @@ impl Application for App {
                         if self.overlay.is_visible() && !self.voice.is_active() {
                             self.close_overlay()
                         } else if !self.overlay.is_visible() {
-                            self.voice_prompt = None;
+                            self.voice_hud.clear();
                             self.open_chat_overlay()
                         } else {
                             Task::none()
@@ -985,15 +1052,11 @@ impl Application for App {
                         if self.voice.is_active() {
                             return Task::none();
                         }
-                        let stop_prev = if self.stream.is_active() {
-                            self.stop_stream()
-                        } else {
-                            Task::none()
-                        };
+                        let cancel_prev = self.detach_active_voice_stream();
                         self.error = None;
-                        self.voice_prompt = None;
+                        self.voice_hud.clear();
                         Task::batch([
-                            stop_prev,
+                            cancel_prev,
                             self.open_voice_overlay(),
                             self.start_voice_with_mode(VoiceMode::Agent),
                         ])
@@ -1425,18 +1488,16 @@ impl Application for App {
                 }
             }
             Message::Layer(LayerEvent::Unfocused, id) => {
-                if !self.overlay.is_surface(id) || self.overlay.file_picker_open() || self.voice.is_dictation() {
+                if !self.overlay.is_surface(id)
+                    || self.overlay.file_picker_open()
+                    || self.voice.is_dictation()
+                    || self.overlay.is_voice_hud()
+                    || self.voice.is_active()
+                    || self.stream.is_active()
+                {
                     return Task::none();
                 }
-                if self.voice.is_recording() && !overlay::is_ptt_released() {
-                    return Task::none();
-                }
-                let cancel = if self.voice.is_active() {
-                    self.cancel_voice()
-                } else {
-                    Task::none()
-                };
-                Task::batch([cancel, self.close_overlay()])
+                self.close_overlay()
             }
             Message::Layer(LayerEvent::Done, id) => {
                 if self.overlay.layer_done_for(id) && self.voice.is_active() {
@@ -1469,7 +1530,31 @@ impl Application for App {
         if self.nearby.is_visible() {subscriptions.push(cosmic::iced::time::every(Duration::from_millis(1500)).map(|_|Message::NearbyTick));}
         if self.stream.is_active() { subscriptions.push(cosmic::iced::time::every(Duration::from_secs(3)).map(|_|Message::QueueTick)); }
         if self.flags.overlay {
-            subscriptions.push(overlay::control_subscription(self.flags.dictation).map(Message::OverlayControl));
+            if !self.flags.private_overlay {
+                subscriptions.push(
+                    overlay::control_subscription(self.flags.dictation)
+                        .map(Message::OverlayControl),
+                );
+            }
+            if self.overlay.is_voice_hud() && !self.voice.is_active() && !self.voice.is_dictation()
+            {
+                let (full_reply, _) = self.voice_hud_reply();
+                let needs_typewriter = self.voice_hud.revealed_chars < full_reply.chars().count();
+                if needs_typewriter {
+                    subscriptions.push(
+                        cosmic::iced::time::every(Duration::from_millis(33))
+                            .map(|_| Message::VoiceHudTick),
+                    );
+                } else if self.voice_hud.finished_at.is_some()
+                    || (!self.stream.is_active()
+                        && (self.voice_hud.prompt.is_some() || self.error.is_some()))
+                {
+                    subscriptions.push(
+                        cosmic::iced::time::every(Duration::from_millis(250))
+                            .map(|_| Message::VoiceHudTick),
+                    );
+                }
+            }
             subscriptions.push(event::listen_with(|event, status, _| match event {
                 cosmic::iced::Event::Keyboard(cosmic::iced::keyboard::Event::KeyPressed {
                     key: Key::Named(Named::Escape),
@@ -1624,9 +1709,74 @@ impl App {
 
     fn close_overlay(&mut self) -> Task<Message> {
         self.input = text_editor::Content::new();
-        self.voice_prompt = None;
+        self.voice_hud.clear();
         self.error = None;
         self.overlay.close_surface()
+    }
+
+    pub(crate) fn voice_hud_reply(&self) -> (&str, Option<&str>) {
+        if self.voice_hud.prompt.is_none() {
+            return ("", None);
+        }
+        let Some(session) = self.active_session() else {
+            return ("", None);
+        };
+        let slice = session
+            .messages
+            .get(self.voice_hud.min_message_index..)
+            .unwrap_or(&[]);
+        let Some(msg) = slice
+            .iter()
+            .rev()
+            .find(|m| m.role() == session::ChatRole::Assistant)
+        else {
+            return ("", None);
+        };
+        (msg.content.trim(), msg.error.as_deref())
+    }
+
+    fn detach_active_voice_stream(&mut self) -> Task<Message> {
+        if !self.stream.is_active() && !self.stream.is_cancelling() {
+            return Task::none();
+        }
+        let task_id = self.stream.task_id().map(str::to_string);
+        self.stream.detach(&mut self.sessions);
+        self.overlay.consume_stream_context();
+        if let Some(task_id) = task_id {
+            self.cancel_task(task_id, 0)
+        } else {
+            Task::none()
+        }
+    }
+
+    fn voice_hud_tick(&mut self) -> Task<Message> {
+        if !self.overlay.is_voice_hud() || self.voice.is_active() {
+            return Task::none();
+        }
+        let total_chars = self.voice_hud_reply().0.chars().count();
+        if self.voice_hud.revealed_chars < total_chars {
+            let remaining = total_chars - self.voice_hud.revealed_chars;
+            let step = (remaining / 8).clamp(1, 6);
+            self.voice_hud.revealed_chars = (self.voice_hud.revealed_chars + step).min(total_chars);
+            self.voice_hud.finished_at = None;
+            return Task::none();
+        }
+        if self.stream.is_active() {
+            self.voice_hud.finished_at = None;
+            return Task::none();
+        }
+        if self.voice_hud.hovered {
+            self.voice_hud.finished_at = Some(std::time::Instant::now());
+            return Task::none();
+        }
+        let finished_at = *self
+            .voice_hud
+            .finished_at
+            .get_or_insert_with(std::time::Instant::now);
+        if finished_at.elapsed() >= Duration::from_secs(18) {
+            return self.close_overlay();
+        }
+        Task::none()
     }
 
     fn apply_activation(&mut self, activation: OverlayActivation) -> Task<Message> {
@@ -2094,6 +2244,7 @@ fn flags_from_arguments(parsed: yuos_sdk::ask_yu::UiArguments) -> Flags {
         .or(parsed.context);
     Flags {
         overlay: parsed.overlay,
+        private_overlay: false,
         hidden: false,
         nearby: false,
         dictation: false,
@@ -2323,6 +2474,7 @@ fn main() -> cosmic::iced::Result {
         });
     }
     let mut flags = flags_from_arguments(parsed);
+    flags.private_overlay = launch_mode == UiLaunchMode::PrivateOverlay;
     flags.nearby = nearby;
     flags.hidden = hidden;
     flags.dictation = dictation;
@@ -2335,7 +2487,11 @@ fn main() -> cosmic::iced::Result {
         .with_writer(std::io::stderr)
         .try_init();
     localize::localize();
-    if launch_mode == UiLaunchMode::SharedOverlay && !flags.hidden && !flags.dictation {
+    if launch_mode == UiLaunchMode::SharedOverlay
+        && !flags.hidden
+        && !flags.dictation
+        && !flags.voice
+    {
         cosmic::app::run_single_instance::<App>(settings, flags)
     } else {
         cosmic::app::run::<App>(settings, flags)

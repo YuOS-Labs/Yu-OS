@@ -135,6 +135,16 @@ fn char_display_units(ch: char) -> usize {
     if ch.is_ascii() { 1 } else { 2 }
 }
 
+fn take_chars(text: &str, count: usize) -> &str {
+    if count == 0 {
+        return "";
+    }
+    match text.char_indices().nth(count) {
+        Some((byte_idx, _)) => &text[..byte_idx],
+        None => text,
+    }
+}
+
 fn clean_lyric_line(line: &str) -> String {
     let trimmed = line.trim();
     let trimmed = trimmed.trim_start_matches('#').trim_start();
@@ -161,9 +171,31 @@ fn lyric_lines(raw: &str, max_units: usize, max_lines: usize) -> Vec<String> {
         for ch in cleaned.chars() {
             let u = char_display_units(ch);
             if units + u > max_units && !cur.is_empty() {
-                out.push(cur.trim().to_string());
-                cur.clear();
-                units = 0;
+                if ch.is_ascii_alphanumeric() || matches!(ch, '-' | '_' | '.' | '/') {
+                    if let Some(split_byte) = cur
+                        .char_indices()
+                        .rev()
+                        .take(18)
+                        .find(|(_, c)| {
+                            !(c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.' | '/'))
+                        })
+                        .map(|(i, c)| i + c.len_utf8())
+                        .filter(|&i| i > 0 && i < cur.len())
+                    {
+                        let head = cur[..split_byte].trim_end().to_string();
+                        let tail = cur[split_byte..].trim_start().to_string();
+                        if !head.is_empty() {
+                            out.push(head);
+                            cur = tail;
+                            units = cur.chars().map(char_display_units).sum();
+                        }
+                    }
+                }
+                if units + u > max_units && !cur.is_empty() {
+                    out.push(cur.trim().to_string());
+                    cur.clear();
+                    units = 0;
+                }
             }
             cur.push(ch);
             units += u;
@@ -364,38 +396,33 @@ impl App {
     }
 
     fn voice_overlay(&self) -> Element<'_, Message> {
-        let ai_reply = self
-            .voice_prompt
-            .as_ref()
-            .and_then(|_| {
-                self.active_session().and_then(|session| {
-                    session
-                        .messages
-                        .iter()
-                        .rev()
-                        .find(|m| m.role() == ChatRole::Assistant)
-                        .map(|m| m.content.trim())
-                        .filter(|s| !s.is_empty())
-                })
-            })
-            .unwrap_or("");
+        let (full_reply, stream_error) = self.voice_hud_reply();
+        let full_chars = full_reply.chars().count();
+        let shown_chars = self.voice_hud.revealed_chars.min(full_chars);
+        let visible_reply = take_chars(full_reply, shown_chars);
+        let typing = self.stream.is_active() || shown_chars < full_chars;
 
         let (phase, peak) = if let Some(metrics) = self.voice.metrics() {
             (agent_mark::VoiceOrbPhase::Listening, metrics.peak)
         } else if self.voice.is_processing() {
             (agent_mark::VoiceOrbPhase::Thinking, 0.22)
         } else if self.stream.is_active() {
-            if ai_reply.is_empty() {
+            if visible_reply.is_empty() {
                 (agent_mark::VoiceOrbPhase::Thinking, 0.22)
             } else {
                 (agent_mark::VoiceOrbPhase::Speaking, 0.30)
             }
+        } else if shown_chars < full_chars {
+            (agent_mark::VoiceOrbPhase::Speaking, 0.30)
         } else {
             (agent_mark::VoiceOrbPhase::Idle, 0.0)
         };
 
         let p = styles::active();
-        let orb = agent_mark::voice_emblem(phase, peak, 136.0, 136.0);
+        let orb = widget::mouse_area(agent_mark::voice_emblem(phase, peak, 136.0, 136.0))
+            .on_press(Message::DismissVoiceHud)
+            .on_enter(Message::VoiceHudHover(true))
+            .on_exit(Message::VoiceHudHover(false));
         let mut column = Column::new()
             .push(orb)
             .align_x(Alignment::End)
@@ -405,12 +432,12 @@ impl App {
         let spoken = if self.voice.is_active() {
             self.voice.partial_text().trim()
         } else {
-            self.voice_prompt.as_deref().unwrap_or("").trim()
+            self.voice_hud.prompt.as_deref().unwrap_or("").trim()
         };
 
         if !spoken.is_empty() {
             let show_caret = self.voice.is_recording();
-            let dimmed = !self.voice.is_active() && !ai_reply.is_empty();
+            let dimmed = !self.voice.is_active() && !visible_reply.is_empty();
             let spoken_lines = lyric_lines(spoken, 34, if dimmed { 2 } else { 4 });
             let mut spoken_col = Column::new()
                 .align_x(Alignment::End)
@@ -445,12 +472,15 @@ impl App {
                 }
                 spoken_col = spoken_col.push(t);
             }
-            column = column.push(container(spoken_col).padding([0, 8, 0, 8]).width(Length::Fill));
+            column = column.push(
+                widget::mouse_area(container(spoken_col).padding([0, 8, 0, 8]).width(Length::Fill))
+                    .on_enter(Message::VoiceHudHover(true))
+                    .on_exit(Message::VoiceHudHover(false)),
+            );
         }
 
-        if !self.voice.is_active() && !ai_reply.is_empty() {
-            let streaming = self.stream.is_active();
-            let lines = lyric_lines(ai_reply, 34, 7);
+        if !self.voice.is_active() && !visible_reply.is_empty() {
+            let lines = lyric_lines(visible_reply, 36, 9);
             let total = lines.len();
             let mut lyrics = Column::new()
                 .align_x(Alignment::End)
@@ -459,17 +489,18 @@ impl App {
             for (idx, line) in lines.into_iter().enumerate() {
                 let dist = total - 1 - idx;
                 let is_last = dist == 0;
-                let content = if streaming && is_last {
+                let content = if typing && is_last {
                     format!("{line} ▍")
                 } else {
                     line
                 };
                 let (size, a, bold) = match dist {
                     0 | 1 => (15.5, 0.98, true),
-                    2 => (15.0, 0.80, false),
-                    3 => (14.5, 0.64, false),
-                    4 => (14.0, 0.48, false),
-                    _ => (13.5, 0.34, false),
+                    2 => (15.0, 0.84, false),
+                    3 => (14.5, 0.68, false),
+                    4 => (14.0, 0.54, false),
+                    5 => (13.5, 0.42, false),
+                    _ => (13.0, 0.30, false),
                 };
                 let mut t = text(content)
                     .size(size)
@@ -481,20 +512,28 @@ impl App {
                 }
                 lyrics = lyrics.push(t);
             }
-            column = column.push(container(lyrics).padding([4, 8, 0, 8]).width(Length::Fill));
+            column = column.push(
+                widget::mouse_area(container(lyrics).padding([4, 8, 0, 8]).width(Length::Fill))
+                    .on_enter(Message::VoiceHudHover(true))
+                    .on_exit(Message::VoiceHudHover(false)),
+            );
         } else if !self.voice.is_active()
-            && let Some(err) = self.error.as_deref()
+            && let Some(err) = self.error.as_deref().or(stream_error)
         {
             column = column.push(
-                container(
-                    text(err)
-                        .size(13.0)
-                        .align_x(cosmic::iced::alignment::Horizontal::Right)
-                        .wrapping(Wrapping::WordOrGlyph)
-                        .class(theme::Text::Color(p.destructive)),
+                widget::mouse_area(
+                    container(
+                        text(err)
+                            .size(13.0)
+                            .align_x(cosmic::iced::alignment::Horizontal::Right)
+                            .wrapping(Wrapping::WordOrGlyph)
+                            .class(theme::Text::Color(p.destructive)),
+                    )
+                    .padding([2, 8, 0, 8])
+                    .width(Length::Fill),
                 )
-                .padding([2, 8, 0, 8])
-                .width(Length::Fill),
+                .on_enter(Message::VoiceHudHover(true))
+                .on_exit(Message::VoiceHudHover(false)),
             );
         }
 

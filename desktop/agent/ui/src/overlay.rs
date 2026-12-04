@@ -38,7 +38,7 @@ pub(crate) enum OverlayKind {
 impl OverlayKind {
     const fn dimensions(self) -> (u32, u32) {
         match self {
-            Self::Voice => (360, 440),
+            Self::Voice => (380, 520),
             Self::Dictation => (72, 72),
             Self::Chat => (480, 460),
         }
@@ -327,7 +327,7 @@ impl OverlayState {
         tasks.push(get_layer_surface(SctkLayerSurfaceSettings {
             id,
             layer: Layer::Overlay,
-            keyboard_interactivity: if kind == OverlayKind::Dictation {
+            keyboard_interactivity: if matches!(kind, OverlayKind::Dictation | OverlayKind::Voice) {
                 KeyboardInteractivity::None
             } else {
                 KeyboardInteractivity::OnDemand
