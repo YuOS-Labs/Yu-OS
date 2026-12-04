@@ -140,7 +140,6 @@ impl VoiceState {
             recorder,
             generation,
             mode,
-            partial_text,
             partial_in_flight,
             partial_abort,
             last_partial_samples,
@@ -151,7 +150,7 @@ impl VoiceState {
         else {
             return Task::none();
         };
-        if *partial_in_flight || *chunk_failed || *stop_requested {
+        if *mode == VoiceMode::Dictation || *partial_in_flight || *chunk_failed || *stop_requested {
             return Task::none();
         }
         let Ok(Some((sample_count, wav))) = recorder.snapshot_chunk_wav(*last_partial_samples)
@@ -160,8 +159,6 @@ impl VoiceState {
         };
         *partial_in_flight = true;
         let generation = *generation;
-        let mode = *mode;
-        let previous_text = partial_text.clone();
         let (abort_handle, abort_registration) = AbortHandle::new_pair();
         *partial_abort = Some(abort_handle);
         Task::perform(
@@ -171,17 +168,7 @@ impl VoiceState {
                         .await
                         .ok()
                         .filter(|(resp, _)| !resp.placeholder)?;
-                    let mut merged_text = previous_text;
-                    let delta = append_transcript_delta(&mut merged_text, &resp.text);
-                    let insertion_error = if mode == VoiceMode::Dictation && !delta.is_empty() {
-                        crate::dictation::insert(delta)
-                            .await
-                            .err()
-                            .map(|error| error.to_string())
-                    } else {
-                        None
-                    };
-                    Some((resp.text, sample_count, insertion_error))
+                    Some((resp.text, sample_count))
                 };
                 match Abortable::new(work, abort_registration).await {
                     Ok(result) => result,
@@ -189,16 +176,13 @@ impl VoiceState {
                 }
             },
             move |result| {
-                let (text, sample_count, insertion_error) = result
-                    .map(|(text, sample_count, insertion_error)| {
-                        (Some(text), Some(sample_count), insertion_error)
-                    })
-                    .unwrap_or((None, None, None));
+                let (text, sample_count) = result
+                    .map(|(text, sample_count)| (Some(text), Some(sample_count)))
+                    .unwrap_or((None, None));
                 cosmic::Action::App(Message::VoicePartial {
                     generation,
                     text,
                     sample_count,
-                    insertion_error,
                 })
             },
         )
@@ -209,7 +193,6 @@ impl VoiceState {
         generation: u64,
         text: Option<String>,
         sample_count: Option<usize>,
-        insertion_error: Option<&str>,
     ) -> Option<bool> {
         let VoicePhase::Recording {
             generation: active,
@@ -230,10 +213,6 @@ impl VoiceState {
         *partial_in_flight = false;
         *partial_abort = None;
         let should_stop = std::mem::take(stop_requested);
-        if insertion_error.is_some() {
-            *chunk_failed = true;
-            return Some(should_stop);
-        }
         if let Some(text) = text
             && !text.trim().is_empty()
         {
@@ -299,10 +278,13 @@ impl VoiceState {
         Ok(Task::perform(
             async move {
                 let work = async move {
-                    let fallback_to_full = chunk_failed
-                        || (mode != VoiceMode::Dictation && partial_text.trim().is_empty());
+                    let fallback_to_full = chunk_failed || partial_text.trim().is_empty();
                     let stopped = tokio::task::spawn_blocking(move || {
-                        recorder.stop_after_sample(last_partial_samples, fallback_to_full)
+                        if mode == VoiceMode::Dictation {
+                            recorder.stop_dictation().map(|chunks| (chunks, true))
+                        } else {
+                            recorder.stop_after_sample(last_partial_samples, fallback_to_full)
+                        }
                     })
                         .await
                         .map_err(|error| format!("{}: {error}", fl!("recorder-task-error")))?
@@ -496,16 +478,6 @@ fn append_transcript(existing: &mut String, next: &str) {
         existing.push(' ');
     }
     existing.push_str(remaining);
-}
-
-fn append_transcript_delta(existing: &mut String, next: &str) -> String {
-    let previous_len = existing.len();
-    append_transcript(existing, next);
-    existing[previous_len..].to_string()
-}
-
-pub(crate) fn uninserted_transcript<'a>(inserted: &str, complete: &'a str) -> Option<&'a str> {
-    complete.strip_prefix(inserted)
 }
 
 fn is_cjk(ch: char) -> bool {

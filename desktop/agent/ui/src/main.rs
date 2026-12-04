@@ -53,7 +53,7 @@ use crate::bridge_state::BridgeState;
 use crate::overlay::{AppCommand, OverlayActivation, OverlayCommand, OverlayKind, OverlayState};
 use crate::session::{HistoryState, LocalSession, SessionState};
 use crate::stream_state::{CancelRequest, StreamReduction, StreamState};
-use crate::voice::{VoiceMode, VoiceState, VoiceTick, uninserted_transcript};
+use crate::voice::{VoiceMode, VoiceState, VoiceTick};
 
 static EDITOR_ID: LazyLock<widget::Id> = LazyLock::new(|| widget::Id::new("agent-composer"));
 static CHAT_SCROLL_ID: LazyLock<widget::Id> = LazyLock::new(|| widget::Id::new("agent-transcript"));
@@ -259,7 +259,6 @@ pub enum Message {
         generation: u64,
         text: Option<String>,
         sample_count: Option<usize>,
-        insertion_error: Option<String>,
     },
     VoiceFinished {
         generation: u64,
@@ -1200,20 +1199,11 @@ impl Application for App {
                 generation,
                 text,
                 sample_count,
-                insertion_error,
             } => {
-                let Some(stop_requested) = self.voice.apply_partial(
-                    generation,
-                    text,
-                    sample_count,
-                    insertion_error.as_deref(),
-                ) else {
+                let Some(stop_requested) = self.voice.apply_partial(generation, text, sample_count)
+                else {
                     return Task::none();
                 };
-                if let Some(error) = insertion_error {
-                    warn!("cursor dictation chunk insertion failed: {error}");
-                    self.error = Some(error);
-                }
                 let mut tasks = Vec::new();
                 if self.voice.auto_send() && !self.voice.partial_text().trim().is_empty() {
                     self.input = text_editor::Content::with_text(self.voice.partial_text());
@@ -1239,7 +1229,7 @@ impl Application for App {
                     Err(error) => Err(error),
                 };
                 if mode == VoiceMode::Dictation {
-                    return self.finish_dictation(result, held_ms, partial_text);
+                    return self.finish_dictation(result, held_ms);
                 }
                 let auto_send = mode == VoiceMode::Agent;
                 let stay_in_hud = auto_send && self.flags.overlay;
@@ -2854,30 +2844,19 @@ impl App {
         &mut self,
         result: Result<(String, bool), String>,
         held_ms: u64,
-        inserted_text: String,
     ) -> Task<Message> {
         match result {
             Ok((_, true)) => {
                 warn!("cursor dictation returned placeholder transcript");
             }
             Ok((text, false)) if !text.trim().is_empty() => {
-                let full_text = text.trim().to_string();
-                let Some(tail) = uninserted_transcript(&inserted_text, &full_text) else {
-                    warn!("dictation transcript diverged from text already inserted");
-                    self.error = None;
-                    return self.close_overlay();
-                };
-                let tail = tail.to_string();
-                if tail.trim().is_empty() {
-                    self.error = None;
-                    return self.close_overlay();
-                }
+                let text = text.trim().to_string();
                 self.error = None;
                 return Task::batch([
                     self.close_overlay(),
-                    Task::perform(dictation::insert(tail.clone()), move |result| {
+                    Task::perform(dictation::insert(text.clone()), move |result| {
                         cosmic::Action::App(Message::DictationInserted {
-                            text: tail.clone(),
+                            text: text.clone(),
                             result: result.map_err(|error| error.to_string()),
                         })
                     }),

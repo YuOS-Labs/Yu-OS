@@ -178,6 +178,12 @@ impl Recorder {
         self.finish_capture()
     }
 
+    pub fn stop_dictation(self) -> Result<Vec<Vec<u8>>> {
+        let wav = self.finish_capture()?;
+        let samples = decode_recorded_wav(&wav)?;
+        Ok(if has_speech(&samples) { vec![wav] } else { Vec::new() })
+    }
+
     pub fn stop_after_sample(
         self,
         from_sample: usize,
@@ -447,16 +453,8 @@ fn split_wav_from_source_sample(
     if source_rate == 0 {
         return Err(anyhow!("invalid input sample rate"));
     }
-    let reader = hound::WavReader::new(Cursor::new(wav)).context("read recorded WAV")?;
-    let spec = reader.spec();
-    if spec.channels != 1 || spec.sample_rate != TARGET_RATE {
-        return Err(anyhow!("recorded WAV has an unexpected format"));
-    }
-    let samples: Vec<i16> = reader
-        .into_samples::<i16>()
-        .collect::<std::result::Result<_, _>>()
-        .context("decode recorded WAV")?;
-    let mut speech: Vec<f32> = samples
+    let samples = decode_recorded_wav(wav)?;
+    let speech: Vec<f32> = samples
         .iter()
         .map(|sample| *sample as f32 / i16::MAX as f32)
         .collect();
@@ -472,21 +470,36 @@ fn split_wav_from_source_sample(
         chunks.push(encode_wav(&samples)?);
         cursor = next;
     }
-    let tail = &speech[cursor..];
-    let frame_samples = (TARGET_RATE as usize * DICTATION_FRAME_MS / 1000).max(1);
-    let tail_has_speech = tail.chunks(frame_samples).any(|frame| {
-        (frame.iter().map(|sample| sample * sample).sum::<f32>() / frame.len() as f32).sqrt()
-            >= 0.006
-    });
-    if tail_has_speech {
-        let tail: Vec<i16> = tail
-            .iter()
-            .map(|sample| (sample.clamp(-1.0, 1.0) * i16::MAX as f32) as i16)
-            .collect();
-        chunks.push(encode_wav(&tail)?);
+    if has_speech(&samples[cursor..]) {
+        chunks.push(encode_wav(&samples[cursor..])?);
     }
-    speech.clear();
     Ok(chunks)
+}
+
+fn decode_recorded_wav(wav: &[u8]) -> Result<Vec<i16>> {
+    let reader = hound::WavReader::new(Cursor::new(wav)).context("read recorded WAV")?;
+    let spec = reader.spec();
+    if spec.channels != 1 || spec.sample_rate != TARGET_RATE {
+        return Err(anyhow!("recorded WAV has an unexpected format"));
+    }
+    reader
+        .into_samples::<i16>()
+        .collect::<std::result::Result<_, _>>()
+        .context("decode recorded WAV")
+}
+
+fn has_speech(samples: &[i16]) -> bool {
+    let frame_samples = (TARGET_RATE as usize * DICTATION_FRAME_MS / 1000).max(1);
+    samples.chunks(frame_samples).any(|frame| {
+        let sum = frame
+            .iter()
+            .map(|&sample| {
+                let normalized = sample as f32 / i16::MAX as f32;
+                normalized * normalized
+            })
+            .sum::<f32>();
+        (sum / frame.len() as f32).sqrt() >= 0.006
+    })
 }
 
 fn collect_frames<T: Copy>(
