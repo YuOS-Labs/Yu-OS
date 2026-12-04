@@ -1206,10 +1206,31 @@ Scope {
                         root.close();
                 }
 
+                // Opaque desktop wallpaper backdrop (macOS-style) so underlying real windows
+                // never bleed through or double-up behind the fanned-out previews.
                 Rectangle {
+                    id: backdrop
+
                     anchors.fill: parent
-                    color: "#090c12"
-                    opacity: overlay.stageReady ? (0.74 * overlay.progress) : 0
+                    color: "#151923"
+                    opacity: overlay.stageReady
+                        ? (root.closingForSpaceSwitch ? overlay.progress : Math.min(1, overlay.progress * 5.0))
+                        : 0
+
+                    Image {
+                        anchors.fill: parent
+                        source: Wallpapers.urlForWorkspace(overlay.activeWsId)
+                        fillMode: Image.PreserveAspectCrop
+                        sourceSize: Qt.size(overlay.stageW, overlay.stageH)
+                        smooth: true
+                        cache: true
+                    }
+
+                    Rectangle {
+                        anchors.fill: parent
+                        color: "#0b0f18"
+                        opacity: 0.22 * overlay.progress
+                    }
 
                     MouseArea {
                         anchors.fill: parent
@@ -1774,8 +1795,8 @@ Scope {
                             border.color: cardSlot.isDragged
                                 ? (overlay.dropTargetWsId !== 0 && overlay.dropTargetWsId !== overlay.activeWsId ? "#7cc4ff" : "#e6ffffff")
                                 : (cardSlot.hovered
-                                    ? "#e6ffffff"
-                                    : (cardSlot.active ? "#88ffffff" : "#34ffffff"))
+                                    ? "#f2ffffff"
+                                    : (cardSlot.active ? "#a8ffffff" : "#44000000"))
                             opacity: overlay.progress
                         }
 
@@ -1879,33 +1900,42 @@ Scope {
                             }
                         }
 
-                        Row {
+                        Rectangle {
                             anchors.top: frame.bottom
                             anchors.topMargin: 8
                             anchors.horizontalCenter: frame.horizontalCenter
-                            spacing: 6
-                            width: Math.min(implicitWidth, Math.max(40, cardSlot.width - 8))
+                            width: Math.min(titleText.width + 39, Math.max(48, cardSlot.width - 8))
+                            height: 24
+                            radius: 8
+                            color: "#8c121620"
                             opacity: cardSlot.isDragged ? 0 : overlay.labelOpacity
 
-                            Image {
-                                width: 16
-                                height: 16
-                                sourceSize: Qt.size(16, 16)
-                                source: Quiet.icon(cardSlot.desktopId)
-                                fillMode: Image.PreserveAspectFit
-                                anchors.verticalCenter: parent.verticalCenter
-                            }
+                            Row {
+                                anchors.centerIn: parent
+                                spacing: 6
 
-                            Text {
-                                text: cardSlot.title
-                                color: "#eef2f7"
-                                font.pixelSize: 12
-                                font.weight: Font.Medium
-                                elide: Text.ElideRight
-                                maximumLineCount: 1
-                                width: Math.min(implicitWidth, Math.max(20, cardSlot.width - 34))
-                                anchors.verticalCenter: parent.verticalCenter
-                                textFormat: Text.PlainText
+                                Image {
+                                    width: 15
+                                    height: 15
+                                    sourceSize: Qt.size(16, 16)
+                                    source: Quiet.icon(cardSlot.desktopId)
+                                    fillMode: Image.PreserveAspectFit
+                                    anchors.verticalCenter: parent.verticalCenter
+                                }
+
+                                Text {
+                                    id: titleText
+
+                                    text: cardSlot.title
+                                    color: "#f2f5fa"
+                                    font.pixelSize: 12
+                                    font.weight: Font.Medium
+                                    elide: Text.ElideRight
+                                    maximumLineCount: 1
+                                    width: Math.min(implicitWidth, Math.max(16, cardSlot.width - 48))
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    textFormat: Text.PlainText
+                                }
                             }
                         }
                     }
