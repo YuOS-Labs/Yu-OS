@@ -5,7 +5,7 @@ use std::sync::{Mutex, OnceLock};
 use std::time::Duration;
 
 use serde_json::{json, Value};
-use tokio::io::AsyncWriteExt;
+use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
 
 use crate::yuosd::protocol::BrokerError;
 use crate::yuosd::wire::requests::{SystemSettings, SystemSettingsAction};
@@ -266,6 +266,127 @@ fn models_state_json(owner: u32) -> Result<Value, BrokerError> {
     Ok(state)
 }
 
+async fn download_model_for_owner(
+    id: &str,
+    owner: u32,
+    home: &std::path::Path,
+) -> Result<(), crate::model::catalog::DownloadFailure> {
+    let (group, _) = crate::yuosd::client_identity::owner_groups(owner).map_err(|detail| {
+        crate::model::catalog::DownloadFailure {
+            kind: "unknown",
+            detail,
+        }
+    })?;
+    let parent = unsafe { libc::getpid() };
+    let mut command = tokio::process::Command::new("/usr/local/bin/yu");
+    command
+        .args(["--json", "model", "download", id, "--progress-events"])
+        .env_clear()
+        .env("PATH", "/usr/local/bin:/usr/bin:/bin")
+        .env("LANG", "C.UTF-8")
+        .env("HOME", home)
+        .current_dir("/")
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .kill_on_drop(true);
+    unsafe {
+        command.pre_exec(move || {
+            crate::agentd::spawn::mark_inherited_descriptors_cloexec_except(3, -1);
+            if owner == 0
+                || libc::setgroups(0, std::ptr::null()) != 0
+                || libc::setgid(group) != 0
+                || libc::setuid(owner) != 0
+                || libc::prctl(libc::PR_SET_NO_NEW_PRIVS, 1, 0, 0, 0) != 0
+                || libc::prctl(libc::PR_SET_PDEATHSIG, libc::SIGKILL, 0, 0, 0) != 0
+                || libc::getppid() != parent
+            {
+                return Err(std::io::Error::other(
+                    "Could not isolate owner model download",
+                ));
+            }
+            Ok(())
+        });
+    }
+
+    let mut child = command
+        .spawn()
+        .map_err(|error| crate::model::catalog::DownloadFailure {
+            kind: "unknown",
+            detail: format!("Could not start owner model download: {error}"),
+        })?;
+    let stdout = child.stdout.take().expect("piped model download stdout");
+    let stdout_task = tokio::spawn(async move {
+        let mut output = Vec::new();
+        BufReader::new(stdout).read_to_end(&mut output).await?;
+        Ok::<_, std::io::Error>(output)
+    });
+    let stderr = child.stderr.take().expect("piped model download stderr");
+    let mut lines = BufReader::new(stderr).lines();
+    while let Some(line) =
+        lines
+            .next_line()
+            .await
+            .map_err(|error| crate::model::catalog::DownloadFailure {
+                kind: "unknown",
+                detail: format!("Could not read model download progress: {error}"),
+            })?
+    {
+        let Some(progress) = line.strip_prefix("YUOS_MODEL_PROGRESS\t") else {
+            continue;
+        };
+        let mut fields = progress.split('\t');
+        let (Some(phase), Some(done), Some(total)) = (fields.next(), fields.next(), fields.next())
+        else {
+            continue;
+        };
+        let (Ok(done), Ok(total)) = (done.parse::<u64>(), total.parse::<u64>()) else {
+            continue;
+        };
+        if let Ok(mut state) = download_slot().lock() {
+            if state.active {
+                state.phase = phase.to_string();
+                state.downloaded_bytes = done;
+                if total > 0 {
+                    state.total_bytes = total;
+                }
+            }
+        }
+    }
+    let status = child
+        .wait()
+        .await
+        .map_err(|error| crate::model::catalog::DownloadFailure {
+            kind: "unknown",
+            detail: format!("Could not wait for model download: {error}"),
+        })?;
+    let output = stdout_task
+        .await
+        .map_err(|error| crate::model::catalog::DownloadFailure {
+            kind: "unknown",
+            detail: format!("Model download output task failed: {error}"),
+        })?
+        .map_err(|error| crate::model::catalog::DownloadFailure {
+            kind: "unknown",
+            detail: format!("Could not read model download result: {error}"),
+        })?;
+    if status.success() {
+        return Ok(());
+    }
+    let detail = serde_json::from_slice::<Value>(&output)
+        .ok()
+        .and_then(|value| {
+            ["error", "details", "message"]
+                .iter()
+                .find_map(|key| value.get(*key).and_then(Value::as_str).map(str::to_string))
+        })
+        .unwrap_or_else(|| format!("Model download exited with status {status}"));
+    Err(crate::model::catalog::DownloadFailure {
+        kind: "unknown",
+        detail,
+    })
+}
+
 async fn model_settings(
     action: SystemSettingsAction,
     model_id: Option<&str>,
@@ -283,6 +404,7 @@ async fn model_settings(
                 return models_state_json(owner);
             }
             let id_owned = entry.id.to_string();
+            let home_owned = home.clone();
             {
                 let mut dl = download_slot()
                     .lock()
@@ -306,19 +428,7 @@ async fn model_settings(
                 json!({"owner_uid": owner, "action": action, "model_id": entry.id}),
             );
             let task = tokio::spawn(async move {
-                let res = crate::model::catalog::download(&id_owned, |phase, done, total| {
-                    if let Ok(mut dl) = download_slot().lock() {
-                        if !dl.active {
-                            return;
-                        }
-                        dl.phase = phase.to_string();
-                        dl.downloaded_bytes = done;
-                        if total > 0 {
-                            dl.total_bytes = total;
-                        }
-                    }
-                })
-                .await;
+                let res = download_model_for_owner(&id_owned, owner, &home_owned).await;
                 if let Ok(mut dl) = download_slot().lock() {
                     if !dl.active {
                         return;

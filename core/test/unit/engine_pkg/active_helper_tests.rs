@@ -107,6 +107,19 @@ fn active_engine_root_returns_path_when_present() {
 }
 
 #[test]
+fn active_engine_info_resolves_owner_store() {
+    let home = tempfile::tempdir().unwrap();
+    let engines = home.path().join(".local/share/yuos/engines");
+    let root = engines.join("llama-cpp/v0");
+    std::fs::create_dir_all(&root).unwrap();
+    write_index(&engines, "llama-cpp", "v0");
+
+    let (_, resolved) =
+        active_engine_info_for_owner_home("llama-cpp", home.path()).expect("owner engine");
+    assert_eq!(resolved, root);
+}
+
+#[test]
 fn active_library_path_prefers_lib_over_bin() {
     let tmp = tempfile::tempdir().unwrap();
     paths::set_engines_dir_override(Some(tmp.path().to_path_buf()));

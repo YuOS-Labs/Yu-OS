@@ -63,18 +63,25 @@ impl LlamaEmbedder {
     }
 
     pub fn default_model_dir() -> PathBuf {
-        let primary = crate::model::paths::model_version_dir("qwen3-embedding-0.6b", "v1");
-        if primary.exists() {
-            return primary;
+        let user = crate::model::paths::user_model_version_dir("qwen3-embedding-0.6b", "v1");
+        let configured = crate::model::paths::model_version_dir("qwen3-embedding-0.6b", "v1");
+        if !crate::paths::uses_shared_user_stores() {
+            return configured;
+        }
+        if find_gguf_file(&user).is_ok() {
+            return user;
+        }
+        if configured != user && find_gguf_file(&configured).is_ok() {
+            return configured;
         }
         #[cfg(unix)]
-        if std::env::var_os("YUOS_DATA_DIR").is_none() {
+        {
             let sys = PathBuf::from("/var/lib/yuos/models/qwen3-embedding-0.6b/v1");
-            if sys.exists() {
+            if find_gguf_file(&sys).is_ok() {
                 return sys;
             }
         }
-        primary
+        user
     }
 
     pub fn with_max_input_tokens(mut self, maximum: usize) -> Result<Self, EmbedError> {

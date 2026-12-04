@@ -395,6 +395,16 @@ pub fn user_data_dir() -> PathBuf {
     }
 }
 
+/// Whether this process may use the shared per-user stores despite a
+/// `YUOS_DATA_DIR` override. App data roots are private, but App model
+/// inference still uses the user's shared models and engines.
+pub fn uses_shared_user_stores() -> bool {
+    match env::var_os("YUOS_DATA_DIR") {
+        None => true,
+        Some(root) => PathBuf::from(root).starts_with(user_data_dir().join("apps")),
+    }
+}
+
 /// Per-user encrypted credential store root:
 /// `$HOME/.local/share/yuos/credentials`. Each `yu agent setup` API
 /// key, plus any other secret a user stores via `yu credential

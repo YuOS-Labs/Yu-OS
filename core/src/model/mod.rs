@@ -1,8 +1,8 @@
 //! `yu model` — kernel primitive for local model inference.
 //!
 //! Uses `llama.cpp` (GGUF) for local inference (embedding, LLM, multimodal).
-//! Models are registered via `yu model import <path>` and stored under
-//! `paths::models_dir()` (default `/var/lib/yuos/models/`).
+//! Models are registered via `yu model import <path>` and downloaded models
+//! are stored under the active user's `~/.local/share/yuos/models/`.
 
 pub mod bench;
 pub mod catalog;
@@ -30,7 +30,7 @@ pub fn run(command: &str, args: &[String]) -> Result<Value, String> {
     match command {
         "list" => Ok(json!({
             "models": registry::list().map_err(|e| e.to_string())?,
-            "models_dir": paths::models_dir().display().to_string(),
+            "models_dir": paths::user_models_dir().display().to_string(),
         })),
         "catalog" => Ok(catalog::status_json()),
         "download" => run_download(args),
@@ -50,7 +50,7 @@ pub fn run(command: &str, args: &[String]) -> Result<Value, String> {
         "status" => Ok(json!({
             "status": "ok",
             "phase": "0.5-skeleton",
-            "models_dir": paths::models_dir().display().to_string(),
+            "models_dir": paths::user_models_dir().display().to_string(),
             "cache_dir": paths::models_cache_dir().display().to_string(),
             "socket": paths::socket_path().display().to_string(),
             "engines_linked": engines::engines_linked(),
@@ -69,9 +69,19 @@ pub fn run(command: &str, args: &[String]) -> Result<Value, String> {
 
 fn run_download(args: &[String]) -> Result<Value, String> {
     let id = args
-        .first()
+        .iter()
+        .find(|arg| arg.as_str() != "--progress-events")
         .ok_or_else(|| "usage: yu model download <model-id>".to_string())?;
-    let work = async { catalog::download(id, |_, _, _| {}).await.map_err(|e| e.to_string()) };
+    let emit_progress = args.iter().any(|arg| arg == "--progress-events");
+    let work = async {
+        catalog::download(id, |phase, done, total| {
+            if emit_progress {
+                eprintln!("YUOS_MODEL_PROGRESS\t{phase}\t{done}\t{total}");
+            }
+        })
+        .await
+        .map_err(|e| e.to_string())
+    };
     match tokio::runtime::Handle::try_current() {
         Ok(handle) => tokio::task::block_in_place(|| handle.block_on(work)),
         Err(_) => tokio::runtime::Builder::new_current_thread()

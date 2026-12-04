@@ -7,6 +7,24 @@ use std::path::{Path, PathBuf};
 
 pub use crate::paths::{model_runtime_socket as socket_path, models_cache_dir, models_dir};
 
+/// Root for models installed for the active user, independent of an App's
+/// `YUOS_DATA_DIR` override.
+pub fn user_models_dir() -> PathBuf {
+    crate::paths::user_data_dir().join("models")
+}
+
+/// Version directory for a model in the active user's shared model store.
+pub fn user_model_version_dir(name: &str, version: &str) -> PathBuf {
+    user_models_dir().join(name).join(version)
+}
+
+/// Version directory for a model in the default data store under `home`.
+pub fn owner_model_version_dir(home: &Path, name: &str, version: &str) -> PathBuf {
+    home.join(".local/share/yuos/models")
+        .join(name)
+        .join(version)
+}
+
 /// Directory holding all versions of a single model: `<models>/<name>/`.
 pub fn model_dir(name: &str) -> PathBuf {
     models_dir().join(name)

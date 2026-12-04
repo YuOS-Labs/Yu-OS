@@ -4,11 +4,7 @@ use super::*;
 fn owner_model_directory_requires_every_catalog_file() {
     let home = tempfile::tempdir().expect("home");
     let entry = find("qwen3-asr-1.7b").expect("catalog entry");
-    let dir = home
-        .path()
-        .join(".local/share/yuos/models")
-        .join(entry.id)
-        .join(entry.version);
+    let dir = paths::owner_model_version_dir(home.path(), entry.id, entry.version);
     fs::create_dir_all(&dir).expect("model directory");
 
     assert!(user_installed_dir(home.path(), entry).is_none());
@@ -23,11 +19,7 @@ fn owner_model_directory_requires_every_catalog_file() {
 fn owner_model_status_is_installed_but_not_system_managed() {
     let home = tempfile::tempdir().expect("home");
     let entry = find("qwen3-asr-1.7b").expect("catalog entry");
-    let dir = home
-        .path()
-        .join(".local/share/yuos/models")
-        .join(entry.id)
-        .join(entry.version);
+    let dir = paths::owner_model_version_dir(home.path(), entry.id, entry.version);
     fs::create_dir_all(&dir).expect("model directory");
     for file in entry.files {
         fs::write(dir.join(file.filename), b"").expect("model file");

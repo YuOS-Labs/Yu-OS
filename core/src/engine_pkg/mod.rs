@@ -52,8 +52,8 @@ pub fn is_known_engine(name: &str) -> bool {
 
 /// Resolve `<engines_dir>/<engine>/<active>/` for a given engine, IF an
 /// active version is recorded in the registry AND the version directory
-/// exists on disk. Falls back to the system `/var/lib/yuos/engines` store
-/// for non-root readers when `YUOS_DATA_DIR` is not explicitly overridden.
+/// exists on disk. Non-root readers can also use engines in their own
+/// standard data store and the shared `/var/lib/yuos/engines` store.
 pub fn active_engine_root(engine: &str) -> Option<PathBuf> {
     active_engine_info(engine).map(|(_, root)| root)
 }
@@ -63,35 +63,50 @@ pub fn active_engine_info(engine: &str) -> Option<(String, PathBuf)> {
     if !is_known_engine(engine) {
         return None;
     }
-    if let Ok(idx) = registry::EnginesIndex::load_or_default() {
-        if let Some(entry) = idx.entry(engine) {
-            if !entry.active.is_empty() {
-                let root = paths::engine_version_dir(engine, &entry.active);
-                if root.is_dir() {
-                    return Some((entry.active.clone(), root));
-                }
+    if let Some(info) = active_engine_info_in_root(engine, &paths::engines_dir()) {
+        return Some(info);
+    }
+    if crate::paths::uses_shared_user_stores() {
+        let user_engines = crate::paths::user_data_dir().join("engines");
+        if user_engines != paths::engines_dir() {
+            if let Some(info) = active_engine_info_in_root(engine, &user_engines) {
+                return Some(info);
             }
         }
     }
     #[cfg(unix)]
     {
-        if std::env::var_os("YUOS_DATA_DIR").is_none() && !paths::has_override() {
-            let sys_engines = std::path::Path::new("/var/lib/yuos/engines");
-            if let Ok(bytes) = std::fs::read(sys_engines.join("engines.json")) {
-                if let Ok(idx) = serde_json::from_slice::<registry::EnginesIndex>(&bytes) {
-                    if let Some(entry) = idx.entry(engine) {
-                        if !entry.active.is_empty() {
-                            let root = sys_engines.join(engine).join(&entry.active);
-                            if root.is_dir() {
-                                return Some((entry.active.clone(), root));
-                            }
-                        }
-                    }
-                }
-            }
+        if crate::paths::uses_shared_user_stores() && !paths::has_override() {
+            return active_engine_info_in_root(
+                engine,
+                std::path::Path::new("/var/lib/yuos/engines"),
+            );
         }
     }
     None
+}
+
+/// Resolve an engine installed in an owner's standard data store.
+pub fn active_engine_info_for_owner_home(
+    engine: &str,
+    home: &std::path::Path,
+) -> Option<(String, PathBuf)> {
+    is_known_engine(engine).then_some(())?;
+    active_engine_info_in_root(engine, &home.join(".local/share/yuos/engines"))
+}
+
+fn active_engine_info_in_root(
+    engine: &str,
+    engines_root: &std::path::Path,
+) -> Option<(String, PathBuf)> {
+    let bytes = std::fs::read(engines_root.join("engines.json")).ok()?;
+    let index = serde_json::from_slice::<registry::EnginesIndex>(&bytes).ok()?;
+    let entry = index.entry(engine)?;
+    if entry.active.is_empty() {
+        return None;
+    }
+    let root = engines_root.join(engine).join(&entry.active);
+    root.is_dir().then(|| (entry.active.clone(), root))
 }
 
 /// Resolve the on-disk path of a specific shared library shipped by the

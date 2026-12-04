@@ -47,6 +47,11 @@ Local embedding uses the installed `llama-cpp` engine (`llama-server
 slot declared in `engine_pkg/mod.rs`. File inference uses a 2048-token ceiling;
 the general Qwen3 embedding task uses up to 8192 tokens.
 
+Catalog downloads and local inference use the active user's shared
+`~/.local/share/yuos/{models,engines}` store, independent of an App's
+`YUOS_DATA_DIR`. The system catalog also recognizes existing system-managed
+models and engines under `/var/lib/yuos`.
+
 The resident Qwen3-ASR service detects Vulkan devices from the active
 `llama-cpp` engine and offloads model layers when a Vulkan build is installed;
 CPU-only engines continue to run without GPU flags.

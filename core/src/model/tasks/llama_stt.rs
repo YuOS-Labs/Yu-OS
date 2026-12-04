@@ -48,18 +48,27 @@ impl LlamaStt {
     }
 
     pub fn default_model_dir() -> PathBuf {
-        let primary = crate::model::paths::model_version_dir(MODEL_ID, "v1");
-        if resolve_model_files(&primary).is_ok() {
-            return primary;
+        let user = crate::model::paths::user_model_version_dir(MODEL_ID, "v1");
+        let configured = crate::model::paths::model_version_dir(MODEL_ID, "v1");
+        if !crate::paths::uses_shared_user_stores() {
+            return configured;
+        }
+        if resolve_model_files(&user).is_ok() {
+            return user;
+        }
+        if configured != user && resolve_model_files(&configured).is_ok() {
+            return configured;
         }
         #[cfg(unix)]
-        if std::env::var_os("YUOS_DATA_DIR").is_none() {
-            let sys = PathBuf::from("/var/lib/yuos/models").join(MODEL_ID).join("v1");
+        {
+            let sys = PathBuf::from("/var/lib/yuos/models")
+                .join(MODEL_ID)
+                .join("v1");
             if resolve_model_files(&sys).is_ok() {
                 return sys;
             }
         }
-        primary
+        user
     }
 }
 

@@ -170,7 +170,7 @@ fn installed_dir(entry: &CatalogModel) -> Option<PathBuf> {
         return Some(primary);
     }
     #[cfg(unix)]
-    if std::env::var_os("YUOS_DATA_DIR").is_none() {
+    if crate::paths::uses_shared_user_stores() {
         let sys = PathBuf::from("/var/lib/yuos/models")
             .join(entry.id)
             .join(entry.version);
@@ -182,10 +182,7 @@ fn installed_dir(entry: &CatalogModel) -> Option<PathBuf> {
 }
 
 fn user_installed_dir(home: &std::path::Path, entry: &CatalogModel) -> Option<PathBuf> {
-    let dir = home
-        .join(".local/share/yuos/models")
-        .join(entry.id)
-        .join(entry.version);
+    let dir = paths::owner_model_version_dir(home, entry.id, entry.version);
     dir_has_all_files(&dir, entry).then_some(dir)
 }
 
@@ -202,15 +199,33 @@ pub fn status_json() -> Value {
 }
 
 pub fn status_json_for_owner_home(home: Option<&std::path::Path>) -> Value {
-    let engine_info = engine_pkg::active_engine_info("llama-cpp");
-    let engine_ready = super::engines::llama_cpp::is_server_installed();
+    let owner_engine =
+        home.and_then(|home| engine_pkg::active_engine_info_for_owner_home("llama-cpp", home));
+    let engine_info = owner_engine
+        .clone()
+        .or_else(|| engine_pkg::active_engine_info("llama-cpp"));
+    let engine_ready = engine_info.as_ref().is_some_and(|(_, root)| {
+        let binary = if cfg!(windows) {
+            "llama-server.exe"
+        } else {
+            "llama-server"
+        };
+        root.join("bin").join(binary).is_file() || root.join(binary).is_file()
+    });
     let models: Vec<Value> = CATALOG
         .iter()
         .map(|entry| {
             let managed = is_installed(entry);
             let installed = home
                 .map(|home| is_installed_for_owner(entry, home))
-                .unwrap_or(managed);
+                .unwrap_or_else(|| {
+                    managed
+                        || crate::paths::uses_shared_user_stores()
+                            && dir_has_all_files(
+                                &paths::user_model_version_dir(entry.id, entry.version),
+                                entry,
+                            )
+                });
             json!({
                 "id": entry.id,
                 "name": entry.name,
@@ -252,7 +267,7 @@ where
     }
 
     let total_expected = entry.total_size_bytes();
-    let target_dir = paths::model_version_dir(entry.id, entry.version);
+    let target_dir = paths::user_model_version_dir(entry.id, entry.version);
     if dir_has_all_files(&target_dir, entry) && target_dir.join("manifest.json").is_file() {
         on_progress("model", total_expected, total_expected);
         return Ok(json!({
@@ -365,7 +380,7 @@ where
     guard.disarm();
 
     #[cfg(unix)]
-    engine_pkg::make_shared_readable(&paths::models_dir());
+    engine_pkg::make_shared_readable(&paths::user_models_dir());
 
     Ok(json!({
         "status": "downloaded",
