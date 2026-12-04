@@ -79,6 +79,8 @@ pub enum SystemSettingsAction {
     DecisionReset,
     AiBudgetStatus,
     AiBudgetApply,
+    NotificationPreferencesStatus,
+    NotificationPreferencesApply,
     ModelsStatus,
     ModelDownload,
     ModelCancel,
@@ -98,6 +100,8 @@ pub struct SystemSettings {
     pub monthly_units: Option<u64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub model_id: Option<Text<128>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub notification_preferences: Option<crate::notifications::NotificationPreferences>,
 }
 
 #[derive(Clone, Serialize, Deserialize)]

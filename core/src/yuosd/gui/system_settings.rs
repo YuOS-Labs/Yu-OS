@@ -7,6 +7,7 @@ use std::time::Duration;
 use serde_json::{json, Value};
 use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
 
+use crate::notifications::NotificationService;
 use crate::yuosd::protocol::BrokerError;
 use crate::yuosd::wire::requests::{SystemSettings, SystemSettingsAction};
 
@@ -49,6 +50,7 @@ pub(super) async fn request(params: Value, owner: u32) -> Result<Value, BrokerEr
         if request.account.is_some()
             || request.decision_model.is_some()
             || request.monthly_units.is_some()
+            || request.notification_preferences.is_some()
             || request.model_id.is_some() != needs_id
         {
             return Err(BrokerError::execution("Invalid model settings request"));
@@ -56,6 +58,54 @@ pub(super) async fn request(params: Value, owner: u32) -> Result<Value, BrokerEr
         return model_settings(action, request.model_id.as_ref().map(|m| m.as_str()), owner).await;
     }
     if request.model_id.is_some() {
+        return Err(BrokerError::execution("Invalid system settings request"));
+    }
+    if matches!(
+        action,
+        SystemSettingsAction::NotificationPreferencesStatus
+            | SystemSettingsAction::NotificationPreferencesApply
+    ) {
+        let apply = matches!(action, SystemSettingsAction::NotificationPreferencesApply);
+        if request.account.is_some()
+            || request.decision_model.is_some()
+            || request.monthly_units.is_some()
+            || request.notification_preferences.is_some() != apply
+        {
+            return Err(BrokerError::execution(
+                "Invalid notification preferences request",
+            ));
+        }
+        let _change = if apply {
+            Some(CHANGE.try_lock().map_err(|_| {
+                BrokerError::unavailable("Another system settings change is in progress")
+            })?)
+        } else {
+            None
+        };
+        let service = crate::notifications::open_default()
+            .map_err(|error| BrokerError::execution(error.to_string()))?;
+        let preferences = if let Some(preferences) = request.notification_preferences {
+            preferences
+                .validate()
+                .map_err(|error| BrokerError::execution(error.to_string()))?;
+            service
+                .set_preferences(owner, preferences)
+                .map_err(|error| BrokerError::execution(error.to_string()))?
+        } else {
+            service
+                .preferences(owner)
+                .map_err(|error| BrokerError::execution(error.to_string()))?
+        };
+        if apply {
+            crate::provenance::audit(
+                "desktop.system_settings",
+                serde_json::json!({"owner_uid": owner, "action": action}),
+            );
+        }
+        return serde_json::to_value(preferences)
+            .map_err(|_| BrokerError::execution("Could not read notification preferences"));
+    }
+    if request.notification_preferences.is_some() {
         return Err(BrokerError::execution("Invalid system settings request"));
     }
     if matches!(action, SystemSettingsAction::AiBudgetStatus | SystemSettingsAction::AiBudgetApply) {

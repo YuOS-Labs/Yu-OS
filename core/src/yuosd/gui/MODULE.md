@@ -56,6 +56,8 @@ administrator authentication for account changes, boot-login changes and
 update mutations. Account passwords travel only over the private request and
 helper stdin, not in CLI arguments or audit fields. They are handled by the
 system password policy, separate from the administrator's polkit challenge.
+Notification preferences use the same private route, are scoped to the
+authenticated owner, and are validated and audited by the OS service.
 The Users list authenticates Debian's system bus by the kernel credentials of
 the connected socket. It still checks the exact Root-owned AccountsService
 owner for account details.
