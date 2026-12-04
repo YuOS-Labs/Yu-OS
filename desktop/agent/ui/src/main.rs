@@ -112,21 +112,34 @@ impl VoiceHudState {
 }
 
 fn next_voice_chunk_boundary(text: &str, flush: bool) -> Option<usize> {
+    let mut last_word_boundary = None;
     for (index, ch) in text.char_indices() {
         let end = index + ch.len_utf8();
         let previous = text[..index].chars().next_back();
         let next = text[end..].chars().next();
-        let boundary = match ch {
+        let chars = text[..end].trim().chars().count();
+        let sentence_boundary = match ch {
             '。' | '！' | '？' | '!' | '?' | ';' | '；' | '\n' => true,
             '.' => {
-                next.is_some_and(|next| next.is_whitespace() || matches!(next as u32, 0x3400..=0x9fff))
+                (next.is_some_and(|next| {
+                    next.is_whitespace() || matches!(next as u32, 0x3400..=0x9fff)
+                }) || (flush && next.is_none()))
                     && !previous.is_some_and(|previous| previous.is_ascii_digit())
                     && !next.is_some_and(|next| next.is_ascii_digit())
             }
             _ => false,
         };
-        if boundary && text[..end].trim().chars().count() >= 12 {
+        if sentence_boundary && chars >= 12 {
             return Some(end);
+        }
+        if matches!(ch, '，' | ',' | '、' | ':' | '：') && chars >= 14 {
+            return Some(end);
+        }
+        if ch.is_whitespace() && chars >= 24 {
+            last_word_boundary = Some(end);
+        }
+        if chars >= 32 {
+            return Some(last_word_boundary.unwrap_or(end));
         }
     }
     (flush && !text.trim().is_empty()).then_some(text.len())
