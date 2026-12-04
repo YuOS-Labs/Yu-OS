@@ -131,6 +131,10 @@ if [[ -d "$cached_stage" && -s "$cached_deps" \
     install -Dm0644 "$session/hyprland.lua" "$stage/etc/xdg/hypr/hyprland.lua"
     install -Dm0644 "$session/greetd.toml" "$stage/etc/greetd/yuos-desktop.toml"
     install -Dm0644 "$session/greetd.conf" "$stage/usr/lib/systemd/system/greetd.service.d/yuos-desktop.conf"
+    install -Dm0644 "$session/50-yuos-core-user-slice.conf" \
+        "$stage/usr/lib/systemd/system/user-.slice.d/50-yuos-core-memory.conf"
+    install -Dm0644 "$session/50-yuos-core-user-service.conf" \
+        "$stage/usr/lib/systemd/system/user@.service.d/50-yuos-core-memory.conf"
     install -Dm0644 "$session/yuos-desktop-session.target" "$stage/usr/lib/systemd/user/yuos-desktop-session.target"
     install -Dm0644 "$session/yuos-files-desktop.service" "$stage/usr/lib/systemd/user/yuos-files-desktop.service"
     install -Dm0644 "$session/yuos-screen-reader.service" "$stage/usr/lib/systemd/user/yuos-screen-reader.service"
@@ -314,6 +318,10 @@ install -Dm0755 "$session/yuos-desktop-locales" "$stage/usr/libexec/yuos-desktop
 install -Dm0755 "$session/yuos-desktop-reviews" "$stage/usr/libexec/yuos-desktop-reviews"
 install -Dm0644 "$session/greetd.toml" "$stage/etc/greetd/yuos-desktop.toml"
 install -Dm0644 "$session/greetd.conf" "$stage/usr/lib/systemd/system/greetd.service.d/yuos-desktop.conf"
+install -Dm0644 "$session/50-yuos-core-user-slice.conf" \
+    "$units/user-.slice.d/50-yuos-core-memory.conf"
+install -Dm0644 "$session/50-yuos-core-user-service.conf" \
+    "$units/user@.service.d/50-yuos-core-memory.conf"
 install -Dm0644 "$session/yuos-desktop-accounts.conf" \
     "$units/yuosd.service.d/yuos-desktop-accounts.conf"
 install -Dm0644 "$session/yuos-desktop-users.conf" "$stage/usr/lib/sysusers.d/yuos-desktop-users.conf"

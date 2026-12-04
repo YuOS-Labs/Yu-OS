@@ -2327,6 +2327,8 @@ async fn execute_host_command(
         let euid = libc::geteuid() as u32;
         std_cmd.pre_exec(move || {
             libc::umask(0o022);
+            // Reset OOM score so user shell commands never inherit yuosd's -900 protection.
+            super::spawn::set_oom_score_adj(b"0");
             if detach {
                 libc::setsid();
             }

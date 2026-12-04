@@ -546,6 +546,8 @@ pub fn spawn_worker_in(
             libc::umask(0o077);
             place_channel_fd(channel_fd)?;
             close_inherited_descriptors();
+            // Keep the Agent worker protected above regular apps (0) while below yuosd (-900).
+            set_oom_score_adj(b"-500");
             drop_to_owner(uid, gid)?;
             verify_dropped_identity(uid, gid, enforce_groups)?;
             isolation.verify_after_drop(uid)?;
@@ -706,6 +708,22 @@ pub(crate) fn mark_inherited_descriptors_cloexec_except(first: RawFd, preserve: 
         }
         fd += 1;
     }
+}
+
+pub(crate) fn set_oom_score_adj(score: &[u8]) {
+    #[cfg(target_os = "linux")]
+    unsafe {
+        let fd = libc::open(
+            c"/proc/self/oom_score_adj".as_ptr(),
+            libc::O_WRONLY | libc::O_CLOEXEC,
+        );
+        if fd >= 0 {
+            let _ = libc::write(fd, score.as_ptr().cast(), score.len());
+            libc::close(fd);
+        }
+    }
+    #[cfg(not(target_os = "linux"))]
+    let _ = score;
 }
 
 pub(crate) fn drop_to_owner(uid: u32, gid: u32) -> std::io::Result<()> {

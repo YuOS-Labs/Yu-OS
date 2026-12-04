@@ -1037,7 +1037,13 @@ fn spawn_desktop_process(
     let (gid, name, home) = containment::account(uid)?;
     let username = name.to_str().map_err(|_| Error::Identity)?;
     let runtime = format!("/run/user/{uid}");
-    let membership = containment.compositor_membership().as_raw_fd();
+    let is_core_process = matches!(&process, DesktopProcess::Shell | DesktopProcess::Agent);
+    let membership = if is_core_process {
+        containment.compositor_membership().as_raw_fd()
+    } else {
+        containment.apps_membership().as_raw_fd()
+    };
+    let oom_adj: &'static [u8] = if is_core_process { b"-900" } else { b"0" };
     let parent = unsafe { libc::getpid() };
     let mut create_app_data_dir: Option<std::path::PathBuf> = None;
     let owner_home_for_pre_exec = home.clone();
@@ -1214,6 +1220,7 @@ fn spawn_desktop_process(
                 return Err(std::io::Error::from_raw_os_error(libc::EPERM));
             }
             containment::enter(membership)?;
+            containment::set_oom_score_adj(oom_adj);
             if libc::syscall(libc::SYS_close_range, 3_u32, u32::MAX, libc::CLOSE_RANGE_CLOEXEC) != 0
                 || libc::initgroups(name.as_ptr(), gid) != 0
                 || libc::setresgid(gid, gid, gid) != 0
@@ -1303,6 +1310,7 @@ fn spawn_compositor(
                 return Err(std::io::Error::from_raw_os_error(libc::EPERM));
             }
             containment::enter(membership)?;
+            containment::set_oom_score_adj(b"-900");
             if libc::dup2(raw, 3) < 0
                 || libc::syscall(
                     libc::SYS_close_range,

@@ -13,10 +13,15 @@ pub struct Containment {
     leader: PathBuf,
     workload_path: PathBuf,
     compositor_path: PathBuf,
+    apps_path: PathBuf,
     pub workload: Workload,
     compositor_membership: OwnedFd,
+    apps_membership: OwnedFd,
     retired: bool,
 }
+
+const CORE_MEMORY_MIN: &[u8] = b"536870912"; // 512 MiB for Hyprland + Shell + Agent UI
+const CORE_CPU_WEIGHT: &[u8] = b"1000";
 
 impl Containment {
     pub fn prepare(parent: &ProcessIdentity, epoch: Epoch) -> Result<Self, Error> {
@@ -60,6 +65,7 @@ impl Containment {
             .path()
             .join(format!("yuos-display-{}", epoch.label()));
         let compositor_path = workload_path.join("compositor");
+        let apps_path = workload_path.join("apps");
         let mut preparation = Preparation {
             anchor: &anchor,
             parent,
@@ -67,12 +73,14 @@ impl Containment {
             leader: &leader,
             workload: &workload_path,
             compositor: &compositor_path,
+            apps: &apps_path,
             leader_created: false,
             parent_moved: false,
             current_moved: false,
             controllers_attempted: false,
             workload_created: false,
             compositor_created: false,
+            apps_created: false,
         };
         let result = (|| {
             std::fs::create_dir(&leader)?;
@@ -122,12 +130,16 @@ impl Containment {
             // of tearing down Hyprland and the whole user session. Explicit
             // session retirement uses cgroup.kill=1.
             write_file(workload.as_fd(), "memory.oom.group", b"0")?;
+            let _ = write_file(directory.as_fd(), "memory.min", CORE_MEMORY_MIN);
+            let _ = write_file(workload.as_fd(), "memory.min", CORE_MEMORY_MIN);
             std::fs::create_dir(&compositor_path)?;
             preparation.compositor_created = true;
             let compositor = open_directory(&compositor_path)?;
             if unsafe { libc::fchmod(compositor.as_raw_fd(), 0o755) } != 0 {
                 return Err(std::io::Error::last_os_error().into());
             }
+            let _ = write_file(compositor.as_fd(), "memory.min", CORE_MEMORY_MIN);
+            let _ = write_file(compositor.as_fd(), "cpu.weight", CORE_CPU_WEIGHT);
             let descriptor = unsafe {
                 libc::openat(
                     compositor.as_raw_fd(),
@@ -140,10 +152,27 @@ impl Containment {
             }
             use std::os::fd::FromRawFd;
             let compositor_membership = unsafe { OwnedFd::from_raw_fd(descriptor) };
+            std::fs::create_dir(&apps_path)?;
+            preparation.apps_created = true;
+            let apps = open_directory(&apps_path)?;
+            if unsafe { libc::fchmod(apps.as_raw_fd(), 0o755) } != 0 {
+                return Err(std::io::Error::last_os_error().into());
+            }
+            let apps_fd = unsafe {
+                libc::openat(
+                    apps.as_raw_fd(),
+                    c"cgroup.procs".as_ptr(),
+                    libc::O_WRONLY | libc::O_CLOEXEC | libc::O_NOFOLLOW,
+                )
+            };
+            if apps_fd < 0 {
+                return Err(std::io::Error::last_os_error().into());
+            }
+            let apps_membership = unsafe { OwnedFd::from_raw_fd(apps_fd) };
             workload.retire(Instant::now() + Duration::from_secs(1))?;
-            Ok((workload, compositor_membership))
+            Ok((workload, compositor_membership, apps_membership))
         })();
-        let (workload, compositor_membership) = match result {
+        let (workload, compositor_membership, apps_membership) = match result {
             Ok(prepared) => prepared,
             Err(error) => {
                 if let Err(rollback_error) = preparation.rollback() {
@@ -158,14 +187,20 @@ impl Containment {
             leader,
             workload_path,
             compositor_path,
+            apps_path,
             workload,
             compositor_membership,
+            apps_membership,
             retired: false,
         })
     }
 
     pub fn compositor_membership(&self) -> &OwnedFd {
         &self.compositor_membership
+    }
+
+    pub fn apps_membership(&self) -> &OwnedFd {
+        &self.apps_membership
     }
 
     pub fn retire(&mut self, deadline: Instant) -> Result<(), Error> {
@@ -183,6 +218,7 @@ impl Containment {
                 "display workload has not completed retirement",
             ));
         }
+        std::fs::remove_dir(&self.apps_path)?;
         std::fs::remove_dir(&self.compositor_path)?;
         std::fs::remove_dir(&self.workload_path)?;
         Ok(())
@@ -226,17 +262,22 @@ struct Preparation<'a> {
     leader: &'a std::path::Path,
     workload: &'a std::path::Path,
     compositor: &'a std::path::Path,
+    apps: &'a std::path::Path,
     leader_created: bool,
     parent_moved: bool,
     current_moved: bool,
     controllers_attempted: bool,
     workload_created: bool,
     compositor_created: bool,
+    apps_created: bool,
 }
 
 impl Preparation<'_> {
     fn rollback(&self) -> Result<(), Error> {
         // No child is released until both controllers acknowledge the completed preparation.
+        if self.apps_created {
+            std::fs::remove_dir(self.apps)?;
+        }
         if self.compositor_created {
             std::fs::remove_dir(self.compositor)?;
         }
@@ -299,6 +340,20 @@ pub fn enter(descriptor: i32) -> Result<(), std::io::Error> {
         return Err(std::io::Error::last_os_error());
     }
     Ok(())
+}
+
+/// Best-effort async-signal-safe write to `/proc/self/oom_score_adj` for `pre_exec`.
+pub fn set_oom_score_adj(score: &[u8]) {
+    unsafe {
+        let fd = libc::open(
+            c"/proc/self/oom_score_adj".as_ptr(),
+            libc::O_WRONLY | libc::O_CLOEXEC,
+        );
+        if fd >= 0 {
+            let _ = libc::write(fd, score.as_ptr().cast(), score.len());
+            libc::close(fd);
+        }
+    }
 }
 
 pub use yuos_display_control::install::protected_executable;

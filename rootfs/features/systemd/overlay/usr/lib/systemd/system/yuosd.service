@@ -11,6 +11,10 @@ ExecStart=/usr/local/bin/yuosd --socket /run/yuos/yuosd.sock
 Restart=on-failure
 RestartSec=3
 KillMode=control-group
+OOMScoreAdjust=-900
+MemoryMin=256M
+CPUWeight=1000
+IOWeight=1000
 Environment=YUOS_BIN=/usr/local/bin/yu
 Environment=YUOS_DATA_DIR=/var/lib/yuos
 Environment=YUOS_RUNTIME_DIR=/run/yuos

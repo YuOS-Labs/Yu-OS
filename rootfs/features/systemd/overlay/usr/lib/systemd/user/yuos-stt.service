@@ -8,8 +8,8 @@ StartLimitBurst=5
 [Service]
 Type=simple
 ExecStart=/usr/local/bin/yu model stt-serve
-MemoryHigh=4G
-MemoryMax=6G
+MemoryHigh=3G
+MemoryMax=4G
 Restart=on-failure
 RestartSec=10
 

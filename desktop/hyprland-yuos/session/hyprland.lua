@@ -163,11 +163,11 @@ hl.bind("ALT + Tab", hl.dsp.window.cycle_next())
 hl.bind("ALT + SHIFT + Tab", hl.dsp.window.cycle_next({ next = false }))
 hl.bind("SUPER + F", hl.dsp.window.fullscreen())
 hl.bind("SUPER + L", hl.dsp.exec_cmd("loginctl lock-session"))
-hl.bind("SUPER + E", hl.dsp.exec_cmd("/usr/lib/yuos/apps/yuos-files/bin/yuos-files --gui"))
-hl.bind("SUPER + T", hl.dsp.exec_cmd("/usr/lib/yuos/apps/yuos-term/bin/yuos-term"))
-hl.bind("SUPER + Return", hl.dsp.exec_cmd("/usr/lib/yuos/apps/yuos-term/bin/yuos-term"))
-hl.bind("SUPER + I", hl.dsp.exec_cmd("/usr/lib/yuos/apps/yuos-settings/bin/yuos-settings --gui"))
-hl.bind("SUPER + Space", hl.dsp.exec_cmd("/usr/bin/yuos-launcher"))
+hl.bind("SUPER + E", hl.dsp.exec_cmd("choom -n 0 -- /usr/lib/yuos/apps/yuos-files/bin/yuos-files --gui"))
+hl.bind("SUPER + T", hl.dsp.exec_cmd("choom -n 0 -- /usr/lib/yuos/apps/yuos-term/bin/yuos-term"))
+hl.bind("SUPER + Return", hl.dsp.exec_cmd("choom -n 0 -- /usr/lib/yuos/apps/yuos-term/bin/yuos-term"))
+hl.bind("SUPER + I", hl.dsp.exec_cmd("choom -n 0 -- /usr/lib/yuos/apps/yuos-settings/bin/yuos-settings --gui"))
+hl.bind("SUPER + Space", hl.dsp.exec_cmd("choom -n 0 -- /usr/bin/yuos-launcher"))
 local agent_ui = "/usr/local/bin/yuos-agent-ui"
 local function yuos_ptt_start(trigger_kc)
     if _G.__yuos_ptt_key then
@@ -283,7 +283,7 @@ hl.bind("XF86KbdBrightnessDown", hl.dsp.exec_cmd("brightnessctl -d '*kbd_backlig
 hl.bind("XF86KbdLightOnOff",     hl.dsp.exec_cmd("brightnessctl -d '*kbd_backlight*' set 25%+ || true"), { locked = true })
 hl.bind("XF86RFKill",            hl.dsp.exec_cmd("if [ \"$(nmcli radio wifi)\" = \"enabled\" ]; then nmcli radio wifi off; else nmcli radio wifi on; fi"), { locked = true })
 hl.bind("XF86WLAN",              hl.dsp.exec_cmd("if [ \"$(nmcli radio wifi)\" = \"enabled\" ]; then nmcli radio wifi off; else nmcli radio wifi on; fi"), { locked = true })
-hl.bind("XF86Calculator",        hl.dsp.exec_cmd("gnome-calculator || true"))
+hl.bind("XF86Calculator",        hl.dsp.exec_cmd("choom -n 0 -- gnome-calculator || true"))
 hl.bind("SUPER + Z", hl.dsp.layout("snap menu"))
 hl.bind("SUPER + SHIFT + left",  hl.dsp.layout("snap left"))
 hl.bind("SUPER + SHIFT + right", hl.dsp.layout("snap right"))
@@ -681,7 +681,7 @@ local function yuos_launcher_pinch_gesture()
     return {
         finish = function(e)
             if not (e and e.cancelled) then
-                hl.exec_cmd("/usr/bin/yuos-launcher")
+                hl.exec_cmd("choom -n 0 -- /usr/bin/yuos-launcher")
             end
         end,
     }

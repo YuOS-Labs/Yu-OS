@@ -9,6 +9,10 @@ After=graphical-session.target
 
 [Service]
 Type=simple
+Slice=session.slice
+MemoryMin=64M
+CPUWeight=1000
+IOWeight=1000
 ExecStart=/usr/local/bin/yuos-agent-bridge
 Restart=on-failure
 RestartSec=3
