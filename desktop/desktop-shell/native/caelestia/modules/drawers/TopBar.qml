@@ -1,6 +1,7 @@
 pragma ComponentBehavior: Bound
 
 import QtQuick
+import Caelestia.Config
 import QtQuick.Controls.Basic
 import QtQuick.Shapes
 import Quickshell
@@ -377,7 +378,7 @@ StyledWindow {
             contentItem: Text {
                 text: Ime.label
                 color: Quiet.barInk
-                font.pixelSize: 11
+                font.pixelSize: Math.round(11 * GlobalConfig.appearance.font.scale)
                 font.weight: Font.DemiBold
                 horizontalAlignment: Text.AlignHCenter
                 verticalAlignment: Text.AlignVCenter
@@ -412,7 +413,7 @@ StyledWindow {
                         anchors.centerIn: parent
                         text: String(Notifs.notClosed.length)
                         color: "#ffffff"
-                        font.pixelSize: 9
+                        font.pixelSize: Math.round(9 * GlobalConfig.appearance.font.scale)
                         font.weight: Font.Bold
                     }
                 }
@@ -467,7 +468,7 @@ StyledWindow {
                         anchors.horizontalCenter: parent.horizontalCenter
                         text: Time.format("M/d")
                         color: Quiet.barInk
-                        font.pixelSize: 10
+                        font.pixelSize: Math.round(10 * GlobalConfig.appearance.font.scale)
                         font.weight: Font.Medium
                         lineHeight: 1.0
                         textFormat: Text.PlainText
@@ -619,7 +620,7 @@ StyledWindow {
                     width: Math.min(140, implicitWidth)
                     text: Players.active?.trackTitle || Players.active?.identity || ""
                     color: Quiet.barInk
-                    font.pixelSize: 12
+                    font.pixelSize: Math.round(12 * GlobalConfig.appearance.font.scale)
                     font.weight: Font.Medium
                     elide: Text.ElideRight
                     textFormat: Text.PlainText
@@ -639,7 +640,7 @@ StyledWindow {
             contentItem: Text {
                 text: Ime.label
                 color: Quiet.barInk
-                font.pixelSize: 11
+                font.pixelSize: Math.round(11 * GlobalConfig.appearance.font.scale)
                 font.weight: Font.DemiBold
                 horizontalAlignment: Text.AlignHCenter
                 verticalAlignment: Text.AlignVCenter
@@ -675,7 +676,7 @@ StyledWindow {
                             anchors.centerIn: parent
                             text: String(Notifs.notClosed.length)
                             color: "#ffffff"
-                            font.pixelSize: 10
+                            font.pixelSize: Math.round(10 * GlobalConfig.appearance.font.scale)
                             font.weight: Font.Bold
                         }
                     }
@@ -789,7 +790,7 @@ StyledWindow {
                             ? `${Math.round(UPower.displayDevice.percentage * 100)}%` : ""
                         visible: text.length > 0
                         color: Quiet.barInk
-                        font.pixelSize: 11
+                        font.pixelSize: Math.round(11 * GlobalConfig.appearance.font.scale)
                         font.weight: Font.Medium
                     }
                 }

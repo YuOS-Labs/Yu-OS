@@ -1,6 +1,7 @@
 pragma ComponentBehavior: Bound
 
 import QtQuick
+import Caelestia.Config
 import QtQuick.Layouts
 import QtQuick.Controls.Basic
 import QtQuick.Shapes
@@ -200,7 +201,7 @@ StyledWindow {
                     QuietButton {
                         text: "\u2039"
                         padding: 0
-                        font.pixelSize: 20
+                        font.pixelSize: Math.round(20 * GlobalConfig.appearance.font.scale)
                         Layout.preferredWidth: 28
                         Accessible.name: Tr.tr("Back")
                         onClicked: root.page = "control"
@@ -209,7 +210,7 @@ StyledWindow {
                     Text {
                         Layout.fillWidth: true
                         color: Quiet.ink
-                        font.pixelSize: 14
+                        font.pixelSize: Math.round(14 * GlobalConfig.appearance.font.scale)
                         font.weight: Font.DemiBold
                         elide: Text.ElideRight
                         text: ({
@@ -426,7 +427,7 @@ StyledWindow {
                                 Layout.fillWidth: true
                                 text: Qt.formatDate(new Date(root.calYear, root.calMonth, 1), "MMMM yyyy")
                                 color: Quiet.ink
-                                font.pixelSize: 14
+                                font.pixelSize: Math.round(14 * GlobalConfig.appearance.font.scale)
                                 font.weight: Font.DemiBold
                             }
                             QuietButton {
@@ -459,7 +460,7 @@ StyledWindow {
                                     horizontalAlignment: Text.AlignHCenter
                                     text: modelData
                                     color: Quiet.dim
-                                    font.pixelSize: 11
+                                    font.pixelSize: Math.round(11 * GlobalConfig.appearance.font.scale)
                                     font.weight: Font.Medium
                                 }
                             }
@@ -478,7 +479,7 @@ StyledWindow {
                                         text: String(modelData.day)
                                         color: modelData.today ? "#ffffff" : (modelData.current ? Quiet.ink : Quiet.dim)
                                         opacity: modelData.current || modelData.today ? 1 : 0.4
-                                        font.pixelSize: 12
+                                        font.pixelSize: Math.round(12 * GlobalConfig.appearance.font.scale)
                                         font.weight: modelData.today ? Font.Bold : Font.Normal
                                     }
                                 }
@@ -502,13 +503,13 @@ StyledWindow {
                             spacing: 2
                             Text {
                                 color: Quiet.ink
-                                font.pixelSize: 28
+                                font.pixelSize: Math.round(28 * GlobalConfig.appearance.font.scale)
                                 font.weight: Font.DemiBold
                                 text: Time.format("hh:mm")
                             }
                             Text {
                                 color: Quiet.dim
-                                font.pixelSize: 12
+                                font.pixelSize: Math.round(12 * GlobalConfig.appearance.font.scale)
                                 text: Time.format("dddd, MMMM d")
                             }
                         }
@@ -530,7 +531,7 @@ StyledWindow {
                                     Layout.fillWidth: true
                                     text: Players.active?.trackTitle || Tr.tr("No media playing")
                                     color: Quiet.ink
-                                    font.pixelSize: 13
+                                    font.pixelSize: Math.round(13 * GlobalConfig.appearance.font.scale)
                                     font.weight: Font.DemiBold
                                     elide: Text.ElideRight
                                     textFormat: Text.PlainText
@@ -539,7 +540,7 @@ StyledWindow {
                                     Layout.fillWidth: true
                                     text: Players.active?.trackArtist || Players.active?.identity || Tr.tr("Media Player")
                                     color: Quiet.dim
-                                    font.pixelSize: 11
+                                    font.pixelSize: Math.round(11 * GlobalConfig.appearance.font.scale)
                                     elide: Text.ElideRight
                                     textFormat: Text.PlainText
                                 }
@@ -630,7 +631,7 @@ StyledWindow {
                                         Layout.fillWidth: true
                                         text: notification.modelData.appName || Tr.tr("Notification")
                                         color: Quiet.dim
-                                        font.pixelSize: 11
+                                        font.pixelSize: Math.round(11 * GlobalConfig.appearance.font.scale)
                                         font.weight: Font.DemiBold
                                         elide: Text.ElideRight
                                         textFormat: Text.PlainText
@@ -660,7 +661,7 @@ StyledWindow {
                                     visible: text.length > 0
                                     text: notification.modelData.summary
                                     color: Quiet.ink
-                                    font.pixelSize: 13
+                                    font.pixelSize: Math.round(13 * GlobalConfig.appearance.font.scale)
                                     font.weight: Font.DemiBold
                                     elide: Text.ElideRight
                                     textFormat: Text.PlainText
@@ -670,7 +671,7 @@ StyledWindow {
                                     visible: text.length > 0
                                     text: notification.modelData.body
                                     color: Quiet.dim
-                                    font.pixelSize: 12
+                                    font.pixelSize: Math.round(12 * GlobalConfig.appearance.font.scale)
                                     wrapMode: Text.WordWrap
                                     maximumLineCount: 3
                                     elide: Text.ElideRight
@@ -716,7 +717,7 @@ StyledWindow {
                                     Layout.fillWidth: true
                                     text: powerRow.modelData.label
                                     color: Quiet.ink
-                                    font.pixelSize: 13
+                                    font.pixelSize: Math.round(13 * GlobalConfig.appearance.font.scale)
                                     textFormat: Text.PlainText
                                 }
                                 Rectangle {
@@ -731,7 +732,7 @@ StyledWindow {
                                         anchors.centerIn: parent
                                         text: powerRow.modelData.badge
                                         color: Quiet.dim
-                                        font.pixelSize: 10
+                                        font.pixelSize: Math.round(10 * GlobalConfig.appearance.font.scale)
                                         font.weight: Font.Medium
                                     }
                                 }
@@ -861,7 +862,7 @@ StyledWindow {
                 text: setting.description
                 textFormat: Text.PlainText
                 color: Quiet.dim
-                font.pixelSize: 11
+                font.pixelSize: Math.round(11 * GlobalConfig.appearance.font.scale)
                 elide: Text.ElideRight
                 visible: text.length > 0
             }
@@ -938,7 +939,7 @@ StyledWindow {
                 text: item.label
                 textFormat: Text.PlainText
                 color: Quiet.ink
-                font.pixelSize: 12
+                font.pixelSize: Math.round(12 * GlobalConfig.appearance.font.scale)
                 verticalAlignment: Text.AlignVCenter
                 elide: Text.ElideRight
             }
@@ -996,7 +997,7 @@ StyledWindow {
                         text: tile.title
                         textFormat: Text.PlainText
                         color: tile.fg
-                        font.pixelSize: 13
+                        font.pixelSize: Math.round(13 * GlobalConfig.appearance.font.scale)
                         font.weight: Font.Medium
                         elide: Text.ElideRight
                     }
@@ -1024,7 +1025,7 @@ StyledWindow {
                     anchors.centerIn: parent
                     text: "\u203a"
                     color: tile.fg
-                    font.pixelSize: 17
+                    font.pixelSize: Math.round(17 * GlobalConfig.appearance.font.scale)
                     opacity: moreMouse.containsMouse ? 1 : 0.78
                 }
             }

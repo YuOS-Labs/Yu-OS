@@ -9,7 +9,7 @@ Button {
     property bool barTone: false
     padding: 8
     hoverEnabled: true
-    font.pixelSize: 13
+    font.pixelSize: Math.round(13 * GlobalConfig.appearance.font.scale)
 
     contentItem: Text {
         text: root.text

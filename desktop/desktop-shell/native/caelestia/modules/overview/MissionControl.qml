@@ -1,6 +1,7 @@
 pragma ComponentBehavior: Bound
 
 import QtQuick
+import Caelestia.Config
 import Quickshell
 import Quickshell.Io
 import Quickshell.Wayland
@@ -1625,7 +1626,7 @@ Scope {
                                     anchors.horizontalCenter: parent.horizontalCenter
                                     text: `Desktop ${spaceSlot.displayWsId}`
                                     color: (spaceSlot.isActive || spaceSlot.isSpaceDragged) ? "#f5f7fa" : "#a8b2c2"
-                                    font.pixelSize: 11
+                                    font.pixelSize: Math.round(11 * GlobalConfig.appearance.font.scale)
                                     font.weight: (spaceSlot.isActive || spaceSlot.isSpaceDragged) ? Font.DemiBold : Font.Normal
                                     textFormat: Text.PlainText
                                 }
@@ -1715,7 +1716,7 @@ Scope {
                                     anchors.centerIn: parent
                                     text: "\u00d7"
                                     color: "#ffffff"
-                                    font.pixelSize: 12
+                                    font.pixelSize: Math.round(12 * GlobalConfig.appearance.font.scale)
                                     font.weight: Font.Medium
                                 }
 
@@ -2042,7 +2043,7 @@ Scope {
                                 anchors.centerIn: parent
                                 text: "\u00d7"
                                 color: "#ffffff"
-                                font.pixelSize: 14
+                                font.pixelSize: Math.round(14 * GlobalConfig.appearance.font.scale)
                                 font.weight: Font.Medium
                             }
 
@@ -2083,7 +2084,7 @@ Scope {
 
                                     text: cardSlot.title
                                     color: "#f2f5fa"
-                                    font.pixelSize: 12
+                                    font.pixelSize: Math.round(12 * GlobalConfig.appearance.font.scale)
                                     font.weight: Font.Medium
                                     elide: Text.ElideRight
                                     maximumLineCount: 1

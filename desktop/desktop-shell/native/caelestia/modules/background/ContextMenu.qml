@@ -91,7 +91,7 @@ Item {
                         anchors.verticalCenter: parent.verticalCenter
                         text: row.modelData.label ?? ""
                         color: root.textColor
-                        font.pixelSize: 14
+                        font.pixelSize: Math.round(14 * GlobalConfig.appearance.font.scale)
                         elide: Text.ElideRight
                         textFormat: Text.PlainText
                     }

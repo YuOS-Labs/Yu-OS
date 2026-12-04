@@ -85,7 +85,7 @@ Rectangle {
             text: Tr.trMarked(root.modelData.title)
             color: Quiet.ink
             font.family: Tokens.font.body.small.family
-            font.pixelSize: 12
+            font.pixelSize: Math.round(12 * GlobalConfig.appearance.font.scale)
             font.weight: Font.Medium
             textFormat: Text.PlainText
             maximumLineCount: 1

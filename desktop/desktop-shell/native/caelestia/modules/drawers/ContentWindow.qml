@@ -1,6 +1,7 @@
 pragma ComponentBehavior: Bound
 
 import QtQuick
+import Caelestia.Config
 import Quickshell
 import Quickshell.Hyprland
 import Quickshell.Wayland
@@ -93,7 +94,7 @@ StyledWindow {
             text: root.topBar.dockTooltip
             textFormat: Text.PlainText
             color: Quiet.ink
-            font.pixelSize: 12
+            font.pixelSize: Math.round(12 * GlobalConfig.appearance.font.scale)
             maximumLineCount: 1
             elide: Text.ElideRight
             horizontalAlignment: Text.AlignHCenter
@@ -189,7 +190,7 @@ StyledWindow {
                     anchors.verticalCenter: parent.verticalCenter
                     text: card.modelData.title || Quiet.title(root.topBar.previewDesktopId)
                     color: Quiet.ink
-                    font.pixelSize: 11
+                    font.pixelSize: Math.round(11 * GlobalConfig.appearance.font.scale)
                     font.weight: Font.Medium
                     elide: Text.ElideRight
                     maximumLineCount: 1

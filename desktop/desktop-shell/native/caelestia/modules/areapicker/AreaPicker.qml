@@ -1,6 +1,7 @@
 pragma ComponentBehavior: Bound
 
 import QtQuick
+import Caelestia.Config
 import Quickshell
 import Quickshell.Io
 import Quickshell.Wayland
@@ -268,7 +269,7 @@ Scope {
                         anchors.centerIn: parent
                         text: `${Math.max(1, Math.round(overlay.selW * overlay.pixelScaleX))} \u00d7 ${Math.max(1, Math.round(overlay.selH * overlay.pixelScaleY))}`
                         color: Quiet.ink
-                        font.pixelSize: 11
+                        font.pixelSize: Math.round(11 * GlobalConfig.appearance.font.scale)
                         font.weight: Font.Medium
                         textFormat: Text.PlainText
                     }
