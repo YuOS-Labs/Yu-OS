@@ -75,6 +75,10 @@ impl ErrorEnvelope {
     }
 }
 
+fn is_false(value: &bool) -> bool {
+    !*value
+}
+
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ChatRequest {
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -93,6 +97,8 @@ pub struct ChatRequest {
     pub context: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub branch_context: Option<String>,
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub interrupt_active: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

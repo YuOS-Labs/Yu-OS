@@ -86,6 +86,9 @@ fn task_submit_params(
     if let Some(session_id) = session_id.filter(|value| !value.trim().is_empty()) {
         params["session_id"] = Value::from(session_id.to_string());
     }
+    if request.interrupt_active {
+        params["interrupt_active"] = Value::Bool(true);
+    }
     Ok(params)
 }
 

@@ -713,7 +713,10 @@ impl SessionState {
             session.title = title_from_prompt(&prompt);
         }
         session.last_ts_ms = Some(now_ms());
-        let remote_id = session.remote_id.clone();
+        let remote_id = session
+            .remote_id
+            .clone()
+            .or_else(|| session.provisional_remote_id.clone());
         let persistent_context = session
             .persistent_context
             .as_deref()

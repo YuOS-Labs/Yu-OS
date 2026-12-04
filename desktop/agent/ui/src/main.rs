@@ -2551,7 +2551,22 @@ impl App {
         self.start_new_stream(prompt, attachments, voice_reply)
     }
 
-    fn start_new_stream(&mut self, prompt: String, attachments: Vec<ChatAttachment>, voice_reply: bool) -> Task<Message> {
+    fn start_new_stream(
+        &mut self,
+        prompt: String,
+        attachments: Vec<ChatAttachment>,
+        voice_reply: bool,
+    ) -> Task<Message> {
+        self.start_stream(prompt, attachments, voice_reply, false)
+    }
+
+    fn start_stream(
+        &mut self,
+        prompt: String,
+        attachments: Vec<ChatAttachment>,
+        voice_reply: bool,
+        interrupt_active: bool,
+    ) -> Task<Message> {
         self.cancel_voice_reply();
         let cancel_voice = if self.voice.is_active() {
             self.cancel_voice()
@@ -2588,6 +2603,7 @@ impl App {
             model: None,
             context: one_shot_context,
             branch_context: stream_session.persistent_context,
+            interrupt_active,
             ..ChatRequest::default()
         };
         let (abort_handle, abort_registration) = AbortHandle::new_pair();
@@ -2603,52 +2619,30 @@ impl App {
     }
 
     fn flush_pending_followup(&mut self) -> Task<Message> {
-        if self.queue_pending || self.pending_followups.is_empty() {
+        if self.pending_followups.is_empty() {
             return Task::none();
         }
-        if self.stream.is_active() {
-            // A voice follow-up needs its own live stream to play the final answer.
-            if self.pending_followups.front().is_some_and(|(_, _, voice_reply)| *voice_reply) {
+        if self.stream.is_active() || self.stream.is_cancelling() {
+            let has_session_id = self.active_session().is_some_and(|session| {
+                session.remote_id.is_some() || session.provisional_remote_id.is_some()
+            });
+            if !has_session_id {
+                // Wait ~20ms for TaskStarted so the steering turn lands in the same session.
                 return Task::none();
             }
-            let predecessor_id = self
-                .queue_tail_task_id
-                .clone()
-                .or_else(|| self.stream.task_id().map(str::to_string));
-            let Some(predecessor_id) = predecessor_id else {
-                // TaskStarted has not arrived yet; handle_stream_event will flush once it lands.
+            let Some((prompt, attachments, voice_reply)) = self.pending_followups.pop_front() else {
                 return Task::none();
             };
-            let Some(endpoint) = self.bridge.endpoint().cloned() else {
-                self.error = Some(fl!("bridge-offline"));
-                return Task::none();
-            };
-            let Some((prompt, attachments, _)) = self.pending_followups.pop_front() else {
-                return Task::none();
-            };
-            let request = ChatRequest {
-                prompt: Some(prompt.clone()),
-                attachments,
-                model: None,
-                context: self
-                    .overlay
-                    .pending_context()
-                    .map(str::trim)
-                    .filter(|context| !context.is_empty())
-                    .map(ToOwned::to_owned),
-                branch_context: self
-                    .active_session()
-                    .and_then(|session| session.persistent_context.clone()),
-                ..ChatRequest::default()
-            };
-            self.queue_pending = true;
-            self.in_flight_followup = Some(prompt.clone());
-            return effects::queue_follow_up_task(endpoint, predecessor_id, request, prompt);
+            self.queue_pending = false;
+            self.in_flight_followup = None;
+            self.queued_followups = 0;
+            self.queue_tail_task_id = None;
+            self.stream.detach(&mut self.sessions);
+            self.overlay.consume_stream_context();
+            return self.start_stream(prompt, attachments, voice_reply, true);
         }
-        if !self.stream.is_cancelling() && self.queued_followups == 0 {
-            if let Some((prompt, attachments, voice_reply)) = self.pending_followups.pop_front() {
-                return self.start_new_stream(prompt, attachments, voice_reply);
-            }
+        if let Some((prompt, attachments, voice_reply)) = self.pending_followups.pop_front() {
+            return self.start_stream(prompt, attachments, voice_reply, false);
         }
         Task::none()
     }

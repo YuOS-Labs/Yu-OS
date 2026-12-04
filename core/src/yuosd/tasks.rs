@@ -74,10 +74,14 @@ pub async fn submit(params: Value, client: &ClientIdentity) -> Result<Value, Str
         .map(str::trim)
         .filter(|value| !value.is_empty())
         .map(ToOwned::to_owned);
-    let after_task_id = params
+    let mut after_task_id = params
         .get("after_task_id")
         .and_then(Value::as_str)
         .map(ToOwned::to_owned);
+    let interrupt_active = params
+        .get("interrupt_active")
+        .and_then(Value::as_bool)
+        .unwrap_or(false);
     let max_turns = params
         .get("max_turns")
         .and_then(Value::as_u64)
@@ -129,6 +133,35 @@ pub async fn submit(params: Value, client: &ClientIdentity) -> Result<Value, Str
         .ok_or_else(|| "yuosd peer gid is unavailable".to_string())?;
     crate::storage::ensure_owner_agent_state_dir(owner_uid, owner_gid)
         .map_err(|err| format!("prepare owner agent state: {err}"))?;
+    if interrupt_active && after_task_id.is_none() {
+        if let Some(sid) = session_id.as_deref() {
+            let mut active_ids = Vec::new();
+            for status in [
+                JobStatus::Pending,
+                JobStatus::Running,
+                JobStatus::WaitingApproval,
+            ] {
+                if let Ok(jobs) = store.list_bucket_for_owner(status, None, Some(owner_uid)) {
+                    for active in jobs {
+                        if active.session_id.as_deref() == Some(sid) {
+                            active_ids.push(active.id);
+                        }
+                    }
+                }
+            }
+            for id in active_ids {
+                if let Ok(Some((cancelled_job, immediate))) =
+                    store.request_cancel_for_owner(&id, Some(owner_uid))
+                {
+                    drop_presence(&id);
+                    if !immediate {
+                        crate::agent::runtime::interrupt::signal(&id);
+                        after_task_id = Some(cancelled_job.id);
+                    }
+                }
+            }
+        }
+    }
     if let Some(predecessor_id) = after_task_id.as_deref() {
         let expected_session = session_id
             .as_deref()

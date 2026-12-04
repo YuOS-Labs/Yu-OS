@@ -38,18 +38,18 @@ pub use crate::yuosd::app_host::BrokerContext;
 use crate::yuosd::app_host::{extension_approved_paths, reap_extension_host};
 
 const DEFAULT_MAX_WORKERS: usize = 4;
-const DEFAULT_POLL_MS: u64 = 500;
+const DEFAULT_POLL_MS: u64 = 150;
 /// How long a worker may hold a task without a heartbeat before the
 /// supervisor reclaims it.
 const DEFAULT_LEASE_SECS: u64 = 900;
 const DEFAULT_HEARTBEAT_GRACE_SECS: u64 = 120;
 const RECONCILE_INTERVAL: Duration = Duration::from_secs(60);
 const APPROVAL_RECONCILE_INTERVAL: Duration = Duration::from_secs(1);
-const PUMP_TICK: Duration = Duration::from_millis(250);
+const PUMP_TICK: Duration = Duration::from_millis(100);
 const SHUTDOWN_GRACE: Duration = Duration::from_secs(5);
 /// How long a cancelled worker gets to unwind its provider call and
 /// report a cancellation before the supervisor kills it.
-const CANCEL_GRACE: Duration = Duration::from_secs(15);
+const CANCEL_GRACE: Duration = Duration::from_secs(2);
 /// Ceiling on how fast failed spawns may be retried, so a broken worker
 /// image cannot turn the queue into a fork bomb.
 const SPAWN_BACKOFF_MAX: Duration = Duration::from_secs(60);
@@ -1711,6 +1711,7 @@ async fn pump(
                         || execution_stop_reason.is_some())
                 {
                     cancel_sent = true;
+                    host_exec_exchange = None;
                     visual_exchange = None;
                     desktop = None;
                     extension_lease.close();
