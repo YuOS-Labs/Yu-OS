@@ -571,7 +571,8 @@ impl App {
                         .width(Length::Fill)
                         .max_height(if docked { 232.0 } else { 260.0 }),
                 );
-            } else if has_tools {
+            }
+            if !self.voice.is_active() && has_tools && (visible_reply.is_empty() || self.stream.is_active()) {
                 let mut row = Row::new().spacing(6).align_y(Alignment::Center);
                 if let Some(m) = msg {
                     let mut seen = Vec::<String>::new();
@@ -620,13 +621,13 @@ impl App {
                 row = row.push(widget::space::horizontal());
                 row = row.push(agent_mark::thinking_dots());
                 card = card.push(row.width(Length::Fill));
-            } else if is_waiting {
+            } else if visible_reply.is_empty() && is_waiting {
                 card = card.push(
                     Row::new()
                         .push(agent_mark::thinking_dots())
                         .align_y(Alignment::Center),
                 );
-            } else if let Some(err) = err_text {
+            } else if visible_reply.is_empty() && let Some(err) = err_text {
                 card = card.push(
                     crate::selectable::plain_text(
                         err,

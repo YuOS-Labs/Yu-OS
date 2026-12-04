@@ -1437,7 +1437,7 @@ async fn call_official_app_native(
         .home
         .join(".local/share/yuos/apps")
         .join(&prepared.app_id);
-    let _ = std::fs::create_dir_all(&app_data_dir);
+    ensure_owner_dir(&app_data_dir, owner.uid, owner.gid);
     let call_context_json =
         serde_json::to_string(&prepared.context).map_err(|e| BrokerError::execution(e.to_string()))?;
 
@@ -1475,13 +1475,18 @@ async fn call_official_app_native(
 
     #[cfg(unix)]
     unsafe {
+        use std::ffi::CString;
         use std::os::unix::process::CommandExt;
         let uid = owner.uid;
         let gid = owner.gid;
         let euid = libc::geteuid() as u32;
+        let username_c = CString::new(owner.username.as_str()).ok();
         std_cmd.pre_exec(move || {
             libc::umask(0o022);
             if euid == 0 {
+                if let Some(ref name) = username_c {
+                    let _ = libc::initgroups(name.as_ptr(), gid as libc::gid_t);
+                }
                 if libc::setgid(gid) != 0 || libc::setuid(uid) != 0 {
                     return Err(std::io::Error::last_os_error());
                 }
@@ -1540,6 +1545,30 @@ async fn call_official_app_native(
     let _ = child.start_kill();
     let _ = child.wait().await;
     call_res
+}
+
+/// Ensure an App's per-user data directory exists and is owned by `uid:gid`
+/// (healing directories previously created as root:root by yuosd).
+fn ensure_owner_dir(dir: &std::path::Path, uid: u32, gid: u32) {
+    let _ = std::fs::create_dir_all(dir);
+    #[cfg(unix)]
+    {
+        use std::ffi::CString;
+        use std::os::unix::ffi::OsStrExt;
+        use std::os::unix::fs::MetadataExt;
+        // Fix both the app dir and its parent `~/.local/share/yuos/apps` if root-owned.
+        for candidate in [dir.parent(), Some(dir)].into_iter().flatten() {
+            if let Ok(meta) = std::fs::symlink_metadata(candidate) {
+                if meta.is_dir() && meta.uid() == 0 && uid != 0 {
+                    if let Ok(cpath) = CString::new(candidate.as_os_str().as_bytes()) {
+                        unsafe {
+                            let _ = libc::chown(cpath.as_ptr(), uid, gid);
+                        }
+                    }
+                }
+            }
+        }
+    }
 }
 
 pub(crate) fn app_call_action_digest(

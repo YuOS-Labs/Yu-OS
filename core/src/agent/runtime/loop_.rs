@@ -2127,8 +2127,9 @@ async fn ask_inner_scoped(request: LifecycleRequest<'_>) -> Result<AskResult, Ag
     }
 
     let budget = crate::agent::context::budget::ContextBudget::from_config(cfg)?;
+    let tool_projection = tools.projection_for(exposure);
     let llm_tools = if cfg.progressive_tools_enabled {
-        tools.as_llm_tools_for(exposure)
+        tool_projection.tools().to_vec()
     } else {
         tools.direct_llm_tools_for(exposure)
     };
@@ -2140,6 +2141,70 @@ async fn ask_inner_scoped(request: LifecycleRequest<'_>) -> Result<AskResult, Ag
         ));
     }
     let session_id = recorder.map(|(_, sid)| sid.to_string()).unwrap_or_default();
+
+    // Pre-LLM semantic router (Qwen3-Embedding-0.6B via resident yuos-embed socket):
+    // 1. Unambiguous single-step app launches execute locally in ~35 ms (0 cloud tokens).
+    // 2. Matching deferred App MCP tools get pre-injected so Turn 1 skips yu_tool_search/describe.
+    let mut prerouted_tools_segment: Option<trust::LabeledSegment> = None;
+    if attachments.is_empty() && !delegated && activity_work.is_none() && cfg.max_turns > 1 {
+        match super::semantic_router::route(user_prompt, tools, exposure, &tool_projection).await {
+            super::semantic_router::RouteDecision::FastOpenApp { query, display_name } => {
+                let call_id = format!("router_{}", &uuid::Uuid::new_v4().simple().to_string()[..12]);
+                let input = serde_json::json!({"command": "open", "query": query});
+                progress.on_tool_start(&call_id, "yu_open_app", &input);
+                let started = std::time::Instant::now();
+                let res = tools
+                    .execute(exposure, "yu_open_app", input.clone(), "semantic router app launch")
+                    .await;
+                let latency_ms = started.elapsed().as_millis() as u64;
+                let preview: String = res.content.chars().take(200).collect();
+                progress.on_tool_result(
+                    &call_id,
+                    "yu_open_app",
+                    !res.is_error,
+                    latency_ms,
+                    res.content.len(),
+                    &preview,
+                );
+                if !res.is_error {
+                    let answer =
+                        super::semantic_router::format_fast_open_reply(user_prompt, &display_name);
+                    output.emit_fallback(&answer);
+                    if let Some((db, sid)) = recorder {
+                        let assistant_msg = llm::Message::assistant_text(answer.clone());
+                        let segment = message_provenance(&assistant_msg);
+                        let _ = match (task_id, recorded_task_turn.as_ref()) {
+                            (Some(_), Some(turn)) => {
+                                db.record_task_message(turn, "assistant", &segment, &answer)
+                            }
+                            _ => db.record_labeled_message(sid, "assistant", &segment, &answer),
+                        };
+                        if matches!(db.title_for(sid), Ok(None)) {
+                            let title = crate::agent::title::generate_title(None, user_prompt).await;
+                            let _ = db.set_title(sid, &title);
+                        }
+                    }
+                    return Ok(AskResult {
+                        answer,
+                        fallback: None,
+                        turns: 1,
+                        provider: "local-router".to_string(),
+                        model: crate::model::tasks::llama_embed::MODEL_NAME.to_string(),
+                        session_id,
+                    });
+                }
+            }
+            super::semantic_router::RouteDecision::PreRoutedTools { discovery_text } => {
+                let section = crate::agent::context::packet::ContextSection::new(
+                    crate::agent::context::packet::ContextKind::Discovery,
+                    "semantic tool router",
+                    discovery_text,
+                );
+                prerouted_tools_segment = Some(section.labeled());
+            }
+            super::semantic_router::RouteDecision::PassThrough => {}
+        }
+    }
 
     // Register this session in the global interrupt registry. When the
     // session id is empty (no memory recording) we fall back to a
@@ -2174,6 +2239,18 @@ async fn ask_inner_scoped(request: LifecycleRequest<'_>) -> Result<AskResult, Ag
     )?;
     super::context::record(&packet, recorder)?;
     projection.extend_prelude(packet.segments());
+    if let Some(seg) = prerouted_tools_segment {
+        if let Some((db, sid)) = recorder {
+            let rendered = seg.render_fenced(trust::envelope::process_seal());
+            let _ = db.record_labeled_message(
+                sid,
+                crate::agent::memory::sqlite_fts::INJECTED_ROLE,
+                &seg,
+                &rendered,
+            );
+        }
+        projection.extend_prelude(vec![seg]);
+    }
     let ConversationSeed {
         mut messages,
         mut origins,

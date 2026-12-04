@@ -46,6 +46,7 @@ pub fn run(command: &str, args: &[String]) -> Result<Value, String> {
         "transcribe" | "stt" => run_transcribe(args, SttMode::Transcribe),
         "translate" => run_transcribe(args, SttMode::Translate),
         "stt-serve" => tasks::llama_stt::serve(),
+        "embed-serve" => tasks::llama_embed::serve(),
         "speak" | "tts" => run_speak(args),
         "status" => Ok(json!({
             "status": "ok",

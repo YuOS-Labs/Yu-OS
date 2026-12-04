@@ -26,9 +26,12 @@ pub const DEFAULT_MODEL_FILE: &str = "Qwen3-Embedding-0.6B-Q8_0.gguf";
 /// Canonical hidden size for Qwen3-Embedding-0.6B.
 pub const HIDDEN_SIZE: usize = 1024;
 
+const SYSTEMD_UNIT: &str = "yuos-embed.service";
+const RESIDENT_CTX_SIZE: &str = "2048";
 const DEFAULT_MAX_TOKENS: usize = 8192;
 const STARTUP_TIMEOUT: Duration = Duration::from_secs(60);
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(120);
+const ROUTER_TIMEOUT: Duration = Duration::from_millis(1500);
 
 struct ServerProcess {
     child: Child,
@@ -123,6 +126,12 @@ impl LlamaEmbedder {
             .arg("--cache-ram")
             .arg("0")
             .arg("--no-cache-idle-slots")
+            .arg("--device")
+            .arg("none")
+            .arg("--n-gpu-layers")
+            .arg("0")
+            .arg("--threads")
+            .arg("4")
             .arg("--batch-size")
             .arg(&ctx)
             .arg("--ubatch-size")
@@ -326,6 +335,19 @@ impl Embedder for LlamaEmbedder {
             return Err(EmbedError::InvalidInput("empty input".into()));
         }
 
+        // Fast path: reuse the resident per-user embed socket when alive so
+        // callers never pay a ~550 ms cold llama-server startup.
+        #[cfg(unix)]
+        if !cfg!(test) && std::env::var_os("YUOS_CONFIG_PATH").is_none() {
+            if let Ok(sock) = socket_path() {
+                if sock.exists() {
+                    if let Ok(resp) = call_unix_socket(&sock, &self.model_name, &request.inputs, REQUEST_TIMEOUT).await {
+                        return Ok(resp);
+                    }
+                }
+            }
+        }
+
         let mut guard = self.server.lock().await;
         let alive = guard.as_mut().is_some_and(ServerProcess::is_alive);
         if !alive {
@@ -421,4 +443,238 @@ pub fn precheck(cfg: &crate::config::EmbedConfig) -> Result<(), String> {
         );
     }
     Ok(())
+}
+
+/// Private per-user Unix socket for the resident Qwen3-Embedding-0.6B server.
+#[cfg(unix)]
+pub fn socket_path() -> Result<PathBuf, String> {
+    use std::os::unix::fs::PermissionsExt;
+    let base = std::env::var_os("XDG_RUNTIME_DIR")
+        .filter(|v| !v.is_empty())
+        .map(PathBuf::from)
+        .unwrap_or_else(|| PathBuf::from(format!("/run/user/{}", unsafe { libc::geteuid() })));
+    let dir = base.join("yuos-embed");
+    if !dir.exists() {
+        std::fs::create_dir_all(&dir).map_err(|e| format!("create {}: {e}", dir.display()))?;
+        let _ = std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o700));
+    }
+    Ok(dir.join("embed.sock"))
+}
+
+#[cfg(unix)]
+async fn call_unix_socket(
+    sock: &Path,
+    model_name: &str,
+    inputs: &[String],
+    timeout: Duration,
+) -> Result<EmbedResponse, EmbedError> {
+    let client = reqwest::Client::builder()
+        .unix_socket(sock.to_path_buf())
+        .no_proxy()
+        .timeout(timeout)
+        .build()
+        .map_err(|e| EmbedError::Transport(format!("init embed client: {e}")))?;
+    let body = serde_json::json!({
+        "model": model_name,
+        "input": inputs,
+    });
+    let resp = client
+        .post("http://localhost/v1/embeddings")
+        .json(&body)
+        .send()
+        .await
+        .map_err(|e| EmbedError::Transport(format!("resident embed request failed: {e}")))?;
+    let status = resp.status();
+    let bytes = resp
+        .bytes()
+        .await
+        .map_err(|e| EmbedError::Transport(format!("read resident embed reply: {e}")))?;
+    if !status.is_success() {
+        return Err(EmbedError::Provider {
+            status: status.as_u16(),
+            message: String::from_utf8_lossy(&bytes).chars().take(400).collect(),
+        });
+    }
+    let parsed: WireEmbedResponse =
+        serde_json::from_slice(&bytes).map_err(|e| EmbedError::Parse(e.to_string()))?;
+    let mut data = parsed.data;
+    data.sort_by_key(|d| d.index);
+    let embeddings: Vec<Vec<f32>> = data.into_iter().map(|d| d.embedding).collect();
+    if embeddings.len() != inputs.len() {
+        return Err(EmbedError::Parse(format!(
+            "expected {} embeddings, got {}",
+            inputs.len(),
+            embeddings.len()
+        )));
+    }
+    let dim = embeddings.first().map(Vec::len).unwrap_or(0);
+    if dim != HIDDEN_SIZE || embeddings.iter().any(|v| v.len() != HIDDEN_SIZE) {
+        return Err(EmbedError::Provider {
+            status: 500,
+            message: format!("embedding dim {dim} != expected {HIDDEN_SIZE}"),
+        });
+    }
+    let prompt_tokens = parsed.usage.as_ref().map(|u| u.prompt_tokens).unwrap_or(0);
+    let total_tokens = parsed
+        .usage
+        .as_ref()
+        .map(|u| u.total_tokens)
+        .unwrap_or(prompt_tokens);
+    Ok(EmbedResponse {
+        embeddings,
+        model: model_name.to_string(),
+        dim,
+        usage: EmbedUsage {
+            prompt_tokens,
+            total_tokens,
+        },
+    })
+}
+
+/// Fast non-blocking embedding call against the resident local `yuos-embed`
+/// socket for pre-LLM semantic routing. Returns `None` immediately when the
+/// resident socket is absent or unresponsive so ordinary chat is never delayed.
+pub async fn embed_resident_fast(inputs: &[String]) -> Option<Vec<Vec<f32>>> {
+    if inputs.is_empty() {
+        return Some(Vec::new());
+    }
+    #[cfg(unix)]
+    {
+        if cfg!(test) || std::env::var_os("YUOS_CONFIG_PATH").is_some() {
+            return None;
+        }
+        let base = std::env::var_os("XDG_RUNTIME_DIR")
+            .filter(|v| !v.is_empty())
+            .map(PathBuf::from)
+            .unwrap_or_else(|| PathBuf::from(format!("/run/user/{}", unsafe { libc::geteuid() })));
+        let sock = base.join("yuos-embed/embed.sock");
+        if !sock.exists() {
+            return None;
+        }
+        let timeout = if inputs.len() <= 1 {
+            ROUTER_TIMEOUT
+        } else {
+            Duration::from_secs(15)
+        };
+        call_unix_socket(&sock, MODEL_NAME, inputs, timeout)
+            .await
+            .ok()
+            .map(|r| r.embeddings)
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = inputs;
+        None
+    }
+}
+
+/// Foreground entry point for `yuos-embed.service` (`yu model embed-serve`).
+#[cfg(unix)]
+pub fn serve() -> Result<serde_json::Value, String> {
+    use std::os::unix::process::CommandExt;
+
+    let user_cfg = crate::config::load_user_config();
+    let cfg = &user_cfg.embed;
+    if !matches!(cfg.provider.as_str(), "local" | "qwen3-local" | "auto" | "") {
+        eprintln!("yuos-embed: embed.provider is not local; exiting cleanly");
+        return Ok(serde_json::json!({"status": "disabled"}));
+    }
+    let dir = resolve_model_dir(cfg);
+    let model_file = match find_gguf_file(&dir) {
+        Ok(file) => file,
+        Err(err) => {
+            eprintln!("yuos-embed: {err}; exiting cleanly");
+            return Ok(serde_json::json!({"status": "not_installed"}));
+        }
+    };
+    let Some(server_bin) = crate::engine_pkg::active_binary_path("llama-cpp", "llama-server")
+    else {
+        eprintln!("yuos-embed: llama-server is not installed; exiting cleanly");
+        return Ok(serde_json::json!({"status": "engine_missing"}));
+    };
+
+    let sock = socket_path()?;
+    let _ = std::fs::remove_file(&sock);
+
+    let mut cmd = std::process::Command::new(&server_bin);
+    cmd.arg("--model")
+        .arg(&model_file)
+        .arg("--embeddings")
+        .arg("--pooling")
+        .arg("last")
+        .arg("--embd-normalize")
+        .arg("2")
+        .arg("--ctx-size")
+        .arg(RESIDENT_CTX_SIZE)
+        .arg("--batch-size")
+        .arg(RESIDENT_CTX_SIZE)
+        .arg("--ubatch-size")
+        .arg(RESIDENT_CTX_SIZE)
+        .arg("--parallel")
+        .arg("1")
+        .arg("--cache-ram")
+        .arg("0")
+        .arg("--no-cache-idle-slots")
+        .arg("--device")
+        .arg("none")
+        .arg("--n-gpu-layers")
+        .arg("0")
+        .arg("--threads")
+        .arg("4")
+        .arg("--no-webui")
+        .arg("--log-disable")
+        .arg("--host")
+        .arg(&sock)
+        .stdin(Stdio::null());
+    if let Some(lib_dir) = server_bin.parent() {
+        #[cfg(target_os = "linux")]
+        {
+            let mut paths = vec![lib_dir.to_path_buf()];
+            if let Some(existing) = std::env::var_os("LD_LIBRARY_PATH") {
+                paths.extend(std::env::split_paths(&existing));
+            }
+            if let Ok(joined) = std::env::join_paths(paths) {
+                cmd.env("LD_LIBRARY_PATH", joined);
+            }
+        }
+    }
+    let err = cmd.exec();
+    Err(format!("exec llama-server: {err}"))
+}
+
+#[cfg(not(unix))]
+pub fn serve() -> Result<serde_json::Value, String> {
+    Err("resident embed-serve is only supported on Unix".into())
+}
+
+pub fn start_resident_background(cfg: &crate::config::EmbedConfig) {
+    #[cfg(unix)]
+    {
+        if precheck(cfg).is_err() {
+            return;
+        }
+        let _ = std::process::Command::new("systemctl")
+            .args(["--user", "start", SYSTEMD_UNIT])
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .status();
+    }
+    #[cfg(not(unix))]
+    let _ = cfg;
+}
+
+pub fn stop_resident() {
+    #[cfg(unix)]
+    {
+        let _ = std::process::Command::new("systemctl")
+            .args(["--user", "stop", SYSTEMD_UNIT])
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .status();
+        if let Ok(sock) = socket_path() {
+            let _ = std::fs::remove_file(sock);
+        }
+    }
 }

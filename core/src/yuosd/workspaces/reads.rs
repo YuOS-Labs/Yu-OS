@@ -740,9 +740,32 @@ async fn semantic_recall(job: &Job, input: SemanticInput) -> Result<Value, Strin
             .with_session_scope(&sessions, exclude)
             .map_err(|e| e.to_string())?;
         let path = crate::paths::yuosd_user_agent_state_dir(owner).join("semantic.db");
-        let store = SemanticStore::open_read_only(path).map_err(|e| e.to_string())?;
+        let store = if path.is_file() {
+            Some(SemanticStore::open_read_only(path).map_err(|e| e.to_string())?)
+        } else {
+            None
+        };
         Ok((store, db))
     })?;
+    let Some(store) = store else {
+        return match input.command.as_str() {
+            "count" => Ok(json!({
+                "namespace": namespace,
+                "count": 0,
+                "coverage": "semantic index not initialized yet"
+            })),
+            "search" => Ok(json!({
+                "query": input.query,
+                "namespace": namespace,
+                "limit": input.limit,
+                "score_kind": "cosine_similarity_not_confidence",
+                "source_kind": "semantic_index_uninitialized",
+                "hits": []
+            })),
+            "read" => Err("semantic index is empty".into()),
+            _ => Err("unsupported semantic read".into()),
+        };
+    };
     let read_error = Mutex::new(None::<String>);
     let allowed = |ns: &str, key: &str| {
         if ns_filter.as_deref().is_some_and(|filter| filter != ns) {

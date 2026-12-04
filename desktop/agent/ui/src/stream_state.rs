@@ -12,14 +12,34 @@ struct ActiveStream {
     abort: Option<AbortHandle>,
     markdown: markdown::Content,
     pending_stop: Option<String>,
+    need_turn_break: bool,
 }
 
 impl ActiveStream {
     fn append_text(&mut self, message: &mut ChatMessage, delta: &str) {
+        if delta.is_empty() {
+            return;
+        }
+        if self.need_turn_break {
+            self.need_turn_break = false;
+            if !message.content.is_empty()
+                && !message.content.ends_with('\n')
+                && !delta.starts_with('\n')
+            {
+                message.content.push_str("\n\n");
+                self.markdown.push_str("\n\n");
+            }
+        }
         message.content.push_str(delta);
         self.markdown.push_str(delta);
         let items = self.markdown.items();
         message.parsed_markdown = (!items.is_empty()).then(|| items.to_vec());
+    }
+
+    fn mark_tool_boundary(&mut self, message: &ChatMessage) {
+        if !message.content.trim().is_empty() {
+            self.need_turn_break = true;
+        }
     }
 }
 
@@ -103,6 +123,7 @@ impl StreamState {
             abort: Some(abort),
             markdown: markdown::Content::new(),
             pending_stop: None,
+            need_turn_break: false,
         });
         generation
     }
@@ -162,6 +183,7 @@ impl StreamState {
             }
             StreamEvent::ToolUseStart(payload) => {
                 if let Some(message) = sessions.streaming_assistant_mut(session_index) {
+                    active.mark_tool_boundary(message);
                     message.upsert_tool_call(ToolCallView {
                         id: payload.id,
                         name: payload.name,
@@ -211,6 +233,7 @@ impl StreamState {
             }
             StreamEvent::ToolStart(payload) => {
                 if let Some(message) = sessions.streaming_assistant_mut(session_index) {
+                    active.mark_tool_boundary(message);
                     message
                         .tool_results
                         .retain(|result| result.id != payload.id);

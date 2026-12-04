@@ -359,6 +359,10 @@ impl ToolProjection {
         &self.diagnostics
     }
 
+    pub(crate) fn deferred_entries(&self) -> &[CatalogEntry] {
+        &self.deferred
+    }
+
     fn contains_model_tool(&self, name: &str) -> bool {
         self.tools.iter().any(|tool| tool.name == name)
     }

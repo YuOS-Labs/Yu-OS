@@ -1,0 +1,17 @@
+[Unit]
+Description=Yu OS — Local Embedding Service (Qwen3-Embedding-0.6B)
+After=default.target
+ConditionPathIsExecutable=/usr/local/bin/yu
+StartLimitIntervalSec=300
+StartLimitBurst=5
+
+[Service]
+Type=simple
+ExecStart=/usr/local/bin/yu model embed-serve
+MemoryHigh=1500M
+MemoryMax=2G
+Restart=on-failure
+RestartSec=10
+
+[Install]
+WantedBy=default.target

@@ -13,5 +13,6 @@ pub(crate) mod monetary_budget;
 pub mod presentation;
 pub mod progress;
 pub mod semantic_indexer;
+pub(crate) mod semantic_router;
 pub mod turn;
 pub mod turn_lease;
