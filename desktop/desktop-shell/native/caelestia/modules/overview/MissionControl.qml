@@ -89,6 +89,7 @@ Scope {
 
     function focusWorkspace(wsId: int): void {
         liveActiveWsId = wsId;
+        close();
         hyprSend(`eval hl.dispatch(hl.dsp.focus({ workspace = ${wsId} }))`, true);
     }
 
