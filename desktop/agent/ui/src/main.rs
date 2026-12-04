@@ -52,7 +52,7 @@ use crate::bridge_state::BridgeState;
 use crate::overlay::{OverlayActivation, OverlayCommand, OverlayKind, OverlayState};
 use crate::session::{HistoryState, LocalSession, SessionState};
 use crate::stream_state::{CancelRequest, StreamReduction, StreamState};
-use crate::voice::{VoiceMode, VoiceState, VoiceTick};
+use crate::voice::{VoiceMode, VoiceState, VoiceTick, uninserted_transcript};
 
 static EDITOR_ID: LazyLock<widget::Id> = LazyLock::new(|| widget::Id::new("agent-composer"));
 static CHAT_SCROLL_ID: LazyLock<widget::Id> = LazyLock::new(|| widget::Id::new("agent-transcript"));
@@ -212,6 +212,7 @@ pub enum Message {
         generation: u64,
         text: Option<String>,
         sample_count: Option<usize>,
+        insertion_error: Option<String>,
     },
     VoiceFinished {
         generation: u64,
@@ -988,6 +989,7 @@ impl Application for App {
                     self.error = Some(error);
                     self.open_chat_overlay()
                 } else {
+                    self.error = None;
                     Task::none()
                 }
             }
@@ -1033,11 +1035,24 @@ impl Application for App {
                 generation,
                 text,
                 sample_count,
+                insertion_error,
             } => {
-                if self
-                    .voice
-                    .apply_partial(generation, text, sample_count)
-                {
+                let Some(stop_requested) = self.voice.apply_partial(
+                    generation,
+                    text,
+                    sample_count,
+                    insertion_error.as_deref(),
+                ) else {
+                    return Task::none();
+                };
+                if let Some(error) = insertion_error {
+                    warn!("cursor dictation chunk insertion failed: {error}");
+                    self.error = Some(error);
+                }
+                if self.voice.auto_send() && !self.voice.partial_text().trim().is_empty() {
+                    self.input = text_editor::Content::with_text(self.voice.partial_text());
+                }
+                if stop_requested {
                     self.stop_voice()
                 } else {
                     Task::none()
@@ -1056,7 +1071,7 @@ impl Application for App {
                     Err(error) => Err(error),
                 };
                 if mode == VoiceMode::Dictation {
-                    return self.finish_dictation(result, held_ms);
+                    return self.finish_dictation(result, held_ms, partial_text);
                 }
                 let auto_send = mode == VoiceMode::Agent;
                 let stay_in_hud = auto_send && self.flags.overlay;
@@ -2385,20 +2400,36 @@ impl App {
         }
     }
 
-    fn finish_dictation(&mut self, result: Result<(String, bool), String>, held_ms: u64) -> Task<Message> {
+    fn finish_dictation(
+        &mut self,
+        result: Result<(String, bool), String>,
+        held_ms: u64,
+        inserted_text: String,
+    ) -> Task<Message> {
         let error = match result {
             Ok((_, true)) => fl!("voice-placeholder"),
             Ok((text, false)) if !text.trim().is_empty() => {
-                let text = text.trim().to_string();
+                let full_text = text.trim().to_string();
+                let Some(tail) = uninserted_transcript(&inserted_text, &full_text) else {
+                    warn!("dictation transcript diverged from text already inserted");
+                    self.input = text_editor::Content::with_text(&full_text);
+                    self.error = Some(fl!("dictation-transcript-changed"));
+                    return self.open_chat_overlay();
+                };
+                let tail = tail.to_string();
+                if tail.trim().is_empty() {
+                    self.error = None;
+                    return self.close_overlay();
+                }
+                self.error = None;
                 return Task::batch([
                     self.close_overlay(),
-                    Task::perform(
-                        dictation::insert(text.clone()),
-                        move |result| cosmic::Action::App(Message::DictationInserted {
-                            text: text.clone(),
+                    Task::perform(dictation::insert(tail.clone()), move |result| {
+                        cosmic::Action::App(Message::DictationInserted {
+                            text: tail.clone(),
                             result: result.map_err(|error| error.to_string()),
-                        }),
-                    ),
+                        })
+                    }),
                 ]);
             }
             Ok(_) if held_ms < 500 => return self.close_overlay(),

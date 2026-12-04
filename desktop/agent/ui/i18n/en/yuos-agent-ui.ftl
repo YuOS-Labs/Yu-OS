@@ -214,6 +214,7 @@ model-unavailable = Model unavailable
 voice-unavailable = Microphone unavailable
 voice-empty = No audio was captured. Please try again.
 voice-placeholder = Voice transcription is not enabled on this system.
+dictation-transcript-changed = The final transcript differs from text already inserted. Review it before submitting.
 recording-error = Recording failed
 upload-error = Voice upload failed
 recorder-task-error = Recorder task failed

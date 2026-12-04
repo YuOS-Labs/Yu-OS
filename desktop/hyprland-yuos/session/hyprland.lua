@@ -210,21 +210,32 @@ if not _G.__yuos_ptt_release_hooked then
 end
 _G.__yuos_agent_ptt_v2 = true
 _G.__yuos_dictation_ui = agent_ui
-local function yuos_dictation_start()
-    if _G.__yuos_dictation_active then
-        return
+local function yuos_dictation_toggle()
+    if _G.__yuos_dictation_toggle_active then
+        _G.__yuos_dictation_toggle_active = false
+        hl.exec_cmd(_G.__yuos_dictation_ui .. " --dictation-stop")
+    else
+        _G.__yuos_dictation_toggle_active = true
+        hl.exec_cmd(_G.__yuos_dictation_ui .. " --dictation-start")
     end
-    _G.__yuos_dictation_active = true
-    hl.exec_cmd(_G.__yuos_dictation_ui .. " --dictation-start")
 end
-hl.bind("CTRL_L + ALT_L", yuos_dictation_start)
-hl.bind("ALT_L + CTRL_L", yuos_dictation_start)
-if not _G.__yuos_dictation_release_hooked then
-    _G.__yuos_dictation_release_hooked = true
+if not _G.__yuos_dictation_toggle_hooked then
+    _G.__yuos_dictation_toggle_hooked = true
+    _G.__yuos_dictation_ctrl_down = false
+    _G.__yuos_dictation_alt_down = false
+    _G.__yuos_dictation_combo_active = false
     hl.on("input.keyboard.key", function(keycode, _time, state)
-        if state == 0 and (keycode == 37 or keycode == 64) and _G.__yuos_dictation_active then
-            _G.__yuos_dictation_active = false
-            hl.exec_cmd(_G.__yuos_dictation_ui .. " --dictation-stop")
+        if keycode == 37 then
+            _G.__yuos_dictation_ctrl_down = state ~= 0
+        elseif keycode == 64 then
+            _G.__yuos_dictation_alt_down = state ~= 0
+        end
+        local combo_down = _G.__yuos_dictation_ctrl_down and _G.__yuos_dictation_alt_down
+        if combo_down and not _G.__yuos_dictation_combo_active then
+            _G.__yuos_dictation_combo_active = true
+            yuos_dictation_toggle()
+        elseif not combo_down then
+            _G.__yuos_dictation_combo_active = false
         end
     end)
 end

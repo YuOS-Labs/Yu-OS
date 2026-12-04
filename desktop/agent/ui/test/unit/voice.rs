@@ -44,10 +44,21 @@ fn dictation_completion_retains_its_target_and_rejects_stale_results() {
 #[test]
 fn joins_chunk_transcripts_without_repeating_the_overlap() {
     let mut english = "The quick brown fox".to_string();
-    append_transcript(&mut english, "brown fox jumps");
+    let delta = append_transcript_delta(&mut english, "brown fox jumps");
+    assert_eq!(delta, " jumps");
     assert_eq!(english, "The quick brown fox jumps");
 
     let mut chinese = "请打开设置页面".to_string();
-    append_transcript(&mut chinese, "设置页面并向下滚动");
+    let delta = append_transcript_delta(&mut chinese, "设置页面并向下滚动");
+    assert_eq!(delta, "并向下滚动");
     assert_eq!(chinese, "请打开设置页面并向下滚动");
+}
+
+#[test]
+fn final_dictation_only_returns_text_not_already_inserted() {
+    assert_eq!(
+        uninserted_transcript("The quick brown fox", "The quick brown fox jumps"),
+        Some(" jumps")
+    );
+    assert_eq!(uninserted_transcript("already inserted", "changed transcript"), None);
 }

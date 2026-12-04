@@ -44,16 +44,19 @@ mutable state. `main.rs` composes their typed transitions and dispatches
 effects. The stream reducer is the only owner of active, terminal, cancelled,
 and stale stream-event handling.
 
-On Yu Desktop, hold **left Ctrl + left Alt** (either press order) to dictate
-into the focused application's text cursor; release either key to transcribe.
-The non-focusable recording overlay is a small microphone at the screen
+On Yu Desktop, press **left Ctrl + left Alt** (either press order) once to start
+cursor dictation and press the chord again to stop. Each completed transcript
+chunk is pasted immediately at the focused application's cursor; stopping only
+inserts the unprocessed tail. The Agent voice overlay also displays completed
+transcript chunks live and submits them together as one prompt after stopping.
+The non-focusable recording overlay is a small microphone near the bottom
 center whose halo follows the input level (a spinning arc while
 transcribing). It reuses the configured STT and never
-submits an Agent task. **Super + Shift + A** still speaks to the Agent. Both Agent voice and cursor
-dictation use the same silence-aware transcription pipeline: completed chunks
-are transcribed during recording, continuous speech is bounded to 12-second
-chunks with a short overlap, and only the unprocessed tail is transcribed after
-release.
+submits an Agent task. **Super + Shift + A** still speaks to the Agent. Both
+Agent voice and cursor dictation use the same silence-aware transcription
+pipeline: completed chunks are transcribed during recording, continuous speech
+is bounded to 12-second chunks with a short overlap, and only the unprocessed
+tail is transcribed after stopping.
 Dictation uses its own `yuos-dictation-overlay.sock` and on-demand overlay
 instance, so it remains independent of an Agent conversation or recording.
 The transcript is pasted as text, bypassing input-method composition, and
