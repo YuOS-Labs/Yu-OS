@@ -19,6 +19,13 @@ pub const TARGET_RATE: u32 = 16_000;
 pub const MAX_RECORDING_SECS: u64 = 120;
 const MAX_SOURCE_RATE: u32 = 192_000;
 const MAX_OUTPUT_SAMPLES: usize = TARGET_RATE as usize * MAX_RECORDING_SECS as usize;
+const DICTATION_FRAME_MS: usize = 20;
+const DICTATION_SILENCE_MS: usize = 600;
+const DICTATION_MIN_CHUNK_MS: usize = 900;
+const DICTATION_MAX_CHUNK_MS: usize = 12_000;
+const DICTATION_FORCED_OVERLAP_MS: usize = 350;
+const DICTATION_TAIL_MS: usize = 120;
+const DICTATION_FORCED_PAUSE_MS: usize = 240;
 
 #[derive(Debug, Clone, Copy)]
 pub struct RecordingMetrics {
@@ -128,6 +135,26 @@ impl Recorder {
         Ok(Some((count, wav)))
     }
 
+    pub fn snapshot_chunk_wav(&self, from_sample: usize) -> Result<Option<(usize, Vec<u8>)>> {
+        let (next_sample, chunk) = {
+            let guard = self.samples.lock().map_err(|_| anyhow!("samples lock poisoned"))?;
+            if self.source_rate == 0
+                || guard.len().saturating_sub(from_sample)
+                    < self.source_rate as usize * DICTATION_MIN_CHUNK_MS / 1000
+            {
+                return Ok(None);
+            }
+            let Some((end_sample, next_sample)) =
+                dictation_chunk_boundary(&guard, self.source_rate, from_sample)
+            else {
+                return Ok(None);
+            };
+            (next_sample, guard[from_sample..end_sample].to_vec())
+        };
+        let resampled = resample_to_16k(&chunk, self.source_rate)?;
+        Ok(Some((next_sample, encode_wav(&resampled)?)))
+    }
+
     pub fn metrics(&self) -> RecordingMetrics {
         RecordingMetrics {
             elapsed: self
@@ -147,7 +174,44 @@ impl Recorder {
         self.metrics.stream_error.lock().ok()?.clone()
     }
 
-    pub fn stop(mut self) -> Result<Vec<u8>> {
+    pub fn stop(self) -> Result<Vec<u8>> {
+        self.finish_capture()
+    }
+
+    pub fn stop_after_sample(
+        self,
+        from_sample: usize,
+        fallback_to_full: bool,
+    ) -> Result<(Vec<Vec<u8>>, bool)> {
+        let source_rate = self.source_rate;
+        let wav = self.finish_capture()?;
+        if from_sample == 0 {
+            let chunks = split_wav_from_source_sample(&wav, source_rate, 0)?;
+            return Ok((
+                if chunks.is_empty() {
+                    vec![wav]
+                } else {
+                    chunks
+                },
+                true,
+            ));
+        }
+        let chunks = split_wav_from_source_sample(&wav, source_rate, from_sample)?;
+        if chunks.is_empty() && fallback_to_full {
+            let chunks = split_wav_from_source_sample(&wav, source_rate, 0)?;
+            return Ok((
+                if chunks.is_empty() {
+                    vec![wav]
+                } else {
+                    chunks
+                },
+                true,
+            ));
+        }
+        Ok((chunks, false))
+    }
+
+    fn finish_capture(mut self) -> Result<Vec<u8>> {
         if let Some(tx) = self.stop_tx.take() {
             let _ = tx.send(CaptureCommand::Finish);
         }
@@ -308,6 +372,132 @@ fn run_capture(
     let captured = std::mem::take(&mut *samples.lock().unwrap());
     let resampled = resample_to_16k(&captured, source_rate)?;
     encode_wav(&resampled)
+}
+
+fn dictation_chunk_boundary(
+    samples: &[f32],
+    source_rate: u32,
+    from_sample: usize,
+) -> Option<(usize, usize)> {
+    if source_rate == 0 || from_sample >= samples.len() {
+        return None;
+    }
+    let frame_samples = (source_rate as usize * DICTATION_FRAME_MS / 1000).max(1);
+    let available = &samples[from_sample..];
+    let max_samples = source_rate as usize * DICTATION_MAX_CHUNK_MS / 1000;
+    let window = &available[..available.len().min(max_samples)];
+    let frame_count = window.len() / frame_samples;
+    if frame_count == 0 {
+        return None;
+    }
+    let frame_rms: Vec<f32> = window[..frame_count * frame_samples]
+        .chunks_exact(frame_samples)
+        .map(|frame| {
+            (frame.iter().map(|sample| sample * sample).sum::<f32>() / frame.len() as f32).sqrt()
+        })
+        .collect();
+    let peak = frame_rms.iter().copied().fold(0.0f32, f32::max);
+    if peak < 0.006 {
+        return None;
+    }
+    let mut sorted_rms = frame_rms.clone();
+    sorted_rms.sort_by(f32::total_cmp);
+    let noise_floor = sorted_rms[sorted_rms.len() / 5];
+    let threshold = (noise_floor * 2.5 + 0.002)
+        .max(0.004)
+        .min((peak * 0.6).max(0.004));
+    let minimum_samples = source_rate as usize * DICTATION_MIN_CHUNK_MS / 1000;
+    let silence_samples = source_rate as usize * DICTATION_SILENCE_MS / 1000;
+    let tail_samples = source_rate as usize * DICTATION_TAIL_MS / 1000;
+    let mut silence_start = None;
+    for (index, rms) in frame_rms.iter().enumerate() {
+        if *rms < threshold {
+            silence_start.get_or_insert(index);
+        } else if let Some(start) = silence_start.take() {
+            let silence_len = (index - start) * frame_samples;
+            let speech_end = start * frame_samples;
+            if speech_end >= minimum_samples && silence_len >= silence_samples {
+                let end = (speech_end + tail_samples).min(window.len());
+                let boundary = from_sample + end;
+                return Some((boundary, boundary));
+            }
+        }
+    }
+
+    if let Some(start) = silence_start {
+        let speech_end = start * frame_samples;
+        let silence_len = window.len().saturating_sub(speech_end);
+        if speech_end >= minimum_samples && silence_len >= silence_samples {
+            let end = (speech_end + tail_samples).min(window.len());
+            let boundary = from_sample + end;
+            return Some((boundary, boundary));
+        }
+    }
+
+    if available.len() < max_samples {
+        return None;
+    }
+
+    if let Some(start) = silence_start {
+        let speech_end = start * frame_samples;
+        if speech_end >= minimum_samples
+            && window.len().saturating_sub(speech_end)
+                >= source_rate as usize * DICTATION_FORCED_PAUSE_MS / 1000
+        {
+            let end = (speech_end + tail_samples).min(window.len());
+            let boundary = from_sample + end;
+            return Some((boundary, boundary));
+        }
+    }
+
+    let overlap_samples = source_rate as usize * DICTATION_FORCED_OVERLAP_MS / 1000;
+    let boundary = from_sample + window.len();
+    Some((boundary, boundary.saturating_sub(overlap_samples)))
+}
+
+fn split_wav_from_source_sample(
+    wav: &[u8],
+    source_rate: u32,
+    from_sample: usize,
+) -> Result<Vec<Vec<u8>>> {
+    if source_rate == 0 {
+        return Err(anyhow!("invalid input sample rate"));
+    }
+    let reader = hound::WavReader::new(Cursor::new(wav)).context("read recorded WAV")?;
+    let spec = reader.spec();
+    if spec.channels != 1 || spec.sample_rate != TARGET_RATE {
+        return Err(anyhow!("recorded WAV has an unexpected format"));
+    }
+    let samples: Vec<i16> = reader
+        .into_samples::<i16>()
+        .collect::<std::result::Result<_, _>>()
+        .context("decode recorded WAV")?;
+    let mut speech: Vec<f32> = samples
+        .iter()
+        .map(|sample| *sample as f32 / i16::MAX as f32)
+        .collect();
+    let start = ((from_sample as u128 * TARGET_RATE as u128) / source_rate as u128)
+        .min(speech.len() as u128) as usize;
+    let mut cursor = start;
+    let mut chunks = Vec::new();
+    while let Some((end, next)) = dictation_chunk_boundary(&speech, TARGET_RATE, cursor) {
+        if end <= cursor || end > speech.len() || next <= cursor {
+            break;
+        }
+        let samples = resample_to_16k(&speech[cursor..end], TARGET_RATE)?;
+        chunks.push(encode_wav(&samples)?);
+        cursor = next;
+    }
+    let tail = &speech[cursor..];
+    if tail.iter().any(|sample| sample.abs() >= 0.006) {
+        let tail: Vec<i16> = tail
+            .iter()
+            .map(|sample| (sample.clamp(-1.0, 1.0) * i16::MAX as f32) as i16)
+            .collect();
+        chunks.push(encode_wav(&tail)?);
+    }
+    speech.clear();
+    Ok(chunks)
 }
 
 fn collect_frames<T: Copy>(

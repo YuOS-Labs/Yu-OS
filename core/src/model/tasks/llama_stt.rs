@@ -180,6 +180,30 @@ fn thread_count_arg() -> String {
         .to_string()
 }
 
+fn available_vulkan_device(server_bin: &Path) -> Option<String> {
+    let mut probe = std::process::Command::new(server_bin);
+    probe
+        .arg("--list-devices")
+        .stdin(Stdio::null())
+        .stderr(Stdio::null());
+    if let Some(lib_dir) = server_bin.parent() {
+        prepend_library_path(&mut probe, lib_dir);
+    }
+    let output = probe.output().ok()?;
+    if !output.status.success() {
+        return None;
+    }
+    available_vulkan_device_from_output(&String::from_utf8_lossy(&output.stdout))
+}
+
+fn available_vulkan_device_from_output(output: &str) -> Option<String> {
+    output
+        .lines()
+        .filter_map(|line| line.trim().split_once(':').map(|(name, _)| name))
+        .find(|name| name.starts_with("Vulkan"))
+        .map(str::to_string)
+}
+
 fn build_server_command(
     server_bin: &Path,
     model_file: &Path,
@@ -205,10 +229,25 @@ fn build_server_command(
         .arg("--no-webui")
         .arg("--log-disable");
 
+    if let Some(device) = available_vulkan_device(server_bin) {
+        cmd.arg("--device")
+            .arg(device)
+            .arg("--n-gpu-layers")
+            .arg("99");
+    }
+
     if let Some(lib_dir) = server_bin.parent() {
         prepend_library_path(&mut cmd, lib_dir);
     }
     cmd
+}
+
+#[cfg(test)]
+mod tests {
+    include!(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/test/unit/model/tasks/llama_stt.rs"
+    ));
 }
 
 fn prepend_library_path(cmd: &mut std::process::Command, dir: &Path) {

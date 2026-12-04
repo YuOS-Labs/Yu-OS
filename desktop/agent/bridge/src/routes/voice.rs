@@ -715,6 +715,36 @@ async fn local_stt_healthy(sock: &Path) -> bool {
         .unwrap_or(false)
 }
 
+fn available_vulkan_device(server_bin: &Path) -> Option<String> {
+    let mut probe = std::process::Command::new(server_bin);
+    probe
+        .arg("--list-devices")
+        .stdin(Stdio::null())
+        .stderr(Stdio::null());
+    if let Some(lib_dir) = server_bin.parent() {
+        let mut library_paths = vec![lib_dir.to_path_buf()];
+        if let Some(existing) = env::var_os("LD_LIBRARY_PATH") {
+            library_paths.extend(env::split_paths(&existing));
+        }
+        if let Ok(joined) = env::join_paths(library_paths) {
+            probe.env("LD_LIBRARY_PATH", joined);
+        }
+    }
+    let output = probe.output().ok()?;
+    if !output.status.success() {
+        return None;
+    }
+    available_vulkan_device_from_output(&String::from_utf8_lossy(&output.stdout))
+}
+
+fn available_vulkan_device_from_output(output: &str) -> Option<String> {
+    output
+        .lines()
+        .filter_map(|line| line.trim().split_once(':').map(|(name, _)| name))
+        .find(|name| name.starts_with("Vulkan"))
+        .map(str::to_string)
+}
+
 async fn ensure_local_stt_ready() -> io::Result<PathBuf> {
     let sock = stt_socket_path()?;
     if sock.exists() && local_stt_healthy(&sock).await {
@@ -772,6 +802,12 @@ async fn ensure_local_stt_ready() -> io::Result<PathBuf> {
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null());
+    if let Some(device) = available_vulkan_device(&paths.server_bin) {
+        cmd.arg("--device")
+            .arg(device)
+            .arg("--n-gpu-layers")
+            .arg("99");
+    }
     if let Some(lib_dir) = paths.server_bin.parent() {
         let mut ld = vec![lib_dir.to_path_buf()];
         if let Some(existing) = env::var_os("LD_LIBRARY_PATH") {

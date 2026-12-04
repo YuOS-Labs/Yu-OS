@@ -26,6 +26,8 @@ enum VoicePhase {
         partial_in_flight: bool,
         partial_abort: Option<AbortHandle>,
         last_partial_samples: usize,
+        stop_requested: bool,
+        chunk_failed: bool,
         started_at: Instant,
     },
     Processing {
@@ -126,6 +128,8 @@ impl VoiceState {
             partial_in_flight: false,
             partial_abort: None,
             last_partial_samples: 0,
+            stop_requested: false,
+            chunk_failed: false,
             started_at: Instant::now(),
         };
         Ok(())
@@ -138,20 +142,20 @@ impl VoiceState {
             partial_in_flight,
             partial_abort,
             last_partial_samples,
+            chunk_failed,
             ..
         } = &mut self.phase
         else {
             return Task::none();
         };
-        if *partial_in_flight {
+        if *partial_in_flight || *chunk_failed {
             return Task::none();
         }
-        let Ok(Some((sample_count, wav))) = recorder.snapshot_wav(*last_partial_samples, 600)
+        let Ok(Some((sample_count, wav))) = recorder.snapshot_chunk_wav(*last_partial_samples)
         else {
             return Task::none();
         };
         *partial_in_flight = true;
-        *last_partial_samples = sample_count;
         let generation = *generation;
         let (abort_handle, abort_registration) = AbortHandle::new_pair();
         *partial_abort = Some(abort_handle);
@@ -162,38 +166,61 @@ impl VoiceState {
                         .await
                         .ok()
                         .filter(|(resp, _)| !resp.placeholder)
-                        .map(|(resp, _)| resp.text)
+                        .map(|(resp, _)| (resp.text, sample_count))
                 };
                 match Abortable::new(work, abort_registration).await {
-                    Ok(text) => text,
+                    Ok(result) => result,
                     Err(_) => None,
                 }
             },
-            move |text| cosmic::Action::App(Message::VoicePartial { generation, text }),
+            move |result| {
+                let (text, sample_count) = result
+                    .map(|(text, sample_count)| (Some(text), Some(sample_count)))
+                    .unwrap_or((None, None));
+                cosmic::Action::App(Message::VoicePartial {
+                    generation,
+                    text,
+                    sample_count,
+                })
+            },
         )
     }
 
-    pub(crate) fn apply_partial(&mut self, generation: u64, text: Option<String>) {
+    pub(crate) fn apply_partial(
+        &mut self,
+        generation: u64,
+        text: Option<String>,
+        sample_count: Option<usize>,
+    ) -> bool {
         let VoicePhase::Recording {
             generation: active,
             partial_text,
             partial_in_flight,
             partial_abort,
+            last_partial_samples,
+            stop_requested,
+            chunk_failed,
             ..
         } = &mut self.phase
         else {
-            return;
+            return false;
         };
         if *active != generation {
-            return;
+            return false;
         }
         *partial_in_flight = false;
         *partial_abort = None;
         if let Some(text) = text
             && !text.trim().is_empty()
         {
-            *partial_text = text.trim().to_string();
+            append_transcript(partial_text, &text);
+            if let Some(sample_count) = sample_count {
+                *last_partial_samples = sample_count;
+            }
+        } else {
+            *chunk_failed = true;
         }
+        *stop_requested
     }
 
     pub(crate) fn stop(
@@ -207,6 +234,10 @@ impl VoiceState {
             mode,
             partial_text,
             mut partial_abort,
+            last_partial_samples,
+            partial_in_flight,
+            stop_requested,
+            chunk_failed,
             started_at,
             ..
         } = phase
@@ -214,6 +245,22 @@ impl VoiceState {
             self.phase = phase;
             return Ok(Task::none());
         };
+        if stop_requested || partial_in_flight {
+            self.phase = VoicePhase::Recording {
+                metrics: recorder.metrics(),
+                recorder,
+                generation,
+                mode,
+                partial_text,
+                partial_in_flight,
+                partial_abort,
+                last_partial_samples,
+                stop_requested: stop_requested || partial_in_flight,
+                chunk_failed,
+                started_at,
+            };
+            return Ok(Task::none());
+        }
         if let Some(abort) = partial_abort.take() {
             abort.abort();
         }
@@ -221,7 +268,7 @@ impl VoiceState {
         self.phase = VoicePhase::Processing {
             generation,
             mode,
-            partial_text,
+            partial_text: partial_text.clone(),
             held_ms,
         };
         let (abort_handle, abort_registration) = AbortHandle::new_pair();
@@ -229,14 +276,50 @@ impl VoiceState {
         Ok(Task::perform(
             async move {
                 let work = async move {
-                    let wav = tokio::task::spawn_blocking(move || recorder.stop())
+                    let fallback_to_full = chunk_failed || partial_text.trim().is_empty();
+                    let stopped = tokio::task::spawn_blocking(move || {
+                        recorder.stop_after_sample(last_partial_samples, fallback_to_full)
+                    })
                         .await
                         .map_err(|error| format!("{}: {error}", fl!("recorder-task-error")))?
                         .map_err(|error| format!("{}: {error}", fl!("recording-error")))?;
-                    let (response, fresh_endpoint) = recorder::upload(endpoint, wav)
-                        .await
-                        .map_err(|error| format!("{}: {error}", fl!("upload-error")))?;
-                    Ok((response.text, response.placeholder, fresh_endpoint))
+                    let (chunks, is_full_recording) = stopped;
+                    if chunks.is_empty() {
+                        let fresh_endpoint = match endpoint {
+                            Some(endpoint) => endpoint,
+                            None => crate::bridge::ensure_bridge_endpoint()
+                                .await
+                                .map_err(|error| {
+                                    format!("{}: {error}", fl!("upload-error"))
+                                })?,
+                        };
+                        return Ok((partial_text, false, fresh_endpoint));
+                    }
+                    let mut text = if is_full_recording {
+                        String::new()
+                    } else {
+                        partial_text
+                    };
+                    let mut active_endpoint = endpoint;
+                    let mut placeholder = false;
+                    for wav in chunks {
+                        let (response, fresh_endpoint) =
+                            recorder::upload(active_endpoint, wav)
+                                .await
+                                .map_err(|error| {
+                                    format!("{}: {error}", fl!("upload-error"))
+                                })?;
+                        active_endpoint = Some(fresh_endpoint);
+                        placeholder |= response.placeholder;
+                        append_transcript(&mut text, &response.text);
+                    }
+                    let fresh_endpoint = match active_endpoint {
+                        Some(endpoint) => endpoint,
+                        None => crate::bridge::ensure_bridge_endpoint()
+                            .await
+                            .map_err(|error| format!("{}: {error}", fl!("upload-error")))?,
+                    };
+                    Ok((text, placeholder, fresh_endpoint))
                 };
                 match Abortable::new(work, abort_registration).await {
                     Ok(result) => result,
@@ -330,6 +413,72 @@ impl VoiceState {
             _ => None,
         }
     }
+}
+
+fn append_transcript(existing: &mut String, next: &str) {
+    let next = next.trim();
+    if next.is_empty() {
+        return;
+    }
+    if existing.trim().is_empty() {
+        existing.push_str(next);
+        return;
+    }
+
+    let previous_chars: Vec<char> = existing
+        .chars()
+        .filter(|ch| ch.is_alphanumeric())
+        .flat_map(char::to_lowercase)
+        .collect();
+    let next_chars: Vec<char> = next
+        .chars()
+        .filter(|ch| ch.is_alphanumeric())
+        .flat_map(char::to_lowercase)
+        .collect();
+    let max_overlap = previous_chars.len().min(next_chars.len()).min(48);
+    let min_overlap = if next_chars.first().is_some_and(|ch| is_cjk(*ch)) {
+        2
+    } else {
+        3
+    };
+    let overlap = (min_overlap..=max_overlap)
+        .rev()
+        .find(|length| previous_chars[previous_chars.len() - length..] == next_chars[..*length])
+        .unwrap_or(0);
+    let mut remaining = next;
+    if overlap > 0 {
+        let mut matched = 0;
+        for (index, ch) in next.char_indices() {
+            if ch.is_alphanumeric() {
+                matched += 1;
+                if matched == overlap {
+                    remaining = next[index + ch.len_utf8()..].trim_start();
+                    break;
+                }
+            }
+        }
+    }
+    if remaining.is_empty() {
+        return;
+    }
+
+    let last = existing.chars().last().unwrap_or_default();
+    let first = remaining.chars().next().unwrap_or_default();
+    let has_cjk = is_cjk(last) || is_cjk(first);
+    if !has_cjk
+        && last.is_alphanumeric()
+        && first.is_alphanumeric()
+    {
+        existing.push(' ');
+    }
+    existing.push_str(remaining);
+}
+
+fn is_cjk(ch: char) -> bool {
+    matches!(
+        ch as u32,
+        0x3400..=0x9fff | 0xf900..=0xfaff | 0x20000..=0x2fa1f
+    )
 }
 
 #[cfg(test)]

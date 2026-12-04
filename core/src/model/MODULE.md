@@ -47,6 +47,10 @@ Local embedding uses the installed `llama-cpp` engine (`llama-server
 slot declared in `engine_pkg/mod.rs`. File inference uses a 2048-token ceiling;
 the general Qwen3 embedding task uses up to 8192 tokens.
 
+The resident Qwen3-ASR service detects Vulkan devices from the active
+`llama-cpp` engine and offloads model layers when a Vulkan build is installed;
+CPU-only engines continue to run without GPU flags.
+
 ## Azure OpenAI speech to text
 
 Deploy a Whisper or GPT transcription model in Azure OpenAI and use its

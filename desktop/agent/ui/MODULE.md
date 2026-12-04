@@ -27,7 +27,7 @@ session lifetime, not a Yu-desktop prerequisite.
 | `src/stream_state.rs` | Generation-aware stream reduction, viewer detachment, terminal states, explicit cancellation, and stale-event rejection |
 | `src/bridge_state.rs` | Bridge connection, model availability, failure, and reconnect state |
 | `src/effects.rs` | Async bridge, history, new/existing Job streams, durable follow-up, and cancellation effects that emit typed UI messages |
-| `src/voice.rs` | Recording/processing lifecycle, abort generation, and stale completion rejection |
+| `src/voice.rs` | Shared silence-aware chunk transcription for Agent and dictation, transcript stitching, processing lifecycle, and stale completion rejection |
 | `src/dictation.rs` | Unicode cursor insertion through the desktop clipboard and `ydotool` paste chord; no Agent submission |
 | `src/memory_center.rs` | Generation-safe fetched memory sources, checked note drafts and explicit learned-entry forgetting; no local memory store or authority |
 | `src/nearby.rs` | Independent Nearby Sharing center, local file chooser, exact offer/peer controls, fetched progress and generation-safe responses; no local transfer or radio authority |
@@ -49,7 +49,11 @@ into the focused application's text cursor; release either key to transcribe.
 The non-focusable recording overlay is a small microphone at the screen
 center whose halo follows the input level (a spinning arc while
 transcribing). It reuses the configured STT and never
-submits an Agent task. **Super + Shift + A** still speaks to the Agent.
+submits an Agent task. **Super + Shift + A** still speaks to the Agent. Both Agent voice and cursor
+dictation use the same silence-aware transcription pipeline: completed chunks
+are transcribed during recording, continuous speech is bounded to 12-second
+chunks with a short overlap, and only the unprocessed tail is transcribed after
+release.
 Dictation uses its own `yuos-dictation-overlay.sock` and on-demand overlay
 instance, so it remains independent of an Agent conversation or recording.
 The transcript is pasted as text, bypassing input-method composition, and
