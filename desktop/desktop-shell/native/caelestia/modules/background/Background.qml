@@ -8,6 +8,7 @@ import Caelestia.I18n
 import qs.components
 import qs.components.containers
 import qs.services
+import qs.utils
 
 Variants {
     model: Screens.screens.filter(s => GlobalConfig.forScreen(s.name).background.enabled)
@@ -171,16 +172,27 @@ Variants {
         MouseArea {
             anchors.fill: parent
             acceptedButtons: Qt.LeftButton | Qt.RightButton
+            z: 1
             onPressed: mouse => {
                 if (mouse.button === Qt.RightButton) {
+                    desktopIcons.dismissItemMenu();
                     win.menuX = Math.max(8, Math.min(parent.width - contextMenu.width - 8, mouse.x));
                     win.menuY = Math.max(8, Math.min(parent.height - contextMenu.height - 8, mouse.y));
                     win.contextMenuOpen = true;
                     contextMenu.forceActiveFocus();
-                } else if (win.contextMenuOpen) {
+                } else {
                     win.contextMenuOpen = false;
+                    desktopIcons.dismissItemMenu();
                 }
             }
+        }
+
+        DesktopIcons {
+            id: desktopIcons
+
+            screen: win.screen
+            z: 2
+            onDismissBackgroundMenu: win.contextMenuOpen = false
         }
 
         Rectangle {
@@ -189,50 +201,89 @@ Variants {
             visible: win.contextMenuOpen
             x: win.menuX
             y: win.menuY
-            width: 184
-            height: menuItem.implicitHeight + 10
+            width: 224
+            height: menuColumn.implicitHeight + 10
             radius: 10
             color: Quiet.panel
             border.width: 1
             border.color: Quiet.floatingLine
             focus: visible
+            z: 3
             Keys.onEscapePressed: win.contextMenuOpen = false
 
-            Rectangle {
-                id: menuItem
+            Column {
+                id: menuColumn
 
                 anchors.fill: parent
                 anchors.margins: 5
-                implicitHeight: 32
-                radius: 6
-                color: changeWallMouse.containsMouse ? Quiet.selected : "transparent"
+                spacing: 1
 
-                Text {
-                    anchors.verticalCenter: parent.verticalCenter
-                    anchors.left: parent.left
-                    anchors.leftMargin: 10
-                    anchors.right: parent.right
-                    anchors.rightMargin: 10
-                    text: Tr.tr("Change Wallpaper...")
-                    color: Quiet.ink
-                    font.pixelSize: 13
-                    elide: Text.ElideRight
-                    textFormat: Text.PlainText
-                }
+                Repeater {
+                    model: [
+                        { label: Tr.tr("Arrange Icons"), action: "arrange", checked: false },
+                        { label: Tr.tr("Auto Arrange"), action: "auto-arrange", checked: DesktopLayout.autoArrange },
+                        { label: Tr.tr("Align to Grid"), action: "align-grid", checked: DesktopLayout.alignToGrid },
+                        { label: Tr.tr("Open Desktop Folder"), action: "open-desktop", checked: false },
+                        { label: Tr.tr("Change Wallpaper..."), action: "wallpaper", checked: false }
+                    ]
 
-                MouseArea {
-                    id: changeWallMouse
+                    delegate: Rectangle {
+                        required property var modelData
 
-                    anchors.fill: parent
-                    hoverEnabled: true
-                    cursorShape: Qt.PointingHandCursor
-                    onClicked: {
-                        win.contextMenuOpen = false;
-                        Quickshell.execDetached([
-                            "/usr/lib/yuos/apps/yuos-settings/bin/yuos-settings",
-                            "--gui",
-                            "wallpaper"
-                        ]);
+                        width: contextMenu.width - 12
+                        height: 32
+                        radius: 6
+                        color: menuMouse.containsMouse ? Quiet.selected : "transparent"
+
+                        MaterialIcon {
+                            anchors.left: parent.left
+                            anchors.leftMargin: 8
+                            anchors.verticalCenter: parent.verticalCenter
+                            visible: modelData.checked
+                            text: "check"
+                            color: Quiet.ink
+                            fontStyle: Tokens.font.icon.small
+                        }
+
+                        Text {
+                            anchors.verticalCenter: parent.verticalCenter
+                            anchors.left: parent.left
+                            anchors.leftMargin: modelData.checked ? 30 : 10
+                            anchors.right: parent.right
+                            anchors.rightMargin: 10
+                            text: modelData.label
+                            color: Quiet.ink
+                            font.pixelSize: 13
+                            elide: Text.ElideRight
+                            textFormat: Text.PlainText
+                        }
+
+                        MouseArea {
+                            id: menuMouse
+
+                            anchors.fill: parent
+                            hoverEnabled: true
+                            cursorShape: Qt.PointingHandCursor
+                            onClicked: {
+                                win.contextMenuOpen = false;
+                                if (modelData.action === "arrange") {
+                                    desktopIcons.arrangeIcons();
+                                } else if (modelData.action === "auto-arrange") {
+                                    DesktopLayout.autoArrange = !DesktopLayout.autoArrange;
+                                } else if (modelData.action === "align-grid") {
+                                    DesktopLayout.alignToGrid = !DesktopLayout.alignToGrid;
+                                } else if (modelData.action === "open-desktop") {
+                                    if (!Qt.openUrlExternally(Qt.resolvedUrl(`${Paths.home}/Desktop`)))
+                                        Toaster.toast(Tr.tr("Could not open this location"), `${Paths.home}/Desktop`, "error");
+                                } else {
+                                    Quickshell.execDetached([
+                                        "/usr/lib/yuos/apps/yuos-settings/bin/yuos-settings",
+                                        "--gui",
+                                        "wallpaper"
+                                    ]);
+                                }
+                            }
+                        }
                     }
                 }
             }
