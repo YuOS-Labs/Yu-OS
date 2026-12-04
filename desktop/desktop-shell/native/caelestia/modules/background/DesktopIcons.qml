@@ -171,7 +171,7 @@ Item {
         }
     }
 
-    Rectangle {
+    ContextMenu {
         id: itemMenu
 
         readonly property string selectedDirectory: root.selectedPath ? root.selectedPath.substring(0, root.selectedPath.lastIndexOf("/")) : ""
@@ -179,56 +179,18 @@ Item {
         visible: false
         x: root.menuX
         y: root.menuY
-        width: 184
-        height: 82
-        radius: 10
-        color: Quiet.panel
-        border.width: 1
-        border.color: Quiet.floatingLine
         z: 2
+        items: [
+            { label: Tr.tr("Open"), action: "open" },
+            { separator: true },
+            { label: Tr.tr("Open Containing Folder"), action: "folder" }
+        ]
 
-        Column {
-            anchors.fill: parent
-            anchors.margins: 5
-
-            Repeater {
-                model: [
-                    { label: Tr.tr("Open"), action: "open" },
-                    { label: Tr.tr("Open Containing Folder"), action: "folder" }
-                ]
-
-                delegate: Rectangle {
-                    required property var modelData
-
-                    width: itemMenu.width - 12
-                    height: 35
-                    radius: 6
-                    color: actionMouse.containsMouse ? Quiet.selected : "transparent"
-
-                    Text {
-                        anchors.fill: parent
-                        anchors.leftMargin: 10
-                        verticalAlignment: Text.AlignVCenter
-                        text: modelData.label
-                        color: Quiet.ink
-                        font.pixelSize: 13
-                    }
-
-                    MouseArea {
-                        id: actionMouse
-
-                        anchors.fill: parent
-                        hoverEnabled: true
-                        cursorShape: Qt.PointingHandCursor
-                        onClicked: {
-                            const path = modelData.action === "folder" ? itemMenu.selectedDirectory : root.selectedPath;
-                            itemMenu.visible = false;
-                            if (path)
-                                root.openPath(path);
-                        }
-                    }
-                }
-            }
+        onTriggered: action => {
+            const path = action === "folder" ? selectedDirectory : root.selectedPath;
+            visible = false;
+            if (path)
+                root.openPath(path);
         }
     }
 }

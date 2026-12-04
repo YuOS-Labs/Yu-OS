@@ -195,96 +195,42 @@ Variants {
             onDismissBackgroundMenu: win.contextMenuOpen = false
         }
 
-        Rectangle {
+        ContextMenu {
             id: contextMenu
 
             visible: win.contextMenuOpen
             x: win.menuX
             y: win.menuY
-            width: 224
-            height: menuColumn.implicitHeight + 10
-            radius: 10
-            color: Quiet.panel
-            border.width: 1
-            border.color: Quiet.floatingLine
             focus: visible
             z: 3
             Keys.onEscapePressed: win.contextMenuOpen = false
+            items: [
+                { label: Tr.tr("Open Desktop Folder"), action: "open-desktop" },
+                { separator: true },
+                { label: Tr.tr("Arrange Icons"), action: "arrange" },
+                { label: Tr.tr("Auto Arrange"), action: "auto-arrange", checked: DesktopLayout.autoArrange },
+                { label: Tr.tr("Align to Grid"), action: "align-grid", checked: DesktopLayout.alignToGrid },
+                { separator: true },
+                { label: Tr.tr("Change Wallpaper..."), action: "wallpaper" }
+            ]
 
-            Column {
-                id: menuColumn
-
-                anchors.fill: parent
-                anchors.margins: 5
-                spacing: 1
-
-                Repeater {
-                    model: [
-                        { label: Tr.tr("Arrange Icons"), action: "arrange", checked: false },
-                        { label: Tr.tr("Auto Arrange"), action: "auto-arrange", checked: DesktopLayout.autoArrange },
-                        { label: Tr.tr("Align to Grid"), action: "align-grid", checked: DesktopLayout.alignToGrid },
-                        { label: Tr.tr("Open Desktop Folder"), action: "open-desktop", checked: false },
-                        { label: Tr.tr("Change Wallpaper..."), action: "wallpaper", checked: false }
-                    ]
-
-                    delegate: Rectangle {
-                        required property var modelData
-
-                        width: contextMenu.width - 12
-                        height: 32
-                        radius: 6
-                        color: menuMouse.containsMouse ? Quiet.selected : "transparent"
-
-                        MaterialIcon {
-                            anchors.left: parent.left
-                            anchors.leftMargin: 8
-                            anchors.verticalCenter: parent.verticalCenter
-                            visible: modelData.checked
-                            text: "check"
-                            color: Quiet.ink
-                            fontStyle: Tokens.font.icon.small
-                        }
-
-                        Text {
-                            anchors.verticalCenter: parent.verticalCenter
-                            anchors.left: parent.left
-                            anchors.leftMargin: modelData.checked ? 30 : 10
-                            anchors.right: parent.right
-                            anchors.rightMargin: 10
-                            text: modelData.label
-                            color: Quiet.ink
-                            font.pixelSize: 13
-                            elide: Text.ElideRight
-                            textFormat: Text.PlainText
-                        }
-
-                        MouseArea {
-                            id: menuMouse
-
-                            anchors.fill: parent
-                            hoverEnabled: true
-                            cursorShape: Qt.PointingHandCursor
-                            onClicked: {
-                                win.contextMenuOpen = false;
-                                if (modelData.action === "arrange") {
-                                    desktopIcons.arrangeIcons();
-                                } else if (modelData.action === "auto-arrange") {
-                                    DesktopLayout.autoArrange = !DesktopLayout.autoArrange;
-                                } else if (modelData.action === "align-grid") {
-                                    DesktopLayout.alignToGrid = !DesktopLayout.alignToGrid;
-                                } else if (modelData.action === "open-desktop") {
-                                    if (!Qt.openUrlExternally(Qt.resolvedUrl(`${Paths.home}/Desktop`)))
-                                        Toaster.toast(Tr.tr("Could not open this location"), `${Paths.home}/Desktop`, "error");
-                                } else {
-                                    Quickshell.execDetached([
-                                        "/usr/lib/yuos/apps/yuos-settings/bin/yuos-settings",
-                                        "--gui",
-                                        "wallpaper"
-                                    ]);
-                                }
-                            }
-                        }
-                    }
+            onTriggered: action => {
+                win.contextMenuOpen = false;
+                if (action === "arrange") {
+                    desktopIcons.arrangeIcons();
+                } else if (action === "auto-arrange") {
+                    DesktopLayout.autoArrange = !DesktopLayout.autoArrange;
+                } else if (action === "align-grid") {
+                    DesktopLayout.alignToGrid = !DesktopLayout.alignToGrid;
+                } else if (action === "open-desktop") {
+                    if (!Qt.openUrlExternally(Qt.resolvedUrl(`${Paths.home}/Desktop`)))
+                        Toaster.toast(Tr.tr("Could not open this location"), `${Paths.home}/Desktop`, "error");
+                } else {
+                    Quickshell.execDetached([
+                        "/usr/lib/yuos/apps/yuos-settings/bin/yuos-settings",
+                        "--gui",
+                        "wallpaper"
+                    ]);
                 }
             }
         }
