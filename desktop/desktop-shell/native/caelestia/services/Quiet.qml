@@ -544,7 +544,7 @@ Singleton {
             id: voiceClient
 
             onConnectedChanged: {
-                if (!connected && root._activeVoiceSocket === voiceClient) {
+                if (!voiceClient.connected && root._activeVoiceSocket === voiceClient) {
                     root._activeVoiceSocket = null;
                     root.agentVoicePhase = "idle";
                     root.agentVoicePeak = 0.0;
