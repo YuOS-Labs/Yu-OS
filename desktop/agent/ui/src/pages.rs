@@ -1302,7 +1302,7 @@ impl Pages {
 
         let preview = container(
             Column::new()
-                .push(text("Hello — 你好，Yu OS Agent 对话字号预览。").size(chat_font_size))
+                .push(text("The quick brown fox jumps over the lazy dog.").size(chat_font_size))
                 .push(
                     text(format!("let font_size = {px};"))
                         .size((chat_font_size - 1.5).max(10.5))
