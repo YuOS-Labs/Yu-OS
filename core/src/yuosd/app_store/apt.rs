@@ -332,7 +332,7 @@ fn review_space(root: &Path) -> Result<u64, String> {
     Ok(budget)
 }
 
-pub(crate) fn download_budget(text: &str) -> Result<(), String> {
+pub(crate) fn download_budget(text: &str) -> Result<u64, String> {
     let mut total = 0_u64;
     let mut count = 0;
     for line in text.lines().filter(|line| line.starts_with('\'')) {
@@ -352,7 +352,7 @@ pub(crate) fn download_budget(text: &str) -> Result<(), String> {
     if count == 0 || count > 512 || total == 0 || total > 1024 * 1024 * 1024 {
         return Err("APT dependencies exceed the verified transaction download limit".into());
     }
-    Ok(())
+    Ok(total)
 }
 
 pub(crate) async fn authenticated_sources(packages: &[Package]) -> Result<Vec<bool>, String> {

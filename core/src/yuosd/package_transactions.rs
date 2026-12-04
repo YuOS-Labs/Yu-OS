@@ -536,6 +536,9 @@ fn projection(record: &Record) -> Value {
         "rollback": record.rollback,
         "completion": record.completion,
         "error": record.error,
+        "download": (record.phase == Phase::Planning)
+            .then(|| backend::download_progress(&record.request_id))
+            .flatten(),
     })
 }
 

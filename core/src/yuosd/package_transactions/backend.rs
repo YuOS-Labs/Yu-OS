@@ -93,6 +93,30 @@ pub(super) fn cache(id: &str) -> Result<PathBuf, String> {
     Ok(apt::directory(id)?.join("archives"))
 }
 
+/// Bytes of the planned archives already present in this request's APT cache.
+pub(super) fn download_progress(id: &str) -> Option<Value> {
+    let total: u64 = std::fs::read_to_string(apt::directory(id).ok()?.join("download-total"))
+        .ok()?
+        .trim()
+        .parse()
+        .ok()?;
+    let archives = cache(id).ok()?;
+    let size = |directory: &std::path::Path| {
+        std::fs::read_dir(directory)
+            .map(|entries| {
+                entries
+                    .flatten()
+                    .filter_map(|entry| entry.metadata().ok())
+                    .filter(|metadata| metadata.is_file())
+                    .map(|metadata| metadata.len())
+                    .sum::<u64>()
+            })
+            .unwrap_or(0)
+    };
+    let done = (size(&archives) + size(&archives.join("partial"))).min(total);
+    Some(json!({"total": total, "done": done}))
+}
+
 fn arguments(operation: &Operation, id: &str, dispatch: bool) -> Result<Vec<String>, String> {
     let mut args = vec![
         "-o".into(),
@@ -439,7 +463,9 @@ pub(super) async fn prepare(
         let mut budget = arguments(operation, id, false)?;
         budget.splice(0..0, ["--print-uris".into(), "--download-only".into()]);
         let output = apt::run("/usr/bin/apt-get", budget, None, None).await?;
-        apt::download_budget(&output.stdout_string())?;
+        let total = apt::download_budget(&output.stdout_string())?;
+        std::fs::write(apt::directory(id)?.join("download-total"), total.to_string())
+            .map_err(|error| error.to_string())?;
         let mut download = arguments(operation, id, false)?;
         download.insert(0, "--download-only".into());
         apt::run("/usr/bin/apt-get", download, None, None).await?;
