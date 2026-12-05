@@ -150,12 +150,7 @@ its App-owned tests are explicitly selected as `test_server.py`. See the
 AI Helpers owns the Summarize client, not the OS AI gate. It takes explicit
 text and calls SDK AI under `summarize` consent/budget and returns the summary;
 it writes nothing to Agent memory. Other products use SDK AI directly, not this App or its
-consent. App sources and their common support are external.
-App `shared/python` owns `_shared`, `gateway._shared` and `canonical_argv`;
-`tests/shared` owns helper tests/vectors. There is no OS `apps/` source tree.
-The pinned common staging CLI installs these libraries in
-`/usr/lib/yuos/python` for source fixtures, while independent `yuos-app-support`
-owns them in production alongside `yuos-core`'s separately owned OS SDK/runtime.
+consent. App sources are external; there is no OS `apps/` source tree.
 Compatible App changes use versioned public SDK/MCP/wire or declared bundled
 exports. Full staged payload fixtures must select the manifest entrypoint,
 not private App/SDK functions or a mutable sibling source layout.
@@ -343,8 +338,7 @@ operations before starting the App. A desktop window uses `@desktop`; see
 `args` is a **list of strings**, not a dict — the bridge validates every
 declared positional and `--flag` value, rejects undeclared flags, and then
 passes the effective argv (including manifest defaults) to the function. Apps
-parse the already validated values with App-owned
-[`canonical_argv`](https://github.com/xiaoyu-work/yuos-app/blob/main/shared/python/canonical_argv.py),
+parse the already validated values with `yuos_sdk.canonical_argv`,
 preserving inline flag values and the `--` delimiter.
 
 Both operation and MCP tool arguments use a manifest `kind`: `path`, `host`,
@@ -422,8 +416,7 @@ recognized only in an App operation's pre-`--` option region, so command-owned
 (configurable with `YUOS_APP_STDIN_MAX_BYTES`) and fails before launch on
 overflow. The bridge never inherits or probes process stdin. Agent, MCP
 service, and ordinary CLI calls therefore keep child stdin closed. Python list
-handlers use App-owned common support's `canonical_argv` module from that
-same installed Python root;
+handlers use `yuos_sdk.canonical_argv` from that same installed Python root;
 argparse and gateway parsers consume the same inline flags and `--` delimiter
 directly.
 
@@ -613,8 +606,8 @@ Declare it in `operations.<op>.needs[]`:
   for the exact host and effective port parsed from a text URL. `url-host`
   resolves HTTP and HTTPS defaults to ports 80 and 443, preserves explicit
   ports and bracketed IPv6, and rejects schemes without a known or explicit
-  port. App-side URL checks must derive the identical scope; HTTP clients use
-  `_shared.safe_http.host_scope`, including for every redirect hop. The shared
+  port. App-side URL checks must derive the identical scope; HTTP clients apply
+  the same scope, including for every redirect hop. The shared
   App-owned `tests/shared/vectors/url_host_scope_vectors.json` corpus locks Rust and Python behavior
   for UTS-46 ignored/mapped/contextual/rejected input, IDNA/punycode domains,
   legacy IPv4 forms, IPv6 compression, and ports. Production images provide

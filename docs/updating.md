@@ -37,7 +37,7 @@ policy stay OS-owned. Identities, installed App paths, data, credentials and
 existing grants do not migrate.
 
 The runtime ABI remains 1. Official App APT packages depend directly on
-real package names (`yuos-core`, `yuos-app-support`, etc.) without intermediate
+real package names (`yuos-core`, `yuos-app-files`, etc.) without intermediate
 virtual packages.
 `yuos-core` recommends only `yuos-apps-agent`; native
 packages can be selected independently on Ubuntu/WSL without the full OS
@@ -229,15 +229,9 @@ and data paths are unchanged, and runtime discovery never downloads from Git.
 The legacy `gateway-email` source and its active build selection are retired.
 No new selected payload includes `/usr/lib/yuos/apps/gateway/email`; old
 credentials and installed user data are not deleted or migrated by this source
-change. Existing installations change only through their normal reviewed update. The
-Source-fixture staging obtains `_shared`, `gateway._shared` and
-`canonical_argv.py` from App-owned `shared/python` at the same immutable source
-pin (`yuos-app-support` owns them in production). The public common staging contract installs them once in
-`/usr/lib/yuos/python`, beside separately staged `yuos-core` OS SDK/runtime, not as sibling
-libraries under `/usr/lib/yuos/apps`. Helper tests/vectors are App-owned test
-inputs and are not installed. `python3-idna (>= 3.3), python3-idna (<< 4)`
-remains a `yuos-core` dependency. No OS helper source, symlink or import fallback
-is retained.
+change. Existing installations change only through their normal reviewed update.
+`python3-idna (>= 3.3), python3-idna (<< 4)` remains a `yuos-core` dependency.
+No OS helper source, symlink or import fallback is retained.
 
 The version-2 `packaging/apps.lock.json` now tracks App `main`, not a
 manually updated commit pin. Each new build resolves the branch and records
@@ -248,8 +242,8 @@ failure is an error, never permission to reuse stale source. This changes build
 selection only: installed systems still use signed package updates, no running
 App follows Git, and SDK/platform artifact versions and digests remain pinned.
 
-In production, Apps and shared Python libraries are delivered as independent
-signed APT packages (`yuos-app-*`, `yuos-cap-*` and `yuos-app-support`) while
+In production, Apps are delivered as independent
+signed APT packages (`yuos-app-*` and `yuos-cap-*`) while
 `yuos-core` delivers the OS SDK/runtime and services. Normal signed package
 replacement handles library ownership without moving user data, grants, review
 state or security floors. Installed systems never fetch App code from Git.
@@ -822,8 +816,7 @@ longer follows a predictable `.new` path.
 The relocation of `net` to `yuos-app/capabilities/http/apps/net`
 installs `/usr/lib/yuos/apps/net` via the signed `yuos-cap-http` package. Its two MCP/CLI
 contracts, exact endpoint/output needs, size limits and download behavior are
-unchanged. `yuos-app-support` supplies `_shared.safe_http`; `yuos-core`
-separately supplies policy, SDK/runtime and brokered egress. There is no new local store, data migration, provider copy,
+unchanged. `yuos-core` supplies policy, SDK/runtime and brokered egress. There is no new local store, data migration, provider copy,
 runtime source download or independent updater.
 
 The relocation of `db` to

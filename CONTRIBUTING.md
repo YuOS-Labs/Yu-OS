@@ -211,12 +211,8 @@ MCP entrypoint rather than legacy operation schemas or private client modules.
 `summarize` is owned by AI Helpers, using public SDK AI and the bundled
 policy/memory exports under its own identity, consent and budget. Its fixture
 calls must use isolated synthetic wire peers, never paid/live models.
-All original App sources and their common libraries are external. The OS
-has no `apps/` source tree. App `shared/python` stages separately into
-`usr/lib/yuos/python`, beside OS SDK/runtime, through
-`python3 scripts/app_sources.py --stage-shared <root>` for source fixtures
-(and ships in `yuos-app-support` in production, while `yuos-core` delivers only
-OS SDK/runtime). Its helper tests/vectors belong to App `tests/shared`.
+All original App sources are external. The OS has no `apps/` source tree;
+`yuos-core` delivers only OS SDK/runtime under `usr/lib/yuos/python`.
 
 ```bash
 python3 scripts/app_sources.py

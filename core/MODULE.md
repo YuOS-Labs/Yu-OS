@@ -167,10 +167,8 @@ defaults and separate key/database/whole-store scopes. Signed fixtures in
 DB and KV retain independent owner/App partitions, without neighbouring App or
 Agent-memory mounts. `test/support/app_stage.rs` reuses the declared staging CLI,
 checks the prepared cache's exact Git revision/cleanliness without downloads,
-and stages App-owned common support through public `--shared`, separately
-from App payloads and OS SDK/runtime. Both occupy the canonical
-`usr/lib/yuos/python` import root; no OS Apps source or sibling helper copy is
-available to the fixture. Source paths use canonical declared roots, so a
+and stages OS SDK/runtime into the canonical `usr/lib/yuos/python` import root;
+no OS Apps source is available to the fixture. Source paths use canonical declared roots, so a
 cache-directory symlink retains the same source-kind and pin checks.
 The shared URL corpus is read from the pinned
 App-owned `tests/shared/vectors` directory, never from runtime payloads.

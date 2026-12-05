@@ -230,131 +230,6 @@ def _pin_fixture(root, lock, *paths):
     (root / "packaging/apps.lock.json").write_text(json.dumps(lock))
 
 
-@pytest.fixture
-def shared_source(published_source, locked_source):
-    root, lock = locked_source
-    upstream = Path(lock["repository"])
-    shutil.copy2(published_source / "tools/stage.py", upstream / "tools/stage.py")
-    shutil.copy2(published_source / "tools/web_ui.py", upstream / "tools/web_ui.py")
-    shutil.copytree(published_source / "shared/python", upstream / "shared/python")
-    _pin_fixture(root, lock, "tools/stage.py", "tools/web_ui.py", "shared/python")
-    return root, lock
-
-
-def test_shared_runtime_uses_pinned_public_stage_without_os_apps(shared_source, tmp_path):
-    root, lock = shared_source
-    assert not (root / "apps").exists()
-    target = tmp_path / "stage"
-    python = target / "usr/lib/yuos/python"
-    sdk = python / "yuos_sdk"
-    sdk.mkdir(parents=True)
-    (sdk / "owned.py").write_text("OS_SDK = True\n")
-    original_sdk = _app_payload(sdk)
-    assert sources.stage_shared(target) == python
-    common = sources.prepare_sources(lock) / "shared/python"
-    for name in ("_shared", "gateway", "canonical_argv.py"):
-        assert _app_payload(python / name) == _app_payload(common / name, source=True)
-    assert {path.name for path in python.iterdir()} == {
-        "_shared", "gateway", "canonical_argv.py", "yuos_sdk",
-    }
-    assert not (target / "usr/lib/yuos/apps").exists()
-    assert _app_payload(sdk) == original_sdk
-    before = {path: (path.stat().st_ino, path.stat().st_mtime_ns) for path in python.rglob("*")}
-    assert sources.stage_shared(target) == python
-    assert before == {path: (path.stat().st_ino, path.stat().st_mtime_ns) for path in python.rglob("*")}
-    assert not (root / "apps").exists()
-
-
-@pytest.mark.parametrize("missing", [
-    "_shared/__init__.py", "gateway/__init__.py",
-    "gateway/_shared/__init__.py", "canonical_argv.py",
-])
-def test_missing_pinned_common_library_refuses_before_staging(shared_source, tmp_path, capfd, missing):
-    root, lock = shared_source
-    (Path(lock["repository"]) / "shared/python" / missing).unlink()
-    _pin_fixture(root, lock, "shared/python")
-    target = tmp_path / "stage"
-    with pytest.raises(subprocess.CalledProcessError):
-        sources.stage_shared(target)
-    assert "Missing or invalid App shared Python libraries" in capfd.readouterr().err
-    assert not target.exists()
-    assert not (root / "apps").exists()
-
-
-@pytest.mark.parametrize("conflict", ["bytes", "mode", "symlink", "extra"])
-def test_common_library_conflicts_do_not_merge_or_partially_stage(shared_source, tmp_path, conflict):
-    _, lock = shared_source
-    target = tmp_path / "stage"
-    python = target / "usr/lib/yuos/python"
-    python.mkdir(parents=True)
-    source = sources.prepare_sources(lock) / "shared/python"
-    if conflict == "bytes":
-        (python / "canonical_argv.py").write_text("FOREIGN_OWNER = True\n")
-    elif conflict == "mode":
-        shutil.copy2(source / "canonical_argv.py", python / "canonical_argv.py")
-        (python / "canonical_argv.py").chmod(0o600)
-    elif conflict == "symlink":
-        outside = tmp_path / "outside"
-        outside.mkdir()
-        (outside / "kept").write_text("unrelated content")
-        (python / "gateway").symlink_to(outside, target_is_directory=True)
-    else:
-        shutil.copytree(source / "_shared", python / "_shared")
-        (python / "_shared/foreign.py").write_text("FOREIGN_OWNER = True\n")
-    before = _app_payload(python)
-    with pytest.raises(subprocess.CalledProcessError):
-        sources.stage_shared(target)
-    assert _app_payload(python) == before
-
-
-def test_common_library_payload_excludes_tests_and_bytecode(shared_source, tmp_path):
-    root, lock = shared_source
-    common = Path(lock["repository"]) / "shared/python"
-    for relative in [
-        "_shared/tests/fixture.json", "gateway/_shared/test/fixture.py",
-        "_shared/conftest.py", "_shared/test_probe.py", "_shared/probe_test.py",
-        "_shared/__pycache__/probe.pyc", "gateway/probe.pyc", "gateway/probe.pyo",
-    ]:
-        path = common / relative
-        path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_bytes(b"test-only payload")
-    _pin_fixture(root, lock, "shared/python")
-    python = sources.stage_shared(tmp_path / "stage")
-    assert _app_payload(python) == _app_payload(common, source=True)
-
-
-@pytest.mark.parametrize("output", ['[]', 'null', '{"root":"wrong"}', '"wrong"'])
-def test_shared_stage_rejects_an_unexpected_public_result(locked_source, tmp_path, output):
-    root, lock = locked_source
-    (Path(lock["repository"]) / "tools/stage.py").write_text(f"print({output!r})\n")
-    _pin_fixture(root, lock, "tools/stage.py")
-    with pytest.raises(RuntimeError, match="declared Python root"):
-        sources.stage_shared(tmp_path / "stage")
-
-
-def test_common_stage_cli_is_separate_from_product_selection(tmp_path):
-    result = subprocess.run(
-        [sys.executable, str(ROOT / "scripts/app_sources.py"),
-         "--stage-shared", str(tmp_path / "stage"), "--package", "agent"],
-        capture_output=True, text=True,
-    )
-    assert result.returncode == 2
-    assert "--stage-shared cannot be combined" in result.stderr
-    assert not (tmp_path / "stage").exists()
-
-
-def test_shared_stage_requires_the_returned_directory_to_exist(locked_source, tmp_path):
-    root, lock = locked_source
-    (Path(lock["repository"]) / "tools/stage.py").write_text(
-        'import json, pathlib, sys\n'
-        'root = pathlib.Path(sys.argv[sys.argv.index("--root") + 1])\n'
-        'print(json.dumps(str(root / "usr/lib/yuos/python")))\n'
-    )
-    _pin_fixture(root, lock, "tools/stage.py")
-    with pytest.raises(RuntimeError, match="declared Python root"):
-        sources.stage_shared(tmp_path / "stage")
-
-
 def test_moving_branch_is_not_a_valid_pin(locked_source):
     root, lock = locked_source
     lock["revision"] = "main"
@@ -527,8 +402,6 @@ def test_os_installer_owns_shared_desktop_policy_without_app_sources():
 
 @pytest.mark.parametrize("relative", [
     "usr/lib/yuos/apps/alpha/app.json",
-    "usr/lib/yuos/python/_shared/atomic.py",
-    "usr/lib/yuos/python/canonical_argv.py",
     "usr/lib/yuos/python/yuos_files/document.py",
     "usr/share/applications/com.yuos.Files.desktop",
     "usr/bin/yuos-edit",
@@ -572,13 +445,12 @@ def apt_selection(tmp_path, monkeypatch):
     records = [
         {"Package": "yuos-apps-agent", "Version": "0.2.1", "Depends": "yuos-app-alpha, yuos-cap-beta"},
         {"Package": "yuos-apps-desktop", "Version": "0.2.1", "Depends": "yuos-apps-agent, yuos-app-native-desktop"},
-        {"Package": "yuos-app-support", "Version": "0.2.1", "Depends": runtime},
         {"Package": "yuos-app-alpha", "Version": "0.2.1", "X-YuOS-App-Ids": "alpha",
-         "Depends": runtime + ", yuos-app-support, yuos-cap-beta"},
+         "Depends": runtime + ", yuos-cap-beta"},
         {"Package": "yuos-cap-beta", "Version": "0.2.1", "X-YuOS-App-Ids": "beta",
-         "Depends": runtime + ", yuos-app-support"},
+         "Depends": runtime},
         {"Package": "yuos-app-native-desktop", "Version": "0.2.1", "X-YuOS-App-Ids": "native",
-         "Depends": runtime + ", yuos-app-support"},
+         "Depends": runtime},
         {"Package": "yuos-app-desktop-shell", "Version": "0.2.1", "X-YuOS-App-Ids": "desktop-shell",
          "Depends": runtime},
         {"Package": "yuos-app-mail-desktop", "Version": "0.2.1", "Depends": runtime},
@@ -586,11 +458,11 @@ def apt_selection(tmp_path, monkeypatch):
     return records, configuration
 
 
-def test_official_package_selection_resolves_one_library_owner_without_a_desktop(apt_selection):
+def test_official_package_selection_resolves_without_a_desktop(apt_selection):
     records, configuration = apt_selection
     agent = packages.selection(records, "agent", configuration)
     assert {record["Package"] for record in agent} == {
-        "yuos-apps-agent", "yuos-app-alpha", "yuos-cap-beta", "yuos-app-support",
+        "yuos-apps-agent", "yuos-app-alpha", "yuos-cap-beta",
     }
     desktop = packages.selection(records, "desktop", configuration)
     assert {record["Package"] for record in desktop} == {
@@ -599,25 +471,25 @@ def test_official_package_selection_resolves_one_library_owner_without_a_desktop
     with pytest.raises(ValueError, match="Missing"):
         packages.selection([record for record in records if record["Package"] != "yuos-cap-beta"],
                            "agent", configuration)
-    records[3]["Depends"] = "yuos-app-support"
+    records[2]["Depends"] = "yuos-cap-beta"
     with pytest.raises(ValueError, match="yuos-core"):
         packages.selection(records, "agent", configuration)
 
 
 def test_official_package_selection_refuses_duplicate_or_incomplete_identity_owners(apt_selection):
     records, configuration = apt_selection
-    records[4]["X-YuOS-App-Ids"] = "alpha"
+    records[3]["X-YuOS-App-Ids"] = "alpha"
     with pytest.raises(ValueError, match="Multiple App"):
         packages.selection(records, "agent", configuration)
-    records[4]["X-YuOS-App-Ids"] = ""
+    records[3]["X-YuOS-App-Ids"] = ""
     with pytest.raises(ValueError, match="retained identity"):
         packages.selection(records, "agent", configuration)
 
 
 def test_official_native_selection_uses_the_retained_matching_product_version(apt_selection):
     records, configuration = apt_selection
-    records.append({**records[3], "Version": "0.2.2"})
-    records[5]["Depends"] += ", yuos-app-alpha (= 0.2.1)"
+    records.append({**records[2], "Version": "0.2.2"})
+    records[4]["Depends"] += ", yuos-app-alpha (= 0.2.1)"
     assert next(record for record in packages.selection(records, "agent", configuration)
                 if record["Package"] == "yuos-app-alpha")["Version"] == "0.2.2"
     assert next(record for record in packages.selection(records, "desktop", configuration)
@@ -716,8 +588,8 @@ def test_official_package_bytes_have_one_dpkg_owner_and_never_own_the_os_sdk(tmp
             **({"Provides": provides} if provides else {}),
         }
 
-    common = "usr/lib/yuos/python/_shared/atomic.py"
-    first = build("yuos-app-support", common)
+    common = "usr/lib/yuos/apps/alpha/main.py"
+    first = build("yuos-app-alpha", common)
     assert packages.verify_packages(tmp_path, [first]) == {common: first["Package"]}
     duplicate = build("yuos-app-duplicate", common)
     with pytest.raises(ValueError, match="Multiple dpkg owners"):
@@ -892,11 +764,6 @@ def test_published_capability_pin_stages_all_partitions_and_real_agent_runtime(t
     assert sources.app_path("net", lock=lock) == source / "capabilities/http/apps/net"
     assert sources.app_path("summarize", lock=lock) == source / "capabilities/ai-helpers/apps/summarize"
     assert not (ROOT / "apps").exists()
-    for partition_name in ("all", "agent", "desktop"):
-        assert not (tmp_path / partition_name / "usr/lib/yuos/apps/_shared").exists()
-        assert not (tmp_path / partition_name / "usr/lib/yuos/apps/gateway/_shared").exists()
-        for library in ("_shared", "gateway", "canonical_argv.py"):
-            assert not (tmp_path / partition_name / "usr/lib/yuos/python" / library).exists()
     for app_id in ("db", "kv", "net", "summarize"):
         assert app_id not in desktop
         assert not (tmp_path / "desktop/usr/lib/yuos/apps" / app_id).exists()
@@ -908,24 +775,8 @@ def test_published_capability_pin_stages_all_partitions_and_real_agent_runtime(t
     for library in ("yuos-sdk/python/src/yuos_sdk",):
         shutil.copytree(ROOT / library, python / Path(library).name,
                         ignore=shutil.ignore_patterns("__pycache__", "test_*.py"))
-    sources.stage_shared(staged, lock=lock)
     sources.stage_products(staged, "agent", lock=lock)
     assert json.loads(snapshot.read_text()) == lock
-    for name in ("_shared", "gateway", "canonical_argv.py"):
-        assert _app_payload(python / name) == _app_payload(source / "shared/python" / name, source=True)
-    assert not (staged / "usr/lib/yuos/apps/_shared").exists()
-    assert not (staged / "usr/lib/yuos/apps/gateway/_shared").exists()
-    imports = subprocess.run(
-        [sys.executable, "-I", "-B", "-c",
-         "import importlib, json, pathlib, sys; sys.path.insert(0, sys.argv[1]); "
-         "names = ['_shared.atomic', '_shared.credentials', '_shared.safe_http', "
-         "'gateway._shared.gateway_args', 'gateway._shared.safe_egress', 'canonical_argv']; "
-         "print(json.dumps({name: importlib.import_module(name).__file__ for name in names}))",
-         str(python)],
-        cwd=tmp_path, capture_output=True, text=True, check=True,
-        env={"PATH": os.defpath, "PYTHONDONTWRITEBYTECODE": "1"},
-    )
-    assert all(Path(path).is_relative_to(python) for path in json.loads(imports.stdout).values())
     for app_id, group in (
         ("doc", "document-engine"), ("db", "storage-sdk"), ("kv", "storage-sdk"), ("net", "http"),
         ("summarize", "ai-helpers"),

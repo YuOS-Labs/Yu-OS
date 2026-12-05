@@ -57,22 +57,10 @@ pub fn app(source: &Path, kind: &str, group: &str, app_id: &str, root: &Path) ->
     app
 }
 
-pub fn python_runtime(source: &Path, root: &Path) -> PathBuf {
-    let pinned = pinned_source(source);
+pub fn python_runtime(_source: &Path, root: &Path) -> PathBuf {
     let repository = Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap();
     let destination = root.join("usr/lib/yuos/python");
-    let output = Command::new("python3")
-        .arg(pinned.join("tools/stage.py"))
-        .args(["--shared", "--root"])
-        .arg(root)
-        .env("PYTHONDONTWRITEBYTECODE", "1")
-        .output()
-        .unwrap();
-    assert!(output.status.success(), "{output:?}");
-    assert_eq!(
-        serde_json::from_slice::<PathBuf>(&output.stdout).unwrap(),
-        destination
-    );
+    std::fs::create_dir_all(&destination).unwrap();
     for relative in [
         "yuos-sdk/python/src/yuos_sdk",
     ] {
@@ -87,7 +75,5 @@ pub fn python_runtime(source: &Path, root: &Path) -> PathBuf {
             .unwrap();
         assert!(output.status.success(), "{output:?}");
     }
-    assert!(!root.join("usr/lib/yuos/apps/_shared").exists());
-    assert!(!root.join("usr/lib/yuos/apps/gateway/_shared").exists());
     destination
 }

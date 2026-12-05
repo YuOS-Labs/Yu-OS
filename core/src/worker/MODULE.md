@@ -430,8 +430,7 @@ lookup results, refuse mixed public/private answers, and stall a real local
 DNS exchange. Retirement must finish within one second with the resolver reaped;
 an independent shorter query deadline must also terminate its process.
 
-Bundled consumers use App-owned `shared/python/_shared/safe_http.py` and
-`shared/python/gateway/_shared/safe_egress.py`, the `calendar`, `search` and
+Bundled consumers use the `calendar`, `search` and
 `email` HTTP paths, and both SMTP senders (`email` and `gateway-email`) via
 OS `yuos_runtime.smtp`. Each uses the broker
 inside a sandbox and its ordinary pinned dial outside one.
@@ -441,7 +440,7 @@ host interface and route view, resolves the exact authorized target, and
 performs bounded TCP probes against that one resolution.
 The App repository's `tests/shared/test_no_direct_network.py` contract rejects
 new direct dials in sandboxed App consumers. OS process fixtures stage the
-exact external product and common payload before exercising real egress
+exact external product payload before exercising real egress
 isolation; they mount neither App nor OS source checkouts.
 
 ## Failing closed

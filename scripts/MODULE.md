@@ -34,7 +34,6 @@ shared build helpers.
 | `app_packages.py` | Reauthenticate official fresh App APT indexes and final `.deb` bytes; select independent package closure and enforce one-owner OS staging |
 | `app_sources.py` | Prepare explicit immutable App test/development fixtures; never a production package fallback |
 | `app_sources.py --write-lock <path>` | Record the selected SHA for later build steps through `YUOS_APP_SOURCE_LOCK`; never changes the repository selection |
-| `app_sources.py --stage-shared <root>` | Forward to the selected snapshot's public App common staging CLI; stage only App-owned support under `usr/lib/yuos/python` |
 | `app_sources.py --native` | Refresh product-declared native inputs and record their source snapshot alongside stable ignored build paths |
 
 ## Dependencies
@@ -145,12 +144,6 @@ The remaining source-staging documentation describes explicit fixtures.
 `--package desktop` preserves the explicit Debian package partition.
 `--app-path <id>` resolves a single source directory for desktop package
 assembly. None of these commands fetches application code at runtime.
-`--stage-shared <root>` is separate from product/native/source selectors. It
-requires the same exact clean source pin, invokes public
-`tools/stage.py --shared --root <root>` and verifies its declared Python-root result. App
-support is never sourced from OS `apps/` or duplicated beside App payloads.
-Source fixtures call it separately; production `yuos-core` stages only its own
-SDK/runtime, and independent App APT support/library ownership is separate.
 The version-2 selection tracks `main` without a fixed revision and retains
 nonempty `products`/`apps` lists plus optional `capabilities`. Fresh preparation
 must resolve the branch even when a cache exists; failure never selects stale

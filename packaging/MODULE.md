@@ -28,7 +28,6 @@ Debian packages and a signed multi-architecture APT repository.
 | `app-packages.json`, `../scripts/app_packages.py` | Official signed App APT consumption, retained identity closure, exact native/headless versions and one-owner production guards |
 | `apps.lock.json` | Retained identity selection and explicit cross-repository source-fixture composition, never production payload staging |
 | `../scripts/app_sources.py` | Immutable test/development source fixtures only |
-| `../scripts/app_sources.py --stage-shared <root>` | Source-fixture common support staging; production common files belong to independent `yuos-app-support` |
 | External Files `python/yuos_files/` | Single App-owned named library export; production owner is `yuos-app-files`, not Agent |
 | `deb/tests/test_app_sources.py` | Immutable source/cache, payload identity, and OS native-launcher ownership |
 | `deb/build-desktop-deb.sh` | Assemble `yuos-desktop` after verifying required native desktop ELFs |
@@ -210,14 +209,10 @@ shared-capability source groups. Historical JSON is preserved in its
 old namespace and excluded from new service lists, never copied into payloads
 or automatically imported at installation/launch.
 The eleven messaging connectors and legacy Email Gateway remain retired.
-App partition accounting includes retained nested gateway manifests. App-owned
-`shared/python` supplies `_shared`, `gateway._shared` and `canonical_argv`
-through the pinned public common staging CLI. Agent stages them once in
-`/usr/lib/yuos/python`, separately from SDK/runtime and App payloads, preserving
-the required `python3-idna` dependency. Tests/vectors and bytecode are excluded.
-No OS `apps/` source or duplicate libraries under the installed Apps root remain.
-Independent App APT packages own the production payloads (`yuos-app-*`,
-`yuos-cap-*` and `yuos-app-support`); `yuos-core` delivers only OS SDK/runtime
+App partition accounting includes retained nested gateway manifests.
+No OS `apps/` source remains.
+Independent App APT packages own the production payloads (`yuos-app-*` and
+`yuos-cap-*`); `yuos-core` delivers only OS SDK/runtime
 and system services, while the notes below describe source-fixture staging.
 
 Document Engine owns `doc` under the external `capabilities/` root; the lock's
@@ -241,7 +236,7 @@ No App data is imported or joined with Agent memory.
 The retained selection covers 50 headless identities (`yuos-apps-agent`) and
 11 graphical desktop identities (`yuos-desktop`). The package-block fixture checks exact identities
 and full payload bytes/modes/symlinks, then runs DB/KV manifest-selected MCP over
-stdio through installed OS SDK/runtime and App-owned common support. It covers KV restart,
+stdio through installed OS SDK/runtime. It covers KV restart,
 multiple writers, private atomic replacement, corrupt-state errors and namespace
 isolation without importing App internals or fixing a list of private filenames.
 
@@ -249,7 +244,7 @@ HTTP supplies `net` from `capabilities/http/apps/net` (`yuos-cap-http`). The ful
 payload is compared with its immutable source, and the source-fixture test
 invokes the manifest-selected MCP entrypoint through installed OS
 libraries. The unchanged client keeps both command shapes and exact needs.
-App common support owns `_shared.safe_http`; OS retains policy, egress enforcement and signing;
+OS retains policy, egress enforcement and signing;
 no provider, SDK, user state or independent updater enters the App payload.
 
 AI Helpers supplies `summarize` from `capabilities/ai-helpers/apps/summarize`

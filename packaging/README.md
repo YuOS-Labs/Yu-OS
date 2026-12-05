@@ -71,9 +71,9 @@ installed paths, data and grants are unchanged. No updater, identity migration
 or new privilege is introduced.
 
 The separately signed App channel owns product/capability packages, native
-ELFs/resources, Browser assets, Mail's XPI, `yuos-app-support` and named Python
+ELFs/resources, Browser assets, Mail's XPI and named Python
 libraries. App packages depend directly on real package names (`yuos-core`,
-`yuos-app-support`, `yuos-app-files`, etc.) without intermediate virtual
+`yuos-app-files`, etc.) without intermediate virtual
 `Provides:`. `yuos-core` retains `yuos_sdk`, toolkit/system services and Root
 helpers.
 
@@ -194,13 +194,6 @@ signing. New builds consume new App `main` commits without a pin-edit commit;
 installed changes still arrive through signed packages, never runtime Git
 downloads. The separate SDK/runtime/toolkit artifact pin is unchanged.
 
-Common App support comes from the same build snapshot's `shared/python`. The OS wrapper
-`python3 scripts/app_sources.py --stage-shared <root>` invokes the public
-`tools/stage.py --shared --root <root>` contract once, separately from product
-staging and OS SDK/runtime. It installs the three owned names `_shared`,
-`gateway` and `canonical_argv.py` under `usr/lib/yuos/python`; exact identical
-co-staging is reusable, while conflicting bytes, modes, symlinks or extra files
-fail before copying any common library. Tests, vectors and bytecode are excluded.
 No OS `apps/` source tree or duplicate support under `usr/lib/yuos/apps` remains.
 Agent keeps its `python3-idna (>= 3.3), python3-idna (<< 4)` dependency.
 
@@ -234,7 +227,7 @@ identity. The group's declared dependency selects Files' named `yuos_files`
 export for tests and source-fixture staging, including Doc-only staging without Files Apps.
 Co-staging never merges conflicting library trees. In production, `yuos-cap-document-engine`
 owns `/usr/lib/yuos/apps/doc`, `yuos-app-files` owns `/usr/lib/yuos/python/yuos_files`,
-`yuos-app-support` owns `canonical_argv`, and `yuos-core` owns `yuos_sdk`.
+and `yuos-core` owns `yuos_sdk`.
 All six operations, manifest needs/AI declarations,
 outputs, memory identity and user state remain unchanged. The source lock now
 selects 61 retained identities after the original 75-identity source relocation:
@@ -256,8 +249,7 @@ Normal signed package updates remain the only installed
 update path; source relocation adds no data transition.
 KV's manifest and MCP-only data implementation install at `/usr/lib/yuos/apps/kv`;
 its string map remains at `$YUOS_DATA_DIR/kv.json` in the independent `kv`
-partition. No `main.py` is invented. `yuos-app-support` supplies `_shared.atomic`
-alongside the separately owned `yuos-core` SDK/runtime. KV fixes stale caches, lost
+partition. No `main.py` is invented. KV fixes stale caches, lost
 concurrent updates, failed-write cache publication and non-private replacement.
 List/dump now require fixed whole-store read authority instead of borrowing
 named-key grants; get/set/delete keep separate exact-key needs and no stored
@@ -265,8 +257,7 @@ grant changes. See [the update contract](../docs/updating.md#app-data-moves-into
 
 HTTP supplies `net` from `capabilities/http/apps/net` at the same immutable pin.
 Its original manifest, HTTP implementation and MCP server install at
-`/usr/lib/yuos/apps/net` (`yuos-cap-http`); `yuos-app-support` supplies `_shared.safe_http`, while
-`yuos-core` supplies SDK/runtime, policy, egress enforcement and worker isolation. Existing two
+`/usr/lib/yuos/apps/net` (`yuos-cap-http`); `yuos-core` supplies SDK/runtime, policy, egress enforcement and worker isolation. Existing two
 MCP/CLI contracts, exact endpoint/output grants, size bounds and atomic download
 behavior are unchanged. No provider, user data, additional identity or runtime
 source-fetch/update mechanism moves into this capability group.

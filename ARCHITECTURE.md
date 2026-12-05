@@ -699,7 +699,7 @@ Existing identity, history and stored grants are unchanged; live installed
 GUI/CopyQ acceptance and publication remain separately gated.
 Messaging Channels owns the `gateway-discord` connector source, preserving
 its operations/MCP adapter, installed nested path and per-App state layout.
-It imports pinned `gateway._shared` libraries explicitly; credential, egress,
+Credential, egress,
 memory and process authority plus installed state partition migration remain
 OS-owned. No credentials, configuration or Discord resume/session data are
 copied. The legacy inbound `yu agent ask` path is not an authenticated
@@ -783,8 +783,7 @@ same owner/App partition. KV and Agent memory remain separate. No SDK/provider,
 grant union, data import or new state transition moves with the source.
 KV's complete MCP-only manifest, server/data logic and tests live alongside DB,
 but retain the independent `kv` identity and `$YUOS_DATA_DIR/kv.json` string map.
-KV consumes the App-owned common `_shared.atomic` library; it does not copy a
-privileged provider or SDK. Cache refresh and locked private atomic replacement
+KV does not copy a privileged provider or SDK. Cache refresh and locked private atomic replacement
 prevent stale reads, lost concurrent writes and publication of failed writes.
 Get/set/delete retain exact-key read/write/delete authority. List/dump explicitly
 require fixed whole-store read authority, not borrowed named-key grants; see
@@ -792,8 +791,7 @@ require fixed whole-store read authority, not borrowed named-key grants; see
 
 HTTP owns the complete `net` client at `capabilities/http/apps/net`. The two
 existing MCP/CLI tools keep their request validation, bounded responses,
-atomic download behavior and exact endpoint/output needs. App common support
-owns `_shared.safe_http`; the OS supplies SDK/runtime, per-hop host/port
+atomic download behavior and exact endpoint/output needs. The OS supplies SDK/runtime, per-hop host/port
 authorization, brokered transport, sandbox authority and signed installation. No network provider,
 credential store, other App implementation or user state moves with the client.
 
@@ -818,12 +816,7 @@ manifest-selected stdio endpoint. Pins establish reproducibility, not complete
 build/release independence: source-package compatibility staging and OS package
 publication remain explicit coupling, as described in
 [`packaging/README.md`](packaging/README.md).
-The OS has no `apps/` source tree. App `shared/python` owns `_shared`,
-`gateway._shared` and `canonical_argv`; its tests/vectors live in App
-`tests/shared`. Compatibility assembly calls the pinned public
-`tools/stage.py --shared --root <root>` once through `scripts/app_sources.py`,
-installing support into `usr/lib/yuos/python` beside separately staged OS
-SDK/runtime. Product payloads contain no duplicate common libraries.
+The OS has no `apps/` source tree.
 The App development platform is the versioned SDK/runtime/toolkit artifact,
 not an export of App helpers from OS source. Agent still owns the installed
 compatibility files; independent App APT/common-package ownership is a later

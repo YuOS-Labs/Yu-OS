@@ -12,8 +12,7 @@ dispatched and reusable test/publication pipelines.
 - Fetch current App main and prepare an immutable snapshot before cross-repository Rust tests,
   retaining real App/broker coverage without a second local implementation.
 - Run OS SDK/runtime and pinned staging/MCP fixtures, not the removed
-  OS `apps/` tests. App helper tests/vectors belong to App `tests/shared`;
-  process fixtures receive separately staged common support, the required
+  OS `apps/` tests. Process fixtures receive the required
   `python3-idna` runtime dependency and OpenSSL for private HTTPS certificates.
 - Exercise the public App data codec/client, independent OS provider library and
   executable, exact export/ELF guards, and private real-kernel fixtures whose

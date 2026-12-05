@@ -79,7 +79,7 @@ editing additional surfaces.
 | OS permission review UI or decision | `core/src/yuosd/system_review.rs`, `crates/yuosd-client/MODULE.md` | Shared App/capability DTO, protected display revisions, terminal and native renderers, bounded polkit helper, owner-only cancellation and existing approval authority |
 | Authenticated display login or GUI App lifetime | `crates/yuos-display-registry/MODULE.md`, `core/src/yuosd/gui/MODULE.md` | `crates/yuos-display-{control,registry,login}/`, `desktop/display-session/`, `core/src/worker/gui_transport/`, compositor/session/PAM startup, checked permission retirement and `docs/updating.md` |
 | Desktop sign-in or system updates | `desktop/hyprland-yuos/MODULE.md`, `docs/updating.md` | Quickshell first-run setup, OS-started Settings GUI in `yuos-app`, greetd/PAM and the shared offline APT unit |
-| Bundled App product boundary or source fork | `docs/app-product-redesign.md`, external `yuos-app` guides, `packaging/MODULE.md` | Product UI/backend, App-owned common support, manifests, provenance/licenses, native launchers, account/state migration, compatibility packaging |
+| Bundled App product boundary or source fork | `docs/app-product-redesign.md`, external `yuos-app` guides, `packaging/MODULE.md` | Product UI/backend, manifests, provenance/licenses, native launchers, account/state migration, compatibility packaging |
 | App/SDK wire contract | `yuos-sdk/wire/`, language SDK package | generated bindings, conformance tests, `publish-sdk-release.yml` |
 | App chat streaming or typed MCP bindings | `core/src/ai/`, `core/src/yuosd/ai_stream.rs`, `yuos-sdk/node/src/mcp.ts`, `yuos-sdk/rust/src/mcp/manifest.rs` | Shared App AI gate and broker transports, generated wire delta types, SDK type generators and handler adapters |
 | Rootfs composition | `scripts/lib/image-profiles.sh`, `rootfs/build.sh`, `rootfs/features/` | target build script and package contents |
@@ -144,12 +144,7 @@ The 61 retained App sources belong to `yuos-app`: 23 business groups and
 four shared-capability groups, with 50 Agent and 11 desktop identities.
 Eleven messaging connectors, `gateway-email` and `widget-rail` are retired;
 do not restore OS-local copies or source fallbacks.
-App-owned helpers live in external `shared/python`, with tests/vectors in
-`tests/shared`; no OS `apps/` source tree remains. Fixtures stage their common
-support through the pinned public CLI into `usr/lib/yuos/python`, separately
-from OS SDK/runtime and App payloads. Agent still delivers this support through
-existing compatibility package assembly; installed ownership has not moved to
-independent App APT packages.
+No OS `apps/` source tree remains.
 Summarize fixtures use isolated synthetic public AI/policy/memory wire, never
 paid/live models. The OS still owns AI consent, budgets, providers and memory
 authority; source completion is not backend/state/identity or release independence.

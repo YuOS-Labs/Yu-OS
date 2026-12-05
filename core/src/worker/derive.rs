@@ -268,7 +268,6 @@ fn app_operation_with_egress(
         );
     }
     mounts.extend(runtime_mounts());
-    mounts.extend(shared_library_mounts(&app_dir, Path::new(input.apps_dir)));
     mounts.extend(program_mount(&input.program));
     if !input.developer {
         mounts.extend(granted_path_mounts(input.caps)?);
@@ -455,8 +454,7 @@ pub fn mcp_server(input: McpServerInput<'_>) -> Result<LaunchPolicy, String> {
 /// The shape is the MCP-server shape — stdio JSON-RPC, the strict
 /// syscall filter — with the package material an App owns: its verified
 /// directory read-only and pinned by inode, its signed entrypoints
-/// bound over that directory, its own partition of the data root, and
-/// the `_shared` helper trees a bundled App imports.
+/// bound over that directory, and its own partition of the data root.
 ///
 /// ## Two lifetimes, one derivation
 ///
@@ -503,7 +501,6 @@ pub fn app_session(input: AppSessionInput<'_>) -> Result<LaunchPolicy, String> {
         );
     }
     mounts.extend(runtime_mounts());
-    mounts.extend(shared_library_mounts(&app_dir, Path::new(input.apps_dir)));
     mounts.extend(program_mount(&input.program));
 
     let network = match input.lifetime {
@@ -650,45 +647,6 @@ pub fn agent_exec(input: AgentExecInput) -> Result<LaunchPolicy, String> {
         broker: false,
         umask: 0o077,
     })
-}
-
-/// The `_shared` helper trees a bundled App imports.
-///
-/// Bundled Apps put their package's parent on `sys.path` and import
-/// `_shared.safe_http`, `_shared.credentials` and friends — the very
-/// helpers that hold the safe filesystem, subprocess and egress
-/// behaviour. Mounting only the App's own directory would leave every
-/// one of them unimportable, so the sibling `_shared` and the apps
-/// root's `_shared` come with it, read-only. The canonical argv parser is
-/// a separate shared file; neighbouring Apps remain invisible.
-fn shared_library_mounts(app_dir: &Path, apps_root: &Path) -> Vec<Mount> {
-    let mut candidates = Vec::new();
-    if let Some(parent) = app_dir.parent() {
-        candidates.push((parent.join("_shared"), true));
-    }
-    candidates.push((apps_root.join("_shared"), true));
-    candidates.push((apps_root.join("canonical_argv.py"), false));
-    let mut mounts = Vec::new();
-    let mut seen: BTreeSet<PathBuf> = BTreeSet::new();
-    for (candidate, directory) in candidates {
-        let Ok(canonical) = candidate.canonicalize() else {
-            continue;
-        };
-        let expected_type = if directory {
-            canonical.is_dir()
-        } else {
-            canonical.is_file()
-        };
-        if !expected_type || !seen.insert(canonical.clone()) {
-            continue;
-        }
-        mounts.push(Mount::read_only(
-            canonical.clone(),
-            canonical,
-            MountClass::Runtime,
-        ));
-    }
-    mounts
 }
 
 /// Bind the program itself when it lives outside the read-only system
