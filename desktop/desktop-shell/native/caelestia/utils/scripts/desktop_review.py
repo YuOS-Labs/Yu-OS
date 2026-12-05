@@ -268,7 +268,11 @@ def main(args: list[str]) -> int:
         "hibernate",
         "suspend-then-hibernate",
     ):
-        proc = subprocess.run(["/usr/bin/systemctl", selection], check=False, timeout=10)
+        proc = None
+        if selection == "suspend":
+            proc = subprocess.run(["/usr/bin/systemctl", "suspend-then-hibernate"], check=False, timeout=10, stderr=subprocess.DEVNULL)
+        if proc is None or proc.returncode != 0:
+            proc = subprocess.run(["/usr/bin/systemctl", selection], check=False, timeout=10)
         if proc.returncode == 0:
             emit(submitted=True)
             return 0

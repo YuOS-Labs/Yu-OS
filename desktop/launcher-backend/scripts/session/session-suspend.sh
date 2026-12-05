@@ -7,4 +7,4 @@
 
 set -eu
 
-systemctl suspend
+systemctl suspend-then-hibernate || systemctl suspend

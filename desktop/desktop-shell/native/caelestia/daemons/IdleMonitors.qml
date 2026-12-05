@@ -43,7 +43,7 @@ Scope {
     Process {
         id: sleep
 
-        command: ["/usr/bin/systemctl", "suspend"]
+        command: ["/bin/sh", "-c", "systemctl suspend-then-hibernate || systemctl suspend"]
     }
 
     Variants {

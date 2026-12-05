@@ -276,7 +276,7 @@ hl.bind("switch:on:Lid Switch", function()
     end
     local action = yuos_lid_action()
     if action == "suspend" then
-        hl.exec_cmd("systemctl suspend")
+        hl.exec_cmd("systemctl suspend-then-hibernate || systemctl suspend")
     elseif action == "lock" then
         hl.exec_cmd(desktop_lock)
         hl.dispatch(hl.dsp.dpms({ action = "off" }))
