@@ -999,14 +999,14 @@ func validateMCPAppAccess(value any, tool, appID string) error {
 }
 
 func parseMCPManifest(manifest map[string]any) (*MCPApp, error) {
-	if err := validateOwnerPathBindings(manifest); err != nil {
+	if err := validatePermissions(manifest); err != nil {
 		return nil, &MCPManifestError{Message: err.Error()}
 	}
 	if err := rejectMCPUnknownFields(
 		manifest,
 		"App manifest",
 		"id", "version", "schema_version", "name", "summary", "icon", "runtime",
-		"entry", "operations", "objects", "ai", "mcp", "desktop", "dependencies", "app_calls",
+		"entry", "permissions", "operations", "objects", "ai", "mcp", "desktop", "dependencies", "app_calls",
 	); err != nil {
 		return nil, err
 	}
@@ -1079,7 +1079,7 @@ func parseMCPManifest(manifest map[string]any) (*MCPApp, error) {
 		if err := rejectMCPUnknownFields(
 			object,
 			fmt.Sprintf("`mcp.tools[%d]`", index),
-			"name", "summary", "args", "needs", "effects", "app_access",
+			"name", "summary", "args", "effects", "app_access",
 		); err != nil {
 			return nil, err
 		}

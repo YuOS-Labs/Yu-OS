@@ -325,7 +325,9 @@ pub struct Envelope {
 }
 
 /// App manifest (app.json)
-/// The manifest every app under YUOS_APPS_DIR must provide.
+/// The manifest every app under YUOS_APPS_DIR must provide. MCP Apps declare one
+/// versioned service with tools, lifecycle, caller restrictions, capability
+/// needs, and optional AI and desktop surfaces.
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub struct Manifest {
     pub id: String,
@@ -369,6 +371,10 @@ pub struct Objecttype {
 }
 
 /// objectResolver
+/// The kernel verifies the ordinary App command and argument bindings. The
+/// operation field retains its name for compatibility; resolution uses normal App
+/// operation/MCP dispatch, capabilities, approvals, and audit, never an SDK or
+/// App-local fallback.
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub struct Objectresolver {
     pub operation: String,
@@ -378,12 +384,16 @@ pub struct Objectresolver {
 }
 
 /// localizedText
+/// Localized string map. The `en` key is required; other locales (zh-CN, ...) are
+/// optional fallbacks.
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub struct Localizedtext {
     pub en: String,
 }
 
 /// operation
+/// A one-shot operation: its inputs, capability needs, and optional App-declared
+/// effect guidance.
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub struct Operation {
     pub label: Localizedtext,
@@ -398,6 +408,8 @@ pub struct Operation {
 }
 
 /// operationEffect
+/// App-declared guidance for a metadata-only preview, not authority, an OS-
+/// confirmed effect, or proof that an inverse exists.
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub struct Operationeffect {
     pub kind: String,
@@ -454,6 +466,8 @@ pub struct Needcondition {
 }
 
 /// aiPolicy
+/// App AI origin and safety policy. The owner configures models and budgets in
+/// system Settings.
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub struct Aipolicy {
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -465,6 +479,7 @@ pub struct Aipolicy {
 }
 
 /// mcpService
+/// MCP service exposing declared tools to the authenticated System Agent.
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub struct Mcpservice {
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -479,6 +494,8 @@ pub struct Mcpservice {
 }
 
 /// mcpAccess
+/// Read for compatibility with existing App manifests. These fields never grant
+/// access to another principal.
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub struct Mcpaccess {
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -488,6 +505,9 @@ pub struct Mcpaccess {
 }
 
 /// mcpTool
+/// One MCP-callable tool. Args and needs drive the model's view and kernel
+/// enforcement; optional effects are App-declared preview metadata, never
+/// authority or confirmed outcomes.
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub struct Mcptool {
     pub name: String,
@@ -501,6 +521,9 @@ pub struct Mcptool {
 }
 
 /// mcpAppAccess
+/// Opt-in for controlled App→App calls to this tool. The tool still runs only
+/// with authority derived from its own needs; nothing is inherited from the
+/// caller.
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub struct Mcpappaccess {
     pub callers: Vec<String>,
@@ -509,6 +532,8 @@ pub struct Mcpappaccess {
 }
 
 /// desktop
+/// Default desktop GUI and optional additional named surfaces, all sharing one
+/// authenticated App identity. Presentation grants no authority.
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub struct Desktop {
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -532,6 +557,8 @@ pub struct Desktop {
 }
 
 /// DesktopEntry
+/// An additional explicitly selected signed GUI executable under the same
+/// authenticated App identity.
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub struct DesktopEntry {
     pub entry: String,
@@ -542,6 +569,9 @@ pub struct DesktopEntry {
 }
 
 /// MCP call context
+/// Authenticated call identity and lineage injected by the Yu OS MCP Gateway over
+/// the private App-host transport. Caller-supplied MCP arguments must never
+/// populate this object.
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub struct McpCallContext {
     pub wire_version: u8,
@@ -567,6 +597,9 @@ pub struct McpPrincipal {
 }
 
 /// App object reference
+/// A portable identifier for App-owned data, not authority, a payload, or proof
+/// of existence or readability. Component, UTF-8, and canonical URI semantics are
+/// specified in object-references.md and enforced by the public objects helpers.
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub struct ObjectRef {
     pub app_id: String,
@@ -577,6 +610,7 @@ pub struct ObjectRef {
 }
 
 /// Catalog tool invocation reply
+/// Shape returned by `yu ai tool <name> --app <id> --args '<json>'`.
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub struct Tool {
     pub tool: String,
@@ -586,6 +620,7 @@ pub struct Tool {
 }
 
 /// Catalog tool list reply
+/// Shape returned by `yu ai tools`.
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub struct ToolCatalog {
     pub tools: Vec<WireCatalogEntry>,
@@ -603,6 +638,9 @@ pub struct WireCatalogEntry {
 }
 
 /// Reject values outside the ai.verb enum.
+///
+/// The wire schema lists a closed set of allowed values; a kernel
+/// that emits an unknown one should not be silently accepted.
 pub fn validate_ai_verb(value: &str) -> Result<(), String> {
     const ALLOWED: &[&str] = &["ai.chat", "ai.chat.untrusted"];
     if ALLOWED.iter().any(|a| *a == value) {
@@ -613,6 +651,9 @@ pub fn validate_ai_verb(value: &str) -> Result<(), String> {
 }
 
 /// Reject values outside the ai_review.safety enum.
+///
+/// The wire schema lists a closed set of allowed values; a kernel
+/// that emits an unknown one should not be silently accepted.
 pub fn validate_ai_review_safety(value: &str) -> Result<(), String> {
     const ALLOWED: &[&str] = &["strict", "standard", "minimal"];
     if ALLOWED.iter().any(|a| *a == value) {
@@ -623,6 +664,9 @@ pub fn validate_ai_review_safety(value: &str) -> Result<(), String> {
 }
 
 /// Reject values outside the ai_chat_request.origin enum.
+///
+/// The wire schema lists a closed set of allowed values; a kernel
+/// that emits an unknown one should not be silently accepted.
 pub fn validate_ai_chat_request_origin(value: &str) -> Result<(), String> {
     const ALLOWED: &[&str] = &["app", "trusted", "user-input", "external-content"];
     if ALLOWED.iter().any(|a| *a == value) {
@@ -633,6 +677,9 @@ pub fn validate_ai_chat_request_origin(value: &str) -> Result<(), String> {
 }
 
 /// Reject values outside the ai_inference_request.origin enum.
+///
+/// The wire schema lists a closed set of allowed values; a kernel
+/// that emits an unknown one should not be silently accepted.
 pub fn validate_ai_inference_request_origin(value: &str) -> Result<(), String> {
     const ALLOWED: &[&str] = &["app", "trusted", "user-input", "external-content"];
     if ALLOWED.iter().any(|a| *a == value) {
@@ -643,6 +690,9 @@ pub fn validate_ai_inference_request_origin(value: &str) -> Result<(), String> {
 }
 
 /// Reject values outside the manifest.runtime enum.
+///
+/// The wire schema lists a closed set of allowed values; a kernel
+/// that emits an unknown one should not be silently accepted.
 pub fn validate_manifest_runtime(value: &str) -> Result<(), String> {
     const ALLOWED: &[&str] = &["python", "node", "shell", "binary"];
     if ALLOWED.iter().any(|a| *a == value) {
@@ -653,6 +703,9 @@ pub fn validate_manifest_runtime(value: &str) -> Result<(), String> {
 }
 
 /// Reject values outside the tool.status enum.
+///
+/// The wire schema lists a closed set of allowed values; a kernel
+/// that emits an unknown one should not be silently accepted.
 pub fn validate_tool_status(value: &str) -> Result<(), String> {
     const ALLOWED: &[&str] = &["ok"];
     if ALLOWED.iter().any(|a| *a == value) {
@@ -1104,5 +1157,4 @@ pub fn normalize_tool_integers(value: &mut serde_json::Value) {
         .expect("generated wire schema must be valid JSON");
     normalize_wire_integers(&schema, &schema, value);
 }
-
 

@@ -311,7 +311,9 @@ class _ManifestRequired(TypedDict):
 class Manifest(_ManifestRequired, total=False):
     """App manifest (app.json).
 
-    The manifest every app under YUOS_APPS_DIR must provide.
+    The manifest every app under YUOS_APPS_DIR must provide. MCP Apps declare
+    one versioned service with tools, lifecycle, caller restrictions, capability
+    needs, and optional AI and desktop surfaces.
     """
     schema_version: int
     summary: "Localizedtext"
@@ -342,6 +344,11 @@ class _ObjectresolverRequired(TypedDict):
 
 class Objectresolver(_ObjectresolverRequired, total=False):
     """objectResolver.
+
+    The kernel verifies the ordinary App command and argument bindings. The
+    operation field retains its name for compatibility; resolution uses normal
+    App operation/MCP dispatch, capabilities, approvals, and audit, never an SDK
+    or App-local fallback.
     """
     revision_arg: str
 
@@ -358,6 +365,9 @@ class _OperationRequired(TypedDict):
 
 class Operation(_OperationRequired, total=False):
     """operation.
+
+    A one-shot operation: its inputs, capability needs, and optional App-
+    declared effect guidance.
     """
     summary: "Localizedtext"
     stdin: bool
@@ -370,6 +380,9 @@ class _OperationeffectRequired(TypedDict):
 
 class Operationeffect(_OperationeffectRequired, total=False):
     """operationEffect.
+
+    App-declared guidance for a metadata-only preview, not authority, an OS-
+    confirmed effect, or proof that an inverse exists.
     """
     target_arg: str
     recovery: str
@@ -415,6 +428,9 @@ class Needcondition(_NeedconditionRequired, total=False):
 
 class Aipolicy(TypedDict, total=False):
     """aiPolicy.
+
+    App AI origin and safety policy. The owner configures models and budgets in
+    system Settings.
     """
     safety: str
     origins: List[str]
@@ -425,6 +441,8 @@ class _McpserviceRequired(TypedDict):
 
 class Mcpservice(_McpserviceRequired, total=False):
     """mcpService.
+
+    MCP service exposing declared tools to the authenticated System Agent.
     """
     entry: str
     transport: str
@@ -433,6 +451,9 @@ class Mcpservice(_McpserviceRequired, total=False):
 
 class Mcpaccess(TypedDict, total=False):
     """mcpAccess.
+
+    Read for compatibility with existing App manifests. These fields never grant
+    access to another principal.
     """
     system_agent: bool
     external_agents: bool
@@ -443,6 +464,10 @@ class _McptoolRequired(TypedDict):
 
 class Mcptool(_McptoolRequired, total=False):
     """mcpTool.
+
+    One MCP-callable tool. Args and needs drive the model's view and kernel
+    enforcement; optional effects are App-declared preview metadata, never
+    authority or confirmed outcomes.
     """
     args: List["Arg"]
     effects: List["Operationeffect"]
@@ -453,11 +478,18 @@ class _McpappaccessRequired(TypedDict):
 
 class Mcpappaccess(_McpappaccessRequired, total=False):
     """mcpAppAccess.
+
+    Opt-in for controlled App→App calls to this tool. The tool still runs only
+    with authority derived from its own needs; nothing is inherited from the
+    caller.
     """
     assertions: List[str]
 
 class Desktop(TypedDict, total=False):
     """desktop.
+
+    Default desktop GUI and optional additional named surfaces, all sharing one
+    authenticated App identity. Presentation grants no authority.
     """
     exec: str
     entry: str
@@ -476,6 +508,9 @@ class _DesktopEntryRequired(TypedDict):
 
 class DesktopEntry(_DesktopEntryRequired, total=False):
     """DesktopEntry.
+
+    An additional explicitly selected signed GUI executable under the same
+    authenticated App identity.
     """
     panel_applet: bool
 
@@ -487,6 +522,10 @@ class _McpCallContextRequired(TypedDict):
 
 class McpCallContext(_McpCallContextRequired, total=False):
     """MCP call context.
+
+    Authenticated call identity and lineage injected by the Yu OS MCP Gateway
+    over the private App-host transport. Caller-supplied MCP arguments must
+    never populate this object.
     """
     deadline_unix_ms: int
     session_id: str
@@ -507,11 +546,18 @@ class _ObjectRefRequired(TypedDict):
 
 class ObjectRef(_ObjectRefRequired, total=False):
     """App object reference.
+
+    A portable identifier for App-owned data, not authority, a payload, or proof
+    of existence or readability. Component, UTF-8, and canonical URI semantics
+    are specified in object-references.md and enforced by the public objects
+    helpers.
     """
     revision: str
 
 class Tool(TypedDict):
     """Catalog tool invocation reply.
+
+    Shape returned by `yu ai tool <name> --app <id> --args '<json>'`.
     """
     tool: str
     app_id: str
@@ -520,6 +566,8 @@ class Tool(TypedDict):
 
 class ToolCatalog(TypedDict):
     """Catalog tool list reply.
+
+    Shape returned by `yu ai tools`.
     """
     tools: List["WireCatalogEntry"]
 
@@ -966,5 +1014,4 @@ _WIRE_SCHEMA_TOOL: Dict[str, Any] = decode_wire_json(r'''{"$id":"https://yuos.de
 def validate_tool(value: Any) -> None:
     """Validate a value against wire/v1/tool.schema.json."""
     _validate_wire_schema(_WIRE_SCHEMA_TOOL, _WIRE_SCHEMA_TOOL, value, "Tool", "$")
-
 

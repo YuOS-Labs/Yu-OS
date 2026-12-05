@@ -17,56 +17,60 @@ import (
 )
 
 func TestSharedObjectAndEffectMetadataPreservesMCPOnlyTools(t *testing.T) {
-	data, err := os.ReadFile(filepath.Join("..", "wire", "v1", "manifest_extensions.vectors.json"))
+	manifest := `{
+		"schema_version": 2,
+		"id": "notes",
+		"version": "1.0.0",
+		"name": {"en": "Notes"},
+		"permissions": ["files"],
+		"objects": {
+			"note": {
+				"label": {"en": "Note"},
+				"resolve": {"operation": "notes.get", "id_arg": "note_id"}
+			}
+		},
+		"mcp": {
+			"tools": [{
+				"name": "notes.get",
+				"summary": {"en": "Get note"},
+				"args": [{"name": "note_id", "kind": "text", "required": true}],
+				"effects": [{"kind": "read", "label": {"en": "Read note"}}]
+			}]
+		}
+	}`
+	var typed Manifest
+	if err := json.Unmarshal([]byte(manifest), &typed); err != nil {
+		t.Fatal(err)
+	}
+	encoded, err := json.Marshal(typed)
 	if err != nil {
 		t.Fatal(err)
 	}
-	var vectors struct {
-		Cases []struct {
-			Name     string          `json:"name"`
-			Manifest json.RawMessage `json:"manifest"`
-		} `json:"cases"`
+	if !reflect.DeepEqual(decodeWireValue(t, string(encoded)), decodeWireValue(t, manifest)) {
+		t.Fatalf("combined manifest metadata changed: %s", encoded)
 	}
-	if err := json.Unmarshal(data, &vectors); err != nil {
+	app, err := LoadMCPApp(writeMCPRawManifest(t, manifest))
+	if err != nil {
 		t.Fatal(err)
 	}
-	for _, entry := range vectors.Cases {
-		t.Run(entry.Name, func(t *testing.T) {
-			var typed Manifest
-			if err := json.Unmarshal(entry.Manifest, &typed); err != nil {
-				t.Fatal(err)
-			}
-			encoded, err := json.Marshal(typed)
-			if err != nil {
-				t.Fatal(err)
-			}
-			if !reflect.DeepEqual(decodeWireValue(t, string(encoded)), decodeWireValue(t, string(entry.Manifest))) {
-				t.Fatalf("combined manifest metadata changed: %s", encoded)
-			}
-			app, err := LoadMCPApp(writeMCPRawManifest(t, string(entry.Manifest)))
-			if err != nil {
-				t.Fatal(err)
-			}
-			if err := app.Bind("notes.get", func(map[string]any, *MCPCall) (any, error) {
-				t.Error("metadata listing must not invoke a resolver")
-				return nil, nil
-			}); err != nil {
-				t.Fatal(err)
-			}
-			frames := serveMCPFrames(t, app, `{"jsonrpc":"2.0","id":1,"method":"tools/list"}`)
-			tools := frames[0]["result"].(map[string]any)["tools"].([]any)
-			if len(tools) != 1 || tools[0].(map[string]any)["name"] != "notes.get" {
-				t.Fatalf("metadata became extra tools: %#v", tools)
-			}
-			schema := tools[0].(map[string]any)["inputSchema"].(map[string]any)
-			properties := schema["properties"].(map[string]any)
-			if len(properties) != 1 || properties["note_id"] == nil {
-				t.Fatalf("unexpected input schema: %#v", schema)
-			}
-			if _, present := properties["note_id"].(map[string]any)["binding"]; present {
-				t.Fatal("CLI binding became MCP input schema")
-			}
-		})
+	if err := app.Bind("notes.get", func(map[string]any, *MCPCall) (any, error) {
+		t.Error("metadata listing must not invoke a resolver")
+		return nil, nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	frames := serveMCPFrames(t, app, `{"jsonrpc":"2.0","id":1,"method":"tools/list"}`)
+	tools := frames[0]["result"].(map[string]any)["tools"].([]any)
+	if len(tools) != 1 || tools[0].(map[string]any)["name"] != "notes.get" {
+		t.Fatalf("metadata became extra tools: %#v", tools)
+	}
+	schema := tools[0].(map[string]any)["inputSchema"].(map[string]any)
+	properties := schema["properties"].(map[string]any)
+	if len(properties) != 1 || properties["note_id"] == nil {
+		t.Fatalf("unexpected input schema: %#v", schema)
+	}
+	if _, present := properties["note_id"].(map[string]any)["binding"]; present {
+		t.Fatal("CLI binding became MCP input schema")
 	}
 }
 

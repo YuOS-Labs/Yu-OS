@@ -271,157 +271,6 @@ type Envelope struct {
 	Detail map[string]interface{} `json:"detail,omitempty"`
 }
 
-// FileChangePlan — App-reported file change plan.
-// Public App-reported staged-plan data, not OS-confirmed mutation, authority, or
-// universal rollback. Semantic validation is owned by the App/core; see file-
-// change-plans.md. Private before/proposed contents are never fields of this
-// value.
-type FileChangePlan struct {
-	Schema int `json:"schema"`
-	Kind string `json:"kind"`
-	PlanId string `json:"plan_id"`
-	Path string `json:"path"`
-	State string `json:"state"`
-	BeforeExists bool `json:"before_exists"`
-	BeforeSha256 *string `json:"before_sha256"`
-	AfterSha256 string `json:"after_sha256"`
-	BeforeBytes uint64 `json:"before_bytes"`
-	AfterBytes uint64 `json:"after_bytes"`
-	WouldChange bool `json:"would_change"`
-	Review string `json:"review"`
-	Reference string `json:"reference"`
-	Diff string `json:"diff"`
-	DiffTruncated bool `json:"diff_truncated"`
-	CreatedAt string `json:"created_at"`
-	ExpiresAt string `json:"expires_at"`
-	Warnings []string `json:"warnings"`
-	Snapshot *string `json:"snapshot,omitempty"`
-	AppliedAt *string `json:"applied_at,omitempty"`
-	Changed *bool `json:"changed,omitempty"`
-	Diagnostic *string `json:"diagnostic,omitempty"`
-}
-
-// GuiFileCreate — Draft GUI one-shot regular-file creation.
-// Root-owned protected fs.write selection for one absent literal child of this
-// window's metadata directory. Selected or reserved is not saved. Only created
-// reports a verified canonical creation; no content read or overwrite authority
-// is granted.
-type GuiFileCreate struct {
-	Version int `json:"version"`
-	SelectionId string `json:"selection_id"`
-	ParentNode uint64 `json:"parent_node"`
-	Name string `json:"name"`
-	Access string `json:"access"`
-	State string `json:"state"`
-	ApprovalRequestId string `json:"approval_request_id,omitempty"`
-	TargetDisplay string `json:"target_display,omitempty"`
-	ExpiresInMs uint64 `json:"expires_in_ms,omitempty"`
-	Reason string `json:"reason,omitempty"`
-}
-
-// GuiFileCreateRequest — GuiFileCreateRequest.
-type GuiFileCreateRequest struct {
-	ParentNode uint64 `json:"parent_node"`
-	Name string `json:"name"`
-}
-
-// GuiFileCreateStatusRequest — GuiFileCreateStatusRequest.
-type GuiFileCreateStatusRequest struct {
-	SelectionId string `json:"selection_id"`
-	ParentNode uint64 `json:"parent_node"`
-}
-
-// GuiFileCreateReservationRequest — GuiFileCreateReservationRequest.
-type GuiFileCreateReservationRequest struct {
-	SelectionId string `json:"selection_id"`
-	ParentNode uint64 `json:"parent_node"`
-}
-
-// GuiFileCreateSlot — Draft GUI one-shot no-replace creation slot.
-type GuiFileCreateSlot struct {
-	Version int `json:"version"`
-	ReservationId string `json:"reservation_id"`
-	SelectionId string `json:"selection_id"`
-	ParentNode uint64 `json:"parent_node"`
-	Name string `json:"name"`
-	TargetName string `json:"target_name"`
-	ExpiresInMs uint64 `json:"expires_in_ms"`
-}
-
-// GuiFileRead — Draft GUI selected file read.
-// Root-owned status for one proposed file in this authenticated GUI instance.
-// Pending or an approval request ID is not a selected resource. No owner,
-// window, source path or grant handle is supplied by the App.
-type GuiFileRead struct {
-	Version int `json:"version"`
-	SelectionId string `json:"selection_id"`
-	Node uint64 `json:"node"`
-	Access string `json:"access"`
-	State string `json:"state"`
-	ApprovalRequestId string `json:"approval_request_id,omitempty"`
-	TargetDisplay string `json:"target_display,omitempty"`
-	ExpiresInMs uint64 `json:"expires_in_ms,omitempty"`
-	Reason string `json:"reason,omitempty"`
-}
-
-// GuiFileReadRequest — GuiFileReadRequest.
-type GuiFileReadRequest struct {
-	Node uint64 `json:"node"`
-}
-
-// GuiFileReadStatusRequest — GuiFileReadStatusRequest.
-type GuiFileReadStatusRequest struct {
-	SelectionId string `json:"selection_id"`
-	Node uint64 `json:"node"`
-}
-
-// GuiFileSave — Draft GUI reserved atomic save.
-// One Root-reserved private scratch name for atomic replacement of an already
-// selected existing writable file. This is not arbitrary parent-directory write
-// or an owner-side temporary file.
-type GuiFileSave struct {
-	Version int `json:"version"`
-	ReservationId string `json:"reservation_id"`
-	SelectionId string `json:"selection_id"`
-	Node uint64 `json:"node"`
-	ParentNode uint64 `json:"parent_node"`
-	Name string `json:"name"`
-	ExpiresInMs uint64 `json:"expires_in_ms"`
-}
-
-// GuiFileWrite — Draft GUI selected file write.
-// Root-owned independent write selection for one existing regular file in this
-// authenticated GUI instance. Pending is not permission. Write never grants
-// read, directory mutation, deletion or execution.
-type GuiFileWrite struct {
-	Version int `json:"version"`
-	SelectionId string `json:"selection_id"`
-	Node uint64 `json:"node"`
-	Access string `json:"access"`
-	State string `json:"state"`
-	ApprovalRequestId string `json:"approval_request_id,omitempty"`
-	TargetDisplay string `json:"target_display,omitempty"`
-	ExpiresInMs uint64 `json:"expires_in_ms,omitempty"`
-	Reason string `json:"reason,omitempty"`
-}
-
-// GuiFileWriteRequest — GuiFileWriteRequest.
-type GuiFileWriteRequest struct {
-	Node uint64 `json:"node"`
-}
-
-// GuiFileWriteStatusRequest — GuiFileWriteStatusRequest.
-type GuiFileWriteStatusRequest struct {
-	SelectionId string `json:"selection_id"`
-	Node uint64 `json:"node"`
-}
-
-// GuiFileSaveReservationRequest — GuiFileSaveReservationRequest.
-type GuiFileSaveReservationRequest struct {
-	SelectionId string `json:"selection_id"`
-	Node uint64 `json:"node"`
-}
-
 // Manifest — App manifest (app.json).
 // The manifest every app under YUOS_APPS_DIR must provide. MCP Apps declare one
 // versioned service with tools, lifecycle, caller restrictions, capability
@@ -435,6 +284,7 @@ type Manifest struct {
 	Icon string `json:"icon,omitempty"`
 	Runtime string `json:"runtime,omitempty"`
 	Entry string `json:"entry,omitempty"`
+	Permissions []string `json:"permissions,omitempty"`
 	Operations map[string]interface{} `json:"operations,omitempty"`
 	Ai *Aipolicy `json:"ai,omitempty"`
 	Mcp *Mcpservice `json:"mcp,omitempty"`
@@ -477,7 +327,6 @@ type Operation struct {
 	Summary *Localizedtext `json:"summary,omitempty"`
 	Stdin bool `json:"stdin,omitempty"`
 	Args []Arg `json:"args,omitempty"`
-	Needs []interface{} `json:"needs,omitempty"`
 	Effects *[]Operationeffect `json:"effects,omitempty"`
 }
 
@@ -516,43 +365,11 @@ type Optionalpositionalgap struct {
 type Defaultedpositional struct {
 }
 
-// Need — need.
-// A capability request. Supported App AI verbs use the user's configured model
-// when scope is omitted. Other requests require an explicit scope.
-type Need struct {
-	Verb string `json:"verb"`
-	Scope *Scopebinding `json:"scope,omitempty"`
-	When *Needcondition `json:"when,omitempty"`
-	Why *Localizedtext `json:"why,omitempty"`
-}
-
 // Needcondition — needCondition.
 type Needcondition struct {
 	Kind string `json:"kind"`
 	Arg string `json:"arg"`
 	Value *interface{} `json:"value,omitempty"`
-}
-
-// Scopebinding — scopeBinding.
-// How an operation's scope is determined at invocation time. kind=from-arg reads
-// a named arg at call time; kind=fixed hard-codes a scope; kind=wild is an
-// explicit wildcard (no implicit '*').
-type Scopebinding struct {
-	Kind string `json:"kind"`
-	Path string `json:"path,omitempty"`
-	Arg string `json:"arg,omitempty"`
-	Transform string `json:"transform,omitempty"`
-	Values map[string]interface{} `json:"values,omitempty"`
-	WildWhen string `json:"wild_when,omitempty"`
-	Scope *Scope `json:"scope,omitempty"`
-}
-
-// Scope — scope.
-// A concrete capability scope. value is a glob for path/host/name, the self-
-// reference string for self-ref, and absent for wild.
-type Scope struct {
-	Kind string `json:"kind"`
-	Value string `json:"value,omitempty"`
 }
 
 // Aipolicy — aiPolicy.
@@ -590,7 +407,6 @@ type Mcptool struct {
 	Name string `json:"name"`
 	Summary Localizedtext `json:"summary"`
 	Args []Arg `json:"args,omitempty"`
-	Needs []interface{} `json:"needs,omitempty"`
 	Effects *[]Operationeffect `json:"effects,omitempty"`
 	AppAccess *Mcpappaccess `json:"app_access,omitempty"`
 }
@@ -610,8 +426,6 @@ type Mcpappaccess struct {
 type Desktop struct {
 	Exec string `json:"exec,omitempty"`
 	Entry string `json:"entry,omitempty"`
-	Needs *[]interface{} `json:"needs,omitempty"`
-	OptionalNeeds *[]interface{} `json:"optional_needs,omitempty"`
 	Entries map[string]DesktopEntry `json:"entries,omitempty"`
 	Name *Localizedtext `json:"name,omitempty"`
 	Icon string `json:"icon,omitempty"`
@@ -623,14 +437,11 @@ type Desktop struct {
 
 // DesktopEntry — DesktopEntry.
 // An additional explicitly selected signed GUI executable under the same
-// authenticated App identity. Required needs are exclusive to this surface; no
-// default-GUI, operation or MCP union.
+// authenticated App identity.
 type DesktopEntry struct {
 	Entry string `json:"entry"`
 	Exec string `json:"exec"`
 	Name Localizedtext `json:"name"`
-	Needs []interface{} `json:"needs"`
-	OptionalNeeds *[]interface{} `json:"optional_needs,omitempty"`
 	PanelApplet bool `json:"panel_applet,omitempty"`
 }
 
@@ -665,33 +476,6 @@ type ObjectRef struct {
 	ObjectType string `json:"object_type"`
 	ObjectId string `json:"object_id"`
 	Revision *string `json:"revision,omitempty"`
-}
-
-// OwnerPathNeed — Owner-relative path need.
-// Bounded request data, never a grant. Only Root resolves the authenticated
-// owner's home; SDK resolution is a lexical preview without filesystem or
-// authorization effects.
-type OwnerPathNeed struct {
-	Verb string `json:"verb"`
-	Scope OwnerPathNeedScope `json:"scope"`
-}
-
-// OwnerPathNeedScope — owner_path_need_scope.
-type OwnerPathNeedScope struct {
-	Kind string `json:"kind"`
-	Path string `json:"path"`
-}
-
-// Perms — Permissions request / reply.
-// Shape of the success-path data field returned by policy checks. Apps call this
-// via SDK helpers (e.g. yuos_runtime.policy.check).
-type Perms struct {
-	Decision string `json:"decision"`
-	Verb string `json:"verb"`
-	Scope interface{} `json:"scope,omitempty"`
-	Reason string `json:"reason,omitempty"`
-	Hint string `json:"hint,omitempty"`
-	Granted bool `json:"granted,omitempty"`
 }
 
 // Tool — Catalog tool invocation reply.
@@ -755,42 +539,6 @@ func ValidateAiInferenceRequestOrigin(value string) error {
 	return fmt.Errorf("invalid ai_inference_request.origin value: %q", value)
 }
 
-// ValidateFileChangePlanState reports an error if value is not in the file_change_plan.state enum.
-func ValidateFileChangePlanState(value string) error {
-	switch value {
-	case "draft", "applying", "applied", "conflicted", "indeterminate", "expired":
-		return nil
-	}
-	return fmt.Errorf("invalid file_change_plan.state value: %q", value)
-}
-
-// ValidateGuiFileCreateState reports an error if value is not in the gui_file_create.state enum.
-func ValidateGuiFileCreateState(value string) error {
-	switch value {
-	case "pending", "selected", "created", "denied", "stale", "expired", "revoked", "failed", "uncertain":
-		return nil
-	}
-	return fmt.Errorf("invalid gui_file_create.state value: %q", value)
-}
-
-// ValidateGuiFileReadState reports an error if value is not in the gui_file_read.state enum.
-func ValidateGuiFileReadState(value string) error {
-	switch value {
-	case "pending", "selected", "denied", "stale", "expired", "revoked":
-		return nil
-	}
-	return fmt.Errorf("invalid gui_file_read.state value: %q", value)
-}
-
-// ValidateGuiFileWriteState reports an error if value is not in the gui_file_write.state enum.
-func ValidateGuiFileWriteState(value string) error {
-	switch value {
-	case "pending", "selected", "denied", "stale", "expired", "revoked":
-		return nil
-	}
-	return fmt.Errorf("invalid gui_file_write.state value: %q", value)
-}
-
 // ValidateManifestRuntime reports an error if value is not in the manifest.runtime enum.
 func ValidateManifestRuntime(value string) error {
 	switch value {
@@ -798,24 +546,6 @@ func ValidateManifestRuntime(value string) error {
 		return nil
 	}
 	return fmt.Errorf("invalid manifest.runtime value: %q", value)
-}
-
-// ValidateOwnerPathNeedVerb reports an error if value is not in the owner_path_need.verb enum.
-func ValidateOwnerPathNeedVerb(value string) error {
-	switch value {
-	case "fs.read", "fs.write", "fs.delete", "fs.exec", "fs.watch", "fs.meta", "sys.config", "sys.mount", "data.backup":
-		return nil
-	}
-	return fmt.Errorf("invalid owner_path_need.verb value: %q", value)
-}
-
-// ValidatePermsDecision reports an error if value is not in the perms.decision enum.
-func ValidatePermsDecision(value string) error {
-	switch value {
-	case "allow", "deny", "prompt":
-		return nil
-	}
-	return fmt.Errorf("invalid perms.decision value: %q", value)
 }
 
 // ValidateToolStatus reports an error if value is not in the tool.status enum.
@@ -1195,84 +925,6 @@ func ValidateEnvelope(value any) error {
 	return validateWireSchema(schema, schema, value, "Envelope", "$")
 }
 
-const wireSchemaFileChangePlan = "{\"$id\":\"https://yuos.dev/wire/v1/file_change_plan.schema.json\",\"$schema\":\"https://json-schema.org/draft/2020-12/schema\",\"additionalProperties\":false,\"description\":\"Public App-reported staged-plan data, not OS-confirmed mutation, authority, or universal rollback. Semantic validation is owned by the App/core; see file-change-plans.md. Private before/proposed contents are never fields of this value.\",\"properties\":{\"after_bytes\":{\"maximum\":65536,\"minimum\":0,\"type\":\"integer\"},\"after_sha256\":{\"description\":\"Canonical sha256: plus 64 lowercase hexadecimal digits for the proposal. App/core validates the digest.\",\"type\":\"string\"},\"applied_at\":{\"description\":\"Optional App-reported RFC3339 application timestamp, not OS confirmation.\",\"oneOf\":[{\"type\":\"string\"},{\"type\":\"null\"}],\"x-go-type\":\"*string\",\"x-rust-type\":\"String\",\"x-ts-type\":\"string | null\"},\"before_bytes\":{\"maximum\":65536,\"minimum\":0,\"type\":\"integer\"},\"before_exists\":{\"type\":\"boolean\"},\"before_sha256\":{\"description\":\"Canonical sha256: plus 64 lowercase hexadecimal digits for an existing preimage, otherwise null. Validated semantically by the App/core.\",\"oneOf\":[{\"type\":\"string\"},{\"type\":\"null\"}],\"x-go-type\":\"*string\",\"x-rust-type\":\"Option<String>\",\"x-ts-type\":\"string | null\"},\"changed\":{\"description\":\"Optional App-reported change result, not OS-confirmed mutation.\",\"oneOf\":[{\"type\":\"boolean\"},{\"type\":\"null\"}],\"x-go-type\":\"*bool\",\"x-rust-type\":\"bool\",\"x-ts-type\":\"boolean | null\"},\"created_at\":{\"description\":\"App-reported RFC3339 creation timestamp.\",\"type\":\"string\"},\"diagnostic\":{\"oneOf\":[{\"type\":\"string\"},{\"type\":\"null\"}],\"x-go-type\":\"*string\",\"x-rust-type\":\"String\",\"x-ts-type\":\"string | null\"},\"diff\":{\"description\":\"App-reported staged diff, at most 65536 UTF-8 bytes. This is not a private before/proposed-content field.\",\"type\":\"string\"},\"diff_truncated\":{\"type\":\"boolean\"},\"expires_at\":{\"description\":\"App-reported RFC3339 expiration timestamp.\",\"type\":\"string\"},\"kind\":{\"const\":\"file_change_plan\",\"type\":\"string\"},\"path\":{\"description\":\"Absolute target path, at most 4096 UTF-8 bytes. Existing object-reference bounds also apply.\",\"type\":\"string\"},\"plan_id\":{\"description\":\"UUID identifying the immutable proposal.\",\"type\":\"string\"},\"reference\":{\"description\":\"Canonical app://fs/change-plan?id=<encoded absolute path>&revision=<encoded plan UUID>, using the existing ObjectRef helpers.\",\"type\":\"string\"},\"review\":{\"description\":\"Canonical sha256 fingerprint binding the immutable proposal. Data only, never authorization or permission to apply.\",\"type\":\"string\"},\"schema\":{\"const\":1,\"type\":\"integer\"},\"snapshot\":{\"description\":\"Optional App-reported snapshot identifier, not snapshot contents or proof of rollback capability.\",\"oneOf\":[{\"type\":\"string\"},{\"type\":\"null\"}],\"x-go-type\":\"*string\",\"x-rust-type\":\"String\",\"x-ts-type\":\"string | null\"},\"state\":{\"enum\":[\"draft\",\"applying\",\"applied\",\"conflicted\",\"indeterminate\",\"expired\"],\"type\":\"string\"},\"warnings\":{\"description\":\"At most 16 App-reported warnings. External writers can race after the final precondition check; this plan does not provide atomic compare-and-swap.\",\"items\":{\"description\":\"At most 1024 UTF-8 bytes; validated by the App/core.\",\"type\":\"string\"},\"maxItems\":16,\"type\":\"array\"},\"would_change\":{\"type\":\"boolean\"}},\"required\":[\"schema\",\"kind\",\"plan_id\",\"path\",\"state\",\"before_exists\",\"before_sha256\",\"after_sha256\",\"before_bytes\",\"after_bytes\",\"would_change\",\"review\",\"reference\",\"diff\",\"diff_truncated\",\"created_at\",\"expires_at\",\"warnings\"],\"title\":\"App-reported file change plan\",\"type\":\"object\"}"
-
-// ValidateFileChangePlan validates a value against wire/v1/file_change_plan.schema.json.
-func ValidateFileChangePlan(value any) error {
-	var schema map[string]any
-	decoder := json.NewDecoder(strings.NewReader(wireSchemaFileChangePlan))
-	decoder.UseNumber()
-	if err := decoder.Decode(&schema); err != nil {
-		panic("generated wire schema is invalid: " + err.Error())
-	}
-	return validateWireSchema(schema, schema, value, "FileChangePlan", "$")
-}
-
-const wireSchemaGuiFileCreate = "{\"$defs\":{\"GuiFileCreateRequest\":{\"additionalProperties\":false,\"properties\":{\"name\":{\"maxLength\":255,\"minLength\":1,\"pattern\":\"^([^./\\\\\\\\\\\\x00-\\\\x1f\\\\x7f][^/\\\\\\\\\\\\x00-\\\\x1f\\\\x7f]*|\\\\.[^./\\\\\\\\\\\\x00-\\\\x1f\\\\x7f][^/\\\\\\\\\\\\x00-\\\\x1f\\\\x7f]*|\\\\.\\\\.[^/\\\\\\\\\\\\x00-\\\\x1f\\\\x7f]+)$\",\"type\":\"string\",\"x-full-match\":true,\"x-max-utf8-bytes\":255},\"parent_node\":{\"maximum\":4096,\"minimum\":1,\"type\":\"integer\",\"x-go-type\":\"uint64\",\"x-rust-type\":\"u64\"}},\"required\":[\"parent_node\",\"name\"],\"type\":\"object\"},\"GuiFileCreateReservationRequest\":{\"additionalProperties\":false,\"properties\":{\"parent_node\":{\"maximum\":4096,\"minimum\":1,\"type\":\"integer\",\"x-go-type\":\"uint64\",\"x-rust-type\":\"u64\"},\"selection_id\":{\"pattern\":\"^sc-[a-f0-9]{32}$\",\"type\":\"string\",\"x-full-match\":true}},\"required\":[\"selection_id\",\"parent_node\"],\"type\":\"object\"},\"GuiFileCreateStatusRequest\":{\"additionalProperties\":false,\"properties\":{\"parent_node\":{\"maximum\":4096,\"minimum\":1,\"type\":\"integer\",\"x-go-type\":\"uint64\",\"x-rust-type\":\"u64\"},\"selection_id\":{\"pattern\":\"^sc-[a-f0-9]{32}$\",\"type\":\"string\",\"x-full-match\":true}},\"required\":[\"selection_id\",\"parent_node\"],\"type\":\"object\"}},\"$id\":\"https://yuos.dev/wire/v1/gui_file_create.schema.json\",\"$schema\":\"https://json-schema.org/draft/2020-12/schema\",\"additionalProperties\":false,\"description\":\"Root-owned protected fs.write selection for one absent literal child of this window's metadata directory. Selected or reserved is not saved. Only created reports a verified canonical creation; no content read or overwrite authority is granted.\",\"properties\":{\"access\":{\"const\":\"create\",\"type\":\"string\"},\"approval_request_id\":{\"maxLength\":128,\"type\":\"string\"},\"expires_in_ms\":{\"maximum\":18446744073709551615,\"minimum\":0,\"type\":\"integer\",\"x-go-type\":\"uint64\",\"x-rust-type\":\"u64\"},\"name\":{\"maxLength\":255,\"minLength\":1,\"pattern\":\"^([^./\\\\\\\\\\\\x00-\\\\x1f\\\\x7f][^/\\\\\\\\\\\\x00-\\\\x1f\\\\x7f]*|\\\\.[^./\\\\\\\\\\\\x00-\\\\x1f\\\\x7f][^/\\\\\\\\\\\\x00-\\\\x1f\\\\x7f]*|\\\\.\\\\.[^/\\\\\\\\\\\\x00-\\\\x1f\\\\x7f]+)$\",\"type\":\"string\",\"x-full-match\":true,\"x-max-utf8-bytes\":255},\"parent_node\":{\"maximum\":4096,\"minimum\":1,\"type\":\"integer\",\"x-go-type\":\"uint64\",\"x-rust-type\":\"u64\"},\"reason\":{\"maxLength\":128,\"type\":\"string\"},\"selection_id\":{\"pattern\":\"^sc-[a-f0-9]{32}$\",\"type\":\"string\",\"x-full-match\":true},\"state\":{\"enum\":[\"pending\",\"selected\",\"created\",\"denied\",\"stale\",\"expired\",\"revoked\",\"failed\",\"uncertain\"],\"type\":\"string\"},\"target_display\":{\"description\":\"Escaped inert presentation, never source identity.\",\"maxLength\":16384,\"type\":\"string\"},\"version\":{\"const\":1,\"maximum\":1,\"minimum\":1,\"type\":\"integer\"}},\"required\":[\"version\",\"selection_id\",\"parent_node\",\"name\",\"access\",\"state\"],\"title\":\"Draft GUI one-shot regular-file creation\",\"type\":\"object\"}"
-
-// ValidateGuiFileCreate validates a value against wire/v1/gui_file_create.schema.json.
-func ValidateGuiFileCreate(value any) error {
-	var schema map[string]any
-	decoder := json.NewDecoder(strings.NewReader(wireSchemaGuiFileCreate))
-	decoder.UseNumber()
-	if err := decoder.Decode(&schema); err != nil {
-		panic("generated wire schema is invalid: " + err.Error())
-	}
-	return validateWireSchema(schema, schema, value, "GuiFileCreate", "$")
-}
-
-const wireSchemaGuiFileCreateSlot = "{\"$id\":\"https://yuos.dev/wire/v1/gui_file_create_slot.schema.json\",\"$schema\":\"https://json-schema.org/draft/2020-12/schema\",\"additionalProperties\":false,\"properties\":{\"expires_in_ms\":{\"maximum\":18446744073709551615,\"minimum\":0,\"type\":\"integer\",\"x-go-type\":\"uint64\",\"x-rust-type\":\"u64\"},\"name\":{\"pattern\":\"^\\\\.yuos-save-[a-f0-9]{32}$\",\"type\":\"string\",\"x-full-match\":true},\"parent_node\":{\"maximum\":4096,\"minimum\":1,\"type\":\"integer\",\"x-go-type\":\"uint64\",\"x-rust-type\":\"u64\"},\"reservation_id\":{\"pattern\":\"^ss-[a-f0-9]{32}$\",\"type\":\"string\",\"x-full-match\":true},\"selection_id\":{\"pattern\":\"^sc-[a-f0-9]{32}$\",\"type\":\"string\",\"x-full-match\":true},\"target_name\":{\"maxLength\":255,\"minLength\":1,\"pattern\":\"^([^./\\\\\\\\\\\\x00-\\\\x1f\\\\x7f][^/\\\\\\\\\\\\x00-\\\\x1f\\\\x7f]*|\\\\.[^./\\\\\\\\\\\\x00-\\\\x1f\\\\x7f][^/\\\\\\\\\\\\x00-\\\\x1f\\\\x7f]*|\\\\.\\\\.[^/\\\\\\\\\\\\x00-\\\\x1f\\\\x7f]+)$\",\"type\":\"string\",\"x-full-match\":true,\"x-max-utf8-bytes\":255},\"version\":{\"const\":1,\"maximum\":1,\"minimum\":1,\"type\":\"integer\"}},\"required\":[\"version\",\"reservation_id\",\"selection_id\",\"parent_node\",\"name\",\"target_name\",\"expires_in_ms\"],\"title\":\"Draft GUI one-shot no-replace creation slot\",\"type\":\"object\"}"
-
-// ValidateGuiFileCreateSlot validates a value against wire/v1/gui_file_create_slot.schema.json.
-func ValidateGuiFileCreateSlot(value any) error {
-	var schema map[string]any
-	decoder := json.NewDecoder(strings.NewReader(wireSchemaGuiFileCreateSlot))
-	decoder.UseNumber()
-	if err := decoder.Decode(&schema); err != nil {
-		panic("generated wire schema is invalid: " + err.Error())
-	}
-	return validateWireSchema(schema, schema, value, "GuiFileCreateSlot", "$")
-}
-
-const wireSchemaGuiFileRead = "{\"$defs\":{\"GuiFileReadRequest\":{\"additionalProperties\":false,\"properties\":{\"node\":{\"maximum\":4096,\"minimum\":2,\"type\":\"integer\",\"x-go-type\":\"uint64\",\"x-rust-type\":\"u64\"}},\"required\":[\"node\"],\"type\":\"object\"},\"GuiFileReadStatusRequest\":{\"additionalProperties\":false,\"properties\":{\"node\":{\"maximum\":4096,\"minimum\":2,\"type\":\"integer\",\"x-go-type\":\"uint64\",\"x-rust-type\":\"u64\"},\"selection_id\":{\"pattern\":\"^sr-[a-f0-9]{32}$\",\"type\":\"string\",\"x-full-match\":true}},\"required\":[\"selection_id\",\"node\"],\"type\":\"object\"}},\"$id\":\"https://yuos.dev/wire/v1/gui_file_read.schema.json\",\"$schema\":\"https://json-schema.org/draft/2020-12/schema\",\"additionalProperties\":false,\"description\":\"Root-owned status for one proposed file in this authenticated GUI instance. Pending or an approval request ID is not a selected resource. No owner, window, source path or grant handle is supplied by the App.\",\"properties\":{\"access\":{\"const\":\"read\",\"type\":\"string\"},\"approval_request_id\":{\"maxLength\":128,\"type\":\"string\"},\"expires_in_ms\":{\"maximum\":18446744073709551615,\"minimum\":0,\"type\":\"integer\",\"x-go-type\":\"uint64\",\"x-rust-type\":\"u64\"},\"node\":{\"maximum\":4096,\"minimum\":2,\"type\":\"integer\",\"x-go-type\":\"uint64\",\"x-rust-type\":\"u64\"},\"reason\":{\"maxLength\":128,\"type\":\"string\"},\"selection_id\":{\"pattern\":\"^sr-[a-f0-9]{32}$\",\"type\":\"string\",\"x-full-match\":true},\"state\":{\"enum\":[\"pending\",\"selected\",\"denied\",\"stale\",\"expired\",\"revoked\"],\"type\":\"string\"},\"target_display\":{\"description\":\"Escaped inert presentation only. Never a source identity or path authority.\",\"maxLength\":16384,\"type\":\"string\"},\"version\":{\"const\":1,\"maximum\":1,\"minimum\":1,\"type\":\"integer\"}},\"required\":[\"version\",\"selection_id\",\"node\",\"access\",\"state\"],\"title\":\"Draft GUI selected file read\",\"type\":\"object\"}"
-
-// ValidateGuiFileRead validates a value against wire/v1/gui_file_read.schema.json.
-func ValidateGuiFileRead(value any) error {
-	var schema map[string]any
-	decoder := json.NewDecoder(strings.NewReader(wireSchemaGuiFileRead))
-	decoder.UseNumber()
-	if err := decoder.Decode(&schema); err != nil {
-		panic("generated wire schema is invalid: " + err.Error())
-	}
-	return validateWireSchema(schema, schema, value, "GuiFileRead", "$")
-}
-
-const wireSchemaGuiFileSave = "{\"$id\":\"https://yuos.dev/wire/v1/gui_file_save.schema.json\",\"$schema\":\"https://json-schema.org/draft/2020-12/schema\",\"additionalProperties\":false,\"description\":\"One Root-reserved private scratch name for atomic replacement of an already selected existing writable file. This is not arbitrary parent-directory write or an owner-side temporary file.\",\"properties\":{\"expires_in_ms\":{\"maximum\":18446744073709551615,\"minimum\":0,\"type\":\"integer\",\"x-go-type\":\"uint64\",\"x-rust-type\":\"u64\"},\"name\":{\"pattern\":\"^\\\\.yuos-save-[a-f0-9]{32}$\",\"type\":\"string\",\"x-full-match\":true},\"node\":{\"maximum\":4096,\"minimum\":2,\"type\":\"integer\",\"x-go-type\":\"uint64\",\"x-rust-type\":\"u64\"},\"parent_node\":{\"maximum\":4096,\"minimum\":1,\"type\":\"integer\",\"x-go-type\":\"uint64\",\"x-rust-type\":\"u64\"},\"reservation_id\":{\"pattern\":\"^ss-[a-f0-9]{32}$\",\"type\":\"string\",\"x-full-match\":true},\"selection_id\":{\"pattern\":\"^sw-[a-f0-9]{32}$\",\"type\":\"string\",\"x-full-match\":true},\"version\":{\"const\":1,\"maximum\":1,\"minimum\":1,\"type\":\"integer\"}},\"required\":[\"version\",\"reservation_id\",\"selection_id\",\"node\",\"parent_node\",\"name\",\"expires_in_ms\"],\"title\":\"Draft GUI reserved atomic save\",\"type\":\"object\"}"
-
-// ValidateGuiFileSave validates a value against wire/v1/gui_file_save.schema.json.
-func ValidateGuiFileSave(value any) error {
-	var schema map[string]any
-	decoder := json.NewDecoder(strings.NewReader(wireSchemaGuiFileSave))
-	decoder.UseNumber()
-	if err := decoder.Decode(&schema); err != nil {
-		panic("generated wire schema is invalid: " + err.Error())
-	}
-	return validateWireSchema(schema, schema, value, "GuiFileSave", "$")
-}
-
-const wireSchemaGuiFileWrite = "{\"$defs\":{\"GuiFileSaveReservationRequest\":{\"additionalProperties\":false,\"properties\":{\"node\":{\"maximum\":4096,\"minimum\":2,\"type\":\"integer\",\"x-go-type\":\"uint64\",\"x-rust-type\":\"u64\"},\"selection_id\":{\"pattern\":\"^sw-[a-f0-9]{32}$\",\"type\":\"string\",\"x-full-match\":true}},\"required\":[\"selection_id\",\"node\"],\"type\":\"object\"},\"GuiFileWriteRequest\":{\"additionalProperties\":false,\"properties\":{\"node\":{\"maximum\":4096,\"minimum\":2,\"type\":\"integer\",\"x-go-type\":\"uint64\",\"x-rust-type\":\"u64\"}},\"required\":[\"node\"],\"type\":\"object\"},\"GuiFileWriteStatusRequest\":{\"additionalProperties\":false,\"properties\":{\"node\":{\"maximum\":4096,\"minimum\":2,\"type\":\"integer\",\"x-go-type\":\"uint64\",\"x-rust-type\":\"u64\"},\"selection_id\":{\"pattern\":\"^sw-[a-f0-9]{32}$\",\"type\":\"string\",\"x-full-match\":true}},\"required\":[\"selection_id\",\"node\"],\"type\":\"object\"}},\"$id\":\"https://yuos.dev/wire/v1/gui_file_write.schema.json\",\"$schema\":\"https://json-schema.org/draft/2020-12/schema\",\"additionalProperties\":false,\"description\":\"Root-owned independent write selection for one existing regular file in this authenticated GUI instance. Pending is not permission. Write never grants read, directory mutation, deletion or execution.\",\"properties\":{\"access\":{\"const\":\"write\",\"type\":\"string\"},\"approval_request_id\":{\"maxLength\":128,\"type\":\"string\"},\"expires_in_ms\":{\"maximum\":18446744073709551615,\"minimum\":0,\"type\":\"integer\",\"x-go-type\":\"uint64\",\"x-rust-type\":\"u64\"},\"node\":{\"maximum\":4096,\"minimum\":2,\"type\":\"integer\",\"x-go-type\":\"uint64\",\"x-rust-type\":\"u64\"},\"reason\":{\"maxLength\":128,\"type\":\"string\"},\"selection_id\":{\"pattern\":\"^sw-[a-f0-9]{32}$\",\"type\":\"string\",\"x-full-match\":true},\"state\":{\"enum\":[\"pending\",\"selected\",\"denied\",\"stale\",\"expired\",\"revoked\"],\"type\":\"string\"},\"target_display\":{\"description\":\"Escaped inert presentation only. Never source identity or path authority.\",\"maxLength\":16384,\"type\":\"string\"},\"version\":{\"const\":1,\"maximum\":1,\"minimum\":1,\"type\":\"integer\"}},\"required\":[\"version\",\"selection_id\",\"node\",\"access\",\"state\"],\"title\":\"Draft GUI selected file write\",\"type\":\"object\"}"
-
-// ValidateGuiFileWrite validates a value against wire/v1/gui_file_write.schema.json.
-func ValidateGuiFileWrite(value any) error {
-	var schema map[string]any
-	decoder := json.NewDecoder(strings.NewReader(wireSchemaGuiFileWrite))
-	decoder.UseNumber()
-	if err := decoder.Decode(&schema); err != nil {
-		panic("generated wire schema is invalid: " + err.Error())
-	}
-	return validateWireSchema(schema, schema, value, "GuiFileWrite", "$")
-}
-
 const wireSchemaMcpCallContext = "{\"$defs\":{\"McpPrincipal\":{\"additionalProperties\":false,\"properties\":{\"id\":{\"maxLength\":256,\"minLength\":1,\"pattern\":\"^[A-Za-z0-9][A-Za-z0-9._:@/+%-]*$\",\"type\":\"string\",\"x-full-match\":true},\"kind\":{\"enum\":[\"system-agent\",\"cli\",\"app\"],\"type\":\"string\"},\"owner_uid\":{\"maximum\":4294967295,\"minimum\":0,\"type\":\"integer\"}},\"required\":[\"kind\",\"id\",\"owner_uid\"],\"type\":\"object\"}},\"$id\":\"https://yuos.dev/wire/v1/mcp_call_context.schema.json\",\"$schema\":\"https://json-schema.org/draft/2020-12/schema\",\"additionalProperties\":false,\"description\":\"Authenticated call identity and lineage injected by the Yu OS MCP Gateway over the private App-host transport. Caller-supplied MCP arguments must never populate this object.\",\"properties\":{\"assertions\":{\"additionalProperties\":{\"maxLength\":512,\"type\":\"string\",\"x-max-utf8-bytes\":512},\"description\":\"Statements by a verified caller App (caller.kind `app`) whose names the target tool listed in `app_access.assertions`. The OS bounds them but does not check their truth.\",\"maxProperties\":8,\"propertyNames\":{\"pattern\":\"^[a-z][a-z0-9_]{0,63}$\",\"x-full-match\":true},\"type\":\"object\"},\"call_id\":{\"maxLength\":128,\"minLength\":1,\"pattern\":\"^[A-Za-z0-9][A-Za-z0-9._:-]*$\",\"type\":\"string\",\"x-full-match\":true},\"caller\":{\"$ref\":\"#/$defs/McpPrincipal\"},\"deadline_unix_ms\":{\"maximum\":9007199254740991,\"minimum\":1,\"type\":\"integer\"},\"session_id\":{\"maxLength\":128,\"minLength\":1,\"pattern\":\"^[A-Za-z0-9][A-Za-z0-9._:@/+%-]*$\",\"type\":\"string\",\"x-full-match\":true},\"task_id\":{\"maxLength\":128,\"minLength\":1,\"pattern\":\"^[A-Za-z0-9][A-Za-z0-9._:@/+%-]*$\",\"type\":\"string\",\"x-full-match\":true},\"trace_id\":{\"maxLength\":128,\"minLength\":1,\"pattern\":\"^[A-Za-z0-9][A-Za-z0-9._:-]*$\",\"type\":\"string\",\"x-full-match\":true},\"wire_version\":{\"const\":1,\"maximum\":1,\"minimum\":1,\"type\":\"integer\"}},\"required\":[\"wire_version\",\"call_id\",\"trace_id\",\"caller\"],\"title\":\"MCP call context\",\"type\":\"object\"}"
 
 // ValidateMcpCallContext validates a value against wire/v1/mcp_call_context.schema.json.
@@ -1299,19 +951,6 @@ func ValidateObjectRef(value any) error {
 	return validateWireSchema(schema, schema, value, "ObjectRef", "$")
 }
 
-const wireSchemaOwnerPathNeed = "{\"$id\":\"https://yuos.dev/wire/v1/owner_path_need.schema.json\",\"$schema\":\"https://json-schema.org/draft/2020-12/schema\",\"additionalProperties\":true,\"description\":\"Bounded request data, never a grant. Only Root resolves the authenticated owner's home; SDK resolution is a lexical preview without filesystem or authorization effects.\",\"properties\":{\"scope\":{\"additionalProperties\":false,\"properties\":{\"kind\":{\"const\":\"owner-path\",\"type\":\"string\"},\"path\":{\"description\":\"Normalized relative path or trailing /** subtree; ** alone means the authenticated home subtree. No absolute path, empty/dot/dotdot segment, backslash, colon, environment placeholder, control or other * pattern. SDK helpers also enforce 4096 UTF-8 bytes and 255 bytes per literal segment.\",\"maxLength\":4096,\"minLength\":1,\"pattern\":\"^(\\\\*\\\\*|([^./\\\\\\\\*$:\\\\x00-\\\\x1f\\\\x7f-\\\\x9f]|\\\\.[^./\\\\\\\\*$:\\\\x00-\\\\x1f\\\\x7f-\\\\x9f]|\\\\.\\\\.[^/\\\\\\\\*$:\\\\x00-\\\\x1f\\\\x7f-\\\\x9f])[^/\\\\\\\\*$:\\\\x00-\\\\x1f\\\\x7f-\\\\x9f]*(/([^./\\\\\\\\*$:\\\\x00-\\\\x1f\\\\x7f-\\\\x9f]|\\\\.[^./\\\\\\\\*$:\\\\x00-\\\\x1f\\\\x7f-\\\\x9f]|\\\\.\\\\.[^/\\\\\\\\*$:\\\\x00-\\\\x1f\\\\x7f-\\\\x9f])[^/\\\\\\\\*$:\\\\x00-\\\\x1f\\\\x7f-\\\\x9f]*)*(/\\\\*\\\\*)?)$\",\"type\":\"string\",\"x-full-match\":true}},\"required\":[\"kind\",\"path\"],\"type\":\"object\"},\"verb\":{\"enum\":[\"fs.read\",\"fs.write\",\"fs.delete\",\"fs.exec\",\"fs.watch\",\"fs.meta\",\"sys.config\",\"sys.mount\",\"data.backup\"],\"type\":\"string\"}},\"required\":[\"verb\",\"scope\"],\"title\":\"Owner-relative path need\",\"type\":\"object\"}"
-
-// ValidateOwnerPathNeed validates a value against wire/v1/owner_path_need.schema.json.
-func ValidateOwnerPathNeed(value any) error {
-	var schema map[string]any
-	decoder := json.NewDecoder(strings.NewReader(wireSchemaOwnerPathNeed))
-	decoder.UseNumber()
-	if err := decoder.Decode(&schema); err != nil {
-		panic("generated wire schema is invalid: " + err.Error())
-	}
-	return validateWireSchema(schema, schema, value, "OwnerPathNeed", "$")
-}
-
 const wireSchemaToolCatalog = "{\"$defs\":{\"WireCatalogEntry\":{\"additionalProperties\":true,\"properties\":{\"args_schema\":{\"additionalProperties\":true,\"type\":\"object\"},\"name\":{\"type\":\"string\"},\"returns_schema\":{\"additionalProperties\":true,\"type\":\"object\"},\"stability\":{\"enum\":[\"stable\",\"experimental\"],\"type\":\"string\"},\"summary\":{\"type\":\"string\"},\"verb\":{\"type\":\"string\"}},\"required\":[\"name\",\"summary\",\"verb\",\"stability\",\"args_schema\",\"returns_schema\"],\"type\":\"object\"}},\"$id\":\"https://yuos.dev/wire/v1/tool_catalog.schema.json\",\"$schema\":\"https://json-schema.org/draft/2020-12/schema\",\"additionalProperties\":true,\"description\":\"Shape returned by `yu ai tools`.\",\"properties\":{\"tools\":{\"items\":{\"$ref\":\"#/$defs/WireCatalogEntry\"},\"type\":\"array\"}},\"required\":[\"tools\"],\"title\":\"Catalog tool list reply\",\"type\":\"object\"}"
 
 // ValidateToolCatalog validates a value against wire/v1/tool_catalog.schema.json.
@@ -1336,108 +975,4 @@ func ValidateTool(value any) error {
 		panic("generated wire schema is invalid: " + err.Error())
 	}
 	return validateWireSchema(schema, schema, value, "Tool", "$")
-}
-
-const wireSchemaGuiFileCreateRequest = "{\"additionalProperties\":false,\"properties\":{\"name\":{\"maxLength\":255,\"minLength\":1,\"pattern\":\"^([^./\\\\\\\\\\\\x00-\\\\x1f\\\\x7f][^/\\\\\\\\\\\\x00-\\\\x1f\\\\x7f]*|\\\\.[^./\\\\\\\\\\\\x00-\\\\x1f\\\\x7f][^/\\\\\\\\\\\\x00-\\\\x1f\\\\x7f]*|\\\\.\\\\.[^/\\\\\\\\\\\\x00-\\\\x1f\\\\x7f]+)$\",\"type\":\"string\",\"x-full-match\":true,\"x-max-utf8-bytes\":255},\"parent_node\":{\"maximum\":4096,\"minimum\":1,\"type\":\"integer\",\"x-go-type\":\"uint64\",\"x-rust-type\":\"u64\"}},\"required\":[\"parent_node\",\"name\"],\"type\":\"object\"}"
-
-// ValidateGuiFileCreateRequest validates a value against wire/v1/gui_file_create_request.schema.json.
-func ValidateGuiFileCreateRequest(value any) error {
-	var schema map[string]any
-	decoder := json.NewDecoder(strings.NewReader(wireSchemaGuiFileCreateRequest))
-	decoder.UseNumber()
-	if err := decoder.Decode(&schema); err != nil {
-		panic("generated wire schema is invalid: " + err.Error())
-	}
-	return validateWireSchema(schema, schema, value, "GuiFileCreateRequest", "$")
-}
-
-const wireSchemaGuiFileCreateStatusRequest = "{\"additionalProperties\":false,\"properties\":{\"parent_node\":{\"maximum\":4096,\"minimum\":1,\"type\":\"integer\",\"x-go-type\":\"uint64\",\"x-rust-type\":\"u64\"},\"selection_id\":{\"pattern\":\"^sc-[a-f0-9]{32}$\",\"type\":\"string\",\"x-full-match\":true}},\"required\":[\"selection_id\",\"parent_node\"],\"type\":\"object\"}"
-
-// ValidateGuiFileCreateStatusRequest validates a value against wire/v1/gui_file_create_status_request.schema.json.
-func ValidateGuiFileCreateStatusRequest(value any) error {
-	var schema map[string]any
-	decoder := json.NewDecoder(strings.NewReader(wireSchemaGuiFileCreateStatusRequest))
-	decoder.UseNumber()
-	if err := decoder.Decode(&schema); err != nil {
-		panic("generated wire schema is invalid: " + err.Error())
-	}
-	return validateWireSchema(schema, schema, value, "GuiFileCreateStatusRequest", "$")
-}
-
-const wireSchemaGuiFileCreateReservationRequest = "{\"additionalProperties\":false,\"properties\":{\"parent_node\":{\"maximum\":4096,\"minimum\":1,\"type\":\"integer\",\"x-go-type\":\"uint64\",\"x-rust-type\":\"u64\"},\"selection_id\":{\"pattern\":\"^sc-[a-f0-9]{32}$\",\"type\":\"string\",\"x-full-match\":true}},\"required\":[\"selection_id\",\"parent_node\"],\"type\":\"object\"}"
-
-// ValidateGuiFileCreateReservationRequest validates a value against wire/v1/gui_file_create_reservation_request.schema.json.
-func ValidateGuiFileCreateReservationRequest(value any) error {
-	var schema map[string]any
-	decoder := json.NewDecoder(strings.NewReader(wireSchemaGuiFileCreateReservationRequest))
-	decoder.UseNumber()
-	if err := decoder.Decode(&schema); err != nil {
-		panic("generated wire schema is invalid: " + err.Error())
-	}
-	return validateWireSchema(schema, schema, value, "GuiFileCreateReservationRequest", "$")
-}
-
-const wireSchemaGuiFileReadRequest = "{\"additionalProperties\":false,\"properties\":{\"node\":{\"maximum\":4096,\"minimum\":2,\"type\":\"integer\",\"x-go-type\":\"uint64\",\"x-rust-type\":\"u64\"}},\"required\":[\"node\"],\"type\":\"object\"}"
-
-// ValidateGuiFileReadRequest validates a value against wire/v1/gui_file_read_request.schema.json.
-func ValidateGuiFileReadRequest(value any) error {
-	var schema map[string]any
-	decoder := json.NewDecoder(strings.NewReader(wireSchemaGuiFileReadRequest))
-	decoder.UseNumber()
-	if err := decoder.Decode(&schema); err != nil {
-		panic("generated wire schema is invalid: " + err.Error())
-	}
-	return validateWireSchema(schema, schema, value, "GuiFileReadRequest", "$")
-}
-
-const wireSchemaGuiFileReadStatusRequest = "{\"additionalProperties\":false,\"properties\":{\"node\":{\"maximum\":4096,\"minimum\":2,\"type\":\"integer\",\"x-go-type\":\"uint64\",\"x-rust-type\":\"u64\"},\"selection_id\":{\"pattern\":\"^sr-[a-f0-9]{32}$\",\"type\":\"string\",\"x-full-match\":true}},\"required\":[\"selection_id\",\"node\"],\"type\":\"object\"}"
-
-// ValidateGuiFileReadStatusRequest validates a value against wire/v1/gui_file_read_status_request.schema.json.
-func ValidateGuiFileReadStatusRequest(value any) error {
-	var schema map[string]any
-	decoder := json.NewDecoder(strings.NewReader(wireSchemaGuiFileReadStatusRequest))
-	decoder.UseNumber()
-	if err := decoder.Decode(&schema); err != nil {
-		panic("generated wire schema is invalid: " + err.Error())
-	}
-	return validateWireSchema(schema, schema, value, "GuiFileReadStatusRequest", "$")
-}
-
-const wireSchemaGuiFileWriteRequest = "{\"additionalProperties\":false,\"properties\":{\"node\":{\"maximum\":4096,\"minimum\":2,\"type\":\"integer\",\"x-go-type\":\"uint64\",\"x-rust-type\":\"u64\"}},\"required\":[\"node\"],\"type\":\"object\"}"
-
-// ValidateGuiFileWriteRequest validates a value against wire/v1/gui_file_write_request.schema.json.
-func ValidateGuiFileWriteRequest(value any) error {
-	var schema map[string]any
-	decoder := json.NewDecoder(strings.NewReader(wireSchemaGuiFileWriteRequest))
-	decoder.UseNumber()
-	if err := decoder.Decode(&schema); err != nil {
-		panic("generated wire schema is invalid: " + err.Error())
-	}
-	return validateWireSchema(schema, schema, value, "GuiFileWriteRequest", "$")
-}
-
-const wireSchemaGuiFileWriteStatusRequest = "{\"additionalProperties\":false,\"properties\":{\"node\":{\"maximum\":4096,\"minimum\":2,\"type\":\"integer\",\"x-go-type\":\"uint64\",\"x-rust-type\":\"u64\"},\"selection_id\":{\"pattern\":\"^sw-[a-f0-9]{32}$\",\"type\":\"string\",\"x-full-match\":true}},\"required\":[\"selection_id\",\"node\"],\"type\":\"object\"}"
-
-// ValidateGuiFileWriteStatusRequest validates a value against wire/v1/gui_file_write_status_request.schema.json.
-func ValidateGuiFileWriteStatusRequest(value any) error {
-	var schema map[string]any
-	decoder := json.NewDecoder(strings.NewReader(wireSchemaGuiFileWriteStatusRequest))
-	decoder.UseNumber()
-	if err := decoder.Decode(&schema); err != nil {
-		panic("generated wire schema is invalid: " + err.Error())
-	}
-	return validateWireSchema(schema, schema, value, "GuiFileWriteStatusRequest", "$")
-}
-
-const wireSchemaGuiFileSaveReservationRequest = "{\"additionalProperties\":false,\"properties\":{\"node\":{\"maximum\":4096,\"minimum\":2,\"type\":\"integer\",\"x-go-type\":\"uint64\",\"x-rust-type\":\"u64\"},\"selection_id\":{\"pattern\":\"^sw-[a-f0-9]{32}$\",\"type\":\"string\",\"x-full-match\":true}},\"required\":[\"selection_id\",\"node\"],\"type\":\"object\"}"
-
-// ValidateGuiFileSaveReservationRequest validates a value against wire/v1/gui_file_save_reservation_request.schema.json.
-func ValidateGuiFileSaveReservationRequest(value any) error {
-	var schema map[string]any
-	decoder := json.NewDecoder(strings.NewReader(wireSchemaGuiFileSaveReservationRequest))
-	decoder.UseNumber()
-	if err := decoder.Decode(&schema); err != nil {
-		panic("generated wire schema is invalid: " + err.Error())
-	}
-	return validateWireSchema(schema, schema, value, "GuiFileSaveReservationRequest", "$")
 }

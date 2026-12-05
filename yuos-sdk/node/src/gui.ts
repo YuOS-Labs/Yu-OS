@@ -26,101 +26,12 @@ import { createConnection } from "node:net";
 
 import * as ai from "./ai";
 import * as tools from "./tools";
-import {
-  type GuiFileRead, type GuiFileWrite, type GuiFileSave, stringifyWireJson, validateGuiFileRead,
-  validateGuiFileReadRequest, validateGuiFileReadStatusRequest,
-  validateGuiFileWrite, validateGuiFileWriteRequest, validateGuiFileWriteStatusRequest,
-  validateGuiFileSave, validateGuiFileSaveReservationRequest,
-  type GuiFileCreate, type GuiFileCreateSlot, validateGuiFileCreate,
-  validateGuiFileCreateRequest, validateGuiFileCreateStatusRequest,
-  validateGuiFileCreateSlot, validateGuiFileCreateReservationRequest,
-} from "./generated";
+import { stringifyWireJson } from "./generated";
 import { yuCallJson } from "./transport";
 
 const ASK_YU_LAUNCHER = "/usr/local/bin/yuos-ask-launcher";
 const ASK_YU_PROTOCOL = 1;
 const ASK_YU_REQUEST_LIMIT = 32 * 1024;
-
-/** Propose this filtered view's native inode. Pending is not selected content. */
-export function requestFileRead(node: number): GuiFileRead {
-  const request = { node };
-  validateGuiFileReadRequest(request);
-  return selectedReadCall("request", request);
-}
-
-/** Read the same window/node's Root-owned selection status; never approves. */
-export function fileReadStatus(selectionId: string, node: number): GuiFileRead {
-  const request = { selection_id: selectionId, node };
-  validateGuiFileReadStatusRequest(request);
-  return selectedReadCall("status", request);
-}
-
-function selectedReadCall(action: string, request: { node: number; selection_id?: string }): GuiFileRead {
-  const response = selectedFileCall("__gui-file-read", action, request);
-  validateGuiFileRead(response);
-  return response;
-}
-
-/** Propose independent protected write access; no read permission is implied. */
-export function requestFileWrite(node: number): GuiFileWrite {
-  const request = { node };
-  validateGuiFileWriteRequest(request);
-  return selectedWriteCall("request", request);
-}
-
-/** Query this same authenticated window and file's write selection. */
-export function fileWriteStatus(selectionId: string, node: number): GuiFileWrite {
-  const request = { selection_id: selectionId, node };
-  validateGuiFileWriteStatusRequest(request);
-  return selectedWriteCall("status", request);
-}
-
-/** Reserve private scratch for this selected target, never arbitrary siblings. */
-export function reserveFileSave(selectionId: string, node: number): GuiFileSave {
-  const request = { selection_id: selectionId, node };
-  validateGuiFileSaveReservationRequest(request);
-  const response = selectedFileCall("__gui-file-write", "reserve", request);
-  validateGuiFileSave(response);
-  return response;
-}
-
-function selectedWriteCall(action: string, request: { node: number; selection_id?: string }): GuiFileWrite {
-  const response = selectedFileCall("__gui-file-write", action, request);
-  validateGuiFileWrite(response);
-  return response;
-}
-
-/** Propose one absent literal child of this window's metadata directory. */
-export function requestFileCreate(parentNode: number, name: string): GuiFileCreate {
-  const request = { parent_node: parentNode, name };
-  validateGuiFileCreateRequest(request);
-  return selectedCreateCall("request", request);
-}
-
-/** Only created is committed creation; selection/reservation is not saved. */
-export function fileCreateStatus(selectionId: string, parentNode: number): GuiFileCreate {
-  const request = { selection_id: selectionId, parent_node: parentNode };
-  validateGuiFileCreateStatusRequest(request);
-  return selectedCreateCall("status", request);
-}
-
-/** Reserve private scratch for exact one-shot NOREPLACE finalization. */
-export function reserveFileCreate(selectionId: string, parentNode: number): GuiFileCreateSlot {
-  const request = { selection_id: selectionId, parent_node: parentNode };
-  validateGuiFileCreateReservationRequest(request);
-  const value = selectedFileCall("__gui-file-create", "reserve", request);
-  validateGuiFileCreateSlot(value);
-  return value;
-}
-
-function selectedCreateCall(
-  action: string,
-  request: { parent_node: number; name?: string; selection_id?: string },
-): GuiFileCreate {
-  const value = selectedFileCall("__gui-file-create", action, request);
-  validateGuiFileCreate(value);
-  return value;
-}
 
 function selectedFileCall(
   bridge: string,

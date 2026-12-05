@@ -7,7 +7,7 @@ import {
 } from "node:fs";
 import { Readable, Writable } from "node:stream";
 import { TextDecoder } from "node:util";
-import { validate_owner_path_bindings } from "./manifest";
+import { validate_permissions } from "./manifest";
 
 import {
   McpCallContext,
@@ -972,7 +972,7 @@ function loadManifest(path: string): {
   }
   if (!isObject(manifest)) throw new ManifestError("App manifest must be a JSON object");
   try {
-    validate_owner_path_bindings(manifest);
+    validate_permissions(manifest);
   } catch (error) {
     throw new ManifestError(asError(error).message);
   }
@@ -985,6 +985,7 @@ function loadManifest(path: string): {
     "icon",
     "runtime",
     "entry",
+    "permissions",
     "operations",
     "objects",
     "ai",
@@ -1061,7 +1062,6 @@ function loadManifest(path: string): {
       "name",
       "summary",
       "args",
-      "needs",
       "effects",
       "app_access",
     ]);

@@ -18,7 +18,15 @@
     "permissions": {
       "type": "array",
       "uniqueItems": true,
-      "items": { "$ref": "#/$defs/permission" },
+      "items": {
+        "type": "string",
+        "enum": [
+          "network", "background", "usb", "printing",
+          "files", "camera", "microphone", "location", "bluetooth", "contacts", "calendar",
+          "screen", "notifications", "apps", "clipboard", "ai", "browser",
+          "full-disk", "accessibility", "input-monitoring"
+        ]
+      },
       "default": [],
       "description": "Coarse-grained App permissions (macOS TCC/entitlements + Windows capabilities model)."
     },
@@ -58,16 +66,6 @@
     }
   ],
   "$defs": {
-    "permission": {
-      "type": "string",
-      "enum": [
-        "network", "background", "usb", "printing",
-        "files", "camera", "microphone", "location", "bluetooth", "contacts", "calendar",
-        "screen", "notifications", "apps", "clipboard", "ai", "browser",
-        "full-disk", "accessibility", "input-monitoring"
-      ],
-      "description": "Coarse-grained permission identifier."
-    },
     "objectType": {
       "type": "object",
       "required": ["label", "resolve"],
