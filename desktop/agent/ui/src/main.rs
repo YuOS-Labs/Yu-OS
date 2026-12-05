@@ -2738,7 +2738,6 @@ impl App {
             None
         };
         let stream_session_index = self.stream.session_index();
-        let had_task_id = self.stream.task_id().is_some();
         let reduction = self.stream.reduce(generation, event, &mut self.sessions);
         let speech_task = match &reduction {
             StreamReduction::Applied if let Some(delta) = voice_delta.as_deref() => {
@@ -2776,7 +2775,7 @@ impl App {
                     self.confirm_provisional_session(session_index),
                     self.maybe_scroll_to_bottom(),
                 ];
-                if had_task_id || self.queued_followups > 0 {
+                if self.queued_followups > 0 {
                     self.sessions.invalidate_history(session_index);
                     tasks.push(self.maybe_fetch_history(session_index));
                 } else {

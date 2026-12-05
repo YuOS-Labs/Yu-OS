@@ -545,27 +545,63 @@ impl SessionState {
     }
 
     fn restore_task_presentations(
-        messages: &mut [ChatMessage],
+        messages: &mut Vec<ChatMessage>,
         jobs: &[ConversationJob],
         replaying: Option<&str>,
     ) {
         for job in jobs {
-            let Some(presentation) = &job.presentation else {
-                continue;
-            };
-            if let Some(user) = messages.iter_mut().find(|message| {
-                message.task_id.as_deref() == Some(job.id.as_str())
-                    && message.role() == ChatRole::User
-            }) {
-                user.attachments = presentation.attachments.clone();
-            }
             if replaying == Some(job.id.as_str()) {
                 continue;
             }
-            let Some(index) = messages.iter().rposition(|message| {
+            if let Some(presentation) = &job.presentation
+                && let Some(user) = messages.iter_mut().find(|message| {
+                    message.task_id.as_deref() == Some(job.id.as_str())
+                        && message.role() == ChatRole::User
+                })
+            {
+                user.attachments = presentation.attachments.clone();
+            }
+            let job_error = job
+                .error
+                .as_deref()
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .map(ToOwned::to_owned)
+                .or_else(|| (job.status == "error").then(|| "Agent task failed.".to_string()));
+            let index = match messages.iter().rposition(|message| {
                 message.task_id.as_deref() == Some(job.id.as_str())
                     && message.role() == ChatRole::Assistant
-            }) else {
+            }) {
+                Some(idx) => idx,
+                None => {
+                    let Some(err) = job_error.clone() else {
+                        continue;
+                    };
+                    let mut assistant = ChatMessage {
+                        role: Some(ChatRole::Assistant),
+                        task_id: Some(job.id.clone()),
+                        error: Some(err),
+                        ..ChatMessage::default()
+                    };
+                    assistant.in_progress = false;
+                    if let Some(user_pos) = messages.iter().rposition(|message| {
+                        message.task_id.as_deref() == Some(job.id.as_str())
+                            && message.role() == ChatRole::User
+                    }) {
+                        messages.insert(user_pos + 1, assistant);
+                        user_pos + 1
+                    } else {
+                        messages.push(assistant);
+                        messages.len() - 1
+                    }
+                }
+            };
+            if let Some(err) = job_error
+                && messages[index].error.is_none()
+            {
+                messages[index].error = Some(err);
+            }
+            let Some(presentation) = &job.presentation else {
                 continue;
             };
             if let Some(diagnostic) = &presentation.diagnostic {

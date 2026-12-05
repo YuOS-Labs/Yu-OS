@@ -283,8 +283,12 @@ pub struct AgentConfig {
     /// app but it still flows through the same gate as real apps;
     /// usage rolls up under the pseudo-app id `system.agent` and is
     /// visible alongside other apps in `yu agent budget show`. Set to
-    /// `0` to disable the unit cap entirely. Default: 10_000_000.
-    #[serde(default = "default_system_budget_units")]
+    /// `0` or `-1` (any value `<= 0`) to disable the unit cap entirely.
+    /// Default: `0` (unlimited).
+    #[serde(
+        default = "default_system_budget_units",
+        deserialize_with = "deserialize_budget_units"
+    )]
     pub system_budget_monthly_units: u64,
 
     /// Hard cap on `max_tokens` for auxiliary calls. Defaults to 1024
@@ -777,7 +781,27 @@ fn default_auxiliary_max_tokens() -> u32 {
     1024
 }
 fn default_system_budget_units() -> u64 {
-    10_000_000
+    0
+}
+
+fn deserialize_budget_units<'de, D>(deserializer: D) -> Result<u64, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    let val = Option::<serde_json::Value>::deserialize(deserializer)?;
+    match val {
+        None | Some(serde_json::Value::Null) => Ok(0),
+        Some(serde_json::Value::Number(n)) => {
+            if let Some(u) = n.as_u64() {
+                Ok(u)
+            } else if let Some(i) = n.as_i64() {
+                Ok(if i <= 0 { 0 } else { i as u64 })
+            } else {
+                Err(serde::de::Error::custom("budget units must be an integer"))
+            }
+        }
+        Some(_) => Err(serde::de::Error::custom("budget units must be an integer")),
+    }
 }
 fn default_retry_max_attempts() -> u32 {
     3

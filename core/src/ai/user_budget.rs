@@ -17,9 +17,29 @@ const CONFIG_BYTES: u64 = 4096;
 /// On-disk shape of `$HOME/.config/yuos/ai/budget.json`.
 #[derive(Clone, Copy, Debug, Default, Deserialize, Serialize, PartialEq, Eq)]
 pub struct UserBudget {
-    /// Limit across all Apps per UTC calendar month. Zero means unlimited.
-    #[serde(default)]
+    /// Limit across all Apps per UTC calendar month. Zero or negative (`<= 0`) means unlimited.
+    #[serde(default, deserialize_with = "deserialize_user_budget_units")]
     pub monthly_units: u64,
+}
+
+fn deserialize_user_budget_units<'de, D>(deserializer: D) -> Result<u64, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    let val = Option::<serde_json::Value>::deserialize(deserializer)?;
+    match val {
+        None | Some(serde_json::Value::Null) => Ok(0),
+        Some(serde_json::Value::Number(n)) => {
+            if let Some(u) = n.as_u64() {
+                Ok(u)
+            } else if let Some(i) = n.as_i64() {
+                Ok(if i <= 0 { 0 } else { i as u64 })
+            } else {
+                Err(serde::de::Error::custom("monthly_units must be an integer"))
+            }
+        }
+        Some(_) => Err(serde::de::Error::custom("monthly_units must be an integer")),
+    }
 }
 
 #[derive(Debug, PartialEq, Eq, Serialize)]

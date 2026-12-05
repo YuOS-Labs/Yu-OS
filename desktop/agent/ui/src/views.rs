@@ -1286,18 +1286,33 @@ impl App {
                     column = column.push(row.spacing(8).align_y(Alignment::Center));
                 }
                 if let Some(error) = &message.error {
+                    let destructive = styles::active().destructive;
                     column = column.push(
-                        Row::new()
-                            .push(colored(error, 12.0, styles::active().destructive))
-                            .push(icon_button(
-                                icons::ROTATE_CCW,
-                                12,
-                                22.0,
-                                Btn::Ghost,
-                                Some(Message::RetryMessage(index)),
-                            ))
-                            .spacing(8)
-                            .align_y(Alignment::Center),
+                        container(
+                            Row::new()
+                                .push(lucide(icons::CIRCLE_ALERT, 14))
+                                .push(crate::selectable::plain_text(
+                                    error,
+                                    12.5,
+                                    None,
+                                    Some(destructive),
+                                    Length::Fill,
+                                    self.text_selection.clone(),
+                                    dark,
+                                ))
+                                .push(icon_button(
+                                    icons::ROTATE_CCW,
+                                    13,
+                                    24.0,
+                                    Btn::Ghost,
+                                    Some(Message::RetryMessage(index)),
+                                ))
+                                .spacing(8)
+                                .align_y(Alignment::Center),
+                        )
+                        .padding([8, 12])
+                        .width(Length::Fill)
+                        .class(theme::Container::custom(styles::tool_error_card)),
                     );
                 }
                 if !message.in_progress {
