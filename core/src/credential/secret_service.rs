@@ -186,20 +186,49 @@ fn read_existing_key(
 }
 
 #[cfg(target_os = "linux")]
+fn run_outside_tokio<T: Send + 'static>(
+    f: impl FnOnce() -> CredentialResult<T> + Send + 'static,
+) -> CredentialResult<T> {
+    if tokio::runtime::Handle::try_current().is_err() {
+        return f();
+    }
+    std::thread::Builder::new()
+        .name("yuos-secret-service".to_string())
+        .spawn(f)
+        .map_err(|error| {
+            CredentialError::io(
+                "secret_service.thread",
+                "failed to spawn secret-service thread",
+                error,
+            )
+        })?
+        .join()
+        .map_err(|_| {
+            CredentialError::unavailable(
+                "secret_service.thread",
+                "secret-service thread panicked",
+            )
+        })?
+}
+
+#[cfg(target_os = "linux")]
 pub(super) fn load_master_key() -> CredentialResult<Option<[u8; 32]>> {
     if same_real_and_effective_uid() {
         if let Ok(Some(cached)) = super::keyring::read_secret_service_key() {
             return Ok(Some(cached));
         }
     }
-    let Some(conn) = connect_session_bus() else {
-        return Ok(None);
-    };
-    let Some((service, session)) = open_plain_session(&conn) else {
-        return Ok(None);
-    };
-    let result = read_existing_key(&service, &session);
-    close_session(&conn, &session);
+    let result = run_outside_tokio(|| {
+        let Some(conn) = connect_session_bus() else {
+            return Ok(None);
+        };
+        let Some((service, session)) = open_plain_session(&conn) else {
+            return Ok(None);
+        };
+        let result = read_existing_key(&service, &session);
+        close_session(&conn, &session);
+        result
+    });
     if let Ok(Some(key)) = result {
         if same_real_and_effective_uid() {
             let _ = super::keyring::cache_secret_service_key(&key);
@@ -215,81 +244,84 @@ pub(super) fn load_or_create_master_key() -> CredentialResult<Option<[u8; 32]>> 
             return Ok(Some(cached));
         }
     }
-    let Some(conn) = connect_session_bus() else {
-        return Ok(None);
-    };
-    let Some((service, session)) = open_plain_session(&conn) else {
-        return Ok(None);
-    };
-
-    let result = (|| -> CredentialResult<Option<[u8; 32]>> {
-        if let Some(existing) = read_existing_key(&service, &session)? {
-            return Ok(Some(existing));
-        }
-        let Some(collection_path) = resolve_collection(&service) else {
+    let result = run_outside_tokio(|| {
+        let Some(conn) = connect_session_bus() else {
             return Ok(None);
         };
-        if collection_locked(&conn, &collection_path) != Some(false) {
+        let Some((service, session)) = open_plain_session(&conn) else {
             return Ok(None);
-        }
+        };
 
-        let mut key = [0u8; 32];
-        super::master_key::os_random_bytes(&mut key).map_err(|error| {
-            CredentialError::io(
-                "secret_service.random",
-                "OS CSPRNG failed while creating keyring master key",
-                error,
+        let result = (|| -> CredentialResult<Option<[u8; 32]>> {
+            if let Some(existing) = read_existing_key(&service, &session)? {
+                return Ok(Some(existing));
+            }
+            let Some(collection_path) = resolve_collection(&service) else {
+                return Ok(None);
+            };
+            if collection_locked(&conn, &collection_path) != Some(false) {
+                return Ok(None);
+            }
+
+            let mut key = [0u8; 32];
+            super::master_key::os_random_bytes(&mut key).map_err(|error| {
+                CredentialError::io(
+                    "secret_service.random",
+                    "OS CSPRNG failed while creating keyring master key",
+                    error,
+                )
+            })?;
+            let hex_key = hex::encode(key);
+
+            let collection = zbus::blocking::Proxy::new(
+                &conn,
+                SERVICE_NAME,
+                collection_path.as_str(),
+                COLLECTION_IFACE,
             )
-        })?;
-        let hex_key = hex::encode(key);
-
-        let collection = zbus::blocking::Proxy::new(
-            &conn,
-            SERVICE_NAME,
-            collection_path.as_str(),
-            COLLECTION_IFACE,
-        )
-        .map_err(|error| {
-            CredentialError::unavailable(
-                "secret_service.collection",
-                format!("failed to open keyring collection: {error}"),
-            )
-        })?;
-
-        let attrs = item_attributes();
-        let mut props: std::collections::HashMap<&str, zbus::zvariant::Value<'_>> =
-            std::collections::HashMap::with_capacity(2);
-        props.insert(
-            "org.freedesktop.Secret.Item.Label",
-            zbus::zvariant::Value::from(ITEM_LABEL),
-        );
-        props.insert(
-            "org.freedesktop.Secret.Item.Attributes",
-            zbus::zvariant::Value::from(attrs),
-        );
-        let secret = (
-            session.as_ref(),
-            Vec::<u8>::new(),
-            hex_key.into_bytes(),
-            "text/plain",
-        );
-
-        let (_item, _prompt): (
-            zbus::zvariant::OwnedObjectPath,
-            zbus::zvariant::OwnedObjectPath,
-        ) = collection
-            .call("CreateItem", &(props, secret, true))
             .map_err(|error| {
                 CredentialError::unavailable(
-                    "secret_service.create",
-                    format!("failed to store master key in desktop keyring: {error}"),
+                    "secret_service.collection",
+                    format!("failed to open keyring collection: {error}"),
                 )
             })?;
 
-        Ok(Some(key))
-    })();
+            let attrs = item_attributes();
+            let mut props: std::collections::HashMap<&str, zbus::zvariant::Value<'_>> =
+                std::collections::HashMap::with_capacity(2);
+            props.insert(
+                "org.freedesktop.Secret.Item.Label",
+                zbus::zvariant::Value::from(ITEM_LABEL),
+            );
+            props.insert(
+                "org.freedesktop.Secret.Item.Attributes",
+                zbus::zvariant::Value::from(attrs),
+            );
+            let secret = (
+                session.as_ref(),
+                Vec::<u8>::new(),
+                hex_key.into_bytes(),
+                "text/plain",
+            );
 
-    close_session(&conn, &session);
+            let (_item, _prompt): (
+                zbus::zvariant::OwnedObjectPath,
+                zbus::zvariant::OwnedObjectPath,
+            ) = collection
+                .call("CreateItem", &(props, secret, true))
+                .map_err(|error| {
+                    CredentialError::unavailable(
+                        "secret_service.create",
+                        format!("failed to store master key in desktop keyring: {error}"),
+                    )
+                })?;
+
+            Ok(Some(key))
+        })();
+
+        close_session(&conn, &session);
+        result
+    });
     if let Ok(Some(key)) = result {
         if same_real_and_effective_uid() {
             let _ = super::keyring::cache_secret_service_key(&key);
