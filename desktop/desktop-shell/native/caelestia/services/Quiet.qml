@@ -4,6 +4,7 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import Quickshell
 import Quickshell.Io
+import Quickshell.Services.SystemTray
 import Quickshell.Wayland
 import Caelestia
 import Caelestia.I18n
@@ -476,8 +477,21 @@ Singleton {
             tl.activate();
         else if (tl && tl._hyprId)
             Hypr.act("focus", tl._hyprId, "");
-        else
+        else if (!activateTray(normalized))
             DesktopMenu.activate(normalized);
+    }
+
+    // Apps like WeChat destroy their window on close and stay alive in the tray;
+    // relaunching them exits silently, so restore through the tray item instead.
+    function activateTray(desktopId: string): bool {
+        const id = desktopId.toLowerCase().replace(/\.desktop$/, "");
+        for (const item of SystemTray.items.values) {
+            if (`${item.id ?? ""}`.toLowerCase() === id) {
+                item.activate();
+                return true;
+            }
+        }
+        return false;
     }
 
     function togglePin(id: string): void {
