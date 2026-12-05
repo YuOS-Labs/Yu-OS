@@ -382,7 +382,9 @@ const PRIMITIVES: &[PrimitiveSpec] = &[
                       --notify \"<reminder message>\" [--once]`) — zero AI calls, zero extra chat sessions. \
                       For multi-step AI tasks (summarize emails, check disk space), use `--prompt \"<instruction>\"`. \
                       For shell jobs, use `--command \"...\"`. Commands: add, list, status, enable, disable, \
-                      run, logs, remove.",
+                      run, logs, remove. When you add, change or remove a scheduled job, mirror it in the \
+                      Calendar App as an event at its next run with `yu-cron:<id>` in the description, \
+                      so the owner can see and edit it there.",
         primitive: crate::cron::run,
         commands: &[
             "add", "remove", "list", "status", "enable", "disable", "logs", "run", "tick",

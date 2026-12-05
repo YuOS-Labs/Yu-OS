@@ -3187,6 +3187,13 @@ fn task_notification_draft(
         || session_meta
             .as_ref()
             .is_some_and(|meta| meta.origin == Some(crate::session::SessionOrigin::TriggerDelegation));
+    // A background trigger that decided nothing needed doing stays silent.
+    if scheduled_trigger
+        && phase == "completed"
+        && job.response.as_deref().map(str::trim) == Some("NO_CHANGE")
+    {
+        return None;
+    }
     if matches!(phase, "completed" | "cancelled" | "failed") && !scheduled_trigger {
         if agent_ui_is_open(owner_uid) {
             return None;
