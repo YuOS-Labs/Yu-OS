@@ -372,6 +372,10 @@ const TOOL_POLICIES: &[ToolPolicy] = &[
     ToolPolicy { tool: "yu_clarify", fields: &[("options", FieldRule::Size)] },
     ToolPolicy { tool: "yu_help", fields: &[("path", FieldRule::Size)] },
     ToolPolicy {
+        tool: "yu_app_activity",
+        fields: &[("command", FieldRule::Token), ("args", FieldRule::Size)],
+    },
+    ToolPolicy {
         tool: "yu_usage",
         fields: &[("command", FieldRule::Token), ("args", FieldRule::Size)],
     },

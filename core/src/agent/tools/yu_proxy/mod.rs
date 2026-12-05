@@ -526,6 +526,18 @@ const PRIMITIVES: &[PrimitiveSpec] = &[
         required_any_verbs: &[],
     },
     PrimitiveSpec {
+        name: "yu_app_activity",
+        description: "Audit what Apps did on the user's behalf from OS-recorded \
+                      structured logs. `events` queries context events (pass \
+                      --app-id <id>, --event-type, --entity-id, --since, --until, \
+                      --order, --limit in args); `operations` queries the system \
+                      operation journal (--source, --limit).",
+        primitive: crate::yuosd::agent_client::app_activity,
+        commands: &["events", "operations"],
+        parallel_safe: true,
+        required_any_verbs: &[],
+    },
+    PrimitiveSpec {
         name: "yu_diagnose",
         description: "Deterministic system diagnosis orchestrator. Routes a symptom \
                       to bounded read-only probes, collects structured evidence, \

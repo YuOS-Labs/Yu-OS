@@ -296,6 +296,16 @@ fn service_cancel(args: &[String]) -> Result<Value, String> {
     send(Command::TaskCancel, json!({ "id": id }))
 }
 
+pub fn app_activity(command: &str, args: &[String]) -> Result<Value, String> {
+    match command {
+        "events" => service_events(args),
+        "operations" => service_operations(args),
+        other => Err(format!(
+            "unknown command '{other}'. valid: events|operations"
+        )),
+    }
+}
+
 fn service_operations(args: &[String]) -> Result<Value, String> {
     let mut params = json!({});
     let mut i = 0usize;
