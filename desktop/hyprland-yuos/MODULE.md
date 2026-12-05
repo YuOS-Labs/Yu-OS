@@ -56,6 +56,9 @@ Wayland dialogs. Managed modal and transient dialogs stay within the reserved
 work area even after client configure requests; oversized floating windows are
 resized when fully-on-screen placement is requested. Override-redirect menus
 retain their client-owned coordinates.
+Wayland decoration negotiation uses client-side title bars for both XDG and
+legacy KDE clients: Hyprland does not draw a server-side title bar. A client
+can still choose to draw no decorations.
 `Desktop.cpp` handles the closed Root list/observe/focus/close operations
 against native stable window IDs. On native window, workspace and output
 events it marks the view as changed, without opening a second socket.

@@ -68,7 +68,9 @@ precedence. The wallpaper fills each display with an aspect-preserving crop.
 The top Dock reads public desktop entries for labels and artwork. Selected
 entries use transparent SVG overrides in the Shell's private `assets/dock/`
 resources, including the Browser's blue compass. These overrides do not
-change the installed App icons.
+change the installed App icons. The Shell uses Adwaita for themed icons,
+including the generic executable icon, with application artwork available
+through the hicolor fallback.
 Qt loads artwork for the output's pixel ratio and the largest hover scale
 without cropping or changing the click or scroll geometry. Hover labels are
 single-line, click-through and sit below the bar.

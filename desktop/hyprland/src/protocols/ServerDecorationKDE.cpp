@@ -18,7 +18,6 @@ CServerDecorationKDE::CServerDecorationKDE(SP<COrgKdeKwinServerDecoration> resou
         m_requestsSent++;
     });
 
-    // we send this and ignore request_mode.
     auto sendMode = kdeDefaultModeCSD();
     m_resource->sendMode(sendMode);
     m_mostRecentlySent = sendMode;
@@ -29,10 +28,12 @@ bool CServerDecorationKDE::good() {
 }
 
 uint32_t CServerDecorationKDE::kdeDefaultModeCSD() {
-    return ORG_KDE_KWIN_SERVER_DECORATION_MANAGER_MODE_SERVER;
+    return ORG_KDE_KWIN_SERVER_DECORATION_MANAGER_MODE_CLIENT;
 }
 
 uint32_t CServerDecorationKDE::kdeModeOnRequestCSD(uint32_t modeRequestedByClient) {
+    if (modeRequestedByClient == ORG_KDE_KWIN_SERVER_DECORATION_MODE_NONE)
+        return ORG_KDE_KWIN_SERVER_DECORATION_MODE_NONE;
     return kdeDefaultModeCSD();
 }
 
@@ -50,12 +51,11 @@ void CServerDecorationKDEProtocol::bindManager(wl_client* client, void* data, ui
 
     RESOURCE->setCreate([this](COrgKdeKwinServerDecorationManager* pMgr, uint32_t id, wl_resource* pointer) { this->createDecoration(pMgr, id, pointer); });
 
-    // send default mode of SSD, as Hyprland will never ask for CSD. Screw Gnome and GTK.
     RESOURCE->sendDefaultMode(kdeDefaultManagerModeCSD());
 }
 
 uint32_t CServerDecorationKDEProtocol::kdeDefaultManagerModeCSD() {
-    return ORG_KDE_KWIN_SERVER_DECORATION_MANAGER_MODE_SERVER;
+    return ORG_KDE_KWIN_SERVER_DECORATION_MANAGER_MODE_CLIENT;
 }
 
 void CServerDecorationKDEProtocol::onManagerResourceDestroy(wl_resource* res) {

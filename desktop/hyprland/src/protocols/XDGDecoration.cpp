@@ -16,15 +16,15 @@ CXDGDecoration::CXDGDecoration(SP<CZxdgToplevelDecorationV1> resource_, wl_resou
             default: modeString = "INVALID"; break;
         }
 
-        LOG(Log::DEBUG, "setMode: {}. {} MODE_SERVER_SIDE as reply.", modeString, (mode == ZXDG_TOPLEVEL_DECORATION_V1_MODE_SERVER_SIDE ? "Sending" : "Ignoring and sending"));
         auto sendMode = xdgModeOnRequestCSD(mode);
+        LOG(Log::DEBUG, "setMode: {}. Replying with MODE_CLIENT_SIDE.", modeString);
         m_resource->sendConfigure(sendMode);
         mostRecentlySent      = sendMode;
         mostRecentlyRequested = mode;
     });
 
     m_resource->setUnsetMode([this](CZxdgToplevelDecorationV1*) {
-        LOG(Log::DEBUG, "unsetMode. Sending MODE_SERVER_SIDE.");
+        LOG(Log::DEBUG, "unsetMode. Sending MODE_CLIENT_SIDE.");
         auto sendMode = xdgModeOnReleaseCSD();
         m_resource->sendConfigure(sendMode);
         mostRecentlySent      = sendMode;
@@ -37,7 +37,7 @@ CXDGDecoration::CXDGDecoration(SP<CZxdgToplevelDecorationV1> resource_, wl_resou
 }
 
 zxdgToplevelDecorationV1Mode CXDGDecoration::xdgDefaultModeCSD() {
-    return ZXDG_TOPLEVEL_DECORATION_V1_MODE_SERVER_SIDE;
+    return ZXDG_TOPLEVEL_DECORATION_V1_MODE_CLIENT_SIDE;
 }
 
 zxdgToplevelDecorationV1Mode CXDGDecoration::xdgModeOnRequestCSD(uint32_t modeRequestedByClient) {
