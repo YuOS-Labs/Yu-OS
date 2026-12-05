@@ -34,11 +34,12 @@ StyledWindow {
     readonly property int padCross: barThickness <= 38 ? 3 : (barThickness <= 48 ? 5 : 6)
     readonly property int btnSize: Math.max(28, barThickness - padCross * 2)
     readonly property int compactStatusButtonSize: Math.max(24, btnSize - 4)
-    readonly property int itemWidth: isVertical ? btnSize : Math.max(32, btnSize + 4)
-    readonly property int itemHeight: isVertical ? Math.max(32, btnSize + 4) : btnSize
-    readonly property int itemSpacing: barThickness >= 52 ? 4 : 3
-    readonly property int itemStep: (isVertical ? itemHeight : itemWidth) + itemSpacing
     readonly property int iconPx: Math.min(Quiet.barIconPx, Math.max(16, btnSize - 6))
+    readonly property int itemLength: Math.min(btnSize, Math.max(32, iconPx + 22))
+    readonly property int itemWidth: isVertical ? btnSize : itemLength
+    readonly property int itemHeight: isVertical ? itemLength : btnSize
+    readonly property int itemSpacing: 2
+    readonly property int itemStep: (isVertical ? itemHeight : itemWidth) + itemSpacing
     readonly property real logoScale: Math.min(26, Math.max(18, iconPx)) / 24.0
     readonly property bool barShown: !Quiet.barAutoHide
         || autoHideRevealed
