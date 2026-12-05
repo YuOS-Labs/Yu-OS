@@ -483,9 +483,11 @@ Singleton {
 
     // Apps like WeChat destroy their window on close and stay alive in the tray;
     // relaunching them exits silently, so restore through the tray item instead.
+    readonly property var trayItems: SystemTray.items.values.filter(i => i.status !== Status.Passive)
+
     function activateTray(desktopId: string): bool {
         const id = desktopId.toLowerCase().replace(/\.desktop$/, "");
-        for (const item of SystemTray.items.values) {
+        for (const item of trayItems) {
             if (`${item.id ?? ""}`.toLowerCase() === id) {
                 item.activate();
                 return true;

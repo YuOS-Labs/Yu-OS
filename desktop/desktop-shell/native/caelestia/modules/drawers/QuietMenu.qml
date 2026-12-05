@@ -9,12 +9,15 @@ import Quickshell
 import Quickshell.Hyprland
 import Quickshell.Wayland
 import Quickshell.Bluetooth
+import Quickshell.Services.SystemTray
+import Quickshell.Widgets
 import Caelestia
 import Caelestia.I18n
 import Caelestia.State
 import qs.components
 import qs.components.containers
 import qs.services
+import qs.utils
 
 StyledWindow {
     id: root
@@ -35,6 +38,8 @@ StyledWindow {
     property real virtualBrightness: 0.85
     property int calYear: Time.date.getFullYear()
     property int calMonth: Time.date.getMonth()
+    property var trayMenus: []
+    readonly property QsMenuHandle trayMenu: trayMenus.length > 0 ? trayMenus[trayMenus.length - 1] : null
 
     function shiftMonth(delta: int): void {
         let m = calMonth + delta;
@@ -116,7 +121,10 @@ StyledWindow {
         right: Quiet.barPosition === "right" ? root.barOffset + 6 : (root.contextMenu ? 0 : 8)
     }
     exclusiveZone: 0
-    implicitWidth: Math.min(contextMenu ? 176 : displayedPage === "overview" ? 520 : 348, screen.width - 16)
+    implicitWidth: Math.min(contextMenu ? 176
+        : displayedPage === "overview" ? 520
+        : displayedPage === "tray" ? 196
+        : displayedPage === "traymenu" ? 260 : 348, screen.width - 16)
     implicitHeight: slideDistance
         + Math.max(1, Math.min(body.implicitHeight + (contextMenu ? 8 : 28),
             screen.height - (Quiet.barVertical ? 0 : bar.barThickness) - 16))
@@ -152,6 +160,17 @@ StyledWindow {
         pinId = "";
         pinX = pos;
         page = "bar";
+    }
+
+    function openTrayMenu(item: SystemTrayItem): void {
+        if (!item.hasMenu) {
+            page = "";
+            item.secondaryActivate();
+            return;
+        }
+        trayMenus = [item.menu];
+        displayedPage = "traymenu";
+        page = "traymenu";
     }
 
     function settings(): void {
@@ -676,6 +695,141 @@ StyledWindow {
                                     maximumLineCount: 3
                                     elide: Text.ElideRight
                                     textFormat: Text.PlainText
+                                }
+                            }
+                        }
+                    }
+                }
+
+                GridLayout {
+                    visible: root.displayedPage === "tray"
+                    Layout.alignment: Qt.AlignHCenter
+                    columns: 4
+                    columnSpacing: 2
+                    rowSpacing: 2
+
+                    Repeater {
+                        model: Quiet.trayItems
+                        delegate: QuietButton {
+                            id: trayButton
+                            required property SystemTrayItem modelData
+                            implicitWidth: 40
+                            implicitHeight: 40
+                            padding: 0
+                            Accessible.name: modelData.tooltipTitle || modelData.title || modelData.id
+                            ToolTip.visible: hovered && Accessible.name !== ""
+                            ToolTip.delay: 500
+                            ToolTip.text: Accessible.name
+                            onClicked: {
+                                if (modelData.onlyMenu) {
+                                    root.openTrayMenu(modelData);
+                                } else {
+                                    root.page = "";
+                                    modelData.activate();
+                                }
+                            }
+                            contentItem: Item {
+                                IconImage {
+                                    anchors.centerIn: parent
+                                    implicitSize: 20
+                                    source: Icons.getTrayIcon(trayButton.modelData.id, trayButton.modelData.icon)
+                                }
+                            }
+                            TapHandler {
+                                acceptedButtons: Qt.RightButton
+                                onTapped: root.openTrayMenu(trayButton.modelData)
+                            }
+                            TapHandler {
+                                acceptedButtons: Qt.MiddleButton
+                                onTapped: {
+                                    root.page = "";
+                                    trayButton.modelData.secondaryActivate();
+                                }
+                            }
+                        }
+                    }
+                }
+
+                ColumnLayout {
+                    visible: root.displayedPage === "traymenu"
+                    Layout.fillWidth: true
+                    spacing: 2
+
+                    QsMenuOpener {
+                        id: trayMenuOpener
+                        menu: root.trayMenu
+                    }
+
+                    QuietButton {
+                        visible: root.trayMenus.length > 1
+                        Layout.fillWidth: true
+                        text: "‹  " + Tr.trCtx("Back", "button")
+                        onClicked: root.trayMenus = root.trayMenus.slice(0, -1)
+                        contentItem: Text {
+                            text: parent.text
+                            color: Quiet.dim
+                            font: parent.font
+                            textFormat: Text.PlainText
+                        }
+                    }
+
+                    Repeater {
+                        model: trayMenuOpener.children
+                        delegate: Item {
+                            id: trayEntry
+                            required property QsMenuEntry modelData
+                            Layout.fillWidth: true
+                            implicitHeight: modelData.isSeparator ? 9 : trayEntryButton.implicitHeight
+
+                            Rectangle {
+                                visible: trayEntry.modelData.isSeparator
+                                anchors.verticalCenter: parent.verticalCenter
+                                width: parent.width
+                                height: 1
+                                color: Quiet.line
+                            }
+
+                            QuietButton {
+                                id: trayEntryButton
+                                visible: !trayEntry.modelData.isSeparator
+                                width: parent.width
+                                enabled: trayEntry.modelData.enabled
+                                onClicked: {
+                                    const entry = trayEntry.modelData;
+                                    if (entry.hasChildren) {
+                                        root.trayMenus = [...root.trayMenus, entry];
+                                    } else {
+                                        root.page = "";
+                                        entry.triggered();
+                                    }
+                                }
+                                contentItem: RowLayout {
+                                    spacing: 8
+                                    Text {
+                                        visible: trayEntry.modelData.checkState === Qt.Checked
+                                        text: "✓"
+                                        color: Quiet.ink
+                                        font.pixelSize: Math.round(13 * GlobalConfig.appearance.font.scale)
+                                    }
+                                    IconImage {
+                                        visible: trayEntry.modelData.icon !== ""
+                                        implicitSize: 16
+                                        source: trayEntry.modelData.icon
+                                    }
+                                    Text {
+                                        Layout.fillWidth: true
+                                        text: trayEntry.modelData.text
+                                        color: trayEntryButton.enabled ? Quiet.ink : Quiet.dim
+                                        font.pixelSize: Math.round(13 * GlobalConfig.appearance.font.scale)
+                                        elide: Text.ElideRight
+                                        textFormat: Text.PlainText
+                                    }
+                                    Text {
+                                        visible: trayEntry.modelData.hasChildren
+                                        text: "›"
+                                        color: Quiet.dim
+                                        font.pixelSize: Math.round(15 * GlobalConfig.appearance.font.scale)
+                                    }
                                 }
                             }
                         }

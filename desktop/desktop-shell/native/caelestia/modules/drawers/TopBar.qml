@@ -366,6 +366,24 @@ StyledWindow {
         spacing: 4
 
         QuietButton {
+            visible: Quiet.trayItems.length > 0
+            barTone: true
+            width: root.btnSize
+            height: root.btnSize
+            anchors.horizontalCenter: parent.horizontalCenter
+            highlighted: root.menuPage === "tray" || root.menuPage === "traymenu"
+            Accessible.name: Tr.tr("Show hidden icons")
+            onClicked: root.menuRequested("tray")
+            contentItem: Item {
+                StatusIcon {
+                    anchors.centerIn: parent
+                    rotation: Quiet.barPosition === "left" ? -90 : 90
+                    drawing: "M4.5 6.5 L8 10 L11.5 6.5"
+                }
+            }
+        }
+
+        QuietButton {
             visible: Ime.available
             barTone: true
             width: root.btnSize
@@ -586,6 +604,23 @@ StyledWindow {
         anchors.verticalCenter: barSurface.verticalCenter
         height: root.btnSize
         spacing: 4
+
+        QuietButton {
+            visible: Quiet.trayItems.length > 0
+            barTone: true
+            width: root.btnSize
+            height: root.btnSize
+            highlighted: root.menuPage === "tray" || root.menuPage === "traymenu"
+            Accessible.name: Tr.tr("Show hidden icons")
+            onClicked: root.menuRequested("tray")
+            contentItem: Item {
+                StatusIcon {
+                    anchors.centerIn: parent
+                    rotation: Quiet.barPosition === "bottom" ? 180 : 0
+                    drawing: "M4.5 6.5 L8 10 L11.5 6.5"
+                }
+            }
+        }
 
         QuietButton {
             visible: Quiet.barShowMedia && Players.active !== null
