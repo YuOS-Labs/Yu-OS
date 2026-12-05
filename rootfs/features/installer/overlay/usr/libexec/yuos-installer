@@ -13,7 +13,7 @@ import threading
 import time
 
 
-SHELL = "/usr/bin/quickshell"
+SHELL = "/usr/lib/yuos/system-desktop/bin/yuos-desktop-shell"
 QML_PATH = "/usr/share/yuos/oobe/installer.qml"
 SQUASHFS = Path("/run/live/medium/live/filesystem.squashfs")
 TARGET = Path("/tmp/yuos-install-target")

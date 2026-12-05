@@ -19,6 +19,9 @@ The pinned Qt runtime is private to the Shell; Debian backports supply the Wayla
 scanner and protocol XML needed to build Quickshell's background effects.
 Do not treat an upstream installer or direct executable launch as completed
 Yu OS runtime integration.
+The greeter, first-run flow and installer use this same bundled Quickshell
+engine and private Qt runtime; they must not depend on a distribution
+`quickshell` or `qs` binary.
 
 ## Key files
 

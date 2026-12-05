@@ -77,11 +77,16 @@ GLFW_IM_MODULE=ibus
 EOF
 
 shell_bin=/usr/lib/yuos/system-desktop/bin/yuos-desktop-shell
-sed -i "s|/usr/bin/quickshell|$shell_bin|" "$stage/usr/libexec/yuos-greeter" "$stage/usr/libexec/yuos-oobe"
 if grep -rlF /usr/bin/quickshell "$stage/usr/libexec" "$stage/usr/local/bin" "$stage/usr/lib/yuos/bin"; then
     echo "error: Ubuntu desktop still references Debian quickshell" >&2
     exit 1
 fi
+for launcher in yuos-greeter yuos-oobe; do
+    if ! grep -qF "$shell_bin" "$stage/usr/libexec/$launcher"; then
+        echo "error: Ubuntu desktop launcher does not use bundled Quickshell: $launcher" >&2
+        exit 1
+    fi
+done
 
 # Debian sonames that Ubuntu 26.04 does not ship.
 hypr_lib="usr/libexec/yuos-hyprland/lib"

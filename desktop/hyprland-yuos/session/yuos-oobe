@@ -18,7 +18,7 @@ from yuos_oobe_regions import regional_choices, zone_clock
 from yuos_oobe_updates import COMPLETED, RESUME, Updates
 
 
-SHELL = "/usr/bin/quickshell"
+SHELL = "/usr/lib/yuos/system-desktop/bin/yuos-desktop-shell"
 CONFIG = "/usr/share/yuos/oobe/shell.qml"
 YU = "/usr/local/bin/yu"
 FIRST_RUN = Path("/etc/yuos/first-run")

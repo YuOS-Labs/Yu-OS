@@ -44,6 +44,7 @@ compositor="$STAGE_ROOT/usr/libexec/yuos-hyprland/Hyprland"
 hyprctl_bin="$STAGE_ROOT/usr/libexec/yuos-hyprland/hyprctl"
 locker="$STAGE_ROOT/usr/libexec/yuos-hyprland/yuos-lockscreen"
 SHELL_BINARY="$STAGE_ROOT/usr/lib/yuos/system-desktop/bin/yuos-desktop-shell"
+SHELL_ENTRY="/usr/lib/yuos/system-desktop/bin/yuos-desktop-shell"
 FILE_MANAGER="$STAGE_ROOT/usr/lib/yuos/bin/yuos-file-manager"
 for executable in "$compositor" "$hyprctl_bin" "$locker" "$SHELL_BINARY" "$FILE_MANAGER"; do
 if [ ! -f "$executable" ] || [ ! -x "$executable" ] || [ -L "$executable" ]; then
@@ -72,6 +73,16 @@ if (
     raise SystemExit(f"error: invalid executable header or architecture for {arch}: {path}")
 PY
 done
+for launcher in yuos-greeter yuos-oobe; do
+    if ! grep -qF "$SHELL_ENTRY" "$STAGE_ROOT/usr/libexec/$launcher"; then
+        echo "error: desktop launcher does not use bundled Quickshell: $launcher" >&2
+        exit 1
+    fi
+done
+if grep -rlF /usr/bin/quickshell "$STAGE_ROOT/usr/libexec" "$STAGE_ROOT/usr/local/bin" "$STAGE_ROOT/usr/lib/yuos/bin"; then
+    echo "error: desktop package still references a distribution Quickshell" >&2
+    exit 1
+fi
 if ! python3 "$PROJECT_DIR/scripts/app_packages.py" check \
     --variant desktop --architecture "$DEB_ARCH" >/dev/null 2>&1; then
     echo "  :: official App packages (desktop/$DEB_ARCH) not prepared -- fetching them"

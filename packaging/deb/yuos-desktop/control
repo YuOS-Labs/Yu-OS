@@ -14,7 +14,7 @@ Depends: yuos-core (>= __MIN_CORE__), yuos-base (>= __MIN_BASE__), yuos-abi-__AB
  pipewire, pipewire-pulse, pipewire-alsa, wireplumber, libspa-0.2-libcamera, libcamera-ipa, alsa-utils, alsa-ucm-conf, alsa-topology-conf,
  brightnessctl, playerctl,
  network-manager, wpasupplicant, bluez, bluez-tools, rfkill, udev,
- python3-gi, gir1.2-nm-1.0, quickshell (>= 0.3.0~), qt6-wayland,
+ python3-gi, gir1.2-nm-1.0, qt6-wayland,
  qml6-module-qtquick-controls, qml6-module-qtquick-window, qml6-module-qtquick-templates,
  qml6-module-qtqml-workerscript, passwd, sudo, tzdata,
  upower, power-profiles-daemon, accountsservice, xdg-user-dirs,
