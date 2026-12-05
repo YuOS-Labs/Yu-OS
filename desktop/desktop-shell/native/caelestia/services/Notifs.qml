@@ -101,6 +101,8 @@ Singleton {
                 handle: command.handle,
                 token: command.token,
                 appName: command.app_name,
+                source: command.source ?? "",
+                sessionId: command.session_id ?? "",
                 appIcon: /^[A-Za-z0-9._-]{1,128}$/.test(command.icon) ? command.icon : "",
                 summary: command.summary,
                 body: command.body,
@@ -134,6 +136,16 @@ Singleton {
         } else if (command.kind === "activate" && n && !n.pending) {
             feedback(n, "activated", { action: command.action });
         }
+    }
+
+    function openSource(n: NotifData): void {
+        const agent = "/usr/local/bin/yuos-agent-ui";
+        if (n.source.startsWith("app:"))
+            DesktopMenu.activate(n.source.slice(4));
+        else if (n.sessionId)
+            Quickshell.execDetached([agent, "--session", n.sessionId]);
+        else if (["agent", "trigger", "cron", "nudge"].includes(n.source))
+            Quickshell.execDetached([agent, "--open-view", "inbox"]);
     }
 
     function clear(): void {

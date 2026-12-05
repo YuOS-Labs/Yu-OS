@@ -3336,6 +3336,9 @@ fn handle_fast_control_cli() -> bool {
             true
         }
         Some("--open-app") => overlay::send_open_in_app(None),
+        Some("--open-view") => args
+            .get(1)
+            .is_some_and(|view| overlay::send_app_command(&format!("open-view {view}\n"))),
         Some("--session") => {
             let id = args.get(1).map(String::as_str);
             overlay::send_open_in_app(id)

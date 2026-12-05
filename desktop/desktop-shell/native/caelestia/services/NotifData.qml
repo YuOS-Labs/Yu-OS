@@ -20,6 +20,8 @@ QtObject {
     property string body
     property string appIcon
     property string appName
+    property string source
+    property string sessionId
     readonly property string image: ""
     readonly property var hints: ({})
     property int expireTimeout: -1
@@ -28,7 +30,10 @@ QtObject {
     readonly property bool hasActionIcons: false
     readonly property list<var> actions: [{
         identifier: "default", text: Tr.tr("Open"),
-        invoke: () => Notifs.feedback(notif, "activated", { action: "default" })
+        invoke: () => {
+            Notifs.feedback(notif, "activated", { action: "default" });
+            Notifs.openSource(notif);
+        }
     }]
 
     readonly property date time: new Date()
