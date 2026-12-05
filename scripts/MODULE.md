@@ -25,6 +25,7 @@ shared build helpers.
 | `ci/test-boundaries.sh` | App bind, Calendar, capture portal, extension/owner-memory isolation, authenticated display and Applet kernel checks; invoked as separate visible CI steps |
 | `ci/native_editor_payload.py` | Private native product acceptance inputs: resolve one immutable App snapshot and invoke its native build, without signing, installing or publishing it |
 | `ci/prepare-release.sh` | Freeze the release's UTC day and daily sequence from Actions run metadata and prepare authenticated App inputs |
+| `ci/stamp-sdk-version.py` | Synchronize SDK versions and both root and native Agent Cargo locks before SDK publication |
 | `ci/import-signing-key.sh` | Require the configured signing identity and export its exact verification keyring through `GITHUB_ENV` |
 | `ci/pages_files.py` | Record and preserve exact published website and APT files; require the archive key's signature before restoring APT |
 | `ci/verify-package.sh` | Check package identity, payload-free OS ownership, authenticated App APT inputs and signed release manifest before upload or images |

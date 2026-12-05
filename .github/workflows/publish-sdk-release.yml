@@ -125,7 +125,7 @@ jobs:
 
           git config user.name "Xiaoyu"
           git config user.email "zxiaoyu.work@gmail.com"
-          git add yuos-sdk/python/pyproject.toml yuos-sdk/python/src/yuos_sdk/__init__.py yuos-sdk/node/package.json yuos-sdk/node/package-lock.json yuos-sdk/rust/Cargo.toml Cargo.lock yuos-sdk/quickstart.html yuos-sdk/api.html yuos-sdk/reference.html yuos-sdk/linux-app-integration.html yuos-sdk/README.md yuos-sdk/llms.txt yuos-sdk/python/README.md yuos-sdk/node/README.md yuos-sdk/go/README.md yuos-sdk/rust/README.md
+          git add yuos-sdk/python/pyproject.toml yuos-sdk/python/src/yuos_sdk/__init__.py yuos-sdk/node/package.json yuos-sdk/node/package-lock.json yuos-sdk/rust/Cargo.toml Cargo.lock desktop/agent/Cargo.lock yuos-sdk/quickstart.html yuos-sdk/api.html yuos-sdk/reference.html yuos-sdk/linux-app-integration.html yuos-sdk/README.md yuos-sdk/llms.txt yuos-sdk/python/README.md yuos-sdk/node/README.md yuos-sdk/go/README.md yuos-sdk/rust/README.md
           if ! git diff --cached --quiet; then
             git commit -m "Release Yu OS SDK v$DISPLAY_VERSION"
             git pull --rebase origin main

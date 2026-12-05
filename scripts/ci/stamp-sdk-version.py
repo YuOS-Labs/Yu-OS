@@ -75,16 +75,16 @@ def stamp_packages(display_version: str, semver_version: str) -> None:
         encoding="utf-8",
     )
 
-    cargo_lock = ROOT / "Cargo.lock"
-    cargo_lock.write_text(
-        re.sub(
-            r'(name = "yuos-sdk"\nversion = )"[^"]+"',
-            rf'\1"{semver_version}"',
-            cargo_lock.read_text(encoding="utf-8"),
-            count=1,
-        ),
-        encoding="utf-8",
-    )
+    for cargo_lock in (ROOT / "Cargo.lock", ROOT / "desktop/agent/Cargo.lock"):
+        cargo_lock.write_text(
+            re.sub(
+                r'(name = "yuos-sdk"\nversion = )"[^"]+"',
+                rf'\1"{semver_version}"',
+                cargo_lock.read_text(encoding="utf-8"),
+                count=1,
+            ),
+            encoding="utf-8",
+        )
 
 
 def stamp_docs(display_version: str, semver_version: str) -> None:
