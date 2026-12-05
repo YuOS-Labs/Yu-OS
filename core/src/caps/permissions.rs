@@ -518,6 +518,7 @@ pub fn always_allowed_caps(app_id: &str, home: &Path) -> CapSet {
         Cap::new(Verb::SECRET_WRITE, own_prefix),
         Cap::new(Verb::SECRET_READ, own_exact.clone()),
         Cap::new(Verb::SECRET_WRITE, own_exact.clone()),
+        Cap::new(Verb::IPC_PUBLISH, Scope::name(format!("app:{app_id}"))),
         Cap::new(Verb::UI_WINDOW, Scope::Wild),
         Cap::new(Verb::UI_PROMPT, Scope::Wild),
         Cap::new(Verb::CLIPBOARD_WRITE, Scope::Wild),
