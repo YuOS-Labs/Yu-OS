@@ -215,7 +215,6 @@ impl App {
         } else {
             match self.page {
                 Page::Chat => "Chat",
-                Page::Approvals => "Approvals",
                 Page::Inbox => "Inbox",
                 Page::Automations => "Automations",
                 Page::Settings => "Settings",
@@ -1931,7 +1930,6 @@ impl App {
                         Some(Message::Workspaces(crate::workspaces::Message::Show)),
                         0,
                     ))
-                    .push(Self::nav_item(icons::SHIELD_CHECK, "Approvals", page(Page::Approvals), Some(Message::Navigate(Page::Approvals)), 0))
                     .push(Self::nav_item(
                         icons::BRAIN,
                         "Memory",

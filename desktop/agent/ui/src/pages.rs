@@ -1,4 +1,4 @@
-//! Native counterparts of the Agent Web pages: Inbox, Approvals and Settings.
+//! Native counterparts of the Agent Web pages: Inbox and Settings.
 
 use std::collections::HashSet;
 
@@ -23,12 +23,6 @@ pub enum Message {
     ToggleNotice(String),
     HoverNotice(Option<String>),
     NoticeMenu(Option<String>),
-    RecentApprovals(bool),
-    Approvals(Result<Value, String>),
-    ToggleApproval(String),
-    Authorize,
-    Deny(String),
-    Denied(Result<Value, String>),
     SettingsTab(&'static str),
 }
 
@@ -45,10 +39,6 @@ pub struct Pages {
     notice_menu: Option<String>,
     hovered_notice: Option<String>,
     inbox_feedback: Option<String>,
-    recent: bool,
-    approvals: Option<Result<Vec<Value>, String>>,
-    open_approvals: HashSet<String>,
-    approval_msg: Option<String>,
     settings: Settings,
 }
 
@@ -83,9 +73,6 @@ fn list(value: &Value, key: &str) -> Vec<Value> {
 
 // ---------- colours ----------
 
-fn emerald(dark: bool) -> Color {
-    if dark { Color::from_rgb8(0x34, 0xd3, 0x99) } else { Color::from_rgb8(0x05, 0x96, 0x69) }
-}
 fn amber(dark: bool) -> Color {
     if dark { Color::from_rgb8(0xfb, 0xbf, 0x24) } else { Color::from_rgb8(0xd9, 0x77, 0x06) }
 }
@@ -120,10 +107,6 @@ fn vrule<'a>() -> Element<'a, AppMessage> {
         .height(Length::Fill)
         .class(theme::Container::custom(styles::rule))
         .into()
-}
-
-fn pages(message: Message) -> Option<AppMessage> {
-    Some(AppMessage::Pages(message))
 }
 
 pub(crate) fn title<'a>(label: impl Into<std::borrow::Cow<'a, str>> + 'a) -> widget::Text<'a, Theme> {
@@ -241,7 +224,6 @@ impl Pages {
         self.notice_menu = None;
         match page {
             Page::Inbox => system(endpoint, "notification.list", json!({"include_dismissed": false, "limit": 100}), Message::Inbox),
-            Page::Approvals => self.load_approvals(endpoint),
             Page::Settings => {
                 if self.settings.tab.is_empty() {
                     self.settings.tab = "appearance";
@@ -250,11 +232,6 @@ impl Pages {
             }
             Page::Chat | Page::Automations => Task::none(),
         }
-    }
-
-    fn load_approvals(&self, endpoint: Option<BridgeEndpoint>) -> Task<AppMessage> {
-        let command = if self.recent { "permission.recent" } else { "permission.pending" };
-        system(endpoint, command, json!({"limit": 100}), Message::Approvals)
     }
 
     pub fn update(&mut self, message: Message, endpoint: Option<BridgeEndpoint>) -> Task<AppMessage> {
@@ -277,30 +254,6 @@ impl Pages {
             }
             Message::NoticeMenu(id) => self.notice_menu = id,
             Message::HoverNotice(id) => self.hovered_notice = id,
-            Message::RecentApprovals(recent) => {
-                self.recent = recent;
-                self.approvals = None;
-                self.approval_msg = None;
-                return self.load_approvals(endpoint);
-            }
-            Message::Approvals(r) => {
-                self.approvals = Some(r.map(|v| list(&v, "requests")));
-            }
-            Message::ToggleApproval(id) => {
-                if !self.open_approvals.remove(&id) {
-                    self.open_approvals.insert(id);
-                }
-            }
-            Message::Authorize => {
-                self.approval_msg = Some("Authorizing requires the OS review dialog. Run `yu review` in a terminal to confirm this request.".into());
-            }
-            Message::Deny(id) => {
-                return system(endpoint, "permission.decide", json!({"id": id, "decision": "deny"}), Message::Denied);
-            }
-            Message::Denied(r) => {
-                self.approval_msg = r.err();
-                return self.load_approvals(endpoint);
-            }
             other => return self.update_settings(other),
         }
         Task::none()
@@ -328,7 +281,6 @@ impl Pages {
     ) -> Element<'_, AppMessage> {
         match page {
             Page::Inbox => self.inbox_view(),
-            Page::Approvals => self.approvals_view(),
             Page::Settings => self.settings_view(provider, model, hostname, chat_font_size, voice_prefs),
             Page::Chat | Page::Automations => widget::Space::new().into(),
         }
@@ -517,120 +469,6 @@ impl Pages {
             .on_enter(AppMessage::Pages(Message::HoverNotice(Some(id.clone()))))
             .on_exit(AppMessage::Pages(Message::HoverNotice(None)))
             .into()
-    }
-
-    fn approvals_view(&self) -> Element<'_, AppMessage> {
-        let p = styles::active();
-        let tab = |label: &'static str, active: bool, recent: bool| -> Element<'static, AppMessage> {
-            button::custom(container(text(label).size(14.0).font(medium())).center_y(Length::Fill))
-                .height(Length::Fill)
-                .padding([0, 8])
-                .class(theme::Button::Custom {
-                    active: Box::new(move |_, t| tab_style(t, active)),
-                    disabled: Box::new(move |t| tab_style(t, active)),
-                    hovered: Box::new(move |_, t| tab_style(t, active)),
-                    pressed: Box::new(move |_, t| tab_style(t, active)),
-                })
-                .on_press(AppMessage::Pages(Message::RecentApprovals(recent)))
-                .into()
-        };
-        let tabs = container(Row::new().push(tab("Pending", !self.recent, false)).push(tab("Recent", self.recent, true)))
-            .height(Length::Fixed(36.0))
-            .padding(3)
-            .class(style(|p| boxed(Some(p.secondary), p.muted_foreground, None, 10.0)));
-        let mut page = Column::new().spacing(16).push(title("Approvals")).push(tabs);
-        if let Some(msg) = &self.approval_msg {
-            page = page.push(colored(msg.as_str(), 12.0, p.destructive));
-        }
-        match &self.approvals {
-            None => page = page.push(muted("Loading OS approvals...", 14.0)),
-            Some(Err(e)) => page = page.push(colored(e.as_str(), 12.0, p.destructive)),
-            Some(Ok(items)) if items.is_empty() => page = page.push(muted("No approval records in this view.", 14.0)),
-            Some(Ok(items)) => {
-                let mut rows = Column::new();
-                for (i, item) in items.iter().enumerate() {
-                    if i > 0 {
-                        rows = rows.push(hrule());
-                    }
-                    rows = rows.push(self.approval_row(item));
-                }
-                page = page.push(container(rows).width(Length::Fill).class(style(|p| boxed(None, p.foreground, Some(p.border), 10.0))));
-            }
-        }
-        scrollable(container(page).padding(24).width(Length::Fill)).height(Length::Fill).into()
-    }
-
-    fn approval_row<'a>(&'a self, r: &'a Value) -> Element<'a, AppMessage> {
-        let p = styles::active();
-        let id = str_of(r, &["id"]).to_string();
-        let open = self.open_approvals.contains(&id);
-        let risk = { let v = str_of(r, &["risk"]); if v.is_empty() { "normal" } else { v } };
-        let high = matches!(risk, "high" | "critical");
-        let (status, color) = match r.pointer("/decision/outcome").and_then(Value::as_str) {
-            None => ("Pending", amber(p.dark)),
-            Some("approved") => ("Authorized", emerald(p.dark)),
-            Some("denied") => ("Denied", p.muted_foreground),
-            Some("expired") => ("Expired", p.muted_foreground),
-            Some(_) => ("Failed", p.destructive),
-        };
-        let pending = status == "Pending";
-        let mut target = r.pointer("/scope/value").and_then(Value::as_str).unwrap_or_default().to_string();
-        let requester = str_of(r, &["requester"]);
-        if !requester.is_empty() {
-            target = format!("{target} · {requester}");
-        }
-        let mut summary = Row::new()
-            .push(lucide(if open { icons::CHEVRON_DOWN } else { icons::CHEVRON_RIGHT }, 16).class(theme::Svg::Custom(std::rc::Rc::new(|t: &Theme| cosmic::iced::widget::svg::Style { color: Some(styles::palette(t).muted_foreground) }))))
-            .push(Column::new().push(text(str_of(r, &["verb"]).to_string()).size(14.0).font(medium())).push(muted(target, 12.0)).width(Length::Fill))
-            .spacing(12)
-            .align_y(Alignment::Center);
-        if pending || high {
-            summary = summary.push(
-                container(text(risk.to_string()).size(11.0))
-                    .padding([2, 6])
-                    .class(style(move |p| if high { boxed(Some(styles::alpha(p.destructive, 0.1)), p.destructive, None, 4.0) } else { boxed(Some(p.secondary), p.muted_foreground, None, 4.0) })),
-            );
-        }
-        summary = summary.push(colored(status, 12.0, color));
-        let mut details = Column::new().push(
-            button::custom(summary)
-                .padding(0)
-                .height(Length::Fixed(32.0))
-                .width(Length::Fill)
-                .class(styles::btn(Btn::Subtle))
-                .on_press(AppMessage::Pages(Message::ToggleApproval(id.clone()))),
-        );
-        if open {
-            let scope = format!(
-                "{}: {}",
-                r.pointer("/scope/kind").and_then(Value::as_str).unwrap_or_default(),
-                r.pointer("/scope/value").and_then(Value::as_str).unwrap_or_default()
-            );
-            let mut fields: Vec<(&str, String)> = Vec::new();
-            let reason = str_of(r, &["reason"]);
-            if !reason.is_empty() {
-                fields.push(("Agent reason", reason.into()));
-            }
-            fields.push(("Permission", str_of(r, &["verb"]).into()));
-            fields.push(("Risk", risk.into()));
-            fields.push(("Scope", scope));
-            fields.push(("Request", id.clone()));
-            let mut dl = Column::new().spacing(8);
-            for (label, value) in fields {
-                dl = dl.push(Row::new().push(muted(label, 12.0).width(Length::Fixed(144.0))).push(text(value).size(12.0).width(Length::Fill)).spacing(12));
-            }
-            details = details.push(container(Column::new().push(hrule()).push(container(dl).padding([12, 0, 0, 0]))).padding([12, 0, 0, 28]));
-        }
-        let mut row = Row::new().push(details.width(Length::Fill)).spacing(16);
-        if pending && !self.recent {
-            row = row.push(
-                Row::new()
-                    .push(sm_button(None, "Authorize once", Btn::Primary, pages(Message::Authorize)))
-                    .push(sm_button(None, "Deny", Btn::Ghost, pages(Message::Deny(id))))
-                    .spacing(8),
-            );
-        }
-        container(row).padding([12, 16]).width(Length::Fill).into()
     }
 
     fn settings_view(
@@ -939,18 +777,6 @@ fn segment_style(t: &Theme, active: bool) -> button::Style {
         button_from(Some(p.background), p.foreground, None, 8.0, true)
     } else {
         button_from(None, p.muted_foreground, None, 8.0, false)
-    }
-}
-
-fn tab_style(t: &Theme, active: bool) -> button::Style {
-    let p = styles::palette(t);
-    if !active {
-        return button_from(None, p.muted_foreground, None, 8.0, false);
-    }
-    if p.dark {
-        button_from(Some(styles::alpha(p.input, 0.3)), p.foreground, Some(p.input), 8.0, false)
-    } else {
-        button_from(Some(p.background), p.foreground, None, 8.0, true)
     }
 }
 

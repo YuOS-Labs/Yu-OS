@@ -160,7 +160,6 @@ impl CosmicFlags for Flags {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Page {
     Chat,
-    Approvals,
     Inbox,
     Automations,
     Settings,
@@ -497,7 +496,6 @@ impl Application for App {
                 tasks.push(cosmic::command::set_theme(cosmic::Theme::light()));
             }
             let shot_page = match env::var("YUOS_SHOT_PAGE").unwrap_or_default().as_str() {
-                "approvals" => Some(Message::Navigate(Page::Approvals)),
                 "inbox" => Some(Message::Navigate(Page::Inbox)),
                 "automations" => Some(Message::Navigate(Page::Automations)),
                 "settings" => Some(Message::Navigate(Page::Settings)),
