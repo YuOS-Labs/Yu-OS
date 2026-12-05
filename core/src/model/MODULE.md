@@ -53,8 +53,9 @@ Catalog downloads and local inference use the active user's shared
 `YUOS_DATA_DIR`. The system catalog also recognizes existing system-managed
 models and engines under `/var/lib/yuos`.
 
-Desktop images preinstall `melotts-zh-en` and `sherpa-onnx` in `/var/lib/yuos`
-through the `melotts` rootfs feature. When the config has no `tts` section
+Desktop images preinstall `melotts-zh-en` and `sherpa-onnx`, plus
+`qwen3-asr-1.7b`, `qwen3-embedding-0.6b` and `llama-cpp`, in `/var/lib/yuos`
+through the `melotts`, `qwen3-asr` and `qwen3-embedding` rootfs features. When the config has no `tts` section
 and that model is available, TTS defaults to `local`/`melotts-zh-en`.
 Other systems run `yu model download melotts-zh-en`, then
 `yu agent setup tts apply --provider local --model melotts-zh-en --speed 1.0`.

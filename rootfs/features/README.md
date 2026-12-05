@@ -20,6 +20,7 @@ Both are optional. `packages.txt` runs first, then `install.sh`.
 | `yuos-core` | `yuos-core` plus `yuos-base`. Platform binaries, SDK/runtime, OS integration, Yu Agent and skills; separately checked App APT packages supply the headless/support/library set |
 | `browser` | Chromium executable and target runtime integration for the browser bridge shipped by `yuos-core` |
 | `qwen3-embedding` | Downloads the official Hugging Face `Qwen/Qwen3-Embedding-0.6B-GGUF` (`Q8_0`) model into `/var/lib/yuos/models/qwen3-embedding-0.6b/v1` and installs the validated `llama-cpp` engine in `/var/lib/yuos/engines` |
+| `qwen3-asr` | Installs the offline `qwen3-asr-1.7b` speech-to-text model and validated `llama-cpp` engine in `/var/lib/yuos`; desktop profiles include it with `qwen3-embedding` and `melotts` so first-run setup can choose local models without downloads |
 | `melotts` | Installs the offline `melotts-zh-en` voice model and pinned `sherpa-onnx` engine in `/var/lib/yuos`; desktop profiles include it so voice-triggered Agent replies are spoken without setup |
 | `desktop` | Packages the OS compositor, services and release-authenticated OS Shell, then installs ordinary Yu OS Apps from checked independent APT packages. Set `DESKTOP_SKIP=1` for runtime deps + overlay only, never a completed desktop. |
 | `copilot-cli` | Installs `@github/copilot` globally via npm so `copilot` is on every user's `$PATH`. Used by the external Terminal product's `@`-trigger AI integration. |
