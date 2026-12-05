@@ -43,6 +43,10 @@ case "$1" in
                 systemctl start yuos-desktop-enroll-users.path >/dev/null 2>&1 || true
             fi
             update-desktop-database /usr/share/applications >/dev/null 2>&1 || true
+            if command -v flatpak >/dev/null 2>&1 && [ -f /usr/share/yuos/flatpak/flathub.flatpakrepo ]; then
+                flatpak remote-add --system --if-not-exists flathub \
+                    /usr/share/yuos/flatpak/flathub.flatpakrepo || true
+            fi
             touch /usr/lib/yuos/system-desktop/resources/usr/share/yuos-desktop-shell/shell.qml 2>/dev/null || true
         fi
         ;;

@@ -205,6 +205,10 @@ if [ "$1" = "configure" ]; then
         enable_fingerprint_auth
         enroll_desktop_accounts
         ensure_autologin_default_keyring
+        if command -v flatpak >/dev/null 2>&1 && [ -f /usr/share/yuos/flatpak/flathub.flatpakrepo ]; then
+            flatpak remote-add --system --if-not-exists flathub \
+                /usr/share/yuos/flatpak/flathub.flatpakrepo || true
+        fi
         if command -v systemd-sysusers >/dev/null 2>&1; then
             systemd-sysusers || true
         fi

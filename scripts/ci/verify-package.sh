@@ -143,6 +143,7 @@ case "$component" in
             usr/lib/systemd/user/mpris-proxy.service.d/10-yuos-shutdown.conf
             usr/lib/systemd/user/yuos-input-method.service
             usr/lib/NetworkManager/dispatcher.d/70-yuos-driver-setup
+            usr/share/yuos/flatpak/flathub.flatpakrepo
             usr/share/yuos/oobe/greeter.qml
             usr/share/yuos/oobe/shell.qml
             usr/share/yuos/oobe/SetupSystemUpdate.qml

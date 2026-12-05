@@ -144,6 +144,7 @@ if [[ -d "$cached_stage" && -s "$cached_deps" \
     install -Dm0644 "$session/desktop-session.env" "$stage/usr/share/yuos/desktop-session.env"
     install -Dm0644 "$session/hyprland-portals.conf" "$stage/usr/share/xdg-desktop-portal/hyprland-portals.conf"
     install -Dm0644 "$session/yuos.portal" "$stage/usr/share/xdg-desktop-portal/portals/yuos.portal"
+    install -Dm0644 "$session/flathub.flatpakrepo" "$stage/usr/share/yuos/flatpak/flathub.flatpakrepo"
     install -Dm0644 "$session/org.freedesktop.impl.portal.desktop.yuos.service" \
         "$stage/usr/share/dbus-1/services/org.freedesktop.impl.portal.desktop.yuos.service"
     install -Dm0755 "$session/yuos-file-portal" "$stage/usr/libexec/yuos-file-portal"
@@ -333,6 +334,7 @@ install -Dm0644 "$session/yuos-desktop-accounts.conf" \
 install -Dm0644 "$session/yuos-desktop-users.conf" "$stage/usr/lib/sysusers.d/yuos-desktop-users.conf"
 install -Dm0644 "$session/hyprland-portals.conf" "$stage/usr/share/xdg-desktop-portal/hyprland-portals.conf"
 install -Dm0644 "$session/yuos.portal" "$stage/usr/share/xdg-desktop-portal/portals/yuos.portal"
+install -Dm0644 "$session/flathub.flatpakrepo" "$stage/usr/share/yuos/flatpak/flathub.flatpakrepo"
 install -Dm0644 "$session/org.freedesktop.impl.portal.desktop.yuos.service" \
     "$stage/usr/share/dbus-1/services/org.freedesktop.impl.portal.desktop.yuos.service"
 install -Dm0755 "$session/yuos-file-portal" "$stage/usr/libexec/yuos-file-portal"
