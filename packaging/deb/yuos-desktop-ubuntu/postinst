@@ -48,6 +48,9 @@ case "$1" in
                     /usr/share/yuos/flatpak/flathub.flatpakrepo || true
             fi
             touch /usr/lib/yuos/system-desktop/resources/usr/share/yuos-desktop-shell/shell.qml 2>/dev/null || true
+            if ! pgrep -x yuos-gui-runner >/dev/null 2>&1; then
+                pkill -KILL -f '^/usr/lib/yuos/system-desktop/bin/yuos-desktop-shell( |$)' >/dev/null 2>&1 || true
+            fi
         fi
         ;;
     abort-upgrade|abort-remove|abort-deconfigure)
