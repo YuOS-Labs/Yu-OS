@@ -6,7 +6,7 @@ from . import manifest
 class PermissionManifestTests(unittest.TestCase):
     def test_valid_coarse_permissions_are_accepted(self) -> None:
         manifest.validate_permissions({"permissions": []})
-        manifest.validate_permissions({"permissions": ["network", "files", "ai", "memory"]})
+        manifest.validate_permissions({"permissions": ["network", "files", "ai"]})
 
     def test_invalid_or_duplicate_permissions_are_rejected(self) -> None:
         for invalid in [

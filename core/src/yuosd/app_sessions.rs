@@ -2288,9 +2288,6 @@ fn authorize_coarse_app_permissions(
     let mut granted_perms = Vec::new();
     let mut needs_prompt = Vec::new();
     for perm in declared {
-        if perm.is_forbidden_for_third_party() {
-            continue;
-        }
         let state = app_policy::effective_coarse_state(uid, app_id, perm)
             .map_err(BrokerError::authorization)?;
         match state {

@@ -513,10 +513,10 @@ pub(super) fn semantic_cmd(args: &[String]) -> Result<Value, String> {
 }
 
 /// `yu agent memory [list|show|search|forget]` — user-facing
-/// inspect/redact view of app-emitted memory rows. Apps push entries
-/// in via the hidden `yu __memory remember` bridge under the
-/// `memory.write` capability; this CLI surfaces what's been stored
-/// and lets the user delete entries per row or per source.
+/// inspect/redact view of previously stored App memory rows. Apps no
+/// longer write here; App activity is audited through context events
+/// and the system journal. This CLI lets the user review and delete
+/// legacy rows per row or per source.
 pub(super) fn memory_cmd(args: &[String]) -> Result<Value, String> {
     let sub = args.first().map(|s| s.as_str()).unwrap_or("list");
     let rest: &[String] = if args.is_empty() { &[] } else { &args[1..] };

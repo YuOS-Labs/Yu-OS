@@ -22,7 +22,6 @@ use crate::cli_help::{self, builtin_apps, show_help_for, show_overview};
 use crate::credential;
 use crate::cron;
 use crate::engine_pkg;
-use crate::mem_bridge;
 use crate::model;
 use crate::perms;
 use crate::service;
@@ -667,18 +666,6 @@ fn dispatch_with_stdin_impl(
             .get(1)
             .ok_or_else(|| "internal policy command required".to_string())?;
         let value = perms::run(command, &args[2..])?;
-        return Ok(Some(value.to_string()));
-    }
-
-    // Hidden bridge for apps that want to push searchable summaries
-    // into the agent's memory. The user-facing inspect/forget surface
-    // lives at `yu agent memory`. Kept off the public namespace so
-    // we can evolve the schema without an SDK rev.
-    if name == "__memory" {
-        let command = args
-            .get(1)
-            .ok_or_else(|| "internal memory command required".to_string())?;
-        let value = mem_bridge::run(command, &args[2..])?;
         return Ok(Some(value.to_string()));
     }
 

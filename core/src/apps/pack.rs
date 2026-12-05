@@ -50,17 +50,6 @@ pub(crate) fn pack_app_deb(
     manifest
         .validate_tools_against_catalog(&catalog)
         .map_err(|e| format!("manifest catalog check: {e}"))?;
-    if let Some(forbidden) = manifest
-        .permissions
-        .iter()
-        .find(|perm| perm.is_forbidden_for_third_party())
-    {
-        return Err(format!(
-            "permission `{}` is reserved for official Yu OS Apps and cannot be declared by third-party Apps",
-            forbidden.as_str()
-        ));
-    }
-
     let app_probe = super::App {
         manifest: manifest.clone(),
         dir: source_dir.to_path_buf(),

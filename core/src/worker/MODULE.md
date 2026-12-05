@@ -291,7 +291,7 @@ authenticated owner identity rather than the root daemon's `HOME`.
 `system.file.replace` has a narrow `fs.write` admission rule; yuosd still
 requires both exact target read/write capabilities. It does the atomic rename
 outside the sandbox, without changing any of the mount rules above.
-The launch endpoint and its local policy/memory clients use the same broker
+The launch endpoint and its local policy clients use the same broker
 protocol version as yuosd. Both request version and response correlation are
 checked; a forwarded successful mutation must not become an unusable v1 reply.
 When the launcher is a leased Agent task, its process-local App-host gateway
@@ -331,16 +331,8 @@ App-owned common
 support and OS SDK/runtime use the existing read-only `/usr/lib/yuos/python`
 runtime root, with an explicit staged equivalent in integration fixtures.
 
-Two owner-private stores stay outside on purpose and are reached through
-the broker instead of a bind:
-
-- the cross-App **agent memory** database. `yu __memory` inside a
-  sandbox forwards to the launch endpoint, which re-parses the call with
-  the bridge's own typed argument handling and decides it from the
-  launch's live capability set, so `memory.write` still has to be scoped
-  `self:<source>`. A bind would have handed every other source's rows to
-  hostile code;
-- the session registry, which a worker has no route to at all.
+Owner-private stores such as the cross-App agent memory database and the
+session registry stay outside on purpose; a worker has no route to them.
 
 Every bind source is then **pinned**: opened `O_PATH | O_NOFOLLOW`,
 re-checked against the `st_dev`/`st_ino` validation saw, and handed to

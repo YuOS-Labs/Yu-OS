@@ -19,7 +19,6 @@ pub const VALID_PERMISSIONS: &[&str] = &[
     "apps",
     "clipboard",
     "ai",
-    "memory",
     "browser",
     "full-disk",
     "accessibility",

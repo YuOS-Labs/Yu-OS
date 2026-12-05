@@ -1096,7 +1096,7 @@ core/src/main.rs
   -> requested output formatter
 ```
 
-Hidden router bridges such as `__policy`, `__memory`, `__package`, and
+Hidden router bridges such as `__policy`, `__app_event`, `__package`, and
 `__systemd` are internal protocol surfaces used by bundled apps and services.
 
 The same public command catalogue drives progressive model discovery:

@@ -651,7 +651,7 @@ fn published_summarize_preserves_cli_ai_consent_and_independent_memory_contract(
         .resolve_mcp_tool_call(&tool.name, &supplied, &paths)
         .unwrap();
     assert_eq!(call.values, supplied);
-    assert_eq!(manifest.permissions, [AppPermission::Ai, AppPermission::Memory]);
+    assert_eq!(manifest.permissions, [AppPermission::Ai]);
     let original: AiPolicy = serde_json::from_value(json!({
         "safety": "strict", "origins": ["external-content"],
     }))

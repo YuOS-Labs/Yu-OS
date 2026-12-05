@@ -1055,154 +1055,6 @@ fn a_mount_source_swapped_after_validation_fails_the_launch() {
 }
 
 #[test]
-fn app_memory_is_brokered_to_the_owner_store_and_scoped_to_its_source() {
-    require_sandbox!();
-    let package = workspace();
-    let owner_data = workspace();
-    std::env::set_var("YUOS_SDK_PYTHON_DIR", source_python_path());
-    std::env::set_var("YUOS_BIN", env!("CARGO_BIN_EXE_yu"));
-    // The launcher resolves the owner's agent store from its own
-    // environment; the worker never sees this directory.
-    std::env::set_var("YUOS_DATA_DIR", owner_data.path());
-
-    // A neighbour App's partition and an owner-private store that must
-    // stay invisible whatever the operation does.
-    let neighbour = owner_data.path().join("apps/other-app");
-    std::fs::create_dir_all(&neighbour).unwrap();
-    std::fs::write(neighbour.join("secret.json"), "neighbour data").unwrap();
-    let credentials = owner_data.path().join("credentials");
-    std::fs::create_dir_all(&credentials).unwrap();
-    std::fs::write(credentials.join("token"), "owner secret").unwrap();
-
-    let script = format!(
-        r#"
-import os, pathlib
-from yuos_sdk import memory
-
-data = pathlib.Path(os.environ['YUOS_DATA_DIR'])
-print('data_dir', data.name, data.parent.name)
-
-# The App's own scoped store, written through the SDK. There is no
-# database inside the sandbox: the launcher runs this against the
-# owner's agent memory after checking `memory.write self:<source>`.
-print('wrote', memory.remember('brokered summary', source='memory-fixture',
-                               kind='note', indexable=False)['ok'])
-rows = memory._invoke('list', ['--source', 'memory-fixture'])['rows']
-print('rows', [row['text'] for row in rows])
-
-# Another App's namespace is refused by the same live authority.
-try:
-    memory.remember('stolen', source='other-app', indexable=False)
-    print('CROSS-SOURCE-WRITE')
-except Exception as failure:
-    print('cross source refused', type(failure).__name__)
-
-# And the store itself is not reachable as a file.
-print('own_db', (data / 'agent' / 'memory.db').exists())
-print('neighbour', os.path.exists({neighbour:?}))
-print('credentials', os.path.exists({credentials:?}))
-print('owner_root', sorted(os.listdir({owner_root:?})))
-print('apps_root', sorted(os.listdir(os.path.join({owner_root:?}, 'apps'))))
-"#,
-        neighbour = neighbour.join("secret.json").to_string_lossy(),
-        credentials = credentials.join("token").to_string_lossy(),
-        owner_root = owner_data.path().to_string_lossy(),
-    );
-
-    let caps = CapSet::from_caps(vec![
-        Cap::new(Verb::MEMORY_WRITE, Scope::self_ref("memory-fixture")),
-        Cap::new(Verb::MEMORY_READ, Scope::self_ref("memory-fixture")),
-    ]);
-    let policy = yu::worker::derive::app_operation(yu::worker::derive::AppOperationInput {
-        package_identity: None,
-        pinned_entries: Vec::new(),
-        developer: false,
-        app_id: "memory-fixture",
-        app_dir: package.path(),
-        operation: "remember",
-        program: PathBuf::from("/usr/bin/python3"),
-        argv: vec!["-c".to_string(), script],
-        caps: &caps,
-        session_id: "app-memory",
-        data_dir: &owner_data.path().to_string_lossy(),
-        apps_dir: &package.path().to_string_lossy(),
-        extra_env: Default::default(),
-        stdio: yu::worker::StdioPlan::Captured,
-        desktop: false,
-    })
-    .expect("derive policy");
-    std::env::remove_var("YUOS_SDK_PYTHON_DIR");
-    std::env::remove_var("YUOS_BIN");
-
-    // The mounted data directory is the App's own partition, not the
-    // owner's root, so no credential store or neighbour App is inside.
-    let mounted: Vec<_> = policy
-        .mounts
-        .iter()
-        .filter(|mount| mount.class == yu::worker::MountClass::AppData)
-        .map(|mount| mount.source.clone())
-        .collect();
-    assert_eq!(mounted.len(), 1);
-    assert_eq!(
-        mounted[0],
-        owner_data
-            .path()
-            .join("apps/memory-fixture")
-            .canonicalize()
-            .unwrap()
-    );
-
-    let limits = policy.limits;
-    let launch = WorkerLaunch::new(policy).with_authority(yu::worker::BrokerAuthority::new(
-        "app-memory",
-        Some("memory-fixture".to_string()),
-        caps,
-        yu::worker::relay_slot(),
-    ));
-    let prepared = yu::worker::prepare(&launch).expect("prepare");
-    let output = yu::worker::run_captured(prepared, None, limits, |_| Ok(())).expect("run");
-    std::env::remove_var("YUOS_DATA_DIR");
-    let seen = output.stdout_string() + &output.stderr_string();
-    assert!(seen.contains("data_dir memory-fixture apps"), "{seen}");
-    assert!(seen.contains("wrote True"), "{seen}");
-    assert!(seen.contains("rows ['brokered summary']"), "{seen}");
-    assert!(
-        seen.contains("cross source refused"),
-        "an App wrote to another App's memory namespace: {seen}"
-    );
-    assert!(!seen.contains("CROSS-SOURCE-WRITE"), "{seen}");
-    // The row is in the owner's cross-App store, which is reachable
-    // only through the broker: the sandbox has no database file at all.
-    assert!(
-        seen.contains("own_db False"),
-        "the memory database was mounted into the sandbox: {seen}"
-    );
-    assert!(
-        owner_data.path().join("agent/memory.db").is_file(),
-        "the brokered write did not reach the owner's agent memory"
-    );
-    assert!(
-        seen.contains("neighbour False"),
-        "another App's partition was visible: {seen}"
-    );
-    assert!(
-        seen.contains("credentials False"),
-        "the owner credential store was visible: {seen}"
-    );
-    // The owner's root exists only as the empty tmpfs parents of the
-    // App's own bind target: nothing of the owner's is reachable
-    // through it.
-    assert!(
-        seen.contains("owner_root ['apps']"),
-        "the owner data root leaked into the sandbox: {seen}"
-    );
-    assert!(
-        seen.contains("apps_root ['memory-fixture']"),
-        "another App's partition was reachable: {seen}"
-    );
-}
-
-#[test]
 fn legacy_app_state_is_waiting_inside_the_first_sandboxed_launch() {
     require_sandbox!();
     let package = workspace();
@@ -1503,7 +1355,7 @@ fn fixture_tls(python: &Path, host: &str) -> Arc<rustls::ServerConfig> {
     )
 }
 
-/// Synthetic credential/memory responses, with every policy check delegated
+/// Synthetic credential responses, with every policy check delegated
 /// to the real sandboxed CLI/broker. No user stores or embedding models enter.
 fn fixture_services(python: &Path, app_id: &str, caps: &CapSet) -> PathBuf {
     use std::os::unix::fs::PermissionsExt;
@@ -1544,15 +1396,6 @@ if len(args) == 5 and args[:2] == ["credential", "load"] and args[3:] == ["--nam
     policy.require("secret.read", name="default/" + name)
     record({"command": "credential.load", "name": name, "namespace": "default"})
     print(json.dumps({"value": "fixture-credential"}))
-elif len(args) == 5 and args[:4] == ["--wire=1", "__memory", "remember", "--json"]:
-    payload = json.loads(args[4])
-    assert payload["source"] == APP and payload["kind"] == "event"
-    assert isinstance(payload["text"], str) and payload["text"]
-    policy.require("memory.write", self_ref=APP)
-    record({"command": "memory.remember", "payload": payload})
-    print(json.dumps({"ok": True, "wire_version": 1, "data": {
-        "row_id": 1, "source": APP, "indexed_semantic": False
-    }}))
 elif args == ["--wire=1", "__app_event", "publish"]:
     payload = json.loads(sys.stdin.read(20 * 1024 + 1))
     policy.require("ipc.publish", name="app:" + APP)
@@ -1892,16 +1735,13 @@ async fn the_search_operation_reaches_its_endpoint_only_through_the_broker() {
             .contains("x-subscription-token: fixture-credential"),
         "{request}"
     );
-    assert_eq!(call.services.len(), 2);
+    assert_eq!(call.services.len(), 1);
     assert_eq!(call.services[0]["name"], "BRAVE_SEARCH_API_KEY");
-    assert_eq!(call.services[1]["command"], "memory.remember");
-    assert_eq!(call.services[1]["payload"]["source"], "search");
 }
 
 fn search_caps() -> CapSet {
     CapSet::from_caps([
         Cap::new(Verb::NET_DIAL, Scope::host("api.search.brave.com")),
-        Cap::new(Verb::MEMORY_WRITE, Scope::self_ref("search")),
         Cap::new(
             Verb::SECRET_READ,
             Scope::name("default/BRAVE_SEARCH_API_KEY"),
@@ -1929,11 +1769,7 @@ async fn a_shipped_operation_reauthorizes_every_redirect_hop() {
     );
     assert_eq!(call.egress.targets, ["api.search.brave.com:443"]);
     assert_eq!(call.egress.exchanges.len(), 1);
-    assert_eq!(
-        call.services.len(),
-        1,
-        "failed searches must not emit success memory"
-    );
+    assert_eq!(call.services.len(), 1);
     assert_eq!(call.services[0]["name"], "BRAVE_SEARCH_API_KEY");
 }
 

@@ -4,7 +4,7 @@ use serde_json::json;
 #[test]
 fn valid_coarse_permissions_are_accepted() {
     validate_permissions(&json!({"permissions": []})).unwrap();
-    validate_permissions(&json!({"permissions": ["network", "files", "ai", "memory"]})).unwrap();
+    validate_permissions(&json!({"permissions": ["network", "files", "ai"]})).unwrap();
 }
 
 #[test]

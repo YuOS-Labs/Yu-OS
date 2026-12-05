@@ -105,14 +105,13 @@ fn extract_format_preserves_delimiter_and_app_data_flags() {
 
 #[test]
 fn extract_format_leaves_internal_bridge_argv_alone() {
-    // `yu __memory remember --json <payload>` is a private wire
-    // format between the SDK and the kernel: stripping `--json` here
-    // would silently deliver a payload-less call to the bridge.
+    // Internal bridge argv is a private wire format between the SDK
+    // and the kernel: stripping `--json` here would corrupt the call.
     let original = vec![
-        "__memory".to_string(),
-        "remember".to_string(),
+        "__policy".to_string(),
+        "check".to_string(),
         "--json".to_string(),
-        "{\"source\":\"expense-tracker\",\"text\":\"x\"}".to_string(),
+        "{}".to_string(),
     ];
     let (args, fmt) = extract_format(original.clone());
     assert_eq!(args, original);

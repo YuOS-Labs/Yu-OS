@@ -66,19 +66,6 @@ use crate::yuosd::wire::{
 /// Route name the endpoint answers itself.
 pub const POLICY_CHECK_COMMAND: &str = "worker.policy.check";
 
-/// Route the endpoint runs on the worker's behalf against the owner's
-/// agent-memory store, which the sandbox deliberately does not mount.
-pub const MEMORY_CALL_COMMAND: &str = "worker.memory.call";
-
-/// Memory subcommands a worker may ask the launcher to run. Anything
-/// else is refused before a single argument is parsed.
-pub(crate) const MEMORY_SUBCOMMANDS: &[&str] = &["remember", "list", "show", "search", "forget"];
-
-/// Bounds on a forwarded memory call, so a hostile worker cannot turn
-/// the launcher into its own argument parser.
-const MAX_MEMORY_ARGS: usize = 16;
-const MAX_MEMORY_ARG_BYTES: usize = 64 * 1024;
-
 /// Deadline for a worker to finish writing its request and read the
 /// answer. A stuck worker must not pin a launcher thread.
 const IO_DEADLINE: Duration = Duration::from_secs(30);
@@ -316,19 +303,6 @@ fn serve(
         return Outcome::Served;
     }
 
-    if name == MEMORY_CALL_COMMAND {
-        return match memory_call(authority, envelope.get("params").unwrap_or(&Value::Null)) {
-            Ok(result) => {
-                respond_ok(&mut stream, &id, serde_json::json!({ "result": result }));
-                Outcome::Served
-            }
-            Err(message) => {
-                respond_denied(&mut stream, &id, &message);
-                Outcome::Denied
-            }
-        };
-    }
-
     let Some(command) = Command::parse(name) else {
         respond_fault(&mut stream, &id, Fault::UnknownCommand);
         return Outcome::Denied;
@@ -543,56 +517,6 @@ pub(crate) fn policy_response(
     })
 }
 
-/// Run one App→agent-memory call on the worker's behalf.
-///
-/// The App's summaries belong in the owner's cross-App memory, but the
-/// database is not mounted into the sandbox and must not be: a bind
-/// would hand hostile code every other source's rows and the `yu`
-/// process inside the sandbox cannot resolve a session row anyway.
-/// Instead the launcher — which already runs as the owner — re-parses
-/// the call through the bridge's own typed argument handling and takes
-/// every authorization decision from this launch's *live* capability
-/// set, so `memory.write` still has to be scoped `self:<source>` to the
-/// exact source being written.
-#[cfg(unix)]
-fn memory_call(authority: &BrokerAuthority, params: &Value) -> Result<Value, String> {
-    memory_call_with_caps(authority.live_caps(), params)
-}
-
-#[cfg(unix)]
-pub(crate) fn memory_call_with_caps(caps: CapSet, params: &Value) -> Result<Value, String> {
-    let command = params
-        .get("command")
-        .and_then(Value::as_str)
-        .unwrap_or_default();
-    if !MEMORY_SUBCOMMANDS.contains(&command) {
-        return Err(format!("worker broker refuses memory call `{command}`"));
-    }
-    let raw = params
-        .get("args")
-        .and_then(Value::as_array)
-        .cloned()
-        .unwrap_or_default();
-    if raw.len() > MAX_MEMORY_ARGS {
-        return Err("worker broker refuses an oversized memory call".to_string());
-    }
-    let mut args = Vec::with_capacity(raw.len());
-    for value in raw {
-        let Some(text) = value.as_str() else {
-            return Err("worker broker refuses a non-string memory argument".to_string());
-        };
-        if text.len() > MAX_MEMORY_ARG_BYTES {
-            return Err("worker broker refuses an oversized memory argument".to_string());
-        }
-        args.push(text.to_string());
-    }
-    crate::mem_bridge::run_with(
-        &crate::mem_bridge::LaunchAuthority::new(caps),
-        command,
-        &args,
-    )
-}
-
 /// Forward one admitted call through the daemon's relay route.
 ///
 /// The relay handle is added here and only here; it never enters the
@@ -792,42 +716,6 @@ fn ask_sandbox_broker(verb: Verb, scope: &Scope) -> Result<Result<(), String>, S
     } else {
         Err("worker sandbox authority did not grant this capability".to_string())
     })
-}
-
-/// Ask the launcher to run one App→agent-memory call.
-///
-/// `None` outside a sandbox, so the ordinary in-process bridge keeps
-/// serving the CLI and the agent unchanged. Inside a sandbox this never
-/// falls through: an unreachable endpoint is an error, never a silent
-/// write into the App's own partition where the agent would never find
-/// it.
-pub fn sandbox_memory_call(command: &str, args: &[String]) -> Option<Result<Value, String>> {
-    #[cfg(unix)]
-    {
-        std::env::var_os(super::SANDBOX_MARKER_ENV)?;
-        Some(ask_sandbox_memory(command, args).unwrap_or_else(Err))
-    }
-    #[cfg(not(unix))]
-    {
-        let _ = (command, args);
-        None
-    }
-}
-
-#[cfg(unix)]
-fn ask_sandbox_memory(command: &str, args: &[String]) -> Result<Result<Value, String>, String> {
-    let value = sandbox_exchange(
-        MEMORY_CALL_COMMAND,
-        serde_json::json!({ "command": command, "args": args }),
-    )?;
-    if let Some(result) = value.pointer("/result/result") {
-        return Ok(Ok(result.clone()));
-    }
-    let message = value
-        .pointer("/error/message")
-        .and_then(Value::as_str)
-        .unwrap_or("worker sandbox authority refused this memory call");
-    Ok(Err(format!("memory {command} denied: {message}")))
 }
 
 /// One bounded request/response exchange with the launch endpoint.

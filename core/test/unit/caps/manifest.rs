@@ -22,7 +22,7 @@ fn files_tools_accept_paths_and_declare_coarse_permissions() {
         let call = manifest.resolve_mcp_tool_call(tool, &args, &test_paths()).unwrap();
         assert_eq!(call.values["path"], "/work/document");
     }
-    for permission in [AppPermission::Files, AppPermission::Apps, AppPermission::Ai, AppPermission::Memory] {
+    for permission in [AppPermission::Files, AppPermission::Apps, AppPermission::Ai] {
         assert!(manifest.permissions.contains(&permission));
     }
 }

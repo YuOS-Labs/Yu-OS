@@ -117,6 +117,44 @@ export function secret(name: string, namespace = "default"): string {
   throw new Error(`credential ${namespace}/${name} has no value`);
 }
 
+function ownNamespace(): string {
+  const id = process.env.YUOS_APP_ID?.trim();
+  if (!id) throw new Error("YUOS_APP_ID is not set");
+  return id;
+}
+
+/** Store a secret in this App's own credential namespace (`secret.write`). */
+export function storeSecret(name: string, value: string): void {
+  if (typeof name !== "string" || !name.trim()) throw new Error("storeSecret: name must be non-empty");
+  if (typeof value !== "string" || !value) throw new Error("storeSecret: value must be non-empty");
+  yuCallJson(
+    "yu credential store",
+    ["credential", "store", name.trim(), "--value-stdin", "--namespace", ownNamespace()],
+    10_000,
+    value,
+  );
+}
+
+/** List secret metadata (never values) in this App's own namespace. */
+export function listSecrets(): Record<string, unknown>[] {
+  const res = yuCallJson(
+    "yu credential list",
+    ["credential", "list", "--namespace", ownNamespace()],
+    10_000,
+  ) as Record<string, unknown>;
+  return Array.isArray(res?.credentials) ? (res.credentials as Record<string, unknown>[]) : [];
+}
+
+/** Delete a secret from this App's own credential namespace. */
+export function revokeSecret(name: string): void {
+  if (typeof name !== "string" || !name.trim()) throw new Error("revokeSecret: name must be non-empty");
+  yuCallJson(
+    "yu credential revoke",
+    ["credential", "revoke", name.trim(), "--namespace", ownNamespace()],
+    10_000,
+  );
+}
+
 export interface PermissionScope {
   path?: string;
   host?: string;

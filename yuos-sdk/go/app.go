@@ -171,6 +171,65 @@ func Secret(name, namespace string) (string, error) {
 	return "", fmt.Errorf("credential %s/%s has no value", namespace, name)
 }
 
+func ownNamespace() (string, error) {
+	id := strings.TrimSpace(os.Getenv("YUOS_APP_ID"))
+	if id == "" {
+		return "", errors.New("YUOS_APP_ID is not set")
+	}
+	return id, nil
+}
+
+// StoreSecret stores a secret in this App's own credential namespace (`secret.write`).
+func StoreSecret(name, value string) error {
+	name = strings.TrimSpace(name)
+	if name == "" {
+		return errors.New("store secret: name must be non-empty")
+	}
+	namespace, err := ownNamespace()
+	if err != nil {
+		return err
+	}
+	_, err = yuCallJSON("yu credential store", []string{"credential", "store", name, "--value-stdin", "--namespace", namespace}, []byte(value))
+	return err
+}
+
+// ListSecrets lists secret metadata (never values) in this App's own namespace.
+func ListSecrets() ([]map[string]any, error) {
+	namespace, err := ownNamespace()
+	if err != nil {
+		return nil, err
+	}
+	out, err := yuCallJSON("yu credential list", []string{"credential", "list", "--namespace", namespace}, nil)
+	if err != nil {
+		return nil, err
+	}
+	var list []map[string]any
+	if m, ok := out.Data.(map[string]any); ok {
+		if items, ok := m["credentials"].([]any); ok {
+			for _, item := range items {
+				if entry, ok := item.(map[string]any); ok {
+					list = append(list, entry)
+				}
+			}
+		}
+	}
+	return list, nil
+}
+
+// RevokeSecret deletes a secret from this App's own credential namespace.
+func RevokeSecret(name string) error {
+	name = strings.TrimSpace(name)
+	if name == "" {
+		return errors.New("revoke secret: name must be non-empty")
+	}
+	namespace, err := ownNamespace()
+	if err != nil {
+		return err
+	}
+	_, err = yuCallJSON("yu credential revoke", []string{"credential", "revoke", name, "--namespace", namespace}, nil)
+	return err
+}
+
 // PermissionScope specifies the dynamic scope for CheckPermission or RequirePermission.
 type PermissionScope struct {
 	Path    string

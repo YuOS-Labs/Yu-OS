@@ -223,9 +223,8 @@ pub fn semantic_namespace_for(source: &str) -> String {
 ///
 /// Semantic indexing is awaited (we don't `spawn_index` here)
 /// because:
-/// 1. The bridge runs as a one-shot `yu __memory remember`
-///    subprocess and would otherwise exit before the background
-///    embed finishes.
+/// 1. Callers may run as one-shot subprocesses that would otherwise
+///    exit before the background embed finishes.
 /// 2. Apps already block on `policy.require` / `snapshot.write` so
 ///    one more synchronous call is acceptable.
 ///

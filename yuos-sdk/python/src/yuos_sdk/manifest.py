@@ -21,7 +21,6 @@ VALID_PERMISSIONS: frozenset[str] = frozenset({
     "apps",
     "clipboard",
     "ai",
-    "memory",
     "browser",
     "full-disk",
     "accessibility",

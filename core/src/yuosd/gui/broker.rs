@@ -16,7 +16,7 @@ use crate::yuosd::routes::Command;
 use crate::yuosd::state::DaemonState;
 use crate::yuosd::transport::{peer, Admission, PeerStream, ReadOutcome};
 use crate::yuosd::wire::{
-    bounded::{Text, TextList},
+    bounded::Text,
     Fault, InboundRequest, Request, RequestId, MAX_REQUEST_BYTES, MAX_RESPONSE_BYTES,
     PROTOCOL_VERSION,
 };
@@ -229,16 +229,8 @@ struct PolicyQuery {
     scope: crate::caps::Scope,
 }
 
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-struct MemoryQuery {
-    command: Text<64>,
-    args: TextList<16, 65536>,
-}
-
 enum Validated {
     Policy,
-    Memory,
     Provider(Request),
 }
 
@@ -253,15 +245,6 @@ fn validate(request: &mut InboundRequest, session: &str, official: bool) -> Resu
             crate::caps::Verb::parse(query.verb.as_str()).ok_or(Fault::InvalidParams)?;
             let _ = query.scope;
             Ok(Validated::Policy)
-        }
-        crate::worker::broker::MEMORY_CALL_COMMAND => {
-            let query: MemoryQuery =
-                serde_json::from_value(request.params.clone()).map_err(|_| Fault::InvalidParams)?;
-            if !crate::worker::broker::MEMORY_SUBCOMMANDS.contains(&query.command.as_str()) {
-                return Err(Fault::InvalidParams);
-            }
-            let _ = query.args;
-            Ok(Validated::Memory)
         }
         name => {
             let command = Command::parse(name).ok_or(Fault::UnknownCommand)?;
@@ -394,14 +377,6 @@ async fn serve(
                 &request.params,
             ),
         ),
-        Validated::Memory => {
-            match crate::worker::broker::memory_call_with_caps(effective_caps, &request.params) {
-                Ok(value) => Response::ok(request.id, json!({ "result": value })),
-                Err(error) => {
-                    Response::handler_error(request.id, BrokerError::authorization(error))
-                }
-            }
-        }
         Validated::Provider(request) => {
             if request.command == Command::GuiDesktopEvents {
                 let process = &endpoint.process.get().expect("authenticated bound GUI process").process;

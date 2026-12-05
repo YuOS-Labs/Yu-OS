@@ -267,6 +267,45 @@ def secret(name: str, namespace: str = "default") -> str:
     raise RuntimeError(f"credential {namespace}/{name} has no value")
 
 
+def _own_namespace() -> str:
+    app_id = os.environ.get("YUOS_APP_ID", "").strip()
+    if not app_id:
+        raise RuntimeError("YUOS_APP_ID is not set")
+    return app_id
+
+
+def _credential(args: List[str], stdin: bytes = b"") -> Any:
+    deadline = time.time_ns() // 1_000_000 + 10_000
+    return call_json_with_stdin_binary(
+        _resolve_yu_binary(),
+        ["credential", *args, "--namespace", _own_namespace()],
+        stdin,
+        deadline_unix_ms=deadline,
+    )
+
+
+def store_secret(name: str, value: str) -> None:
+    """Store a secret in this App's own credential namespace (`secret.write`)."""
+    if not isinstance(name, str) or not name.strip():
+        raise ValueError("store_secret: name must be a non-empty string")
+    if not isinstance(value, str) or not value:
+        raise ValueError("store_secret: value must be a non-empty string")
+    _credential(["store", name.strip(), "--value-stdin"], value.encode("utf-8"))
+
+
+def list_secrets() -> List[Dict[str, Any]]:
+    """List secret metadata (never values) in this App's own namespace."""
+    res = _credential(["list"])
+    return list(res.get("credentials") or []) if isinstance(res, dict) else []
+
+
+def revoke_secret(name: str) -> None:
+    """Delete a secret from this App's own credential namespace."""
+    if not isinstance(name, str) or not name.strip():
+        raise ValueError("revoke_secret: name must be a non-empty string")
+    _credential(["revoke", name.strip()])
+
+
 def check_permission(
     verb: str,
     *,

@@ -813,18 +813,12 @@ def _assert_summarize_public_wire(app, python, root):
         "        assert path.parent.stat().st_mode & 0o777 == 0o700\n"
         "        record[name] = path.read_text(encoding='utf-8')\n"
         "    result = json.loads(Path(os.environ['TEST_RESPONSE']).read_text())\n"
-        "elif args[:2] == ['__memory', 'remember']:\n"
-        "    kind = 'memory'\n"
-        "    assert len(args) == 4 and args[2] == '--json'\n"
-        "    record['entry'] = json.loads(args[3])\n"
-        "    assert record['entry']['source'] == 'summarize'\n"
-        "    result = {'row_id': 7, 'session_id': 'app:summarize'}\n"
         "else:\n"
         "    raise AssertionError(args)\n"
         "record['kind'] = kind\n"
         "with open(os.environ['TEST_LOG'], 'a') as output:\n"
         "    output.write(json.dumps(record) + '\\n')\n"
-        "error = mode.get('ai_error') if kind == 'ai' else ('PERMISSION_DENIED' if kind == 'memory' and mode.get('memory_deny') else None)\n"
+        "error = mode.get('ai_error') if kind == 'ai' else None\n"
         "if error:\n"
         "    print(json.dumps({'ok':False,'wire_version':1,'code':error,'error':'synthetic refusal','detail':{'decision':'deny'}}))\n"
         "    sys.exit(1)\n"
@@ -851,12 +845,8 @@ def _assert_summarize_public_wire(app, python, root):
             **{key: response[key] for key in ["model", "provider", "usage", "budget", "review"]},
         }
         records = [json.loads(line) for line in log.read_text().splitlines()]
-        assert [record["kind"] for record in records] == ["policy", "ai", "memory"]
+        assert [record["kind"] for record in records] == ["policy", "ai"]
         assert records[1]["prompt"] == text
-        assert records[2]["entry"] == {
-            "source": "summarize", "text": f"Summarised <input>: {'a' * 197}...",
-            "kind": "note", "tags": ["summarize"], "indexable": True,
-        }
         for arguments in [{}, {"text": ""}, {"text": 3}, {"text": "input", "app_id": "other"}]:
             before = log.read_bytes()
             assert call(arguments)["isError"] is True
@@ -866,7 +856,6 @@ def _assert_summarize_public_wire(app, python, root):
             ({"ai_error": "BUDGET_EXCEEDED"}, "AiBudgetExceeded", ["policy", "ai"]),
             ({"ai_error": "SAFETY_VIOLATION"}, "AiSafetyViolation", ["policy", "ai"]),
             ({"ai_error": "PERMISSION_DENIED"}, "AiDenied", ["policy", "ai"]),
-            ({"memory_deny": True}, "PermissionDenied", ["policy", "ai", "memory"]),
         ]:
             scenario.write_text(json.dumps(mode))
             log.write_text("")

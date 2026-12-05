@@ -37,10 +37,10 @@ fn extract_wire_version(mut argv: Vec<String>) -> Result<(Vec<String>, bool), St
 /// TTY and stay compact for pipes / redirects, matching what most
 /// modern CLIs do.
 ///
-/// Hidden internal bridges (`__memory`, `__policy`, …) are exempt:
-/// their argv is a private wire format between the SDK and the kernel,
-/// and `yu __memory remember --json <payload>` must reach the bridge
-/// with its flag intact. They always answer in compact JSON anyway.
+/// Hidden internal bridges (`__policy`, `__app_event`, …) are exempt:
+/// their argv is a private wire format between the SDK and the kernel
+/// and must reach the bridge with every flag intact. They always answer
+/// in compact JSON anyway.
 fn extract_format(argv: Vec<String>) -> (Vec<String>, OutputFormat) {
     if argv.first().is_some_and(|first| first.starts_with("__")) {
         return (argv, OutputFormat::Compact);

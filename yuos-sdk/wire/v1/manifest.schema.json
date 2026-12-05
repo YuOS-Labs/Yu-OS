@@ -63,7 +63,7 @@
       "enum": [
         "network", "background", "usb", "printing",
         "files", "camera", "microphone", "location", "bluetooth", "contacts", "calendar",
-        "screen", "notifications", "apps", "clipboard", "ai", "memory", "browser",
+        "screen", "notifications", "apps", "clipboard", "ai", "browser",
         "full-disk", "accessibility", "input-monitoring"
       ],
       "description": "Coarse-grained permission identifier."

@@ -98,7 +98,7 @@ fn bootstrap_user_cli_session_impl(
         || crate::caps::enforcement::process_has_no_new_privs()
         || matches!(
             args.first().map(String::as_str),
-            Some("ai" | "__policy" | "__memory")
+            Some("ai" | "__policy")
         )
         || (!interactive_terminal && !is_safe_noninteractive_app_launcher(args))
     {

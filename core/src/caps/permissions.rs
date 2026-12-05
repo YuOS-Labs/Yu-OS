@@ -74,7 +74,6 @@ pub enum AppPermission {
     Apps,
     Clipboard,
     Ai,
-    Memory,
     Browser,
     // Tier 3: Settings only (manual toggle in Settings)
     FullDisk,
@@ -99,7 +98,6 @@ pub const ALL_APP_PERMISSIONS: &[AppPermission] = &[
     AppPermission::Apps,
     AppPermission::Clipboard,
     AppPermission::Ai,
-    AppPermission::Memory,
     AppPermission::Browser,
     AppPermission::FullDisk,
     AppPermission::Accessibility,
@@ -125,7 +123,6 @@ impl AppPermission {
             Self::Apps => "apps",
             Self::Clipboard => "clipboard",
             Self::Ai => "ai",
-            Self::Memory => "memory",
             Self::Browser => "browser",
             Self::FullDisk => "full-disk",
             Self::Accessibility => "accessibility",
@@ -151,7 +148,6 @@ impl AppPermission {
             "apps" => Some(Self::Apps),
             "clipboard" => Some(Self::Clipboard),
             "ai" => Some(Self::Ai),
-            "memory" => Some(Self::Memory),
             "browser" => Some(Self::Browser),
             "full-disk" => Some(Self::FullDisk),
             "accessibility" => Some(Self::Accessibility),
@@ -177,7 +173,6 @@ impl AppPermission {
             | Self::Apps
             | Self::Clipboard
             | Self::Ai
-            | Self::Memory
             | Self::Browser => PermissionTier::Privacy,
             Self::FullDisk | Self::Accessibility | Self::InputMonitoring => {
                 PermissionTier::SettingsOnly
@@ -203,7 +198,6 @@ impl AppPermission {
             Self::Apps => "App Automation & Media",
             Self::Clipboard => "Pasteboard / Clipboard",
             Self::Ai => "System AI Models",
-            Self::Memory => "Yu Agent Memory",
             Self::Browser => "Browser Control",
             Self::FullDisk => "Full Disk Access",
             Self::Accessibility => "Accessibility",
@@ -229,7 +223,6 @@ impl AppPermission {
             Self::Apps => "Invoke tools exposed by other Apps and control media playback.",
             Self::Clipboard => "Read text and media copied to your clipboard.",
             Self::Ai => "Use the system-configured AI models subject to your AI budget.",
-            Self::Memory => "Read and store facts in your Yu Agent personal memory.",
             Self::Browser => "Inspect tabs, navigate pages, and interact with websites in your browser.",
             Self::FullDisk => "Read and write all files in your home folder and mounted volumes.",
             Self::Accessibility => "Inspect UI elements and control desktop windows.",
@@ -253,8 +246,7 @@ impl AppPermission {
             | Self::Calendar
             | Self::Apps
             | Self::Clipboard
-            | Self::Ai
-            | Self::Memory => Risk::Medium,
+            | Self::Ai => Risk::Medium,
             Self::Screen
             | Self::Browser
             | Self::FullDisk
@@ -282,7 +274,6 @@ impl AppPermission {
             Self::Apps => Cap::new(Verb::IPC_INVOKE, Scope::Wild),
             Self::Clipboard => Cap::new(Verb::CLIPBOARD_READ, Scope::Wild),
             Self::Ai => Cap::new(Verb::AI_CHAT, Scope::Wild),
-            Self::Memory => Cap::new(Verb::MEMORY_READ, Scope::Wild),
             Self::Browser => Cap::new(Verb::BROWSER_NAV, Scope::Wild),
             Self::FullDisk => Cap::new(Verb::FS_WRITE, Scope::Wild),
             Self::Accessibility => Cap::new(Verb::UI_ACCESSIBILITY, Scope::Wild),
@@ -354,7 +345,6 @@ impl AppPermission {
             | Verb::AI_VISION_ANALYZE
             | Verb::AI_VIDEO_GENERATE
             | Verb::AI_VIDEO_ANALYZE => Some(Self::Ai),
-            Verb::MEMORY_READ | Verb::MEMORY_WRITE => Some(Self::Memory),
             Verb::BROWSER_TABS_READ
             | Verb::BROWSER_NAV
             | Verb::BROWSER_DOM_READ
@@ -443,10 +433,6 @@ impl AppPermission {
                 Cap::new(Verb::AI_VISION_ANALYZE, Scope::Wild),
                 Cap::new(Verb::AI_VIDEO_GENERATE, Scope::Wild),
                 Cap::new(Verb::AI_VIDEO_ANALYZE, Scope::Wild),
-            ],
-            Self::Memory => vec![
-                Cap::new(Verb::MEMORY_READ, Scope::Wild),
-                Cap::new(Verb::MEMORY_WRITE, Scope::Wild),
             ],
             Self::Browser => vec![
                 Cap::new(Verb::BROWSER_TABS_READ, Scope::Wild),
@@ -560,12 +546,4 @@ pub fn is_forbidden_for_third_party(verb: Verb) -> bool {
                 | Verb::IPC_SUBSCRIBE
                 | Verb::IPC_INVOKE
         )
-}
-
-impl AppPermission {
-    /// True when this coarse permission belongs to system-level OS capabilities
-    /// reserved for official Apps and never granted to third-party Apps.
-    pub const fn is_forbidden_for_third_party(self) -> bool {
-        matches!(self, Self::Memory)
-    }
 }
