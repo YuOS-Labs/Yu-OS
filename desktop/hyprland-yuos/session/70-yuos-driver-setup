@@ -24,11 +24,10 @@ if [ -x /usr/bin/amixer ]; then
     done
 fi
 
-case "$2" in
-    up|connectivity-change)
+# systemd-timesyncd follows network changes itself; restarting it per event trips its start limit.
+if [ "$2" = "connectivity-change" ] && [ "$CONNECTIVITY_STATE" = "FULL" ]; then
         (
-            /usr/bin/systemctl --no-block restart systemd-timesyncd.service >/dev/null 2>&1 || true
-            sleep 2
+            sleep 5
             if [ "$(/usr/bin/timedatectl show -p NTPSynchronized --value 2>/dev/null)" != "yes" ]; then
                 http_date="$(/usr/bin/curl -fsSI --max-time 4 https://deb.debian.org 2>/dev/null | sed -n 's/^[Dd]ate:[[:space:]]*//p' | tr -d '\r' | head -n 1)"
                 if [ -n "$http_date" ]; then
@@ -36,8 +35,7 @@ case "$2" in
                 fi
             fi
         ) >/dev/null 2>&1 &
-        ;;
-esac
+fi
 
 [ -f /var/lib/yuos/driver-setup/pending ] || exit 0
 case "$2" in
