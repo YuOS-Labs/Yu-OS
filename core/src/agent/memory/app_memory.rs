@@ -17,10 +17,9 @@
 //! - FTS5 row: `session_id = "app:<source>"`, `role = "app"`.
 //! - Semantic row: `namespace = "app/<source>"`, `key = "<row_id>"`.
 //!
-//! `source` is the app id (`expense-tracker`, `calendar`, …). The
-//! bridge that exposes `memory.write` to apps enforces that an app
-//! can only write rows for its own `source` via the `MEMORY_WRITE`
-//! capability whose default scope is `self:<source>`.
+//! `source` is the app id (`expense-tracker`, `calendar`, …). Apps no
+//! longer write here; the store keeps rows written before that bridge
+//! was removed.
 //!
 //! ## Content format
 //!

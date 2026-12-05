@@ -1,7 +1,8 @@
 //! `yu_app_memory` — recall facts that apps have stored about the user.
 //!
-//! Apps with the `memory.write` capability emit structured one-line
-//! summaries every time they do something on the user's behalf — a
+//! Read-only access to rows Apps wrote before App memory writes were
+//! removed (Apps now publish App events instead; see `yu_app_activity`).
+//! Those rows are structured one-line summaries of App actions — a
 //! calendar event created, an email sent, a document summarised, a web
 //! search run, a chat dispatched through a gateway, etc. Those rows
 //! live in the same FTS5 store as the agent's own conversation

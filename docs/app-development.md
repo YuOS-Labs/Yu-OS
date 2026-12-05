@@ -140,7 +140,7 @@ explicitly selected
 by the [OS source lock](../packaging/apps.lock.json). This source kind is not
 a manifest runtime/capability kind and grants no authority. Doc consumes a
 declared Files parser library, not a Files App. Its six operations and existing
-AI/memory identity remain unchanged. DB retains its five direct MCP/CLI tools,
+AI identity remain unchanged. DB retains its five direct MCP/CLI tools,
 exact database read/write scopes and existing owner/App SQLite namespace,
 separate from KV and Agent memory. KV keeps its own string-map JSON namespace,
 exact-key get/set/delete grants and whole-store read requirement for list/dump.
@@ -148,9 +148,8 @@ It uses only its manifest-selected MCP `server.py`, not a fabricated `main.py`;
 its App-owned tests are explicitly selected as `test_server.py`. See the
 [source composition contract](../packaging/README.md).
 AI Helpers owns the Summarize client, not the OS AI gate. It takes explicit
-text and calls SDK AI under `summarize` consent/budget, then requests bounded
-summary memory through the bundled `yuos_sdk.memory.remember` export under
-`self:summarize`. Other products use SDK AI directly, not this App or its
+text and calls SDK AI under `summarize` consent/budget and returns the summary;
+it writes nothing to Agent memory. Other products use SDK AI directly, not this App or its
 consent. App sources and their common support are external.
 App `shared/python` owns `_shared`, `gateway._shared` and `canonical_argv`;
 `tests/shared` owns helper tests/vectors. There is no OS `apps/` source tree.
@@ -1009,13 +1008,10 @@ this while writing the manifest:
   wrote to the data root before isolation is moved into that partition
   once, automatically, before its first sandboxed run
   ([`docs/updating.md`](updating.md) covers the cases that stop and ask).
-* **Agent memory.** `yuos_sdk.memory` still writes into the owner's
-  cross-app agent memory; the database is not mounted, and the call is
-  carried out by the launcher after checking `memory.write` scoped
-  `self:<your-app-id>`. Writing to another app's source is refused, and
-  there is no file to open directly. `show` and `forget --row` answer
-  for another app's row exactly as they answer for a row that does not
-  exist, so the row id space says nothing about what other apps store.
+* **Agent memory.** Apps cannot read or write Agent memory; the Agent
+  owns it. To record what the App did, publish a structured App event
+  with `yuos_sdk.events.publish`; the Agent audits Apps through the
+  `yu_app_activity` tool, which reads App events and system operations.
 * **Network.** Ordinary signed GUI and CLI Apps launched directly by the
   owner can use the outbound public TCP proxy without a manifest need,
   approval, or SDK. Curl/libcurl uses the provided `ALL_PROXY` on versions

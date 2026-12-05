@@ -888,9 +888,8 @@ Kernel-owned state — sessions, the capability registry at `proc/registry.json`
 the agent's memory, approvals and the journal — does not move and is never
 inside a sandbox. The `exec` App wrote a file of the same name in the same
 directory; the per-App directory is what finally separates the two, and the
-App's own process registry starts empty there. Apps still write to the shared
-agent memory through `yuos_sdk.memory`, which the launcher carries out on
-their behalf.
+App's own process registry starts empty there. Apps cannot write the agent's
+memory; they publish App events with `yuos_sdk.events.publish` instead.
 
 ## Capability-based package clients
 
