@@ -990,60 +990,59 @@ pub fn load_for_scheduler_typed(
     decrypt_as_owner(&credential, &home, owner_uid)
 }
 
-/// Root daemons cannot reach the owner's desktop keyring, so decryption runs
-/// as the owner inside their login session.
+/// Root daemons cannot reach the owner's desktop keyring, so decryption goes
+/// through the owner's `yuos-agent-bridge` running in their login session.
 #[cfg(all(target_os = "linux", not(test)))]
 fn decrypt_as_owner(
     credential: &StoredCredential,
-    home: &Path,
+    _home: &Path,
     owner_uid: u32,
 ) -> CredentialResult<String> {
-    use std::os::unix::process::CommandExt;
+    use std::io::{Read, Write};
 
     if unsafe { libc::geteuid() } != 0 {
         return decrypt_utf8(credential);
     }
-    let pw = unsafe { libc::getpwuid(owner_uid) };
-    if pw.is_null() {
-        return Err(CredentialError::unavailable(
+    let unavailable = || {
+        CredentialError::unavailable(
             "credential.load_scheduler",
-            "credential owner account not found",
-        ));
-    }
-    let gid = unsafe { (*pw).pw_gid };
-    let runtime = format!("/run/user/{owner_uid}");
-    let output = std::process::Command::new("/usr/local/bin/yu")
-        .args([
-            "credential",
-            "load",
-            "--namespace",
-            &credential.namespace,
-            &credential.name,
-        ])
-        .env_clear()
-        .env("HOME", home)
-        .env("PATH", "/usr/local/bin:/usr/bin:/bin")
-        .env("XDG_RUNTIME_DIR", &runtime)
-        .env("DBUS_SESSION_BUS_ADDRESS", format!("unix:path={runtime}/bus"))
-        .uid(owner_uid)
-        .gid(gid)
-        .stdin(std::process::Stdio::null())
-        .stderr(std::process::Stdio::null())
-        .output()
-        .map_err(|source| {
-            CredentialError::io(
-                "credential.load_scheduler",
-                "failed to decrypt credential in the owner session",
-                source,
-            )
-        })?;
-    if !output.status.success() {
+            "owner desktop session is not available; sign in to unlock credentials",
+        )
+    };
+    let endpoint: Value = std::fs::read(format!(
+        "/run/user/{owner_uid}/yuos-agent-bridge/endpoint.json"
+    ))
+    .ok()
+    .and_then(|bytes| serde_json::from_slice(&bytes).ok())
+    .ok_or_else(unavailable)?;
+    let port = endpoint["port"].as_u64().ok_or_else(unavailable)?;
+    let token = endpoint["token"].as_str().ok_or_else(unavailable)?;
+    let version = endpoint["protocol_version"].as_u64().ok_or_else(unavailable)?;
+    let body = serde_json::json!({
+        "namespace": credential.namespace,
+        "name": credential.name,
+    })
+    .to_string();
+    let request = format!(
+        "POST /api/credential/load HTTP/1.1\r\nHost: 127.0.0.1\r\nAuthorization: Bearer {token}\r\nx-yuos-agent-protocol-version: {version}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+        body.len()
+    );
+    let mut stream =
+        std::net::TcpStream::connect(("127.0.0.1", port as u16)).map_err(|_| unavailable())?;
+    stream
+        .set_read_timeout(Some(std::time::Duration::from_secs(30)))
+        .map_err(|_| unavailable())?;
+    stream.write_all(request.as_bytes()).map_err(|_| unavailable())?;
+    let mut response = String::new();
+    stream.read_to_string(&mut response).map_err(|_| unavailable())?;
+    let (head, payload) = response.split_once("\r\n\r\n").ok_or_else(unavailable)?;
+    if !head.starts_with("HTTP/1.1 200") {
         return Err(CredentialError::unavailable(
             "credential.load_scheduler",
             "owner desktop keyring is locked or unavailable; sign in to unlock credentials",
         ));
     }
-    serde_json::from_slice::<Value>(&output.stdout)
+    serde_json::from_str::<Value>(payload)
         .ok()
         .and_then(|value| value.get("value")?.as_str().map(str::to_owned))
         .ok_or_else(|| {
