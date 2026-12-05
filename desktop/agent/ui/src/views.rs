@@ -337,7 +337,21 @@ impl App {
                     .padding([0, 0, 4, 0]),
             );
         }
-        page.push(self.input_card(false)).into()
+        let content: Element<'_, Message> = page.push(self.input_card(false)).into();
+        cosmic::widget::DndDestination::for_data::<crate::dnd::ChatDrop>(
+            content,
+            |data, _action| Message::DndDropped(data),
+        )
+        .drag_id(crate::dnd::CHAT_DND_ID)
+        .action(
+            cosmic::iced::clipboard::dnd::DndAction::Copy
+                | cosmic::iced::clipboard::dnd::DndAction::Move,
+        )
+        .preferred_action(cosmic::iced::clipboard::dnd::DndAction::Copy)
+        .on_enter(|_, _, _| Message::DragHover(true))
+        .on_leave(|| Message::DragHover(false))
+        .on_file_transfer(Message::FileTransferDropped)
+        .into()
     }
 
     fn connection_banner(&self) -> Option<Element<'_, Message>> {
@@ -824,26 +838,20 @@ impl App {
     }
 
     fn empty_state(&self, compact: bool) -> Element<'_, Message> {
-        let models = self.bridge.models().filter(|models| !models.provider.trim().is_empty());
-        let subtitle: Element<'_, Message> = match models {
-            Some(models) => {
-                let mut row = Row::new()
-                    .push(muted("Talking to ", 14.0))
-                    .push(text(models.provider.clone()).size(14.0).font(medium()));
-                if !models.model.trim().is_empty() {
-                    row = row
-                        .push(muted(" · ", 14.0))
-                        .push(muted(models.model.clone(), 14.0));
-                }
-                row.into()
-            }
-            None => muted("Configure a provider in Settings to start chatting.", 14.0).into(),
-        };
-        let column = Column::new()
-            .push(text("yu agent").size(24.0).font(semibold()))
-            .push(subtitle)
+        let configured = self
+            .bridge
+            .models()
+            .is_some_and(|models| !models.provider.trim().is_empty());
+        let mut column = Column::new()
+            .push(text("Ask Yu Agent").size(24.0).font(semibold()))
             .spacing(8)
             .align_x(Alignment::Center);
+        if !configured {
+            column = column.push(muted(
+                "Configure a provider in Settings to start chatting.",
+                14.0,
+            ));
+        }
         let content = container(column)
             .center_x(Length::Fill)
             .center_y(Length::Fixed(if compact { 120.0 } else { 320.0 }));
@@ -1640,7 +1648,8 @@ impl App {
             ));
         }
 
-        let has_payload = has_text || !self.attachments.is_empty();
+        let has_payload =
+            has_text || !self.attachments.is_empty() || !self.attached_paths.is_empty();
         toolbar = toolbar.push(circle_icon_button(
             icons::ARROW_UP,
             15,
@@ -1650,8 +1659,8 @@ impl App {
         ));
 
         let mut composer_inner = Column::new().spacing(2).width(Length::Fill);
-        if !self.attachments.is_empty() {
-            let mut thumbs = Row::new().spacing(8).align_y(Alignment::Center);
+        if !self.attachments.is_empty() || !self.attached_paths.is_empty() {
+            let mut items: Vec<Element<'_, Message>> = Vec::new();
             for (idx, attachment) in self.attachments.iter().enumerate() {
                 let preview: Element<'_, Message> = if let Some(handle) =
                     self.attachment_previews.get(idx).and_then(|h| h.clone())
@@ -1695,9 +1704,50 @@ impl App {
                             .align_y(Alignment::Start)
                             .padding([3, 3, 0, 0]),
                     );
-                thumbs = thumbs.push(tile);
+                items.push(tile.into());
             }
-            composer_inner = composer_inner.push(container(thumbs).padding([10, 14, 2, 14]));
+            for (idx, item) in self.attached_paths.iter().enumerate() {
+                let icon_bytes = if item.is_dir {
+                    icons::FOLDER
+                } else {
+                    icons::FILE_TEXT
+                };
+                let label: String = {
+                    let mut chars = item.name.chars();
+                    let head: String = chars.by_ref().take(28).collect();
+                    if chars.next().is_some() {
+                        format!("{head}…")
+                    } else {
+                        head
+                    }
+                };
+                let chip = container(
+                    Row::new()
+                        .push(lucide(icon_bytes, 14))
+                        .push(text(label).size(12.5).font(medium()))
+                        .push(
+                            button::custom(
+                                container(lucide(icons::X, 11))
+                                    .center_x(Length::Fill)
+                                    .center_y(Length::Fill),
+                            )
+                            .width(Length::Fixed(18.0))
+                            .height(Length::Fixed(18.0))
+                            .padding(0)
+                            .class(styles::btn(Btn::Ghost))
+                            .on_press(Message::RemoveAttachedPath(idx)),
+                        )
+                        .spacing(6)
+                        .align_y(Alignment::Center),
+                )
+                .padding([5, 8])
+                .class(theme::Container::custom(styles::file_attachment_chip));
+                items.push(chip.into());
+            }
+            composer_inner = composer_inner.push(
+                container(widget::flex_row(items).column_spacing(8).row_spacing(6))
+                    .padding([10, 14, 2, 14]),
+            );
         }
         composer_inner = composer_inner
             .push(editor)
@@ -1705,7 +1755,11 @@ impl App {
 
         let composer = container(composer_inner)
             .width(Length::Fill)
-            .class(theme::Container::custom(styles::composer_card));
+            .class(theme::Container::custom(if self.dnd_hovered {
+                styles::composer_card_dnd
+            } else {
+                styles::composer_card
+            }));
 
         let mut content = Column::new().spacing(8).max_width(CONTENT_WIDTH);
         let local_pending = self.local_pending_prompts();
@@ -1887,11 +1941,7 @@ impl App {
                     .center_x(Length::Fixed(28.0))
                     .center_y(Length::Fixed(28.0)),
             )
-            .push(
-                Column::new()
-                    .push(text("Yu OS").size(14.0).font(semibold()))
-                    .push(muted(self.hostname.as_str(), 11.0)),
-            )
+            .push(text("Yu OS").size(15.0).font(semibold()))
             .push(widget::space::horizontal())
             .push(icon_button(
                 if p.dark { icons::SUN } else { icons::MOON },

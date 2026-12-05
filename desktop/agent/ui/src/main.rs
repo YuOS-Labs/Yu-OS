@@ -19,7 +19,6 @@ use cosmic::{Application, Element, executor, theme, widget};
 use futures::future::AbortHandle;
 use serde::{Deserialize, Serialize};
 use tracing::warn;
-use tokio::io::AsyncReadExt;
 
 mod activities;
 mod agent_mark;
@@ -27,6 +26,7 @@ mod automations;
 mod bridge;
 mod bridge_state;
 mod dictation;
+mod dnd;
 mod effects;
 mod icons;
 mod localize;
@@ -47,8 +47,8 @@ mod views;
 mod voice;
 
 use crate::bridge::{
-    BridgeEndpoint, ChatAttachment, ChatRequest, MAX_CHAT_ATTACHMENT_BYTES, ModelsResponse,
-    SessionSummary, SessionUpdateRequest, StreamEvent, validate_chat_attachments,
+    BridgeEndpoint, ChatAttachment, ChatRequest, ModelsResponse, SessionSummary,
+    SessionUpdateRequest, StreamEvent, validate_chat_attachments,
 };
 use crate::bridge_state::BridgeState;
 use crate::overlay::{AppCommand, OverlayActivation, OverlayCommand, OverlayKind, OverlayState};
@@ -168,6 +168,7 @@ pub enum Page {
 #[derive(Debug, Clone)]
 pub enum ClipboardPaste {
     Image(ChatAttachment),
+    Paths(Vec<std::path::PathBuf>),
     Text(String),
     Error(String),
     Empty,
@@ -226,10 +227,20 @@ pub enum Message {
     SetVoiceOrbPos { x: f32, y: f32, save: bool },
     ResetVoiceOrbPos,
     AttachFile,
-    FileAttached(Result<Option<ChatAttachment>, String>),
+    FileAttached(Result<Option<std::path::PathBuf>, String>),
+    DragHover(bool),
+    DndDropped(Option<dnd::ChatDrop>),
+    FileTransferDropped(String),
+    PathsDropped(Vec<std::path::PathBuf>),
+    DroppedLoaded {
+        images: Vec<ChatAttachment>,
+        paths: Vec<dnd::AttachedPath>,
+        errors: Vec<String>,
+    },
     PasteFromClipboard,
     ClipboardPasted(ClipboardPaste),
     RemoveAttachment(usize),
+    RemoveAttachedPath(usize),
     ClearAttachments,
     Stream(u64, StreamEvent),
     TransportError(u64, String),
@@ -323,6 +334,8 @@ pub struct App {
     input: text_editor::Content,
     attachments: Vec<ChatAttachment>,
     attachment_previews: Vec<Option<cosmic::widget::image::Handle>>,
+    attached_paths: Vec<dnd::AttachedPath>,
+    dnd_hovered: bool,
     session_filter: String,
     show_archived_sessions: bool,
     renaming_session: Option<usize>,
@@ -406,6 +419,8 @@ impl Application for App {
             input: text_editor::Content::with_text(flags.query.as_deref().unwrap_or_default()),
             attachments: Vec::new(),
             attachment_previews: Vec::new(),
+            attached_paths: Vec::new(),
+            dnd_hovered: false,
             session_filter: String::new(),
             show_archived_sessions: false,
             renaming_session: None,
@@ -891,34 +906,11 @@ impl Application for App {
                         let dialog = cosmic::dialog::file_chooser::open::Dialog::new()
                             .title(fl!("attach-file"));
                         match dialog.open_file().await {
-                            Ok(response) => {
-                                let path = response
-                                    .url()
-                                    .to_file_path()
-                                    .map_err(|_| fl!("attachment-error"))?;
-                                let metadata = tokio::fs::metadata(&path)
-                                    .await
-                                    .map_err(|error| error.to_string())?;
-                                if metadata.len() == 0
-                                    || metadata.len() > MAX_CHAT_ATTACHMENT_BYTES as u64
-                                {
-                                    return Err(fl!("attachment-error"));
-                                }
-                                let name = path
-                                    .file_name()
-                                    .and_then(|name| name.to_str())
-                                    .ok_or_else(|| fl!("attachment-error"))?
-                                    .to_string();
-                                let file = tokio::fs::File::open(&path)
-                                    .await
-                                    .map_err(|error| error.to_string())?;
-                                let mut bytes = Vec::new();
-                                file.take(MAX_CHAT_ATTACHMENT_BYTES as u64 + 1)
-                                    .read_to_end(&mut bytes).await.map_err(|error| error.to_string())?;
-                                ChatAttachment::from_bytes(name, &bytes)
-                                    .map(Some)
-                                    .map_err(str::to_string)
-                            }
+                            Ok(response) => response
+                                .url()
+                                .to_file_path()
+                                .map(Some)
+                                .map_err(|_| fl!("attachment-error")),
                             Err(cosmic::dialog::file_chooser::Error::Cancelled) => Ok(None),
                             Err(error) => Err(error.to_string()),
                         }
@@ -926,10 +918,9 @@ impl Application for App {
                     |result| cosmic::Action::App(Message::FileAttached(result)),
                 )
             }
-            Message::FileAttached(Ok(Some(attachment))) => {
+            Message::FileAttached(Ok(Some(path))) => {
                 self.overlay.set_file_picker_open(false);
-                self.try_push_attachment(attachment);
-                focus_editor()
+                Task::done(cosmic::Action::App(Message::PathsDropped(vec![path])))
             }
             Message::FileAttached(Ok(None)) => {
                 self.overlay.set_file_picker_open(false);
@@ -939,6 +930,84 @@ impl Application for App {
                 self.overlay.set_file_picker_open(false);
                 self.error = Some(format!("{}: {error}", fl!("attachment-error")));
                 Task::none()
+            }
+            Message::DragHover(hovered) => {
+                self.dnd_hovered = hovered;
+                Task::none()
+            }
+            Message::DndDropped(payload) => {
+                self.dnd_hovered = false;
+                let Some(payload) = payload else {
+                    return Task::none();
+                };
+                match payload {
+                    dnd::ChatDrop::Paths(paths) => {
+                        Task::done(cosmic::Action::App(Message::PathsDropped(paths)))
+                    }
+                    dnd::ChatDrop::Image { name, bytes } => {
+                        match ChatAttachment::from_bytes(name, &bytes) {
+                            Ok(att) => self.try_push_attachment(att),
+                            Err(err) => {
+                                self.error = Some(format!("{}: {err}", fl!("attachment-error")));
+                            }
+                        }
+                        focus_editor()
+                    }
+                    dnd::ChatDrop::Text(text) => {
+                        if !text.is_empty() && !self.voice.is_active() {
+                            self.input.perform(text_editor::Action::Edit(
+                                text_editor::Edit::Paste(std::sync::Arc::new(text)),
+                            ));
+                        }
+                        focus_editor()
+                    }
+                }
+            }
+            Message::FileTransferDropped(key) => {
+                self.dnd_hovered = false;
+                cosmic::command::file_transfer_receive(key).map(|res| match res {
+                    Ok(paths) => cosmic::Action::App(Message::PathsDropped(
+                        paths.into_iter().map(std::path::PathBuf::from).collect(),
+                    )),
+                    Err(err) => cosmic::Action::App(Message::FileAttached(Err(err.to_string()))),
+                })
+            }
+            Message::PathsDropped(paths) => {
+                self.dnd_hovered = false;
+                if paths.is_empty() {
+                    return Task::none();
+                }
+                Task::perform(dnd::load_dropped_paths(paths), |(images, paths, errors)| {
+                    cosmic::Action::App(Message::DroppedLoaded {
+                        images,
+                        paths,
+                        errors,
+                    })
+                })
+            }
+            Message::DroppedLoaded {
+                images,
+                paths,
+                errors,
+            } => {
+                for image in images {
+                    self.try_push_attachment(image);
+                }
+                for item in paths {
+                    if !self
+                        .attached_paths
+                        .iter()
+                        .any(|existing| existing.path == item.path)
+                    {
+                        self.attached_paths.push(item);
+                    }
+                }
+                if !errors.is_empty() {
+                    self.error = Some(errors.join("\n"));
+                } else {
+                    self.error = None;
+                }
+                focus_editor()
             }
             Message::PasteFromClipboard => {
                 if self.voice.is_active() {
@@ -951,6 +1020,9 @@ impl Application for App {
             Message::ClipboardPasted(ClipboardPaste::Image(attachment)) => {
                 self.try_push_attachment(attachment);
                 focus_editor()
+            }
+            Message::ClipboardPasted(ClipboardPaste::Paths(paths)) => {
+                Task::done(cosmic::Action::App(Message::PathsDropped(paths)))
             }
             Message::ClipboardPasted(ClipboardPaste::Text(text)) => {
                 if !text.is_empty() && !self.voice.is_active() {
@@ -971,6 +1043,13 @@ impl Application for App {
                     if index < self.attachment_previews.len() {
                         self.attachment_previews.remove(index);
                     }
+                    self.error = None;
+                }
+                focus_editor()
+            }
+            Message::RemoveAttachedPath(index) => {
+                if index < self.attached_paths.len() {
+                    self.attached_paths.remove(index);
                     self.error = None;
                 }
                 focus_editor()
@@ -1997,6 +2076,15 @@ impl Application for App {
                 cosmic::iced::Event::Mouse(cosmic::iced::mouse::Event::ButtonReleased(
                     cosmic::iced::mouse::Button::Left,
                 )) => Some(Message::EndSelectionDrag),
+                cosmic::iced::Event::Window(cosmic::iced::window::Event::FileHovered(_)) => {
+                    Some(Message::DragHover(true))
+                }
+                cosmic::iced::Event::Window(cosmic::iced::window::Event::FilesHoveredLeft) => {
+                    Some(Message::DragHover(false))
+                }
+                cosmic::iced::Event::Window(cosmic::iced::window::Event::FileDropped(paths)) => {
+                    Some(Message::PathsDropped(paths))
+                }
                 _ => None,
             }));
         }
@@ -2504,11 +2592,16 @@ impl App {
     fn clear_attachments(&mut self) {
         self.attachments.clear();
         self.attachment_previews.clear();
+        self.attached_paths.clear();
     }
 
     fn take_attachments(&mut self) -> Vec<ChatAttachment> {
         self.attachment_previews.clear();
         std::mem::take(&mut self.attachments)
+    }
+
+    fn take_attached_paths(&mut self) -> Vec<dnd::AttachedPath> {
+        std::mem::take(&mut self.attached_paths)
     }
 
     fn restore_attachments(&mut self, attachments: Vec<ChatAttachment>) {
@@ -2520,10 +2613,13 @@ impl App {
 
     fn submit(&mut self, voice_reply: bool) -> Task<Message> {
         let mut prompt = self.input.text().trim().to_string();
-        if prompt.is_empty() && self.attachments.is_empty() {
+        if prompt.is_empty() && self.attachments.is_empty() && self.attached_paths.is_empty() {
             return Task::none();
         }
-        if prompt.is_empty() {
+        let attached_paths = self.take_attached_paths();
+        if !attached_paths.is_empty() {
+            prompt = dnd::format_prompt_with_paths(prompt, &attached_paths);
+        } else if prompt.is_empty() {
             prompt = "Please inspect the attached image.".to_string();
         }
         if self.stream.is_active() || self.stream.is_cancelling() || self.queue_pending {
@@ -3014,30 +3110,21 @@ async fn read_clipboard_paste() -> ClipboardPaste {
         && let Some(raw) = run_wl_paste(&["--no-newline", "--type", "text/uri-list"]).await
     {
         let list = String::from_utf8_lossy(&raw);
+        let mut paths = Vec::new();
         for line in list.lines().map(str::trim) {
             if line.is_empty() || line.starts_with('#') {
                 continue;
             }
             if let Ok(url) = url::Url::parse(line)
+                && url.scheme() == "file"
                 && let Ok(path) = url.to_file_path()
-                && let Ok(meta) = tokio::fs::metadata(&path).await
-                && meta.is_file()
-                && meta.len() > 0
-                && meta.len() <= MAX_CHAT_ATTACHMENT_BYTES as u64
-                && let Some(name) = path.file_name().and_then(|n| n.to_str())
-                && let Ok(file) = tokio::fs::File::open(&path).await
+                && path.exists()
             {
-                let mut bytes = Vec::new();
-                if file
-                    .take(MAX_CHAT_ATTACHMENT_BYTES as u64 + 1)
-                    .read_to_end(&mut bytes)
-                    .await
-                    .is_ok()
-                    && let Ok(att) = ChatAttachment::from_bytes(name.to_string(), &bytes)
-                {
-                    return ClipboardPaste::Image(att);
-                }
+                paths.push(path);
             }
+        }
+        if !paths.is_empty() {
+            return ClipboardPaste::Paths(paths);
         }
     }
 

@@ -178,6 +178,34 @@ pub(crate) fn composer_card(theme: &Theme) -> container::Style {
     }
 }
 
+pub(crate) fn composer_card_dnd(theme: &Theme) -> container::Style {
+    let p = palette(theme);
+    let bg = if p.dark { rgb(0x161e2e) } else { rgb(0xf5f9ff) };
+    container::Style {
+        shadow: Shadow {
+            color: alpha(p.ring, if p.dark { 0.25 } else { 0.16 }),
+            offset: Vector::new(0.0, 2.0),
+            blur_radius: 12.0,
+        },
+        ..surface(
+            Some(bg),
+            p.foreground,
+            Border {
+                color: p.ring,
+                width: 1.5,
+                radius: 14.0.into(),
+            },
+        )
+    }
+}
+
+pub(crate) fn file_attachment_chip(theme: &Theme) -> container::Style {
+    let p = palette(theme);
+    let bg = if p.dark { rgb(0x21262d) } else { rgb(0xf3f4f6) };
+    let border = if p.dark { white(0.12) } else { rgb(0xd8dee4) };
+    surface(Some(bg), p.foreground, bordered(border, 8.0))
+}
+
 pub(crate) fn queue_tray(theme: &Theme) -> container::Style {
     let p = palette(theme);
     let bg = if p.dark { rgb(0x161b22) } else { rgb(0xf6f8fa) };
