@@ -19,6 +19,7 @@ Variants {
             visible: Quiet.barShowAllDisplays || scope.modelData === Screens.screens[0]
             menuPage: menu.page
             onMenuRequested: name => menu.toggle(name)
+            onTrayMenuRequested: pos => menu.openTray(pos)
             onPinMenuRequested: (id, x) => menu.openPin(id, x)
             onBarMenuRequested: pos => menu.openBarMenu(pos)
             onLaunched: menu.page = ""

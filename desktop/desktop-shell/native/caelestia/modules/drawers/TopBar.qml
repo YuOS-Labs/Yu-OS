@@ -1,13 +1,13 @@
 pragma ComponentBehavior: Bound
 
 import QtQuick
-import Caelestia.Config
-import QtQuick.Controls.Basic
 import QtQuick.Shapes
+import QtQuick.Controls.Basic
 import Quickshell
 import Quickshell.Bluetooth
 import Quickshell.Wayland
 import Quickshell.Services.UPower
+import Caelestia.Config
 import Caelestia.I18n
 import qs.components
 import qs.components.containers
@@ -17,6 +17,7 @@ StyledWindow {
     id: root
 
     signal menuRequested(string name)
+    signal trayMenuRequested(real position)
     signal pinMenuRequested(string desktopId, real position)
     signal barMenuRequested(real position)
     signal launched()
@@ -32,6 +33,7 @@ StyledWindow {
     readonly property int barThickness: Quiet.barHeight
     readonly property int padCross: barThickness <= 38 ? 3 : (barThickness <= 48 ? 5 : 6)
     readonly property int btnSize: Math.max(28, barThickness - padCross * 2)
+    readonly property int compactStatusButtonSize: Math.max(24, btnSize - 4)
     readonly property int itemWidth: isVertical ? btnSize : Math.max(32, btnSize + 4)
     readonly property int itemHeight: isVertical ? Math.max(32, btnSize + 4) : btnSize
     readonly property int itemSpacing: barThickness >= 52 ? 4 : 3
@@ -363,17 +365,22 @@ StyledWindow {
         anchors.bottom: barSurface.bottom
         anchors.bottomMargin: 8
         anchors.horizontalCenter: barSurface.horizontalCenter
-        spacing: 4
+        spacing: 2
 
         QuietButton {
+            id: verticalTrayOverflow
             visible: Quiet.trayItems.length > 0
             barTone: true
-            width: root.btnSize
-            height: root.btnSize
+            width: root.compactStatusButtonSize
+            height: root.compactStatusButtonSize
+            padding: 4
             anchors.horizontalCenter: parent.horizontalCenter
             highlighted: root.menuPage === "tray" || root.menuPage === "traymenu"
             Accessible.name: Tr.tr("Show hidden icons")
-            onClicked: root.menuRequested("tray")
+            onClicked: {
+                const p = verticalTrayOverflow.mapToItem(null, 0, 0);
+                root.trayMenuRequested(p.y);
+            }
             contentItem: Item {
                 StatusIcon {
                     anchors.centerIn: parent
@@ -386,8 +393,8 @@ StyledWindow {
         QuietButton {
             visible: Ime.available
             barTone: true
-            width: root.btnSize
-            height: Math.max(24, root.btnSize - 4)
+            width: root.compactStatusButtonSize
+            height: root.compactStatusButtonSize
             padding: 0
             anchors.horizontalCenter: parent.horizontalCenter
             Accessible.name: Tr.tr("Input method")
@@ -406,8 +413,9 @@ StyledWindow {
 
         QuietButton {
             barTone: true
-            width: root.btnSize
-            height: root.btnSize
+            width: root.compactStatusButtonSize
+            height: root.compactStatusButtonSize
+            padding: 4
             anchors.horizontalCenter: parent.horizontalCenter
             highlighted: root.menuPage === "notifications"
             Accessible.name: Tr.tr("Notifications")
@@ -603,16 +611,22 @@ StyledWindow {
         anchors.rightMargin: 8
         anchors.verticalCenter: barSurface.verticalCenter
         height: root.btnSize
-        spacing: 4
+        spacing: 2
 
         QuietButton {
+            id: horizontalTrayOverflow
             visible: Quiet.trayItems.length > 0
             barTone: true
-            width: root.btnSize
-            height: root.btnSize
+            width: root.compactStatusButtonSize
+            height: root.compactStatusButtonSize
+            padding: 4
+            anchors.verticalCenter: parent.verticalCenter
             highlighted: root.menuPage === "tray" || root.menuPage === "traymenu"
             Accessible.name: Tr.tr("Show hidden icons")
-            onClicked: root.menuRequested("tray")
+            onClicked: {
+                const p = horizontalTrayOverflow.mapToItem(null, 0, 0);
+                root.trayMenuRequested(p.x);
+            }
             contentItem: Item {
                 StatusIcon {
                     anchors.centerIn: parent
@@ -666,9 +680,10 @@ StyledWindow {
         QuietButton {
             visible: Ime.available
             barTone: true
-            width: Math.max(28, root.btnSize - 2)
-            height: root.btnSize
+            width: root.compactStatusButtonSize
+            height: root.compactStatusButtonSize
             padding: 0
+            anchors.verticalCenter: parent.verticalCenter
             Accessible.name: Tr.tr("Input method")
             onClicked: Ime.toggle()
 
@@ -685,8 +700,12 @@ StyledWindow {
 
         QuietButton {
             barTone: true
-            width: (Quiet.barShowBadges && Notifs.notClosed.length > 0) ? Math.max(46, root.btnSize + 14) : root.btnSize
-            height: root.btnSize
+            width: (Quiet.barShowBadges && Notifs.notClosed.length > 0)
+                ? Math.max(46, root.compactStatusButtonSize + 14)
+                : root.compactStatusButtonSize
+            height: root.compactStatusButtonSize
+            padding: 4
+            anchors.verticalCenter: parent.verticalCenter
             highlighted: root.menuPage === "notifications"
             Accessible.name: Tr.tr("Notifications")
             onClicked: root.menuRequested("notifications")

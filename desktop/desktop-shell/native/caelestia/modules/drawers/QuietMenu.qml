@@ -1,17 +1,17 @@
 pragma ComponentBehavior: Bound
 
 import QtQuick
-import Caelestia.Config
 import QtQuick.Layouts
-import QtQuick.Controls.Basic
 import QtQuick.Shapes
+import QtQuick.Controls.Basic
 import Quickshell
 import Quickshell.Hyprland
 import Quickshell.Wayland
 import Quickshell.Bluetooth
-import Quickshell.Services.SystemTray
 import Quickshell.Widgets
+import Quickshell.Services.SystemTray
 import Caelestia
+import Caelestia.Config
 import Caelestia.I18n
 import Caelestia.State
 import qs.components
@@ -29,9 +29,10 @@ StyledWindow {
     readonly property bool opened: page !== ""
     property string displayedPage
     property real reveal: opened ? 1 : 0
+    readonly property bool trayPopup: displayedPage === "tray" || displayedPage === "traymenu"
     readonly property bool pinMenu: displayedPage === "pin"
     readonly property bool barContextMenu: displayedPage === "bar"
-    readonly property bool contextMenu: pinMenu || barContextMenu
+    readonly property bool contextMenu: pinMenu || barContextMenu || trayPopup
     readonly property int slideDistance: contextMenu ? 0 : 4
     readonly property int barOffset: Quiet.barAutoHide ? bar.barThickness : 0
     readonly property var backlight: screen ? Brightness.getMonitorForScreen(screen) : null
@@ -121,10 +122,9 @@ StyledWindow {
         right: Quiet.barPosition === "right" ? root.barOffset + 6 : (root.contextMenu ? 0 : 8)
     }
     exclusiveZone: 0
-    implicitWidth: Math.min(contextMenu ? 176
-        : displayedPage === "overview" ? 520
-        : displayedPage === "tray" ? 196
-        : displayedPage === "traymenu" ? 260 : 348, screen.width - 16)
+    implicitWidth: Math.min(trayPopup ? 260
+        : contextMenu ? 176
+        : displayedPage === "overview" ? 520 : 348, screen.width - 16)
     implicitHeight: slideDistance
         + Math.max(1, Math.min(body.implicitHeight + (contextMenu ? 8 : 28),
             screen.height - (Quiet.barVertical ? 0 : bar.barThickness) - 16))
@@ -160,6 +160,16 @@ StyledWindow {
         pinId = "";
         pinX = pos;
         page = "bar";
+    }
+
+    function openTray(pos: real): void {
+        if (page === "tray" || page === "traymenu") {
+            page = "";
+            return;
+        }
+        displayedPage = "tray";
+        pinX = pos;
+        page = "tray";
     }
 
     function openTrayMenu(item: SystemTrayItem): void {
