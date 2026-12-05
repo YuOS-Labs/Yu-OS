@@ -387,15 +387,16 @@ impl Registry {
         let authenticator = packet.sender;
         let login = KernelLogin::of(&authenticator)?;
         let anchor = SessionGroup::of(&authenticator)?;
-        let reconnected = match packet.message {
-            LoginRequest::Register {} => None,
+        let (reconnected, session_anchor) = match packet.message {
+            LoginRequest::Register {} => (None, anchor.clone()),
             LoginRequest::Reconnect {
                 epoch,
                 wayland_display,
             } => {
+                let session_anchor = anchor.session_parent(epoch)?;
                 let workload_fd = packet.descriptors.pop().ok_or(Error::Identity)?;
-                let workload = Arc::new(Workload::receive(workload_fd, &anchor, epoch)?);
-                Some((epoch, wayland_display, workload))
+                let workload = Arc::new(Workload::receive(workload_fd, &session_anchor, epoch)?);
+                (Some((epoch, wayland_display, workload)), session_anchor)
             }
         };
         let host_pidfd = packet.descriptors.pop().ok_or(Error::Identity)?;
@@ -457,7 +458,7 @@ impl Registry {
                     let result = monitor(
                         &display,
                         &channel,
-                        &anchor,
+                        &session_anchor,
                         &host,
                         &host_pidfd,
                         &authenticator_pidfd,

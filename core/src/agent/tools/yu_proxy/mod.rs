@@ -271,13 +271,11 @@ struct PrimitiveSpec {
 const PRIMITIVES: &[PrimitiveSpec] = &[
     PrimitiveSpec {
         name: "yu_shell",
-        description: "Execute shell commands directly on the host system as the logged-in user \
-                      (full internet access for npm/pip/git/curl, full read/write access to the \
-                      user's home directory and files, default working directory is the user's \
-                      home directory). Pass `--root` before `--` (or use `sudo` in the command) \
-                      when root privileges are needed (such as `apt`, `dpkg`, `systemctl`), \
-                      which will be executed via the privileged `yuosd` supervisor automatically. \
-                      Use this tool by default for running any shell command.",
+        description: "Run host shell commands as the logged-in user (full internet access and \
+                      read/write access to home files; pass `--root` before `--` or `sudo` for \
+                      root operations). Prefer `rg` or exclude `target/`, `node_modules/`, and \
+                      `.git/` when searching. For Hyprland window commands, Yu OS uses \
+                      Hyprland-Lua (`hyprctl dispatch \"hl.dsp.focus({ window = 'address:<addr>' })\"`).",
         primitive: crate::sandbox::run_shell,
         commands: &["exec"],
         parallel_safe: false,
@@ -375,16 +373,12 @@ const PRIMITIVES: &[PrimitiveSpec] = &[
     },
     PrimitiveSpec {
         name: "yu_cron",
-        description: "Create and manage scheduled Reminders and Automations (visible in \
-                      Automations and persisted across reboots, evaluated in local time). \
-                      For simple reminders (drink water, meeting alert, call someone), ALWAYS \
-                      use direct OS notifications (`add <id> --title \"...\" --schedule \"MIN HOUR DOM MON DOW\" \
-                      --notify \"<reminder message>\" [--once]`) — zero AI calls, zero extra chat sessions. \
-                      For multi-step AI tasks (summarize emails, check disk space), use `--prompt \"<instruction>\"`. \
-                      For shell jobs, use `--command \"...\"`. Commands: add, list, status, enable, disable, \
-                      run, logs, remove. When you add, change or remove a scheduled job, mirror it in the \
-                      Calendar App as an event at its next run with `yu-cron:<id>` in the description, \
-                      so the owner can see and edit it there.",
+        description: "Create and manage scheduled Reminders and Automations (local time, persisted \
+                      across reboots, shown in Automations). For simple reminders (drink water, \
+                      meeting alert), ALWAYS use direct OS notifications: \
+                      `add <id> --title \"...\" --schedule \"MIN HOUR DOM MON DOW\" --notify \"<text>\" [--once]`. \
+                      Use `--prompt \"<instruction>\"` only for multi-step AI tasks, or `--command \"...\"` \
+                      for shell jobs. Subcommands: add, list, status, enable, disable, run, logs, remove.",
         primitive: crate::cron::run,
         commands: &[
             "add", "remove", "list", "status", "enable", "disable", "logs", "run", "tick",
@@ -574,12 +568,10 @@ impl Tool for YuOpenAppTool {
     }
 
     fn description(&self) -> &str {
-        "Launch any installed desktop application (built-in Yu OS Apps such as Terminal, \
-         Files, Settings, Browser, App Store, Mail, Calendar, Media Player, Text Editor, \
-         or any third-party .desktop / Flatpak / Linux GUI application) or list all \
-         installed applications using the cached system-wide desktop index (<1ms). \
-         Supports English names, Chinese names (e.g. 终端, 文件, 设置, 浏览器, 应用商店), \
-         App IDs (e.g. com.yuos.Term), or executable names."
+        "Launch or focus any installed desktop app directly in one step (built-in Yu OS Apps or \
+         third-party .desktop / Flatpak / Linux GUI apps) using the cached desktop index (<1ms). \
+         Supports English/Chinese names (e.g. Terminal, 终端, WeChat, 微信), App IDs, or binaries. \
+         Call directly without searching MCP tools first."
     }
 
     fn input_schema(&self) -> Value {

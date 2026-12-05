@@ -62,6 +62,30 @@ impl SessionGroup {
         &self.path
     }
 
+    /// Resolves the enclosing login-session cgroup when a reconnecting display
+    /// host lives inside its dedicated `yuos-login-<epoch>` child cgroup.
+    pub fn session_parent(&self, epoch: crate::Epoch) -> Result<Self, Error> {
+        let login_leaf = format!("yuos-login-{}", epoch.label());
+        if self.path.file_name().and_then(|name| name.to_str()) != Some(login_leaf.as_str()) {
+            return Ok(self.clone());
+        }
+        let parent = self
+            .path
+            .parent()
+            .filter(|path| *path != Path::new("/sys/fs/cgroup"))
+            .ok_or(Error::Protocol(
+                "display reconnect requires a parent session cgroup",
+            ))?
+            .to_path_buf();
+        let descriptor = open_directory(&parent)?;
+        check_cgroup(descriptor.as_fd())?;
+        let metadata = std::fs::File::from(descriptor).metadata()?;
+        Ok(Self {
+            path: parent,
+            identity: (metadata.dev(), metadata.ino()),
+        })
+    }
+
     pub fn open(&self) -> Result<OwnedFd, Error> {
         let descriptor = open_directory(&self.path)?;
         check_cgroup(descriptor.as_fd())?;
