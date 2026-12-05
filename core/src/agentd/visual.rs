@@ -10,10 +10,9 @@ pub(super) struct State {
 }
 
 impl State {
-    pub(super) fn for_job(job: &Job, owner: u32, pid: u32) -> Option<Self> {
+    pub(super) fn for_job(_job: &Job, owner: u32, pid: u32) -> Option<Self> {
         #[cfg(target_os = "linux")]
         {
-            job.session_id.as_ref()?;
             let control = yuos_display_registry::registry::Registry::get()
                 .and_then(|registry| registry.owner_control(owner, pid))
                 .ok()?;
@@ -23,7 +22,7 @@ impl State {
         }
         #[cfg(not(target_os = "linux"))]
         {
-            let _ = (job, owner, pid);
+            let _ = (owner, pid);
             None
         }
     }
@@ -404,13 +403,30 @@ mod linux {
         }
 
         /// Resolves the foreground window and binds the session to it.
+        /// If `selected` names a listed window that is not yet active, focuses it first.
         async fn ensure_access(
             &mut self,
             store: &Store,
             job: &Job,
             selected: Option<&str>,
         ) -> Result<(String, u64, Value), String> {
-            let snapshot = window_snapshot(&self.display, false).await?;
+            let mut snapshot = window_snapshot(&self.display, false).await?;
+            let already_active = snapshot["windows"].as_array().is_some_and(|windows| {
+                windows.iter().any(|window| {
+                    active(window) && selected.is_none_or(|id| window["identifier"] == id)
+                })
+            });
+            if !already_active {
+                if let Some(id) = selected {
+                    if let Ok((epoch, native)) = parse_window_identifier(id) {
+                        if epoch == self.display.epoch {
+                            let _ = exchange(&self.display, Command::Focus { identifier: native }).await;
+                            tokio::time::sleep(Duration::from_millis(120)).await;
+                            snapshot = window_snapshot(&self.display, false).await?;
+                        }
+                    }
+                }
+            }
             let target = snapshot["windows"]
                 .as_array()
                 .and_then(|windows| {

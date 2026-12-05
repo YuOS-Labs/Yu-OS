@@ -309,14 +309,18 @@ pub struct Registry {
 
 impl Registry {
     pub fn owner_control(&self, owner: u32, pid: u32) -> Result<GuiControl, Error> {
-        let raw = unsafe { libc::syscall(libc::SYS_pidfd_open,
-            i32::try_from(pid).map_err(|_| Error::Identity)?, 0_u32) };
-        if raw < 0 { return Err(std::io::Error::last_os_error().into()); }
-        let descriptor = unsafe { OwnedFd::from_raw_fd(raw as i32) };
-        let peer = ProcessIdentity::from_pidfd(descriptor.as_fd())?;
-        if peer.uid() == owner && KernelLogin::of(&peer).is_ok() {
-            let display = self.for_process(&peer)?;
-            return GuiControl::of(display.as_ref());
+        if let Ok(raw_pid) = i32::try_from(pid) {
+            let raw = unsafe { libc::syscall(libc::SYS_pidfd_open, raw_pid, 0_u32) };
+            if raw >= 0 {
+                let descriptor = unsafe { OwnedFd::from_raw_fd(raw as i32) };
+                if let Ok(peer) = ProcessIdentity::from_pidfd(descriptor.as_fd()) {
+                    if peer.uid() == owner {
+                        if let Ok(display) = self.for_process(&peer) {
+                            return GuiControl::of(display.as_ref());
+                        }
+                    }
+                }
+            }
         }
         let entries = self.displays.lock().map_err(|_| Error::Identity)?
             .values().cloned().collect::<Vec<_>>();
