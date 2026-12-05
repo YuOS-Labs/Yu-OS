@@ -10,13 +10,11 @@ yu credential load OPENAI_KEY
 yu credential list
 yu credential list --namespace tenant-42
 yu credential revoke OPENAI_KEY
-yu credential vault-status
-yu credential migrate-keyring
 ```
 
 ## Website Logins & Desktop Keyring
 
-Desktop sessions automatically encrypt new and migrated credentials with a
+Every credential is encrypted with a
 32-byte random master key stored in the PAM-unlocked `org.freedesktop.secrets`
 keyring (`gnome-keyring`). Website logins are stored in the `logins` namespace
 with optional metadata and default to `agent_access=deny`:

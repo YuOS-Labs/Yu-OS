@@ -12,8 +12,8 @@ material internals.
 | Path | Ownership and invariants |
 | --- | --- |
 | `domain.rs` | Validated namespace/credential identifiers, persistent record shapes, and the credential-store interface consumed by OAuth |
-| `crypto.rs` | Byte-compatible SHA-256 and AES-256-GCM primitives, strict base64, constant-time tag checks, and legacy XOR reads; no format or algorithm changes without vectors |
-| `master_key.rs`, `keyring.rs`, `secret_service.rs` | Desktop `org.freedesktop.secrets` PAM-unlocked master key, OS randomness and `credential-root.key`, plus isolated Linux session-keyring caches; key source order and labels are compatibility contracts |
+| `crypto.rs` | Byte-compatible SHA-256 and AES-256-GCM primitives, strict base64, and constant-time tag checks; no format or algorithm changes without vectors |
+| `master_key.rs`, `keyring.rs`, `secret_service.rs` | Desktop `org.freedesktop.secrets` PAM-unlocked master key, OS randomness, and the Linux session-keyring cache; the keyring item attributes and cache label are compatibility contracts |
 | `authorization.rs` | Secret capability scopes, tier ordering, metadata/path binding, expiry checks, and fail-closed session-tier resolution |
 | `store.rs` | Credential and bundle paths, encrypted record persistence, per-record locking, atomic replacement, scheduler owner/path checks, and public read compatibility |
 | `lifecycle.rs` | Refresh-command execution policy and TTL preservation |
@@ -29,26 +29,22 @@ material internals.
   login metadata (`kind`, `origin`, `username`, `title`, `agent_access`).
 - AES-256-GCM stores `ciphertext || 16-byte tag`, uses an empty AAD, and
   obtains a unique 12-byte nonce from the OS CSPRNG.
-- New and migrated desktop records use a 32-byte random master key stored in
-  the PAM-unlocked desktop Secret Service (`org.freedesktop.secrets`) and
-  cached in the Linux session keyring (`yuos-credential-ss-key`). Legacy and
-  headless records continue to resolve via session keyring (`yuos-credential-key`),
-  SHA-256 of `/etc/machine-id`, then the 32-byte persistent random root key.
-- Root keys and credential temporary files are created as `0600`. A root key
-  is fully written and fsynced on a unique same-directory inode, then
-  atomically published without replacement by hard link; race losers can only
-  read the complete winner. Both the publisher and a race loser fsync the
-  parent directory before returning a key, so observing the final link is also
-  a durability barrier. Temporary files are cleaned on every return path.
+- Every record uses a 32-byte random master key stored in the PAM-unlocked
+  desktop Secret Service (`org.freedesktop.secrets`) and cached in the Linux
+  session keyring (`yuos-credential-ss-key`). There is no other key source:
+  without an unlocked keyring, store and load fail with `Unavailable`.
+- Root daemons (`yuosd` cron and channels) decrypt scheduled credentials by
+  running `yu credential load` as the owner inside their login session, so
+  they work only while the owner is signed in.
+- Credential temporary files are created as `0600`.
 - Refresh locks are distinct from write locks. Revoke takes them in
   refresh-then-write order.
 - Scheduled reads reject symlinks, non-regular files, wrong ownership, home
   escapes, and records larger than 1 MiB.
-- Randomness, keyring syscalls, root-key persistence, credential atomic writes,
+- Randomness, keyring syscalls, credential atomic writes,
   lock acquisition, rename, file fsync, and parent-directory fsync return
-  `CredentialError` with an operation and source. The optional Linux keyring is
-  an explicit cache: a typed cache failure is logged before durable key sources
-  are tried.
+  `CredentialError` with an operation and source. The Linux session keyring is
+  only a cache in front of the Secret Service.
 
 ## Error Boundaries
 

@@ -118,56 +118,6 @@ fn b64_roundtrip() {
     assert_eq!(decoded, data);
 }
 
-// ---- Legacy XOR backward compatibility --------------------------------
-
-#[test]
-fn legacy_xor_backward_compat() {
-    perms_init();
-    setup();
-    let name = unique_name("legacy-xor");
-    let namespace = "default";
-    let plain = "legacy-secret-value";
-
-    // Manually create a legacy-format credential (no nonce_b64, XOR-obfuscated).
-    let key = legacy_obfuscation_key().unwrap();
-    let obfuscated: Vec<u8> = plain
-        .as_bytes()
-        .iter()
-        .enumerate()
-        .map(|(i, b)| b ^ key[i % key.len()])
-        .collect();
-    let value_b64 = to_b64(&obfuscated);
-
-    let now = chrono::Utc::now().format("%Y-%m-%dT%H:%M:%SZ").to_string();
-    let cred = StoredCredential {
-        name: name.clone(),
-        namespace: namespace.into(),
-        value_b64,
-        nonce_b64: None, // legacy — no nonce
-        min_tier: 1,
-        stored_at: now,
-        stored_by: None,
-        expires_at: None,
-        refresh_cmd: None,
-        key_source: None,
-        kind: None,
-        origin: None,
-        username: None,
-        title: None,
-        agent_access: None,
-    };
-
-    let dir = namespace_dir(namespace);
-    let _ = fs::create_dir_all(&dir);
-    let path = dir.join(format!("{name}.json"));
-    let data = serde_json::to_string_pretty(&cred).unwrap();
-    fs::write(&path, data).unwrap();
-
-    // Load it through the normal path — should still work.
-    let r = cmd_load(&[name.clone()]).unwrap();
-    assert_eq!(r["value"], plain);
-}
-
 // ---- Store and load ---------------------------------------------------
 
 #[test]
@@ -322,7 +272,7 @@ fn ttl_expired_credential() {
         stored_by: None,
         expires_at: Some("2020-01-01T00:00:01Z".into()), // already past
         refresh_cmd: None,
-        key_source: None,
+        key_source: Some("secret-service".into()),
         kind: None,
         origin: None,
         username: None,
@@ -531,7 +481,7 @@ fn load_auto_refresh_on_expiry() {
         // Use a yu command with nonexistent subcommand that will exit non-zero.
         // An unknown subcommand fails in the compiled CLI.
         refresh_cmd: Some("yu nonexistent-subcommand-xyz".into()),
-        key_source: None,
+        key_source: Some("secret-service".into()),
         kind: None,
         origin: None,
         username: None,
@@ -658,240 +608,6 @@ fn broker_oauth_refresh_accepts_only_matching_builtin_command() {
     );
 }
 
-// ---- Persistent root key (CRITICAL audit fix) -------------------------
-
-/// Verifies the CRITICAL fix: when `/etc/machine-id` is unreadable AND no
-/// `credential-root.key` exists yet, the store must generate a random
-/// 32-byte key via the OS CSPRNG, persist it with mode 0600, and reuse it
-/// on subsequent calls. The previous behaviour was to silently fall back
-/// to `sha256("yuos-credential-store-key-v1")` — a universally-known
-/// key that decrypts every credential store offline.
-#[test]
-fn test_machine_id_missing_falls_back_to_persistent_random_key() {
-    perms_init();
-    setup();
-
-    // Use a per-test scratch dir + the `*_at` helpers so this test does
-    // NOT mutate any process-global env vars (which would race the other
-    // ~80 credential tests).
-    let dir = std::env::temp_dir().join(format!(
-        "yuos-cred-rootkey-{}-{}",
-        std::process::id(),
-        COUNTER.fetch_add(1, Ordering::SeqCst)
-    ));
-    let _ = fs::create_dir_all(&dir);
-    let key_path = dir.join("credential-root.key");
-    let _ = fs::remove_file(&key_path);
-
-    // 1. No persistent key yet.
-    assert!(
-        load_persistent_root_key_at(&key_path).unwrap().is_none(),
-        "key file must not exist before first generate call"
-    );
-
-    // 2. Generate + persist (this is what `derive_key` calls when neither
-    //    the keyring nor machine-id are available).
-    let key1 = generate_and_persist_root_key_at(&key_path).unwrap();
-    assert_eq!(key1.len(), 32, "root key must be exactly 32 bytes");
-    assert!(
-        key1.iter().any(|&b| b != 0),
-        "generated key must not be all zeros (CSPRNG sanity)"
-    );
-
-    // 3. The on-disk file matches: 32 bytes exactly, mode 0o600.
-    let bytes = fs::read(&key_path).expect("key file must exist");
-    assert_eq!(bytes.len(), 32, "persisted key must be 32 bytes");
-    assert_eq!(bytes, &key1[..], "on-disk bytes must equal returned key");
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        let meta = fs::metadata(&key_path).unwrap();
-        let mode = meta.permissions().mode() & 0o777;
-        assert_eq!(
-            mode, 0o600,
-            "persisted key must be mode 0600 from creation (no chmod race)"
-        );
-    }
-
-    // 4. Second call returns the SAME key from disk.
-    let key2 = load_persistent_root_key_at(&key_path)
-        .unwrap()
-        .expect("key should load after generate");
-    assert_eq!(key1, key2, "persisted key must round-trip");
-
-    // 5. A redundant `generate_and_persist_root_key_at()` call (e.g. from
-    //    a racing process) MUST NOT overwrite the existing key — it must
-    //    fall back to reading whatever is already there.
-    let key3 = generate_and_persist_root_key_at(&key_path).unwrap();
-    assert_eq!(
-        key1, key3,
-        "repeated generate must not overwrite an existing on-disk key"
-    );
-
-    let _ = fs::remove_file(&key_path);
-    let _ = fs::remove_dir(&dir);
-}
-
-#[test]
-fn malformed_persistent_root_key_is_not_silently_replaced() {
-    let dir = std::env::temp_dir().join(format!(
-        "yuos-cred-malformed-rootkey-{}-{}",
-        std::process::id(),
-        COUNTER.fetch_add(1, Ordering::SeqCst)
-    ));
-    fs::create_dir_all(&dir).unwrap();
-    let key_path = dir.join("credential-root.key");
-    fs::write(&key_path, b"too-short").unwrap();
-
-    let error = load_persistent_root_key_at(&key_path).unwrap_err();
-    assert!(error.to_string().contains("invalid length"));
-    assert_eq!(fs::read(&key_path).unwrap(), b"too-short");
-
-    fs::remove_file(&key_path).unwrap();
-    fs::remove_dir(&dir).unwrap();
-}
-
-#[test]
-fn random_failure_is_typed_and_preserves_its_source() {
-    let dir = std::env::temp_dir().join(format!(
-        "yuos-cred-random-failure-{}-{}",
-        std::process::id(),
-        COUNTER.fetch_add(1, Ordering::SeqCst)
-    ));
-    let error = inject_root_key_random_failure(&dir.join("credential-root.key"));
-
-    assert_eq!(error.kind(), CredentialErrorKind::Unavailable);
-    assert_eq!(error.operation(), "root_key.random");
-    assert!(std::error::Error::source(&error)
-        .and_then(|source| source.downcast_ref::<std::io::Error>())
-        .is_some());
-    assert!(!dir.join("credential-root.key").exists());
-
-    fs::remove_dir(&dir).unwrap();
-}
-
-#[test]
-fn root_key_write_failure_leaves_no_final_or_temporary_file() {
-    let dir = std::env::temp_dir().join(format!(
-        "yuos-cred-rootkey-write-failure-{}-{}",
-        std::process::id(),
-        COUNTER.fetch_add(1, Ordering::SeqCst)
-    ));
-    fs::create_dir_all(&dir).unwrap();
-    let key_path = dir.join("credential-root.key");
-
-    let error = inject_root_key_write_failure(&key_path);
-
-    assert_eq!(error.kind(), CredentialErrorKind::Unavailable);
-    assert!(!key_path.exists());
-    let leftovers = fs::read_dir(&dir)
-        .unwrap()
-        .map(|entry| entry.unwrap().file_name())
-        .collect::<Vec<_>>();
-    assert!(
-        leftovers.is_empty(),
-        "temporary files remained: {leftovers:?}"
-    );
-    fs::remove_dir(dir).unwrap();
-}
-
-#[test]
-fn concurrent_root_key_publishers_only_observe_a_complete_winner() {
-    let dir = std::env::temp_dir().join(format!(
-        "yuos-cred-rootkey-race-{}-{}",
-        std::process::id(),
-        COUNTER.fetch_add(1, Ordering::SeqCst)
-    ));
-    fs::create_dir_all(&dir).unwrap();
-    let key_path = dir.join("credential-root.key");
-    let barrier = std::sync::Arc::new(std::sync::Barrier::new(2));
-    let mut threads = Vec::new();
-    for _ in 0..2 {
-        let path = key_path.clone();
-        let barrier = barrier.clone();
-        threads.push(std::thread::spawn(move || {
-            generate_root_key_at_barrier(&path, &barrier).unwrap()
-        }));
-    }
-
-    let first = threads.remove(0).join().unwrap();
-    let second = threads.remove(0).join().unwrap();
-
-    assert_eq!(first, second);
-    assert_eq!(fs::read(&key_path).unwrap(), first);
-    let leftovers = fs::read_dir(&dir)
-        .unwrap()
-        .filter_map(Result::ok)
-        .filter(|entry| entry.path() != key_path)
-        .collect::<Vec<_>>();
-    assert!(leftovers.is_empty(), "temporary files remained");
-
-    fs::remove_file(key_path).unwrap();
-    fs::remove_dir(dir).unwrap();
-}
-
-#[test]
-fn race_loser_completes_directory_fsync_before_returning() {
-    let dir = std::env::temp_dir().join(format!(
-        "yuos-cred-rootkey-durability-race-{}-{}",
-        std::process::id(),
-        COUNTER.fetch_add(1, Ordering::SeqCst)
-    ));
-    fs::create_dir_all(&dir).unwrap();
-    let key_path = dir.join("credential-root.key");
-    let winner_linked = std::sync::Arc::new(std::sync::Barrier::new(2));
-    let release_winner = std::sync::Arc::new(std::sync::Barrier::new(2));
-    let loser_sync_entered = std::sync::Arc::new(std::sync::Barrier::new(2));
-    let release_loser_sync = std::sync::Arc::new(std::sync::Barrier::new(2));
-
-    let winner = {
-        let path = key_path.clone();
-        let linked = winner_linked.clone();
-        let release = release_winner.clone();
-        std::thread::spawn(move || {
-            generate_root_key_winner_paused_after_link(&path, &linked, &release).unwrap()
-        })
-    };
-    winner_linked.wait();
-    assert!(
-        !winner.is_finished(),
-        "winner must be paused before its directory fsync"
-    );
-
-    let loser = {
-        let path = key_path.clone();
-        let entered = loser_sync_entered.clone();
-        let release = release_loser_sync.clone();
-        std::thread::spawn(move || {
-            generate_root_key_loser_paused_in_directory_sync(&path, &entered, &release).unwrap()
-        })
-    };
-    loser_sync_entered.wait();
-    assert!(
-        !loser.is_finished(),
-        "loser returned before its directory durability barrier"
-    );
-    assert!(
-        !winner.is_finished(),
-        "winner unexpectedly completed its own directory fsync"
-    );
-
-    release_loser_sync.wait();
-    let loser_key = loser.join().unwrap();
-    assert!(
-        !winner.is_finished(),
-        "loser must make the final link durable independently"
-    );
-
-    release_winner.wait();
-    let winner_key = winner.join().unwrap();
-    assert_eq!(loser_key, winner_key);
-    assert_eq!(fs::read(&key_path).unwrap(), winner_key);
-
-    fs::remove_file(key_path).unwrap();
-    fs::remove_dir(dir).unwrap();
-}
-
 #[test]
 fn typed_load_preserves_corrupt_record_category_and_serde_source() {
     perms_init();
@@ -970,11 +686,6 @@ fn encrypted_record_json_shape_is_stable() {
         serde_json::to_string_pretty(&credential).unwrap(),
         "{\n  \"name\": \"API_KEY\",\n  \"namespace\": \"default\",\n  \"value_b64\": \"AQID\",\n  \"nonce_b64\": \"BAUG\",\n  \"min_tier\": 2,\n  \"stored_at\": \"2026-01-02T03:04:05Z\",\n  \"stored_by\": \"session-1\",\n  \"expires_at\": \"2026-01-02T04:04:05Z\",\n  \"refresh_cmd\": null\n}"
     );
-}
-
-#[test]
-fn keyring_master_key_label_is_stable() {
-    assert_eq!(MASTER_KEY_LABEL, b"yuos-credential-key");
 }
 
 #[cfg(unix)]

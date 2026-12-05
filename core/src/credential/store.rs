@@ -723,93 +723,6 @@ pub(super) fn match_logins(raw_origin: &str) -> CredentialResult<Vec<CredentialM
     Ok(matches)
 }
 
-/// Report vault encryption backend and record counts.
-pub(super) fn vault_status() -> CredentialResult<Value> {
-    let kr = secret_service::probe_status();
-    let namespaces = list_all_namespaces()?;
-    let mut total = 0usize;
-    let mut logins = 0usize;
-    let mut keyring_protected = 0usize;
-    let mut legacy_records = 0usize;
-    for summary in &namespaces {
-        if let Ok(ns) = NamespaceId::parse(&summary.namespace) {
-            if let Ok(items) = list_namespace(&ns) {
-                for item in items {
-                    total += 1;
-                    if item.namespace == "logins" || item.kind.as_deref() == Some("login") {
-                        logins += 1;
-                    }
-                    if item.key_source.as_deref() == Some(secret_service::KEY_SOURCE_SECRET_SERVICE)
-                    {
-                        keyring_protected += 1;
-                    } else {
-                        legacy_records += 1;
-                    }
-                }
-            }
-        }
-    }
-    let backend = if kr.available && kr.unlocked {
-        secret_service::KEY_SOURCE_SECRET_SERVICE
-    } else if std::path::Path::new("/etc/machine-id").exists() {
-        "machine-id"
-    } else {
-        "root-key"
-    };
-    Ok(json!({
-        "backend": backend,
-        "keyring_available": kr.available,
-        "keyring_unlocked": kr.unlocked,
-        "keyring_master_key_present": kr.has_master_key,
-        "total_count": total,
-        "login_count": logins,
-        "keyring_protected_count": keyring_protected,
-        "legacy_count": legacy_records,
-    }))
-}
-
-/// Re-encrypt all legacy credentials across every namespace with the PAM-unlocked
-/// Secret Service master key.
-pub(super) fn migrate_all_to_secret_service() -> CredentialResult<(usize, usize)> {
-    let Some(_key) = secret_service::load_or_create_master_key()? else {
-        return Err(CredentialError::unavailable(
-            "credential.migrate",
-            "unlocked desktop keyring (org.freedesktop.secrets) is required for migration",
-        ));
-    };
-    let mut migrated = 0usize;
-    let mut already_protected = 0usize;
-    for summary in list_all_namespaces()? {
-        let Ok(ns) = NamespaceId::parse(&summary.namespace) else {
-            continue;
-        };
-        for meta in list_namespace(&ns)? {
-            if meta.key_source.as_deref() == Some(secret_service::KEY_SOURCE_SECRET_SERVICE) {
-                already_protected += 1;
-                continue;
-            }
-            let id = CredentialId::parse(ns.as_str(), &meta.name)?;
-            let Some(mut cred) = FILE_STORE.read_record(&id)? else {
-                continue;
-            };
-            let plaintext = decrypt_value(&cred)?;
-            let (value_b64, nonce_b64, key_source) = encrypt_value_with_source(&plaintext)?;
-            if key_source.as_deref() != Some(secret_service::KEY_SOURCE_SECRET_SERVICE) {
-                return Err(CredentialError::unavailable(
-                    "credential.migrate",
-                    "desktop keyring became unavailable during migration",
-                ));
-            }
-            cred.value_b64 = value_b64;
-            cred.nonce_b64 = Some(nonce_b64);
-            cred.key_source = key_source;
-            FILE_STORE.write_record(&cred)?;
-            migrated += 1;
-        }
-    }
-    Ok((migrated, already_protected))
-}
-
 /// List all namespaces and their credential counts.
 pub(super) fn list_all_namespaces() -> CredentialResult<Vec<NamespaceSummary>> {
     let dir = credentials_dir();
@@ -1074,7 +987,84 @@ pub fn load_for_scheduler_typed(
             format!("credential '{name}' has expired"),
         ));
     }
-    String::from_utf8(decrypt_value(&credential)?).map_err(|source| {
+    decrypt_as_owner(&credential, &home, owner_uid)
+}
+
+/// Root daemons cannot reach the owner's desktop keyring, so decryption runs
+/// as the owner inside their login session.
+#[cfg(all(target_os = "linux", not(test)))]
+fn decrypt_as_owner(
+    credential: &StoredCredential,
+    home: &Path,
+    owner_uid: u32,
+) -> CredentialResult<String> {
+    use std::os::unix::process::CommandExt;
+
+    if unsafe { libc::geteuid() } != 0 {
+        return decrypt_utf8(credential);
+    }
+    let pw = unsafe { libc::getpwuid(owner_uid) };
+    if pw.is_null() {
+        return Err(CredentialError::unavailable(
+            "credential.load_scheduler",
+            "credential owner account not found",
+        ));
+    }
+    let gid = unsafe { (*pw).pw_gid };
+    let runtime = format!("/run/user/{owner_uid}");
+    let output = std::process::Command::new("/usr/local/bin/yu")
+        .args([
+            "credential",
+            "load",
+            "--namespace",
+            &credential.namespace,
+            &credential.name,
+        ])
+        .env_clear()
+        .env("HOME", home)
+        .env("PATH", "/usr/local/bin:/usr/bin:/bin")
+        .env("XDG_RUNTIME_DIR", &runtime)
+        .env("DBUS_SESSION_BUS_ADDRESS", format!("unix:path={runtime}/bus"))
+        .uid(owner_uid)
+        .gid(gid)
+        .stdin(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .output()
+        .map_err(|source| {
+            CredentialError::io(
+                "credential.load_scheduler",
+                "failed to decrypt credential in the owner session",
+                source,
+            )
+        })?;
+    if !output.status.success() {
+        return Err(CredentialError::unavailable(
+            "credential.load_scheduler",
+            "owner desktop keyring is locked or unavailable; sign in to unlock credentials",
+        ));
+    }
+    serde_json::from_slice::<Value>(&output.stdout)
+        .ok()
+        .and_then(|value| value.get("value")?.as_str().map(str::to_owned))
+        .ok_or_else(|| {
+            CredentialError::corrupt(
+                "credential.load_scheduler",
+                "owner session returned no credential value",
+            )
+        })
+}
+
+#[cfg(any(not(target_os = "linux"), test))]
+fn decrypt_as_owner(
+    credential: &StoredCredential,
+    _home: &Path,
+    _owner_uid: u32,
+) -> CredentialResult<String> {
+    decrypt_utf8(credential)
+}
+
+fn decrypt_utf8(credential: &StoredCredential) -> CredentialResult<String> {
+    String::from_utf8(decrypt_value(credential)?).map_err(|source| {
         CredentialError::with_source(
             CredentialErrorKind::Corrupt,
             "credential.load_scheduler",

@@ -200,8 +200,6 @@ pub fn builtin_namespaces() -> Vec<NamespaceEntry> {
                 ("load-bundle", "Load a credential bundle after policy checks"),
                 ("match", "Match saved login metadata for a website origin"),
                 ("set-access", "Update agent access policy (deny, ask, allow) for a credential"),
-                ("vault-status", "Inspect desktop keyring encryption status and counts"),
-                ("migrate-keyring", "Re-encrypt legacy credentials with the desktop keyring master key"),
                 ("oauth-login", "Complete Google PKCE or Microsoft device-code login"),
                 ("oauth-refresh", "Refresh an existing Google or Microsoft login"),
             ],

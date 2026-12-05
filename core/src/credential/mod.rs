@@ -42,29 +42,20 @@ pub use error::CredentialResult;
 pub use error::{CredentialError, CredentialErrorKind};
 #[cfg(all(test, target_os = "linux"))]
 use keyring::inject_keyring_failure;
-use keyring::{cache_master_key, read_master_key};
 use lifecycle::{load_bundle, load_credential};
-use master_key::{derive_key, generate_nonce, legacy_xor};
+use master_key::generate_nonce;
 use oauth::{
     broker_oauth_provider, cmd_oauth_refresh, direct_oauth_refresh, http_post,
     request_brokered_oauth_refresh, urlencoded,
 };
 use store::{
-    list_all_namespaces, list_namespace, match_logins, migrate_all_to_secret_service, revoke,
-    vault_status, FileCredentialStore, FILE_STORE,
+    list_all_namespaces, list_namespace, match_logins, revoke, FileCredentialStore, FILE_STORE,
 };
 #[cfg(test)]
 use {
     cli::{cmd_bundle, cmd_list, cmd_load, cmd_load_bundle, cmd_revoke, cmd_store},
     crypto::{aes_gcm, from_b64, to_b64},
-    keyring::MASTER_KEY_LABEL,
     lifecycle::{compute_original_ttl, execute_refresh},
-    master_key::{
-        generate_and_persist_root_key_at, generate_root_key_at_barrier,
-        generate_root_key_loser_paused_in_directory_sync,
-        generate_root_key_winner_paused_after_link, inject_root_key_random_failure,
-        inject_root_key_write_failure, legacy_obfuscation_key, load_persistent_root_key_at,
-    },
     oauth::build_curl_post,
     store::{namespace_dir, refresh_sentinel_path, with_refresh_lock, write_credential_atomic},
 };

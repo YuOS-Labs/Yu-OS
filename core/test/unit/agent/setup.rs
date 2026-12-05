@@ -56,7 +56,6 @@ impl Drop for EnvVarGuard {
 struct CredentialTestEnv {
     root: std::path::PathBuf,
     _credentials_dir: EnvVarGuard,
-    _root_key: EnvVarGuard,
     _permissions: EnvVarGuard,
     _session: EnvVarGuard,
 }
@@ -70,10 +69,8 @@ impl CredentialTestEnv {
             .join(format!("{label}-{}", uuid::Uuid::new_v4().simple()));
         std::fs::create_dir_all(&root).expect("create credential test directory");
         let credentials_dir = root.join("credentials");
-        let root_key = root.join("credential-root.key");
         Self {
             _credentials_dir: EnvVarGuard::set("YUOS_CREDENTIALS_DIR", &credentials_dir),
-            _root_key: EnvVarGuard::set("YUOS_CREDENTIAL_ROOT_KEY_PATH", &root_key),
             _permissions: EnvVarGuard::set("YUOS_PERMS_MODE", "permissive"),
             _session: EnvVarGuard::remove("YUOS_SESSION"),
             root,

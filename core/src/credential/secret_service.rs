@@ -1,10 +1,8 @@
 //! Desktop Secret Service (`org.freedesktop.secrets` / `gnome-keyring`)
 //! backend for the `yu credential` 256-bit master key.
 //!
-//! When running inside a desktop session with an unlocked keyring (auto-unlocked
-//! at sign-in by `pam_gnome_keyring.so`), new and migrated credentials are
-//! encrypted with a random 32-byte master key stored in the user's login
-//! keyring instead of being derived from `/etc/machine-id`.
+//! Every credential is encrypted with a random 32-byte master key stored in
+//! the user's login keyring, which `pam_gnome_keyring.so` unlocks at sign-in.
 
 use super::{CredentialError, CredentialResult};
 
@@ -27,26 +25,6 @@ const ATTR_APP: &str = "yuos-credential";
 #[cfg(target_os = "linux")]
 const ATTR_KEY: &str = "master-key";
 
-#[derive(Clone, Copy, Debug)]
-pub(super) struct KeyringStatus {
-    pub(super) available: bool,
-    pub(super) unlocked: bool,
-    pub(super) has_master_key: bool,
-}
-
-#[cfg(target_os = "linux")]
-fn enabled() -> bool {
-    if std::env::var_os("YUOS_MACHINE_ID_PATH").is_some()
-        || std::env::var_os("YUOS_CREDENTIAL_ROOT_KEY_PATH").is_some()
-    {
-        return false;
-    }
-    !matches!(
-        std::env::var("YUOS_CREDENTIAL_KEYRING").ok().as_deref(),
-        Some("off" | "0" | "false" | "disabled")
-    )
-}
-
 #[cfg(target_os = "linux")]
 fn same_real_and_effective_uid() -> bool {
     unsafe { libc::getuid() == libc::geteuid() }
@@ -54,9 +32,6 @@ fn same_real_and_effective_uid() -> bool {
 
 #[cfg(target_os = "linux")]
 fn connect_session_bus() -> Option<zbus::blocking::Connection> {
-    if !enabled() {
-        return None;
-    }
     if let Ok(addr) = std::env::var("DBUS_SESSION_BUS_ADDRESS") {
         let trimmed = addr.trim();
         if !trimmed.is_empty() {
@@ -212,9 +187,6 @@ fn read_existing_key(
 
 #[cfg(target_os = "linux")]
 pub(super) fn load_master_key() -> CredentialResult<Option<[u8; 32]>> {
-    if !enabled() {
-        return Ok(None);
-    }
     if same_real_and_effective_uid() {
         if let Ok(Some(cached)) = super::keyring::read_secret_service_key() {
             return Ok(Some(cached));
@@ -238,9 +210,6 @@ pub(super) fn load_master_key() -> CredentialResult<Option<[u8; 32]>> {
 
 #[cfg(target_os = "linux")]
 pub(super) fn load_or_create_master_key() -> CredentialResult<Option<[u8; 32]>> {
-    if !enabled() {
-        return Ok(None);
-    }
     if same_real_and_effective_uid() {
         if let Ok(Some(cached)) = super::keyring::read_secret_service_key() {
             return Ok(Some(cached));
@@ -329,42 +298,6 @@ pub(super) fn load_or_create_master_key() -> CredentialResult<Option<[u8; 32]>> 
     result
 }
 
-#[cfg(target_os = "linux")]
-pub(super) fn probe_status() -> KeyringStatus {
-    let Some(conn) = connect_session_bus() else {
-        return KeyringStatus {
-            available: false,
-            unlocked: false,
-            has_master_key: false,
-        };
-    };
-    let Some((service, session)) = open_plain_session(&conn) else {
-        return KeyringStatus {
-            available: false,
-            unlocked: false,
-            has_master_key: false,
-        };
-    };
-    let unlocked = resolve_collection(&service)
-        .and_then(|col| collection_locked(&conn, &col))
-        .map(|locked| !locked)
-        .unwrap_or(false);
-    let attrs = item_attributes();
-    let has_master_key = service
-        .call::<_, _, (Vec<zbus::zvariant::OwnedObjectPath>, Vec<zbus::zvariant::OwnedObjectPath>)>(
-            "SearchItems",
-            &(attrs,),
-        )
-        .map(|(u, l)| !u.is_empty() || !l.is_empty())
-        .unwrap_or(false);
-    close_session(&conn, &session);
-    KeyringStatus {
-        available: true,
-        unlocked,
-        has_master_key,
-    }
-}
-
 #[cfg(not(target_os = "linux"))]
 pub(super) fn load_master_key() -> CredentialResult<Option<[u8; 32]>> {
     Ok(None)
@@ -373,13 +306,4 @@ pub(super) fn load_master_key() -> CredentialResult<Option<[u8; 32]>> {
 #[cfg(not(target_os = "linux"))]
 pub(super) fn load_or_create_master_key() -> CredentialResult<Option<[u8; 32]>> {
     Ok(None)
-}
-
-#[cfg(not(target_os = "linux"))]
-pub(super) fn probe_status() -> KeyringStatus {
-    KeyringStatus {
-        available: false,
-        unlocked: false,
-        has_master_key: false,
-    }
 }

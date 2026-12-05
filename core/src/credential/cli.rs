@@ -38,8 +38,6 @@ pub fn run_typed(command: &str, args: &[String]) -> CredentialResult<Value> {
         "list" => cmd_list(args),
         "match" => cmd_match(args),
         "set-access" => cmd_set_access(args),
-        "vault-status" => cmd_vault_status(),
-        "migrate-keyring" => cmd_migrate_keyring(),
         "bundle" => cmd_bundle(args),
         "load-bundle" => cmd_load_bundle(args),
         "oauth-login" => oauth_login::cmd_oauth_login(&FILE_STORE, args)
@@ -372,20 +370,6 @@ pub(super) fn cmd_set_access(args: &[String]) -> CredentialResult<Value> {
         "name": id.name(),
         "namespace": id.namespace(),
         "agent_access": access,
-    }))
-}
-
-pub(super) fn cmd_vault_status() -> CredentialResult<Value> {
-    require_secret(Verb::SECRET_READ, Scope::name("**"))?;
-    vault_status()
-}
-
-pub(super) fn cmd_migrate_keyring() -> CredentialResult<Value> {
-    require_secret(Verb::SECRET_WRITE, Scope::name("**"))?;
-    let (migrated, already_protected) = migrate_all_to_secret_service()?;
-    Ok(json!({
-        "migrated": migrated,
-        "already_protected": already_protected,
     }))
 }
 

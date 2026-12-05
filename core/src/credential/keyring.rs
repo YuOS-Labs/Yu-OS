@@ -1,19 +1,8 @@
-//! Linux session-keyring cache for the credential master key.
-//!
-//! The keyring is a cache, not an independent persistence source: an
-//! unavailable keyring falls through to machine-id or root-key persistence.
-//! Failures are returned to the resolver, which applies that fallback policy
-//! explicitly and records it rather than silently discarding syscall errors.
+//! Linux session-keyring cache for the desktop keyring master key.
 
 use super::{CredentialError, CredentialResult};
 
-pub(super) const MASTER_KEY_LABEL: &[u8] = b"yuos-credential-key";
 pub(super) const SECRET_SERVICE_KEY_LABEL: &[u8] = b"yuos-credential-ss-key";
-
-#[cfg(target_os = "linux")]
-pub(super) fn read_master_key() -> CredentialResult<Option<[u8; 32]>> {
-    read_key(MASTER_KEY_LABEL)
-}
 
 #[cfg(target_os = "linux")]
 pub(super) fn read_secret_service_key() -> CredentialResult<Option<[u8; 32]>> {
@@ -37,28 +26,13 @@ fn read_key(label: &[u8]) -> CredentialResult<Option<[u8; 32]>> {
 }
 
 #[cfg(not(target_os = "linux"))]
-pub(super) fn read_master_key() -> CredentialResult<Option<[u8; 32]>> {
-    Ok(None)
-}
-
-#[cfg(not(target_os = "linux"))]
 pub(super) fn read_secret_service_key() -> CredentialResult<Option<[u8; 32]>> {
     Ok(None)
 }
 
 #[cfg(target_os = "linux")]
-pub(super) fn cache_master_key(key: &[u8; 32]) -> CredentialResult<()> {
-    store(MASTER_KEY_LABEL, key)
-}
-
-#[cfg(target_os = "linux")]
 pub(super) fn cache_secret_service_key(key: &[u8; 32]) -> CredentialResult<()> {
     store(SECRET_SERVICE_KEY_LABEL, key)
-}
-
-#[cfg(not(target_os = "linux"))]
-pub(super) fn cache_master_key(_key: &[u8; 32]) -> CredentialResult<()> {
-    Ok(())
 }
 
 #[cfg(not(target_os = "linux"))]
