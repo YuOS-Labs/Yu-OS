@@ -619,10 +619,11 @@ impl SessionState {
             }
             let mut saved_inputs: std::collections::HashMap<String, std::collections::VecDeque<serde_json::Value>> =
                 std::collections::HashMap::new();
-            for message in messages
-                .iter_mut()
-                .filter(|message| message.task_id.as_deref() == Some(job.id.as_str()))
-            {
+            let mut latest_intermediate_text: Option<String> = None;
+            for (pos, message) in messages.iter_mut().enumerate() {
+                if message.task_id.as_deref() != Some(job.id.as_str()) {
+                    continue;
+                }
                 for call in message.tool_calls.drain(..) {
                     if !call.name.is_empty() && !call.input.is_null() {
                         saved_inputs
@@ -632,8 +633,24 @@ impl SessionState {
                     }
                 }
                 message.tool_results.clear();
+                // Collapse earlier intermediate pre-tool status narration for
+                // the same task so history renders one clean assistant bubble.
+                if pos != index && message.role() == ChatRole::Assistant {
+                    if !message.content.trim().is_empty() {
+                        latest_intermediate_text = Some(message.content.clone());
+                    }
+                    message.content.clear();
+                    message.parsed_markdown = None;
+                    message.segments.clear();
+                }
             }
             let message = &mut messages[index];
+            if message.content.trim().is_empty()
+                && let Some(fallback) = latest_intermediate_text
+            {
+                message.content = fallback;
+                message.refresh_markdown();
+            }
             message.append_reasoning(presentation.reasoning.clone());
             message.usage = presentation.usage.as_ref().map(|usage| TokenUsage {
                 input_tokens: usage.input_tokens,

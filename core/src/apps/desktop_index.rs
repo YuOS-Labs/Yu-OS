@@ -647,8 +647,8 @@ pub(crate) fn collect_owner_desktop_env(uid: u32, home: &Path) -> BTreeMap<Strin
         "XDG_CURRENT_DESKTOP".to_string(),
         "Hyprland:X-YuOS".to_string(),
     );
-    env.insert("GDK_BACKEND".to_string(), "wayland".to_string());
-    env.insert("QT_QPA_PLATFORM".to_string(), "wayland".to_string());
+    env.insert("GDK_BACKEND".to_string(), "wayland,x11".to_string());
+    env.insert("QT_QPA_PLATFORM".to_string(), "wayland;xcb".to_string());
     env.insert("GTK_IM_MODULE".to_string(), "fcitx".to_string());
     env.insert("QT_IM_MODULE".to_string(), "fcitx".to_string());
     env.insert("XMODIFIERS".to_string(), "@im=fcitx".to_string());
@@ -656,6 +656,22 @@ pub(crate) fn collect_owner_desktop_env(uid: u32, home: &Path) -> BTreeMap<Strin
     env.insert("PYTHONPATH".to_string(), "/usr/lib/yuos/python".to_string());
     env.insert("YUOS_APPS_DIR".to_string(), "/usr/lib/yuos/apps".to_string());
     env.insert("YUOS_PERMS_MODE".to_string(), "permissive".to_string());
+
+    if let Ok(entries) = fs::read_dir("/tmp/.X11-unix") {
+        let mut displays: Vec<u32> = entries
+            .flatten()
+            .filter_map(|item| {
+                item.file_name()
+                    .to_str()
+                    .and_then(|s| s.strip_prefix('X'))
+                    .and_then(|num| num.parse::<u32>().ok())
+            })
+            .collect();
+        displays.sort_unstable();
+        if let Some(num) = displays.first() {
+            env.insert("DISPLAY".to_string(), format!(":{num}"));
+        }
+    }
 
     if let Ok(entries) = fs::read_dir(&runtime_dir) {
         for item in entries.flatten() {
@@ -749,6 +765,35 @@ pub fn run(command: &str, args: &[String]) -> Result<Value, String> {
             }
             let (home, uid) = current_user_home_and_uid();
             let mut env = collect_owner_desktop_env(uid, &home);
+
+            // If no extra arguments were given, prefer focusing an existing
+            // Hyprland window or waking a tray-minimized instance (e.g. WeChat)
+            // instead of spawning a duplicate that silently exits.
+            if extra_args.is_empty() {
+                if let Some(sock) = hyprland_socket_path(&env) {
+                    if let Some(addr) = find_matching_window(&sock, entry) {
+                        if focus_hyprland_window(&sock, &addr) {
+                            return Ok(json!({
+                                "status": "focused",
+                                "address": addr,
+                                "app_id": entry.app_id,
+                                "name": entry.name,
+                                "name_zh": entry.name_zh,
+                            }));
+                        }
+                    }
+                    if let Some(addr) = try_activate_tray_app(entry, uid, &env, &sock) {
+                        return Ok(json!({
+                            "status": "activated",
+                            "address": addr,
+                            "app_id": entry.app_id,
+                            "name": entry.name,
+                            "name_zh": entry.name_zh,
+                        }));
+                    }
+                }
+            }
+
             if let Some(y_id) = &entry.yuos_app_id {
                 let data_dir = home.join(".local/share/yuos/apps").join(y_id);
                 let _ = fs::create_dir_all(&data_dir);
@@ -815,4 +860,224 @@ pub fn run(command: &str, args: &[String]) -> Result<Value, String> {
         }
         other => Err(format!("unknown yu_open_app command `{other}` (expected `open` or `list`)")),
     }
+}
+
+fn hyprland_socket_path(env: &BTreeMap<String, String>) -> Option<PathBuf> {
+    let sig = env.get("HYPRLAND_INSTANCE_SIGNATURE")?;
+    let runtime_dir = env.get("XDG_RUNTIME_DIR")?;
+    let primary = PathBuf::from(runtime_dir).join("hypr").join(sig).join(".socket.sock");
+    if primary.exists() {
+        return Some(primary);
+    }
+    let fallback = PathBuf::from("/tmp/hypr").join(sig).join(".socket.sock");
+    fallback.exists().then_some(fallback)
+}
+
+#[cfg(unix)]
+fn hyprland_ipc(sock: &Path, command: &str) -> Option<String> {
+    use std::io::{Read, Write};
+    use std::os::unix::net::UnixStream;
+    use std::time::Duration;
+
+    let mut stream = UnixStream::connect(sock).ok()?;
+    let _ = stream.set_read_timeout(Some(Duration::from_millis(600)));
+    let _ = stream.set_write_timeout(Some(Duration::from_millis(600)));
+    stream.write_all(command.as_bytes()).ok()?;
+    let mut out = String::new();
+    let _ = stream.read_to_string(&mut out);
+    Some(out)
+}
+
+#[cfg(not(unix))]
+fn hyprland_ipc(_sock: &Path, _command: &str) -> Option<String> {
+    None
+}
+
+fn window_match_tokens(entry: &DesktopAppEntry) -> Vec<String> {
+    let mut tokens = Vec::new();
+    for raw in [
+        entry.app_id.as_str(),
+        entry.yuos_app_id.as_deref().unwrap_or(""),
+        entry.binary.as_str(),
+        entry.name.as_str(),
+        entry.name_zh.as_str(),
+    ] {
+        let low = raw.trim().to_ascii_lowercase();
+        if !low.is_empty() && !tokens.contains(&low) {
+            tokens.push(low.clone());
+            if let Some(tail) = low.rsplit('.').next() {
+                if tail.len() >= 3 && !tokens.contains(&tail.to_string()) {
+                    tokens.push(tail.to_string());
+                }
+            }
+        }
+    }
+    if tokens.iter().any(|t| t == "wechat" || t == "微信") {
+        for alias in ["wechat", "weixin", "xwechat"] {
+            if !tokens.iter().any(|t| t == alias) {
+                tokens.push(alias.to_string());
+            }
+        }
+    }
+    tokens
+}
+
+fn find_matching_window(sock: &Path, entry: &DesktopAppEntry) -> Option<String> {
+    let raw = hyprland_ipc(sock, "j/clients")?;
+    let clients: Vec<Value> = serde_json::from_str(&raw).ok()?;
+    let tokens = window_match_tokens(entry);
+    for client in clients {
+        let Some(addr) = client.get("address").and_then(Value::as_str) else {
+            continue;
+        };
+        if !addr.starts_with("0x") || !addr[2..].chars().all(|c| c.is_ascii_hexdigit()) {
+            continue;
+        }
+        let fields = [
+            client.get("class").and_then(Value::as_str).unwrap_or(""),
+            client.get("initialClass").and_then(Value::as_str).unwrap_or(""),
+            client.get("title").and_then(Value::as_str).unwrap_or(""),
+        ];
+        let matched = fields.iter().any(|field| {
+            let low = field.trim().to_ascii_lowercase();
+            !low.is_empty() && tokens.iter().any(|t| low == *t)
+        });
+        if matched {
+            return Some(addr.to_string());
+        }
+    }
+    None
+}
+
+fn focus_hyprland_window(sock: &Path, addr: &str) -> bool {
+    if !addr.starts_with("0x") || !addr[2..].chars().all(|c| c.is_ascii_hexdigit()) {
+        return false;
+    }
+    let cmd = format!(
+        "eval local w = hl.get_window('address:{addr}'); \
+         if w then \
+           hl.dispatch(hl.dsp.window.alter_zorder({{ mode = 'top', window = w }})); \
+           hl.dispatch(hl.dsp.focus({{ window = w }})); \
+           return 'ok' \
+         end"
+    );
+    hyprland_ipc(sock, &cmd).is_some()
+}
+
+/// Wake a running app minimized to the StatusNotifierItem system tray (e.g. WeChat).
+#[cfg(target_os = "linux")]
+fn try_activate_tray_app(
+    entry: &DesktopAppEntry,
+    uid: u32,
+    env: &BTreeMap<String, String>,
+    sock: &Path,
+) -> Option<String> {
+    use std::os::unix::fs::MetadataExt;
+    let bin_low = entry.binary.trim().to_ascii_lowercase();
+    if bin_low.is_empty() {
+        return None;
+    }
+
+    let mut matching_pids = Vec::new();
+    if let Ok(proc_entries) = fs::read_dir("/proc") {
+        for p in proc_entries.flatten() {
+            let path = p.path();
+            let Some(pid) = path
+                .file_name()
+                .and_then(|n| n.to_str())
+                .and_then(|s| s.parse::<u32>().ok())
+            else {
+                continue;
+            };
+            if fs::metadata(&path).ok().map(|m| m.uid()) != Some(uid) {
+                continue;
+            }
+            let comm_match = fs::read_to_string(path.join("comm"))
+                .ok()
+                .is_some_and(|c| c.trim().eq_ignore_ascii_case(&bin_low));
+            let exe_match = !comm_match
+                && fs::read_link(path.join("exe"))
+                    .ok()
+                    .and_then(|e| e.file_name().map(|n| n.to_string_lossy().to_ascii_lowercase()))
+                    .is_some_and(|n| n == bin_low);
+            if comm_match || exe_match {
+                matching_pids.push(pid);
+            }
+        }
+    }
+    if matching_pids.is_empty() {
+        return None;
+    }
+
+    let list_out = std::process::Command::new("busctl")
+        .args(["--user", "list", "--no-legend", "--no-pager"])
+        .envs(env)
+        .stdin(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .output()
+        .ok()?;
+    if !list_out.status.success() {
+        return None;
+    }
+    let stdout = String::from_utf8_lossy(&list_out.stdout);
+    let mut activated = false;
+    for line in stdout.lines() {
+        let Some(name) = line.split_whitespace().next() else {
+            continue;
+        };
+        let Some(rest) = name.strip_prefix("org.kde.StatusNotifierItem-") else {
+            continue;
+        };
+        let Some(pid_str) = rest.split('-').next() else {
+            continue;
+        };
+        let Ok(pid) = pid_str.parse::<u32>() else {
+            continue;
+        };
+        if !matching_pids.contains(&pid) {
+            continue;
+        }
+        let ok = std::process::Command::new("busctl")
+            .args([
+                "--user",
+                "call",
+                name,
+                "/StatusNotifierItem",
+                "org.kde.StatusNotifierItem",
+                "Activate",
+                "ii",
+                "0",
+                "0",
+            ])
+            .envs(env)
+            .stdin(std::process::Stdio::null())
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .status()
+            .is_ok_and(|s| s.success());
+        if ok {
+            activated = true;
+        }
+    }
+    if !activated {
+        return None;
+    }
+    for _ in 0..6 {
+        std::thread::sleep(std::time::Duration::from_millis(100));
+        if let Some(addr) = find_matching_window(sock, entry) {
+            focus_hyprland_window(sock, &addr);
+            return Some(addr);
+        }
+    }
+    Some("tray".to_string())
+}
+
+#[cfg(not(target_os = "linux"))]
+fn try_activate_tray_app(
+    _entry: &DesktopAppEntry,
+    _uid: u32,
+    _env: &BTreeMap<String, String>,
+    _sock: &Path,
+) -> Option<String> {
+    None
 }
