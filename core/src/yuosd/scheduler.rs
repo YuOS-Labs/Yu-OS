@@ -212,13 +212,16 @@ impl SchedulerCommand {
         if matches!(self.command.as_str(), "add" | "enable" | "run") {
             match self.subsystem {
                 Subsystem::Cron => {
-                    if self.command == "add" && flag(&self.args, "prompt").is_some() {
+                    if self.command == "add" && flag(&self.args, "notify").is_some() {
+                        caps.push(Cap::new(Verb::UI_NOTIFY, Scope::Wild));
+                    } else if self.command == "add" && flag(&self.args, "prompt").is_some() {
                         caps.push(Cap::new(Verb::AGENT_SPAWN, Scope::Wild));
                     } else if self.command == "add" {
                         caps.push(Cap::new(Verb::PROC_SPAWN, Scope::Wild));
                     } else {
                         caps.push(Cap::new(Verb::PROC_SPAWN, Scope::Wild));
                         caps.push(Cap::new(Verb::AGENT_SPAWN, Scope::Wild));
+                        caps.push(Cap::new(Verb::UI_NOTIFY, Scope::Wild));
                     }
                 }
                 Subsystem::Triggers => {

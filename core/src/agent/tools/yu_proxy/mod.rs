@@ -375,11 +375,13 @@ const PRIMITIVES: &[PrimitiveSpec] = &[
     },
     PrimitiveSpec {
         name: "yu_cron",
-        description: "Create and manage scheduled Automations (visible in the Automations \
-                      calendar/schedule view and persisted across reboots). Supports AI Agent \
-                      prompt automations (`add <id> --title \"...\" --schedule \"MIN HOUR DOM MON DOW\" \
-                      --prompt \"<instruction>\" [--once]`) evaluated in local time, as well as shell \
-                      commands (`--command \"...\"`). Commands: add, list, status, enable, disable, \
+        description: "Create and manage scheduled Reminders and Automations (visible in \
+                      Automations and persisted across reboots, evaluated in local time). \
+                      For simple reminders (drink water, meeting alert, call someone), ALWAYS \
+                      use direct OS notifications (`add <id> --title \"...\" --schedule \"MIN HOUR DOM MON DOW\" \
+                      --notify \"<reminder message>\" [--once]`) — zero AI calls, zero extra chat sessions. \
+                      For multi-step AI tasks (summarize emails, check disk space), use `--prompt \"<instruction>\"`. \
+                      For shell jobs, use `--command \"...\"`. Commands: add, list, status, enable, disable, \
                       run, logs, remove.",
         primitive: crate::cron::run,
         commands: &[
@@ -391,6 +393,7 @@ const PRIMITIVES: &[PrimitiveSpec] = &[
             Verb::DATA_LOG_READ,
             Verb::PROC_SPAWN,
             Verb::AGENT_SPAWN,
+            Verb::UI_NOTIFY,
             Verb::SYS_KERNEL,
         ],
     },

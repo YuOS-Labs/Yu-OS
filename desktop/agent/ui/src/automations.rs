@@ -66,6 +66,7 @@ pub enum Cadence {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum ActionKind {
     #[default]
+    Reminder,
     Agent,
     Shell,
 }
@@ -106,6 +107,7 @@ struct Automation {
     id: String,
     title: String,
     schedule: String,
+    notify: Option<String>,
     prompt: Option<String>,
     command: String,
     one_shot: bool,
@@ -135,6 +137,12 @@ impl Automation {
             .and_then(Value::as_str)
             .unwrap_or("")
             .to_string();
+        let notify = v
+            .get("notify")
+            .and_then(Value::as_str)
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(ToOwned::to_owned);
         let prompt = v
             .get("prompt")
             .and_then(Value::as_str)
@@ -175,6 +183,7 @@ impl Automation {
             id,
             title,
             schedule,
+            notify,
             prompt,
             command,
             one_shot,
@@ -186,8 +195,16 @@ impl Automation {
         }
     }
 
+    fn is_reminder(&self) -> bool {
+        self.notify.is_some()
+    }
+
     fn is_agent(&self) -> bool {
-        self.prompt.is_some()
+        self.prompt.is_some() && self.notify.is_none()
+    }
+
+    fn is_shell(&self) -> bool {
+        self.notify.is_none() && self.prompt.is_none() && !self.command.trim().is_empty()
     }
 
     fn is_past(&self) -> bool {
@@ -208,7 +225,10 @@ impl Automation {
     }
 
     fn preview(&self) -> &str {
-        self.prompt.as_deref().unwrap_or(&self.command)
+        self.notify
+            .as_deref()
+            .or(self.prompt.as_deref())
+            .unwrap_or(&self.command)
     }
 
     /// Evaluate all local-time slots `(HH:MM)` this automation runs on `date`.
@@ -291,7 +311,7 @@ impl Draft {
         Self {
             title: String::new(),
             body: String::new(),
-            kind: ActionKind::Agent,
+            kind: ActionKind::Reminder,
             cadence: Cadence::Daily,
             hour: format!("{next_hour:02}"),
             minute: "00".to_string(),
@@ -545,6 +565,7 @@ impl Automations {
                     self.feedback = Some((
                         false,
                         match self.draft.kind {
+                            ActionKind::Reminder => "Enter a reminder message".to_string(),
                             ActionKind::Agent => "Enter instructions for Yu Agent".to_string(),
                             ActionKind::Shell => "Enter a shell command".to_string(),
                         },
@@ -579,6 +600,10 @@ impl Automations {
                     schedule,
                 ];
                 match self.draft.kind {
+                    ActionKind::Reminder => {
+                        args.push("--notify".to_string());
+                        args.push(body);
+                    }
                     ActionKind::Agent => {
                         args.push("--prompt".to_string());
                         args.push(body);
@@ -1246,6 +1271,8 @@ impl Automations {
             p.muted_foreground
         } else if job.last_status.as_deref() == Some("failed") {
             p.destructive
+        } else if job.is_reminder() {
+            AMBER
         } else if job.is_agent() {
             p.ring
         } else {
@@ -1341,10 +1368,10 @@ impl Automations {
                 })),
         );
 
-        let mut meta_parts = vec![format!("Schedule: {}", job.schedule)];
+        let mut meta_parts = Vec::new();
         if job.enabled {
             if let Some(next) = job.next_run.as_deref().and_then(format_local_iso) {
-                meta_parts.push(format!("Next: {next}"));
+                meta_parts.push(format!("Next {next}"));
             }
         }
         if let Some(status) = job.last_status.as_deref() {
@@ -1352,12 +1379,17 @@ impl Automations {
                 .last_finished
                 .as_deref()
                 .and_then(format_local_iso)
-                .map(|t| format!(" ({t})"))
                 .unwrap_or_default();
-            meta_parts.push(format!("Last: {status}{when}"));
+            let label = match status {
+                "success" => if when.is_empty() { "Completed".to_string() } else { format!("Ran {when}") },
+                "failed" => if when.is_empty() { "Failed".to_string() } else { format!("Failed {when}") },
+                "timeout" => if when.is_empty() { "Timed out".to_string() } else { format!("Timed out {when}") },
+                other => if when.is_empty() { other.to_string() } else { format!("{other} · {when}") },
+            };
+            meta_parts.push(label);
         }
 
-        let meta_color = if job.last_status.as_deref() == Some("failed") {
+        let meta_color = if matches!(job.last_status.as_deref(), Some("failed" | "timeout")) {
             AMBER
         } else {
             p.muted_foreground
@@ -1366,7 +1398,7 @@ impl Automations {
         let mut footer = Row::new()
             .spacing(8)
             .align_y(Alignment::Center)
-            .push(colored(meta_parts.join("   •   "), 11.5, meta_color).width(Length::Fill));
+            .push(colored(meta_parts.join(" · "), 12.0, meta_color).width(Length::Fill));
         if let Some(sid) = job.last_session_id() {
             footer = footer.push(
                 button::custom(
@@ -1404,7 +1436,11 @@ impl Automations {
             );
         detail = detail.push(footer);
 
-        if let Some(out) = &job.last_output {
+        // Hide internal agent queue/session IDs from users; only show raw
+        // output for failures or shell command stdout/stderr.
+        let show_output = matches!(job.last_status.as_deref(), Some("failed" | "timeout"))
+            || job.is_shell();
+        if show_output && let Some(out) = &job.last_output {
             detail = detail.push(
                 container(text(out.as_str()).size(11.5).font(Font::MONOSPACE))
                     .padding([8, 10])
@@ -1430,6 +1466,11 @@ impl Automations {
         let kind_bar = Row::new()
             .spacing(4)
             .push(pill_btn(
+                "Reminder",
+                self.draft.kind == ActionKind::Reminder,
+                wrap(Message::ActionKind(ActionKind::Reminder)),
+            ))
+            .push(pill_btn(
                 "Yu Agent",
                 self.draft.kind == ActionKind::Agent,
                 wrap(Message::ActionKind(ActionKind::Agent)),
@@ -1447,6 +1488,7 @@ impl Automations {
             .style(styles::input());
 
         let body_placeholder = match self.draft.kind {
+            ActionKind::Reminder => "Reminder message",
             ActionKind::Agent => "What should Yu Agent do?",
             ActionKind::Shell => "Shell command to run",
         };

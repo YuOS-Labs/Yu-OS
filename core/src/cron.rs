@@ -191,6 +191,8 @@ struct CronJob {
     command: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     prompt: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    notify: Option<String>,
     #[serde(default)]
     description: String,
     #[serde(default)]
@@ -769,9 +771,58 @@ fn execute_prompt_job(
     }
 }
 
+fn execute_notify_job(
+    job: &CronJob,
+    message: &str,
+    run_id: &str,
+    start: &chrono::DateTime<chrono::Utc>,
+    started_at: &str,
+) -> CronRunResult {
+    let owner_uid = match job.owner_uid {
+        Some(uid) if uid != 0 => uid,
+        _ => return failed_run(started_at, start, "reminder has no non-root owner"),
+    };
+    let mut draft = crate::notifications::NotificationDraft::new(
+        "cron",
+        "cron.reminder",
+        crate::notifications::Severity::Info,
+        job.display_title(),
+        message,
+    )
+    .dedupe(format!("cron:{}:{run_id}:reminder", job.id));
+    draft.job_id = Some(job.id.clone());
+    draft.presentation = Some(crate::notifications::NotificationPresentation {
+        app_name: "Yu OS Reminders".to_string(),
+        icon: "com.yuos.Agent".to_string(),
+        expire_ms: 15_000,
+        transient: false,
+    });
+    if let Err(error) = crate::yuosd::notifications::publish_for_owner(owner_uid, draft) {
+        return failed_run(started_at, start, &format!("publish reminder notification: {error}"));
+    }
+    let end = chrono::Utc::now();
+    let duration = (end - *start).num_milliseconds().max(0) as u64;
+    CronRunResult {
+        started_at: started_at.to_string(),
+        finished_at: Some(format_time(&end)),
+        exit_code: Some(0),
+        status: "success".to_string(),
+        stdout_tail: None,
+        stderr_tail: None,
+        duration_ms: Some(duration),
+        run_id: None,
+        pid: None,
+        pid_start_time_ticks: None,
+    }
+}
+
 fn execute_job(job: &CronJob, run_id: &str) -> CronRunResult {
     let start = chrono::Utc::now();
     let started_at = format_time(&start);
+
+    if let Some(message) = job.notify.as_deref().map(str::trim).filter(|m| !m.is_empty()) {
+        return execute_notify_job(job, message, run_id, &start, &started_at);
+    }
 
     if let Some(prompt) = job.prompt.as_deref().map(str::trim).filter(|p| !p.is_empty()) {
         return execute_prompt_job(job, prompt, &start, &started_at);
@@ -1705,6 +1756,7 @@ fn cmd_add(args: &[String]) -> Result<Value, String> {
     let mut schedule: Option<String> = None;
     let mut command: Option<String> = None;
     let mut prompt: Option<String> = None;
+    let mut notify: Option<String> = None;
     let mut title = String::new();
     let mut description = String::new();
     let mut one_shot = false;
@@ -1729,6 +1781,13 @@ fn cmd_add(args: &[String]) -> Result<Value, String> {
                 let p = args[i + 1].trim().to_string();
                 if !p.is_empty() {
                     prompt = Some(p);
+                }
+                i += 2;
+            }
+            "--notify" if i + 1 < args.len() => {
+                let m = args[i + 1].trim().to_string();
+                if !m.is_empty() {
+                    notify = Some(m);
                 }
                 i += 2;
             }
@@ -1799,8 +1858,11 @@ fn cmd_add(args: &[String]) -> Result<Value, String> {
     }
 
     let schedule = schedule.ok_or("--schedule is required")?;
-    if prompt.is_none() && command.as_deref().map(str::trim).unwrap_or("").is_empty() {
-        return Err("either --prompt or --command is required".to_string());
+    if notify.is_none()
+        && prompt.is_none()
+        && command.as_deref().map(str::trim).unwrap_or("").is_empty()
+    {
+        return Err("one of --notify, --prompt, or --command is required".to_string());
     }
     let command = command.unwrap_or_default();
 
@@ -1816,7 +1878,11 @@ fn cmd_add(args: &[String]) -> Result<Value, String> {
     let now = chrono::Utc::now();
     let next = next_run_time_local(&schedule);
     let owner = current_owner()?;
-    if prompt.is_some() {
+    if notify.is_some() {
+        if !owner.caps.covers(&Cap::new(Verb::UI_NOTIFY, Scope::Wild)) {
+            return Err("reminder owner lacks ui.notify:* for notifications".to_string());
+        }
+    } else if prompt.is_some() {
         if !owner.caps.covers(&Cap::new(Verb::AGENT_SPAWN, Scope::Wild)) {
             return Err("automation owner lacks agent.spawn:* for agent execution".to_string());
         }
@@ -1845,6 +1911,7 @@ fn cmd_add(args: &[String]) -> Result<Value, String> {
         schedule: schedule.clone(),
         command,
         prompt,
+        notify,
         description,
         one_shot,
         tier,
@@ -1927,6 +1994,7 @@ fn cmd_list(_args: &[String]) -> Result<Value, String> {
                 "description": j.description,
                 "schedule": j.schedule,
                 "prompt": j.prompt,
+                "notify": j.notify,
                 "command": j.command,
                 "one_shot": j.one_shot,
                 "enabled": j.enabled,
@@ -2467,6 +2535,9 @@ fn cmd_tick(_args: &[String]) -> Result<Value, String> {
 }
 
 fn publish_cron_started(job: &CronJob, run_id: &str) {
+    if job.notify.as_deref().is_some_and(|m| !m.trim().is_empty()) {
+        return;
+    }
     let Some(owner_uid) = job.owner_uid.filter(|uid| *uid != 0) else {
         return;
     };
@@ -2487,10 +2558,13 @@ fn publish_cron_result(job: &CronJob, result: &CronRunResult) {
     let Some(owner_uid) = job.owner_uid.filter(|uid| *uid != 0) else {
         return;
     };
-    // Prompt automations enqueue an Agent task whose completion notification
-    // carries the actual reminder/response text; avoid emitting a premature
-    // generic "Cron job finished" toast on enqueue success.
-    if result.status == "success" && job.prompt.as_deref().is_some_and(|p| !p.trim().is_empty()) {
+    // Direct reminders publish their own notification immediately, and prompt
+    // automations enqueue an Agent task whose completion notification carries
+    // the actual answer; skip emitting a duplicate generic completion toast.
+    if result.status == "success"
+        && (job.notify.as_deref().is_some_and(|m| !m.trim().is_empty())
+            || job.prompt.as_deref().is_some_and(|p| !p.trim().is_empty()))
+    {
         return;
     }
     let (kind, severity, title, body) = match result.status.as_str() {

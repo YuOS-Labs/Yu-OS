@@ -217,7 +217,7 @@ Singleton {
         // the Agent window is open.
         if (sourceName === "trigger" || sourceName === "cron" || sourceName === "nudge"
             || eventKind.startsWith("trigger.") || eventKind.startsWith("cron.")
-            || appName === "yu os automations") {
+            || appName === "yu os automations" || appName === "yu os reminders") {
             return false;
         }
         const summaryText = `${command.summary || ""}`.toLowerCase();
