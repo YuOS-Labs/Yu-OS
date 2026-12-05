@@ -1,6 +1,7 @@
 pragma ComponentBehavior: Bound
 
 import QtQuick
+import Caelestia
 import Caelestia.Config
 import Quickshell
 import Quickshell.Hyprland
@@ -16,8 +17,22 @@ StyledWindow {
     readonly property alias interactionWrapper: panels
     readonly property ScreenState screenState: ShellState.forScreen(screen)
     readonly property bool keyboardMenu: screenState.session || screenState.sidebar || screenState.dashboard
+    readonly property bool hasContent: screenState.osd
+        || screenState.session
+        || screenState.dashboard
+        || screenState.utilities
+        || screenState.sidebar
+        || panels.osd.reveal > 0
+        || panels.notifications.implicitHeight > 0
+        || Notifs.popups.length > 0
+        || Toaster.toasts.length > 0
+        || panels.popouts.hasCurrent
+        || panels.popoutsWrapper.offsetScale < 1
+        || root.topBar.dockTooltip !== ""
+        || (root.topBar.previewDesktopId !== "" && dockPreview.windows.length > 0 && root.topBar.menuPage === "")
 
     name: "drawers"
+    visible: hasContent
     anchors {
         top: true
         bottom: true

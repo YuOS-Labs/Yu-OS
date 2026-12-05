@@ -1967,13 +1967,12 @@ bool CInputManager::clickVisualWindow(const PHLWINDOW& window, const Vector2D& p
     const auto monitor = State::monitorState()->query().vec(point).run();
     if (!monitor || !monitor->logicalBox().containsPoint(point))
         return false;
-    for (const auto layer : {ZWLR_LAYER_SHELL_V1_LAYER_OVERLAY, ZWLR_LAYER_SHELL_V1_LAYER_TOP}) {
-        for (const auto& surface : monitor->m_layerSurfaceLayers[layer]) {
-            if (surface && surface->mapped() && (surface->m_geometry.containsPoint(point) ||
-                surface->geometricBox(Desktop::View::IGeometric::GEOMETRIC_CURRENT).containsPoint(point)))
-                return false;
-        }
-    }
+    Vector2D layerCoords;
+    PHLLS    layerFound;
+    if (Desktop::viewState()->hitTest().layerPopupSurfaceAt(point, monitor, &layerCoords, &layerFound) ||
+        Desktop::viewState()->hitTest().layerSurfaceAt(point, &monitor->m_layerSurfaceLayers[ZWLR_LAYER_SHELL_V1_LAYER_OVERLAY], &layerCoords, &layerFound) ||
+        Desktop::viewState()->hitTest().layerSurfaceAt(point, &monitor->m_layerSurfaceLayers[ZWLR_LAYER_SHELL_V1_LAYER_TOP], &layerCoords, &layerFound))
+        return false;
 
     const auto time = Time::millis(Time::steadyNow());
     SVisualHit hit;

@@ -176,7 +176,9 @@ mod linux {
                     operation,
                     text,
                 } => self.act(store, job, &element, operation, text).await?,
-                Operation::Press { keys } => self.press(store, job, keys).await?,
+                Operation::Press { keys, window } => {
+                    self.press(store, job, window.as_deref(), keys).await?
+                }
                 Operation::Focus { window } => {
                     let (epoch, native) = parse_window_identifier(&window)?;
                     if epoch != self.display.epoch {
@@ -368,11 +370,17 @@ mod linux {
             })
         }
 
-        async fn press(&mut self, store: &Store, job: &Job, keys: String) -> Result<Reply, String> {
+        async fn press(
+            &mut self,
+            store: &Store,
+            job: &Job,
+            selected: Option<&str>,
+            keys: String,
+        ) -> Result<Reply, String> {
             if !valid_keys(&keys) {
                 return Err("Use a key chord such as Return, ctrl+s or shift+Tab".into());
             }
-            let (window, native, _) = self.ensure_access(store, job, None).await?;
+            let (window, native, _) = self.ensure_access(store, job, selected).await?;
             record(
                 store,
                 job,

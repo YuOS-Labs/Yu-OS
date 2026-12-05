@@ -55,6 +55,8 @@ pub enum Operation {
     },
     Press {
         keys: String,
+        #[serde(default)]
+        window: Option<String>,
     },
     Focus {
         window: String,
