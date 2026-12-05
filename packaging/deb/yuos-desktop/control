@@ -39,7 +39,7 @@ Depends: yuos-core (>= __MIN_CORE__), yuos-base (>= __MIN_BASE__), yuos-abi-__AB
  gnome-system-monitor, gnome-disk-utility, sound-theme-freedesktop,
  deja-dup, gnome-logs, baobab, seahorse, gnome-font-viewer,
  gnome-characters, cheese, copyq, wl-clipboard, orca, brltty,
- xdg-desktop-portal, xdg-desktop-portal-gtk, xdg-desktop-portal-wlr, grim, slurp, xdg-utils, systemd-zram-generator,
+ xdg-desktop-portal, xdg-desktop-portal-gtk, xdg-desktop-portal-hyprland, grim, slurp, xdg-utils, systemd-zram-generator,
  libcanberra-gtk3-module, at-spi2-core, colord,
  network-manager-openvpn, network-manager-openvpn-gnome,
  network-manager-l2tp, network-manager-l2tp-gnome, wireguard-tools,

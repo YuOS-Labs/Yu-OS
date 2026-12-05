@@ -433,7 +433,7 @@ wl-clipboard
 orca
 brltty
 
-# The Desktop package selects the GTK and wlroots portal backends.
+# The Desktop package selects the GTK and Hyprland portal backends.
 xdg-desktop-portal
 # xdg-utils: provides /usr/bin/xdg-open, xdg-mime, xdg-settings,
 # xdg-email, xdg-screensaver, etc. Every shell script or CLI tool

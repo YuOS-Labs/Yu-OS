@@ -38,7 +38,7 @@ Depends: yuos-core (>= __MIN_CORE__), yuos-abi-__ABI__, adduser, libpam0g, debco
  gnome-system-monitor, gnome-disk-utility, sound-theme-freedesktop, deja-dup,
  gnome-logs, baobab, seahorse, gnome-font-viewer, gnome-characters, copyq,
  wl-clipboard, orca, brltty, xdg-desktop-portal, xdg-desktop-portal-gtk,
- xdg-desktop-portal-wlr, grim, slurp, xdg-utils, libcanberra-gtk3-module,
+ xdg-desktop-portal-hyprland, grim, slurp, xdg-utils, libcanberra-gtk3-module,
  at-spi2-core, colord, network-manager-openvpn, network-manager-openvpn-gnome,
  network-manager-l2tp, network-manager-l2tp-gnome, wireguard-tools,
  va-driver-all, __VAAPI_INTEL_NONFREE_DEP__gstreamer1.0-vaapi, v4l-utils,
