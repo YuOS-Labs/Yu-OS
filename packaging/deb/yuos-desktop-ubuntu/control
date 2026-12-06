@@ -23,7 +23,7 @@ Depends: yuos-core (>= __MIN_CORE__), yuos-abi-__ABI__, adduser, libpam0g, debco
  libgtk-4-bin, libpulse0, gstreamer1.0-plugins-base,
  gstreamer1.0-plugins-good, gstreamer1.0-plugins-bad,
  gstreamer1.0-plugins-ugly, gstreamer1.0-libav, appstream, flatpak,
- gir1.2-flatpak-1.0, packagekit, packagekit-tools, fonts-inter, fonts-jetbrains-mono,
+ gir1.2-flatpak-1.0, packagekit, fonts-inter, fonts-jetbrains-mono,
  fonts-noto-core, fonts-noto-cjk, fonts-noto-color-emoji, adwaita-icon-theme,
  hicolor-icon-theme, bibata-cursor-theme, xkb-data, locales, fcitx5,
  fcitx5-config-qt, fcitx5-frontend-gtk3, fcitx5-frontend-gtk4,
