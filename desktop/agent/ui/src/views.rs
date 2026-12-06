@@ -476,7 +476,7 @@ impl App {
             || is_waiting;
 
         if show_card {
-            let mut card = Column::new().spacing(10).width(Length::Fill);
+            let mut card = Column::new().spacing(7).width(Length::Fill);
 
             if !spoken.is_empty() {
                 let live_recording = self.voice.is_recording();
@@ -637,7 +637,8 @@ impl App {
             }
 
             let has_session = self.voice_hud_session_id().is_some();
-            if !self.voice.is_active() && (!full_reply.is_empty() || has_session) {
+            let show_actions = !self.voice.is_active() && (!full_reply.is_empty() || has_session);
+            if show_actions {
                 let mut actions = Row::new()
                     .spacing(4)
                     .align_y(Alignment::Center)
@@ -658,8 +659,8 @@ impl App {
                     };
                     actions = actions.push(
                         button::custom(copy_icon)
-                            .width(Length::Fixed(26.0))
-                            .height(Length::Fixed(26.0))
+                            .width(Length::Fixed(24.0))
+                            .height(Length::Fixed(24.0))
                             .padding(0)
                             .class(styles::btn(Btn::Ghost))
                             .on_press(Message::CopyVoiceReply),
@@ -669,7 +670,7 @@ impl App {
                     actions = actions.push(icon_button(
                         icons::PAUSE,
                         13,
-                        26.0,
+                        24.0,
                         Btn::Ghost,
                         Some(Message::StopVoicePlayback),
                     ));
@@ -697,16 +698,13 @@ impl App {
                 if self.sessions.is_active_temporary() {
                     actions = actions.push(
                         container(lucide(icons::MESSAGE_CIRCLE_DASHED, 13))
-                            .width(Length::Fixed(26.0))
-                            .height(Length::Fixed(26.0))
-                            .center_x(Length::Fill)
-                            .center_y(Length::Fill),
+                            .center(Length::Fixed(24.0)),
                     );
                 } else if has_session {
                     actions = actions.push(icon_button(
                         icons::EXTERNAL_LINK,
                         13,
-                        26.0,
+                        24.0,
                         Btn::Ghost,
                         Some(Message::OpenVoiceInApp),
                     ));
@@ -734,7 +732,11 @@ impl App {
 
             let card_box = container(card)
                 .width(Length::Fixed(324.0))
-                .padding([12, 14])
+                .padding(if show_actions {
+                    [10, 14, 6, 14]
+                } else {
+                    [10, 14, 10, 14]
+                })
                 .class(theme::Container::custom(styles::voice_hud_card));
             column = column.push(
                 widget::mouse_area(card_box)
