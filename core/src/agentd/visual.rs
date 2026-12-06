@@ -166,7 +166,7 @@ mod linux {
                     observation_id,
                     x,
                     y,
-                } => self.click(store, job, &observation_id, x, y).await?,
+                } => self.click(store, job, observation_id.as_deref(), x, y).await?,
                 Operation::Snapshot { window } => {
                     self.snapshot(store, job, window.as_deref()).await?
                 }
@@ -517,13 +517,16 @@ mod linux {
             &mut self,
             store: &Store,
             job: &Job,
-            id: &str,
+            id: Option<&str>,
             x: u32,
             y: u32,
         ) -> Result<Reply, String> {
             let observed = self.observed.take().filter(|frame| {
-                valid_observation(id) && frame.id == id && frame.expires > Instant::now() && x < frame.width && y < frame.height
-            }).ok_or("The observation is stale, already used, or outside its pixel bounds; observe again")?;
+                id.is_none_or(|wanted| valid_observation(wanted) && frame.id == wanted)
+                    && frame.expires > Instant::now()
+                    && x < frame.width
+                    && y < frame.height
+            }).ok_or("No active clickable observation, or coordinates are outside its pixel bounds; call observe with a <=640x640 region first")?;
             self.authorized(job, observed.window)?;
             let window = format!("{}:{}", self.display.epoch.label(), observed.window);
             store.append_stream_progress(&job.id, json!({

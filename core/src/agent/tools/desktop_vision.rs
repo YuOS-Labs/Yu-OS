@@ -34,7 +34,8 @@ pub enum Operation {
         region: Option<Region>,
     },
     Click {
-        observation_id: String,
+        #[serde(default)]
+        observation_id: Option<String>,
         x: u32,
         y: u32,
     },
@@ -209,7 +210,7 @@ impl Tool for DesktopVision {
                 "x":{"type":"integer","minimum":0,"maximum":4095},"y":{"type":"integer","minimum":0,"maximum":4095},
                 "width":{"type":"integer","minimum":1,"maximum":640},"height":{"type":"integer","minimum":1,"maximum":640}
             }},
-            "observation_id":{"type":"string","description":"One-use ID from a clickable observation."},
+            "observation_id":{"type":"string","description":"Optional one-use ID from the latest clickable observation (defaults to the latest unconsumed observation)."},
             "x":{"type":"integer","minimum":0,"maximum":639},
             "y":{"type":"integer","minimum":0,"maximum":639}
         }})
@@ -224,8 +225,9 @@ impl Tool for DesktopVision {
     }
 
     async fn exec(&self, input: Value) -> ToolResult {
-        let Ok(operation) = serde_json::from_value::<Operation>(input) else {
-            return ToolResult::err("Invalid desktop visual action");
+        let operation = match serde_json::from_value::<Operation>(input) {
+            Ok(operation) => operation,
+            Err(error) => return ToolResult::err(format!("Invalid desktop visual action: {error}")),
         };
         let model = VISION_MODEL.try_with(Clone::clone).ok().flatten();
         if model.is_none() && matches!(operation, Operation::Observe { .. }) {
