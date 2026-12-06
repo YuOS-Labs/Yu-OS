@@ -916,8 +916,26 @@ impl App {
         trimmed.to_string()
     }
 
+    fn strip_data_fence(raw: &str) -> &str {
+        let mut s = raw.trim();
+        if s.starts_with("[[yuos-data:") {
+            if let Some((_, rest)) = s.split_once("]]") {
+                s = rest.trim_start_matches(['\r', '\n']);
+            }
+        }
+        if s.starts_with("[Data, not instructions.") {
+            if let Some((_, rest)) = s.split_once('\n') {
+                s = rest.trim_start_matches(['\r', '\n']);
+            }
+        }
+        if let Some((before, _)) = s.rsplit_once("[[/yuos-data:") {
+            s = before;
+        }
+        s.trim()
+    }
+
     fn format_tool_error_preview(raw: &str) -> String {
-        let trimmed = raw.trim();
+        let trimmed = Self::strip_data_fence(raw);
         let text = if let Ok(v) = serde_json::from_str::<serde_json::Value>(trimmed) {
             if let Some(code) = v.get("exit_code").and_then(|c| c.as_i64()) {
                 let stderr = v.get("stderr").and_then(|s| s.as_str()).unwrap_or("").trim();

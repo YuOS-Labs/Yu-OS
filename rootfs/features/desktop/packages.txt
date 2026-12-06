@@ -194,6 +194,7 @@ flatpak
 # a normal desktop also needs a GUI path for system packages and for
 # double-clicking local .deb files. PackageKit is dbus-activated.
 packagekit
+packagekit-tools
 
 # --- bindgen targets for crates that wrap C libs ---
 libclang-dev
