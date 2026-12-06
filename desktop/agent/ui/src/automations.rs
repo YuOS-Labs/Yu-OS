@@ -1645,7 +1645,7 @@ impl Automations {
 }
 
 /// Crisp iOS / ChatGPT Tasks pill toggle switch.
-fn toggle_switch<'a>(on: bool, msg: AppMessage) -> Element<'a, AppMessage> {
+pub(crate) fn toggle_switch<'a>(on: bool, msg: AppMessage) -> Element<'a, AppMessage> {
     let knob = container(widget::Space::new())
         .width(Length::Fixed(14.0))
         .height(Length::Fixed(14.0))

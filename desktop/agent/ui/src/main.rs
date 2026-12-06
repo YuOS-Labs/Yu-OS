@@ -228,6 +228,7 @@ pub enum Message {
     AdjustChatFontSize(f32),
     ResetChatFontSize,
     SetVoiceHudMode(overlay::VoiceHudMode),
+    SetVoiceReply(bool),
     SetVoiceOrbPos { x: f32, y: f32, save: bool },
     ResetVoiceOrbPos,
     AttachFile,
@@ -565,6 +566,9 @@ impl Application for App {
                 self.spaces.hide();
                 self.session_menu = None;
                 self.page = page;
+                if page == Page::Settings {
+                    self.voice_prefs = overlay::load_voice_prefs();
+                }
                 if page == Page::Automations {
                     self.automations.load(self.bridge.endpoint().cloned())
                 } else {
@@ -943,6 +947,16 @@ impl Application for App {
                 if self.voice_prefs.mode != mode {
                     self.voice_prefs.mode = mode;
                     overlay::save_voice_prefs(self.voice_prefs);
+                }
+                Task::none()
+            }
+            Message::SetVoiceReply(enabled) => {
+                if self.voice_prefs.voice_reply != enabled {
+                    self.voice_prefs.voice_reply = enabled;
+                    overlay::save_voice_prefs(self.voice_prefs);
+                }
+                if !enabled {
+                    self.cancel_voice_reply();
                 }
                 Task::none()
             }
@@ -2842,7 +2856,8 @@ impl App {
         let (abort_handle, abort_registration) = AbortHandle::new_pair();
         let queue_reset = self.queue.update(queue_panel::Message::Poll(None), None);
         let generation = self.stream.start(stream_session.index, abort_handle);
-        self.voice_reply_generation = voice_reply.then_some(generation);
+        let voice_reply_enabled = voice_reply && overlay::load_voice_prefs().voice_reply;
+        self.voice_reply_generation = voice_reply_enabled.then_some(generation);
         self.voice_reply_buffer.clear();
         self.voice_reply_chunks.clear();
         self.voice_reply_stream_done = false;

@@ -633,6 +633,18 @@ impl Pages {
             ));
         }
 
+        let voice_reply_row = Row::new()
+            .push(text("Voice reply").size(14.0).font(medium()))
+            .push(widget::space::horizontal())
+            .push(crate::automations::toggle_switch(
+                voice_prefs.voice_reply,
+                AppMessage::SetVoiceReply(!voice_prefs.voice_reply),
+            ))
+            .align_y(Alignment::Center)
+            .width(Length::Fill);
+
+        voice_card = voice_card.push(hrule()).push(voice_reply_row);
+
         container(
             container(
                 Column::new()

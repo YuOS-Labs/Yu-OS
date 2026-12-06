@@ -56,6 +56,7 @@ pub(crate) struct VoicePrefs {
     pub(crate) mode: VoiceHudMode,
     pub(crate) orb_x: f32,
     pub(crate) orb_y: f32,
+    pub(crate) voice_reply: bool,
 }
 
 impl Default for VoicePrefs {
@@ -64,6 +65,7 @@ impl Default for VoicePrefs {
             mode: VoiceHudMode::Panel,
             orb_x: DEFAULT_ORB_X,
             orb_y: DEFAULT_ORB_Y,
+            voice_reply: true,
         }
     }
 }
@@ -117,7 +119,16 @@ pub(crate) fn load_voice_prefs() -> VoicePrefs {
         .and_then(|v| v.as_f64())
         .map(|v| (v as f32).clamp(0.06, 0.94))
         .unwrap_or(DEFAULT_ORB_Y);
-    VoicePrefs { mode, orb_x, orb_y }
+    let voice_reply = val
+        .get("voice_reply")
+        .and_then(|v| v.as_bool())
+        .unwrap_or(true);
+    VoicePrefs {
+        mode,
+        orb_x,
+        orb_y,
+        voice_reply,
+    }
 }
 
 pub(crate) fn save_voice_prefs(prefs: VoicePrefs) {
@@ -138,6 +149,7 @@ pub(crate) fn save_voice_prefs(prefs: VoicePrefs) {
     let ry = ((prefs.orb_y.clamp(0.06, 0.94) * 1000.0).round() / 1000.0) as f64;
     obj.insert("voice_orb_x".into(), serde_json::Value::from(rx));
     obj.insert("voice_orb_y".into(), serde_json::Value::from(ry));
+    obj.insert("voice_reply".into(), serde_json::Value::Bool(prefs.voice_reply));
     if let Some(parent) = path.parent() {
         let _ = std::fs::create_dir_all(parent);
     }
