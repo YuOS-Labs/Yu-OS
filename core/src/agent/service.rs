@@ -193,6 +193,8 @@ pub struct Job {
     #[serde(default = "default_true", skip_serializing_if = "is_true")]
     pub use_memory: bool,
     #[serde(default, skip_serializing_if = "is_false")]
+    pub temporary: bool,
+    #[serde(default, skip_serializing_if = "is_false")]
     pub plan_only: bool,
     pub status: JobStatus,
     pub created_at: String,
@@ -333,6 +335,7 @@ impl Job {
             requested_model: None,
             requested_reasoning_effort: None,
             use_memory: true,
+            temporary: false,
             plan_only: false,
             status: JobStatus::Pending,
             created_at: now_iso(),
@@ -571,6 +574,14 @@ impl Store {
 
     fn stream_path(&self, id: &str) -> PathBuf {
         self.root.join("streams").join(format!("{id}.jsonl"))
+    }
+
+    pub fn purge_temporary(&self, id: &str) {
+        for status in [JobStatus::Ok, JobStatus::Error, JobStatus::Cancelled] {
+            let _ = fs::remove_file(self.path_for(status, id));
+        }
+        let _ = fs::remove_file(self.stream_path(id));
+        let _ = fs::remove_file(self.stream_prune_tombstone_path(id));
     }
 
     fn stream_prune_tombstone_path(&self, id: &str) -> PathBuf {
@@ -2803,6 +2814,7 @@ fn same_logical_job(left: &Job, right: &Job) -> bool {
         && left.requested_model == right.requested_model
         && left.requested_reasoning_effort == right.requested_reasoning_effort
         && left.use_memory == right.use_memory
+        && left.temporary == right.temporary
         && left.plan_only == right.plan_only
         && left.created_at == right.created_at
         && left.owner_uid == right.owner_uid
@@ -4156,7 +4168,13 @@ pub(crate) async fn execute_job_with_worker_tools(
         Ok(config) => config,
         Err(error) => return FinishOutcome::Error(error),
     };
-    let guardrails = loop_::guardrails_from_cfg(&cfg);
+    let mut guardrails = loop_::guardrails_from_cfg(&cfg);
+    if !job.use_memory {
+        guardrails = guardrails
+            .deny_tool("yu_memory_notes")
+            .deny_tool("yu_recall")
+            .deny_tool("yu_recall_semantic");
+    }
     let mut exposure =
         match crate::agent::tools::exposure::ToolExposureContext::from_current_session_with_presence(
             job.session_id.as_deref(),
@@ -4240,19 +4258,30 @@ pub(crate) async fn execute_job_with_worker_tools(
     };
 
     let project_context = workspace_context(job.workspace.as_deref());
-    let transient_context = if job.plan_only {
-        Some(match job.context.as_deref() {
-            Some(context) => format!(
-                "{context}\n\nPlan mode is active: produce a concrete plan only. \
-                 Do not claim that tools ran or effects occurred; the runtime exposes no tools."
-            ),
-            None => "Plan mode is active: produce a concrete plan only. Do not claim that \
-                     tools ran or effects occurred; the runtime exposes no tools."
+    let mut transient_parts: Vec<String> = Vec::new();
+    if let Some(context) = job.context.as_deref().filter(|c| !c.trim().is_empty()) {
+        transient_parts.push(context.trim().to_string());
+    }
+    if !job.use_memory {
+        if let Some(branch) = job
+            .branch_context
+            .as_deref()
+            .filter(|c| !c.trim().is_empty())
+        {
+            transient_parts.push(clip_progress_text(branch.trim(), 32 * 1024));
+        }
+        transient_parts.push(
+            "Temporary chat mode is active: do not save anything to memory or reference past conversations.".to_string(),
+        );
+    }
+    if job.plan_only {
+        transient_parts.push(
+            "Plan mode is active: produce a concrete plan only. Do not claim that \
+             tools ran or effects occurred; the runtime exposes no tools."
                 .to_string(),
-        })
-    } else {
-        job.context.clone()
-    };
+        );
+    }
+    let transient_context = (!transient_parts.is_empty()).then(|| transient_parts.join("\n\n"));
     let request = loop_::RuntimeRequest::streaming(
         provider,
         &cfg,

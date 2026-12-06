@@ -972,6 +972,7 @@ routes! {
             ("model", FieldRule::Identifier),
             ("reasoning_effort", FieldRule::Token),
             ("plan_only", FieldRule::Flag),
+            ("temporary", FieldRule::Flag),
             ("prompt", FieldRule::Size),
             ("attachments", FieldRule::Size),
             ("workspace", FieldRule::Size),

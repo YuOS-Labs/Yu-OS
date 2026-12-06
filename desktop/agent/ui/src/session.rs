@@ -174,6 +174,7 @@ pub(crate) struct LocalSession {
     pub(crate) manageable: bool,
     pub(crate) legacy: bool,
     pub(crate) running: bool,
+    pub(crate) temporary: bool,
 }
 
 impl LocalSession {
@@ -193,6 +194,15 @@ impl LocalSession {
             manageable: true,
             legacy: false,
             running: false,
+            temporary: false,
+        }
+    }
+
+    fn new_temporary() -> Self {
+        Self {
+            temporary: true,
+            manageable: false,
+            ..Self::new()
         }
     }
 
@@ -212,6 +222,7 @@ impl LocalSession {
             manageable: summary.manageable,
             legacy: summary.legacy,
             running: summary.running,
+            temporary: false,
         }
     }
 
@@ -308,6 +319,67 @@ impl SessionState {
     pub(crate) fn new_session(&mut self) {
         self.sessions.push(LocalSession::new());
         self.active = self.sessions.len() - 1;
+    }
+
+    pub(crate) fn is_active_temporary(&self) -> bool {
+        self.active().is_some_and(|session| session.temporary)
+    }
+
+    pub(crate) fn new_temporary_session(&mut self) {
+        self.discard_temporary();
+        self.sessions.push(LocalSession::new_temporary());
+        self.active = self.sessions.len() - 1;
+    }
+
+    /// Removes all temporary sessions from memory, keeping `self.active` valid
+    /// and ensuring at least one non-temporary session exists.
+    pub(crate) fn discard_temporary(&mut self) {
+        let mut removed_before_active = 0usize;
+        let active_was_temp = self.is_active_temporary();
+        let old_active = self.active;
+        let mut idx = 0usize;
+        self.sessions.retain(|session| {
+            let keep = !session.temporary;
+            if !keep && idx < old_active {
+                removed_before_active += 1;
+            }
+            idx += 1;
+            keep
+        });
+        if self.sessions.is_empty() {
+            self.sessions.push(LocalSession::new());
+            self.active = 0;
+        } else if active_was_temp {
+            // Land on a fresh empty non-temporary chat if one exists, otherwise create one.
+            if let Some(empty_idx) = self
+                .sessions
+                .iter()
+                .rposition(|s| s.remote_id.is_none() && s.messages.is_empty() && !s.archived)
+            {
+                self.active = empty_idx;
+            } else {
+                self.sessions.push(LocalSession::new());
+                self.active = self.sessions.len() - 1;
+            }
+        } else {
+            self.active = old_active
+                .saturating_sub(removed_before_active)
+                .min(self.sessions.len() - 1);
+        }
+    }
+
+    /// Discards temporary sessions while remapping a target non-temporary index.
+    pub(crate) fn discard_temporary_and_remap(&mut self, target_index: usize) -> Option<usize> {
+        if target_index >= self.sessions.len() || self.sessions[target_index].temporary {
+            return None;
+        }
+        let removed_before = self.sessions[..target_index]
+            .iter()
+            .filter(|s| s.temporary)
+            .count();
+        self.sessions.retain(|s| !s.temporary);
+        let mapped = target_index.saturating_sub(removed_before);
+        (mapped < self.sessions.len()).then_some(mapped)
     }
 
     pub(crate) fn retry_session(
@@ -762,20 +834,28 @@ impl SessionState {
         let session = self
             .active_mut()
             .expect("session state always contains an active session");
+        let temporary = session.temporary;
         if session.title.trim().is_empty() {
             session.title = title_from_prompt(&prompt);
         }
         session.last_ts_ms = Some(now_ms());
-        let remote_id = session
-            .remote_id
-            .clone()
-            .or_else(|| session.provisional_remote_id.clone());
-        let persistent_context = session
-            .persistent_context
-            .as_deref()
-            .map(str::trim)
-            .filter(|context| !context.is_empty())
-            .map(ToOwned::to_owned);
+        let (remote_id, persistent_context) = if temporary {
+            // Temporary chats stay strictly RAM-only: never bind a saved session,
+            // and carry prior turns of this temporary chat in `branch_context`.
+            (None, build_branch_context(&session.messages))
+        } else {
+            let remote_id = session
+                .remote_id
+                .clone()
+                .or_else(|| session.provisional_remote_id.clone());
+            let persistent_context = session
+                .persistent_context
+                .as_deref()
+                .map(str::trim)
+                .filter(|context| !context.is_empty())
+                .map(ToOwned::to_owned);
+            (remote_id, persistent_context)
+        };
         session.messages.push(ChatMessage::user(prompt));
         session.messages.push(ChatMessage::assistant_streaming());
         session.message_count = session.messages.len() as i64;
@@ -783,6 +863,7 @@ impl SessionState {
             index,
             remote_id,
             persistent_context,
+            temporary,
         }
     }
 
@@ -801,6 +882,9 @@ impl SessionState {
         let Some(session) = self.sessions.get_mut(session_index) else {
             return;
         };
+        if session.temporary {
+            return;
+        }
         session.remote_id = Some(id.to_string());
         session.provisional_remote_id = None;
         session.persistent_context = None;
@@ -812,6 +896,7 @@ impl SessionState {
             return;
         };
         if let Some(session) = self.sessions.get_mut(session_index)
+            && !session.temporary
             && session.remote_id.is_none()
         {
             session.provisional_remote_id = Some(id.to_string());
@@ -894,6 +979,7 @@ pub(crate) struct StreamSession {
     pub(crate) index: usize,
     pub(crate) remote_id: Option<String>,
     pub(crate) persistent_context: Option<String>,
+    pub(crate) temporary: bool,
 }
 
 pub(crate) fn build_branch_context(messages: &[ChatMessage]) -> Option<String> {

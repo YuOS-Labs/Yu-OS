@@ -181,46 +181,79 @@ hl.bind("SUPER + Return", hl.dsp.exec_cmd("choom -n 0 -- /usr/lib/yuos/apps/yuos
 hl.bind("SUPER + I", hl.dsp.exec_cmd("choom -n 0 -- /usr/lib/yuos/apps/yuos-settings/bin/yuos-settings --gui"))
 hl.bind("SUPER + Space", hl.dsp.exec_cmd("choom -n 0 -- /usr/bin/yuos-launcher"))
 local agent_ui = "/usr/local/bin/yuos-agent-ui"
-local function yuos_ptt_start(trigger_kc)
+local function yuos_ptt_start(trigger_kc, temporary)
     if _G.__yuos_ptt_key then
         return
     end
     _G.__yuos_ptt_key = trigger_kc
-    pcall(hl.exec_cmd, agent_ui .. " --ptt-start")
+    _G.__yuos_ptt_temp = temporary and true or false
+    pcall(hl.exec_cmd, agent_ui .. (temporary and " --ptt-start-temp" or " --ptt-start"))
 end
 local function yuos_ptt_stop()
     if not _G.__yuos_ptt_key then
         return
     end
     _G.__yuos_ptt_key = nil
+    _G.__yuos_ptt_temp = false
     pcall(hl.exec_cmd, agent_ui .. " --ptt-stop")
 end
+_G.__yuos_ptt_key_handler = function(keycode, time_ms, state)
+    if type(time_ms) == "number" then
+        _G.__yuos_last_key_ms = time_ms
+    end
+    if keycode == 50 then
+        if state == 1 then
+            if not _G.__yuos_lshift_down_ms then
+                _G.__yuos_lshift_down_ms = time_ms or 0
+            end
+        elseif state == 0 then
+            _G.__yuos_lshift_down_ms = nil
+        end
+    elseif keycode == 62 then
+        if state == 1 then
+            _G.__yuos_rshift_down = true
+        elseif state == 0 then
+            _G.__yuos_rshift_down = false
+        end
+    end
+    local active = _G.__yuos_ptt_key
+    if not active then
+        return
+    end
+    if state == 1 and keycode == 9 then
+        _G.__yuos_ptt_key = nil
+        _G.__yuos_ptt_temp = false
+        return
+    end
+    if state ~= 0 then
+        return
+    end
+    if keycode == active
+        or (active == 201 and (keycode == 133 or keycode == 134 or (not _G.__yuos_ptt_temp and (keycode == 50 or keycode == 62))))
+        or (active == 38 and (keycode == 133 or keycode == 134 or keycode == 50 or keycode == 62))
+    then
+        yuos_ptt_stop()
+    end
+end
 hl.bind("SUPER + A", hl.dsp.exec_cmd(agent_ui .. " --open-app"))
-hl.bind("SUPER + SHIFT + A", function() yuos_ptt_start(38) end)
-hl.bind("SUPER + SHIFT + code:201", function() yuos_ptt_start(201) end)
-hl.bind("XF86Assistant", function() yuos_ptt_start(591) end)
+hl.bind("SUPER + SHIFT + A", function() yuos_ptt_start(38, false) end)
+hl.bind("SUPER + SHIFT + code:201", function()
+    local now = _G.__yuos_last_key_ms or 0
+    local lshift_held_before = _G.__yuos_lshift_down_ms and (now - _G.__yuos_lshift_down_ms) >= 50
+    local is_temp = (_G.__yuos_rshift_down == true) or (lshift_held_before == true)
+    yuos_ptt_start(201, is_temp)
+end)
+hl.bind("XF86Assistant", function() yuos_ptt_start(591, false) end)
+hl.bind("SHIFT + XF86Assistant", function() yuos_ptt_start(591, true) end)
 if not _G.__yuos_ptt_release_hooked then
     _G.__yuos_ptt_release_hooked = true
-    hl.on("input.keyboard.key", function(keycode, _time, state)
-        local active = _G.__yuos_ptt_key
-        if not active then
-            return
-        end
-        if state == 1 and keycode == 9 then
-            _G.__yuos_ptt_key = nil
-            return
-        end
-        if state ~= 0 then
-            return
-        end
-        if keycode == active
-            or ((active == 201 or active == 38) and (keycode == 133 or keycode == 134 or keycode == 50 or keycode == 62))
-        then
-            yuos_ptt_stop()
+    hl.on("input.keyboard.key", function(keycode, time_ms, state)
+        if _G.__yuos_ptt_key_handler then
+            _G.__yuos_ptt_key_handler(keycode, time_ms, state)
         end
     end)
 end
-_G.__yuos_agent_ptt_v2 = true
+_G.__yuos_agent_ptt_v3 = true
 _G.__yuos_dictation_ui = agent_ui
 _G.__yuos_dictation_toggle_fn = function()
     hl.exec_cmd(_G.__yuos_dictation_ui .. " --dictation-toggle")

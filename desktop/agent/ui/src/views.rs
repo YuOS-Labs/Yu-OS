@@ -214,6 +214,7 @@ impl App {
             "Memory"
         } else {
             match self.page {
+                Page::Chat if self.sessions.is_active_temporary() => "Temporary Chat",
                 Page::Chat => "Chat",
                 Page::Inbox => "Inbox",
                 Page::Automations => "Automations",
@@ -271,12 +272,15 @@ impl App {
     }
 
     fn header_bar(&self) -> Element<'_, Message> {
-        let bell = icon_button(
-            icons::BELL,
+        let temp_active = !self.page_open()
+            && self.page == Page::Chat
+            && self.sessions.is_active_temporary();
+        let temp_chat_btn = icon_button(
+            icons::MESSAGE_CIRCLE_DASHED,
             16,
             32.0,
-            Btn::Ghost,
-            Some(Message::Navigate(Page::Inbox)),
+            if temp_active { Btn::Primary } else { Btn::Ghost },
+            Some(Message::ToggleTemporaryChat),
         );
         let row = Row::new()
             .push(icon_button(icons::MENU, 16, 28.0, Btn::Ghost, Some(Message::ToggleSidebar)))
@@ -286,7 +290,7 @@ impl App {
                 widget::mouse_area(widget::Space::new().width(Length::Fill).height(Length::Fill))
                     .on_press(Message::DragWindow),
             )
-            .push(bell)
+            .push(temp_chat_btn)
             .push(container(vrule()).padding([0, 4]).height(Length::Fill))
             .push(icon_button(icons::WINDOW_MINIMIZE, 16, 32.0, Btn::Ghost, Some(Message::MinimizeWindow)))
             .push(icon_button(
@@ -496,10 +500,13 @@ impl App {
                     )
                 };
                 let mut header = Row::new()
-                    .push(prompt_el)
                     .spacing(8)
                     .align_y(Alignment::Start)
                     .width(Length::Fill);
+                if self.sessions.is_active_temporary() {
+                    header = header.push(lucide(icons::MESSAGE_CIRCLE_DASHED, 14));
+                }
+                header = header.push(prompt_el);
                 if !live_recording {
                     header = header.push(icon_button(
                         icons::X,
@@ -687,7 +694,15 @@ impl App {
                     );
                 }
                 actions = actions.push(widget::space::horizontal());
-                if has_session {
+                if self.sessions.is_active_temporary() {
+                    actions = actions.push(
+                        container(lucide(icons::MESSAGE_CIRCLE_DASHED, 13))
+                            .width(Length::Fixed(26.0))
+                            .height(Length::Fixed(26.0))
+                            .center_x(Length::Fill)
+                            .center_y(Length::Fill),
+                    );
+                } else if has_session {
                     actions = actions.push(icon_button(
                         icons::EXTERNAL_LINK,
                         13,
@@ -842,10 +857,15 @@ impl App {
             .bridge
             .models()
             .is_some_and(|models| !models.provider.trim().is_empty());
-        let mut column = Column::new()
-            .push(text("Ask Yu Agent").size(24.0).font(semibold()))
-            .spacing(8)
-            .align_x(Alignment::Center);
+        let temporary = self.sessions.is_active_temporary();
+        let mut column = Column::new().spacing(8).align_x(Alignment::Center);
+        if temporary {
+            column = column
+                .push(lucide(icons::MESSAGE_CIRCLE_DASHED, 28))
+                .push(text("Temporary Chat").size(24.0).font(semibold()));
+        } else {
+            column = column.push(text("Ask Yu Agent").size(24.0).font(semibold()));
+        }
         if !configured {
             column = column.push(muted(
                 "Configure a provider in Settings to start chatting.",
@@ -2022,7 +2042,8 @@ impl App {
             .iter()
             .enumerate()
             .filter(|(_, session)| {
-                session.archived == self.show_archived_sessions
+                !session.temporary
+                    && session.archived == self.show_archived_sessions
                     && (session.remote_id.is_some() || !session.messages.is_empty())
             })
             .collect::<Vec<_>>();

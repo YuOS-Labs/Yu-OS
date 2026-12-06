@@ -87,10 +87,18 @@ pub async fn submit(params: Value, client: &ClientIdentity) -> Result<Value, Str
         .and_then(Value::as_u64)
         .map(|value| u32::try_from(value).map_err(|_| format!("max_turns is too large: {value}")))
         .transpose()?;
-    let use_memory = params
-        .get("use_memory")
+    let temporary = params
+        .get("temporary")
         .and_then(Value::as_bool)
-        .unwrap_or(true);
+        .unwrap_or(false);
+    let use_memory = if temporary {
+        false
+    } else {
+        params
+            .get("use_memory")
+            .and_then(Value::as_bool)
+            .unwrap_or(true)
+    };
     let plan_only = params
         .get("plan_only")
         .and_then(Value::as_bool)
@@ -176,12 +184,24 @@ pub async fn submit(params: Value, client: &ClientIdentity) -> Result<Value, Str
         }
     }
     let session_client = SessionClient::new(SessionSource::BrokerTask, false, true);
+    let session_id = if temporary { None } else { session_id };
     let created_new_session = session_id.is_none();
     let session_id = match session_id {
         Some(session_id) => {
             prepare_task_session_with_client(&session_id, owner_uid, &owner_home, session_client)?;
             Some(session_id)
         }
+        None if temporary => Some(
+            create_agent_session_with_client(
+                "temporary chat".to_string(),
+                owner_uid,
+                &owner_home,
+                session_client,
+                None,
+                |_| Ok(()),
+            )
+            .map(|(id, ())| id)?,
+        ),
         None => Some(create_task_session_with_client(
             &prompt,
             owner_uid,
@@ -205,6 +225,7 @@ pub async fn submit(params: Value, client: &ClientIdentity) -> Result<Value, Str
         session_client,
     );
     job.use_memory = use_memory;
+    job.temporary = temporary;
     job.plan_only = plan_only;
     job.attachments = attachments;
     job.activity_id = activity_id;

@@ -700,6 +700,8 @@ pub struct TaskSubmit {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub use_memory: Option<bool>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub temporary: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub notification_viewer: Option<NotificationViewer>,
 }
 

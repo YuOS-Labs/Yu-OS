@@ -99,6 +99,8 @@ pub struct ChatRequest {
     pub branch_context: Option<String>,
     #[serde(default, skip_serializing_if = "is_false")]
     pub interrupt_active: bool,
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub temporary: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

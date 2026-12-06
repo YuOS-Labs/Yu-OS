@@ -83,7 +83,10 @@ fn task_submit_params(
     {
         params["branch_context"] = Value::from(context.trim().to_string());
     }
-    if let Some(session_id) = session_id.filter(|value| !value.trim().is_empty()) {
+    if request.temporary {
+        params["temporary"] = Value::Bool(true);
+        params["use_memory"] = Value::Bool(false);
+    } else if let Some(session_id) = session_id.filter(|value| !value.trim().is_empty()) {
         params["session_id"] = Value::from(session_id.to_string());
     }
     if request.interrupt_active {

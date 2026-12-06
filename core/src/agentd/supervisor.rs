@@ -683,6 +683,27 @@ async fn supervise(
             }
             crate::yuosd::authority::revoke_session_for_owner(session_id, owner_uid);
         }
+        if job.temporary {
+            let temp_job_id = job.id.clone();
+            let temp_sid = job.session_id.clone();
+            let temp_home = job.owner_home.clone();
+            tokio::spawn(async move {
+                // Allow the bridge SSE tail to finish reading the terminal frame before purging.
+                tokio::time::sleep(Duration::from_secs(15)).await;
+                store.purge_temporary(&temp_job_id);
+                if let Some(sid_str) = temp_sid {
+                    if let Ok(sid) = sid_str.parse::<crate::session::SessionId>() {
+                        if let Some(home) = temp_home.map(std::path::PathBuf::from) {
+                            let _ = crate::paths::RoutedPathContext::for_owner(owner_uid, home)
+                                .scope_sync(|| {
+                                    let _ = std::fs::remove_dir_all(crate::session::session_dir(&sid));
+                                    Ok::<(), String>(())
+                                });
+                        }
+                    }
+                }
+            });
+        }
     }
     Ok(())
 }

@@ -400,6 +400,7 @@ fn is_conversation(meta: &session::SessionMeta, owner_uid: u32) -> bool {
         && meta.creator_runtime.as_deref() == Some("yuosd")
         && meta.role == Some(Role::Observer)
         && meta.origin == Some(SessionOrigin::SystemAgentTask)
+        && meta.purpose != "temporary chat"
 }
 
 fn presentation_metadata(

@@ -74,6 +74,8 @@ pub struct Flags {
     pub nearby: bool,
     pub voice: bool,
     #[serde(default)]
+    pub temp: bool,
+    #[serde(default)]
     pub dictation: bool,
     #[serde(default)]
     pub open_session: Option<String>,
@@ -181,6 +183,7 @@ pub enum Message {
     Automations(automations::Message),
     RunQuickAction(quick_actions::ActionTarget),
     ToggleTheme,
+    ToggleTemporaryChat,
     ToggleSidebar,
     ToggleNavSection,
     ToggleSessionsSection,
@@ -256,6 +259,7 @@ pub enum Message {
     LinkClicked(String),
     ToggleMic,
     StartVoicePtt,
+    StartVoicePttTemporary,
     StartDictation,
     DictationInserted {
         text: String,
@@ -502,6 +506,8 @@ impl Application for App {
         }
         if flags.dictation {
             tasks.push(Task::done(cosmic::Action::App(Message::StartDictation)));
+        } else if flags.voice && flags.temp {
+            tasks.push(Task::done(cosmic::Action::App(Message::StartVoicePttTemporary)));
         } else if flags.voice {
             tasks.push(Task::done(cosmic::Action::App(Message::StartVoicePtt)));
         }
@@ -533,6 +539,7 @@ impl Application for App {
             message,
             Message::SelectSession(_)
                 | Message::NewSession
+                | Message::ToggleTemporaryChat
                 | Message::NewWorkspaceConversation(_)
                 | Message::Activities(activities::Message::Show)
                 | Message::Memory(memory_center::Message::Show)
@@ -573,6 +580,59 @@ impl Application for App {
             } else {
                 cosmic::Theme::dark()
             }),
+            Message::ToggleTemporaryChat => {
+                self.spaces.hide();
+                self.memory.hide();
+                self.nearby.hide();
+                self.activities.hide();
+                if self.stream.is_cancelling() || self.queue_pending {
+                    return Task::none();
+                }
+                if self.sessions.is_active_temporary() {
+                    let cancel = if self.stream.is_active() {
+                        self.stop_stream()
+                    } else {
+                        Task::none()
+                    };
+                    self.sessions.discard_temporary();
+                    self.input = text_editor::Content::new();
+                    self.clear_attachments();
+                    self.renaming_session = None;
+                    self.queued_followups = 0;
+                    self.queue_tail_task_id = None;
+                    self.pending_followups.clear();
+                    self.in_flight_followup = None;
+                    self.error = None;
+                    return Task::batch([cancel, focus_editor(), self.snap_bottom()]);
+                }
+                if self.stream.is_active() {
+                    if self.stream.task_id().is_none()
+                        || self
+                            .active_session()
+                            .and_then(|session| session.remote_id.as_deref())
+                            .is_none()
+                        || self.queue_pending
+                    {
+                        return Task::none();
+                    }
+                    if let Some(previous) = self.stream.detach(&mut self.sessions) {
+                        if let Some(prev) = self.sessions.get_mut(previous) {
+                            prev.running = true;
+                        }
+                        self.sessions.invalidate_history(previous);
+                    }
+                }
+                self.sessions.new_temporary_session();
+                self.input = text_editor::Content::new();
+                self.clear_attachments();
+                self.renaming_session = None;
+                self.queued_followups = 0;
+                self.queue_tail_task_id = None;
+                self.pending_followups.clear();
+                self.in_flight_followup = None;
+                self.error = None;
+                Task::batch([focus_editor(), self.snap_bottom()])
+            }
             Message::ToggleSidebar => {
                 self.sidebar_open = !self.sidebar_open;
                 Task::none()
@@ -1172,6 +1232,34 @@ impl Application for App {
                     Task::none()
                 } else {
                     let cancel_prev = self.detach_active_voice_stream();
+                    self.sessions.discard_temporary();
+                    self.error = None;
+                    self.voice_hud.clear();
+                    self.text_selection.clear();
+                    if self.flags.overlay {
+                        let surface = if self.overlay.refresh_panel_anchor() {
+                            self.overlay.close_surface()
+                        } else {
+                            self.open_voice_overlay()
+                        };
+                        Task::batch([
+                            cancel_prev,
+                            surface,
+                            self.start_voice_with_mode(VoiceMode::Agent),
+                        ])
+                    } else {
+                        Task::batch([cancel_prev, self.start_voice_with_mode(VoiceMode::Agent)])
+                    }
+                }
+            }
+            Message::StartVoicePttTemporary => {
+                if self.flags.overlay && overlay::is_ptt_released() {
+                    self.close_overlay()
+                } else if self.voice.is_active() {
+                    Task::none()
+                } else {
+                    let cancel_prev = self.detach_active_voice_stream();
+                    self.sessions.new_temporary_session();
                     self.error = None;
                     self.voice_hud.clear();
                     self.text_selection.clear();
@@ -1450,6 +1538,27 @@ impl Application for App {
                             return Task::none();
                         }
                         let cancel_prev = self.detach_active_voice_stream();
+                        self.sessions.discard_temporary();
+                        self.error = None;
+                        self.voice_hud.clear();
+                        self.text_selection.clear();
+                        let surface = if self.overlay.refresh_panel_anchor() {
+                            self.overlay.close_surface()
+                        } else {
+                            self.open_voice_overlay()
+                        };
+                        Task::batch([
+                            cancel_prev,
+                            surface,
+                            self.start_voice_with_mode(VoiceMode::Agent),
+                        ])
+                    }
+                    OverlayCommand::VoiceStartTemporary => {
+                        if self.voice.is_active() {
+                            return Task::none();
+                        }
+                        let cancel_prev = self.detach_active_voice_stream();
+                        self.sessions.new_temporary_session();
                         self.error = None;
                         self.voice_hud.clear();
                         self.text_selection.clear();
@@ -1497,7 +1606,12 @@ impl Application for App {
                 if self.stream.is_cancelling() || self.queue_pending {
                     return Task::none();
                 }
-                if self.stream.is_active() && self.stream.session_index() != Some(index) {
+                let mut cancel_temp = Task::none();
+                if self.sessions.is_active_temporary() {
+                    if self.stream.is_active() {
+                        cancel_temp = self.stop_stream();
+                    }
+                } else if self.stream.is_active() && self.stream.session_index() != Some(index) {
                     if self.stream.task_id().is_none()
                         || self
                             .active_session()
@@ -1514,8 +1628,11 @@ impl Application for App {
                         self.sessions.invalidate_history(previous);
                     }
                 }
+                let Some(index) = self.sessions.discard_temporary_and_remap(index) else {
+                    return cancel_temp;
+                };
                 if !self.sessions.select(index) {
-                    return Task::none();
+                    return cancel_temp;
                 }
                 self.activities.hide();
                 self.clear_attachments();
@@ -1525,7 +1642,7 @@ impl Application for App {
                 self.pending_followups.clear();
                 self.in_flight_followup = None;
                 self.error = None;
-                Task::batch([self.maybe_fetch_history(index), self.snap_bottom()])
+                Task::batch([cancel_temp, self.maybe_fetch_history(index), self.snap_bottom()])
             }
             Message::NewSession => {
                 self.spaces.hide();
@@ -1535,7 +1652,13 @@ impl Application for App {
                 if self.stream.is_cancelling() || self.queue_pending {
                     return Task::none();
                 }
-                if self.stream.is_active() {
+                let mut cancel_temp = Task::none();
+                if self.sessions.is_active_temporary() {
+                    if self.stream.is_active() {
+                        cancel_temp = self.stop_stream();
+                    }
+                    self.sessions.discard_temporary();
+                } else if self.stream.is_active() {
                     if self.stream.task_id().is_none()
                         || self
                             .active_session()
@@ -1562,7 +1685,7 @@ impl Application for App {
                 self.pending_followups.clear();
                 self.in_flight_followup = None;
                 self.error = None;
-                Task::batch([focus_editor(), self.snap_bottom()])
+                Task::batch([cancel_temp, focus_editor(), self.snap_bottom()])
             }
             Message::SessionFilterChanged(value) => {
                 self.session_filter = value;
@@ -2196,7 +2319,9 @@ impl App {
         self.voice_hud.clear();
         self.text_selection.clear();
         self.error = None;
-        if self
+        if self.sessions.is_active_temporary() {
+            self.sessions.discard_temporary();
+        } else if self
             .active_session()
             .is_some_and(|session| session.remote_id.is_some() || !session.messages.is_empty())
         {
@@ -2693,11 +2818,17 @@ impl App {
             prompt: Some(prompt),
             attachments,
             session_id: stream_session.remote_id,
-            workspace_id: self.active_session().and_then(|session| session.workspace_id.clone()),
+            workspace_id: if stream_session.temporary {
+                None
+            } else {
+                self.active_session()
+                    .and_then(|session| session.workspace_id.clone())
+            },
             model: None,
             context: one_shot_context,
             branch_context: stream_session.persistent_context,
             interrupt_active,
+            temporary: stream_session.temporary,
             ..ChatRequest::default()
         };
         let (abort_handle, abort_registration) = AbortHandle::new_pair();
@@ -3226,6 +3357,7 @@ fn parse_arguments() -> (
     bool,
     bool,
     bool,
+    bool,
     Option<String>,
     Option<String>,
 ) {
@@ -3283,10 +3415,12 @@ fn parse_arguments() -> (
         .iter()
         .any(|argument| argument.as_str() == "--hidden");
     let dictation = parsed.unknown.iter().any(|argument| argument == "--dictation");
+    let temp = parsed.unknown.iter().any(|argument| argument == "--temp");
     parsed.unknown.retain(|argument| {
         argument != "--nearby"
             && argument != "--hidden"
             && argument != "--dictation"
+            && argument != "--temp"
             && argument != "--open-app"
     });
     if parsed.help {
@@ -3295,6 +3429,7 @@ fn parse_arguments() -> (
         eprintln!("yuos-agent-ui --session <id>    Open a specific conversation in the Agent app");
         eprintln!("yuos-agent-ui --nearby          Open Nearby Sharing without starting an Agent task");
         eprintln!("yuos-agent-ui --ptt-start       Start push-to-talk voice overlay");
+        eprintln!("yuos-agent-ui --ptt-start-temp  Start temporary push-to-talk voice overlay (no history/memory)");
         eprintln!("yuos-agent-ui --ptt-stop        Stop push-to-talk and send to Yu Agent");
         eprintln!("yuos-agent-ui --dictation-toggle Start cursor dictation, or stop it and type into the focused application");
         std::process::exit(0);
@@ -3302,7 +3437,7 @@ fn parse_arguments() -> (
     for argument in &parsed.unknown {
         eprintln!("warning: ignoring unknown flag: {argument}");
     }
-    (parsed, nearby, hidden, dictation, open_session, open_view)
+    (parsed, nearby, hidden, dictation, temp, open_session, open_view)
 }
 
 fn spawn_detached_overlay(args: &[&str]) {
@@ -3322,6 +3457,12 @@ fn handle_fast_control_cli() -> bool {
         Some("--ptt-start") => {
             if !overlay::send_ptt_start() {
                 spawn_detached_overlay(&["--overlay", "--voice"]);
+            }
+            true
+        }
+        Some("--ptt-start-temp") => {
+            if !overlay::send_ptt_start_temp() {
+                spawn_detached_overlay(&["--overlay", "--voice", "--temp"]);
             }
             true
         }
@@ -3380,6 +3521,7 @@ fn flags_from_arguments(parsed: yuos_sdk::ask_yu::UiArguments) -> Flags {
         open_session: None,
         open_view: None,
         voice,
+        temp: false,
         query,
         context,
         activation,
@@ -3577,7 +3719,7 @@ fn main() -> cosmic::iced::Result {
     if handle_fast_control_cli() {
         return Ok(());
     }
-    let (parsed, nearby, hidden, dictation, open_session, open_view) = parse_arguments();
+    let (parsed, nearby, hidden, dictation, temp, open_session, open_view) = parse_arguments();
     if parsed.overlay && hidden && overlay::is_daemon_running(dictation) {
         return Ok(());
     }
@@ -3596,6 +3738,7 @@ fn main() -> cosmic::iced::Result {
     flags.nearby = nearby;
     flags.hidden = hidden;
     flags.dictation = dictation;
+    flags.temp = temp;
     flags.open_session = open_session;
     flags.open_view = open_view;
     let mut settings = if use_layer_overlay {

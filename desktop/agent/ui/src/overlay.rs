@@ -21,6 +21,7 @@ pub(crate) use yuos_sdk::ask_yu::Activation as OverlayActivation;
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum OverlayCommand {
     VoiceStart,
+    VoiceStartTemporary,
     VoiceStop,
     DictationToggle,
 }
@@ -401,6 +402,13 @@ pub(crate) fn send_ptt_start() -> bool {
     send_socket_command("voice-start\n", false)
 }
 
+pub(crate) fn send_ptt_start_temp() -> bool {
+    if let Some(state_path) = ptt_state_path() {
+        let _ = std::fs::write(state_path, "pressed");
+    }
+    send_socket_command("voice-start-temp\n", false)
+}
+
 pub(crate) fn send_ptt_stop() -> bool {
     if let Some(state_path) = ptt_state_path() {
         let _ = std::fs::write(state_path, "released");
@@ -589,6 +597,7 @@ fn control_stream(dictation: bool) -> impl futures::Stream<Item = OverlayCommand
             for line in buf.lines() {
                 let cmd = match line.trim() {
                     "voice-start" => Some(OverlayCommand::VoiceStart),
+                    "voice-start-temp" => Some(OverlayCommand::VoiceStartTemporary),
                     "voice-stop" => Some(OverlayCommand::VoiceStop),
                     "dictation-toggle" => Some(OverlayCommand::DictationToggle),
                     _ => None,

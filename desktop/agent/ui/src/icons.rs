@@ -31,6 +31,8 @@ pub(crate) const LOADER_CIRCLE: &[u8] = include_bytes!("../assets/lucide/loader-
 pub(crate) const LOCK_KEYHOLE: &[u8] = include_bytes!("../assets/lucide/lock-keyhole.svg");
 pub(crate) const MAIL_OPEN: &[u8] = include_bytes!("../assets/lucide/mail-open.svg");
 pub(crate) const MENU: &[u8] = include_bytes!("../assets/lucide/menu.svg");
+pub(crate) const MESSAGE_CIRCLE_DASHED: &[u8] =
+    include_bytes!("../assets/lucide/message-circle-dashed.svg");
 pub(crate) const MESSAGE_SQUARE: &[u8] = include_bytes!("../assets/lucide/message-square.svg");
 pub(crate) const MONITOR: &[u8] = include_bytes!("../assets/lucide/monitor.svg");
 pub(crate) const MOON: &[u8] = include_bytes!("../assets/lucide/moon.svg");
