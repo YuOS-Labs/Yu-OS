@@ -775,17 +775,15 @@ pub fn run(command: &str, args: &[String]) -> Result<Value, String> {
                         if focus_hyprland_window(&sock, &addr) {
                             return Ok(json!({
                                 "status": "focused",
-                                "address": addr,
                                 "app_id": entry.app_id,
                                 "name": entry.name,
                                 "name_zh": entry.name_zh,
                             }));
                         }
                     }
-                    if let Some(addr) = try_activate_tray_app(entry, uid, &env, &sock) {
+                    if try_activate_tray_app(entry, uid, &env, &sock).is_some() {
                         return Ok(json!({
                             "status": "activated",
-                            "address": addr,
                             "app_id": entry.app_id,
                             "name": entry.name,
                             "name_zh": entry.name_zh,

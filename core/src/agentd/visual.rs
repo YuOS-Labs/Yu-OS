@@ -179,6 +179,9 @@ mod linux {
                 Operation::Press { keys, window } => {
                     self.press(store, job, window.as_deref(), keys).await?
                 }
+                Operation::Type { text, window } => {
+                    self.type_text(store, job, window.as_deref(), text).await?
+                }
                 Operation::Focus { window } => {
                     let (epoch, native) = parse_window_identifier(&window)?;
                     if epoch != self.display.epoch {
@@ -410,6 +413,51 @@ mod linux {
             })
         }
 
+        async fn type_text(
+            &mut self,
+            store: &Store,
+            job: &Job,
+            selected: Option<&str>,
+            text: String,
+        ) -> Result<Reply, String> {
+            if text.is_empty() || text.len() > 4000 {
+                return Err("Text must be 1 to 4000 bytes".into());
+            }
+            let (window, native, _) = self.ensure_access(store, job, selected).await?;
+            record(
+                store,
+                job,
+                json!({"action": "type_requested", "window": window, "bytes": text.len()}),
+            )?;
+            live(store, job)?;
+            copy_to_owner_clipboard(
+                self.display.owner_uid,
+                &self.display.wayland_display,
+                &text,
+            )
+            .await?;
+            tokio::time::sleep(Duration::from_millis(40)).await;
+            let result = exchange(
+                &self.display,
+                Command::VisualKey {
+                    identifier: native,
+                    keys: "ctrl+v".into(),
+                },
+            )
+            .await?;
+            if result["pressed"] != true {
+                return Err("Could not paste typed text into the focused window".into());
+            }
+            record(
+                store,
+                job,
+                json!({"action": "type_sent", "window": window, "bytes": text.len()}),
+            )?;
+            Ok(Reply::Data {
+                value: json!({"typed": true, "bytes": text.len(), "verified_effect": false, "next": "observe"}),
+            })
+        }
+
         /// Resolves the foreground window and binds the session to it.
         /// If `selected` names a listed window that is not yet active, focuses it first.
         async fn ensure_access(
@@ -618,5 +666,63 @@ mod linux {
                 .into());
         }
         Ok(result)
+    }
+
+    async fn copy_to_owner_clipboard(
+        owner_uid: u32,
+        wayland_display: &str,
+        text: &str,
+    ) -> Result<(), String> {
+        use std::ffi::CString;
+        use std::os::unix::process::CommandExt;
+        use std::process::Stdio;
+        use tokio::io::AsyncWriteExt;
+
+        let owner = crate::agentd::spawn::resolve_identity(owner_uid)?;
+        let mut std_cmd = std::process::Command::new("/usr/bin/wl-copy");
+        std_cmd
+            .args(["--type", "text/plain;charset=utf-8"])
+            .stdin(Stdio::piped())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .env("HOME", &owner.home)
+            .env("XDG_RUNTIME_DIR", format!("/run/user/{}", owner.uid))
+            .env("WAYLAND_DISPLAY", wayland_display);
+        let uid = owner.uid;
+        let gid = owner.gid;
+        let username_c = CString::new(owner.username.as_bytes()).ok();
+        let euid = unsafe { libc::geteuid() } as u32;
+        unsafe {
+            std_cmd.pre_exec(move || {
+                crate::agentd::spawn::set_oom_score_adj(b"0");
+                if euid == 0 {
+                    if let Some(ref user_c) = username_c {
+                        let _ = libc::initgroups(user_c.as_ptr(), gid);
+                    }
+                    if libc::setresgid(gid, gid, gid) != 0 || libc::setresuid(uid, uid, uid) != 0 {
+                        return Err(std::io::Error::last_os_error());
+                    }
+                }
+                Ok(())
+            });
+        }
+        let mut cmd = tokio::process::Command::from(std_cmd);
+        let mut child = cmd
+            .spawn()
+            .map_err(|error| format!("Could not launch wl-copy: {error}"))?;
+        if let Some(mut stdin) = child.stdin.take() {
+            stdin
+                .write_all(text.as_bytes())
+                .await
+                .map_err(|error| format!("Could not write clipboard text: {error}"))?;
+        }
+        let status = tokio::time::timeout(Duration::from_secs(3), child.wait())
+            .await
+            .map_err(|_| "Timed out setting clipboard text".to_string())?
+            .map_err(|error| format!("wl-copy failed: {error}"))?;
+        if !status.success() {
+            return Err(format!("wl-copy exited with status {status}"));
+        }
+        Ok(())
     }
 }

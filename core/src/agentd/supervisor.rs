@@ -2380,19 +2380,45 @@ async fn execute_host_command(
     };
     let mut stdout_pipe = child.stdout.take();
     let mut stderr_pipe = child.stderr.take();
-    let stdout_task = tokio::spawn(async move {
-        let mut buf = Vec::new();
+    let stdout_buf = std::sync::Arc::new(std::sync::Mutex::new(Vec::<u8>::new()));
+    let stderr_buf = std::sync::Arc::new(std::sync::Mutex::new(Vec::<u8>::new()));
+    let stdout_buf_reader = std::sync::Arc::clone(&stdout_buf);
+    let mut stdout_task = tokio::spawn(async move {
         if let Some(ref mut pipe) = stdout_pipe {
-            let _ = pipe.take(1_048_576).read_to_end(&mut buf).await;
+            let mut chunk = [0u8; 8192];
+            let mut total = 0usize;
+            while total < 1_048_576 {
+                match pipe.read(&mut chunk).await {
+                    Ok(0) | Err(_) => break,
+                    Ok(n) => {
+                        let keep = n.min(1_048_576 - total);
+                        if let Ok(mut buf) = stdout_buf_reader.lock() {
+                            buf.extend_from_slice(&chunk[..keep]);
+                        }
+                        total += keep;
+                    }
+                }
+            }
         }
-        String::from_utf8_lossy(&buf).into_owned()
     });
-    let stderr_task = tokio::spawn(async move {
-        let mut buf = Vec::new();
+    let stderr_buf_reader = std::sync::Arc::clone(&stderr_buf);
+    let mut stderr_task = tokio::spawn(async move {
         if let Some(ref mut pipe) = stderr_pipe {
-            let _ = pipe.take(1_048_576).read_to_end(&mut buf).await;
+            let mut chunk = [0u8; 8192];
+            let mut total = 0usize;
+            while total < 1_048_576 {
+                match pipe.read(&mut chunk).await {
+                    Ok(0) | Err(_) => break,
+                    Ok(n) => {
+                        let keep = n.min(1_048_576 - total);
+                        if let Ok(mut buf) = stderr_buf_reader.lock() {
+                            buf.extend_from_slice(&chunk[..keep]);
+                        }
+                        total += keep;
+                    }
+                }
+            }
         }
-        String::from_utf8_lossy(&buf).into_owned()
     });
 
     let wait_dur = Duration::from_secs(timeout_secs.clamp(1, 3600));
@@ -2400,6 +2426,8 @@ async fn execute_host_command(
     let status = match tokio::time::timeout(wait_dur, child.wait()).await {
         Ok(Ok(status)) => status,
         Ok(Err(error)) => {
+            stdout_task.abort();
+            stderr_task.abort();
             return protocol::HostExecReply::Refused {
                 message: format!("wait for `{}`: {error}", command[0]),
             };
@@ -2410,6 +2438,8 @@ async fn execute_host_command(
             match child.wait().await {
                 Ok(status) => status,
                 Err(error) => {
+                    stdout_task.abort();
+                    stderr_task.abort();
                     return protocol::HostExecReply::Refused {
                         message: format!("wait after timeout: {error}"),
                     };
@@ -2417,8 +2447,22 @@ async fn execute_host_command(
             }
         }
     };
-    let stdout = stdout_task.await.unwrap_or_default();
-    let stderr = stderr_task.await.unwrap_or_default();
+    // Drain briefly after child exit; abort if a forked background daemon
+    // (such as wl-copy) kept the stdout/stderr pipe descriptors open.
+    if tokio::time::timeout(Duration::from_millis(200), &mut stdout_task).await.is_err() {
+        stdout_task.abort();
+    }
+    if tokio::time::timeout(Duration::from_millis(200), &mut stderr_task).await.is_err() {
+        stderr_task.abort();
+    }
+    let stdout = stdout_buf
+        .lock()
+        .map(|buf| String::from_utf8_lossy(&buf).into_owned())
+        .unwrap_or_default();
+    let stderr = stderr_buf
+        .lock()
+        .map(|buf| String::from_utf8_lossy(&buf).into_owned())
+        .unwrap_or_default();
     let exit_code = status.code().unwrap_or(-1);
     let mut value = serde_json::json!({
         "exit_code": exit_code,
