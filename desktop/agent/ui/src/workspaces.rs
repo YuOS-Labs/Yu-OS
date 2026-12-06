@@ -146,6 +146,9 @@ pub(crate) struct Workspaces {
     dirty: bool,
     create_name: String,
     tag_path: String,
+    pending_share: Vec<String>,
+    offered: bool,
+    tagging_offered: bool,
     note_title: String,
     note_content: String,
     activity: String,
@@ -176,7 +179,7 @@ impl Default for Workspaces {
     fn default() -> Self {
         Self{visible:false,generation:0,busy:false,mutation:false,error:None,notice:None,
         records:Vec::new(),selected:None,view:None,origin:None,draft:WorkspaceDraft{name:String::new(),description:String::new(),context:String::new()},
-        draft_revision:None,dirty:false,create_name:String::new(),tag_path:String::new(),note_title:String::new(),note_content:String::new(),
+        draft_revision:None,dirty:false,create_name:String::new(),tag_path:String::new(),pending_share:Vec::new(),offered:false,tagging_offered:false,note_title:String::new(),note_content:String::new(),
         activity:String::new(),query:String::new(),source_path:String::new(),source:None,source_preview:None,note_preview:None,search:None,index:None,delete:None,
         pending_save:false,open_select:None,description:text_editor::Content::new(),context:text_editor::Content::new(),note_editor:text_editor::Content::new(),
         origin_id:None,note_ids:Vec::new(),source_tag:None,selected_path:String::new(),selected_sources:Vec::new(),target_job:false,target_id:String::new(),
@@ -193,8 +196,20 @@ impl Workspaces {
             self.view = None;
         }
     }
+    /// Pre-fill the sharing form with paths an App suggested. Nothing is shared
+    /// until the owner selects a Workspace and presses Add.
+    pub(crate) fn offer_share(&mut self, paths: Vec<String>) {
+        let mut paths = paths.into_iter();
+        self.tag_path = paths.next().unwrap_or_default();
+        self.pending_share = paths.collect();
+        self.offered = true;
+        self.tagging_offered = false;
+        self.error = None;
+    }
     pub(crate) fn hide(&mut self) {
         self.visible = false;
+        self.offered = false;
+        self.pending_share.clear();
         if !self.mutation {
             self.generation = self.generation.wrapping_add(1);
             self.busy = false;
@@ -247,6 +262,13 @@ impl Workspaces {
                                 fl!("spaces-acknowledged")
                             });
                             self.adopt(view);
+                            if self.tagging_offered {
+                                if self.pending_share.is_empty() {
+                                    self.offered = false;
+                                } else {
+                                    self.tag_path = self.pending_share.remove(0);
+                                }
+                            }
                         }
                         Response::Origin(view) => self.origin = Some(view),
                         Response::Read(crate::bridge::workspaces::ReadResult::Source(page)) => {
@@ -271,6 +293,7 @@ impl Workspaces {
                 Err(error) => self.error = Some(format!("{error}\n{}", fl!("spaces-no-replay"))),
             }
             self.pending_save = false;
+            self.tagging_offered = false;
             return None;
         }
         if let Message::FileChosen(generation, result) = message {
@@ -462,12 +485,15 @@ impl Workspaces {
                             draft: self.draft.clone(),
                         })
                     }
-                    Message::Tag => Action::Control(WorkspaceAction::Tag {
-                        id,
-                        expected_revision,
-                        path: self.tag_path.clone(),
-                        kind: None,
-                    }),
+                    Message::Tag => {
+                        self.tagging_offered = self.offered;
+                        Action::Control(WorkspaceAction::Tag {
+                            id,
+                            expected_revision,
+                            path: self.tag_path.clone(),
+                            kind: None,
+                        })
+                    }
                     Message::RemoveTag(tag_id) => Action::Control(WorkspaceAction::Untag {
                         id,
                         expected_revision,
@@ -822,6 +848,9 @@ impl Workspaces {
                     })),
             );
         }
+        if self.offered {
+            content = content.push(muted(fl!("spaces-share-offered"), 12.5));
+        }
         if let Some(notice) = &self.notice {
             content = content.push(muted(notice.as_str(), 12.5));
         }
@@ -909,6 +938,12 @@ impl Workspaces {
                     )
                     .push(md("Add", Btn::Primary, Message::Tag, live && self.tag_path.starts_with('/'))),
             );
+            if !self.pending_share.is_empty() {
+                sources = sources.push(muted(
+                    fl!("spaces-share-waiting", count = self.pending_share.len()),
+                    12.0,
+                ));
+            }
             for tag in &view.tags {
                 let mut btns = Row::new().spacing(4).align_y(Alignment::Center);
                 if matches!(tag.kind, ResourceKind::File) {

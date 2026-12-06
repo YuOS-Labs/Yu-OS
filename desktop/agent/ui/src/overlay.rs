@@ -31,6 +31,7 @@ pub enum AppCommand {
     OpenSession(Option<String>),
     OpenAutomations(Option<String>),
     OpenView(String),
+    ShareToWorkspace(Vec<String>),
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -564,6 +565,8 @@ fn app_control_stream() -> impl futures::Stream<Item = AppCommand> {
                     if !view.is_empty() {
                         yield AppCommand::OpenView(view.to_string());
                     }
+                } else if let Some(paths) = crate::workspace_share::parse_command(trimmed) {
+                    yield AppCommand::ShareToWorkspace(paths);
                 }
             }
         }

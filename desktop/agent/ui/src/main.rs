@@ -45,6 +45,7 @@ mod stream_state;
 mod styles;
 mod views;
 mod voice;
+mod workspace_share;
 
 use crate::bridge::{
     BridgeEndpoint, ChatAttachment, ChatRequest, ModelsResponse, SessionSummary,
@@ -1375,6 +1376,13 @@ impl Application for App {
                     return Task::none();
                 }
                 self.run_quick_action(quick_actions::ActionTarget::Automations { job_id })
+            }
+            Message::AppControl(AppCommand::ShareToWorkspace(paths)) => {
+                if self.flags.overlay {
+                    return Task::none();
+                }
+                self.spaces.offer_share(paths);
+                self.run_quick_action(quick_actions::ActionTarget::Workspaces)
             }
             Message::AppControl(AppCommand::OpenView(view)) => {
                 if self.flags.overlay {
@@ -3440,6 +3448,23 @@ fn parse_arguments() -> (
     (parsed, nearby, hidden, dictation, temp, open_session, open_view)
 }
 
+/// Deliver a share request to the Agent window, starting it when it is not running.
+fn hand_off_workspace_share(paths: &[String]) -> bool {
+    let command = workspace_share::command(paths);
+    if overlay::send_app_command(&command) {
+        return true;
+    }
+    spawn_detached_overlay(&["--open-view", "workspaces"]);
+    for _ in 0..60 {
+        std::thread::sleep(Duration::from_millis(100));
+        if overlay::send_app_command(&command) {
+            return true;
+        }
+    }
+    eprintln!("The Agent window did not accept the Workspace share request.");
+    false
+}
+
 fn spawn_detached_overlay(args: &[&str]) {
     if let Ok(exe) = env::current_exe() {
         let _ = std::process::Command::new(exe)
@@ -3732,6 +3757,20 @@ fn main() -> cosmic::iced::Result {
     }
     let launch_mode = UiLaunchMode::from_arguments(&parsed);
     let mut flags = flags_from_arguments(parsed);
+    match flags
+        .context
+        .as_deref()
+        .map_or(workspace_share::Request::NotShare, workspace_share::from_context)
+    {
+        workspace_share::Request::NotShare => {}
+        workspace_share::Request::Paths(paths) => {
+            std::process::exit(if hand_off_workspace_share(&paths) { 0 } else { 1 });
+        }
+        workspace_share::Request::Invalid => {
+            eprintln!("Ignored a Workspace share request without usable absolute paths.");
+            std::process::exit(2);
+        }
+    }
     let use_layer_overlay = flags.overlay && (hidden || dictation || flags.voice);
     flags.overlay = use_layer_overlay;
     flags.private_overlay = use_layer_overlay && launch_mode == UiLaunchMode::PrivateOverlay;

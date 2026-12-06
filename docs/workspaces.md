@@ -179,6 +179,28 @@ same-account programs, unmanaged App internals or manual terminal edits.
   DTOs through the authenticated bridge. UI/bridge presentation protocol v4
   must upgrade together.
 
+## Sharing from an App
+
+A desktop App can offer files or folders to the native Agent's Workspace
+center, for example from a file manager's context menu. The App uses the
+existing Ask Yu hand-off and sends a typed context instead of a chat prompt:
+
+```json
+{"intent": "workspace_share", "paths": ["/home/example/Documents/research"]}
+```
+
+`paths` holds 1 to 16 unique absolute paths, each at most 4096 bytes with no
+control characters. A request that names this intent but has no usable paths
+is refused; it is never shown as chat text. The transient hand-off process
+opens the Agent window on the Workspace center, or starts it, and exits.
+
+The paths are suggestions, not authority. They only pre-fill the sharing form;
+the owner still selects a Workspace and presses Add for each path at the
+displayed revision. The broker verifies every path exactly as for
+`yu workspace tag`, and the App receives no Workspace list, revision or result.
+Closing the center drops any suggestion that was not added. This path creates
+no new App permission, broker route or capability.
+
 Management needs no model setup. The model is needed only for Agent execution
 or local semantic query vectors.
 
