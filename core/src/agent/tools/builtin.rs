@@ -52,7 +52,33 @@ impl Tool for Echo {
     }
 }
 
-/// `now` — return the current UTC time as RFC 3339.
+/// Resolve the host's IANA timezone name (e.g. `America/Los_Angeles`).
+pub(crate) fn local_timezone_name() -> Option<String> {
+    if let Ok(tz) = std::env::var("TZ") {
+        let trimmed = tz.trim().trim_start_matches(':');
+        if !trimmed.is_empty() {
+            return Some(trimmed.to_string());
+        }
+    }
+    if let Ok(target) = std::fs::read_link("/etc/localtime") {
+        let s = target.to_string_lossy();
+        if let Some((_, zone)) = s.split_once("zoneinfo/") {
+            let trimmed = zone.trim();
+            if !trimmed.is_empty() {
+                return Some(trimmed.to_string());
+            }
+        }
+    }
+    if let Ok(raw) = std::fs::read_to_string("/etc/timezone") {
+        let trimmed = raw.trim();
+        if !trimmed.is_empty() {
+            return Some(trimmed.to_string());
+        }
+    }
+    None
+}
+
+/// `now` — return the user's current local date and time with timezone info.
 pub struct Now;
 
 #[async_trait]
@@ -62,7 +88,7 @@ impl Tool for Now {
     }
 
     fn description(&self) -> &str {
-        "Return the current UTC time in RFC 3339 format."
+        "Return the user's current local date and time in RFC 3339 format with timezone offset, weekday, and timezone name."
     }
 
     fn input_schema(&self) -> serde_json::Value {
@@ -100,8 +126,19 @@ impl Tool for Now {
     }
 
     async fn exec(&self, _input: serde_json::Value) -> ToolResult {
-        let now = chrono::Utc::now().to_rfc3339();
-        ToolResult::ok(now)
+        let local = chrono::Local::now();
+        let mut payload = json!({
+            "local_time": local.to_rfc3339_opts(chrono::SecondsFormat::Secs, false),
+            "weekday": local.format("%A").to_string(),
+            "utc_offset": local.format("%:z").to_string(),
+            "utc_time": local
+                .with_timezone(&chrono::Utc)
+                .to_rfc3339_opts(chrono::SecondsFormat::Secs, true),
+        });
+        if let Some(tz) = local_timezone_name() {
+            payload["timezone"] = json!(tz);
+        }
+        ToolResult::ok(payload.to_string())
     }
 
     fn parallel_safe(&self) -> bool {

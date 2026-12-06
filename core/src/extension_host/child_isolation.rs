@@ -1021,6 +1021,18 @@ fn create_minimal_etc(child_root: &Path, args: &mut Vec<OsString>) -> Result<(),
             format!("/etc/{name}").into(),
         ]);
     }
+    if let Ok(bytes) = fs::read("/etc/localtime") {
+        let localtime = etc.join("localtime");
+        fs::write(&localtime, bytes)
+            .map_err(|error| format!("write isolated localtime: {error}"))?;
+        fs::set_permissions(&localtime, fs::Permissions::from_mode(0o444))
+            .map_err(|error| format!("protect isolated localtime: {error}"))?;
+        args.extend([
+            "--ro-bind".into(),
+            localtime.into_os_string(),
+            "/etc/localtime".into(),
+        ]);
+    }
     Ok(())
 }
 

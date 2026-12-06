@@ -1241,8 +1241,10 @@ fn safe_env_allowlist() -> Vec<(std::ffi::OsString, std::ffi::OsString)> {
         ("PATH".into(), "/usr/bin:/bin".into()),
         ("LANG".into(), "C.UTF-8".into()),
         ("LC_ALL".into(), "C.UTF-8".into()),
-        ("TZ".into(), "UTC".into()),
     ];
+    if let Some(tz) = crate::agent::tools::builtin::local_timezone_name() {
+        out.push(("TZ".into(), tz.into()));
+    }
     const SAFE_YU: &[&str] = &["YUOS_TRACE_ID", "YUOS_SPAN_ID", "YUOS_VERSION"];
     for key in SAFE_YU {
         if let Ok(value) = std::env::var(key) {
