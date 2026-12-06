@@ -90,6 +90,11 @@ mod linux {
         window: u64,
         width: u32,
         height: u32,
+        window_width: u32,
+        window_height: u32,
+        origin_x: u32,
+        origin_y: u32,
+        native_clickable: bool,
         expires: Instant,
     }
 
@@ -227,30 +232,33 @@ mod linux {
             let expires = Instant::now() + Duration::from_millis(VISUAL_FRAME_TTL_MS);
             let value = json!({
                 "window": window,
-                "observation_id": frame.clickable.then(|| observation.clone()),
+                "observation_id": observation.clone(),
                 "width": frame.width, "height": frame.height,
                 "window_width": frame.window_width, "window_height": frame.window_height,
                 "origin_x": frame.origin_x, "origin_y": frame.origin_y,
-                "clickable": frame.clickable,
+                "clickable": true,
             });
             record(
                 store,
                 job,
                 json!({
                     "action": "observe", "window": window,
-                    "width": frame.width, "height": frame.height, "clickable": frame.clickable,
+                    "width": frame.width, "height": frame.height, "clickable": true,
                     "bytes": bytes, "sha256": sha256,
                 }),
             )?;
-            if frame.clickable {
-                self.observed = Some(Observation {
-                    id: observation,
-                    window: native,
-                    width: frame.width,
-                    height: frame.height,
-                    expires,
-                });
-            }
+            self.observed = Some(Observation {
+                id: observation,
+                window: native,
+                width: frame.width,
+                height: frame.height,
+                window_width: frame.window_width,
+                window_height: frame.window_height,
+                origin_x: frame.origin_x,
+                origin_y: frame.origin_y,
+                native_clickable: frame.clickable,
+                expires,
+            });
             Ok(Reply::Frame {
                 value,
                 image: Image(frame.image),
@@ -521,23 +529,84 @@ mod linux {
                     && frame.expires > Instant::now()
                     && x < frame.width
                     && y < frame.height
-            }).ok_or("No active clickable observation, or coordinates are outside its pixel bounds; call observe with a <=640x640 region first")?;
+            }).ok_or("No active observation, or coordinates are outside its image bounds; call observe first")?;
             self.authorized(job, observed.window)?;
             let window = format!("{}:{}", self.display.epoch.label(), observed.window);
             store.append_stream_progress(&job.id, json!({
                 "kind": "desktop_visual", "action": "click_requested", "window": window, "x": x, "y": y,
             })).map_err(|_| "Could not record the desktop click request")?;
             live(store, job)?;
-            let result = exchange(
-                &self.display,
-                Command::VisualClick {
-                    identifier: observed.window,
-                    observation: observed.id,
-                    x,
-                    y,
-                },
-            )
-            .await?;
+            let (phys_x, phys_y) = if observed.native_clickable {
+                (observed.origin_x + x, observed.origin_y + y)
+            } else {
+                let px = (((x as f64 + 0.5) * observed.window_width as f64)
+                    / observed.width as f64)
+                    .floor() as u32;
+                let py = (((y as f64 + 0.5) * observed.window_height as f64)
+                    / observed.height as f64)
+                    .floor() as u32;
+                (
+                    px.min(observed.window_width.saturating_sub(1)),
+                    py.min(observed.window_height.saturating_sub(1)),
+                )
+            };
+            let direct = if observed.native_clickable {
+                exchange(
+                    &self.display,
+                    Command::VisualClick {
+                        identifier: observed.window,
+                        observation: observed.id,
+                        x,
+                        y,
+                    },
+                )
+                .await
+            } else {
+                Err("scaled_preview".into())
+            };
+            let result = match direct {
+                Ok(val) => val,
+                Err(err)
+                    if !observed.native_clickable
+                        || err.contains("The selected pixels changed") =>
+                {
+                    // Resolve full-window scaled preview (or recover from a blinking cursor
+                    // elsewhere in a wide crop) with a tight 16x16 native patch at the click point.
+                    let patch = 16_u32.min(observed.window_width).min(observed.window_height).max(1);
+                    let crop_x = phys_x
+                        .saturating_sub(patch / 2)
+                        .min(observed.window_width.saturating_sub(patch));
+                    let crop_y = phys_y
+                        .saturating_sub(patch / 2)
+                        .min(observed.window_height.saturating_sub(patch));
+                    let local_obs = uuid::Uuid::new_v4().simple().to_string();
+                    let _ = exchange(
+                        &self.display,
+                        Command::VisualCapture {
+                            identifier: observed.window,
+                            observation: local_obs.clone(),
+                            region: Some(PixelRegion {
+                                x: crop_x,
+                                y: crop_y,
+                                width: patch,
+                                height: patch,
+                            }),
+                        },
+                    )
+                    .await?;
+                    exchange(
+                        &self.display,
+                        Command::VisualClick {
+                            identifier: observed.window,
+                            observation: local_obs,
+                            x: phys_x - crop_x,
+                            y: phys_y - crop_y,
+                        },
+                    )
+                    .await?
+                }
+                Err(err) => return Err(err),
+            };
             if result["clicked"] != true {
                 return Err(
                     "The click outcome is unconfirmed; observe again and do not replay it".into(),

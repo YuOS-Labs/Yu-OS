@@ -303,8 +303,21 @@ namespace YuOs {
                 request.y >= region.height)
                 return reply({.error = "The window, output or observation changed; observe again before clicking"});
             const Vector2D cropSize{static_cast<int>(region.width), static_cast<int>(region.height)};
-            if (readPixels(window, monitor, nativePixels, region, cropSize) != snapshot->rgba)
+            const auto     livePixels = readPixels(window, monitor, nativePixels, region, cropSize);
+            if (livePixels.size() != snapshot->rgba.size())
                 return reply({.error = "The selected pixels changed; observe again before clicking"});
+            // Compare only a 32x32 neighborhood around the click target so unrelated animations
+            // or a blinking text caret elsewhere in the window do not reject the click.
+            const uint32_t x0 = request.x > 16 ? request.x - 16 : 0;
+            const uint32_t y0 = request.y > 16 ? request.y - 16 : 0;
+            const uint32_t x1 = std::min<uint32_t>(region.width, request.x + 16);
+            const uint32_t y1 = std::min<uint32_t>(region.height, request.y + 16);
+            for (uint32_t row = y0; row < y1; ++row) {
+                const size_t offset = (static_cast<size_t>(row) * region.width + x0) * 4;
+                const size_t len    = static_cast<size_t>(x1 - x0) * 4;
+                if (std::memcmp(livePixels.data() + offset, snapshot->rgba.data() + offset, len) != 0)
+                    return reply({.error = "The selected pixels changed; observe again before clicking"});
+            }
             const Vector2D point{
                 geometry.x + (region.x + request.x + .5) / monitor->m_scale,
                 geometry.y + (region.y + request.y + .5) / monitor->m_scale,

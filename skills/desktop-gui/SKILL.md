@@ -15,12 +15,12 @@ Use this workflow only for GUI apps that do not already have a structured App MC
 
 ## Core Workflow
 1. **Open / focus**: Call `yu_open_app` with the app name. It focuses the window directly; afterwards omit `window` in `yu_desktop_vision` to operate the active window (or call `list` if switching windows).
-2. **Inspect**: Try `snapshot` for native GTK/browser accessibility trees; if unsupported, call `observe` with a `<= 640x640` `region` crop so the screenshot is clickable.
+2. **Inspect**: Call `observe` **WITHOUT `region`** to capture the entire window in one clickable image (seeing header, sidebar, and bottom input all at once — do NOT slice the window into multiple `region` crops). Try `snapshot` only for native GTK/browser apps.
 3. **Interact**:
-   - `click` uses zero-based `(x, y)` inside the latest `observe` crop (no need to pass `observation_id`; it defaults to the latest unconsumed crop).
+   - `click` uses zero-based `(x, y)` directly in the latest `observe` image (no need to pass `observation_id`).
    - `type` inputs any Chinese/Unicode/ASCII text directly into the focused field (never shell out to `wl-copy`).
    - `press` sends key chords (`Return`, `ctrl+f`, `ctrl+a`, `Escape`, `Tab`).
-4. **Verify before irreversible actions**: Before sending messages, submitting forms, or deleting data, call `observe` to verify the active recipient/target title matches the user's request. Never blindly press `Down`/`Up` + `Return` after a failed click.
+4. **Verify before irreversible actions**: Before sending messages, submitting forms, or deleting data, call ONE full-window `observe` (no `region`) to confirm the recipient/target title matches the user's request, then immediately act. Never loop `observe` repeatedly on the same unchanged screen.
 
 ## App Cards
 - WeChat / 微信: `wechat.md`
