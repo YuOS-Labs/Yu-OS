@@ -9,6 +9,7 @@
 #include "../hyprland/src/desktop/view/window/WindowMetadata.hpp"
 #include "../hyprland/src/devices/IKeyboard.hpp"
 #include "../hyprland/src/event/EventBus.hpp"
+#include "../hyprland/src/managers/SeatManager.hpp"
 #include "../hyprland/src/managers/fullscreen/FullscreenController.hpp"
 #include "../hyprland/src/managers/input/InputManager.hpp"
 #include "../hyprland/src/output/Monitor.hpp"
@@ -236,6 +237,9 @@ namespace YuOs {
                                 Action::moveToWorkspace(selector(monitor->m_activeWorkspace), false, window);
                         }
                         window->activate(true);
+                        if (Desktop::focusState()->window() == window && !g_pSeatManager->m_state.keyboardFocus.lock() && window->wlSurface() &&
+                            window->wlSurface()->resource())
+                            g_pSeatManager->setKeyboardFocus(window->wlSurface()->resource());
                         g_pInputManager->simulateMouseMovement();
                         result.requested = 1;
                         break;

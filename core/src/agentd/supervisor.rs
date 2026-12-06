@@ -1652,6 +1652,63 @@ async fn pump(
                 }
             },
             status = child.wait() => {
+                // Drain remaining buffered frames (e.g. final Result written right before exit 0).
+                let drain_deadline = Instant::now() + Duration::from_secs(2);
+                while let Ok(Ok(Some(frame))) = tokio::time::timeout_at(
+                    tokio::time::Instant::from_std(drain_deadline),
+                    frames.next_frame::<WorkerFrame>(),
+                )
+                .await
+                {
+                    if accept(signer, broker_pid, &mut lease, &frame, hello_seen).is_err() {
+                        break;
+                    }
+                    match frame {
+                        WorkerFrame::Stream { event, .. } => {
+                            let _ = store.append_stream_event(&job.id, &event);
+                        }
+                        WorkerFrame::Progress { progress, .. } => {
+                            let _ = store.append_stream_progress(&job.id, progress.to_stream_value());
+                        }
+                        WorkerFrame::Result { outcome, .. } => {
+                            if let Err(error) = crate::workspaces::association::check_job(job) {
+                                return TaskOutcome::Failed(error);
+                            }
+                            if let Some(reason) = execution_stop_reason {
+                                return TaskOutcome::Failed(reason);
+                            }
+                            match execution_limits.check_now(job) {
+                                Ok(None) => {}
+                                Ok(Some(reason)) | Err(reason) => return TaskOutcome::Failed(reason),
+                            }
+                            if let Some(boundary) = &activity_boundary {
+                                if let Err(error) = boundary.check() {
+                                    return TaskOutcome::Failed(error);
+                                }
+                            }
+                            if let (Some(reservation), WorkerOutcome::Ok(run)) =
+                                (&job.execution_reservation, outcome.as_ref())
+                            {
+                                if run.turns_used > reservation.max_turns {
+                                    return TaskOutcome::Failed(
+                                        "worker reported more turns than its Activity reservation permits".to_string(),
+                                    );
+                                }
+                            }
+                            if let WorkerOutcome::Ok(run) = outcome.as_ref() {
+                                if let Some(checkpoint) = &run.work_checkpoint {
+                                    if let Err(error) = crate::triggers::work::stage_checkpoint(job, checkpoint.clone()) {
+                                        return TaskOutcome::Indeterminate(format!(
+                                            "could not persist the exact Activity work handoff: {error}"
+                                        ));
+                                    }
+                                }
+                            }
+                            return TaskOutcome::Reported(outcome);
+                        }
+                        _ => {}
+                    }
+                }
                 let detail = match status {
                     Ok(status) => format!("agent worker exited early ({status})"),
                     Err(error) => format!("agent worker could not be reaped: {error}"),

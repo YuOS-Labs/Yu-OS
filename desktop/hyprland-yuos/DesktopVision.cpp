@@ -23,6 +23,7 @@
 #include <ctime>
 #include <glaze/json.hpp>
 #include <memory>
+#include <optional>
 #include <utility>
 #include <vector>
 
@@ -166,21 +167,46 @@ namespace YuOs {
         }
 
         // Sends one key chord to the focused client only; physical keys and grabs win.
-        bool pressKeys(const PHLWINDOW& window, const std::string& chord) {
-            const auto focus = g_pSeatManager->m_state.keyboardFocus.lock();
-            if (g_pSessionLockManager->isSessionLocked() || g_pInputManager->m_forcedFocus || !g_pInputManager->getKeysFromAllKBs().empty() ||
-                g_pSeatManager->m_seatGrab || !focus || !g_pSeatManager->m_state.keyboardFocusResource ||
+        std::optional<std::string> pressKeys(const PHLWINDOW& window, const std::string& chord) {
+            if (g_pSessionLockManager->isSessionLocked())
+                return "Session is locked; no key was sent";
+            if (g_pInputManager->m_forcedFocus || !g_pInputManager->getKeysFromAllKBs().empty() || g_pSeatManager->m_seatGrab)
+                return "Input is busy or grabbed; no key was sent";
+            auto focus = g_pSeatManager->m_state.keyboardFocus.lock();
+            if ((!focus || !g_pSeatManager->m_state.keyboardFocusResource) && window->wlSurface() && window->wlSurface()->resource()) {
+                // Recover stale null keyboard focus (e.g. after a transient popup destroyed itself)
+                // while `window` is still the active focused window.
+                g_pSeatManager->setKeyboardFocus(window->wlSurface()->resource());
+                focus = g_pSeatManager->m_state.keyboardFocus.lock();
+            }
+            if (!focus || !g_pSeatManager->m_state.keyboardFocusResource ||
                 focus->client() != window->wlSurface()->resource()->client())
-                return false;
+                return "The window does not hold keyboard focus; no key was sent";
             SP<IKeyboard> keyboard;
             for (const auto& candidate : g_pInputManager->m_keyboards) {
-                if (candidate->m_active && candidate->m_xkbKeymap && candidate->m_xkbState) {
+                if (candidate->m_active && !candidate->isVirtual() && candidate->m_xkbKeymap && candidate->m_xkbState) {
                     keyboard = candidate;
                     break;
                 }
             }
+            if (!keyboard) {
+                for (const auto& candidate : g_pInputManager->m_keyboards) {
+                    if (!candidate->isVirtual() && candidate->m_xkbKeymap && candidate->m_xkbState) {
+                        keyboard = candidate;
+                        break;
+                    }
+                }
+            }
+            if (!keyboard) {
+                for (const auto& candidate : g_pInputManager->m_keyboards) {
+                    if (candidate->m_xkbKeymap && candidate->m_xkbState) {
+                        keyboard = candidate;
+                        break;
+                    }
+                }
+            }
             if (!keyboard)
-                return false;
+                return "No keyboard keymap is available; no key was sent";
             const auto               keymap = keyboard->m_xkbKeymap;
             std::vector<std::string> tokens;
             for (size_t start = 0;;) {
@@ -207,13 +233,13 @@ namespace YuOs {
                     token == "super" || token == "meta" || token == "logo" ? XKB_MOD_NAME_LOGO :
                                                                            nullptr;
                 if (!name || !modifier(name))
-                    return false;
+                    return "Unknown modifier in key chord; no key was sent";
             }
             auto sym = xkb_keysym_from_name(tokens.back().c_str(), XKB_KEYSYM_NO_FLAGS);
             if (sym == XKB_KEY_NoSymbol)
                 sym = xkb_keysym_from_name(tokens.back().c_str(), XKB_KEYSYM_CASE_INSENSITIVE);
             if (sym == XKB_KEY_NoSymbol)
-                return false;
+                return "Unknown key name in chord; no key was sent";
             const auto    layout  = xkb_state_serialize_layout(keyboard->m_xkbState, XKB_STATE_LAYOUT_EFFECTIVE);
             xkb_keycode_t keycode = 0;
             bool          shifted = false;
@@ -228,14 +254,14 @@ namespace YuOs {
                 }
             }
             if (!keycode || (shifted && !modifier(XKB_MOD_NAME_SHIFT)))
-                return false;
+                return "Key is not mapped in active keyboard layout; no key was sent";
             const auto previous = keyboard->m_modifiersState;
             const auto time     = Time::millis(Time::steadyNow());
             g_pSeatManager->sendKeyboardMods(mods, 0, previous.locked, previous.group);
             g_pSeatManager->sendKeyboardKey(time, keycode - 8, WL_KEYBOARD_KEY_STATE_PRESSED);
             g_pSeatManager->sendKeyboardKey(time, keycode - 8, WL_KEYBOARD_KEY_STATE_RELEASED);
             g_pSeatManager->sendKeyboardMods(previous.depressed, previous.latched, previous.locked, previous.group);
-            return true;
+            return std::nullopt;
         }
     }
 
@@ -249,8 +275,10 @@ namespace YuOs {
             return reply({.error = "The selected window is not active or permits no visual access"});
         if (request.kind == YUOS_DESKTOP_VISUAL_KEY) {
             const std::string keys(reinterpret_cast<const char*>(request.keys), strnlen(reinterpret_cast<const char*>(request.keys), sizeof(request.keys)));
-            if (nowMs() >= request.expires_ms || !pressKeys(window, keys))
-                return reply({.error = "The window does not hold keyboard focus, input is busy, or the key is unknown; no key was sent"});
+            if (nowMs() >= request.expires_ms)
+                return reply({.error = "Key request expired before dispatch; no key was sent"});
+            if (const auto err = pressKeys(window, keys))
+                return reply({.error = *err});
             return reply({.ok = true, .pressed = true});
         }
         const auto monitor  = window->m_monitor.lock();

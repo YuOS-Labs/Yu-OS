@@ -430,13 +430,8 @@ mod linux {
                 json!({"action": "type_requested", "window": window, "bytes": text.len()}),
             )?;
             live(store, job)?;
-            copy_to_owner_clipboard(
-                self.display.owner_uid,
-                &self.display.wayland_display,
-                &text,
-            )
-            .await?;
-            tokio::time::sleep(Duration::from_millis(40)).await;
+            set_owner_clipboard(&self.display, &text).await?;
+            tokio::time::sleep(Duration::from_millis(30)).await;
             let result = exchange(
                 &self.display,
                 Command::VisualKey {
@@ -671,60 +666,28 @@ mod linux {
         Ok(result)
     }
 
-    async fn copy_to_owner_clipboard(
-        owner_uid: u32,
-        wayland_display: &str,
-        text: &str,
-    ) -> Result<(), String> {
-        use std::ffi::CString;
-        use std::os::unix::process::CommandExt;
-        use std::process::Stdio;
-        use tokio::io::AsyncWriteExt;
-
-        let owner = crate::agentd::spawn::resolve_identity(owner_uid)?;
-        let mut std_cmd = std::process::Command::new("/usr/bin/wl-copy");
-        std_cmd
-            .args(["--type", "text/plain;charset=utf-8"])
-            .stdin(Stdio::piped())
-            .stdout(Stdio::null())
-            .stderr(Stdio::null())
-            .env("HOME", &owner.home)
-            .env("XDG_RUNTIME_DIR", format!("/run/user/{}", owner.uid))
-            .env("WAYLAND_DISPLAY", wayland_display);
-        let uid = owner.uid;
-        let gid = owner.gid;
-        let username_c = CString::new(owner.username.as_bytes()).ok();
-        let euid = unsafe { libc::geteuid() } as u32;
-        unsafe {
-            std_cmd.pre_exec(move || {
-                crate::agentd::spawn::set_oom_score_adj(b"0");
-                if euid == 0 {
-                    if let Some(ref user_c) = username_c {
-                        let _ = libc::initgroups(user_c.as_ptr(), gid);
-                    }
-                    if libc::setresgid(gid, gid, gid) != 0 || libc::setresuid(uid, uid, uid) != 0 {
-                        return Err(std::io::Error::last_os_error());
-                    }
-                }
-                Ok(())
-            });
-        }
-        let mut cmd = tokio::process::Command::from(std_cmd);
-        let mut child = cmd
-            .spawn()
-            .map_err(|error| format!("Could not launch wl-copy: {error}"))?;
-        if let Some(mut stdin) = child.stdin.take() {
-            stdin
-                .write_all(text.as_bytes())
-                .await
-                .map_err(|error| format!("Could not write clipboard text: {error}"))?;
-        }
-        let status = tokio::time::timeout(Duration::from_secs(3), child.wait())
+    async fn set_owner_clipboard(display: &GuiControl, text: &str) -> Result<(), String> {
+        let display = display.clone();
+        let bytes = text.as_bytes().to_vec();
+        let payload = yuos_display_control::selection::Payload {
+            entries: vec![
+                yuos_display_control::selection::Entry {
+                    mime: "text/plain;charset=utf-8".to_string(),
+                    data: bytes.clone(),
+                },
+                yuos_display_control::selection::Entry {
+                    mime: "text/plain".to_string(),
+                    data: bytes,
+                },
+            ],
+        };
+        let deadline = Instant::now() + Duration::from_secs(2);
+        let ok = tokio::task::spawn_blocking(move || display.set_selection(&payload, deadline))
             .await
-            .map_err(|_| "Timed out setting clipboard text".to_string())?
-            .map_err(|error| format!("wl-copy failed: {error}"))?;
-        if !status.success() {
-            return Err(format!("wl-copy exited with status {status}"));
+            .map_err(|_| "Clipboard worker panicked".to_string())?
+            .map_err(|error| format!("Could not set desktop clipboard: {error}"))?;
+        if !ok {
+            return Err("Compositor refused desktop clipboard update".into());
         }
         Ok(())
     }
