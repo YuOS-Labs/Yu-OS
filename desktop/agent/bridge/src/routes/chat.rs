@@ -10,7 +10,6 @@
 //! * daemon / IO failures → `error`
 
 use std::convert::Infallible;
-use std::time::{Duration, Instant};
 
 use axum::{
     Json,
@@ -31,7 +30,6 @@ use yuosd_client::Command;
 /// without this a task that never reports `terminal` (stuck agent, or a frame
 /// that never advances the cursor) would keep the SSE connection open and
 /// re-poll yuosd once a second indefinitely while the client stays connected.
-const MAX_STREAM_DURATION: Duration = Duration::from_secs(30 * 60);
 
 fn delta_event(text: &str) -> Event {
     protocol_event(StreamEvent::Delta(DeltaPayload::new(text)))
@@ -163,12 +161,7 @@ pub async fn stream_chat(
         let mut cursor = 0u64;
         let mut emitted_text = false;
         let mut turn_emitted_text = false;
-        let deadline = Instant::now() + MAX_STREAM_DURATION;
         let result = loop {
-            if Instant::now() >= deadline {
-                yield Ok(error_event("agent task exceeded the maximum stream duration"));
-                return;
-            }
             let frame = match yuosd.call(Command::TaskStream, json!({
                 "id": task_id,
                 "cursor": cursor,
@@ -252,12 +245,7 @@ pub async fn stream_task(
         let mut cursor = 0u64;
         let mut emitted_text = false;
         let mut turn_emitted_text = false;
-        let deadline = Instant::now() + MAX_STREAM_DURATION;
         let result = loop {
-            if Instant::now() >= deadline {
-                yield Ok(error_event("agent task exceeded the maximum stream duration"));
-                return;
-            }
             let frame = match yuosd.call(Command::TaskStream, json!({
                 "id": task_id,
                 "cursor": cursor,

@@ -35,6 +35,15 @@ pub async fn submit(params: Value, client: &ClientIdentity) -> Result<Value, Str
         // silently running the model as root.
         return Err(crate::agentd::spawn::ROOT_OWNER_REFUSAL.to_string());
     }
+    let requested_id = params
+        .get("id")
+        .and_then(Value::as_str)
+        .map(|id| {
+            uuid::Uuid::parse_str(id)
+                .map(|id| id.to_string())
+                .map_err(|_| format!("task id must be a UUID: {id}"))
+        })
+        .transpose()?;
     let prompt = required_string(&params, "prompt")?;
     let attachment_inputs = params
         .get("attachments")
@@ -120,6 +129,14 @@ pub async fn submit(params: Value, client: &ClientIdentity) -> Result<Value, Str
     let requested_activity = optional_activity_id(&params)?;
     let store = Store::open_default().map_err(|err| err.to_string())?;
     let _context_lock = store.lock_context_admission().map_err(|err| err.to_string())?;
+    if let Some(id) = requested_id.as_deref() {
+        if let Some((_, existing)) = store.locate(id).map_err(|err| err.to_string())? {
+            if existing.owner_uid != Some(owner_uid) {
+                return Err(format!("task id already exists: {id}"));
+            }
+            return Ok(job_value(existing));
+        }
+    }
     let session_meta = session_id
         .as_deref()
         .map(|session_id| task_session_meta(session_id, owner_uid))
@@ -224,6 +241,9 @@ pub async fn submit(params: Value, client: &ClientIdentity) -> Result<Value, Str
         Some(owner_home.to_string_lossy().into_owned()),
         session_client,
     );
+    if let Some(id) = requested_id {
+        job.id = id;
+    }
     job.use_memory = use_memory;
     job.temporary = temporary;
     job.plan_only = plan_only;

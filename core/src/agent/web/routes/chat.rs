@@ -2,7 +2,7 @@
 
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use axum::body::Body;
 use axum::extract::{Path, State};
@@ -25,11 +25,13 @@ type SseFrame = Result<bytes::Bytes, std::io::Error>;
 
 const SSE_CHANNEL_CAPACITY: usize = 64;
 const HEARTBEAT_INTERVAL: Duration = Duration::from_secs(15);
-const MAX_STREAM_DURATION: Duration = Duration::from_secs(30 * 60);
 
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ChatRequest {
+    /// Client-chosen task UUID; resending the same hand-off follows the existing task.
+    #[serde(default)]
+    pub task_id: Option<String>,
     pub prompt: String,
     #[serde(default)]
     pub attachments: Vec<crate::agent::attachments::AttachmentInput>,
@@ -64,6 +66,11 @@ pub async fn handler(State(state): State<AppState>, Json(req): Json<ChatRequest>
     if let Err(error) = crate::agent::attachments::normalize(req.attachments.clone()) {
         return (StatusCode::BAD_REQUEST, Json(json!({ "error": error }))).into_response();
     }
+    if let Some(task_id) = req.task_id.as_deref() {
+        if super::yuosd::request(Command::TaskGet, json!({ "id": task_id })).await.is_ok() {
+            return attach_stream(task_id.to_string(), 0).await;
+        }
+    }
 
     let requested_session = req
         .session_id
@@ -92,6 +99,7 @@ pub async fn handler(State(state): State<AppState>, Json(req): Json<ChatRequest>
     let drive_task = tokio::spawn(async move {
         if let Err(error) = drive_chat(
             drive_state,
+            req.task_id,
             req.prompt,
             req.attachments,
             requested_session,
@@ -121,6 +129,10 @@ pub async fn attach(
     Path(task_id): Path<String>,
     Json(request): Json<TaskStreamRequest>,
 ) -> Response {
+    attach_stream(task_id, request.cursor.unwrap_or(0)).await
+}
+
+async fn attach_stream(task_id: String, cursor: u64) -> Response {
     let job = match super::yuosd::request(Command::TaskGet, json!({ "id": task_id })).await {
         Ok(job) => job,
         Err(error) => return error.into_api_error().into_response(),
@@ -161,7 +173,7 @@ pub async fn attach(
         if let Err(error) = relay_task_stream(
             &drive_task_id,
             &drive_session_id,
-            request.cursor.unwrap_or(0),
+            cursor,
             &tx,
             &drive_disconnected,
         )
@@ -220,6 +232,7 @@ fn require_chat_setup(config: &crate::config::AgentConfig) -> Result<(), String>
 
 async fn drive_chat(
     state: AppState,
+    task_id: Option<String>,
     prompt: String,
     attachments: Vec<crate::agent::attachments::AttachmentInput>,
     requested_session: Option<String>,
@@ -235,6 +248,7 @@ async fn drive_chat(
         config,
         drive_chat_scoped(
             state,
+            task_id,
             prompt,
             attachments,
             requested_session,
@@ -258,6 +272,7 @@ where
 
 async fn drive_chat_scoped(
     state: AppState,
+    task_id: Option<String>,
     prompt: String,
     attachments: Vec<crate::agent::attachments::AttachmentInput>,
     requested_session: Option<String>,
@@ -281,6 +296,9 @@ async fn drive_chat_scoped(
     let config = crate::config::current_snapshot();
     tokio::task::block_in_place(|| require_chat_setup(&config.agent))?;
     let mut params = json!({ "prompt": prompt, "use_memory": use_memory });
+    if let Some(task_id) = task_id {
+        params["id"] = json!(task_id);
+    }
     if let Some(viewer) = notification_viewer {
         params["notification_viewer"] =
             serde_json::to_value(viewer).map_err(|error| error.to_string())?;
@@ -344,19 +362,13 @@ async fn relay_task_stream(
     tx: &mpsc::Sender<SseFrame>,
     disconnected: &AtomicBool,
 ) -> Result<(), String> {
-    let mut emitted_text = false;
+    // A resumed stream continues after text the client already holds.
+    let mut emitted_text = cursor > 0;
     let mut turn_emitted_text = false;
     let mut last_finish: Option<String> = None;
-    let deadline = Instant::now() + MAX_STREAM_DURATION;
     let final_job = loop {
         if disconnected.load(Ordering::SeqCst) {
             return Ok(());
-        }
-        if Instant::now() >= deadline {
-            return Err(
-                "live stream ended after 30 minutes; the durable task is still available in Tasks"
-                    .to_string(),
-            );
         }
         let frame = super::yuosd::request(
             Command::TaskStream,
@@ -368,16 +380,18 @@ async fn relay_task_stream(
         )
         .await
         .map_err(|error| format!("task stream failed: {}", error.message()))?;
-        cursor = frame
+        let next_cursor = frame
             .get("cursor")
             .and_then(Value::as_u64)
             .ok_or_else(|| "task stream returned no cursor".to_string())?;
-        for record in frame
+        let records = frame
             .get("events")
             .and_then(Value::as_array)
             .cloned()
-            .unwrap_or_default()
-        {
+            .unwrap_or_default();
+        let advanced = next_cursor != cursor;
+        cursor = next_cursor;
+        for record in records {
             for outgoing in project_stream_record(
                 record,
                 &mut turn_emitted_text,
@@ -388,6 +402,11 @@ async fn relay_task_stream(
                     return Ok(());
                 }
             }
+        }
+        if advanced
+            && !send_frame(tx, sse::encode_event("cursor", &json!({ "cursor": cursor }))).await
+        {
+            return Ok(());
         }
         if frame
             .get("terminal")

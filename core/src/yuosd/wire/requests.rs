@@ -707,6 +707,9 @@ impl<'de> Deserialize<'de> for TaskAttachments {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct TaskSubmit {
+    /// Caller-chosen UUID that makes a resubmitted hand-off idempotent.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub id: Option<Token<128>>,
     pub prompt: Text<PROMPT_BYTES>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub attachments: Option<TaskAttachments>,

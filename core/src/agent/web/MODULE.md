@@ -183,6 +183,11 @@ fetches verified bindings and replaces partial presentation before replay from
 zero, so text, usage and tool events cannot be double-counted. A missing task
 identity, incompatible binding or exhausted retry budget remains explicit;
 manual reconnect and Tasks stay available without automatic resubmission.
+Live task streams have no duration cap; only a terminal Job ends them, and SSE
+`cursor` frames report the durable event sequence so a client can resume with
+`/api/tasks/{id}/stream`. `/api/chat` accepts an optional client-chosen UUID
+`task_id` (forwarded as `task.submit.id`); resending an existing one follows
+that Job from cursor zero instead of creating another.
 Tool progress reaches Web only after the runtime's user-visible projection has
 removed inputs and successful result bodies. The durable stream retains
 identity, status, latency, byte count and an optional bounded/redacted failure
