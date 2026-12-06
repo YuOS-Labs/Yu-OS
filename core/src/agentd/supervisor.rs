@@ -2396,6 +2396,11 @@ async fn execute_host_command(
         .env("PIP_NO_INPUT", "1")
         .env("NPM_CONFIG_YES", "true")
         .env("YUOS_PERMS_MODE", "permissive");
+    if as_root {
+        // Package triggers (update-desktop-database, icon caches) write into every
+        // XDG data dir; the owner desktop list includes signed App resource trees.
+        std_cmd.env_remove("XDG_DATA_DIRS");
+    }
 
     #[cfg(unix)]
     unsafe {
