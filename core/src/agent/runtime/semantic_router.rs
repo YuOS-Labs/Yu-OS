@@ -31,8 +31,11 @@ const EXPLICIT_VERB_MAX_NEG_LEAD: f32 = 0.03;
 const APP_SEMANTIC_THRESHOLD: f32 = 0.58;
 const APP_SEMANTIC_MARGIN: f32 = 0.04;
 const TOOL_MATCH_THRESHOLD: f32 = 0.44;
+const SKILL_MATCH_THRESHOLD: f32 = 0.50;
+const SKILL_TRIGGER_BOOST: f32 = 0.12;
 const MAX_PREROUTED_TOOLS: usize = 3;
 const MAX_PREROUTED_SCHEMA_CHARS: usize = 1200;
+const MAX_PREROUTED_SKILL_CHARS: usize = 2000;
 const SYNC_WARMUP_MAX_ITEMS: usize = 24;
 const EMBED_CHUNK_SIZE: usize = 16;
 
@@ -396,65 +399,197 @@ pub(crate) async fn route(
         }
     }
 
-    // 2. Deferred App MCP tool pre-routing (reuses `prompt_vec` — 0 extra embed calls!)
+    // 2. Deferred App MCP tool pre-routing + Skill / App-card pre-routing
+    //    (both reuse `prompt_vec` — 0 extra embedding calls!)
+    let mut sections: Vec<String> = Vec::new();
+
+    if let Some(skill_text) = match_skill_card(&mut cache, prompt, &prompt_vec).await {
+        sections.push(skill_text);
+    }
+
     let deferred = projection.deferred_entries();
-    if deferred.is_empty() {
-        return RouteDecision::PassThrough;
+    if !deferred.is_empty() {
+        let tool_items: Vec<(String, String)> = deferred
+            .iter()
+            .map(|entry| {
+                (
+                    format!("tool:{}", entry.descriptor.name),
+                    tool_descriptor_text(entry),
+                )
+            })
+            .collect();
+        if ensure_cached(&mut cache, &tool_items).await {
+            let mut ranked: Vec<(f32, &CatalogEntry)> = deferred
+                .iter()
+                .filter_map(|entry| {
+                    cache
+                        .vectors
+                        .get(&format!("tool:{}", entry.descriptor.name))
+                        .map(|(_, v)| (dot(&prompt_vec, v), entry))
+                })
+                .filter(|(score, _)| *score >= TOOL_MATCH_THRESHOLD)
+                .collect();
+            ranked.sort_by(|a, b| b.0.total_cmp(&a.0));
+            ranked.truncate(MAX_PREROUTED_TOOLS);
+
+            if !ranked.is_empty() {
+                let mut rendered = Vec::with_capacity(ranked.len());
+                for (score, entry) in &ranked {
+                    let schema_str =
+                        serde_json::to_string(&entry.descriptor.input_schema).unwrap_or_default();
+                    let schema_val: Value = if schema_str.len() <= MAX_PREROUTED_SCHEMA_CHARS {
+                        entry.descriptor.input_schema.clone()
+                    } else {
+                        json!({"note": "schema omitted for size; call yu_tool_describe if needed"})
+                    };
+                    let desc: String = entry.descriptor.description.chars().take(200).collect();
+                    rendered.push(json!({
+                        "name": entry.descriptor.name,
+                        "score": ((score * 1000.0).round() / 1000.0),
+                        "description": desc,
+                        "input_schema": schema_val,
+                    }));
+                }
+                let payload = serde_json::to_string_pretty(&rendered).unwrap_or_default();
+                sections.push(format!(
+                    "Pre-matched deferred App tools from local semantic router (invoke directly via \
+                     `yu_tool_call` with `name` and `arguments` on Turn 1 without calling `yu_tool_search` \
+                     or `yu_tool_describe` first if one fits; ignore if none fit):\n{payload}"
+                ));
+            }
+        }
     }
-    let tool_items: Vec<(String, String)> = deferred
-        .iter()
-        .map(|entry| {
-            (
-                format!("tool:{}", entry.descriptor.name),
-                tool_descriptor_text(entry),
-            )
-        })
-        .collect();
-    if !ensure_cached(&mut cache, &tool_items).await {
+
+    if sections.is_empty() {
         return RouteDecision::PassThrough;
     }
 
-    let mut ranked: Vec<(f32, &CatalogEntry)> = deferred
-        .iter()
-        .filter_map(|entry| {
-            cache
-                .vectors
-                .get(&format!("tool:{}", entry.descriptor.name))
-                .map(|(_, v)| (dot(&prompt_vec, v), entry))
-        })
-        .filter(|(score, _)| *score >= TOOL_MATCH_THRESHOLD)
-        .collect();
-    ranked.sort_by(|a, b| b.0.total_cmp(&a.0));
-    ranked.truncate(MAX_PREROUTED_TOOLS);
-
-    if ranked.is_empty() {
-        return RouteDecision::PassThrough;
+    RouteDecision::PreRoutedTools {
+        discovery_text: sections.join("\n\n"),
     }
+}
 
-    let mut rendered = Vec::with_capacity(ranked.len());
-    for (score, entry) in &ranked {
-        let schema_str = serde_json::to_string(&entry.descriptor.input_schema).unwrap_or_default();
-        let schema_val: Value = if schema_str.len() <= MAX_PREROUTED_SCHEMA_CHARS {
-            entry.descriptor.input_schema.clone()
-        } else {
-            json!({"note": "schema omitted for size; call yu_tool_describe if needed"})
+struct RoutableSkillCard {
+    key: String,
+    label: String,
+    descriptor: String,
+    triggers: Vec<String>,
+    body: String,
+}
+
+fn skill_descriptor_text(name: &str, description: Option<&str>, triggers: &[String]) -> String {
+    let mut parts = vec![name.to_string()];
+    if let Some(desc) = description.filter(|d| !d.trim().is_empty()) {
+        parts.push(desc.trim().to_string());
+    }
+    if !triggers.is_empty() {
+        parts.push(triggers.join(" "));
+    }
+    parts.join(" | ")
+}
+
+fn collect_routable_skill_cards() -> Vec<RoutableSkillCard> {
+    let loaded = crate::agent::skills::loader::load_default();
+    let mut cards = Vec::new();
+    for skill in loaded.skills.values() {
+        if !skill.manifest.triggers.is_empty() && !skill.body.trim().is_empty() {
+            cards.push(RoutableSkillCard {
+                key: format!("skill:{}", skill.id),
+                label: skill.id.clone(),
+                descriptor: skill_descriptor_text(
+                    &skill.manifest.name,
+                    skill.manifest.description.as_deref(),
+                    &skill.manifest.triggers,
+                ),
+                triggers: skill.manifest.triggers.clone(),
+                body: skill.body.chars().take(MAX_PREROUTED_SKILL_CHARS).collect(),
+            });
+        }
+        let Ok(entries) = std::fs::read_dir(&skill.dir) else {
+            continue;
         };
-        let desc: String = entry.descriptor.description.chars().take(200).collect();
-        rendered.push(json!({
-            "name": entry.descriptor.name,
-            "score": ((score * 1000.0).round() / 1000.0),
-            "description": desc,
-            "input_schema": schema_val,
-        }));
+        for entry in entries.flatten() {
+            let name = entry.file_name();
+            let Some(file_name) = name.to_str() else {
+                continue;
+            };
+            if file_name == "SKILL.md" || !file_name.ends_with(".md") {
+                continue;
+            }
+            let Ok(raw) = skill.provenance.read_verified_text(file_name) else {
+                continue;
+            };
+            let Ok(doc) = crate::agent::skills::manifest::parse(&raw) else {
+                continue;
+            };
+            if doc.manifest.triggers.is_empty() || doc.body.trim().is_empty() {
+                continue;
+            }
+            let stem = file_name.trim_end_matches(".md");
+            cards.push(RoutableSkillCard {
+                key: format!("skill:{}/{stem}", skill.id),
+                label: format!("{}/{file_name}", skill.id),
+                descriptor: skill_descriptor_text(
+                    &doc.manifest.name,
+                    doc.manifest.description.as_deref(),
+                    &doc.manifest.triggers,
+                ),
+                triggers: doc.manifest.triggers,
+                body: doc.body.chars().take(MAX_PREROUTED_SKILL_CHARS).collect(),
+            });
+        }
     }
+    cards
+}
 
-    let payload = serde_json::to_string_pretty(&rendered).unwrap_or_default();
-    let discovery_text = format!(
-        "Pre-matched deferred App tools from local semantic router (invoke directly via \
-         `yu_tool_call` with `name` and `arguments` on Turn 1 without calling `yu_tool_search` \
-         or `yu_tool_describe` first if one fits; ignore if none fit):\n{payload}"
+async fn match_skill_card(
+    cache: &mut RouterVectorCache,
+    prompt: &str,
+    prompt_vec: &[f32],
+) -> Option<String> {
+    let cards = collect_routable_skill_cards();
+    if cards.is_empty() {
+        return None;
+    }
+    let items: Vec<(String, String)> = cards
+        .iter()
+        .map(|c| (c.key.clone(), c.descriptor.clone()))
+        .collect();
+    if !ensure_cached(cache, &items).await {
+        return None;
+    }
+    let prompt_lower = prompt.to_lowercase();
+    let best = cards
+        .iter()
+        .filter_map(|card| {
+            cache.vectors.get(&card.key).map(|(_, vec)| {
+                let mut score = dot(prompt_vec, vec);
+                if card
+                    .triggers
+                    .iter()
+                    .any(|t| !t.trim().is_empty() && prompt_lower.contains(&t.to_lowercase()))
+                {
+                    score += SKILL_TRIGGER_BOOST;
+                }
+                (score, card)
+            })
+        })
+        .filter(|(score, _)| *score >= SKILL_MATCH_THRESHOLD)
+        .max_by(|a, b| a.0.total_cmp(&b.0));
+
+    let (score, card) = best?;
+    tracing::debug!(
+        skill = %card.label,
+        score,
+        "semantic_router: pre-routed skill guide"
     );
-    RouteDecision::PreRoutedTools { discovery_text }
+    let rounded = (score * 1000.0).round() / 1000.0;
+    Some(format!(
+        "Pre-matched skill guide `{}` (score {rounded}) from local semantic router \
+         (follow if it matches the user's task, ignore otherwise):\n{}",
+        card.label,
+        card.body.trim()
+    ))
 }
 
 fn preferred_app_display(entry: &DesktopAppEntry, prompt: &str) -> String {
