@@ -248,6 +248,24 @@ impl GuiControl {
         }
     }
 
+    pub fn unlock(&self, deadline: Instant) -> Result<bool, Error> {
+        let instance = InstanceId::random()?;
+        let remaining = deadline.saturating_duration_since(Instant::now()).as_millis() as u64;
+        match self.exchange(
+            CompositorCommand::Unlock {
+                epoch: self.epoch,
+                instance,
+                expires_monotonic_ms: monotonic_ms()?.saturating_add(remaining.min(super::LOCK_START_MS)),
+            },
+            Vec::new(),
+            deadline,
+        )? {
+            CompositorReply::Unlocked { epoch, instance: received } if epoch == self.epoch && received == instance => Ok(true),
+            CompositorReply::Rejected { epoch, instance: received, .. } if epoch == self.epoch && received == instance => Ok(false),
+            _ => Err(Error::Protocol("native display unlock was not confirmed")),
+        }
+    }
+
     pub fn exchange(
         &self,
         command: CompositorCommand,
@@ -812,6 +830,7 @@ fn control_target(command: &CompositorCommand, expected: Epoch) -> Result<(Insta
         CompositorCommand::SetSelection { epoch, instance, .. } => (*epoch, *instance, 6),
         CompositorCommand::Desktop { epoch, instance, .. } => (*epoch, *instance, 7),
         CompositorCommand::Lock { epoch, instance, .. } => (*epoch, *instance, 8),
+        CompositorCommand::Unlock { epoch, instance, .. } => (*epoch, *instance, 9),
         _ => return Err(Error::Protocol("invalid GUI control transition")),
     };
     if epoch != expected {
@@ -829,6 +848,7 @@ fn reply_target(reply: &CompositorReply, expected: Epoch) -> Result<(InstanceId,
         CompositorReply::SelectionSet { epoch, instance } => (*epoch, *instance, 6),
         CompositorReply::DesktopResult { epoch, instance } => (*epoch, *instance, 7),
         CompositorReply::Locked { epoch, instance } => (*epoch, *instance, 8),
+        CompositorReply::Unlocked { epoch, instance } => (*epoch, *instance, 9),
         CompositorReply::Rejected {
             epoch, instance, ..
         } => (*epoch, *instance, 4),

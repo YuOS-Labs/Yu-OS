@@ -2215,6 +2215,48 @@ routes! {
         audit: &[("session", FieldRule::Token)],
         run: |c| super::gui::host_desktop_lock(c.params, c.client).await,
     }
+    SystemUnlockDevices {
+        name: "system.unlock.devices",
+        access: Access::User,
+        kind: Kind::Mutation,
+        budget: Budget::mutation(),
+        authority: peer(Audience::Task),
+        body: body::UnlockDevices,
+        audit: &[
+            ("action", FieldRule::Token),
+            ("device_id", FieldRule::Token),
+            ("label", FieldRule::Size),
+        ],
+        run: |c| super::unlock::devices(c.params, c.client),
+    }
+    SystemUnlockChallenge {
+        name: "system.unlock.challenge",
+        access: Access::User,
+        kind: Kind::Mutation,
+        budget: Budget::mutation(),
+        authority: peer(Audience::Task),
+        body: body::UnlockChallenge,
+        audit: &[
+            ("device_id", FieldRule::Token),
+            ("task_id", FieldRule::Token),
+            ("ttl_secs", FieldRule::Count),
+            ("reason", FieldRule::Size),
+        ],
+        run: |c| super::unlock::challenge(c.params, c.client),
+    }
+    SystemUnlockVerify {
+        name: "system.unlock.verify",
+        access: Access::User,
+        kind: Kind::Mutation,
+        budget: Budget::mutation(),
+        authority: peer(Audience::Task),
+        body: body::UnlockVerify,
+        audit: &[
+            ("challenge_id", FieldRule::Token),
+            ("device_id", FieldRule::Token),
+        ],
+        run: |c| super::unlock::verify(c.params, c.client).await,
+    }
     GuiDesktopEvents {
         name: "gui.desktop.events",
         access: Access::User,

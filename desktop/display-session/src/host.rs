@@ -447,6 +447,12 @@ impl Supervisor {
                     self.lock(instance, expires_monotonic_ms)?;
                 }
                 AuthorityCommand::Gui { command: CompositorCommand::Lock { .. } } => return Err(Error::Identity),
+                AuthorityCommand::Gui { command: CompositorCommand::Unlock { epoch, instance, expires_monotonic_ms } }
+                    if epoch == self.controllers.epoch =>
+                {
+                    self.unlock(instance, expires_monotonic_ms)?;
+                }
+                AuthorityCommand::Gui { command: CompositorCommand::Unlock { .. } } => return Err(Error::Identity),
                 AuthorityCommand::Gui { command } => {
                     let descriptors: Vec<_> = packet.descriptors.iter().map(AsFd::as_fd).collect();
                     self.control
@@ -550,6 +556,104 @@ impl Supervisor {
         )
     }
 
+    fn unlock(&mut self, instance: yuos_display_control::InstanceId, expires: u64) -> Result<(), Error> {
+        let now = monotonic_ms()?;
+        let epoch = self.controllers.epoch;
+        if expires <= now || expires > now.saturating_add(LOCK_START_MS) {
+            return self.controllers.authority.send(
+                &AuthorityReply::Gui {
+                    reply: CompositorReply::Rejected { epoch, instance, reason: GuiRefusal::Expired },
+                },
+                &[],
+                self.controllers.live_io_deadline()?,
+            );
+        }
+        let Some(locker) = self.locker.as_mut() else {
+            // Already unlocked — sync logind and confirm immediately.
+            let _ = Command::new("/usr/bin/loginctl")
+                .args(["unlock-session", &self.controllers.login.session_id.to_string()])
+                .stdin(Stdio::null())
+                .stdout(Stdio::null())
+                .stderr(Stdio::null())
+                .spawn();
+            return self.controllers.authority.send(
+                &AuthorityReply::Gui { reply: CompositorReply::Unlocked { epoch, instance } },
+                &[],
+                self.controllers.live_io_deadline()?,
+            );
+        };
+        if !locker.request_unlock(instance)? {
+            return self.controllers.authority.send(
+                &AuthorityReply::Gui {
+                    reply: CompositorReply::Rejected { epoch, instance, reason: GuiRefusal::Unavailable },
+                },
+                &[],
+                self.controllers.live_io_deadline()?,
+            );
+        }
+        Ok(())
+    }
+
+    fn poll_locker(&mut self) -> Result<(), Error> {
+        let Some(locker) = &mut self.locker else {
+            return Ok(());
+        };
+        match locker.poll()? {
+            LockStatus::Waiting => {}
+            LockStatus::Locked => {
+                if !self.controllers.authority_closed
+                    && self
+                        .controllers
+                        .authority
+                        .send(
+                            &AuthorityReply::Gui {
+                                reply: CompositorReply::Locked {
+                                    epoch: self.controllers.epoch,
+                                    instance: locker.instance,
+                                },
+                            },
+                            &[],
+                            self.controllers.live_io_deadline()?,
+                        )
+                        .is_err()
+                {
+                    self.controllers.authority_closed = true;
+                }
+            }
+            LockStatus::Unlocked => {
+                let pending_unlock = locker.take_pending_unlock();
+                self.locker.take();
+                if let Some(unlock_instance) = pending_unlock {
+                    let _ = Command::new("/usr/bin/loginctl")
+                        .args(["unlock-session", &self.controllers.login.session_id.to_string()])
+                        .stdin(Stdio::null())
+                        .stdout(Stdio::null())
+                        .stderr(Stdio::null())
+                        .spawn();
+                    if !self.controllers.authority_closed
+                        && self
+                            .controllers
+                            .authority
+                            .send(
+                                &AuthorityReply::Gui {
+                                    reply: CompositorReply::Unlocked {
+                                        epoch: self.controllers.epoch,
+                                        instance: unlock_instance,
+                                    },
+                                },
+                                &[],
+                                self.controllers.live_io_deadline()?,
+                            )
+                            .is_err()
+                    {
+                        self.controllers.authority_closed = true;
+                    }
+                }
+            }
+        }
+        Ok(())
+    }
+
     fn watch(&mut self) -> Result<(), Error> {
         loop {
             if pidfd_exited(self.compositor_pidfd.as_fd())? {
@@ -594,25 +698,7 @@ impl Supervisor {
                 ) {
                     return Err(Error::Protocol("unexpected running compositor response"));
                 }
-                if let Some(locker) = &mut self.locker {
-                    match locker.poll()? {
-                        LockStatus::Waiting => {}
-                        LockStatus::Locked => {
-                            if !self.controllers.authority_closed
-                                && self.controllers.authority.send(
-                                    &AuthorityReply::Gui { reply: CompositorReply::Locked {
-                                        epoch: self.controllers.epoch, instance: locker.instance,
-                                    } },
-                                    &[],
-                                    self.controllers.live_io_deadline()?,
-                                ).is_err()
-                            {
-                                self.controllers.authority_closed = true;
-                            }
-                        }
-                        LockStatus::Unlocked => { self.locker.take(); }
-                    }
-                }
+                self.poll_locker()?;
                 if !self.controllers.authority_closed {
                     let descriptors: Vec<_> = packet.descriptors.iter().map(AsFd::as_fd).collect();
                     if self
@@ -631,6 +717,7 @@ impl Supervisor {
                     }
                 }
             }
+            self.poll_locker()?;
             if self.controllers.pam.readable()? {
                 match self
                     .controllers

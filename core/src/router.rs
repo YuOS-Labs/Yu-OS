@@ -923,6 +923,65 @@ fn dispatch_with_stdin_impl(
         return Ok(Some(value.to_string()));
     }
 
+    if name == "__desktop-unlock" {
+        let sub = args.get(1).map(String::as_str).unwrap_or("");
+        let value = match sub {
+            "list" => request_wire_yuosd(Command::SystemUnlockDevices, json!({"action": "list"}))?,
+            "pair" => {
+                let device_id = args.get(2).ok_or("usage: yu __desktop-unlock pair <device_id> <label> <public_key_hex>")?;
+                let label = args.get(3).ok_or("usage: yu __desktop-unlock pair <device_id> <label> <public_key_hex>")?;
+                let public_key_hex = args.get(4).ok_or("usage: yu __desktop-unlock pair <device_id> <label> <public_key_hex>")?;
+                request_wire_yuosd(
+                    Command::SystemUnlockDevices,
+                    json!({"action": "pair", "device_id": device_id, "label": label, "public_key_hex": public_key_hex}),
+                )?
+            }
+            "unpair" => {
+                let device_id = args.get(2).ok_or("usage: yu __desktop-unlock unpair <device_id>")?;
+                request_wire_yuosd(
+                    Command::SystemUnlockDevices,
+                    json!({"action": "unpair", "device_id": device_id}),
+                )?
+            }
+            "challenge" => {
+                let mut payload = serde_json::Map::new();
+                let mut i = 2;
+                while i < args.len() {
+                    match args[i].as_str() {
+                        "--device" if i + 1 < args.len() => {
+                            payload.insert("device_id".into(), json!(args[i + 1]));
+                            i += 2;
+                        }
+                        "--reason" if i + 1 < args.len() => {
+                            payload.insert("reason".into(), json!(args[i + 1]));
+                            i += 2;
+                        }
+                        "--ttl" if i + 1 < args.len() => {
+                            let ttl: u64 = args[i + 1].parse().map_err(|_| "invalid --ttl")?;
+                            payload.insert("ttl_secs".into(), json!(ttl));
+                            i += 2;
+                        }
+                        other => return Err(format!("unknown argument: {other}")),
+                    }
+                }
+                request_wire_yuosd(Command::SystemUnlockChallenge, Value::Object(payload))?
+            }
+            "verify" => {
+                let challenge_id = args.get(2).ok_or("usage: yu __desktop-unlock verify <challenge_id> <device_id> <signature_hex>")?;
+                let device_id = args.get(3).ok_or("usage: yu __desktop-unlock verify <challenge_id> <device_id> <signature_hex>")?;
+                let signature_hex = args.get(4).ok_or("usage: yu __desktop-unlock verify <challenge_id> <device_id> <signature_hex>")?;
+                request_wire_yuosd(
+                    Command::SystemUnlockVerify,
+                    json!({"challenge_id": challenge_id, "device_id": device_id, "signature_hex": signature_hex}),
+                )?
+            }
+            _ => {
+                return Err("usage: yu __desktop-unlock <list|pair|unpair|challenge|verify> ...".into());
+            }
+        };
+        return Ok(Some(value.to_string()));
+    }
+
     if name == "__system-settings" {
         let [_, action] = args else {
             return Err("system settings require one closed action".into());

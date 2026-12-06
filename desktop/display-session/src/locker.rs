@@ -1,4 +1,4 @@
-use std::io::Read;
+use std::io::{Read, Write};
 use std::os::fd::{AsRawFd, BorrowedFd};
 use std::os::unix::net::UnixStream;
 use std::os::unix::process::CommandExt;
@@ -20,6 +20,8 @@ pub(super) struct Locker {
     pub instance: InstanceId,
     child: Child,
     readiness: Option<UnixStream>,
+    unlock_channel: Option<UnixStream>,
+    pending_unlock: Option<InstanceId>,
     expires: u64,
     admitted: bool,
 }
@@ -96,6 +98,8 @@ impl Locker {
                 instance,
                 child: command.spawn()?,
                 readiness: Some(readiness),
+                unlock_channel: None,
+                pending_unlock: None,
                 expires,
                 admitted: false,
             },
@@ -109,6 +113,24 @@ impl Locker {
         }
         self.admitted = true;
         Ok(())
+    }
+
+    /// Sends the authenticated root-only unlock byte on the private inherited
+    /// socketpair (`fd 4`) to `yuos-lockscreen`.
+    pub fn request_unlock(&mut self, unlock_instance: InstanceId) -> Result<bool, Error> {
+        let Some(channel) = self.unlock_channel.as_mut() else {
+            return Ok(false);
+        };
+        if self.pending_unlock.is_some() {
+            return Ok(false);
+        }
+        channel.write_all(b"U")?;
+        self.pending_unlock = Some(unlock_instance);
+        Ok(true)
+    }
+
+    pub fn take_pending_unlock(&mut self) -> Option<InstanceId> {
+        self.pending_unlock.take()
     }
 
     pub fn poll(&mut self) -> Result<Status, Error> {
@@ -131,7 +153,7 @@ impl Locker {
             let mut marker = [0];
             match readiness.read(&mut marker) {
                 Ok(1) if marker == *b"\n" => {
-                    self.readiness = None;
+                    self.unlock_channel = self.readiness.take();
                     return Ok(Status::Locked);
                 }
                 Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {}

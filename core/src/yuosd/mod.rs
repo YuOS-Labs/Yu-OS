@@ -67,6 +67,7 @@ pub mod systemd;
 pub mod tasks;
 pub mod transactions;
 pub mod transport;
+pub mod unlock;
 pub mod usage;
 pub mod wire;
 pub(crate) mod owner_files;

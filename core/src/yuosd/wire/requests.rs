@@ -55,6 +55,39 @@ pub struct DesktopLock {
     pub session: Token,
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct UnlockDevices {
+    pub action: Token<32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub device_id: Option<Token<64>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub label: Option<Text<128>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub public_key_hex: Option<Token<128>>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct UnlockChallenge {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub device_id: Option<Token<64>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reason: Option<Text<256>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub task_id: Option<Token<128>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ttl_secs: Option<u64>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct UnlockVerify {
+    pub challenge_id: Token<64>,
+    pub device_id: Token<64>,
+    pub signature_hex: Token<256>,
+}
+
 pub type DesktopEvents = DesktopLock;
 
 #[derive(Debug, Clone, Copy, Serialize, Deserialize)]

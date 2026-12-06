@@ -143,6 +143,11 @@ pub enum CompositorCommand {
         instance: InstanceId,
         expires_monotonic_ms: u64,
     },
+    Unlock {
+        epoch: Epoch,
+        instance: InstanceId,
+        expires_monotonic_ms: u64,
+    },
     Locker {
         epoch: Epoch,
         instance: InstanceId,
@@ -205,6 +210,10 @@ pub enum CompositorReply {
         instance: InstanceId,
     },
     Locked {
+        epoch: Epoch,
+        instance: InstanceId,
+    },
+    Unlocked {
         epoch: Epoch,
         instance: InstanceId,
     },
@@ -389,6 +398,7 @@ impl Packet for AuthorityCommand {
                     | CompositorCommand::SetSelection { .. }
                     | CompositorCommand::Desktop { .. }
                     | CompositorCommand::Lock { .. }
+                    | CompositorCommand::Unlock { .. }
             ) {
                 return Err(Error::Protocol("invalid GUI control command"));
             }
@@ -448,6 +458,7 @@ impl Packet for AuthorityReply {
                     | CompositorReply::DesktopResult { .. }
                     | CompositorReply::DesktopChanged { .. }
                     | CompositorReply::Locked { .. }
+                    | CompositorReply::Unlocked { .. }
                     | CompositorReply::Retired { .. }
                     | CompositorReply::InstanceEnded { .. }
                     | CompositorReply::Rejected { .. }

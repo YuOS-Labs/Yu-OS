@@ -1,32 +1,39 @@
 diff --git a/main.c b/main.c
+index 9e6401f..5057ddf 100644
 --- a/main.c
 +++ b/main.c
 @@ -7 +6,0 @@
 -#include <signal.h>
 @@ -12,0 +12 @@
 +#include <sys/prctl.h>
-@@ -305,6 +304,0 @@
+@@ -305,6 +304,0 @@ static const struct wl_registry_listener registry_listener = {
 -static int sigusr_fds[2] = {-1, -1};
 -
 -void do_sigusr(int sig) {
 -	(void)write(sigusr_fds[1], "1", 1);
 -}
 -
-@@ -1031,0 +1026 @@
+@@ -1031,0 +1026 @@ static struct swaylock_state state;
 +static bool authenticated = false;
-@@ -1046,0 +1042 @@
+@@ -1046,0 +1042 @@ static void comm_in(int fd, short mask, void *data) {
 +			authenticated = true;
-@@ -1060,4 +1055,0 @@
+@@ -1060,2 +1056,8 @@ static void comm_in(int fd, short mask, void *data) {
 -static void term_in(int fd, short mask, void *data) {
 -	state.run_display = false;
--}
--
-@@ -1091,0 +1084,4 @@
++static void host_unlock_in(int fd, short mask, void *data) {
++	if (mask & POLLIN) {
++		char cmd = 0;
++		if (read(fd, &cmd, 1) == 1 && cmd == 'U') {
++			authenticated = true;
++			state.run_display = false;
++		}
++	}
+@@ -1091,0 +1094,4 @@ int main(int argc, char **argv) {
 +	if (prctl(PR_SET_DUMPABLE, 0L, 0L, 0L, 0L) != 0) {
 +		swaylock_log_errno(LOG_ERROR, "Failed to protect locker process memory");
 +		return EXIT_FAILURE;
 +	}
-@@ -1163,9 +1158,0 @@
+@@ -1163,9 +1168,0 @@ int main(int argc, char **argv) {
 -	if (pipe(sigusr_fds) != 0) {
 -		swaylock_log(LOG_ERROR, "Failed to pipe");
 -		return EXIT_FAILURE;
@@ -36,7 +43,15 @@ diff --git a/main.c b/main.c
 -		return EXIT_FAILURE;
 -	}
 -
-@@ -1252,8 +1238,0 @@
+@@ -1240,2 +1237,4 @@ int main(int argc, char **argv) {
+-		close(state.args.ready_fd);
+-		state.args.ready_fd = -1;
++		int flags = fcntl(state.args.ready_fd, F_GETFL, 0);
++		if (flags >= 0) {
++			fcntl(state.args.ready_fd, F_SETFL, flags | O_NONBLOCK);
++		}
+@@ -1251,8 +1250,3 @@ int main(int argc, char **argv) {
+-
 -	loop_add_fd(state.eventloop, sigusr_fds[0], POLLIN, term_in, NULL);
 -
 -	struct sigaction sa;
@@ -44,32 +59,35 @@ diff --git a/main.c b/main.c
 -	sigemptyset(&sa.sa_mask);
 -	sa.sa_flags = SA_RESTART;
 -	sigaction(SIGUSR1, &sa, NULL);
--
-@@ -1268,0 +1248,3 @@
++	if (state.args.ready_fd >= 0) {
++		loop_add_fd(state.eventloop, state.args.ready_fd, POLLIN, host_unlock_in, NULL);
++	}
+@@ -1268,0 +1263,3 @@ int main(int argc, char **argv) {
 +	if (!authenticated) {
 +		return EXIT_FAILURE;
 +	}
-@@ -1270 +1252,3 @@
+@@ -1270 +1267,3 @@ int main(int argc, char **argv) {
 -	wl_display_roundtrip(state.display);
 +	if (wl_display_roundtrip(state.display) < 0) {
 +		return EXIT_FAILURE;
 +	}
 diff --git a/pam.c b/pam.c
+index 0cf23f7..6461155 100644
 --- a/pam.c
 +++ b/pam.c
-@@ -71 +71 @@
+@@ -71 +71 @@ static const char *get_pam_auth_error(int pam_status) {
 -		return "swaylock cannot authenticate users; check /etc/pam.d/swaylock "
 +		return "yuos-lockscreen cannot authenticate users; check /etc/pam.d/yuos-desktop-lock "
-@@ -100 +100 @@
+@@ -100 +100 @@ void run_pw_backend_child(void) {
 -	if (pam_start("swaylock", username, &conv, &auth_handle) != PAM_SUCCESS) {
 +	if (pam_start("yuos-desktop-lock", username, &conv, &auth_handle) != PAM_SUCCESS) {
-@@ -118 +118,4 @@
+@@ -118 +118,4 @@ void run_pw_backend_child(void) {
 -		int pam_status = pam_authenticate(auth_handle, 0);
 +		pam_status = pam_authenticate(auth_handle, PAM_DISALLOW_NULL_AUTHTOK);
 +		if (pam_status == PAM_SUCCESS) {
 +			pam_status = pam_acct_mgmt(auth_handle, 0);
 +		}
-@@ -140 +143,3 @@
+@@ -140 +143,3 @@ void run_pw_backend_child(void) {
 -	pam_setcred(auth_handle, PAM_REFRESH_CRED);
 +	if (pam_status == PAM_SUCCESS) {
 +		pam_setcred(auth_handle, PAM_REFRESH_CRED);
