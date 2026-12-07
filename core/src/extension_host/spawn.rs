@@ -44,6 +44,12 @@ const CGROUP_LIMITS: [(&str, &str); 4] = [
     ("memory.oom.group", "1"),
     ("cpu.max", "100000 100000"),
 ];
+const BROWSER_CGROUP_LIMITS: [(&str, &str); 4] = [
+    ("pids.max", "512"),
+    ("memory.max", "2147483648"),
+    ("memory.oom.group", "1"),
+    ("cpu.max", "400000 100000"),
+];
 const BROKER_CGROUP: &str = "yuos-broker";
 
 const INHERITED_ENV_KEYS: &[&str] = &[
@@ -1481,6 +1487,18 @@ pub struct ResourceGroup {
 
 impl ResourceGroup {
     pub(crate) fn create(root: &ContainmentRoot, task_id: &str) -> Result<Self, String> {
+        Self::create_with_limits(root, task_id, &CGROUP_LIMITS)
+    }
+
+    pub(crate) fn create_browser(root: &ContainmentRoot, task_id: &str) -> Result<Self, String> {
+        Self::create_with_limits(root, task_id, &BROWSER_CGROUP_LIMITS)
+    }
+
+    fn create_with_limits(
+        root: &ContainmentRoot,
+        task_id: &str,
+        limits: &[(&str, &str)],
+    ) -> Result<Self, String> {
         let digest = crate::crypto::sha256_hex(task_id.as_bytes());
         let nonce = uuid::Uuid::new_v4().simple().to_string();
         let name = format!("yuos-extension-{}-{}", &digest[..16], &nonce[..12]);
@@ -1489,7 +1507,7 @@ impl ResourceGroup {
             .map_err(|error| format!("create extension containment group: {error}"))?;
 
         let created = (|| {
-            configure_limits(&path)?;
+            configure_limits(&path, limits)?;
             // Prove the kernel implements cgroup.kill before admitting a
             // process. Writing to an empty cgroup is harmless and fails on
             // kernels/filesystems that only expose a placeholder.
@@ -1813,8 +1831,8 @@ fn cleanup_stale_groups(root: &Path, broker_leaf: bool) -> Result<(), String> {
     Ok(())
 }
 
-fn configure_limits(path: &Path) -> Result<(), String> {
-    for (name, value) in CGROUP_LIMITS {
+fn configure_limits(path: &Path, limits: &[(&str, &str)]) -> Result<(), String> {
+    for &(name, value) in limits {
         let file = path.join(name);
         if !file.is_file() {
             return Err(format!(

@@ -176,6 +176,16 @@ pub(crate) fn save_voice_hud_size(size: VoiceHudSize) {
     }
 }
 
+pub(crate) const DEFAULT_VOICE_HUD_DURATION_SECS: Option<u64> = Some(30);
+pub(crate) const VOICE_HUD_DURATION_OPTIONS: &[(&str, Option<u64>)] = &[
+    ("15s", Some(15)),
+    ("30s", Some(30)),
+    ("1m", Some(60)),
+    ("5m", Some(300)),
+    ("10m", Some(600)),
+    ("Never", None),
+];
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum VoiceHudMode {
     Panel,
@@ -188,6 +198,7 @@ pub(crate) struct VoicePrefs {
     pub(crate) orb_x: f32,
     pub(crate) orb_y: f32,
     pub(crate) voice_reply: bool,
+    pub(crate) hud_duration_secs: Option<u64>,
 }
 
 impl Default for VoicePrefs {
@@ -197,6 +208,7 @@ impl Default for VoicePrefs {
             orb_x: DEFAULT_ORB_X,
             orb_y: DEFAULT_ORB_Y,
             voice_reply: true,
+            hud_duration_secs: DEFAULT_VOICE_HUD_DURATION_SECS,
         }
     }
 }
@@ -254,11 +266,17 @@ pub(crate) fn load_voice_prefs() -> VoicePrefs {
         .get("voice_reply")
         .and_then(|v| v.as_bool())
         .unwrap_or(true);
+    let hud_duration_secs = match val.get("voice_hud_duration_secs").and_then(|v| v.as_u64()) {
+        Some(0) => None,
+        Some(secs) => Some(secs),
+        None => DEFAULT_VOICE_HUD_DURATION_SECS,
+    };
     VoicePrefs {
         mode,
         orb_x,
         orb_y,
         voice_reply,
+        hud_duration_secs,
     }
 }
 
@@ -281,6 +299,10 @@ pub(crate) fn save_voice_prefs(prefs: VoicePrefs) {
     obj.insert("voice_orb_x".into(), serde_json::Value::from(rx));
     obj.insert("voice_orb_y".into(), serde_json::Value::from(ry));
     obj.insert("voice_reply".into(), serde_json::Value::Bool(prefs.voice_reply));
+    obj.insert(
+        "voice_hud_duration_secs".into(),
+        serde_json::Value::from(prefs.hud_duration_secs.unwrap_or(0)),
+    );
     if let Some(parent) = path.parent() {
         let _ = std::fs::create_dir_all(parent);
     }

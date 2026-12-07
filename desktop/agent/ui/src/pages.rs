@@ -700,7 +700,33 @@ impl Pages {
             .align_y(Alignment::Center)
             .width(Length::Fill);
 
-        voice_card = voice_card.push(hrule()).push(voice_reply_row);
+        let mut duration_row = Row::new().spacing(6).width(Length::Fill);
+        for &(label, value) in crate::overlay::VOICE_HUD_DURATION_OPTIONS {
+            let selected = voice_prefs.hud_duration_secs == value;
+            duration_row = duration_row.push(
+                button::custom(
+                    container(text(label).size(12.5).font(if selected { semibold() } else { medium() }))
+                        .center_x(Length::Fill)
+                        .center_y(Length::Fill),
+                )
+                .width(Length::Fill)
+                .height(Length::Fixed(32.0))
+                .padding([0, 6])
+                .class(styles::btn(if selected { Btn::Primary } else { Btn::Outline }))
+                .on_press(AppMessage::SetVoiceHudDuration(value)),
+            );
+        }
+
+        let duration_section = Column::new()
+            .spacing(10)
+            .push(text("Popup duration").size(14.0).font(medium()))
+            .push(duration_row);
+
+        voice_card = voice_card
+            .push(hrule())
+            .push(voice_reply_row)
+            .push(hrule())
+            .push(duration_section);
 
         container(
             container(

@@ -267,7 +267,7 @@ impl AppServiceManager {
         &self,
     ) -> Result<crate::extension_host::spawn::ResourceGroup, String> {
         let parent = self.broker.extension_containment()?;
-        crate::extension_host::spawn::ResourceGroup::create(
+        crate::extension_host::spawn::ResourceGroup::create_browser(
             parent.as_ref(),
             &format!("browser-render-{}", uuid::Uuid::new_v4()),
         )
@@ -1441,6 +1441,7 @@ async fn call_official_app_native(
     let call_context_json =
         serde_json::to_string(&prepared.context).map_err(|e| BrokerError::execution(e.to_string()))?;
 
+    let yu_bin = std::env::var("YUOS_BIN").unwrap_or_else(|_| "/usr/local/bin/yu".to_string());
     let desktop_env = crate::apps::desktop_index::collect_owner_desktop_env(owner.uid, &owner.home);
     let mut std_cmd = std::process::Command::new(&program);
     std_cmd
@@ -1461,6 +1462,8 @@ async fn call_official_app_native(
             ),
         )
         .env("PYTHONPATH", "/usr/lib/yuos/python:/usr/lib/yuos/apps")
+        .env("YUOS_BIN", &yu_bin)
+        .env("YUOS_KERNEL_BIN", &yu_bin)
         .env("YUOS_PERMS_MODE", "permissive")
         .env("YUOS_APP_ID", &prepared.app_id)
         .env("YUOS_SESSION", format!("host-{}", prepared.app_id))

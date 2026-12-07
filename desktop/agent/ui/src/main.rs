@@ -231,6 +231,7 @@ pub enum Message {
     ResetChatFontSize,
     SetVoiceHudMode(overlay::VoiceHudMode),
     SetVoiceReply(bool),
+    SetVoiceHudDuration(Option<u64>),
     SetVoiceOrbPos { x: f32, y: f32, save: bool },
     ResetVoiceOrbPos,
     AttachFile,
@@ -963,6 +964,13 @@ impl Application for App {
                 }
                 if !enabled {
                     self.cancel_voice_reply();
+                }
+                Task::none()
+            }
+            Message::SetVoiceHudDuration(duration_secs) => {
+                if self.voice_prefs.hud_duration_secs != duration_secs {
+                    self.voice_prefs.hud_duration_secs = duration_secs;
+                    overlay::save_voice_prefs(self.voice_prefs);
                 }
                 Task::none()
             }
@@ -2396,6 +2404,7 @@ impl App {
     }
 
     fn open_voice_overlay(&mut self) -> Task<Message> {
+        self.voice_prefs = overlay::load_voice_prefs();
         self.overlay.open_kind(OverlayKind::Voice)
     }
 
@@ -2678,11 +2687,14 @@ impl App {
             self.voice_hud.finished_at = Some(std::time::Instant::now());
             return Task::none();
         }
+        let Some(dismiss_secs) = self.voice_prefs.hud_duration_secs else {
+            return Task::none();
+        };
         let finished_at = *self
             .voice_hud
             .finished_at
             .get_or_insert_with(std::time::Instant::now);
-        if finished_at.elapsed() >= Duration::from_secs(25) {
+        if finished_at.elapsed() >= Duration::from_secs(dismiss_secs) {
             return self.close_overlay();
         }
         Task::none()
