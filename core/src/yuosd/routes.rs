@@ -2327,6 +2327,24 @@ routes! {
             browser::render(c.params, authority, c.state).await
         },
     }
+    SystemBrowserSearch {
+        name: "system.browser.search",
+        access: Access::User,
+        kind: Kind::Query,
+        budget: Budget::log_query(),
+        authority: session(Audience::SystemService),
+        body: body::BrowserSearch,
+        audit: &[
+            ("session", FieldRule::Token),
+            ("kind", FieldRule::Enum(&["web", "image"])),
+            ("engine", FieldRule::Enum(&["auto", "google", "duckduckgo", "ddg", "bing"])),
+            ("max_results", FieldRule::Count),
+        ],
+        run: |c| {
+            let authority = c.authority()?;
+            browser::search(c.params, authority, c.state).await
+        },
+    }
     SystemPackageQuery {
         name: "system.package.query",
         access: Access::User,

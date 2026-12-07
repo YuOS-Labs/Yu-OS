@@ -1506,6 +1506,21 @@ pub struct BrowserRender {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct BrowserSearch {
+    pub session: Token,
+    pub query: Text<2048>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub kind: Option<Name<16>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub engine: Option<Name<32>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub max_results: Option<u8>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub timeout_secs: Option<u16>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub enum BrowserRenderOutput {
     Eval {

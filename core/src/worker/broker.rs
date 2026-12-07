@@ -428,7 +428,7 @@ fn required_verbs(command: Command) -> &'static [Verb] {
             Verb::BROWSER_INPUT_SECRET,
             Verb::BROWSER_EVAL,
         ],
-        "system.browser.render" => &[Verb::NET_DIAL],
+        "system.browser.render" | "system.browser.search" => &[Verb::NET_DIAL],
         "system.package.query" => &[Verb::SYS_OBSERVE],
         "system.package.control" | "system.package.install" | "system.package.restore" => {
             &[Verb::SYS_PACKAGE]

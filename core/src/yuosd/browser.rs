@@ -16,6 +16,8 @@ use super::wire::requests::BrowserControl;
 
 #[cfg(target_os = "linux")]
 mod headless;
+#[cfg(target_os = "linux")]
+mod search;
 
 pub async fn render(
     params: Value,
@@ -29,6 +31,21 @@ pub async fn render(
     {
         let _ = (params, authority, state);
         Err(BrokerError::unavailable("Helium rendering requires Linux"))
+    }
+}
+
+pub async fn search(
+    params: Value,
+    authority: &Decision,
+    state: &super::state::DaemonState,
+) -> Result<Value, BrokerError> {
+    #[cfg(target_os = "linux")]
+    return search::search(params, authority, state).await;
+
+    #[cfg(not(target_os = "linux"))]
+    {
+        let _ = (params, authority, state);
+        Err(BrokerError::unavailable("Helium search requires Linux"))
     }
 }
 

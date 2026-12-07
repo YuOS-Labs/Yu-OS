@@ -1020,11 +1020,16 @@ fn dispatch_with_stdin_impl(
         let mut request = parse_browser_bridge_request(stdin_data.as_deref())?;
         let session = session_or_host();
         request.insert("session".to_string(), Value::String(session));
-        let value = if request.get("action").and_then(Value::as_str) == Some("render") {
-            request.remove("action");
-            request_wire_yuosd(Command::SystemBrowserRender, Value::Object(request))?
-        } else {
-            request_browser_yuosd(Value::Object(request))?
+        let value = match request.get("action").and_then(Value::as_str) {
+            Some("render") => {
+                request.remove("action");
+                request_wire_yuosd(Command::SystemBrowserRender, Value::Object(request))?
+            }
+            Some("search") => {
+                request.remove("action");
+                request_wire_yuosd(Command::SystemBrowserSearch, Value::Object(request))?
+            }
+            _ => request_browser_yuosd(Value::Object(request))?,
         };
         return Ok(Some(value.to_string()));
     }
