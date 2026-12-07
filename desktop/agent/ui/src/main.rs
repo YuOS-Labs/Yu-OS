@@ -96,6 +96,7 @@ pub(crate) struct VoiceHudState {
     pub(crate) finished_at: Option<std::time::Instant>,
     pub(crate) copied_at: Option<std::time::Instant>,
     pub(crate) hovered: bool,
+    pub(crate) resizing: bool,
 }
 
 impl VoiceHudState {
@@ -106,6 +107,7 @@ impl VoiceHudState {
         self.finished_at = None;
         self.copied_at = None;
         self.hovered = false;
+        self.resizing = false;
     }
 
     fn begin_prompt(&mut self, prompt: String, min_message_index: usize) {
@@ -271,6 +273,10 @@ pub enum Message {
     VoiceTick,
     VoiceHudTick,
     VoiceHudHover(bool),
+    VoiceHudResizeStart,
+    VoiceHudResizeUpdate { width: f32, height: f32 },
+    VoiceHudResizeEnd { width: f32, height: f32 },
+    VoiceHudResizeReset,
     VoiceOrbClicked,
     DismissVoiceHud,
     CopyVoiceReply,
@@ -1327,6 +1333,32 @@ impl Application for App {
                     self.voice_hud.finished_at = Some(std::time::Instant::now());
                 }
                 Task::none()
+            }
+            Message::VoiceHudResizeStart => {
+                self.voice_hud.resizing = true;
+                self.voice_hud.finished_at = None;
+                self.text_selection.clear();
+                self.overlay.begin_voice_resize()
+            }
+            Message::VoiceHudResizeUpdate { width, height } => {
+                self.overlay
+                    .set_hud_size(overlay::VoiceHudSize::clamped(width, height));
+                Task::none()
+            }
+            Message::VoiceHudResizeEnd { width, height } => {
+                self.voice_hud.resizing = false;
+                if !self.stream.is_active() {
+                    self.voice_hud.finished_at = Some(std::time::Instant::now());
+                }
+                self.overlay
+                    .commit_voice_resize(overlay::VoiceHudSize::clamped(width, height))
+            }
+            Message::VoiceHudResizeReset => {
+                self.voice_hud.resizing = false;
+                if !self.stream.is_active() {
+                    self.voice_hud.finished_at = Some(std::time::Instant::now());
+                }
+                self.overlay.commit_voice_resize(overlay::VoiceHudSize::default())
             }
             Message::DismissVoiceHud => {
                 self.cancel_voice_reply();
@@ -2622,7 +2654,7 @@ impl App {
             self.voice_hud.finished_at = None;
             return Task::none();
         }
-        if self.voice_hud.hovered || self.text_selection.has_selection() {
+        if self.voice_hud.hovered || self.voice_hud.resizing || self.text_selection.has_selection() {
             self.voice_hud.finished_at = Some(std::time::Instant::now());
             return Task::none();
         }
@@ -3611,8 +3643,8 @@ fn overlay_settings(exit_on_close: bool) -> Settings {
             Limits::NONE
                 .min_width(1.0)
                 .min_height(120.0)
-                .max_width(560.0)
-                .max_height(560.0),
+                .max_width(960.0)
+                .max_height(960.0),
         )
 }
 

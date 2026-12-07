@@ -5,13 +5,21 @@
 use std::sync::LazyLock;
 use std::time::{Duration, Instant};
 
+use cosmic::iced::advanced::graphics::geometry::Renderer as GeometryRenderer;
+use cosmic::iced::advanced::layout::{self, Layout};
+use cosmic::iced::advanced::renderer::Renderer as CoreRenderer;
+use cosmic::iced::advanced::widget::{self, Tree, Widget};
+use cosmic::iced::advanced::{Clipboard, Shell};
 use cosmic::iced::widget::canvas::{
     self, Canvas, Event, Frame, Geometry, LineCap, Path, Stroke, gradient,
 };
-use cosmic::iced::{Color, Length, Point, Rectangle, Size, mouse, window};
+use cosmic::iced::{Color, Length, Point, Rectangle, Size, Vector, mouse, window};
 use cosmic::{Element, Renderer, Theme};
 
-use crate::overlay::PanelPosition;
+use crate::overlay::{
+    MAX_HUD_HEIGHT, MAX_HUD_WIDTH, MIN_HUD_HEIGHT, MIN_HUD_WIDTH, PanelPosition, ResizeCorner,
+    VoiceHudSize,
+};
 
 static EPOCH: LazyLock<Instant> = LazyLock::new(Instant::now);
 
@@ -909,4 +917,284 @@ pub(crate) fn dictation_mic<'a, Message: 'a>(energy: Option<f32>, size: f32) -> 
         .width(Length::Fixed(size))
         .height(Length::Fixed(size))
         .into()
+}
+
+#[derive(Clone, Copy)]
+struct ResizeDrag {
+    start_ax: f32,
+    start_ay: f32,
+    start_w: f32,
+    start_h: f32,
+    actual_h: f32,
+    last_w: f32,
+    last_h: f32,
+    pressed_at: Instant,
+}
+
+#[derive(Default)]
+struct VoiceResizeState {
+    drag: Option<ResizeDrag>,
+    hovered: bool,
+    last_click: Option<Instant>,
+}
+
+struct VoiceResizeGrip<Message> {
+    corner: ResizeCorner,
+    size: VoiceHudSize,
+    on_start: Box<dyn Fn() -> Message>,
+    on_update: Box<dyn Fn(f32, f32) -> Message>,
+    on_end: Box<dyn Fn(f32, f32) -> Message>,
+    on_reset: Box<dyn Fn() -> Message>,
+}
+
+impl<Message> VoiceResizeGrip<Message> {
+    fn corner_rect(&self, bounds: Rectangle) -> Rectangle {
+        let hit = 22.0;
+        let x = if self.corner.grow_left() {
+            bounds.x
+        } else {
+            bounds.x + (bounds.width - hit).max(0.0)
+        };
+        let y = if self.corner.grow_up() {
+            bounds.y
+        } else {
+            bounds.y + (bounds.height - hit).max(0.0)
+        };
+        Rectangle::new(Point::new(x, y), Size::new(hit, hit))
+    }
+
+    fn anchor_pos(&self, pos: Point, viewport: &Rectangle) -> (f32, f32) {
+        let ax = if self.corner.grow_left() {
+            viewport.width - pos.x
+        } else {
+            pos.x
+        };
+        let ay = if self.corner.grow_up() {
+            viewport.height - pos.y
+        } else {
+            pos.y
+        };
+        (ax, ay)
+    }
+
+    fn cursor_shape(&self) -> mouse::Interaction {
+        match self.corner {
+            ResizeCorner::BottomRight | ResizeCorner::TopLeft => {
+                mouse::Interaction::ResizingDiagonallyDown
+            }
+            ResizeCorner::TopRight | ResizeCorner::BottomLeft => {
+                mouse::Interaction::ResizingDiagonallyUp
+            }
+        }
+    }
+}
+
+impl<Message> Widget<Message, Theme, Renderer> for VoiceResizeGrip<Message> {
+    fn tag(&self) -> widget::tree::Tag {
+        widget::tree::Tag::of::<VoiceResizeState>()
+    }
+
+    fn state(&self) -> widget::tree::State {
+        widget::tree::State::new(VoiceResizeState::default())
+    }
+
+    fn size(&self) -> Size<Length> {
+        Size::new(Length::Fill, Length::Fill)
+    }
+
+    fn layout(
+        &mut self,
+        _tree: &mut Tree,
+        _renderer: &Renderer,
+        limits: &layout::Limits,
+    ) -> layout::Node {
+        layout::Node::new(limits.max())
+    }
+
+    fn update(
+        &mut self,
+        tree: &mut Tree,
+        event: &Event,
+        layout: Layout<'_>,
+        cursor: mouse::Cursor,
+        _renderer: &Renderer,
+        _clipboard: &mut dyn Clipboard,
+        shell: &mut Shell<'_, Message>,
+        viewport: &Rectangle,
+    ) {
+        let bounds = layout.bounds();
+        let hit = self.corner_rect(bounds);
+        let state = tree.state.downcast_mut::<VoiceResizeState>();
+        let now_hovered = cursor.position_over(hit).is_some();
+        if state.hovered != now_hovered {
+            state.hovered = now_hovered;
+            shell.request_redraw();
+        }
+
+        match event {
+            Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left)) => {
+                let Some(pos) = cursor.position_over(hit) else {
+                    return;
+                };
+                let now = Instant::now();
+                if state
+                    .last_click
+                    .is_some_and(|prev| now.duration_since(prev) <= Duration::from_millis(360))
+                {
+                    state.last_click = None;
+                    state.drag = None;
+                    shell.publish((self.on_reset)());
+                    shell.capture_event();
+                    shell.request_redraw();
+                    return;
+                }
+                state.last_click = Some(now);
+                let (start_ax, start_ay) = self.anchor_pos(pos, viewport);
+                state.drag = Some(ResizeDrag {
+                    start_ax,
+                    start_ay,
+                    start_w: self.size.width,
+                    start_h: self.size.height,
+                    actual_h: bounds.height,
+                    last_w: self.size.width,
+                    last_h: self.size.height,
+                    pressed_at: now,
+                });
+                shell.publish((self.on_start)());
+                shell.capture_event();
+                shell.request_redraw();
+            }
+            Event::Mouse(mouse::Event::CursorMoved { .. }) => {
+                let Some(drag) = state.drag.as_mut() else {
+                    return;
+                };
+                let Some(pos) = cursor.position() else {
+                    return;
+                };
+                let (ax, ay) = self.anchor_pos(pos, viewport);
+                let dx = ax - drag.start_ax;
+                let dy = ay - drag.start_ay;
+                let new_w = (drag.start_w + dx).clamp(MIN_HUD_WIDTH, MAX_HUD_WIDTH).round();
+                let base_h = if dy < 0.0 {
+                    drag.actual_h.min(drag.start_h)
+                } else {
+                    drag.start_h
+                };
+                let new_h = (base_h + dy).clamp(MIN_HUD_HEIGHT, MAX_HUD_HEIGHT).round();
+                // Ignore a 1-frame synthetic configure offset jump right after Wayland set_size.
+                if drag.pressed_at.elapsed() < Duration::from_millis(60)
+                    && ((new_w - drag.last_w).abs() > 110.0 || (new_h - drag.last_h).abs() > 110.0)
+                {
+                    return;
+                }
+                if (new_w - drag.last_w).abs() >= 1.0 || (new_h - drag.last_h).abs() >= 1.0 {
+                    drag.last_w = new_w;
+                    drag.last_h = new_h;
+                    shell.publish((self.on_update)(new_w, new_h));
+                }
+                shell.capture_event();
+            }
+            Event::Mouse(mouse::Event::ButtonReleased(mouse::Button::Left)) => {
+                let Some(drag) = state.drag.take() else {
+                    return;
+                };
+                shell.publish((self.on_end)(drag.last_w, drag.last_h));
+                shell.capture_event();
+                shell.request_redraw();
+            }
+            _ => {}
+        }
+    }
+
+    fn mouse_interaction(
+        &self,
+        tree: &Tree,
+        layout: Layout<'_>,
+        cursor: mouse::Cursor,
+        _viewport: &Rectangle,
+        _renderer: &Renderer,
+    ) -> mouse::Interaction {
+        let state = tree.state.downcast_ref::<VoiceResizeState>();
+        if state.drag.is_some() || cursor.position_over(self.corner_rect(layout.bounds())).is_some() {
+            self.cursor_shape()
+        } else {
+            mouse::Interaction::None
+        }
+    }
+
+    fn draw(
+        &self,
+        tree: &Tree,
+        renderer: &mut Renderer,
+        theme: &Theme,
+        _style: &cosmic::iced::advanced::renderer::Style,
+        layout: Layout<'_>,
+        _cursor: mouse::Cursor,
+        _viewport: &Rectangle,
+    ) {
+        let bounds = layout.bounds();
+        let state = tree.state.downcast_ref::<VoiceResizeState>();
+        let is_dark = theme.cosmic().is_dark;
+        let color = if state.drag.is_some() {
+            Color { a: 0.90, ..BRAND_BLUE }
+        } else if state.hovered {
+            if is_dark {
+                Color { r: 1.0, g: 1.0, b: 1.0, a: 0.58 }
+            } else {
+                Color { r: 0.06, g: 0.09, b: 0.16, a: 0.50 }
+            }
+        } else if is_dark {
+            Color { r: 1.0, g: 1.0, b: 1.0, a: 0.24 }
+        } else {
+            Color { r: 0.06, g: 0.09, b: 0.16, a: 0.22 }
+        };
+
+        let left = self.corner.grow_left();
+        let top = self.corner.grow_up();
+        let ox = if left { 0.0 } else { bounds.width };
+        let oy = if top { 0.0 } else { bounds.height };
+        let sx = if left { 1.0 } else { -1.0 };
+        let sy = if top { 1.0 } else { -1.0 };
+
+        let mut frame = Frame::new(renderer, bounds.size());
+        let stroke = Stroke::default()
+            .with_color(color)
+            .with_width(1.4)
+            .with_line_cap(LineCap::Round);
+        frame.stroke(
+            &Path::line(
+                Point::new(ox + sx * 13.0, oy + sy * 8.5),
+                Point::new(ox + sx * 8.5, oy + sy * 13.0),
+            ),
+            stroke,
+        );
+        frame.stroke(
+            &Path::line(
+                Point::new(ox + sx * 17.0, oy + sy * 8.5),
+                Point::new(ox + sx * 8.5, oy + sy * 17.0),
+            ),
+            stroke,
+        );
+        renderer.with_translation(Vector::new(bounds.x, bounds.y), |renderer| {
+            renderer.draw_geometry(frame.into_geometry());
+        });
+    }
+}
+
+pub(crate) fn voice_resize_grip<'a, Message: 'static>(
+    corner: ResizeCorner,
+    size: VoiceHudSize,
+    on_start: impl Fn() -> Message + 'static,
+    on_update: impl Fn(f32, f32) -> Message + 'static,
+    on_end: impl Fn(f32, f32) -> Message + 'static,
+    on_reset: impl Fn() -> Message + 'static,
+) -> Element<'a, Message> {
+    Element::new(VoiceResizeGrip {
+        corner,
+        size,
+        on_start: Box::new(on_start),
+        on_update: Box::new(on_update),
+        on_end: Box::new(on_end),
+        on_reset: Box::new(on_reset),
+    })
 }
