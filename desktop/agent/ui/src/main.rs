@@ -277,6 +277,7 @@ pub enum Message {
     VoiceHudResizeUpdate { width: f32, height: f32 },
     VoiceHudResizeEnd { width: f32, height: f32 },
     VoiceHudResizeReset,
+    AdjustVoiceHudFontSize(f32),
     VoiceOrbClicked,
     DismissVoiceHud,
     CopyVoiceReply,
@@ -1359,6 +1360,13 @@ impl Application for App {
                     self.voice_hud.finished_at = Some(std::time::Instant::now());
                 }
                 self.overlay.commit_voice_resize(overlay::VoiceHudSize::default())
+            }
+            Message::AdjustVoiceHudFontSize(delta) => {
+                self.overlay.adjust_hud_font_size(delta);
+                if self.voice_hud.finished_at.is_some() {
+                    self.voice_hud.finished_at = Some(std::time::Instant::now());
+                }
+                Task::none()
             }
             Message::DismissVoiceHud => {
                 self.cancel_voice_reply();

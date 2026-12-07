@@ -478,18 +478,14 @@ impl App {
 
         if show_card {
             let hud_size = self.overlay.hud_size();
-            let scale = hud_size.font_scale();
-            let icon_scale = scale.clamp(0.88, 1.25);
+            let font_size = self.overlay.hud_font_size();
+            let font_ratio = font_size / crate::overlay::DEFAULT_HUD_FONT_SIZE;
             let resize_corner = self.overlay.resize_corner();
-            let prompt_live_sz = (12.5 * scale).clamp(10.5, 20.0);
-            let prompt_sz = (12.0 * scale).clamp(10.0, 19.0);
-            let reply_sz = (12.5 * scale).clamp(10.5, 20.0);
-            let tool_sz = (11.0 * scale).clamp(9.5, 16.0);
-            let action_icon_px = (13.0 * icon_scale).round() as u16;
-            let action_btn_sz = (24.0 * icon_scale).round();
-            let close_icon_px = (12.0 * icon_scale).round() as u16;
-            let close_btn_sz = (22.0 * icon_scale).round();
-            let body_max_h = (hud_size.height - (96.0 + 36.0 * scale)).max(64.0);
+            let prompt_live_sz = font_size;
+            let prompt_sz = (font_size - 0.5).max(9.0);
+            let reply_sz = font_size;
+            let tool_sz = (font_size - 1.5).max(9.0);
+            let body_max_h = (hud_size.height - (96.0 + 36.0 * font_ratio)).max(64.0);
 
             let mut card = Column::new().spacing(7).width(Length::Fill);
 
@@ -522,17 +518,14 @@ impl App {
                     header = header.push(widget::Space::new().width(Length::Fixed(10.0)));
                 }
                 if self.sessions.is_active_temporary() {
-                    header = header.push(lucide(
-                        icons::MESSAGE_CIRCLE_DASHED,
-                        (14.0 * icon_scale).round() as u16,
-                    ));
+                    header = header.push(lucide(icons::MESSAGE_CIRCLE_DASHED, 14));
                 }
                 header = header.push(prompt_el);
                 if !live_recording {
                     header = header.push(icon_button(
                         icons::X,
-                        close_icon_px,
-                        close_btn_sz,
+                        12,
+                        22.0,
                         Btn::Ghost,
                         Some(Message::DismissVoiceHud),
                     ));
@@ -546,8 +539,8 @@ impl App {
                     .push(widget::space::horizontal())
                     .push(icon_button(
                         icons::X,
-                        close_icon_px,
-                        close_btn_sz,
+                        12,
+                        22.0,
                         Btn::Ghost,
                         Some(Message::DismissVoiceHud),
                     ))
@@ -573,7 +566,7 @@ impl App {
             if !self.voice.is_active() && !visible_reply.is_empty() {
                 let paragraphs = format_voice_reply_paragraphs(visible_reply);
                 let mut body = Column::new()
-                    .spacing((5.0 * scale).round())
+                    .spacing((5.0 * font_ratio).round().clamp(4.0, 9.0))
                     .width(Length::Fill);
                 for (para, is_heading) in paragraphs {
                     body = body.push(crate::selectable::plain_text(
@@ -677,31 +670,47 @@ impl App {
                 if !full_reply.is_empty() {
                     let copied = self.voice_hud_copied_recently();
                     let copy_icon: Element<'_, Message> = if copied {
-                        container(lucide(icons::CHECK, action_icon_px))
+                        container(lucide(icons::CHECK, 13))
                             .center_x(Length::Fill)
                             .center_y(Length::Fill)
                             .class(theme::Container::custom(styles::voice_copied_icon))
                             .into()
                     } else {
-                        container(lucide(icons::COPY, action_icon_px))
+                        container(lucide(icons::COPY, 13))
                             .center_x(Length::Fill)
                             .center_y(Length::Fill)
                             .into()
                     };
                     actions = actions.push(
                         button::custom(copy_icon)
-                            .width(Length::Fixed(action_btn_sz))
-                            .height(Length::Fixed(action_btn_sz))
+                            .width(Length::Fixed(24.0))
+                            .height(Length::Fixed(24.0))
                             .padding(0)
                             .class(styles::btn(Btn::Ghost))
                             .on_press(Message::CopyVoiceReply),
                     );
+                    actions = actions.push(icon_button(
+                        icons::MINUS,
+                        13,
+                        24.0,
+                        Btn::Ghost,
+                        (font_size > crate::overlay::MIN_HUD_FONT_SIZE + 0.05)
+                            .then_some(Message::AdjustVoiceHudFontSize(-1.0)),
+                    ));
+                    actions = actions.push(icon_button(
+                        icons::PLUS,
+                        13,
+                        24.0,
+                        Btn::Ghost,
+                        (font_size < crate::overlay::MAX_HUD_FONT_SIZE - 0.05)
+                            .then_some(Message::AdjustVoiceHudFontSize(1.0)),
+                    ));
                 }
                 if self.voice_reply_generation.is_some() {
                     actions = actions.push(icon_button(
                         icons::PAUSE,
-                        action_icon_px,
-                        action_btn_sz,
+                        13,
+                        24.0,
                         Btn::Ghost,
                         Some(Message::StopVoicePlayback),
                     ));
@@ -714,9 +723,9 @@ impl App {
                     actions = actions.push(
                         button::custom(
                             Row::new()
-                                .push(lucide(primary_action.icon, (12.0 * icon_scale).round() as u16))
-                                .push(text(primary_action.label).size((11.5 * scale).clamp(10.0, 16.0)).font(medium()))
-                                .push(lucide(icons::EXTERNAL_LINK, (10.0 * icon_scale).round() as u16))
+                                .push(lucide(primary_action.icon, 12))
+                                .push(text(primary_action.label).size(11.5).font(medium()))
+                                .push(lucide(icons::EXTERNAL_LINK, 10))
                                 .spacing(5)
                                 .align_y(Alignment::Center),
                         )
@@ -728,14 +737,14 @@ impl App {
                 actions = actions.push(widget::space::horizontal());
                 if self.sessions.is_active_temporary() {
                     actions = actions.push(
-                        container(lucide(icons::MESSAGE_CIRCLE_DASHED, action_icon_px))
-                            .center(Length::Fixed(action_btn_sz)),
+                        container(lucide(icons::MESSAGE_CIRCLE_DASHED, 13))
+                            .center(Length::Fixed(24.0)),
                     );
                 } else if has_session {
                     actions = actions.push(icon_button(
                         icons::EXTERNAL_LINK,
-                        action_icon_px,
-                        action_btn_sz,
+                        13,
+                        24.0,
                         Btn::Ghost,
                         Some(Message::OpenVoiceInApp),
                     ));

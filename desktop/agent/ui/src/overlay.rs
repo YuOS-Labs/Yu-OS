@@ -51,6 +51,9 @@ pub(crate) const MAX_HUD_WIDTH: f32 = 680.0;
 pub(crate) const DEFAULT_HUD_HEIGHT: f32 = 370.0;
 pub(crate) const MIN_HUD_HEIGHT: f32 = 160.0;
 pub(crate) const MAX_HUD_HEIGHT: f32 = 680.0;
+pub(crate) const DEFAULT_HUD_FONT_SIZE: f32 = 12.5;
+pub(crate) const MIN_HUD_FONT_SIZE: f32 = 9.5;
+pub(crate) const MAX_HUD_FONT_SIZE: f32 = 22.5;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum ResizeCorner {
@@ -92,11 +95,41 @@ impl VoiceHudSize {
             height: height.clamp(MIN_HUD_HEIGHT, MAX_HUD_HEIGHT).round(),
         }
     }
+}
 
-    pub(crate) fn font_scale(self) -> f32 {
-        (self.width / DEFAULT_HUD_WIDTH)
-            .powf(0.65)
-            .clamp(0.82, 1.55)
+pub(crate) fn load_voice_hud_font_size() -> f32 {
+    let Some(path) = agent_ui_prefs_path() else {
+        return DEFAULT_HUD_FONT_SIZE;
+    };
+    let Ok(raw) = std::fs::read_to_string(path) else {
+        return DEFAULT_HUD_FONT_SIZE;
+    };
+    let Ok(val) = serde_json::from_str::<serde_json::Value>(&raw) else {
+        return DEFAULT_HUD_FONT_SIZE;
+    };
+    val.get("voice_hud_font_size")
+        .and_then(|v| v.as_f64())
+        .map(|v| ((v as f32) * 2.0).round() / 2.0)
+        .map(|v| v.clamp(MIN_HUD_FONT_SIZE, MAX_HUD_FONT_SIZE))
+        .unwrap_or(DEFAULT_HUD_FONT_SIZE)
+}
+
+pub(crate) fn save_voice_hud_font_size(size: f32) {
+    let Some(path) = agent_ui_prefs_path() else {
+        return;
+    };
+    let clamped = ((size.clamp(MIN_HUD_FONT_SIZE, MAX_HUD_FONT_SIZE) * 2.0).round() / 2.0) as f64;
+    let mut obj = std::fs::read_to_string(&path)
+        .ok()
+        .and_then(|raw| serde_json::from_str::<serde_json::Value>(&raw).ok())
+        .and_then(|val| val.as_object().cloned())
+        .unwrap_or_default();
+    obj.insert("voice_hud_font_size".into(), serde_json::Value::from(clamped));
+    if let Some(parent) = path.parent() {
+        let _ = std::fs::create_dir_all(parent);
+    }
+    if let Ok(serialized) = serde_json::to_string(&serde_json::Value::Object(obj)) {
+        let _ = std::fs::write(&path, format!("{serialized}\n"));
     }
 }
 
@@ -747,6 +780,7 @@ pub(crate) struct OverlayState {
     panel_anchor: Option<PanelAnchor>,
     orb_placement: OrbPlacement,
     hud_size: VoiceHudSize,
+    hud_font_size: f32,
     voice_margin: IcedMargin,
 }
 
@@ -766,12 +800,26 @@ impl OverlayState {
             panel_anchor: None,
             orb_placement: OrbPlacement::default(),
             hud_size: load_voice_hud_size(),
+            hud_font_size: load_voice_hud_font_size(),
             voice_margin: IcedMargin::default(),
         }
     }
 
     pub(crate) fn hud_size(&self) -> VoiceHudSize {
         self.hud_size
+    }
+
+    pub(crate) fn hud_font_size(&self) -> f32 {
+        self.hud_font_size
+    }
+
+    pub(crate) fn adjust_hud_font_size(&mut self, delta: f32) {
+        let next = ((self.hud_font_size + delta) * 2.0).round() / 2.0;
+        let clamped = next.clamp(MIN_HUD_FONT_SIZE, MAX_HUD_FONT_SIZE);
+        if (clamped - self.hud_font_size).abs() >= 0.05 {
+            self.hud_font_size = clamped;
+            save_voice_hud_font_size(clamped);
+        }
     }
 
     pub(crate) fn set_hud_size(&mut self, size: VoiceHudSize) {
@@ -951,6 +999,7 @@ impl OverlayState {
         if kind == OverlayKind::Voice {
             let prefs = load_voice_prefs();
             self.hud_size = load_voice_hud_size();
+            self.hud_font_size = load_voice_hud_font_size();
             self.panel_anchor = if prefs.mode == VoiceHudMode::Panel {
                 self.panel.read_anchor()
             } else {
