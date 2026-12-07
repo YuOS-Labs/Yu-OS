@@ -4262,18 +4262,21 @@ pub(crate) async fn execute_job_with_worker_tools(
     if let Some(context) = job.context.as_deref().filter(|c| !c.trim().is_empty()) {
         transient_parts.push(context.trim().to_string());
     }
-    if !job.use_memory {
-        if let Some(branch) = job
-            .branch_context
+    let temporary_history = if !job.use_memory {
+        transient_parts.push(
+            "Temporary chat mode is active: keep normal multi-turn continuity within this \
+             temporary conversation, but do not save anything to long-term memory or reference \
+             other past conversations."
+                .to_string(),
+        );
+        job.branch_context
             .as_deref()
             .filter(|c| !c.trim().is_empty())
-        {
-            transient_parts.push(clip_progress_text(branch.trim(), 32 * 1024));
-        }
-        transient_parts.push(
-            "Temporary chat mode is active: do not save anything to memory or reference past conversations.".to_string(),
-        );
-    }
+            .map(parse_temporary_history)
+            .unwrap_or_default()
+    } else {
+        Vec::new()
+    };
     if job.plan_only {
         transient_parts.push(
             "Plan mode is active: produce a concrete plan only. Do not claim that \
@@ -4316,6 +4319,8 @@ pub(crate) async fn execute_job_with_worker_tools(
             }
             _ => request,
         }
+    } else if !temporary_history.is_empty() {
+        request.with_initial_messages(temporary_history)
     } else {
         request
     };
@@ -4362,6 +4367,52 @@ fn workspace_context(workspace: Option<&str>) -> Option<String> {
             "<PROJECT_CONTEXT>\ncwd: {workspace}\nThis broker-selected workspace resolves relative task paths but grants no filesystem capability.\n</PROJECT_CONTEXT>"
         )
     })
+}
+
+fn parse_temporary_history(raw: &str) -> Vec<crate::agent::llm::Message> {
+    use crate::agent::llm::{ContentBlock, Message, Role};
+
+    let bounded = clip_progress_text(raw.trim(), 32 * 1024);
+    let mut turns: Vec<(Role, String)> = Vec::new();
+    for line in bounded.lines() {
+        let (role, text) = if let Some(rest) = line.strip_prefix("User:") {
+            (Some(Role::User), rest.trim_start())
+        } else if let Some(rest) = line.strip_prefix("Assistant:") {
+            (Some(Role::Assistant), rest.trim_start())
+        } else {
+            (None, line)
+        };
+        match role {
+            Some(r) => {
+                if let Some((last_role, last_text)) = turns.last_mut() {
+                    if *last_role == r {
+                        if !last_text.is_empty() && !text.is_empty() {
+                            last_text.push('\n');
+                        }
+                        last_text.push_str(text);
+                        continue;
+                    }
+                }
+                turns.push((r, text.to_string()));
+            }
+            None => {
+                if let Some((_, last_text)) = turns.last_mut() {
+                    last_text.push('\n');
+                    last_text.push_str(text);
+                } else if !text.trim().is_empty() {
+                    turns.push((Role::User, text.to_string()));
+                }
+            }
+        }
+    }
+    turns
+        .into_iter()
+        .filter(|(_, text)| !text.trim().is_empty())
+        .map(|(role, text)| Message {
+            role,
+            content: vec![ContentBlock::Text { text }],
+        })
+        .collect()
 }
 
 fn seed_branch_context(

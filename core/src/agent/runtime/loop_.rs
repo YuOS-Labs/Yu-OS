@@ -148,6 +148,7 @@ pub struct RuntimeRequest<'a> {
     exposure: Option<&'a ToolExposureContext>,
     recorder: Option<(&'a MemoryDb, &'a str)>,
     continuation_limit: Option<usize>,
+    initial_messages: Vec<Message>,
     transient_context: Option<&'a str>,
     project_context: Option<&'a str>,
     output: LifecycleOutput,
@@ -174,6 +175,7 @@ impl<'a> RuntimeRequest<'a> {
             exposure: None,
             recorder: None,
             continuation_limit: None,
+            initial_messages: Vec::new(),
             transient_context: None,
             project_context: None,
             output: LifecycleOutput::Buffered,
@@ -225,6 +227,11 @@ impl<'a> RuntimeRequest<'a> {
         self.recorder = Some((db, session_id));
         self.continuation_limit = Some(history_limit);
         self.compress = true;
+        self
+    }
+
+    pub fn with_initial_messages(mut self, messages: Vec<Message>) -> Self {
+        self.initial_messages = messages;
         self
     }
 
@@ -297,7 +304,13 @@ pub async fn run_with_deps(
                 load_continuation_messages(db, session_id, limit, compressor.is_some())
             })
         })
-        .unwrap_or_default();
+        .unwrap_or_else(|| {
+            let count = request.initial_messages.len();
+            ConversationSeed {
+                messages: request.initial_messages,
+                origins: vec![MessageOrigin::Ephemeral; count],
+            }
+        });
     ask_inner(LifecycleRequest {
         deps,
         provider: request.provider,

@@ -1252,8 +1252,12 @@ impl Application for App {
                 } else if self.voice.is_active() {
                     Task::none()
                 } else {
+                    let keep_temp = (self.overlay.is_voice_hud() || self.stream.is_active())
+                        && self.sessions.is_active_temporary();
                     let cancel_prev = self.detach_active_voice_stream();
-                    self.sessions.discard_temporary();
+                    if !keep_temp {
+                        self.sessions.discard_temporary();
+                    }
                     self.error = None;
                     self.voice_hud.clear();
                     self.text_selection.clear();
@@ -1280,7 +1284,9 @@ impl Application for App {
                     Task::none()
                 } else {
                     let cancel_prev = self.detach_active_voice_stream();
-                    self.sessions.new_temporary_session();
+                    if !self.sessions.is_active_temporary() {
+                        self.sessions.new_temporary_session();
+                    }
                     self.error = None;
                     self.voice_hud.clear();
                     self.text_selection.clear();
@@ -1598,8 +1604,12 @@ impl Application for App {
                         if self.voice.is_active() {
                             return Task::none();
                         }
+                        let keep_temp = (self.overlay.is_voice_hud() || self.stream.is_active())
+                            && self.sessions.is_active_temporary();
                         let cancel_prev = self.detach_active_voice_stream();
-                        self.sessions.discard_temporary();
+                        if !keep_temp {
+                            self.sessions.discard_temporary();
+                        }
                         self.error = None;
                         self.voice_hud.clear();
                         self.text_selection.clear();
@@ -1619,7 +1629,9 @@ impl Application for App {
                             return Task::none();
                         }
                         let cancel_prev = self.detach_active_voice_stream();
-                        self.sessions.new_temporary_session();
+                        if !self.sessions.is_active_temporary() {
+                            self.sessions.new_temporary_session();
+                        }
                         self.error = None;
                         self.voice_hud.clear();
                         self.text_selection.clear();
