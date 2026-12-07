@@ -8,7 +8,7 @@ use cosmic::widget::{Column, Row, button, container, scrollable, text};
 use cosmic::{Element, Theme, theme, widget};
 use serde_json::{Value, json};
 
-use crate::bridge::{self, BridgeEndpoint};
+use crate::bridge::{self, BridgeEndpoint, SessionSummary, SessionUpdateRequest};
 use crate::icons::{self, lucide};
 use crate::styles::{self, Btn};
 use crate::views::{colored, medium, muted, semibold};
@@ -24,11 +24,16 @@ pub enum Message {
     HoverNotice(Option<String>),
     NoticeMenu(Option<String>),
     SettingsTab(&'static str),
+    ArchivedFetched(Result<Vec<SessionSummary>, String>),
+    RestoreArchived(String),
+    ArchivedRestored(Result<SessionSummary, String>),
 }
 
 #[derive(Default)]
 struct Settings {
     tab: &'static str,
+    archived: Option<Result<Vec<SessionSummary>, String>>,
+    archived_feedback: Option<String>,
 }
 
 #[derive(Default)]
@@ -228,10 +233,21 @@ impl Pages {
                 if self.settings.tab.is_empty() {
                     self.settings.tab = "appearance";
                 }
-                Task::none()
+                if self.settings.tab == "archived" {
+                    self.load_archived(endpoint)
+                } else {
+                    Task::none()
+                }
             }
             Page::Chat | Page::Automations => Task::none(),
         }
+    }
+
+    fn load_archived(&mut self, endpoint: Option<BridgeEndpoint>) -> Task<AppMessage> {
+        let Some(endpoint) = endpoint else {
+            return Task::none();
+        };
+        task(bridge::fetch_sessions(endpoint, true), Message::ArchivedFetched)
     }
 
     pub fn update(&mut self, message: Message, endpoint: Option<BridgeEndpoint>) -> Task<AppMessage> {
@@ -254,14 +270,53 @@ impl Pages {
             }
             Message::NoticeMenu(id) => self.notice_menu = id,
             Message::HoverNotice(id) => self.hovered_notice = id,
-            other => return self.update_settings(other),
+            other => return self.update_settings(other, endpoint),
         }
         Task::none()
     }
 
-    fn update_settings(&mut self, message: Message) -> Task<AppMessage> {
-        if let Message::SettingsTab(tab) = message {
-            self.settings.tab = tab;
+    fn update_settings(&mut self, message: Message, endpoint: Option<BridgeEndpoint>) -> Task<AppMessage> {
+        match message {
+            Message::SettingsTab(tab) => {
+                self.settings.tab = tab;
+                self.settings.archived_feedback = None;
+                if tab == "archived" {
+                    return self.load_archived(endpoint);
+                }
+            }
+            Message::ArchivedFetched(result) => {
+                self.settings.archived = Some(result);
+            }
+            Message::RestoreArchived(id) => {
+                self.settings.archived_feedback = None;
+                if let Some(endpoint) = endpoint {
+                    return task(
+                        async move {
+                            bridge::update_session(
+                                endpoint,
+                                &id,
+                                SessionUpdateRequest {
+                                    title: None,
+                                    archived: Some(false),
+                                },
+                            )
+                            .await
+                        },
+                        Message::ArchivedRestored,
+                    );
+                }
+            }
+            Message::ArchivedRestored(Ok(summary)) => {
+                self.settings.archived_feedback = None;
+                if let Some(Ok(list)) = self.settings.archived.as_mut() {
+                    list.retain(|item| item.id != summary.id);
+                }
+                return Task::done(cosmic::Action::App(AppMessage::SessionUpdated(Ok(summary))));
+            }
+            Message::ArchivedRestored(Err(error)) => {
+                self.settings.archived_feedback = Some(error);
+            }
+            _ => {}
         }
         Task::none()
     }
@@ -499,8 +554,10 @@ impl Pages {
         };
         nav = nav
             .push(item("appearance", "Appearance"))
+            .push(item("archived", "Archived"))
             .push(item("about", "About"));
         let panel = match s.tab {
+            "archived" => self.archived_view(),
             "about" => self.about_view(provider, model, hostname),
             _ => self.appearance_view(chat_font_size, voice_prefs),
         };
@@ -666,6 +723,87 @@ impl Pages {
             .max_width(640.0)
             .width(Length::Fill)
             .padding(24),
+        )
+        .center_x(Length::Fill)
+        .width(Length::Fill)
+        .into()
+    }
+
+    fn archived_view(&self) -> Element<'_, AppMessage> {
+        let p = styles::active();
+        let mut content = Column::new().spacing(16).push(title("Archived"));
+        if let Some(error) = self.settings.archived_feedback.as_deref() {
+            content = content.push(colored(error, 12.5, p.destructive));
+        }
+        let body: Element<'_, AppMessage> = match &self.settings.archived {
+            None => container(muted("Loading…", 13.0))
+                .padding(20)
+                .width(Length::Fill)
+                .class(theme::Container::custom(styles::card))
+                .into(),
+            Some(Err(error)) => container(colored(error, 13.0, p.destructive))
+                .padding(20)
+                .width(Length::Fill)
+                .class(theme::Container::custom(styles::card))
+                .into(),
+            Some(Ok(items)) if items.is_empty() => container(muted("No archived conversations.", 13.5))
+                .padding(20)
+                .width(Length::Fill)
+                .class(theme::Container::custom(styles::card))
+                .into(),
+            Some(Ok(items)) => {
+                let mut rows = Column::new().spacing(0).width(Length::Fill);
+                for (idx, item) in items.iter().enumerate() {
+                    if idx > 0 {
+                        rows = rows.push(hrule());
+                    }
+                    let label = if item.title.trim().is_empty() {
+                        item.id.clone()
+                    } else {
+                        item.title.clone()
+                    };
+                    let open = button::custom(
+                        container(text(label).size(14.0).font(medium()))
+                            .center_y(Length::Fill)
+                            .width(Length::Fill),
+                    )
+                    .height(Length::Fixed(36.0))
+                    .width(Length::Fill)
+                    .padding([0, 8])
+                    .class(styles::btn(Btn::Ghost))
+                    .on_press(AppMessage::OpenArchivedSession(item.clone()));
+                    let restore = sm_button(
+                        Some(icons::ARCHIVE_RESTORE),
+                        "Restore",
+                        Btn::Outline,
+                        Some(AppMessage::Pages(Message::RestoreArchived(item.id.clone()))),
+                    );
+                    rows = rows.push(
+                        container(
+                            Row::new()
+                                .push(open)
+                                .push(restore)
+                                .spacing(12)
+                                .align_y(Alignment::Center)
+                                .width(Length::Fill),
+                        )
+                        .padding([8, 12])
+                        .width(Length::Fill),
+                    );
+                }
+                container(rows)
+                    .padding([4, 0])
+                    .width(Length::Fill)
+                    .class(theme::Container::custom(styles::card))
+                    .into()
+            }
+        };
+        content = content.push(body);
+        container(
+            container(content)
+                .max_width(640.0)
+                .width(Length::Fill)
+                .padding(24),
         )
         .center_x(Length::Fill)
         .width(Length::Fill)

@@ -434,6 +434,24 @@ impl SessionState {
         active_updated
     }
 
+    pub(crate) fn sync_active_remote(&mut self, summaries: Vec<SessionSummary>) -> bool {
+        let incoming_ids: std::collections::HashSet<String> =
+            summaries.iter().map(|s| s.id.clone()).collect();
+        let active_updated = self.merge_remote(summaries);
+        for (index, session) in self.sessions.iter_mut().enumerate() {
+            if let Some(id) = session.remote_id.as_deref()
+                && !session.archived
+                && !session.temporary
+                && !session.running
+                && index != self.active
+                && !incoming_ids.contains(id)
+            {
+                session.archived = true;
+            }
+        }
+        active_updated
+    }
+
     pub(crate) fn apply_remote_summary(&mut self, summary: SessionSummary, select: bool) -> usize {
         let index = self
             .sessions

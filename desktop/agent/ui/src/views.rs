@@ -215,6 +215,7 @@ impl App {
         } else {
             match self.page {
                 Page::Chat if self.sessions.is_active_temporary() => "Temporary Chat",
+                Page::Chat if self.active_session().is_some_and(|s| s.archived) => "Archived",
                 Page::Chat => "Chat",
                 Page::Inbox => "Inbox",
                 Page::Automations => "Automations",
@@ -1930,7 +1931,6 @@ impl App {
         if !menu_open {
             return row;
         }
-        let archived = session.archived;
         let item = |icon: &'static [u8], label: &'static str, message: Message| -> Element<'static, Message> {
             button::custom(
                 container(
@@ -1954,11 +1954,7 @@ impl App {
                 .push(item(icons::PENCIL, "Rename", Message::BeginRenameSession(index)))
                 .push(item(icons::GIT_FORK, "Fork conversation", Message::ForkSession(index)))
                 .push(container(hrule()).padding([4, 0]))
-                .push(item(
-                    if archived { icons::ARCHIVE_RESTORE } else { icons::ARCHIVE },
-                    if archived { "Restore to active" } else { "Archive" },
-                    Message::ArchiveSession(index),
-                ))
+                .push(item(icons::ARCHIVE, "Archive", Message::ArchiveSession(index)))
                 .width(Length::Fixed(192.0)),
         )
         .padding(4)
@@ -2063,7 +2059,7 @@ impl App {
             .enumerate()
             .filter(|(_, session)| {
                 !session.temporary
-                    && session.archived == self.show_archived_sessions
+                    && !session.archived
                     && (session.remote_id.is_some() || !session.messages.is_empty())
             })
             .collect::<Vec<_>>();
@@ -2081,20 +2077,7 @@ impl App {
                 .padding([6, 8])
                 .style(styles::input())
                 .on_input(Message::SessionFilterChanged);
-            let mut tools = Column::new()
-                .push(search)
-                .push(
-                    text_button(
-                        Some(if self.show_archived_sessions { icons::ARCHIVE_RESTORE } else { icons::ARCHIVE }),
-                        if self.show_archived_sessions { "Active conversations" } else { "Archived conversations" },
-                        Btn::Ghost,
-                        28.0,
-                        Some(Message::ToggleArchivedSessions),
-                    )
-                    .padding([0, 8])
-                    .width(Length::Fill),
-                )
-                .spacing(8);
+            let mut tools = Column::new().push(search).spacing(8);
             if let Some(error) = self.sessions.error() {
                 tools = tools.push(colored(error, 12.0, p.destructive));
             }
@@ -2153,8 +2136,6 @@ impl App {
                     container(muted(
                         if !query.is_empty() {
                             "No matching conversations."
-                        } else if self.show_archived_sessions {
-                            "No archived conversations."
                         } else {
                             "No conversations yet — start a chat."
                         },

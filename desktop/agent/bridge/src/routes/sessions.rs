@@ -93,11 +93,22 @@ pub async fn list(
         .collect::<Result<Vec<_>, _>>()?;
 
     if !query.archived {
-        let legacy = state
-            .yuosd
-            .call(Command::MemorySessions, json!({ "limit": 1_000 }))
-            .await
-            .map_err(|error| ApiError::service_unavailable(error.to_string()))?;
+        let (archived_res, legacy_res) = tokio::join!(
+            state.yuosd.call(
+                Command::AgentConversationList,
+                json!({ "archived": true, "limit": 1_000 }),
+            ),
+            state.yuosd.call(Command::MemorySessions, json!({ "limit": 1_000 })),
+        );
+        let archived_value =
+            archived_res.map_err(|error| ApiError::service_unavailable(error.to_string()))?;
+        let archived_list: ConversationList = serde_json::from_value(archived_value)
+            .map_err(|error| ApiError::bad_gateway(format!("invalid archived list: {error}")))?;
+        for conversation in archived_list.conversations {
+            ids.insert(conversation.id);
+        }
+        let legacy =
+            legacy_res.map_err(|error| ApiError::service_unavailable(error.to_string()))?;
         sessions.extend(
             translation::sessions(legacy)
                 .map_err(ApiError::bad_gateway)?

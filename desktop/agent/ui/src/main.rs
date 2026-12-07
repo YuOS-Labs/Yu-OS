@@ -287,9 +287,9 @@ pub enum Message {
     OverlayControl(OverlayCommand),
     AppControl(AppCommand),
     SelectSession(usize),
+    OpenArchivedSession(SessionSummary),
     NewSession,
     SessionFilterChanged(String),
-    ToggleArchivedSessions,
     BeginRenameSession(usize),
     RenameSessionChanged(String),
     SaveRenamedSession,
@@ -343,7 +343,6 @@ pub struct App {
     attached_paths: Vec<dnd::AttachedPath>,
     dnd_hovered: bool,
     session_filter: String,
-    show_archived_sessions: bool,
     renaming_session: Option<usize>,
     rename_session_title: String,
     queued_followups: usize,
@@ -428,7 +427,6 @@ impl Application for App {
             attached_paths: Vec::new(),
             dnd_hovered: false,
             session_filter: String::new(),
-            show_archived_sessions: false,
             renaming_session: None,
             rename_session_title: String::new(),
             queued_followups: 0,
@@ -540,6 +538,7 @@ impl Application for App {
         if matches!(
             message,
             Message::SelectSession(_)
+                | Message::OpenArchivedSession(_)
                 | Message::NewSession
                 | Message::ToggleTemporaryChat
                 | Message::NewWorkspaceConversation(_)
@@ -1713,15 +1712,23 @@ impl Application for App {
                 self.session_filter = value;
                 Task::none()
             }
-            Message::ToggleArchivedSessions => {
-                self.show_archived_sessions = !self.show_archived_sessions;
-                self.session_filter.clear();
-                self.renaming_session = None;
-                let Some(endpoint) = self.bridge.endpoint().cloned() else {
-                    self.error = Some(fl!("bridge-offline"));
+            Message::OpenArchivedSession(summary) => {
+                self.spaces.hide();
+                self.memory.hide();
+                self.nearby.hide();
+                self.activities.hide();
+                if self.stream.is_active() || self.stream.is_cancelling() || self.queue_pending {
                     return Task::none();
-                };
-                effects::fetch_sessions_task(endpoint, self.show_archived_sessions)
+                }
+                let index = self.sessions.apply_remote_summary(summary, true);
+                self.clear_attachments();
+                self.renaming_session = None;
+                self.queued_followups = 0;
+                self.queue_tail_task_id = None;
+                self.pending_followups.clear();
+                self.in_flight_followup = None;
+                self.error = None;
+                Task::batch([self.maybe_fetch_history(index), self.snap_bottom()])
             }
             Message::BeginRenameSession(index) => {
                 let Some(session) = self
@@ -1817,7 +1824,15 @@ impl Application for App {
                 effects::fork_session_task(endpoint, id)
             }
             Message::SessionUpdated(Ok(summary)) => {
-                self.sessions.apply_remote_summary(summary, false);
+                let became_archived = summary.archived;
+                let updated_index = self.sessions.apply_remote_summary(summary, false);
+                if became_archived
+                    && updated_index == self.sessions.active_index()
+                    && !self.stream.is_active()
+                    && !self.stream.is_cancelling()
+                {
+                    self.sessions.new_session();
+                }
                 self.renaming_session = None;
                 self.rename_session_title.clear();
                 self.error = None;
@@ -1900,11 +1915,11 @@ impl Application for App {
                 let Some(endpoint) = self.bridge.endpoint().cloned() else {
                     return Task::none();
                 };
-                effects::fetch_sessions_task(endpoint, self.show_archived_sessions)
+                effects::fetch_sessions_task(endpoint, false)
             }
             Message::SessionsFetched(Ok(summaries)) => {
                 self.sessions.set_error(None);
-                let active_updated = self.sessions.merge_remote(summaries);
+                let active_updated = self.sessions.sync_active_remote(summaries);
                 if let Some(target_id) = self.pending_open_session.take() {
                     return self.select_and_load_remote_session(target_id);
                 }
@@ -2044,10 +2059,7 @@ impl Application for App {
                     ));
                 }
                 if !self.flags.overlay {
-                    tasks.push(effects::fetch_sessions_task(
-                        endpoint,
-                        self.show_archived_sessions,
-                    ));
+                    tasks.push(effects::fetch_sessions_task(endpoint, false));
                     if self.activities.is_visible() {
                         tasks.push(self.update_activities(activities::Message::Refresh));
                     }
@@ -2411,15 +2423,12 @@ impl App {
             self.pending_open_session = None;
             let mut tasks = vec![self.select_and_load_remote_session(id)];
             if let Some(endpoint) = self.bridge.endpoint().cloned() {
-                tasks.push(effects::fetch_sessions_task(
-                    endpoint,
-                    self.show_archived_sessions,
-                ));
+                tasks.push(effects::fetch_sessions_task(endpoint, false));
             }
             return Task::batch(tasks);
         }
         if let Some(endpoint) = self.bridge.endpoint().cloned() {
-            effects::fetch_sessions_task(endpoint, self.show_archived_sessions)
+            effects::fetch_sessions_task(endpoint, false)
         } else {
             Task::none()
         }
