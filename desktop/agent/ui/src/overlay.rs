@@ -385,13 +385,6 @@ pub(crate) struct PanelAnchor {
     pub(crate) screen_height: i32,
 }
 
-fn panel_socket_path() -> Option<PathBuf> {
-    let dir = std::env::var_os("XDG_RUNTIME_DIR")
-        .filter(|v| !v.is_empty())
-        .map(PathBuf::from)?;
-    Some(dir.join("yuos-agent-panel.sock"))
-}
-
 fn panel_anchor_path() -> Option<PathBuf> {
     let dir = std::env::var_os("XDG_RUNTIME_DIR")
         .filter(|v| !v.is_empty())
@@ -399,25 +392,61 @@ fn panel_anchor_path() -> Option<PathBuf> {
     Some(dir.join("yuos-agent-panel-anchor.json"))
 }
 
+fn panel_socket_from_anchor(val: &serde_json::Value) -> Option<PathBuf> {
+    let dir = std::env::var_os("XDG_RUNTIME_DIR")
+        .filter(|v| !v.is_empty())
+        .map(PathBuf::from)?;
+    let raw = val.get("socket").and_then(|v| v.as_str())?;
+    let candidate = PathBuf::from(raw);
+    if candidate.parent() == Some(dir.as_path())
+        && candidate
+            .file_name()
+            .and_then(|n| n.to_str())
+            .is_some_and(|n| n.starts_with("yuos-agent-panel") && n.ends_with(".sock"))
+    {
+        Some(candidate)
+    } else {
+        None
+    }
+}
+
+fn panel_socket_path() -> Option<PathBuf> {
+    if let Some(anchor_path) = panel_anchor_path()
+        && let Ok(raw) = std::fs::read_to_string(anchor_path)
+        && let Ok(val) = serde_json::from_str::<serde_json::Value>(&raw)
+        && let Some(sock) = panel_socket_from_anchor(&val)
+    {
+        return Some(sock);
+    }
+    let dir = std::env::var_os("XDG_RUNTIME_DIR")
+        .filter(|v| !v.is_empty())
+        .map(PathBuf::from)?;
+    Some(dir.join("yuos-agent-panel.sock"))
+}
+
 #[derive(Debug, Default)]
 struct PanelBridge {
     stream: Option<StdUnixStream>,
+    socket_path: Option<PathBuf>,
     last_phase: Option<&'static str>,
 }
 
 impl PanelBridge {
-    fn connect(&mut self) -> bool {
-        if self.stream.is_some() {
-            return true;
-        }
-        let Some(path) = panel_socket_path() else {
+    fn connect_to(&mut self, target: Option<PathBuf>) -> bool {
+        let Some(path) = target.or_else(panel_socket_path) else {
             return false;
         };
+        if self.stream.is_some() && self.socket_path.as_ref() == Some(&path) {
+            return true;
+        }
+        self.stream = None;
+        self.socket_path = None;
         let Ok(stream) = StdUnixStream::connect(&path) else {
             return false;
         };
         let _ = stream.set_write_timeout(Some(std::time::Duration::from_millis(50)));
         self.stream = Some(stream);
+        self.socket_path = Some(path);
         true
     }
 
@@ -434,7 +463,7 @@ impl PanelBridge {
             0.0
         };
         let payload = format!("{{\"phase\":\"{phase}\",\"peak\":{clamped:.3}}}\n");
-        if self.connect() {
+        if self.connect_to(None) {
             if let Some(stream) = self.stream.as_mut() {
                 if stream.write_all(payload.as_bytes()).is_ok() {
                     self.last_phase = Some(phase);
@@ -442,7 +471,8 @@ impl PanelBridge {
                 }
             }
             self.stream = None;
-            if phase != "idle" && self.connect() {
+            self.socket_path = None;
+            if phase != "idle" && self.connect_to(None) {
                 if let Some(stream) = self.stream.as_mut() {
                     if stream.write_all(payload.as_bytes()).is_ok() {
                         self.last_phase = Some(phase);
@@ -450,6 +480,7 @@ impl PanelBridge {
                     }
                 }
                 self.stream = None;
+                self.socket_path = None;
             }
         }
         if phase == "idle" {
@@ -458,16 +489,15 @@ impl PanelBridge {
     }
 
     fn read_anchor(&mut self) -> Option<PanelAnchor> {
-        // Require a live panel socket so we never dock to a stale anchor file.
-        if !self.connect() {
-            return None;
-        }
         let path = panel_anchor_path()?;
         let raw = std::fs::read_to_string(path).ok()?;
         let val: serde_json::Value = serde_json::from_str(&raw).ok()?;
         if !val.get("visible").and_then(|v| v.as_bool()).unwrap_or(false) {
             return None;
         }
+        // Best-effort connect/rebind to the panel voice socket (e.g. after a shell reload);
+        // keep docking to the visible panel even if the animation socket is temporarily unavailable.
+        let _ = self.connect_to(panel_socket_from_anchor(&val));
         let position = match val.get("position").and_then(|v| v.as_str()).unwrap_or("top") {
             "bottom" => PanelPosition::Bottom,
             "left" => PanelPosition::Left,

@@ -131,6 +131,8 @@ Singleton {
 
     property bool reordering: false
     readonly property string runtimeDir: Quickshell.env("XDG_RUNTIME_DIR") || ""
+    readonly property string _agentInstanceTag: `${Date.now().toString(36)}-${Math.floor(Math.random() * 1e6).toString(36)}`
+    readonly property string agentVoiceSocketPath: runtimeDir ? `${runtimeDir}/yuos-agent-panel-${_agentInstanceTag}.sock` : ""
     property string agentVoicePhase: "idle"
     property real agentVoicePeak: 0.0
     readonly property bool agentVoiceActive: agentVoicePhase !== "idle"
@@ -140,7 +142,8 @@ Singleton {
     function updateAgentAnchor(anchor: var): void {
         if (!runtimeDir)
             return;
-        const json = JSON.stringify(anchor);
+        const payload = Object.assign({}, anchor, { socket: agentVoiceSocketPath });
+        const json = JSON.stringify(payload);
         if (json === _lastAgentAnchorJson)
             return;
         _lastAgentAnchorJson = json;
@@ -646,8 +649,8 @@ Singleton {
     SocketServer {
         id: agentVoiceServer
 
-        active: root.runtimeDir !== ""
-        path: root.runtimeDir ? `${root.runtimeDir}/yuos-agent-panel.sock` : ""
+        active: root.agentVoiceSocketPath !== ""
+        path: root.agentVoiceSocketPath
         handler: Socket {
             id: voiceClient
 
