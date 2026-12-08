@@ -169,7 +169,7 @@ if [[ -d "$cached_stage" && -s "$cached_deps" \
     for file in "$project"/assets/brand/sounds/*.wav; do
         install -Dm0644 "$file" "$stage/usr/share/yuos/sounds/${file##*/}"
     done
-    for wall in yuos-default.jpg yuos-aurora.jpg yuos-daylight.jpg yuos-sunset.jpg yuos-ocean.jpg yuos-forest.jpg; do
+    for wall in yuos-default.jpg yuos-daylight.jpg yuos-sage.jpg yuos-sand.jpg yuos-silk.jpg yuos-midnight.jpg; do
         install -Dm0644 "$project/assets/brand/wallpaper/$wall" "$stage/usr/share/backgrounds/yuos/$wall"
     done
     install -Dm0644 "$project/assets/brand/wallpaper/yuos-default-blurred.jpg" "$stage/usr/share/yuos/oobe/wallpaper-blurred.jpg"
@@ -354,7 +354,7 @@ done
 for file in "$project"/assets/brand/sounds/*.wav; do
     install -Dm0644 "$file" "$stage/usr/share/yuos/sounds/${file##*/}"
 done
-for wall in yuos-default.jpg yuos-aurora.jpg yuos-daylight.jpg yuos-sunset.jpg yuos-ocean.jpg yuos-forest.jpg; do
+for wall in yuos-default.jpg yuos-daylight.jpg yuos-sage.jpg yuos-sand.jpg yuos-silk.jpg yuos-midnight.jpg; do
     install -Dm0644 "$project/assets/brand/wallpaper/$wall" "$stage/usr/share/backgrounds/yuos/$wall"
 done
 install -Dm0644 "$project/assets/brand/wallpaper/yuos-default-blurred.jpg" "$stage/usr/share/yuos/oobe/wallpaper-blurred.jpg"

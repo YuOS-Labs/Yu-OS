@@ -1,9 +1,10 @@
-Yu OS default wallpaper, 3840 × 2160.
+Yu OS wallpapers, 3840 × 2160.
 
 yuos-default.svg is the source for yuos-default.jpg and the softened
-yuos-default-blurred.jpg used behind the first-run panel. This original
-Yu OS artwork is covered by the repository's Apache License 2.0
-(installed as wallpaper.LICENSE).
+yuos-default-blurred.jpg used behind the first-run panel. yuos-daylight,
+yuos-sage, yuos-sand, yuos-silk and yuos-midnight are procedurally rendered
+with the flat Yu OS mark. This original Yu OS artwork is covered by the
+repository's Apache License 2.0 (installed as wallpaper.LICENSE).
 
 Previous mountain wallpaper (no longer shipped):
 Restored unchanged from commit a7256abd4b2d5a7d694d6cde75a1a35dac2b2e30.
