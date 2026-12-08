@@ -10,6 +10,8 @@
 
 #include "../../Compositor.hpp"
 #include "../../managers/SeatManager.hpp"
+#include "../../managers/eventLoop/EventLoopManager.hpp"
+#include "../../managers/eventLoop/EventLoopTimer.hpp"
 #include "../../pointer/PointerManager.hpp"
 #include "../../pointer/cursor/CursorShapeOverrideController.hpp"
 #include "../../managers/fullscreen/FullscreenController.hpp"
@@ -66,6 +68,15 @@ static void setClientResizingState(SP<ITarget> target, bool resizing) {
         return;
 
     target->window()->backend().setResizing(resizing);
+}
+
+CDragStateController::~CDragStateController() {
+    if (m_snapTopHoverTimer) {
+        m_snapTopHoverTimer->cancel();
+        if (g_pEventLoopManager)
+            g_pEventLoopManager->removeTimer(m_snapTopHoverTimer);
+        m_snapTopHoverTimer.reset();
+    }
 }
 
 SP<ITarget> CDragStateController::target() const {
@@ -663,7 +674,47 @@ std::vector<CBox> CDragStateController::thumbnailZonesForLayout(eSnapLayout layo
     }
 }
 
+void CDragStateController::armSnapTopHoverTimer() {
+    if (!g_pEventLoopManager)
+        return;
+
+    constexpr auto TOP_DWELL_DELAY = std::chrono::milliseconds(1000);
+    if (!m_snapTopHoverTimer) {
+        m_snapTopHoverTimer = makeShared<CEventLoopTimer>(
+            TOP_DWELL_DELAY,
+            [this](SP<CEventLoopTimer>, void*) {
+                if (m_dragMode != MBIND_MOVE || m_target.expired() || m_snapBarVisible)
+                    return;
+                const auto mousePos = g_pInputManager->getMouseCoordsInternal();
+                const auto PMONITOR = State::monitorState()->query().vec(mousePos).run();
+                if (!PMONITOR)
+                    return;
+                const CBox monBox = PMONITOR->logicalBox();
+                constexpr double TOP_TRIGGER_Y = 1.0;
+                constexpr double TOP_MARGIN_X  = 80.0;
+                if (mousePos.y <= monBox.y + TOP_TRIGGER_Y && mousePos.x >= monBox.x + TOP_MARGIN_X && mousePos.x <= monBox.x + monBox.w - TOP_MARGIN_X) {
+                    m_snapMonitor      = PMONITOR;
+                    m_snapBarVisible   = true;
+                    m_activeSnapLayout = SNAP_LAYOUT_NONE;
+                    m_activeSnapZone   = -1;
+                    g_pHyprRenderer->damageMonitor(PMONITOR);
+                    writeSnapStateJson();
+                }
+            },
+            nullptr);
+        g_pEventLoopManager->addTimer(m_snapTopHoverTimer);
+    } else if (!m_snapTopHoverTimer->armed()) {
+        m_snapTopHoverTimer->updateTimeout(TOP_DWELL_DELAY);
+    }
+}
+
+void CDragStateController::disarmSnapTopHoverTimer() {
+    if (m_snapTopHoverTimer && m_snapTopHoverTimer->armed())
+        m_snapTopHoverTimer->updateTimeout(std::nullopt);
+}
+
 void CDragStateController::clearSnapPreview() {
+    disarmSnapTopHoverTimer();
     const auto prevMon = m_snapMonitor.lock();
     const bool changed = m_snapBarVisible || m_activeSnapLayout != SNAP_LAYOUT_NONE || m_activeSnapZone != -1 || m_snapMenuStandalone;
     m_snapBarVisible     = false;
@@ -765,8 +816,8 @@ void CDragStateController::updateSnapPreview(const Vector2D& mousePos) {
     const CBox workArea   = workAreaForMonitor(PMONITOR);
     const CBox barBox     = topSnapBarBox(workArea);
 
-    // Require the cursor to reach the very top edge of the screen to reveal the Snap Layouts pill
-    // (matching Windows 11 & macOS so normal window repositioning near the top never misfires).
+    // Require the cursor to reach the very top edge of the screen and dwell for 1 second
+    // before revealing the Snap Layouts pill, preventing accidental triggers while moving windows.
     constexpr double TOP_TRIGGER_Y = 1.0;
     constexpr double TOP_MARGIN_X  = 80.0;
     const CBox       barKeepZone   = CBox{
@@ -776,12 +827,19 @@ void CDragStateController::updateSnapPreview(const Vector2D& mousePos) {
         (barBox.y + barBox.h + 24.0) - monBox.y,
     };
 
-    bool barVis = m_snapBarVisible;
-    if (mousePos.y <= monBox.y + TOP_TRIGGER_Y && mousePos.x >= monBox.x + TOP_MARGIN_X && mousePos.x <= monBox.x + monBox.w - TOP_MARGIN_X)
-        barVis = true;
-    else if (barVis && !barKeepZone.containsPoint(mousePos) &&
-             (mousePos.y > monBox.y + 12.0 || mousePos.x < monBox.x + TOP_MARGIN_X || mousePos.x > monBox.x + monBox.w - TOP_MARGIN_X))
-        barVis = false;
+    const bool atTopEdge = mousePos.y <= monBox.y + TOP_TRIGGER_Y && mousePos.x >= monBox.x + TOP_MARGIN_X && mousePos.x <= monBox.x + monBox.w - TOP_MARGIN_X;
+    bool       barVis    = m_snapBarVisible;
+    if (!barVis) {
+        if (atTopEdge)
+            armSnapTopHoverTimer();
+        else
+            disarmSnapTopHoverTimer();
+    } else {
+        disarmSnapTopHoverTimer();
+        if (!barKeepZone.containsPoint(mousePos) &&
+            (mousePos.y > monBox.y + 12.0 || mousePos.x < monBox.x + TOP_MARGIN_X || mousePos.x > monBox.x + monBox.w - TOP_MARGIN_X))
+            barVis = false;
+    }
 
     eSnapLayout newLayout = SNAP_LAYOUT_NONE;
     int         newZone   = -1;

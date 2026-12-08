@@ -11,6 +11,7 @@
 #include <vector>
 
 class CMonitorWindowTransactionTest;
+class CEventLoopTimer;
 
 namespace Render {
     class CRenderContext;
@@ -46,8 +47,8 @@ namespace Layout::Supplementary {
     // toggling float when dragging tiled, remembering sizes, checking deltas, etc.
     class CDragStateController {
       public:
-        CDragStateController()  = default;
-        ~CDragStateController() = default;
+        CDragStateController() = default;
+        ~CDragStateController();
 
         void           dragBegin(SP<ITarget> target, eMouseBindMode mode, std::optional<Layout::eRectCorner> forcedEdge = std::nullopt, bool exclusiveDeviceGrab = false);
         bool           dragEnd();
@@ -86,6 +87,8 @@ namespace Layout::Supplementary {
 
         void                               updateSnapPreview(const Vector2D& mousePos);
         void                               clearSnapPreview();
+        void                               armSnapTopHoverTimer();
+        void                               disarmSnapTopHoverTimer();
         void                               refreshSnapTheme();
         void                               applySnapAndStartAssist(SP<ITarget> snappedTarget, PHLMONITOR monitor, eSnapLayout layout, int zoneIdx);
         void                               rebuildSnapAssistCards();
@@ -119,6 +122,7 @@ namespace Layout::Supplementary {
         bool                               m_snapBarVisible       = false;
         bool                               m_snapMenuStandalone   = false;
         bool                               m_snapLightTheme       = true;
+        SP<CEventLoopTimer>                m_snapTopHoverTimer;
         PHLWINDOWREF                       m_snapMenuTargetWindow;
         eSnapLayout                        m_activeSnapLayout     = SNAP_LAYOUT_NONE;
         int                                m_activeSnapZone       = -1;
