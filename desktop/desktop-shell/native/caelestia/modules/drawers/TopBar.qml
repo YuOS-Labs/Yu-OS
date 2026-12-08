@@ -642,18 +642,21 @@ StyledWindow {
                 onPointChanged: updatePointer(point.position.x, point.position.y, hovered)
             }
 
-            // Offscreen live backdrop capture (excluded from self via yuos-top-bar-noshare rule)
-            // feeding hardware mipmap pyramid for Lucent iOS 26 Liquid Glass meniscus refraction.
+            // Offscreen live backdrop capture (placed off-viewport with hideSource: false so Qt Quick
+            // always runs ScreencopyView::updatePaintNode into the mipmapped FBO; excluded from self
+            // via yuos-top-bar-noshare layer rule so there is zero feedback loop).
             ScreencopyView {
                 id: backdropView
 
                 readonly property bool enabledCapture: root.visible && root.floating && Quiet.barLiquidGlass && root.slideProgress > 0.02
+                x: -10000
+                y: -10000
                 width: Math.max(64, Math.round((root.screen ? root.screen.width : 1280) * 0.5))
                 height: Math.max(64, Math.round((root.screen ? root.screen.height : 800) * 0.5))
                 captureSource: enabledCapture ? root.screen : null
                 live: enabledCapture
                 paintCursor: false
-                visible: false
+                visible: enabledCapture
             }
 
             ShaderEffectSource {
@@ -661,9 +664,10 @@ StyledWindow {
 
                 sourceItem: backdropView
                 live: backdropView.enabledCapture
-                hideSource: true
+                hideSource: false
                 mipmap: true
                 smooth: true
+                textureSize: Qt.size(backdropView.width, backdropView.height)
             }
 
             // Layer 2: Lucent iOS 26 Liquid Glass GPU Shader (meniscus Snell refraction + cursor Gaussian

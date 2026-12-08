@@ -356,12 +356,14 @@ StyledWindow {
     ScreencopyView {
         id: snapView
 
+        x: -10000
+        y: -10000
         width: Math.max(1, Math.round(root.winR - root.winL))
         height: Math.max(1, Math.round(root.winB - root.winT))
         captureSource: root.captureToplevel
         live: root.waitingForSnap
         paintCursor: false
-        visible: false
+        visible: root.waitingForSnap || root.active
 
         onHasContentChanged: {
             if (hasContent && root.waitingForSnap)
@@ -374,9 +376,10 @@ StyledWindow {
 
         sourceItem: snapView
         live: false
-        hideSource: true
+        hideSource: false
         mipmap: true
         smooth: true
+        textureSize: Qt.size(Math.max(1, Math.min(1280, snapView.width)), Math.max(1, Math.min(1024, snapView.height)))
     }
 
     ShaderEffect {

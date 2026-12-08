@@ -38,6 +38,7 @@ StyledWindow {
     readonly property bool pinMenu: displayedPage === "pin"
     readonly property bool barContextMenu: displayedPage === "bar"
     readonly property bool contextMenu: pinMenu || barContextMenu || trayPopup
+    readonly property bool compactListPage: displayedPage === "wifi" || displayedPage === "bluetooth"
     readonly property int slideDistance: contextMenu ? 0 : 4
     readonly property int barOffset: (Quiet.barAutoHide || bar.hasFullscreen) ? bar.outerExtent : 0
     readonly property int capsuleRightMargin: Quiet.barVertical
@@ -133,11 +134,13 @@ StyledWindow {
     implicitWidth: Math.min(trayGrid
         ? (trayCols * trayCellSize + (trayCols - 1) * trayGridGap + 8)
         : trayMenuView ? 216
+        : compactListPage ? 256
         : contextMenu ? 188
         : displayedPage === "overview" ? 520 : 348, screen.width - 16)
     implicitHeight: slideDistance
-        + Math.max(1, Math.min(body.implicitHeight + (contextMenu ? 8 : 28),
-            screen.height - (Quiet.barVertical ? 0 : bar.outerExtent) - 16))
+        + Math.max(1, Math.min(body.implicitHeight + (contextMenu ? 8 : compactListPage ? 12 : 28),
+            Math.min(compactListPage ? 340 : screen.height,
+                screen.height - (Quiet.barVertical ? 0 : bar.outerExtent) - 16)))
     WlrLayershell.layer: WlrLayer.Overlay
     WlrLayershell.keyboardFocus: opened ? WlrKeyboardFocus.OnDemand : WlrKeyboardFocus.None
 
@@ -229,7 +232,7 @@ StyledWindow {
             id: scroll
 
             anchors.fill: parent
-            anchors.margins: root.contextMenu ? 4 : 14
+            anchors.margins: root.contextMenu ? 4 : root.compactListPage ? 6 : 14
             contentWidth: availableWidth
             clip: true
             enabled: root.opened
@@ -242,18 +245,20 @@ StyledWindow {
                 id: body
 
                 width: scroll.availableWidth
-                spacing: root.contextMenu ? 2 : 8
+                spacing: (root.contextMenu || root.compactListPage) ? 4 : 8
 
                 RowLayout {
                     visible: root.displayedPage === "wifi" || root.displayedPage === "bluetooth" || root.displayedPage === "notifications"
                     Layout.fillWidth: true
+                    spacing: 4
 
                     QuietButton {
                         visible: root.displayedPage !== "notifications"
                         text: "\u2039"
                         padding: 0
-                        font.pixelSize: Math.round(20 * GlobalConfig.appearance.font.scale)
-                        Layout.preferredWidth: 28
+                        font.pixelSize: Math.round(17 * GlobalConfig.appearance.font.scale)
+                        Layout.preferredWidth: 24
+                        Layout.preferredHeight: 24
                         Accessible.name: Tr.tr("Back")
                         onClicked: root.page = "control"
                     }
@@ -261,7 +266,7 @@ StyledWindow {
                     Text {
                         Layout.fillWidth: true
                         color: Quiet.ink
-                        font.pixelSize: Math.round(14 * GlobalConfig.appearance.font.scale)
+                        font.pixelSize: Math.round((root.compactListPage ? 12.5 : 14) * GlobalConfig.appearance.font.scale)
                         font.weight: Font.DemiBold
                         elide: Text.ElideRight
                         text: ({
@@ -275,6 +280,11 @@ StyledWindow {
                         visible: root.displayedPage === "wifi"
                         text: Nmcli.wifiEnabled ? Tr.tr("On") : Tr.tr("Off")
                         highlighted: Nmcli.wifiEnabled
+                        font.pixelSize: Math.round(11 * GlobalConfig.appearance.font.scale)
+                        topPadding: 3
+                        bottomPadding: 3
+                        leftPadding: 9
+                        rightPadding: 9
                         onClicked: Nmcli.toggleWifi(null)
                     }
 
@@ -283,6 +293,11 @@ StyledWindow {
                         text: Bluetooth.defaultAdapter?.enabled ? Tr.tr("On") : Tr.tr("Off")
                         highlighted: Bluetooth.defaultAdapter?.enabled ?? false
                         enabled: Bluetooth.defaultAdapter !== null
+                        font.pixelSize: Math.round(11 * GlobalConfig.appearance.font.scale)
+                        topPadding: 3
+                        bottomPadding: 3
+                        leftPadding: 9
+                        rightPadding: 9
                         onClicked: {
                             if (Bluetooth.defaultAdapter)
                                 Bluetooth.defaultAdapter.enabled = !Bluetooth.defaultAdapter.enabled;
@@ -377,21 +392,73 @@ StyledWindow {
                 ColumnLayout {
                     visible: root.displayedPage === "wifi"
                     Layout.fillWidth: true
-                    spacing: 4
+                    spacing: 1
 
                     Repeater {
                         model: root.visible && root.displayedPage === "wifi" ? Nmcli.networks : []
                         delegate: QuietButton {
+                            id: wifiRow
                             required property var modelData
+                            readonly property int sig: modelData.strength ?? 0
                             Layout.fillWidth: true
+                            implicitHeight: 28
+                            topPadding: 0
+                            bottomPadding: 0
+                            leftPadding: 8
+                            rightPadding: 8
                             highlighted: modelData.active
-                            text: modelData.ssid || Tr.tr("Hidden network")
-                            onClicked: root.settings("network-and-wireless")
+                            onClicked: {
+                                if (!modelData.active && (!modelData.isSecure || Nmcli.hasSavedProfile(modelData.ssid))) {
+                                    Nmcli.connectToNetworkWithPasswordCheck(modelData.ssid, modelData.isSecure, () => {}, modelData.bssid || "");
+                                } else {
+                                    root.settings("network-and-wireless");
+                                }
+                            }
+                            contentItem: RowLayout {
+                                spacing: 7
+                                ControlIcon {
+                                    size: 14
+                                    color: wifiRow.modelData.active ? Quiet.accent : Quiet.ink
+                                    opacity: wifiRow.modelData.active ? 1.0 : 0.78
+                                    drawing: wifiRow.sig >= 65
+                                        ? "M1.8 5.4 Q8 0.4 14.2 5.4 M4.2 8.2 Q8 4.8 11.8 8.2 M6.5 11 Q8 9.6 9.5 11 M8 13.4 H8.1"
+                                        : wifiRow.sig >= 35
+                                            ? "M4.2 8.2 Q8 4.8 11.8 8.2 M6.5 11 Q8 9.6 9.5 11 M8 13.4 H8.1"
+                                            : "M6.5 11 Q8 9.6 9.5 11 M8 13.4 H8.1"
+                                }
+                                Text {
+                                    Layout.fillWidth: true
+                                    text: wifiRow.modelData.ssid || Tr.tr("Hidden network")
+                                    color: Quiet.ink
+                                    font.pixelSize: Math.round(11.5 * GlobalConfig.appearance.font.scale)
+                                    font.weight: wifiRow.modelData.active ? Font.DemiBold : Font.Normal
+                                    elide: Text.ElideRight
+                                    textFormat: Text.PlainText
+                                }
+                                ControlIcon {
+                                    visible: Boolean(wifiRow.modelData.isSecure) && !wifiRow.modelData.active
+                                    size: 11
+                                    color: Quiet.dim
+                                    drawing: "M5 7 V5 A3 3 0 0 1 11 5 V7 M3.8 7 H12.2 V13.5 H3.8 Z"
+                                }
+                                ControlIcon {
+                                    visible: Boolean(wifiRow.modelData.active)
+                                    size: 12
+                                    color: Quiet.accent
+                                    drawing: "M3 8.5 L6.5 12 L13 4.5"
+                                }
+                            }
                         }
                     }
-                    QuietButton {
-                        Layout.fillWidth: true
-                        text: Tr.tr("Network Settings…")
+
+                    Separator {
+                        Layout.topMargin: 2
+                        Layout.bottomMargin: 2
+                    }
+
+                    PinMenuItem {
+                        label: Tr.tr("Network Settings…")
+                        drawing: "M2.5 4.5 H13.5 M2.5 8 H13.5 M2.5 11.5 H13.5 M5.5 3 V6 M10.5 6.5 V9.5 M6.5 10 V13"
                         onClicked: root.settings("network-and-wireless")
                     }
                 }
@@ -399,25 +466,56 @@ StyledWindow {
                 ColumnLayout {
                     visible: root.displayedPage === "bluetooth"
                     Layout.fillWidth: true
-                    spacing: 4
+                    spacing: 1
 
                     Repeater {
                         model: root.visible && root.displayedPage === "bluetooth" ? Bluetooth.devices : []
                         delegate: QuietButton {
+                            id: btRow
                             required property var modelData
                             Layout.fillWidth: true
+                            implicitHeight: 28
+                            topPadding: 0
+                            bottomPadding: 0
+                            leftPadding: 8
+                            rightPadding: 8
                             highlighted: modelData.connected
-                            text: {
-                                const label = modelData.name || modelData.deviceName || modelData.address;
-                                return modelData.connected ? `${label} \u00b7 ${Tr.tr("Connected")}` : label;
-                            }
                             onClicked: modelData.connected = !modelData.connected
+                            contentItem: RowLayout {
+                                spacing: 7
+                                ControlIcon {
+                                    size: 14
+                                    color: btRow.modelData.connected ? Quiet.accent : Quiet.ink
+                                    opacity: btRow.modelData.connected ? 1.0 : 0.78
+                                    drawing: "M8 1.8 L11.8 5.2 4.2 11.4 M8 14.2 L11.8 10.8 4.2 4.6 M8 1.8 V14.2"
+                                }
+                                Text {
+                                    Layout.fillWidth: true
+                                    text: btRow.modelData.name || btRow.modelData.deviceName || btRow.modelData.address
+                                    color: Quiet.ink
+                                    font.pixelSize: Math.round(11.5 * GlobalConfig.appearance.font.scale)
+                                    font.weight: btRow.modelData.connected ? Font.DemiBold : Font.Normal
+                                    elide: Text.ElideRight
+                                    textFormat: Text.PlainText
+                                }
+                                ControlIcon {
+                                    visible: Boolean(btRow.modelData.connected)
+                                    size: 12
+                                    color: Quiet.accent
+                                    drawing: "M3 8.5 L6.5 12 L13 4.5"
+                                }
+                            }
                         }
                     }
 
-                    QuietButton {
-                        Layout.fillWidth: true
-                        text: Tr.tr("Bluetooth Settings…")
+                    Separator {
+                        Layout.topMargin: 2
+                        Layout.bottomMargin: 2
+                    }
+
+                    PinMenuItem {
+                        label: Tr.tr("Bluetooth Settings…")
+                        drawing: "M2.5 4.5 H13.5 M2.5 8 H13.5 M2.5 11.5 H13.5 M5.5 3 V6 M10.5 6.5 V9.5 M6.5 10 V13"
                         onClicked: root.settings("bluetooth")
                     }
                 }
@@ -1105,22 +1203,32 @@ StyledWindow {
         }
     }
 
-    component ControlIcon: Shape {
+    component ControlIcon: Item {
         id: cicon
 
         required property string drawing
         property color color: Quiet.ink
+        property real size: 16
 
-        width: 16
-        height: 16
-        preferredRendererType: Shape.CurveRenderer
-        ShapePath {
-            strokeColor: cicon.color
-            strokeWidth: 1.5
-            capStyle: ShapePath.RoundCap
-            joinStyle: ShapePath.RoundJoin
-            fillColor: "transparent"
-            PathSvg { path: cicon.drawing }
+        width: size
+        height: size
+        implicitWidth: size
+        implicitHeight: size
+
+        Shape {
+            anchors.centerIn: parent
+            width: 16
+            height: 16
+            scale: cicon.size / 16.0
+            preferredRendererType: Shape.CurveRenderer
+            ShapePath {
+                strokeColor: cicon.color
+                strokeWidth: 1.5
+                capStyle: ShapePath.RoundCap
+                joinStyle: ShapePath.RoundJoin
+                fillColor: "transparent"
+                PathSvg { path: cicon.drawing }
+            }
         }
     }
 
