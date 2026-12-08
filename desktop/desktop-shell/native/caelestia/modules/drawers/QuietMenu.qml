@@ -29,7 +29,12 @@ StyledWindow {
     readonly property bool opened: page !== ""
     property string displayedPage
     property real reveal: opened ? 1 : 0
-    readonly property bool trayPopup: displayedPage === "tray" || displayedPage === "traymenu"
+    readonly property bool trayGrid: displayedPage === "tray"
+    readonly property bool trayMenuView: displayedPage === "traymenu"
+    readonly property bool trayPopup: trayGrid || trayMenuView
+    readonly property int trayCols: Math.max(1, Math.min(4, Quiet.trayItems.length))
+    readonly property int trayCellSize: 32
+    readonly property int trayGridGap: 2
     readonly property bool pinMenu: displayedPage === "pin"
     readonly property bool barContextMenu: displayedPage === "bar"
     readonly property bool contextMenu: pinMenu || barContextMenu || trayPopup
@@ -125,7 +130,9 @@ StyledWindow {
         right: Quiet.barPosition === "right" ? root.barOffset + 6 : (root.contextMenu ? 0 : root.capsuleRightMargin)
     }
     exclusiveZone: 0
-    implicitWidth: Math.min(trayPopup ? 260
+    implicitWidth: Math.min(trayGrid
+        ? (trayCols * trayCellSize + (trayCols - 1) * trayGridGap + 8)
+        : trayMenuView ? 216
         : contextMenu ? 188
         : displayedPage === "overview" ? 520 : 348, screen.width - 16)
     implicitHeight: slideDistance
@@ -717,17 +724,17 @@ StyledWindow {
                 GridLayout {
                     visible: root.displayedPage === "tray"
                     Layout.alignment: Qt.AlignHCenter
-                    columns: 4
-                    columnSpacing: 2
-                    rowSpacing: 2
+                    columns: root.trayCols
+                    columnSpacing: root.trayGridGap
+                    rowSpacing: root.trayGridGap
 
                     Repeater {
                         model: Quiet.trayItems
                         delegate: QuietButton {
                             id: trayButton
                             required property SystemTrayItem modelData
-                            implicitWidth: 40
-                            implicitHeight: 40
+                            implicitWidth: root.trayCellSize
+                            implicitHeight: root.trayCellSize
                             padding: 0
                             Accessible.name: modelData.tooltipTitle || modelData.title || modelData.id
                             ToolTip.visible: hovered && Accessible.name !== ""
@@ -744,7 +751,7 @@ StyledWindow {
                             contentItem: Item {
                                 IconImage {
                                     anchors.centerIn: parent
-                                    implicitSize: 20
+                                    implicitSize: 18
                                     source: Icons.getTrayIcon(trayButton.modelData.id, trayButton.modelData.icon)
                                 }
                             }

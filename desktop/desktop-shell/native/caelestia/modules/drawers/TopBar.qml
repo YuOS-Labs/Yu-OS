@@ -93,7 +93,7 @@ StyledWindow {
     // --- Lucent iOS 26 / macOS Mexican-hat magnification + specular rim glint state ---
     readonly property var magProfile: [1.34, 0.84, 0.92, 1.0]
     readonly property real magPeak: 1.34
-    readonly property real magLiftPx: 5.0
+    readonly property real magLiftPx: 4.0
     property bool magActive: false
     property bool magnifying: false
     property real magWeight: 0
@@ -398,6 +398,10 @@ StyledWindow {
             root.resetMag();
             Qt.callLater(root.publishAgentAnchor);
         }
+        function onBarMagnifyChanged(): void {
+            if (!Quiet.barMagnify)
+                root.resetMag();
+        }
         function onBarAlignmentChanged(): void {
             Qt.callLater(root.publishAgentAnchor);
         }
@@ -580,45 +584,38 @@ StyledWindow {
                 ? -(1 - root.slideProgress) * root.slideDistance
                 : (1 - root.slideProgress) * root.slideDistance)
 
-            // Invisible hover & cursor-tracking zone covering the capsule + edge gap + active magnification lift.
-            Item {
-                id: capsuleHoverZone
-                readonly property int extraHead: root.magnifying ? 22 : 0
-                x: !root.isVertical
-                    ? barCapsule.x
-                    : (Quiet.barPosition === "left" ? 0 : Math.max(0, barCapsule.x - extraHead))
-                y: root.isVertical
-                    ? barCapsule.y
-                    : (Quiet.barPosition === "top" ? 0 : Math.max(0, barCapsule.y - extraHead))
-                width: !root.isVertical
-                    ? barCapsule.width
-                    : (root.barThickness + root.edgeGap + extraHead)
-                height: root.isVertical
-                    ? barCapsule.height
-                    : (root.barThickness + root.edgeGap + extraHead)
+            // Root-level HoverHandler on barContainer (ancestor of all buttons) so pointer moves
+            // stream uninterrupted at display refresh rate across every icon, gap, and headroom pixel,
+            // matching Lucent's document-level pointermove listener in magnify.ts.
+            HoverHandler {
+                id: capsuleHover
+                blocking: false
 
-                HoverHandler {
-                    id: capsuleHover
-                    onHoveredChanged: {
-                        root.magActive = hovered;
-                        if (hovered) {
-                            autoHideTimer.stop();
-                            root.autoHideRevealed = true;
-                            root.magCursorCapsuleX = point.position.x + capsuleHoverZone.x - barCapsule.x;
-                            root.magCursorCapsuleY = point.position.y + capsuleHoverZone.y - barCapsule.y;
-                        } else if (Quiet.barAutoHide || root.hasFullscreen) {
-                            autoHideTimer.restart();
-                        }
-                        root.wakeMag();
+                function updatePointer(px: real, py: real, isHovered: bool): void {
+                    const extraHead = root.magnifying ? 22 : 0;
+                    const within = isHovered && (root.isVertical
+                        ? (py >= barCapsule.y && py <= barCapsule.y + barCapsule.height
+                            && (Quiet.barPosition === "left"
+                                ? (px >= 0 && px <= barCapsule.x + barCapsule.width + extraHead)
+                                : (px >= barCapsule.x - extraHead && px <= barContainer.width)))
+                        : (px >= barCapsule.x && px <= barCapsule.x + barCapsule.width
+                            && (Quiet.barPosition === "top"
+                                ? (py >= 0 && py <= barCapsule.y + barCapsule.height + extraHead)
+                                : (py >= barCapsule.y - extraHead && py <= barContainer.height))));
+                    root.magActive = within;
+                    if (within) {
+                        autoHideTimer.stop();
+                        root.autoHideRevealed = true;
+                        root.magCursorCapsuleX = px - barCapsule.x;
+                        root.magCursorCapsuleY = py - barCapsule.y;
+                    } else if (Quiet.barAutoHide || root.hasFullscreen) {
+                        autoHideTimer.restart();
                     }
-                    onPointChanged: {
-                        if (hovered) {
-                            root.magCursorCapsuleX = point.position.x + capsuleHoverZone.x - barCapsule.x;
-                            root.magCursorCapsuleY = point.position.y + capsuleHoverZone.y - barCapsule.y;
-                            root.wakeMag();
-                        }
-                    }
+                    root.wakeMag();
                 }
+
+                onHoveredChanged: updatePointer(point.position.x, point.position.y, hovered)
+                onPointChanged: updatePointer(point.position.x, point.position.y, hovered)
             }
 
             // Lucent two-layer ambient + contact drop shadow behind the floating glass capsule.
@@ -1535,8 +1532,8 @@ StyledWindow {
                     ? Quiet.dock.get(root.magBestIndex) : null
                 readonly property string labelText: activeItem ? Quiet.title(activeItem.desktopId ?? "") : ""
                 readonly property bool shown: root.usesMagLabel
-                    && root.magnifying
-                    && root.magBestScale > 1.04
+                    && root.magActive
+                    && root.magBestScale > 1.20
                     && labelText.length > 0
                     && !Quiet.reordering
                     && root.previewDesktopId === ""
@@ -1549,11 +1546,11 @@ StyledWindow {
                 y: Quiet.barPosition === "top"
                     ? barCapsule.y + barCapsule.height + 10
                     : Math.max(2, barCapsule.y - height - 10)
-                width: Math.min(200, magLabelText.implicitWidth + 20)
+                width: Math.min(200, magLabelText.implicitWidth + 18)
                 height: 24
                 radius: 12
-                opacity: shown ? 1 : 0
-                scale: shown ? 1.0 : 0.90
+                opacity: shown ? Math.min(1.0, (root.magBestScale - 1.20) * 8.0) : 0
+                scale: 0.94 + 0.06 * opacity
                 visible: opacity > 0.01
                 color: root.isLightBar
                     ? Qt.rgba(0.985, 0.99, 1.0, 0.84)
@@ -1562,13 +1559,6 @@ StyledWindow {
                 border.color: root.isLightBar
                     ? Qt.rgba(0, 0, 0, 0.09)
                     : Qt.rgba(1, 1, 1, 0.18)
-
-                Behavior on opacity {
-                    NumberAnimation { duration: 120; easing.type: Easing.OutCubic }
-                }
-                Behavior on scale {
-                    NumberAnimation { duration: 140; easing.type: Easing.OutBack; easing.overshoot: 1.05 }
-                }
 
                 Text {
                     id: magLabelText
@@ -1766,11 +1756,7 @@ StyledWindow {
 
                 readonly property real baseScale: app.reordering
                     ? 1.18
-                    : (app.down
-                        ? 0.90
-                        : (Quiet.barMagnify
-                            ? app.magScale
-                            : (app.hovered && !app.view.moving ? 1.12 : 1.0)))
+                    : (Quiet.barMagnify ? app.magScale : 1.0) * (app.down ? 0.92 : 1.0)
 
                 transform: [
                     Scale {
