@@ -51,14 +51,46 @@ StyledWindow {
     // Snapshot & deferred window action state
     property var captureToplevel: null
     property string activeKey: ""
+    property string activeDesktopId: ""
     property string pendingMoveHyprId: ""
     property string pendingRestoreHyprId: ""
     property var pendingRestoreToplevel: null
     property bool restoreCommitted: false
     property bool waitingForSnap: false
+    property bool usingCachedTexture: false
+    property var activeCachedResult: null
 
-    // Up to 4 recent minimized window snapshots (matching Lucent's CACHE = 4) keyed by desktopId/addr
-    property var minimizedMeta: ({})
+    // Up to 4 cached window snapshots (matching Lucent's CACHE = 4 in genie_funnel.rs):
+    // holds { key, desktopId, winRect, result } so Genie restore runs at 0ms while the
+    // real window stays hidden in special:minimized.
+    property var snapCache: []
+
+    function storeCachedSnap(key: string, desktopId: string, winRect: var, result: var): void {
+        if (!result || !result.url)
+            return;
+        const next = snapCache.filter(e => e.key !== key);
+        next.push({
+            key: key,
+            desktopId: desktopId,
+            winRect: { x: winRect.x, y: winRect.y, width: winRect.width, height: winRect.height },
+            result: result
+        });
+        while (next.length > 4)
+            next.shift();
+        snapCache = next;
+    }
+
+    function findCachedSnap(key: string, desktopId: string): var {
+        for (let i = snapCache.length - 1; i >= 0; --i) {
+            if (snapCache[i].key === key)
+                return snapCache[i];
+        }
+        for (let i = snapCache.length - 1; i >= 0; --i) {
+            if (snapCache[i].desktopId === desktopId)
+                return snapCache[i];
+        }
+        return null;
+    }
 
     // Exact Lucent cubic-bezier solver (genie.rs: bezier)
     function bezier(x1: real, y1: real, x2: real, y2: real, x: real): real {
@@ -136,8 +168,10 @@ StyledWindow {
         return null;
     }
 
-    function beginAnim(isRestore: bool, winRect: var, iconRect: var, tl: var, moveHyprId: string, restoreHyprId: string): void {
-        if (!Quiet.barGenie || !screen || !tl)
+    function beginAnim(isRestore: bool, winRect: var, iconRect: var, tl: var, moveHyprId: string, restoreHyprId: string, cachedEntry: var): void {
+        if (!Quiet.barGenie || !screen)
+            return;
+        if (!cachedEntry && !tl)
             return;
         // Only animate windows on this monitor
         const monX = screen.x ?? 0;
@@ -154,10 +188,14 @@ StyledWindow {
         winR = winL + Math.max(40, winRect.width);
         winB = winT + Math.max(40, winRect.height);
 
-        iconL = iconRect.x;
-        iconT = iconRect.y;
-        iconR = iconRect.x + Math.max(16, iconRect.width);
-        iconB = iconRect.y + Math.max(16, iconRect.height);
+        // Converge the Genie funnel into a sleek pointed tip (4px wide) at the exact Dock icon center.
+        const tipHalf = 2.0;
+        const iCx = iconRect.x + iconRect.width * 0.5;
+        const iCy = iconRect.y + iconRect.height * 0.5;
+        iconL = iCx - tipHalf;
+        iconR = iCx + tipHalf;
+        iconT = iCy - tipHalf;
+        iconB = iCy + tipHalf;
 
         horizFunnel = Quiet.barVertical;
         restoring = isRestore;
@@ -167,14 +205,28 @@ StyledWindow {
         holdingRestore = false;
         fadingOut = false;
         restoreCommitted = false;
-        overlayOpacity = 1.0;
+        overlayOpacity = isRestore ? 0.0 : 1.0;
         pendingMoveHyprId = moveHyprId || "";
         pendingRestoreHyprId = restoreHyprId || "";
         pendingRestoreToplevel = isRestore ? tl : null;
+        updateFunnelShape(isRestore ? 1.0 : 0.0);
+
+        if (cachedEntry && cachedEntry.result && cachedEntry.result.url) {
+            usingCachedTexture = true;
+            activeCachedResult = cachedEntry.result;
+            cachedImg.source = cachedEntry.result.url;
+            waitingForSnap = false;
+            snapTimeout.stop();
+            active = true;
+            genieAnim.running = true;
+            return;
+        }
+
+        usingCachedTexture = false;
+        activeCachedResult = null;
         captureToplevel = tl;
         waitingForSnap = true;
         snapTimeout.restart();
-        updateFunnelShape(isRestore ? 1.0 : 0.0);
         // Trigger a fresh frame capture if ScreencopyView is already bound to the same toplevel
         if (snapView.hasContent)
             Qt.callLater(finishSnapAndRun);
@@ -200,6 +252,15 @@ StyledWindow {
         waitingForSnap = false;
         snapTimeout.stop();
         snapSource.scheduleUpdate();
+        // Cache the frozen window snapshot on minimize so later Genie restore is instant (0ms)
+        if (!restoring && activeKey) {
+            const k = activeKey;
+            const dId = activeDesktopId;
+            const monX = screen?.x ?? 0;
+            const monY = screen?.y ?? 0;
+            const rectCopy = { x: winL + monX, y: winT + monY, width: winR - winL, height: winB - winT };
+            snapView.grabToImage(res => root.storeCachedSnap(k, dId, rectCopy, res));
+        }
         active = true;
         if (pendingMoveHyprId) {
             const idToMove = pendingMoveHyprId;
@@ -218,6 +279,8 @@ StyledWindow {
         fadingOut = false;
         overlayOpacity = 0;
         captureToplevel = null;
+        usingCachedTexture = false;
+        activeCachedResult = null;
         if (pendingMoveHyprId) {
             const idToMove = pendingMoveHyprId;
             pendingMoveHyprId = "";
@@ -225,6 +288,15 @@ StyledWindow {
         }
         if (restoring && !restoreCommitted)
             commitPendingRestore();
+    }
+
+    function isMinimizedWindow(w: var): bool {
+        if (!w || !w.workspace)
+            return false;
+        const sel = `${w.workspace.selector || ""}`;
+        const nm = `${w.workspace.name || ""}`;
+        return sel === "special:minimized" || nm === "special:minimized"
+            || sel.startsWith("special:minimized") || nm.startsWith("special:minimized");
     }
 
     // Called from TopBar when user clicks an already-focused single-window Dock icon
@@ -236,7 +308,7 @@ StyledWindow {
         const matches = hyprList.filter(w => {
             const cls = w?.lastIpcObject?.class ?? "";
             const wid = cls ? Quiet.dockId(cls) : (w?.title ? Quiet.dockId(w.title) : "");
-            return wid === norm && !(w.workspace?.selector || "").startsWith("special:minimized");
+            return wid === norm && !isMinimizedWindow(w);
         });
         if (matches.length !== 1)
             return false;
@@ -251,16 +323,14 @@ StyledWindow {
         const winRect = { x: at[0], y: at[1], width: sz[0], height: sz[1] };
         const key = `${hw.identifier || norm}`;
         activeKey = key;
-        const meta = Object.assign({}, minimizedMeta);
-        meta[key] = { desktopId: norm, winRect: winRect, ts: Date.now() };
-        minimizedMeta = meta;
-        beginAnim(false, winRect, iconRect, tl, hw.identifier || "", "");
+        activeDesktopId = norm;
+        beginAnim(false, winRect, iconRect, tl, hw.identifier || "", "", null);
         return true;
     }
 
     // Called from TopBar / preview card when clicking a minimized app:
-    // keeps the real window hidden in special:minimized while the Genie funnel pours out,
-    // then maps & focuses the real window at the exact moment the funnel lands.
+    // keeps the real window hidden in special:minimized while the Genie funnel pours out
+    // from the pointed Dock icon tip using the cached GPU snapshot, then maps the real window on landing.
     function restoreDesktopApp(desktopId: string, iconRect: var): bool {
         if (!Quiet.barGenie)
             return false;
@@ -269,22 +339,23 @@ StyledWindow {
         const minWin = hyprList.find(w => {
             const cls = w?.lastIpcObject?.class ?? "";
             const wid = cls ? Quiet.dockId(cls) : (w?.title ? Quiet.dockId(w.title) : "");
-            return wid === norm && (w.workspace?.selector || "").startsWith("special:minimized");
+            return wid === norm && isMinimizedWindow(w);
         });
         if (!minWin)
             return false;
         const tl = findToplevel(minWin.lastIpcObject?.class ?? desktopId, minWin.title ?? "");
-        if (!tl)
-            return false;
         const key = `${minWin.identifier || norm}`;
-        const saved = minimizedMeta[key]?.winRect;
+        const cached = findCachedSnap(key, norm);
+        if (!cached && !tl)
+            return false;
         const at = minWin.lastIpcObject?.at ?? [120, 80];
         const sz = minWin.lastIpcObject?.size ?? [800, 600];
-        const winRect = (saved && saved.width > 20 && saved.height > 20)
-            ? saved
+        const winRect = (cached && cached.winRect && cached.winRect.width > 20 && cached.winRect.height > 20)
+            ? cached.winRect
             : { x: at[0], y: at[1], width: sz[0], height: sz[1] };
         activeKey = key;
-        beginAnim(true, winRect, iconRect, tl, "", minWin.identifier || "");
+        activeDesktopId = norm;
+        beginAnim(true, winRect, iconRect, tl, "", minWin.identifier || "", cached);
         return true;
     }
 
@@ -312,10 +383,6 @@ StyledWindow {
 
         const desktopId = Quiet.dockId(cls) || cls;
         const winRect = { x: x, y: y, width: w, height: h };
-        // Remember pre-minimize window rect for later Genie restore
-        const meta = Object.assign({}, minimizedMeta);
-        meta[addr] = { desktopId: desktopId, winRect: winRect, ts: Date.now() };
-        minimizedMeta = meta;
 
         // Avoid double-triggering when we just initiated the minimize from Dock click
         if (active && !restoring && activeKey === addr)
@@ -326,7 +393,8 @@ StyledWindow {
             return;
         const iconRect = topBar.iconRectFor(desktopId);
         activeKey = addr;
-        beginAnim(false, winRect, iconRect, tl, "", "");
+        activeDesktopId = desktopId;
+        beginAnim(false, winRect, iconRect, tl, "", "", null);
     }
 
     // Discover Hyprland .socket2.sock path once on startup (same pattern as MissionControl.qml)
@@ -354,7 +422,7 @@ StyledWindow {
 
     Timer {
         id: snapTimeout
-        interval: 120
+        interval: 260
         onTriggered: {
             if (root.waitingForSnap) {
                 if (snapView.hasContent)
@@ -463,6 +531,31 @@ StyledWindow {
         textureSize: Qt.size(Math.max(1, Math.min(1280, snapView.width)), Math.max(1, Math.min(1024, snapView.height)))
     }
 
+    Image {
+        id: cachedImg
+
+        x: -10000
+        y: -10000
+        width: Math.max(1, Math.round(root.winR - root.winL))
+        height: Math.max(1, Math.round(root.winB - root.winT))
+        fillMode: Image.Stretch
+        smooth: true
+        mipmap: true
+        cache: false
+        visible: root.usingCachedTexture && root.active
+    }
+
+    ShaderEffectSource {
+        id: cachedSource
+
+        sourceItem: cachedImg
+        live: root.usingCachedTexture && root.active
+        hideSource: false
+        mipmap: true
+        smooth: true
+        textureSize: Qt.size(Math.max(1, Math.min(1280, cachedImg.width)), Math.max(1, Math.min(1024, cachedImg.height)))
+    }
+
     ShaderEffect {
         id: funnelFx
 
@@ -470,7 +563,7 @@ StyledWindow {
         visible: root.active
         opacity: root.overlayOpacity
 
-        property var uWindowTex: snapSource
+        property var uWindowTex: root.usingCachedTexture ? cachedSource : snapSource
         property vector2d uScreenSize: Qt.vector2d(width, height)
         property vector4d uWinRect: Qt.vector4d(root.winL, root.winT, root.winR, root.winB)
         property vector4d uIconRect: Qt.vector4d(root.iconL, root.iconT, root.iconR, root.iconB)
