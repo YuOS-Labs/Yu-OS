@@ -47,6 +47,7 @@ from . import (
     mcp,
     objects,
     tools,
+    workspaces,
 )
 
 __all__ = [
@@ -57,5 +58,6 @@ __all__ = [
     "mcp",
     "objects",
     "tools",
+    "workspaces",
 ]
 __version__ = "0.1.0.dev2026120501"

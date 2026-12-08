@@ -182,7 +182,8 @@ Workspace clients use `system.workspace.control` under their own authenticated
 identity. Observing needs the system permission `workspace.observe`; changing
 also needs `workspace.manage`. Both are reserved for official Apps, are in no
 Agent or launcher baseline, and cover only create, update, archive, share and
-unshare. Deletion, notes and Activity membership stay owner-only. See
+unshare. Deletion, notes and Activity membership stay owner-only. Python Apps
+use `yuos_sdk.workspaces`. See
 [Workspaces](workspaces.md#official-apps-that-manage-workspaces).
 
 Media clients use `system.media-player.control` under their own authenticated
