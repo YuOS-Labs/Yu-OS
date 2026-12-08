@@ -43,8 +43,9 @@ StyledWindow {
     readonly property int dockRadius: floating ? Math.min(22, Math.floor(barThickness / 2)) : 0
     readonly property int cardRadius: floating ? Math.max(8, dockRadius - padCross - 1) : Tokens.rounding.small
     readonly property int btnSize: Math.max(28, barThickness - padCross * 2)
-    readonly property int statusBtnPad: 10
-    readonly property int statusSpacing: 6
+    readonly property int statusBtnPad: 4
+    readonly property int statusIconBtnWidth: 16 + statusBtnPad * 2
+    readonly property int statusSpacing: 0
     readonly property int iconPx: Math.min(Quiet.barIconPx, Math.max(20, btnSize - 6))
     readonly property int itemLength: Math.min(btnSize + 2, Math.max(34, iconPx + 12))
     readonly property int itemWidth: isVertical ? btnSize : itemLength
@@ -1200,7 +1201,7 @@ StyledWindow {
                         visible: Quiet.trayItems.length > 0
                         barTone: true
                         cornerRadius: root.cardRadius
-                        width: root.btnSize
+                        width: root.statusIconBtnWidth
                         height: root.btnSize
                         padding: 0
                         anchors.verticalCenter: parent.verticalCenter
@@ -1268,7 +1269,7 @@ StyledWindow {
                         visible: Ime.available
                         barTone: true
                         cornerRadius: root.cardRadius
-                        width: root.btnSize
+                        width: Math.max(root.statusIconBtnWidth, imeLabel.implicitWidth + root.statusBtnPad * 2)
                         height: root.btnSize
                         padding: 0
                         anchors.verticalCenter: parent.verticalCenter
@@ -1276,6 +1277,7 @@ StyledWindow {
                         onClicked: Ime.toggle()
 
                         contentItem: Text {
+                            id: imeLabel
                             text: Ime.label
                             color: Quiet.barInk
                             font.pixelSize: Math.round(12 * GlobalConfig.appearance.font.scale)
@@ -1290,8 +1292,8 @@ StyledWindow {
                         barTone: true
                         cornerRadius: root.cardRadius
                         width: (Quiet.barShowBadges && Notifs.notClosed.length > 0)
-                            ? Math.max(root.btnSize, notifRow.implicitWidth + root.statusBtnPad * 2)
-                            : root.btnSize
+                            ? Math.max(root.statusIconBtnWidth, notifRow.implicitWidth + root.statusBtnPad * 2)
+                            : root.statusIconBtnWidth
                         height: root.btnSize
                         padding: 0
                         anchors.verticalCenter: parent.verticalCenter
@@ -1303,7 +1305,7 @@ StyledWindow {
                             Row {
                                 id: notifRow
                                 anchors.centerIn: parent
-                                spacing: 5
+                                spacing: 4
                                 StatusIcon {
                                     anchors.verticalCenter: parent.verticalCenter
                                     drawing: "M8 2.2 C5.6 2.2 4 4 4 6.5 V10 L2.6 11.6 H13.4 L12 10 V6.5 C12 4 10.4 2.2 8 2.2 Z M6.6 13.2 A1.5 1.5 0 0 0 9.4 13.2"
@@ -1348,7 +1350,7 @@ StyledWindow {
                             Row {
                                 id: ccRow
                                 anchors.centerIn: parent
-                                spacing: 7
+                                spacing: root.statusBtnPad * 2
                                 StatusIcon {
                                     anchors.verticalCenter: parent.verticalCenter
                                     drawing: Nmcli.activeEthernet
@@ -1505,7 +1507,7 @@ StyledWindow {
                     QuietButton {
                         barTone: true
                         cornerRadius: root.cardRadius
-                        width: root.btnSize
+                        width: root.statusIconBtnWidth
                         height: root.btnSize
                         padding: 0
                         anchors.verticalCenter: parent.verticalCenter
