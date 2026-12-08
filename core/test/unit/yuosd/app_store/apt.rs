@@ -333,6 +333,7 @@ fn record(directory: &Path, package_sha256: &str) -> store::Record {
             description: "Private APT acceptance App".into(),
             source_kind: "product".into(),
             source_name: "apt-fixture".into(),
+            desktop: false,
         },
         web_ui: store::WebBinding {
             path: "web-ui.json".into(),

@@ -183,7 +183,7 @@ fn record(directory: &Path) -> Record {
         release_version: "2.0.0".into(), release_tag: "yuos-app-custody-fixture-v2.0.0".into(),
         display: store::Display {
             name: "Ordinary custody fixture".into(), description: "Isolated signed App".into(),
-            source_kind: "product".into(), source_name: "custody-fixture".into(),
+            source_kind: "product".into(), source_name: "custody-fixture".into(), desktop: false,
         },
         web_ui: store::WebBinding {
             path: "web-ui.json".into(), sha256: store::sha256(&descriptor),

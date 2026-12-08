@@ -117,6 +117,8 @@ pub(crate) struct Display {
     pub description: String,
     pub source_kind: String,
     pub source_name: String,
+    #[serde(default)]
+    pub desktop: bool,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
