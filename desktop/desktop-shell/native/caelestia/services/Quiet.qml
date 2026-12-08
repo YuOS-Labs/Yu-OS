@@ -456,13 +456,61 @@ Singleton {
         DesktopMenu.launch(normalized);
     }
 
+    function matchClassesFor(desktopId: string, tl: var): list<string> {
+        const set = new Set();
+        const add = v => {
+            const s = `${v || ""}`.trim();
+            if (s)
+                set.add(s);
+        };
+        const normalized = dockId(desktopId) || desktopId;
+        add(desktopId);
+        add(normalized);
+        if (tl) {
+            add(tl.appId);
+            add(tl.lastIpcObject?.class);
+        }
+        const entry = desktopEntry(normalized) ?? desktopEntry(desktopId);
+        if (entry) {
+            add(entry.id);
+            add(entry.startupClass);
+        }
+        if (normalized === DesktopMenu.browser) {
+            add("helium");
+            add("helium-browser");
+            add("chromium");
+            add("yuos-browser");
+        } else if (normalized === DesktopMenu.agent) {
+            add("com.yuos.Agent");
+            add("yuos-agent");
+            add("yuos-agent-ui");
+        }
+        return [...set];
+    }
+
+    function raiseWindow(classes: var, title: string): void {
+        const list = (classes || []).filter(c => typeof c === "string" && c.trim().length > 0);
+        if (list.length === 0 && !title)
+            return;
+        const payload = JSON.stringify({ classes: list, title: title || "" });
+        raiseWindowProc.exec(["/usr/bin/python3", Quickshell.shellPath("utils/scripts/raise_window.py"), payload]);
+    }
+
+    function activateToplevel(tl: var, desktopId: string): void {
+        if (tl && typeof tl.activate === "function")
+            tl.activate();
+        else if (tl && tl._hyprId)
+            Hypr.act("focus", tl._hyprId, "");
+        raiseWindow(matchClassesFor(desktopId || "", tl), tl?.title || "");
+    }
+
     function activate(desktopId: string): void {
         const list = ToplevelManager.toplevels?.values ?? [];
         if (desktopId === DesktopMenu.agent) {
             for (const tl of list) {
                 const lower = `${tl.appId ?? ""}`.trim().toLowerCase().replace(/\.desktop$/, "");
                 if (lower === "com.yuos.agent" || lower === "yuos-agent" || lower === "yuos-agent-ui") {
-                    tl.activate();
+                    activateToplevel(tl, DesktopMenu.agent);
                     return;
                 }
             }
@@ -471,10 +519,8 @@ Singleton {
         }
         const normalized = dockId(desktopId) || desktopId;
         const tl = dockWindows.get(normalized);
-        if (tl && typeof tl.activate === "function")
-            tl.activate();
-        else if (tl && tl._hyprId)
-            Hypr.act("focus", tl._hyprId, "");
+        if (tl && (typeof tl.activate === "function" || tl._hyprId))
+            activateToplevel(tl, normalized);
         else if (!activateTray(normalized))
             DesktopMenu.activate(normalized);
     }
@@ -488,6 +534,7 @@ Singleton {
         for (const item of trayItems) {
             if (`${item.id ?? ""}`.toLowerCase() === id) {
                 item.activate();
+                raiseWindow(matchClassesFor(desktopId, null).concat([`${item.id ?? ""}`, `${item.title ?? ""}`]), "");
                 return true;
             }
         }
@@ -619,6 +666,10 @@ Singleton {
         onLoaded: root.syncNightLightFromText(text())
         onFileChanged: reload()
         onLoadFailed: root.nightLightMode = "off"
+    }
+
+    Process {
+        id: raiseWindowProc
     }
 
     Process {

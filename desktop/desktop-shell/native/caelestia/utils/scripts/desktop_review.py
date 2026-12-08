@@ -30,10 +30,13 @@ def emit(**fields) -> None:
     print(json.dumps(fields), flush=True)
 
 
-def focus_existing_window(selection: str, app_id: str | None) -> bool:
+def focus_existing_window(selection: str, app_id: str | None, extra: list[str] | None = None) -> bool:
     candidates = {selection.lower(), selection.removesuffix(".desktop").lower()}
     if app_id:
         candidates.add(app_id.lower())
+    for item in extra or ():
+        if item:
+            candidates.add(item.lower())
     try:
         proc = subprocess.run(
             ["/usr/bin/hyprctl", "-j", "clients"],
@@ -68,6 +71,28 @@ def focus_existing_window(selection: str, app_id: str | None) -> bool:
     except Exception:
         pass
     return False
+
+
+def desktop_wm_class(selection: str, home: Path) -> str | None:
+    clean = selection.removesuffix(".desktop")
+    dirs = [
+        home / ".local/share/applications",
+        Path("/usr/local/share/applications"),
+        Path("/usr/share/applications"),
+    ]
+    for d in dirs:
+        path = d / f"{clean}.desktop"
+        if not path.is_file():
+            continue
+        try:
+            for line in path.read_text(encoding="utf-8", errors="ignore").splitlines():
+                if line.startswith("StartupWMClass="):
+                    val = line.split("=", 1)[1].strip()
+                    if val:
+                        return val
+        except OSError:
+            pass
+    return None
 
 
 def resolve_app_dir(selection: str) -> Path | None:
@@ -304,7 +329,9 @@ def main(args: list[str]) -> int:
         return 0
 
     if clean in ("com.yuos.Browser", "helium", "helium-browser", "yuos-browser"):
-        if kind == "activate" and focus_existing_window(selection, "yuos-browser"):
+        if kind == "activate" and focus_existing_window(
+            selection, "yuos-browser", ["helium", "helium-browser", "chromium"]
+        ):
             emit(submitted=True)
             return 0
         if launch_browser(home, new_window=(kind == "launch")):
@@ -315,6 +342,12 @@ def main(args: list[str]) -> int:
     if app_dir is not None and launch_yuos_app(app_dir, kind, selection, home):
         emit(submitted=True)
         return 0
+
+    if kind == "activate":
+        wm_class = desktop_wm_class(selection, home)
+        if focus_existing_window(selection, wm_class):
+            emit(submitted=True)
+            return 0
 
     if kind == "launch" and launch_desktop_new_window(selection, home):
         emit(submitted=True)

@@ -251,9 +251,12 @@ StyledWindow {
             minimizedTrack = nextTrack;
         }
         if (tl && typeof tl.activate === "function")
-            tl.activate();
-        else if (id)
+            Quiet.activateToplevel(tl, dId);
+        else if (id) {
             Hypr.act("focus", id, "");
+            if (dId)
+                Quiet.raiseWindow(Quiet.matchClassesFor(dId, null), "");
+        }
     }
 
     function finishSnapAndRun(): void {
@@ -326,6 +329,24 @@ StyledWindow {
         const hw = matches[0];
         if (!hw.active)
             return false;
+        // If another visible window on the same workspace sits above hw in z-order,
+        // do not minimize — let Quiet.activate() raise hw to the top instead.
+        const hwIdx = hyprList.indexOf(hw);
+        const hwWs = hw.workspace?.selector ?? "";
+        const hwAt = hw.lastIpcObject?.at ?? [0, 0];
+        const hwSz = hw.lastIpcObject?.size ?? [0, 0];
+        for (let i = hwIdx + 1; i < hyprList.length; ++i) {
+            const other = hyprList[i];
+            if (!other || isMinimizedWindow(other))
+                continue;
+            if ((other.workspace?.selector ?? "") !== hwWs)
+                continue;
+            const oAt = other.lastIpcObject?.at ?? [0, 0];
+            const oSz = other.lastIpcObject?.size ?? [0, 0];
+            if (oAt[0] < hwAt[0] + hwSz[0] && oAt[0] + oSz[0] > hwAt[0]
+                && oAt[1] < hwAt[1] + hwSz[1] && oAt[1] + oSz[1] > hwAt[1])
+                return false;
+        }
         const tl = findToplevel(hw.lastIpcObject?.class ?? desktopId, hw.title ?? "");
         if (!tl)
             return false;

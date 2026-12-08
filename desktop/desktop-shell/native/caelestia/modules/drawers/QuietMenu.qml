@@ -50,6 +50,9 @@ StyledWindow {
     property int calMonth: Time.date.getMonth()
     property var trayMenus: []
     readonly property QsMenuHandle trayMenu: trayMenus.length > 0 ? trayMenus[trayMenus.length - 1] : null
+    property string trayHoverText: ""
+    property real trayHoverLocalY: 0
+    property var trayHoverOwner: null
 
     function shiftMonth(delta: int): void {
         let m = calMonth + delta;
@@ -87,6 +90,8 @@ StyledWindow {
 
     // Keep the last page and its anchor for the exit, but release input immediately.
     onPageChanged: {
+        if (page !== "tray")
+            trayHoverText = "";
         if (page !== "") {
             displayedPage = page;
             if (page === "overview") {
@@ -102,6 +107,8 @@ StyledWindow {
     onOpenedChanged: {
         if (opened)
             scroll.forceActiveFocus();
+        else
+            trayHoverText = "";
     }
 
     Behavior on reveal {
@@ -803,19 +810,31 @@ StyledWindow {
                         delegate: QuietButton {
                             id: trayButton
                             required property SystemTrayItem modelData
+                            readonly property string labelText: modelData.tooltipTitle || modelData.title || modelData.id
                             implicitWidth: root.trayCellSize
                             implicitHeight: root.trayCellSize
                             padding: 0
-                            Accessible.name: modelData.tooltipTitle || modelData.title || modelData.id
-                            ToolTip.visible: hovered && Accessible.name !== ""
-                            ToolTip.delay: 500
-                            ToolTip.text: Accessible.name
+                            Accessible.name: labelText
+                            onHoveredChanged: {
+                                if (hovered && root.opened && root.trayGrid && labelText !== "") {
+                                    root.trayHoverOwner = trayButton;
+                                    root.trayHoverLocalY = mapToItem(surface, 0, height / 2).y + surface.y;
+                                    root.trayHoverText = labelText;
+                                } else if (!hovered && root.trayHoverOwner === trayButton) {
+                                    root.trayHoverOwner = null;
+                                    root.trayHoverText = "";
+                                }
+                            }
                             onClicked: {
+                                root.trayHoverText = "";
                                 if (modelData.onlyMenu) {
                                     root.openTrayMenu(modelData);
                                 } else {
+                                    const id = `${modelData.id ?? ""}`;
+                                    const title = `${modelData.title ?? ""}`;
                                     root.page = "";
                                     modelData.activate();
+                                    Quiet.raiseWindow([id, title], "");
                                 }
                             }
                             contentItem: Item {

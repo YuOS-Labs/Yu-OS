@@ -14,6 +14,7 @@ StyledWindow {
     id: root
 
     required property StyledWindow topBar
+    property var menu: null
     readonly property alias interactionWrapper: panels
     readonly property ScreenState screenState: ShellState.forScreen(screen)
     readonly property bool keyboardMenu: screenState.session || screenState.sidebar || screenState.dashboard
@@ -28,7 +29,9 @@ StyledWindow {
         || Toaster.toasts.length > 0
         || panels.popouts.hasCurrent
         || panels.popoutsWrapper.offsetScale < 1
+        || liveIsland.visible
         || root.topBar.dockTooltip !== ""
+        || (root.menu !== null && root.menu.trayHoverText !== "")
         || (root.topBar.previewDesktopId !== "" && dockPreview.windows.length > 0 && root.topBar.menuPage === "")
 
     name: "drawers"
@@ -118,6 +121,50 @@ StyledWindow {
             anchors.leftMargin: 8
             anchors.rightMargin: 8
             text: root.topBar.dockTooltip
+            textFormat: Text.PlainText
+            color: Quiet.ink
+            font.pixelSize: Math.round(12 * GlobalConfig.appearance.font.scale)
+            maximumLineCount: 1
+            elide: Text.ElideRight
+            horizontalAlignment: Text.AlignHCenter
+            verticalAlignment: Text.AlignVCenter
+        }
+    }
+
+    Rectangle {
+        id: trayLabel
+
+        // Click-through tooltip positioned to the right of the tray popup so it never covers icons.
+        readonly property string tipText: root.menu ? (root.menu.trayHoverText || "") : ""
+        readonly property real popupLeft: root.menu
+            ? (root.menu.anchors.left ? root.menu.margins.left : (parent.width - root.menu.margins.right - root.menu.width))
+            : 0
+        readonly property real popupRight: root.menu ? (popupLeft + root.menu.width) : 0
+        readonly property real popupTop: root.menu
+            ? (root.menu.anchors.bottom ? (parent.height - root.menu.margins.bottom - root.menu.height) : root.menu.margins.top)
+            : 0
+        readonly property real preferredRightX: popupRight + 8
+
+        visible: tipText !== ""
+        z: 10
+        width: Math.min(trayLabelText.implicitWidth + 16, 220, Math.max(0, parent.width - 12))
+        height: trayLabelText.implicitHeight + 8
+        x: preferredRightX + width <= parent.width - 6
+            ? preferredRightX
+            : Math.max(6, popupLeft - width - 8)
+        y: Math.max(6, Math.min(parent.height - height - 6, Math.round(popupTop + (root.menu ? root.menu.trayHoverLocalY : 0) - height / 2)))
+        radius: 6
+        color: Quiet.panel
+        border.width: 1
+        border.color: Quiet.line
+
+        Text {
+            id: trayLabelText
+
+            anchors.fill: parent
+            anchors.leftMargin: 8
+            anchors.rightMargin: 8
+            text: trayLabel.tipText
             textFormat: Text.PlainText
             color: Quiet.ink
             font.pixelSize: Math.round(12 * GlobalConfig.appearance.font.scale)
@@ -284,7 +331,7 @@ StyledWindow {
                     && root.topBar.genieOverlay.restoreDesktopApp(desktopId, root.topBar.iconRectFor(desktopId)))
                     return;
                 if (tl)
-                    tl.activate();
+                    Quiet.activateToplevel(tl, desktopId || "");
             }
         }
     }

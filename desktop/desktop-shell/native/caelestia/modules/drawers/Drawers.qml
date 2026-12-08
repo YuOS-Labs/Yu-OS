@@ -38,6 +38,7 @@ Variants {
 
             screen: scope.modelData
             topBar: top
+            menu: menu
         }
 
         GenieOverlay {

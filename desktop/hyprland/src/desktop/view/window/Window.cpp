@@ -812,8 +812,11 @@ void CWindow::markUrgent() {
 }
 
 void CWindow::activate(bool force) {
-    if (Desktop::focusState()->window() == m_self)
+    if (Desktop::focusState()->window() == m_self) {
+        if (m_isMapped && m_target->floating())
+            Desktop::windowState()->raise(m_self.lock());
         return;
+    }
 
     static auto PFOCUSONACTIVATE = CConfigValue<Config::INTEGER>("misc:focus_on_activate");
 
