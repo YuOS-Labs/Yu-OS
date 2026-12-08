@@ -549,6 +549,27 @@ Singleton {
             preferences.pins = [...pins, normalized];
     }
 
+    // Pin (or move) an app to a dock position; a negative index appends.
+    function pinAt(id: string, dockIndex: int): void {
+        const normalized = dockId(id) || id;
+        if (!desktopEntry(normalized) && !dockRows.has(normalized))
+            return;
+        const pinnedSet = new Set(pins);
+        pinnedSet.delete(normalized);
+        const ordered = [];
+        for (let i = 0; i < dock.count; ++i) {
+            if (i === dockIndex)
+                ordered.push(normalized);
+            const other = dock.get(i).desktopId;
+            if (pinnedSet.has(other))
+                ordered.push(other);
+        }
+        if (!ordered.includes(normalized))
+            ordered.push(normalized);
+        preferences.pins = ordered.slice(0, 24);
+        Qt.callLater(syncDock);
+    }
+
     function moveItem(fromIndex: int, toIndex: int): void {
         if (fromIndex === toIndex || fromIndex < 0 || toIndex < 0
             || fromIndex >= dock.count || toIndex >= dock.count)

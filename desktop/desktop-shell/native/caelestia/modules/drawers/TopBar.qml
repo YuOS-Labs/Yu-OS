@@ -573,8 +573,26 @@ StyledWindow {
 
     readonly property int maxCapsuleWidth: Math.max(240, root.width - 24)
     readonly property int maxCapsuleHeight: Math.max(240, root.height - 24)
-    readonly property int dockNaturalWidth: Math.max(0, dock.count * root.itemStep - root.itemSpacing)
-    readonly property int vDockNaturalHeight: Math.max(0, vDock.count * root.itemStep - root.itemSpacing)
+    // Dock index where a dragged app would be inserted; -1 when nothing is being dragged over the dock.
+    property int dropGapIndex: -1
+    readonly property int dropGapSpan: dropGapIndex >= 0 ? itemStep : 0
+    readonly property int dockNaturalWidth: Math.max(0, dock.count * root.itemStep - root.itemSpacing) + (isVertical ? 0 : dropGapSpan)
+    readonly property int vDockNaturalHeight: Math.max(0, vDock.count * root.itemStep - root.itemSpacing) + (isVertical ? dropGapSpan : 0)
+
+    function dropIndexAt(item: Item, x: real, y: real): int {
+        const view = isVertical ? vDock : dock;
+        const p = item.mapToItem(view, x, y);
+        let along = isVertical ? p.y + view.contentY : p.x + view.contentX;
+        if (dropGapIndex >= 0) {
+            const gapStart = dropGapIndex * itemStep;
+            if (along >= gapStart && along < gapStart + itemStep)
+                return dropGapIndex;
+            if (along >= gapStart + itemStep)
+                along -= itemStep;
+        }
+        const half = (isVertical ? itemHeight : itemWidth) / 2;
+        return Math.max(0, Math.min(view.count, Math.floor((along - half) / itemStep) + 1));
+    }
     readonly property int maxDockWidth: Math.max(0, maxCapsuleWidth - root.padMain * 2 - leading.prefixWidth - status.width - (root.floating ? root.sectionGap * 2 + 1 : 16))
     readonly property int maxVDockHeight: Math.max(0, maxCapsuleHeight - root.padMain * 2 - verticalLeading.prefixHeight - verticalStatus.height - (root.floating ? root.sectionGap * 2 + 1 : 16))
     readonly property real slideDistance: root.barThickness + root.edgeGap + 12
@@ -744,14 +762,23 @@ StyledWindow {
 
                 // Pin .desktop files dragged from the desktop or Files.
                 DropArea {
+                    id: pinDrop
                     anchors.fill: parent
                     z: 100
                     keys: ["text/uri-list"]
-                    onEntered: drag => drag.accepted = drag.urls.some(url => {
-                        const uri = `${url}`;
-                        return uri.startsWith("file://") && /\.desktop$/i.test(uri);
-                    })
+                    onEntered: drag => {
+                        drag.accepted = drag.urls.some(url => {
+                            const uri = `${url}`;
+                            return uri.startsWith("file://") && /\.desktop$/i.test(uri);
+                        });
+                        if (drag.accepted)
+                            root.dropGapIndex = root.dropIndexAt(pinDrop, drag.x, drag.y);
+                    }
+                    onPositionChanged: drag => root.dropGapIndex = root.dropIndexAt(pinDrop, drag.x, drag.y)
+                    onExited: root.dropGapIndex = -1
                     onDropped: drop => {
+                        const insertAt = root.dropGapIndex;
+                        root.dropGapIndex = -1;
                         for (const url of drop.urls) {
                             const uri = `${url}`;
                             if (!uri.startsWith("file://"))
@@ -765,9 +792,7 @@ StyledWindow {
                             }
                             if (!name.toLowerCase().endsWith(".desktop"))
                                 continue;
-                            const id = name.slice(0, -8);
-                            if (!Quiet.pins.includes(Quiet.dockId(id) || id))
-                                Quiet.togglePin(id);
+                            Quiet.pinAt(name.slice(0, -8), insertAt);
                         }
                         drop.accept(Qt.CopyAction);
                     }
@@ -1690,6 +1715,14 @@ StyledWindow {
         readonly property real magScale: bar.magScaleAt(index)
         readonly property real magShift: bar.magShiftAt(index)
         readonly property real magLift: bar.magLiftAt(index)
+        // Slide aside to open a slot for an app being dragged onto the dock.
+        property real dropShift: bar.dropGapIndex >= 0 && index >= bar.dropGapIndex ? bar.itemStep : 0
+        Behavior on dropShift {
+            NumberAnimation {
+                duration: 220
+                easing.type: Easing.OutCubic
+            }
+        }
         readonly property real iconSize: bar.iconPx
         readonly property real peakScale: Math.max(bar.magPeak, 1.34)
         // Qt applies the output's DPR to image-provider requests. Budget for peak Mexican-hat magnification.
@@ -1824,8 +1857,8 @@ StyledWindow {
         }
 
         transform: Translate {
-            x: app.vertical ? 0 : app.magShift
-            y: app.vertical ? app.magShift : 0
+            x: app.vertical ? 0 : app.magShift + app.dropShift
+            y: app.vertical ? app.magShift + app.dropShift : 0
         }
 
         contentItem: Item {
