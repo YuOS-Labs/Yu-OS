@@ -43,7 +43,7 @@ StyledWindow {
     readonly property int dockRadius: floating ? Math.min(22, Math.floor(barThickness / 2)) : 0
     readonly property int cardRadius: floating ? Math.max(8, dockRadius - padCross - 1) : Tokens.rounding.small
     readonly property int btnSize: Math.max(28, barThickness - padCross * 2)
-    readonly property int compactStatusButtonSize: floating ? btnSize : Math.max(24, btnSize - 4)
+    readonly property int compactStatusButtonSize: Math.max(24, btnSize - 4)
     readonly property int iconPx: Math.min(Quiet.barIconPx, Math.max(20, btnSize - 6))
     readonly property int itemLength: Math.min(btnSize + 2, Math.max(34, iconPx + 12))
     readonly property int itemWidth: isVertical ? btnSize : itemLength
@@ -845,7 +845,6 @@ StyledWindow {
                     QuietButton {
                         visible: Quiet.barShowAgent
                         barTone: true
-                        glassCard: root.floating
                         cornerRadius: root.cardRadius
                         width: root.btnSize
                         height: root.btnSize
@@ -919,13 +918,12 @@ StyledWindow {
                     anchors.bottom: barSurface.bottom
                     anchors.bottomMargin: root.padMain
                     anchors.horizontalCenter: barSurface.horizontalCenter
-                    spacing: root.floating ? 4 : 2
+                    spacing: 2
 
                     QuietButton {
                         id: verticalTrayOverflow
                         visible: Quiet.trayItems.length > 0
                         barTone: true
-                        glassCard: root.floating
                         cornerRadius: root.cardRadius
                         width: root.compactStatusButtonSize
                         height: root.compactStatusButtonSize
@@ -949,7 +947,6 @@ StyledWindow {
                     QuietButton {
                         visible: Ime.available
                         barTone: true
-                        glassCard: root.floating
                         cornerRadius: root.cardRadius
                         width: root.compactStatusButtonSize
                         height: root.compactStatusButtonSize
@@ -971,7 +968,6 @@ StyledWindow {
 
                     QuietButton {
                         barTone: true
-                        glassCard: root.floating
                         cornerRadius: root.cardRadius
                         width: root.compactStatusButtonSize
                         height: root.compactStatusButtonSize
@@ -1008,7 +1004,6 @@ StyledWindow {
 
                     QuietButton {
                         barTone: true
-                        glassCard: root.floating
                         cornerRadius: root.cardRadius
                         width: root.btnSize
                         height: root.btnSize
@@ -1029,7 +1024,6 @@ StyledWindow {
 
                     QuietButton {
                         barTone: true
-                        glassCard: root.floating
                         cornerRadius: root.cardRadius
                         width: Math.max(root.btnSize, 32)
                         height: root.btnSize
@@ -1069,7 +1063,6 @@ StyledWindow {
 
                     QuietButton {
                         barTone: true
-                        glassCard: root.floating
                         cornerRadius: root.cardRadius
                         width: root.btnSize
                         height: root.btnSize
@@ -1108,7 +1101,6 @@ StyledWindow {
                     QuietButton {
                         visible: Quiet.barShowAgent
                         barTone: true
-                        glassCard: root.floating
                         cornerRadius: root.cardRadius
                         width: root.btnSize
                         height: root.btnSize
@@ -1192,13 +1184,12 @@ StyledWindow {
                     anchors.rightMargin: root.padMain
                     anchors.verticalCenter: barSurface.verticalCenter
                     height: root.btnSize
-                    spacing: root.floating ? 4 : 2
+                    spacing: 2
 
                     QuietButton {
                         id: horizontalTrayOverflow
                         visible: Quiet.trayItems.length > 0
                         barTone: true
-                        glassCard: root.floating
                         cornerRadius: root.cardRadius
                         width: root.compactStatusButtonSize
                         height: root.compactStatusButtonSize
@@ -1222,7 +1213,6 @@ StyledWindow {
                     QuietButton {
                         visible: Quiet.barShowMedia && Players.active !== null
                         barTone: true
-                        glassCard: root.floating
                         cornerRadius: root.cardRadius
                         height: root.btnSize
                         leftPadding: 10
@@ -1265,7 +1255,6 @@ StyledWindow {
                     QuietButton {
                         visible: Ime.available
                         barTone: true
-                        glassCard: root.floating
                         cornerRadius: root.cardRadius
                         width: root.compactStatusButtonSize
                         height: root.compactStatusButtonSize
@@ -1287,7 +1276,6 @@ StyledWindow {
 
                     QuietButton {
                         barTone: true
-                        glassCard: root.floating
                         cornerRadius: root.cardRadius
                         width: (Quiet.barShowBadges && Notifs.notClosed.length > 0)
                             ? Math.max(46, root.compactStatusButtonSize + 14)
@@ -1329,7 +1317,6 @@ StyledWindow {
 
                     QuietButton {
                         barTone: true
-                        glassCard: root.floating
                         cornerRadius: root.cardRadius
                         width: UPower.displayDevice.isLaptopBattery
                             ? (Quiet.barShowBatteryPercent ? 124 : 96)
@@ -1444,13 +1431,12 @@ StyledWindow {
 
                     QuietButton {
                         barTone: true
-                        glassCard: root.floating
                         cornerRadius: root.cardRadius
                         height: root.btnSize
                         topPadding: 0
                         bottomPadding: 0
-                        leftPadding: 9
-                        rightPadding: 9
+                        leftPadding: 8
+                        rightPadding: 8
                         highlighted: root.menuPage === "overview"
                         Accessible.name: Tr.tr("Desktop overview")
                         onClicked: root.menuRequested("overview")
@@ -1498,7 +1484,6 @@ StyledWindow {
 
                     QuietButton {
                         barTone: true
-                        glassCard: root.floating
                         cornerRadius: root.cardRadius
                         width: root.btnSize
                         height: root.btnSize
