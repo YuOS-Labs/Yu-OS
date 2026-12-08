@@ -713,6 +713,9 @@ pub(crate) async fn for_job(job: &Job, operation: ContextOperation) -> Result<Va
                 json!({"note":note,"source":"agent_report","evidence":"Root-bound Job provenance, not owner confirmation"}),
             )
         }
+        ContextOperation::Manage { request } => {
+            super::manage_for_job(owner, job, request).await
+        }
         ContextOperation::Recall { input } => {
             let (sessions, exclude) = memory_scope(owner, job.workspace_id.as_deref(), job)?;
             crate::yuosd::memory::run_as_owner(owner, move |path| {

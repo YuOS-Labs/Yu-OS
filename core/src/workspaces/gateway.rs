@@ -149,6 +149,7 @@ pub enum ContextOperation {
     Recall { input: RecallInput },
     SemanticRecall { input: SemanticInput },
     Report { note: NoteDraft },
+    Manage { request: super::ManageRequest },
 }
 
 impl ContextOperation {
@@ -159,6 +160,13 @@ impl ContextOperation {
             Self::Recall { input } => input.validate(),
             Self::SemanticRecall { input } => input.validate(),
             Self::Report { note } => note.validate(),
+            Self::Manage { request } => {
+                request.validate()?;
+                if request.owner_only() {
+                    return Err("this Workspace change is available only to the owner".into());
+                }
+                Ok(())
+            }
         }
     }
 }

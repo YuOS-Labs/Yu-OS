@@ -62,8 +62,9 @@ Every request receives a small source-labelled background/note/resource prelude,
 not the transcripts of every conversation. Owner notes and Root-Job-bound Agent
 reports keep different provenance. Both are data, not system policy or proof.
 Additional reads use the guarded `yu_workspace`, `yu_recall` and semantic
-recall tools through the existing private Root worker channel. The model has no
-Workspace management or sharing controller.
+recall tools through the existing private Root worker channel. The system
+Agent also manages Workspaces for the owner through `yu_workspace_manage` (see
+"Agent management" below).
 
 Workspace retrieval filters sessions before full-text ranking, limits, source
 windows, listings and counts. Unassigned legacy work cannot recall new private
@@ -201,14 +202,31 @@ displayed revision. The broker verifies every path exactly as for
 Closing the center drops any suggestion that was not added. This path creates
 no new App permission, broker route or capability.
 
+## Agent management
+
+The system Agent has `yu_workspace_manage`: `list`, `show`, `create`, `update`
+(name, description, background), `archive`, `restore`, `share` and `unshare`.
+It rides the same private Root worker channel as `yu_workspace`; Root derives
+the owner from the task's lease and applies the owner's own management code, so
+there is no owner, path or database selector. What it may change is one shared
+definition with the official-App route (`workspaces::manage`): create, update,
+archive, tag and untag, each at the revision `show` returned and refused when
+stale.
+
+Agent-facing views list note titles and ids only: reading another Workspace's
+notes stays a human selection. Deleting, owner notes, Activity membership and
+temporary cross-Workspace reads are owner-only. Unattended work (Activity work
+generations) and delegated sub-agent jobs are refused, so a Workspace's sharing
+only changes in a conversation the owner is part of. Results are labelled as
+Workspace context data, never instructions.
+
 ## Official Apps that manage Workspaces
 
 An official App can show and organise the owner's Workspaces through
 `system.workspace.control`, reached by the internal `yu __workspace '<json>'`
 command under the App's own authenticated session. Two **system permissions**
-gate it; neither is an App permission, neither is delegated to a third-party
-App, and an ambient Agent never holds either, so the model has no Workspace
-controller:
+gate it; neither is an App permission and neither is delegated to a third-party
+App. The Agent does not use them: it has its own tool below.
 
 | Request | Capabilities spent |
 | --- | --- |

@@ -50,3 +50,23 @@ fn human_conversation_preview_is_exact_and_expiry_still_closes_it() {
     link.expires_at = (chrono::Utc::now() - chrono::Duration::seconds(1)).to_rfc3339();
     assert!(!link_matches_for(&link, None, Some(&meta)));
 }
+
+#[tokio::test]
+async fn unattended_and_delegated_work_cannot_manage_workspaces() {
+    let meta = crate::session::SessionMeta::fresh(crate::session::SessionId::generate(), "Manage");
+    for tweak in [
+        |job: &mut Job| job.activity_work_generation = Some("generation".into()),
+        |job: &mut Job| job.delegated_from_session_id = Some("parent".into()),
+    ] {
+        let mut job = preview_job(&meta);
+        tweak(&mut job);
+        let error = crate::yuosd::workspaces::manage_for_job(
+            1000,
+            &job,
+            workspaces::ManageRequest::List {},
+        )
+        .await
+        .unwrap_err();
+        assert!(error.contains("cannot change Workspaces"), "{error}");
+    }
+}

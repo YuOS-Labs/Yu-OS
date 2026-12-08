@@ -1106,6 +1106,9 @@ pub fn default_registry_with_deps(deps: &RegistryDeps) -> ToolRegistry {
     if crate::workspaces::gateway::workspace_bound() {
         r.register(Arc::new(super::workspace::WorkspaceTool));
     }
+    if crate::workspaces::gateway::available() {
+        r.register(Arc::new(super::workspace_manage::WorkspaceManageTool));
+    }
     r
 }
 

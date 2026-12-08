@@ -26,6 +26,7 @@ pub mod registry;
 pub mod skills;
 pub mod todo;
 pub(crate) mod workspace;
+pub(crate) mod workspace_manage;
 
 use crate::agent::runtime::approval::ApprovalBoundary;
 use async_trait::async_trait;

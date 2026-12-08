@@ -1,4 +1,4 @@
-//! Task-local Workspace data and reporting, never an owner management tool.
+//! Task-local Workspace data and reporting; management is `workspace_manage`.
 
 use super::exposure::{MemoryExposure, ToolExposure};
 use super::{Tool, ToolResult};
@@ -43,7 +43,7 @@ impl Tool for WorkspaceTool {
          sharing and file bytes, not proof of factual correctness. Unsupported binary formats are errors. \
          Explicit temporary reads are limited to the human-selected notes/files and exact task/conversation. \
          Report writes a new immutable AgentReport with Root-bound Job provenance, never owner-confirmed \
-         rules. It cannot create/delete Workspaces, tag files, grant permissions or import transcripts."
+         rules. Managing Workspaces is yu_workspace_manage; this tool cannot grant permissions or import transcripts."
     }
     fn input_schema(&self) -> Value {
         json!({"type":"object","properties":{

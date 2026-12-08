@@ -60,6 +60,10 @@ are required after relevant revocation; forks retain constraints rather than
 turning scoped evidence into portable context. Job-only reads do not pass to
 later Jobs. Temporary-context work cannot create automatic shared findings.
 
+`manage.rs` is the one definition of what may be managed without the owner's own
+surface, shared by official Apps (`system.workspace.control`) and the Agent's
+`yu_workspace_manage` private exchange; Agent views carry no note bodies.
+
 Private worker protocol v20 adds the correlated, count/byte/cancellation-bounded
 context exchange and a Root check before each Workspace model turn. Its paired
 release-security policy and compiled protocol constant must agree. Normal

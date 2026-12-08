@@ -27,8 +27,43 @@ async fn owner(client: &ClientIdentity) -> Result<u32, BrokerError> {
     Ok(owner)
 }
 
+/// Work nobody is attending, or that the model started on its own, never changes sharing.
+fn unattended(job: &crate::agent::service::Job) -> bool {
+    job.activity_work_generation.is_some() || job.delegated_from_session_id.is_some()
+}
+
+/// The Agent's Workspace management over its private Root exchange. Root derives
+/// the owner from the task's lease; the model names Workspaces but never an owner.
+pub(crate) async fn manage_for_job(
+    owner: u32,
+    job: &crate::agent::service::Job,
+    request: workspaces::ManageRequest,
+) -> Result<Value, String> {
+    if unattended(job) {
+        return Err(
+            "unattended or delegated work cannot change Workspaces; ask the owner in a conversation"
+                .into(),
+        );
+    }
+    verified_owner(owner).map_err(|e| e.message)?;
+    use workspaces::manage;
+    Ok(match request {
+        workspaces::ManageRequest::List {} => {
+            manage::project_list(&list_for_owner(owner).map_err(|e| e.message)?)
+        }
+        workspaces::ManageRequest::Get { id } => {
+            manage::project_view(&get_for_owner(owner, &id).map_err(|e| e.message)?)
+        }
+        workspaces::ManageRequest::Change { change } => manage::project_view(
+            &control_for_owner(owner, workspaces::ControlRequest { request: change }, None)
+                .await
+                .map_err(|e| e.message)?,
+        ),
+    })
+}
+
 /// Owner checks shared by the owner surfaces and capability-gated App access.
-pub(super) fn verified_owner(owner: u32) -> Result<(), BrokerError> {
+pub(crate) fn verified_owner(owner: u32) -> Result<(), BrokerError> {
     if owner == 0 {
         return Err(BrokerError::authorization(
             "Workspaces require a non-root owner",
@@ -58,19 +93,20 @@ fn error(error: crate::activities::ActivityError) -> BrokerError {
     }
 }
 
-pub async fn list(_params: Value, client: &ClientIdentity) -> Result<Value, BrokerError> {
-    let owner = owner(client).await?;
-    list_for_owner(owner)
+fn json<T: serde::Serialize>(value: T) -> Result<Value, BrokerError> {
+    serde_json::to_value(value).map_err(|e| BrokerError::unavailable(e.to_string()))
 }
 
-pub(super) fn list_for_owner(owner: u32) -> Result<Value, BrokerError> {
-    serde_json::to_value(
-        workspaces::open_default()
-            .map_err(error)?
-            .list_workspaces(owner)
-            .map_err(error)?,
-    )
-    .map_err(|e| BrokerError::unavailable(e.to_string()))
+pub async fn list(_params: Value, client: &ClientIdentity) -> Result<Value, BrokerError> {
+    let owner = owner(client).await?;
+    json(list_for_owner(owner)?)
+}
+
+pub(crate) fn list_for_owner(owner: u32) -> Result<workspaces::WorkspaceList, BrokerError> {
+    workspaces::open_default()
+        .map_err(error)?
+        .list_workspaces(owner)
+        .map_err(error)
 }
 
 pub async fn get(params: Value, client: &ClientIdentity) -> Result<Value, BrokerError> {
@@ -78,27 +114,30 @@ pub async fn get(params: Value, client: &ClientIdentity) -> Result<Value, Broker
         serde_json::from_value(params).map_err(|e| BrokerError::execution(e.to_string()))?;
     workspaces::validate_id(&request.id).map_err(BrokerError::execution)?;
     let owner = owner(client).await?;
-    get_for_owner(owner, &request.id)
+    json(get_for_owner(owner, &request.id)?)
 }
 
-pub(super) fn get_for_owner(owner: u32, id: &str) -> Result<Value, BrokerError> {
-    let service = workspaces::open_default().map_err(error)?;
-    let view = service.workspace(owner, id).map_err(error)?;
-    serde_json::to_value(view).map_err(|e| BrokerError::unavailable(e.to_string()))
+pub(crate) fn get_for_owner(owner: u32, id: &str) -> Result<workspaces::WorkspaceView, BrokerError> {
+    workspaces::open_default()
+        .map_err(error)?
+        .workspace(owner, id)
+        .map_err(error)
 }
 
 pub async fn control(params: Value, client: &ClientIdentity) -> Result<Value, BrokerError> {
     let request: workspaces::ControlRequest =
         serde_json::from_value(params).map_err(|e| BrokerError::execution(e.to_string()))?;
     let owner = owner(client).await?;
-    control_for_owner(owner, request, client).await
+    json(control_for_owner(owner, request, Some(client)).await?)
 }
 
-pub(super) async fn control_for_owner(
+/// `client` is the owner surface that asked. Deleting a Workspace cancels tasks
+/// on that surface's authority, so a caller without one cannot reach it.
+pub(crate) async fn control_for_owner(
     owner: u32,
     mut request: workspaces::ControlRequest,
-    client: &ClientIdentity,
-) -> Result<Value, BrokerError> {
+    client: Option<&ClientIdentity>,
+) -> Result<workspaces::WorkspaceView, BrokerError> {
     let store = Store::open_default().map_err(|e| BrokerError::unavailable(e.to_string()))?;
     let _context_lock = store
         .lock_context_admission()
@@ -264,9 +303,12 @@ pub(super) async fn control_for_owner(
             })?;
     }
     if view.workspace.state == WorkspaceState::Deleted {
+        let client = client.ok_or_else(|| {
+            BrokerError::authorization("deleting a Workspace needs an owner surface")
+        })?;
         view = cleanup(owner, view, client)?;
     }
-    serde_json::to_value(view).map_err(|e| BrokerError::unavailable(e.to_string()))
+    Ok(view)
 }
 
 fn cleanup(

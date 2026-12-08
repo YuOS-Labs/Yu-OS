@@ -9,6 +9,8 @@ pub(crate) mod boundary;
 pub mod cli;
 pub(crate) mod context_access;
 pub(crate) mod gateway;
+pub mod manage;
+pub use manage::ManageRequest;
 
 pub trait WorkspaceService: Send + Sync {
     fn list_workspaces(&self, owner: u32) -> Result<WorkspaceList, ActivityError>;

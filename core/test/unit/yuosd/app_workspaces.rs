@@ -9,10 +9,6 @@ use std::time::Duration;
 const WORKSPACE: &str = "00000000-0000-4000-8000-000000000001";
 const OTHER: &str = "00000000-0000-4000-8000-000000000002";
 
-fn change(value: Value) -> WorkspaceAction {
-    serde_json::from_value(value).unwrap()
-}
-
 fn request(value: Value) -> AppWorkspaceRequest {
     serde_json::from_value(value).unwrap()
 }
@@ -67,7 +63,10 @@ fn apps_may_create_rename_archive_and_share_only() {
         json!({"action": "tag", "id": WORKSPACE, "expected_revision": 1, "path": "/home/u/a"}),
         json!({"action": "untag", "id": WORKSPACE, "expected_revision": 1, "tag_id": OTHER}),
     ] {
-        assert!(app_may(&change(allowed.clone())), "{allowed}");
+        assert!(
+            !request(json!({"operation": "change", "change": allowed})).owner_only(),
+            "{allowed}"
+        );
     }
 }
 
