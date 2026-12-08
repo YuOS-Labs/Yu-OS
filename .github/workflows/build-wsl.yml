@@ -1,0 +1,64 @@
+name: Build WSL image
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build-wsl:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: amd64
+            runner: ubuntu-24.04
+    runs-on: ${{ matrix.runner }}
+    env:
+      ARCH: ${{ matrix.arch }}
+    steps:
+      - name: Free hosted-runner space
+        run: sudo rm -rf -- /usr/local/lib/android /usr/share/dotnet /opt/ghc
+
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+          lfs: true
+          persist-credentials: false
+
+      - name: Install host build tools
+        run: sudo apt-get update -qq && sudo apt-get install -y debootstrap curl ca-certificates python3 gnupg git-lfs pigz
+
+      - name: Fetch the published Core and Base packages
+        run: |
+          repo=https://xiaoyu-work.github.io/Yu-OS/apt
+          mkdir -p build/debs
+          curl -fsSL "$repo/dists/trixie/main/binary-$ARCH/Packages" -o build/Packages
+          python3 - "$repo" <<'PY' > build/fetch.txt
+          import sys
+          repo = sys.argv[1]
+          stanzas = [dict(l.split(": ", 1) for l in s.splitlines() if ": " in l)
+                     for s in open("build/Packages").read().split("\n\n") if s.strip()]
+          for name in ("yuos-core", "yuos-base"):
+              p = max((s for s in stanzas if s["Package"] == name), key=lambda s: s["Version"])
+              print(p["Version"], p["Architecture"], f"{repo}/{p['Filename']}", name)
+          PY
+          version=""
+          while read -r ver arch url name; do
+              version="$ver"
+              curl -fsSL "$url" -o "build/debs/${name}_${ver//:/%3a}_${arch}.deb"
+          done < build/fetch.txt
+          echo "YUOS_PACKAGE_VERSION=$version" >> "$GITHUB_ENV"
+          ls -l build/debs
+
+      - name: Build WSL image
+        run: sudo --preserve-env=YUOS_PACKAGE_VERSION env ARCH="$ARCH" ./build.sh wsl
+
+      - name: Upload WSL image
+        uses: actions/upload-artifact@v4
+        with:
+          name: yuos-wsl-${{ matrix.arch }}
+          path: build/yuos-wsl-${{ matrix.arch }}.wsl
+          if-no-files-found: error
+          compression-level: 0
