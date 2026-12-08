@@ -14,6 +14,7 @@ import qs.modules.background
 import qs.modules.drawers
 import qs.modules.filepicker
 import qs.modules.overview
+import qs.modules.review
 import qs.daemons
 
 ShellRoot {
@@ -54,6 +55,7 @@ ShellRoot {
     MissionControl {}
     AreaPicker {}
     FilePicker {}
+    PermissionReview {}
 
     // Daemons
     Shortcuts {}
