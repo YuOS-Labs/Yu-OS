@@ -742,6 +742,37 @@ StyledWindow {
                     }
                 }
 
+                // Pin .desktop files dragged from the desktop or Files.
+                DropArea {
+                    anchors.fill: parent
+                    z: 100
+                    keys: ["text/uri-list"]
+                    onEntered: drag => drag.accepted = drag.urls.some(url => {
+                        const uri = `${url}`;
+                        return uri.startsWith("file://") && /\.desktop$/i.test(uri);
+                    })
+                    onDropped: drop => {
+                        for (const url of drop.urls) {
+                            const uri = `${url}`;
+                            if (!uri.startsWith("file://"))
+                                continue;
+                            const encodedName = uri.slice(uri.lastIndexOf("/") + 1);
+                            let name;
+                            try {
+                                name = decodeURIComponent(encodedName);
+                            } catch (error) {
+                                continue;
+                            }
+                            if (!name.toLowerCase().endsWith(".desktop"))
+                                continue;
+                            const id = name.slice(0, -8);
+                            if (!Quiet.pins.includes(Quiet.dockId(id) || id))
+                                Quiet.togglePin(id);
+                        }
+                        drop.accept(Qt.CopyAction);
+                    }
+                }
+
                 // Crisp subtle outer contrast hairline (fallback when Liquid Glass shader is off).
                 Rectangle {
                     visible: root.floating && !root.liquidGlassActive

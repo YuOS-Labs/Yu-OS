@@ -99,6 +99,8 @@ workspace focus request waits to be sent. Clicking the still-active workspace
 during a switch requests a return to it. Relative navigation, toggles, close and
 other mutations are not queued. The Shell does not retry sent requests.
 Right-clicking an App pins it in the Shell's private data.
+Dragging a local `.desktop` file from Files or the desktop onto the Dock also
+pins that App, using the existing desktop-entry identity and pin limit.
 The permanent Launcher entry opens the independent
 `yuos-launcher` GUI; the Shell contains no launcher search.
 `services/DesktopMenu.qml` sends one desktop entry ID through the existing
