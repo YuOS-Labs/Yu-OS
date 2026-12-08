@@ -111,7 +111,7 @@ Singleton {
         const sz = (preferences.barIconSize || "medium").toLowerCase();
         return (sz === "small" || sz === "large") ? sz : "medium";
     }
-    readonly property int barIconPx: barIconSize === "small" ? 20 : (barIconSize === "large" ? 28 : 24)
+    readonly property int barIconPx: barIconSize === "small" ? 24 : (barIconSize === "large" ? 36 : 30)
     readonly property bool barAutoHide: Boolean(preferences.barAutoHide)
     readonly property bool barShowAllDisplays: preferences.barShowAllDisplays !== false
     readonly property real barOpacity: {

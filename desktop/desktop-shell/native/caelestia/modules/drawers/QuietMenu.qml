@@ -751,7 +751,7 @@ StyledWindow {
                             contentItem: Item {
                                 IconImage {
                                     anchors.centerIn: parent
-                                    implicitSize: 18
+                                    implicitSize: 20
                                     source: Icons.getTrayIcon(trayButton.modelData.id, trayButton.modelData.icon)
                                 }
                             }

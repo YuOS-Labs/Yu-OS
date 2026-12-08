@@ -46,13 +46,13 @@ StyledWindow {
     readonly property int statusBtnPad: 4
     readonly property int statusIconBtnWidth: 16 + statusBtnPad * 2
     readonly property int statusSpacing: 0
-    readonly property int iconPx: Math.min(Quiet.barIconPx, Math.max(20, btnSize - 6))
-    readonly property int itemLength: Math.min(btnSize + 2, Math.max(34, iconPx + 12))
+    readonly property int iconPx: Math.min(Quiet.barIconPx, Math.max(20, Math.round(barThickness * 0.635)))
+    readonly property int itemLength: Math.max(34, iconPx + 10)
     readonly property int itemWidth: isVertical ? btnSize : itemLength
     readonly property int itemHeight: isVertical ? itemLength : btnSize
-    readonly property int itemSpacing: floating ? 3 : 2
+    readonly property int itemSpacing: 2
     readonly property int itemStep: (isVertical ? itemHeight : itemWidth) + itemSpacing
-    readonly property real logoScale: Math.min(26, Math.max(18, iconPx)) / 24.0
+    readonly property real logoScale: Math.min(28, Math.max(18, iconPx * 0.85)) / 24.0
     readonly property bool isLightBar: Quiet.barPalette.light
     readonly property real floatingTopAlpha: Math.max(0.20, Math.min(0.95, (isLightBar ? 0.62 : 0.60) * (Quiet.barOpacity / 0.94)))
     readonly property real floatingBottomAlpha: Math.max(0.16, Math.min(0.90, 0.52 * (Quiet.barOpacity / 0.94)))
@@ -90,16 +90,16 @@ StyledWindow {
         ? Math.round(barCapsule.y + verticalLeading.y)
         : (Quiet.barPosition === "bottom" ? Math.max(0, (screen ? Math.round(screen.height) : 800) - outerExtent) : edgeGap)
 
-    // --- Lucent iOS 26 / macOS Mexican-hat magnification + specular rim glint state ---
-    readonly property var magProfile: [1.34, 0.84, 0.92, 1.0]
+    // --- Local dock magnification (hovered icon + immediate neighbours only; rest of strip stays still) ---
+    readonly property var magProfile: [1.34, 1.08, 1.0]
     readonly property real magPeak: 1.34
     readonly property real magLiftPx: 4.0
+    readonly property real magPartPx: 3.5
     property bool magActive: false
     property bool magnifying: false
     property real magWeight: 0
     property real magCursorCapsuleX: 0
     property real magCursorCapsuleY: 0
-    property var magRawScales: []
     property var magScales: []
     property var magShifts: []
     property var magLifts: []
@@ -113,7 +113,8 @@ StyledWindow {
 
     function magProfileAt(dist: real): real {
         const x = Math.abs(dist);
-        if (!isFinite(x) || x >= 3)
+        const last = magProfile.length - 1;
+        if (!isFinite(x) || x >= last)
             return 1.0;
         const i = Math.floor(x);
         const k = (1 - Math.cos(Math.PI * (x - i))) / 2;
@@ -142,7 +143,6 @@ StyledWindow {
 
     function resetMag(): void {
         magWeight = 0;
-        magRawScales = [];
         magScales = [];
         magShifts = [];
         magLifts = [];
@@ -193,8 +193,8 @@ StyledWindow {
             if (Math.abs(root.glintVel) > 2.0 || Math.abs(root.glintX - axisTarget) > 0.5)
                 moving = true;
 
-            // Mexican-hat icon strip magnification (exact port of Lucent magnify.ts layoutStrip)
-            const stripView = root.isVertical ? vDock : dock;
+            // Strictly local magnification: hovered icon + immediate neighbours only (dist < 2).
+            // Icons >= 2 slots away stay fixed at scale 1.0 and shift 0 px.
             const stripOrigin = root.isVertical
                 ? (verticalLeading.y + vDock.y)
                 : (leading.x + dock.x);
@@ -210,76 +210,44 @@ StyledWindow {
             if (Math.abs(wTarget - root.magWeight) > 0.002)
                 moving = true;
 
-            if (n > 0 && (root.magWeight > 0.002 || root.magRawScales.length > 0)) {
-                const raw = new Array(n);
-                for (let i = 0; i < n; ++i)
-                    raw[i] = i < root.magRawScales.length ? root.magRawScales[i] : 1.0;
-
+            if (n > 0 && (root.magWeight > 0.002 || root.magScales.length > 0)) {
+                const scales = new Array(n);
+                const shifts = new Array(n);
+                const lifts = new Array(n);
                 const totalResting = n * slotMain + Math.max(0, n - 1) * gap;
                 const cx = Math.max(0, Math.min(totalResting, cursorInStrip + stripScroll));
 
-                for (let i = 0; i < n; ++i) {
-                    const center = i * step + slotMain * 0.5;
-                    const prof = root.magProfileAt((cx - center) / Math.max(1, step));
-                    const target = 1.0 + (prof - 1.0) * root.magWeight;
-                    raw[i] += (target - raw[i]) * k;
-                    if (Math.abs(target - raw[i]) > 0.002)
-                        moving = true;
-                    if (Math.abs(raw[i] - 1.0) > 0.002)
-                        settled = false;
-                }
-                root.magRawScales = raw;
-
-                // Uniform excess clamp so strip never grows beyond its resting footprint
-                const gapSum = Math.max(0, n - 1) * gap;
-                const widthSum = n * slotMain;
-                let totalScaled = gapSum;
-                for (let i = 0; i < n; ++i)
-                    totalScaled += raw[i] * slotMain;
-
-                const scales = raw.slice();
-                const excess = totalScaled - totalResting;
-                if (excess > 1e-6 && widthSum > 0) {
-                    const delta = excess / widthSum;
-                    for (let i = 0; i < n; ++i)
-                        scales[i] -= delta;
-                    totalScaled = totalResting;
-                }
-
-                const packed = new Array(n);
-                let acc = 0;
-                for (let i = 0; i < n; ++i) {
-                    packed[i] = acc;
-                    acc += slotMain * scales[i] + (i < n - 1 ? gap : 0);
-                }
-
-                // Keep cursor anchor point fixed
-                let anchor = 0;
-                for (let i = 0; i < n; ++i) {
-                    const slotStart = i * step;
-                    const slotEnd = slotStart + slotMain;
-                    if (cx <= slotEnd) {
-                        const phi = slotMain > 0 ? Math.max(0, (cx - slotStart) / slotMain) : 0;
-                        anchor = packed[i] + phi * slotMain * scales[i];
-                        break;
-                    }
-                    if (i < n - 1 && cx < slotEnd + gap) {
-                        const psi = gap > 0 ? (cx - slotEnd) / gap : 0;
-                        anchor = packed[i] + slotMain * scales[i] + psi * gap;
-                        break;
-                    }
-                }
-
-                const start = Math.min(totalResting - totalScaled, Math.max(0, cx - anchor));
-                const shifts = new Array(n);
-                const lifts = new Array(n);
                 let bestIdx = -1;
                 let bestScale = 0;
+
                 for (let i = 0; i < n; ++i) {
+                    const prevS = i < root.magScales.length ? root.magScales[i] : 1.0;
+                    const prevSh = i < root.magShifts.length ? root.magShifts[i] : 0.0;
                     const restCenter = i * step + slotMain * 0.5;
-                    shifts[i] = start + packed[i] + slotMain * scales[i] * 0.5 - restCenter;
+                    const u = (restCenter - cx) / Math.max(1, step);
+                    const au = Math.abs(u);
+
+                    const prof = root.magProfileAt(au);
+                    const sTarget = 1.0 + (prof - 1.0) * root.magWeight;
+                    const s = prevS + (sTarget - prevS) * k;
+
+                    // Gentle outward parting for immediate neighbours (peaks at |u|=1, exact 0 at u=0 and |u|>=2).
+                    let part = au < 2.0 ? Math.sin(Math.PI * au * 0.5) : 0.0;
+                    if ((i === 0 && u < 0) || (i === n - 1 && u > 0))
+                        part = 0.0;
+                    const shTarget = (u < 0 ? -1.0 : (u > 0 ? 1.0 : 0.0)) * root.magPartPx * part * root.magWeight;
+                    const sh = prevSh + (shTarget - prevSh) * k;
+
+                    if (Math.abs(sTarget - s) > 0.002 || Math.abs(shTarget - sh) > 0.05)
+                        moving = true;
+                    if (Math.abs(s - 1.0) > 0.002 || Math.abs(sh) > 0.05)
+                        settled = false;
+
+                    scales[i] = Math.abs(s - 1.0) < 0.0005 && wTarget === 0 ? 1.0 : s;
+                    shifts[i] = Math.abs(sh) < 0.02 && wTarget === 0 ? 0.0 : sh;
                     const grow = Math.max(0, scales[i] - 1.0) / (root.magPeak - 1.0);
                     lifts[i] = liftDir * root.magLiftPx * grow;
+
                     if (scales[i] > bestScale) {
                         bestScale = scales[i];
                         bestIdx = i;
