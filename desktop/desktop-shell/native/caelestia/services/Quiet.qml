@@ -599,9 +599,15 @@ Singleton {
             preferences.barPosition = lower;
     }
 
+    property int _settingsNavSeq: 0
+
     function openSettings(targetPage: string): void {
-        if (targetPage && settingsPageFile.path)
-            settingsPageFile.setText(`${targetPage}\n`);
+        if (targetPage && settingsPageFile.path) {
+            // Quickshell's FileView::setText() skips saving when text equals the cached last write;
+            // vary trailing whitespace (stripped by yuos-settings via .trim()) and write synchronously.
+            _settingsNavSeq = (_settingsNavSeq + 1) % 8;
+            settingsPageFile.setText(`${targetPage}${" ".repeat(_settingsNavSeq + 1)}\n`);
+        }
         activate("com.yuos.Settings");
     }
 
@@ -609,6 +615,7 @@ Singleton {
         id: settingsPageFile
 
         path: file.directory ? `${file.directory}/settings-page` : ""
+        blockWrites: true
         printErrors: false
     }
 
