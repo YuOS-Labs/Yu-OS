@@ -765,9 +765,9 @@ void CDragStateController::updateSnapPreview(const Vector2D& mousePos) {
     const CBox workArea   = workAreaForMonitor(PMONITOR);
     const CBox barBox     = topSnapBarBox(workArea);
 
-    // Require reaching the very top edge of the screen to reveal the Snap Layouts pill
+    // Require the cursor to reach the very top edge of the screen to reveal the Snap Layouts pill
     // (matching Windows 11 & macOS so normal window repositioning near the top never misfires).
-    constexpr double TOP_TRIGGER_Y = 6.0;
+    constexpr double TOP_TRIGGER_Y = 1.0;
     constexpr double TOP_MARGIN_X  = 80.0;
     const CBox       barKeepZone   = CBox{
         barBox.x - 36.0,
