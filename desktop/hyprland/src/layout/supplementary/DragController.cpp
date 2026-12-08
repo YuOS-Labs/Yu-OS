@@ -17,7 +17,9 @@
 #include "../../managers/fullscreen/FullscreenController.hpp"
 #include "../../desktop/state/FocusState.hpp"
 #include "../../desktop/state/WindowState.hpp"
+#include "../../desktop/history/WindowHistoryTracker.hpp"
 #include "../../desktop/view/Group.hpp"
+#include "../../render/Framebuffer.hpp"
 #include "../../render/Renderer.hpp"
 #include "../../render/pass/BorderPassElement.hpp"
 #include "../../render/pass/RectPassElement.hpp"
@@ -950,7 +952,6 @@ void CDragStateController::applySnapAndStartAssist(SP<ITarget> snappedTarget, PH
 void CDragStateController::rebuildSnapAssistCards() {
     m_assistCards.clear();
     m_assistHoveredCard = -1;
-    m_assistHeaderTex.reset();
 
     const auto monitor = m_snapMonitor.lock();
     if (!monitor || m_assistPendingZones.empty() || m_assistLayout == SNAP_LAYOUT_NONE) {
@@ -965,17 +966,27 @@ void CDragStateController::rebuildSnapAssistCards() {
     }
 
     std::vector<PHLWINDOW> candidates;
-    for (const auto& w : Desktop::windowState()->windows()) {
+    auto                   tryAdd = [&](const PHLWINDOW& w) {
         if (!w || !w->mapped() || w->isHidden() || w->backend().traits().overrideRedirect)
-            continue;
+            return;
         if (w->m_workspace != ws)
-            continue;
-        const bool alreadySnapped = std::ranges::any_of(m_assistSnappedWindows, [&](const auto& ref) { return ref.lock() == w; });
-        if (alreadySnapped)
-            continue;
+            return;
+        if (std::ranges::any_of(m_assistSnappedWindows, [&](const auto& ref) { return ref.lock() == w; }))
+            return;
+        if (std::ranges::contains(candidates, w))
+            return;
         candidates.push_back(w);
-        if (candidates.size() >= 6)
+    };
+
+    // Order candidates by most recently focused first (matching Windows 11 Snap Assist).
+    if (const auto& history = Desktop::History::windowTracker()->fullHistory(); !history.empty()) {
+        for (auto it = history.rbegin(); it != history.rend() && candidates.size() < 9; ++it)
+            tryAdd(it->lock());
+    }
+    for (const auto& w : Desktop::windowState()->windows()) {
+        if (candidates.size() >= 9)
             break;
+        tryAdd(w);
     }
 
     if (candidates.empty()) {
@@ -993,79 +1004,96 @@ void CDragStateController::rebuildSnapAssistCards() {
         return;
     }
 
-    m_assistActive           = true;
+    m_assistActive          = true;
     refreshSnapTheme();
-    const bool  light        = m_snapLightTheme;
-    const CBox  zoneBox      = zones[nextZone];
-    const float scale        = monitor->m_scale > 0.f ? monitor->m_scale : 1.f;
-    static auto FONT_FAMILY  = CConfigValue<Config::STRING>("misc:font_family");
+    const bool  light       = m_snapLightTheme;
+    const CBox  zoneBox     = zones[nextZone];
+    const float scale       = monitor->m_scale > 0.f ? monitor->m_scale : 1.f;
+    static auto FONT_FAMILY = CConfigValue<Config::STRING>("misc:font_family");
+    const auto  titleColor  = light ? CHyprColor(0.10, 0.13, 0.17, 1.0).asRGB() : CHyprColor(0.95, 0.97, 1.0, 1.0).asRGB();
 
-    const auto  headerColor  = light ? CHyprColor(0.10, 0.13, 0.17, 1.0).asRGB() : CHyprColor(0.94, 0.96, 1.0, 1.0).asRGB();
-    const auto  titleColor   = light ? CHyprColor(0.10, 0.13, 0.17, 1.0).asRGB() : CHyprColor(0.96, 0.97, 1.0, 1.0).asRGB();
-    const auto  subColor     = light ? CHyprColor(0.35, 0.39, 0.44, 1.0).asRGB() : CHyprColor(0.70, 0.76, 0.85, 1.0).asRGB();
+    const size_t n          = candidates.size();
+    const double padX       = 24.0;
+    const double padY       = 24.0;
+    const double gap        = 18.0;
+    const double headerH    = 28.0;
+    const double innerPad   = 6.0;
+    const double availW     = std::max(140.0, zoneBox.w - padX * 2.0);
+    const double availH     = std::max(100.0, zoneBox.h - padY * 2.0);
 
-    const std::string header = "Select a window to fill this space  (Esc to close)";
-    m_assistHeaderTex        = g_pHyprRenderer->renderText(Hyprgraphics::CTextResource::STextResourceData{
-        .text      = header,
-        .font      = *FONT_FAMILY,
-        .fontSize  = sc<size_t>(std::round(13.f * scale)),
-        .color     = headerColor,
-        .maxSize   = Vector2D{std::max(60.0, (zoneBox.w - 40.0) * scale), -1.F},
-        .ellipsize = true,
-        .wrap      = false,
-    });
-    m_assistHeaderSize       = m_assistHeaderTex ? m_assistHeaderTex->m_size : Vector2D{};
+    int          cols       = 1;
+    if (n == 1)
+        cols = 1;
+    else if (n == 2)
+        cols = availW >= 540.0 ? 2 : 1;
+    else if (n <= 4)
+        cols = availW >= 420.0 ? 2 : 1;
+    else if (n <= 6)
+        cols = availW >= 660.0 ? 3 : 2;
+    else
+        cols = availW >= 600.0 ? 3 : 2;
 
-    const int    cols        = (zoneBox.w >= 520.0 && candidates.size() > 1) ? 2 : 1;
-    const int    rows        = sc<int>((candidates.size() + cols - 1) / cols);
-    const double padX        = 20.0;
-    const double topY        = zoneBox.y + 54.0;
-    const double availW      = std::max(120.0, zoneBox.w - padX * 2.0);
-    const double availH      = std::max(80.0, zoneBox.h - 74.0);
-    const double gap         = 12.0;
-    const double cardW       = std::floor((availW - gap * (cols - 1)) / cols);
-    const double cardH       = std::clamp(std::floor((availH - gap * (rows - 1)) / std::max(1, rows)), 56.0, 92.0);
+    const int    rows     = sc<int>((n + sc<size_t>(cols) - 1) / sc<size_t>(cols));
+    const double rawCellW = (availW - gap * (cols - 1)) / cols;
+    const double rawCellH = (availH - gap * (rows - 1)) / std::max(1, rows);
+    const double cellW    = n == 1 ? std::min(rawCellW, availW * 0.76) : (n == 2 && cols == 1 ? std::min(rawCellW, availW * 0.84) : rawCellW);
+    const double cellH    = n == 1 ? std::min(rawCellH, availH * 0.56) : (n == 2 && cols == 1 ? std::min(rawCellH, availH * 0.46) : rawCellH);
+    const double totalH   = rows * cellH + (rows - 1) * gap;
+    const double originY  = zoneBox.y + padY + std::max(0.0, (availH - totalH) * 0.5);
 
-    for (size_t i = 0; i < candidates.size(); ++i) {
-        const int   r       = sc<int>(i) / cols;
-        const int   c       = sc<int>(i) % cols;
-        const CBox  cbox    = CBox{zoneBox.x + padX + c * (cardW + gap), topY + r * (cardH + gap), cardW, cardH}.round();
-        const auto& win     = candidates[i];
-        std::string title   = win->metadata().title();
-        std::string appId   = win->metadata().appID();
-        if (title.empty())
-            title = appId.empty() ? "Window" : appId;
-        if (appId.empty())
-            appId = "Application";
+    for (size_t i = 0; i < n; ++i) {
+        const int    r          = sc<int>(i) / cols;
+        const int    c          = sc<int>(i) % cols;
+        const int    rowCount   = (r == rows - 1) ? sc<int>(n - sc<size_t>(r) * sc<size_t>(cols)) : cols;
+        const double rowW       = rowCount * cellW + (rowCount - 1) * gap;
+        const double rowOriginX = zoneBox.x + padX + std::max(0.0, (availW - rowW) * 0.5);
+        const double cellX      = rowOriginX + c * (cellW + gap);
+        const double cellY      = originY + r * (cellH + gap);
 
+        const auto&  win        = candidates[i];
+        Vector2D     winSize    = win->size(Desktop::View::IGeometric::GEOMETRIC_CURRENT);
+        if (winSize.x < 10.0 || winSize.y < 10.0)
+            winSize = {960.0, 640.0};
+        const double aspect    = std::clamp(winSize.x / winSize.y, 0.45, 2.6);
+        const double maxThumbW = std::max(64.0, cellW - innerPad * 2.0);
+        const double maxThumbH = std::max(44.0, cellH - headerH - innerPad);
+        double       tw        = maxThumbW;
+        double       th        = tw / aspect;
+        if (th > maxThumbH) {
+            th = maxThumbH;
+            tw = th * aspect;
+        }
+        const double cw       = tw + innerPad * 2.0;
+        const double ch       = headerH + th + innerPad;
+        const CBox   cardBox  = CBox{cellX + (cellW - cw) * 0.5, cellY + (cellH - ch) * 0.5, cw, ch}.round();
+        const CBox   thumbBox = CBox{cardBox.x + innerPad, cardBox.y + headerH, cardBox.w - innerPad * 2.0, cardBox.h - headerH - innerPad}.round();
+
+        std::string  title    = win->metadata().title();
+        if (title.empty()) {
+            title = win->metadata().appID();
+            if (title.empty())
+                title = "Window";
+        }
+
+        auto thumbFB  = g_pHyprRenderer->renderWindowThumbnail(win, monitor);
         auto titleTex = g_pHyprRenderer->renderText(Hyprgraphics::CTextResource::STextResourceData{
             .text      = title,
             .font      = *FONT_FAMILY,
-            .fontSize  = sc<size_t>(std::round(13.f * scale)),
+            .fontSize  = sc<size_t>(std::round(12.f * scale)),
             .color     = titleColor,
-            .maxSize   = Vector2D{std::max(40.0, (cardW - 28.0) * scale), sc<double>(std::round(20.f * scale))},
-            .ellipsize = true,
-            .wrap      = false,
-        });
-        auto subTex = g_pHyprRenderer->renderText(Hyprgraphics::CTextResource::STextResourceData{
-            .text      = appId,
-            .font      = *FONT_FAMILY,
-            .fontSize  = sc<size_t>(std::round(11.f * scale)),
-            .color     = subColor,
-            .maxSize   = Vector2D{std::max(40.0, (cardW - 28.0) * scale), sc<double>(std::round(18.f * scale))},
+            .maxSize   = Vector2D{std::max(40.0, (cardBox.w - 20.0) * scale), sc<double>(std::round(18.f * scale))},
             .ellipsize = true,
             .wrap      = false,
         });
 
         m_assistCards.push_back(SSnapAssistCard{
             .window    = win,
-            .box       = cbox,
+            .box       = cardBox,
+            .thumbBox  = thumbBox,
             .title     = std::move(title),
-            .appId     = std::move(appId),
+            .thumbFB   = std::move(thumbFB),
             .titleTex  = titleTex,
             .titleSize = titleTex ? titleTex->m_size : Vector2D{},
-            .subTex    = subTex,
-            .subSize   = subTex ? subTex->m_size : Vector2D{},
         });
     }
 }
@@ -1199,7 +1227,6 @@ void CDragStateController::dismissSnapAssist() {
     m_assistSnappedWindows.clear();
     m_assistCards.clear();
     m_assistHoveredCard = -1;
-    m_assistHeaderTex.reset();
     if (m_snapMenuStandalone)
         clearSnapPreview();
     if (wasActive) {
@@ -1435,7 +1462,7 @@ void CDragStateController::drawSnapOverlay(Render::CRenderContext& ctx, PHLMONIT
         }
     }
 
-    // 3. Frosted Glass Snap Assist Window Picker inside the next remaining empty zone
+    // 3. Windows 11-style Snap Assist live window thumbnail grid inside the remaining empty zone
     if (m_assistActive && !m_assistPendingZones.empty() && m_assistLayout != SNAP_LAYOUT_NONE) {
         const auto zones   = zonesForLayout(m_assistLayout, workArea);
         const int  zoneIdx = m_assistPendingZones.front();
@@ -1443,56 +1470,83 @@ void CDragStateController::drawSnapOverlay(Render::CRenderContext& ctx, PHLMONIT
             const CBox zoneBox = zones[zoneIdx];
             drawFill(
                 zoneBox,
-                light ? CHyprColor(0.96, 0.97, 0.99, 0.78) : CHyprColor(0.14, 0.16, 0.22, 0.68),
+                light ? CHyprColor(0.95, 0.96, 0.99, 0.48) : CHyprColor(0.10, 0.12, 0.17, 0.48),
                 16,
                 true,
-                1.f,
+                0.88f,
                 2.4f
             );
             drawBorder(
                 zoneBox,
-                Config::CGradientValueData{light ? CHyprColor(0.08, 0.12, 0.20, 0.16) : CHyprColor(1.0, 1.0, 1.0, 0.20)},
+                Config::CGradientValueData{light ? CHyprColor(0.08, 0.12, 0.20, 0.14) : CHyprColor(1.0, 1.0, 1.0, 0.16)},
                 16,
                 1,
                 2.4f
             );
 
-            if (m_assistHeaderTex) {
-                const CBox pxZone = toPixelBox(zoneBox);
-                CTexPassElement::SRenderData headerData;
-                headerData.tex = m_assistHeaderTex;
-                headerData.box = {Vector2D{pxZone.x + 20.0 * scale, pxZone.y + 18.0 * scale}.round(), m_assistHeaderSize};
-                headerData.a   = 1.f;
-                ctx.m_pass.add(makeUnique<CTexPassElement>(std::move(headerData)));
-            }
-
             for (size_t i = 0; i < m_assistCards.size(); ++i) {
-                const auto&      card    = m_assistCards[i];
-                const bool       hovered = (sc<int>(i) == m_assistHoveredCard);
+                const auto& card    = m_assistCards[i];
+                const bool  hovered = (sc<int>(i) == m_assistHoveredCard);
+
+                // Subtle soft drop shadow beneath each thumbnail card
+                drawFill(
+                    CBox{card.box.x - 2.0, card.box.y + 2.0, card.box.w + 4.0, card.box.h + 4.0},
+                    CHyprColor(0.04, 0.06, 0.12, light ? (hovered ? 0.13 : 0.08) : (hovered ? 0.34 : 0.24)),
+                    14,
+                    false,
+                    1.f,
+                    2.2f
+                );
+
+                // Frosted glass card frame
                 const CHyprColor cardFill =
-                    hovered ? CHyprColor(0.0, 0.36, 1.0, light ? 0.14 : 0.34)
-                            : (light ? CHyprColor(1.0, 1.0, 1.0, 0.78) : CHyprColor(1.0, 1.0, 1.0, 0.10));
+                    light ? (hovered ? CHyprColor(0.99, 0.995, 1.0, 0.94) : CHyprColor(0.975, 0.982, 0.992, 0.86))
+                          : (hovered ? CHyprColor(0.20, 0.23, 0.30, 0.88) : CHyprColor(0.14, 0.16, 0.22, 0.80));
                 const CHyprColor cardBorder =
-                    hovered ? (light ? CHyprColor(0.0, 0.36, 1.0, 0.92) : CHyprColor(0.38, 0.66, 1.0, 0.95))
-                            : (light ? CHyprColor(0.08, 0.12, 0.20, 0.14) : CHyprColor(1.0, 1.0, 1.0, 0.18));
+                    hovered ? CHyprColor(0.0, 0.36, 1.0, 0.96)
+                            : (light ? CHyprColor(0.08, 0.12, 0.20, 0.16) : CHyprColor(1.0, 1.0, 1.0, 0.18));
                 drawFill(card.box, cardFill, 12, false, 1.f, 2.2f);
                 drawBorder(card.box, Config::CGradientValueData{cardBorder}, 12, hovered ? 2 : 1, 2.2f);
 
+                // Compact window title in the 28px card header
                 const CBox pxCard = toPixelBox(card.box);
                 if (card.titleTex) {
+                    const double titleY = pxCard.y + std::max(4.0 * scale, (28.0 * scale - card.titleSize.y) * 0.5);
                     CTexPassElement::SRenderData titleData;
                     titleData.tex = card.titleTex;
-                    titleData.box = {Vector2D{pxCard.x + 14.0 * scale, pxCard.y + 12.0 * scale}.round(), card.titleSize};
+                    titleData.box = {Vector2D{pxCard.x + 10.0 * scale, titleY}.round(), card.titleSize};
                     titleData.a   = 1.f;
                     ctx.m_pass.add(makeUnique<CTexPassElement>(std::move(titleData)));
                 }
-                if (card.subTex) {
-                    CTexPassElement::SRenderData subData;
-                    subData.tex = card.subTex;
-                    subData.box = {Vector2D{pxCard.x + 14.0 * scale, pxCard.y + 34.0 * scale}.round(), card.subSize};
-                    subData.a   = 0.9f;
-                    ctx.m_pass.add(makeUnique<CTexPassElement>(std::move(subData)));
+
+                // Live captured window thumbnail (aspect-preserved with rounded corners)
+                const auto thumbTex = card.thumbFB ? card.thumbFB->getTexture() : nullptr;
+                if (thumbTex && thumbTex->ok()) {
+                    const CBox pxThumb = toPixelBox(card.thumbBox);
+                    CTexPassElement::SRenderData thumbData;
+                    thumbData.tex           = thumbTex;
+                    thumbData.box           = pxThumb;
+                    thumbData.a             = 1.f;
+                    thumbData.round         = sc<int>(std::round(7.0 * scale));
+                    thumbData.roundingPower = 2.2f;
+                    ctx.m_pass.add(makeUnique<CTexPassElement>(std::move(thumbData)));
+                } else {
+                    drawFill(
+                        card.thumbBox,
+                        light ? CHyprColor(0.09, 0.13, 0.21, 0.07) : CHyprColor(1.0, 1.0, 1.0, 0.08),
+                        7,
+                        false,
+                        1.f,
+                        2.2f
+                    );
                 }
+                drawBorder(
+                    card.thumbBox,
+                    Config::CGradientValueData{light ? CHyprColor(0.08, 0.12, 0.20, 0.10) : CHyprColor(1.0, 1.0, 1.0, 0.12)},
+                    7,
+                    1,
+                    2.2f
+                );
             }
         }
     }

@@ -15,6 +15,7 @@ class CEventLoopTimer;
 
 namespace Render {
     class CRenderContext;
+    class IFramebuffer;
 }
 
 namespace Layout {
@@ -34,13 +35,12 @@ namespace Layout::Supplementary {
 
     struct SSnapAssistCard {
         PHLWINDOWREF             window;
-        CBox                     box; // logical coords
+        CBox                     box;      // logical card bounds
+        CBox                     thumbBox; // logical live thumbnail bounds inside card
         std::string              title;
-        std::string              appId;
+        SP<Render::IFramebuffer> thumbFB;
         SP<Render::ITexture>     titleTex;
         Vector2D                 titleSize;
-        SP<Render::ITexture>     subTex;
-        Vector2D                 subSize;
     };
 
     // DragStateController contains logic to begin and end a drag, which shouldn't be part of the layout's job. It's stuff like
@@ -133,7 +133,5 @@ namespace Layout::Supplementary {
         std::vector<PHLWINDOWREF>          m_assistSnappedWindows;
         std::vector<SSnapAssistCard>       m_assistCards;
         int                                m_assistHoveredCard    = -1;
-        SP<Render::ITexture>               m_assistHeaderTex;
-        Vector2D                           m_assistHeaderSize;
     };
 };

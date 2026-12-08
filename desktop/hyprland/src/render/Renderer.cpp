@@ -3399,6 +3399,58 @@ SP<IFramebuffer> IHyprRenderer::renderVisualWindow(PHLWINDOW window, PHLMONITOR 
     return frame;
 }
 
+SP<IFramebuffer> IHyprRenderer::renderWindowThumbnail(PHLWINDOW window, PHLMONITOR monitor) {
+    if (m_context.active() || !window || !monitor || !window->mapped())
+        return nullptr;
+
+    const float    scale   = monitor->m_scale > 0.f ? monitor->m_scale : 1.f;
+    const Vector2D winSize = window->size(Desktop::View::IGeometric::GEOMETRIC_CURRENT);
+    const Vector2D pixels  = (winSize * scale).round();
+    if (pixels.x < 4 || pixels.y < 4)
+        return nullptr;
+
+    const auto frame = createFB("snap assist thumbnail");
+    if (!frame || !frame->alloc(sc<int>(pixels.x), sc<int>(pixels.y), snapshotFormat(monitor)))
+        return nullptr;
+    frame->setImageDescription(monitor->workBufferImageDescription());
+
+    SRenderOptions options;
+    options.sceneResources = makeShared<CSceneResources>(
+        createFB("snap assist isolation"),
+        SSceneBufferDescription{.format = snapshotFormat(monitor), .imageDescription = monitor->workBufferImageDescription()});
+
+    CRegion damage{CBox{{}, pixels}};
+    if (!beginRender(monitor, damage, RENDER_MODE_FULL_FAKE, nullptr, frame, true, options))
+        return nullptr;
+
+    bool              finishing = false;
+    const CScopeGuard cleanup([&] {
+        if (!finishing)
+            abortRender();
+    });
+
+    m_context.m_renderingSnapshot      = true;
+    m_context.m_renderingCapture       = true;
+    m_context.m_blockSurfaceFeedback   = true;
+    m_context.m_data.blockScreenShader = true;
+    m_context.m_data.transformDamage   = false;
+    setViewport(0, 0, sc<int>(pixels.x), sc<int>(pixels.y));
+
+    draw(m_context, CClearPassElement::SClearData{CHyprColor(0, 0, 0, 0)}, damage);
+    startRenderPass(m_context);
+
+    SWindowRenderPresentation presentation;
+    presentation.alpha        = 1.f;
+    presentation.fadeAlpha    = 1.f;
+    presentation.alphaVisible = true;
+
+    renderWindow(m_context, window, monitor, presentation, Time::steadyNow(), false, RENDER_PASS_ALL, true, true);
+
+    finishing = true;
+    endRender();
+    return frame;
+}
+
 SP<IFramebuffer> IHyprRenderer::makeSnapshotFB(PHLWINDOW pWindow, eSceneMode mode) {
     if (m_context.active())
         return nullptr;
