@@ -81,13 +81,24 @@ StyledWindow {
         Surface { panel: panels.popoutsWrapper; visible: panels.popouts.visible }
     }
 
-    readonly property int barAutoHideOffset: Quiet.barAutoHide ? root.topBar.barThickness : 0
+    readonly property int barAutoHideOffset: (Quiet.barAutoHide || root.topBar.hasFullscreen) ? root.topBar.outerExtent : 0
+
+    LiveIsland {
+        id: liveIsland
+
+        suppressed: root.topBar.hasFullscreen
+        anchors.horizontalCenter: parent.horizontalCenter
+        y: Quiet.barPosition === "bottom"
+            ? parent.height - height - root.barAutoHideOffset - 22
+            : root.barAutoHideOffset + 22
+        z: 5
+    }
 
     Rectangle {
         id: dockLabel
 
         // Keep the label out of the input mask so it cannot intercept clicks.
-        visible: root.topBar.dockTooltip !== ""
+        visible: !root.topBar.usesMagLabel && root.topBar.dockTooltip !== ""
         x: Quiet.barPosition === "left" ? root.barAutoHideOffset + 6
             : Quiet.barPosition === "right" ? parent.width - width - root.barAutoHideOffset - 6
             : Math.max(6, Math.min(parent.width - width - 6, Math.round(root.topBar.dockTooltipPos - width / 2)))

@@ -95,8 +95,12 @@ Singleton {
         return (pos === "bottom" || pos === "left" || pos === "right") ? pos : "top";
     }
     readonly property bool barVertical: barPosition === "left" || barPosition === "right"
+    readonly property bool barFloating: preferences.barFloating !== false
+    readonly property int barEdgeGap: barFloating ? Math.max(0, Math.min(24, Math.round(Number(preferences.barEdgeGap) || 10))) : 0
+    readonly property bool barMagnify: preferences.barMagnify !== false
     readonly property string barAlignment: (preferences.barAlignment || "left").toLowerCase() === "center" ? "center" : "left"
-    readonly property int barHeight: Math.max(36, Math.min(64, Math.round(Number(preferences.barHeight) || 44)))
+    readonly property int barHeight: Math.max(36, Math.min(64, Math.round(Number(preferences.barHeight) || 48)))
+    readonly property int barReservedExtent: barAutoHide ? 0 : (barHeight + barEdgeGap)
     readonly property string barIconSize: {
         const sz = (preferences.barIconSize || "medium").toLowerCase();
         return (sz === "small" || sz === "large") ? sz : "medium";
@@ -548,6 +552,24 @@ Singleton {
         setThemePreset(next);
     }
 
+    function setBarFloating(enabled: bool): void {
+        preferences.barFloating = enabled;
+    }
+
+    function setBarMagnify(enabled: bool): void {
+        preferences.barMagnify = enabled;
+    }
+
+    function setBarAutoHide(enabled: bool): void {
+        preferences.barAutoHide = enabled;
+    }
+
+    function setBarPosition(pos: string): void {
+        const lower = `${pos || ""}`.toLowerCase();
+        if (lower === "top" || lower === "bottom" || lower === "left" || lower === "right")
+            preferences.barPosition = lower;
+    }
+
     FileView {
         id: agentAnchorFile
 
@@ -604,8 +626,11 @@ Singleton {
             property string appearance: "dark"
             property string themePreset: ""
             property string barPosition: "top"
+            property bool barFloating: true
+            property int barEdgeGap: 10
+            property bool barMagnify: true
             property string barAlignment: "left"
-            property int barHeight: 44
+            property int barHeight: 48
             property string barIconSize: "medium"
             property bool barAutoHide: false
             property bool barShowAllDisplays: true

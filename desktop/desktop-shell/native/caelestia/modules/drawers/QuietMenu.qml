@@ -34,7 +34,10 @@ StyledWindow {
     readonly property bool barContextMenu: displayedPage === "bar"
     readonly property bool contextMenu: pinMenu || barContextMenu || trayPopup
     readonly property int slideDistance: contextMenu ? 0 : 4
-    readonly property int barOffset: Quiet.barAutoHide ? bar.barThickness : 0
+    readonly property int barOffset: (Quiet.barAutoHide || bar.hasFullscreen) ? bar.outerExtent : 0
+    readonly property int capsuleRightMargin: Quiet.barVertical
+        ? 0
+        : Math.max(8, Math.round((screen ? screen.width : 1280) - (bar.capsuleX + bar.capsuleWidth)))
     readonly property var backlight: screen ? Brightness.getMonitorForScreen(screen) : null
     property real virtualBrightness: 0.85
     property int calYear: Time.date.getFullYear()
@@ -119,17 +122,22 @@ StyledWindow {
         left: Quiet.barPosition === "left" ? root.barOffset + 6 : (root.contextMenu
             ? Math.max(8, Math.min(root.pinX, root.screen.width - root.implicitWidth - 8))
             : 0)
-        right: Quiet.barPosition === "right" ? root.barOffset + 6 : (root.contextMenu ? 0 : 8)
+        right: Quiet.barPosition === "right" ? root.barOffset + 6 : (root.contextMenu ? 0 : root.capsuleRightMargin)
     }
     exclusiveZone: 0
     implicitWidth: Math.min(trayPopup ? 260
-        : contextMenu ? 176
+        : contextMenu ? 188
         : displayedPage === "overview" ? 520 : 348, screen.width - 16)
     implicitHeight: slideDistance
         + Math.max(1, Math.min(body.implicitHeight + (contextMenu ? 8 : 28),
-            screen.height - (Quiet.barVertical ? 0 : bar.barThickness) - 16))
+            screen.height - (Quiet.barVertical ? 0 : bar.outerExtent) - 16))
     WlrLayershell.layer: WlrLayer.Overlay
     WlrLayershell.keyboardFocus: opened ? WlrKeyboardFocus.OnDemand : WlrKeyboardFocus.None
+
+    BackgroundEffect.blurRegion: Region {
+        item: root.opened || root.reveal > 0.08 ? surface : null
+        radius: surface.radius
+    }
 
     mask: Region {
         // Fixed bounds avoid updating the compositor's input region on every animation frame.
@@ -982,6 +990,73 @@ StyledWindow {
                     visible: root.barContextMenu
                     Layout.fillWidth: true
                     spacing: 1
+
+                    PinMenuItem {
+                        label: Quiet.barFloating ? Tr.tr("Floating dock  ✓") : Tr.tr("Floating dock")
+                        drawing: "M2.5 10.5 H13.5 A2 2 0 0 1 13.5 13.5 H2.5 A2 2 0 0 1 2.5 10.5 Z"
+                        onClicked: {
+                            Quiet.setBarFloating(!Quiet.barFloating);
+                            root.page = "";
+                        }
+                    }
+
+                    PinMenuItem {
+                        label: Quiet.barMagnify ? Tr.tr("Magnification  ✓") : Tr.tr("Magnification")
+                        drawing: "M7 3 A4 4 0 1 0 7 11 A4 4 0 1 0 7 3 Z M10.2 10.2 L13.5 13.5"
+                        onClicked: {
+                            Quiet.setBarMagnify(!Quiet.barMagnify);
+                            root.page = "";
+                        }
+                    }
+
+                    PinMenuItem {
+                        label: Quiet.barAutoHide ? Tr.tr("Auto-hide  ✓") : Tr.tr("Auto-hide")
+                        drawing: "M3 12.5 H13 M8 3.5 V9.5 M5.5 7 L8 9.5 L10.5 7"
+                        onClicked: {
+                            Quiet.setBarAutoHide(!Quiet.barAutoHide);
+                            root.page = "";
+                        }
+                    }
+
+                    Separator {}
+
+                    PinMenuItem {
+                        label: Quiet.barPosition === "bottom" ? Tr.tr("Bottom  ✓") : Tr.tr("Bottom")
+                        drawing: "M2.5 3 H13.5 V13 H2.5 Z M2.5 10 H13.5"
+                        onClicked: {
+                            Quiet.setBarPosition("bottom");
+                            root.page = "";
+                        }
+                    }
+
+                    PinMenuItem {
+                        label: Quiet.barPosition === "top" ? Tr.tr("Top  ✓") : Tr.tr("Top")
+                        drawing: "M2.5 3 H13.5 V13 H2.5 Z M2.5 6 H13.5"
+                        onClicked: {
+                            Quiet.setBarPosition("top");
+                            root.page = "";
+                        }
+                    }
+
+                    PinMenuItem {
+                        label: Quiet.barPosition === "left" ? Tr.tr("Left  ✓") : Tr.tr("Left")
+                        drawing: "M2.5 3 H13.5 V13 H2.5 Z M5.5 3 V13"
+                        onClicked: {
+                            Quiet.setBarPosition("left");
+                            root.page = "";
+                        }
+                    }
+
+                    PinMenuItem {
+                        label: Quiet.barPosition === "right" ? Tr.tr("Right  ✓") : Tr.tr("Right")
+                        drawing: "M2.5 3 H13.5 V13 H2.5 Z M10.5 3 V13"
+                        onClicked: {
+                            Quiet.setBarPosition("right");
+                            root.page = "";
+                        }
+                    }
+
+                    Separator {}
 
                     PinMenuItem {
                         label: Tr.tr("Panel settings")

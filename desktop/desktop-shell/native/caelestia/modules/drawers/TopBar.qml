@@ -1,11 +1,13 @@
 pragma ComponentBehavior: Bound
 
 import QtQuick
+import QtQuick.Effects
 import QtQuick.Shapes
 import QtQuick.Controls.Basic
 import Quickshell
 import Quickshell.Bluetooth
 import Quickshell.Wayland
+import Quickshell.Widgets
 import Quickshell.Services.UPower
 import Caelestia.Config
 import Caelestia.I18n
@@ -30,32 +32,280 @@ StyledWindow {
     property bool autoHideRevealed: false
 
     readonly property bool isVertical: Quiet.barVertical
+    readonly property bool floating: Quiet.barFloating
     readonly property int barThickness: Quiet.barHeight
+    readonly property int edgeGap: Quiet.barEdgeGap
+    readonly property int outerExtent: barThickness + edgeGap
+    readonly property int headroom: floating ? 38 : (Quiet.barMagnify ? 30 : 0)
     readonly property int padCross: barThickness <= 38 ? 3 : (barThickness <= 48 ? 5 : 6)
+    readonly property int padMain: floating ? Math.max(8, padCross + 4) : 8
+    readonly property int sectionGap: floating ? 8 : 6
+    readonly property int dockRadius: floating ? Math.min(22, Math.floor(barThickness / 2)) : 0
+    readonly property int cardRadius: floating ? Math.max(8, dockRadius - padCross - 1) : Tokens.rounding.small
     readonly property int btnSize: Math.max(28, barThickness - padCross * 2)
-    readonly property int compactStatusButtonSize: Math.max(24, btnSize - 4)
-    readonly property int iconPx: Math.min(Quiet.barIconPx, Math.max(16, btnSize - 6))
-    readonly property int itemLength: Math.min(btnSize, Math.max(32, iconPx + 22))
+    readonly property int compactStatusButtonSize: floating ? btnSize : Math.max(24, btnSize - 4)
+    readonly property int iconPx: Math.min(Quiet.barIconPx, Math.max(20, btnSize - 6))
+    readonly property int itemLength: Math.min(btnSize + 2, Math.max(34, iconPx + 12))
     readonly property int itemWidth: isVertical ? btnSize : itemLength
     readonly property int itemHeight: isVertical ? itemLength : btnSize
-    readonly property int itemSpacing: 2
+    readonly property int itemSpacing: floating ? 3 : 2
     readonly property int itemStep: (isVertical ? itemHeight : itemWidth) + itemSpacing
     readonly property real logoScale: Math.min(26, Math.max(18, iconPx)) / 24.0
-    readonly property bool barShown: !Quiet.barAutoHide
+    readonly property bool isLightBar: Quiet.barPalette.light
+    readonly property bool usesMagLabel: !isVertical && Quiet.barMagnify
+    readonly property bool mediaPlaying: Boolean(Players.active && Players.active.isPlaying)
+
+    readonly property bool hasFullscreen: {
+        const mon = screen ? Hypr.monitorFor(screen) : null;
+        const ws = mon?.activeWorkspace;
+        if (!ws)
+            return false;
+        return ws.toplevels.values.some(t => (t.lastIpcObject?.fullscreen ?? 0) > 1);
+    }
+
+    readonly property bool barShown: (!Quiet.barAutoHide && !hasFullscreen)
         || autoHideRevealed
         || barHover.hovered
+        || capsuleHover.hovered
         || root.menuPage !== ""
         || root.previewDesktopId !== ""
         || root.previewPopupHovered
         || Quiet.reordering
         || Quiet.agentVoiceActive
     property real slideProgress: barShown ? 1 : 0
+
+    readonly property real capsuleX: barCapsule.x
+    readonly property real capsuleY: barCapsule.y
+    readonly property real capsuleWidth: barCapsule.width
+    readonly property real capsuleHeight: barCapsule.height
+
     readonly property int agentAnchorX: isVertical
-        ? (Quiet.barPosition === "right" ? Math.max(0, (screen ? Math.round(screen.width) : 1280) - barThickness) : 0)
-        : Math.round(leading.x)
+        ? (Quiet.barPosition === "right" ? Math.max(0, (screen ? Math.round(screen.width) : 1280) - outerExtent) : edgeGap)
+        : Math.round(barCapsule.x + leading.x)
     readonly property int agentAnchorY: isVertical
-        ? Math.round(verticalLeading.y)
-        : (Quiet.barPosition === "bottom" ? Math.max(0, (screen ? Math.round(screen.height) : 800) - barThickness) : 0)
+        ? Math.round(barCapsule.y + verticalLeading.y)
+        : (Quiet.barPosition === "bottom" ? Math.max(0, (screen ? Math.round(screen.height) : 800) - outerExtent) : edgeGap)
+
+    // --- Lucent iOS 26 / macOS Mexican-hat magnification + specular rim glint state ---
+    readonly property var magProfile: [1.34, 0.84, 0.92, 1.0]
+    readonly property real magPeak: 1.34
+    readonly property real magLiftPx: 5.0
+    property bool magActive: false
+    property bool magnifying: false
+    property real magWeight: 0
+    property real magCursorCapsuleX: 0
+    property real magCursorCapsuleY: 0
+    property var magRawScales: []
+    property var magScales: []
+    property var magShifts: []
+    property var magLifts: []
+    property int magVersion: 0
+    property int magBestIndex: -1
+    property real magBestScale: 1.0
+    property real magBestCenterX: 0
+    property real glintAlpha: 0
+    property real glintX: 0
+    property real glintVel: 0
+
+    function magProfileAt(dist: real): real {
+        const x = Math.abs(dist);
+        if (!isFinite(x) || x >= 3)
+            return 1.0;
+        const i = Math.floor(x);
+        const k = (1 - Math.cos(Math.PI * (x - i))) / 2;
+        return magProfile[i] + (magProfile[i + 1] - magProfile[i]) * k;
+    }
+
+    function magScaleAt(idx: int): real {
+        const _v = magVersion;
+        return (idx >= 0 && idx < magScales.length) ? magScales[idx] : 1.0;
+    }
+
+    function magShiftAt(idx: int): real {
+        const _v = magVersion;
+        return (idx >= 0 && idx < magShifts.length) ? magShifts[idx] : 0.0;
+    }
+
+    function magLiftAt(idx: int): real {
+        const _v = magVersion;
+        return (idx >= 0 && idx < magLifts.length) ? magLifts[idx] : 0.0;
+    }
+
+    function wakeMag(): void {
+        if (!magAnim.running)
+            magAnim.running = true;
+    }
+
+    function resetMag(): void {
+        magWeight = 0;
+        magRawScales = [];
+        magScales = [];
+        magShifts = [];
+        magLifts = [];
+        magBestIndex = -1;
+        magBestScale = 1.0;
+        glintAlpha = 0;
+        glintVel = 0;
+        magnifying = false;
+        magVersion += 1;
+    }
+
+    FrameAnimation {
+        id: magAnim
+
+        running: false
+        onTriggered: {
+            const dt = Math.min(0.05, Math.max(0.001, magAnim.frameTime));
+            const k = 1.0 - Math.exp(-dt * 18.0);
+            const inside = root.magActive && !Quiet.reordering;
+            const n = Quiet.dock.count;
+            const slotMain = root.isVertical ? root.itemHeight : root.itemWidth;
+            const gap = root.itemSpacing;
+            const step = root.itemStep;
+            const liftDir = (Quiet.barPosition === "bottom" || Quiet.barPosition === "right") ? -1.0 : 1.0;
+
+            let moving = false;
+            let settled = true;
+
+            // Specular rim glint spring (critically damped, omega = 45 rad/s like Lucent's GLASS_OMEGA)
+            const gTarget = inside ? 1.0 : 0.0;
+            root.glintAlpha += (gTarget - root.glintAlpha) * k;
+            if (Math.abs(gTarget - root.glintAlpha) > 0.003)
+                moving = true;
+            if (root.glintAlpha > 0.005)
+                settled = false;
+
+            const axisTarget = root.isVertical ? root.magCursorCapsuleY : root.magCursorCapsuleX;
+            if (root.glintAlpha < 0.03 && gTarget > 0) {
+                root.glintX = axisTarget;
+                root.glintVel = 0;
+            } else {
+                const d = root.glintX - axisTarget;
+                const e = Math.exp(-45.0 * dt);
+                const c = (root.glintVel + 45.0 * d) * dt;
+                root.glintX = axisTarget + (d + c) * e;
+                root.glintVel = (root.glintVel - c * 45.0) * e;
+            }
+            if (Math.abs(root.glintVel) > 2.0 || Math.abs(root.glintX - axisTarget) > 0.5)
+                moving = true;
+
+            // Mexican-hat icon strip magnification (exact port of Lucent magnify.ts layoutStrip)
+            const stripView = root.isVertical ? vDock : dock;
+            const stripOrigin = root.isVertical
+                ? (verticalLeading.y + vDock.y)
+                : (leading.x + dock.x);
+            const stripSpan = root.isVertical ? vDock.height : dock.width;
+            const stripScroll = root.isVertical ? vDock.contentY : dock.contentX;
+            const cursorInStrip = axisTarget - stripOrigin;
+            const overStrip = inside && Quiet.barMagnify && n > 0
+                && cursorInStrip >= -step * 0.35
+                && cursorInStrip <= stripSpan + step * 0.35;
+
+            const wTarget = overStrip ? 1.0 : 0.0;
+            root.magWeight += (wTarget - root.magWeight) * k;
+            if (Math.abs(wTarget - root.magWeight) > 0.002)
+                moving = true;
+
+            if (n > 0 && (root.magWeight > 0.002 || root.magRawScales.length > 0)) {
+                const raw = new Array(n);
+                for (let i = 0; i < n; ++i)
+                    raw[i] = i < root.magRawScales.length ? root.magRawScales[i] : 1.0;
+
+                const totalResting = n * slotMain + Math.max(0, n - 1) * gap;
+                const cx = Math.max(0, Math.min(totalResting, cursorInStrip + stripScroll));
+
+                for (let i = 0; i < n; ++i) {
+                    const center = i * step + slotMain * 0.5;
+                    const prof = root.magProfileAt((cx - center) / Math.max(1, step));
+                    const target = 1.0 + (prof - 1.0) * root.magWeight;
+                    raw[i] += (target - raw[i]) * k;
+                    if (Math.abs(target - raw[i]) > 0.002)
+                        moving = true;
+                    if (Math.abs(raw[i] - 1.0) > 0.002)
+                        settled = false;
+                }
+                root.magRawScales = raw;
+
+                // Uniform excess clamp so strip never grows beyond its resting footprint
+                const gapSum = Math.max(0, n - 1) * gap;
+                const widthSum = n * slotMain;
+                let totalScaled = gapSum;
+                for (let i = 0; i < n; ++i)
+                    totalScaled += raw[i] * slotMain;
+
+                const scales = raw.slice();
+                const excess = totalScaled - totalResting;
+                if (excess > 1e-6 && widthSum > 0) {
+                    const delta = excess / widthSum;
+                    for (let i = 0; i < n; ++i)
+                        scales[i] -= delta;
+                    totalScaled = totalResting;
+                }
+
+                const packed = new Array(n);
+                let acc = 0;
+                for (let i = 0; i < n; ++i) {
+                    packed[i] = acc;
+                    acc += slotMain * scales[i] + (i < n - 1 ? gap : 0);
+                }
+
+                // Keep cursor anchor point fixed
+                let anchor = 0;
+                for (let i = 0; i < n; ++i) {
+                    const slotStart = i * step;
+                    const slotEnd = slotStart + slotMain;
+                    if (cx <= slotEnd) {
+                        const phi = slotMain > 0 ? Math.max(0, (cx - slotStart) / slotMain) : 0;
+                        anchor = packed[i] + phi * slotMain * scales[i];
+                        break;
+                    }
+                    if (i < n - 1 && cx < slotEnd + gap) {
+                        const psi = gap > 0 ? (cx - slotEnd) / gap : 0;
+                        anchor = packed[i] + slotMain * scales[i] + psi * gap;
+                        break;
+                    }
+                }
+
+                const start = Math.min(totalResting - totalScaled, Math.max(0, cx - anchor));
+                const shifts = new Array(n);
+                const lifts = new Array(n);
+                let bestIdx = -1;
+                let bestScale = 0;
+                for (let i = 0; i < n; ++i) {
+                    const restCenter = i * step + slotMain * 0.5;
+                    shifts[i] = start + packed[i] + slotMain * scales[i] * 0.5 - restCenter;
+                    const grow = Math.max(0, scales[i] - 1.0) / (root.magPeak - 1.0);
+                    lifts[i] = liftDir * root.magLiftPx * grow;
+                    if (scales[i] > bestScale) {
+                        bestScale = scales[i];
+                        bestIdx = i;
+                    }
+                }
+
+                root.magScales = scales;
+                root.magShifts = shifts;
+                root.magLifts = lifts;
+                root.magBestIndex = bestIdx;
+                root.magBestScale = bestScale;
+                if (bestIdx >= 0) {
+                    const restC = bestIdx * step + slotMain * 0.5;
+                    root.magBestCenterX = stripOrigin + restC - stripScroll + shifts[bestIdx];
+                }
+                root.magnifying = !settled && root.magWeight > 0.02;
+                root.magVersion += 1;
+            } else {
+                root.magnifying = false;
+            }
+
+            if (!inside && settled) {
+                root.resetMag();
+                magAnim.running = false;
+                return;
+            }
+            if (!moving)
+                magAnim.running = false;
+        }
+    }
 
     function publishAgentAnchor(): void {
         const primary = !Hypr.focusedMonitor
@@ -96,24 +346,29 @@ StyledWindow {
     }
     // Center of the hovered icon along the panel axis, in screen coordinates.
     readonly property real dockTooltipPos: !hoveredApp ? 0 : isVertical
-        ? verticalLeading.y + vDock.y + hoveredApp.y - vDock.contentY + hoveredApp.height / 2
-        : leading.x + dock.x + hoveredApp.x - dock.contentX + hoveredApp.width / 2
+        ? barCapsule.y + verticalLeading.y + vDock.y + hoveredApp.y - vDock.contentY + hoveredApp.height / 2 + hoveredApp.magShift
+        : barCapsule.x + leading.x + dock.x + hoveredApp.x - dock.contentX + hoveredApp.width / 2 + hoveredApp.magShift
 
-    Behavior on slideProgress {
-        NumberAnimation {
-            duration: 180
-            easing.type: Easing.OutCubic
-        }
+    NumberAnimation {
+        id: slideAnim
+        target: root
+        property: "slideProgress"
     }
 
     onMenuPageChanged: {
-        if (menuPage === "" && Quiet.barAutoHide && !barHover.hovered)
+        if (menuPage === "" && (Quiet.barAutoHide || hasFullscreen) && !barHover.hovered && !capsuleHover.hovered)
             autoHideTimer.restart();
     }
 
     onBarShownChanged: {
         if (barShown)
             autoHideTimer.stop();
+        slideAnim.stop();
+        slideAnim.to = barShown ? 1 : 0;
+        slideAnim.duration = barShown ? 420 : 250;
+        slideAnim.easing.type = barShown ? Easing.OutBack : Easing.InCubic;
+        slideAnim.easing.overshoot = barShown ? 1.12 : 0;
+        slideAnim.start();
     }
 
     Timer {
@@ -132,6 +387,11 @@ StyledWindow {
             Qt.callLater(root.publishAgentAnchor);
         }
         function onBarPositionChanged(): void {
+            root.resetMag();
+            Qt.callLater(root.publishAgentAnchor);
+        }
+        function onBarFloatingChanged(): void {
+            root.resetMag();
             Qt.callLater(root.publishAgentAnchor);
         }
         function onBarAlignmentChanged(): void {
@@ -220,19 +480,74 @@ StyledWindow {
         left: Quiet.barPosition !== "right"
         right: Quiet.barPosition !== "left"
     }
-    implicitWidth: isVertical ? barThickness : (screen ? screen.width : 1280)
-    implicitHeight: isVertical ? (screen ? screen.height : 800) : barThickness
-    exclusiveZone: !visible || Quiet.barAutoHide ? 0 : barThickness
+    implicitWidth: isVertical ? (barThickness + edgeGap + headroom) : (screen ? screen.width : 1280)
+    implicitHeight: isVertical ? (screen ? screen.height : 800) : (barThickness + edgeGap + headroom)
+    exclusiveZone: !visible || Quiet.barAutoHide || hasFullscreen ? 0 : (barThickness + edgeGap)
     WlrLayershell.layer: WlrLayer.Top
     WlrLayershell.keyboardFocus: WlrKeyboardFocus.None
 
-    mask: Region {
-        readonly property bool collapsed: Quiet.barAutoHide && !root.barShown
-        x: collapsed && Quiet.barPosition === "right" ? Math.max(0, root.width - 4) : 0
-        y: collapsed && Quiet.barPosition === "bottom" ? Math.max(0, root.height - 4) : 0
-        width: collapsed && root.isVertical ? 4 : root.width
-        height: collapsed && !root.isVertical ? 4 : root.height
+    BackgroundEffect.blurRegion: Region {
+        readonly property bool active: root.visible && root.slideProgress > 0.02
+        x: active ? Math.max(0, Math.round(barContainer.x + barCapsule.x)) : 0
+        y: active ? Math.max(0, Math.round(barContainer.y + barCapsule.y)) : 0
+        width: active ? Math.max(0, Math.round(barCapsule.width)) : 0
+        height: active ? Math.max(0, Math.round(barCapsule.height)) : 0
+        radius: root.dockRadius
+
+        Region {
+            readonly property bool pillVisible: magLabel.opacity > 0.05 && magLabel.width > 0
+            x: pillVisible ? Math.round(barContainer.x + magLabel.x) : 0
+            y: pillVisible ? Math.round(barContainer.y + magLabel.y) : 0
+            width: pillVisible ? Math.round(magLabel.width) : 0
+            height: pillVisible ? Math.round(magLabel.height) : 0
+            radius: Math.round(magLabel.radius)
+        }
     }
+
+    mask: Region {
+        readonly property bool collapsed: (Quiet.barAutoHide || root.hasFullscreen) && !root.barShown
+        readonly property int extraHead: root.magnifying ? 22 : 0
+        x: {
+            if (collapsed)
+                return Quiet.barPosition === "right" ? Math.max(0, root.width - 4) : 0;
+            if (!root.isVertical)
+                return root.floating ? Math.max(0, Math.round(barCapsule.x)) : 0;
+            return Quiet.barPosition === "left"
+                ? 0
+                : Math.max(0, Math.round(barCapsule.x - extraHead));
+        }
+        y: {
+            if (collapsed)
+                return Quiet.barPosition === "bottom" ? Math.max(0, root.height - 4) : 0;
+            if (root.isVertical)
+                return root.floating ? Math.max(0, Math.round(barCapsule.y)) : 0;
+            return Quiet.barPosition === "top"
+                ? 0
+                : Math.max(0, Math.round(barCapsule.y - extraHead));
+        }
+        width: {
+            if (collapsed)
+                return root.isVertical ? 4 : root.width;
+            if (!root.isVertical)
+                return root.floating ? Math.round(barCapsule.width) : root.width;
+            return Math.min(root.width, root.barThickness + root.edgeGap + extraHead);
+        }
+        height: {
+            if (collapsed)
+                return root.isVertical ? root.height : 4;
+            if (root.isVertical)
+                return root.floating ? Math.round(barCapsule.height) : root.height;
+            return Math.min(root.height, root.barThickness + root.edgeGap + extraHead);
+        }
+    }
+
+    readonly property int maxCapsuleWidth: Math.max(240, root.width - 24)
+    readonly property int maxCapsuleHeight: Math.max(240, root.height - 24)
+    readonly property int dockNaturalWidth: Math.max(0, dock.count * root.itemStep - root.itemSpacing)
+    readonly property int vDockNaturalHeight: Math.max(0, vDock.count * root.itemStep - root.itemSpacing)
+    readonly property int maxDockWidth: Math.max(0, maxCapsuleWidth - root.padMain * 2 - leading.prefixWidth - status.width - (root.floating ? root.sectionGap * 2 + 1 : 16))
+    readonly property int maxVDockHeight: Math.max(0, maxCapsuleHeight - root.padMain * 2 - verticalLeading.prefixHeight - verticalStatus.height - (root.floating ? root.sectionGap * 2 + 1 : 16))
+    readonly property real slideDistance: root.barThickness + root.edgeGap + 12
 
     Item {
         id: hoverRoot
@@ -244,7 +559,7 @@ StyledWindow {
                 if (hovered) {
                     autoHideTimer.stop();
                     root.autoHideRevealed = true;
-                } else if (Quiet.barAutoHide) {
+                } else if (Quiet.barAutoHide || root.hasFullscreen) {
                     autoHideTimer.restart();
                 }
             }
@@ -254,672 +569,1008 @@ StyledWindow {
             id: barContainer
             width: parent.width
             height: parent.height
-        x: !root.isVertical ? 0 : (Quiet.barPosition === "left"
-            ? -(1 - root.slideProgress) * root.barThickness
-            : (1 - root.slideProgress) * root.barThickness)
-        y: root.isVertical ? 0 : (Quiet.barPosition === "top"
-            ? -(1 - root.slideProgress) * root.barThickness
-            : (1 - root.slideProgress) * root.barThickness)
+            x: !root.isVertical ? 0 : (Quiet.barPosition === "left"
+                ? -(1 - root.slideProgress) * root.slideDistance
+                : (1 - root.slideProgress) * root.slideDistance)
+            y: root.isVertical ? 0 : (Quiet.barPosition === "top"
+                ? -(1 - root.slideProgress) * root.slideDistance
+                : (1 - root.slideProgress) * root.slideDistance)
 
-        Rectangle {
-            id: barSurface
-            anchors.fill: parent
-            radius: 0
-            border.width: 0
-            gradient: Gradient {
-                GradientStop { position: 0; color: Quiet.barPanelTop }
-                GradientStop { position: 1; color: Quiet.barPanel }
-            }
+            // Invisible hover & cursor-tracking zone covering the capsule + edge gap + active magnification lift.
+            Item {
+                id: capsuleHoverZone
+                readonly property int extraHead: root.magnifying ? 22 : 0
+                x: !root.isVertical
+                    ? barCapsule.x
+                    : (Quiet.barPosition === "left" ? 0 : Math.max(0, barCapsule.x - extraHead))
+                y: root.isVertical
+                    ? barCapsule.y
+                    : (Quiet.barPosition === "top" ? 0 : Math.max(0, barCapsule.y - extraHead))
+                width: !root.isVertical
+                    ? barCapsule.width
+                    : (root.barThickness + root.edgeGap + extraHead)
+                height: root.isVertical
+                    ? barCapsule.height
+                    : (root.barThickness + root.edgeGap + extraHead)
 
-            MouseArea {
-                anchors.fill: parent
-                acceptedButtons: Qt.RightButton
-                onClicked: mouse => root.barMenuRequested(root.isVertical ? mouse.y : mouse.x)
-            }
-
-            // Clean 1px inner edge hairline facing the workspace (Windows taskbar style).
-            Rectangle {
-                z: 5
-                color: Quiet.barLine
-                x: Quiet.barPosition === "left" ? parent.width - 1 : 0
-                y: Quiet.barPosition === "top" ? parent.height - 1 : 0
-                width: root.isVertical ? 1 : parent.width
-                height: root.isVertical ? parent.height : 1
-            }
-        }
-
-    Column {
-        id: verticalLeading
-        visible: root.isVertical
-        readonly property int prefixHeight: Quiet.barShowAgent ? (root.btnSize + 1 + spacing * 2) : 0
-        y: {
-            if (Quiet.barAlignment === "center") {
-                const centered = Math.round((barSurface.height - height) / 2);
-                const maxY = Math.max(8, verticalStatus.y - height - 8);
-                return Math.max(8, Math.min(centered, maxY));
-            }
-            return 8;
-        }
-        anchors.horizontalCenter: barSurface.horizontalCenter
-        spacing: root.itemSpacing + 2
-
-        QuietButton {
-            visible: Quiet.barShowAgent
-            barTone: true
-            width: root.btnSize
-            height: root.btnSize
-            anchors.horizontalCenter: parent.horizontalCenter
-            Accessible.name: Tr.tr("Yu Agent")
-            onClicked: {
-                root.launched();
-                Quiet.activate(DesktopMenu.agent);
-            }
-
-            contentItem: Item {
-                AgentLogo {
-                    anchors.fill: parent
-                    btnSize: root.btnSize
-                    logoScale: root.logoScale
-                }
-            }
-        }
-
-        Rectangle {
-            visible: Quiet.barShowAgent
-            anchors.horizontalCenter: parent.horizontalCenter
-            width: Math.max(16, Math.round(root.btnSize * 0.58))
-            height: 1
-            color: Quiet.barLine
-        }
-
-        ListView {
-            id: vDock
-            width: root.itemWidth
-            height: Math.min(Math.max(0, count * root.itemStep - root.itemSpacing),
-                Math.max(0, verticalStatus.y - 16 - verticalLeading.prefixHeight))
-            anchors.horizontalCenter: parent.horizontalCenter
-            orientation: ListView.Vertical
-            boundsBehavior: Flickable.StopAtBounds
-            spacing: root.itemSpacing
-            clip: true
-            reuseItems: true
-            model: Quiet.dock
-
-            moveDisplaced: Transition {
-                NumberAnimation {
-                    properties: "y"
-                    duration: 130
-                    easing.type: Easing.OutCubic
-                }
-            }
-
-            delegate: DockItem {
-                view: vDock
-                bar: root
-            }
-        }
-    }
-
-    Column {
-        id: verticalStatus
-        visible: root.isVertical
-        anchors.bottom: barSurface.bottom
-        anchors.bottomMargin: 8
-        anchors.horizontalCenter: barSurface.horizontalCenter
-        spacing: 2
-
-        QuietButton {
-            id: verticalTrayOverflow
-            visible: Quiet.trayItems.length > 0
-            barTone: true
-            width: root.compactStatusButtonSize
-            height: root.compactStatusButtonSize
-            padding: 4
-            anchors.horizontalCenter: parent.horizontalCenter
-            highlighted: root.menuPage === "tray" || root.menuPage === "traymenu"
-            Accessible.name: Tr.tr("Show hidden icons")
-            onClicked: {
-                const p = verticalTrayOverflow.mapToItem(null, 0, 0);
-                root.trayMenuRequested(p.y);
-            }
-            contentItem: Item {
-                StatusIcon {
-                    anchors.centerIn: parent
-                    rotation: Quiet.barPosition === "left" ? -90 : 90
-                    drawing: "M4.5 6.5 L8 10 L11.5 6.5"
-                }
-            }
-        }
-
-        QuietButton {
-            visible: Ime.available
-            barTone: true
-            width: root.compactStatusButtonSize
-            height: root.compactStatusButtonSize
-            padding: 0
-            anchors.horizontalCenter: parent.horizontalCenter
-            Accessible.name: Tr.tr("Input method")
-            onClicked: Ime.toggle()
-
-            contentItem: Text {
-                text: Ime.label
-                color: Quiet.barInk
-                font.pixelSize: Math.round(11 * GlobalConfig.appearance.font.scale)
-                font.weight: Font.DemiBold
-                horizontalAlignment: Text.AlignHCenter
-                verticalAlignment: Text.AlignVCenter
-                textFormat: Text.PlainText
-            }
-        }
-
-        QuietButton {
-            barTone: true
-            width: root.compactStatusButtonSize
-            height: root.compactStatusButtonSize
-            padding: 4
-            anchors.horizontalCenter: parent.horizontalCenter
-            highlighted: root.menuPage === "notifications"
-            Accessible.name: Tr.tr("Notifications")
-            onClicked: root.menuRequested("notifications")
-
-            contentItem: Item {
-                StatusIcon {
-                    anchors.centerIn: parent
-                    drawing: "M8 2.2 C5.6 2.2 4 4 4 6.5 V10 L2.6 11.6 H13.4 L12 10 V6.5 C12 4 10.4 2.2 8 2.2 Z M6.6 13.2 A1.5 1.5 0 0 0 9.4 13.2"
-                }
-                Rectangle {
-                    visible: Quiet.barShowBadges && Notifs.notClosed.length > 0
-                    anchors.right: parent.right
-                    anchors.top: parent.top
-                    width: Math.max(14, vBadgeCount.implicitWidth + 6)
-                    height: 14
-                    radius: 7
-                    color: Quiet.barAccent
-                    Text {
-                        id: vBadgeCount
-                        anchors.centerIn: parent
-                        text: String(Notifs.notClosed.length)
-                        color: "#ffffff"
-                        font.pixelSize: Math.round(9 * GlobalConfig.appearance.font.scale)
-                        font.weight: Font.Bold
+                HoverHandler {
+                    id: capsuleHover
+                    onHoveredChanged: {
+                        root.magActive = hovered;
+                        if (hovered) {
+                            autoHideTimer.stop();
+                            root.autoHideRevealed = true;
+                            root.magCursorCapsuleX = point.position.x + capsuleHoverZone.x - barCapsule.x;
+                            root.magCursorCapsuleY = point.position.y + capsuleHoverZone.y - barCapsule.y;
+                        } else if (Quiet.barAutoHide || root.hasFullscreen) {
+                            autoHideTimer.restart();
+                        }
+                        root.wakeMag();
                     }
-                }
-            }
-        }
-
-        QuietButton {
-            barTone: true
-            width: root.btnSize
-            height: root.btnSize
-            anchors.horizontalCenter: parent.horizontalCenter
-            highlighted: root.menuPage === "control"
-            Accessible.name: Tr.tr("Control Center")
-            onClicked: root.menuRequested("control")
-            contentItem: Item {
-                StatusIcon {
-                    anchors.centerIn: parent
-                    drawing: Nmcli.activeEthernet
-                        ? "M3.5 3.5 H12.5 V9.5 H3.5 Z M8 9.5 V13 M4.5 13 H11.5"
-                        : "M1.8 5.4 Q8 0.2 14.2 5.4 M4.2 8.2 Q8 4.8 11.8 8.2 M6.5 11 Q8 9.6 9.5 11 M8 13.4 H8.1"
-                    opacity: Nmcli.activeEthernet || Nmcli.active ? 1 : 0.45
-                }
-            }
-        }
-
-        QuietButton {
-            barTone: true
-            width: Math.max(root.btnSize, 32)
-            height: root.btnSize
-            padding: 0
-            anchors.horizontalCenter: parent.horizontalCenter
-            highlighted: root.menuPage === "overview"
-            Accessible.name: Tr.tr("Desktop overview")
-            onClicked: root.menuRequested("overview")
-
-            contentItem: Item {
-                Column {
-                    anchors.centerIn: parent
-                    spacing: 1
-
-                    Text {
-                        anchors.horizontalCenter: parent.horizontalCenter
-                        text: Time.format(Quiet.barShowSeconds ? "hh:mm:ss" : "hh:mm")
-                        color: Quiet.barInk
-                        font.pixelSize: Quiet.barShowSeconds ? 9 : 10
-                        font.weight: Font.Medium
-                        lineHeight: 1.0
-                        textFormat: Text.PlainText
-                    }
-                    Text {
-                        visible: Quiet.barShowDate
-                        anchors.horizontalCenter: parent.horizontalCenter
-                        text: Time.format("M/d")
-                        color: Quiet.barInk
-                        font.pixelSize: Math.round(10 * GlobalConfig.appearance.font.scale)
-                        font.weight: Font.Medium
-                        lineHeight: 1.0
-                        textFormat: Text.PlainText
-                    }
-                }
-            }
-        }
-
-        QuietButton {
-            barTone: true
-            width: root.btnSize
-            height: root.btnSize
-            anchors.horizontalCenter: parent.horizontalCenter
-            highlighted: root.menuPage === "power" || root.menuPage === "logout"
-            Accessible.name: Tr.tr("Power menu")
-            onClicked: root.menuRequested("power")
-            contentItem: Item {
-                StatusIcon {
-                    anchors.centerIn: parent
-                    drawing: "M8 1.5 V7 M4.3 4.2 A5.4 5.4 0 1 0 11.7 4.2"
-                }
-            }
-        }
-    }
-
-    Row {
-        id: leading
-        visible: !root.isVertical
-        readonly property int prefixWidth: Quiet.barShowAgent ? (root.btnSize + 1 + spacing * 2) : 0
-
-        x: {
-            if (Quiet.barAlignment === "center") {
-                const centered = Math.round((barSurface.width - width) / 2);
-                const maxX = Math.max(8, status.x - width - 8);
-                return Math.max(8, Math.min(centered, maxX));
-            }
-            return 8;
-        }
-        anchors.verticalCenter: barSurface.verticalCenter
-        height: root.btnSize
-        spacing: root.itemSpacing + 2
-
-        QuietButton {
-            visible: Quiet.barShowAgent
-            barTone: true
-            width: root.btnSize
-            height: root.btnSize
-            anchors.verticalCenter: parent.verticalCenter
-            objectName: "taskbarLogo"
-            Accessible.name: Tr.tr("Yu Agent")
-            onClicked: {
-                root.launched();
-                Quiet.activate(DesktopMenu.agent);
-            }
-
-            contentItem: Item {
-                AgentLogo {
-                    anchors.fill: parent
-                    btnSize: root.btnSize
-                    logoScale: root.logoScale
-                }
-            }
-        }
-
-        Rectangle {
-            visible: Quiet.barShowAgent
-            anchors.verticalCenter: parent.verticalCenter
-            width: 1
-            height: Math.max(16, Math.round(root.btnSize * 0.58))
-            color: Quiet.barLine
-        }
-
-        ListView {
-            id: dock
-
-            width: Math.min(Math.max(0, count * root.itemStep - root.itemSpacing),
-                Math.max(0, status.x - 16 - leading.prefixWidth))
-            height: root.itemHeight
-            anchors.verticalCenter: parent.verticalCenter
-            orientation: ListView.Horizontal
-            boundsBehavior: Flickable.StopAtBounds
-            spacing: root.itemSpacing
-            clip: true
-            reuseItems: true
-            model: Quiet.dock
-
-            moveDisplaced: Transition {
-                NumberAnimation {
-                    properties: "x"
-                    duration: 130
-                    easing.type: Easing.OutCubic
-                }
-            }
-
-            WheelHandler {
-                orientation: Qt.Vertical
-                onWheel: event => dock.contentX = Math.max(0,
-                    Math.min(dock.contentWidth - dock.width, dock.contentX - event.angleDelta.y))
-            }
-
-            delegate: DockItem {
-                view: dock
-                bar: root
-            }
-        }
-
-    }
-
-    Row {
-        id: status
-        visible: !root.isVertical
-
-        anchors.right: barSurface.right
-        anchors.rightMargin: 8
-        anchors.verticalCenter: barSurface.verticalCenter
-        height: root.btnSize
-        spacing: 2
-
-        QuietButton {
-            id: horizontalTrayOverflow
-            visible: Quiet.trayItems.length > 0
-            barTone: true
-            width: root.compactStatusButtonSize
-            height: root.compactStatusButtonSize
-            padding: 4
-            anchors.verticalCenter: parent.verticalCenter
-            highlighted: root.menuPage === "tray" || root.menuPage === "traymenu"
-            Accessible.name: Tr.tr("Show hidden icons")
-            onClicked: {
-                const p = horizontalTrayOverflow.mapToItem(null, 0, 0);
-                root.trayMenuRequested(p.x);
-            }
-            contentItem: Item {
-                StatusIcon {
-                    anchors.centerIn: parent
-                    rotation: Quiet.barPosition === "bottom" ? 180 : 0
-                    drawing: "M4.5 6.5 L8 10 L11.5 6.5"
-                }
-            }
-        }
-
-        QuietButton {
-            visible: Quiet.barShowMedia && Players.active !== null
-            barTone: true
-            height: root.btnSize
-            leftPadding: 10
-            rightPadding: 12
-            highlighted: root.menuPage === "overview"
-            Accessible.name: Tr.tr("Now playing")
-            onClicked: root.menuRequested("overview")
-
-            contentItem: Row {
-                spacing: 7
-                Row {
-                    anchors.verticalCenter: parent.verticalCenter
-                    spacing: 2
-                    Repeater {
-                        model: [0.55, 1.0, 0.7]
-                        delegate: Rectangle {
-                            required property real modelData
-                            anchors.verticalCenter: parent.verticalCenter
-                            width: 2.4
-                            height: Players.active?.isPlaying ? Math.round(12 * modelData) : 4
-                            radius: 1.2
-                            color: Quiet.barAccent
-                            Behavior on height { Anim { type: Anim.FastEffects } }
+                    onPointChanged: {
+                        if (hovered) {
+                            root.magCursorCapsuleX = point.position.x + capsuleHoverZone.x - barCapsule.x;
+                            root.magCursorCapsuleY = point.position.y + capsuleHoverZone.y - barCapsule.y;
+                            root.wakeMag();
                         }
                     }
                 }
+            }
+
+            // Lucent two-layer ambient + contact drop shadow behind the floating glass capsule.
+            RectangularShadow {
+                visible: root.floating && root.slideProgress > 0.05
+                anchors.fill: barCapsule
+                radius: root.dockRadius
+                blur: 24
+                spread: 0
+                offset: Qt.vector2d(
+                    Quiet.barPosition === "left" ? 4 : (Quiet.barPosition === "right" ? -4 : 0),
+                    Quiet.barPosition === "top" ? 6 : (Quiet.barPosition === "bottom" ? 8 : 0)
+                )
+                color: Qt.rgba(0, 0, 0, root.isLightBar ? 0.16 : 0.44)
+                opacity: Math.min(1, root.slideProgress)
+            }
+
+            RectangularShadow {
+                visible: root.floating && root.slideProgress > 0.05
+                anchors.fill: barCapsule
+                radius: root.dockRadius
+                blur: 6
+                spread: 0
+                offset: Qt.vector2d(0, 2)
+                color: Qt.rgba(0, 0, 0, root.isLightBar ? 0.08 : 0.24)
+                opacity: Math.min(1, root.slideProgress)
+            }
+
+            // Floating glass capsule (or full-width glass bar when Quiet.barFloating is false).
+            Item {
+                id: barCapsule
+
+                readonly property real targetWidth: root.isVertical
+                    ? root.barThickness
+                    : (root.floating
+                        ? Math.min(root.maxCapsuleWidth, root.padMain * 2 + leading.width + root.sectionGap * 2 + 1 + status.width)
+                        : barContainer.width)
+                readonly property real targetHeight: !root.isVertical
+                    ? root.barThickness
+                    : (root.floating
+                        ? Math.min(root.maxCapsuleHeight, root.padMain * 2 + verticalLeading.height + root.sectionGap * 2 + 1 + verticalStatus.height)
+                        : barContainer.height)
+
+                x: root.isVertical
+                    ? (Quiet.barPosition === "left" ? root.edgeGap : root.headroom)
+                    : (root.floating ? Math.round((barContainer.width - width) / 2) : 0)
+                y: !root.isVertical
+                    ? (Quiet.barPosition === "top" ? root.edgeGap : root.headroom)
+                    : (root.floating ? Math.round((barContainer.height - height) / 2) : 0)
+                width: targetWidth
+                height: targetHeight
+
+                Behavior on width {
+                    enabled: root.floating && !root.isVertical
+                    NumberAnimation {
+                        duration: 220
+                        easing.type: Easing.OutCubic
+                    }
+                }
+                Behavior on height {
+                    enabled: root.floating && root.isVertical
+                    NumberAnimation {
+                        duration: 220
+                        easing.type: Easing.OutCubic
+                    }
+                }
+
+                // Crisp subtle outer contrast hairline so floating glass reads clearly on both bright and dark windows.
+                Rectangle {
+                    visible: root.floating
+                    anchors.fill: barSurface
+                    anchors.margins: -0.5
+                    radius: root.dockRadius + 0.5
+                    color: "transparent"
+                    border.width: 1
+                    border.color: root.isLightBar
+                        ? Qt.rgba(0, 0, 0, 0.08)
+                        : Qt.rgba(0, 0, 0, 0.42)
+                }
+
+                // Main translucent glass capsule backed by Hyprland native Kawase blur.
+                Rectangle {
+                    id: barSurface
+                    anchors.fill: parent
+                    radius: root.dockRadius
+                    border.width: root.floating ? 1 : 0
+                    border.color: root.isLightBar
+                        ? Qt.rgba(1, 1, 1, 0.78)
+                        : Qt.rgba(1, 1, 1, 0.20)
+                    gradient: Gradient {
+                        GradientStop {
+                            position: 0
+                            color: root.floating
+                                ? (root.isLightBar ? Qt.rgba(0.985, 0.99, 1.0, 0.62) : Qt.rgba(0.11, 0.125, 0.165, 0.60))
+                                : Quiet.barPanelTop
+                        }
+                        GradientStop {
+                            position: 1
+                            color: root.floating
+                                ? (root.isLightBar ? Qt.rgba(0.95, 0.96, 0.985, 0.52) : Qt.rgba(0.075, 0.085, 0.115, 0.52))
+                                : Quiet.barPanel
+                        }
+                    }
+
+                    MouseArea {
+                        anchors.fill: parent
+                        acceptedButtons: Qt.RightButton
+                        onClicked: mouse => {
+                            const p = mapToItem(null, mouse.x, mouse.y);
+                            root.barMenuRequested(root.isVertical ? p.y : p.x);
+                        }
+                    }
+
+                    // Upper glass Fresnel sheen (curved meniscus highlight across the top half).
+                    Rectangle {
+                        visible: root.floating
+                        x: 1
+                        y: 1
+                        width: Math.max(0, parent.width - 2)
+                        height: Math.max(10, Math.round(parent.height * 0.46))
+                        radius: Math.max(0, root.dockRadius - 1)
+                        gradient: Gradient {
+                            GradientStop { position: 0.0; color: Qt.rgba(1, 1, 1, root.isLightBar ? 0.42 : 0.13) }
+                            GradientStop { position: 0.65; color: Qt.rgba(1, 1, 1, root.isLightBar ? 0.10 : 0.03) }
+                            GradientStop { position: 1.0; color: "transparent" }
+                        }
+                    }
+
+                    // Subtle music ambiance wash when media is playing (Lucent DockContainer parity).
+                    Rectangle {
+                        visible: root.floating
+                        anchors.fill: parent
+                        anchors.margins: 1
+                        radius: Math.max(0, root.dockRadius - 1)
+                        opacity: root.mediaPlaying ? (root.isLightBar ? 0.10 : 0.14) : 0
+                        gradient: Gradient {
+                            orientation: root.isVertical ? Gradient.Vertical : Gradient.Horizontal
+                            GradientStop { position: 0.0; color: "transparent" }
+                            GradientStop { position: 0.5; color: Quiet.barAccent }
+                            GradientStop { position: 1.0; color: "transparent" }
+                        }
+                        Behavior on opacity {
+                            NumberAnimation { duration: 700; easing.type: Easing.InOutQuad }
+                        }
+                    }
+
+                    // Cursor-tracking spring specular rim glint (critically damped, omega = 45).
+                    Item {
+                        visible: root.floating && root.glintAlpha > 0.01
+                        anchors.fill: parent
+                        clip: true
+
+                        Rectangle {
+                            readonly property real span: root.isVertical
+                                ? Math.min(110, parent.height * 0.45)
+                                : Math.min(130, parent.width * 0.32)
+                            x: root.isVertical
+                                ? (Quiet.barPosition === "left" ? parent.width - 2.5 : 1)
+                                : Math.max(root.dockRadius * 0.5, Math.min(parent.width - span - root.dockRadius * 0.5, root.glintX - span / 2))
+                            y: root.isVertical
+                                ? Math.max(root.dockRadius * 0.5, Math.min(parent.height - span - root.dockRadius * 0.5, root.glintX - span / 2))
+                                : (Quiet.barPosition === "top" ? parent.height - 2.5 : 1)
+                            width: root.isVertical ? 1.5 : span
+                            height: root.isVertical ? span : 1.5
+                            radius: 1
+                            opacity: root.glintAlpha * (root.isLightBar ? 0.95 : 0.78)
+                            gradient: Gradient {
+                                orientation: root.isVertical ? Gradient.Vertical : Gradient.Horizontal
+                                GradientStop { position: 0.0; color: "transparent" }
+                                GradientStop { position: 0.35; color: Qt.rgba(1, 1, 1, 0.55) }
+                                GradientStop { position: 0.5; color: Qt.rgba(1, 1, 1, 1.0) }
+                                GradientStop { position: 0.65; color: Qt.rgba(1, 1, 1, 0.55) }
+                                GradientStop { position: 1.0; color: "transparent" }
+                            }
+                        }
+
+                        // Soft specular aura following the glint along the glass surface.
+                        Rectangle {
+                            readonly property real auraSpan: root.isVertical ? 88 : 112
+                            x: root.isVertical
+                                ? 2
+                                : Math.max(root.dockRadius * 0.5, Math.min(parent.width - auraSpan - root.dockRadius * 0.5, root.glintX - auraSpan / 2))
+                            y: root.isVertical
+                                ? Math.max(root.dockRadius * 0.5, Math.min(parent.height - auraSpan - root.dockRadius * 0.5, root.glintX - auraSpan / 2))
+                                : 2
+                            width: root.isVertical ? Math.max(0, parent.width - 4) : auraSpan
+                            height: root.isVertical ? auraSpan : Math.max(0, parent.height - 4)
+                            radius: Math.max(0, root.dockRadius - 2)
+                            opacity: root.glintAlpha * (root.isLightBar ? 0.22 : 0.11)
+                            gradient: Gradient {
+                                orientation: root.isVertical ? Gradient.Vertical : Gradient.Horizontal
+                                GradientStop { position: 0.0; color: "transparent" }
+                                GradientStop { position: 0.5; color: Qt.rgba(1, 1, 1, 0.85) }
+                                GradientStop { position: 1.0; color: "transparent" }
+                            }
+                        }
+                    }
+
+                    // Clean 1px inner edge hairline in full-width bar mode.
+                    Rectangle {
+                        visible: !root.floating
+                        z: 5
+                        color: Quiet.barLine
+                        x: Quiet.barPosition === "left" ? parent.width - 1 : 0
+                        y: Quiet.barPosition === "top" ? parent.height - 1 : 0
+                        width: root.isVertical ? 1 : parent.width
+                        height: root.isVertical ? parent.height : 1
+                    }
+                }
+
+                Column {
+                    id: verticalLeading
+                    visible: root.isVertical
+                    readonly property int prefixHeight: Quiet.barShowAgent ? (root.btnSize + 1 + spacing * 2) : 0
+                    y: {
+                        if (root.floating)
+                            return root.padMain;
+                        if (Quiet.barAlignment === "center") {
+                            const centered = Math.round((barSurface.height - height) / 2);
+                            const maxY = Math.max(8, verticalStatus.y - height - 8);
+                            return Math.max(8, Math.min(centered, maxY));
+                        }
+                        return 8;
+                    }
+                    anchors.horizontalCenter: barSurface.horizontalCenter
+                    spacing: root.itemSpacing + 2
+
+                    QuietButton {
+                        visible: Quiet.barShowAgent
+                        barTone: true
+                        glassCard: root.floating
+                        cornerRadius: root.cardRadius
+                        width: root.btnSize
+                        height: root.btnSize
+                        anchors.horizontalCenter: parent.horizontalCenter
+                        Accessible.name: Tr.tr("Yu Agent")
+                        onClicked: {
+                            root.launched();
+                            Quiet.activate(DesktopMenu.agent);
+                        }
+
+                        contentItem: Item {
+                            AgentLogo {
+                                anchors.fill: parent
+                                btnSize: root.btnSize
+                                logoScale: root.logoScale
+                            }
+                        }
+                    }
+
+                    Rectangle {
+                        visible: Quiet.barShowAgent
+                        anchors.horizontalCenter: parent.horizontalCenter
+                        width: Math.max(16, Math.round(root.btnSize * 0.58))
+                        height: 1
+                        color: root.floating
+                            ? (root.isLightBar ? Qt.rgba(0, 0, 0, 0.12) : Qt.rgba(1, 1, 1, 0.16))
+                            : Quiet.barLine
+                    }
+
+                    ListView {
+                        id: vDock
+                        width: root.itemWidth
+                        height: Math.min(root.vDockNaturalHeight, root.maxVDockHeight)
+                        anchors.horizontalCenter: parent.horizontalCenter
+                        orientation: ListView.Vertical
+                        boundsBehavior: Flickable.StopAtBounds
+                        spacing: root.itemSpacing
+                        clip: contentHeight > height + 1
+                        reuseItems: true
+                        model: Quiet.dock
+
+                        moveDisplaced: Transition {
+                            NumberAnimation {
+                                properties: "y"
+                                duration: 240
+                                easing.type: Easing.OutBack
+                                easing.overshoot: 1.05
+                            }
+                        }
+
+                        delegate: DockItem {
+                            view: vDock
+                            bar: root
+                        }
+                    }
+                }
+
+                // Vertical capsule divider between app strip and status widgets.
+                Rectangle {
+                    visible: root.isVertical && root.floating
+                    anchors.horizontalCenter: barSurface.horizontalCenter
+                    y: verticalStatus.y - root.sectionGap - 1
+                    width: Math.max(16, Math.round(root.btnSize * 0.58))
+                    height: 1
+                    color: root.isLightBar ? Qt.rgba(0, 0, 0, 0.12) : Qt.rgba(1, 1, 1, 0.16)
+                }
+
+                Column {
+                    id: verticalStatus
+                    visible: root.isVertical
+                    anchors.bottom: barSurface.bottom
+                    anchors.bottomMargin: root.padMain
+                    anchors.horizontalCenter: barSurface.horizontalCenter
+                    spacing: root.floating ? 4 : 2
+
+                    QuietButton {
+                        id: verticalTrayOverflow
+                        visible: Quiet.trayItems.length > 0
+                        barTone: true
+                        glassCard: root.floating
+                        cornerRadius: root.cardRadius
+                        width: root.compactStatusButtonSize
+                        height: root.compactStatusButtonSize
+                        padding: 4
+                        anchors.horizontalCenter: parent.horizontalCenter
+                        highlighted: root.menuPage === "tray" || root.menuPage === "traymenu"
+                        Accessible.name: Tr.tr("Show hidden icons")
+                        onClicked: {
+                            const p = verticalTrayOverflow.mapToItem(null, 0, 0);
+                            root.trayMenuRequested(p.y);
+                        }
+                        contentItem: Item {
+                            StatusIcon {
+                                anchors.centerIn: parent
+                                rotation: Quiet.barPosition === "left" ? -90 : 90
+                                drawing: "M4.5 6.5 L8 10 L11.5 6.5"
+                            }
+                        }
+                    }
+
+                    QuietButton {
+                        visible: Ime.available
+                        barTone: true
+                        glassCard: root.floating
+                        cornerRadius: root.cardRadius
+                        width: root.compactStatusButtonSize
+                        height: root.compactStatusButtonSize
+                        padding: 0
+                        anchors.horizontalCenter: parent.horizontalCenter
+                        Accessible.name: Tr.tr("Input method")
+                        onClicked: Ime.toggle()
+
+                        contentItem: Text {
+                            text: Ime.label
+                            color: Quiet.barInk
+                            font.pixelSize: Math.round(11 * GlobalConfig.appearance.font.scale)
+                            font.weight: Font.DemiBold
+                            horizontalAlignment: Text.AlignHCenter
+                            verticalAlignment: Text.AlignVCenter
+                            textFormat: Text.PlainText
+                        }
+                    }
+
+                    QuietButton {
+                        barTone: true
+                        glassCard: root.floating
+                        cornerRadius: root.cardRadius
+                        width: root.compactStatusButtonSize
+                        height: root.compactStatusButtonSize
+                        padding: 4
+                        anchors.horizontalCenter: parent.horizontalCenter
+                        highlighted: root.menuPage === "notifications"
+                        Accessible.name: Tr.tr("Notifications")
+                        onClicked: root.menuRequested("notifications")
+
+                        contentItem: Item {
+                            StatusIcon {
+                                anchors.centerIn: parent
+                                drawing: "M8 2.2 C5.6 2.2 4 4 4 6.5 V10 L2.6 11.6 H13.4 L12 10 V6.5 C12 4 10.4 2.2 8 2.2 Z M6.6 13.2 A1.5 1.5 0 0 0 9.4 13.2"
+                            }
+                            Rectangle {
+                                visible: Quiet.barShowBadges && Notifs.notClosed.length > 0
+                                anchors.right: parent.right
+                                anchors.top: parent.top
+                                width: Math.max(14, vBadgeCount.implicitWidth + 6)
+                                height: 14
+                                radius: 7
+                                color: Quiet.barAccent
+                                Text {
+                                    id: vBadgeCount
+                                    anchors.centerIn: parent
+                                    text: String(Notifs.notClosed.length)
+                                    color: "#ffffff"
+                                    font.pixelSize: Math.round(9 * GlobalConfig.appearance.font.scale)
+                                    font.weight: Font.Bold
+                                }
+                            }
+                        }
+                    }
+
+                    QuietButton {
+                        barTone: true
+                        glassCard: root.floating
+                        cornerRadius: root.cardRadius
+                        width: root.btnSize
+                        height: root.btnSize
+                        anchors.horizontalCenter: parent.horizontalCenter
+                        highlighted: root.menuPage === "control"
+                        Accessible.name: Tr.tr("Control Center")
+                        onClicked: root.menuRequested("control")
+                        contentItem: Item {
+                            StatusIcon {
+                                anchors.centerIn: parent
+                                drawing: Nmcli.activeEthernet
+                                    ? "M3.5 3.5 H12.5 V9.5 H3.5 Z M8 9.5 V13 M4.5 13 H11.5"
+                                    : "M1.8 5.4 Q8 0.2 14.2 5.4 M4.2 8.2 Q8 4.8 11.8 8.2 M6.5 11 Q8 9.6 9.5 11 M8 13.4 H8.1"
+                                opacity: Nmcli.activeEthernet || Nmcli.active ? 1 : 0.45
+                            }
+                        }
+                    }
+
+                    QuietButton {
+                        barTone: true
+                        glassCard: root.floating
+                        cornerRadius: root.cardRadius
+                        width: Math.max(root.btnSize, 32)
+                        height: root.btnSize
+                        padding: 0
+                        anchors.horizontalCenter: parent.horizontalCenter
+                        highlighted: root.menuPage === "overview"
+                        Accessible.name: Tr.tr("Desktop overview")
+                        onClicked: root.menuRequested("overview")
+
+                        contentItem: Item {
+                            Column {
+                                anchors.centerIn: parent
+                                spacing: 1
+
+                                Text {
+                                    anchors.horizontalCenter: parent.horizontalCenter
+                                    text: Time.format(Quiet.barShowSeconds ? "hh:mm:ss" : "hh:mm")
+                                    color: Quiet.barInk
+                                    font.pixelSize: Quiet.barShowSeconds ? 9 : 10
+                                    font.weight: Font.Medium
+                                    lineHeight: 1.0
+                                    textFormat: Text.PlainText
+                                }
+                                Text {
+                                    visible: Quiet.barShowDate
+                                    anchors.horizontalCenter: parent.horizontalCenter
+                                    text: Time.format("M/d")
+                                    color: Quiet.barInk
+                                    font.pixelSize: Math.round(10 * GlobalConfig.appearance.font.scale)
+                                    font.weight: Font.Medium
+                                    lineHeight: 1.0
+                                    textFormat: Text.PlainText
+                                }
+                            }
+                        }
+                    }
+
+                    QuietButton {
+                        barTone: true
+                        glassCard: root.floating
+                        cornerRadius: root.cardRadius
+                        width: root.btnSize
+                        height: root.btnSize
+                        anchors.horizontalCenter: parent.horizontalCenter
+                        highlighted: root.menuPage === "power" || root.menuPage === "logout"
+                        Accessible.name: Tr.tr("Power menu")
+                        onClicked: root.menuRequested("power")
+                        contentItem: Item {
+                            StatusIcon {
+                                anchors.centerIn: parent
+                                drawing: "M8 1.5 V7 M4.3 4.2 A5.4 5.4 0 1 0 11.7 4.2"
+                            }
+                        }
+                    }
+                }
+
+                Row {
+                    id: leading
+                    visible: !root.isVertical
+                    readonly property int prefixWidth: Quiet.barShowAgent ? (root.btnSize + 1 + spacing * 2) : 0
+
+                    x: {
+                        if (root.floating)
+                            return root.padMain;
+                        if (Quiet.barAlignment === "center") {
+                            const centered = Math.round((barSurface.width - width) / 2);
+                            const maxX = Math.max(8, status.x - width - 8);
+                            return Math.max(8, Math.min(centered, maxX));
+                        }
+                        return 8;
+                    }
+                    anchors.verticalCenter: barSurface.verticalCenter
+                    height: root.btnSize
+                    spacing: root.itemSpacing + 2
+
+                    QuietButton {
+                        visible: Quiet.barShowAgent
+                        barTone: true
+                        glassCard: root.floating
+                        cornerRadius: root.cardRadius
+                        width: root.btnSize
+                        height: root.btnSize
+                        anchors.verticalCenter: parent.verticalCenter
+                        objectName: "taskbarLogo"
+                        Accessible.name: Tr.tr("Yu Agent")
+                        onClicked: {
+                            root.launched();
+                            Quiet.activate(DesktopMenu.agent);
+                        }
+
+                        contentItem: Item {
+                            AgentLogo {
+                                anchors.fill: parent
+                                btnSize: root.btnSize
+                                logoScale: root.logoScale
+                            }
+                        }
+                    }
+
+                    Rectangle {
+                        visible: Quiet.barShowAgent
+                        anchors.verticalCenter: parent.verticalCenter
+                        width: 1
+                        height: Math.max(16, Math.round(root.btnSize * 0.56))
+                        color: root.floating
+                            ? (root.isLightBar ? Qt.rgba(0, 0, 0, 0.12) : Qt.rgba(1, 1, 1, 0.16))
+                            : Quiet.barLine
+                    }
+
+                    ListView {
+                        id: dock
+
+                        width: Math.min(root.dockNaturalWidth, root.maxDockWidth)
+                        height: root.itemHeight
+                        anchors.verticalCenter: parent.verticalCenter
+                        orientation: ListView.Horizontal
+                        boundsBehavior: Flickable.StopAtBounds
+                        spacing: root.itemSpacing
+                        clip: contentWidth > width + 1
+                        reuseItems: true
+                        model: Quiet.dock
+
+                        moveDisplaced: Transition {
+                            NumberAnimation {
+                                properties: "x"
+                                duration: 240
+                                easing.type: Easing.OutBack
+                                easing.overshoot: 1.05
+                            }
+                        }
+
+                        WheelHandler {
+                            orientation: Qt.Vertical
+                            onWheel: event => dock.contentX = Math.max(0,
+                                Math.min(dock.contentWidth - dock.width, dock.contentX - event.angleDelta.y))
+                        }
+
+                        delegate: DockItem {
+                            view: dock
+                            bar: root
+                        }
+                    }
+                }
+
+                // Horizontal capsule divider between app strip and status widgets.
+                Rectangle {
+                    visible: !root.isVertical && root.floating
+                    anchors.verticalCenter: barSurface.verticalCenter
+                    x: status.x - root.sectionGap - 1
+                    width: 1
+                    height: Math.max(16, Math.round(root.btnSize * 0.56))
+                    color: root.isLightBar ? Qt.rgba(0, 0, 0, 0.12) : Qt.rgba(1, 1, 1, 0.16)
+                }
+
+                Row {
+                    id: status
+                    visible: !root.isVertical
+
+                    anchors.right: barSurface.right
+                    anchors.rightMargin: root.padMain
+                    anchors.verticalCenter: barSurface.verticalCenter
+                    height: root.btnSize
+                    spacing: root.floating ? 4 : 2
+
+                    QuietButton {
+                        id: horizontalTrayOverflow
+                        visible: Quiet.trayItems.length > 0
+                        barTone: true
+                        glassCard: root.floating
+                        cornerRadius: root.cardRadius
+                        width: root.compactStatusButtonSize
+                        height: root.compactStatusButtonSize
+                        padding: 4
+                        anchors.verticalCenter: parent.verticalCenter
+                        highlighted: root.menuPage === "tray" || root.menuPage === "traymenu"
+                        Accessible.name: Tr.tr("Show hidden icons")
+                        onClicked: {
+                            const p = horizontalTrayOverflow.mapToItem(null, 0, 0);
+                            root.trayMenuRequested(p.x);
+                        }
+                        contentItem: Item {
+                            StatusIcon {
+                                anchors.centerIn: parent
+                                rotation: Quiet.barPosition === "bottom" ? 180 : 0
+                                drawing: "M4.5 6.5 L8 10 L11.5 6.5"
+                            }
+                        }
+                    }
+
+                    QuietButton {
+                        visible: Quiet.barShowMedia && Players.active !== null
+                        barTone: true
+                        glassCard: root.floating
+                        cornerRadius: root.cardRadius
+                        height: root.btnSize
+                        leftPadding: 10
+                        rightPadding: 12
+                        highlighted: root.menuPage === "overview"
+                        Accessible.name: Tr.tr("Now playing")
+                        onClicked: root.menuRequested("overview")
+
+                        contentItem: Row {
+                            spacing: 7
+                            Row {
+                                anchors.verticalCenter: parent.verticalCenter
+                                spacing: 2
+                                Repeater {
+                                    model: [0.55, 1.0, 0.7]
+                                    delegate: Rectangle {
+                                        required property real modelData
+                                        anchors.verticalCenter: parent.verticalCenter
+                                        width: 2.4
+                                        height: Players.active?.isPlaying ? Math.round(12 * modelData) : 4
+                                        radius: 1.2
+                                        color: Quiet.barAccent
+                                        Behavior on height { Anim { type: Anim.FastEffects } }
+                                    }
+                                }
+                            }
+                            Text {
+                                anchors.verticalCenter: parent.verticalCenter
+                                width: Math.min(132, implicitWidth)
+                                text: Players.active?.trackTitle || Players.active?.identity || ""
+                                color: Quiet.barInk
+                                font.pixelSize: Math.round(12 * GlobalConfig.appearance.font.scale)
+                                font.weight: Font.Medium
+                                elide: Text.ElideRight
+                                textFormat: Text.PlainText
+                            }
+                        }
+                    }
+
+                    QuietButton {
+                        visible: Ime.available
+                        barTone: true
+                        glassCard: root.floating
+                        cornerRadius: root.cardRadius
+                        width: root.compactStatusButtonSize
+                        height: root.compactStatusButtonSize
+                        padding: 0
+                        anchors.verticalCenter: parent.verticalCenter
+                        Accessible.name: Tr.tr("Input method")
+                        onClicked: Ime.toggle()
+
+                        contentItem: Text {
+                            text: Ime.label
+                            color: Quiet.barInk
+                            font.pixelSize: Math.round(11 * GlobalConfig.appearance.font.scale)
+                            font.weight: Font.DemiBold
+                            horizontalAlignment: Text.AlignHCenter
+                            verticalAlignment: Text.AlignVCenter
+                            textFormat: Text.PlainText
+                        }
+                    }
+
+                    QuietButton {
+                        barTone: true
+                        glassCard: root.floating
+                        cornerRadius: root.cardRadius
+                        width: (Quiet.barShowBadges && Notifs.notClosed.length > 0)
+                            ? Math.max(46, root.compactStatusButtonSize + 14)
+                            : root.compactStatusButtonSize
+                        height: root.compactStatusButtonSize
+                        padding: 4
+                        anchors.verticalCenter: parent.verticalCenter
+                        highlighted: root.menuPage === "notifications"
+                        Accessible.name: Tr.tr("Notifications")
+                        onClicked: root.menuRequested("notifications")
+
+                        contentItem: Item {
+                            Row {
+                                anchors.centerIn: parent
+                                spacing: 4
+                                StatusIcon {
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    drawing: "M8 2.2 C5.6 2.2 4 4 4 6.5 V10 L2.6 11.6 H13.4 L12 10 V6.5 C12 4 10.4 2.2 8 2.2 Z M6.6 13.2 A1.5 1.5 0 0 0 9.4 13.2"
+                                }
+                                Rectangle {
+                                    visible: Quiet.barShowBadges && Notifs.notClosed.length > 0
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    width: Math.max(16, badgeCount.implicitWidth + 8)
+                                    height: 16
+                                    radius: 8
+                                    color: Quiet.barAccent
+                                    Text {
+                                        id: badgeCount
+                                        anchors.centerIn: parent
+                                        text: String(Notifs.notClosed.length)
+                                        color: "#ffffff"
+                                        font.pixelSize: Math.round(10 * GlobalConfig.appearance.font.scale)
+                                        font.weight: Font.Bold
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    QuietButton {
+                        barTone: true
+                        glassCard: root.floating
+                        cornerRadius: root.cardRadius
+                        width: UPower.displayDevice.isLaptopBattery
+                            ? (Quiet.barShowBatteryPercent ? 124 : 96)
+                            : 74
+                        height: root.btnSize
+                        highlighted: root.menuPage === "control"
+                        Accessible.name: Tr.tr("Control Center")
+                        onClicked: root.menuRequested("control")
+
+                        contentItem: Item {
+                            Row {
+                                anchors.centerIn: parent
+                                spacing: 6
+                                StatusIcon {
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    drawing: Nmcli.activeEthernet
+                                        ? "M3.5 3.5 H12.5 V9.5 H3.5 Z M8 9.5 V13 M4.5 13 H11.5"
+                                        : "M1.8 5.4 Q8 0.2 14.2 5.4 M4.2 8.2 Q8 4.8 11.8 8.2 M6.5 11 Q8 9.6 9.5 11 M8 13.4 H8.1"
+                                    opacity: Nmcli.activeEthernet || Nmcli.active ? 1 : 0.45
+                                }
+                                StatusIcon {
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    drawing: "M8 1.8 L11.8 5.2 4.2 11.4 M8 14.2 L11.8 10.8 4.2 4.6 M8 1.8 V14.2"
+                                    opacity: Bluetooth.defaultAdapter?.enabled ? 1 : 0.45
+                                }
+                                StatusIcon {
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    drawing: Audio.muted
+                                        ? "M2.5 6.2 H5.2 L8.8 3.2 V12.8 L5.2 9.8 H2.5 Z M11.2 5.8 L14.4 10.2 M14.4 5.8 L11.2 10.2"
+                                        : "M2.5 6.2 H5.2 L8.8 3.2 V12.8 L5.2 9.8 H2.5 Z M11.2 5.4 Q13 8 11.2 10.6"
+                                    opacity: Audio.muted ? 0.45 : 1
+                                }
+                                Item {
+                                    id: batteryIcon
+
+                                    readonly property bool charging: [
+                                        UPowerDeviceState.Charging,
+                                        UPowerDeviceState.PendingCharge,
+                                        UPowerDeviceState.FullyCharged
+                                    ].includes(UPower.displayDevice.state)
+
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    visible: UPower.displayDevice.isLaptopBattery
+                                    width: 18
+                                    height: 13
+
+                                    Rectangle {
+                                        id: batteryBody
+                                        anchors.left: parent.left
+                                        anchors.verticalCenter: parent.verticalCenter
+                                        width: 15
+                                        height: 10
+                                        radius: 2.5
+                                        color: "transparent"
+                                        border.width: 1.2
+                                        border.color: Quiet.barInk
+
+                                        Rectangle {
+                                            x: 2
+                                            y: 2
+                                            width: Math.max(2, Math.round(UPower.displayDevice.percentage * 11))
+                                            height: 6
+                                            radius: 1.2
+                                            color: batteryIcon.charging
+                                                ? "#32d74b"
+                                                : (UPower.displayDevice.percentage < 0.2 ? "#ff453a" : Quiet.barInk)
+                                        }
+                                    }
+                                    Rectangle {
+                                        anchors.right: parent.right
+                                        anchors.verticalCenter: parent.verticalCenter
+                                        width: 1.8
+                                        height: 4
+                                        radius: 0.9
+                                        color: Quiet.barInk
+                                    }
+                                    Shape {
+                                        visible: batteryIcon.charging
+                                        anchors.centerIn: batteryBody
+                                        width: 9
+                                        height: 13
+                                        preferredRendererType: Shape.CurveRenderer
+
+                                        ShapePath {
+                                            strokeColor: Qt.rgba(Quiet.barPanel.r, Quiet.barPanel.g, Quiet.barPanel.b, 1)
+                                            strokeWidth: 1.8
+                                            capStyle: ShapePath.RoundCap
+                                            joinStyle: ShapePath.RoundJoin
+                                            fillColor: "transparent"
+                                            PathSvg { path: "M5.6 0.5 L1.4 7.2 H4.4 L3.4 12.5 L7.6 5.8 H4.6 Z" }
+                                        }
+                                        ShapePath {
+                                            strokeColor: "transparent"
+                                            strokeWidth: 0
+                                            fillColor: Quiet.barInk
+                                            PathSvg { path: "M5.6 0.5 L1.4 7.2 H4.4 L3.4 12.5 L7.6 5.8 H4.6 Z" }
+                                        }
+                                    }
+                                }
+                                Text {
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    text: UPower.displayDevice.isLaptopBattery && Quiet.barShowBatteryPercent
+                                        ? `${Math.round(UPower.displayDevice.percentage * 100)}%` : ""
+                                    visible: text.length > 0
+                                    color: Quiet.barInk
+                                    font.pixelSize: Math.round(11 * GlobalConfig.appearance.font.scale)
+                                    font.weight: Font.Medium
+                                }
+                            }
+                        }
+                    }
+
+                    QuietButton {
+                        barTone: true
+                        glassCard: root.floating
+                        cornerRadius: root.cardRadius
+                        height: root.btnSize
+                        topPadding: 0
+                        bottomPadding: 0
+                        leftPadding: 9
+                        rightPadding: 9
+                        highlighted: root.menuPage === "overview"
+                        Accessible.name: Tr.tr("Desktop overview")
+                        onClicked: root.menuRequested("overview")
+
+                        contentItem: Item {
+                            implicitWidth: Quiet.barShowDate
+                                ? Math.max(clockTime.implicitWidth, clockDate.implicitWidth)
+                                : clockTime.implicitWidth
+                            implicitHeight: clockCol.implicitHeight
+
+                            Column {
+                                id: clockCol
+                                anchors.centerIn: parent
+                                width: parent.implicitWidth
+                                spacing: root.barThickness <= 38 ? 0 : 1
+
+                                Text {
+                                    id: clockTime
+                                    width: parent.width
+                                    horizontalAlignment: Quiet.barShowDate ? Text.AlignRight : Text.AlignHCenter
+                                    text: Time.format(Quiet.barShowSeconds ? "hh:mm:ss" : "hh:mm")
+                                    color: Quiet.barInk
+                                    font.pixelSize: Quiet.barShowDate
+                                        ? (root.barThickness <= 38 ? 10 : (root.barThickness >= 50 ? 12 : 11))
+                                        : (root.barThickness >= 50 ? 13 : 12)
+                                    font.weight: Font.Medium
+                                    lineHeight: 1.0
+                                    textFormat: Text.PlainText
+                                }
+                                Text {
+                                    id: clockDate
+                                    visible: Quiet.barShowDate
+                                    width: parent.width
+                                    horizontalAlignment: Text.AlignRight
+                                    text: Time.format("yyyy/M/d")
+                                    color: Quiet.barInk
+                                    font.pixelSize: root.barThickness <= 38 ? 10 : (root.barThickness >= 50 ? 12 : 11)
+                                    font.weight: Font.Medium
+                                    lineHeight: 1.0
+                                    textFormat: Text.PlainText
+                                }
+                            }
+                        }
+                    }
+
+                    QuietButton {
+                        barTone: true
+                        glassCard: root.floating
+                        cornerRadius: root.cardRadius
+                        width: root.btnSize
+                        height: root.btnSize
+                        highlighted: root.menuPage === "power" || root.menuPage === "logout"
+                        Accessible.name: Tr.tr("Power menu")
+                        contentItem: Item {
+                            StatusIcon {
+                                anchors.centerIn: parent
+                                drawing: "M8 1.5 V7 M4.3 4.2 A5.4 5.4 0 1 0 11.7 4.2"
+                            }
+                        }
+                        onClicked: root.menuRequested("power")
+                    }
+                }
+            }
+
+            // Lucent floating glass magnification name pill (lives in transparent headroom, never clips).
+            Rectangle {
+                id: magLabel
+
+                readonly property var activeItem: (root.usesMagLabel && root.magBestIndex >= 0 && root.magBestIndex < Quiet.dock.count)
+                    ? Quiet.dock.get(root.magBestIndex) : null
+                readonly property string labelText: activeItem ? Quiet.title(activeItem.desktopId ?? "") : ""
+                readonly property bool shown: root.usesMagLabel
+                    && root.magnifying
+                    && root.magBestScale > 1.04
+                    && labelText.length > 0
+                    && !Quiet.reordering
+                    && root.previewDesktopId === ""
+                    && root.menuPage === ""
+                readonly property real targetX: Math.max(8, Math.min(barContainer.width - width - 8,
+                    barCapsule.x + root.magBestCenterX - width / 2))
+
+                z: 20
+                x: targetX
+                y: Quiet.barPosition === "top"
+                    ? barCapsule.y + barCapsule.height + 10
+                    : Math.max(2, barCapsule.y - height - 10)
+                width: Math.min(200, magLabelText.implicitWidth + 20)
+                height: 24
+                radius: 12
+                opacity: shown ? 1 : 0
+                scale: shown ? 1.0 : 0.90
+                visible: opacity > 0.01
+                color: root.isLightBar
+                    ? Qt.rgba(0.985, 0.99, 1.0, 0.84)
+                    : Qt.rgba(0.10, 0.115, 0.15, 0.84)
+                border.width: 1
+                border.color: root.isLightBar
+                    ? Qt.rgba(0, 0, 0, 0.09)
+                    : Qt.rgba(1, 1, 1, 0.18)
+
+                Behavior on opacity {
+                    NumberAnimation { duration: 120; easing.type: Easing.OutCubic }
+                }
+                Behavior on scale {
+                    NumberAnimation { duration: 140; easing.type: Easing.OutBack; easing.overshoot: 1.05 }
+                }
+
                 Text {
-                    anchors.verticalCenter: parent.verticalCenter
-                    width: Math.min(140, implicitWidth)
-                    text: Players.active?.trackTitle || Players.active?.identity || ""
+                    id: magLabelText
+                    anchors.centerIn: parent
+                    width: Math.min(180, implicitWidth)
+                    text: magLabel.labelText
                     color: Quiet.barInk
-                    font.pixelSize: Math.round(12 * GlobalConfig.appearance.font.scale)
+                    font.pixelSize: Math.round(11.5 * GlobalConfig.appearance.font.scale)
                     font.weight: Font.Medium
                     elide: Text.ElideRight
                     textFormat: Text.PlainText
                 }
             }
         }
-
-        QuietButton {
-            visible: Ime.available
-            barTone: true
-            width: root.compactStatusButtonSize
-            height: root.compactStatusButtonSize
-            padding: 0
-            anchors.verticalCenter: parent.verticalCenter
-            Accessible.name: Tr.tr("Input method")
-            onClicked: Ime.toggle()
-
-            contentItem: Text {
-                text: Ime.label
-                color: Quiet.barInk
-                font.pixelSize: Math.round(11 * GlobalConfig.appearance.font.scale)
-                font.weight: Font.DemiBold
-                horizontalAlignment: Text.AlignHCenter
-                verticalAlignment: Text.AlignVCenter
-                textFormat: Text.PlainText
-            }
-        }
-
-        QuietButton {
-            barTone: true
-            width: (Quiet.barShowBadges && Notifs.notClosed.length > 0)
-                ? Math.max(46, root.compactStatusButtonSize + 14)
-                : root.compactStatusButtonSize
-            height: root.compactStatusButtonSize
-            padding: 4
-            anchors.verticalCenter: parent.verticalCenter
-            highlighted: root.menuPage === "notifications"
-            Accessible.name: Tr.tr("Notifications")
-            onClicked: root.menuRequested("notifications")
-
-            contentItem: Item {
-                Row {
-                    anchors.centerIn: parent
-                    spacing: 4
-                    StatusIcon {
-                        anchors.verticalCenter: parent.verticalCenter
-                        drawing: "M8 2.2 C5.6 2.2 4 4 4 6.5 V10 L2.6 11.6 H13.4 L12 10 V6.5 C12 4 10.4 2.2 8 2.2 Z M6.6 13.2 A1.5 1.5 0 0 0 9.4 13.2"
-                    }
-                    Rectangle {
-                        visible: Quiet.barShowBadges && Notifs.notClosed.length > 0
-                        anchors.verticalCenter: parent.verticalCenter
-                        width: Math.max(16, badgeCount.implicitWidth + 8)
-                        height: 16
-                        radius: 8
-                        color: Quiet.barAccent
-                        Text {
-                            id: badgeCount
-                            anchors.centerIn: parent
-                            text: String(Notifs.notClosed.length)
-                            color: "#ffffff"
-                            font.pixelSize: Math.round(10 * GlobalConfig.appearance.font.scale)
-                            font.weight: Font.Bold
-                        }
-                    }
-                }
-            }
-        }
-
-        QuietButton {
-            barTone: true
-            width: UPower.displayDevice.isLaptopBattery
-                ? (Quiet.barShowBatteryPercent ? 124 : 96)
-                : 74
-            height: root.btnSize
-            highlighted: root.menuPage === "control"
-            Accessible.name: Tr.tr("Control Center")
-            onClicked: root.menuRequested("control")
-
-            contentItem: Item {
-                Row {
-                    anchors.centerIn: parent
-                    spacing: 6
-                    StatusIcon {
-                        anchors.verticalCenter: parent.verticalCenter
-                        drawing: Nmcli.activeEthernet
-                            ? "M3.5 3.5 H12.5 V9.5 H3.5 Z M8 9.5 V13 M4.5 13 H11.5"
-                            : "M1.8 5.4 Q8 0.2 14.2 5.4 M4.2 8.2 Q8 4.8 11.8 8.2 M6.5 11 Q8 9.6 9.5 11 M8 13.4 H8.1"
-                        opacity: Nmcli.activeEthernet || Nmcli.active ? 1 : 0.45
-                    }
-                    StatusIcon {
-                        anchors.verticalCenter: parent.verticalCenter
-                        drawing: "M8 1.8 L11.8 5.2 4.2 11.4 M8 14.2 L11.8 10.8 4.2 4.6 M8 1.8 V14.2"
-                        opacity: Bluetooth.defaultAdapter?.enabled ? 1 : 0.45
-                    }
-                    StatusIcon {
-                        anchors.verticalCenter: parent.verticalCenter
-                        drawing: Audio.muted
-                            ? "M2.5 6.2 H5.2 L8.8 3.2 V12.8 L5.2 9.8 H2.5 Z M11.2 5.8 L14.4 10.2 M14.4 5.8 L11.2 10.2"
-                            : "M2.5 6.2 H5.2 L8.8 3.2 V12.8 L5.2 9.8 H2.5 Z M11.2 5.4 Q13 8 11.2 10.6"
-                        opacity: Audio.muted ? 0.45 : 1
-                    }
-                    Item {
-                        id: batteryIcon
-
-                        readonly property bool charging: [
-                            UPowerDeviceState.Charging,
-                            UPowerDeviceState.PendingCharge,
-                            UPowerDeviceState.FullyCharged
-                        ].includes(UPower.displayDevice.state)
-
-                        anchors.verticalCenter: parent.verticalCenter
-                        visible: UPower.displayDevice.isLaptopBattery
-                        width: 18
-                        height: 13
-
-                        Rectangle {
-                            id: batteryBody
-                            anchors.left: parent.left
-                            anchors.verticalCenter: parent.verticalCenter
-                            width: 15
-                            height: 10
-                            radius: 2.5
-                            color: "transparent"
-                            border.width: 1.2
-                            border.color: Quiet.barInk
-
-                            Rectangle {
-                                x: 2
-                                y: 2
-                                width: Math.max(2, Math.round(UPower.displayDevice.percentage * 11))
-                                height: 6
-                                radius: 1.2
-                                color: batteryIcon.charging
-                                    ? "#32d74b"
-                                    : (UPower.displayDevice.percentage < 0.2 ? "#ff453a" : Quiet.barInk)
-                            }
-                        }
-                        Rectangle {
-                            anchors.right: parent.right
-                            anchors.verticalCenter: parent.verticalCenter
-                            width: 1.8
-                            height: 4
-                            radius: 0.9
-                            color: Quiet.barInk
-                        }
-                        Shape {
-                            visible: batteryIcon.charging
-                            anchors.centerIn: batteryBody
-                            width: 9
-                            height: 13
-                            preferredRendererType: Shape.CurveRenderer
-
-                            ShapePath {
-                                strokeColor: Qt.rgba(Quiet.barPanel.r, Quiet.barPanel.g, Quiet.barPanel.b, 1)
-                                strokeWidth: 1.8
-                                capStyle: ShapePath.RoundCap
-                                joinStyle: ShapePath.RoundJoin
-                                fillColor: "transparent"
-                                PathSvg { path: "M5.6 0.5 L1.4 7.2 H4.4 L3.4 12.5 L7.6 5.8 H4.6 Z" }
-                            }
-                            ShapePath {
-                                strokeColor: "transparent"
-                                strokeWidth: 0
-                                fillColor: Quiet.barInk
-                                PathSvg { path: "M5.6 0.5 L1.4 7.2 H4.4 L3.4 12.5 L7.6 5.8 H4.6 Z" }
-                            }
-                        }
-                    }
-                    Text {
-                        anchors.verticalCenter: parent.verticalCenter
-                        text: UPower.displayDevice.isLaptopBattery && Quiet.barShowBatteryPercent
-                            ? `${Math.round(UPower.displayDevice.percentage * 100)}%` : ""
-                        visible: text.length > 0
-                        color: Quiet.barInk
-                        font.pixelSize: Math.round(11 * GlobalConfig.appearance.font.scale)
-                        font.weight: Font.Medium
-                    }
-                }
-            }
-        }
-
-        QuietButton {
-            barTone: true
-            height: root.btnSize
-            topPadding: 0
-            bottomPadding: 0
-            leftPadding: 8
-            rightPadding: 8
-            highlighted: root.menuPage === "overview"
-            Accessible.name: Tr.tr("Desktop overview")
-            onClicked: root.menuRequested("overview")
-
-            contentItem: Item {
-                implicitWidth: Quiet.barShowDate
-                    ? Math.max(clockTime.implicitWidth, clockDate.implicitWidth)
-                    : clockTime.implicitWidth
-                implicitHeight: clockCol.implicitHeight
-
-                Column {
-                    id: clockCol
-                    anchors.centerIn: parent
-                    width: parent.implicitWidth
-                    spacing: root.barThickness <= 38 ? 0 : 1
-
-                    Text {
-                        id: clockTime
-                        width: parent.width
-                        horizontalAlignment: Quiet.barShowDate ? Text.AlignRight : Text.AlignHCenter
-                        text: Time.format(Quiet.barShowSeconds ? "hh:mm:ss" : "hh:mm")
-                        color: Quiet.barInk
-                        font.pixelSize: Quiet.barShowDate
-                            ? (root.barThickness <= 38 ? 10 : (root.barThickness >= 50 ? 12 : 11))
-                            : (root.barThickness >= 50 ? 13 : 12)
-                        font.weight: Font.Medium
-                        lineHeight: 1.0
-                        textFormat: Text.PlainText
-                    }
-                    Text {
-                        id: clockDate
-                        visible: Quiet.barShowDate
-                        width: parent.width
-                        horizontalAlignment: Text.AlignRight
-                        text: Time.format("yyyy/M/d")
-                        color: Quiet.barInk
-                        font.pixelSize: root.barThickness <= 38 ? 10 : (root.barThickness >= 50 ? 12 : 11)
-                        font.weight: Font.Medium
-                        lineHeight: 1.0
-                        textFormat: Text.PlainText
-                    }
-                }
-            }
-        }
-
-        QuietButton {
-            barTone: true
-            width: root.btnSize
-            height: root.btnSize
-            highlighted: root.menuPage === "power" || root.menuPage === "logout"
-            Accessible.name: Tr.tr("Power menu")
-            contentItem: Item {
-                StatusIcon {
-                    anchors.centerIn: parent
-                    drawing: "M8 1.5 V7 M4.3 4.2 A5.4 5.4 0 1 0 11.7 4.2"
-                }
-            }
-            onClicked: root.menuRequested("power")
-        }
-    }
-    }
     }
 
     component DockItem: QuietButton {
@@ -934,6 +1585,10 @@ StyledWindow {
         readonly property bool appRunning: Boolean(model.appRunning)
         readonly property bool appActive: Boolean(model.appActive)
         property bool reordering: false
+        property bool launching: false
+        property real launchJump: 0
+        property real launchScaleX: 1.0
+        property real launchScaleY: 1.0
         readonly property bool vertical: view.orientation === ListView.Vertical
         readonly property bool waiting: DesktopMenu.pendingDesktopId === desktopId || Quiet.pendingDockId === desktopId
         readonly property bool isRunning: appRunning || Quiet.windowsFor(desktopId).length > 0
@@ -943,14 +1598,35 @@ StyledWindow {
                 return true;
             return appActive || Quiet.windowsFor(desktopId).some(tl => tl.activated);
         }
+        readonly property real liftDir: (Quiet.barPosition === "bottom" || Quiet.barPosition === "right") ? -1.0 : 1.0
+        readonly property real magScale: bar.magScaleAt(index)
+        readonly property real magShift: bar.magShiftAt(index)
+        readonly property real magLift: bar.magLiftAt(index)
         readonly property real iconSize: bar.iconPx
-        readonly property real hoverScale: 1.12
-        // Qt applies the output's DPR to image-provider requests. Budget only for peak hover.
-        readonly property int iconLoadSize: Math.ceil(iconSize * hoverScale)
+        readonly property real peakScale: Math.max(bar.magPeak, 1.34)
+        // Qt applies the output's DPR to image-provider requests. Budget for peak Mexican-hat magnification.
+        readonly property int iconLoadSize: Math.ceil(iconSize * peakScale)
 
         function clearHover(): void {
             if (app.bar.hoveredApp === app)
                 app.bar.hoveredApp = null;
+        }
+
+        function triggerLaunchBounce(): void {
+            if (app.isRunning)
+                return;
+            app.launching = true;
+            launchTimeout.restart();
+            launchBounceAnim.restart();
+        }
+
+        function stopLaunchBounce(): void {
+            launchTimeout.stop();
+            launchBounceAnim.stop();
+            app.launching = false;
+            app.launchJump = 0;
+            app.launchScaleX = 1.0;
+            app.launchScaleY = 1.0;
         }
 
         // Distance along the dock axis, in content coordinates.
@@ -959,11 +1635,91 @@ StyledWindow {
             return app.vertical ? p.y + app.view.contentY : p.x + app.view.contentX;
         }
 
+        onIsRunningChanged: {
+            if (isRunning && launching)
+                stopLaunchBounce();
+        }
+
+        Timer {
+            id: launchTimeout
+            interval: 4500
+            onTriggered: app.stopLaunchBounce()
+        }
+
+        // Exact port of Lucent's @keyframes lb-dock-launch (jump -> land with squash -> rebound).
+        SequentialAnimation {
+            id: launchBounceAnim
+            loops: Animation.Infinite
+
+            ParallelAnimation {
+                NumberAnimation {
+                    target: app
+                    property: "launchJump"
+                    to: app.liftDir * 13
+                    duration: 275
+                    easing.type: Easing.OutCubic
+                }
+                NumberAnimation {
+                    target: app
+                    property: "launchScaleX"
+                    to: 1.0
+                    duration: 120
+                }
+                NumberAnimation {
+                    target: app
+                    property: "launchScaleY"
+                    to: 1.0
+                    duration: 120
+                }
+            }
+            ParallelAnimation {
+                NumberAnimation {
+                    target: app
+                    property: "launchJump"
+                    to: 0
+                    duration: 250
+                    easing.type: Easing.InQuad
+                }
+                NumberAnimation {
+                    target: app
+                    property: "launchScaleX"
+                    to: 1.07
+                    duration: 250
+                    easing.type: Easing.InQuad
+                }
+                NumberAnimation {
+                    target: app
+                    property: "launchScaleY"
+                    to: 0.92
+                    duration: 250
+                    easing.type: Easing.InQuad
+                }
+            }
+            ParallelAnimation {
+                NumberAnimation {
+                    target: app
+                    property: "launchScaleX"
+                    to: 1.0
+                    duration: 95
+                    easing.type: Easing.OutCubic
+                }
+                NumberAnimation {
+                    target: app
+                    property: "launchScaleY"
+                    to: 1.0
+                    duration: 95
+                    easing.type: Easing.OutCubic
+                }
+            }
+        }
+
         barTone: true
+        suppressHoverBg: bar.floating && Quiet.barMagnify
+        cornerRadius: bar.cardRadius
         width: bar.itemWidth
         height: bar.itemHeight
         padding: 0
-        z: reordering ? 10 : 0
+        z: reordering ? 20 : (magScale > 1.02 ? Math.round(magScale * 10) : 0)
         down: dragArea.pressed && (dragArea.pressedButtons & Qt.LeftButton) && !reordering
         highlighted: reordering || isActive
         Accessible.name: Quiet.title(desktopId)
@@ -974,10 +1730,19 @@ StyledWindow {
             else
                 clearHover();
         }
-        ListView.onPooled: clearHover()
+        ListView.onPooled: {
+            clearHover();
+            stopLaunchBounce();
+        }
+
+        transform: Translate {
+            x: app.vertical ? 0 : app.magShift
+            y: app.vertical ? app.magShift : 0
+        }
 
         contentItem: Item {
             Image {
+                id: iconImg
                 anchors.centerIn: parent
                 width: app.iconSize
                 height: app.iconSize
@@ -985,11 +1750,28 @@ StyledWindow {
                 source: Quiet.icon(app.desktopId)
                 fillMode: Image.PreserveAspectFit
                 asynchronous: true
-                scale: app.reordering ? 1.16 : app.down ? 0.94 : app.hovered && !app.view.moving ? app.hoverScale : 1
+                smooth: true
 
-                Behavior on scale {
-                    Anim { type: Anim.FastEffects }
-                }
+                readonly property real baseScale: app.reordering
+                    ? 1.18
+                    : (app.down
+                        ? 0.90
+                        : (Quiet.barMagnify
+                            ? app.magScale
+                            : (app.hovered && !app.view.moving ? 1.12 : 1.0)))
+
+                transform: [
+                    Scale {
+                        origin.x: iconImg.width / 2
+                        origin.y: iconImg.height / 2
+                        xScale: iconImg.baseScale * app.launchScaleX
+                        yScale: iconImg.baseScale * app.launchScaleY
+                    },
+                    Translate {
+                        x: app.vertical ? (app.magLift + app.launchJump) : 0
+                        y: app.vertical ? 0 : (app.magLift + app.launchJump)
+                    }
+                ]
             }
 
             Rectangle {
@@ -1078,6 +1860,8 @@ StyledWindow {
                     Quiet.commitOrder(app.desktopId);
                 } else if (dragArea.containsMouse) {
                     app.clearHover();
+                    if (!app.isRunning)
+                        app.triggerLaunchBounce();
                     app.bar.launched();
                     Quiet.activate(app.desktopId);
                 }

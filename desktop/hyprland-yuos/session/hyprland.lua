@@ -105,9 +105,19 @@ hl.animation({ leaf = "workspacesOut", enabled = true, speed = 4.6, bezier = "yu
 
 -- QuietMenu.qml already fades and slides the menu on open and close.
 hl.layer_rule({
+    name = "yuos-top-bar",
+    match = { namespace = "^caelestia-yuos-top-bar$" },
+    no_anim = true,
+    ignore_alpha = 0.05,
+    xray = false,
+})
+
+hl.layer_rule({
     name = "yuos-top-menu",
     match = { namespace = "^caelestia-yuos-top-menu$" },
     no_anim = true,
+    ignore_alpha = 0.05,
+    xray = false,
 })
 
 hl.layer_rule({
