@@ -168,11 +168,20 @@ The repository is consumable as:
 ```bash
 curl -fsSL https://xiaoyu-work.github.io/Yu-OS/apt/yuos-archive-keyring.gpg \
   | sudo tee /usr/share/keyrings/yuos-archive-keyring.gpg >/dev/null
-echo "deb [signed-by=/usr/share/keyrings/yuos-archive-keyring.gpg] https://xiaoyu-work.github.io/Yu-OS/apt trixie main" \
-  | sudo tee /etc/apt/sources.list.d/yuos.list
+sudo tee /etc/apt/sources.list.d/yuos.sources >/dev/null <<'EOF'
+Types: deb
+URIs: https://xiaoyu-work.github.io/Yu-OS/apt
+Suites: trixie
+Components: main
+Signed-By: /usr/share/keyrings/yuos-archive-keyring.gpg
+Check-Valid-Until: yes
+Allow-Insecure: no
+Allow-Weak: no
+Allow-Downgrade-To-Insecure: no
+By-Hash: yes
+EOF
 sudo apt update
 sudo apt install yuos-core
-sudo rm /etc/apt/sources.list.d/yuos.list
 sudo apt update
 sudo apt install yuos-apps-agent
 ```

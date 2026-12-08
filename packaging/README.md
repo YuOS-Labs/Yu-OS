@@ -697,17 +697,26 @@ End-user setup on a non-Yu OS-OS Debian/Ubuntu machine:
 ```bash
 curl -fsSL https://xiaoyu-work.github.io/Yu-OS/apt/yuos-archive-keyring.gpg \
   | sudo tee /usr/share/keyrings/yuos-archive-keyring.gpg >/dev/null
-echo "deb [signed-by=/usr/share/keyrings/yuos-archive-keyring.gpg check-valid-until=yes allow-insecure=no allow-weak=no allow-downgrade-to-insecure=no by-hash=yes] https://xiaoyu-work.github.io/Yu-OS/apt trixie main" \
-  | sudo tee /etc/apt/sources.list.d/yuos.list
+sudo tee /etc/apt/sources.list.d/yuos.sources >/dev/null <<'EOF'
+Types: deb
+URIs: https://xiaoyu-work.github.io/Yu-OS/apt
+Suites: trixie
+Components: main
+Signed-By: /usr/share/keyrings/yuos-archive-keyring.gpg
+Check-Valid-Until: yes
+Allow-Insecure: no
+Allow-Weak: no
+Allow-Downgrade-To-Insecure: no
+By-Hash: yes
+EOF
 sudo apt update
 sudo apt install yuos-core
-sudo rm /etc/apt/sources.list.d/yuos.list
 sudo apt update
 sudo apt install yuos-apps-agent
 ```
 
 `yuos-core` installs and enables `yuosd.service` and ships its own Yu OS, App
-and Helium sources, which replace the bootstrap `yuos.list`. It does not install
+and Helium sources; the setup above writes the same `yuos.sources` it owns. It does not install
 Yu OS home overlays, boot policy, or desktop integration. To turn a composed
 rootfs into Yu OS, install `yuos-base`; its runtime dependency pulls in
 `yuos-core`.

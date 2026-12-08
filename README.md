@@ -82,8 +82,8 @@ distinguishes source ownership from pending legacy data and visual cutovers.
 <summary><strong>Ubuntu — install Yu OS without replacing Ubuntu</strong></summary>
 
 Install the signed `yuos-core` package (`yu`, `yuosd` and the built-in Yu Agent)
-on 64-bit Ubuntu (`amd64` or `arm64`). It brings its own Yu OS, App and Helium
-package sources, so the bootstrap source is removed afterwards:
+on 64-bit Ubuntu (`amd64` or `arm64`). Once installed, it adds the App and
+Helium sources used by the second update:
 
 ```bash
 sudo install -d -m 0755 /usr/share/keyrings
@@ -91,12 +91,21 @@ sudo install -d -m 0755 /usr/share/keyrings
 curl -fsSL https://xiaoyu-work.github.io/Yu-OS/apt/yuos-archive-keyring.gpg \
   | sudo tee /usr/share/keyrings/yuos-archive-keyring.gpg >/dev/null
 
-echo "deb [signed-by=/usr/share/keyrings/yuos-archive-keyring.gpg] https://xiaoyu-work.github.io/Yu-OS/apt trixie main" \
-  | sudo tee /etc/apt/sources.list.d/yuos.list >/dev/null
+sudo tee /etc/apt/sources.list.d/yuos.sources >/dev/null <<'EOF'
+Types: deb
+URIs: https://xiaoyu-work.github.io/Yu-OS/apt
+Suites: trixie
+Components: main
+Signed-By: /usr/share/keyrings/yuos-archive-keyring.gpg
+Check-Valid-Until: yes
+Allow-Insecure: no
+Allow-Weak: no
+Allow-Downgrade-To-Insecure: no
+By-Hash: yes
+EOF
 
 sudo apt update
 sudo apt install yuos-core
-sudo rm /etc/apt/sources.list.d/yuos.list
 sudo apt update
 sudo apt install yuos-apps-agent
 ```

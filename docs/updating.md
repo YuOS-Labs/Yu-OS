@@ -1503,19 +1503,28 @@ test -s /usr/share/keyrings/yuos-archive-keyring.gpg
 ## Add the repository to Debian or Ubuntu
 
 Add the signed repository without changing the host's distribution identity.
-`yuos-core` installs its own Yu OS, App and Helium sources, so remove the
-bootstrap source after it is installed, then install the Apps:
+The source file matches the one `yuos-core` owns. Once installed, `yuos-core`
+adds the App and Helium sources used by the second update:
 
 ```bash
 curl -fsSL https://xiaoyu-work.github.io/Yu-OS/apt/yuos-archive-keyring.gpg \
   | sudo tee /usr/share/keyrings/yuos-archive-keyring.gpg >/dev/null
 
-echo "deb [signed-by=/usr/share/keyrings/yuos-archive-keyring.gpg check-valid-until=yes allow-insecure=no allow-weak=no allow-downgrade-to-insecure=no by-hash=yes] https://xiaoyu-work.github.io/Yu-OS/apt trixie main" \
-  | sudo tee /etc/apt/sources.list.d/yuos.list
+sudo tee /etc/apt/sources.list.d/yuos.sources >/dev/null <<'EOF'
+Types: deb
+URIs: https://xiaoyu-work.github.io/Yu-OS/apt
+Suites: trixie
+Components: main
+Signed-By: /usr/share/keyrings/yuos-archive-keyring.gpg
+Check-Valid-Until: yes
+Allow-Insecure: no
+Allow-Weak: no
+Allow-Downgrade-To-Insecure: no
+By-Hash: yes
+EOF
 
 sudo apt update
 sudo apt install yuos-core
-sudo rm /etc/apt/sources.list.d/yuos.list
 sudo apt update
 sudo apt install yuos-apps-agent
 ```

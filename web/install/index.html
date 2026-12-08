@@ -50,18 +50,27 @@ curl -fsSL "$repo/yuos-archive-keyring.gpg" -o "$temp_key" &amp;&amp;
 test -s "$temp_key" &amp;&amp;
 sudo install -D -m 0644 "$temp_key" "$keyring" &amp;&amp;
 rm -f "$temp_key" &amp;&amp;
-printf 'deb [signed-by=%s] %s trixie main\n' "$keyring" "$repo" \
-  | sudo tee /etc/apt/sources.list.d/yuos.list &gt;/dev/null</code></pre>
+sudo tee /etc/apt/sources.list.d/yuos.sources &gt;/dev/null &lt;&lt;EOF
+Types: deb
+URIs: $repo
+Suites: trixie
+Components: main
+Signed-By: $keyring
+Check-Valid-Until: yes
+Allow-Insecure: no
+Allow-Weak: no
+Allow-Downgrade-To-Insecure: no
+By-Hash: yes
+EOF</code></pre>
               </figure>
             </li>
             <li>
               <h3>Install Yu OS Core</h3>
-              <p>APT checks the repository signature before installing <code>yuos-core</code> (<code>yu</code>, <code>yuosd</code> and the built-in Yu Agent). Yu OS Core brings its own package sources, so the bootstrap source is removed before the Apps are installed.</p>
+              <p>APT checks the repository signature before installing <code>yuos-core</code> (<code>yu</code>, <code>yuosd</code> and the built-in Yu Agent). Once installed, it adds the App and Helium sources used by the second update.</p>
               <figure class="command">
                 <figcaption>Terminal</figcaption>
                 <pre><code>sudo apt-get update --error-on=any &amp;&amp;
 sudo apt install yuos-core &amp;&amp;
-sudo rm /etc/apt/sources.list.d/yuos.list &amp;&amp;
 sudo apt-get update --error-on=any &amp;&amp;
 sudo apt install yuos-apps-agent</code></pre>
               </figure>
