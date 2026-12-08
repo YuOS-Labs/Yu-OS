@@ -926,7 +926,7 @@ StyledWindow {
                     anchors.bottom: barSurface.bottom
                     anchors.bottomMargin: root.padMain
                     anchors.horizontalCenter: barSurface.horizontalCenter
-                    spacing: 4
+                    spacing: root.statusSpacing
 
                     QuietButton {
                         id: verticalTrayOverflow
@@ -934,7 +934,7 @@ StyledWindow {
                         barTone: true
                         cornerRadius: root.cardRadius
                         width: root.btnSize
-                        height: root.btnSize
+                        height: root.statusIconBtnWidth
                         padding: 0
                         anchors.horizontalCenter: parent.horizontalCenter
                         highlighted: root.menuPage === "tray" || root.menuPage === "traymenu"
@@ -957,13 +957,14 @@ StyledWindow {
                         barTone: true
                         cornerRadius: root.cardRadius
                         width: root.btnSize
-                        height: root.btnSize
+                        height: Math.max(root.statusIconBtnWidth, vImeLabel.implicitHeight + root.statusBtnPad * 2)
                         padding: 0
                         anchors.horizontalCenter: parent.horizontalCenter
                         Accessible.name: Tr.tr("Input method")
                         onClicked: Ime.toggle()
 
                         contentItem: Text {
+                            id: vImeLabel
                             text: Ime.label
                             color: Quiet.barInk
                             font.pixelSize: Math.round(12 * GlobalConfig.appearance.font.scale)
@@ -978,7 +979,7 @@ StyledWindow {
                         barTone: true
                         cornerRadius: root.cardRadius
                         width: root.btnSize
-                        height: root.btnSize
+                        height: root.statusIconBtnWidth
                         padding: 0
                         anchors.horizontalCenter: parent.horizontalCenter
                         highlighted: root.menuPage === "notifications"
@@ -993,9 +994,8 @@ StyledWindow {
                             Rectangle {
                                 visible: Quiet.barShowBadges && Notifs.notClosed.length > 0
                                 anchors.right: parent.right
-                                anchors.rightMargin: 4
+                                anchors.rightMargin: 2
                                 anchors.top: parent.top
-                                anchors.topMargin: 4
                                 width: Math.max(14, vBadgeCount.implicitWidth + 6)
                                 height: 14
                                 radius: 7
@@ -1016,7 +1016,8 @@ StyledWindow {
                         barTone: true
                         cornerRadius: root.cardRadius
                         width: root.btnSize
-                        height: root.btnSize
+                        height: root.statusIconBtnWidth
+                        padding: 0
                         anchors.horizontalCenter: parent.horizontalCenter
                         highlighted: root.menuPage === "control"
                         Accessible.name: Tr.tr("Control Center")
@@ -1036,7 +1037,7 @@ StyledWindow {
                         barTone: true
                         cornerRadius: root.cardRadius
                         width: Math.max(root.btnSize, 32)
-                        height: root.btnSize
+                        height: Math.max(root.statusIconBtnWidth, vClockCol.implicitHeight + root.statusBtnPad * 2)
                         padding: 0
                         anchors.horizontalCenter: parent.horizontalCenter
                         highlighted: root.menuPage === "overview"
@@ -1045,6 +1046,7 @@ StyledWindow {
 
                         contentItem: Item {
                             Column {
+                                id: vClockCol
                                 anchors.centerIn: parent
                                 spacing: 1
 
@@ -1075,7 +1077,8 @@ StyledWindow {
                         barTone: true
                         cornerRadius: root.cardRadius
                         width: root.btnSize
-                        height: root.btnSize
+                        height: root.statusIconBtnWidth
+                        padding: 0
                         anchors.horizontalCenter: parent.horizontalCenter
                         highlighted: root.menuPage === "power" || root.menuPage === "logout"
                         Accessible.name: Tr.tr("Power menu")
