@@ -48,7 +48,7 @@ export YUOS_APP_PACKAGE_ROOT="$GITHUB_WORKSPACE/build/release/app-packages"
 mkdir -p "$YUOS_APP_PACKAGE_ROOT"
 prepare_pids=()
 for variant in agent desktop; do
-    for architecture in ${YUOS_RELEASE_ARCHES:-amd64}; do
+    for architecture in amd64 arm64; do
         python3 scripts/app_packages.py prepare --variant "$variant" --architecture "$architecture" &
         prepare_pids+=("$!")
     done
