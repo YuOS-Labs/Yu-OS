@@ -16,9 +16,10 @@ StyledWindow {
 
     required property TopBar topBar
 
-    readonly property int minimizeDurationMs: 460
-    readonly property int restoreDurationMs: 490
-    readonly property int fadeOutMs: 75
+    readonly property int minimizeDurationMs: 420
+    readonly property int restoreDurationMs: 440
+    readonly property int restoreHoldMs: 55
+    readonly property int fadeOutMs: 65
 
     // Active animation state
     property bool active: false
@@ -26,7 +27,9 @@ StyledWindow {
     property real progress: 0
     property real overlayOpacity: 1.0
     property real elapsedMs: 0
+    property real holdElapsedMs: 0
     property real fadeElapsedMs: 0
+    property bool holdingRestore: false
     property bool fadingOut: false
 
     // Geometry in logical screen px
@@ -45,10 +48,13 @@ StyledWindow {
     property real shapeBend: 0
     property real shapeFloor: 0
 
-    // Snapshot & deferred move state
+    // Snapshot & deferred window action state
     property var captureToplevel: null
     property string activeKey: ""
     property string pendingMoveHyprId: ""
+    property string pendingRestoreHyprId: ""
+    property var pendingRestoreToplevel: null
+    property bool restoreCommitted: false
     property bool waitingForSnap: false
 
     // Up to 4 recent minimized window snapshots (matching Lucent's CACHE = 4) keyed by desktopId/addr
@@ -130,7 +136,7 @@ StyledWindow {
         return null;
     }
 
-    function beginAnim(isRestore: bool, winRect: var, iconRect: var, tl: var, moveHyprId: string): void {
+    function beginAnim(isRestore: bool, winRect: var, iconRect: var, tl: var, moveHyprId: string, restoreHyprId: string): void {
         if (!Quiet.barGenie || !screen || !tl)
             return;
         // Only animate windows on this monitor
@@ -156,10 +162,15 @@ StyledWindow {
         horizFunnel = Quiet.barVertical;
         restoring = isRestore;
         elapsedMs = 0;
+        holdElapsedMs = 0;
         fadeElapsedMs = 0;
+        holdingRestore = false;
         fadingOut = false;
+        restoreCommitted = false;
         overlayOpacity = 1.0;
         pendingMoveHyprId = moveHyprId || "";
+        pendingRestoreHyprId = restoreHyprId || "";
+        pendingRestoreToplevel = isRestore ? tl : null;
         captureToplevel = tl;
         waitingForSnap = true;
         snapTimeout.restart();
@@ -167,6 +178,20 @@ StyledWindow {
         // Trigger a fresh frame capture if ScreencopyView is already bound to the same toplevel
         if (snapView.hasContent)
             Qt.callLater(finishSnapAndRun);
+    }
+
+    function commitPendingRestore(): void {
+        if (restoreCommitted)
+            return;
+        restoreCommitted = true;
+        const id = pendingRestoreHyprId;
+        const tl = pendingRestoreToplevel;
+        pendingRestoreHyprId = "";
+        pendingRestoreToplevel = null;
+        if (tl && typeof tl.activate === "function")
+            tl.activate();
+        else if (id)
+            Hypr.act("focus", id, "");
     }
 
     function finishSnapAndRun(): void {
@@ -189,6 +214,7 @@ StyledWindow {
         snapTimeout.stop();
         waitingForSnap = false;
         active = false;
+        holdingRestore = false;
         fadingOut = false;
         overlayOpacity = 0;
         captureToplevel = null;
@@ -197,6 +223,8 @@ StyledWindow {
             pendingMoveHyprId = "";
             Hypr.act("move-window", idToMove, "special:minimized");
         }
+        if (restoring && !restoreCommitted)
+            commitPendingRestore();
     }
 
     // Called from TopBar when user clicks an already-focused single-window Dock icon
@@ -226,18 +254,52 @@ StyledWindow {
         const meta = Object.assign({}, minimizedMeta);
         meta[key] = { desktopId: norm, winRect: winRect, ts: Date.now() };
         minimizedMeta = meta;
-        beginAnim(false, winRect, iconRect, tl, hw.identifier || "");
+        beginAnim(false, winRect, iconRect, tl, hw.identifier || "", "");
+        return true;
+    }
+
+    // Called from TopBar / preview card when clicking a minimized app:
+    // keeps the real window hidden in special:minimized while the Genie funnel pours out,
+    // then maps & focuses the real window at the exact moment the funnel lands.
+    function restoreDesktopApp(desktopId: string, iconRect: var): bool {
+        if (!Quiet.barGenie)
+            return false;
+        const hyprList = Hypr.toplevels?.values ?? [];
+        const norm = Quiet.dockId(desktopId) || desktopId;
+        const minWin = hyprList.find(w => {
+            const cls = w?.lastIpcObject?.class ?? "";
+            const wid = cls ? Quiet.dockId(cls) : (w?.title ? Quiet.dockId(w.title) : "");
+            return wid === norm && (w.workspace?.selector || "").startsWith("special:minimized");
+        });
+        if (!minWin)
+            return false;
+        const tl = findToplevel(minWin.lastIpcObject?.class ?? desktopId, minWin.title ?? "");
+        if (!tl)
+            return false;
+        const key = `${minWin.identifier || norm}`;
+        const saved = minimizedMeta[key]?.winRect;
+        const at = minWin.lastIpcObject?.at ?? [120, 80];
+        const sz = minWin.lastIpcObject?.size ?? [800, 600];
+        const winRect = (saved && saved.width > 20 && saved.height > 20)
+            ? saved
+            : { x: at[0], y: at[1], width: sz[0], height: sz[1] };
+        activeKey = key;
+        beginAnim(true, winRect, iconRect, tl, "", minWin.identifier || "");
         return true;
     }
 
     function handleGenieEvent(payload: string): void {
         if (!Quiet.barGenie || !payload)
             return;
-        // Format: min:<addr>:<x>:<y>:<w>:<h>:<class>[:<title>]  or  res:...
+        // Format: min:<addr>:<x>:<y>:<w>:<h>:<class>[:<title>]
+        // Restores are driven BEFORE mapping via restoreDesktopApp() so the real window
+        // never pops in behind the Genie funnel before expansion finishes.
         const parts = payload.split(":");
         if (parts.length < 7)
             return;
         const kind = parts[0];
+        if (kind !== "min")
+            return;
         const addr = parts[1];
         const x = Number(parts[2]);
         const y = Number(parts[3]);
@@ -249,17 +311,22 @@ StyledWindow {
             return;
 
         const desktopId = Quiet.dockId(cls) || cls;
+        const winRect = { x: x, y: y, width: w, height: h };
+        // Remember pre-minimize window rect for later Genie restore
+        const meta = Object.assign({}, minimizedMeta);
+        meta[addr] = { desktopId: desktopId, winRect: winRect, ts: Date.now() };
+        minimizedMeta = meta;
+
         // Avoid double-triggering when we just initiated the minimize from Dock click
-        if (kind === "min" && active && !restoring && activeKey === addr)
+        if (active && !restoring && activeKey === addr)
             return;
 
         const tl = findToplevel(cls, title);
         if (!tl)
             return;
         const iconRect = topBar.iconRectFor(desktopId);
-        const winRect = { x: x, y: y, width: w, height: h };
         activeKey = addr;
-        beginAnim(kind === "res", winRect, iconRect, tl, "");
+        beginAnim(false, winRect, iconRect, tl, "", "");
     }
 
     // Discover Hyprland .socket2.sock path once on startup (same pattern as MissionControl.qml)
@@ -304,6 +371,15 @@ StyledWindow {
         running: false
         onTriggered: {
             const dtMs = Math.min(40, Math.max(1, genieAnim.frameTime * 1000));
+            if (root.holdingRestore) {
+                root.holdElapsedMs += dtMs;
+                if (root.holdElapsedMs >= root.restoreHoldMs) {
+                    root.holdingRestore = false;
+                    root.fadingOut = true;
+                    root.fadeElapsedMs = 0;
+                }
+                return;
+            }
             if (root.fadingOut) {
                 root.fadeElapsedMs += dtMs;
                 const f = Math.min(1.0, root.fadeElapsedMs / root.fadeOutMs);
@@ -318,10 +394,13 @@ StyledWindow {
             const raw = Math.min(1.0, root.elapsedMs / dur);
 
             if (root.restoring) {
-                // Lucent RESTORE_EASE: fast launch out of the dock icon, soft landing at window rect
+                // Lucent RESTORE_EASE: fast launch out of the dock icon, soft landing at window rect.
+                // Map the real window ONLY right as the funnel lands (raw >= 0.96) so it never pops in early!
                 const eased = root.bezier(0.16, 1.0, 0.3, 1.0, raw);
                 root.progress = 1.0 - eased;
                 root.overlayOpacity = Math.min(1.0, raw * 6.0);
+                if (raw >= 0.96 && !root.restoreCommitted)
+                    root.commitPendingRestore();
             } else {
                 root.progress = raw;
                 // Gentle fade right at the very tip (p > 0.88) as the tail vanishes into the icon
@@ -331,8 +410,10 @@ StyledWindow {
 
             if (raw >= 1.0) {
                 if (root.restoring) {
-                    root.fadingOut = true;
-                    root.fadeElapsedMs = 0;
+                    if (!root.restoreCommitted)
+                        root.commitPendingRestore();
+                    root.holdingRestore = true;
+                    root.holdElapsedMs = 0;
                 } else {
                     root.stopAnim();
                 }

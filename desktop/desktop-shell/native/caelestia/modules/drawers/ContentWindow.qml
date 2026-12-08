@@ -277,8 +277,12 @@ StyledWindow {
             acceptedButtons: Qt.LeftButton
             onClicked: {
                 const tl = card.modelData;
+                const desktopId = root.topBar.previewDesktopId;
                 root.topBar.closePreview();
                 root.topBar.launched();
+                if (desktopId && root.topBar.genieOverlay
+                    && root.topBar.genieOverlay.restoreDesktopApp(desktopId, root.topBar.iconRectFor(desktopId)))
+                    return;
                 if (tl)
                     tl.activate();
             }

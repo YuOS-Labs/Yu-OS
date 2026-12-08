@@ -1914,8 +1914,11 @@ StyledWindow {
                 } else if (dragArea.containsMouse) {
                     app.clearHover();
                     app.bar.launched();
-                    if (app.isActive && app.bar.genieOverlay
-                        && app.bar.genieOverlay.minimizeDesktopApp(app.desktopId, app.bar.iconRectFor(app.desktopId))) {
+                    const iconR = app.bar.iconRectFor(app.desktopId);
+                    if (app.bar.genieOverlay && app.bar.genieOverlay.restoreDesktopApp(app.desktopId, iconR)) {
+                        // Restoring from special:minimized with Genie funnel first, then mapping window on landing
+                    } else if (app.isActive && app.bar.genieOverlay
+                        && app.bar.genieOverlay.minimizeDesktopApp(app.desktopId, iconR)) {
                         // Minimized into this Dock icon with Genie animation
                     } else {
                         if (!app.isRunning)
