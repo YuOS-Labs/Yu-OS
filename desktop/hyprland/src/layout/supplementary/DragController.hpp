@@ -86,6 +86,7 @@ namespace Layout::Supplementary {
 
         void                               updateSnapPreview(const Vector2D& mousePos);
         void                               clearSnapPreview();
+        void                               refreshSnapTheme();
         void                               applySnapAndStartAssist(SP<ITarget> snappedTarget, PHLMONITOR monitor, eSnapLayout layout, int zoneIdx);
         void                               rebuildSnapAssistCards();
         void                               writeSnapStateJson() const;
@@ -117,6 +118,7 @@ namespace Layout::Supplementary {
         PHLMONITORREF                      m_snapMonitor;
         bool                               m_snapBarVisible       = false;
         bool                               m_snapMenuStandalone   = false;
+        bool                               m_snapLightTheme       = true;
         PHLWINDOWREF                       m_snapMenuTargetWindow;
         eSnapLayout                        m_activeSnapLayout     = SNAP_LAYOUT_NONE;
         int                                m_activeSnapZone       = -1;

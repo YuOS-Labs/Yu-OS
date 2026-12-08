@@ -24,10 +24,13 @@
 
 #include <hyprutils/utils/ScopeGuard.hpp>
 #include <algorithm>
+#include <cctype>
 #include <cstdlib>
 #include <filesystem>
 #include <format>
 #include <fstream>
+#include <iterator>
+#include <numbers>
 #include <string_view>
 
 using namespace Layout;
@@ -168,6 +171,7 @@ bool CDragStateController::updateDragWindow() {
 void CDragStateController::dragBegin(SP<ITarget> target, eMouseBindMode mode, std::optional<eRectCorner> forcedEdge, bool exclusiveDeviceGrab) {
     dismissSnapAssist();
     clearSnapPreview();
+    refreshSnapTheme();
     m_target              = target;
     m_dragMode            = mode;
     m_draggingTiled       = false;
@@ -600,15 +604,15 @@ std::vector<CBox> CDragStateController::zonesForLayout(eSnapLayout layout, const
 }
 
 CBox CDragStateController::topSnapBarBox(const CBox& workArea) {
-    constexpr double BAR_W = 432.0;
+    constexpr double BAR_W = 436.0;
     constexpr double BAR_H = 68.0;
     const double     x     = workArea.x + (workArea.w - BAR_W) / 2.0;
-    const double     y     = workArea.y + 8.0;
+    const double     y     = workArea.y + 10.0;
     return CBox{x, y, BAR_W, BAR_H}.round();
 }
 
 std::vector<CBox> CDragStateController::thumbnailZonesForLayout(eSnapLayout layout, const CBox& barBox) {
-    constexpr double PAD_X   = 12.0;
+    constexpr double PAD_X   = 14.0;
     constexpr double PAD_Y   = 10.0;
     constexpr double THUMB_W = 90.0;
     constexpr double THUMB_H = 48.0;
@@ -675,6 +679,75 @@ void CDragStateController::clearSnapPreview() {
     }
 }
 
+void CDragStateController::refreshSnapTheme() {
+    static std::filesystem::file_time_type cachedMtime{};
+    static bool                            hasCached   = false;
+    static bool                            cachedLight = true;
+
+    const char*                            home = std::getenv("HOME");
+    if (!home || !*home) {
+        m_snapLightTheme = true;
+        return;
+    }
+
+    const std::filesystem::path prefPath = std::filesystem::path(home) / ".local/share/yuos/apps/desktop-shell/quiet-desktop.json";
+    std::error_code             ec;
+    const auto                  mtime = std::filesystem::last_write_time(prefPath, ec);
+    if (ec) {
+        m_snapLightTheme = true;
+        return;
+    }
+    if (hasCached && mtime == cachedMtime) {
+        m_snapLightTheme = cachedLight;
+        return;
+    }
+
+    std::ifstream in(prefPath);
+    if (!in.is_open()) {
+        m_snapLightTheme = true;
+        return;
+    }
+    const std::string content((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+
+    auto              jsonStrField = [&](std::string_view key) -> std::string {
+        const std::string needle = std::format("\"{}\"", key);
+        const auto        pos    = content.find(needle);
+        if (pos == std::string::npos)
+            return {};
+        const auto colon = content.find(':', pos + needle.size());
+        if (colon == std::string::npos)
+            return {};
+        const auto q1 = content.find('"', colon + 1);
+        if (q1 == std::string::npos)
+            return {};
+        const auto q2 = content.find('"', q1 + 1);
+        if (q2 == std::string::npos)
+            return {};
+        std::string val = content.substr(q1 + 1, q2 - q1 - 1);
+        std::ranges::transform(val, val.begin(), [](unsigned char c) { return sc<char>(std::tolower(c)); });
+        return val;
+    };
+
+    bool              light = true;
+    const std::string ba    = jsonStrField("barAppearance");
+    if (ba == "light" || ba == "dark") {
+        light = (ba == "light");
+    } else {
+        const std::string preset = jsonStrField("themePreset");
+        if (preset == "daylight" || preset == "light")
+            light = true;
+        else if (preset == "obsidian" || preset == "dark" || preset == "tokyonight" || preset == "catppuccin")
+            light = false;
+        else
+            light = (jsonStrField("appearance") != "dark");
+    }
+
+    cachedMtime      = mtime;
+    cachedLight      = light;
+    hasCached        = true;
+    m_snapLightTheme = light;
+}
+
 void CDragStateController::updateSnapPreview(const Vector2D& mousePos) {
     const auto PMONITOR = State::monitorState()->query().vec(mousePos).run();
     if (!PMONITOR) {
@@ -691,12 +764,23 @@ void CDragStateController::updateSnapPreview(const Vector2D& mousePos) {
     const CBox monBox     = PMONITOR->logicalBox();
     const CBox workArea   = workAreaForMonitor(PMONITOR);
     const CBox barBox     = topSnapBarBox(workArea);
-    const CBox barHover   = barBox.copy().expand(24.0);
 
-    bool       barVis     = m_snapBarVisible;
-    if (mousePos.y <= workArea.y + 32.0 && mousePos.x >= workArea.x + 64.0 && mousePos.x <= workArea.x + workArea.w - 64.0)
+    // Require reaching the very top edge of the screen to reveal the Snap Layouts pill
+    // (matching Windows 11 & macOS so normal window repositioning near the top never misfires).
+    constexpr double TOP_TRIGGER_Y = 6.0;
+    constexpr double TOP_MARGIN_X  = 80.0;
+    const CBox       barKeepZone   = CBox{
+        barBox.x - 36.0,
+        monBox.y,
+        barBox.w + 72.0,
+        (barBox.y + barBox.h + 24.0) - monBox.y,
+    };
+
+    bool barVis = m_snapBarVisible;
+    if (mousePos.y <= monBox.y + TOP_TRIGGER_Y && mousePos.x >= monBox.x + TOP_MARGIN_X && mousePos.x <= monBox.x + monBox.w - TOP_MARGIN_X)
         barVis = true;
-    else if (barVis && !barHover.containsPoint(mousePos) && mousePos.y > workArea.y + 44.0)
+    else if (barVis && !barKeepZone.containsPoint(mousePos) &&
+             (mousePos.y > monBox.y + 12.0 || mousePos.x < monBox.x + TOP_MARGIN_X || mousePos.x > monBox.x + monBox.w - TOP_MARGIN_X))
         barVis = false;
 
     eSnapLayout newLayout = SNAP_LAYOUT_NONE;
@@ -718,14 +802,14 @@ void CDragStateController::updateSnapPreview(const Vector2D& mousePos) {
         }
     }
 
-    if (newLayout == SNAP_LAYOUT_NONE) {
-        constexpr double CORNER_X = 44.0;
-        constexpr double CORNER_Y = 56.0;
-        constexpr double EDGE_X   = 18.0;
+    if (newLayout == SNAP_LAYOUT_NONE && !barVis) {
+        constexpr double CORNER_X = 24.0;
+        constexpr double CORNER_Y = 24.0;
+        constexpr double EDGE_X   = 8.0;
 
         const bool nearLeft   = mousePos.x <= monBox.x + CORNER_X;
         const bool nearRight  = mousePos.x >= monBox.x + monBox.w - CORNER_X;
-        const bool nearTop    = mousePos.y <= workArea.y + CORNER_Y;
+        const bool nearTop    = mousePos.y <= monBox.y + CORNER_Y;
         const bool nearBottom = mousePos.y >= monBox.y + monBox.h - CORNER_Y;
 
         if (nearLeft && nearTop) {
@@ -852,16 +936,22 @@ void CDragStateController::rebuildSnapAssistCards() {
     }
 
     m_assistActive           = true;
+    refreshSnapTheme();
+    const bool  light        = m_snapLightTheme;
     const CBox  zoneBox      = zones[nextZone];
     const float scale        = monitor->m_scale > 0.f ? monitor->m_scale : 1.f;
     static auto FONT_FAMILY  = CConfigValue<Config::STRING>("misc:font_family");
+
+    const auto  headerColor  = light ? CHyprColor(0.10, 0.13, 0.17, 1.0).asRGB() : CHyprColor(0.94, 0.96, 1.0, 1.0).asRGB();
+    const auto  titleColor   = light ? CHyprColor(0.10, 0.13, 0.17, 1.0).asRGB() : CHyprColor(0.96, 0.97, 1.0, 1.0).asRGB();
+    const auto  subColor     = light ? CHyprColor(0.35, 0.39, 0.44, 1.0).asRGB() : CHyprColor(0.70, 0.76, 0.85, 1.0).asRGB();
 
     const std::string header = "Select a window to fill this space  (Esc to close)";
     m_assistHeaderTex        = g_pHyprRenderer->renderText(Hyprgraphics::CTextResource::STextResourceData{
         .text      = header,
         .font      = *FONT_FAMILY,
         .fontSize  = sc<size_t>(std::round(13.f * scale)),
-        .color     = CHyprColor(0.92, 0.95, 1.0, 1.0).asRGB(),
+        .color     = headerColor,
         .maxSize   = Vector2D{std::max(60.0, (zoneBox.w - 40.0) * scale), -1.F},
         .ellipsize = true,
         .wrap      = false,
@@ -894,7 +984,7 @@ void CDragStateController::rebuildSnapAssistCards() {
             .text      = title,
             .font      = *FONT_FAMILY,
             .fontSize  = sc<size_t>(std::round(13.f * scale)),
-            .color     = CHyprColor(0.96, 0.97, 1.0, 1.0).asRGB(),
+            .color     = titleColor,
             .maxSize   = Vector2D{std::max(40.0, (cardW - 28.0) * scale), sc<double>(std::round(20.f * scale))},
             .ellipsize = true,
             .wrap      = false,
@@ -903,7 +993,7 @@ void CDragStateController::rebuildSnapAssistCards() {
             .text      = appId,
             .font      = *FONT_FAMILY,
             .fontSize  = sc<size_t>(std::round(11.f * scale)),
-            .color     = CHyprColor(0.68, 0.74, 0.84, 1.0).asRGB(),
+            .color     = subColor,
             .maxSize   = Vector2D{std::max(40.0, (cardW - 28.0) * scale), sc<double>(std::round(18.f * scale))},
             .ellipsize = true,
             .wrap      = false,
@@ -1069,6 +1159,7 @@ bool CDragStateController::handleSnapCommand(std::string_view cmd) {
 
     if (cmd == "menu") {
         dismissSnapAssist();
+        refreshSnapTheme();
         m_snapMonitor          = monitor;
         m_snapBarVisible       = true;
         m_snapMenuStandalone   = true;
@@ -1153,86 +1244,159 @@ void CDragStateController::drawSnapOverlay(Render::CRenderContext& ctx, PHLMONIT
 
     const float scale    = monitor->m_scale > 0.f ? monitor->m_scale : 1.f;
     const CBox  workArea = workAreaForMonitor(monitor);
+    const bool  light    = m_snapLightTheme;
 
     auto toPixelBox = [&](const CBox& logical) -> CBox {
         return logical.copy().translate(-monitor->m_position).scale(scale).round();
     };
 
-    auto drawRect = [&](const CBox& logical, const CHyprColor& fill, int roundLogical, const CHyprColor& border = CHyprColor{0, 0, 0, 0}, int borderPx = 0) {
+    auto drawFill = [&](const CBox& logical, const CHyprColor& fill, int roundLogical, bool blur = false, float blurA = 1.f, float roundingPower = 2.2f) {
         const CBox pxBox   = toPixelBox(logical);
         const int  roundPx = sc<int>(std::round(roundLogical * scale));
 
         CRectPassElement::SRectData rectData;
-        rectData.box   = pxBox;
-        rectData.color = fill;
-        rectData.round = roundPx;
+        rectData.box           = pxBox;
+        rectData.color         = fill;
+        rectData.round         = roundPx;
+        rectData.roundingPower = roundingPower;
+        rectData.blur          = blur;
+        rectData.xray          = false;
+        rectData.blurA         = blurA;
         ctx.m_pass.add(makeUnique<CRectPassElement>(std::move(rectData)));
-
-        if (borderPx > 0 && border.a > 0.f) {
-            CBorderPassElement::SBorderData borderData;
-            borderData.box        = pxBox;
-            borderData.grad1      = Config::CGradientValueData{border};
-            borderData.round      = roundPx;
-            borderData.outerRound = roundPx;
-            borderData.borderSize = borderPx;
-            borderData.a          = 1.f;
-            ctx.m_pass.add(makeUnique<CBorderPassElement>(std::move(borderData)));
-        }
     };
 
-    // 1. Draw target zone preview on screen while dragging or hovering Snap Layouts bar
+    auto drawBorder = [&](const CBox& logical, Config::CGradientValueData grad, int roundLogical, int borderLogical, float roundingPower = 2.2f) {
+        if (borderLogical <= 0)
+            return;
+        const CBox pxBox   = toPixelBox(logical);
+        const int  roundPx = sc<int>(std::round(roundLogical * scale));
+
+        CBorderPassElement::SBorderData borderData;
+        borderData.box           = pxBox;
+        borderData.grad1         = std::move(grad);
+        borderData.round         = roundPx;
+        borderData.outerRound    = -1;
+        borderData.roundingPower = roundingPower;
+        borderData.borderSize    = borderLogical;
+        borderData.a             = 1.f;
+        ctx.m_pass.add(makeUnique<CBorderPassElement>(std::move(borderData)));
+    };
+
+    // 1. macOS Sequoia-style translucent frosted "ghost frame" preview on the target zone
     if (m_activeSnapLayout != SNAP_LAYOUT_NONE && m_activeSnapZone >= 0) {
         const auto zones = zonesForLayout(m_activeSnapLayout, workArea);
         if (sc<size_t>(m_activeSnapZone) < zones.size()) {
-            drawRect(
-                zones[m_activeSnapZone],
-                CHyprColor(0.0, 0.36, 1.0, 0.22),
-                12,
-                CHyprColor(0.0, 0.45, 1.0, 0.82),
-                sc<int>(std::max(2.f, std::round(2.f * scale)))
+            const CBox& zone = zones[m_activeSnapZone];
+            drawFill(
+                zone,
+                light ? CHyprColor(0.98, 0.99, 1.0, 0.28) : CHyprColor(0.88, 0.93, 1.0, 0.14),
+                14,
+                true,
+                0.72f,
+                2.4f
             );
+            if (light) {
+                drawBorder(zone.copy().expand(2.0), Config::CGradientValueData{CHyprColor(0.06, 0.10, 0.18, 0.18)}, 16, 1, 2.4f);
+                drawBorder(zone, Config::CGradientValueData{CHyprColor(1.0, 1.0, 1.0, 0.90)}, 14, 2, 2.4f);
+            } else {
+                drawBorder(zone, Config::CGradientValueData{CHyprColor(1.0, 1.0, 1.0, 0.46)}, 14, 2, 2.4f);
+            }
         }
     }
 
-    // 2. Draw Top Snap Layouts Pill (1:1, 2:1, 1:1:1, 2x2 Grid)
+    // 2. macOS Liquid Glass floating Top Snap Layouts Pill (1:1, 2:1, 1:1:1, 2x2 Grid)
     if (m_snapBarVisible) {
         const CBox barBox = topSnapBarBox(workArea);
-        drawRect(
-            barBox,
-            CHyprColor(0.07, 0.08, 0.12, 0.94),
-            14,
-            CHyprColor(1.0, 1.0, 1.0, 0.18),
-            sc<int>(std::max(1.f, std::round(1.f * scale)))
+
+        // Soft two-layer ambient elevation shadow beneath the frosted glass pill
+        drawFill(
+            CBox{barBox.x - 6.0, barBox.y + 1.0, barBox.w + 12.0, barBox.h + 10.0},
+            CHyprColor(0.04, 0.06, 0.12, light ? 0.07 : 0.22),
+            22,
+            false,
+            1.f,
+            2.4f
         );
+        drawFill(
+            CBox{barBox.x - 2.0, barBox.y + 1.0, barBox.w + 4.0, barBox.h + 3.0},
+            CHyprColor(0.04, 0.06, 0.12, light ? 0.09 : 0.28),
+            19,
+            false,
+            1.f,
+            2.4f
+        );
+
+        // Live Kawase frosted glass body + specular glass rim
+        drawFill(
+            barBox,
+            light ? CHyprColor(0.975, 0.982, 0.992, 0.72) : CHyprColor(0.16, 0.18, 0.23, 0.62),
+            18,
+            true,
+            1.f,
+            2.4f
+        );
+        if (light) {
+            drawBorder(
+                barBox.copy().expand(-1.0),
+                Config::CGradientValueData{
+                    std::vector<CHyprColor>{CHyprColor(1.0, 1.0, 1.0, 0.92), CHyprColor(1.0, 1.0, 1.0, 0.30)},
+                    std::numbers::pi_v<float> * 0.5f,
+                },
+                17,
+                1,
+                2.4f
+            );
+            drawBorder(barBox, Config::CGradientValueData{CHyprColor(0.06, 0.09, 0.15, 0.14)}, 18, 1, 2.4f);
+        } else {
+            drawBorder(
+                barBox,
+                Config::CGradientValueData{
+                    std::vector<CHyprColor>{CHyprColor(1.0, 1.0, 1.0, 0.32), CHyprColor(1.0, 1.0, 1.0, 0.14)},
+                    std::numbers::pi_v<float> * 0.5f,
+                },
+                18,
+                1,
+                2.4f
+            );
+        }
 
         for (int l = 0; l < SNAP_LAYOUT_COUNT; ++l) {
             const auto layout = sc<eSnapLayout>(l);
             const auto thumbs = thumbnailZonesForLayout(layout, barBox);
             for (size_t z = 0; z < thumbs.size(); ++z) {
-                const bool active = (m_activeSnapLayout == layout && m_activeSnapZone == sc<int>(z));
-                drawRect(
-                    thumbs[z],
-                    active ? CHyprColor(0.0, 0.36, 1.0, 0.90) : CHyprColor(1.0, 1.0, 1.0, 0.14),
-                    5,
-                    active ? CHyprColor(0.45, 0.72, 1.0, 0.95) : CHyprColor(1.0, 1.0, 1.0, 0.26),
-                    sc<int>(std::max(1.f, std::round(1.f * scale)))
-                );
+                const bool       active = (m_activeSnapLayout == layout && m_activeSnapZone == sc<int>(z));
+                const CHyprColor tileFill =
+                    active ? CHyprColor(0.0, 0.36, 1.0, light ? 0.88 : 0.90)
+                           : (light ? CHyprColor(0.09, 0.13, 0.21, 0.09) : CHyprColor(1.0, 1.0, 1.0, 0.14));
+                const CHyprColor tileBorder =
+                    active ? (light ? CHyprColor(0.0, 0.36, 1.0, 0.98) : CHyprColor(0.45, 0.72, 1.0, 0.95))
+                           : (light ? CHyprColor(0.09, 0.13, 0.21, 0.22) : CHyprColor(1.0, 1.0, 1.0, 0.24));
+                drawFill(thumbs[z], tileFill, 6, false, 1.f, 2.2f);
+                drawBorder(thumbs[z], Config::CGradientValueData{tileBorder}, 6, 1, 2.2f);
             }
         }
     }
 
-    // 3. Draw Snap Assist Window Picker inside the next remaining empty zone
+    // 3. Frosted Glass Snap Assist Window Picker inside the next remaining empty zone
     if (m_assistActive && !m_assistPendingZones.empty() && m_assistLayout != SNAP_LAYOUT_NONE) {
         const auto zones   = zonesForLayout(m_assistLayout, workArea);
         const int  zoneIdx = m_assistPendingZones.front();
         if (zoneIdx >= 0 && sc<size_t>(zoneIdx) < zones.size()) {
             const CBox zoneBox = zones[zoneIdx];
-            drawRect(
+            drawFill(
                 zoneBox,
-                CHyprColor(0.06, 0.08, 0.12, 0.88),
-                14,
-                CHyprColor(0.0, 0.42, 1.0, 0.76),
-                sc<int>(std::max(2.f, std::round(2.f * scale)))
+                light ? CHyprColor(0.96, 0.97, 0.99, 0.78) : CHyprColor(0.14, 0.16, 0.22, 0.68),
+                16,
+                true,
+                1.f,
+                2.4f
+            );
+            drawBorder(
+                zoneBox,
+                Config::CGradientValueData{light ? CHyprColor(0.08, 0.12, 0.20, 0.16) : CHyprColor(1.0, 1.0, 1.0, 0.20)},
+                16,
+                1,
+                2.4f
             );
 
             if (m_assistHeaderTex) {
@@ -1245,15 +1409,16 @@ void CDragStateController::drawSnapOverlay(Render::CRenderContext& ctx, PHLMONIT
             }
 
             for (size_t i = 0; i < m_assistCards.size(); ++i) {
-                const auto& card    = m_assistCards[i];
-                const bool  hovered = (sc<int>(i) == m_assistHoveredCard);
-                drawRect(
-                    card.box,
-                    hovered ? CHyprColor(0.0, 0.36, 1.0, 0.86) : CHyprColor(1.0, 1.0, 1.0, 0.10),
-                    10,
-                    hovered ? CHyprColor(0.55, 0.78, 1.0, 0.96) : CHyprColor(1.0, 1.0, 1.0, 0.22),
-                    sc<int>(std::max(1.f, std::round(1.f * scale)))
-                );
+                const auto&      card    = m_assistCards[i];
+                const bool       hovered = (sc<int>(i) == m_assistHoveredCard);
+                const CHyprColor cardFill =
+                    hovered ? CHyprColor(0.0, 0.36, 1.0, light ? 0.14 : 0.34)
+                            : (light ? CHyprColor(1.0, 1.0, 1.0, 0.78) : CHyprColor(1.0, 1.0, 1.0, 0.10));
+                const CHyprColor cardBorder =
+                    hovered ? (light ? CHyprColor(0.0, 0.36, 1.0, 0.92) : CHyprColor(0.38, 0.66, 1.0, 0.95))
+                            : (light ? CHyprColor(0.08, 0.12, 0.20, 0.14) : CHyprColor(1.0, 1.0, 1.0, 0.18));
+                drawFill(card.box, cardFill, 12, false, 1.f, 2.2f);
+                drawBorder(card.box, Config::CGradientValueData{cardBorder}, 12, hovered ? 2 : 1, 2.2f);
 
                 const CBox pxCard = toPixelBox(card.box);
                 if (card.titleTex) {
