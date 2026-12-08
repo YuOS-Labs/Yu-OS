@@ -9,6 +9,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <systemd/sd-bus.h>
+#include <systemd/sd-event.h>
 #include <sys/timerfd.h>
 #include <time.h>
 #include <unistd.h>
@@ -26,11 +27,21 @@ enum {
 	FIELD_WIDTH = 280, FIELD_HEIGHT = 44,
 	FIELD_X = (CONTENT_WIDTH - FIELD_WIDTH) / 2,
 	BUTTON_X = FIELD_X + FIELD_WIDTH - FIELD_HEIGHT,
+	POWER_SIZE = 44, POWER_MENU_WIDTH = 216, POWER_ROW_HEIGHT = 48,
 };
 
 static const char *account = "Screen locked";
 static cairo_surface_t *wallpaper;
 static cairo_surface_t *avatar;
+static sd_bus *power_bus;
+static sd_event *power_events;
+static bool power_open, power_pending;
+static int power_selection = -1;
+static char power_error[256];
+
+enum target {
+	TARGET_NONE, TARGET_UNLOCK, TARGET_POWER, TARGET_RESTART, TARGET_SHUTDOWN,
+};
 
 struct layout {
 	int x, y, width, height;
@@ -40,18 +51,75 @@ struct layout {
 static struct layout layout(const struct swaylock_surface *surface) {
 	double zoom = fmin(1, fmin(surface->width / 384.0, surface->height / 440.0));
 	double scene_height = surface->height / zoom;
-	int width = ceil(CONTENT_WIDTH * zoom);
 	int top = round(fmin(112, scene_height * 0.09) * zoom);
-	double bottom = fmin(106, fmax(64, round(scene_height * 0.1)));
+	double bottom = fmin(106, fmax(82, round(scene_height * 0.1)));
 	return (struct layout) {
-		.x = (surface->width - width) / 2,
+		.x = 0,
 		.y = top,
-		.width = width,
+		.width = surface->width,
 		.height = surface->height - top - floor(zoom * 14),
 		.zoom = zoom,
 		.clock_size = round(fmin(108, scene_height * 0.135)),
 		.field_y = (surface->height - top) / zoom - bottom - FIELD_HEIGHT,
 	};
+}
+
+static int power_reply(sd_bus_message *message, void *data, sd_bus_error *error) {
+	power_pending = false;
+	const sd_bus_error *failure = sd_bus_message_get_error(message);
+	if (failure) {
+		snprintf(power_error, sizeof(power_error), "%s",
+				failure->message ? failure->message : failure->name);
+		swaylock_log(LOG_ERROR, "Lock screen power request failed: %s", power_error);
+	} else {
+		power_open = false;
+	}
+	damage_state(data);
+	return 0;
+}
+
+static void power_dispatch(int fd, short events, void *data) {
+	int result = sd_event_get_state(power_events) == SD_EVENT_ARMED
+		? sd_event_wait(power_events, 0) : 0;
+	while (result >= 0) {
+		if (result > 0) {
+			result = sd_event_dispatch(power_events);
+			if (result < 0) {
+				break;
+			}
+		}
+		// Arm the bus timeout before returning to the locker's poll loop.
+		result = sd_event_prepare(power_events);
+		if (result <= 0) {
+			break;
+		}
+	}
+	if (result < 0) {
+		power_pending = false;
+		snprintf(power_error, sizeof(power_error), "Power service: %s", strerror(-result));
+		swaylock_log(LOG_ERROR, "%s", power_error);
+		damage_state(data);
+	}
+}
+
+static void request_power(struct swaylock_state *state, enum target target) {
+	if (power_pending) {
+		return;
+	}
+	power_error[0] = '\0';
+	int result = power_bus ? sd_bus_call_method_async(power_bus, NULL,
+			"org.freedesktop.login1", "/org/freedesktop/login1",
+			"org.freedesktop.login1.Manager",
+			target == TARGET_RESTART ? "Reboot" : "PowerOff",
+			power_reply, state, "b", 0) : -ENOTCONN;
+	if (result < 0) {
+		snprintf(power_error, sizeof(power_error), "Power service: %s", strerror(-result));
+		swaylock_log(LOG_ERROR, "%s", power_error);
+	} else {
+		power_pending = true;
+		power_dispatch(-1, 0, state);
+	}
+	damage_state(state);
 }
 
 static bool arm_clock(int fd) {
@@ -102,6 +170,28 @@ static cairo_surface_t *load_avatar(uid_t uid) {
 void yuos_lock_style_start(struct swaylock_state *state) {
 	wallpaper = load_background_image("/usr/share/backgrounds/yuos/yuos-default.jpg");
 	avatar = load_avatar(getuid());
+
+	int result = sd_event_new(&power_events);
+	if (result >= 0) {
+		result = sd_bus_open_system(&power_bus);
+	}
+	if (result >= 0) {
+		result = sd_bus_set_method_call_timeout(power_bus, 5000000);
+	}
+	if (result >= 0) {
+		result = sd_bus_attach_event(power_bus, power_events, 0);
+	}
+	if (result >= 0) {
+		result = sd_event_get_fd(power_events);
+	}
+	if (result >= 0) {
+		loop_add_fd(state->eventloop, result, POLLIN, power_dispatch, state);
+		power_dispatch(-1, 0, state);
+	} else {
+		swaylock_log(LOG_ERROR, "Failed to connect lock screen power service: %s", strerror(-result));
+		power_bus = sd_bus_unref(power_bus);
+		power_events = sd_event_unref(power_events);
+	}
 
 	const struct passwd *owner = getpwuid(getuid());
 	if (owner) {
@@ -274,6 +364,99 @@ static void paint_form(cairo_t *cr, const struct layout *box, enum auth_state au
 	}
 }
 
+static void power_icon(cairo_t *cr, double x, double y, bool restart) {
+	const double pi = acos(-1);
+	cairo_set_line_width(cr, 1.8);
+	cairo_set_line_cap(cr, CAIRO_LINE_CAP_ROUND);
+	cairo_set_line_join(cr, CAIRO_LINE_JOIN_ROUND);
+	cairo_new_sub_path(cr);
+	cairo_arc(cr, x, y + 1, 8, restart ? -pi / 2 : -pi / 3,
+			restart ? pi : 4 * pi / 3);
+	if (restart) {
+		cairo_move_to(cr, x - 8, y - 4);
+		cairo_line_to(cr, x - 8, y + 1);
+		cairo_line_to(cr, x - 3, y + 1);
+	} else {
+		cairo_move_to(cr, x, y - 10);
+		cairo_line_to(cr, x, y);
+	}
+	cairo_stroke(cr);
+}
+
+static void paint_power(cairo_t *cr, const struct layout *box) {
+	double right = box->width / box->zoom - 28;
+	double y = box->height / box->zoom - POWER_SIZE - 18;
+	rounded(cr, right - POWER_SIZE, y, POWER_SIZE, POWER_SIZE, POWER_SIZE / 2.0);
+	cairo_set_source_u32(cr, power_open ? 0x151c26ef : 0x151c26c4);
+	cairo_fill_preserve(cr);
+	cairo_set_source_u32(cr, 0xffffff80);
+	cairo_set_line_width(cr, 1);
+	cairo_stroke(cr);
+	cairo_set_source_u32(cr, 0xf4f8ffff);
+	power_icon(cr, right - POWER_SIZE / 2.0, y + POWER_SIZE / 2.0, false);
+	if (!power_open) {
+		return;
+	}
+
+	double x = right - POWER_MENU_WIDTH;
+	double menu_y = y - 12 - (2 * POWER_ROW_HEIGHT + 16);
+	rounded(cr, x, menu_y, POWER_MENU_WIDTH, 2 * POWER_ROW_HEIGHT + 16, 16);
+	cairo_set_source_u32(cr, 0x151c26f5);
+	cairo_fill_preserve(cr);
+	cairo_set_source_u32(cr, 0xffffff55);
+	cairo_stroke(cr);
+	for (int row = 0; row < 2; ++row) {
+		double row_y = menu_y + 8 + row * POWER_ROW_HEIGHT;
+		if (!power_pending && row == power_selection) {
+			rounded(cr, x + 8, row_y, POWER_MENU_WIDTH - 16, POWER_ROW_HEIGHT, 10);
+			cairo_set_source_u32(cr, 0xffffff24);
+			cairo_fill(cr);
+		}
+		cairo_set_source_u32(cr, power_pending ? 0xffffff66 : 0xf4f8ffff);
+		power_icon(cr, x + 30, row_y + POWER_ROW_HEIGHT / 2.0, row == 0);
+		text(cr, row == 0 ? "Restart" : "Shut down", x + 54,
+				row_y + POWER_ROW_HEIGHT / 2.0, POWER_MENU_WIDTH - 70, 15,
+				power_pending ? 0xffffff66 : 0xf4f8ffff, false, PANGO_ALIGN_LEFT);
+	}
+	if (power_pending || power_error[0]) {
+		double status_y = menu_y - 60;
+		rounded(cr, right - 320, status_y, 320, 48, 12);
+		cairo_set_source_u32(cr, 0x151c26f5);
+		cairo_fill(cr);
+		text(cr, power_pending ? "Please wait..." : power_error,
+				right - 308, status_y + 24, 296, 14,
+				power_pending ? 0xd7e3efff : 0xffc4c0ff, false, PANGO_ALIGN_LEFT);
+	}
+}
+
+bool yuos_lock_handle_key(struct swaylock_state *state, xkb_keysym_t keysym) {
+	if (!state->locked || state->auth_state == AUTH_STATE_VALIDATING) {
+		return false;
+	}
+	if (keysym == XKB_KEY_F10) {
+		power_open = !power_open;
+		power_selection = -1;
+		power_error[0] = '\0';
+	} else if (!power_open) {
+		return false;
+	} else if (keysym == XKB_KEY_Escape) {
+		power_open = false;
+	} else if (keysym == XKB_KEY_Up || keysym == XKB_KEY_Down || keysym == XKB_KEY_Tab) {
+		power_selection = power_selection < 0 ? (keysym == XKB_KEY_Up ? 1 : 0)
+			: 1 - power_selection;
+	} else if (keysym == XKB_KEY_Return || keysym == XKB_KEY_KP_Enter) {
+		if (power_selection >= 0) {
+			request_power(state, power_selection == 0 ? TARGET_RESTART : TARGET_SHUTDOWN);
+		}
+	} else {
+		power_open = false;
+		damage_state(state);
+		return false;
+	}
+	damage_state(state);
+	return true;
+}
+
 static bool render_form(struct swaylock_surface *surface, bool light_background) {
 	struct layout box = layout(surface);
 	int scale = surface->scale;
@@ -294,9 +477,13 @@ static bool render_form(struct swaylock_surface *surface, bool light_background)
 	cairo_paint(cr);
 	cairo_set_operator(cr, CAIRO_OPERATOR_OVER);
 	cairo_scale(cr, box.zoom * scale, box.zoom * scale);
+	cairo_save(cr);
+	cairo_translate(cr, (box.width / box.zoom - CONTENT_WIDTH) / 2, 0);
 	paint_clock(cr, &box, light_background ? 0x182634ff : 0xf4f8ffff);
 	paint_form(cr, &box, state->auth_state, state->password.characters,
 			state->xkb.caps_lock, light_background);
+	cairo_restore(cr);
+	paint_power(cr, &box);
 
 	wl_subsurface_set_position(surface->subsurface, box.x, box.y);
 	wl_surface_set_buffer_scale(surface->child, scale);
@@ -365,11 +552,13 @@ void render(struct swaylock_surface *surface) {
 	}
 }
 
+static enum target pointer_target(const struct swaylock_seat *seat);
+
 void yuos_lock_pointer_enter(void *data, struct wl_pointer *pointer,
 		uint32_t serial, struct wl_surface *surface, wl_fixed_t x, wl_fixed_t y) {
 	struct swaylock_seat *seat = data;
 	seat->pointer_focus = surface;
-	seat->unlock_pressed = false;
+	seat->pressed_button = TARGET_NONE;
 	yuos_lock_pointer_motion(data, pointer, 0, x, y);
 	if (!seat->cursor_theme) {
 		seat->cursor_theme = wl_cursor_theme_load(NULL, 24, seat->state->shm);
@@ -392,7 +581,11 @@ void yuos_lock_pointer_leave(void *data, struct wl_pointer *pointer,
 		uint32_t serial, struct wl_surface *surface) {
 	struct swaylock_seat *seat = data;
 	seat->pointer_focus = NULL;
-	seat->unlock_pressed = false;
+	seat->pressed_button = TARGET_NONE;
+	if (power_open && power_selection >= 0) {
+		power_selection = -1;
+		damage_state(seat->state);
+	}
 }
 
 void yuos_lock_pointer_motion(void *data, struct wl_pointer *pointer,
@@ -400,9 +593,17 @@ void yuos_lock_pointer_motion(void *data, struct wl_pointer *pointer,
 	struct swaylock_seat *seat = data;
 	seat->pointer_x = wl_fixed_to_double(x);
 	seat->pointer_y = wl_fixed_to_double(y);
+	if (power_open) {
+		enum target target = pointer_target(seat);
+		int selection = target == TARGET_RESTART ? 0 : target == TARGET_SHUTDOWN ? 1 : -1;
+		if (selection != power_selection) {
+			power_selection = selection;
+			damage_state(seat->state);
+		}
+	}
 }
 
-static bool pointer_on_unlock(const struct swaylock_seat *seat) {
+static enum target pointer_target(const struct swaylock_seat *seat) {
 	struct swaylock_surface *surface;
 	wl_list_for_each(surface, &seat->state->surfaces, link) {
 		if (!seat->pointer_focus || surface->surface != seat->pointer_focus
@@ -412,10 +613,23 @@ static bool pointer_on_unlock(const struct swaylock_seat *seat) {
 		struct layout box = layout(surface);
 		double x = (seat->pointer_x - box.x) / box.zoom;
 		double y = (seat->pointer_y - box.y) / box.zoom;
+		double right = box.width / box.zoom - 28;
+		double power_y = box.height / box.zoom - POWER_SIZE - 18;
+		if (x >= right - POWER_SIZE && x < right
+				&& y >= power_y && y < power_y + POWER_SIZE) {
+			return TARGET_POWER;
+		}
+		double menu_y = power_y - 12 - (2 * POWER_ROW_HEIGHT + 16);
+		if (power_open && x >= right - POWER_MENU_WIDTH + 8 && x < right - 8
+				&& y >= menu_y + 8 && y < menu_y + 8 + 2 * POWER_ROW_HEIGHT) {
+			return y < menu_y + 8 + POWER_ROW_HEIGHT ? TARGET_RESTART : TARGET_SHUTDOWN;
+		}
+		x -= (box.width / box.zoom - CONTENT_WIDTH) / 2;
 		return x >= BUTTON_X && x < FIELD_X + FIELD_WIDTH
-			&& y >= box.field_y && y < box.field_y + FIELD_HEIGHT;
+			&& y >= box.field_y && y < box.field_y + FIELD_HEIGHT
+			? TARGET_UNLOCK : TARGET_NONE;
 	}
-	return false;
+	return TARGET_NONE;
 }
 
 void yuos_lock_pointer_button(void *data, struct wl_pointer *pointer,
@@ -424,14 +638,30 @@ void yuos_lock_pointer_button(void *data, struct wl_pointer *pointer,
 	if (button != BTN_LEFT) {
 		return;
 	}
-	bool inside = seat->state->locked && can_submit(seat->state) && pointer_on_unlock(seat);
+	if (!seat->state->locked) {
+		return;
+	}
+	enum target target = pointer_target(seat);
 	if (state == WL_POINTER_BUTTON_STATE_PRESSED) {
-		seat->unlock_pressed = inside;
+		seat->pressed_button = target;
 	} else {
-		bool submit = seat->unlock_pressed && inside;
-		seat->unlock_pressed = false;
-		if (submit) {
-			swaylock_handle_key(seat->state, XKB_KEY_Return, 0);
+		bool activate = seat->pressed_button == (int)target;
+		seat->pressed_button = TARGET_NONE;
+		if (!activate) {
+			return;
 		}
+		if (target == TARGET_UNLOCK && can_submit(seat->state)) {
+			power_open = false;
+			swaylock_handle_key(seat->state, XKB_KEY_Return, 0);
+		} else if (target == TARGET_POWER) {
+			power_open = !power_open;
+			power_selection = -1;
+			power_error[0] = '\0';
+		} else if (target == TARGET_RESTART || target == TARGET_SHUTDOWN) {
+			request_power(seat->state, target);
+		} else {
+			power_open = false;
+		}
+		damage_state(seat->state);
 	}
 }

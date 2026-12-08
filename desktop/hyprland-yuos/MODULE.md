@@ -166,6 +166,11 @@ PAM submission. The wallpaper is decoded once with GdkPixbuf and painted on an
 opaque backing; a minute change redraws only the clock and account overlay.
 Authentication feedback and Caps Lock status stay on the lock surface;
 passwords never go to the renderer or the desktop Shell.
+The bottom-right power button opens Restart and Shut down on the lock surface.
+F10 opens the same menu; arrows or Tab select an action, Enter requests it,
+and Escape dismisses it. Requests use logind asynchronously with interactive
+authorization disabled, preserving system policy and shutdown inhibitors.
+Failures remain visible without unlocking or exposing the desktop.
 The Root supervisor admits the locker through its private Wayland descriptor.
 The compositor requires that role for the session-lock protocol and does not
 provide an owner Lua recovery unlock. PAM alone releases a live lock;
