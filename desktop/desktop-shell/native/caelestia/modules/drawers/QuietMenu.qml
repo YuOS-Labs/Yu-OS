@@ -216,8 +216,14 @@ StyledWindow {
         height: Math.max(0, parent.height - root.slideDistance)
         y: root.slideDistance * (root.fromBottom ? 1 - root.reveal : root.reveal)
         opacity: root.reveal
-        radius: root.contextMenu ? 8 : 12
-        border.color: Quiet.floatingLine
+        radius: root.contextMenu ? 10 : 14
+        border.color: Quiet.barPalette.light
+            ? Qt.rgba(0, 0, 0, 0.09)
+            : Qt.rgba(1, 1, 1, 0.18)
+        gradient: Gradient {
+            GradientStop { position: 0; color: Quiet.menuSurfaceTop }
+            GradientStop { position: 1; color: Quiet.menuSurfaceBottom }
+        }
 
         ScrollView {
             id: scroll
@@ -365,41 +371,6 @@ StyledWindow {
                         reading: Audio.muted ? 0 : Audio.volume
                         onIconClicked: Audio.setMuted(false, !Audio.muted)
                         onChangedByUser: value => Audio.setVolume(value)
-                    }
-
-                    Separator {}
-
-                    RowLayout {
-                        Layout.fillWidth: true
-                        spacing: 6
-
-                        Item { Layout.fillWidth: true }
-                        QuietButton {
-                            width: 34
-                            height: 34
-                            Accessible.name: Tr.tr("Settings")
-                            onClicked: root.settings("")
-                            contentItem: Item {
-                                ControlIcon {
-                                    anchors.centerIn: parent
-                                    color: Quiet.ink
-                                    drawing: "M2.5 4.5 H13.5 M2.5 8 H13.5 M2.5 11.5 H13.5 M5.5 3 V6 M10.5 6.5 V9.5 M6.5 10 V13"
-                                }
-                            }
-                        }
-                        QuietButton {
-                            width: 34
-                            height: 34
-                            Accessible.name: Tr.tr("Power")
-                            onClicked: root.page = "power"
-                            contentItem: Item {
-                                ControlIcon {
-                                    anchors.centerIn: parent
-                                    color: Quiet.ink
-                                    drawing: "M8 1.8 V7.2 M4.3 4.2 A5.4 5.4 0 1 0 11.7 4.2"
-                                }
-                            }
-                        }
                     }
                 }
 

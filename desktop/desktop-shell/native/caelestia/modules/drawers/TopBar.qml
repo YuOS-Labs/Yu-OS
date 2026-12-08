@@ -54,8 +54,6 @@ StyledWindow {
     readonly property int itemStep: (isVertical ? itemHeight : itemWidth) + itemSpacing
     readonly property real logoScale: Math.min(28, Math.max(18, iconPx * 0.85)) / 24.0
     readonly property bool isLightBar: Quiet.barPalette.light
-    readonly property real floatingTopAlpha: Math.max(0.20, Math.min(0.95, (isLightBar ? 0.62 : 0.60) * (Quiet.barOpacity / 0.94)))
-    readonly property real floatingBottomAlpha: Math.max(0.16, Math.min(0.90, 0.52 * (Quiet.barOpacity / 0.94)))
     readonly property bool usesMagLabel: !isVertical && Quiet.barMagnify
     readonly property bool mediaPlaying: Boolean(Players.active && Players.active.isPlaying)
 
@@ -676,19 +674,11 @@ StyledWindow {
                     gradient: Gradient {
                         GradientStop {
                             position: 0
-                            color: root.floating
-                                ? (root.isLightBar
-                                    ? Qt.rgba(0.985, 0.99, 1.0, root.floatingTopAlpha)
-                                    : Qt.rgba(0.11, 0.125, 0.165, root.floatingTopAlpha))
-                                : Quiet.barPanelTop
+                            color: root.floating ? Quiet.glassSurfaceTop : Quiet.barPanelTop
                         }
                         GradientStop {
                             position: 1
-                            color: root.floating
-                                ? (root.isLightBar
-                                    ? Qt.rgba(0.95, 0.96, 0.985, root.floatingBottomAlpha)
-                                    : Qt.rgba(0.075, 0.085, 0.115, root.floatingBottomAlpha))
-                                : Quiet.barPanel
+                            color: root.floating ? Quiet.glassSurfaceBottom : Quiet.barPanel
                         }
                     }
 

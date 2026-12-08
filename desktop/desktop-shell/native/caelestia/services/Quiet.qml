@@ -136,6 +136,19 @@ Singleton {
             : activePalette
     readonly property color barPanel: Qt.alpha(barPalette.panel, barOpacity)
     readonly property color barPanelTop: Qt.alpha(barPalette.panelTop, barOpacity)
+    readonly property real glassAlphaScale: barOpacity / 0.94
+    readonly property color glassSurfaceTop: barPalette.light
+        ? Qt.rgba(0.988, 0.988, 0.988, Math.max(0.22, Math.min(0.95, 0.62 * glassAlphaScale)))
+        : Qt.rgba(0.11, 0.115, 0.13, Math.max(0.22, Math.min(0.95, 0.60 * glassAlphaScale)))
+    readonly property color glassSurfaceBottom: barPalette.light
+        ? Qt.rgba(0.962, 0.962, 0.962, Math.max(0.18, Math.min(0.90, 0.52 * glassAlphaScale)))
+        : Qt.rgba(0.08, 0.085, 0.10, Math.max(0.18, Math.min(0.90, 0.52 * glassAlphaScale)))
+    readonly property color menuSurfaceTop: barPalette.light
+        ? Qt.rgba(0.988, 0.988, 0.988, Math.max(0.50, Math.min(0.96, 0.80 * glassAlphaScale)))
+        : Qt.rgba(0.11, 0.115, 0.13, Math.max(0.50, Math.min(0.96, 0.80 * glassAlphaScale)))
+    readonly property color menuSurfaceBottom: barPalette.light
+        ? Qt.rgba(0.962, 0.962, 0.962, Math.max(0.46, Math.min(0.94, 0.74 * glassAlphaScale)))
+        : Qt.rgba(0.08, 0.085, 0.10, Math.max(0.46, Math.min(0.94, 0.74 * glassAlphaScale)))
     readonly property color barInk: barPalette.ink
     readonly property color barDim: barPalette.dim
     readonly property color barLine: barPalette.line
