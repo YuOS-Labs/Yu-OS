@@ -112,6 +112,19 @@ hl.layer_rule({
     xray = false,
 })
 
+_G.__yuos_topbar_noshare = hl.layer_rule({
+    name = "yuos-top-bar-noshare",
+    match = { namespace = "^caelestia-yuos-top-bar$" },
+    no_screen_share = true,
+})
+
+hl.layer_rule({
+    name = "yuos-genie",
+    match = { namespace = "^caelestia-yuos-genie$" },
+    no_anim = true,
+    no_screen_share = true,
+})
+
 hl.layer_rule({
     name = "yuos-top-menu",
     match = { namespace = "^caelestia-yuos-top-menu$" },
@@ -677,6 +690,76 @@ local function yuos_mc_vertical_gesture()
     }
 end
 
+-- Track window geometry & workspace transitions into/out of special:minimized for Lucent Genie animation.
+local yuos_genie_windows = {}
+local function yuos_genie_key(win)
+    if not win then
+        return nil
+    end
+    return tostring(win.stable_id or win.address or "")
+end
+local function yuos_genie_snapshot(win)
+    local key = yuos_genie_key(win)
+    if not key or key == "" then
+        return nil
+    end
+    local at = win.at or {}
+    local sz = win.size or {}
+    local ws_name = (win.workspace and win.workspace.addressable_name) or ""
+    local rec = yuos_genie_windows[key] or {}
+    rec.ws = ws_name
+    if (sz.x or 0) > 20 and (sz.y or 0) > 20 then
+        rec.x = at.x or 0
+        rec.y = at.y or 0
+        rec.w = sz.x or 0
+        rec.h = sz.y or 0
+    end
+    rec.cls = win.class or rec.cls or ""
+    rec.title = win.title or rec.title or ""
+    yuos_genie_windows[key] = rec
+    return key, rec
+end
+
+hl.on("window.open_late", function(win)
+    pcall(yuos_genie_snapshot, win)
+end)
+
+hl.on("window.close", function(win)
+    local key = yuos_genie_key(win)
+    if key then
+        yuos_genie_windows[key] = nil
+    end
+end)
+
+hl.on("window.move_to_workspace", function(win, ws)
+    if not win or not ws then
+        return
+    end
+    local key = yuos_genie_key(win)
+    if not key or key == "" then
+        return
+    end
+    local prev = yuos_genie_windows[key]
+    local prev_ws = prev and prev.ws or ""
+    local next_ws = ws.addressable_name or ""
+    local at = win.at or {}
+    local sz = win.size or {}
+    local x = (prev and prev.w and prev.w > 20 and next_ws == "special:minimized") and prev.x or (at.x or 0)
+    local y = (prev and prev.h and prev.h > 20 and next_ws == "special:minimized") and prev.y or (at.y or 0)
+    local w = (prev and prev.w and prev.w > 20 and next_ws == "special:minimized") and prev.w or (sz.x or 0)
+    local h = (prev and prev.h and prev.h > 20 and next_ws == "special:minimized") and prev.h or (sz.y or 0)
+    local cls = (win.class or (prev and prev.cls) or ""):gsub(":", "_")
+    local title = (win.title or (prev and prev.title) or ""):gsub("[\r\n]", " ")
+    yuos_genie_windows[key] = { ws = next_ws, x = x, y = y, w = w, h = h, cls = cls, title = title }
+    if w > 20 and h > 20 then
+        if next_ws == "special:minimized" and prev_ws ~= "special:minimized" then
+            hl.dispatch(hl.dsp.event(string.format("yuos-genie:min:%s:%.0f:%.0f:%.0f:%.0f:%s:%s", key, x, y, w, h, cls, title)))
+        elseif prev_ws == "special:minimized" and next_ws ~= "special:minimized" then
+            hl.dispatch(hl.dsp.event(string.format("yuos-genie:res:%s:%.0f:%.0f:%.0f:%.0f:%s:%s", key, x, y, w, h, cls, title)))
+        end
+    end
+end)
+
 -- Unminimize windows activated from the dock/toplevel switcher instead of leaving
 -- them trapped on an open special:minimized overlay.
 hl.on("window.active", function(win)
@@ -685,6 +768,7 @@ hl.on("window.active", function(win)
     end
     local win_ws = win.workspace
     if not win_ws or win_ws.addressable_name ~= "special:minimized" then
+        pcall(yuos_genie_snapshot, win)
         return
     end
     local ws = hl.get_active_workspace()

@@ -25,6 +25,7 @@ StyledWindow {
     signal launched()
 
     property string menuPage
+    property var genieOverlay: null
     property DockItem hoveredApp
     property string previewDesktopId: ""
     property real previewAnchorPos: 0
@@ -108,6 +109,51 @@ StyledWindow {
     property real glintAlpha: 0
     property real glintX: 0
     property real glintVel: 0
+    property real glassHoverCross: 1.0
+    property real mediaWash: mediaPlaying ? 0.65 : 0.0
+    readonly property bool liquidGlassActive: root.floating && Quiet.barLiquidGlass && backdropView.hasContent
+
+    Behavior on mediaWash {
+        NumberAnimation {
+            duration: 700
+            easing.type: Easing.InOutQuad
+        }
+    }
+
+    function iconRectFor(desktopId: string): var {
+        const norm = Quiet.dockId(desktopId) || desktopId;
+        const winScreenX = (isVertical && Quiet.barPosition === "right")
+            ? Math.max(0, (screen ? screen.width : 1280) - root.width) : 0;
+        const winScreenY = (!isVertical && Quiet.barPosition === "bottom")
+            ? Math.max(0, (screen ? screen.height : 800) - root.height) : 0;
+        const n = Quiet.dock.count;
+        let idx = -1;
+        for (let i = 0; i < n; ++i) {
+            if (Quiet.dock.get(i).desktopId === norm) {
+                idx = i;
+                break;
+            }
+        }
+        if (idx >= 0) {
+            if (isVertical) {
+                const stripY = barCapsule.y + verticalLeading.y + vDock.y;
+                const iy = winScreenY + stripY + idx * itemStep - vDock.contentY;
+                const ix = winScreenX + barCapsule.x + (barCapsule.width - iconPx) * 0.5;
+                return { x: ix, y: Math.max(winScreenY + stripY, Math.min(winScreenY + stripY + vDock.height - itemHeight, iy)), width: iconPx, height: itemHeight };
+            } else {
+                const stripX = barCapsule.x + leading.x + dock.x;
+                const ix = winScreenX + stripX + idx * itemStep - dock.contentX;
+                const iy = winScreenY + barCapsule.y + (barCapsule.height - iconPx) * 0.5;
+                return { x: Math.max(winScreenX + stripX, Math.min(winScreenX + stripX + dock.width - itemWidth, ix)), y: iy, width: itemWidth, height: iconPx };
+            }
+        }
+        return {
+            x: winScreenX + barCapsule.x + (barCapsule.width - iconPx) * 0.5,
+            y: winScreenY + barCapsule.y + (barCapsule.height - iconPx) * 0.5,
+            width: iconPx,
+            height: iconPx
+        };
+    }
 
     function magProfileAt(dist: real): real {
         const x = Math.abs(dist);
@@ -189,6 +235,16 @@ StyledWindow {
                 root.glintVel = (root.glintVel - c * 45.0) * e;
             }
             if (Math.abs(root.glintVel) > 2.0 || Math.abs(root.glintX - axisTarget) > 0.5)
+                moving = true;
+
+            // Smooth cross-axis hover coordinate (-1 at screen-edge rim .. +1 at screen-center rim)
+            const crossHalf = Math.max(1.0, (root.isVertical ? barCapsule.width : barCapsule.height) * 0.5);
+            const crossPos = root.isVertical ? root.magCursorCapsuleX : root.magCursorCapsuleY;
+            const gyTarget = inside
+                ? Math.max(-1.0, Math.min(1.0, ((crossPos - crossHalf) / crossHalf) * liftDir))
+                : 1.0;
+            root.glassHoverCross += (gyTarget - root.glassHoverCross) * k;
+            if (Math.abs(gyTarget - root.glassHoverCross) > 0.003)
                 moving = true;
 
             // Strictly local magnification: hovered icon + immediate neighbours only (dist < 2).
@@ -461,7 +517,9 @@ StyledWindow {
     WlrLayershell.keyboardFocus: WlrKeyboardFocus.None
 
     BackgroundEffect.blurRegion: Region {
-        readonly property bool active: root.visible && root.slideProgress > 0.02
+        // When Liquid Glass ShaderEffect is active it performs its own optical refraction + frosted blur;
+        // keep Hyprland Kawase blur active for Layer 1 fallback, full-width bar, and floating magLabel.
+        readonly property bool active: root.visible && root.slideProgress > 0.02 && !root.liquidGlassActive
         x: active ? Math.max(0, Math.round(barContainer.x + barCapsule.x)) : 0
         y: active ? Math.max(0, Math.round(barContainer.y + barCapsule.y)) : 0
         width: active ? Math.max(0, Math.round(barCapsule.width)) : 0
@@ -584,9 +642,84 @@ StyledWindow {
                 onPointChanged: updatePointer(point.position.x, point.position.y, hovered)
             }
 
-            // Lucent two-layer ambient + contact drop shadow behind the floating glass capsule.
+            // Offscreen live backdrop capture (excluded from self via yuos-top-bar-noshare rule)
+            // feeding hardware mipmap pyramid for Lucent iOS 26 Liquid Glass meniscus refraction.
+            ScreencopyView {
+                id: backdropView
+
+                readonly property bool enabledCapture: root.visible && root.floating && Quiet.barLiquidGlass && root.slideProgress > 0.02
+                width: Math.max(64, Math.round((root.screen ? root.screen.width : 1280) * 0.5))
+                height: Math.max(64, Math.round((root.screen ? root.screen.height : 800) * 0.5))
+                captureSource: enabledCapture ? root.screen : null
+                live: enabledCapture
+                paintCursor: false
+                visible: false
+            }
+
+            ShaderEffectSource {
+                id: backdropSource
+
+                sourceItem: backdropView
+                live: backdropView.enabledCapture
+                hideSource: true
+                mipmap: true
+                smooth: true
+            }
+
+            // Layer 2: Lucent iOS 26 Liquid Glass GPU Shader (meniscus Snell refraction + cursor Gaussian
+            // droplet bulge + capillary pinches + prism RGB bevel + Fresnel + wet-crystal sheen + deformed shadow).
+            ShaderEffect {
+                id: liquidGlassFx
+
+                readonly property real padPx: 22.0
+                readonly property real scrW: Math.max(1.0, root.screen ? root.screen.width : 1280.0)
+                readonly property real scrH: Math.max(1.0, root.screen ? root.screen.height : 800.0)
+                readonly property real winScreenX: (root.isVertical && Quiet.barPosition === "right")
+                    ? Math.max(0.0, scrW - root.width) : 0.0
+                readonly property real winScreenY: (!root.isVertical && Quiet.barPosition === "bottom")
+                    ? Math.max(0.0, scrH - root.height) : 0.0
+
+                visible: root.liquidGlassActive && root.slideProgress > 0.02
+                x: barCapsule.x - padPx
+                y: barCapsule.y - padPx
+                width: barCapsule.width + padPx * 2.0
+                height: barCapsule.height + padPx * 2.0
+                opacity: Math.min(1.0, root.slideProgress)
+
+                property var uBackdrop: backdropSource
+                property vector2d uSize: Qt.vector2d(width, height)
+                property vector2d uPad: Qt.vector2d(padPx, padPx)
+                property vector4d uScreenRect: Qt.vector4d(
+                    (winScreenX + barContainer.x + x) / scrW,
+                    (winScreenY + barContainer.y + y) / scrH,
+                    width / scrW,
+                    height / scrH
+                )
+                property vector4d uTint: root.isLightBar
+                    ? Qt.vector4d(0.985, 0.985, 0.985, Quiet.barOpacity)
+                    : Qt.vector4d(0.08, 0.085, 0.105, Quiet.barOpacity)
+                property vector4d uAccent: Qt.vector4d(
+                    Quiet.barAccent.r, Quiet.barAccent.g, Quiet.barAccent.b, root.mediaWash
+                )
+                property real uRadius: root.dockRadius
+                property real uRefract: 16.0
+                property real uRim: 1.05
+                property real uVibrancy: 1.28
+                property real uLightMode: root.isLightBar ? 1.0 : 0.0
+                property real uVertical: root.isVertical ? 1.0 : 0.0
+                property real uEdgeDir: (Quiet.barPosition === "bottom" || Quiet.barPosition === "left") ? 1.0 : -1.0
+                property real uHoverActive: root.glintAlpha
+                property real uHoverMain: root.glintX + padPx
+                property real uHoverCross: root.glassHoverCross
+                property real uHoverVel: root.glintVel
+                property real uHoverRadius: Math.max(24.0, root.itemStep * 0.62)
+
+                fragmentShader: Qt.resolvedUrl("../../assets/shaders/liquid_glass.frag.qsb")
+            }
+
+            // Fallback Layer 1 ambient + contact drop shadow when Liquid Glass shader is off.
             RectangularShadow {
-                visible: root.floating && root.slideProgress > 0.05
+                visible: root.floating && !root.liquidGlassActive && root.slideProgress > 0.05
                 anchors.fill: barCapsule
                 radius: root.dockRadius
                 blur: 24
@@ -600,7 +733,7 @@ StyledWindow {
             }
 
             RectangularShadow {
-                visible: root.floating && root.slideProgress > 0.05
+                visible: root.floating && !root.liquidGlassActive && root.slideProgress > 0.05
                 anchors.fill: barCapsule
                 radius: root.dockRadius
                 blur: 6
@@ -649,9 +782,9 @@ StyledWindow {
                     }
                 }
 
-                // Crisp subtle outer contrast hairline so floating glass reads clearly on both bright and dark windows.
+                // Crisp subtle outer contrast hairline (fallback when Liquid Glass shader is off).
                 Rectangle {
-                    visible: root.floating
+                    visible: root.floating && !root.liquidGlassActive
                     anchors.fill: barSurface
                     anchors.margins: -0.5
                     radius: root.dockRadius + 0.5
@@ -662,16 +795,20 @@ StyledWindow {
                         : Qt.rgba(0, 0, 0, 0.42)
                 }
 
-                // Main translucent glass capsule backed by Hyprland native Kawase blur.
+                // Main translucent glass capsule (falls back to Hyprland Kawase blur when Liquid Glass is off).
                 Rectangle {
                     id: barSurface
                     anchors.fill: parent
                     radius: root.dockRadius
-                    border.width: root.floating ? 1 : 0
+                    border.width: (root.floating && !root.liquidGlassActive) ? 1 : 0
                     border.color: root.isLightBar
                         ? Qt.rgba(1, 1, 1, 0.78)
                         : Qt.rgba(1, 1, 1, 0.20)
-                    gradient: Gradient {
+                    color: "transparent"
+                    gradient: root.liquidGlassActive ? null : fallbackGlassGrad
+
+                    Gradient {
+                        id: fallbackGlassGrad
                         GradientStop {
                             position: 0
                             color: root.floating ? Quiet.glassSurfaceTop : Quiet.barPanelTop
@@ -691,9 +828,9 @@ StyledWindow {
                         }
                     }
 
-                    // Upper glass Fresnel sheen (curved meniscus highlight across the top half).
+                    // Upper glass Fresnel sheen (fallback only when Liquid Glass shader is off).
                     Rectangle {
-                        visible: root.floating
+                        visible: root.floating && !root.liquidGlassActive
                         x: 1
                         y: 1
                         width: Math.max(0, parent.width - 2)
@@ -706,9 +843,9 @@ StyledWindow {
                         }
                     }
 
-                    // Subtle music ambiance wash when media is playing (Lucent DockContainer parity).
+                    // Subtle music ambiance wash (fallback only when Liquid Glass shader is off).
                     Rectangle {
-                        visible: root.floating
+                        visible: root.floating && !root.liquidGlassActive
                         anchors.fill: parent
                         anchors.margins: 1
                         radius: Math.max(0, root.dockRadius - 1)
@@ -724,9 +861,9 @@ StyledWindow {
                         }
                     }
 
-                    // Cursor-tracking spring specular rim glint (critically damped, omega = 45).
+                    // Cursor-tracking spring specular rim glint (fallback only when Liquid Glass shader is off).
                     Item {
-                        visible: root.floating && root.glintAlpha > 0.01
+                        visible: root.floating && !root.liquidGlassActive && root.glintAlpha > 0.01
                         anchors.fill: parent
                         clip: true
 
@@ -1816,10 +1953,15 @@ StyledWindow {
                     Quiet.commitOrder(app.desktopId);
                 } else if (dragArea.containsMouse) {
                     app.clearHover();
-                    if (!app.isRunning)
-                        app.triggerLaunchBounce();
                     app.bar.launched();
-                    Quiet.activate(app.desktopId);
+                    if (app.isActive && app.bar.genieOverlay
+                        && app.bar.genieOverlay.minimizeDesktopApp(app.desktopId, app.bar.iconRectFor(app.desktopId))) {
+                        // Minimized into this Dock icon with Genie animation
+                    } else {
+                        if (!app.isRunning)
+                            app.triggerLaunchBounce();
+                        Quiet.activate(app.desktopId);
+                    }
                 }
                 dragArea.moved = false;
             }

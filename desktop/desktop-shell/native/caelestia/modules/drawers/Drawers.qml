@@ -18,6 +18,7 @@ Variants {
             screen: scope.modelData
             visible: Quiet.barShowAllDisplays || scope.modelData === Screens.screens[0]
             menuPage: menu.page
+            genieOverlay: genie
             onMenuRequested: name => menu.toggle(name)
             onTrayMenuRequested: pos => menu.openTray(pos)
             onPinMenuRequested: (id, x) => menu.openPin(id, x)
@@ -34,6 +35,13 @@ Variants {
 
         ContentWindow {
             id: content
+
+            screen: scope.modelData
+            topBar: top
+        }
+
+        GenieOverlay {
+            id: genie
 
             screen: scope.modelData
             topBar: top

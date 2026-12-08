@@ -974,10 +974,28 @@ StyledWindow {
                     }
 
                     PinMenuItem {
+                        label: Quiet.barLiquidGlass ? Tr.tr("Liquid glass  ✓") : Tr.tr("Liquid glass")
+                        drawing: "M8 2.2 C5.2 5.8 3.5 8 3.5 10 A4.5 4.5 0 0 0 12.5 10 C12.5 8 10.8 5.8 8 2.2 Z"
+                        onClicked: {
+                            Quiet.setBarLiquidGlass(!Quiet.barLiquidGlass);
+                            root.page = "";
+                        }
+                    }
+
+                    PinMenuItem {
                         label: Quiet.barMagnify ? Tr.tr("Magnification  ✓") : Tr.tr("Magnification")
                         drawing: "M7 3 A4 4 0 1 0 7 11 A4 4 0 1 0 7 3 Z M10.2 10.2 L13.5 13.5"
                         onClicked: {
                             Quiet.setBarMagnify(!Quiet.barMagnify);
+                            root.page = "";
+                        }
+                    }
+
+                    PinMenuItem {
+                        label: Quiet.barGenie ? Tr.tr("Genie minimize  ✓") : Tr.tr("Genie minimize")
+                        drawing: "M2.5 3 H13.5 L10 10.5 L9 13 H7 L6 10.5 Z"
+                        onClicked: {
+                            Quiet.setBarGenie(!Quiet.barGenie);
                             root.page = "";
                         }
                     }

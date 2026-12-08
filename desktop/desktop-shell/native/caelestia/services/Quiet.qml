@@ -104,6 +104,8 @@ Singleton {
     }
     readonly property bool barMagnify: preferences.barMagnify !== false
     readonly property bool barLiveIsland: preferences.barLiveIsland !== false
+    readonly property bool barLiquidGlass: preferences.barLiquidGlass !== false
+    readonly property bool barGenie: preferences.barGenie !== false
     readonly property string barAlignment: (preferences.barAlignment || "left").toLowerCase() === "center" ? "center" : "left"
     readonly property int barHeight: Math.max(36, Math.min(64, Math.round(Number(preferences.barHeight) || 48)))
     readonly property int barReservedExtent: barAutoHide ? 0 : (barHeight + barEdgeGap)
@@ -579,6 +581,14 @@ Singleton {
         preferences.barMagnify = enabled;
     }
 
+    function setBarLiquidGlass(enabled: bool): void {
+        preferences.barLiquidGlass = enabled;
+    }
+
+    function setBarGenie(enabled: bool): void {
+        preferences.barGenie = enabled;
+    }
+
     function setBarAutoHide(enabled: bool): void {
         preferences.barAutoHide = enabled;
     }
@@ -662,6 +672,8 @@ Singleton {
             property int barEdgeGap: 10
             property bool barMagnify: true
             property bool barLiveIsland: true
+            property bool barLiquidGlass: true
+            property bool barGenie: true
             property string barAlignment: "left"
             property int barHeight: 48
             property string barIconSize: "medium"
