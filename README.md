@@ -133,10 +133,16 @@ sudo systemctl status yuosd.service --no-pager
 </details>
 
 <details>
-<summary><strong>WSL — local build</strong></summary>
+<summary><strong>WSL</strong></summary>
 
-[Build the WSL distribution from source](CONTRIBUTING.md#build-a-wsl2-distribution)
-and import it from PowerShell.
+Download [`yuos-wsl-amd64.wsl`](https://github.com/xiaoyu-work/Yu-OS/releases/download/wsl/yuos-wsl-amd64.wsl)
+(x64), then in PowerShell:
+
+```powershell
+wsl --install --from-file .\yuos-wsl-amd64.wsl --name yuos --version 2
+```
+
+Or [build it from source](CONTRIBUTING.md#build-a-wsl2-distribution).
 
 </details>
 

@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: read
+  contents: write
 
 jobs:
   build-wsl:
@@ -64,3 +64,11 @@ jobs:
           path: build/yuos-wsl-${{ matrix.arch }}.wsl
           if-no-files-found: error
           compression-level: 0
+
+      - name: Publish WSL image
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release view wsl >/dev/null 2>&1 || gh release create wsl --prerelease --latest=false \
+              --title "Yu OS for WSL" --notes "Rolling Yu OS WSL image built from the published Core and Base packages."
+          gh release upload wsl "build/yuos-wsl-$ARCH.wsl" --clobber

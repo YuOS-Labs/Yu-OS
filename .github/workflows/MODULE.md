@@ -96,7 +96,9 @@ live files from its inventory. Website-only publication verifies the signed
 APT inventory with the OS archive key and does not renew or sign any files.
 See [Website publication](../../web/MODULE.md#publication) for first use.
 Non-expiring indexes need no scheduled refresh. The OS release does not
-build installer, Docker or WSL images.
+build installer, Docker or WSL images. `build-wsl.yml` (manual) builds the WSL
+image from the published Core and Base packages and uploads it to the rolling
+`wsl` GitHub prerelease.
 
 SDK publication uploads the language packages, source archive and checksums
 to GitHub Releases. It does not publish App packages. `release.yml` consumes
