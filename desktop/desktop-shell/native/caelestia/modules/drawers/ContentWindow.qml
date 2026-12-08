@@ -26,7 +26,6 @@ StyledWindow {
         || panels.osd.reveal > 0
         || panels.notifications.implicitHeight > 0
         || Notifs.popups.length > 0
-        || Toaster.toasts.length > 0
         || panels.popouts.hasCurrent
         || panels.popoutsWrapper.offsetScale < 1
         || liveIsland.visible
@@ -55,8 +54,8 @@ StyledWindow {
         Region { item: panels.sidebar.visible ? panels.sidebar : null }
         Region { item: panels.osd.visible ? panels.osdWrapper : null }
         Region { item: panels.utilities.visible ? panels.utilities : null }
-        Region { item: panels.toasts.implicitHeight > 0 ? panels.toasts : null }
         Region { item: panels.popouts.visible ? panels.popoutsWrapper : null }
+        Region { item: liveIsland.shown ? liveIsland.pillItem : null }
         Region { item: dockPreview.visible ? dockPreview : null }
     }
 
@@ -90,10 +89,13 @@ StyledWindow {
         id: liveIsland
 
         suppressed: root.topBar.hasFullscreen
+        primaryScreen: root.screen === Screens.screens[0]
         anchors.horizontalCenter: parent.horizontalCenter
-        y: Quiet.barPosition === "bottom"
-            ? parent.height - height - root.barAutoHideOffset - 22
-            : root.barAutoHideOffset + 22
+        y: Quiet.barVertical
+            ? 16
+            : (Quiet.barPosition === "bottom"
+                ? parent.height - height - root.barAutoHideOffset - 22
+                : root.barAutoHideOffset + 22)
         z: 5
     }
 
