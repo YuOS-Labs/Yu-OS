@@ -58,6 +58,9 @@ jobs:
           - arch: amd64
             runner: ubuntu-24.04
             gnu_target: x86_64-unknown-linux-gnu
+          - arch: arm64
+            runner: ubuntu-24.04-arm
+            gnu_target: aarch64-unknown-linux-gnu
     runs-on: ${{ matrix.runner }}
     env:
       ARCH: ${{ matrix.arch }}
@@ -175,6 +178,8 @@ jobs:
         include:
           - arch: amd64
             runner: ubuntu-24.04
+          - arch: arm64
+            runner: ubuntu-24.04-arm
     runs-on: ${{ matrix.runner }}
     env:
       ARCH: ${{ matrix.arch }}

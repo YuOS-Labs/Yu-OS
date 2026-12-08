@@ -172,6 +172,9 @@ echo "deb [signed-by=/usr/share/keyrings/yuos-archive-keyring.gpg] https://xiaoy
   | sudo tee /etc/apt/sources.list.d/yuos.list
 sudo apt update
 sudo apt install yuos-core
+sudo rm /etc/apt/sources.list.d/yuos.list
+sudo apt update
+sudo apt install yuos-apps-agent
 ```
 
 For details see `packaging/README.md`.

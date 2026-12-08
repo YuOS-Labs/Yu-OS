@@ -701,9 +701,13 @@ echo "deb [signed-by=/usr/share/keyrings/yuos-archive-keyring.gpg check-valid-un
   | sudo tee /etc/apt/sources.list.d/yuos.list
 sudo apt update
 sudo apt install yuos-core
+sudo rm /etc/apt/sources.list.d/yuos.list
+sudo apt update
+sudo apt install yuos-apps-agent
 ```
 
-That one package installs and enables `yuosd.service`. It does not install
+`yuos-core` installs and enables `yuosd.service` and ships its own Yu OS, App
+and Helium sources, which replace the bootstrap `yuos.list`. It does not install
 Yu OS home overlays, boot policy, or desktop integration. To turn a composed
 rootfs into Yu OS, install `yuos-base`; its runtime dependency pulls in
 `yuos-core`.

@@ -79,9 +79,11 @@ distinguishes source ownership from pending legacy data and visual cutovers.
 ## Quick Start
 
 <details>
-<summary><strong>Ubuntu — install Yu OS Core without replacing Ubuntu</strong></summary>
+<summary><strong>Ubuntu — install Yu OS without replacing Ubuntu</strong></summary>
 
-Install the signed `yuos-core` package (`yu`, `yuosd` and the built-in Yu Agent) on an existing Ubuntu system:
+Install the signed `yuos-core` package (`yu`, `yuosd` and the built-in Yu Agent)
+on 64-bit Ubuntu (`amd64` or `arm64`). It brings its own Yu OS, App and Helium
+package sources, so the bootstrap source is removed afterwards:
 
 ```bash
 sudo install -d -m 0755 /usr/share/keyrings
@@ -89,13 +91,27 @@ sudo install -d -m 0755 /usr/share/keyrings
 curl -fsSL https://xiaoyu-work.github.io/Yu-OS/apt/yuos-archive-keyring.gpg \
   | sudo tee /usr/share/keyrings/yuos-archive-keyring.gpg >/dev/null
 
-ARCH="$(dpkg --print-architecture)"
-echo "deb [arch=$ARCH signed-by=/usr/share/keyrings/yuos-archive-keyring.gpg] https://xiaoyu-work.github.io/Yu-OS/apt trixie main" \
+echo "deb [signed-by=/usr/share/keyrings/yuos-archive-keyring.gpg] https://xiaoyu-work.github.io/Yu-OS/apt trixie main" \
   | sudo tee /etc/apt/sources.list.d/yuos.list >/dev/null
 
 sudo apt update
 sudo apt install yuos-core
+sudo rm /etc/apt/sources.list.d/yuos.list
+sudo apt update
+sudo apt install yuos-apps-agent
 ```
+
+On Ubuntu 26.04, add the Yu OS desktop and its Apps:
+
+```bash
+sudo add-apt-repository -y universe
+sudo add-apt-repository -y multiverse
+sudo apt install yuos-desktop-ubuntu
+```
+
+APT asks for the login screen. Keep `yuos-desktop-ubuntu` to sign in to the
+Yu OS desktop, or choose `gdm3` for the Ubuntu desktop. Change it later with
+`sudo dpkg-reconfigure yuos-desktop-ubuntu`.
 
 Verify the daemon:
 

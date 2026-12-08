@@ -1502,7 +1502,9 @@ test -s /usr/share/keyrings/yuos-archive-keyring.gpg
 
 ## Add the repository to Debian or Ubuntu
 
-Add the signed repository without changing the host's distribution identity:
+Add the signed repository without changing the host's distribution identity.
+`yuos-core` installs its own Yu OS, App and Helium sources, so remove the
+bootstrap source after it is installed, then install the Apps:
 
 ```bash
 curl -fsSL https://xiaoyu-work.github.io/Yu-OS/apt/yuos-archive-keyring.gpg \
@@ -1513,6 +1515,9 @@ echo "deb [signed-by=/usr/share/keyrings/yuos-archive-keyring.gpg check-valid-un
 
 sudo apt update
 sudo apt install yuos-core
+sudo rm /etc/apt/sources.list.d/yuos.list
+sudo apt update
+sudo apt install yuos-apps-agent
 ```
 
 Do not use `trusted=yes`, `--allow-downgrades`, `--allow-insecure-repositories`
@@ -1534,8 +1539,13 @@ package. It conflicts with `yuos-desktop` and does not install `yuos-base`;
 Ubuntu keeps its own boot, update, power-off and system policy.
 
 ```bash
+sudo add-apt-repository -y universe
+sudo add-apt-repository -y multiverse
 sudo apt install yuos-desktop-ubuntu
 ```
+
+`universe` provides the desktop's Ubuntu dependencies; on `amd64`,
+`multiverse` provides `intel-media-va-driver-non-free`.
 
 APT asks for the default display manager. Choose `yuos-desktop-ubuntu` to
 sign in to the Yu OS desktop, or `gdm3` to sign in to the Ubuntu desktop.

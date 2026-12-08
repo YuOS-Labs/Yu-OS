@@ -105,7 +105,7 @@ bundle "$hypr_lib" libre2.so.11 libdisplay-info.so.2 libjpeg.so.62 libxml2.so.2 
 bundle "$qt_lib" libicuuc.so.76 libicui18n.so.76 libicudata.so.76 libjpeg.so.62
 
 NATIVE_DEPS="$(tr ',' '\n' <<<"$NATIVE_DEPS" | sed 's/^ *//' \
-    | grep -Ev '^(libabsl[0-9]+|libre2-[0-9]+[a-z0-9]*|libdisplay-info2|libicu76|libjpeg62-turbo|libxml2)( |$)' \
+    | grep -Ev '^(libabsl[0-9]+|libre2-[0-9]+[a-z0-9-]*|libdisplay-info2|libicu76|libjpeg62-turbo|libxml2)( |$)' \
     | paste -sd, | sed 's/,/, /g')"
 APP_DEPS="$(python3 "$PROJECT_DIR/scripts/app_packages.py" check \
     --variant desktop --architecture "$DEB_ARCH" --stage "$stage" \

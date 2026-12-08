@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#f7f6f2">
-  <meta name="description" content="Installation guides for Yu OS Core on Ubuntu, Yu OS on Windows with WSL, and builds from source.">
+  <meta name="description" content="Installation guides for Yu OS on Ubuntu, Yu OS on Windows with WSL, and builds from source.">
   <title>Install Yu OS</title>
   <link rel="icon" type="image/svg+xml" href="../assets/brand/yuos-symbol.svg">
   <link rel="stylesheet" href="../style.css?v=@@GIT_SHA@@">
@@ -29,7 +29,7 @@
       </svg>
       <div class="install-intro">
         <h1>Install<br>Yu OS<span class="brand-dot">.</span></h1>
-        <p>Add <a href="#ubuntu">Yu OS Core to Ubuntu</a>, install from a <a href="#windows">prebuilt WSL image</a>, or <a href="#from-source">build from source</a>.</p>
+        <p>Add <a href="#ubuntu">Yu OS to Ubuntu</a>, install from a <a href="#windows">prebuilt WSL image</a>, or <a href="#from-source">build from source</a>.</p>
       </div>
     </header>
 
@@ -37,7 +37,7 @@
       <section class="install-section" aria-labelledby="ubuntu">
         <h2 id="ubuntu">On Ubuntu</h2>
         <div>
-          <p>Open Terminal on a 64-bit Ubuntu computer (Intel, AMD or ARM). You'll need administrator access and <code>curl</code>.</p>
+          <p>Open Terminal on a 64-bit Ubuntu computer (<code>amd64</code> or <code>arm64</code>). You'll need administrator access and <code>curl</code>. The desktop requires Ubuntu 26.04.</p>
           <ol class="install-steps" role="list">
             <li>
               <h3>Add the signed package source</h3>
@@ -50,18 +50,30 @@ curl -fsSL "$repo/yuos-archive-keyring.gpg" -o "$temp_key" &amp;&amp;
 test -s "$temp_key" &amp;&amp;
 sudo install -D -m 0644 "$temp_key" "$keyring" &amp;&amp;
 rm -f "$temp_key" &amp;&amp;
-printf 'deb [arch=%s signed-by=%s] %s trixie main\n' \
-  "$(dpkg --print-architecture)" "$keyring" "$repo" \
+printf 'deb [signed-by=%s] %s trixie main\n' "$keyring" "$repo" \
   | sudo tee /etc/apt/sources.list.d/yuos.list &gt;/dev/null</code></pre>
               </figure>
             </li>
             <li>
               <h3>Install Yu OS Core</h3>
-              <p>APT checks the repository signature before installing <code>yuos-core</code> (<code>yu</code>, <code>yuosd</code> and the built-in Yu Agent).</p>
+              <p>APT checks the repository signature before installing <code>yuos-core</code> (<code>yu</code>, <code>yuosd</code> and the built-in Yu Agent). Yu OS Core brings its own package sources, so the bootstrap source is removed before the Apps are installed.</p>
               <figure class="command">
                 <figcaption>Terminal</figcaption>
                 <pre><code>sudo apt-get update --error-on=any &amp;&amp;
-sudo apt install yuos-core</code></pre>
+sudo apt install yuos-core &amp;&amp;
+sudo rm /etc/apt/sources.list.d/yuos.list &amp;&amp;
+sudo apt-get update --error-on=any &amp;&amp;
+sudo apt install yuos-apps-agent</code></pre>
+              </figure>
+            </li>
+            <li>
+              <h3>Add the Yu OS desktop</h3>
+              <p>On Ubuntu 26.04, install the desktop and its Apps. Keep <code>yuos-desktop-ubuntu</code> as the login screen to sign in to Yu OS, or choose <code>gdm3</code> for the Ubuntu desktop; change it later with <code>sudo dpkg-reconfigure yuos-desktop-ubuntu</code>.</p>
+              <figure class="command">
+                <figcaption>Terminal</figcaption>
+                <pre><code>sudo add-apt-repository -y universe &amp;&amp;
+sudo add-apt-repository -y multiverse &amp;&amp;
+sudo apt install yuos-desktop-ubuntu</code></pre>
               </figure>
             </li>
             <li>
