@@ -69,10 +69,15 @@ void main() {
 
     float a = clamp((m - uFar) / spanMain, 0.0, 1.0);
 
-    // Lucent's exact C2 quintic S-curve funnel waist (genie.rs Shape::pinch).
-    float totalTravel = max(1.0, iFar - wFar);
-    float u = smoother(((mix(uFar, uNear, a) - wFar) / totalTravel - 0.08) / 0.76);
-    float pinch = uBend * max(u, uFloor);
+    // Real macOS Genie outer S-curve:
+    // Holds full width in the upper travel, curves smoothly through the waist as it approaches
+    // the panel, and ONLY converges to the sharp 4px point right at the Dock icon (t = 1.0).
+    float yPos = mix(uFar, uNear, a);
+    float iTarget = flipped ? -iMain0 : iMain1;
+    float totalTravel = max(1.0, iTarget - wFar);
+    float t = clamp((yPos - wFar) / totalTravel, 0.0, 1.0);
+    float u = smoother(pow(t, 1.65));
+    float pinch = uBend * u;
 
     float edge0 = mix(wCross0, iCross0, pinch);
     float edge1 = mix(wCross1, iCross1, pinch);

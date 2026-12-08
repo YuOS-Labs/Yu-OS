@@ -16,8 +16,8 @@ StyledWindow {
 
     required property TopBar topBar
 
-    readonly property int minimizeDurationMs: 420
-    readonly property int restoreDurationMs: 440
+    readonly property int minimizeDurationMs: 440
+    readonly property int restoreDurationMs: 480
     readonly property int restoreHoldMs: 55
     readonly property int fadeOutMs: 65
 
@@ -64,6 +64,8 @@ StyledWindow {
     // holds { key, desktopId, winRect, result } so Genie restore runs at 0ms while the
     // real window stays hidden in special:minimized.
     property var snapCache: []
+    // Local live index of minimized windows from both Dock clicks and Hyprland socket2 events.
+    property var minimizedTrack: ({})
 
     function storeCachedSnap(key: string, desktopId: string, winRect: var, result: var): void {
         if (!result || !result.url)
@@ -132,16 +134,18 @@ StyledWindow {
 
         const wFar = flipped ? -wMain1 : wMain0;
         const wNear = flipped ? -wMain0 : wMain1;
-        const iFar = flipped ? -iMain1 : iMain0;
         const iNear = flipped ? -iMain0 : iMain1;
 
-        // Lucent Phase A PINCH (0..0.58) & Phase B POUR (near 0.06..0.88, far 0.22..1.0)
-        const nearT = bezier(0.32, 0.0, 0.15, 1.0, (clampedP - 0.06) / (0.88 - 0.06));
-        const farT = bezier(0.32, 0.0, 0.15, 1.0, (clampedP - 0.22) / (1.0 - 0.22));
+        // Real macOS Genie two-phase pour:
+        // Phase A (0..0.42): straight window sides morph into the curved funnel anchored at the icon.
+        // Phase B: near edge glides smoothly into the icon (0..0.55); far edge follows (0.18..1.0),
+        // staying wide while away from the panel and pinching to a sharp point only right at the icon.
+        const nearT = bezier(0.25, 0.1, 0.25, 1.0, clampedP / 0.55);
+        const farT = bezier(0.42, 0.0, 0.22, 1.0, (clampedP - 0.18) / (1.0 - 0.18));
         shapeNear = wNear + (iNear - wNear) * nearT;
-        shapeFar = wFar + (iFar - wFar) * farT;
-        shapeBend = bezier(0.22, 1.0, 0.36, 1.0, clampedP / 0.58);
-        shapeFloor = smoother(clampedP);
+        shapeFar = wFar + (iNear - wFar) * farT;
+        shapeBend = bezier(0.25, 0.9, 0.35, 1.0, clampedP / 0.42);
+        shapeFloor = 0.0;
     }
 
     function findToplevel(cls: string, title: string): var {
@@ -238,8 +242,14 @@ StyledWindow {
         restoreCommitted = true;
         const id = pendingRestoreHyprId;
         const tl = pendingRestoreToplevel;
+        const dId = activeDesktopId;
         pendingRestoreHyprId = "";
         pendingRestoreToplevel = null;
+        if (dId && minimizedTrack[dId]) {
+            const nextTrack = Object.assign({}, minimizedTrack);
+            delete nextTrack[dId];
+            minimizedTrack = nextTrack;
+        }
         if (tl && typeof tl.activate === "function")
             tl.activate();
         else if (id)
@@ -325,6 +335,9 @@ StyledWindow {
         const key = `${hw.identifier || norm}`;
         activeKey = key;
         activeDesktopId = norm;
+        const nextTrack = Object.assign({}, minimizedTrack);
+        nextTrack[norm] = { key: key, cls: hw.lastIpcObject?.class ?? desktopId, title: hw.title ?? "", winRect: winRect };
+        minimizedTrack = nextTrack;
         beginAnim(false, winRect, iconRect, tl, hw.identifier || "", "", null);
         return true;
     }
@@ -342,36 +355,38 @@ StyledWindow {
             const wid = cls ? Quiet.dockId(cls) : (w?.title ? Quiet.dockId(w.title) : "");
             return wid === norm && isMinimizedWindow(w);
         });
-        if (!minWin)
+        const tracked = minimizedTrack[norm] ?? null;
+        if (!minWin && !tracked)
             return false;
-        const tl = findToplevel(minWin.lastIpcObject?.class ?? desktopId, minWin.title ?? "");
-        const key = `${minWin.identifier || norm}`;
+        const cls = minWin ? (minWin.lastIpcObject?.class ?? desktopId) : (tracked.cls || desktopId);
+        const title = minWin ? (minWin.title ?? "") : (tracked.title || "");
+        const tl = findToplevel(cls, title);
+        const key = `${minWin?.identifier || tracked?.key || norm}`;
         const cached = findCachedSnap(key, norm);
         if (!cached && !tl)
             return false;
-        const at = minWin.lastIpcObject?.at ?? [120, 80];
-        const sz = minWin.lastIpcObject?.size ?? [800, 600];
+        const at = minWin?.lastIpcObject?.at ?? [120, 80];
+        const sz = minWin?.lastIpcObject?.size ?? [800, 600];
+        const fallbackRect = (tracked && tracked.winRect && tracked.winRect.width > 20)
+            ? tracked.winRect
+            : { x: at[0], y: at[1], width: sz[0], height: sz[1] };
         const winRect = (cached && cached.winRect && cached.winRect.width > 20 && cached.winRect.height > 20)
             ? cached.winRect
-            : { x: at[0], y: at[1], width: sz[0], height: sz[1] };
+            : fallbackRect;
         activeKey = key;
         activeDesktopId = norm;
-        beginAnim(true, winRect, iconRect, tl, "", minWin.identifier || "", cached);
+        beginAnim(true, winRect, iconRect, tl, "", minWin?.identifier || "", cached);
         return true;
     }
 
     function handleGenieEvent(payload: string): void {
         if (!Quiet.barGenie || !payload)
             return;
-        // Format: min:<addr>:<x>:<y>:<w>:<h>:<class>[:<title>]
-        // Restores are driven BEFORE mapping via restoreDesktopApp() so the real window
-        // never pops in behind the Genie funnel before expansion finishes.
+        // Format: min:<addr>:<x>:<y>:<w>:<h>:<class>[:<title>] or res:...
         const parts = payload.split(":");
         if (parts.length < 7)
             return;
         const kind = parts[0];
-        if (kind !== "min")
-            return;
         const addr = parts[1];
         const x = Number(parts[2]);
         const y = Number(parts[3]);
@@ -379,11 +394,25 @@ StyledWindow {
         const h = Number(parts[5]);
         const cls = parts[6];
         const title = parts.length > 7 ? parts.slice(7).join(":") : "";
+        const desktopId = Quiet.dockId(cls) || cls;
+
+        if (kind === "res") {
+            if (desktopId && minimizedTrack[desktopId]) {
+                const nextTrack = Object.assign({}, minimizedTrack);
+                delete nextTrack[desktopId];
+                minimizedTrack = nextTrack;
+            }
+            return;
+        }
+        if (kind !== "min")
+            return;
         if (!isFinite(x) || !isFinite(y) || !isFinite(w) || !isFinite(h) || w < 20 || h < 20)
             return;
 
-        const desktopId = Quiet.dockId(cls) || cls;
         const winRect = { x: x, y: y, width: w, height: h };
+        const nextTrack = Object.assign({}, minimizedTrack);
+        nextTrack[desktopId] = { key: addr, cls: cls, title: title, winRect: winRect };
+        minimizedTrack = nextTrack;
 
         // Avoid double-triggering when we just initiated the minimize from Dock click
         if (active && !restoring && activeKey === addr)
@@ -463,11 +492,11 @@ StyledWindow {
             const raw = Math.min(1.0, root.elapsedMs / dur);
 
             if (root.restoring) {
-                // Lucent RESTORE_EASE: fast launch out of the dock icon, soft landing at window rect.
+                // Smooth graceful Genie pour-out from the pointed Dock icon tip to full window rect.
                 // Map the real window ONLY right as the funnel lands (raw >= 0.96) so it never pops in early!
-                const eased = root.bezier(0.16, 1.0, 0.3, 1.0, raw);
+                const eased = root.bezier(0.22, 0.61, 0.36, 1.0, raw);
                 root.progress = 1.0 - eased;
-                root.overlayOpacity = Math.min(1.0, raw * 6.0);
+                root.overlayOpacity = Math.min(1.0, raw * 8.0);
                 if (raw >= 0.96 && !root.restoreCommitted)
                     root.commitPendingRestore();
             } else {
