@@ -75,7 +75,7 @@ if [ "${YUOS_QWEN3_SKIP_ENGINE:-0}" != "1" ]; then
         echo "  :: llama-cpp $LLAMA_CPP_VERSION already active"
     else
         echo "  :: installing llama-cpp $LLAMA_CPP_VERSION"
-        chroot "$ROOTFS" /usr/bin/env YUOS_DATA_DIR=/var/lib/yuos /usr/local/bin/yu engine update llama-cpp --to "$LLAMA_CPP_VERSION"
+        chroot "$ROOTFS" /usr/bin/env YUOS_DATA_DIR=/var/lib/yuos GITHUB_TOKEN="${GITHUB_TOKEN:-}" /usr/local/bin/yu engine update llama-cpp --to "$LLAMA_CPP_VERSION"
     fi
 
     cleanup_mounts

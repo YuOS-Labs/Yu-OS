@@ -53,7 +53,9 @@ jobs:
           ls -l build/debs
 
       - name: Build WSL image
-        run: sudo --preserve-env=YUOS_PACKAGE_VERSION env ARCH="$ARCH" ./build.sh wsl
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: sudo --preserve-env=YUOS_PACKAGE_VERSION,GITHUB_TOKEN env ARCH="$ARCH" ./build.sh wsl
 
       - name: Upload WSL image
         uses: actions/upload-artifact@v4
