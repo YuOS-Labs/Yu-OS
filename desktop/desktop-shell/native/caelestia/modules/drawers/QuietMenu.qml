@@ -349,17 +349,11 @@ StyledWindow {
                         }
                         ToggleTile {
                             Layout.fillWidth: true
+                            Layout.columnSpan: 2
                             title: Tr.tr("Do not disturb")
                             toggled: PersistentState.doNotDisturb
                             iconPath: "M11.5 2.5 A5.5 5.5 0 1 0 13.5 11.5 A4.5 4.5 0 0 1 11.5 2.5 Z"
                             onClicked: PersistentState.doNotDisturb = !PersistentState.doNotDisturb
-                        }
-                        ToggleTile {
-                            Layout.fillWidth: true
-                            title: Quiet.themeLabel
-                            toggled: !Quiet.light
-                            iconPath: "M8 2 A6 6 0 1 0 8 14 A6 6 0 1 0 8 2 Z M8 2.2 V13.8 M9.6 3.2 V12.8 M11.2 4.4 V11.6 M12.6 6 V10"
-                            onClicked: Quiet.cycleThemePreset()
                         }
                     }
 

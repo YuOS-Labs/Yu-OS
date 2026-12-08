@@ -12,16 +12,21 @@ import Caelestia.I18n
 Singleton {
     id: root
 
-    readonly property list<string> themeOrder: ["obsidian", "tokyonight", "catppuccin", "daylight"]
+    readonly property list<string> themeOrder: ["light", "dark"]
     readonly property string themePreset: {
-        const preset = preferences.themePreset;
-        if (themeOrder.includes(preset))
-            return preset;
-        return preferences.appearance === "light" ? "daylight" : "obsidian";
+        const ba = `${preferences.barAppearance || ""}`.toLowerCase();
+        if (ba === "light" || ba === "dark")
+            return ba;
+        const preset = `${preferences.themePreset || ""}`.toLowerCase();
+        if (preset === "daylight" || preset === "light")
+            return "light";
+        if (preset === "obsidian" || preset === "dark" || preset === "tokyonight" || preset === "catppuccin")
+            return "dark";
+        return preferences.appearance === "light" ? "light" : "dark";
     }
     readonly property var palettes: ({
-        obsidian: {
-            label: "Obsidian",
+        dark: {
+            label: "Dark",
             light: false,
             panel: "#f211141c",
             panelTop: "#eb0c0f15",
@@ -34,36 +39,8 @@ Singleton {
             pressed: "#38ffffff",
             accent: "#005cfe"
         },
-        tokyonight: {
-            label: "TokyoNight",
-            light: false,
-            panel: "#f21a1b26",
-            panelTop: "#eb16161e",
-            ink: "#c0caf5",
-            dim: "#7aa2f7",
-            line: "#26a9b1d6",
-            floatingLine: "#3b7aa2f7",
-            field: "#2224283b",
-            selected: "#33414868",
-            pressed: "#42565f89",
-            accent: "#7aa2f7"
-        },
-        catppuccin: {
-            label: "Catppuccin",
-            light: false,
-            panel: "#f21e1e2e",
-            panelTop: "#eb181825",
-            ink: "#cdd6f4",
-            dim: "#a6adc8",
-            line: "#26cdd6f4",
-            floatingLine: "#3b89b4fa",
-            field: "#22313244",
-            selected: "#3345475a",
-            pressed: "#42585b70",
-            accent: "#89b4fa"
-        },
-        daylight: {
-            label: "Daylight",
+        light: {
+            label: "Light",
             light: true,
             panel: "#f8f7f8fa",
             panelTop: "#ebfbfcfd",
@@ -77,7 +54,7 @@ Singleton {
             accent: "#005cfe"
         }
     })
-    readonly property var activePalette: palettes[themePreset] ?? palettes.obsidian
+    readonly property var activePalette: palettes[themePreset] ?? palettes.dark
     readonly property string themeLabel: activePalette.label
     readonly property bool light: activePalette.light
     readonly property color panel: activePalette.panel
@@ -120,10 +97,7 @@ Singleton {
         const v = Number(preferences.barOpacity);
         return isFinite(v) && v > 0 ? Math.max(0.5, Math.min(1.0, v)) : 0.94;
     }
-    readonly property string barAppearance: {
-        const a = (preferences.barAppearance || "match").toLowerCase();
-        return (a === "light" || a === "dark") ? a : "match";
-    }
+    readonly property string barAppearance: themePreset
     readonly property bool barShowAgent: preferences.barShowAgent !== false
     readonly property bool barShowMedia: preferences.barShowMedia !== false
     readonly property bool barShowBadges: preferences.barShowBadges !== false
@@ -131,11 +105,7 @@ Singleton {
     readonly property bool barShowDate: preferences.barShowDate !== false
     readonly property bool barShowBatteryPercent: preferences.barShowBatteryPercent !== false
 
-    readonly property var barPalette: barAppearance === "light"
-        ? palettes.daylight
-        : barAppearance === "dark"
-            ? (activePalette.light ? palettes.obsidian : activePalette)
-            : activePalette
+    readonly property var barPalette: activePalette
     readonly property color barPanel: Qt.alpha(barPalette.panel, barOpacity)
     readonly property color barPanelTop: Qt.alpha(barPalette.panelTop, barOpacity)
     readonly property real glassAlphaScale: barOpacity / 0.94
@@ -556,21 +526,19 @@ Singleton {
     }
 
     function setAppearance(light: bool): void {
-        preferences.appearance = light ? "light" : "dark";
-        preferences.themePreset = light ? "daylight" : "obsidian";
+        const mode = light ? "light" : "dark";
+        preferences.appearance = mode;
+        preferences.themePreset = mode;
+        preferences.barAppearance = mode;
     }
 
     function setThemePreset(name: string): void {
-        if (!themeOrder.includes(name))
-            return;
-        preferences.themePreset = name;
-        preferences.appearance = name === "daylight" ? "light" : "dark";
+        const lower = `${name || ""}`.toLowerCase();
+        setAppearance(lower === "light" || lower === "daylight");
     }
 
     function cycleThemePreset(): void {
-        const idx = themeOrder.indexOf(themePreset);
-        const next = themeOrder[(idx + 1) % themeOrder.length];
-        setThemePreset(next);
+        setAppearance(!light);
     }
 
     function setBarFloating(enabled: bool): void {
