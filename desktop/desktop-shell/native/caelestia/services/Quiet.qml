@@ -96,8 +96,14 @@ Singleton {
     }
     readonly property bool barVertical: barPosition === "left" || barPosition === "right"
     readonly property bool barFloating: preferences.barFloating !== false
-    readonly property int barEdgeGap: barFloating ? Math.max(0, Math.min(24, Math.round(Number(preferences.barEdgeGap) || 10))) : 0
+    readonly property int barEdgeGap: {
+        if (!barFloating)
+            return 0;
+        const n = Number(preferences.barEdgeGap);
+        return Math.max(0, Math.min(24, isFinite(n) ? Math.round(n) : 10));
+    }
     readonly property bool barMagnify: preferences.barMagnify !== false
+    readonly property bool barLiveIsland: preferences.barLiveIsland !== false
     readonly property string barAlignment: (preferences.barAlignment || "left").toLowerCase() === "center" ? "center" : "left"
     readonly property int barHeight: Math.max(36, Math.min(64, Math.round(Number(preferences.barHeight) || 48)))
     readonly property int barReservedExtent: barAutoHide ? 0 : (barHeight + barEdgeGap)
@@ -570,6 +576,19 @@ Singleton {
             preferences.barPosition = lower;
     }
 
+    function openSettings(targetPage: string): void {
+        if (targetPage && settingsPageFile.path)
+            settingsPageFile.setText(`${targetPage}\n`);
+        activate("com.yuos.Settings");
+    }
+
+    FileView {
+        id: settingsPageFile
+
+        path: file.directory ? `${file.directory}/settings-page` : ""
+        printErrors: false
+    }
+
     FileView {
         id: agentAnchorFile
 
@@ -629,6 +648,7 @@ Singleton {
             property bool barFloating: true
             property int barEdgeGap: 10
             property bool barMagnify: true
+            property bool barLiveIsland: true
             property string barAlignment: "left"
             property int barHeight: 48
             property string barIconSize: "medium"

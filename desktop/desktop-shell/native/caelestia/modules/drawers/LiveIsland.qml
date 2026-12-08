@@ -34,7 +34,7 @@ Item {
     readonly property bool isLight: Quiet.barPalette.light
 
     function trigger(kind: string, title: string, subtitle: string, art: string, tint: color): void {
-        if (suppressed || PersistentState.doNotDisturb || Quiet.barVertical)
+        if (suppressed || !Quiet.barLiveIsland || PersistentState.doNotDisturb || Quiet.barVertical)
             return;
         eventKind = kind;
         eventTitle = title;

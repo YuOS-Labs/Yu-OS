@@ -191,9 +191,9 @@ StyledWindow {
         page = "traymenu";
     }
 
-    function settings(): void {
+    function settings(targetPage: string): void {
         page = "";
-        Quiet.activate("com.yuos.Settings");
+        Quiet.openSettings(targetPage || "");
     }
 
     HyprlandFocusGrab {
@@ -371,7 +371,7 @@ StyledWindow {
                             width: 34
                             height: 34
                             Accessible.name: Tr.tr("Settings")
-                            onClicked: root.settings()
+                            onClicked: root.settings("")
                             contentItem: Item {
                                 ControlIcon {
                                     anchors.centerIn: parent
@@ -408,13 +408,13 @@ StyledWindow {
                             Layout.fillWidth: true
                             highlighted: modelData.active
                             text: modelData.ssid || Tr.tr("Hidden network")
-                            onClicked: root.settings()
+                            onClicked: root.settings("network-and-wireless")
                         }
                     }
                     QuietButton {
                         Layout.fillWidth: true
                         text: Tr.tr("Network Settings…")
-                        onClicked: root.settings()
+                        onClicked: root.settings("network-and-wireless")
                     }
                 }
 
@@ -440,7 +440,7 @@ StyledWindow {
                     QuietButton {
                         Layout.fillWidth: true
                         text: Tr.tr("Bluetooth Settings…")
-                        onClicked: root.settings()
+                        onClicked: root.settings("bluetooth")
                     }
                 }
 
@@ -619,7 +619,7 @@ StyledWindow {
                             QuietButton {
                                 Layout.fillWidth: true
                                 text: Tr.tr("Settings")
-                                onClicked: root.settings()
+                                onClicked: root.settings("")
                             }
                         }
                     }
@@ -1056,7 +1056,7 @@ StyledWindow {
                     PinMenuItem {
                         label: Tr.tr("Panel settings")
                         drawing: "M2.5 4.5 H13.5 M2.5 8 H13.5 M2.5 11.5 H13.5 M5.5 3 V6 M10.5 6.5 V9.5 M6.5 10 V13"
-                        onClicked: root.settings()
+                        onClicked: root.settings("panel")
                     }
                 }
             }
