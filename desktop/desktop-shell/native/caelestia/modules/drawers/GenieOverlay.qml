@@ -249,6 +249,8 @@ StyledWindow {
     function finishSnapAndRun(): void {
         if (!waitingForSnap)
             return;
+        // Set active = true BEFORE clearing waitingForSnap so the overlay window never unmaps mid-transition!
+        active = true;
         waitingForSnap = false;
         snapTimeout.stop();
         snapSource.scheduleUpdate();
@@ -261,7 +263,6 @@ StyledWindow {
             const rectCopy = { x: winL + monX, y: winT + monY, width: winR - winL, height: winB - winT };
             snapView.grabToImage(res => root.storeCachedSnap(k, dId, rectCopy, res));
         }
-        active = true;
         if (pendingMoveHyprId) {
             const idToMove = pendingMoveHyprId;
             pendingMoveHyprId = "";
