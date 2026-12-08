@@ -1,33 +1,13 @@
 #!/usr/bin/env python3
 from datetime import datetime
-import glob
 import io
 import json
 import os
 from pathlib import Path
 import re
 import shutil
-import socket
 import subprocess
 import sys
-
-
-def set_topbar_capture_hidden(hidden: bool) -> None:
-    rt = os.environ.get("XDG_RUNTIME_DIR") or f"/run/user/{os.getuid()}"
-    sig = os.environ.get("HYPRLAND_INSTANCE_SIGNATURE")
-    socks = [f"{rt}/hypr/{sig}/.socket.sock"] if sig else glob.glob(f"{rt}/hypr/*/.socket.sock")
-    flag = "true" if hidden else "false"
-    cmd = f"/eval if _G.__yuos_topbar_noshare then _G.__yuos_topbar_noshare:set_enabled({flag}) end".encode()
-    for path in socks:
-        try:
-            with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as s:
-                s.settimeout(0.25)
-                s.connect(path)
-                s.sendall(cmd)
-                s.recv(64)
-            return
-        except OSError:
-            continue
 
 
 def capture_one(index: int, screen: str, out_dir: Path) -> tuple[str, str]:
@@ -50,7 +30,6 @@ def cmd_freeze(args: list[str]) -> int:
     out_dir = Path(args[0])
     screens = args[1:] or [""]
     os.makedirs(out_dir, mode=0o700, exist_ok=True)
-    set_topbar_capture_hidden(False)
     try:
         if len(screens) == 1:
             k, v = capture_one(0, screens[0], out_dir)
@@ -65,8 +44,6 @@ def cmd_freeze(args: list[str]) -> int:
         shutil.rmtree(out_dir, ignore_errors=True)
         print(str(exc), file=sys.stderr)
         return 1
-    finally:
-        set_topbar_capture_hidden(True)
     print(json.dumps(mapping))
     return 0
 

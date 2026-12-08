@@ -112,12 +112,6 @@ hl.layer_rule({
     xray = false,
 })
 
-_G.__yuos_topbar_noshare = hl.layer_rule({
-    name = "yuos-top-bar-noshare",
-    match = { namespace = "^caelestia-yuos-top-bar$" },
-    no_screen_share = true,
-})
-
 hl.layer_rule({
     name = "yuos-genie",
     match = { namespace = "^caelestia-yuos-genie$" },

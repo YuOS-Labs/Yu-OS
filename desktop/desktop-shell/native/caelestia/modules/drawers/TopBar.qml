@@ -111,7 +111,7 @@ StyledWindow {
     property real glintVel: 0
     property real glassHoverCross: 1.0
     property real mediaWash: mediaPlaying ? 0.65 : 0.0
-    readonly property bool liquidGlassActive: root.floating && Quiet.barLiquidGlass && backdropView.hasContent
+    readonly property bool liquidGlassActive: root.floating && Quiet.barLiquidGlass
 
     Behavior on mediaWash {
         NumberAnimation {
@@ -517,9 +517,7 @@ StyledWindow {
     WlrLayershell.keyboardFocus: WlrKeyboardFocus.None
 
     BackgroundEffect.blurRegion: Region {
-        // When Liquid Glass ShaderEffect is active it performs its own optical refraction + frosted blur;
-        // keep Hyprland Kawase blur active for Layer 1 fallback, full-width bar, and floating magLabel.
-        readonly property bool active: root.visible && root.slideProgress > 0.02 && !root.liquidGlassActive
+        readonly property bool active: root.visible && root.slideProgress > 0.02
         x: active ? Math.max(0, Math.round(barContainer.x + barCapsule.x)) : 0
         y: active ? Math.max(0, Math.round(barContainer.y + barCapsule.y)) : 0
         width: active ? Math.max(0, Math.round(barCapsule.width)) : 0
@@ -642,46 +640,13 @@ StyledWindow {
                 onPointChanged: updatePointer(point.position.x, point.position.y, hovered)
             }
 
-            // Offscreen live backdrop capture (placed off-viewport with hideSource: false so Qt Quick
-            // always runs ScreencopyView::updatePaintNode into the mipmapped FBO; excluded from self
-            // via yuos-top-bar-noshare layer rule so there is zero feedback loop).
-            ScreencopyView {
-                id: backdropView
-
-                readonly property bool enabledCapture: root.visible && root.floating && Quiet.barLiquidGlass && root.slideProgress > 0.02
-                x: -10000
-                y: -10000
-                width: Math.max(64, Math.round((root.screen ? root.screen.width : 1280) * 0.5))
-                height: Math.max(64, Math.round((root.screen ? root.screen.height : 800) * 0.5))
-                captureSource: enabledCapture ? root.screen : null
-                live: enabledCapture
-                paintCursor: false
-                visible: enabledCapture
-            }
-
-            ShaderEffectSource {
-                id: backdropSource
-
-                sourceItem: backdropView
-                live: backdropView.enabledCapture
-                hideSource: false
-                mipmap: true
-                smooth: true
-                textureSize: Qt.size(backdropView.width, backdropView.height)
-            }
-
-            // Layer 2: Lucent iOS 26 Liquid Glass GPU Shader (meniscus Snell refraction + cursor Gaussian
-            // droplet bulge + capillary pinches + prism RGB bevel + Fresnel + wet-crystal sheen + deformed shadow).
+            // Layer 2: Lucent iOS 26 Liquid Glass GPU Shader composited over Hyprland's native 3-pass
+            // Kawase live blur (SDF Gaussian droplet bulge + capillary pinches + velocity lean + curved
+            // meniscus bevel + prism edge dispersion + dual-layer Fresnel + wet-crystal sheen + deformed shadow).
             ShaderEffect {
                 id: liquidGlassFx
 
                 readonly property real padPx: 22.0
-                readonly property real scrW: Math.max(1.0, root.screen ? root.screen.width : 1280.0)
-                readonly property real scrH: Math.max(1.0, root.screen ? root.screen.height : 800.0)
-                readonly property real winScreenX: (root.isVertical && Quiet.barPosition === "right")
-                    ? Math.max(0.0, scrW - root.width) : 0.0
-                readonly property real winScreenY: (!root.isVertical && Quiet.barPosition === "bottom")
-                    ? Math.max(0.0, scrH - root.height) : 0.0
 
                 visible: root.liquidGlassActive && root.slideProgress > 0.02
                 x: barCapsule.x - padPx
@@ -690,25 +655,16 @@ StyledWindow {
                 height: barCapsule.height + padPx * 2.0
                 opacity: Math.min(1.0, root.slideProgress)
 
-                property var uBackdrop: backdropSource
                 property vector2d uSize: Qt.vector2d(width, height)
                 property vector2d uPad: Qt.vector2d(padPx, padPx)
-                property vector4d uScreenRect: Qt.vector4d(
-                    (winScreenX + barContainer.x + x) / scrW,
-                    (winScreenY + barContainer.y + y) / scrH,
-                    width / scrW,
-                    height / scrH
-                )
                 property vector4d uTint: root.isLightBar
-                    ? Qt.vector4d(0.985, 0.985, 0.985, Quiet.barOpacity)
-                    : Qt.vector4d(0.08, 0.085, 0.105, Quiet.barOpacity)
+                    ? Qt.vector4d(0.988, 0.988, 0.988, Quiet.barOpacity)
+                    : Qt.vector4d(0.095, 0.10, 0.118, Quiet.barOpacity)
                 property vector4d uAccent: Qt.vector4d(
                     Quiet.barAccent.r, Quiet.barAccent.g, Quiet.barAccent.b, root.mediaWash
                 )
                 property real uRadius: root.dockRadius
-                property real uRefract: 16.0
                 property real uRim: 1.05
-                property real uVibrancy: 1.28
                 property real uLightMode: root.isLightBar ? 1.0 : 0.0
                 property real uVertical: root.isVertical ? 1.0 : 0.0
                 property real uEdgeDir: (Quiet.barPosition === "bottom" || Quiet.barPosition === "left") ? 1.0 : -1.0
