@@ -236,6 +236,7 @@ StyledWindow {
                     Layout.fillWidth: true
 
                     QuietButton {
+                        visible: root.displayedPage !== "notifications"
                         text: "\u2039"
                         padding: 0
                         font.pixelSize: Math.round(20 * GlobalConfig.appearance.font.scale)
@@ -365,12 +366,6 @@ StyledWindow {
                         Layout.fillWidth: true
                         spacing: 6
 
-                        QuietButton {
-                            text: Notifs.notClosed.length > 0
-                                ? `${Tr.tr("Notifications")} (${Notifs.notClosed.length})`
-                                : Tr.tr("Notifications")
-                            onClicked: root.page = "notifications"
-                        }
                         Item { Layout.fillWidth: true }
                         QuietButton {
                             width: 34

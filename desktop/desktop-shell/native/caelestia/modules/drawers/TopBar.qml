@@ -43,7 +43,8 @@ StyledWindow {
     readonly property int dockRadius: floating ? Math.min(22, Math.floor(barThickness / 2)) : 0
     readonly property int cardRadius: floating ? Math.max(8, dockRadius - padCross - 1) : Tokens.rounding.small
     readonly property int btnSize: Math.max(28, barThickness - padCross * 2)
-    readonly property int compactStatusButtonSize: Math.max(24, btnSize - 4)
+    readonly property int statusBtnPad: 10
+    readonly property int statusSpacing: 6
     readonly property int iconPx: Math.min(Quiet.barIconPx, Math.max(20, btnSize - 6))
     readonly property int itemLength: Math.min(btnSize + 2, Math.max(34, iconPx + 12))
     readonly property int itemWidth: isVertical ? btnSize : itemLength
@@ -918,16 +919,16 @@ StyledWindow {
                     anchors.bottom: barSurface.bottom
                     anchors.bottomMargin: root.padMain
                     anchors.horizontalCenter: barSurface.horizontalCenter
-                    spacing: 2
+                    spacing: 4
 
                     QuietButton {
                         id: verticalTrayOverflow
                         visible: Quiet.trayItems.length > 0
                         barTone: true
                         cornerRadius: root.cardRadius
-                        width: root.compactStatusButtonSize
-                        height: root.compactStatusButtonSize
-                        padding: 4
+                        width: root.btnSize
+                        height: root.btnSize
+                        padding: 0
                         anchors.horizontalCenter: parent.horizontalCenter
                         highlighted: root.menuPage === "tray" || root.menuPage === "traymenu"
                         Accessible.name: Tr.tr("Show hidden icons")
@@ -948,8 +949,8 @@ StyledWindow {
                         visible: Ime.available
                         barTone: true
                         cornerRadius: root.cardRadius
-                        width: root.compactStatusButtonSize
-                        height: root.compactStatusButtonSize
+                        width: root.btnSize
+                        height: root.btnSize
                         padding: 0
                         anchors.horizontalCenter: parent.horizontalCenter
                         Accessible.name: Tr.tr("Input method")
@@ -958,7 +959,7 @@ StyledWindow {
                         contentItem: Text {
                             text: Ime.label
                             color: Quiet.barInk
-                            font.pixelSize: Math.round(11 * GlobalConfig.appearance.font.scale)
+                            font.pixelSize: Math.round(12 * GlobalConfig.appearance.font.scale)
                             font.weight: Font.DemiBold
                             horizontalAlignment: Text.AlignHCenter
                             verticalAlignment: Text.AlignVCenter
@@ -969,9 +970,9 @@ StyledWindow {
                     QuietButton {
                         barTone: true
                         cornerRadius: root.cardRadius
-                        width: root.compactStatusButtonSize
-                        height: root.compactStatusButtonSize
-                        padding: 4
+                        width: root.btnSize
+                        height: root.btnSize
+                        padding: 0
                         anchors.horizontalCenter: parent.horizontalCenter
                         highlighted: root.menuPage === "notifications"
                         Accessible.name: Tr.tr("Notifications")
@@ -985,7 +986,9 @@ StyledWindow {
                             Rectangle {
                                 visible: Quiet.barShowBadges && Notifs.notClosed.length > 0
                                 anchors.right: parent.right
+                                anchors.rightMargin: 4
                                 anchors.top: parent.top
+                                anchors.topMargin: 4
                                 width: Math.max(14, vBadgeCount.implicitWidth + 6)
                                 height: 14
                                 radius: 7
@@ -1184,16 +1187,16 @@ StyledWindow {
                     anchors.rightMargin: root.padMain
                     anchors.verticalCenter: barSurface.verticalCenter
                     height: root.btnSize
-                    spacing: 2
+                    spacing: root.statusSpacing
 
                     QuietButton {
                         id: horizontalTrayOverflow
                         visible: Quiet.trayItems.length > 0
                         barTone: true
                         cornerRadius: root.cardRadius
-                        width: root.compactStatusButtonSize
-                        height: root.compactStatusButtonSize
-                        padding: 4
+                        width: root.btnSize
+                        height: root.btnSize
+                        padding: 0
                         anchors.verticalCenter: parent.verticalCenter
                         highlighted: root.menuPage === "tray" || root.menuPage === "traymenu"
                         Accessible.name: Tr.tr("Show hidden icons")
@@ -1215,8 +1218,11 @@ StyledWindow {
                         barTone: true
                         cornerRadius: root.cardRadius
                         height: root.btnSize
-                        leftPadding: 10
-                        rightPadding: 12
+                        topPadding: 0
+                        bottomPadding: 0
+                        leftPadding: root.statusBtnPad
+                        rightPadding: root.statusBtnPad
+                        anchors.verticalCenter: parent.verticalCenter
                         highlighted: root.menuPage === "overview"
                         Accessible.name: Tr.tr("Now playing")
                         onClicked: root.menuRequested("overview")
@@ -1256,8 +1262,8 @@ StyledWindow {
                         visible: Ime.available
                         barTone: true
                         cornerRadius: root.cardRadius
-                        width: root.compactStatusButtonSize
-                        height: root.compactStatusButtonSize
+                        width: root.btnSize
+                        height: root.btnSize
                         padding: 0
                         anchors.verticalCenter: parent.verticalCenter
                         Accessible.name: Tr.tr("Input method")
@@ -1266,7 +1272,7 @@ StyledWindow {
                         contentItem: Text {
                             text: Ime.label
                             color: Quiet.barInk
-                            font.pixelSize: Math.round(11 * GlobalConfig.appearance.font.scale)
+                            font.pixelSize: Math.round(12 * GlobalConfig.appearance.font.scale)
                             font.weight: Font.DemiBold
                             horizontalAlignment: Text.AlignHCenter
                             verticalAlignment: Text.AlignVCenter
@@ -1278,10 +1284,10 @@ StyledWindow {
                         barTone: true
                         cornerRadius: root.cardRadius
                         width: (Quiet.barShowBadges && Notifs.notClosed.length > 0)
-                            ? Math.max(46, root.compactStatusButtonSize + 14)
-                            : root.compactStatusButtonSize
-                        height: root.compactStatusButtonSize
-                        padding: 4
+                            ? Math.max(root.btnSize, notifRow.implicitWidth + root.statusBtnPad * 2)
+                            : root.btnSize
+                        height: root.btnSize
+                        padding: 0
                         anchors.verticalCenter: parent.verticalCenter
                         highlighted: root.menuPage === "notifications"
                         Accessible.name: Tr.tr("Notifications")
@@ -1289,8 +1295,9 @@ StyledWindow {
 
                         contentItem: Item {
                             Row {
+                                id: notifRow
                                 anchors.centerIn: parent
-                                spacing: 4
+                                spacing: 5
                                 StatusIcon {
                                     anchors.verticalCenter: parent.verticalCenter
                                     drawing: "M8 2.2 C5.6 2.2 4 4 4 6.5 V10 L2.6 11.6 H13.4 L12 10 V6.5 C12 4 10.4 2.2 8 2.2 Z M6.6 13.2 A1.5 1.5 0 0 0 9.4 13.2"
@@ -1318,18 +1325,24 @@ StyledWindow {
                     QuietButton {
                         barTone: true
                         cornerRadius: root.cardRadius
-                        width: UPower.displayDevice.isLaptopBattery
-                            ? (Quiet.barShowBatteryPercent ? 124 : 96)
-                            : 74
                         height: root.btnSize
+                        topPadding: 0
+                        bottomPadding: 0
+                        leftPadding: root.statusBtnPad
+                        rightPadding: root.statusBtnPad
+                        anchors.verticalCenter: parent.verticalCenter
                         highlighted: root.menuPage === "control"
                         Accessible.name: Tr.tr("Control Center")
                         onClicked: root.menuRequested("control")
 
                         contentItem: Item {
+                            implicitWidth: ccRow.implicitWidth
+                            implicitHeight: ccRow.implicitHeight
+
                             Row {
+                                id: ccRow
                                 anchors.centerIn: parent
-                                spacing: 6
+                                spacing: 7
                                 StatusIcon {
                                     anchors.verticalCenter: parent.verticalCenter
                                     drawing: Nmcli.activeEthernet
@@ -1435,8 +1448,9 @@ StyledWindow {
                         height: root.btnSize
                         topPadding: 0
                         bottomPadding: 0
-                        leftPadding: 8
-                        rightPadding: 8
+                        leftPadding: root.statusBtnPad
+                        rightPadding: root.statusBtnPad
+                        anchors.verticalCenter: parent.verticalCenter
                         highlighted: root.menuPage === "overview"
                         Accessible.name: Tr.tr("Desktop overview")
                         onClicked: root.menuRequested("overview")
@@ -1487,6 +1501,8 @@ StyledWindow {
                         cornerRadius: root.cardRadius
                         width: root.btnSize
                         height: root.btnSize
+                        padding: 0
+                        anchors.verticalCenter: parent.verticalCenter
                         highlighted: root.menuPage === "power" || root.menuPage === "logout"
                         Accessible.name: Tr.tr("Power menu")
                         contentItem: Item {
