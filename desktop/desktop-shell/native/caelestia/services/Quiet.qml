@@ -436,6 +436,20 @@ Singleton {
         return Quickshell.iconPath("application-x-executable");
     }
 
+    function appIcon(appId: string, appName: string): url {
+        const id = (appId || "").trim().toLowerCase().replace(/\.desktop$/i, "");
+        const name = (appName || "").trim().toLowerCase();
+        const entry = DesktopEntries.applications.values.find(item =>
+            item.id.toLowerCase().replace(/\.desktop$/i, "") === id
+            || (name && item.name.trim().toLowerCase() === name)
+            || (id && item.startupClass?.trim().toLowerCase() === id)
+        );
+        if (entry)
+            return icon(entry.id);
+
+        return Quickshell.iconPath(appId || "", true);
+    }
+
     function supportsNewWindow(desktopId: string): bool {
         const normalized = (dockId(desktopId) || desktopId || "").toLowerCase();
         return normalized !== ""

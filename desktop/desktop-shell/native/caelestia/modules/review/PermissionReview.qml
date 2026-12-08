@@ -22,6 +22,7 @@ Scope {
     property string reviewKey: ""
     property bool busy: false
     property string errorText: ""
+    property string appStreamIcon: ""
 
     readonly property string appName: review?.subject?.name || Tr.tr("An app")
     readonly property var permissions: review?.permissions ?? []
@@ -122,12 +123,25 @@ Scope {
         action.running = true;
     }
 
+    function lookupAppStreamIcon(): void {
+        appStreamIcon = "";
+        iconLookup.command = [
+            "/usr/bin/python3",
+            Quickshell.shellPath("utils/scripts/system_review.py"),
+            "icon",
+            review?.subject?.app_id ?? "",
+            review?.subject?.name ?? ""
+        ];
+        iconLookup.running = true;
+    }
+
     onReviewChanged: {
         const key = review ? `${review.id}:${review.revision}` : "";
         if (key !== reviewKey) {
             reviewKey = key;
             choices = {};
             errorText = "";
+            lookupAppStreamIcon();
         }
     }
 
@@ -147,6 +161,20 @@ Scope {
                 root.busy = false;
                 if (!JSON.parse(text || "{}").ok)
                     root.errorText = Tr.tr("That didn't go through. Please try again.");
+            }
+        }
+    }
+
+    Process {
+        id: iconLookup
+
+        stdout: StdioCollector {
+            onStreamFinished: {
+                try {
+                    root.appStreamIcon = JSON.parse(text || "{}").icon || "";
+                } catch (error) {
+                    root.appStreamIcon = "";
+                }
             }
         }
     }
@@ -235,7 +263,15 @@ Scope {
                         Item {
                             id: badge
 
-                            readonly property string iconSource: Quickshell.iconPath(root.review?.subject?.app_id ?? "", true)
+                            readonly property string iconSource: {
+                                const desktopIcon = Quiet.appIcon(root.review?.subject?.app_id ?? "", root.appName);
+                                if (desktopIcon)
+                                    return desktopIcon;
+                                const icon = root.appStreamIcon;
+                                return icon.startsWith("file://") || icon.startsWith("/")
+                                    ? icon
+                                    : Quickshell.iconPath(icon, true);
+                            }
 
                             Layout.alignment: Qt.AlignHCenter
                             implicitWidth: 64
