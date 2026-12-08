@@ -26,6 +26,7 @@ not task working directories, App private stores, or execution grants.
 | `../../../crates/yuosd-client/src/workspaces.rs` | Closed shared wire definitions and input bounds |
 | `../activities/sqlite/workspaces.rs` | Schema-10 transactional provider in `activities.db` |
 | `../yuosd/workspaces.rs` | Owner management, source validation and deletion coordination |
+| `../yuosd/app_workspaces.rs` | Capability-gated App access (`workspace.observe`/`workspace.manage`) that reuses the owner implementation for create, update, archive, share and unshare only |
 | `../yuosd/owner_files.rs` | Shared no-symlink descriptor traversal |
 | `../yuosd/workspaces/reads.rs` | Root live-tag/source reads, scoped memory gateway, local file search and index diagnostics |
 | `../agent/terminal/workspaces.rs`, `../agent/terminal/plain.rs` | TUI center and plain chat over the same durable Root backend |
@@ -34,7 +35,11 @@ not task working directories, App private stores, or execution grants.
 ## Authority
 
 Workspace metadata is partitioned by the kernel-authenticated owner. Management
-refuses Root, Apps and isolated Agent workers. Tagging is an explicit owner
+refuses Root, Apps and isolated Agent workers. The one App path is
+`system.workspace.control`: official Apps holding the system permissions
+`workspace.observe` and `workspace.manage` may create, update, archive, share
+and unshare. Neither is in any Agent baseline, delete/notes/Activity/temporary
+reads remain owner-only, and a grant still returns metadata, never file bytes. Tagging is an explicit owner
 read-sharing action, not filesystem write, execution, network, AI consent or
 permission to use another App.
 

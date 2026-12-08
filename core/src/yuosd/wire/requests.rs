@@ -1083,6 +1083,21 @@ pub struct NotificationDeliveryComplete {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
+pub struct AppWorkspaceControl {
+    pub session: Token,
+    pub request: AppWorkspaceRequest,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(tag = "operation", rename_all = "snake_case", deny_unknown_fields)]
+pub enum AppWorkspaceRequest {
+    List {},
+    Get { id: Token<64> },
+    Change { change: yuosd_client::workspaces::WorkspaceAction },
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct AppNotificationControl {
     pub session: Token,
     pub deadline_unix_ms: u64,

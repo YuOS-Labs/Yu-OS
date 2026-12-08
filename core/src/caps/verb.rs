@@ -227,6 +227,15 @@ impl Verb {
     /// content-script's safety abstractions; admin only.
     pub const BROWSER_EVAL: Verb = Verb::new("browser.eval");
 
+    // -- Workspaces --------------------------------------------------------
+    // System permissions for official Apps. `workspace.observe` lists the
+    // owner's Workspaces and their shared sources; `workspace.manage`
+    // creates, renames and shares sources. Neither reads file bytes, runs
+    // work or reaches another Workspace's notes, and neither is in any
+    // ambient Agent baseline.
+    pub const WORKSPACE_OBSERVE: Verb = Verb::new("workspace.observe");
+    pub const WORKSPACE_MANAGE: Verb = Verb::new("workspace.manage");
+
     // -- Owner's configured mail accounts ---------------------------------
 }
 
@@ -332,6 +341,8 @@ pub const ALL_VERBS: &[Verb] = &[
     Verb::BROWSER_DOM_WRITE,
     Verb::BROWSER_INPUT_SECRET,
     Verb::BROWSER_EVAL,
+    Verb::WORKSPACE_OBSERVE,
+    Verb::WORKSPACE_MANAGE,
 ];
 
 #[cfg(test)]

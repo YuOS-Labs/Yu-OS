@@ -546,5 +546,7 @@ pub fn is_forbidden_for_third_party(verb: Verb) -> bool {
                 | Verb::IPC_PUBLISH
                 | Verb::IPC_SUBSCRIBE
                 | Verb::IPC_INVOKE
+                | Verb::WORKSPACE_OBSERVE
+                | Verb::WORKSPACE_MANAGE
         )
 }

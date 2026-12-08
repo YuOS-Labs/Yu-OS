@@ -2190,6 +2190,19 @@ routes! {
             super::app_notifications::control(c.params, c.client, authority)
         },
     }
+    SystemWorkspaceControl {
+        name: "system.workspace.control",
+        access: Access::User,
+        kind: Kind::Mutation,
+        budget: Budget::mutation(),
+        authority: session(Audience::SystemService),
+        body: body::AppWorkspaceControl,
+        audit: &[("session", FieldRule::Token), ("request", FieldRule::Size)],
+        run: |c| {
+            let authority = c.authority()?;
+            super::app_workspaces::control(c.params, c.client, authority).await
+        },
+    }
     GuiDesktopLaunch {
         name: "gui.desktop.launch",
         access: Access::User,

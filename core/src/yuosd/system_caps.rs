@@ -245,6 +245,11 @@ const BASELINE: &[(Verb, Baseline)] = &[
     (Verb::BROWSER_DOM_WRITE, Baseline::AnyHost),
     (Verb::BROWSER_INPUT_SECRET, Baseline::Denied),
     (Verb::BROWSER_EVAL, Baseline::Denied),
+    // -- Workspaces --------------------------------------------------
+    // Sharing decides what the Agent may read, so an ambient Agent never
+    // holds it; the model has no Workspace controller.
+    (Verb::WORKSPACE_OBSERVE, Baseline::Denied),
+    (Verb::WORKSPACE_MANAGE, Baseline::Denied),
 ];
 
 /// Baseline decision for one verb. Anything the table does not name is

@@ -23,13 +23,20 @@ async fn owner(client: &ClientIdentity) -> Result<u32, BrokerError> {
         ));
     }
     let owner = client.require_uid().map_err(BrokerError::authorization)?;
+    verified_owner(owner)?;
+    Ok(owner)
+}
+
+/// Owner checks shared by the owner surfaces and capability-gated App access.
+pub(super) fn verified_owner(owner: u32) -> Result<(), BrokerError> {
     if owner == 0 {
         return Err(BrokerError::authorization(
             "Workspaces require a non-root owner",
         ));
     }
-    super::system_caps::verified_owner_home(owner).map_err(BrokerError::authorization)?;
-    Ok(owner)
+    super::system_caps::verified_owner_home(owner)
+        .map(|_| ())
+        .map_err(BrokerError::authorization)
 }
 
 fn error(error: crate::activities::ActivityError) -> BrokerError {
@@ -53,6 +60,10 @@ fn error(error: crate::activities::ActivityError) -> BrokerError {
 
 pub async fn list(_params: Value, client: &ClientIdentity) -> Result<Value, BrokerError> {
     let owner = owner(client).await?;
+    list_for_owner(owner)
+}
+
+pub(super) fn list_for_owner(owner: u32) -> Result<Value, BrokerError> {
     serde_json::to_value(
         workspaces::open_default()
             .map_err(error)?
@@ -67,15 +78,27 @@ pub async fn get(params: Value, client: &ClientIdentity) -> Result<Value, Broker
         serde_json::from_value(params).map_err(|e| BrokerError::execution(e.to_string()))?;
     workspaces::validate_id(&request.id).map_err(BrokerError::execution)?;
     let owner = owner(client).await?;
+    get_for_owner(owner, &request.id)
+}
+
+pub(super) fn get_for_owner(owner: u32, id: &str) -> Result<Value, BrokerError> {
     let service = workspaces::open_default().map_err(error)?;
-    let view = service.workspace(owner, &request.id).map_err(error)?;
+    let view = service.workspace(owner, id).map_err(error)?;
     serde_json::to_value(view).map_err(|e| BrokerError::unavailable(e.to_string()))
 }
 
 pub async fn control(params: Value, client: &ClientIdentity) -> Result<Value, BrokerError> {
-    let mut request: workspaces::ControlRequest =
+    let request: workspaces::ControlRequest =
         serde_json::from_value(params).map_err(|e| BrokerError::execution(e.to_string()))?;
     let owner = owner(client).await?;
+    control_for_owner(owner, request, client).await
+}
+
+pub(super) async fn control_for_owner(
+    owner: u32,
+    mut request: workspaces::ControlRequest,
+    client: &ClientIdentity,
+) -> Result<Value, BrokerError> {
     let store = Store::open_default().map_err(|e| BrokerError::unavailable(e.to_string()))?;
     let _context_lock = store
         .lock_context_admission()

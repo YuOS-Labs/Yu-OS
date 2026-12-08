@@ -178,6 +178,13 @@ Effects apply to the system and can affect all users; owner binding is not a
 per-user package sandbox. Rollback remains tied to its recorded inverse and
 fresh authority. No App-to-App invocation or installation approval is implied.
 
+Workspace clients use `system.workspace.control` under their own authenticated
+identity. Observing needs the system permission `workspace.observe`; changing
+also needs `workspace.manage`. Both are reserved for official Apps, are in no
+Agent or launcher baseline, and cover only create, update, archive, share and
+unshare. Deletion, notes and Activity membership stay owner-only. See
+[Workspaces](workspaces.md#official-apps-that-manage-workspaces).
+
 Media clients use `system.media-player.control` under their own authenticated
 identity, without impersonating the `yuos-player` App. Status requires
 `desktop.media.observe:yuos-player`; the six playback actions separately

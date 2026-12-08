@@ -910,6 +910,25 @@ pub const CATALOG: &[CapMeta] = &[
         "⚠",
         Risk::Critical,
     ),
+
+    // -- Workspaces -------------------------------------------------------
+    // System permissions: official Apps only, never an ambient Agent grant.
+    CapMeta::new(
+        Verb::WORKSPACE_OBSERVE,
+        ScopeKind::None,
+        LocalizedStr::new("See your Workspaces"),
+        LocalizedStr::new("List your Workspaces with their notes and the files and folders shared with each. Does not read file contents or conversations."),
+        "🗂",
+        Risk::Medium,
+    ),
+    CapMeta::new(
+        Verb::WORKSPACE_MANAGE,
+        ScopeKind::None,
+        LocalizedStr::new("Manage your Workspaces"),
+        LocalizedStr::new("Create, rename and archive Workspaces and choose which of your files and folders they share read-only with the Agent. Also sees what Workspace observation sees. Cannot delete a Workspace, edit notes, read file contents, write files, run work or change another App's permissions."),
+        "🗂",
+        Risk::High,
+    ),
 ];
 
 /// App permissions: the privacy, device and everyday App capabilities that

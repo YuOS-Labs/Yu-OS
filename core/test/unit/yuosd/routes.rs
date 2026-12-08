@@ -102,6 +102,7 @@ const EXPECTED_USER_COMMANDS: &[&str] = &[
     "system.desktop.control",
     "system.screenshot.capture",
     "system.notification.control",
+    "system.workspace.control",
     "system.browser.control",
     "system.browser.render",
     "system.browser.search",

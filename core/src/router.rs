@@ -1013,6 +1013,20 @@ fn dispatch_with_stdin_impl(
         return Ok(Some(request_yuosd(Command::SystemAppPermissions, params)?.to_string()));
     }
 
+    if name == "__workspace" {
+        let args = &args[1..];
+        if args.len() != 1 {
+            return Err("internal Workspace command requires one JSON request".into());
+        }
+        let request: serde_json::Value = serde_json::from_str(&args[0])
+            .map_err(|error| format!("invalid Workspace request: {error}"))?;
+        if !request.is_object() {
+            return Err("Workspace request must be a JSON object".into());
+        }
+        let params = json!({"session": session_or_host(), "request": request});
+        return Ok(Some(request_wire_yuosd(Command::SystemWorkspaceControl, params)?.to_string()));
+    }
+
     if name == "__browser" {
         if args.len() != 3 || args[1] != "request" || args[2] != "--request-stdin" {
             return Err("internal browser bridge requires `request --request-stdin`".to_string());

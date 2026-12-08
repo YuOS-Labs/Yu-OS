@@ -201,6 +201,30 @@ displayed revision. The broker verifies every path exactly as for
 Closing the center drops any suggestion that was not added. This path creates
 no new App permission, broker route or capability.
 
+## Official Apps that manage Workspaces
+
+An official App can show and organise the owner's Workspaces through
+`system.workspace.control`, reached by the internal `yu __workspace '<json>'`
+command under the App's own authenticated session. Two **system permissions**
+gate it; neither is an App permission, neither is delegated to a third-party
+App, and an ambient Agent never holds either, so the model has no Workspace
+controller:
+
+| Request | Capabilities spent |
+| --- | --- |
+| `{"operation":"list"}`, `{"operation":"get","id":UUID}` | `workspace.observe` |
+| `{"operation":"change","change":ACTION}` | `workspace.observe` and `workspace.manage` |
+
+`ACTION` is one of the owner `workspace.control` actions limited to `create`,
+`update`, `archive`, `tag` and `untag`, each at the exact displayed revision.
+Deleting, notes, Activity membership and temporary cross-Workspace reads stay
+on the owner surfaces and are refused before any capability is spent. A change
+returns the full Workspace view, which is why it also needs `workspace.observe`.
+
+The App uses the same owner implementation as the CLI, so source type, protected
+store, symlink and revision checks have one definition. A grant never reads file
+bytes, writes files, runs work, or grants model-provider consent.
+
 Management needs no model setup. The model is needed only for Agent execution
 or local semantic query vectors.
 
