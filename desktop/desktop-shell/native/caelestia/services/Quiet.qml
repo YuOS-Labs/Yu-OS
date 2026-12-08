@@ -568,6 +568,34 @@ Singleton {
     }
 
     property int _settingsNavSeq: 0
+    readonly property string homeDir: Quickshell.env("HOME") || ""
+    property string nightLightMode: "off"
+    property int nightLightWarmth: 1
+    readonly property bool nightLightActive: nightLightMode === "on"
+        || (nightLightMode === "schedule" && (Time.hours >= 19 || Time.hours < 7))
+
+    function syncNightLightFromText(raw: string): void {
+        try {
+            const parsed = JSON.parse((raw || "").trim());
+            const m = `${parsed?.mode || "off"}`;
+            nightLightMode = (m === "on" || m === "schedule") ? m : "off";
+            const w = Number(parsed?.warmth);
+            nightLightWarmth = isFinite(w) ? Math.max(0, Math.min(3, Math.round(w))) : 1;
+        } catch (err) {
+            nightLightMode = "off";
+        }
+    }
+
+    function refreshNightLight(): void {
+        if (nightLightFile.path)
+            nightLightFile.reload();
+    }
+
+    function toggleNightLight(): void {
+        const nextMode = nightLightActive ? "off" : "on";
+        nightLightMode = nextMode;
+        nightLightProc.exec(["/usr/bin/python3", Quickshell.shellPath("utils/scripts/night_light.py"), nextMode]);
+    }
 
     function openSettings(targetPage: string): void {
         if (targetPage && settingsPageFile.path) {
@@ -577,6 +605,27 @@ Singleton {
             settingsPageFile.setText(`${targetPage}${" ".repeat(_settingsNavSeq + 1)}\n`);
         }
         activate("com.yuos.Settings");
+    }
+
+    FileView {
+        id: nightLightFile
+
+        path: root.homeDir ? `${root.homeDir}/.config/hypr/yuos-night-light.json` : ""
+        watchChanges: true
+        printErrors: false
+        onLoaded: root.syncNightLightFromText(text())
+        onFileChanged: reload()
+        onLoadFailed: root.nightLightMode = "off"
+    }
+
+    Process {
+        id: nightLightProc
+
+        stdout: StdioCollector { id: nightLightOut }
+        onExited: exitCode => {
+            if (exitCode === 0)
+                root.syncNightLightFromText(nightLightOut.text);
+        }
     }
 
     FileView {

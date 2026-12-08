@@ -95,6 +95,7 @@ StyledWindow {
             } else if (page === "control") {
                 Audio.refresh();
                 Brightness.refresh();
+                Quiet.refreshNightLight();
             }
         }
     }
@@ -349,11 +350,17 @@ StyledWindow {
                         }
                         ToggleTile {
                             Layout.fillWidth: true
-                            Layout.columnSpan: 2
                             title: Tr.tr("Do not disturb")
                             toggled: PersistentState.doNotDisturb
                             iconPath: "M11.5 2.5 A5.5 5.5 0 1 0 13.5 11.5 A4.5 4.5 0 0 1 11.5 2.5 Z"
                             onClicked: PersistentState.doNotDisturb = !PersistentState.doNotDisturb
+                        }
+                        ToggleTile {
+                            Layout.fillWidth: true
+                            title: Tr.tr("Night Light")
+                            toggled: Quiet.nightLightActive
+                            iconPath: "M2 11.5 H14 M4.5 11.5 A3.5 3.5 0 0 1 11.5 11.5 M8 3 V5.2 M3.7 5.5 L5.1 6.9 M12.3 5.5 L10.9 6.9"
+                            onClicked: Quiet.toggleNightLight()
                         }
                     }
 
