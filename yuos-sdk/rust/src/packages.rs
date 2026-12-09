@@ -3,7 +3,9 @@
 //! Root owns consent, impact review and execution; this only submits one
 //! exact removal and waits for Root's terminal transaction state.
 
+use std::collections::{HashMap, HashSet};
 use std::io::Read;
+use std::path::PathBuf;
 use std::process::Command;
 use std::time::{Duration, Instant};
 
@@ -15,25 +17,29 @@ const CORE: &[&str] = &[
     "yuos-app-launcher", "quickshell", "xwayland",
 ];
 
-/// Debian package that installed `path`.
-pub fn owner(path: &std::path::Path) -> Option<String> {
-    let output = Command::new("dpkg-query").arg("-S").arg(path).output().ok()?;
-    let text = String::from_utf8(output.stdout).ok()?;
-    let line = text.lines().next()?;
-    let (packages, _) = line.split_once(": ")?;
-    let package = packages.split(", ").next()?.split(':').next()?.trim();
-    (!package.is_empty()).then(|| package.to_string())
+/// Debian package that installed each of `paths`, in one query.
+pub fn owners(paths: &[PathBuf]) -> HashMap<PathBuf, String> {
+    let Ok(output) = Command::new("dpkg-query").arg("-S").args(paths).output() else {
+        return HashMap::new();
+    };
+    String::from_utf8_lossy(&output.stdout).lines().filter_map(|line| {
+        let (packages, path) = line.split_once(": ")?;
+        let package = packages.split(", ").next()?.split(':').next()?.trim();
+        (!package.is_empty() && !packages.starts_with("diversion"))
+            .then(|| (PathBuf::from(path), package.to_string()))
+    }).collect()
 }
 
-/// Whether removing `package` leaves the OS itself usable.
-pub fn removable(package: &str) -> bool {
-    if CORE.contains(&package) {
-        return false;
-    }
-    Command::new("dpkg-query")
-        .args(["-W", "-f=${Essential}", package])
-        .output()
-        .is_ok_and(|output| output.status.success() && output.stdout != b"yes")
+/// The subset of `packages` whose removal leaves the OS itself usable.
+pub fn removable(packages: &[String]) -> HashSet<String> {
+    let Ok(output) = Command::new("dpkg-query")
+        .args(["-W", "-f=${Package} ${Essential}\\n"]).args(packages).output() else {
+        return HashSet::new();
+    };
+    String::from_utf8_lossy(&output.stdout).lines().filter_map(|line| {
+        let (package, essential) = line.split_once(' ')?;
+        (essential != "yes" && !CORE.contains(&package)).then(|| package.to_string())
+    }).collect()
 }
 
 /// Remove `packages` and wait until Root reports the transaction finished.
