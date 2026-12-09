@@ -31,7 +31,7 @@ Depends: yuos-core (>= __MIN_CORE__), yuos-base (>= __MIN_BASE__), yuos-abi-__AB
  fcitx5-frontend-qt5, fcitx5-frontend-qt6, fcitx5-rime, rime-data-luna-pinyin,
  rime-data-stroke, fcitx5-chinese-addons, fcitx5-mozc,
  fcitx5-hangul, wtype, ydotool, systemd-timesyncd, udisks2, ntfs-3g,
- exfatprogs, gvfs, gvfs-backends, gvfs-fuse, fwupd, avahi-daemon, libnss-mdns,
+ exfatprogs, gvfs, gvfs-backends, gvfs-fuse, usbmuxd, fwupd, avahi-daemon, libnss-mdns,
  cups, cups-browsed, cups-filters, printer-driver-all, system-config-printer,
  cups-pk-helper, simple-scan, sane-airscan, ipp-usb, sane-utils,
  __THERMALD_DEP__unattended-upgrades, geoclue-2.0, fprintd, libpam-fprintd,

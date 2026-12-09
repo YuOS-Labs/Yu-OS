@@ -279,6 +279,9 @@ exfatprogs
 gvfs
 gvfs-backends
 gvfs-fuse
+# usbmuxd pairs with iPhones ("Trust This Computer"); without it
+# iOS exposes an empty photo library over gphoto2.
+usbmuxd
 
 # --- Firmware updates (LVFS) ---
 # fwupd talks to the Linux Vendor Firmware Service and applies
