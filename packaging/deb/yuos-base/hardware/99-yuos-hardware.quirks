@@ -6,3 +6,12 @@ MatchVendor=0x093A
 MatchProduct=0x4F05
 MatchDMIModalias=dmi:*svnASUSTeK*:pn*B9406*
 AttrEventCode=-ABS_MT_PRESSURE;-ABS_PRESSURE;
+
+# Surface Laptop 7 haptic touchpad via iptsd: keep thumb contacts (~1550-2000)
+# usable for multi-finger pinch gestures while jailing resting thumbs in the
+# lower zone and rejecting larger palms (>2400).
+[IPTSD Virtual Touchpad]
+MatchUdevType=touchpad
+MatchName=IPTSD Virtual Touchpad*
+AttrThumbSizeThreshold=1400
+AttrPalmSizeThreshold=2400

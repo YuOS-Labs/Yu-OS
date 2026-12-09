@@ -1045,6 +1045,7 @@ local function yuos_apply_input_preferences()
         hl.gesture({ fingers = 4, direction = "vertical", action = yuos_mc_vertical_gesture() })
     end
     if launcher_pinch then
+        hl.gesture({ fingers = 3, direction = "pinch", action = yuos_launchpad_pinch_gesture() })
         hl.gesture({ fingers = 4, direction = "pinch", action = yuos_launchpad_pinch_gesture() })
         hl.gesture({ fingers = 5, direction = "pinch", action = yuos_launchpad_pinch_gesture() })
     end
