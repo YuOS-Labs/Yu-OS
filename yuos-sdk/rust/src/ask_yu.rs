@@ -763,13 +763,26 @@ fn terminate_child(mut child: Child, error: LaunchError) -> Result<(), LaunchErr
 struct SdkLaunchRequest {
     protocol: u32,
     app: String,
+    #[serde(default)]
     hint: Option<String>,
+    #[serde(default)]
+    intent: Option<String>,
+    #[serde(default)]
+    paths: Option<Vec<String>>,
+    #[serde(default)]
+    objects: Option<Vec<serde_json::Value>>,
 }
 
 #[derive(Serialize)]
 struct SdkContext<'a> {
     #[serde(skip_serializing_if = "Option::is_none")]
     hint: Option<&'a str>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    intent: Option<&'a str>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    paths: Option<&'a [String]>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    objects: Option<&'a [serde_json::Value]>,
 }
 
 impl Context for SdkContext<'_> {
@@ -850,6 +863,9 @@ pub fn run_sdk_launcher() -> Result<(), LaunchError> {
         }
         let mut value = serde_json::to_value(SdkContext {
             hint: request.hint.as_deref(),
+            intent: request.intent.as_deref(),
+            paths: request.paths.as_deref(),
+            objects: request.objects.as_deref(),
         })
         .map_err(ContextError::Serialization)?;
         value
@@ -1031,6 +1047,32 @@ pub fn launch<C: Context>(context: &C) -> Result<(), LaunchError> {
     require_process_handoff_isolation()?;
     let program = packaged_agent_ui()?;
     let payload = prepare_launch(context)?;
+    spawn_prepared(payload, program).map(|_| ())
+}
+
+pub(crate) fn launch_named_context(
+    app_id: &str,
+    mut body: serde_json::Map<String, serde_json::Value>,
+) -> Result<(), LaunchError> {
+    if app_id.trim().is_empty() {
+        return Err(ContextError::EmptyAppId.into());
+    }
+    if body.contains_key("app") {
+        return Err(ContextError::ReservedAppField { app: "sdk-app" }.into());
+    }
+    require_process_handoff_isolation()?;
+    body.insert("app".to_string(), serde_json::Value::String(app_id.to_string()));
+    let context = serde_json::to_string(&serde_json::Value::Object(body))
+        .map_err(ContextError::Serialization)?;
+    if context.len() > MAX_CONTEXT_BYTES {
+        return Err(ContextError::TooLarge {
+            actual: context.len(),
+            limit: MAX_CONTEXT_BYTES,
+        }
+        .into());
+    }
+    let program = packaged_agent_ui()?;
+    let payload = serialize_activation(&Activation::overlay_with_context(context))?;
     spawn_prepared(payload, program).map(|_| ())
 }
 

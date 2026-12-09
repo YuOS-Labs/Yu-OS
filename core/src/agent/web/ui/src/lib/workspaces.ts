@@ -14,7 +14,9 @@ export type Workspace = Draft & { id: string; state: WorkspaceState; revision: s
 export type Note = { id: string; workspace_id: string; title: string; content: string; source: "owner_note" | "agent_report";
   source_job_id: string | null; revision: string; created_at: string; updated_at: string };
 export type Tag = { id: string; workspace_id: string; path: string; kind: "file" | "directory"; created_at: string };
-export type WorkspaceView = { schema: 1; workspace: Workspace; notes: Note[]; tags: Tag[]; activity_ids: string[] };
+export type ObjectRef = { app_id: string; object_type: string; object_id: string; revision?: string };
+export type WorkspaceObject = { id: string; workspace_id: string; object: ObjectRef; created_at: string };
+export type WorkspaceView = { schema: 1; workspace: Workspace; notes: Note[]; tags: Tag[]; objects: WorkspaceObject[]; activity_ids: string[] };
 export type WorkspaceAction =
   | { action: "create"; draft: Draft }
   | { action: "update"; id: string; expected_revision: string; draft: Draft }
@@ -22,6 +24,8 @@ export type WorkspaceAction =
   | { action: "delete"; id: string; expected_revision: string; confirm: true }
   | { action: "tag"; id: string; expected_revision: string; path: string }
   | { action: "untag"; id: string; expected_revision: string; tag_id: string }
+  | { action: "attach_object"; id: string; expected_revision: string; object: ObjectRef }
+  | { action: "detach_object"; id: string; expected_revision: string; member_id: string }
   | { action: "put_note"; id: string; expected_revision: string; note_id?: string; note: { title: string; content: string } }
   | { action: "forget_note"; id: string; expected_revision: string; note_id: string }
   | { action: "bind_activity" | "unbind_activity"; id: string; expected_revision: string; activity_id: string }
@@ -117,14 +121,29 @@ function readTag(value: unknown): Tag {
   return { id: workspaceId(row.id), workspace_id: workspaceId(row.workspace_id), path: path(row.path),
     kind: choice(row.kind, ["file", "directory"] as const), created_at: time(row.created_at) };
 }
+function readWorkspaceObject(value: unknown): WorkspaceObject {
+  const row = obj(value, ["id", "workspace_id", "object", "created_at"]);
+  const ref = obj(row.object, ["app_id", "object_type", "object_id"], ["revision"]);
+  const app_id = text(ref.app_id, 128, false);
+  const object_type = text(ref.object_type, 64, false);
+  if (!/^[a-z][a-z0-9_-]*$/.test(app_id) || !/^[a-z][a-z0-9_-]*$/.test(object_type)) invalid();
+  const object_id = text(ref.object_id, 1024, false);
+  const rev = ref.revision === undefined ? undefined : text(ref.revision, 128, false);
+  return { id: workspaceId(row.id), workspace_id: workspaceId(row.workspace_id),
+    object: rev === undefined ? { app_id, object_type, object_id } : { app_id, object_type, object_id, revision: rev },
+    created_at: time(row.created_at) };
+}
 export function readWorkspaceView(value: unknown): WorkspaceView {
   if (new TextEncoder().encode(JSON.stringify(value)).length > 2 * 1024 * 1024) invalid();
-  const row = obj(value, ["schema", "workspace", "notes", "tags", "activity_ids"]);
+  const row = obj(value, ["schema", "workspace", "notes", "tags", "activity_ids"], ["objects"]);
   if (row.schema !== 1) invalid();
+  const objects = row.objects === undefined ? [] : unique(list(row.objects, 128, readWorkspaceObject));
   const result: WorkspaceView = { schema: 1, workspace: readWorkspace(row.workspace),
     notes: unique(list(row.notes, 64, readNote)), tags: unique(list(row.tags, 128, readTag)),
-    activity_ids: list(row.activity_ids, 1000, workspaceId) };
-  if (result.notes.some((note) => note.workspace_id !== result.workspace.id) || result.tags.some((tag) => tag.workspace_id !== result.workspace.id)
+    objects, activity_ids: list(row.activity_ids, 1000, workspaceId) };
+  if (result.notes.some((note) => note.workspace_id !== result.workspace.id)
+    || result.tags.some((tag) => tag.workspace_id !== result.workspace.id)
+    || result.objects.some((member) => member.workspace_id !== result.workspace.id)
     || new Set(result.activity_ids).size !== result.activity_ids.length) invalid();
   return result;
 }

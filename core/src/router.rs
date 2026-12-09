@@ -1015,10 +1015,22 @@ fn dispatch_with_stdin_impl(
 
     if name == "__workspace" {
         let args = &args[1..];
-        if args.len() != 1 {
+        let raw_json = if args == ["--request-stdin"] {
+            let bytes = stdin_data
+                .as_deref()
+                .ok_or_else(|| "internal Workspace command requires stdin JSON".to_string())?;
+            if bytes.len() > 256 * 1024 {
+                return Err("Workspace request exceeds 256 KiB".into());
+            }
+            std::str::from_utf8(bytes)
+                .map_err(|_| "Workspace request must be UTF-8".to_string())?
+                .to_string()
+        } else if args.len() == 1 {
+            args[0].clone()
+        } else {
             return Err("internal Workspace command requires one JSON request".into());
-        }
-        let request: serde_json::Value = serde_json::from_str(&args[0])
+        };
+        let request: serde_json::Value = serde_json::from_str(&raw_json)
             .map_err(|error| format!("invalid Workspace request: {error}"))?;
         if !request.is_object() {
             return Err("Workspace request must be a JSON object".into());

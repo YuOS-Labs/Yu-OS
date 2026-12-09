@@ -73,6 +73,7 @@ pub mod mcp;
 pub mod objects;
 pub mod packages;
 pub mod tools;
+pub mod workspaces;
 
 pub use objects::ObjectRefError;
 

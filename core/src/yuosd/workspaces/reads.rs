@@ -189,6 +189,8 @@ fn prelude(owner: u32, id: &str, job: Option<&Job>) -> Result<Prelude, String> {
     let view = view(owner, id)?;
     let notes_total = view.notes.len();
     let tags_total = view.tags.len();
+    let objects_total = view.objects.len();
+    let objects = view.objects.into_iter().take(16).collect();
     let notes = view
         .notes
         .into_iter()
@@ -242,8 +244,10 @@ fn prelude(owner: u32, id: &str, job: Option<&Job>) -> Result<Prelude, String> {
         background: view.workspace.context,
         notes,
         tags,
+        objects,
         notes_total,
         tags_total,
+        objects_total,
         temporary_reads,
     })
 }
@@ -298,9 +302,11 @@ async fn read_bound(
         WorkspaceRead::Resources { offset, limit } => {
             let view = view(owner, id)?;
             let total = view.tags.len();
+            let objects_total = view.objects.len();
             Ok(
                 json!({"tags":view.tags.into_iter().skip(offset).take(limit).collect::<Vec<_>>(),
-                "total":total,"offset":offset,"next_offset":(offset+limit<total).then_some(offset+limit)}),
+                "objects":view.objects.into_iter().skip(offset).take(limit).collect::<Vec<_>>(),
+                "total":total,"objects_total":objects_total,"offset":offset,"next_offset":(offset+limit<total).then_some(offset+limit)}),
             )
         }
         WorkspaceRead::Note { note_id, link_id } => {

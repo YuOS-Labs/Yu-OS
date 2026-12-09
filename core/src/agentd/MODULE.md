@@ -25,7 +25,7 @@ executes neither.
 
 ## Key Files
 
-Private worker protocol v23 carries the foreground [desktop visual tool](../../../docs/desktop-vision.md).
+Private worker protocol v24 carries the foreground [desktop visual tool](../../../docs/desktop-vision.md).
 Root binds the authenticated display before exposing the route. Its per-window
 review and one-use observation stay in the current task; only the authorized
 image goes to the worker. Neither the task stream nor the journal stores pixels.

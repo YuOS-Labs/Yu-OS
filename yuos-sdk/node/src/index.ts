@@ -17,6 +17,7 @@ export * as gui from "./gui";
 export * as manifest from "./manifest";
 export * as mcp from "./mcp";
 export * as objects from "./objects";
+export * as workspaces from "./workspaces";
 export * as transport from "./transport";
 export * from "./generated";
 

@@ -79,6 +79,8 @@ pub(super) fn command(app: &mut App, rest: &str) -> Result<Action, String> {
         }
         "tag"=>WorkspaceAction::Tag{id,expected_revision,path:tail.into(),kind:None},
         "untag"=>WorkspaceAction::Untag{id,expected_revision,tag_id:tail.into()},
+        "tag-object"=>WorkspaceAction::AttachObject{id,expected_revision,object:crate::workspaces::WorkspaceObjectRef::parse_uri(tail)?},
+        "untag-object"=>WorkspaceAction::DetachObject{id,expected_revision,member_id:tail.into()},
         "note"=>{
             let (title,content)=tail.split_once('|').ok_or("Use /workspace note TITLE | CONTENT")?;
             WorkspaceAction::PutNote{id,expected_revision,note_id:None,note:NoteDraft{title:title.trim().into(),content:content.trim().into()}}

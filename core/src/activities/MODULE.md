@@ -125,7 +125,7 @@ owner-bound Activity membership. It preserves existing goal rows and all
 execution/continuity ledgers. Workspace deletion clears shared bytes and
 pauses member goals but does not remove their evidence or source files.
 
-`DATABASE_SCHEMA_VERSION = 10` controls SQLite `user_version` and migration.
+`DATABASE_SCHEMA_VERSION = 11` controls SQLite `user_version` and migration.
 The broker independently owns `yuosd::activities::WIRE_SCHEMA_VERSION = 1`
 for `activity.list` and `activity.get`; it does not emit the database version.
 The existing public `activities::SCHEMA_VERSION = 1` is retained for wire

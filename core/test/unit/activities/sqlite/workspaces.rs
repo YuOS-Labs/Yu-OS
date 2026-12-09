@@ -159,7 +159,7 @@ fn workspace_schema_migration_preserves_existing_activity_metadata() {
     {
         let conn = service.lock().unwrap();
         conn.execute_batch(
-            "DROP TABLE workspace_activities; DROP TABLE workspace_tags; DROP TABLE workspace_notes;
+            "DROP TABLE workspace_objects; DROP TABLE workspace_activities; DROP TABLE workspace_tags; DROP TABLE workspace_notes;
              DROP TABLE workspaces; PRAGMA user_version=9;",
         ).unwrap();
     }
@@ -256,4 +256,55 @@ fn workspace_revocation_advances_visibility_without_deleting_original_evidence()
     let restored: Workspace = serde_json::from_value(old).unwrap();
     assert_eq!(restored.access_revision, 1);
     assert!(restored.read_links.is_empty());
+}
+
+#[test]
+fn workspace_object_members_enforce_canonical_uniqueness_and_advance_visibility_on_detach() {
+    let service = SqliteActivityService::open_in_memory().unwrap();
+    let created = create(&service);
+    let obj = WorkspaceObjectRef {
+        app_id: "email".into(),
+        object_type: "mail-message".into(),
+        object_id: "msg/42?thread=1".into(),
+        revision: None,
+    };
+    let uri = obj.canonical_uri().unwrap();
+    assert_eq!(WorkspaceObjectRef::parse_uri(&uri).unwrap(), obj);
+
+    let attached = service
+        .change_workspace(
+            1000,
+            WorkspaceAction::AttachObject {
+                id: created.workspace.id.clone(),
+                expected_revision: 1,
+                object: obj.clone(),
+            },
+        )
+        .unwrap();
+    assert_eq!(attached.objects.len(), 1);
+    assert_eq!(attached.objects[0].object, obj);
+
+    assert!(service
+        .change_workspace(
+            1000,
+            WorkspaceAction::AttachObject {
+                id: created.workspace.id.clone(),
+                expected_revision: 2,
+                object: obj,
+            },
+        )
+        .is_err());
+
+    let detached = service
+        .change_workspace(
+            1000,
+            WorkspaceAction::DetachObject {
+                id: created.workspace.id.clone(),
+                expected_revision: 2,
+                member_id: attached.objects[0].id.clone(),
+            },
+        )
+        .unwrap();
+    assert!(detached.objects.is_empty());
+    assert_eq!(detached.workspace.access_revision, 2);
 }

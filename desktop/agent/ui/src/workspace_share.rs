@@ -21,19 +21,31 @@ pub(crate) enum Request {
     Paths(Vec<String>),
 }
 
+fn collect_item(item: &Value) -> Option<String> {
+    if let Some(s) = item.as_str() {
+        if s.starts_with("app://") {
+            return yuos_agent_protocol::workspaces::WorkspaceObjectRef::parse_uri(s)
+                .ok()?
+                .canonical_uri()
+                .ok();
+        }
+        return (s.starts_with('/') && s.len() <= MAX_PATH_BYTES && !s.chars().any(char::is_control))
+            .then(|| s.to_string());
+    }
+    let obj: yuos_agent_protocol::workspaces::WorkspaceObjectRef = serde_json::from_value(item.clone()).ok()?;
+    obj.validate().ok()?;
+    obj.canonical_uri().ok()
+}
+
 fn collect(value: &Value) -> Option<Vec<String>> {
-    let mut paths: Vec<String> = Vec::new();
+    let mut items: Vec<String> = Vec::new();
     for item in value.as_array()? {
-        let path = item.as_str().filter(|path| {
-            path.starts_with('/')
-                && path.len() <= MAX_PATH_BYTES
-                && !path.chars().any(char::is_control)
-        })?;
-        if !paths.iter().any(|known| known == path) {
-            paths.push(path.to_string());
+        let parsed = collect_item(item)?;
+        if !items.iter().any(|known| known == &parsed) {
+            items.push(parsed);
         }
     }
-    (!paths.is_empty() && paths.len() <= MAX_PATHS).then_some(paths)
+    (!items.is_empty() && items.len() <= MAX_PATHS).then_some(items)
 }
 
 pub(crate) fn from_context(context: &str) -> Request {
@@ -43,10 +55,27 @@ pub(crate) fn from_context(context: &str) -> Request {
     if value.get("intent").and_then(Value::as_str) != Some(INTENT) {
         return Request::NotShare;
     }
-    value
-        .get("paths")
-        .and_then(collect)
-        .map_or(Request::Invalid, Request::Paths)
+    let mut combined: Vec<String> = Vec::new();
+    for key in ["paths", "objects"] {
+        if let Some(arr) = value.get(key) {
+            let Some(part) = collect(arr) else {
+                if arr.as_array().is_none_or(|a| !a.is_empty()) {
+                    return Request::Invalid;
+                }
+                continue;
+            };
+            for entry in part {
+                if !combined.contains(&entry) {
+                    combined.push(entry);
+                }
+            }
+        }
+    }
+    if combined.is_empty() || combined.len() > MAX_PATHS {
+        Request::Invalid
+    } else {
+        Request::Paths(combined)
+    }
 }
 
 /// One line for the running Agent window's private control socket.

@@ -630,7 +630,7 @@ fn future_schema_is_rejected_without_changing_version_or_existing_data() {
     {
         let conn = Connection::open(&path).unwrap();
         conn.execute_batch(
-            "PRAGMA user_version = 11;
+            "PRAGMA user_version = 12;
              CREATE TABLE future_data (value TEXT NOT NULL);
              INSERT INTO future_data VALUES ('preserve this');",
         )
@@ -640,15 +640,15 @@ fn future_schema_is_rejected_without_changing_version_or_existing_data() {
     assert!(matches!(
         SqliteActivityService::open(&path),
         Err(ActivityError::SchemaVersion {
-            found: 11,
-            supported: 10
+            found: 12,
+            supported: 11
         })
     ));
     let conn = Connection::open(&path).unwrap();
     assert_eq!(
         conn.pragma_query_value(None, "user_version", |row| row.get::<_, i64>(0))
             .unwrap(),
-        11
+        12
     );
     assert_eq!(
         conn.query_row("SELECT value FROM future_data", [], |row| row
@@ -685,7 +685,7 @@ fn version_five_migrates_to_current_without_changing_activities() {
     {
         let conn = Connection::open(&path).unwrap();
         conn.execute_batch(
-            "DROP TABLE workspace_activities;
+            "DROP TABLE workspace_objects; DROP TABLE workspace_activities;
              DROP TABLE workspace_tags;
              DROP TABLE workspace_notes;
              DROP TABLE workspaces;

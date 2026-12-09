@@ -17,8 +17,12 @@ pub struct Prelude {
     pub background: String,
     pub notes: Vec<WorkspaceNote>,
     pub tags: Vec<ResourceTag>,
+    #[serde(default)]
+    pub objects: Vec<super::WorkspaceObject>,
     pub notes_total: usize,
     pub tags_total: usize,
+    #[serde(default)]
+    pub objects_total: usize,
     pub temporary_reads: Vec<super::ReadLink>,
 }
 

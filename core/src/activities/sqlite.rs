@@ -176,6 +176,9 @@ impl SqliteActivityService {
         if version < 10 {
             tx.execute_batch(workspaces::MIGRATE_TO_V10)?;
         }
+        if version < 11 {
+            tx.execute_batch(workspaces::MIGRATE_TO_V11)?;
+        }
         workspaces::validate_schema(&tx)?;
         let integrity: String = tx.query_row("PRAGMA quick_check(1)", [], |row| row.get(0))?;
         if integrity != "ok" {
@@ -738,7 +741,7 @@ fn check_version(conn: &Connection) -> Result<i64, ActivityError> {
                 ));
             }
         }
-        1..=9 => {}
+        1..=10 => {}
         version if version == i64::from(DATABASE_SCHEMA_VERSION) => {}
         found => {
             return Err(ActivityError::SchemaVersion {

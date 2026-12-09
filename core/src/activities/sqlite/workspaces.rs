@@ -45,6 +45,19 @@ CREATE TABLE workspace_activities (
 CREATE INDEX workspace_activities_workspace ON workspace_activities(owner_uid,workspace_id);
 "#;
 
+pub(super) const MIGRATE_TO_V11: &str = r#"
+CREATE TABLE workspace_objects (
+    owner_uid INTEGER NOT NULL,
+    workspace_id TEXT NOT NULL,
+    id TEXT NOT NULL,
+    canonical_uri TEXT NOT NULL,
+    record_json TEXT NOT NULL,
+    PRIMARY KEY(owner_uid,workspace_id,id),
+    UNIQUE(owner_uid,workspace_id,canonical_uri),
+    FOREIGN KEY(owner_uid,workspace_id) REFERENCES workspaces(owner_uid,id)
+);
+"#;
+
 fn invalid(value: impl std::fmt::Display) -> ActivityError {
     ActivityError::Invalid(format!("Workspace: {value}"))
 }
@@ -57,8 +70,9 @@ pub(super) fn validate_schema(conn: &Connection) -> Result<(), ActivityError> {
     conn.prepare("SELECT owner_uid,id,revision,state,record_json FROM workspaces LIMIT 0")?;
     conn.prepare("SELECT owner_uid,workspace_id,id,record_json FROM workspace_notes LIMIT 0")?;
     conn.prepare("SELECT owner_uid,workspace_id,id,path,record_json FROM workspace_tags LIMIT 0")?;
+    conn.prepare("SELECT owner_uid,workspace_id,id,canonical_uri,record_json FROM workspace_objects LIMIT 0")?;
     conn.prepare("SELECT owner_uid,workspace_id,activity_id FROM workspace_activities LIMIT 0")?;
-    for table in ["workspace_notes", "workspace_tags", "workspace_activities"] {
+    for table in ["workspace_notes", "workspace_tags", "workspace_objects", "workspace_activities"] {
         let keys: i64 = conn.query_row(
             &format!("SELECT COUNT(*) FROM pragma_foreign_key_list('{table}') WHERE \"table\"='workspaces'"),
             [], |row| row.get(0),
@@ -162,6 +176,27 @@ fn view(conn: &Connection, owner: u32, id: &str) -> Result<WorkspaceView, Activi
             Ok(tag)
         })
         .collect::<Result<Vec<_>, ActivityError>>()?;
+    let mut objects = conn.prepare(
+        "SELECT id,canonical_uri,record_json FROM workspace_objects WHERE owner_uid=?1 AND workspace_id=?2 ORDER BY canonical_uri,id",
+    )?;
+    let objects = objects
+        .query_map(params![owner, id], |row| {
+            Ok((
+                row.get::<_, String>(0)?,
+                row.get::<_, String>(1)?,
+                row.get::<_, String>(2)?,
+            ))
+        })?
+        .map(|row| {
+            let (id, uri, json) = row?;
+            let member: WorkspaceObject = serde_json::from_str(&json).map_err(corrupt)?;
+            let expected_uri = member.object.canonical_uri().map_err(corrupt)?;
+            if member.id != id || expected_uri != uri {
+                return Err(corrupt("object member identity/URI mismatch"));
+            }
+            Ok(member)
+        })
+        .collect::<Result<Vec<_>, ActivityError>>()?;
     let mut activities = conn.prepare(
         "SELECT activity_id FROM workspace_activities WHERE owner_uid=?1 AND workspace_id=?2 ORDER BY activity_id",
     )?;
@@ -173,6 +208,7 @@ fn view(conn: &Connection, owner: u32, id: &str) -> Result<WorkspaceView, Activi
         workspace,
         notes,
         tags,
+        objects,
         activity_ids,
     };
     result.validate().map_err(corrupt)?;
@@ -333,6 +369,10 @@ impl WorkspaceService for SqliteActivityService {
                     params![owner, id],
                 )?;
                 tx.execute(
+                    "DELETE FROM workspace_objects WHERE owner_uid=?1 AND workspace_id=?2",
+                    params![owner, id],
+                )?;
+                tx.execute(
                     "UPDATE activities SET state='paused',updated_at=?3
                      WHERE owner_uid=?1 AND state='active' AND id IN
                      (SELECT activity_id FROM workspace_activities WHERE owner_uid=?1 AND workspace_id=?2)",
@@ -416,6 +456,51 @@ impl WorkspaceService for SqliteActivityService {
                     return Err(ActivityError::NotFound);
                 }
                 workspace.access_revision=workspace.access_revision.checked_add(1).ok_or_else(||invalid("visibility revision exhausted"))?;
+            }
+            WorkspaceAction::AttachObject { object, .. } => {
+                let uri = object.canonical_uri().map_err(invalid)?;
+                let exists: bool = tx.query_row(
+                    "SELECT EXISTS(SELECT 1 FROM workspace_objects WHERE owner_uid=?1 AND workspace_id=?2 AND canonical_uri=?3)",
+                    params![owner, id, uri],
+                    |row| row.get(0),
+                )?;
+                if exists {
+                    return Err(ActivityError::Conflict(
+                        "object is already shared with this Workspace".into(),
+                    ));
+                }
+                let count: i64 = tx.query_row(
+                    "SELECT COUNT(*) FROM workspace_objects WHERE owner_uid=?1 AND workspace_id=?2",
+                    params![owner, id],
+                    |row| row.get(0),
+                )?;
+                if count >= MAX_OBJECTS as i64 {
+                    return Err(ActivityError::LimitReached);
+                }
+                let member = WorkspaceObject {
+                    id: uuid::Uuid::new_v4().to_string(),
+                    workspace_id: id.clone(),
+                    object,
+                    created_at: now.clone(),
+                };
+                member.validate().map_err(invalid)?;
+                tx.execute(
+                    "INSERT INTO workspace_objects(owner_uid,workspace_id,id,canonical_uri,record_json) VALUES (?1,?2,?3,?4,?5)",
+                    params![owner, id, member.id, uri, serde_json::to_string(&member)?],
+                )?;
+            }
+            WorkspaceAction::DetachObject { member_id, .. } => {
+                if tx.execute(
+                    "DELETE FROM workspace_objects WHERE owner_uid=?1 AND workspace_id=?2 AND id=?3",
+                    params![owner, id, member_id],
+                )? != 1
+                {
+                    return Err(ActivityError::NotFound);
+                }
+                workspace.access_revision = workspace
+                    .access_revision
+                    .checked_add(1)
+                    .ok_or_else(|| invalid("visibility revision exhausted"))?;
             }
             WorkspaceAction::PutNote { note_id, note, .. } => {
                 let previous = note_id.as_ref().map(|note_id| {

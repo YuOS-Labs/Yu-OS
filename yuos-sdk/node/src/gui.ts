@@ -79,111 +79,116 @@ export class GuiContext {
    * box with no desktop shell).
    */
   async openAgentOverlay(hint?: string): Promise<void> {
-    validateAskYuLauncher();
-    const child = spawn(ASK_YU_LAUNCHER, ["--protocol", String(ASK_YU_PROTOCOL)], {
-      stdio: ["ignore", "pipe", "ignore"],
+    await sendAskYuRequest({
+      protocol: ASK_YU_PROTOCOL,
+      app: this.appId,
+      hint: hint ?? null,
     });
-    try {
-      const announcement = await new Promise<string>((resolve, reject) => {
-        let settled = false;
-        const timer = setTimeout(() => {
-          settled = true;
-          reject(new Error("Ask Yu OS launcher announcement timed out"));
-        }, 5000);
-        let line = "";
-        child.once("error", (err) => {
-          if (settled) return;
+  }
+}
+
+/** @internal */
+export async function sendAskYuRequest(request: Record<string, unknown>): Promise<void> {
+  validateAskYuLauncher();
+  const payload = Buffer.from(JSON.stringify(request), "utf8");
+  if (payload.length > ASK_YU_REQUEST_LIMIT) {
+    throw new Error("Ask Yu OS request exceeds the protocol limit");
+  }
+  const child = spawn(ASK_YU_LAUNCHER, ["--protocol", String(ASK_YU_PROTOCOL)], {
+    stdio: ["ignore", "pipe", "ignore"],
+  });
+  try {
+    const announcement = await new Promise<string>((resolve, reject) => {
+      let settled = false;
+      const timer = setTimeout(() => {
+        settled = true;
+        reject(new Error("Ask Yu OS launcher announcement timed out"));
+      }, 5000);
+      let line = "";
+      child.once("error", (err) => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        reject(err);
+      });
+      child.stdout.on("data", (chunk: Buffer) => {
+        if (settled) return;
+        line += chunk.toString("utf8");
+        if (line.length > 256) {
           settled = true;
           clearTimeout(timer);
-          reject(err);
-        });
-        child.stdout.on("data", (chunk: Buffer) => {
-          if (settled) return;
-          line += chunk.toString("utf8");
-          if (line.length > 256) {
+          reject(new Error("Ask Yu OS socket announcement is too long"));
+          return;
+        }
+        const newline = line.indexOf("\n");
+        if (newline < 0) return;
+        settled = true;
+        clearTimeout(timer);
+        child.stdout.destroy();
+        resolve(line.slice(0, newline + 1));
+      });
+    });
+    const match = announcement.match(/^SOCKET 1 @([^\n]+)\n$/);
+    if (!match) throw new Error("invalid Ask Yu OS socket announcement");
+
+    await new Promise<void>((resolve, reject) => {
+      const socket = createConnection({ path: `\0${match[1]}` });
+      let settled = false;
+      const timer = setTimeout(() => {
+        settled = true;
+        socket.destroy();
+        reject(new Error("Ask Yu OS launcher readiness timed out"));
+      }, 5000);
+      let phase: "ready" | "accepted" = "ready";
+      let input = Buffer.alloc(0);
+      socket.once("error", (err) => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        reject(err);
+      });
+      socket.on("data", (chunk: Buffer) => {
+        if (settled) return;
+        input = Buffer.concat([input, chunk]);
+        if (phase === "ready" && input.length >= 8) {
+          if (!input.subarray(0, 8).equals(Buffer.from("READY 1\n"))) {
             settled = true;
             clearTimeout(timer);
-            reject(new Error("Ask Yu OS socket announcement is too long"));
+            socket.destroy();
+            reject(new Error("unexpected Ask Yu OS launcher handshake"));
             return;
           }
-          const newline = line.indexOf("\n");
-          if (newline < 0) return;
-          settled = true;
-          clearTimeout(timer);
-          child.stdout.destroy();
-          resolve(line.slice(0, newline + 1));
-        });
-      });
-      const match = announcement.match(/^SOCKET 1 @([^\n]+)\n$/);
-      if (!match) throw new Error("invalid Ask Yu OS socket announcement");
-
-      const payload = Buffer.from(JSON.stringify({
-        protocol: ASK_YU_PROTOCOL,
-        app: this.appId,
-        hint: hint ?? null,
-      }), "utf8");
-      if (payload.length > ASK_YU_REQUEST_LIMIT) {
-        throw new Error("Ask Yu OS request exceeds the protocol limit");
-      }
-      await new Promise<void>((resolve, reject) => {
-        const socket = createConnection({ path: `\0${match[1]}` });
-        let settled = false;
-        const timer = setTimeout(() => {
-          settled = true;
-          socket.destroy();
-          reject(new Error("Ask Yu OS launcher readiness timed out"));
-        }, 5000);
-        let phase: "ready" | "accepted" = "ready";
-        let input = Buffer.alloc(0);
-        socket.once("error", (err) => {
-          if (settled) return;
-          settled = true;
-          clearTimeout(timer);
-          reject(err);
-        });
-        socket.on("data", (chunk: Buffer) => {
-          if (settled) return;
-          input = Buffer.concat([input, chunk]);
-          if (phase === "ready" && input.length >= 8) {
-            if (!input.subarray(0, 8).equals(Buffer.from("READY 1\n"))) {
-              settled = true;
-              clearTimeout(timer);
-              socket.destroy();
-              reject(new Error("unexpected Ask Yu OS launcher handshake"));
-              return;
-            }
-            input = input.subarray(8);
-            phase = "accepted";
-            const header = Buffer.allocUnsafe(4);
-            header.writeUInt32BE(payload.length);
-            socket.write(Buffer.concat([header, payload]));
-          }
-          if (phase === "accepted" && input.length >= 11) {
-            if (!input.subarray(0, 11).equals(Buffer.from("ACCEPTED 1\n"))) {
-              settled = true;
-              clearTimeout(timer);
-              socket.destroy();
-              reject(new Error("unexpected Ask Yu OS acceptance response"));
-              return;
-            }
+          input = input.subarray(8);
+          phase = "accepted";
+          const header = Buffer.allocUnsafe(4);
+          header.writeUInt32BE(payload.length);
+          socket.write(Buffer.concat([header, payload]));
+        }
+        if (phase === "accepted" && input.length >= 11) {
+          if (!input.subarray(0, 11).equals(Buffer.from("ACCEPTED 1\n"))) {
             settled = true;
             clearTimeout(timer);
-            socket.end();
-            resolve();
+            socket.destroy();
+            reject(new Error("unexpected Ask Yu OS acceptance response"));
+            return;
           }
-        });
-        socket.once("close", () => {
-          if (settled) return;
           settled = true;
           clearTimeout(timer);
-          reject(new Error("Ask Yu OS launcher closed the socket"));
-        });
+          socket.end();
+          resolve();
+        }
       });
-      child.unref();
-    } catch (error) {
-      child.kill();
-      throw error;
-    }
+      socket.once("close", () => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        reject(new Error("Ask Yu OS launcher closed the socket"));
+      });
+    });
+    child.unref();
+  } catch (error) {
+    child.kill();
+    throw error;
   }
 }
 

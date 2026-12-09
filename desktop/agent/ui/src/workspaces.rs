@@ -80,6 +80,7 @@ pub enum Message {
     PickTag(bool),
     Tag,
     RemoveTag(String),
+    RemoveObject(String),
     NoteTitle(String),
     NoteContent(text_editor::Action),
     AddNote,
@@ -487,17 +488,36 @@ impl Workspaces {
                     }
                     Message::Tag => {
                         self.tagging_offered = self.offered;
-                        Action::Control(WorkspaceAction::Tag {
-                            id,
-                            expected_revision,
-                            path: self.tag_path.clone(),
-                            kind: None,
-                        })
+                        if self.tag_path.starts_with("app://") {
+                            match WorkspaceObjectRef::parse_uri(&self.tag_path) {
+                                Ok(object) => Action::Control(WorkspaceAction::AttachObject {
+                                    id,
+                                    expected_revision,
+                                    object,
+                                }),
+                                Err(error) => {
+                                    self.error = Some(error);
+                                    return None;
+                                }
+                            }
+                        } else {
+                            Action::Control(WorkspaceAction::Tag {
+                                id,
+                                expected_revision,
+                                path: self.tag_path.clone(),
+                                kind: None,
+                            })
+                        }
                     }
                     Message::RemoveTag(tag_id) => Action::Control(WorkspaceAction::Untag {
                         id,
                         expected_revision,
                         tag_id,
+                    }),
+                    Message::RemoveObject(member_id) => Action::Control(WorkspaceAction::DetachObject {
+                        id,
+                        expected_revision,
+                        member_id,
                     }),
                     Message::AddNote => Action::Control(WorkspaceAction::PutNote {
                         id,
@@ -936,7 +956,12 @@ impl Workspaces {
                             .class(styles::btn(Btn::Outline))
                             .on_press_maybe(on(Message::PickTag(true), live)),
                     )
-                    .push(md("Add", Btn::Primary, Message::Tag, live && self.tag_path.starts_with('/'))),
+                    .push(md(
+                        "Add",
+                        Btn::Primary,
+                        Message::Tag,
+                        live && (self.tag_path.starts_with('/') || self.tag_path.starts_with("app://")),
+                    )),
             );
             if !self.pending_share.is_empty() {
                 sources = sources.push(muted(
@@ -972,6 +997,27 @@ impl Workspaces {
                             ))
                             .push(text(&tag.path).size(12.5).font(cosmic::iced::Font::MONOSPACE).width(Length::Fill))
                             .push(btns),
+                    ),
+                ));
+            }
+            for member in &view.objects {
+                let uri = member
+                    .object
+                    .canonical_uri()
+                    .unwrap_or_else(|_| format!("{}/{}", member.object.app_id, member.object.object_type));
+                sources = sources.push(divided(
+                    Column::new().push(
+                        Row::new()
+                            .spacing(8)
+                            .align_y(Alignment::Center)
+                            .push(lucide(icons::FILE_TEXT, 14))
+                            .push(text(uri).size(12.5).font(cosmic::iced::Font::MONOSPACE).width(Length::Fill))
+                            .push(
+                                widget::button::custom(lucide(icons::X, 13))
+                                    .padding([4, 6])
+                                    .class(styles::btn(Btn::Ghost))
+                                    .on_press_maybe(on(Message::RemoveObject(member.id.clone()), editable)),
+                            ),
                     ),
                 ));
             }

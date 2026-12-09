@@ -232,6 +232,16 @@ pub fn run(command: &str, args: &[String]) -> Result<Value, String> {
             expected_revision,
             tag_id: second()?,
         },
+        "tag-object" => WorkspaceAction::AttachObject {
+            id,
+            expected_revision,
+            object: WorkspaceObjectRef::parse_uri(&second()?)?,
+        },
+        "untag-object" => WorkspaceAction::DetachObject {
+            id,
+            expected_revision,
+            member_id: second()?,
+        },
         "note" => WorkspaceAction::PutNote {
             id,
             expected_revision,

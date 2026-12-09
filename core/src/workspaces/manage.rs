@@ -37,6 +37,8 @@ impl ManageRequest {
                     | WorkspaceAction::Archive { .. }
                     | WorkspaceAction::Tag { .. }
                     | WorkspaceAction::Untag { .. }
+                    | WorkspaceAction::AttachObject { .. }
+                    | WorkspaceAction::DetachObject { .. }
             ),
             _ => false,
         }
@@ -69,6 +71,13 @@ pub fn project_view(view: &WorkspaceView) -> Value {
             "share_id": tag.id,
             "path": tag.path,
             "kind": tag.kind,
+        })).collect::<Vec<_>>(),
+        "objects": view.objects.iter().map(|member| json!({
+            "member_id": member.id,
+            "app_id": member.object.app_id,
+            "object_type": member.object.object_type,
+            "object_id": member.object.object_id,
+            "revision": member.object.revision,
         })).collect::<Vec<_>>(),
         "notes": view.notes.iter().map(|note| json!({
             "id": note.id,

@@ -25,6 +25,7 @@ fn temporary_preview_pagination_retains_saved_link_target_and_revision() {
         },
         notes: Vec::new(),
         tags: Vec::new(),
+        objects: Vec::new(),
         activity_ids: Vec::new(),
     });
     state.source = Some(SourcePage {
@@ -80,6 +81,7 @@ fn selected_view(revision: u64) -> WorkspaceView {
         },
         notes: Vec::new(),
         tags: Vec::new(),
+        objects: Vec::new(),
         activity_ids: Vec::new(),
     }
 }

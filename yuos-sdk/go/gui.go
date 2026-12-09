@@ -174,8 +174,19 @@ func Context(files []string) (*GuiContext, error) {
 // app's stdio or event loop. Returns an error if the overlay binary is
 // missing (e.g. a headless box with no desktop shell).
 func (c *GuiContext) OpenAgentOverlay(hint string) error {
+	return sendAskYuRequest(map[string]any{"protocol": askYuProtocol, "app": c.AppID, "hint": hint})
+}
+
+func sendAskYuRequest(request map[string]any) error {
 	if err := validateAskYuLauncher(); err != nil {
 		return err
+	}
+	payload, err := json.Marshal(request)
+	if err != nil {
+		return err
+	}
+	if len(payload) > askYuRequestLimit {
+		return fmt.Errorf("Ask Yu OS request exceeds the protocol limit")
 	}
 	cmd := exec.Command(askYuLauncher, "--protocol", fmt.Sprint(askYuProtocol))
 	stdout, err := cmd.StdoutPipe()
@@ -249,18 +260,6 @@ func (c *GuiContext) OpenAgentOverlay(hint string) error {
 			return err
 		}
 		return fmt.Errorf("unexpected Ask Yu OS launcher handshake")
-	}
-	request := map[string]any{"protocol": askYuProtocol, "app": c.AppID, "hint": hint}
-	payload, err := json.Marshal(request)
-	if err != nil {
-		_ = cmd.Process.Kill()
-		_ = cmd.Wait()
-		return err
-	}
-	if len(payload) > askYuRequestLimit {
-		_ = cmd.Process.Kill()
-		_ = cmd.Wait()
-		return fmt.Errorf("Ask Yu OS request exceeds the protocol limit")
 	}
 	frame := make([]byte, 4+len(payload))
 	binary.BigEndian.PutUint32(frame, uint32(len(payload)))

@@ -142,7 +142,7 @@ fn schema_six_migrates_to_seven_without_changing_activity_rows() {
     {
         let conn = Connection::open(&path).unwrap();
         conn.execute_batch(
-            "DROP TABLE workspace_activities;
+            "DROP TABLE workspace_objects; DROP TABLE workspace_activities;
              DROP TABLE workspace_tags;
              DROP TABLE workspace_notes;
              DROP TABLE workspaces;

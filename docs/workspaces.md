@@ -187,13 +187,15 @@ center, for example from a file manager's context menu. The App uses the
 existing Ask Yu hand-off and sends a typed context instead of a chat prompt:
 
 ```json
-{"intent": "workspace_share", "paths": ["/home/example/Documents/research"]}
+{"intent": "workspace_share", "paths": ["/home/example/Documents/research"], "objects": ["app://email/mail-message?id=msg-1"]}
 ```
 
-`paths` holds 1 to 16 unique absolute paths, each at most 4096 bytes with no
-control characters. A request that names this intent but has no usable paths
-is refused; it is never shown as chat text. The transient hand-off process
-opens the Agent window on the Workspace center, or starts it, and exits.
+`paths` and `objects` together hold 1 to 16 unique absolute paths or canonical
+`app://` object references, each at most 4096 bytes with no control characters.
+Any desktop App in Rust, Python, Node or Go can invoke this via the unified
+SDK `workspaces.offer` helper. A request that names this intent but has no
+usable items is refused; it is never shown as chat text. The transient hand-off
+process opens the Agent window on the Workspace center, or starts it, and exits.
 
 The paths are suggestions, not authority. They only pre-fill the sharing form;
 the owner still selects a Workspace and presses Add for each path at the
@@ -205,13 +207,14 @@ no new App permission, broker route or capability.
 ## Agent management
 
 The system Agent has `yu_workspace_manage`: `list`, `show`, `create`, `update`
-(name, description, background), `archive`, `restore`, `share` and `unshare`.
+(name, description, background), `archive`, `restore`, `share`, `unshare`,
+`share_object` and `unshare_object`.
 It rides the same private Root worker channel as `yu_workspace`; Root derives
 the owner from the task's lease and applies the owner's own management code, so
 there is no owner, path or database selector. What it may change is one shared
 definition with the official-App route (`workspaces::manage`): create, update,
-archive, tag and untag, each at the revision `show` returned and refused when
-stale.
+archive, tag, untag, attach_object and detach_object, each at the revision
+`show` returned and refused when stale.
 
 Agent-facing views list note titles and ids only: reading another Workspace's
 notes stays a human selection. Deleting, owner notes, Activity membership and
@@ -234,7 +237,9 @@ App. The Agent does not use them: it has its own tool below.
 | `{"operation":"change","change":ACTION}` | `workspace.observe` and `workspace.manage` |
 
 `ACTION` is one of the owner `workspace.control` actions limited to `create`,
-`update`, `archive`, `tag` and `untag`, each at the exact displayed revision.
+`update`, `archive`, `tag`, `untag`, `attach_object` and `detach_object`, each
+at the exact displayed revision. Official Apps in Python, Rust, Node and Go use
+the unified `workspaces` SDK module (`__workspace --request-stdin`).
 Deleting, notes, Activity membership and temporary cross-Workspace reads stay
 on the owner surfaces and are refused before any capability is spent. A change
 returns the full Workspace view, which is why it also needs `workspace.observe`.

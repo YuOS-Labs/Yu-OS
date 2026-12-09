@@ -91,6 +91,21 @@ fn parse(input: &Value) -> Result<Plan, String> {
             expected_revision: revision(input)?,
             tag_id: required(input, "share_id")?,
         }),
+        "share_object" => change(WorkspaceAction::AttachObject {
+            id: required(input, "id")?,
+            expected_revision: revision(input)?,
+            object: crate::workspaces::WorkspaceObjectRef {
+                app_id: required(input, "app_id")?,
+                object_type: required(input, "object_type")?,
+                object_id: required(input, "object_id")?,
+                revision: text(input, "object_revision")?,
+            },
+        }),
+        "unshare_object" => change(WorkspaceAction::DetachObject {
+            id: required(input, "id")?,
+            expected_revision: revision(input)?,
+            member_id: required(input, "member_id")?,
+        }),
         other => return Err(format!("unknown command `{other}`")),
     })
 }
@@ -126,21 +141,27 @@ impl Tool for WorkspaceManageTool {
     }
     fn description(&self) -> &str {
         "Manage the owner's Workspaces: list them, show one, create, update its name/description/background, \
-         archive or restore, and share or unshare files and folders (read-only context for the Agent). \
-         Every change needs the expected_revision from `show`, and a stale one is refused. Notes show titles only; \
-         use yu_workspace for the current Workspace's notes. Deleting a Workspace, editing owner notes, Activity \
-         membership and cross-Workspace reads are owner-only. Unattended or delegated work cannot change Workspaces."
+         archive or restore, share or unshare files and folders, and share or unshare App objects (for example \
+         email messages or calendar events). Every change needs the expected_revision from `show`, and a stale \
+         one is refused. Notes show titles only; use yu_workspace for the current Workspace's notes. Deleting a \
+         Workspace, editing owner notes, Activity membership and cross-Workspace reads are owner-only. Unattended \
+         or delegated work cannot change Workspaces."
     }
     fn input_schema(&self) -> Value {
         json!({"type":"object","properties":{
-            "command":{"type":"string","enum":["list","show","create","update","archive","restore","share","unshare"]},
+            "command":{"type":"string","enum":["list","show","create","update","archive","restore","share","unshare","share_object","unshare_object"]},
             "id":{"type":"string","description":"Workspace UUID from `list`"},
             "expected_revision":{"type":"integer","minimum":1},
             "name":{"type":"string","maxLength":240},
             "description":{"type":"string"},
             "context":{"type":"string","description":"Shared background every conversation in the Workspace receives"},
             "path":{"type":"string","description":"Absolute file or folder path to share read-only"},
-            "share_id":{"type":"string","description":"share_id from `show`"}
+            "share_id":{"type":"string","description":"share_id from `show`"},
+            "app_id":{"type":"string","description":"Owning App id (e.g. `email`, `calendar`)"},
+            "object_type":{"type":"string","description":"Declared object type (e.g. `mail-message`, `local-event`)"},
+            "object_id":{"type":"string","description":"Opaque object identifier"},
+            "object_revision":{"type":"string","description":"Optional object revision"},
+            "member_id":{"type":"string","description":"member_id from `show`"}
         },"required":["command"],"additionalProperties":false})
     }
     fn exposure(&self) -> ToolExposure {

@@ -53,6 +53,19 @@ fn share_and_archive_build_the_matching_change() {
         panic!("share is a change");
     };
     assert!(matches!(change, WorkspaceAction::Tag { kind: None, .. }));
+
+    let Plan::Request(ManageRequest::Change { change }) = plan(json!({
+        "command": "share_object",
+        "id": ID,
+        "expected_revision": 3,
+        "app_id": "email",
+        "object_type": "mail-message",
+        "object_id": "m1",
+    }))
+    .unwrap() else {
+        panic!("share_object is a change");
+    };
+    assert!(matches!(change, WorkspaceAction::AttachObject { .. }));
 }
 
 #[test]

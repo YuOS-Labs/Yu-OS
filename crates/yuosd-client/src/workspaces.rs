@@ -14,6 +14,7 @@ pub const SCHEMA_VERSION: u32 = 1;
 pub const MAX_WORKSPACES: usize = 64;
 pub const MAX_NOTES: usize = 64;
 pub const MAX_TAGS: usize = 128;
+pub const MAX_OBJECTS: usize = 128;
 pub const MAX_NAME_BYTES: usize = 240;
 pub const MAX_CONTEXT_BYTES: usize = 8192;
 pub const MAX_PATH_BYTES: usize = 4096;
@@ -201,6 +202,155 @@ impl ResourceTag {
             ResourceKind::File => path == root,
             ResourceKind::Directory => path.starts_with(root),
         }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct WorkspaceObjectRef {
+    pub app_id: String,
+    pub object_type: String,
+    pub object_id: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub revision: Option<String>,
+}
+
+fn object_component(value: &str, max: usize) -> bool {
+    !value.is_empty()
+        && value.len() <= max
+        && value.as_bytes()[0].is_ascii_lowercase()
+        && value
+            .bytes()
+            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || matches!(b, b'_' | b'-'))
+}
+
+fn percent_encode(value: &str) -> String {
+    let mut out = String::with_capacity(value.len());
+    for byte in value.bytes() {
+        if byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'.' | b'_' | b'~') {
+            out.push(byte as char);
+        } else {
+            out.push_str(&format!("%{byte:02X}"));
+        }
+    }
+    out
+}
+
+fn percent_decode(value: &str) -> Result<String, String> {
+    let bytes = value.as_bytes();
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut i = 0;
+    while i < bytes.len() {
+        if bytes[i] == b'%' {
+            if i + 2 >= bytes.len() {
+                return Err("incomplete percent escape in object URI".into());
+            }
+            let hex_str = std::str::from_utf8(&bytes[i + 1..i + 3])
+                .map_err(|_| "invalid percent escape in object URI")?;
+            let decoded = u8::from_str_radix(hex_str, 16)
+                .map_err(|_| "invalid percent escape in object URI")?;
+            out.push(decoded);
+            i += 3;
+        } else {
+            out.push(bytes[i]);
+            i += 1;
+        }
+    }
+    String::from_utf8(out).map_err(|_| "object URI must decode to valid UTF-8".into())
+}
+
+impl WorkspaceObjectRef {
+    pub fn validate(&self) -> Result<(), String> {
+        if !object_component(&self.app_id, 128) {
+            return Err("object app_id must be a lowercase ASCII component of at most 128 bytes".into());
+        }
+        if !object_component(&self.object_type, 64) {
+            return Err("object_type must be a lowercase ASCII component of at most 64 bytes".into());
+        }
+        if self.object_id.is_empty()
+            || self.object_id.len() > 1024
+            || self.object_id.chars().any(char::is_control)
+        {
+            return Err("object_id must contain 1..=1024 UTF-8 bytes without control characters".into());
+        }
+        if let Some(rev) = &self.revision {
+            if rev.is_empty() || rev.len() > 128 || rev.chars().any(char::is_control) {
+                return Err("object revision must contain 1..=128 UTF-8 bytes without control characters".into());
+            }
+        }
+        let _ = self.canonical_uri()?;
+        Ok(())
+    }
+
+    pub fn canonical_uri(&self) -> Result<String, String> {
+        let mut uri = format!(
+            "app://{}/{}?id={}",
+            self.app_id,
+            self.object_type,
+            percent_encode(&self.object_id)
+        );
+        if let Some(rev) = &self.revision {
+            uri.push_str("&revision=");
+            uri.push_str(&percent_encode(rev));
+        }
+        if uri.len() > MAX_PATH_BYTES {
+            return Err("object URI exceeds 4096 UTF-8 bytes".into());
+        }
+        Ok(uri)
+    }
+
+    pub fn parse_uri(uri: &str) -> Result<Self, String> {
+        if uri.len() > MAX_PATH_BYTES {
+            return Err("object URI exceeds 4096 UTF-8 bytes".into());
+        }
+        let rest = uri
+            .strip_prefix("app://")
+            .ok_or("object URI must start with app://")?;
+        let (address, query) = rest
+            .split_once('?')
+            .ok_or("object URI requires an ?id= query")?;
+        let (app_id, object_type) = address
+            .split_once('/')
+            .ok_or("object URI requires app://<app_id>/<object_type>")?;
+        let mut object_id = None;
+        let mut revision = None;
+        for part in query.split('&') {
+            let (key, val) = part.split_once('=').ok_or("invalid object URI query")?;
+            match key {
+                "id" if object_id.is_none() => object_id = Some(percent_decode(val)?),
+                "revision" if revision.is_none() => revision = Some(percent_decode(val)?),
+                _ => return Err("unsupported or duplicate parameter in object URI".into()),
+            }
+        }
+        let result = Self {
+            app_id: app_id.to_string(),
+            object_type: object_type.to_string(),
+            object_id: object_id.ok_or("object URI requires an id parameter")?,
+            revision,
+        };
+        result.validate()?;
+        if result.canonical_uri()? != uri {
+            return Err("object URI is not canonically spelled".into());
+        }
+        Ok(result)
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct WorkspaceObject {
+    pub id: String,
+    pub workspace_id: String,
+    pub object: WorkspaceObjectRef,
+    pub created_at: String,
+}
+
+impl WorkspaceObject {
+    pub fn validate(&self) -> Result<(), String> {
+        validate_id(&self.id)?;
+        validate_id(&self.workspace_id)?;
+        self.object.validate()?;
+        timestamp(&self.created_at)
     }
 }
 
@@ -542,6 +692,8 @@ pub struct WorkspaceView {
     pub workspace: Workspace,
     pub notes: Vec<WorkspaceNote>,
     pub tags: Vec<ResourceTag>,
+    #[serde(default)]
+    pub objects: Vec<WorkspaceObject>,
     pub activity_ids: Vec<String>,
 }
 
@@ -550,6 +702,7 @@ impl WorkspaceView {
         if self.schema != SCHEMA_VERSION
             || self.notes.len() > MAX_NOTES
             || self.tags.len() > MAX_TAGS
+            || self.objects.len() > MAX_OBJECTS
         {
             return Err("unsupported or oversized Workspace view".into());
         }
@@ -569,6 +722,18 @@ impl WorkspaceView {
             tag.validate()?;
             if tag.workspace_id != self.workspace.id || !ids.insert(&tag.id) {
                 return Err("Workspace tag identity mismatch".into());
+            }
+        }
+        ids.clear();
+        let mut uris = std::collections::BTreeSet::new();
+        for member in &self.objects {
+            member.validate()?;
+            let uri = member.object.canonical_uri()?;
+            if member.workspace_id != self.workspace.id
+                || !ids.insert(&member.id)
+                || !uris.insert(uri)
+            {
+                return Err("Workspace object member identity mismatch".into());
             }
         }
         ids.clear();
@@ -862,6 +1027,16 @@ pub enum WorkspaceAction {
         expected_revision: u64,
         tag_id: String,
     },
+    AttachObject {
+        id: String,
+        expected_revision: u64,
+        object: WorkspaceObjectRef,
+    },
+    DetachObject {
+        id: String,
+        expected_revision: u64,
+        member_id: String,
+    },
     PutNote {
         id: String,
         expected_revision: u64,
@@ -909,6 +1084,8 @@ impl WorkspaceAction {
             | Self::Delete { id, .. }
             | Self::Tag { id, .. }
             | Self::Untag { id, .. }
+            | Self::AttachObject { id, .. }
+            | Self::DetachObject { id, .. }
             | Self::PutNote { id, .. }
             | Self::ForgetNote { id, .. }
             | Self::BindActivity { id, .. }
@@ -934,6 +1111,12 @@ impl WorkspaceAction {
                 expected_revision, ..
             }
             | Self::Untag {
+                expected_revision, ..
+            }
+            | Self::AttachObject {
+                expected_revision, ..
+            }
+            | Self::DetachObject {
                 expected_revision, ..
             }
             | Self::PutNote {
@@ -969,6 +1152,8 @@ impl WorkspaceAction {
             Self::Create { draft } | Self::Update { draft, .. } => draft.validate(),
             Self::Tag { path, .. } => validate_path(path),
             Self::Untag { tag_id, .. } => validate_id(tag_id),
+            Self::AttachObject { object, .. } => object.validate(),
+            Self::DetachObject { member_id, .. } => validate_id(member_id),
             Self::PutNote { note_id, note, .. } => {
                 if let Some(id) = note_id {
                     validate_id(id)?;
