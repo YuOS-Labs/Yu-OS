@@ -22,6 +22,7 @@ DESKTOP_ID_MAP = {
     "com.yuos.Launcher": "yuos-launcher",
     "com.yuos.Notifications": "yuos-notifications",
     "com.yuos.Browser": "yuos-browser",
+    "com.yuos.Workspace": "workspace",
 }
 SINGLE_INSTANCE_APPS = {"yuos-settings", "yuos-launcher"}
 

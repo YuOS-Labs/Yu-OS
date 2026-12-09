@@ -1192,11 +1192,23 @@ pub(crate) async fn prepare_app_to_app_call(
     if uid == 0 {
         return Err(BrokerError::authorization("App calls require a non-root owner"));
     }
-    let instance = live_app_instance(decision, &caller_id).map_err(BrokerError::authorization)?;
     let caller = installed_app(&caller_id)?;
     let caller_package = caller.require_verified()?;
-    if instance.package.as_ref() != Some(&PackageRef::of(caller_package)) {
-        return Err(BrokerError::authorization("The calling App package changed; restart it"));
+    let host_official = decision.is_official()
+        && decision
+            .session_id()
+            .is_some_and(|s| s.starts_with("host-") || s == "host")
+        && decision
+            .session()
+            .ok()
+            .and_then(|s| super::authority::detect_host_official_app_id(s.pid))
+            .as_deref()
+            == Some(caller_id.as_str());
+    if !host_official {
+        let instance = live_app_instance(decision, &caller_id).map_err(BrokerError::authorization)?;
+        if instance.package.as_ref() != Some(&PackageRef::of(caller_package)) {
+            return Err(BrokerError::authorization("The calling App package changed; restart it"));
+        }
     }
     super::trust_withdrawal::check_package(uid, caller_package)
         .map_err(BrokerError::authorization)?;

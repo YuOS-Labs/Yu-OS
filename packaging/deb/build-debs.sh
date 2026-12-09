@@ -545,6 +545,8 @@ if [ ! -d "$SDK_PY_SRC" ]; then
     exit 1
 fi
 cp -a "$SDK_PY_SRC" "$CORE_STAGE/usr/lib/yuos/python/yuos_sdk"
+find "$CORE_STAGE/usr/lib/yuos/python" -type d -exec chmod 0755 {} +
+find "$CORE_STAGE/usr/lib/yuos/python" -type f -exec chmod 0644 {} +
 mkdir -p "$CORE_STAGE/usr/lib/python3/dist-packages"
 printf '/usr/lib/yuos/python\n' > "$CORE_STAGE/usr/lib/python3/dist-packages/yuos.pth"
 chmod 0644 "$CORE_STAGE/usr/lib/python3/dist-packages/yuos.pth"

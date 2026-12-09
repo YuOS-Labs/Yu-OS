@@ -52,6 +52,10 @@ case "$1" in
         install -d -m 0700 -o root -g root "$DPKG_ROOT/var/lib/yuos/journal"
         install -d -m 0700 -o root -g root "$DPKG_ROOT/var/lib/yuos/journal/keys"
         rmdir "$DPKG_ROOT/var/log/aos" 2>/dev/null || true
+        if [ -d "$DPKG_ROOT/usr/lib/yuos/python" ]; then
+            find "$DPKG_ROOT/usr/lib/yuos/python" -type d -exec chmod 0755 {} +
+            find "$DPKG_ROOT/usr/lib/yuos/python" -type f -exec chmod 0644 {} +
+        fi
 
         if [ -f "$DPKG_ROOT/etc/bash.bashrc" ] && \
            ! grep -q 'yuos/profile.sh' "$DPKG_ROOT/etc/bash.bashrc"; then
