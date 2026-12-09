@@ -1015,26 +1015,22 @@ fn dispatch_with_stdin_impl(
 
     if name == "__workspace" {
         let args = &args[1..];
-        let raw_json = if args == ["--request-stdin"] {
-            let bytes = stdin_data
-                .as_deref()
-                .ok_or_else(|| "internal Workspace command requires stdin JSON".to_string())?;
-            if bytes.len() > 256 * 1024 {
-                return Err("Workspace request exceeds 256 KiB".into());
-            }
-            std::str::from_utf8(bytes)
-                .map_err(|_| "Workspace request must be UTF-8".to_string())?
-                .to_string()
+        let request = if args == ["--request-stdin"] {
+            Value::Object(parse_internal_request_object(
+                stdin_data.as_deref(),
+                256 * 1024,
+                "Workspace",
+            )?)
         } else if args.len() == 1 {
-            args[0].clone()
+            let parsed: serde_json::Value = serde_json::from_str(&args[0])
+                .map_err(|error| format!("invalid Workspace request: {error}"))?;
+            if !parsed.is_object() {
+                return Err("Workspace request must be a JSON object".into());
+            }
+            parsed
         } else {
             return Err("internal Workspace command requires one JSON request".into());
         };
-        let request: serde_json::Value = serde_json::from_str(&raw_json)
-            .map_err(|error| format!("invalid Workspace request: {error}"))?;
-        if !request.is_object() {
-            return Err("Workspace request must be a JSON object".into());
-        }
         let params = json!({"session": session_or_host(), "request": request});
         return Ok(Some(request_wire_yuosd(Command::SystemWorkspaceControl, params)?.to_string()));
     }
