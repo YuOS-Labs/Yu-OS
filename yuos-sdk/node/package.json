@@ -1,6 +1,6 @@
 {
   "name": "@yuos/sdk",
-  "version": "0.1.0-dev.2026120501",
+  "version": "0.1.0-dev.2026120901",
   "description": "Official Node.js SDK for Yu OS Apps \u2014 manifest-bound MCP services, gated AI and tools, and desktop GUI bootstrap.",
   "license": "Apache-2.0",
   "repository": {
