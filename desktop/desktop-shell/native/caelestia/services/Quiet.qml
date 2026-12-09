@@ -420,6 +420,8 @@ Singleton {
             return Quickshell.shellPath("assets/dock/calendar.svg");
         if (desktopId === "com.yuos.Mail" || desktopId === "thunderbird" || desktopId === "org.mozilla.Thunderbird")
             return Quickshell.shellPath("assets/dock/mail.svg");
+        if (desktopId === "com.yuos.Workspace")
+            return Quickshell.shellPath("assets/dock/workspace.svg");
         const entry = desktopEntry(desktopId);
         if (entry?.icon) {
             if (entry.icon.startsWith("/"))
