@@ -104,7 +104,7 @@ PageBase {
                 implicitHeight: CUtils.clamp(row.popupHeight, Tokens.sizes.nexus.minPopupHeight, Tokens.sizes.nexus.maxPopupHeight)
 
                 model: {
-                    const apps = [...DesktopEntries.applications.values];
+                    const apps = [...DesktopEntries.applications.values].filter(a => !a.runInTerminal);
                     const pinned = new Set(Quiet.pins);
                     return apps.sort((a, b) => (pinned.has(b.id) - pinned.has(a.id)) || a.name.localeCompare(b.name));
                 }

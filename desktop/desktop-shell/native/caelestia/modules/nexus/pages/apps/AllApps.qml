@@ -26,7 +26,7 @@ PageBase {
         Repeater {
             id: list
 
-            model: [...DesktopEntries.applications.values].sort((a, b) => a.name.localeCompare(b.name))
+            model: [...DesktopEntries.applications.values].filter(a => !a.runInTerminal).sort((a, b) => a.name.localeCompare(b.name))
 
             ConnectedRect {
                 id: appItem
