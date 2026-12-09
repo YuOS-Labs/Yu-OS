@@ -134,6 +134,12 @@ hl.layer_rule({
 })
 
 hl.layer_rule({
+    name = "yuos-launchpad",
+    match = { namespace = "^(caelestia-)?yuos-launchpad$" },
+    no_anim = true,
+})
+
+hl.layer_rule({
     name = "yuos-area-picker",
     match = { namespace = "^caelestia-yuos-area-picker$" },
     no_anim = true,
@@ -408,6 +414,8 @@ _G.__yuos_gestures_v9 = true
 local mc_dir = (os.getenv("HOME") or "") .. "/.cache/yuos"
 local mc_open_file = mc_dir .. "/mc-open"
 local mc_gesture_file = mc_dir .. "/mc-gesture"
+local lp_open_file = mc_dir .. "/lp-open"
+local lp_gesture_file = mc_dir .. "/lp-gesture"
 local mc_spaces_file = mc_dir .. "/spaces"
 local mc_active_space_file = mc_dir .. "/active-space"
 pcall(os.execute, "mkdir -p '" .. mc_dir .. "'")
@@ -416,6 +424,11 @@ do
     if f then
         f:write("0")
         f:close()
+    end
+    local lf = io.open(lp_open_file, "w")
+    if lf then
+        lf:write("0")
+        lf:close()
     end
 end
 
@@ -846,12 +859,93 @@ local function yuos_is_touchpad_name(name)
         or (lc:find("elan", 1, true) ~= nil and lc:find("mouse", 1, true) == nil)
 end
 
-local function yuos_launcher_pinch_gesture()
+local function yuos_lp_is_open()
+    local f = io.open(lp_open_file, "r")
+    if not f then
+        return false
+    end
+    local s = f:read("*a")
+    f:close()
+    return s and s:sub(1, 1) == "1"
+end
+
+local function yuos_lp_emit(payload, write_file)
+    hl.dispatch(hl.dsp.event("yuos-lp:" .. payload))
+    if write_file then
+        local f = io.open(lp_gesture_file, "w")
+        if f then
+            f:write(payload)
+            f:close()
+        end
+    end
+end
+
+local lp_pinch = { active = false, base = 0.0, progress = 0.0, last_sent = -1.0, last_scale = 1.0, last_ds = 0.0, tick = 0 }
+
+-- Hyprland classifies fingers moving together (scale < 1.0) as PINCH_OUT and spreading apart
+-- (scale > 1.0) as PINCH_IN. Match classic macOS Launchpad: pinch inward to open, spread to close.
+local function yuos_launchpad_pinch_gesture()
     return {
-        finish = function(e)
-            if not (e and e.cancelled) then
-                hl.exec_cmd("choom -n 0 -- /usr/bin/yuos-launcher")
+        start = function(e)
+            local opened = yuos_lp_is_open()
+            local scale = (e and e.scale) or 1.0
+            local dir = e and e.direction or ""
+            if not opened then
+                if dir ~= "PINCH_OUT" and scale >= 1.0 then
+                    lp_pinch.active = false
+                    return
+                end
+                lp_pinch.base = 0.0
+                lp_pinch.progress = yuos_clamp((1.0 - scale) / 0.36, 0.03, 1.0)
+            else
+                if dir ~= "PINCH_IN" and scale <= 1.0 then
+                    lp_pinch.active = false
+                    return
+                end
+                lp_pinch.base = 1.0
+                lp_pinch.progress = yuos_clamp(1.0 - (scale - 1.0) / 0.42, 0.0, 0.97)
             end
+            lp_pinch.active = true
+            lp_pinch.last_scale = scale
+            lp_pinch.last_ds = 0.0
+            lp_pinch.last_sent = lp_pinch.progress
+            lp_pinch.tick = 0
+            yuos_lp_emit(string.format("scrub:%.3f", lp_pinch.progress), true)
+        end,
+        update = function(e)
+            if not lp_pinch.active then
+                return
+            end
+            local scale = (e and e.scale) or lp_pinch.last_scale
+            lp_pinch.last_ds = scale - lp_pinch.last_scale
+            lp_pinch.last_scale = scale
+            local p
+            if lp_pinch.base < 0.5 then
+                p = yuos_clamp((1.0 - scale) / 0.36, 0.0, 1.0)
+            else
+                p = yuos_clamp(1.0 - (scale - 1.0) / 0.42, 0.0, 1.0)
+            end
+            lp_pinch.progress = p
+            if math.abs(p - lp_pinch.last_sent) >= 0.012 then
+                lp_pinch.last_sent = p
+                lp_pinch.tick = lp_pinch.tick + 1
+                yuos_lp_emit(string.format("scrub:%.3f", p), (lp_pinch.tick % 2) == 0)
+            end
+        end,
+        finish = function(e)
+            if not lp_pinch.active then
+                return
+            end
+            lp_pinch.active = false
+            local target_open
+            if e and e.cancelled then
+                target_open = (lp_pinch.base >= 0.5)
+            elseif lp_pinch.base < 0.5 then
+                target_open = (lp_pinch.progress >= 0.22) or (lp_pinch.last_ds <= -0.012)
+            else
+                target_open = not ((lp_pinch.progress <= 0.78) or (lp_pinch.last_ds >= 0.012))
+            end
+            yuos_lp_emit(target_open and "settle:1" or "settle:0", true)
         end,
     }
 end
@@ -951,12 +1045,14 @@ local function yuos_apply_input_preferences()
         hl.gesture({ fingers = 4, direction = "vertical", action = yuos_mc_vertical_gesture() })
     end
     if launcher_pinch then
-        hl.gesture({ fingers = 4, direction = "pinchin", action = yuos_launcher_pinch_gesture() })
+        hl.gesture({ fingers = 4, direction = "pinch", action = yuos_launchpad_pinch_gesture() })
+        hl.gesture({ fingers = 5, direction = "pinch", action = yuos_launchpad_pinch_gesture() })
     end
 end
 
 _G.__yuos_trackpad_v10 = true
 _G.__yuos_expose_v11 = true
+_G.__yuos_launchpad_v12 = true
 _G.yuos_apply_input_preferences = yuos_apply_input_preferences
 
 if not _G.__yuos_user_hyprland_loading then

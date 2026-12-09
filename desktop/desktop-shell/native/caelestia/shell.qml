@@ -13,6 +13,7 @@ import qs.modules.areapicker
 import qs.modules.background
 import qs.modules.drawers
 import qs.modules.filepicker
+import qs.modules.launchpad
 import qs.modules.overview
 import qs.modules.review
 import qs.daemons
@@ -53,6 +54,7 @@ ShellRoot {
     Background {}
     Drawers {}
     MissionControl {}
+    Launchpad {}
     AreaPicker {}
     FilePicker {}
     PermissionReview {}

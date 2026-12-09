@@ -1,0 +1,23 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 256 256" fill="none">
+  <defs>
+    <linearGradient id="ylp_bg" x1="28" y1="28" x2="228" y2="228" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#F8FAFC"/>
+      <stop offset="1" stop-color="#DCE4F0"/>
+    </linearGradient>
+    <linearGradient id="ylp_rim" x1="28" y1="28" x2="228" y2="228" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#FFFFFF" stop-opacity="0.92"/>
+      <stop offset="1" stop-color="#94A3B8" stop-opacity="0.45"/>
+    </linearGradient>
+  </defs>
+  <rect x="28" y="28" width="200" height="200" rx="52" fill="url(#ylp_bg)" stroke="url(#ylp_rim)" stroke-width="4"/>
+  <!-- 3x3 classic Launchpad rounded app tiles -->
+  <rect x="59"  y="59"  width="38" height="38" rx="11" fill="#38BDF8"/>
+  <rect x="109" y="59"  width="38" height="38" rx="11" fill="#005CFE"/>
+  <rect x="159" y="59"  width="38" height="38" rx="11" fill="#6366F1"/>
+  <rect x="59"  y="109" width="38" height="38" rx="11" fill="#10B981"/>
+  <rect x="109" y="109" width="38" height="38" rx="11" fill="#F59E0B"/>
+  <rect x="159" y="109" width="38" height="38" rx="11" fill="#FB7185"/>
+  <rect x="59"  y="159" width="38" height="38" rx="11" fill="#8B5CF6"/>
+  <rect x="109" y="159" width="38" height="38" rx="11" fill="#06B6D4"/>
+  <rect x="159" y="159" width="38" height="38" rx="11" fill="#22C55E"/>
+</svg>

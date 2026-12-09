@@ -297,8 +297,9 @@ class CInputManager {
     bool     m_lastInputMouse = true;
 
     // for holding focus on buttons held
-    bool m_focusHeldByButtons   = false;
-    bool m_refocusHeldByButtons = false;
+    bool m_focusHeldByButtons        = false;
+    bool m_refocusHeldByButtons      = false;
+    bool m_pinchConsumedByCompositor = false;
 
     struct SHeldPointerButton {
         uint32_t     button = 0;

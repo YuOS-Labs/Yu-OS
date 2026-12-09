@@ -181,6 +181,22 @@ void CTrackpadGestures::gestureEnd(const IPointer::SSwipeEndEvent& e) {
     m_activeGesture.reset();
 }
 
+bool CTrackpadGestures::hasGestureFor(size_t fingerCount, eTrackpadGestureDirection axis) const {
+    const auto MODS = g_pInputManager->getModsFromAllKBs();
+    for (const auto& g : m_gestures) {
+        if (g->fingerCount != fingerCount || g->modMask != MODS)
+            continue;
+
+        if (axis == TRACKPAD_GESTURE_DIR_PINCH) {
+            if (g->direction == TRACKPAD_GESTURE_DIR_PINCH || g->direction == TRACKPAD_GESTURE_DIR_PINCH_IN || g->direction == TRACKPAD_GESTURE_DIR_PINCH_OUT)
+                return true;
+        } else if (g->direction == axis || g->direction == TRACKPAD_GESTURE_DIR_SWIPE) {
+            return true;
+        }
+    }
+    return false;
+}
+
 void CTrackpadGestures::gestureBegin(const IPointer::SPinchBeginEvent& e) {
     if (m_activeGesture) {
         LOG(Log::ERR, "CTrackpadGestures::gestureBegin (pinch) but m_activeGesture is already present");
@@ -198,8 +214,7 @@ void CTrackpadGestures::gestureUpdate(const IPointer::SPinchUpdateEvent& e) {
     if (m_gestureFindFailed)
         return;
 
-    // 0.1 was chosen because I felt like that's a good number.
-    if (!m_activeGesture && std::abs(e.scale - 1.F) < 0.1) {
+    if (!m_activeGesture && std::abs(e.scale - 1.F) < 0.06F) {
         LOG(Log::TRACE, "CTrackpadGestures::gestureUpdate (pinch): gesture delta too small to start considering, waiting");
         return;
     }

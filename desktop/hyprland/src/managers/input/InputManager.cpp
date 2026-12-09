@@ -2423,8 +2423,10 @@ void CInputManager::onPinchBegin(IPointer::SPinchBeginEvent e) {
         return;
 
     g_pTrackpadGestures->gestureBegin(e);
+    m_pinchConsumedByCompositor = g_pTrackpadGestures->hasGestureFor(e.fingers, TRACKPAD_GESTURE_DIR_PINCH);
 
-    PROTO::pointerGestures->pinchBegin(e.timeMs, e.fingers);
+    if (!m_pinchConsumedByCompositor)
+        PROTO::pointerGestures->pinchBegin(e.timeMs, e.fingers);
 }
 
 void CInputManager::onPinchUpdate(IPointer::SPinchUpdateEvent e) {
@@ -2435,7 +2437,8 @@ void CInputManager::onPinchUpdate(IPointer::SPinchUpdateEvent e) {
 
     g_pTrackpadGestures->gestureUpdate(e);
 
-    PROTO::pointerGestures->pinchUpdate(e.timeMs, e.delta, e.scale, e.rotation);
+    if (!m_pinchConsumedByCompositor)
+        PROTO::pointerGestures->pinchUpdate(e.timeMs, e.delta, e.scale, e.rotation);
 }
 
 void CInputManager::onPinchEnd(IPointer::SPinchEndEvent e) {
@@ -2446,5 +2449,8 @@ void CInputManager::onPinchEnd(IPointer::SPinchEndEvent e) {
 
     g_pTrackpadGestures->gestureEnd(e);
 
-    PROTO::pointerGestures->pinchEnd(e.timeMs, e.cancelled);
+    const bool consumed         = m_pinchConsumedByCompositor;
+    m_pinchConsumedByCompositor = false;
+    if (!consumed)
+        PROTO::pointerGestures->pinchEnd(e.timeMs, e.cancelled);
 }

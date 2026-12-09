@@ -168,6 +168,7 @@ Singleton {
 
     readonly property list<string> defaultPins: [
         DesktopMenu.files,
+        DesktopMenu.launchpad,
         DesktopMenu.browser,
         DesktopMenu.terminal,
         DesktopMenu.store,
@@ -312,6 +313,8 @@ Singleton {
             "com.yuos.settings": "com.yuos.Settings",
             "yuos-launcher": "com.yuos.Launcher",
             "com.yuos.launcher": "com.yuos.Launcher",
+            "yuos-launchpad": "com.yuos.Launchpad",
+            "com.yuos.launchpad": "com.yuos.Launchpad",
             "yuos-edit": "com.yuos.Edit",
             "com.yuos.edit": "com.yuos.Edit",
             "yuos-player": "com.yuos.Player",
@@ -369,6 +372,8 @@ Singleton {
     }
 
     function title(desktopId: string): string {
+        if (desktopId === DesktopMenu.launchpad)
+            return Tr.tr("Launchpad");
         if (desktopId === DesktopMenu.launcher)
             return Tr.tr("Launcher");
         if (desktopId === DesktopMenu.store)
@@ -394,6 +399,8 @@ Singleton {
             return Quickshell.shellPath("assets/dock/terminal.svg");
         if (desktopId === DesktopMenu.store)
             return Quickshell.shellPath("assets/dock/store.svg");
+        if (desktopId === DesktopMenu.launchpad)
+            return Quickshell.shellPath("assets/dock/launchpad.svg");
         if (desktopId === DesktopMenu.launcher)
             return Quickshell.shellPath("assets/dock/launcher.svg");
         if (desktopId === "com.yuos.Settings")
@@ -455,6 +462,8 @@ Singleton {
         return normalized !== ""
             && normalized !== "com.yuos.settings"
             && normalized !== "yuos-settings"
+            && normalized !== "com.yuos.launchpad"
+            && normalized !== "yuos-launchpad"
             && normalized !== "com.yuos.launcher"
             && normalized !== "yuos-launcher";
     }
@@ -519,6 +528,10 @@ Singleton {
     }
 
     function activate(desktopId: string): void {
+        if (desktopId === DesktopMenu.launchpad || dockId(desktopId) === DesktopMenu.launchpad) {
+            ShellState.launchpadToggleRequested();
+            return;
+        }
         const list = ToplevelManager.toplevels?.values ?? [];
         if (desktopId === DesktopMenu.agent) {
             for (const tl of list) {
@@ -559,14 +572,14 @@ Singleton {
         const normalized = dockId(id) || id;
         if (pins.includes(normalized))
             preferences.pins = pins.filter(pin => pin !== normalized);
-        else if (pins.length < 24 && (desktopEntry(normalized) || dockRows.has(normalized)))
+        else if (pins.length < 24 && (normalized === DesktopMenu.launchpad || desktopEntry(normalized) || dockRows.has(normalized)))
             preferences.pins = [...pins, normalized];
     }
 
     // Pin (or move) an app to a dock position; a negative index appends.
     function pinAt(id: string, dockIndex: int): void {
         const normalized = dockId(id) || id;
-        if (!desktopEntry(normalized) && !dockRows.has(normalized))
+        if (normalized !== DesktopMenu.launchpad && !desktopEntry(normalized) && !dockRows.has(normalized))
             return;
         const pinnedSet = new Set(pins);
         pinnedSet.delete(normalized);
@@ -773,6 +786,7 @@ Singleton {
 
             property list<string> pins: [
                 DesktopMenu.files,
+                DesktopMenu.launchpad,
                 DesktopMenu.browser,
                 DesktopMenu.terminal,
                 DesktopMenu.store,

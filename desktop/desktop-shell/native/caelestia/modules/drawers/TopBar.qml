@@ -1985,7 +1985,7 @@ StyledWindow {
                         && app.bar.genieOverlay.minimizeDesktopApp(app.desktopId, iconR)) {
                         // Minimized into this Dock icon with Genie animation
                     } else {
-                        if (!app.isRunning)
+                        if (!app.isRunning && app.desktopId !== DesktopMenu.launchpad)
                             app.triggerLaunchBounce();
                         Quiet.activate(app.desktopId);
                     }

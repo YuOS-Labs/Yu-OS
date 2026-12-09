@@ -246,6 +246,7 @@ Scope {
     }
 
     function open(nextMode: string, appClass: string): void {
+        ShellState.launchpadCloseRequested();
         mode = nextMode === "expose" ? "expose" : "mission";
         exposeAppClass = mode === "expose" ? (appClass || "") : "";
         spacesFile.reload();
@@ -296,6 +297,7 @@ Scope {
         const clamped = Math.max(0, Math.min(1, p));
         const resolvedMode = nextMode === "expose" ? "expose" : (nextMode === "mission" ? "mission" : mode);
         if (!scrubbing && !active && clamped > 0) {
+            ShellState.launchpadCloseRequested();
             mode = resolvedMode;
             exposeAppClass = resolvedMode === "expose" ? (appClass || "") : "";
             spacesFile.reload();
@@ -421,6 +423,14 @@ Scope {
     Component.onCompleted: {
         syncOpenFlag();
         discoverHyprSockets();
+    }
+
+    Connections {
+        target: ShellState
+        function onMissionControlCloseRequested(): void {
+            if (root.active || root.scrubbing)
+                root.close();
+        }
     }
 
     Timer {
