@@ -2,8 +2,10 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Textarea } from "@/components/ui/textarea";
 import { navigate } from "@/lib/router";
+import { AppSurface } from "@/pages/app";
 import { workspaceApi, selectWorkspace, useWorkspaceSelection, type Workspace, type WorkspaceView, type WorkspaceAction,
   type Draft, type SearchResult, type SourcePage, type IndexStatus, type ReadTarget, type SelectedSource, type ReadLink, type NotePreview } from "@/lib/workspaces";
 
@@ -122,14 +124,25 @@ export function WorkspacesPage() {
     catch (cause) { if (alive.current) setError(`${message(cause)} Creation is not retried automatically.`); }
     finally { pending.current = false; if (alive.current) setBusy(false); }
   }
+  const [tab, setTab] = useState<"studio" | "manage">("studio");
   const workspace = view?.workspace;
   const closed = workspace?.state !== "active";
   const disabled = busy || !!error || !view;
   const binding = workspace ? { id: workspace.id, expected_revision: workspace.revision } : null;
   const edit = (field: keyof Draft, value: string) => { dirty.current = true; setDraft((draft) => ({ ...draft, [field]: value })); };
-  return <section aria-label="Workspaces" className="h-full overflow-y-auto p-4"><div className="mx-auto grid max-w-5xl gap-4">
-    <div className="flex items-center justify-between"><h2 className="text-xl font-semibold">Workspaces</h2>
-      <Button variant="outline" disabled={busy} onClick={() => void refresh()}>Refresh Workspaces</Button></div>
+  return <Tabs value={tab} onValueChange={(next) => setTab(next === "manage" ? "manage" : "studio")} className="flex h-full min-h-0 flex-col gap-0">
+    <div className="flex shrink-0 items-center justify-between border-b px-4 py-1.5">
+      <TabsList>
+        <TabsTrigger value="studio">Studio</TabsTrigger>
+        <TabsTrigger value="manage">Access &amp; Rules</TabsTrigger>
+      </TabsList>
+      {tab === "manage" && <Button size="sm" variant="outline" disabled={busy} onClick={() => void refresh()}>Refresh Workspaces</Button>}
+    </div>
+    <TabsContent value="studio" className="mt-0 flex min-h-0 flex-1 flex-col">
+      <AppSurface appId="workspace" embedded />
+    </TabsContent>
+    <TabsContent value="manage" className="mt-0 min-h-0 flex-1 overflow-y-auto p-4">
+      <section aria-label="Workspaces" className="mx-auto grid max-w-5xl gap-4">
     <p className="text-sm text-muted-foreground">Long-lived shared context above Activities, not a coding worktree or cwd. Conversations remain independent. Tags share only reads; they grant no write, execution, delivery or App permissions.</p>
     {error && <p role="alert" className="text-destructive">{error}</p>}
     {notice && <p role="status" className="text-sm">{notice}</p>}
@@ -231,6 +244,8 @@ export function WorkspacesPage() {
       <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={deleteConfirmed} disabled={busy} onChange={(event) => setDeleteConfirmed(event.target.checked)} />I confirm deletion of this displayed Workspace revision</label>
       <div className="flex gap-2"><Button variant="destructive" disabled={busy || !deleteConfirmed} onClick={() => void perform({ action: "delete", id: deleteView.workspace.id, expected_revision: deleteView.workspace.revision, confirm: true })}>Confirm deletion / checked cleanup</Button>
         <Button variant="outline" disabled={busy} onClick={() => setDeleteView(null)}>Keep Workspace</Button></div></Card>}
-  </div></section>;
+      </section>
+    </TabsContent>
+  </Tabs>;
 }
 function message(cause: unknown) { return cause instanceof Error ? cause.message : "Workspace request failed"; }

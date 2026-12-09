@@ -10,7 +10,10 @@ import { Button } from "@/components/ui/button";
 
 export function AppPage() {
   const route = useRoute();
-  const appId = route.slice("/apps/".length);
+  return <AppSurface appId={route.slice("/apps/".length)} />;
+}
+
+export function AppSurface({ appId, embedded = false }: { appId: string; embedded?: boolean }) {
   const [view, setView] = useState<AppView | null>(null);
   const [review, setReview] = useState<AppReview | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -83,14 +86,14 @@ export function AppPage() {
   }, [theme, view]);
 
   return <div className="flex h-full min-h-0 flex-col">
-    <div className="flex shrink-0 flex-wrap items-center gap-3 border-b px-4 py-3">
+    {!embedded && <div className="flex shrink-0 flex-wrap items-center gap-3 border-b px-4 py-3">
       <Button size="sm" variant="ghost" onClick={() => navigate("/apps")}><ArrowLeft className="mr-1 h-4 w-4" /> Apps</Button>
       <div><h1 className="text-sm font-semibold">{view?.app.name || appId}</h1>
         <p className="text-[11px] text-muted-foreground">{appId} · {view?.app.version}</p></div>
       <span className="ml-auto flex items-center gap-1 text-[11px] text-muted-foreground">
         <ShieldCheck className="h-3.5 w-3.5" /> Isolated product UI · normal App permissions
       </span>
-    </div>
+    </div>}
     {error && <div role="alert" className="flex shrink-0 items-center justify-between gap-3 border-b bg-destructive/5 px-4 py-2 text-xs">
       <p className="break-words">{error}</p><div className="flex shrink-0 gap-1">
         <Button variant="ghost" size="sm" onClick={() => navigate("/approvals")}>Approvals</Button>
@@ -107,6 +110,6 @@ export function AppPage() {
       className="min-h-0 w-full flex-1 border-0" />}
     {review && <AppReviewDialog review={review} onConfirmed={() => {
       setReview(null); setReload((value) => value + 1);
-    }} onCancel={() => { setReview(null); navigate("/apps"); }} />}
+    }} onCancel={() => { setReview(null); if (!embedded) navigate("/apps"); }} />}
   </div>;
 }
