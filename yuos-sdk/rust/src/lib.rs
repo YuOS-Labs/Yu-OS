@@ -71,6 +71,7 @@ pub mod gui;
 pub mod manifest;
 pub mod mcp;
 pub mod objects;
+pub mod packages;
 pub mod tools;
 
 pub use objects::ObjectRefError;
