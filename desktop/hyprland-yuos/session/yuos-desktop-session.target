@@ -4,3 +4,4 @@ BindsTo=graphical-session.target
 After=graphical-session-pre.target
 Wants=graphical-session-pre.target yuos-agent-bridge.service yuos-screen-reader.service yuos-input-method.service ydotool.service
 Wants=yuos-files-desktop.service
+Wants=yuos-user-dirs.service

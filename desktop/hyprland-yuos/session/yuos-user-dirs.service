@@ -1,0 +1,8 @@
+[Unit]
+Description=Initialize Yu OS home folders
+Before=yuos-files-desktop.service
+
+[Service]
+Type=oneshot
+Environment=XDG_CONFIG_DIRS=/usr/share/yuos/xdg:/etc/xdg
+ExecStart=/usr/bin/xdg-user-dirs-update

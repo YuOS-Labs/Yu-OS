@@ -145,6 +145,10 @@ The subscriber's `--desktop` mode attaches to the Root login binding. It runs
 post-login configuration only on installed profiles that request it, starts
 the FileManager1 facade, and asks the Root supervisor to launch the OS-owned
 system shell with its fixed [desktop startup rights](../../core/src/yuosd/gui/MODULE.md).
+The desktop session target runs `xdg-user-dirs-update` as the signed-in user
+before starting the Files applet. The Yu OS defaults are Desktop, Documents,
+Downloads, Movies, Music, Pictures, and Public. Existing XDG folder mappings
+are retained when their directories still exist.
 The desktop session target also starts the installed Files desktop applet
 through its named GUI entry. It displays the owner's desktop files and
 shortcuts and supplies the desktop's file context menu above the Shell's
