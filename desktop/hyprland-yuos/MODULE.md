@@ -195,6 +195,13 @@ completed transcript chunk is inserted immediately, with only the unprocessed
 tail pasted on stop, using the already-packaged clipboard and `ydotool` paste chord;
 the recording layer never requests keyboard focus or sends an Agent prompt.
 Super + Shift + A retains its separate Agent push-to-talk behavior.
+The config holds logind's lid-switch and power-key handling and applies the
+Settings choices in `~/.config/cosmic/com.yuos.Idle/v1`
+(`lid_close_on_{ac,battery}`, `power_button_on_{ac,battery}`): do nothing,
+sleep, hibernate, shut down, or, for the power button, turn off the display.
+Both default to sleep. Lid close follows the choice even with an external
+monitor; with "do nothing" the internal panel is disabled while an external
+monitor is attached and blanked otherwise.
 
 ## Required contracts
 

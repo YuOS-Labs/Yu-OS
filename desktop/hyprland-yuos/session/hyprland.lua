@@ -312,38 +312,105 @@ else
 end
 local shell_ipc = "qs ipc -p /usr/lib/yuos/system-desktop/resources/usr/share/yuos-desktop-shell/shell.qml call -- "
 local desktop_lock = "/usr/bin/python3 /usr/lib/yuos/system-desktop/resources/usr/share/yuos-desktop-shell/utils/scripts/desktop_lock.py"
-local function yuos_lid_action()
-    local on_ac = false
-    local p = io.popen("cat /sys/class/power_supply/*/online 2>/dev/null")
+local yuos_power_commands = {
+    suspend = "systemctl suspend-then-hibernate || systemctl suspend",
+    hibernate = "systemctl hibernate",
+    poweroff = "systemctl poweroff",
+}
+local function yuos_read(cmd)
+    local p = io.popen(cmd)
+    local out = p and p:read("*a") or ""
     if p then
-        on_ac = (p:read("*a") or ""):find("1") ~= nil
         p:close()
     end
-    local f = io.open((os.getenv("HOME") or "") .. "/.config/cosmic/com.yuos.Idle/v1/lid_close_on_" .. (on_ac and "ac" or "battery"))
+    return out
+end
+-- Windows-style "Lid & power button controls", written by the Nexus Power & battery page.
+local function yuos_power_setting(name)
+    local on_ac = yuos_read("cat /sys/class/power_supply/*/online 2>/dev/null"):find("1") ~= nil
+    local f = io.open((os.getenv("HOME") or "") .. "/.config/cosmic/com.yuos.Idle/v1/" .. name .. "_on_" .. (on_ac and "ac" or "battery"))
     local action = f and (f:read("*a") or ""):match("%a+")
     if f then
         f:close()
     end
     return action or "suspend"
 end
-hl.bind("switch:on:Lid Switch", function()
-    if #hl.get_monitors() > 1 then
+local function yuos_lid_display()
+    local internal
+    local external = false
+    for _, m in ipairs(hl.get_monitors({ all = true })) do
+        if m.name:match("^eDP") or m.name:match("^LVDS") or m.name:match("^DSI") then
+            internal = m
+        elseif m.enabled then
+            external = true
+        end
+    end
+    if not internal then
         return
     end
-    local action = yuos_lid_action()
-    if action == "suspend" then
-        hl.exec_cmd("systemctl suspend-then-hibernate || systemctl suspend")
-    elseif action == "hibernate" then
-        hl.exec_cmd("systemctl hibernate")
-    elseif action == "lock" then
-        hl.exec_cmd(desktop_lock)
-        hl.dispatch(hl.dsp.dpms({ action = "off" }))
+    local closed = yuos_read("cat /proc/acpi/button/lid/*/state 2>/dev/null"):find("closed") ~= nil
+        and yuos_power_setting("lid_close") == "nothing"
+    if closed and external and internal.enabled then
+        hl.monitor({
+            output = internal.name,
+            mode = string.format("%dx%d@%.3f", internal.width, internal.height, internal.refresh_rate),
+            position = string.format("%dx%d", internal.x, internal.y),
+            scale = tostring(internal.scale),
+            disabled = true,
+        })
+    elseif not (closed and external) and not internal.enabled then
+        hl.monitor({ output = internal.name, disabled = false })
+    end
+    if closed and not external then
+        hl.dispatch(hl.dsp.dpms({ action = "off", monitor = internal.name }))
+    end
+end
+_G.__yuos_lid_display = yuos_lid_display
+hl.bind("switch:on:Lid Switch", function()
+    local command = yuos_power_commands[yuos_power_setting("lid_close")]
+    if command then
+        hl.exec_cmd(command)
+    else
+        yuos_lid_display()
     end
 end, { locked = true })
 hl.bind("switch:off:Lid Switch", function()
+    yuos_lid_display()
     hl.dispatch(hl.dsp.dpms({ action = "on" }))
 end, { locked = true })
-local lid_inhibit = "flock -n \"$XDG_RUNTIME_DIR/yuos-lid.lock\" systemd-inhibit --what=handle-lid-switch --who='Yu OS' --why='Yu OS handles the lid' --mode=block tail --pid=\"$(pgrep -nxu \"$(id -u)\" Hyprland)\" -f /dev/null"
+-- The wake-up press after resume reaches the compositor too; ignore it like logind's holdoff.
+local yuos_resume_guard = "for u in systemd-suspend systemd-suspend-then-hibernate systemd-hibernate; do "
+    .. "s=$(systemctl show -P ActiveState $u.service); t=$(systemctl show -P InactiveEnterTimestamp $u.service); "
+    .. "{ [ \"$s\" = active ] || [ \"$s\" = activating ] || [ $(( $(date +%s) - $(date +%s -d \"${t:-@0}\") )) -lt 5 ]; } && echo y; done"
+hl.bind("XF86PowerOff", function()
+    if yuos_read(yuos_resume_guard):find("y") then
+        return
+    end
+    local action = yuos_power_setting("power_button")
+    if _G.__yuos_display_off then
+        _G.__yuos_display_off = false
+        hl.dispatch(hl.dsp.dpms({ action = "on" }))
+    elseif action == "display" then
+        _G.__yuos_display_off = true
+        hl.dispatch(hl.dsp.dpms({ action = "off" }))
+    elseif yuos_power_commands[action] then
+        hl.exec_cmd(yuos_power_commands[action])
+    end
+end, { locked = true })
+hl.config({ misc = { mouse_move_enables_dpms = true } })
+if not _G.__yuos_power_hooked then
+    _G.__yuos_power_hooked = true
+    hl.on("input.keyboard.key", function(keycode, _time, state)
+        if _G.__yuos_display_off and state ~= 0 and keycode ~= 124 then
+            _G.__yuos_display_off = false
+            hl.dispatch(hl.dsp.dpms({ action = "on" }))
+        end
+    end)
+    hl.on("monitor.added", function() _G.__yuos_lid_display() end)
+    hl.on("monitor.removed", function() _G.__yuos_lid_display() end)
+end
+pcall(yuos_lid_display)
+local lid_inhibit = "flock -n \"$XDG_RUNTIME_DIR/yuos-lid.lock\" systemd-inhibit --what=handle-lid-switch:handle-power-key --who='Yu OS' --why='Yu OS handles the lid and power button' --mode=block tail --pid=\"$(pgrep -nxu \"$(id -u)\" Hyprland)\" -f /dev/null"
 if os.getenv("WAYLAND_DISPLAY") and os.getenv("WAYLAND_DISPLAY") ~= "" then
     pcall(hl.exec_cmd, lid_inhibit)
 else
