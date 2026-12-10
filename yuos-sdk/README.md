@@ -32,4 +32,4 @@ Call the user's configured models, expose MCP tools, and use OS services from yo
 
 **MCP handlers:** [Generate manifest-based types for TypeScript or Rust](../docs/app-development.md#typed-mcp-handlers)
 
-**SDK source:** [Desktop widget declarations](../docs/app-development.md#desktop-widget-declarations) (metadata only).
+**SDK source:** [Desktop widget declarations](../docs/app-development.md#desktop-widget-declarations).

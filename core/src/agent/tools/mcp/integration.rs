@@ -817,6 +817,7 @@ pub(crate) fn render_call_result_for_test(
                 text: text.to_string(),
             }],
             is_error: Some(is_error),
+            structured_content: None,
         },
     )
 }

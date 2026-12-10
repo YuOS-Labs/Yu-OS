@@ -304,6 +304,12 @@ pub struct CallToolResult {
     pub content: Vec<ContentItem>,
     #[serde(default, rename = "isError", skip_serializing_if = "Option::is_none")]
     pub is_error: Option<bool>,
+    #[serde(
+        default,
+        rename = "structuredContent",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub structured_content: Option<Value>,
 }
 
 /// Content payload — MCP allows `text` / `image` / `resource`. We

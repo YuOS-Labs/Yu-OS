@@ -330,11 +330,21 @@ class Manifest(_ManifestRequired, total=False):
     app_calls: List[str]
     dependencies: Dict[str, Any]
 
-class Widget(TypedDict):
-    """widget.
-    """
+class _WidgetRequired(TypedDict):
     label: Dict[str, str]
     sizes: List[str]
+    provider: str
+
+class Widget(_WidgetRequired, total=False):
+    """widget.
+    """
+    actions: Dict[str, WidgetAction]
+
+class WidgetAction(TypedDict):
+    """widget_action.
+    """
+    label: "Localizedtext"
+    tool: str
 
 class _ObjecttypeRequired(TypedDict):
     label: "Localizedtext"
@@ -587,6 +597,34 @@ class WireCatalogEntry(TypedDict):
     stability: str
     args_schema: Dict[str, Any]
     returns_schema: Dict[str, Any]
+
+class _WidgetSnapshotRequired(TypedDict):
+    title: str
+
+class WidgetSnapshot(_WidgetSnapshotRequired, total=False):
+    """Desktop widget snapshot.
+
+    Bounded declarative data returned by an App widget provider. It contains no
+    executable markup or renderer instructions.
+    """
+    detail: str
+    items: List["WidgetSnapshotItems"]
+    actions: List["WidgetSnapshotActions"]
+    refresh_seconds: int
+
+class _WidgetSnapshotItemsRequired(TypedDict):
+    title: str
+
+class WidgetSnapshotItems(_WidgetSnapshotItemsRequired, total=False):
+    """widget_snapshot_items.
+    """
+    detail: str
+
+class WidgetSnapshotActions(TypedDict):
+    """widget_snapshot_actions.
+    """
+    id: str
+    arguments: Dict[str, Any]
 
 def validate_ai_verb(value: str) -> None:
     """Raise ValueError if value is not in the ai.verb
@@ -998,7 +1036,7 @@ def validate_envelope(value: Any) -> None:
     """Validate a value against wire/v1/envelope.schema.json."""
     _validate_wire_schema(_WIRE_SCHEMA_ENVELOPE, _WIRE_SCHEMA_ENVELOPE, value, "Envelope", "$")
 
-_WIRE_SCHEMA_MCP_CALL_CONTEXT: Dict[str, Any] = decode_wire_json(r'''{"$defs":{"McpPrincipal":{"additionalProperties":false,"properties":{"id":{"maxLength":256,"minLength":1,"pattern":"^[A-Za-z0-9][A-Za-z0-9._:@/+%-]*$","type":"string","x-full-match":true},"kind":{"enum":["system-agent","cli","app"],"type":"string"},"owner_uid":{"maximum":4294967295,"minimum":0,"type":"integer"}},"required":["kind","id","owner_uid"],"type":"object"}},"$id":"https://yuos.dev/wire/v1/mcp_call_context.schema.json","$schema":"https://json-schema.org/draft/2020-12/schema","additionalProperties":false,"description":"Authenticated call identity and lineage injected by the Yu OS MCP Gateway over the private App-host transport. Caller-supplied MCP arguments must never populate this object.","properties":{"assertions":{"additionalProperties":{"maxLength":512,"type":"string","x-max-utf8-bytes":512},"description":"Statements by a verified caller App (caller.kind `app`) whose names the target tool listed in `app_access.assertions`. The OS bounds them but does not check their truth.","maxProperties":8,"propertyNames":{"pattern":"^[a-z][a-z0-9_]{0,63}$","x-full-match":true},"type":"object"},"call_id":{"maxLength":128,"minLength":1,"pattern":"^[A-Za-z0-9][A-Za-z0-9._:-]*$","type":"string","x-full-match":true},"caller":{"$ref":"#/$defs/McpPrincipal"},"deadline_unix_ms":{"maximum":9007199254740991,"minimum":1,"type":"integer"},"session_id":{"maxLength":128,"minLength":1,"pattern":"^[A-Za-z0-9][A-Za-z0-9._:@/+%-]*$","type":"string","x-full-match":true},"task_id":{"maxLength":128,"minLength":1,"pattern":"^[A-Za-z0-9][A-Za-z0-9._:@/+%-]*$","type":"string","x-full-match":true},"trace_id":{"maxLength":128,"minLength":1,"pattern":"^[A-Za-z0-9][A-Za-z0-9._:-]*$","type":"string","x-full-match":true},"wire_version":{"const":1,"maximum":1,"minimum":1,"type":"integer"}},"required":["wire_version","call_id","trace_id","caller"],"title":"MCP call context","type":"object"}''')
+_WIRE_SCHEMA_MCP_CALL_CONTEXT: Dict[str, Any] = decode_wire_json(r'''{"$defs":{"McpPrincipal":{"additionalProperties":false,"properties":{"id":{"maxLength":256,"minLength":1,"pattern":"^[A-Za-z0-9][A-Za-z0-9._:@/+%-]*$","type":"string","x-full-match":true},"kind":{"enum":["system-agent","cli","widget","app"],"type":"string"},"owner_uid":{"maximum":4294967295,"minimum":0,"type":"integer"}},"required":["kind","id","owner_uid"],"type":"object"}},"$id":"https://yuos.dev/wire/v1/mcp_call_context.schema.json","$schema":"https://json-schema.org/draft/2020-12/schema","additionalProperties":false,"description":"Authenticated call identity and lineage injected by the Yu OS MCP Gateway over the private App-host transport. Caller-supplied MCP arguments must never populate this object.","properties":{"assertions":{"additionalProperties":{"maxLength":512,"type":"string","x-max-utf8-bytes":512},"description":"Statements by a verified caller App (caller.kind `app`) whose names the target tool listed in `app_access.assertions`. The OS bounds them but does not check their truth.","maxProperties":8,"propertyNames":{"pattern":"^[a-z][a-z0-9_]{0,63}$","x-full-match":true},"type":"object"},"call_id":{"maxLength":128,"minLength":1,"pattern":"^[A-Za-z0-9][A-Za-z0-9._:-]*$","type":"string","x-full-match":true},"caller":{"$ref":"#/$defs/McpPrincipal"},"deadline_unix_ms":{"maximum":9007199254740991,"minimum":1,"type":"integer"},"session_id":{"maxLength":128,"minLength":1,"pattern":"^[A-Za-z0-9][A-Za-z0-9._:@/+%-]*$","type":"string","x-full-match":true},"task_id":{"maxLength":128,"minLength":1,"pattern":"^[A-Za-z0-9][A-Za-z0-9._:@/+%-]*$","type":"string","x-full-match":true},"trace_id":{"maxLength":128,"minLength":1,"pattern":"^[A-Za-z0-9][A-Za-z0-9._:-]*$","type":"string","x-full-match":true},"wire_version":{"const":1,"maximum":1,"minimum":1,"type":"integer"}},"required":["wire_version","call_id","trace_id","caller"],"title":"MCP call context","type":"object"}''')
 
 def validate_mcp_call_context(value: Any) -> None:
     """Validate a value against wire/v1/mcp_call_context.schema.json."""
@@ -1021,4 +1059,10 @@ _WIRE_SCHEMA_TOOL: Dict[str, Any] = decode_wire_json(r'''{"$id":"https://yuos.de
 def validate_tool(value: Any) -> None:
     """Validate a value against wire/v1/tool.schema.json."""
     _validate_wire_schema(_WIRE_SCHEMA_TOOL, _WIRE_SCHEMA_TOOL, value, "Tool", "$")
+
+_WIRE_SCHEMA_WIDGET_SNAPSHOT: Dict[str, Any] = decode_wire_json(r'''{"$id":"https://yuos.dev/wire/v1/widget_snapshot.schema.json","$schema":"https://json-schema.org/draft/2020-12/schema","additionalProperties":false,"description":"Bounded declarative data returned by an App widget provider. It contains no executable markup or renderer instructions.","properties":{"actions":{"items":{"additionalProperties":false,"properties":{"arguments":{"additionalProperties":true,"maxProperties":32,"type":"object"},"id":{"maxLength":64,"pattern":"^[a-z][a-z0-9_-]*$","type":"string"}},"required":["id","arguments"],"type":"object"},"maxItems":16,"type":"array"},"detail":{"maxLength":240,"type":"string"},"items":{"items":{"additionalProperties":false,"properties":{"detail":{"maxLength":240,"type":"string"},"title":{"maxLength":120,"minLength":1,"type":"string"}},"required":["title"],"type":"object"},"maxItems":12,"type":"array"},"refresh_seconds":{"maximum":3600,"minimum":30,"type":"integer"},"title":{"maxLength":120,"minLength":1,"type":"string"}},"required":["title"],"title":"Desktop widget snapshot","type":"object"}''')
+
+def validate_widget_snapshot(value: Any) -> None:
+    """Validate a value against wire/v1/widget_snapshot.schema.json."""
+    _validate_wire_schema(_WIRE_SCHEMA_WIDGET_SNAPSHOT, _WIRE_SCHEMA_WIDGET_SNAPSHOT, value, "WidgetSnapshot", "$")
 

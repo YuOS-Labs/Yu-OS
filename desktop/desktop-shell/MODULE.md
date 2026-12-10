@@ -71,12 +71,13 @@ saved path to its retired bundled default; custom selections still take
 precedence. The wallpaper fills each display with an aspect-preserving crop.
 
 The desktop background can host Shell-owned Clock and MPRIS Now Playing
-widgets. Their position and presence are persisted per display in the Shell's
-private preferences; edit mode supports moving and removing them. These
-built-ins do not execute App code. System and third-party Apps use the same
+widgets, plus App widgets from the verified Root catalog. Their position and
+presence are persisted per display in the Shell's private preferences; edit
+mode supports moving, resizing declared sizes, and removing them. App
+providers/actions run only through the Root-controlled App Host route and
+return bounded declarative text/list data; the Shell never loads App QML,
+HTML, or executable content. System and third-party Apps use the same
 [SDK widget declaration](../../yuos-sdk/wire/v1/README.md#desktop-widget-declarations).
-The Shell does not consume it yet; App widgets still require a Root-controlled
-App Host data/action route.
 
 The top Dock reads public desktop entries for labels and artwork. Selected
 entries use transparent SVG overrides in the Shell's private `assets/dock/`

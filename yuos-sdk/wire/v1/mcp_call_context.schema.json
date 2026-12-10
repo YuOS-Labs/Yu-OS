@@ -72,7 +72,7 @@
       "properties": {
         "kind": {
           "type": "string",
-          "enum": ["system-agent", "cli", "app"]
+          "enum": ["system-agent", "cli", "widget", "app"]
         },
         "id": {
           "type": "string",

@@ -1,0 +1,140 @@
+use serde_json::{json, Value};
+
+use super::authority::Decision;
+use super::client_identity::ClientIdentity;
+use super::protocol::BrokerError;
+use super::state::DaemonState;
+
+pub async fn catalog(
+    _params: Value,
+    client: &ClientIdentity,
+    authority: &Decision,
+) -> Result<Value, BrokerError> {
+    require_desktop_shell(client, authority)?;
+    tokio::task::spawn_blocking(catalog_inner)
+        .await
+        .map_err(|error| BrokerError::unavailable(error.to_string()))?
+        .map_err(BrokerError::unavailable)
+}
+
+pub async fn call(
+    state: &DaemonState,
+    params: Value,
+    client: &ClientIdentity,
+    authority: &Decision,
+) -> Result<Value, BrokerError> {
+    require_desktop_shell(client, authority)?;
+    let app_id = required_string(&params, "app_id")?;
+    let widget_id = required_string(&params, "widget_id")?;
+    let action_id = optional_string(&params, "action_id")?;
+    let arguments = params
+        .get("arguments")
+        .filter(|value| value.is_object())
+        .ok_or_else(|| BrokerError::authorization("Widget arguments must be an object"))?;
+    let prepared = super::app_sessions::prepare_widget_app_service_call(
+        &app_id,
+        &widget_id,
+        action_id.as_deref(),
+        arguments,
+        client,
+        authority,
+    )?;
+    let manager = state
+        .app_service_manager()
+        .ok_or_else(|| BrokerError::unavailable("App service manager is unavailable"))?;
+    let result = manager.call(prepared).await?;
+    if result.is_error == Some(true) {
+        return Err(BrokerError::execution(
+            "Widget provider returned an error",
+        ));
+    }
+    let snapshot = result
+        .structured_content
+        .ok_or_else(|| BrokerError::execution("Widget provider omitted structured content"))?;
+    yuos_sdk::generated::validate_widget_snapshot(&snapshot)
+        .map_err(|error| BrokerError::execution(format!("Invalid widget snapshot: {error}")))?;
+    Ok(snapshot)
+}
+
+fn require_desktop_shell(
+    client: &ClientIdentity,
+    authority: &Decision,
+) -> Result<u32, BrokerError> {
+    let uid = client.require_uid()?;
+    if uid == 0
+        || authority.owner_uid() != uid
+        || authority.app_id() != Some(yuos_display_registry::SHELL_APP)
+        || !authority.is_official()
+    {
+        return Err(BrokerError::authorization(
+            "Desktop widgets require the authenticated Yu OS desktop shell",
+        ));
+    }
+    Ok(uid)
+}
+
+fn catalog_inner() -> Result<Value, String> {
+    let apps_dir = std::path::PathBuf::from(
+        std::env::var("YUOS_APPS_DIR").unwrap_or_else(|_| "/usr/lib/yuos/apps".to_string()),
+    );
+    let discovery = crate::apps::discover_all(&apps_dir);
+    let trust = crate::provenance::trust_store();
+    let mut apps = Vec::new();
+    for (app_id, app) in discovery.verified {
+        if app.manifest.widgets.is_empty() {
+            continue;
+        }
+        let current = app
+            .require_verified()
+            .and_then(|package| package.assert_current(&trust).map_err(|error| error.to_string()));
+        if let Err(error) = current {
+            tracing::warn!(app = %app_id, %error, "omitting unverified App widgets from desktop catalog");
+            continue;
+        }
+        let widgets = app
+            .manifest
+            .widgets
+            .iter()
+            .map(|(id, widget)| {
+                let actions = widget
+                    .actions
+                    .iter()
+                    .map(|(action_id, action)| {
+                        json!({"id": action_id, "label": action.label})
+                    })
+                    .collect::<Vec<_>>();
+                json!({
+                    "id": id,
+                    "label": widget.label,
+                    "sizes": widget.sizes,
+                    "actions": actions,
+                })
+            })
+            .collect::<Vec<_>>();
+        apps.push(json!({
+            "id": app_id,
+            "name": app.manifest.name,
+            "icon": app.manifest.icon,
+            "widgets": widgets,
+        }));
+    }
+    Ok(json!({"apps": apps}))
+}
+
+fn required_string(params: &Value, key: &str) -> Result<String, BrokerError> {
+    params
+        .get(key)
+        .and_then(Value::as_str)
+        .map(str::to_string)
+        .ok_or_else(|| BrokerError::authorization(format!("missing or invalid `{key}`")))
+}
+
+fn optional_string(params: &Value, key: &str) -> Result<Option<String>, BrokerError> {
+    match params.get(key) {
+        None | Some(Value::Null) => Ok(None),
+        Some(Value::String(value)) => Ok(Some(value.clone())),
+        Some(_) => Err(BrokerError::authorization(format!(
+            "invalid `{key}`"
+        ))),
+    }
+}

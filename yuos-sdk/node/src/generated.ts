@@ -346,6 +346,16 @@ export interface Manifest {
 export interface Widget {
   label: Record<string, string>;
   sizes: ("small" | "medium" | "large")[];
+  provider: string;
+  actions?: Record<string, WidgetAction>;
+}
+
+/**
+ * widget_action.
+ */
+export interface WidgetAction {
+  label: Localizedtext;
+  tool: string;
 }
 
 /**
@@ -554,7 +564,7 @@ export interface McpCallContext {
  * McpPrincipal.
  */
 export interface McpPrincipal {
-  kind: "system-agent" | "cli" | "app";
+  kind: "system-agent" | "cli" | "widget" | "app";
   id: string;
   owner_uid: number;
 }
@@ -602,6 +612,35 @@ export interface WireCatalogEntry {
   stability: "stable" | "experimental";
   args_schema: Record<string, unknown>;
   returns_schema: Record<string, unknown>;
+}
+
+/**
+ * Desktop widget snapshot.
+ * Bounded declarative data returned by an App widget provider. It contains no
+ * executable markup or renderer instructions.
+ */
+export interface WidgetSnapshot {
+  title: string;
+  detail?: string;
+  items?: WidgetSnapshotItems[];
+  actions?: WidgetSnapshotActions[];
+  refresh_seconds?: number;
+}
+
+/**
+ * widget_snapshot_items.
+ */
+export interface WidgetSnapshotItems {
+  title: string;
+  detail?: string;
+}
+
+/**
+ * widget_snapshot_actions.
+ */
+export interface WidgetSnapshotActions {
+  id: string;
+  arguments: Record<string, unknown>;
 }
 
 /** Stable failure returned by generated wire validators. */
@@ -1015,7 +1054,7 @@ export function normalizeEnvelopeIntegers(value: unknown): void {
   normalizeWireIntegers(_WIRE_SCHEMA_ENVELOPE, _WIRE_SCHEMA_ENVELOPE, value);
 }
 
-const _WIRE_SCHEMA_MCP_CALL_CONTEXT: WireRule = decodeWireJson("{\"$defs\":{\"McpPrincipal\":{\"additionalProperties\":false,\"properties\":{\"id\":{\"maxLength\":256,\"minLength\":1,\"pattern\":\"^[A-Za-z0-9][A-Za-z0-9._:@/+%-]*$\",\"type\":\"string\",\"x-full-match\":true},\"kind\":{\"enum\":[\"system-agent\",\"cli\",\"app\"],\"type\":\"string\"},\"owner_uid\":{\"maximum\":4294967295,\"minimum\":0,\"type\":\"integer\"}},\"required\":[\"kind\",\"id\",\"owner_uid\"],\"type\":\"object\"}},\"$id\":\"https://yuos.dev/wire/v1/mcp_call_context.schema.json\",\"$schema\":\"https://json-schema.org/draft/2020-12/schema\",\"additionalProperties\":false,\"description\":\"Authenticated call identity and lineage injected by the Yu OS MCP Gateway over the private App-host transport. Caller-supplied MCP arguments must never populate this object.\",\"properties\":{\"assertions\":{\"additionalProperties\":{\"maxLength\":512,\"type\":\"string\",\"x-max-utf8-bytes\":512},\"description\":\"Statements by a verified caller App (caller.kind `app`) whose names the target tool listed in `app_access.assertions`. The OS bounds them but does not check their truth.\",\"maxProperties\":8,\"propertyNames\":{\"pattern\":\"^[a-z][a-z0-9_]{0,63}$\",\"x-full-match\":true},\"type\":\"object\"},\"call_id\":{\"maxLength\":128,\"minLength\":1,\"pattern\":\"^[A-Za-z0-9][A-Za-z0-9._:-]*$\",\"type\":\"string\",\"x-full-match\":true},\"caller\":{\"$ref\":\"#/$defs/McpPrincipal\"},\"deadline_unix_ms\":{\"maximum\":9007199254740991,\"minimum\":1,\"type\":\"integer\"},\"session_id\":{\"maxLength\":128,\"minLength\":1,\"pattern\":\"^[A-Za-z0-9][A-Za-z0-9._:@/+%-]*$\",\"type\":\"string\",\"x-full-match\":true},\"task_id\":{\"maxLength\":128,\"minLength\":1,\"pattern\":\"^[A-Za-z0-9][A-Za-z0-9._:@/+%-]*$\",\"type\":\"string\",\"x-full-match\":true},\"trace_id\":{\"maxLength\":128,\"minLength\":1,\"pattern\":\"^[A-Za-z0-9][A-Za-z0-9._:-]*$\",\"type\":\"string\",\"x-full-match\":true},\"wire_version\":{\"const\":1,\"maximum\":1,\"minimum\":1,\"type\":\"integer\"}},\"required\":[\"wire_version\",\"call_id\",\"trace_id\",\"caller\"],\"title\":\"MCP call context\",\"type\":\"object\"}") as WireRule;
+const _WIRE_SCHEMA_MCP_CALL_CONTEXT: WireRule = decodeWireJson("{\"$defs\":{\"McpPrincipal\":{\"additionalProperties\":false,\"properties\":{\"id\":{\"maxLength\":256,\"minLength\":1,\"pattern\":\"^[A-Za-z0-9][A-Za-z0-9._:@/+%-]*$\",\"type\":\"string\",\"x-full-match\":true},\"kind\":{\"enum\":[\"system-agent\",\"cli\",\"widget\",\"app\"],\"type\":\"string\"},\"owner_uid\":{\"maximum\":4294967295,\"minimum\":0,\"type\":\"integer\"}},\"required\":[\"kind\",\"id\",\"owner_uid\"],\"type\":\"object\"}},\"$id\":\"https://yuos.dev/wire/v1/mcp_call_context.schema.json\",\"$schema\":\"https://json-schema.org/draft/2020-12/schema\",\"additionalProperties\":false,\"description\":\"Authenticated call identity and lineage injected by the Yu OS MCP Gateway over the private App-host transport. Caller-supplied MCP arguments must never populate this object.\",\"properties\":{\"assertions\":{\"additionalProperties\":{\"maxLength\":512,\"type\":\"string\",\"x-max-utf8-bytes\":512},\"description\":\"Statements by a verified caller App (caller.kind `app`) whose names the target tool listed in `app_access.assertions`. The OS bounds them but does not check their truth.\",\"maxProperties\":8,\"propertyNames\":{\"pattern\":\"^[a-z][a-z0-9_]{0,63}$\",\"x-full-match\":true},\"type\":\"object\"},\"call_id\":{\"maxLength\":128,\"minLength\":1,\"pattern\":\"^[A-Za-z0-9][A-Za-z0-9._:-]*$\",\"type\":\"string\",\"x-full-match\":true},\"caller\":{\"$ref\":\"#/$defs/McpPrincipal\"},\"deadline_unix_ms\":{\"maximum\":9007199254740991,\"minimum\":1,\"type\":\"integer\"},\"session_id\":{\"maxLength\":128,\"minLength\":1,\"pattern\":\"^[A-Za-z0-9][A-Za-z0-9._:@/+%-]*$\",\"type\":\"string\",\"x-full-match\":true},\"task_id\":{\"maxLength\":128,\"minLength\":1,\"pattern\":\"^[A-Za-z0-9][A-Za-z0-9._:@/+%-]*$\",\"type\":\"string\",\"x-full-match\":true},\"trace_id\":{\"maxLength\":128,\"minLength\":1,\"pattern\":\"^[A-Za-z0-9][A-Za-z0-9._:-]*$\",\"type\":\"string\",\"x-full-match\":true},\"wire_version\":{\"const\":1,\"maximum\":1,\"minimum\":1,\"type\":\"integer\"}},\"required\":[\"wire_version\",\"call_id\",\"trace_id\",\"caller\"],\"title\":\"MCP call context\",\"type\":\"object\"}") as WireRule;
 
 export function validateMcpCallContext(value: unknown): asserts value is McpCallContext & Record<string, unknown> {
   validateWireSchema(_WIRE_SCHEMA_MCP_CALL_CONTEXT, _WIRE_SCHEMA_MCP_CALL_CONTEXT, value, "McpCallContext", "$");
@@ -1057,5 +1096,16 @@ export function validateTool(value: unknown): asserts value is Tool & Record<str
 
 export function normalizeToolIntegers(value: unknown): void {
   normalizeWireIntegers(_WIRE_SCHEMA_TOOL, _WIRE_SCHEMA_TOOL, value);
+}
+
+const _WIRE_SCHEMA_WIDGET_SNAPSHOT: WireRule = decodeWireJson("{\"$id\":\"https://yuos.dev/wire/v1/widget_snapshot.schema.json\",\"$schema\":\"https://json-schema.org/draft/2020-12/schema\",\"additionalProperties\":false,\"description\":\"Bounded declarative data returned by an App widget provider. It contains no executable markup or renderer instructions.\",\"properties\":{\"actions\":{\"items\":{\"additionalProperties\":false,\"properties\":{\"arguments\":{\"additionalProperties\":true,\"maxProperties\":32,\"type\":\"object\"},\"id\":{\"maxLength\":64,\"pattern\":\"^[a-z][a-z0-9_-]*$\",\"type\":\"string\"}},\"required\":[\"id\",\"arguments\"],\"type\":\"object\"},\"maxItems\":16,\"type\":\"array\"},\"detail\":{\"maxLength\":240,\"type\":\"string\"},\"items\":{\"items\":{\"additionalProperties\":false,\"properties\":{\"detail\":{\"maxLength\":240,\"type\":\"string\"},\"title\":{\"maxLength\":120,\"minLength\":1,\"type\":\"string\"}},\"required\":[\"title\"],\"type\":\"object\"},\"maxItems\":12,\"type\":\"array\"},\"refresh_seconds\":{\"maximum\":3600,\"minimum\":30,\"type\":\"integer\"},\"title\":{\"maxLength\":120,\"minLength\":1,\"type\":\"string\"}},\"required\":[\"title\"],\"title\":\"Desktop widget snapshot\",\"type\":\"object\"}") as WireRule;
+
+export function validateWidgetSnapshot(value: unknown): asserts value is WidgetSnapshot & Record<string, unknown> {
+  validateWireSchema(_WIRE_SCHEMA_WIDGET_SNAPSHOT, _WIRE_SCHEMA_WIDGET_SNAPSHOT, value, "WidgetSnapshot", "$");
+  normalizeWireIntegers(_WIRE_SCHEMA_WIDGET_SNAPSHOT, _WIRE_SCHEMA_WIDGET_SNAPSHOT, value);
+}
+
+export function normalizeWidgetSnapshotIntegers(value: unknown): void {
+  normalizeWireIntegers(_WIRE_SCHEMA_WIDGET_SNAPSHOT, _WIRE_SCHEMA_WIDGET_SNAPSHOT, value);
 }
 

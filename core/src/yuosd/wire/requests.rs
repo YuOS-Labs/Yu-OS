@@ -1560,6 +1560,23 @@ pub struct DesktopControl {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
+pub struct DesktopWidgetCatalog {
+    pub session: Token,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct DesktopWidgetCall {
+    pub session: Token,
+    pub app_id: Name,
+    pub widget_id: Token<64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub action_id: Option<Token<64>>,
+    pub arguments: Structured,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct ScreenshotCapture {
     pub session: Token,
     pub request: ScreenshotRequest,

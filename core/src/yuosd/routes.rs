@@ -49,7 +49,7 @@ use super::{
     browser, channels, clipboard, context, context_events,
     conversations, credentials, desktop,
     journal as journal_ops, memory, notifications,
-    operation_previews, packages, permissions, scheduler,
+    operation_previews, packages, permissions, scheduler, widgets,
     system_journal, systemd, tasks, transactions, usage,
     workspaces,
 };
@@ -2308,6 +2308,37 @@ routes! {
         run: |c| {
             let authority = c.authority()?;
     desktop::control(c.params, c.client, authority).await.map_err(BrokerError::from)
+        },
+    }
+    SystemDesktopWidgetCatalog {
+        name: "system.desktop.widget_catalog",
+        access: Access::User,
+        kind: Kind::Query,
+        budget: Budget::query(),
+        authority: session(Audience::SystemService),
+        body: body::DesktopWidgetCatalog,
+        audit: &[("session", FieldRule::Token)],
+        run: |c| {
+            let authority = c.authority().map_err(BrokerError::from)?;
+            widgets::catalog(c.params, c.client, authority).await
+        },
+    }
+    SystemDesktopWidgetCall {
+        name: "system.desktop.widget_call",
+        access: Access::User,
+        kind: Kind::Mutation,
+        budget: Budget::launch(),
+        authority: session(Audience::SystemService),
+        body: body::DesktopWidgetCall,
+        audit: &[
+            ("session", FieldRule::Token),
+            ("app_id", FieldRule::Token),
+            ("widget_id", FieldRule::Token),
+            ("action_id", FieldRule::Token),
+        ],
+        run: |c| {
+            let authority = c.authority().map_err(BrokerError::from)?;
+            widgets::call(c.state, c.params, c.client, authority).await
         },
     }
     SystemBrowserControl {

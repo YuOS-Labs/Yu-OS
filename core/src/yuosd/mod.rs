@@ -43,6 +43,7 @@ pub mod context_events;
 pub mod conversations;
 pub mod credentials;
 pub mod desktop;
+pub mod widgets;
 pub mod gui;
 pub mod heartbeat;
 pub mod journal;

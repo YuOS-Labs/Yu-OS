@@ -47,6 +47,8 @@ const CHILD_PROVIDER_ROUTES: &[Command] = &[
     Command::SystemBrowserRender,
     Command::SystemBrowserSearch,
     Command::SystemDesktopControl,
+    Command::SystemDesktopWidgetCatalog,
+    Command::SystemDesktopWidgetCall,
     Command::SystemScreenshotCapture,
     Command::SystemNotificationControl,
     Command::SystemPackageQuery,

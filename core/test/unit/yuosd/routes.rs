@@ -100,6 +100,8 @@ const EXPECTED_USER_COMMANDS: &[&str] = &[
     "permission.apps",
     "system.clipboard.control",
     "system.desktop.control",
+    "system.desktop.widget_catalog",
+    "system.desktop.widget_call",
     "system.screenshot.capture",
     "system.notification.control",
     "system.workspace.control",

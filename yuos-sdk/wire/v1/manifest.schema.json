@@ -46,7 +46,7 @@
     },
     "widgets": {
       "type": "object",
-      "description": "Optional desktop widget catalog metadata. Does not register a provider or grant execution.",
+      "description": "Optional desktop widgets. Providers and actions reference tools in the same App's MCP service; the OS mediates every call.",
       "x-rust-type": "std::collections::BTreeMap<String, Widget>",
       "x-python-type": "Dict[str, \"Widget\"]",
       "x-ts-type": "Record<string, Widget>",
@@ -79,7 +79,7 @@
   "$defs": {
     "widget": {
       "type": "object",
-      "required": ["label", "sizes"],
+      "required": ["label", "sizes", "provider"],
       "additionalProperties": false,
       "properties": {
         "label": {
@@ -104,6 +104,35 @@
           "uniqueItems": true,
           "x-ts-type": "(\"small\" | \"medium\" | \"large\")[]",
           "items": { "type": "string", "enum": ["small", "medium", "large"] }
+        },
+        "provider": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9._-]*$",
+          "description": "MCP tool in this App that returns the widget snapshot."
+        },
+        "actions": {
+          "type": "object",
+          "x-rust-type": "std::collections::BTreeMap<String, WidgetAction>",
+          "x-python-type": "Dict[str, WidgetAction]",
+          "x-ts-type": "Record<string, WidgetAction>",
+          "x-go-type": "map[string]WidgetAction",
+          "maxProperties": 16,
+          "propertyNames": { "type": "string", "pattern": "^[a-z][a-z0-9_-]*$(?![\\s\\S])", "maxLength": 64 },
+          "additionalProperties": { "$ref": "#/$defs/widget_action" },
+          "description": "Optional action IDs mapped to tools in this App's MCP service."
+        }
+      }
+    },
+    "widget_action": {
+      "type": "object",
+      "required": ["label", "tool"],
+      "additionalProperties": false,
+      "properties": {
+        "label": { "$ref": "#/$defs/localizedText" },
+        "tool": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9._-]*$",
+          "description": "MCP tool in this App that handles the action."
         }
       }
     },

@@ -1,5 +1,6 @@
 """Send closed desktop requests through the authenticated OS service."""
 
+import json
 import re
 import sys
 import time
@@ -16,6 +17,7 @@ from yuos_sdk.kernel import (
 
 
 APP_ID_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,254}")
+WIDGET_ID_RE = re.compile(r"[a-z][a-z0-9_-]{0,63}")
 
 
 WINDOW_RE = re.compile(r"[0-9a-f]{32}:[1-9][0-9]{0,19}")
@@ -29,6 +31,8 @@ ACTIONS = {
     "close": (("--identifier", WINDOW_RE),),
     "toggle-floating": (("--identifier", WINDOW_RE),),
     "toggle-pin": (("--identifier", WINDOW_RE),),
+    "widget-catalog": (),
+    "widget-call": (("--app-id", APP_ID_RE), ("--widget-id", WIDGET_ID_RE)),
 }
 
 
@@ -40,11 +44,38 @@ def request(arguments: list[str]) -> dict:
     for (flag, pattern), actual, value in zip(fields, arguments[1::2], arguments[2::2]):
         if flag != actual or pattern.fullmatch(value) is None:
             raise ValueError(f"{flag} must be a literal desktop identifier")
+    if action == "widget-catalog":
+        command = ["__desktop-widget", "catalog"]
+        payload = b""
+    elif action == "widget-call":
+        command = ["__desktop-widget", "call", arguments[2], arguments[4]]
+        line = sys.stdin.buffer.readline(128 * 1024 + 1)
+        if len(line) > 128 * 1024:
+            raise ValueError("Widget action request exceeds 128 KiB")
+        try:
+            request_data = json.loads(line) if line else {}
+        except (UnicodeDecodeError, ValueError) as error:
+            raise ValueError("Widget action request must be a JSON object") from error
+        if not isinstance(request_data, dict) or set(request_data) - {"action_id", "arguments"}:
+            raise ValueError("Widget action request has invalid fields")
+        action_id = request_data.get("action_id")
+        action_arguments = request_data.get("arguments", {})
+        if action_id is not None and (
+            not isinstance(action_id, str) or WIDGET_ID_RE.fullmatch(action_id) is None
+        ):
+            raise ValueError("Widget action ID is invalid")
+        if not isinstance(action_arguments, dict):
+            raise ValueError("Widget action arguments must be an object")
+        payload = encode_wire_json(request_data).encode("utf-8")
+    else:
+        command = ["__desktop", *arguments]
+        payload = b""
     return call_json_with_stdin_binary(
         "/usr/local/bin/yu",
-        ["__desktop", *arguments],
-        b"",
-        deadline_unix_ms=time.time_ns() // 1_000_000 + (45_000 if action == "launch" else 9_000),
+        command,
+        payload,
+        deadline_unix_ms=time.time_ns() // 1_000_000
+        + (45_000 if action in ("launch", "widget-call") else 9_000),
     )
 
 

@@ -795,6 +795,14 @@ image-provided `gtk4-launch` outside the sandbox without accepting an
 executable path from the App. The other desktop actions remain restricted to
 `desktop-manager`.
 
+The System Desktop widget catalog and call routes likewise require the
+authenticated `desktop-shell` session. The catalog contains only current
+verified App packages; every requested widget/action ID is resolved from that
+App's manifest before a tool can be invoked. Calls receive no inherited
+capabilities and use the App's normal permission review and private Host.
+Provider results must pass the bounded widget snapshot schema; the Shell never
+executes App-provided presentation code.
+
 The service manager keys instances by owner uid and App id, not by task, so a
 `lazy` or `always-on` MCP service can survive the task that first used it.
 Execution crosses a second private broker into an App-service-purpose Host.

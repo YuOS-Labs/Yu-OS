@@ -156,6 +156,7 @@ fn app_service_receipt_keeps_the_original_result_and_shared_owner_ledger() {
             text: r#"{"value":"ready"}"#.to_string(),
         }],
         is_error: Some(false),
+        structured_content: None,
     };
     let returned = record_service_result(
         1000,
@@ -210,6 +211,7 @@ fn app_service_recording_failure_returns_original_data_and_only_a_recording_retr
                 text: "original App result".to_string(),
             }],
             is_error: None,
+            structured_content: None,
         }),
     )
     .unwrap();
@@ -262,6 +264,7 @@ fn app_artifacts_attach_without_execution_or_label_replacement() {
                     .to_string(),
         }],
         is_error: Some(false),
+        structured_content: None,
     };
     let returned = record_service_result(
         1000,

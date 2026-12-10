@@ -137,7 +137,9 @@ principal to the call/trace correlation, owner, task/session, and
 deadline. This context is descriptive, not authority; the App Host retains
 the transient target capability grant.
 
-Caller kinds are `system-agent`, `cli` and `app`. External agents, caller
+Caller kinds are `system-agent`, `cli`, `widget` and `app`. A `widget`
+principal is minted only by the authenticated desktop widget broker after it
+matches the requested provider/action to a verified App manifest. External agents, caller
 `app_id`, `parent_call_id`, and `depth` are rejected, not translated. An
 `app` caller exists only for a controlled App→App call: the caller declares
 the exact `<app-id>/<tool>` in `app_calls`, the target tool lists it (or
@@ -174,12 +176,17 @@ Optional `widgets` metadata identifies up to 16 widget types within an App.
 IDs match `[a-z][a-z0-9_-]*` and are at most 64 bytes. Every type supplies a
 nonblank English `label` (up to 32 translations, each at most 240 UTF-8 bytes
 and without control characters) and one to three distinct `sizes` drawn from
-`small`, `medium`, and `large`. The same format applies to all Apps.
+`small`, `medium`, and `large`. Each widget names a `provider` MCP tool from
+the same App; optional actions map stable action IDs to that App's MCP tools.
+The same format applies to all Apps.
 Omission and an empty map both mean no declarations.
 
-These fields declare catalog metadata only. They do not register a
-provider, enable a desktop entry, invoke a tool, or grant capabilities.
-The desktop gallery does not consume App widget declarations yet.
+The desktop broker resolves provider/action IDs from the verified App
+manifest, then invokes only those tools through the existing App Host and
+capability checks. Provider output uses
+[`widget_snapshot.schema.json`](widget_snapshot.schema.json): plain bounded
+text and list data, never QML, HTML, or executable content. Widget metadata
+does not grant capabilities or create an App desktop entry.
 
 ## App-reported file change plans
 

@@ -538,6 +538,7 @@ impl McpServer {
                 text: result.content,
             }],
             is_error: if result.is_error { Some(true) } else { None },
+            structured_content: None,
         };
         match serde_json::to_value(&body) {
             Ok(v) => JsonRpcResponse::ok(call.id, v),

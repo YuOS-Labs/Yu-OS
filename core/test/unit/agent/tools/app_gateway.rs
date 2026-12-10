@@ -29,6 +29,7 @@ fn principal(kind: McpPrincipalKind) -> McpPrincipal {
             McpPrincipalKind::Cli => "cli-session",
             McpPrincipalKind::SystemAgent => "agent-session",
             McpPrincipalKind::App => "email",
+            McpPrincipalKind::Widget => "widget-session",
         }
         .to_string(),
         owner_uid: 1000,

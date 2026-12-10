@@ -83,6 +83,7 @@ fn render_call_result_concatenates_text() {
             },
         ],
         is_error: None,
+        structured_content: None,
     };
     let r = render_call_result("mcp_x_y", res);
     assert!(!r.is_error);
@@ -107,6 +108,7 @@ fn render_call_result_marks_error_when_is_error_true() {
             text: "boom".into(),
         }],
         is_error: Some(true),
+        structured_content: None,
     };
     let r = render_call_result("mcp_x_y", res);
     assert!(r.is_error);
@@ -123,6 +125,7 @@ fn render_call_result_handles_empty_content() {
     let res = CallToolResult {
         content: Vec::new(),
         is_error: None,
+        structured_content: None,
     };
     let r = render_call_result("mcp_x_y", res);
     assert!(!r.is_error);
@@ -137,6 +140,7 @@ fn render_call_result_image_placeholder_mentions_mime() {
             mime_type: "image/png".into(),
         }],
         is_error: None,
+        structured_content: None,
     };
     let r = render_call_result("mcp_x_y", res);
     assert!(r.content.contains("image/png"));
@@ -654,6 +658,7 @@ async fn end_to_end_in_memory_attach_flow_routes_call_through_prefixed_tool() {
                         text: "pong".into(),
                     }],
                     is_error: None,
+                    structured_content: None,
                 })
                 .unwrap(),
                 _ => json!({}),

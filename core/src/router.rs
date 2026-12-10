@@ -889,6 +889,39 @@ fn dispatch_with_stdin_impl(
         return Ok(Some(value.to_string()));
     }
 
+    if name == "__desktop-widget" {
+        let session = session_or_host();
+        let value = match args {
+            [_, action] if action == "catalog" => request_yuosd(
+                Command::SystemDesktopWidgetCatalog,
+                json!({"session": session}),
+            )?,
+            [_, action, app_id, widget_id] if action == "call" => {
+                let mut request =
+                    parse_internal_request_object(stdin_data.as_deref(), 128 * 1024, "widget")?;
+                let action_id = request.remove("action_id");
+                let arguments = request.remove("arguments").unwrap_or_else(|| json!({}));
+                if !request.is_empty() {
+                    return Err("internal widget request contains an unknown field".into());
+                }
+                request_yuosd(
+                    Command::SystemDesktopWidgetCall,
+                    json!({
+                        "session": session,
+                        "app_id": app_id,
+                        "widget_id": widget_id,
+                        "action_id": action_id,
+                        "arguments": arguments,
+                    }),
+                )?
+            }
+            _ => {
+                return Err("usage: yu __desktop-widget catalog|call APP_ID WIDGET_ID".into())
+            }
+        };
+        return Ok(Some(value.to_string()));
+    }
+
     if name == "__desktop-menu" {
         let session = session_or_host();
         let params = match args {

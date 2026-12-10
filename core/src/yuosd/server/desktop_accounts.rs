@@ -45,6 +45,8 @@ pub(super) fn permits(command: Command, params: &Value, client: &ClientIdentity)
         | PermissionPending
         | PermissionStatus
         | SystemDesktopControl
+        | SystemDesktopWidgetCatalog
+        | SystemDesktopWidgetCall
         | SystemNotificationControl
         | SystemAppPermissions => true,
         _ => false,

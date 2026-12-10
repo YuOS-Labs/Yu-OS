@@ -299,6 +299,14 @@ type Manifest struct {
 type Widget struct {
 	Label map[string]string `json:"label"`
 	Sizes []string `json:"sizes"`
+	Provider string `json:"provider"`
+	Actions map[string]WidgetAction `json:"actions,omitempty"`
+}
+
+// WidgetAction — widget_action.
+type WidgetAction struct {
+	Label Localizedtext `json:"label"`
+	Tool string `json:"tool"`
 }
 
 // Objecttype — objectType.
@@ -508,6 +516,29 @@ type WireCatalogEntry struct {
 	Stability string `json:"stability"`
 	ArgsSchema map[string]interface{} `json:"args_schema"`
 	ReturnsSchema map[string]interface{} `json:"returns_schema"`
+}
+
+// WidgetSnapshot — Desktop widget snapshot.
+// Bounded declarative data returned by an App widget provider. It contains no
+// executable markup or renderer instructions.
+type WidgetSnapshot struct {
+	Title string `json:"title"`
+	Detail string `json:"detail,omitempty"`
+	Items []WidgetSnapshotItems `json:"items,omitempty"`
+	Actions []WidgetSnapshotActions `json:"actions,omitempty"`
+	RefreshSeconds uint64 `json:"refresh_seconds,omitempty"`
+}
+
+// WidgetSnapshotItems — widget_snapshot_items.
+type WidgetSnapshotItems struct {
+	Title string `json:"title"`
+	Detail string `json:"detail,omitempty"`
+}
+
+// WidgetSnapshotActions — widget_snapshot_actions.
+type WidgetSnapshotActions struct {
+	Id string `json:"id"`
+	Arguments map[string]interface{} `json:"arguments"`
 }
 
 // ValidateAiVerb reports an error if value is not in the ai.verb enum.
@@ -932,7 +963,7 @@ func ValidateEnvelope(value any) error {
 	return validateWireSchema(schema, schema, value, "Envelope", "$")
 }
 
-const wireSchemaMcpCallContext = "{\"$defs\":{\"McpPrincipal\":{\"additionalProperties\":false,\"properties\":{\"id\":{\"maxLength\":256,\"minLength\":1,\"pattern\":\"^[A-Za-z0-9][A-Za-z0-9._:@/+%-]*$\",\"type\":\"string\",\"x-full-match\":true},\"kind\":{\"enum\":[\"system-agent\",\"cli\",\"app\"],\"type\":\"string\"},\"owner_uid\":{\"maximum\":4294967295,\"minimum\":0,\"type\":\"integer\"}},\"required\":[\"kind\",\"id\",\"owner_uid\"],\"type\":\"object\"}},\"$id\":\"https://yuos.dev/wire/v1/mcp_call_context.schema.json\",\"$schema\":\"https://json-schema.org/draft/2020-12/schema\",\"additionalProperties\":false,\"description\":\"Authenticated call identity and lineage injected by the Yu OS MCP Gateway over the private App-host transport. Caller-supplied MCP arguments must never populate this object.\",\"properties\":{\"assertions\":{\"additionalProperties\":{\"maxLength\":512,\"type\":\"string\",\"x-max-utf8-bytes\":512},\"description\":\"Statements by a verified caller App (caller.kind `app`) whose names the target tool listed in `app_access.assertions`. The OS bounds them but does not check their truth.\",\"maxProperties\":8,\"propertyNames\":{\"pattern\":\"^[a-z][a-z0-9_]{0,63}$\",\"x-full-match\":true},\"type\":\"object\"},\"call_id\":{\"maxLength\":128,\"minLength\":1,\"pattern\":\"^[A-Za-z0-9][A-Za-z0-9._:-]*$\",\"type\":\"string\",\"x-full-match\":true},\"caller\":{\"$ref\":\"#/$defs/McpPrincipal\"},\"deadline_unix_ms\":{\"maximum\":9007199254740991,\"minimum\":1,\"type\":\"integer\"},\"session_id\":{\"maxLength\":128,\"minLength\":1,\"pattern\":\"^[A-Za-z0-9][A-Za-z0-9._:@/+%-]*$\",\"type\":\"string\",\"x-full-match\":true},\"task_id\":{\"maxLength\":128,\"minLength\":1,\"pattern\":\"^[A-Za-z0-9][A-Za-z0-9._:@/+%-]*$\",\"type\":\"string\",\"x-full-match\":true},\"trace_id\":{\"maxLength\":128,\"minLength\":1,\"pattern\":\"^[A-Za-z0-9][A-Za-z0-9._:-]*$\",\"type\":\"string\",\"x-full-match\":true},\"wire_version\":{\"const\":1,\"maximum\":1,\"minimum\":1,\"type\":\"integer\"}},\"required\":[\"wire_version\",\"call_id\",\"trace_id\",\"caller\"],\"title\":\"MCP call context\",\"type\":\"object\"}"
+const wireSchemaMcpCallContext = "{\"$defs\":{\"McpPrincipal\":{\"additionalProperties\":false,\"properties\":{\"id\":{\"maxLength\":256,\"minLength\":1,\"pattern\":\"^[A-Za-z0-9][A-Za-z0-9._:@/+%-]*$\",\"type\":\"string\",\"x-full-match\":true},\"kind\":{\"enum\":[\"system-agent\",\"cli\",\"widget\",\"app\"],\"type\":\"string\"},\"owner_uid\":{\"maximum\":4294967295,\"minimum\":0,\"type\":\"integer\"}},\"required\":[\"kind\",\"id\",\"owner_uid\"],\"type\":\"object\"}},\"$id\":\"https://yuos.dev/wire/v1/mcp_call_context.schema.json\",\"$schema\":\"https://json-schema.org/draft/2020-12/schema\",\"additionalProperties\":false,\"description\":\"Authenticated call identity and lineage injected by the Yu OS MCP Gateway over the private App-host transport. Caller-supplied MCP arguments must never populate this object.\",\"properties\":{\"assertions\":{\"additionalProperties\":{\"maxLength\":512,\"type\":\"string\",\"x-max-utf8-bytes\":512},\"description\":\"Statements by a verified caller App (caller.kind `app`) whose names the target tool listed in `app_access.assertions`. The OS bounds them but does not check their truth.\",\"maxProperties\":8,\"propertyNames\":{\"pattern\":\"^[a-z][a-z0-9_]{0,63}$\",\"x-full-match\":true},\"type\":\"object\"},\"call_id\":{\"maxLength\":128,\"minLength\":1,\"pattern\":\"^[A-Za-z0-9][A-Za-z0-9._:-]*$\",\"type\":\"string\",\"x-full-match\":true},\"caller\":{\"$ref\":\"#/$defs/McpPrincipal\"},\"deadline_unix_ms\":{\"maximum\":9007199254740991,\"minimum\":1,\"type\":\"integer\"},\"session_id\":{\"maxLength\":128,\"minLength\":1,\"pattern\":\"^[A-Za-z0-9][A-Za-z0-9._:@/+%-]*$\",\"type\":\"string\",\"x-full-match\":true},\"task_id\":{\"maxLength\":128,\"minLength\":1,\"pattern\":\"^[A-Za-z0-9][A-Za-z0-9._:@/+%-]*$\",\"type\":\"string\",\"x-full-match\":true},\"trace_id\":{\"maxLength\":128,\"minLength\":1,\"pattern\":\"^[A-Za-z0-9][A-Za-z0-9._:-]*$\",\"type\":\"string\",\"x-full-match\":true},\"wire_version\":{\"const\":1,\"maximum\":1,\"minimum\":1,\"type\":\"integer\"}},\"required\":[\"wire_version\",\"call_id\",\"trace_id\",\"caller\"],\"title\":\"MCP call context\",\"type\":\"object\"}"
 
 // ValidateMcpCallContext validates a value against wire/v1/mcp_call_context.schema.json.
 func ValidateMcpCallContext(value any) error {
@@ -982,4 +1013,17 @@ func ValidateTool(value any) error {
 		panic("generated wire schema is invalid: " + err.Error())
 	}
 	return validateWireSchema(schema, schema, value, "Tool", "$")
+}
+
+const wireSchemaWidgetSnapshot = "{\"$id\":\"https://yuos.dev/wire/v1/widget_snapshot.schema.json\",\"$schema\":\"https://json-schema.org/draft/2020-12/schema\",\"additionalProperties\":false,\"description\":\"Bounded declarative data returned by an App widget provider. It contains no executable markup or renderer instructions.\",\"properties\":{\"actions\":{\"items\":{\"additionalProperties\":false,\"properties\":{\"arguments\":{\"additionalProperties\":true,\"maxProperties\":32,\"type\":\"object\"},\"id\":{\"maxLength\":64,\"pattern\":\"^[a-z][a-z0-9_-]*$\",\"type\":\"string\"}},\"required\":[\"id\",\"arguments\"],\"type\":\"object\"},\"maxItems\":16,\"type\":\"array\"},\"detail\":{\"maxLength\":240,\"type\":\"string\"},\"items\":{\"items\":{\"additionalProperties\":false,\"properties\":{\"detail\":{\"maxLength\":240,\"type\":\"string\"},\"title\":{\"maxLength\":120,\"minLength\":1,\"type\":\"string\"}},\"required\":[\"title\"],\"type\":\"object\"},\"maxItems\":12,\"type\":\"array\"},\"refresh_seconds\":{\"maximum\":3600,\"minimum\":30,\"type\":\"integer\"},\"title\":{\"maxLength\":120,\"minLength\":1,\"type\":\"string\"}},\"required\":[\"title\"],\"title\":\"Desktop widget snapshot\",\"type\":\"object\"}"
+
+// ValidateWidgetSnapshot validates a value against wire/v1/widget_snapshot.schema.json.
+func ValidateWidgetSnapshot(value any) error {
+	var schema map[string]any
+	decoder := json.NewDecoder(strings.NewReader(wireSchemaWidgetSnapshot))
+	decoder.UseNumber()
+	if err := decoder.Decode(&schema); err != nil {
+		panic("generated wire schema is invalid: " + err.Error())
+	}
+	return validateWireSchema(schema, schema, value, "WidgetSnapshot", "$")
 }

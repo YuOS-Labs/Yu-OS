@@ -91,7 +91,7 @@ pub use effects::{EffectKind, EffectRecovery, OperationEffect};
 mod desktop;
 pub use desktop::{is_valid_gui_entry_name, DesktopEntry, GuiEntry};
 mod widgets;
-pub use widgets::{Widget, WidgetSize};
+pub use widgets::{Widget, WidgetAction, WidgetSize};
 
 // ---------------------------------------------------------------------------
 // Top-level manifest
@@ -1431,7 +1431,7 @@ impl Manifest {
         }
         desktop::validate(self)?;
         objects::validate(self)?;
-        widgets::validate(&self.widgets)?;
+        widgets::validate(&self.widgets, self.mcp.as_ref())?;
         effects::validate(self)?;
         Ok(())
     }

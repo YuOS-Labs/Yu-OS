@@ -1,0 +1,44 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://yuos.dev/wire/v1/widget_snapshot.schema.json",
+  "title": "Desktop widget snapshot",
+  "description": "Bounded declarative data returned by an App widget provider. It contains no executable markup or renderer instructions.",
+  "type": "object",
+  "required": ["title"],
+  "additionalProperties": false,
+  "properties": {
+    "title": { "type": "string", "minLength": 1, "maxLength": 120 },
+    "detail": { "type": "string", "maxLength": 240 },
+    "items": {
+      "type": "array",
+      "maxItems": 12,
+      "items": {
+        "type": "object",
+        "required": ["title"],
+        "additionalProperties": false,
+        "properties": {
+          "title": { "type": "string", "minLength": 1, "maxLength": 120 },
+          "detail": { "type": "string", "maxLength": 240 }
+        }
+      }
+    },
+    "actions": {
+      "type": "array",
+      "maxItems": 16,
+      "items": {
+        "type": "object",
+        "required": ["id", "arguments"],
+        "additionalProperties": false,
+        "properties": {
+          "id": { "type": "string", "pattern": "^[a-z][a-z0-9_-]*$", "maxLength": 64 },
+          "arguments": {
+            "type": "object",
+            "maxProperties": 32,
+            "additionalProperties": true
+          }
+        }
+      }
+    },
+    "refresh_seconds": { "type": "integer", "minimum": 30, "maximum": 3600 }
+  }
+}

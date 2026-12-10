@@ -551,15 +551,22 @@ The SDK source accepts a top-level `widgets` map, keyed by widget ID:
   "widgets": {
     "up-next": {
       "label": { "en": "Up Next", "zh-CN": "接下来的日程" },
-      "sizes": ["small", "medium"]
+      "sizes": ["small", "medium"],
+      "provider": "calendar.widget.up_next",
+      "actions": {
+        "open": { "label": { "en": "Open" }, "tool": "calendar.event.open" }
+      }
     }
   }
 }
 ```
 
+`provider` and action `tool` values must reference MCP tools declared by the
+same App. The provider returns a bounded
+[`WidgetSnapshot`](../yuos-sdk/wire/v1/widget_snapshot.schema.json) through
+the SDK's structured MCP result; the Shell renders only its text/list fields.
+Calls run through the Root-controlled App Host and normal capability review.
 See [the wire contract](../yuos-sdk/wire/v1/README.md#desktop-widget-declarations).
-This is metadata only. The runtime does not show these declarations in the
-desktop gallery, call an App provider, or accept App widget actions yet.
 
 ### Expected operation effects
 

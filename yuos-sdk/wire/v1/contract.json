@@ -12,7 +12,8 @@
       "mcp_call_context",
       "object_ref",
       "tool_catalog",
-      "tool"
+      "tool",
+      "widget_snapshot"
     ],
     "targets": [],
     "integer_semantics": "lossless JSON decimal-rational lexemes; finite mathematical integers have denominator 1; type validation precedes minimum/maximum checks",

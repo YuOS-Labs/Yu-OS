@@ -368,6 +368,16 @@ pub struct Manifest {
 pub struct Widget {
     pub label: std::collections::BTreeMap<String, String>,
     pub sizes: Vec<String>,
+    pub provider: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub actions: Option<std::collections::BTreeMap<String, WidgetAction>>,
+}
+
+/// widget_action
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+pub struct WidgetAction {
+    pub label: Localizedtext,
+    pub tool: String,
 }
 
 /// objectType
@@ -644,6 +654,37 @@ pub struct WireCatalogEntry {
     pub stability: String,
     pub args_schema: serde_json::Value,
     pub returns_schema: serde_json::Value,
+}
+
+/// Desktop widget snapshot
+/// Bounded declarative data returned by an App widget provider. It contains no
+/// executable markup or renderer instructions.
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+pub struct WidgetSnapshot {
+    pub title: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub detail: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub items: Option<Vec<WidgetSnapshotItems>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub actions: Option<Vec<WidgetSnapshotActions>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub refresh_seconds: Option<u64>,
+}
+
+/// widget_snapshot_items
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+pub struct WidgetSnapshotItems {
+    pub title: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub detail: Option<String>,
+}
+
+/// widget_snapshot_actions
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+pub struct WidgetSnapshotActions {
+    pub id: String,
+    pub arguments: serde_json::Value,
 }
 
 /// Reject values outside the ai.verb enum.
@@ -1115,7 +1156,7 @@ pub fn normalize_envelope_integers(value: &mut serde_json::Value) {
     normalize_wire_integers(&schema, &schema, value);
 }
 
-const _WIRE_SCHEMA_MCP_CALL_CONTEXT: &str = r###"{"$defs":{"McpPrincipal":{"additionalProperties":false,"properties":{"id":{"maxLength":256,"minLength":1,"pattern":"^[A-Za-z0-9][A-Za-z0-9._:@/+%-]*$","type":"string","x-full-match":true},"kind":{"enum":["system-agent","cli","app"],"type":"string"},"owner_uid":{"maximum":4294967295,"minimum":0,"type":"integer"}},"required":["kind","id","owner_uid"],"type":"object"}},"$id":"https://yuos.dev/wire/v1/mcp_call_context.schema.json","$schema":"https://json-schema.org/draft/2020-12/schema","additionalProperties":false,"description":"Authenticated call identity and lineage injected by the Yu OS MCP Gateway over the private App-host transport. Caller-supplied MCP arguments must never populate this object.","properties":{"assertions":{"additionalProperties":{"maxLength":512,"type":"string","x-max-utf8-bytes":512},"description":"Statements by a verified caller App (caller.kind `app`) whose names the target tool listed in `app_access.assertions`. The OS bounds them but does not check their truth.","maxProperties":8,"propertyNames":{"pattern":"^[a-z][a-z0-9_]{0,63}$","x-full-match":true},"type":"object"},"call_id":{"maxLength":128,"minLength":1,"pattern":"^[A-Za-z0-9][A-Za-z0-9._:-]*$","type":"string","x-full-match":true},"caller":{"$ref":"#/$defs/McpPrincipal"},"deadline_unix_ms":{"maximum":9007199254740991,"minimum":1,"type":"integer"},"session_id":{"maxLength":128,"minLength":1,"pattern":"^[A-Za-z0-9][A-Za-z0-9._:@/+%-]*$","type":"string","x-full-match":true},"task_id":{"maxLength":128,"minLength":1,"pattern":"^[A-Za-z0-9][A-Za-z0-9._:@/+%-]*$","type":"string","x-full-match":true},"trace_id":{"maxLength":128,"minLength":1,"pattern":"^[A-Za-z0-9][A-Za-z0-9._:-]*$","type":"string","x-full-match":true},"wire_version":{"const":1,"maximum":1,"minimum":1,"type":"integer"}},"required":["wire_version","call_id","trace_id","caller"],"title":"MCP call context","type":"object"}"###;
+const _WIRE_SCHEMA_MCP_CALL_CONTEXT: &str = r###"{"$defs":{"McpPrincipal":{"additionalProperties":false,"properties":{"id":{"maxLength":256,"minLength":1,"pattern":"^[A-Za-z0-9][A-Za-z0-9._:@/+%-]*$","type":"string","x-full-match":true},"kind":{"enum":["system-agent","cli","widget","app"],"type":"string"},"owner_uid":{"maximum":4294967295,"minimum":0,"type":"integer"}},"required":["kind","id","owner_uid"],"type":"object"}},"$id":"https://yuos.dev/wire/v1/mcp_call_context.schema.json","$schema":"https://json-schema.org/draft/2020-12/schema","additionalProperties":false,"description":"Authenticated call identity and lineage injected by the Yu OS MCP Gateway over the private App-host transport. Caller-supplied MCP arguments must never populate this object.","properties":{"assertions":{"additionalProperties":{"maxLength":512,"type":"string","x-max-utf8-bytes":512},"description":"Statements by a verified caller App (caller.kind `app`) whose names the target tool listed in `app_access.assertions`. The OS bounds them but does not check their truth.","maxProperties":8,"propertyNames":{"pattern":"^[a-z][a-z0-9_]{0,63}$","x-full-match":true},"type":"object"},"call_id":{"maxLength":128,"minLength":1,"pattern":"^[A-Za-z0-9][A-Za-z0-9._:-]*$","type":"string","x-full-match":true},"caller":{"$ref":"#/$defs/McpPrincipal"},"deadline_unix_ms":{"maximum":9007199254740991,"minimum":1,"type":"integer"},"session_id":{"maxLength":128,"minLength":1,"pattern":"^[A-Za-z0-9][A-Za-z0-9._:@/+%-]*$","type":"string","x-full-match":true},"task_id":{"maxLength":128,"minLength":1,"pattern":"^[A-Za-z0-9][A-Za-z0-9._:@/+%-]*$","type":"string","x-full-match":true},"trace_id":{"maxLength":128,"minLength":1,"pattern":"^[A-Za-z0-9][A-Za-z0-9._:-]*$","type":"string","x-full-match":true},"wire_version":{"const":1,"maximum":1,"minimum":1,"type":"integer"}},"required":["wire_version","call_id","trace_id","caller"],"title":"MCP call context","type":"object"}"###;
 pub fn validate_mcp_call_context(value: &serde_json::Value) -> Result<(), WireDecodeError> {
     let schema: serde_json::Value = serde_json::from_str(_WIRE_SCHEMA_MCP_CALL_CONTEXT)
         .expect("generated wire schema must be valid JSON");
@@ -1163,6 +1204,19 @@ pub fn validate_tool(value: &serde_json::Value) -> Result<(), WireDecodeError> {
 
 pub fn normalize_tool_integers(value: &mut serde_json::Value) {
     let schema: serde_json::Value = serde_json::from_str(_WIRE_SCHEMA_TOOL)
+        .expect("generated wire schema must be valid JSON");
+    normalize_wire_integers(&schema, &schema, value);
+}
+
+const _WIRE_SCHEMA_WIDGET_SNAPSHOT: &str = r###"{"$id":"https://yuos.dev/wire/v1/widget_snapshot.schema.json","$schema":"https://json-schema.org/draft/2020-12/schema","additionalProperties":false,"description":"Bounded declarative data returned by an App widget provider. It contains no executable markup or renderer instructions.","properties":{"actions":{"items":{"additionalProperties":false,"properties":{"arguments":{"additionalProperties":true,"maxProperties":32,"type":"object"},"id":{"maxLength":64,"pattern":"^[a-z][a-z0-9_-]*$","type":"string"}},"required":["id","arguments"],"type":"object"},"maxItems":16,"type":"array"},"detail":{"maxLength":240,"type":"string"},"items":{"items":{"additionalProperties":false,"properties":{"detail":{"maxLength":240,"type":"string"},"title":{"maxLength":120,"minLength":1,"type":"string"}},"required":["title"],"type":"object"},"maxItems":12,"type":"array"},"refresh_seconds":{"maximum":3600,"minimum":30,"type":"integer"},"title":{"maxLength":120,"minLength":1,"type":"string"}},"required":["title"],"title":"Desktop widget snapshot","type":"object"}"###;
+pub fn validate_widget_snapshot(value: &serde_json::Value) -> Result<(), WireDecodeError> {
+    let schema: serde_json::Value = serde_json::from_str(_WIRE_SCHEMA_WIDGET_SNAPSHOT)
+        .expect("generated wire schema must be valid JSON");
+    validate_wire_schema(&schema, &schema, value, "WidgetSnapshot", "$")
+}
+
+pub fn normalize_widget_snapshot_integers(value: &mut serde_json::Value) {
+    let schema: serde_json::Value = serde_json::from_str(_WIRE_SCHEMA_WIDGET_SNAPSHOT)
         .expect("generated wire schema must be valid JSON");
     normalize_wire_integers(&schema, &schema, value);
 }

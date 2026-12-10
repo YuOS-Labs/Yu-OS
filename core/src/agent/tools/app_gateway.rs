@@ -22,6 +22,7 @@ pub const CALL_CONTEXT_WIRE_VERSION: u8 = 1;
 pub enum McpPrincipalKind {
     SystemAgent,
     Cli,
+    Widget,
     /// Another installed App, identified by its verified package.
     App,
 }
@@ -31,6 +32,7 @@ impl McpPrincipalKind {
         match self {
             Self::SystemAgent => "system-agent",
             Self::Cli => "cli",
+            Self::Widget => "widget",
             Self::App => "app",
         }
     }
@@ -300,6 +302,9 @@ pub fn authorize_manifest(manifest: &Manifest, caller: &McpPrincipal) -> Result<
             "MCP caller is not allowed to address App `{}`",
             manifest.id
         ));
+    }
+    if caller.kind == McpPrincipalKind::Widget && manifest.widgets.is_empty() {
+        return Err(format!("App `{}` has no desktop widgets", manifest.id));
     }
     if caller.kind == McpPrincipalKind::App
         && !service.tools.iter().any(|tool| {

@@ -1165,6 +1165,103 @@ pub(crate) async fn prepare_cli_app_service_call(
     )
 }
 
+pub(crate) fn prepare_widget_app_service_call(
+    app_id: &str,
+    widget_id: &str,
+    action_id: Option<&str>,
+    arguments: &Value,
+    client: &ClientIdentity,
+    authority: &authority::Decision,
+) -> Result<super::app_services::PreparedAppServiceCall, BrokerError> {
+    use crate::agent::tools::app_gateway::{
+        McpCallContext, McpPrincipal, McpPrincipalKind, CALL_CONTEXT_WIRE_VERSION,
+    };
+
+    let uid = client.require_uid()?;
+    if uid == 0
+        || authority.owner_uid() != uid
+        || authority.app_id() != Some(yuos_display_registry::SHELL_APP)
+        || !authority.is_official()
+    {
+        return Err(BrokerError::authorization(
+            "Widget calls require the authenticated Yu OS desktop shell",
+        ));
+    }
+    let session_id = authority
+        .session_id()
+        .ok_or_else(|| BrokerError::authorization("Desktop widget caller has no session"))?;
+    let shell = authority
+        .session()
+        .map_err(BrokerError::authorization)?;
+    if shell.app_id.as_deref() != Some(yuos_display_registry::SHELL_APP) {
+        return Err(BrokerError::authorization(
+            "Desktop widget caller has the wrong App identity",
+        ));
+    }
+
+    let app = installed_app(app_id)?;
+    let widget = app
+        .manifest
+        .widgets
+        .get(widget_id)
+        .ok_or_else(|| BrokerError::authorization("App widget is not declared"))?;
+    let tool = match action_id {
+        Some(action_id) => widget
+            .actions
+            .get(action_id)
+            .map(|action| action.tool.as_str())
+            .ok_or_else(|| BrokerError::authorization("App widget action is not declared"))?,
+        None => widget.provider.as_str(),
+    };
+    let supplied: BTreeMap<String, Value> = arguments
+        .as_object()
+        .ok_or_else(|| BrokerError::authorization("Widget arguments must be an object"))?
+        .iter()
+        .map(|(name, value)| (name.clone(), value.clone()))
+        .collect();
+    let home = client.require_home_dir()?;
+    let delegation = Delegation {
+        uid,
+        grant_session: session_id.to_string(),
+        requester: requester_identity(uid, shell.pid, shell.start_time_ticks),
+        ceiling: CapSet::new(),
+        paths: crate::caps::args::PathContext {
+            home,
+            cwd: process_cwd(shell.pid),
+        },
+        activity: None,
+        workspace: None,
+    };
+
+    let call_id = format!("widget-{}", uuid::Uuid::new_v4().simple());
+    let now = crate::agentd::grant::now_ms();
+    let context = McpCallContext {
+        wire_version: CALL_CONTEXT_WIRE_VERSION,
+        trace_id: call_id.clone(),
+        call_id,
+        deadline_unix_ms: Some(
+            now.saturating_add(crate::extension_host::protocol::MAX_REQUEST_TIMEOUT_MS),
+        ),
+        session_id: Some(session_id.to_string()),
+        task_id: None,
+        caller: McpPrincipal {
+            kind: McpPrincipalKind::Widget,
+            id: format!(
+                "widget.{}",
+                crate::crypto::sha256_hex(
+                    format!("{app_id}\0{widget_id}\0{}", action_id.unwrap_or("provider"))
+                        .as_bytes()
+                )
+            ),
+            owner_uid: uid,
+        },
+        assertions: BTreeMap::new(),
+    };
+    context.validate().map_err(BrokerError::authorization)?;
+
+    finalize_prepared_app_service_call(&app, tool, &supplied, &delegation, context, uid, false)
+}
+
 /// Controlled App→App call preparation.
 ///
 /// The caller is the authenticated App session behind `decision`; its
