@@ -3,12 +3,8 @@ import Quickshell
 import Caelestia.Config
 import qs.components
 import qs.services
-import qs.modules.dashboard as Dashboard
 import qs.modules.notifications as Notifications
 import qs.modules.osd as Osd
-import qs.modules.session as Session
-import qs.modules.sidebar as Sidebar
-import qs.modules.utilities as Utilities
 import qs.modules.bar.popouts as BarPopouts
 
 Item {
@@ -21,13 +17,8 @@ Item {
     readonly property alias osd: osd
     readonly property alias osdWrapper: osdWrapper
     readonly property alias notifications: notifications
-    readonly property alias session: session
-    readonly property alias sessionWrapper: sessionWrapper
-    readonly property alias dashboard: dashboard
     readonly property alias popouts: popoutsWrapper.content
     readonly property alias popoutsWrapper: popoutsWrapper
-    readonly property alias utilities: utilities
-    readonly property alias sidebar: sidebar
 
     anchors.fill: parent
     anchors.margins: borderThickness
@@ -59,44 +50,9 @@ Item {
         id: notifications
 
         screenState: root.screenState
-        sidebarPanel: sidebar
-        osdPanel: osdWrapper
-        sessionPanel: sessionWrapper
-        utilitiesPanel: utilities
 
         anchors.top: parent.top
         anchors.right: parent.right
-    }
-
-    Item {
-        id: sessionWrapper
-
-        anchors.verticalCenter: parent.verticalCenter
-        anchors.right: parent.right
-        anchors.rightMargin: sidebar.width * (1 - sidebar.offsetScale)
-        clip: sidebar.visible
-
-        implicitWidth: session.implicitWidth * (1 - session.offsetScale)
-        implicitHeight: session.implicitHeight
-
-        Session.Wrapper {
-            id: session
-
-            screenState: root.screenState
-            sidebarVisible: sidebar.visible
-
-            anchors.verticalCenter: parent.verticalCenter
-            anchors.right: parent.right
-        }
-    }
-
-    Dashboard.Wrapper {
-        id: dashboard
-
-        screenState: root.screenState
-
-        anchors.horizontalCenter: parent.horizontalCenter
-        anchors.top: parent.top
     }
 
     BarPopouts.ClipWrapper {
@@ -104,27 +60,5 @@ Item {
 
         screen: root.screen
         borderThickness: root.borderThickness
-    }
-
-    Utilities.Wrapper {
-        id: utilities
-
-        screenState: root.screenState
-        sidebar: sidebar
-        popouts: popoutsWrapper.content
-
-        anchors.bottom: parent.bottom
-        anchors.right: parent.right
-    }
-
-    Sidebar.Wrapper {
-        id: sidebar
-
-        screenState: root.screenState
-
-        anchors.top: notifications.bottom
-        anchors.bottom: utilities.top
-        anchors.right: parent.right
-        anchors.topMargin: -notifications.anchors.topMargin
     }
 }

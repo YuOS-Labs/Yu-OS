@@ -15,46 +15,6 @@ Scope {
     // qmllint disable unresolved-type
     CustomShortcut {
         // qmllint enable unresolved-type
-        name: "showall"
-        description: "Toggle dashboard and OSD"
-        onPressed: {
-            if (root.hasFullscreen)
-                return;
-            const v = ShellState.forActive();
-            if (v)
-                v.dashboard = v.osd = v.utilities = !(v.dashboard || v.osd || v.utilities);
-        }
-    }
-
-    // qmllint disable unresolved-type
-    CustomShortcut {
-        // qmllint enable unresolved-type
-        name: "dashboard"
-        description: "Toggle dashboard"
-        onPressed: {
-            if (root.hasFullscreen)
-                return;
-            const screenState = ShellState.forActive();
-            screenState.dashboard = !screenState.dashboard;
-        }
-    }
-
-    // qmllint disable unresolved-type
-    CustomShortcut {
-        // qmllint enable unresolved-type
-        name: "session"
-        description: "Toggle session menu"
-        onPressed: {
-            if (root.hasFullscreen)
-                return;
-            const screenState = ShellState.forActive();
-            screenState.session = !screenState.session;
-        }
-    }
-
-    // qmllint disable unresolved-type
-    CustomShortcut {
-        // qmllint enable unresolved-type
         name: "launcher"
         description: "Open Launcher"
         onPressed: root.launcherInterrupted = false
@@ -73,32 +33,6 @@ Scope {
         onPressed: root.launcherInterrupted = true
     }
 
-    // qmllint disable unresolved-type
-    CustomShortcut {
-        // qmllint enable unresolved-type
-        name: "sidebar"
-        description: "Toggle sidebar"
-        onPressed: {
-            if (root.hasFullscreen || !Config.sidebar.enabled)
-                return;
-            const screenState = ShellState.forActive();
-            screenState.sidebar = !screenState.sidebar;
-        }
-    }
-
-    // qmllint disable unresolved-type
-    CustomShortcut {
-        // qmllint enable unresolved-type
-        name: "utilities"
-        description: "Toggle utilities"
-        onPressed: {
-            if (root.hasFullscreen)
-                return;
-            const screenState = ShellState.forActive();
-            screenState.utilities = !screenState.utilities;
-        }
-    }
-
     IpcHandler {
         function toggle(drawer: string): void {
             if (drawer === "launcher") {
@@ -107,8 +41,6 @@ Scope {
                 return;
             }
             if (list().split("\n").includes(drawer)) {
-                if (root.hasFullscreen && ["session", "dashboard"].includes(drawer))
-                    return;
                 const screenState = ShellState.forActive();
                 screenState[drawer] = !screenState[drawer];
             } else {

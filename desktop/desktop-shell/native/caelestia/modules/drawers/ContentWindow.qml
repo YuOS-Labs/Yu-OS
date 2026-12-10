@@ -29,12 +29,7 @@ StyledWindow {
         return root.screen === Screens.screens[0];
     }
     readonly property bool showNearbyConfirm: Quiet.nearbyConfirmPending && isTargetModalScreen
-    readonly property bool keyboardMenu: screenState.session || screenState.sidebar || screenState.dashboard
     readonly property bool hasContent: screenState.osd
-        || screenState.session
-        || screenState.dashboard
-        || screenState.utilities
-        || screenState.sidebar
         || panels.osd.reveal > 0
         || panels.notifications.implicitHeight > 0
         || Notifs.popups.length > 0
@@ -59,15 +54,11 @@ StyledWindow {
     WlrLayershell.exclusionMode: ExclusionMode.Normal
     exclusiveZone: 0
     WlrLayershell.layer: WlrLayer.Top
-    WlrLayershell.keyboardFocus: (keyboardMenu || showNearbyConfirm) ? WlrKeyboardFocus.OnDemand : WlrKeyboardFocus.None
+    WlrLayershell.keyboardFocus: showNearbyConfirm ? WlrKeyboardFocus.OnDemand : WlrKeyboardFocus.None
 
     mask: Region {
         Region { item: panels.notifications.visible ? panels.notifications : null }
-        Region { item: panels.dashboard.visible ? panels.dashboard : null }
-        Region { item: panels.session.visible ? panels.sessionWrapper : null }
-        Region { item: panels.sidebar.visible ? panels.sidebar : null }
         Region { item: panels.osd.visible ? panels.osdWrapper : null }
-        Region { item: panels.utilities.visible ? panels.utilities : null }
         Region { item: panels.popouts.visible ? panels.popoutsWrapper : null }
         Region { item: liveIsland.shown ? liveIsland.pillItem : null }
         Region { item: dockPreview.visible ? dockPreview : null }
@@ -82,16 +73,6 @@ StyledWindow {
         }
     }
 
-    HyprlandFocusGrab {
-        active: root.keyboardMenu
-        windows: [root, root.topBar]
-        onCleared: {
-            root.screenState.session = false;
-            root.screenState.sidebar = false;
-            root.screenState.dashboard = false;
-        }
-    }
-
     Panels {
         id: panels
 
@@ -99,10 +80,6 @@ StyledWindow {
         screenState: root.screenState
         borderThickness: 8
 
-        Surface { panel: panels.dashboard }
-        Surface { panel: panels.sessionWrapper; visible: panels.session.visible }
-        Surface { panel: panels.sidebar }
-        Surface { panel: panels.utilities }
         Surface { panel: panels.popoutsWrapper; visible: panels.popouts.visible }
     }
 
