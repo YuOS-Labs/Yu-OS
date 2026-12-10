@@ -76,6 +76,19 @@ with its complete UI/MCP/config/util source; Yu OS retains notification
 authority, durable state and delivery. The [migration plan](docs/app-product-redesign.md)
 distinguishes source ownership from pending legacy data and visual cutovers.
 
+## Desktop
+
+The Yu OS desktop can be installed on Ubuntu 26.04 or used as part of a full
+Yu OS installation.
+
+<p align="center">
+  <img src="assets/screenshots/yuos-desktop-preview.png" alt="Yu OS desktop with illustrated wallpaper and bottom dock" width="1000">
+</p>
+
+On Ubuntu, follow the [installation steps](#quick-start), then install the
+desktop with `sudo apt install yuos-desktop-ubuntu`. For the experimental
+desktop ISO or VM, see [Building the Yu OS Desktop Image](docs/building-desktop.md).
+
 ## Quick Start
 
 <details>
@@ -172,15 +185,11 @@ with no default password. Then log in as `yu` with the password you just set;
 </details>
 
 <details>
-<summary><strong>Desktop / ISO / VM — experimental</strong></summary>
+<summary><strong>ISO / VM — experimental</strong></summary>
 
 Build a bootable desktop VM disk image and load it in VMware — see
 [Building the Yu OS Desktop Image](docs/building-desktop.md) for the steps on
 Windows (WSL2), macOS, and Linux.
-
-<p align="center">
-  <img src="assets/screenshots/yuos-desktop-preview.png" alt="Yu OS desktop with illustrated wallpaper and bottom dock" width="1000">
-</p>
 
 </details>
 
