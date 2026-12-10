@@ -988,6 +988,7 @@ function loadManifest(path: string): {
     "permissions",
     "operations",
     "objects",
+    "widgets",
     "ai",
     "mcp",
     "desktop",

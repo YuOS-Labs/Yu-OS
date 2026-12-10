@@ -308,6 +308,7 @@ fn parse(manifest: Value) -> Result<Manifest, AppError> {
             "permissions",
             "operations",
             "objects",
+            "widgets",
             "ai",
             "mcp",
             "desktop",

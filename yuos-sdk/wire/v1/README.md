@@ -168,6 +168,19 @@ shared byte limits and golden vectors. App manifests can optionally declare
 `objects` with ordinary operation/MCP command resolvers. References carry no owner, grant,
 data payload, or nested `wire_version`.
 
+## Desktop widget declarations
+
+Optional `widgets` metadata identifies up to 16 widget types within an App.
+IDs match `[a-z][a-z0-9_-]*` and are at most 64 bytes. Every type supplies a
+nonblank English `label` (up to 32 translations, each at most 240 UTF-8 bytes
+and without control characters) and one to three distinct `sizes` drawn from
+`small`, `medium`, and `large`. The same format applies to all Apps.
+Omission and an empty map both mean no declarations.
+
+These fields declare catalog metadata only. They do not register a
+provider, enable a desktop entry, invoke a tool, or grant capabilities.
+The desktop gallery does not consume App widget declarations yet.
+
 ## App-reported file change plans
 
 [`file_change_plan.schema.json`](file_change_plan.schema.json) defines the

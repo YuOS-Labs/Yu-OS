@@ -1006,7 +1006,7 @@ func parseMCPManifest(manifest map[string]any) (*MCPApp, error) {
 		manifest,
 		"App manifest",
 		"id", "version", "schema_version", "name", "summary", "icon", "runtime",
-		"entry", "permissions", "operations", "objects", "ai", "mcp", "desktop", "dependencies", "app_calls",
+		"entry", "permissions", "operations", "objects", "widgets", "ai", "mcp", "desktop", "dependencies", "app_calls",
 	); err != nil {
 		return nil, err
 	}

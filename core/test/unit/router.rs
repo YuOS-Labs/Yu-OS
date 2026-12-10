@@ -850,6 +850,7 @@ fn consent_grant_yes_writes_record_and_show_reads_it_back() {
         permissions: Vec::new(),
         operations: BTreeMap::new(),
         objects: BTreeMap::new(),
+        widgets: BTreeMap::new(),
         ai: Some(AiPolicy {
             safety: AiSafety::Standard,
             origins: vec![PromptOrigin::Trusted],

@@ -44,6 +44,17 @@
       "propertyNames": { "type": "string", "pattern": "^[a-z][a-z0-9_-]*$(?![\\s\\S])", "maxLength": 64 },
       "additionalProperties": { "$ref": "#/$defs/objectType" }
     },
+    "widgets": {
+      "type": "object",
+      "description": "Optional desktop widget catalog metadata. Does not register a provider or grant execution.",
+      "x-rust-type": "std::collections::BTreeMap<String, Widget>",
+      "x-python-type": "Dict[str, \"Widget\"]",
+      "x-ts-type": "Record<string, Widget>",
+      "x-go-type": "map[string]Widget",
+      "maxProperties": 16,
+      "propertyNames": { "type": "string", "pattern": "^[a-z][a-z0-9_-]*$(?![\\s\\S])", "maxLength": 64 },
+      "additionalProperties": { "$ref": "#/$defs/widget" }
+    },
     "desktop": { "$ref": "#/$defs/desktop", "description": "Optional desktop GUI surface. Declaring it makes the app a launchable GUI; the installer generates a .desktop entry whose Exec routes through `yu app <id> --gui` so the GUI process is kernel-spawned and shares the app's identity, caps, consent, and audit." },
     "app_calls": {
       "type": "array",
@@ -66,6 +77,36 @@
     }
   ],
   "$defs": {
+    "widget": {
+      "type": "object",
+      "required": ["label", "sizes"],
+      "additionalProperties": false,
+      "properties": {
+        "label": {
+          "type": "object",
+          "required": ["en"],
+          "maxProperties": 32,
+          "x-rust-type": "std::collections::BTreeMap<String, String>",
+          "x-python-type": "Dict[str, str]",
+          "x-ts-type": "Record<string, string>",
+          "x-go-type": "map[string]string",
+          "additionalProperties": {
+            "type": "string",
+            "minLength": 1,
+            "x-max-utf8-bytes": 240,
+            "pattern": "^[^\\u0000-\\u001f\\u007f-\\u009f]*[^\\u0000-\\u0020\\u007f-\\u00a0\\u1680\\u2000-\\u200a\\u2028\\u2029\\u202f\\u205f\\u3000][^\\u0000-\\u001f\\u007f-\\u009f]*$(?![\\s\\S])"
+          }
+        },
+        "sizes": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 3,
+          "uniqueItems": true,
+          "x-ts-type": "(\"small\" | \"medium\" | \"large\")[]",
+          "items": { "type": "string", "enum": ["small", "medium", "large"] }
+        }
+      }
+    },
     "objectType": {
       "type": "object",
       "required": ["label", "resolve"],

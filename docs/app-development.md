@@ -542,6 +542,25 @@ See [App-owned objects](app-objects.md) for the manifest contract, canonical
 URI format, examples, and the distinction between a verified declaration and
 an existing, readable object.
 
+### Desktop widget declarations
+
+The SDK source accepts a top-level `widgets` map, keyed by widget ID:
+
+```json
+{
+  "widgets": {
+    "up-next": {
+      "label": { "en": "Up Next", "zh-CN": "接下来的日程" },
+      "sizes": ["small", "medium"]
+    }
+  }
+}
+```
+
+See [the wire contract](../yuos-sdk/wire/v1/README.md#desktop-widget-declarations).
+This is metadata only. The runtime does not show these declarations in the
+desktop gallery, call an App provider, or accept App widget actions yet.
+
 ### Expected operation effects
 
 An operation or MCP tool may optionally declare bounded `effects` metadata. The shared OS

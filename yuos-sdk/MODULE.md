@@ -43,6 +43,8 @@ Rust, Python, Node, and Go bindings.
   capability. Root derives identity/source; reported events never delegate work.
 - Define pure, canonical App object references without discovery, authority,
   or a presentation-specific store.
+- Define App widget catalog metadata without registering providers or granting
+  authority. App widget rendering and execution are not yet implemented.
 - Define optional App effect metadata without treating declarations or
   metadata-only previews as authority or confirmed execution outcomes.
 - Define public App-reported file-plan values without exposing private proposal

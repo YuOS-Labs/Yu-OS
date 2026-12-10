@@ -354,11 +354,20 @@ pub struct Manifest {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub objects: Option<serde_json::Value>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub widgets: Option<std::collections::BTreeMap<String, Widget>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub desktop: Option<Desktop>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub app_calls: Option<Vec<String>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub dependencies: Option<serde_json::Value>,
+}
+
+/// widget
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+pub struct Widget {
+    pub label: std::collections::BTreeMap<String, String>,
+    pub sizes: Vec<String>,
 }
 
 /// objectType

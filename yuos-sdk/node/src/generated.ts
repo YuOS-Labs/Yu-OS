@@ -334,9 +334,18 @@ export interface Manifest {
   ai?: Aipolicy;
   mcp?: Mcpservice;
   objects?: Record<string, unknown>;
+  widgets?: Record<string, Widget>;
   desktop?: Desktop;
   app_calls?: string[];
   dependencies?: Record<string, unknown>;
+}
+
+/**
+ * widget.
+ */
+export interface Widget {
+  label: Record<string, string>;
+  sizes: ("small" | "medium" | "large")[];
 }
 
 /**

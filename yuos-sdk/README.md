@@ -31,3 +31,5 @@ Call the user's configured models, expose MCP tools, and use OS services from yo
 **Reference:** [Permissions & Overview (`reference.html`)](reference.html) · [App development](../docs/app-development.md) · [Wire protocol](wire/v1/README.md)
 
 **MCP handlers:** [Generate manifest-based types for TypeScript or Rust](../docs/app-development.md#typed-mcp-handlers)
+
+**SDK source:** [Desktop widget declarations](../docs/app-development.md#desktop-widget-declarations) (metadata only).

@@ -289,9 +289,16 @@ type Manifest struct {
 	Ai *Aipolicy `json:"ai,omitempty"`
 	Mcp *Mcpservice `json:"mcp,omitempty"`
 	Objects map[string]interface{} `json:"objects,omitempty"`
+	Widgets map[string]Widget `json:"widgets,omitempty"`
 	Desktop *Desktop `json:"desktop,omitempty"`
 	AppCalls []string `json:"app_calls,omitempty"`
 	Dependencies map[string]interface{} `json:"dependencies,omitempty"`
+}
+
+// Widget — widget.
+type Widget struct {
+	Label map[string]string `json:"label"`
+	Sizes []string `json:"sizes"`
 }
 
 // Objecttype — objectType.

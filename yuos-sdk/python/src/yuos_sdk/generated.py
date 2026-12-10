@@ -325,9 +325,16 @@ class Manifest(_ManifestRequired, total=False):
     ai: "Aipolicy"
     mcp: "Mcpservice"
     objects: Dict[str, Any]
+    widgets: Dict[str, "Widget"]
     desktop: "Desktop"
     app_calls: List[str]
     dependencies: Dict[str, Any]
+
+class Widget(TypedDict):
+    """widget.
+    """
+    label: Dict[str, str]
+    sizes: List[str]
 
 class _ObjecttypeRequired(TypedDict):
     label: "Localizedtext"

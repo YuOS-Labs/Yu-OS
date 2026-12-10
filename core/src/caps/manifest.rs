@@ -90,6 +90,8 @@ mod effects;
 pub use effects::{EffectKind, EffectRecovery, OperationEffect};
 mod desktop;
 pub use desktop::{is_valid_gui_entry_name, DesktopEntry, GuiEntry};
+mod widgets;
+pub use widgets::{Widget, WidgetSize};
 
 // ---------------------------------------------------------------------------
 // Top-level manifest
@@ -134,6 +136,10 @@ pub struct Manifest {
     /// still invokes a declared operation through the normal App gate.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub objects: BTreeMap<String, ObjectType>,
+
+    /// Optional desktop widget catalog metadata, not an execution surface.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub widgets: BTreeMap<String, Widget>,
 
     /// AI policy. Required iff any operation declares an `ai.*` need.
     /// Absent means the app cannot exercise any AI verb at all — even
@@ -865,6 +871,11 @@ pub enum ManifestError {
     InvalidOperationKey(String),
     #[error("object type `{object_type}`: {detail}")]
     ObjectInvalid { object_type: String, detail: String },
+    #[error("widget `{widget}`: {detail}")]
+    WidgetInvalid {
+        widget: String,
+        detail: &'static str,
+    },
     #[error("operation `{operation}` effect declaration: {detail}")]
     EffectInvalid { operation: String, detail: String },
     #[error("operation `{op}`: arg `{arg}` declared twice")]
@@ -1420,6 +1431,7 @@ impl Manifest {
         }
         desktop::validate(self)?;
         objects::validate(self)?;
+        widgets::validate(&self.widgets)?;
         effects::validate(self)?;
         Ok(())
     }

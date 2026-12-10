@@ -882,6 +882,7 @@ def _load_manifest_service(path: pathlib.Path) -> tuple[str, str, List[_Tool]]:
             "permissions",
             "operations",
             "objects",
+            "widgets",
             "ai",
             "mcp",
             "desktop",
