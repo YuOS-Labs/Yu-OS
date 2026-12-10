@@ -240,10 +240,9 @@ Singleton {
     }
 
     function saveWidgetLayout(screenName: string, widgets: var): void {
-        preferences.widgetLayouts = {
-            ...widgetLayouts,
-            [screenName]: widgets
-        };
+        const next = Object.assign({}, widgetLayouts);
+        next[screenName] = widgets;
+        preferences.widgetLayouts = next;
     }
 
     onDockWindowsChanged: Qt.callLater(refreshRuntimeIcons)

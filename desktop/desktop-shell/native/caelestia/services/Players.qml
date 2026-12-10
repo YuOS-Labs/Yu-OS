@@ -12,8 +12,32 @@ import qs.components.misc
 Singleton {
     id: root
 
-    readonly property list<MprisPlayer> list: Mpris.players.values
-    readonly property MprisPlayer active: props.manualActive ?? list.find(p => getIdentity(p) === GlobalConfig.services.defaultPlayer) ?? list[0] ?? null
+    function isUsable(player: MprisPlayer): bool {
+        if (!player)
+            return false;
+        // Read reactive properties unconditionally so QML tracks changes when playback starts/stops.
+        const playing = player.isPlaying;
+        const state = player.playbackState;
+        const title = (player.trackTitle || "").trim();
+        const controllable = player.canTogglePlaying || player.canPlay || player.canPause;
+        if (player.dbusName === "org.mpris.MediaPlayer2.playerctld")
+            return false;
+        if (playing)
+            return true;
+        if (state === MprisPlaybackState.Stopped)
+            return false;
+        return title !== "" && controllable;
+    }
+
+    readonly property list<MprisPlayer> list: Mpris.players.values.filter(p => isUsable(p))
+    readonly property MprisPlayer active: {
+        const manual = isUsable(props.manualActive) ? props.manualActive : null;
+        return manual
+            ?? list.find(p => p.isPlaying)
+            ?? list.find(p => getIdentity(p) === GlobalConfig.services.defaultPlayer)
+            ?? list[0]
+            ?? null;
+    }
     property alias manualActive: props.manualActive
 
     function getIdentity(player: MprisPlayer): string {
