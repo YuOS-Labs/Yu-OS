@@ -1,5 +1,4 @@
 import QtQuick
-import QtMultimedia
 import Caelestia
 import Caelestia.Config
 import Caelestia.Multimedia
@@ -21,7 +20,6 @@ Item {
     }
 
     property string source: Wallpapers.current
-    property bool audible
     property ShaderEffectSource currentCapture: capture1
     property real transitionProgress: 1
 
@@ -84,69 +82,17 @@ Item {
         }
     }
 
-    Item {
+    Visual {
         id: live
 
-        property string source
-        readonly property bool isVideo: /\.(mp4|webm|mkv|mov|avi)$/i.test(source)
-        readonly property bool ready: isVideo ? player.ready : visual.ready
-        readonly property var clip: isVideo ? Wallpapers.videoClips[source] ?? null : null
-
         anchors.fill: parent
+        playing: PersistentState.wallpaperPlaying
+        animate: false
         layer.enabled: true
 
         onReadyChanged: {
             if (ready && source === root.source)
                 transitionAnim.start();
-        }
-        onClipChanged: player.restart()
-
-        Visual {
-            id: visual
-
-            anchors.fill: parent
-            visible: !live.isVideo
-            source: live.isVideo ? "" : live.source
-            playing: PersistentState.wallpaperPlaying
-            animate: false
-        }
-
-        VideoOutput {
-            id: videoOutput
-
-            anchors.fill: parent
-            visible: live.isVideo
-            fillMode: VideoOutput.PreserveAspectCrop
-        }
-
-        MediaPlayer {
-            id: player
-
-            readonly property bool ready: mediaStatus === MediaPlayer.LoadedMedia || mediaStatus === MediaPlayer.BufferingMedia || mediaStatus === MediaPlayer.BufferedMedia
-            readonly property bool active: live.isVideo && PersistentState.wallpaperPlaying
-
-            function restart(): void {
-                if (live.clip)
-                    setPosition(live.clip[0] * 1000);
-                active ? play() : pause();
-            }
-
-            source: live.isVideo ? "file://" + encodeURI(live.source) : ""
-            loops: MediaPlayer.Infinite
-            videoOutput: videoOutput
-            audioOutput: AudioOutput {
-                muted: !(root.audible && Wallpapers.videoSound)
-            }
-
-            onActiveChanged: active ? play() : pause()
-            onMediaStatusChanged: {
-                if (mediaStatus === MediaPlayer.LoadedMedia)
-                    restart();
-            }
-            onPositionChanged: {
-                if (live.clip && (position >= live.clip[1] * 1000 || position < live.clip[0] * 1000 - 500))
-                    setPosition(live.clip[0] * 1000);
-            }
         }
     }
 

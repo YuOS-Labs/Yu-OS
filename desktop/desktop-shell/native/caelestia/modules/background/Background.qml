@@ -55,9 +55,7 @@ Variants {
                 anchors.fill: parent
                 active: Config.background.wallpaperEnabled
 
-                sourceComponent: Wallpaper {
-                    audible: win.modelData === Screens.screens[0]
-                }
+                sourceComponent: Wallpaper {}
             }
         }
 
