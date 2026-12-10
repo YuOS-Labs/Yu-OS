@@ -1307,6 +1307,145 @@ fn cmd_sensors() -> Result<Value, String> {
     Err("sys sensors requires Linux /sys filesystem".into())
 }
 
+#[cfg(target_os = "linux")]
+fn validate_boot_spec(raw: &str) -> Result<&str, String> {
+    if raw.is_empty()
+        || raw.len() > 64
+        || !raw
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
+    {
+        return Err(format!("invalid --boot value: {raw}"));
+    }
+    Ok(raw)
+}
+
+#[cfg(target_os = "linux")]
+fn is_boot_unavailable(err: &str) -> bool {
+    let lower = err.to_ascii_lowercase();
+    lower.contains("no journal boot entry found")
+        || lower.contains("data from the specified boot")
+        || lower.contains("no persistent journal")
+}
+
+#[cfg(target_os = "linux")]
+fn decode_kernel_taint(mask: u64) -> Value {
+    const TAINT_BITS: &[(u32, &str, bool)] = &[
+        (0, "proprietary_module", false),
+        (1, "module_force_loaded", false),
+        (2, "out_of_spec_hardware", false),
+        (3, "module_force_unloaded", false),
+        (4, "machine_check_exception", true),
+        (5, "bad_page", true),
+        (6, "user_requested", false),
+        (7, "kernel_oops_or_bug", true),
+        (8, "acpi_table_overridden", false),
+        (9, "kernel_warning", true),
+        (10, "staging_driver", false),
+        (11, "firmware_workaround", false),
+        (12, "out_of_tree_module", false),
+        (13, "unsigned_module", false),
+        (14, "soft_lockup", true),
+        (15, "live_patched", false),
+        (16, "auxiliary", false),
+        (17, "randstruct", false),
+        (18, "in_kernel_test", false),
+    ];
+    let mut flags = Vec::new();
+    let mut fault_flags = Vec::new();
+    for &(bit, name, is_fault) in TAINT_BITS {
+        if (mask & (1u64 << bit)) != 0 {
+            flags.push(name);
+            if is_fault {
+                fault_flags.push(name);
+            }
+        }
+    }
+    json!({
+        "mask": mask,
+        "flags": flags,
+        "fault_flags": fault_flags,
+    })
+}
+
+#[cfg(target_os = "linux")]
+fn attach_kernel_meta(result: &mut Value) {
+    let Some(obj) = result.as_object_mut() else {
+        return;
+    };
+    if let Ok(release) = std::fs::read_to_string("/proc/sys/kernel/osrelease") {
+        let release = release.trim();
+        if !release.is_empty() {
+            obj.insert("kernel_release".into(), json!(release));
+        }
+    }
+    if let Ok(raw) = std::fs::read_to_string("/proc/sys/kernel/tainted") {
+        if let Ok(mask) = raw.trim().parse::<u64>() {
+            obj.insert("tainted".into(), decode_kernel_taint(mask));
+        }
+    }
+}
+
+#[cfg(target_os = "linux")]
+fn read_kernel_journal(
+    lines: usize,
+    priority: Option<&str>,
+    boot: Option<&str>,
+) -> Result<Value, String> {
+    let mut cmd_args: Vec<String> = vec![
+        "-k".into(),
+        "-o".into(),
+        "json".into(),
+        "--no-pager".into(),
+        "-n".into(),
+        lines.to_string(),
+    ];
+    if let Some(prio) = priority {
+        cmd_args.push("-p".into());
+        cmd_args.push(prio.to_string());
+    }
+    if let Some(boot) = boot {
+        cmd_args.push("-b".into());
+        cmd_args.push(boot.to_string());
+    }
+    let refs: Vec<&str> = cmd_args.iter().map(|s| s.as_str()).collect();
+    let stdout = match run_cmd("journalctl", &refs) {
+        Ok(stdout) => stdout,
+        Err(err) if boot.is_some() && is_boot_unavailable(&err) => {
+            return Ok(json!({
+                "entries": [],
+                "count": 0,
+                "format": "journal",
+                "boot": boot,
+                "available": false,
+            }));
+        }
+        Err(err) => return Err(err),
+    };
+    let entries: Vec<Value> = stdout
+        .lines()
+        .filter(|line| !line.is_empty())
+        .filter_map(|line| serde_json::from_str::<Value>(line).ok())
+        .map(|v| {
+            json!({
+                "timestamp_us": v.get("__REALTIME_TIMESTAMP"),
+                "priority": v.get("PRIORITY"),
+                "message": v.get("MESSAGE"),
+            })
+        })
+        .collect();
+    let count = entries.len();
+    let mut out = json!({
+        "entries": entries,
+        "count": count,
+        "format": "journal",
+    });
+    if let Some(boot) = boot {
+        out["boot"] = json!(boot);
+    }
+    Ok(out)
+}
+
 fn cmd_journal(args: &[String]) -> Result<Value, String> {
     #[cfg(target_os = "linux")]
     {
@@ -1332,11 +1471,30 @@ fn cmd_journal(args: &[String]) -> Result<Value, String> {
             cmd_args.push("-p".into());
             cmd_args.push(prio.to_string());
         }
+        let boot = match read_arg(args, "--boot") {
+            Some(raw) => Some(validate_boot_spec(raw)?),
+            None => None,
+        };
+        if let Some(boot) = boot {
+            cmd_args.push("-b".into());
+            cmd_args.push(boot.to_string());
+        }
         if has_flag(args, "--kernel") {
             cmd_args.push("-k".into());
         }
         let refs: Vec<&str> = cmd_args.iter().map(|s| s.as_str()).collect();
-        let stdout = run_cmd("journalctl", &refs)?;
+        let stdout = match run_cmd("journalctl", &refs) {
+            Ok(stdout) => stdout,
+            Err(err) if boot.is_some() && is_boot_unavailable(&err) => {
+                return Ok(json!({
+                    "entries": [],
+                    "count": 0,
+                    "boot": boot,
+                    "available": false,
+                }));
+            }
+            Err(err) => return Err(err),
+        };
 
         let mut entries: Vec<Value> = Vec::new();
         for line in stdout.lines() {
@@ -1356,7 +1514,11 @@ fn cmd_journal(args: &[String]) -> Result<Value, String> {
             }
         }
         let count = entries.len();
-        Ok(json!({"entries": entries, "count": count}))
+        let mut out = json!({"entries": entries, "count": count});
+        if let Some(boot) = boot {
+            out["boot"] = json!(boot);
+        }
+        Ok(out)
     }
     #[cfg(not(target_os = "linux"))]
     {
@@ -1371,6 +1533,19 @@ fn cmd_dmesg(args: &[String]) -> Result<Value, String> {
         let lines: usize = read_arg(args, "--lines")
             .and_then(|s| s.parse().ok())
             .unwrap_or(100);
+        let prio = read_arg(args, "--priority");
+        let boot = match read_arg(args, "--boot") {
+            Some(raw) => Some(validate_boot_spec(raw)?),
+            None => None,
+        };
+
+        // Priority-filtered or cross-boot queries go straight to journalctl -k,
+        // which works even under kernel.dmesg_restrict=1 and spans prior boots.
+        if prio.is_some() || boot.is_some() {
+            let mut out = read_kernel_journal(lines, prio, boot)?;
+            attach_kernel_meta(&mut out);
+            return Ok(out);
+        }
 
         // util-linux dmesg uses --nopager (not --no-pager) and supports --json.
         if let Ok(stdout) = run_cmd("dmesg", &["--json", "--nopager"]) {
@@ -1379,11 +1554,13 @@ fn cmd_dmesg(args: &[String]) -> Result<Value, String> {
                     let n = arr.len();
                     let start = n.saturating_sub(lines);
                     let taken: Vec<Value> = arr[start..].to_vec();
-                    return Ok(json!({
+                    let mut out = json!({
                         "entries": taken,
                         "count": n.min(lines),
                         "format": "json",
-                    }));
+                    });
+                    attach_kernel_meta(&mut out);
+                    return Ok(out);
                 }
             }
         }
@@ -1401,37 +1578,19 @@ fn cmd_dmesg(args: &[String]) -> Result<Value, String> {
                     .map(|l| json!({"raw": l.trim()}))
                     .collect();
                 let count = entries.len();
-                return Ok(json!({"entries": entries, "count": count, "format": "raw"}));
+                let mut out = json!({"entries": entries, "count": count, "format": "raw"});
+                attach_kernel_meta(&mut out);
+                return Ok(out);
             }
             Err(err) => err,
         };
 
         // When kernel.dmesg_restrict=1 blocks non-root dmesg, read the kernel
         // ring buffer through journalctl -k (readable by systemd-journal/adm).
-        let lines_arg = lines.to_string();
-        if let Ok(stdout) = run_cmd(
-            "journalctl",
-            &["-k", "-o", "json", "--no-pager", "-n", &lines_arg],
-        ) {
-            let entries: Vec<Value> = stdout
-                .lines()
-                .filter(|line| !line.is_empty())
-                .filter_map(|line| serde_json::from_str::<Value>(line).ok())
-                .map(|v| {
-                    json!({
-                        "timestamp_us": v.get("__REALTIME_TIMESTAMP"),
-                        "priority": v.get("PRIORITY"),
-                        "message": v.get("MESSAGE"),
-                    })
-                })
-                .collect();
-            if !entries.is_empty() {
-                let count = entries.len();
-                return Ok(json!({
-                    "entries": entries,
-                    "count": count,
-                    "format": "journal",
-                }));
+        if let Ok(mut out) = read_kernel_journal(lines, None, None) {
+            if out.get("count").and_then(Value::as_u64).unwrap_or(0) > 0 {
+                attach_kernel_meta(&mut out);
+                return Ok(out);
             }
         }
 

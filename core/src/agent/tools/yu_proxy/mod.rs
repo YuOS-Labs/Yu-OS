@@ -313,7 +313,7 @@ const PRIMITIVES: &[PrimitiveSpec] = &[
                       processes: proc | process <pid> [pid ...] (owner, command, cwd, ancestry) | top [--top N --by cpu|mem --interval ms] | threads <pid> | port <port>;\n\
                       network: net | net_rate [--interval ms];\n\
                       storage: mounts | disk_io [--interval ms] | largest_files <path> [--top N --min-mb N];\n\
-                      logs: journal [--unit X --since X --lines N --priority N --kernel] | dmesg [--lines N];\n\
+                      logs: journal [--unit X --since X --lines N --priority N --kernel --boot N] | dmesg [--lines N --priority N --boot N] (includes kernel_release & tainted);\n\
                       systemd: services [--failed-only --type X --state X] | failed_units | coredumps [--lines N];\n\
                       packages: pkg_updates.",
         primitive: crate::sysinfo::run,
@@ -535,7 +535,7 @@ const PRIMITIVES: &[PrimitiveSpec] = &[
     },
     PrimitiveSpec {
         name: "yu_diagnose",
-        description: "Deterministic system diagnosis orchestrator. Routes a symptom \
+        description: "Deterministic system diagnosis orchestrator (including Linux kernel/driver errors, OOM, panics, lockups, and prior-boot faults). Routes a symptom \
                       to bounded read-only probes, collects structured evidence, \
                       applies explicit thresholds, and returns confidence-linked \
                       findings plus recommended next actions. Arguments are the \

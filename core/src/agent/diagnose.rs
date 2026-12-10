@@ -315,7 +315,33 @@ fn infer_domain(symptom: &str) -> DiagnosticDomain {
         (
             DiagnosticDomain::Crash,
             &[
-                "crash", "coredump", "segfault", "闪退", "崩溃", "oom", "killed", "被杀",
+                "crash",
+                "coredump",
+                "segfault",
+                "oom",
+                "killed",
+                "kernel",
+                "dmesg",
+                "panic",
+                "oops",
+                "lockup",
+                "hung_task",
+                "tainted",
+                "driver",
+                "firmware",
+                "mce",
+                "闪退",
+                "崩溃",
+                "被杀",
+                "内核",
+                "驱动",
+                "死机",
+                "卡死",
+                "蓝屏",
+                "黑屏",
+                "异常重启",
+                "突然重启",
+                "自动重启",
             ],
         ),
         (
@@ -552,8 +578,22 @@ fn plan_for(options: &Options) -> Vec<ProbeSpec> {
                 "kernel-log",
                 "dmesg",
                 &["--lines", "120"],
-                "Recent kernel messages",
+                "Recent kernel messages and taint state",
             ));
+            add(probe(
+                "kernel-errors",
+                "journal",
+                &["--kernel", "--priority", "3", "--lines", "120"],
+                "Current-boot kernel error messages",
+            ));
+            if !options.quick {
+                add(probe(
+                    "kernel-prev-boot-errors",
+                    "journal",
+                    &["--kernel", "--boot", "-1", "--priority", "3", "--lines", "80"],
+                    "Previous-boot kernel error messages",
+                ));
+            }
             add(probe(
                 "resources",
                 "resources",
@@ -925,51 +965,255 @@ fn analyze(evidence: &[Evidence]) -> Vec<Finding> {
         ));
     }
 
-    let mut kernel_text = String::new();
-    if let Some(kernel_log) = data(evidence, "kernel-log") {
-        collect_text(kernel_log, &mut kernel_text);
-    }
-    let kernel_text = kernel_text.to_ascii_lowercase();
-    for (needle, code, title, recommendation) in [
-        (
-            "out of memory",
-            "kernel-oom",
-            "The kernel reported an out-of-memory event",
-            "Identify the killed process and inspect memory growth before restarting it.",
-        ),
-        (
-            "segfault",
-            "kernel-segfault",
-            "The kernel reported a segmentation fault",
-            "Correlate the process and timestamp with coredump metadata.",
-        ),
-        (
-            "i/o error",
-            "kernel-io-error",
-            "The kernel reported an I/O error",
-            "Inspect disk health and filesystem state before writing more data.",
-        ),
-        (
-            "apparmor=\"denied\"",
-            "apparmor-denial",
-            "AppArmor denied an operation",
-            "Inspect the denied profile and requested resource before changing policy.",
-        ),
-    ] {
-        if kernel_text.contains(needle) {
+    if let Some(fault_flags) = data(evidence, "kernel-log")
+        .and_then(|value| value.pointer("/tainted/fault_flags"))
+        .and_then(Value::as_array)
+    {
+        let names: Vec<&str> = fault_flags.iter().filter_map(Value::as_str).collect();
+        if !names.is_empty() {
+            let critical_fault = names.iter().any(|name| {
+                matches!(
+                    *name,
+                    "machine_check_exception"
+                        | "bad_page"
+                        | "kernel_oops_or_bug"
+                        | "soft_lockup"
+                )
+            });
+            let (code, severity, title) = if critical_fault {
+                (
+                    "kernel-tainted-fault",
+                    Severity::Critical,
+                    "Kernel taint flags record a serious runtime fault",
+                )
+            } else {
+                (
+                    "kernel-tainted-warning",
+                    Severity::Warning,
+                    "Kernel taint flags record a kernel warning",
+                )
+            };
             findings.push(finding(
                 code,
-                Severity::Warning,
+                severity,
                 title,
-                format!("Kernel evidence contains `{needle}`."),
-                0.88,
+                format!("Active kernel fault taint flag(s): {}.", names.join(", ")),
+                0.96,
                 &["kernel-log"],
-                recommendation,
+                "Inspect the matching kernel error trace in current or previous boot logs before continuing.",
+            ));
+        }
+    }
+
+    let kernel_sources: Vec<(&str, Vec<String>)> =
+        ["kernel-log", "kernel-errors", "kernel-prev-boot-errors"]
+            .into_iter()
+            .filter_map(|id| data(evidence, id).map(|value| (id, collect_kernel_lines(value))))
+            .collect();
+
+    struct KernelPattern {
+        code: &'static str,
+        severity: Severity,
+        needles: &'static [&'static str],
+        title: &'static str,
+        recommendation: &'static str,
+    }
+    const KERNEL_PATTERNS: &[KernelPattern] = &[
+        KernelPattern {
+            code: "kernel-panic",
+            severity: Severity::Critical,
+            needles: &["kernel panic", "not syncing:"],
+            title: "The kernel reported a panic",
+            recommendation: "Inspect the panic line and preceding Call Trace (especially in previous-boot logs) to identify the faulting driver or subsystem.",
+        },
+        KernelPattern {
+            code: "kernel-oops-bug",
+            severity: Severity::Critical,
+            needles: &[
+                "kernel bug at",
+                "bug: unable to handle",
+                "bug: kernel null pointer",
+                "oops: 000",
+                "general protection fault",
+                "internal error: oops",
+            ],
+            title: "The kernel reported a BUG or Oops",
+            recommendation: "Identify the module listed in the Oops/BUG trace and check recent kernel or driver updates.",
+        },
+        KernelPattern {
+            code: "kernel-lockup",
+            severity: Severity::Critical,
+            needles: &[
+                "soft lockup - cpu#",
+                "hard lockup",
+                "rcu_sched self-detected stall",
+                "rcu_preempt self-detected stall",
+                "blocked for more than",
+            ],
+            title: "The kernel reported a CPU lockup or hung task",
+            recommendation: "Inspect the blocked task or stalled CPU stack trace for I/O deadlocks, driver hangs, or thermal throttling.",
+        },
+        KernelPattern {
+            code: "kernel-mce",
+            severity: Severity::Critical,
+            needles: &[
+                "machine check events logged",
+                "mce: [hardware error]",
+                "hardware error: cpu",
+            ],
+            title: "The kernel reported a hardware / Machine Check Exception (MCE)",
+            recommendation: "Check CPU, RAM, power, and thermal health; recurring MCE errors indicate hardware or firmware faults.",
+        },
+        KernelPattern {
+            code: "kernel-call-trace",
+            severity: Severity::Warning,
+            needles: &["call trace:", "------------[ cut here ]------------"],
+            title: "The kernel emitted a warning or Call Trace",
+            recommendation: "Inspect the stack trace and affected kernel module in journalctl -k.",
+        },
+        KernelPattern {
+            code: "kernel-oom",
+            severity: Severity::Warning,
+            needles: &["out of memory", "oom-killer"],
+            title: "The kernel reported an out-of-memory event",
+            recommendation: "Identify the killed process and inspect memory growth before restarting it.",
+        },
+        KernelPattern {
+            code: "kernel-segfault",
+            severity: Severity::Warning,
+            needles: &["segfault"],
+            title: "The kernel reported a segmentation fault",
+            recommendation: "Correlate the process and timestamp with coredump metadata.",
+        },
+        KernelPattern {
+            code: "kernel-gpu-hang",
+            severity: Severity::Warning,
+            needles: &[
+                "gpu hang",
+                "resetting chip",
+                "ring gfx timeout",
+                "gpu reset",
+                "drm_atomic_helper_wait_for_flip_done",
+                "flip_done timed out",
+            ],
+            title: "The kernel reported a GPU hang or display pipeline reset",
+            recommendation: "Inspect GPU driver logs (i915/xe/amdgpu) and compositor state; update mesa/kernel firmware if recurring.",
+        },
+        KernelPattern {
+            code: "kernel-io-error",
+            severity: Severity::Warning,
+            needles: &[
+                "i/o error",
+                "blk_update_request",
+                "ext4-fs error",
+                "btrfs error",
+                "xfs_error",
+                "controller is down; will reset",
+                "read-only file system",
+            ],
+            title: "The kernel reported a storage or filesystem I/O error",
+            recommendation: "Inspect disk health (NVMe/SMART) and filesystem state before writing more data.",
+        },
+        KernelPattern {
+            code: "kernel-driver-error",
+            severity: Severity::Warning,
+            needles: &[
+                "probe with driver ",
+                "direct firmware load for ",
+                "failed to load firmware",
+                "failed to get runtime pm",
+                "device descriptor read/64, error",
+            ],
+            title: "The kernel reported a driver or firmware initialization error",
+            recommendation: "Identify the affected PCI/ACPI/USB device and verify the required kernel driver or linux-firmware package.",
+        },
+        KernelPattern {
+            code: "apparmor-denial",
+            severity: Severity::Warning,
+            needles: &["apparmor=\"denied\""],
+            title: "AppArmor denied an operation",
+            recommendation: "Inspect the denied profile and requested resource before changing policy.",
+        },
+    ];
+
+    for pattern in KERNEL_PATTERNS {
+        let mut matched_ids: Vec<&str> = Vec::new();
+        let mut sample_line: Option<String> = None;
+        for (id, lines) in &kernel_sources {
+            for line in lines {
+                let lower = line.to_ascii_lowercase();
+                if pattern.needles.iter().any(|needle| lower.contains(needle)) {
+                    if !matched_ids.contains(id) {
+                        matched_ids.push(id);
+                    }
+                    if sample_line.is_none() {
+                        sample_line = Some(truncate_chars(line.trim(), 180));
+                    }
+                    break;
+                }
+            }
+        }
+        if let Some(sample) = sample_line {
+            let scope = if matched_ids == ["kernel-prev-boot-errors"] {
+                "Previous-boot kernel log"
+            } else if matched_ids.contains(&"kernel-prev-boot-errors") {
+                "Current and previous-boot kernel logs"
+            } else {
+                "Kernel evidence"
+            };
+            findings.push(finding(
+                pattern.code,
+                pattern.severity,
+                pattern.title,
+                format!("{scope} matched: {sample}"),
+                0.90,
+                &matched_ids,
+                pattern.recommendation,
             ));
         }
     }
 
     findings
+}
+
+fn collect_kernel_lines(value: &Value) -> Vec<String> {
+    if let Some(entries) = value.get("entries").and_then(Value::as_array) {
+        let mut lines = Vec::new();
+        for entry in entries {
+            if let Some(msg) = entry
+                .get("message")
+                .or_else(|| entry.get("raw"))
+                .or_else(|| entry.get("msg"))
+                .and_then(Value::as_str)
+            {
+                let trimmed = msg.trim();
+                if !trimmed.is_empty() {
+                    lines.push(trimmed.to_string());
+                }
+            }
+        }
+        if !lines.is_empty() {
+            return lines;
+        }
+    }
+    let mut fallback = String::new();
+    collect_text(value, &mut fallback);
+    fallback
+        .lines()
+        .map(str::trim)
+        .filter(|line| !line.is_empty())
+        .map(str::to_string)
+        .collect()
+}
+
+fn truncate_chars(text: &str, max_chars: usize) -> String {
+    let mut chars = text.chars();
+    let prefix: String = chars.by_ref().take(max_chars).collect();
+    if chars.next().is_some() {
+        format!("{prefix}...")
+    } else {
+        prefix
+    }
 }
 
 fn data<'a>(evidence: &'a [Evidence], id: &str) -> Option<&'a Value> {
