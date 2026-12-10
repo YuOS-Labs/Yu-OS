@@ -370,6 +370,10 @@ pub struct Widget {
     pub sizes: Vec<String>,
     pub provider: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub desktop_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub home_uri: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub actions: Option<std::collections::BTreeMap<String, WidgetAction>>,
 }
 
@@ -377,7 +381,10 @@ pub struct Widget {
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub struct WidgetAction {
     pub label: Localizedtext,
-    pub tool: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tool: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub uri: Option<String>,
 }
 
 /// objectType
@@ -678,6 +685,8 @@ pub struct WidgetSnapshotItems {
     pub title: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub detail: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub link: Option<String>,
 }
 
 /// widget_snapshot_actions
@@ -1208,7 +1217,7 @@ pub fn normalize_tool_integers(value: &mut serde_json::Value) {
     normalize_wire_integers(&schema, &schema, value);
 }
 
-const _WIRE_SCHEMA_WIDGET_SNAPSHOT: &str = r###"{"$id":"https://yuos.dev/wire/v1/widget_snapshot.schema.json","$schema":"https://json-schema.org/draft/2020-12/schema","additionalProperties":false,"description":"Bounded declarative data returned by an App widget provider. It contains no executable markup or renderer instructions.","properties":{"actions":{"items":{"additionalProperties":false,"properties":{"arguments":{"additionalProperties":true,"maxProperties":32,"type":"object"},"id":{"maxLength":64,"pattern":"^[a-z][a-z0-9_-]*$","type":"string"}},"required":["id","arguments"],"type":"object"},"maxItems":16,"type":"array"},"detail":{"maxLength":240,"type":"string"},"items":{"items":{"additionalProperties":false,"properties":{"detail":{"maxLength":240,"type":"string"},"title":{"maxLength":120,"minLength":1,"type":"string"}},"required":["title"],"type":"object"},"maxItems":12,"type":"array"},"refresh_seconds":{"maximum":3600,"minimum":30,"type":"integer"},"title":{"maxLength":120,"minLength":1,"type":"string"}},"required":["title"],"title":"Desktop widget snapshot","type":"object"}"###;
+const _WIRE_SCHEMA_WIDGET_SNAPSHOT: &str = r###"{"$id":"https://yuos.dev/wire/v1/widget_snapshot.schema.json","$schema":"https://json-schema.org/draft/2020-12/schema","additionalProperties":false,"description":"Bounded declarative data returned by an App widget provider. It contains no executable markup or renderer instructions.","properties":{"actions":{"items":{"additionalProperties":false,"properties":{"arguments":{"additionalProperties":true,"maxProperties":32,"type":"object"},"id":{"maxLength":64,"pattern":"^[a-z][a-z0-9_-]*$","type":"string"}},"required":["id","arguments"],"type":"object"},"maxItems":16,"type":"array"},"detail":{"maxLength":240,"type":"string"},"items":{"items":{"additionalProperties":false,"properties":{"detail":{"maxLength":240,"type":"string"},"link":{"maxLength":4096,"type":"string"},"title":{"maxLength":120,"minLength":1,"type":"string"}},"required":["title"],"type":"object"},"maxItems":12,"type":"array"},"refresh_seconds":{"maximum":3600,"minimum":30,"type":"integer"},"title":{"maxLength":120,"minLength":1,"type":"string"}},"required":["title"],"title":"Desktop widget snapshot","type":"object"}"###;
 pub fn validate_widget_snapshot(value: &serde_json::Value) -> Result<(), WireDecodeError> {
     let schema: serde_json::Value = serde_json::from_str(_WIRE_SCHEMA_WIDGET_SNAPSHOT)
         .expect("generated wire schema must be valid JSON");

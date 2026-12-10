@@ -18,7 +18,8 @@
         "additionalProperties": false,
         "properties": {
           "title": { "type": "string", "minLength": 1, "maxLength": 120 },
-          "detail": { "type": "string", "maxLength": 240 }
+          "detail": { "type": "string", "maxLength": 240 },
+          "link": { "type": "string", "maxLength": 4096 }
         }
       }
     },

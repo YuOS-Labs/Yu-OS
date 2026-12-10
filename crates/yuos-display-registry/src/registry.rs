@@ -9,8 +9,8 @@ use std::time::{Duration, Instant};
 
 use yuos_display_control::identity::pidfd_exited;
 use yuos_display_control::wire::{
-    monotonic_ms, AuthorityCommand, AuthorityReply, CompositorCommand, CompositorReply, LoginReply,
-    LaunchTarget, LoginRequest, BROKER_RETIRE_TIMEOUT, LEASE_MS, LOGIN_SOCKET,
+    AuthorityCommand, AuthorityReply, BROKER_RETIRE_TIMEOUT, CompositorCommand, CompositorReply,
+    LEASE_MS, LOGIN_SOCKET, LaunchTarget, LoginReply, LoginRequest, monotonic_ms,
 };
 use yuos_display_control::workload::{SessionGroup, Workload};
 use yuos_display_control::{
@@ -57,17 +57,21 @@ impl Display {
         }
         self.host.assert_current()?;
         launcher.assert_current()?;
-        if std::fs::read_link(format!("/proc/{}/exe", launcher.pid()))? != Path::new("/usr/local/bin/yu") {
+        if std::fs::read_link(format!("/proc/{}/exe", launcher.pid()))?
+            != Path::new("/usr/local/bin/yu")
+        {
             return Ok(None);
         }
         // Only the protected display Host's exact `yu` child can attest
         // an owner selection. A reviewed App launch uses the same parent
         // and executable, but never receives this argv[0].
         let origin = match yuos_display_control::identity::read_bounded(
-            &format!("/proc/{}/cmdline", launcher.pid()), 16 * 1024,
+            &format!("/proc/{}/cmdline", launcher.pid()),
+            16 * 1024,
         ) {
-            Ok(args) if args.split('\0').next() == Some(super::OWNER_MENU_YU_ARG0) =>
-                GuiLauncher::OwnerSelection,
+            Ok(args) if args.split('\0').next() == Some(super::OWNER_MENU_YU_ARG0) => {
+                GuiLauncher::OwnerSelection
+            }
             Ok(_) => GuiLauncher::Other,
             Err(error) => {
                 tracing::debug!(%error, "desktop launcher origin unavailable");
@@ -99,7 +103,12 @@ struct LaunchCall {
 }
 
 enum MenuTarget {
-    Signed { target: LaunchTarget, from_dock: bool, owner_selected: bool },
+    Signed {
+        target: LaunchTarget,
+        uri: Option<String>,
+        from_dock: bool,
+        owner_selected: bool,
+    },
     Native(String),
     Agent,
 }
@@ -123,8 +132,13 @@ impl GuiControl {
         deadline: Instant,
     ) -> Result<serde_json::Value, Error> {
         command.validate()?;
-        let left = deadline.saturating_duration_since(Instant::now()).as_millis().min(2000) as u64;
-        if left == 0 { return Err(Error::Timeout); }
+        let left = deadline
+            .saturating_duration_since(Instant::now())
+            .as_millis()
+            .min(2000) as u64;
+        if left == 0 {
+            return Err(Error::Timeout);
+        }
         let instance = InstanceId::random()?;
         let mut packet = self.exchange_packet(
             CompositorCommand::Desktop {
@@ -138,42 +152,70 @@ impl GuiControl {
             deadline,
         )?;
         match packet.message {
-            CompositorReply::DesktopResult { epoch, instance: received }
-                if epoch == self.epoch && received == instance =>
-            {
+            CompositorReply::DesktopResult {
+                epoch,
+                instance: received,
+            } if epoch == self.epoch && received == instance => {
                 yuos_display_control::desktop::receive_response(
-                    packet.descriptors.pop().ok_or(Error::Identity)?, self.owner_uid,
+                    packet.descriptors.pop().ok_or(Error::Identity)?,
+                    self.owner_uid,
                 )
             }
-            CompositorReply::Rejected { epoch, instance: received, .. }
-                if epoch == self.epoch && received == instance =>
-                Err(Error::Protocol("native desktop effect was refused")),
-            _ => Err(Error::Protocol("invalid native desktop effect acknowledgement")),
+            CompositorReply::Rejected {
+                epoch,
+                instance: received,
+                ..
+            } if epoch == self.epoch && received == instance => {
+                Err(Error::Protocol("native desktop effect was refused"))
+            }
+            _ => Err(Error::Protocol(
+                "invalid native desktop effect acknowledgement",
+            )),
         }
     }
 
     pub fn set_selection(
-        &self, payload: &yuos_display_control::selection::Payload, deadline: Instant,
+        &self,
+        payload: &yuos_display_control::selection::Payload,
+        deadline: Instant,
     ) -> Result<bool, Error> {
         let descriptor = payload.sealed()?;
-        let left = deadline.saturating_duration_since(Instant::now()).as_millis().min(2000) as u64;
-        if left == 0 { return Err(Error::Timeout); }
+        let left = deadline
+            .saturating_duration_since(Instant::now())
+            .as_millis()
+            .min(2000) as u64;
+        if left == 0 {
+            return Err(Error::Timeout);
+        }
         let instance = InstanceId::random()?;
-        match self.exchange(CompositorCommand::SetSelection {
-            epoch: self.epoch, owner_uid: self.owner_uid, instance,
-            expires_monotonic_ms: monotonic_ms()?.checked_add(left).ok_or(Error::Timeout)?,
-        }, vec![descriptor], deadline)? {
-            CompositorReply::SelectionSet { epoch, instance: received }
-                if epoch == self.epoch && received == instance => Ok(true),
-            CompositorReply::Rejected { epoch, instance: received, .. }
-                if epoch == self.epoch && received == instance => Ok(false),
+        match self.exchange(
+            CompositorCommand::SetSelection {
+                epoch: self.epoch,
+                owner_uid: self.owner_uid,
+                instance,
+                expires_monotonic_ms: monotonic_ms()?.checked_add(left).ok_or(Error::Timeout)?,
+            },
+            vec![descriptor],
+            deadline,
+        )? {
+            CompositorReply::SelectionSet {
+                epoch,
+                instance: received,
+            } if epoch == self.epoch && received == instance => Ok(true),
+            CompositorReply::Rejected {
+                epoch,
+                instance: received,
+                ..
+            } if epoch == self.epoch && received == instance => Ok(false),
             _ => Err(Error::Protocol("invalid selection effect acknowledgement")),
         }
     }
 
     pub fn of(display: &Mutex<Display>) -> Result<Self, Error> {
         let display = display.lock().map_err(|_| Error::Identity)?;
-        let wayland_display = display.wayland_display.clone()
+        let wayland_display = display
+            .wayland_display
+            .clone()
             .ok_or(Error::Protocol("GUI display is not active"))?;
         Ok(Self {
             epoch: display.epoch,
@@ -196,16 +238,47 @@ impl GuiControl {
     }
 
     pub fn launch_owner_app(
-        &self, target: LaunchTarget, from_dock: bool, deadline: Instant,
+        &self,
+        target: LaunchTarget,
+        from_dock: bool,
+        deadline: Instant,
     ) -> Result<(), Error> {
-        target.validate()?;
-        self.submit_launch(MenuTarget::Signed { target, from_dock, owner_selected: true }, deadline)
+        self.launch_owner_app_uri(target, None, from_dock, deadline)
     }
 
-    pub fn launch_reviewed_app(&self, target: LaunchTarget, deadline: Instant) -> Result<(), Error> {
+    pub fn launch_owner_app_uri(
+        &self,
+        target: LaunchTarget,
+        uri: Option<String>,
+        from_dock: bool,
+        deadline: Instant,
+    ) -> Result<(), Error> {
         target.validate()?;
         self.submit_launch(
-            MenuTarget::Signed { target, from_dock: false, owner_selected: false }, deadline,
+            MenuTarget::Signed {
+                target,
+                uri,
+                from_dock,
+                owner_selected: true,
+            },
+            deadline,
+        )
+    }
+
+    pub fn launch_reviewed_app(
+        &self,
+        target: LaunchTarget,
+        deadline: Instant,
+    ) -> Result<(), Error> {
+        target.validate()?;
+        self.submit_launch(
+            MenuTarget::Signed {
+                target,
+                uri: None,
+                from_dock: false,
+                owner_selected: false,
+            },
+            deadline,
         )
     }
 
@@ -220,7 +293,11 @@ impl GuiControl {
     fn submit_launch(&self, target: MenuTarget, deadline: Instant) -> Result<(), Error> {
         let (reply, result) = mpsc::sync_channel(1);
         self.launcher
-            .try_send(LaunchCall { target, reply, deadline })
+            .try_send(LaunchCall {
+                target,
+                reply,
+                deadline,
+            })
             .map_err(|_| Error::Protocol("desktop launcher is unavailable or busy"))?;
         if !result
             .recv_timeout(deadline.saturating_duration_since(Instant::now()))
@@ -233,35 +310,51 @@ impl GuiControl {
 
     pub fn lock(&self, deadline: Instant) -> Result<(), Error> {
         let instance = InstanceId::random()?;
-        let remaining = deadline.saturating_duration_since(Instant::now()).as_millis() as u64;
+        let remaining = deadline
+            .saturating_duration_since(Instant::now())
+            .as_millis() as u64;
         match self.exchange(
             CompositorCommand::Lock {
                 epoch: self.epoch,
                 instance,
-                expires_monotonic_ms: monotonic_ms()?.saturating_add(remaining.min(super::LOCK_START_MS)),
+                expires_monotonic_ms: monotonic_ms()?
+                    .saturating_add(remaining.min(super::LOCK_START_MS)),
             },
             Vec::new(),
             deadline,
         )? {
-            CompositorReply::Locked { epoch, instance: received } if epoch == self.epoch && received == instance => Ok(()),
+            CompositorReply::Locked {
+                epoch,
+                instance: received,
+            } if epoch == self.epoch && received == instance => Ok(()),
             _ => Err(Error::Protocol("native display lock was not confirmed")),
         }
     }
 
     pub fn unlock(&self, deadline: Instant) -> Result<bool, Error> {
         let instance = InstanceId::random()?;
-        let remaining = deadline.saturating_duration_since(Instant::now()).as_millis() as u64;
+        let remaining = deadline
+            .saturating_duration_since(Instant::now())
+            .as_millis() as u64;
         match self.exchange(
             CompositorCommand::Unlock {
                 epoch: self.epoch,
                 instance,
-                expires_monotonic_ms: monotonic_ms()?.saturating_add(remaining.min(super::LOCK_START_MS)),
+                expires_monotonic_ms: monotonic_ms()?
+                    .saturating_add(remaining.min(super::LOCK_START_MS)),
             },
             Vec::new(),
             deadline,
         )? {
-            CompositorReply::Unlocked { epoch, instance: received } if epoch == self.epoch && received == instance => Ok(true),
-            CompositorReply::Rejected { epoch, instance: received, .. } if epoch == self.epoch && received == instance => Ok(false),
+            CompositorReply::Unlocked {
+                epoch,
+                instance: received,
+            } if epoch == self.epoch && received == instance => Ok(true),
+            CompositorReply::Rejected {
+                epoch,
+                instance: received,
+                ..
+            } if epoch == self.epoch && received == instance => Ok(false),
             _ => Err(Error::Protocol("native display unlock was not confirmed")),
         }
     }
@@ -272,7 +365,9 @@ impl GuiControl {
         descriptors: Vec<OwnedFd>,
         deadline: Instant,
     ) -> Result<CompositorReply, Error> {
-        Ok(self.exchange_packet(command, descriptors, deadline)?.message)
+        Ok(self
+            .exchange_packet(command, descriptors, deadline)?
+            .message)
     }
 
     fn exchange_packet(
@@ -340,15 +435,22 @@ impl Registry {
                 }
             }
         }
-        let entries = self.displays.lock().map_err(|_| Error::Identity)?
-            .values().cloned().collect::<Vec<_>>();
+        let entries = self
+            .displays
+            .lock()
+            .map_err(|_| Error::Identity)?
+            .values()
+            .cloned()
+            .collect::<Vec<_>>();
         let mut selected = None;
         for display in entries {
             let state = display.lock().map_err(|_| Error::Identity)?;
             if state.login.owner_uid == owner && state.wayland_display.is_some() {
                 state.host.assert_current()?;
                 if selected.is_some() {
-                    return Err(Error::Protocol("owner desktop target is ambiguous across displays"));
+                    return Err(Error::Protocol(
+                        "owner desktop target is ambiguous across displays",
+                    ));
                 }
                 selected = Some(display.clone());
             }
@@ -382,17 +484,19 @@ impl Registry {
         let service = registry.clone();
         std::thread::Builder::new()
             .name("display-login".to_string())
-            .spawn(move || loop {
-                match listener.accept() {
-                    Ok(Some(connection)) => {
-                        if let Err(error) = service.register(connection) {
-                            tracing::warn!(%error, "Root display registration refused");
+            .spawn(move || {
+                loop {
+                    match listener.accept() {
+                        Ok(Some(connection)) => {
+                            if let Err(error) = service.register(connection) {
+                                tracing::warn!(%error, "Root display registration refused");
+                            }
                         }
-                    }
-                    Ok(None) => std::thread::sleep(Duration::from_millis(10)),
-                    Err(error) => {
-                        tracing::error!(%error, "Root display listener failed");
-                        break;
+                        Ok(None) => std::thread::sleep(Duration::from_millis(10)),
+                        Err(error) => {
+                            tracing::error!(%error, "Root display listener failed");
+                            break;
+                        }
                     }
                 }
             })?;
@@ -434,7 +538,9 @@ impl Registry {
             return Err(Error::Identity);
         }
         let (epoch, wayland_display, workload) = match reconnected {
-            Some((epoch, wayland_display, workload)) => (epoch, Some(wayland_display), Some(workload)),
+            Some((epoch, wayland_display, workload)) => {
+                (epoch, Some(wayland_display), Some(workload))
+            }
             None => (Epoch::random()?, None, None),
         };
         let (control, requests) = mpsc::sync_channel(16);
@@ -585,7 +691,11 @@ fn monitor(
     hooks: Hooks,
 ) -> Result<(), Error> {
     let started = Instant::now();
-    let desktop_changes = display.lock().map_err(|_| Error::Identity)?.desktop_changes.clone();
+    let desktop_changes = display
+        .lock()
+        .map_err(|_| Error::Identity)?
+        .desktop_changes
+        .clone();
     let mut pending = HashMap::<InstanceId, (u8, GuiCall)>::new();
     let mut timed_out = std::collections::HashSet::new();
     let mut launch_pending: Option<(InstanceId, LaunchCall)> = None;
@@ -615,7 +725,10 @@ fn monitor(
             )?;
             heartbeat = Instant::now() + Duration::from_millis(LEASE_MS / 10);
         }
-        if launch_pending.as_ref().is_some_and(|(_, call)| Instant::now() >= call.deadline) {
+        if launch_pending
+            .as_ref()
+            .is_some_and(|(_, call)| Instant::now() >= call.deadline)
+        {
             if let Some((_, call)) = launch_pending.take() {
                 let _ = call.reply.send(Err(Error::Timeout));
             }
@@ -625,22 +738,41 @@ fn monitor(
                 let remaining = call.deadline.saturating_duration_since(Instant::now());
                 if ready && !remaining.is_zero() {
                     let request = InstanceId::random()?;
-                    let expires_monotonic_ms = monotonic_ms()?.saturating_add(remaining.as_millis().min(2000) as u64);
+                    let expires_monotonic_ms =
+                        monotonic_ms()?.saturating_add(remaining.as_millis().min(2000) as u64);
                     let command = match &call.target {
-                        MenuTarget::Signed { target, from_dock, owner_selected } => AuthorityCommand::Launch {
-                            epoch, request, expires_monotonic_ms, target: target.clone(),
+                        MenuTarget::Signed {
+                            target,
+                            uri,
+                            from_dock,
+                            owner_selected,
+                        } => AuthorityCommand::Launch {
+                            epoch,
+                            request,
+                            expires_monotonic_ms,
+                            target: target.clone(),
+                            uri: uri.clone(),
                             from_dock: *from_dock,
                             owner_selected: *owner_selected,
                         },
                         MenuTarget::Native(desktop_id) => AuthorityCommand::LaunchNative {
-                            epoch, request, expires_monotonic_ms, desktop_id: desktop_id.clone(),
+                            epoch,
+                            request,
+                            expires_monotonic_ms,
+                            desktop_id: desktop_id.clone(),
                         },
-                        MenuTarget::Agent => AuthorityCommand::ShowAgent { epoch, request, expires_monotonic_ms },
+                        MenuTarget::Agent => AuthorityCommand::ShowAgent {
+                            epoch,
+                            request,
+                            expires_monotonic_ms,
+                        },
                     };
                     channel.send(&command, &[], call.deadline)?;
                     launch_pending = Some((request, call));
                 } else {
-                    let _ = call.reply.send(Err(Error::Protocol("desktop launch expired or display ended")));
+                    let _ = call.reply.send(Err(Error::Protocol(
+                        "desktop launch expired or display ended",
+                    )));
                 }
             }
         }
@@ -692,19 +824,23 @@ fn monitor(
                     "GUI control retirement correlation limit reached",
                 ));
             }
-            if !matches!(kind, 6..=8) { channel.send(
-                &AuthorityCommand::Gui {
-                    command: CompositorCommand::Retire { epoch, instance },
-                },
-                &[],
-                Instant::now() + Duration::from_millis(250),
-            )?; }
+            if !matches!(kind, 6..=8) {
+                channel.send(
+                    &AuthorityCommand::Gui {
+                        command: CompositorCommand::Retire { epoch, instance },
+                    },
+                    &[],
+                    Instant::now() + Duration::from_millis(250),
+                )?;
+            }
         }
         for index in 0..32 {
             if index > 0 && !channel.readable()? {
                 break;
             }
-            match channel.receive::<AuthorityReply>(host, Instant::now() + Duration::from_millis(100)) {
+            match channel
+                .receive::<AuthorityReply>(host, Instant::now() + Duration::from_millis(100))
+            {
                 Ok(mut packet) => match packet.message {
                     AuthorityReply::Prepared {
                         epoch: received_epoch,
@@ -750,18 +886,23 @@ fn monitor(
                         )?;
                         return Ok(());
                     }
-                    AuthorityReply::Launch { epoch: received_epoch, request, submitted }
-                        if received_epoch == epoch =>
-                    {
-                        if launch_pending.as_ref().is_some_and(|(id, _)| *id == request) {
+                    AuthorityReply::Launch {
+                        epoch: received_epoch,
+                        request,
+                        submitted,
+                    } if received_epoch == epoch => {
+                        if launch_pending
+                            .as_ref()
+                            .is_some_and(|(id, _)| *id == request)
+                        {
                             if let Some((_, call)) = launch_pending.take() {
                                 let _ = call.reply.send(Ok(submitted));
                             }
                         }
                     }
-                    AuthorityReply::Gui { reply: CompositorReply::DesktopChanged { epoch: received } }
-                        if ready && received == epoch =>
-                    {
+                    AuthorityReply::Gui {
+                        reply: CompositorReply::DesktopChanged { epoch: received },
+                    } if ready && received == epoch => {
                         desktop_changes.send_replace(());
                     }
                     AuthorityReply::Gui { reply } => {
@@ -770,8 +911,9 @@ fn monitor(
                             timed_out.remove(&instance);
                         }
                         if matches!(kind, 3 | 5) {
-                            (hooks.compositor_retired)(epoch, instance)
-                                .map_err(|_| Error::Protocol("GUI retirement notification failed"))?;
+                            (hooks.compositor_retired)(epoch, instance).map_err(|_| {
+                                Error::Protocol("GUI retirement notification failed")
+                            })?;
                         }
                         if kind == 5 {
                             tracing::debug!(instance = %Epoch(instance.0).label(),
@@ -794,12 +936,19 @@ fn monitor(
                         if expected != kind && kind != 4 && kind != 3 {
                             return Err(Error::Protocol("GUI control response changed transition"));
                         }
-                        if call.reply.send(Ok(Received {
-                            message: reply,
-                            descriptors: packet.descriptors,
-                            sender: packet.sender,
-                        })).is_err() && !matches!(expected, 6..=8) {
-                            tracing::warn!("GUI control requester disappeared; retiring its instance");
+                        if call
+                            .reply
+                            .send(Ok(Received {
+                                message: reply,
+                                descriptors: packet.descriptors,
+                                sender: packet.sender,
+                            }))
+                            .is_err()
+                            && !matches!(expected, 6..=8)
+                        {
+                            tracing::warn!(
+                                "GUI control requester disappeared; retiring its instance"
+                            );
                             channel.send(
                                 &AuthorityCommand::Gui {
                                     command: CompositorCommand::Retire { epoch, instance },
@@ -827,10 +976,18 @@ fn control_target(command: &CompositorCommand, expected: Epoch) -> Result<(Insta
             epoch, instance, ..
         } => (*epoch, *instance, 2),
         CompositorCommand::Retire { epoch, instance } => (*epoch, *instance, 3),
-        CompositorCommand::SetSelection { epoch, instance, .. } => (*epoch, *instance, 6),
-        CompositorCommand::Desktop { epoch, instance, .. } => (*epoch, *instance, 7),
-        CompositorCommand::Lock { epoch, instance, .. } => (*epoch, *instance, 8),
-        CompositorCommand::Unlock { epoch, instance, .. } => (*epoch, *instance, 9),
+        CompositorCommand::SetSelection {
+            epoch, instance, ..
+        } => (*epoch, *instance, 6),
+        CompositorCommand::Desktop {
+            epoch, instance, ..
+        } => (*epoch, *instance, 7),
+        CompositorCommand::Lock {
+            epoch, instance, ..
+        } => (*epoch, *instance, 8),
+        CompositorCommand::Unlock {
+            epoch, instance, ..
+        } => (*epoch, *instance, 9),
         _ => return Err(Error::Protocol("invalid GUI control transition")),
     };
     if epoch != expected {
@@ -869,7 +1026,11 @@ fn retire_display(
     let (epoch, workload, verified_retired) = {
         let mut state = display.lock().map_err(|_| Error::Identity)?;
         state.wayland_display = None;
-        (state.epoch, state.workload.clone(), state.verified_retired.clone())
+        (
+            state.epoch,
+            state.workload.clone(),
+            state.verified_retired.clone(),
+        )
     };
     let send = channel.send(
         &AuthorityCommand::Shutdown { epoch },

@@ -110,6 +110,16 @@
           "pattern": "^[a-z][a-z0-9._-]*$",
           "description": "MCP tool in this App that returns the widget snapshot."
         },
+        "desktop_id": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,254}$",
+          "description": "Signed desktop entry opened when the widget is activated."
+        },
+        "home_uri": {
+          "type": "string",
+          "maxLength": 4096,
+          "description": "Optional same-App route or object reference opened from the widget header."
+        },
         "actions": {
           "type": "object",
           "x-rust-type": "std::collections::BTreeMap<String, WidgetAction>",
@@ -119,13 +129,13 @@
           "maxProperties": 16,
           "propertyNames": { "type": "string", "pattern": "^[a-z][a-z0-9_-]*$(?![\\s\\S])", "maxLength": 64 },
           "additionalProperties": { "$ref": "#/$defs/widget_action" },
-          "description": "Optional action IDs mapped to tools in this App's MCP service."
+          "description": "Optional action IDs mapped to this App's MCP tools or signed desktop routes."
         }
       }
     },
     "widget_action": {
       "type": "object",
-      "required": ["label", "tool"],
+      "required": ["label"],
       "additionalProperties": false,
       "properties": {
         "label": { "$ref": "#/$defs/localizedText" },
@@ -133,8 +143,17 @@
           "type": "string",
           "pattern": "^[a-z][a-z0-9._-]*$",
           "description": "MCP tool in this App that handles the action."
+        },
+        "uri": {
+          "type": "string",
+          "maxLength": 4096,
+          "description": "Same-App route opened through the authenticated desktop Host."
         }
-      }
+      },
+      "oneOf": [
+        { "required": ["tool"], "not": { "required": ["uri"] } },
+        { "required": ["uri"], "not": { "required": ["tool"] } }
+      ]
     },
     "objectType": {
       "type": "object",

@@ -89,9 +89,13 @@ pub use objects::{ObjectResolver, ObjectType};
 mod effects;
 pub use effects::{EffectKind, EffectRecovery, OperationEffect};
 mod desktop;
-pub use desktop::{is_valid_gui_entry_name, DesktopEntry, GuiEntry};
+pub use desktop::{DesktopEntry, GuiEntry, is_valid_gui_entry_name};
 mod widgets;
 pub use widgets::{Widget, WidgetAction, WidgetSize};
+
+pub(crate) fn valid_widget_link(manifest: &Manifest, uri: &str) -> bool {
+    widgets::valid_link(&manifest.id, &manifest.objects, uri)
+}
 
 // ---------------------------------------------------------------------------
 // Top-level manifest
@@ -1195,7 +1199,10 @@ impl Manifest {
                     tool.name
                 )));
             }
-            let any = access.callers.iter().any(|caller| caller == APP_ACCESS_ANY_CALLER);
+            let any = access
+                .callers
+                .iter()
+                .any(|caller| caller == APP_ACCESS_ANY_CALLER);
             if any && access.callers.len() != 1 {
                 return Err(ManifestError::AppCallInvalid(format!(
                     "tool `{}` app_access.callers `*` must be the only entry",
@@ -1431,7 +1438,7 @@ impl Manifest {
         }
         desktop::validate(self)?;
         objects::validate(self)?;
-        widgets::validate(&self.widgets, self.mcp.as_ref())?;
+        widgets::validate(&self.id, &self.widgets, &self.objects, self.mcp.as_ref())?;
         effects::validate(self)?;
         Ok(())
     }
@@ -1451,13 +1458,11 @@ impl Manifest {
                 idx: 0,
                 detail: "unknown operation".to_string(),
             })?;
-        let (values, defaulted) =
-            resolve_effective_args(&operation.args, supplied, Some(paths)).map_err(|detail| {
-                ManifestError::NeedInvalid {
-                    op: op_name.to_string(),
-                    idx: 0,
-                    detail,
-                }
+        let (values, defaulted) = resolve_effective_args(&operation.args, supplied, Some(paths))
+            .map_err(|detail| ManifestError::NeedInvalid {
+                op: op_name.to_string(),
+                idx: 0,
+                detail,
             })?;
         Ok(EffectiveCall { values, defaulted })
     }
@@ -1509,19 +1514,21 @@ impl Manifest {
                 idx: 0,
                 detail: "unknown mcp tool".to_string(),
             })?;
-        let (resolved, _) =
-            resolve_effective_args(&tool.args, args, None).map_err(|detail| {
-                ManifestError::McpNeedInvalid {
-                    tool: tool_name.to_string(),
-                    idx: 0,
-                    detail,
-                }
-            })?;
+        let (resolved, _) = resolve_effective_args(&tool.args, args, None).map_err(|detail| {
+            ManifestError::McpNeedInvalid {
+                tool: tool_name.to_string(),
+                idx: 0,
+                detail,
+            }
+        })?;
         Ok(resolved)
     }
 }
 
-fn validate_condition(condition: &NeedCondition, args: &BTreeMap<&str, &Arg>) -> Result<(), String> {
+fn validate_condition(
+    condition: &NeedCondition,
+    args: &BTreeMap<&str, &Arg>,
+) -> Result<(), String> {
     let (arg_name, expected) = match condition {
         NeedCondition::ArgPresent { arg } => (arg, None),
         NeedCondition::ArgEquals { arg, value } | NeedCondition::ArgNotEquals { arg, value } => {

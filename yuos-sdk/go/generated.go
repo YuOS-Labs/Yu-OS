@@ -300,13 +300,16 @@ type Widget struct {
 	Label map[string]string `json:"label"`
 	Sizes []string `json:"sizes"`
 	Provider string `json:"provider"`
+	DesktopId string `json:"desktop_id,omitempty"`
+	HomeUri string `json:"home_uri,omitempty"`
 	Actions map[string]WidgetAction `json:"actions,omitempty"`
 }
 
 // WidgetAction — widget_action.
 type WidgetAction struct {
 	Label Localizedtext `json:"label"`
-	Tool string `json:"tool"`
+	Tool string `json:"tool,omitempty"`
+	Uri string `json:"uri,omitempty"`
 }
 
 // Objecttype — objectType.
@@ -533,6 +536,7 @@ type WidgetSnapshot struct {
 type WidgetSnapshotItems struct {
 	Title string `json:"title"`
 	Detail string `json:"detail,omitempty"`
+	Link string `json:"link,omitempty"`
 }
 
 // WidgetSnapshotActions — widget_snapshot_actions.
@@ -1015,7 +1019,7 @@ func ValidateTool(value any) error {
 	return validateWireSchema(schema, schema, value, "Tool", "$")
 }
 
-const wireSchemaWidgetSnapshot = "{\"$id\":\"https://yuos.dev/wire/v1/widget_snapshot.schema.json\",\"$schema\":\"https://json-schema.org/draft/2020-12/schema\",\"additionalProperties\":false,\"description\":\"Bounded declarative data returned by an App widget provider. It contains no executable markup or renderer instructions.\",\"properties\":{\"actions\":{\"items\":{\"additionalProperties\":false,\"properties\":{\"arguments\":{\"additionalProperties\":true,\"maxProperties\":32,\"type\":\"object\"},\"id\":{\"maxLength\":64,\"pattern\":\"^[a-z][a-z0-9_-]*$\",\"type\":\"string\"}},\"required\":[\"id\",\"arguments\"],\"type\":\"object\"},\"maxItems\":16,\"type\":\"array\"},\"detail\":{\"maxLength\":240,\"type\":\"string\"},\"items\":{\"items\":{\"additionalProperties\":false,\"properties\":{\"detail\":{\"maxLength\":240,\"type\":\"string\"},\"title\":{\"maxLength\":120,\"minLength\":1,\"type\":\"string\"}},\"required\":[\"title\"],\"type\":\"object\"},\"maxItems\":12,\"type\":\"array\"},\"refresh_seconds\":{\"maximum\":3600,\"minimum\":30,\"type\":\"integer\"},\"title\":{\"maxLength\":120,\"minLength\":1,\"type\":\"string\"}},\"required\":[\"title\"],\"title\":\"Desktop widget snapshot\",\"type\":\"object\"}"
+const wireSchemaWidgetSnapshot = "{\"$id\":\"https://yuos.dev/wire/v1/widget_snapshot.schema.json\",\"$schema\":\"https://json-schema.org/draft/2020-12/schema\",\"additionalProperties\":false,\"description\":\"Bounded declarative data returned by an App widget provider. It contains no executable markup or renderer instructions.\",\"properties\":{\"actions\":{\"items\":{\"additionalProperties\":false,\"properties\":{\"arguments\":{\"additionalProperties\":true,\"maxProperties\":32,\"type\":\"object\"},\"id\":{\"maxLength\":64,\"pattern\":\"^[a-z][a-z0-9_-]*$\",\"type\":\"string\"}},\"required\":[\"id\",\"arguments\"],\"type\":\"object\"},\"maxItems\":16,\"type\":\"array\"},\"detail\":{\"maxLength\":240,\"type\":\"string\"},\"items\":{\"items\":{\"additionalProperties\":false,\"properties\":{\"detail\":{\"maxLength\":240,\"type\":\"string\"},\"link\":{\"maxLength\":4096,\"type\":\"string\"},\"title\":{\"maxLength\":120,\"minLength\":1,\"type\":\"string\"}},\"required\":[\"title\"],\"type\":\"object\"},\"maxItems\":12,\"type\":\"array\"},\"refresh_seconds\":{\"maximum\":3600,\"minimum\":30,\"type\":\"integer\"},\"title\":{\"maxLength\":120,\"minLength\":1,\"type\":\"string\"}},\"required\":[\"title\"],\"title\":\"Desktop widget snapshot\",\"type\":\"object\"}"
 
 // ValidateWidgetSnapshot validates a value against wire/v1/widget_snapshot.schema.json.
 func ValidateWidgetSnapshot(value any) error {

@@ -7,17 +7,16 @@ use std::time::{Duration, Instant};
 
 use yuos_display_control::identity::pidfd_exited;
 use yuos_display_control::wire::{
-    monotonic_ms, AuthorityCommand, AuthorityReply, CompositorCommand, CompositorReply, PamCommand,
-    PamReply, SessionEvent, SessionRequest, LaunchTarget, COMPOSITOR, HOST_RETIRE_TIMEOUT,
-    GuiRefusal, LEASE_BOUND_MS, LEASE_MS, MENU_LAUNCH_DIGEST, MENU_LAUNCH_PUBLISHER, SESSION_DIRECTORY,
+    AuthorityCommand, AuthorityReply, COMPOSITOR, CompositorCommand, CompositorReply, GuiRefusal,
+    HOST_RETIRE_TIMEOUT, LEASE_BOUND_MS, LEASE_MS, LaunchTarget, MENU_LAUNCH_DIGEST,
+    MENU_LAUNCH_PUBLISHER, PamCommand, PamReply, SESSION_DIRECTORY, SessionEvent, SessionRequest,
+    monotonic_ms,
 };
 use yuos_display_control::{Connection, Epoch, Error, KernelLogin, Listener, ProcessIdentity};
 use yuos_display_registry::containment::{self, Containment};
-use yuos_display_registry::{
-    registry::parent_pid, DESKTOP_NAMES, OWNER_MENU_YU_ARG0, SHELL_APP,
-};
+use yuos_display_registry::{DESKTOP_NAMES, OWNER_MENU_YU_ARG0, SHELL_APP, registry::parent_pid};
 
-use super::locker::{Locker, Status as LockStatus, LOCK_START_MS};
+use super::locker::{LOCK_START_MS, Locker, Status as LockStatus};
 
 const STARTUP: Duration = Duration::from_secs(20);
 const STOP: Duration = Duration::from_secs(5);
@@ -147,8 +146,9 @@ impl Controllers {
                 AuthorityCommand::Gui { .. } if retired => {
                     // This workload is already dead. Queued requests cannot run or renew it.
                 }
-                AuthorityCommand::Launch { epoch, .. } | AuthorityCommand::LaunchNative { epoch, .. }
-                    | AuthorityCommand::ShowAgent { epoch, .. }
+                AuthorityCommand::Launch { epoch, .. }
+                | AuthorityCommand::LaunchNative { epoch, .. }
+                | AuthorityCommand::ShowAgent { epoch, .. }
                     if retired && epoch == self.epoch => {}
                 AuthorityCommand::Heartbeat {
                     epoch,
@@ -288,7 +288,7 @@ impl Supervisor {
             _ => {
                 return Err(Error::Protocol(
                     "actual compositor did not acknowledge activation",
-                ))
+                ));
             }
         }
         ensure_session_directory()?;
@@ -349,7 +349,11 @@ impl Supervisor {
                     epoch: self.controllers.epoch,
                     wayland_display: self.display.clone(),
                 },
-                &[broker_channel.as_fd(), host_pidfd.as_fd(), workload_fd.as_fd()],
+                &[
+                    broker_channel.as_fd(),
+                    host_pidfd.as_fd(),
+                    workload_fd.as_fd(),
+                ],
                 deadline,
             )?;
             let binding = new_authority.receive::<AuthorityCommand>(&broker_identity, deadline)?;
@@ -360,10 +364,8 @@ impl Supervisor {
             {
                 return Err(Error::Protocol("reconnected broker binding mismatch"));
             }
-            let mut reply = broker_conn.receive::<yuos_display_control::wire::LoginReply>(
-                &broker_identity,
-                deadline,
-            )?;
+            let mut reply = broker_conn
+                .receive::<yuos_display_control::wire::LoginReply>(&broker_identity, deadline)?;
             let yuos_display_control::wire::LoginReply::Registered { epoch } = reply.message;
             if epoch != self.controllers.epoch {
                 return Err(Error::Protocol("reconnected broker epoch mismatch"));
@@ -396,10 +398,8 @@ impl Supervisor {
             let packet = match self
                 .controllers
                 .authority
-                .receive::<AuthorityCommand>(
-                    &self.controllers.broker,
-                    Instant::now() + CONTROL_IO,
-                ) {
+                .receive::<AuthorityCommand>(&self.controllers.broker, Instant::now() + CONTROL_IO)
+            {
                 Ok(packet) => packet,
                 Err(_) => {
                     self.controllers.authority_closed = true;
@@ -441,50 +441,97 @@ impl Supervisor {
                     self.controllers.authority_closed = true;
                     break;
                 }
-                AuthorityCommand::Gui { command: CompositorCommand::Lock { epoch, instance, expires_monotonic_ms } }
-                    if epoch == self.controllers.epoch =>
-                {
+                AuthorityCommand::Gui {
+                    command:
+                        CompositorCommand::Lock {
+                            epoch,
+                            instance,
+                            expires_monotonic_ms,
+                        },
+                } if epoch == self.controllers.epoch => {
                     self.lock(instance, expires_monotonic_ms)?;
                 }
-                AuthorityCommand::Gui { command: CompositorCommand::Lock { .. } } => return Err(Error::Identity),
-                AuthorityCommand::Gui { command: CompositorCommand::Unlock { epoch, instance, expires_monotonic_ms } }
-                    if epoch == self.controllers.epoch =>
-                {
+                AuthorityCommand::Gui {
+                    command: CompositorCommand::Lock { .. },
+                } => return Err(Error::Identity),
+                AuthorityCommand::Gui {
+                    command:
+                        CompositorCommand::Unlock {
+                            epoch,
+                            instance,
+                            expires_monotonic_ms,
+                        },
+                } if epoch == self.controllers.epoch => {
                     self.unlock(instance, expires_monotonic_ms)?;
                 }
-                AuthorityCommand::Gui { command: CompositorCommand::Unlock { .. } } => return Err(Error::Identity),
+                AuthorityCommand::Gui {
+                    command: CompositorCommand::Unlock { .. },
+                } => return Err(Error::Identity),
                 AuthorityCommand::Gui { command } => {
                     let descriptors: Vec<_> = packet.descriptors.iter().map(AsFd::as_fd).collect();
                     self.control
                         .send(&command, &descriptors, self.controllers.live_io_deadline()?)
-                        .map_err(|error| io_timeout(error, "timed out forwarding compositor command"))?;
+                        .map_err(|error| {
+                            io_timeout(error, "timed out forwarding compositor command")
+                        })?;
                 }
-                AuthorityCommand::Launch { epoch, request, expires_monotonic_ms, target, from_dock, owner_selected }
-                    if epoch == self.controllers.epoch =>
-                {
-                    self.launch(request, expires_monotonic_ms, DesktopProcess::App { target, owner_selected }, from_dock)?;
+                AuthorityCommand::Launch {
+                    epoch,
+                    request,
+                    expires_monotonic_ms,
+                    target,
+                    uri,
+                    from_dock,
+                    owner_selected,
+                } if epoch == self.controllers.epoch => {
+                    self.launch(
+                        request,
+                        expires_monotonic_ms,
+                        DesktopProcess::App {
+                            target,
+                            uri,
+                            owner_selected,
+                        },
+                        from_dock,
+                    )?;
                 }
-                AuthorityCommand::LaunchNative { epoch, request, expires_monotonic_ms, desktop_id }
-                    if epoch == self.controllers.epoch =>
-                {
-                    self.launch(request, expires_monotonic_ms, DesktopProcess::Native(desktop_id), false)?;
+                AuthorityCommand::LaunchNative {
+                    epoch,
+                    request,
+                    expires_monotonic_ms,
+                    desktop_id,
+                } if epoch == self.controllers.epoch => {
+                    self.launch(
+                        request,
+                        expires_monotonic_ms,
+                        DesktopProcess::Native(desktop_id),
+                        false,
+                    )?;
                 }
-                AuthorityCommand::ShowAgent { epoch, request, expires_monotonic_ms }
-                    if epoch == self.controllers.epoch =>
-                {
+                AuthorityCommand::ShowAgent {
+                    epoch,
+                    request,
+                    expires_monotonic_ms,
+                } if epoch == self.controllers.epoch => {
                     self.launch(request, expires_monotonic_ms, DesktopProcess::Agent, false)?;
                 }
                 _ => {
                     return Err(Error::Protocol(
                         "unexpected running display authority message",
-                    ))
+                    ));
                 }
             }
         }
         Ok(())
     }
 
-    fn launch(&mut self, request: yuos_display_control::InstanceId, expires: u64, process: DesktopProcess, from_dock: bool) -> Result<(), Error> {
+    fn launch(
+        &mut self,
+        request: yuos_display_control::InstanceId,
+        expires: u64,
+        process: DesktopProcess,
+        from_dock: bool,
+    ) -> Result<(), Error> {
         let now = monotonic_ms()?;
         let app_id = match &process {
             DesktopProcess::App { target, .. } => Some(target.app_id.clone()),
@@ -493,7 +540,8 @@ impl Supervisor {
         let submitted = if !self.display.is_empty()
             && !matches!(&process, DesktopProcess::App { target, .. } if target.app_id == SHELL_APP)
             && !(self.locker.is_some() && matches!(&process, DesktopProcess::Native(_)))
-            && expires > now && expires <= now.saturating_add(2000)
+            && expires > now
+            && expires <= now.saturating_add(2000)
         {
             if (from_dock || app_id.as_deref() == Some("yuos-settings"))
                 && app_id.is_some()
@@ -501,7 +549,12 @@ impl Supervisor {
             {
                 true
             } else if self.launchers.len() < MAX_APP_LAUNCHERS {
-                match spawn_desktop_process(&self.controllers, &self.containment, &self.display, process) {
+                match spawn_desktop_process(
+                    &self.controllers,
+                    &self.containment,
+                    &self.display,
+                    process,
+                ) {
                     Ok(child) => {
                         self.launchers.push((app_id, child));
                         true
@@ -518,13 +571,21 @@ impl Supervisor {
             false
         };
         self.controllers.authority.send(
-            &AuthorityReply::Launch { epoch: self.controllers.epoch, request, submitted },
+            &AuthorityReply::Launch {
+                epoch: self.controllers.epoch,
+                request,
+                submitted,
+            },
             &[],
             self.controllers.live_io_deadline()?,
         )
     }
 
-    fn lock(&mut self, instance: yuos_display_control::InstanceId, expires: u64) -> Result<(), Error> {
+    fn lock(
+        &mut self,
+        instance: yuos_display_control::InstanceId,
+        expires: u64,
+    ) -> Result<(), Error> {
         let now = monotonic_ms()?;
         let epoch = self.controllers.epoch;
         let failure = if expires <= now || expires > now.saturating_add(LOCK_START_MS) {
@@ -533,36 +594,60 @@ impl Supervisor {
             GuiRefusal::Unavailable
         } else {
             match Locker::spawn(
-                instance, expires, self.controllers.login.owner_uid, self.containment.compositor_membership().as_fd(),
+                instance,
+                expires,
+                self.controllers.login.owner_uid,
+                self.containment.compositor_membership().as_fd(),
             ) {
                 Ok((locker, compositor_fd)) => {
                     self.locker = Some(locker);
                     return self.control.send(
-                        &CompositorCommand::Locker { epoch, instance, expires_monotonic_ms: expires },
+                        &CompositorCommand::Locker {
+                            epoch,
+                            instance,
+                            expires_monotonic_ms: expires,
+                        },
                         &[compositor_fd.as_fd()],
                         self.controllers.live_io_deadline()?,
                     );
                 }
                 Err(error) => {
-                    log_failure(c"native locker refused before display admission: %s", &error);
+                    log_failure(
+                        c"native locker refused before display admission: %s",
+                        &error,
+                    );
                     GuiRefusal::Unavailable
                 }
             }
         };
         self.controllers.authority.send(
-            &AuthorityReply::Gui { reply: CompositorReply::Rejected { epoch, instance, reason: failure } },
+            &AuthorityReply::Gui {
+                reply: CompositorReply::Rejected {
+                    epoch,
+                    instance,
+                    reason: failure,
+                },
+            },
             &[],
             self.controllers.live_io_deadline()?,
         )
     }
 
-    fn unlock(&mut self, instance: yuos_display_control::InstanceId, expires: u64) -> Result<(), Error> {
+    fn unlock(
+        &mut self,
+        instance: yuos_display_control::InstanceId,
+        expires: u64,
+    ) -> Result<(), Error> {
         let now = monotonic_ms()?;
         let epoch = self.controllers.epoch;
         if expires <= now || expires > now.saturating_add(LOCK_START_MS) {
             return self.controllers.authority.send(
                 &AuthorityReply::Gui {
-                    reply: CompositorReply::Rejected { epoch, instance, reason: GuiRefusal::Expired },
+                    reply: CompositorReply::Rejected {
+                        epoch,
+                        instance,
+                        reason: GuiRefusal::Expired,
+                    },
                 },
                 &[],
                 self.controllers.live_io_deadline()?,
@@ -571,13 +656,18 @@ impl Supervisor {
         let Some(locker) = self.locker.as_mut() else {
             // Already unlocked — sync logind and confirm immediately.
             let _ = Command::new("/usr/bin/loginctl")
-                .args(["unlock-session", &self.controllers.login.session_id.to_string()])
+                .args([
+                    "unlock-session",
+                    &self.controllers.login.session_id.to_string(),
+                ])
                 .stdin(Stdio::null())
                 .stdout(Stdio::null())
                 .stderr(Stdio::null())
                 .spawn();
             return self.controllers.authority.send(
-                &AuthorityReply::Gui { reply: CompositorReply::Unlocked { epoch, instance } },
+                &AuthorityReply::Gui {
+                    reply: CompositorReply::Unlocked { epoch, instance },
+                },
                 &[],
                 self.controllers.live_io_deadline()?,
             );
@@ -585,7 +675,11 @@ impl Supervisor {
         if !locker.request_unlock(instance)? {
             return self.controllers.authority.send(
                 &AuthorityReply::Gui {
-                    reply: CompositorReply::Rejected { epoch, instance, reason: GuiRefusal::Unavailable },
+                    reply: CompositorReply::Rejected {
+                        epoch,
+                        instance,
+                        reason: GuiRefusal::Unavailable,
+                    },
                 },
                 &[],
                 self.controllers.live_io_deadline()?,
@@ -625,7 +719,10 @@ impl Supervisor {
                 self.locker.take();
                 if let Some(unlock_instance) = pending_unlock {
                     let _ = Command::new("/usr/bin/loginctl")
-                        .args(["unlock-session", &self.controllers.login.session_id.to_string()])
+                        .args([
+                            "unlock-session",
+                            &self.controllers.login.session_id.to_string(),
+                        ])
                         .stdin(Stdio::null())
                         .stdout(Stdio::null())
                         .stderr(Stdio::null())
@@ -674,15 +771,24 @@ impl Supervisor {
                     .map_err(|error| io_timeout(error, "timed out receiving compositor reply"))?;
                 match packet.message {
                     CompositorReply::LockerReady { epoch, instance } => {
-                        let locker = self.locker.as_mut()
-                            .filter(|locker| locker.instance == instance && epoch == self.controllers.epoch)
+                        let locker = self
+                            .locker
+                            .as_mut()
+                            .filter(|locker| {
+                                locker.instance == instance && epoch == self.controllers.epoch
+                            })
                             .ok_or(Error::Identity)?;
                         locker.admit()?;
                         continue;
                     }
                     CompositorReply::Rejected { instance, .. }
-                        if self.locker.as_ref().is_some_and(|locker| locker.instance == instance) =>
-                            return Err(Error::Protocol("compositor refused the native locker")),
+                        if self
+                            .locker
+                            .as_ref()
+                            .is_some_and(|locker| locker.instance == instance) =>
+                    {
+                        return Err(Error::Protocol("compositor refused the native locker"));
+                    }
                     _ => {}
                 }
                 if !matches!(
@@ -719,20 +825,16 @@ impl Supervisor {
             }
             self.poll_locker()?;
             if self.controllers.pam.readable()? {
-                match self
-                    .controllers
-                    .pam
-                    .receive::<PamCommand>(
-                        &self.controllers.parent,
-                        self.controllers.live_io_deadline()?,
-                    )
-                {
+                match self.controllers.pam.receive::<PamCommand>(
+                    &self.controllers.parent,
+                    self.controllers.live_io_deadline()?,
+                ) {
                     Ok(packet) => match packet.message {
                         PamCommand::Close { epoch } if epoch == self.controllers.epoch => {
-                            return Ok(())
+                            return Ok(());
                         }
                         _ => {
-                            return Err(Error::Protocol("unexpected PAM display lifecycle message"))
+                            return Err(Error::Protocol("unexpected PAM display lifecycle message"));
                         }
                     },
                     Err(Error::Timeout) => {}
@@ -741,8 +843,12 @@ impl Supervisor {
             }
             self.prune_subscribers();
             self.accept_subscriber()?;
-            if let Some(status) = self.shell.as_mut()
-                .map(|(_, child)| child.try_wait()).transpose()?.flatten()
+            if let Some(status) = self
+                .shell
+                .as_mut()
+                .map(|(_, child)| child.try_wait())
+                .transpose()?
+                .flatten()
             {
                 let (subscriber, _) = self.shell.take().ok_or(Error::Identity)?;
                 if !pidfd_exited(self.compositor_pidfd.as_fd())?
@@ -761,7 +867,11 @@ impl Supervisor {
                 if !status.success() {
                     if let Ok(reason) = std::ffi::CString::new(status.to_string()) {
                         unsafe {
-                            libc::syslog(libc::LOG_DAEMON | libc::LOG_ERR, c"system desktop shell exited: %s".as_ptr(), reason.as_ptr());
+                            libc::syslog(
+                                libc::LOG_DAEMON | libc::LOG_ERR,
+                                c"system desktop shell exited: %s".as_ptr(),
+                                reason.as_ptr(),
+                            );
                         }
                     }
                 }
@@ -859,16 +969,26 @@ impl Supervisor {
             || std::fs::read_link(format!("/proc/{}/exe", subscriber.process.pid()))?
                 != Path::new(CLIENT)
         {
-            return Err(Error::Protocol("system desktop shell startup is reserved for the login client"));
+            return Err(Error::Protocol(
+                "system desktop shell startup is reserved for the login client",
+            ));
         }
         containment::protected_executable(CLIENT)?;
         self.shell_started = true;
-        match spawn_desktop_process(&self.controllers, &self.containment, &self.display, DesktopProcess::Shell) {
+        match spawn_desktop_process(
+            &self.controllers,
+            &self.containment,
+            &self.display,
+            DesktopProcess::Shell,
+        ) {
             Ok(child) => self.shell = Some((subscriber.process.clone(), child)),
             Err(error) => {
                 log_failure(c"system desktop shell launcher refused: %s", &error);
                 subscriber.connection.send(
-                    &SessionEvent::ShellExited { epoch: self.controllers.epoch, success: false },
+                    &SessionEvent::ShellExited {
+                        epoch: self.controllers.epoch,
+                        success: false,
+                    },
                     &[],
                     Instant::now() + CONTROL_IO,
                 )?;
@@ -878,9 +998,16 @@ impl Supervisor {
     }
 
     fn shell_result(&self, process: &ProcessIdentity, success: bool) {
-        if let Some(subscriber) = self.subscribers.iter().find(|peer| &peer.process == process) {
+        if let Some(subscriber) = self
+            .subscribers
+            .iter()
+            .find(|peer| &peer.process == process)
+        {
             if let Err(error) = subscriber.connection.send(
-                &SessionEvent::ShellExited { epoch: self.controllers.epoch, success },
+                &SessionEvent::ShellExited {
+                    epoch: self.controllers.epoch,
+                    success,
+                },
                 &[],
                 Instant::now() + CONTROL_IO,
             ) {
@@ -1022,7 +1149,11 @@ fn log_failure(format: &std::ffi::CStr, error: &Error) {
     if let Ok(reason) = std::ffi::CString::new(error.to_string()) {
         // The compositor owns the VT, so terminal diagnostics can be lost at logout.
         unsafe {
-            libc::syslog(libc::LOG_DAEMON | libc::LOG_ERR, format.as_ptr(), reason.as_ptr());
+            libc::syslog(
+                libc::LOG_DAEMON | libc::LOG_ERR,
+                format.as_ptr(),
+                reason.as_ptr(),
+            );
         }
     }
 }
@@ -1036,7 +1167,11 @@ fn io_timeout(error: Error, phase: &'static str) -> Error {
 
 enum DesktopProcess {
     Shell,
-    App { target: LaunchTarget, owner_selected: bool },
+    App {
+        target: LaunchTarget,
+        uri: Option<String>,
+        owner_selected: bool,
+    },
     Native(String),
     Agent,
 }
@@ -1075,9 +1210,11 @@ fn spawn_desktop_process(
     const TERM_APP: &str = "/usr/lib/yuos/apps/yuos-term/bin/yuos-term";
     const TERM_BIN: &str = "/usr/bin/yuos-term";
     const SHELL_BIN: &str = "/usr/lib/yuos/system-desktop/bin/yuos-desktop-shell";
-    let resolved_helium = [HELIUM_OPT, HELIUM_BIN]
-        .into_iter()
-        .find_map(|p| std::fs::canonicalize(p).ok().and_then(|c| c.into_os_string().into_string().ok()));
+    let resolved_helium = [HELIUM_OPT, HELIUM_BIN].into_iter().find_map(|p| {
+        std::fs::canonicalize(p)
+            .ok()
+            .and_then(|c| c.into_os_string().into_string().ok())
+    });
     let direct_helium = matches!(
         &process,
         DesktopProcess::Native(id)
@@ -1114,7 +1251,9 @@ fn spawn_desktop_process(
             direct_app_bin.as_deref().unwrap_or(YU)
         }
         DesktopProcess::Shell if Path::new(SHELL_BIN).is_file() => SHELL_BIN,
-        DesktopProcess::Native(_) if direct_helium => resolved_helium.as_deref().unwrap_or(HELIUM_OPT),
+        DesktopProcess::Native(_) if direct_helium => {
+            resolved_helium.as_deref().unwrap_or(HELIUM_OPT)
+        }
         DesktopProcess::Native(_) => "/usr/bin/gtk4-launch",
         DesktopProcess::Agent => AGENT,
         _ => YU,
@@ -1152,6 +1291,10 @@ fn spawn_desktop_process(
         found
     };
     let mut command = Command::new(executable);
+    let launch_uri = match &process {
+        DesktopProcess::App { uri, .. } => uri.clone(),
+        _ => None,
+    };
     command
         .env_clear()
         .envs(controllers.locale.iter())
@@ -1179,9 +1322,10 @@ fn spawn_desktop_process(
     }
     match process {
         DesktopProcess::App { target, .. } if target.app_id == "yuos-browser" => {
-            command
-                .arg("--gui")
-                .env("DBUS_SESSION_BUS_ADDRESS", format!("unix:path={runtime}/bus"));
+            command.arg("--gui").env(
+                "DBUS_SESSION_BUS_ADDRESS",
+                format!("unix:path={runtime}/bus"),
+            );
             let ext_dir = Path::new("/usr/share/yuos/extensions/yuos-agent-browser");
             if ext_dir.join("manifest.json").is_file() {
                 command.arg(format!("--load-extension={}", ext_dir.display()));
@@ -1194,7 +1338,10 @@ fn spawn_desktop_process(
             command
                 .env("SHELL", "/bin/bash")
                 .env("TERM", "xterm-256color")
-                .env("DBUS_SESSION_BUS_ADDRESS", format!("unix:path={runtime}/bus"));
+                .env(
+                    "DBUS_SESSION_BUS_ADDRESS",
+                    format!("unix:path={runtime}/bus"),
+                );
         }
         DesktopProcess::App { target, .. } if direct_app_bin.is_some() => {
             let app_data_dir = home.join(".local/share/yuos/apps").join(&target.app_id);
@@ -1208,7 +1355,10 @@ fn spawn_desktop_process(
             };
             command
                 .arg("--gui")
-                .env("DBUS_SESSION_BUS_ADDRESS", format!("unix:path={runtime}/bus"))
+                .env(
+                    "DBUS_SESSION_BUS_ADDRESS",
+                    format!("unix:path={runtime}/bus"),
+                )
                 .env("YUOS_PERMS_MODE", "permissive")
                 .env("YUOS_APP_ID", &target.app_id)
                 .env("YUOS_APP_GUI", "1")
@@ -1219,7 +1369,10 @@ fn spawn_desktop_process(
                 .env("YUOS_DATA_DIR", &app_data_dir)
                 .env("YUOS_OWNER_HOME", &home)
                 .env("YUOS_USER_CONFIG_DIR", home.join(".config/yuos"))
-                .env("YUOS_CREDENTIALS_DIR", home.join(".local/share/yuos/credentials"))
+                .env(
+                    "YUOS_CREDENTIALS_DIR",
+                    home.join(".local/share/yuos/credentials"),
+                )
                 .env("XDG_DATA_DIRS", xdg_data_dirs)
                 .stdout(std::io::stderr().as_fd().try_clone_to_owned()?);
             if resources_dir.is_dir() {
@@ -1227,11 +1380,16 @@ fn spawn_desktop_process(
             }
             create_app_data_dir = Some(app_data_dir);
         }
-        DesktopProcess::App { target, owner_selected } => {
+        DesktopProcess::App {
+            target,
+            owner_selected,
+            ..
+        } => {
             if owner_selected {
                 command.arg0(OWNER_MENU_YU_ARG0);
             }
-            command.args(["app", &target.app_id, "--gui"])
+            command
+                .args(["app", &target.app_id, "--gui"])
                 .env(MENU_LAUNCH_DIGEST, target.digest)
                 .env(MENU_LAUNCH_PUBLISHER, target.publisher)
                 .stdout(std::io::stderr().as_fd().try_clone_to_owned()?);
@@ -1247,7 +1405,10 @@ fn spawn_desktop_process(
             };
             command
                 .arg("--gui")
-                .env("DBUS_SESSION_BUS_ADDRESS", format!("unix:path={runtime}/bus"))
+                .env(
+                    "DBUS_SESSION_BUS_ADDRESS",
+                    format!("unix:path={runtime}/bus"),
+                )
                 .env("YUOS_PERMS_MODE", "permissive")
                 .env("YUOS_APP_ID", "desktop-shell")
                 .env("YUOS_APP_GUI", "1")
@@ -1258,26 +1419,37 @@ fn spawn_desktop_process(
                 .env("YUOS_DATA_DIR", &app_data_dir)
                 .env("YUOS_OWNER_HOME", &home)
                 .env("YUOS_USER_CONFIG_DIR", home.join(".config/yuos"))
-                .env("YUOS_CREDENTIALS_DIR", home.join(".local/share/yuos/credentials"))
+                .env(
+                    "YUOS_CREDENTIALS_DIR",
+                    home.join(".local/share/yuos/credentials"),
+                )
                 .env("YUOS_APP_RESOURCE_DIR", &resources_dir)
                 .env("XDG_DATA_DIRS", xdg_data_dirs)
                 .stdout(std::io::stderr().as_fd().try_clone_to_owned()?);
             create_app_data_dir = Some(app_data_dir);
         }
         DesktopProcess::Shell => {
-            command.args(["app", "--system-desktop"])
+            command
+                .args(["app", "--system-desktop"])
                 .stdout(std::io::stderr().as_fd().try_clone_to_owned()?);
         }
         DesktopProcess::Native(_) if direct_helium => {
             command
                 .env_remove("YUOS_APPS_DIR")
-                .env("DBUS_SESSION_BUS_ADDRESS", format!("unix:path={runtime}/bus"))
-                .env("XDG_DATA_DIRS", std::env::join_paths([
-                    home.join(".local/share/flatpak/exports/share"),
-                    "/usr/local/share".into(),
-                    "/usr/share".into(),
-                    "/var/lib/flatpak/exports/share".into(),
-                ]).map_err(|_| Error::Protocol("invalid desktop data path"))?);
+                .env(
+                    "DBUS_SESSION_BUS_ADDRESS",
+                    format!("unix:path={runtime}/bus"),
+                )
+                .env(
+                    "XDG_DATA_DIRS",
+                    std::env::join_paths([
+                        home.join(".local/share/flatpak/exports/share"),
+                        "/usr/local/share".into(),
+                        "/usr/share".into(),
+                        "/var/lib/flatpak/exports/share".into(),
+                    ])
+                    .map_err(|_| Error::Protocol("invalid desktop data path"))?,
+                );
             let ext_dir = Path::new("/usr/share/yuos/extensions/yuos-agent-browser");
             if ext_dir.join("manifest.json").is_file() {
                 command.arg(format!("--load-extension={}", ext_dir.display()));
@@ -1287,19 +1459,33 @@ fn spawn_desktop_process(
             }
         }
         DesktopProcess::Native(desktop_id) => {
-            command.args(["--", &desktop_id])
+            command
+                .args(["--", &desktop_id])
                 .env_remove("YUOS_APPS_DIR")
-                .env("DBUS_SESSION_BUS_ADDRESS", format!("unix:path={runtime}/bus"))
-                .env("XDG_DATA_DIRS", std::env::join_paths([
-                    home.join(".local/share/flatpak/exports/share"),
-                    "/usr/local/share".into(),
-                    "/usr/share".into(),
-                    "/var/lib/flatpak/exports/share".into(),
-                ]).map_err(|_| Error::Protocol("invalid desktop data path"))?);
+                .env(
+                    "DBUS_SESSION_BUS_ADDRESS",
+                    format!("unix:path={runtime}/bus"),
+                )
+                .env(
+                    "XDG_DATA_DIRS",
+                    std::env::join_paths([
+                        home.join(".local/share/flatpak/exports/share"),
+                        "/usr/local/share".into(),
+                        "/usr/share".into(),
+                        "/var/lib/flatpak/exports/share".into(),
+                    ])
+                    .map_err(|_| Error::Protocol("invalid desktop data path"))?,
+                );
         }
         DesktopProcess::Agent => {
-            command.env("DBUS_SESSION_BUS_ADDRESS", format!("unix:path={runtime}/bus"));
+            command.env(
+                "DBUS_SESSION_BUS_ADDRESS",
+                format!("unix:path={runtime}/bus"),
+            );
         }
+    }
+    if let Some(uri) = launch_uri {
+        command.arg(uri);
     }
     unsafe {
         command.pre_exec(move || {
@@ -1308,7 +1494,12 @@ fn spawn_desktop_process(
             }
             containment::enter(membership)?;
             containment::set_oom_score_adj(oom_adj);
-            if libc::syscall(libc::SYS_close_range, 3_u32, u32::MAX, libc::CLOSE_RANGE_CLOEXEC) != 0
+            if libc::syscall(
+                libc::SYS_close_range,
+                3_u32,
+                u32::MAX,
+                libc::CLOSE_RANGE_CLOEXEC,
+            ) != 0
                 || libc::initgroups(name.as_ptr(), gid) != 0
                 || libc::setresgid(gid, gid, gid) != 0
                 || libc::setresuid(uid, uid, uid) != 0

@@ -8,7 +8,7 @@ use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::time::Instant;
 
-use serde_json::{json, Value};
+use serde_json::{Value, json};
 
 use crate::agent;
 use crate::ai;
@@ -17,7 +17,6 @@ use crate::audit;
 use crate::bridge;
 use crate::caps;
 use crate::checkpoint;
-use crate::yuosd::routes::Command;
 use crate::cli_help::{self, builtin_apps, show_help_for, show_overview};
 use crate::credential;
 use crate::cron;
@@ -27,6 +26,7 @@ use crate::perms;
 use crate::service;
 use crate::sysinfo;
 use crate::triggers;
+use crate::yuosd::routes::Command;
 use app_commands::dispatch_app;
 
 const VERSION: &str = env!("CARGO_PKG_VERSION");
@@ -198,13 +198,14 @@ fn run_scheduler_command(
         "command": command,
         "args": args,
     });
-    request_with_scheduler_consent(Command::SchedulerRun,params)
+    request_with_scheduler_consent(Command::SchedulerRun, params)
 }
 
 pub(crate) fn request_with_scheduler_consent(
-    command: Command, params: Value,
-) -> Result<Value,String> {
-    match scheduler_route_request(command,&params) {
+    command: Command,
+    params: Value,
+) -> Result<Value, String> {
+    match scheduler_route_request(command, &params) {
         Ok(result) => Ok(result),
         Err(error) => {
             let ids = scheduler_approval_requests(&error);
@@ -216,7 +217,7 @@ pub(crate) fn request_with_scheduler_consent(
             // identity on the follow-up call, so no decision, token or
             // session string has to travel between processes.
             wait_for_scheduler_approvals(&ids)?;
-            scheduler_route_request(command,&params).map_err(|error| error.message)
+            scheduler_route_request(command, &params).map_err(|error| error.message)
         }
     }
 }
@@ -297,7 +298,7 @@ fn wait_for_scheduler_approvals(ids: &[String]) -> Result<(), String> {
                     return Err(format!(
                         "scheduler approval {id} is no longer available ({})",
                         other.unwrap_or("unknown")
-                    ))
+                    ));
                 }
             }
         }
@@ -336,7 +337,9 @@ fn send_yuosd(
     command: Command,
     params: Value,
 ) -> Result<crate::yuosd::protocol::Response, crate::yuosd::client::ClientError> {
-    crate::yuosd::client::request_for_session(crate::yuosd::protocol::Request::build(command, params))
+    crate::yuosd::client::request_for_session(crate::yuosd::protocol::Request::build(
+        command, params,
+    ))
 }
 
 fn request_wire_yuosd(command: Command, params: Value) -> Result<Value, String> {
@@ -345,22 +348,24 @@ fn request_wire_yuosd(command: Command, params: Value) -> Result<Value, String> 
 
 fn request_gui_resource(command: Command, params: Value) -> Result<Value, String> {
     let request = crate::yuosd::protocol::Request::build(command, params);
-    wire_yuosd_response(command, crate::yuosd::client::request_gui_resource_blocking(request))
+    wire_yuosd_response(
+        command,
+        crate::yuosd::client::request_gui_resource_blocking(request),
+    )
 }
 
 fn wire_yuosd_response(
     command: Command,
     response: Result<crate::yuosd::protocol::Response, crate::yuosd::client::ClientError>,
 ) -> Result<Value, String> {
-    let response = response
-            .map_err(|error| {
-                let code = if error.may_have_dispatched() {
-                    "indeterminate"
-                } else {
-                    "unavailable"
-                };
-                system_wire_failure(code, &error.to_string())
-            })?;
+    let response = response.map_err(|error| {
+        let code = if error.may_have_dispatched() {
+            "indeterminate"
+        } else {
+            "unavailable"
+        };
+        system_wire_failure(code, &error.to_string())
+    })?;
     if response.ok {
         return response.result.ok_or_else(|| {
             system_wire_failure(
@@ -673,7 +678,8 @@ fn dispatch_with_stdin_impl(
         if args.len() != 2 || args[1] != "publish" {
             return Err("App event bridge requires `publish` with bounded stdin".into());
         }
-        let mut request = parse_internal_request_object(stdin_data.as_deref(), 20 * 1024, "App event")?;
+        let mut request =
+            parse_internal_request_object(stdin_data.as_deref(), 20 * 1024, "App event")?;
         let session = session_or_host();
         request.insert("session".into(), json!(session));
         let value = request_wire_yuosd(Command::SystemAppEventPublish, Value::Object(request))?;
@@ -683,7 +689,8 @@ fn dispatch_with_stdin_impl(
         if args.len() != 1 {
             return Err("App call bridge takes its request on bounded stdin".into());
         }
-        let mut request = parse_internal_request_object(stdin_data.as_deref(), 256 * 1024, "App call")?;
+        let mut request =
+            parse_internal_request_object(stdin_data.as_deref(), 256 * 1024, "App call")?;
         let session = session_or_host();
         request.insert("session".into(), json!(session));
         let value = request_wire_yuosd(Command::SystemAppCall, Value::Object(request))?;
@@ -693,7 +700,8 @@ fn dispatch_with_stdin_impl(
         if args.len() != 2 || args[1] != "control" {
             return Err("channel bridge requires `control` with bounded stdin".into());
         }
-        let mut request = parse_internal_request_object(stdin_data.as_deref(), 20 * 1024, "channel control")?;
+        let mut request =
+            parse_internal_request_object(stdin_data.as_deref(), 20 * 1024, "channel control")?;
         let session = session_or_host();
         request.insert("session".into(), json!(session));
         let value = request_wire_yuosd(Command::SystemChannelControl, Value::Object(request))?;
@@ -701,14 +709,20 @@ fn dispatch_with_stdin_impl(
     }
     if name == "channels" {
         if args.len() == 3 && matches!(args[1].as_str(), "status" | "stop") {
-            let value = request_wire_yuosd(Command::ChannelManage, json!({"platform":args[2],"action":args[1]}))?;
+            let value = request_wire_yuosd(
+                Command::ChannelManage,
+                json!({"platform":args[2],"action":args[1]}),
+            )?;
             return Ok(Some(value.to_string()));
         }
         if args.len() != 3 || args[1] != "configure" {
             return Err("usage: yu channels configure <discord|telegram|slack|whatsapp> with account_id, channel_id, sender_id and trigger_id JSON on stdin".into());
         }
-        let mut request = parse_internal_request_object(stdin_data.as_deref(), 4096, "channel configuration")?;
-        if request.contains_key("platform") { return Err("select the channel only in argv".into()); }
+        let mut request =
+            parse_internal_request_object(stdin_data.as_deref(), 4096, "channel configuration")?;
+        if request.contains_key("platform") {
+            return Err("select the channel only in argv".into());
+        }
         request.insert("platform".into(), json!(args[2]));
         let value = request_wire_yuosd(Command::ChannelConfigure, Value::Object(request))?;
         return Ok(Some(value.to_string()));
@@ -742,9 +756,15 @@ fn dispatch_with_stdin_impl(
     if name == "__package" {
         let package_args = if args.get(1).map(String::as_str) == Some("--retained") {
             &args[2..]
-        } else { &args[1..] };
+        } else {
+            &args[1..]
+        };
         let action = args
-            .get(if args.get(1).map(String::as_str) == Some("--retained") { 2 } else { 1 })
+            .get(if args.get(1).map(String::as_str) == Some("--retained") {
+                2
+            } else {
+                1
+            })
             .ok_or_else(|| "internal package command required".to_string())?;
         if matches!(action.as_str(), "install-packages" | "ensure-packages") {
             if !(2..=129).contains(&package_args.len()) {
@@ -772,11 +792,11 @@ fn dispatch_with_stdin_impl(
         }
         let session = session_or_host();
         let value = crate::yuosd::packages::request_control(json!({
-                "session": session,
-                "action": action,
-                "package": package,
-                "version": version,
-            }))?;
+            "session": session,
+            "action": action,
+            "package": package,
+            "version": version,
+        }))?;
         return Ok(Some(value.to_string()));
     }
 
@@ -823,16 +843,17 @@ fn dispatch_with_stdin_impl(
     }
 
     if name == "__gui_notifications" {
-        if args.len()!=2 || args[1]!="--request-stdin" {
+        if args.len() != 2 || args[1] != "--request-stdin" {
             return Err("GUI notifications bridge requires --request-stdin".into());
         }
-        let params = parse_internal_request_object(stdin_data.as_deref(), 768 * 1024, "GUI notifications")?;
+        let params =
+            parse_internal_request_object(stdin_data.as_deref(), 768 * 1024, "GUI notifications")?;
         let value = crate::yuosd::notifications::gui::cli(params)?;
         return Ok(Some(value.to_string()));
     }
 
     if name == "__gui-file-picker" {
-        if args.len()!=3 || args[2]!="--request-stdin" {
+        if args.len() != 3 || args[2] != "--request-stdin" {
             return Err("GUI file picker requires open|status|cancel --request-stdin".into());
         }
         let params = parse_internal_request_object(stdin_data.as_deref(), 4096, "GUI file picker")?;
@@ -842,7 +863,9 @@ fn dispatch_with_stdin_impl(
 
     if name == "__gui-capture" {
         if args.len() != 3 || args[2] != "--request-stdin" {
-            return Err("GUI Capture bridge requires `request|status|cancel --request-stdin`".into());
+            return Err(
+                "GUI Capture bridge requires `request|status|cancel --request-stdin`".into(),
+            );
         }
         let params = parse_internal_request_object(stdin_data.as_deref(), 4096, "GUI Capture")?;
         let value = crate::yuosd::capture::gui::cli(&args[1], params)?;
@@ -901,8 +924,14 @@ fn dispatch_with_stdin_impl(
                     parse_internal_request_object(stdin_data.as_deref(), 128 * 1024, "widget")?;
                 let action_id = request.remove("action_id");
                 let arguments = request.remove("arguments").unwrap_or_else(|| json!({}));
+                let open_uri = request.remove("open_uri");
+                let open_home = request.remove("open_home").unwrap_or_else(|| json!(false));
                 if !request.is_empty() {
                     return Err("internal widget request contains an unknown field".into());
+                }
+                if open_uri.as_ref().is_some_and(|uri| !uri.is_string()) || !open_home.is_boolean()
+                {
+                    return Err("internal widget link request has invalid fields".into());
                 }
                 request_yuosd(
                     Command::SystemDesktopWidgetCall,
@@ -911,13 +940,13 @@ fn dispatch_with_stdin_impl(
                         "app_id": app_id,
                         "widget_id": widget_id,
                         "action_id": action_id,
+                        "open_uri": open_uri,
+                        "open_home": open_home,
                         "arguments": arguments,
                     }),
                 )?
             }
-            _ => {
-                return Err("usage: yu __desktop-widget catalog|call APP_ID WIDGET_ID".into())
-            }
+            _ => return Err("usage: yu __desktop-widget catalog|call APP_ID WIDGET_ID".into()),
         };
         return Ok(Some(value.to_string()));
     }
@@ -925,13 +954,20 @@ fn dispatch_with_stdin_impl(
     if name == "__desktop-menu" {
         let session = session_or_host();
         let params = match args {
-            [_, action, target] if matches!(action.as_str(), "request" | "run" | "activate") =>
-                json!({"session": session, "action": action, "app_id": target}),
-            [_, action, review] if matches!(action.as_str(), "complete" | "cancel") =>
-                json!({"session": session, "action": action, "review_id": review}),
-            _ => return Err("expected __desktop-menu run|activate|request APP_ID or complete|cancel REVIEW_ID".into()),
+            [_, action, target] if matches!(action.as_str(), "request" | "run" | "activate") => {
+                json!({"session": session, "action": action, "app_id": target})
+            }
+            [_, action, review] if matches!(action.as_str(), "complete" | "cancel") => {
+                json!({"session": session, "action": action, "review_id": review})
+            }
+            _ => return Err(
+                "expected __desktop-menu run|activate|request APP_ID or complete|cancel REVIEW_ID"
+                    .into(),
+            ),
         };
-        return Ok(Some(request_wire_yuosd(Command::GuiDesktopLaunch, params)?.to_string()));
+        return Ok(Some(
+            request_wire_yuosd(Command::GuiDesktopLaunch, params)?.to_string(),
+        ));
     }
 
     if name == "__desktop-events" {
@@ -961,16 +997,24 @@ fn dispatch_with_stdin_impl(
         let value = match sub {
             "list" => request_wire_yuosd(Command::SystemUnlockDevices, json!({"action": "list"}))?,
             "pair" => {
-                let device_id = args.get(2).ok_or("usage: yu __desktop-unlock pair <device_id> <label> <public_key_hex>")?;
-                let label = args.get(3).ok_or("usage: yu __desktop-unlock pair <device_id> <label> <public_key_hex>")?;
-                let public_key_hex = args.get(4).ok_or("usage: yu __desktop-unlock pair <device_id> <label> <public_key_hex>")?;
+                let device_id = args.get(2).ok_or(
+                    "usage: yu __desktop-unlock pair <device_id> <label> <public_key_hex>",
+                )?;
+                let label = args.get(3).ok_or(
+                    "usage: yu __desktop-unlock pair <device_id> <label> <public_key_hex>",
+                )?;
+                let public_key_hex = args.get(4).ok_or(
+                    "usage: yu __desktop-unlock pair <device_id> <label> <public_key_hex>",
+                )?;
                 request_wire_yuosd(
                     Command::SystemUnlockDevices,
                     json!({"action": "pair", "device_id": device_id, "label": label, "public_key_hex": public_key_hex}),
                 )?
             }
             "unpair" => {
-                let device_id = args.get(2).ok_or("usage: yu __desktop-unlock unpair <device_id>")?;
+                let device_id = args
+                    .get(2)
+                    .ok_or("usage: yu __desktop-unlock unpair <device_id>")?;
                 request_wire_yuosd(
                     Command::SystemUnlockDevices,
                     json!({"action": "unpair", "device_id": device_id}),
@@ -1000,16 +1044,24 @@ fn dispatch_with_stdin_impl(
                 request_wire_yuosd(Command::SystemUnlockChallenge, Value::Object(payload))?
             }
             "verify" => {
-                let challenge_id = args.get(2).ok_or("usage: yu __desktop-unlock verify <challenge_id> <device_id> <signature_hex>")?;
-                let device_id = args.get(3).ok_or("usage: yu __desktop-unlock verify <challenge_id> <device_id> <signature_hex>")?;
-                let signature_hex = args.get(4).ok_or("usage: yu __desktop-unlock verify <challenge_id> <device_id> <signature_hex>")?;
+                let challenge_id = args.get(2).ok_or(
+                    "usage: yu __desktop-unlock verify <challenge_id> <device_id> <signature_hex>",
+                )?;
+                let device_id = args.get(3).ok_or(
+                    "usage: yu __desktop-unlock verify <challenge_id> <device_id> <signature_hex>",
+                )?;
+                let signature_hex = args.get(4).ok_or(
+                    "usage: yu __desktop-unlock verify <challenge_id> <device_id> <signature_hex>",
+                )?;
                 request_wire_yuosd(
                     Command::SystemUnlockVerify,
                     json!({"challenge_id": challenge_id, "device_id": device_id, "signature_hex": signature_hex}),
                 )?
             }
             _ => {
-                return Err("usage: yu __desktop-unlock <list|pair|unpair|challenge|verify> ...".into());
+                return Err(
+                    "usage: yu __desktop-unlock <list|pair|unpair|challenge|verify> ...".into(),
+                );
             }
         };
         return Ok(Some(value.to_string()));
@@ -1043,7 +1095,9 @@ fn dispatch_with_stdin_impl(
             );
         }
         params["session"] = json!(session_or_host());
-        return Ok(Some(request_yuosd(Command::SystemAppPermissions, params)?.to_string()));
+        return Ok(Some(
+            request_yuosd(Command::SystemAppPermissions, params)?.to_string(),
+        ));
     }
 
     if name == "__workspace" {
@@ -1065,7 +1119,9 @@ fn dispatch_with_stdin_impl(
             return Err("internal Workspace command requires one JSON request".into());
         };
         let params = json!({"session": session_or_host(), "request": request});
-        return Ok(Some(request_wire_yuosd(Command::SystemWorkspaceControl, params)?.to_string()));
+        return Ok(Some(
+            request_wire_yuosd(Command::SystemWorkspaceControl, params)?.to_string(),
+        ));
     }
 
     if name == "__browser" {
@@ -1102,12 +1158,20 @@ fn dispatch_with_stdin_impl(
             while index < args.len() {
                 match args[index].as_str() {
                     "--identity" if identity.is_none() => {
-                        identity = Some(args.get(index + 1).ok_or("--identity requires a value")?.clone());
+                        identity = Some(
+                            args.get(index + 1)
+                                .ok_or("--identity requires a value")?
+                                .clone(),
+                        );
                         index += 2;
                     }
                     "--deadline" if deadline.is_none() => {
-                        deadline = Some(args.get(index + 1).ok_or("--deadline requires a value")?
-                            .parse::<u64>().map_err(|_| "invalid clipboard history deadline")?);
+                        deadline = Some(
+                            args.get(index + 1)
+                                .ok_or("--deadline requires a value")?
+                                .parse::<u64>()
+                                .map_err(|_| "invalid clipboard history deadline")?,
+                        );
                         index += 2;
                     }
                     "--confirm" if !confirm => {
@@ -1190,8 +1254,7 @@ fn dispatch_with_stdin_impl(
                 return crate::apps::desktop_index::run("list", &[])
                     .map(|value| Some(value.to_string()));
             }
-            crate::apps::desktop_index::run("open", &args[1..])
-                .map(|value| Some(value.to_string()))
+            crate::apps::desktop_index::run("open", &args[1..]).map(|value| Some(value.to_string()))
         }
         "activity" => dispatch_builtin(args, "activity", crate::activity::run),
         "workspace" => dispatch_builtin(args, "workspace", crate::workspaces::cli::run),
@@ -1215,9 +1278,7 @@ fn dispatch_with_stdin_impl(
             // "Did you mean `yu app <name>`?" — a diagnostic, not a
             // dispatch. Quarantined installs should still produce the
             // helpful hint rather than a bare "unknown command".
-            if apps::direct_owner_frontend()
-                && apps::find(&apps_dir, name.as_str()).is_some()
-            {
+            if apps::direct_owner_frontend() && apps::find(&apps_dir, name.as_str()).is_some() {
                 Err(format!(
                     "'{name}' is an app, not an OS primitive. Use: yu app {name} <command>"
                 ))
@@ -1395,7 +1456,7 @@ fn bind_mcp_command_arguments(
     args: &[String],
     stdin_data: Option<&[u8]>,
 ) -> Result<Value, String> {
-    use crate::yuosd::wire::bounded::{McpArguments, APP_ARGS_STDIN_MAX_BYTES};
+    use crate::yuosd::wire::bounded::{APP_ARGS_STDIN_MAX_BYTES, McpArguments};
 
     let tool = apps::mcp_tool_for_command(manifest, command)?;
     let json_requested = args
@@ -1426,7 +1487,9 @@ fn bind_mcp_command_arguments(
         }
         // A CLI operation backed by an MCP twin keeps the operation's flag
         // syntax. The resulting values still pass the MCP tool's validation.
-        let declarations = manifest.operations.get(command)
+        let declarations = manifest
+            .operations
+            .get(command)
             .map_or(tool.args.as_slice(), |operation| operation.args.as_slice());
         caps::args::bind_supplied_cli_args(declarations, args)?
     };
@@ -1524,8 +1587,8 @@ fn launch_app_gui(
     let package = app.require_verified()?;
     #[cfg(target_os = "linux")]
     {
-        use yuos_display_control::wire::{MENU_LAUNCH_DIGEST, MENU_LAUNCH_PUBLISHER};
         use std::ffi::OsStr;
+        use yuos_display_control::wire::{MENU_LAUNCH_DIGEST, MENU_LAUNCH_PUBLISHER};
         let digest = env::var_os(MENU_LAUNCH_DIGEST);
         let publisher = env::var_os(MENU_LAUNCH_PUBLISHER);
         if digest.is_some() || publisher.is_some() {
@@ -1534,7 +1597,8 @@ fn launch_app_gui(
                 _ => None,
             };
             if digest.as_deref() != Some(OsStr::new(package.content_digest()))
-                || publisher.is_none() || publisher.as_deref() != verified_publisher
+                || publisher.is_none()
+                || publisher.as_deref() != verified_publisher
             {
                 return Err("the signed desktop launch target changed; select it again".into());
             }

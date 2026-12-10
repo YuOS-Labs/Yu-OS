@@ -5,18 +5,19 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use yuos_display_control::{Epoch, ProcessIdentity, wire::{LaunchTarget, valid_desktop_id}};
 use serde::Serialize;
 use serde_json::{Value, json};
-
-use crate::approvals::{
-    self, DESKTOP_LAUNCH_APPROVAL, GrantDuration, RequestStatus,
+use yuos_display_control::{
+    Epoch, ProcessIdentity,
+    wire::{LaunchTarget, valid_desktop_id},
 };
+
+use crate::approvals::{self, DESKTOP_LAUNCH_APPROVAL, GrantDuration, RequestStatus};
 use crate::caps::{Cap, CapSet, Scope, Verb};
+use crate::provenance::{PackageKind, TrustSource, VerifyOptions};
 use crate::yuosd::app_sessions::gui::Registration;
 use crate::yuosd::authority::GrantView;
 use crate::yuosd::protocol::BrokerError;
-use crate::provenance::{PackageKind, TrustSource, VerifyOptions};
 
 const REVIEW_LIFETIME: Duration = Duration::from_secs(120);
 const INSTALLED_APPS: &str = "/usr/lib/yuos/apps";
@@ -137,10 +138,11 @@ impl Window {
     }
 
     fn owner_menu(&self, process: &ProcessIdentity, cap: &Cap) -> Result<GrantView, String> {
-        let launcher_click = self.registration.desktop_launcher
-            && cap.verb == Verb::DESKTOP_LAUNCH;
+        let launcher_click = self.registration.desktop_launcher && cap.verb == Verb::DESKTOP_LAUNCH;
         if !self.registration.official && !launcher_click {
-            return Err("direct menu actions require the OS-started desktop Shell or Launcher".into());
+            return Err(
+                "direct menu actions require the OS-started desktop Shell or Launcher".into(),
+            );
         }
         self.live(process, cap)
     }
@@ -169,30 +171,44 @@ impl Window {
                 let cap = selected_capability(verb, selection)?;
                 let view = self.owner_menu(process, &cap)?;
                 let activate = action == "activate";
-                if activate && (verb != Verb::DESKTOP_LAUNCH || !self.registration.desktop_shell
-                    || selection == AGENT_DESKTOP_ID)
+                if activate
+                    && (verb != Verb::DESKTOP_LAUNCH
+                        || !self.registration.desktop_shell
+                        || selection == AGENT_DESKTOP_ID)
                 {
-                    return Err("Dock activation requires a desktop App selected in the system Shell".into());
+                    return Err(
+                        "Dock activation requires a desktop App selected in the system Shell"
+                            .into(),
+                    );
                 }
                 match (verb, selection) {
                     (Verb::DESKTOP_LAUNCH, AGENT_DESKTOP_ID) => {
                         let deadline = Instant::now() + view.expires_in.min(Duration::from_secs(2));
                         let result = self.registration.control.show_agent(deadline);
-                        crate::provenance::audit("desktop.menu_launch", json!({
-                            "owner_uid": self.registration.owner(),
-                            "source_app": self.registration.launch.app_id(),
-                            "epoch": self.registration.control.epoch.label(),
-                            "desktop_id": AGENT_DESKTOP_ID,
-                            "submitted": result.is_ok(),
-                        }));
-                        result.map_err(|error| format!("Yu OS AI did not confirm opening: {error}"))?;
+                        crate::provenance::audit(
+                            "desktop.menu_launch",
+                            json!({
+                                "owner_uid": self.registration.owner(),
+                                "source_app": self.registration.launch.app_id(),
+                                "epoch": self.registration.control.epoch.label(),
+                                "desktop_id": AGENT_DESKTOP_ID,
+                                "submitted": result.is_ok(),
+                            }),
+                        );
+                        result.map_err(|error| {
+                            format!("Yu OS AI did not confirm opening: {error}")
+                        })?;
                         Ok(status("submitted"))
                     }
                     (Verb::DESKTOP_LAUNCH, desktop_id) => {
                         let resolved = find_signed_target(desktop_id)?;
                         let Some((target, _)) = resolved else {
-                            if desktop_id.starts_with("com.yuos.") && !is_browser_desktop_id(desktop_id) {
-                                return Err("no installed signed Yu OS App owns that desktop entry".into());
+                            if desktop_id.starts_with("com.yuos.")
+                                && !is_browser_desktop_id(desktop_id)
+                            {
+                                return Err(
+                                    "no installed signed Yu OS App owns that desktop entry".into(),
+                                );
                             }
                             let native_id = if is_browser_desktop_id(desktop_id) {
                                 "helium"
@@ -200,16 +216,23 @@ impl Window {
                                 desktop_id
                             };
                             let view = self.owner_menu(process, &cap)?;
-                            let deadline = Instant::now() + view.expires_in.min(Duration::from_secs(2));
-                            let result = self.registration.control.launch_native(native_id.to_owned(), deadline);
-                            crate::provenance::audit("desktop.menu_launch", json!({
-                                "owner_uid": self.registration.owner(),
-                                "source_app": self.registration.launch.app_id(),
-                                "epoch": self.registration.control.epoch.label(),
-                                "desktop_id": desktop_id,
-                                "native": true,
-                                "submitted": result.is_ok(),
-                            }));
+                            let deadline =
+                                Instant::now() + view.expires_in.min(Duration::from_secs(2));
+                            let result = self
+                                .registration
+                                .control
+                                .launch_native(native_id.to_owned(), deadline);
+                            crate::provenance::audit(
+                                "desktop.menu_launch",
+                                json!({
+                                    "owner_uid": self.registration.owner(),
+                                    "source_app": self.registration.launch.app_id(),
+                                    "epoch": self.registration.control.epoch.label(),
+                                    "desktop_id": desktop_id,
+                                    "native": true,
+                                    "submitted": result.is_ok(),
+                                }),
+                            );
                             result.map_err(|error| format!(
                                 "native desktop launch was not confirmed; do not retry automatically: {error}"
                             ))?;
@@ -219,29 +242,43 @@ impl Window {
                             return Err("the Launcher cannot open another copy of itself".into());
                         }
                         let view = self.owner_menu(process, &cap)?;
-                        if (activate || target.app_id == "yuos-settings") && super::Manager::get()?.reopen_desktop_app(
-                            self.registration.owner(), self.registration.control.epoch, &target,
-                        )? {
-                            crate::provenance::audit("desktop.menu_reopen", json!({
+                        if (activate || target.app_id == "yuos-settings")
+                            && super::Manager::get()?.reopen_desktop_app(
+                                self.registration.owner(),
+                                self.registration.control.epoch,
+                                &target,
+                            )?
+                        {
+                            crate::provenance::audit(
+                                "desktop.menu_reopen",
+                                json!({
+                                    "owner_uid": self.registration.owner(),
+                                    "source_app": self.registration.launch.app_id(),
+                                    "epoch": self.registration.control.epoch.label(),
+                                    "desktop_id": desktop_id,
+                                    "app_id": target.app_id,
+                                }),
+                            );
+                            return Ok(status("submitted"));
+                        }
+                        let deadline = Instant::now() + view.expires_in.min(Duration::from_secs(2));
+                        let result = self.registration.control.launch_owner_app(
+                            target.clone(),
+                            activate,
+                            deadline,
+                        );
+                        crate::provenance::audit(
+                            "desktop.menu_launch",
+                            json!({
                                 "owner_uid": self.registration.owner(),
                                 "source_app": self.registration.launch.app_id(),
                                 "epoch": self.registration.control.epoch.label(),
                                 "desktop_id": desktop_id,
                                 "app_id": target.app_id,
-                            }));
-                            return Ok(status("submitted"));
-                        }
-                        let deadline = Instant::now() + view.expires_in.min(Duration::from_secs(2));
-                        let result = self.registration.control.launch_owner_app(target.clone(), activate, deadline);
-                        crate::provenance::audit("desktop.menu_launch", json!({
-                            "owner_uid": self.registration.owner(),
-                            "source_app": self.registration.launch.app_id(),
-                            "epoch": self.registration.control.epoch.label(),
-                            "desktop_id": desktop_id,
-                            "app_id": target.app_id,
-                            "content_digest": target.digest,
-                            "submitted": result.is_ok(),
-                        }));
+                                "content_digest": target.digest,
+                                "submitted": result.is_ok(),
+                            }),
+                        );
                         result.map_err(|error| {
                             format!("desktop launch was not confirmed; do not retry automatically: {error}")
                         })?;
@@ -264,17 +301,26 @@ impl Window {
                     );
                 }
                 let view = self.live(process, &cap)?;
-                if verb == Verb::DESKTOP_LAUNCH && is_browser_desktop_id(selection) && find_signed_target(selection)?.is_none() {
+                if verb == Verb::DESKTOP_LAUNCH
+                    && is_browser_desktop_id(selection)
+                    && find_signed_target(selection)?.is_none()
+                {
                     let deadline = Instant::now() + view.expires_in.min(Duration::from_secs(2));
-                    let result = self.registration.control.launch_native("helium".to_owned(), deadline);
-                    crate::provenance::audit("desktop.menu_launch", json!({
-                        "owner_uid": self.registration.owner(),
-                        "source_app": self.registration.launch.app_id(),
-                        "epoch": self.registration.control.epoch.label(),
-                        "desktop_id": selection,
-                        "native": true,
-                        "submitted": result.is_ok(),
-                    }));
+                    let result = self
+                        .registration
+                        .control
+                        .launch_native("helium".to_owned(), deadline);
+                    crate::provenance::audit(
+                        "desktop.menu_launch",
+                        json!({
+                            "owner_uid": self.registration.owner(),
+                            "source_app": self.registration.launch.app_id(),
+                            "epoch": self.registration.control.epoch.label(),
+                            "desktop_id": selection,
+                            "native": true,
+                            "submitted": result.is_ok(),
+                        }),
+                    );
                     result.map_err(|error| format!(
                         "native desktop launch was not confirmed; do not retry automatically: {error}"
                     ))?;
@@ -283,16 +329,20 @@ impl Window {
                 if self.registration.official || self.registration.desktop_launcher {
                     return match (verb, selection) {
                         (Verb::DESKTOP_LAUNCH, AGENT_DESKTOP_ID) => {
-                            let deadline = Instant::now() + view.expires_in.min(Duration::from_secs(2));
+                            let deadline =
+                                Instant::now() + view.expires_in.min(Duration::from_secs(2));
                             self.registration
                                 .control
                                 .show_agent(deadline)
-                                .map_err(|error| format!("Yu OS AI did not confirm opening: {error}"))?;
+                                .map_err(|error| {
+                                    format!("Yu OS AI did not confirm opening: {error}")
+                                })?;
                             Ok(status("submitted"))
                         }
                         (Verb::DESKTOP_LAUNCH, desktop_id) => {
                             let (target, _) = resolve_target(desktop_id)?;
-                            let deadline = Instant::now() + view.expires_in.min(Duration::from_secs(2));
+                            let deadline =
+                                Instant::now() + view.expires_in.min(Duration::from_secs(2));
                             self.registration
                                 .control
                                 .launch_owner_app(target, false, deadline)
@@ -330,7 +380,12 @@ impl Window {
                     .map_err(|error| error.to_string())?,
                 );
                 let mut session = format!("{prefix}{nonce}");
-                if self.registration.launch.ceiling().requires_administrator(&cap) {
+                if self
+                    .registration
+                    .launch
+                    .ceiling()
+                    .requires_administrator(&cap)
+                {
                     session = approvals::administrator_session(&session);
                 }
                 let id = approvals::submit_owned_with_context_for_operation(
@@ -393,9 +448,7 @@ impl Window {
                     || installed.publisher != target.publisher
                 {
                     self.retire_review(&mut review)?;
-                    return Err(
-                        "the signed desktop launch target changed; select it again".into()
-                    );
+                    return Err("the signed desktop launch target changed; select it again".into());
                 }
                 let evidence = approvals::consume_grant_set_once_for_owner_operation_evidence(
                     &record.session,
@@ -414,7 +467,10 @@ impl Window {
                 self.require_live_confirmation(process, &record, approval.generation)?;
                 let Effect::Launch { desktop_id, target } = &record.effect;
                 let deadline = record.deadline.min(Instant::now() + Duration::from_secs(2));
-                let result = self.registration.control.launch_reviewed_app(installed, deadline);
+                let result = self
+                    .registration
+                    .control
+                    .launch_reviewed_app(installed, deadline);
                 crate::provenance::audit(
                     "desktop.menu_launch",
                     json!({
@@ -434,7 +490,8 @@ impl Window {
                 Ok(status("submitted"))
             }
             _ => Err(
-                "expected run or request with one selection, or complete/cancel with one review ID".into(),
+                "expected run or request with one selection, or complete/cancel with one review ID"
+                    .into(),
             ),
         }
     }
@@ -460,8 +517,10 @@ impl Window {
 }
 
 pub(super) fn exported_desktop_id(resource: &str) -> Option<&str> {
-    resource.strip_prefix("resources/usr/share/applications/")?
-        .strip_suffix(".desktop").filter(|id| valid_desktop_id(id))
+    resource
+        .strip_prefix("resources/usr/share/applications/")?
+        .strip_suffix(".desktop")
+        .filter(|id| valid_desktop_id(id))
 }
 
 fn selected_capability(verb: Verb, selection: &str) -> Result<Cap, String> {
@@ -477,8 +536,8 @@ pub(super) fn host_launch(
     params: Value,
     client: &crate::yuosd::client_identity::ClientIdentity,
 ) -> Result<Value, BrokerError> {
-    let peer = crate::yuosd::app_sessions::gui::kernel_peer(client)
-        .map_err(BrokerError::authorization)?;
+    let peer =
+        crate::yuosd::app_sessions::gui::kernel_peer(client).map_err(BrokerError::authorization)?;
     let display = yuos_display_registry::registry::Registry::get()
         .map_err(|error| BrokerError::unavailable(error.to_string()))?
         .for_process(&peer)
@@ -515,6 +574,31 @@ pub(super) fn host_launch(
     };
     control
         .launch_native(native_id.to_owned(), deadline)
+        .map_err(|error| BrokerError::execution(error.to_string()))?;
+    Ok(json!({"status": "submitted"}))
+}
+
+pub(super) fn host_widget_open(
+    desktop_id: &str,
+    uri: Option<&str>,
+    client: &crate::yuosd::client_identity::ClientIdentity,
+) -> Result<Value, BrokerError> {
+    let peer =
+        crate::yuosd::app_sessions::gui::kernel_peer(client).map_err(BrokerError::authorization)?;
+    let display = yuos_display_registry::registry::Registry::get()
+        .map_err(|error| BrokerError::unavailable(error.to_string()))?
+        .for_process(&peer)
+        .map_err(|error| BrokerError::authorization(error.to_string()))?;
+    let control = yuos_display_registry::registry::GuiControl::of(&display)
+        .map_err(|error| BrokerError::unavailable(error.to_string()))?;
+    let (target, _) = resolve_target(desktop_id).map_err(BrokerError::authorization)?;
+    control
+        .launch_owner_app_uri(
+            target,
+            uri.map(str::to_owned),
+            false,
+            Instant::now() + Duration::from_secs(2),
+        )
         .map_err(|error| BrokerError::execution(error.to_string()))?;
     Ok(json!({"status": "submitted"}))
 }
@@ -614,17 +698,33 @@ fn signed_app(
 }
 
 /// Opens the App that published an activated notification; everything else opens the Agent.
-pub(crate) fn open_notification_source(registration: &Registration, source: &str) -> Result<(), String> {
+pub(crate) fn open_notification_source(
+    registration: &Registration,
+    source: &str,
+) -> Result<(), String> {
     let deadline = Instant::now() + Duration::from_secs(2);
     let Some(app_id) = source.strip_prefix("app:").filter(|id| {
-        !id.starts_with('.') && id.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'_' | b'-'))
+        !id.starts_with('.')
+            && id
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'_' | b'-'))
     }) else {
-        return registration.control.show_agent(deadline).map_err(|error| error.to_string());
+        return registration
+            .control
+            .show_agent(deadline)
+            .map_err(|error| error.to_string());
     };
     let trust = crate::provenance::trust_store();
-    let (target, _) = signed_app(&Path::new(INSTALLED_APPS).join(app_id), app_id, None, &trust)?;
+    let (target, _) = signed_app(
+        &Path::new(INSTALLED_APPS).join(app_id),
+        app_id,
+        None,
+        &trust,
+    )?;
     if super::Manager::get()?.reopen_desktop_app(
-        registration.owner(), registration.control.epoch, &target,
+        registration.owner(),
+        registration.control.epoch,
+        &target,
     )? {
         return Ok(());
     }

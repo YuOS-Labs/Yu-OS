@@ -36,7 +36,9 @@ const BROWSER_VALUE_BYTES: usize = 64 * 1024;
 pub type NoBody = NoParams;
 pub(crate) use crate::yuosd::capture::gui::Request as GuiCaptureControl;
 pub(crate) use crate::yuosd::gui::file_picker::Request as GuiFilePicker;
-pub(crate) use crate::yuosd::notifications::gui::{Exchange as GuiNotificationExchange, PanelRequest as NotificationPresentationControl};
+pub(crate) use crate::yuosd::notifications::gui::{
+    Exchange as GuiNotificationExchange, PanelRequest as NotificationPresentationControl,
+};
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -211,8 +213,8 @@ pub struct AppStoreApp {
 
 pub use yuosd_client::nearby::NearbyRequest as NearbyControl;
 pub use yuosd_client::workspaces::ControlRequest as WorkspaceControl;
-pub use yuosd_client::workspaces::ReadRequest as WorkspaceRead;
 pub use yuosd_client::workspaces::IndexRequest as WorkspaceIndexSource;
+pub use yuosd_client::workspaces::ReadRequest as WorkspaceRead;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -692,13 +694,19 @@ impl<'de> Deserialize<'de> for TaskAttachments {
                 "image attachment list exceeds its maximum length",
             ));
         }
-        let encoded_bytes = attachments.iter().try_fold(0usize, |total, attachment| {
-            total.checked_add(attachment.data.as_str().len())
-        }).ok_or_else(|| serde::de::Error::custom("image attachment size overflow"))?;
-        if encoded_bytes > crate::agent::attachments::MAX_BASE64_BYTES
-            + 4 * crate::agent::attachments::MAX_ATTACHMENTS
+        let encoded_bytes = attachments
+            .iter()
+            .try_fold(0usize, |total, attachment| {
+                total.checked_add(attachment.data.as_str().len())
+            })
+            .ok_or_else(|| serde::de::Error::custom("image attachment size overflow"))?;
+        if encoded_bytes
+            > crate::agent::attachments::MAX_BASE64_BYTES
+                + 4 * crate::agent::attachments::MAX_ATTACHMENTS
         {
-            return Err(serde::de::Error::custom("image attachments exceed the aggregate encoded size limit"));
+            return Err(serde::de::Error::custom(
+                "image attachments exceed the aggregate encoded size limit",
+            ));
         }
         Ok(Self(attachments))
     }
@@ -832,15 +840,26 @@ pub struct MemoryInspect {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub enum MemoryReference {
-    Note { name: Name },
-    App { id: Token },
-    Message { id: Token },
-    Semantic { namespace: Text<256>, key: Text<256> },
+    Note {
+        name: Name,
+    },
+    App {
+        id: Token,
+    },
+    Message {
+        id: Token,
+    },
+    Semantic {
+        namespace: Text<256>,
+        key: Text<256>,
+    },
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
-pub struct MemoryRead { pub reference: MemoryReference }
+pub struct MemoryRead {
+    pub reference: MemoryReference,
+}
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -1572,6 +1591,10 @@ pub struct DesktopWidgetCall {
     pub widget_id: Token<64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub action_id: Option<Token<64>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub open_uri: Option<Text<4096>>,
+    #[serde(default)]
+    pub open_home: bool,
     pub arguments: Structured,
 }
 

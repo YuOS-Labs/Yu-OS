@@ -43,15 +43,15 @@ use std::collections::{BTreeMap, HashMap};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Duration;
 
-use serde_json::{json, Value};
+use serde_json::{Value, json};
 
 use crate::apps::App;
-use crate::caps::{Cap, CapSet, Role, Scope};
 #[cfg(test)]
 use crate::caps::Manifest;
-use crate::yuosd::protocol::{BrokerError, BrokerErrorKind};
+use crate::caps::{Cap, CapSet, Role, Scope};
 use crate::proc::SessionInfo;
 use crate::provenance::Ceiling;
+use crate::yuosd::protocol::{BrokerError, BrokerErrorKind};
 
 use super::authority;
 use super::client_identity::ClientIdentity;
@@ -99,7 +99,7 @@ pub(crate) fn verify_vendor_app(
     trust: &crate::provenance::trust::TrustStore,
 ) -> Result<(), String> {
     use crate::provenance::{
-        envelope::ENVELOPE_FILE, fsec, trust::VENDOR_TRUST_ROOT, TrustSource, TrustTier,
+        TrustSource, TrustTier, envelope::ENVELOPE_FILE, fsec, trust::VENDOR_TRUST_ROOT,
     };
     use std::path::Path;
 
@@ -112,13 +112,19 @@ pub(crate) fn verify_vendor_app(
         return Err("This service requires its installed vendor-signed App".into());
     }
     fsec::require_secure_location(package.dir(), &[0]).map_err(|error| error.to_string())?;
-    for path in package.files().map(|file| file.path.as_str()).chain([ENVELOPE_FILE]) {
+    for path in package
+        .files()
+        .map(|file| file.path.as_str())
+        .chain([ENVELOPE_FILE])
+    {
         let node = fsec::lstat(&package.dir().join(path)).map_err(|error| error.to_string())?;
         if node.uid != 0 || node.is_symlink || node.is_group_or_world_writable() {
             return Err("Installed vendor App contains an unprotected resource".into());
         }
     }
-    package.assert_current(trust).map_err(|error| error.to_string())
+    package
+        .assert_current(trust)
+        .map_err(|error| error.to_string())
 }
 
 /// How long an issued handle may be used to bind a child process.
@@ -373,7 +379,9 @@ pub async fn register(params: Value, client: &ClientIdentity) -> Result<Value, B
         .map(|_| required_string(&params, "gui_entry"))
         .transpose()?;
     if gui_entry.is_some() && kind != LaunchKind::Gui {
-        return Err(BrokerError::execution("GUI entry selection requires a GUI registration"));
+        return Err(BrokerError::execution(
+            "GUI entry selection requires a GUI registration",
+        ));
     }
     let launcher = authenticate_launcher(client, uid, home.clone()).await?;
     match kind {
@@ -408,7 +416,9 @@ pub async fn register(params: Value, client: &ClientIdentity) -> Result<Value, B
         validate_system_desktop_request(&params, &app_id, kind, gui_entry.as_deref())
             .map_err(BrokerError::authorization)?;
         if !gui::system_launcher(client, &launcher).map_err(BrokerError::authorization)? {
-            return Err(BrokerError::authorization("system desktop launch requires the authenticated display supervisor"));
+            return Err(BrokerError::authorization(
+                "system desktop launch requires the authenticated display supervisor",
+            ));
         }
         installed_system_desktop().map_err(BrokerError::authorization)?
     } else {
@@ -473,17 +483,22 @@ pub async fn register(params: Value, client: &ClientIdentity) -> Result<Value, B
     let owner_settings = false;
     let preinstalled = super::preinstalled::approved(&package);
     let official_vendor = !system_desktop
-        && (preinstalled
-            || verify_vendor_app(&package, &crate::provenance::trust_store()).is_ok());
+        && (preinstalled || verify_vendor_app(&package, &crate::provenance::trust_store()).is_ok());
     let explicit_gui = kind == LaunchKind::Gui;
-    let defaults = if !desktop_shell && preinstalled && launcher.parent.is_none() && client.extension_host.is_none()
+    let defaults = if !desktop_shell
+        && preinstalled
+        && launcher.parent.is_none()
+        && client.extension_host.is_none()
         && (explicit_gui || kind != LaunchKind::Gui && (client.attended_local || official_vendor))
     {
         Some(super::preinstalled::Defaults::Preinstalled)
     } else {
         #[cfg(target_os = "linux")]
         {
-            if !desktop_shell && explicit_gui && gui_draft.as_ref().is_some_and(|draft| draft.owner_launch) {
+            if !desktop_shell
+                && explicit_gui
+                && gui_draft.as_ref().is_some_and(|draft| draft.owner_launch)
+            {
                 super::preinstalled::official_desktop(uid, &package)
                     .map_err(BrokerError::authorization)?
             } else {
@@ -603,7 +618,9 @@ pub async fn register(params: Value, client: &ClientIdentity) -> Result<Value, B
     let default_event = match (desktop_shell, defaults.as_ref()) {
         (true, _) => Some("desktop.shell_startup"),
         (_, Some(super::preinstalled::Defaults::Preinstalled)) => Some("app.preinstalled_launch"),
-        (_, Some(super::preinstalled::Defaults::OfficialDesktop(_))) => Some("app.official_desktop_launch"),
+        (_, Some(super::preinstalled::Defaults::OfficialDesktop(_))) => {
+            Some("app.official_desktop_launch")
+        }
         _ => None,
     };
     #[cfg(target_os = "linux")]
@@ -620,12 +637,15 @@ pub async fn register(params: Value, client: &ClientIdentity) -> Result<Value, B
     }
     #[cfg(target_os = "linux")]
     if let Some(event) = default_event {
-        crate::provenance::audit(event, json!({
-            "owner_uid": uid,
-            "app_id": app_id,
-            "content_digest": package.content_digest(),
-            "session_id": session_id,
-        }));
+        crate::provenance::audit(
+            event,
+            json!({
+                "owner_uid": uid,
+                "app_id": app_id,
+                "content_digest": package.content_digest(),
+                "session_id": session_id,
+            }),
+        );
     }
     let mut response = json!({
         "session_id": session_id,
@@ -641,9 +661,15 @@ pub async fn register(params: Value, client: &ClientIdentity) -> Result<Value, B
     #[cfg(target_os = "linux")]
     if kind == LaunchKind::Operation {
         response["owner_public_egress"] = json!(
-            !app.manifest.permissions.contains(&crate::caps::AppPermission::Network)
+            !app.manifest
+                .permissions
+                .contains(&crate::caps::AppPermission::Network)
                 && (launcher.parent.is_some() || client.attended_local)
-                && allows_owner_public_egress(client, &launcher, package.envelope_sha256().is_some())
+                && allows_owner_public_egress(
+                    client,
+                    &launcher,
+                    package.envelope_sha256().is_some()
+                )
         );
     }
     if kind == LaunchKind::Gui {
@@ -727,8 +753,12 @@ pub async fn bind(params: Value, client: &ClientIdentity) -> Result<Value, Strin
     // still inside the bind window, and the process being bound really
     // is the launcher's child.
     let launch = require_launch_grant(client, &handle, &session_id, uid)?;
-    let _admission = launch.subject.app_id.as_deref()
-        .map(|app| super::app_mutation::admit_for_owner(app, uid)).transpose()?;
+    let _admission = launch
+        .subject
+        .app_id
+        .as_deref()
+        .map(|app| super::app_mutation::admit_for_owner(app, uid))
+        .transpose()?;
     if let Some(binding) = &launch.subject.activity {
         binding.check()?;
     }
@@ -759,11 +789,20 @@ pub async fn bind(params: Value, client: &ClientIdentity) -> Result<Value, Strin
     };
     #[cfg(target_os = "linux")]
     if let Some(app_id) = launch.subject.app_id.as_deref() {
-        let service_owned = client.extension_host.as_ref().is_some_and(|host|
-            host.purpose == crate::extension_host::protocol::HostPurpose::AppService);
+        let service_owned = client.extension_host.as_ref().is_some_and(|host| {
+            host.purpose == crate::extension_host::protocol::HostPurpose::AppService
+        });
         if !service_owned {
             let socket = required_string(&params, "custody_socket")?;
-            super::app_execution::bind(&session_id, app_id, child_pid, std::path::Path::new(&socket), &handle, client).await?;
+            super::app_execution::bind(
+                &session_id,
+                app_id,
+                child_pid,
+                std::path::Path::new(&socket),
+                &handle,
+                client,
+            )
+            .await?;
         }
     }
     let bind_id = session_id.clone();
@@ -995,8 +1034,7 @@ fn finalize_prepared_app_service_call(
 ) -> Result<super::app_services::PreparedAppServiceCall, BrokerError> {
     let app_id = app.manifest.id.as_str();
     let verified = app.require_verified()?;
-    super::trust_withdrawal::check_package(uid, verified)
-        .map_err(BrokerError::authorization)?;
+    super::trust_withdrawal::check_package(uid, verified).map_err(BrokerError::authorization)?;
     let ceiling = verified.ceiling();
     if !ceiling.allows_mcp_attach() {
         return Err(BrokerError::authorization(
@@ -1094,10 +1132,10 @@ pub(crate) async fn prepare_cli_app_service_call(
     params: Value,
     client: &ClientIdentity,
 ) -> Result<super::app_services::PreparedAppServiceCall, BrokerError> {
-    use crate::provenance::runtime::PackageRef;
     use crate::agent::tools::app_gateway::{
-        McpCallContext, McpPrincipal, McpPrincipalKind, CALL_CONTEXT_WIRE_VERSION,
+        CALL_CONTEXT_WIRE_VERSION, McpCallContext, McpPrincipal, McpPrincipalKind,
     };
+    use crate::provenance::runtime::PackageRef;
 
     // The CLI principal is derived from the peer itself. A daemon-owned
     // Extension Host (task host or App service host) is not a human CLI
@@ -1160,7 +1198,12 @@ pub(crate) async fn prepare_cli_app_service_call(
         }
     }
     finalize_prepared_app_service_call(
-        &app, &tool, &supplied, &delegation, context, uid,
+        &app,
+        &tool,
+        &supplied,
+        &delegation,
+        context,
+        uid,
         launcher.parent.is_none() && client.attended_local,
     )
 }
@@ -1174,7 +1217,7 @@ pub(crate) fn prepare_widget_app_service_call(
     authority: &authority::Decision,
 ) -> Result<super::app_services::PreparedAppServiceCall, BrokerError> {
     use crate::agent::tools::app_gateway::{
-        McpCallContext, McpPrincipal, McpPrincipalKind, CALL_CONTEXT_WIRE_VERSION,
+        CALL_CONTEXT_WIRE_VERSION, McpCallContext, McpPrincipal, McpPrincipalKind,
     };
 
     let uid = client.require_uid()?;
@@ -1190,9 +1233,7 @@ pub(crate) fn prepare_widget_app_service_call(
     let session_id = authority
         .session_id()
         .ok_or_else(|| BrokerError::authorization("Desktop widget caller has no session"))?;
-    let shell = authority
-        .session()
-        .map_err(BrokerError::authorization)?;
+    let shell = authority.session().map_err(BrokerError::authorization)?;
     if shell.app_id.as_deref() != Some(yuos_display_registry::SHELL_APP) {
         return Err(BrokerError::authorization(
             "Desktop widget caller has the wrong App identity",
@@ -1209,7 +1250,7 @@ pub(crate) fn prepare_widget_app_service_call(
         Some(action_id) => widget
             .actions
             .get(action_id)
-            .map(|action| action.tool.as_str())
+            .and_then(|action| action.tool.as_deref())
             .ok_or_else(|| BrokerError::authorization("App widget action is not declared"))?,
         None => widget.provider.as_str(),
     };
@@ -1277,17 +1318,21 @@ pub(crate) async fn prepare_app_to_app_call(
     decision: &authority::Decision,
 ) -> Result<super::app_services::PreparedAppServiceCall, BrokerError> {
     use crate::agent::tools::app_gateway::{
-        McpCallContext, McpPrincipal, McpPrincipalKind, CALL_CONTEXT_WIRE_VERSION,
+        CALL_CONTEXT_WIRE_VERSION, McpCallContext, McpPrincipal, McpPrincipalKind,
     };
     use crate::provenance::runtime::PackageRef;
 
     let caller_id = decision
         .app_id()
-        .ok_or_else(|| BrokerError::authorization("App calls require an authenticated App session"))?
+        .ok_or_else(|| {
+            BrokerError::authorization("App calls require an authenticated App session")
+        })?
         .to_string();
     let uid = decision.owner_uid();
     if uid == 0 {
-        return Err(BrokerError::authorization("App calls require a non-root owner"));
+        return Err(BrokerError::authorization(
+            "App calls require a non-root owner",
+        ));
     }
     let caller = installed_app(&caller_id)?;
     let caller_package = caller.require_verified()?;
@@ -1302,9 +1347,12 @@ pub(crate) async fn prepare_app_to_app_call(
             .as_deref()
             == Some(caller_id.as_str());
     if !host_official {
-        let instance = live_app_instance(decision, &caller_id).map_err(BrokerError::authorization)?;
+        let instance =
+            live_app_instance(decision, &caller_id).map_err(BrokerError::authorization)?;
         if instance.package.as_ref() != Some(&PackageRef::of(caller_package)) {
-            return Err(BrokerError::authorization("The calling App package changed; restart it"));
+            return Err(BrokerError::authorization(
+                "The calling App package changed; restart it",
+            ));
         }
     }
     super::trust_withdrawal::check_package(uid, caller_package)
@@ -1333,7 +1381,10 @@ pub(crate) async fn prepare_app_to_app_call(
     let delegation = Delegation {
         uid,
         grant_session: session.session_id.clone(),
-        requester: format!("app:{caller_id} {}", requester_identity(uid, session.pid, ticks)),
+        requester: format!(
+            "app:{caller_id} {}",
+            requester_identity(uid, session.pid, ticks)
+        ),
         ceiling: CapSet::new(),
         paths: crate::caps::args::PathContext { home, cwd: None },
         activity: None,
@@ -1374,9 +1425,18 @@ pub(crate) async fn prepare_app_to_app_call(
         .iter()
         .map(|(name, value)| (name.clone(), value.clone()))
         .collect();
-    let prepared =
-        finalize_prepared_app_service_call(&target, &tool, &supplied, &delegation, context, uid, true)?;
-    decision.ensure_current().map_err(BrokerError::authorization)?;
+    let prepared = finalize_prepared_app_service_call(
+        &target,
+        &tool,
+        &supplied,
+        &delegation,
+        context,
+        uid,
+        true,
+    )?;
+    decision
+        .ensure_current()
+        .map_err(BrokerError::authorization)?;
     Ok(prepared)
 }
 
@@ -1450,7 +1510,9 @@ pub async fn set_transient(
         );
     }
     let widening = authorization.is_some();
-    let _admission = widening.then(|| super::app_mutation::admit_for_owner(&app_id, uid)).transpose()?;
+    let _admission = widening
+        .then(|| super::app_mutation::admit_for_owner(&app_id, uid))
+        .transpose()?;
 
     // The same authoritative ceiling as `register`, resolved again from
     // the installed package. A transient re-scope is the obvious way to
@@ -1839,7 +1901,9 @@ fn allows_owner_public_egress(
         && launcher.workspace.is_none()
 }
 
-pub(super) async fn require_direct_owner_launcher(client: &ClientIdentity) -> Result<(), BrokerError> {
+pub(super) async fn require_direct_owner_launcher(
+    client: &ClientIdentity,
+) -> Result<(), BrokerError> {
     let uid = client.require_uid()?;
     let home = client.require_home_dir()?;
     let launcher = authenticate_launcher(client, uid, home)
@@ -1885,12 +1949,8 @@ async fn authenticate_launcher(
     .await?;
     let trusted_extension_host =
         is_trusted_extension_host_launcher(&sessions, pid, start_time_ticks);
-    let local_owner_process =
-        (1000..60_000).contains(&uid) && client.extension_host.is_none();
-    if process_no_new_privs(pid) != Some(false)
-        && !trusted_extension_host
-        && !local_owner_process
-    {
+    let local_owner_process = (1000..60_000).contains(&uid) && client.extension_host.is_none();
+    if process_no_new_privs(pid) != Some(false) && !trusted_extension_host && !local_owner_process {
         return Err("App processes cannot manage App sessions".to_string());
     }
     let mut launcher =
@@ -1905,16 +1965,29 @@ async fn authenticate_launcher(
         // Only Root can acquire its provenance lock; check before launch authority.
         crate::paths::with_user_override(uid, home.clone(), async {
             crate::provenance::runtime::assert_live_now(uid, session)
-        }).await?;
+        })
+        .await?;
     }
     launcher.activity = authority_session
         .map(|session| crate::caps::activity_boundary::ActivityBoundary::for_session(uid, session))
         .transpose()?
         .flatten();
-    launcher.workspace = authority_session.map(|session|
-        crate::workspaces::boundary::WorkspaceBinding::for_session(uid,session,
-            client.extension_host.as_ref().filter(|host|host.purpose==crate::extension_host::protocol::HostPurpose::Task).map(|host|host.lease_id.as_str()))
-    ).transpose()?.flatten();
+    launcher.workspace = authority_session
+        .map(|session| {
+            crate::workspaces::boundary::WorkspaceBinding::for_session(
+                uid,
+                session,
+                client
+                    .extension_host
+                    .as_ref()
+                    .filter(|host| {
+                        host.purpose == crate::extension_host::protocol::HostPurpose::Task
+                    })
+                    .map(|host| host.lease_id.as_str()),
+            )
+        })
+        .transpose()?
+        .flatten();
     Ok(launcher)
 }
 
@@ -2503,7 +2576,12 @@ fn authorize_coarse_app_permissions(
 
     let expanded = app.manifest.expand_coarse_caps(home, &granted_perms);
     let (caps, dropped) = ceiling.clamp(&expanded);
-    record_ceiling_drop(ceiling, app_id, "authorize_coarse_app_permissions", &dropped);
+    record_ceiling_drop(
+        ceiling,
+        app_id,
+        "authorize_coarse_app_permissions",
+        &dropped,
+    );
     Ok(caps)
 }
 
@@ -2833,8 +2911,9 @@ pub async fn relay(
 fn unexercised_relay_error(outcome: Result<Value, BrokerError>) -> BrokerError {
     match outcome {
         Err(error) if error.kind == BrokerErrorKind::Indeterminate => error,
-        Err(error) if error.kind == BrokerErrorKind::Unauthorized =>
-            BrokerError::authorization("relayed route was not authorized"),
+        Err(error) if error.kind == BrokerErrorKind::Unauthorized => {
+            BrokerError::authorization("relayed route was not authorized")
+        }
         _ => BrokerError::execution("relayed route did not exercise its authority"),
     }
 }

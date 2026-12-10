@@ -347,6 +347,8 @@ export interface Widget {
   label: Record<string, string>;
   sizes: ("small" | "medium" | "large")[];
   provider: string;
+  desktop_id?: string;
+  home_uri?: string;
   actions?: Record<string, WidgetAction>;
 }
 
@@ -355,7 +357,8 @@ export interface Widget {
  */
 export interface WidgetAction {
   label: Localizedtext;
-  tool: string;
+  tool?: string;
+  uri?: string;
 }
 
 /**
@@ -633,6 +636,7 @@ export interface WidgetSnapshot {
 export interface WidgetSnapshotItems {
   title: string;
   detail?: string;
+  link?: string;
 }
 
 /**
@@ -1098,7 +1102,7 @@ export function normalizeToolIntegers(value: unknown): void {
   normalizeWireIntegers(_WIRE_SCHEMA_TOOL, _WIRE_SCHEMA_TOOL, value);
 }
 
-const _WIRE_SCHEMA_WIDGET_SNAPSHOT: WireRule = decodeWireJson("{\"$id\":\"https://yuos.dev/wire/v1/widget_snapshot.schema.json\",\"$schema\":\"https://json-schema.org/draft/2020-12/schema\",\"additionalProperties\":false,\"description\":\"Bounded declarative data returned by an App widget provider. It contains no executable markup or renderer instructions.\",\"properties\":{\"actions\":{\"items\":{\"additionalProperties\":false,\"properties\":{\"arguments\":{\"additionalProperties\":true,\"maxProperties\":32,\"type\":\"object\"},\"id\":{\"maxLength\":64,\"pattern\":\"^[a-z][a-z0-9_-]*$\",\"type\":\"string\"}},\"required\":[\"id\",\"arguments\"],\"type\":\"object\"},\"maxItems\":16,\"type\":\"array\"},\"detail\":{\"maxLength\":240,\"type\":\"string\"},\"items\":{\"items\":{\"additionalProperties\":false,\"properties\":{\"detail\":{\"maxLength\":240,\"type\":\"string\"},\"title\":{\"maxLength\":120,\"minLength\":1,\"type\":\"string\"}},\"required\":[\"title\"],\"type\":\"object\"},\"maxItems\":12,\"type\":\"array\"},\"refresh_seconds\":{\"maximum\":3600,\"minimum\":30,\"type\":\"integer\"},\"title\":{\"maxLength\":120,\"minLength\":1,\"type\":\"string\"}},\"required\":[\"title\"],\"title\":\"Desktop widget snapshot\",\"type\":\"object\"}") as WireRule;
+const _WIRE_SCHEMA_WIDGET_SNAPSHOT: WireRule = decodeWireJson("{\"$id\":\"https://yuos.dev/wire/v1/widget_snapshot.schema.json\",\"$schema\":\"https://json-schema.org/draft/2020-12/schema\",\"additionalProperties\":false,\"description\":\"Bounded declarative data returned by an App widget provider. It contains no executable markup or renderer instructions.\",\"properties\":{\"actions\":{\"items\":{\"additionalProperties\":false,\"properties\":{\"arguments\":{\"additionalProperties\":true,\"maxProperties\":32,\"type\":\"object\"},\"id\":{\"maxLength\":64,\"pattern\":\"^[a-z][a-z0-9_-]*$\",\"type\":\"string\"}},\"required\":[\"id\",\"arguments\"],\"type\":\"object\"},\"maxItems\":16,\"type\":\"array\"},\"detail\":{\"maxLength\":240,\"type\":\"string\"},\"items\":{\"items\":{\"additionalProperties\":false,\"properties\":{\"detail\":{\"maxLength\":240,\"type\":\"string\"},\"link\":{\"maxLength\":4096,\"type\":\"string\"},\"title\":{\"maxLength\":120,\"minLength\":1,\"type\":\"string\"}},\"required\":[\"title\"],\"type\":\"object\"},\"maxItems\":12,\"type\":\"array\"},\"refresh_seconds\":{\"maximum\":3600,\"minimum\":30,\"type\":\"integer\"},\"title\":{\"maxLength\":120,\"minLength\":1,\"type\":\"string\"}},\"required\":[\"title\"],\"title\":\"Desktop widget snapshot\",\"type\":\"object\"}") as WireRule;
 
 export function validateWidgetSnapshot(value: unknown): asserts value is WidgetSnapshot & Record<string, unknown> {
   validateWireSchema(_WIRE_SCHEMA_WIDGET_SNAPSHOT, _WIRE_SCHEMA_WIDGET_SNAPSHOT, value, "WidgetSnapshot", "$");

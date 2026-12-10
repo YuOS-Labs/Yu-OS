@@ -9,9 +9,9 @@ mod desktop_review;
 #[cfg(target_os = "linux")]
 pub(crate) use desktop_review::open_notification_source;
 #[cfg(target_os = "linux")]
-mod system_settings;
-#[cfg(target_os = "linux")]
 pub(crate) mod file_picker;
+#[cfg(target_os = "linux")]
+mod system_settings;
 #[cfg(target_os = "linux")]
 pub use file_picker::helper as file_picker_helper;
 pub mod inputs;
@@ -69,6 +69,26 @@ pub(crate) async fn host_desktop_launch(
     ))
 }
 
+#[cfg(target_os = "linux")]
+pub(crate) fn host_widget_open(
+    desktop_id: &str,
+    uri: Option<&str>,
+    client: &crate::yuosd::client_identity::ClientIdentity,
+) -> Result<serde_json::Value, crate::yuosd::protocol::BrokerError> {
+    desktop_review::host_widget_open(desktop_id, uri, client)
+}
+
+#[cfg(not(target_os = "linux"))]
+pub(crate) fn host_widget_open(
+    _desktop_id: &str,
+    _uri: Option<&str>,
+    _client: &crate::yuosd::client_identity::ClientIdentity,
+) -> Result<serde_json::Value, crate::yuosd::protocol::BrokerError> {
+    Err(crate::yuosd::protocol::BrokerError::authorization(
+        "desktop widget links require the authenticated desktop Host",
+    ))
+}
+
 #[cfg(not(target_os = "linux"))]
 pub(crate) async fn host_desktop_launch(
     _params: serde_json::Value,
@@ -90,7 +110,9 @@ pub(crate) async fn host_desktop_lock(
         let display = yuos_display_registry::registry::Registry::get()
             .map_err(|error| crate::yuosd::protocol::BrokerError::unavailable(error.to_string()))?
             .for_process(&peer)
-            .map_err(|error| crate::yuosd::protocol::BrokerError::authorization(error.to_string()))?;
+            .map_err(|error| {
+                crate::yuosd::protocol::BrokerError::authorization(error.to_string())
+            })?;
         let control = yuos_display_registry::registry::GuiControl::of(&display)
             .map_err(|error| crate::yuosd::protocol::BrokerError::unavailable(error.to_string()))?;
         control
@@ -129,11 +151,17 @@ pub(crate) async fn host_desktop_events(
             let peer = crate::yuosd::app_sessions::gui::kernel_peer(client)
                 .map_err(crate::yuosd::protocol::BrokerError::authorization)?;
             let display = yuos_display_registry::registry::Registry::get()
-                .map_err(|error| crate::yuosd::protocol::BrokerError::unavailable(error.to_string()))?
+                .map_err(|error| {
+                    crate::yuosd::protocol::BrokerError::unavailable(error.to_string())
+                })?
                 .for_process(&peer)
-                .map_err(|error| crate::yuosd::protocol::BrokerError::unavailable(error.to_string()))?;
-            let control = yuos_display_registry::registry::GuiControl::of(&display)
-                .map_err(|error| crate::yuosd::protocol::BrokerError::unavailable(error.to_string()))?;
+                .map_err(|error| {
+                    crate::yuosd::protocol::BrokerError::unavailable(error.to_string())
+                })?;
+            let control =
+                yuos_display_registry::registry::GuiControl::of(&display).map_err(|error| {
+                    crate::yuosd::protocol::BrokerError::unavailable(error.to_string())
+                })?;
             let mut value = crate::yuosd::desktop::window_snapshot(&control, true)
                 .await
                 .map_err(crate::yuosd::protocol::BrokerError::execution)?;
@@ -171,9 +199,12 @@ pub(crate) async fn host_desktop_events(
 
 #[cfg(not(target_os = "linux"))]
 pub(crate) async fn launch(
-    _params: serde_json::Value, _client: &crate::yuosd::client_identity::ClientIdentity,
+    _params: serde_json::Value,
+    _client: &crate::yuosd::client_identity::ClientIdentity,
 ) -> Result<serde_json::Value, crate::yuosd::protocol::BrokerError> {
-    Err(crate::yuosd::protocol::BrokerError::unavailable("authenticated GUI launch requires Linux"))
+    Err(crate::yuosd::protocol::BrokerError::unavailable(
+        "authenticated GUI launch requires Linux",
+    ))
 }
 
 #[cfg(not(target_os = "linux"))]
@@ -183,10 +214,13 @@ pub(crate) use launch as stop;
 
 #[cfg(not(target_os = "linux"))]
 pub(crate) async fn request_file_read(
-    _params: serde_json::Value, _client: &crate::yuosd::client_identity::ClientIdentity,
+    _params: serde_json::Value,
+    _client: &crate::yuosd::client_identity::ClientIdentity,
     _authority: &crate::yuosd::authority::Decision,
 ) -> Result<serde_json::Value, crate::yuosd::protocol::BrokerError> {
-    Err(crate::yuosd::protocol::BrokerError::unavailable("selected native file read requires Linux"))
+    Err(crate::yuosd::protocol::BrokerError::unavailable(
+        "selected native file read requires Linux",
+    ))
 }
 
 #[cfg(not(target_os = "linux"))]
@@ -206,7 +240,10 @@ pub(crate) use request_file_read as reserve_file_create;
 
 #[cfg(not(target_os = "linux"))]
 pub(crate) fn validate_optional_mounts(
-    _app: &crate::apps::App, _entry: Option<&str>, _home: &std::path::Path, caps: &crate::caps::CapSet,
+    _app: &crate::apps::App,
+    _entry: Option<&str>,
+    _home: &std::path::Path,
+    caps: &crate::caps::CapSet,
 ) -> Result<(), String> {
     crate::worker::derive::granted_path_mounts(caps).map(|_| ())
 }

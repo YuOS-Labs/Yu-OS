@@ -338,13 +338,18 @@ class _WidgetRequired(TypedDict):
 class Widget(_WidgetRequired, total=False):
     """widget.
     """
+    desktop_id: str
+    home_uri: str
     actions: Dict[str, WidgetAction]
 
-class WidgetAction(TypedDict):
+class _WidgetActionRequired(TypedDict):
+    label: "Localizedtext"
+
+class WidgetAction(_WidgetActionRequired, total=False):
     """widget_action.
     """
-    label: "Localizedtext"
     tool: str
+    uri: str
 
 class _ObjecttypeRequired(TypedDict):
     label: "Localizedtext"
@@ -619,6 +624,7 @@ class WidgetSnapshotItems(_WidgetSnapshotItemsRequired, total=False):
     """widget_snapshot_items.
     """
     detail: str
+    link: str
 
 class WidgetSnapshotActions(TypedDict):
     """widget_snapshot_actions.
@@ -1060,7 +1066,7 @@ def validate_tool(value: Any) -> None:
     """Validate a value against wire/v1/tool.schema.json."""
     _validate_wire_schema(_WIRE_SCHEMA_TOOL, _WIRE_SCHEMA_TOOL, value, "Tool", "$")
 
-_WIRE_SCHEMA_WIDGET_SNAPSHOT: Dict[str, Any] = decode_wire_json(r'''{"$id":"https://yuos.dev/wire/v1/widget_snapshot.schema.json","$schema":"https://json-schema.org/draft/2020-12/schema","additionalProperties":false,"description":"Bounded declarative data returned by an App widget provider. It contains no executable markup or renderer instructions.","properties":{"actions":{"items":{"additionalProperties":false,"properties":{"arguments":{"additionalProperties":true,"maxProperties":32,"type":"object"},"id":{"maxLength":64,"pattern":"^[a-z][a-z0-9_-]*$","type":"string"}},"required":["id","arguments"],"type":"object"},"maxItems":16,"type":"array"},"detail":{"maxLength":240,"type":"string"},"items":{"items":{"additionalProperties":false,"properties":{"detail":{"maxLength":240,"type":"string"},"title":{"maxLength":120,"minLength":1,"type":"string"}},"required":["title"],"type":"object"},"maxItems":12,"type":"array"},"refresh_seconds":{"maximum":3600,"minimum":30,"type":"integer"},"title":{"maxLength":120,"minLength":1,"type":"string"}},"required":["title"],"title":"Desktop widget snapshot","type":"object"}''')
+_WIRE_SCHEMA_WIDGET_SNAPSHOT: Dict[str, Any] = decode_wire_json(r'''{"$id":"https://yuos.dev/wire/v1/widget_snapshot.schema.json","$schema":"https://json-schema.org/draft/2020-12/schema","additionalProperties":false,"description":"Bounded declarative data returned by an App widget provider. It contains no executable markup or renderer instructions.","properties":{"actions":{"items":{"additionalProperties":false,"properties":{"arguments":{"additionalProperties":true,"maxProperties":32,"type":"object"},"id":{"maxLength":64,"pattern":"^[a-z][a-z0-9_-]*$","type":"string"}},"required":["id","arguments"],"type":"object"},"maxItems":16,"type":"array"},"detail":{"maxLength":240,"type":"string"},"items":{"items":{"additionalProperties":false,"properties":{"detail":{"maxLength":240,"type":"string"},"link":{"maxLength":4096,"type":"string"},"title":{"maxLength":120,"minLength":1,"type":"string"}},"required":["title"],"type":"object"},"maxItems":12,"type":"array"},"refresh_seconds":{"maximum":3600,"minimum":30,"type":"integer"},"title":{"maxLength":120,"minLength":1,"type":"string"}},"required":["title"],"title":"Desktop widget snapshot","type":"object"}''')
 
 def validate_widget_snapshot(value: Any) -> None:
     """Validate a value against wire/v1/widget_snapshot.schema.json."""

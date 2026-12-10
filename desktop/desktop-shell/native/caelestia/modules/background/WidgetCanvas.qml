@@ -43,6 +43,7 @@ Item {
                     label: widget.label?.en ?? widget.id,
                     sizes: widget.sizes ?? [],
                     size: widget.sizes?.[0] ?? "small",
+                    desktopId: widget.desktop_id ?? "",
                     actions: widget.actions ?? []
                 });
             }
@@ -179,6 +180,8 @@ Item {
             required property var modelData
             property var snapshot: null
             property var callAction: null
+            property string openUri: ""
+            property bool openHome: false
             property string snapshotError: ""
             readonly property var appInfo: modelData.kind === "app"
                 ? root.widgetInfo(modelData.appId, modelData.widgetId)
@@ -237,7 +240,18 @@ Item {
             function invokeAction(action: var): void {
                 if (appRefresh.running)
                     return;
+                openUri = "";
+                openHome = false;
                 callAction = action;
+                appRefresh.running = true;
+            }
+
+            function openTarget(uri: string, home: bool = false): void {
+                if (appRefresh.running || !appInfo?.desktopId)
+                    return;
+                callAction = null;
+                openUri = uri;
+                openHome = home;
                 appRefresh.running = true;
             }
 
@@ -257,7 +271,11 @@ Item {
                         action_id: widgetCard.callAction.id,
                         arguments: widgetCard.callAction.arguments ?? {}
                     }
-                    : { arguments: {} }) + "\n")
+                    : widgetCard.openHome
+                        ? { open_home: true, arguments: {} }
+                        : widgetCard.openUri
+                            ? { open_uri: widgetCard.openUri, arguments: {} }
+                            : { arguments: {} }) + "\n")
                 onExited: exitCode => {
                     let reply = null;
                     try {
@@ -265,8 +283,14 @@ Item {
                     } catch (error) {
                         console.warn("Invalid App widget response:", error);
                     }
-                    if (exitCode === 0 && reply?.ok && widgetCard.callAction === null) {
+                    if (exitCode === 0 && reply?.ok
+                            && widgetCard.callAction === null
+                            && !widgetCard.openHome
+                            && !widgetCard.openUri) {
                         widgetCard.snapshot = reply.result;
+                        widgetCard.snapshotError = "";
+                    } else if (exitCode === 0 && reply?.ok
+                            && (widgetCard.openHome || widgetCard.openUri)) {
                         widgetCard.snapshotError = "";
                     } else if (exitCode === 0 && reply?.ok) {
                         widgetCard.snapshotError = "";
@@ -276,6 +300,8 @@ Item {
                             ? reply.error : Tr.tr("Widget could not be refreshed.");
                     }
                     widgetCard.callAction = null;
+                    widgetCard.openUri = "";
+                    widgetCard.openHome = false;
                 }
             }
 
@@ -305,6 +331,15 @@ Item {
                     font.pixelSize: 12
                     elide: Text.ElideRight
                     textFormat: Text.PlainText
+
+                    MouseArea {
+                        anchors.fill: parent
+                        enabled: widgetCard.modelData.kind === "app"
+                            && !!widgetCard.appInfo?.desktopId
+                            && !root.editing
+                        cursorShape: enabled ? Qt.PointingHandCursor : Qt.ArrowCursor
+                        onClicked: widgetCard.openTarget("", true)
+                    }
                 }
 
                 Text {
@@ -369,6 +404,13 @@ Item {
                             font.pixelSize: 11
                             elide: Text.ElideRight
                             textFormat: Text.PlainText
+                        }
+
+                        MouseArea {
+                            anchors.fill: parent
+                            enabled: typeof modelData.link === "string" && !root.editing
+                            cursorShape: enabled ? Qt.PointingHandCursor : Qt.ArrowCursor
+                            onClicked: widgetCard.openTarget(modelData.link)
                         }
                     }
                 }

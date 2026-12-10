@@ -56,7 +56,9 @@ def request(arguments: list[str]) -> dict:
             request_data = json.loads(line) if line else {}
         except (UnicodeDecodeError, ValueError) as error:
             raise ValueError("Widget action request must be a JSON object") from error
-        if not isinstance(request_data, dict) or set(request_data) - {"action_id", "arguments"}:
+        if not isinstance(request_data, dict) or set(request_data) - {
+            "action_id", "arguments", "open_uri", "open_home"
+        }:
             raise ValueError("Widget action request has invalid fields")
         action_id = request_data.get("action_id")
         action_arguments = request_data.get("arguments", {})
@@ -66,6 +68,12 @@ def request(arguments: list[str]) -> dict:
             raise ValueError("Widget action ID is invalid")
         if not isinstance(action_arguments, dict):
             raise ValueError("Widget action arguments must be an object")
+        open_uri = request_data.get("open_uri")
+        open_home = request_data.get("open_home", False)
+        if (open_uri is not None and not isinstance(open_uri, str)) or not isinstance(open_home, bool):
+            raise ValueError("Widget link request has invalid fields")
+        if open_home and (open_uri is not None or action_id is not None):
+            raise ValueError("Widget home request cannot include a route or action")
         payload = encode_wire_json(request_data).encode("utf-8")
     else:
         command = ["__desktop", *arguments]

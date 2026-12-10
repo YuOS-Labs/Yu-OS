@@ -21,8 +21,11 @@ pub const MENU_LAUNCH_DIGEST: &str = "YUOS_DESKTOP_EXPECTED_DIGEST";
 pub const MENU_LAUNCH_PUBLISHER: &str = "YUOS_DESKTOP_EXPECTED_PUBLISHER";
 
 pub fn valid_desktop_id(id: &str) -> bool {
-    id.len() <= 255 && id.as_bytes().first().is_some_and(u8::is_ascii_alphanumeric)
-        && id.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'-' | b'_'))
+    id.len() <= 255
+        && id.as_bytes().first().is_some_and(u8::is_ascii_alphanumeric)
+        && id
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'-' | b'_'))
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -37,13 +40,25 @@ impl LaunchTarget {
     pub fn validate(&self) -> Result<(), Error> {
         let hash = |value: &str| {
             value.strip_prefix("sha256:").is_some_and(|hex| {
-                hex.len() == 64 && hex.bytes().all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+                hex.len() == 64
+                    && hex
+                        .bytes()
+                        .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
             })
         };
-        if self.app_id.is_empty() || self.app_id.len() > 128
-            || !self.app_id.bytes().next().is_some_and(|b| b.is_ascii_lowercase() || b.is_ascii_digit())
-            || !self.app_id.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
-            || !hash(&self.digest) || !hash(&self.publisher)
+        if self.app_id.is_empty()
+            || self.app_id.len() > 128
+            || !self
+                .app_id
+                .bytes()
+                .next()
+                .is_some_and(|b| b.is_ascii_lowercase() || b.is_ascii_digit())
+            || !self
+                .app_id
+                .bytes()
+                .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
+            || !hash(&self.digest)
+            || !hash(&self.publisher)
         {
             return Err(Error::Protocol("invalid signed desktop launch target"));
         }
@@ -362,6 +377,8 @@ pub enum AuthorityCommand {
         request: InstanceId,
         expires_monotonic_ms: u64,
         target: LaunchTarget,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        uri: Option<String>,
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
         from_dock: bool,
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
@@ -404,8 +421,17 @@ impl Packet for AuthorityCommand {
             }
             command.validate()?;
         }
-        if let Self::Launch { target, .. } = self {
+        if let Self::Launch { target, uri, .. } = self {
             target.validate()?;
+            if uri.as_ref().is_some_and(|uri| {
+                uri.len() > 4096
+                    || uri.chars().any(char::is_control)
+                    || uri.contains('\\')
+                    || uri.chars().any(char::is_whitespace)
+                    || !(uri.starts_with("app://") || uri.starts_with("yuos-app://"))
+            }) {
+                return Err(Error::Protocol("invalid signed desktop launch URI"));
+            }
         }
         if let Self::LaunchNative { desktop_id, .. } = self {
             if !valid_desktop_id(desktop_id) || desktop_id.starts_with("com.yuos.") {

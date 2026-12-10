@@ -23,9 +23,9 @@ use std::future::Future;
 use std::pin::Pin;
 use std::time::Duration;
 
-use serde::de::DeserializeOwned;
 use serde::Serialize;
-use serde_json::{json, Value};
+use serde::de::DeserializeOwned;
+use serde_json::{Value, json};
 
 use super::activity_capability_policy;
 use super::activity_continuity;
@@ -44,14 +44,11 @@ use super::wire::bounded::MAX_WAIT_MS;
 use super::wire::requests as body;
 use super::wire::{Fault, RequestId};
 use super::{
-    activities, activity_attention, activity_object_state, activity_objects,
-    activity_receipts, agent_account, agent_hooks, app_events, app_services, app_sessions,
-    browser, channels, clipboard, context, context_events,
-    conversations, credentials, desktop,
-    journal as journal_ops, memory, notifications,
-    operation_previews, packages, permissions, scheduler, widgets,
-    system_journal, systemd, tasks, transactions, usage,
-    workspaces,
+    activities, activity_attention, activity_object_state, activity_objects, activity_receipts,
+    agent_account, agent_hooks, app_events, app_services, app_sessions, browser, channels,
+    clipboard, context, context_events, conversations, credentials, desktop,
+    journal as journal_ops, memory, notifications, operation_previews, packages, permissions,
+    scheduler, system_journal, systemd, tasks, transactions, usage, widgets, workspaces,
 };
 
 /// Who may reach a route at all.
@@ -2335,6 +2332,8 @@ routes! {
             ("app_id", FieldRule::Token),
             ("widget_id", FieldRule::Token),
             ("action_id", FieldRule::Token),
+            ("open_uri", FieldRule::Size),
+            ("open_home", FieldRule::Flag),
         ],
         run: |c| {
             let authority = c.authority().map_err(BrokerError::from)?;
