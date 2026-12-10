@@ -53,8 +53,7 @@ Item {
     readonly property var galleryItems: [
         { kind: "clock", title: Tr.tr("Clock"), detail: Tr.tr("Time and date") },
         { kind: "media", title: Tr.tr("Now Playing"), detail: Tr.tr("Control active media") },
-        ...appWidgetItems.map(widget => ({
-            ...widget,
+        ...appWidgetItems.map(widget => Object.assign({}, widget, {
             title: widget.label,
             detail: widget.appName
         }))
@@ -124,17 +123,16 @@ Item {
         const current = sizes.indexOf(widget.size ?? sizes[0]);
         const size = sizes[(current + 1 + sizes.length) % sizes.length];
         Quiet.saveWidgetLayout(screenName, savedWidgets.map(item =>
-            item?.id === id ? { ...item, size } : item
+            item?.id === id ? Object.assign({}, item, { size }) : item
         ));
     }
 
     function moveWidget(id: string, x: real, y: real, itemWidth: real, itemHeight: real): void {
         const moved = savedWidgets.map(widget => widget?.id === id
-            ? {
-                ...widget,
+            ? Object.assign({}, widget, {
                 x: Math.max(12, Math.min(width - itemWidth - 12, Math.round(x))),
                 y: Math.max(72, Math.min(height - itemHeight - 12, Math.round(y)))
-            }
+            })
             : widget);
         Quiet.saveWidgetLayout(screenName, moved);
     }
@@ -246,7 +244,7 @@ Item {
                 appRefresh.running = true;
             }
 
-            function openTarget(uri: string, home: bool = false): void {
+            function openTarget(uri: string, home = false): void {
                 if (appRefresh.running || !appInfo?.desktopId)
                     return;
                 callAction = null;
