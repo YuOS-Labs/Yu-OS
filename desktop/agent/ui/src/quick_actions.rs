@@ -15,7 +15,6 @@ pub enum ActionTarget {
     Automations { job_id: Option<String> },
     Memory,
     Workspaces,
-    Nearby,
     Activities,
     Inbox,
     SettingsPane(String),
@@ -500,7 +499,6 @@ pub(crate) fn launch_external(target: &ActionTarget) {
         ActionTarget::Automations { .. }
         | ActionTarget::Memory
         | ActionTarget::Workspaces
-        | ActionTarget::Nearby
         | ActionTarget::Activities
         | ActionTarget::Inbox => {}
     }

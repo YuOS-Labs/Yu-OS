@@ -31,7 +31,6 @@ mod effects;
 mod icons;
 mod localize;
 mod memory_center;
-mod nearby;
 mod workspaces;
 mod queue_panel;
 mod overlay;
@@ -71,8 +70,6 @@ pub struct Flags {
     pub private_overlay: bool,
     #[serde(default)]
     pub hidden: bool,
-    #[serde(default)]
-    pub nearby: bool,
     pub voice: bool,
     #[serde(default)]
     pub temp: bool,
@@ -198,8 +195,6 @@ pub enum Message {
     CloseWindow,
     Activities(activities::Message),
     Memory(memory_center::Message),
-    Nearby(nearby::Message),
-    NearbyTick,
     Workspaces(workspaces::Message),
     NewWorkspaceConversation(Option<String>),
     WorkspaceConversationCreated { generation:u64, session_index:usize, result:Result<SessionSummary,String> },
@@ -338,7 +333,6 @@ pub struct App {
     automations: automations::Automations,
     memory: memory_center::MemoryCenter,
     pages: pages::Pages,
-    nearby: nearby::Nearby,
     spaces: workspaces::Workspaces,
     workspace_create_pending:bool,
     workspace_create_generation:u64,
@@ -422,7 +416,6 @@ impl Application for App {
             automations: automations::Automations::default(),
             memory: memory_center::MemoryCenter::default(),
             pages: pages::Pages::default(),
-            nearby: nearby::Nearby::default(),
             spaces: workspaces::Workspaces::default(),
             workspace_create_pending:false,
             workspace_create_generation:0,
@@ -475,7 +468,6 @@ impl Application for App {
                 cosmic::Theme::light()
             }));
         }
-        if flags.nearby {app.nearby.show();}
         if let Some(view) = flags.open_view.as_deref() {
             if let Some(rest) = view.strip_prefix("automations:") {
                 app.page = Page::Automations;
@@ -490,7 +482,6 @@ impl Application for App {
                     "workspaces" => tasks.push(Task::done(cosmic::Action::App(Message::Workspaces(
                         workspaces::Message::Show,
                     )))),
-                    "nearby" => app.nearby.show(),
                     "activities" => tasks.push(Task::done(cosmic::Action::App(Message::Activities(
                         activities::Message::Show,
                     )))),
@@ -530,7 +521,6 @@ impl Application for App {
                 "settings" => Some(Message::Navigate(Page::Settings)),
                 "activities" => Some(Message::Activities(activities::Message::Show)),
                 "memory" => Some(Message::Memory(memory_center::Message::Show)),
-                "nearby" => Some(Message::Nearby(nearby::Message::Show)),
                 "workspaces" => Some(Message::Workspaces(workspaces::Message::Show)),
                 _ => None,
             };
@@ -552,7 +542,6 @@ impl Application for App {
                 | Message::NewWorkspaceConversation(_)
                 | Message::Activities(activities::Message::Show)
                 | Message::Memory(memory_center::Message::Show)
-                | Message::Nearby(nearby::Message::Show)
                 | Message::Workspaces(workspaces::Message::Show)
         ) {
             self.page = Page::Chat;
@@ -569,7 +558,6 @@ impl Application for App {
             Message::Navigate(page) => {
                 self.activities.hide();
                 self.memory.hide();
-                self.nearby.hide();
                 self.spaces.hide();
                 self.session_menu = None;
                 self.page = page;
@@ -595,7 +583,6 @@ impl Application for App {
             Message::ToggleTemporaryChat => {
                 self.spaces.hide();
                 self.memory.hide();
-                self.nearby.hide();
                 self.activities.hide();
                 if self.stream.is_cancelling() || self.queue_pending {
                     return Task::none();
@@ -684,7 +671,7 @@ impl Application for App {
             }
             Message::Workspaces(message)=>{
                 if self.flags.overlay{return Task::none();}
-                if matches!(message,workspaces::Message::Show){self.activities.hide();self.memory.hide();self.nearby.hide();}
+                if matches!(message,workspaces::Message::Show){self.activities.hide();self.memory.hide();}
                 if let workspaces::Message::PickTag(folder)=message{return self.spaces.pick(folder);}
                 let endpoint=self.bridge.endpoint().cloned();
                 match (self.spaces.update(message,endpoint.is_some()),endpoint){
@@ -716,7 +703,7 @@ impl Application for App {
                         let index=self.sessions.apply_remote_summary(summary,select);
                         if let Some(session)=self.sessions.get_mut(index){session.history=HistoryState::Loaded;}
                         if select{
-                            self.spaces.hide();self.activities.hide();self.memory.hide();self.nearby.hide();
+                            self.spaces.hide();self.activities.hide();self.memory.hide();
                             self.input=text_editor::Content::new();self.clear_attachments();self.error=None;
                         }
                         focus_editor()
@@ -724,12 +711,6 @@ impl Application for App {
                     Err(error)=>{self.error=Some(format!("{error}\n{}",fl!("spaces-no-replay")));Task::none()}
                 }
             }
-            Message::Nearby(message)=>{
-                if self.flags.overlay {return Task::none();}
-                if matches!(message,nearby::Message::Show) {self.activities.hide();self.memory.hide();self.spaces.hide();}
-                self.nearby.update(message,self.bridge.endpoint().cloned())
-            }
-            Message::NearbyTick=>self.nearby.update(nearby::Message::Poll,self.bridge.endpoint().cloned()),
             Message::Queue(message) => {
                 let is_loaded = matches!(message, queue_panel::Message::Loaded(..));
                 let task = self.queue.update(message, self.bridge.endpoint().cloned());
@@ -747,7 +728,7 @@ impl Application for App {
             Message::QueueTick => self.queue.update(queue_panel::Message::Poll(self.stream.task_id().map(str::to_string)),self.bridge.endpoint().cloned()),
             Message::Memory(message) => {
                 if self.flags.overlay { return Task::none(); }
-                if matches!(message, memory_center::Message::Show) { self.activities.hide();self.nearby.hide();self.spaces.hide(); }
+                if matches!(message, memory_center::Message::Show) { self.activities.hide();self.spaces.hide(); }
                 self.memory.update(message, self.bridge.endpoint().cloned())
             }
             Message::Activities(message) => self.update_activities(message),
@@ -1429,7 +1410,6 @@ impl Application for App {
                 if let Some(id) = session_id {
                     self.activities.hide();
                     self.memory.hide();
-                    self.nearby.hide();
                     self.spaces.hide();
                     self.page = Page::Chat;
                     self.session_menu = None;
@@ -1458,7 +1438,6 @@ impl Application for App {
                 let target = match view.as_str() {
                     "memory" => quick_actions::ActionTarget::Memory,
                     "workspaces" => quick_actions::ActionTarget::Workspaces,
-                    "nearby" => quick_actions::ActionTarget::Nearby,
                     "activities" => quick_actions::ActionTarget::Activities,
                     "inbox" => quick_actions::ActionTarget::Inbox,
                     _ => return Task::none(),
@@ -1683,7 +1662,6 @@ impl Application for App {
             Message::SelectSession(index) => {
                 self.spaces.hide();
                 self.memory.hide();
-                self.nearby.hide();
                 if self.stream.is_cancelling() || self.queue_pending {
                     return Task::none();
                 }
@@ -1729,7 +1707,6 @@ impl Application for App {
                 self.spaces.hide();
                 if self.workspace_create_pending{return Task::none();}
                 self.memory.hide();
-                self.nearby.hide();
                 if self.stream.is_cancelling() || self.queue_pending {
                     return Task::none();
                 }
@@ -1775,7 +1752,6 @@ impl Application for App {
             Message::OpenArchivedSession(summary) => {
                 self.spaces.hide();
                 self.memory.hide();
-                self.nearby.hide();
                 self.activities.hide();
                 if self.stream.is_active() || self.stream.is_cancelling() || self.queue_pending {
                     return Task::none();
@@ -2103,9 +2079,6 @@ impl Application for App {
                 if self.memory.is_visible() {
                     tasks.push(self.memory.update(memory_center::Message::Refresh, Some(endpoint.clone())));
                 }
-                if self.nearby.is_visible() {
-                    tasks.push(self.nearby.update(nearby::Message::Refresh,Some(endpoint.clone())));
-                }
                 if self.spaces.is_visible(){
                     if let Some(request)=self.spaces.update(workspaces::Message::Refresh,true){tasks.push(effects::workspace_task(endpoint.clone(),request));}
                 }
@@ -2199,7 +2172,6 @@ impl Application for App {
 
     fn subscription(&self) -> Subscription<Message> {
         let mut subscriptions = Vec::new();
-        if self.nearby.is_visible() {subscriptions.push(cosmic::iced::time::every(Duration::from_millis(1500)).map(|_|Message::NearbyTick));}
         if self.stream.is_active() { subscriptions.push(cosmic::iced::time::every(Duration::from_secs(3)).map(|_|Message::QueueTick)); }
         if self.flags.overlay {
             if !self.flags.private_overlay {
@@ -2310,7 +2282,7 @@ impl Application for App {
                 cosmic::iced::time::every(Duration::from_millis(50)).map(|_| Message::VoiceTick),
             );
         }
-        if !self.flags.overlay && !self.flags.nearby {
+        if !self.flags.overlay {
             subscriptions.push(overlay::app_control_subscription().map(Message::AppControl));
         }
         if !self.flags.overlay && self.bridge.endpoint().is_some() {
@@ -2349,7 +2321,7 @@ impl Application for App {
 
 impl App {
     fn update_activities(&mut self, message: activities::Message) -> Task<Message> {
-        if matches!(message, activities::Message::Show) { self.memory.hide();self.nearby.hide();self.spaces.hide(); }
+        if matches!(message, activities::Message::Show) { self.memory.hide();self.spaces.hide(); }
         if self.flags.overlay
             || (matches!(message, activities::Message::Show)
                 && (self.stream.is_active() || self.voice.is_active()))
@@ -2525,7 +2497,6 @@ impl App {
         self.sessions.select(index);
         self.activities.hide();
         self.memory.hide();
-        self.nearby.hide();
         self.spaces.hide();
         self.page = Page::Chat;
         self.error = None;
@@ -2576,7 +2547,6 @@ impl App {
                 }
                 self.activities.hide();
                 self.memory.hide();
-                self.nearby.hide();
                 self.spaces.hide();
                 self.session_menu = None;
                 self.page = Page::Automations;
@@ -2604,15 +2574,6 @@ impl App {
                 Task::done(cosmic::Action::App(Message::Workspaces(
                     workspaces::Message::Show,
                 )))
-            }
-            ActionTarget::Nearby => {
-                if self.flags.overlay {
-                    if !overlay::send_app_command("open-view nearby\n") {
-                        spawn_detached_overlay(&["--open-view", "nearby"]);
-                    }
-                    return self.close_overlay();
-                }
-                Task::done(cosmic::Action::App(Message::Nearby(nearby::Message::Show)))
             }
             ActionTarget::Activities => {
                 if self.flags.overlay {
@@ -3453,7 +3414,6 @@ fn parse_arguments() -> (
     bool,
     bool,
     bool,
-    bool,
     Option<String>,
     Option<String>,
 ) {
@@ -3487,25 +3447,6 @@ fn parse_arguments() -> (
         }
     }
     let mut parsed = yuos_sdk::ask_yu::parse_ui_arguments(filtered);
-    let count = parsed
-        .unknown
-        .iter()
-        .filter(|argument| argument.as_str() == "--nearby")
-        .count();
-    if count > 1
-        || count > 0
-            && (parsed.overlay
-                || parsed.voice
-                || parsed.query.is_some()
-                || parsed.context.is_some()
-                || parsed.context_socket)
-    {
-        eprintln!(
-            "--nearby opens a standalone sharing center and cannot be combined with chat/overlay activation."
-        );
-        std::process::exit(2);
-    }
-    let nearby = count == 1;
     let hidden = parsed
         .unknown
         .iter()
@@ -3513,8 +3454,7 @@ fn parse_arguments() -> (
     let dictation = parsed.unknown.iter().any(|argument| argument == "--dictation");
     let temp = parsed.unknown.iter().any(|argument| argument == "--temp");
     parsed.unknown.retain(|argument| {
-        argument != "--nearby"
-            && argument != "--hidden"
+        argument != "--hidden"
             && argument != "--dictation"
             && argument != "--temp"
             && argument != "--open-app"
@@ -3523,7 +3463,6 @@ fn parse_arguments() -> (
         eprintln!("{}", yuos_sdk::ask_yu::UI_USAGE);
         eprintln!("yuos-agent-ui --open-app        Focus or launch the Yu Agent app window");
         eprintln!("yuos-agent-ui --session <id>    Open a specific conversation in the Agent app");
-        eprintln!("yuos-agent-ui --nearby          Open Nearby Sharing without starting an Agent task");
         eprintln!("yuos-agent-ui --ptt-start       Start push-to-talk voice overlay");
         eprintln!("yuos-agent-ui --ptt-start-temp  Start temporary push-to-talk voice overlay (no history/memory)");
         eprintln!("yuos-agent-ui --ptt-stop        Stop push-to-talk and send to Yu Agent");
@@ -3533,7 +3472,7 @@ fn parse_arguments() -> (
     for argument in &parsed.unknown {
         eprintln!("warning: ignoring unknown flag: {argument}");
     }
-    (parsed, nearby, hidden, dictation, temp, open_session, open_view)
+    (parsed, hidden, dictation, temp, open_session, open_view)
 }
 
 /// Deliver a share request to the Agent window, starting it when it is not running.
@@ -3629,7 +3568,6 @@ fn flags_from_arguments(parsed: yuos_sdk::ask_yu::UiArguments) -> Flags {
         overlay: parsed.overlay,
         private_overlay: false,
         hidden: false,
-        nearby: false,
         dictation: false,
         open_session: None,
         open_view: None,
@@ -3832,7 +3770,7 @@ fn main() -> cosmic::iced::Result {
     if handle_fast_control_cli() {
         return Ok(());
     }
-    let (parsed, nearby, hidden, dictation, temp, open_session, open_view) = parse_arguments();
+    let (parsed, hidden, dictation, temp, open_session, open_view) = parse_arguments();
     if parsed.overlay && hidden && overlay::is_daemon_running(dictation) {
         return Ok(());
     }
@@ -3862,7 +3800,6 @@ fn main() -> cosmic::iced::Result {
     let use_layer_overlay = flags.overlay && (hidden || dictation || flags.voice);
     flags.overlay = use_layer_overlay;
     flags.private_overlay = use_layer_overlay && launch_mode == UiLaunchMode::PrivateOverlay;
-    flags.nearby = nearby;
     flags.hidden = hidden;
     flags.dictation = dictation;
     flags.temp = temp;

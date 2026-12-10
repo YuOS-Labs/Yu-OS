@@ -684,6 +684,111 @@ Singleton {
     readonly property bool nightLightActive: nightLightMode === "on"
         || (nightLightMode === "schedule" && (Time.hours >= 19 || Time.hours < 7))
 
+    property var nearbyView: null
+    property bool nearbyBusy: false
+    property bool nearbyPolling: false
+    property string nearbyError: ""
+    property bool nearbyAllowDisruption: false
+    property var nearbyFiles: []
+    property string nearbySelectedPeer: ""
+    readonly property var nearbySession: nearbyView?.session ?? null
+    readonly property string nearbyPhase: `${nearbySession?.phase || ""}`
+    readonly property bool nearbyActive: nearbyPhase === "starting" || nearbyPhase === "ready" || nearbyPhase === "stopping"
+    readonly property bool nearbyReady: nearbyPhase === "ready"
+    readonly property bool nearbyAvailable: Boolean(nearbyView?.probe?.available)
+    readonly property string nearbyMode: `${nearbyView?.probe?.mode || ""}`
+    readonly property bool nearbyDisruptsWifi: nearbyMode !== "" && nearbyMode !== "shared"
+    readonly property string nearbyInbox: `${nearbyView?.inbox || ""}`
+
+    function applyNearbyReply(raw: string, isPoll: bool): void {
+        try {
+            const parsed = JSON.parse((raw || "").trim());
+            if (parsed && parsed.view && typeof parsed.view === "object") {
+                const prevMode = `${nearbyView?.probe?.mode || ""}`;
+                const nextMode = `${parsed.view?.probe?.mode || ""}`;
+                const prevSid = `${nearbyView?.session?.id || ""}`;
+                const nextSid = `${parsed.view?.session?.id || ""}`;
+                const nextPhase = `${parsed.view?.session?.phase || ""}`;
+                if (prevMode !== nextMode || nextPhase === "ended" || nextPhase === "failed" || nextPhase === "interrupted")
+                    nearbyAllowDisruption = false;
+                if (prevSid !== nextSid)
+                    nearbySelectedPeer = "";
+                nearbyView = parsed.view;
+            }
+            if (parsed && parsed.ok === false) {
+                if (!isPoll || !nearbyView)
+                    nearbyError = `${parsed.error || Tr.tr("Nearby Sharing request failed.")}`;
+            } else if (!isPoll) {
+                nearbyError = "";
+            }
+        } catch (err) {
+            if (!isPoll)
+                nearbyError = Tr.tr("Invalid Nearby Sharing response.");
+        }
+    }
+
+    function refreshNearby(silent = false): void {
+        if (nearbyBusy || nearbyPollProc.running)
+            return;
+        nearbyPolling = true;
+        nearbyPollProc._silent = silent;
+        nearbyPollProc.exec(["/usr/bin/python3", Quickshell.shellPath("utils/scripts/nearby_control.py"), "status"]);
+    }
+
+    function runNearbyCommand(args: list<string>): void {
+        if (nearbyBusy)
+            return;
+        nearbyBusy = true;
+        nearbyError = "";
+        nearbyActionProc.exec(["/usr/bin/python3", Quickshell.shellPath("utils/scripts/nearby_control.py"), ...args]);
+    }
+
+    function openNearby(receive: bool, allowDisruption: bool, seconds = 300): void {
+        runNearbyCommand(["open", String(seconds), receive ? "1" : "0", allowDisruption ? "1" : "0"]);
+    }
+
+    function stopNearby(): void {
+        runNearbyCommand(["stop"]);
+    }
+
+    function scanNearby(): void {
+        runNearbyCommand(["browse"]);
+    }
+
+    function sendNearby(peerId: string): void {
+        if (!peerId || !nearbyFiles || nearbyFiles.length === 0)
+            return;
+        runNearbyCommand(["send", peerId, ...nearbyFiles]);
+    }
+
+    function decideNearby(offerId: string, accept: bool): void {
+        if (!offerId)
+            return;
+        runNearbyCommand([accept ? "accept" : "decline", offerId]);
+    }
+
+    function cancelNearby(transferId: string): void {
+        if (!transferId)
+            return;
+        runNearbyCommand(["cancel", transferId]);
+    }
+
+    function pickNearbyFiles(): void {
+        if (nearbyPickProc.running)
+            return;
+        nearbyPickProc.exec(["/usr/bin/python3", Quickshell.shellPath("utils/scripts/nearby_control.py"), "pick-files"]);
+    }
+
+    function removeNearbyFile(path: string): void {
+        nearbyFiles = (nearbyFiles || []).filter(p => p !== path);
+    }
+
+    function openNearbyInbox(): void {
+        if (!nearbyInbox)
+            return;
+        Quickshell.execDetached(["/usr/bin/python3", Quickshell.shellPath("utils/scripts/nearby_control.py"), "open-inbox", nearbyInbox]);
+    }
+
     function syncNightLightFromText(raw: string): void {
         try {
             const parsed = JSON.parse((raw || "").trim());
@@ -726,6 +831,57 @@ Singleton {
         onLoaded: root.syncNightLightFromText(text())
         onFileChanged: reload()
         onLoadFailed: root.nightLightMode = "off"
+    }
+
+    Process {
+        id: nearbyPollProc
+
+        property bool _silent: false
+        stdout: StdioCollector { id: nearbyPollOut }
+        onExited: {
+            root.nearbyPolling = false;
+            root.applyNearbyReply(nearbyPollOut.text, nearbyPollProc._silent);
+        }
+    }
+
+    Process {
+        id: nearbyActionProc
+
+        stdout: StdioCollector { id: nearbyActionOut }
+        onExited: {
+            root.nearbyBusy = false;
+            root.applyNearbyReply(nearbyActionOut.text, false);
+        }
+    }
+
+    Process {
+        id: nearbyPickProc
+
+        stdout: StdioCollector { id: nearbyPickOut }
+        onExited: exitCode => {
+            if (exitCode !== 0)
+                return;
+            try {
+                const parsed = JSON.parse((nearbyPickOut.text || "").trim());
+                if (parsed && Array.isArray(parsed.paths) && parsed.paths.length > 0) {
+                    const merged = [...(root.nearbyFiles || [])];
+                    for (const p of parsed.paths) {
+                        if (typeof p === "string" && p && !merged.includes(p) && merged.length < 16)
+                            merged.push(p);
+                    }
+                    root.nearbyFiles = merged;
+                } else if (parsed && parsed.ok === false && parsed.error) {
+                    root.nearbyError = `${parsed.error}`;
+                }
+            } catch (err) {}
+        }
+    }
+
+    Timer {
+        interval: 4000
+        repeat: true
+        running: root.nearbyActive
+        onTriggered: root.refreshNearby(true)
     }
 
     Process {

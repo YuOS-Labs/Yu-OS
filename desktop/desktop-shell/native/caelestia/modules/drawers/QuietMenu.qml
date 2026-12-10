@@ -38,7 +38,7 @@ StyledWindow {
     readonly property bool pinMenu: displayedPage === "pin"
     readonly property bool barContextMenu: displayedPage === "bar"
     readonly property bool contextMenu: pinMenu || barContextMenu || trayPopup
-    readonly property bool compactListPage: displayedPage === "wifi" || displayedPage === "bluetooth"
+    readonly property bool compactListPage: displayedPage === "wifi" || displayedPage === "bluetooth" || displayedPage === "nearby"
     readonly property int slideDistance: contextMenu ? 0 : 4
     readonly property int barOffset: (Quiet.barAutoHide || bar.hasFullscreen) ? bar.outerExtent : 0
     readonly property int capsuleRightMargin: Quiet.barVertical
@@ -111,8 +111,18 @@ StyledWindow {
                 Audio.refresh();
                 Brightness.refresh();
                 Quiet.refreshNightLight();
+                Quiet.refreshNearby(true);
+            } else if (page === "nearby") {
+                Quiet.refreshNearby(false);
             }
         }
+    }
+
+    Timer {
+        interval: 2000
+        repeat: true
+        running: root.opened && root.displayedPage === "nearby"
+        onTriggered: Quiet.refreshNearby(true)
     }
     onOpenedChanged: {
         if (opened)
@@ -152,6 +162,7 @@ StyledWindow {
     implicitWidth: Math.min(trayGrid
         ? (trayCols * trayCellSize + (trayCols - 1) * trayGridGap + 8)
         : trayMenuView ? 216
+        : displayedPage === "nearby" ? 280
         : compactListPage ? 256
         : contextMenu ? 188
         : displayedPage === "overview" ? 520 : 348, screen.width - 16)
@@ -266,7 +277,7 @@ StyledWindow {
                 spacing: (root.contextMenu || root.compactListPage) ? 4 : 8
 
                 RowLayout {
-                    visible: root.displayedPage === "wifi" || root.displayedPage === "bluetooth" || root.displayedPage === "notifications"
+                    visible: root.displayedPage === "wifi" || root.displayedPage === "bluetooth" || root.displayedPage === "nearby" || root.displayedPage === "notifications"
                     Layout.fillWidth: true
                     spacing: 4
 
@@ -290,6 +301,7 @@ StyledWindow {
                         text: ({
                             wifi: Tr.tr("Wi-Fi"),
                             bluetooth: Tr.tr("Bluetooth"),
+                            nearby: Tr.tr("AirDrop"),
                             notifications: Tr.tr("Notifications")
                         })[root.displayedPage] ?? ""
                     }
@@ -323,13 +335,31 @@ StyledWindow {
                     }
 
                     QuietButton {
+                        visible: root.displayedPage === "nearby"
+                        text: Quiet.nearbyActive ? Tr.tr("Stop") : Tr.tr("Refresh")
+                        highlighted: Quiet.nearbyActive
+                        enabled: !Quiet.nearbyBusy && (!Quiet.nearbyActive || Quiet.nearbyPhase !== "stopping")
+                        font.pixelSize: Math.round(11 * GlobalConfig.appearance.font.scale)
+                        topPadding: 3
+                        bottomPadding: 3
+                        leftPadding: 9
+                        rightPadding: 9
+                        onClicked: {
+                            if (Quiet.nearbyActive)
+                                Quiet.stopNearby();
+                            else
+                                Quiet.refreshNearby(false);
+                        }
+                    }
+
+                    QuietButton {
                         visible: root.displayedPage === "notifications" && Notifs.notClosed.length > 0
                         text: Tr.tr("Clear all")
                         onClicked: Notifs.clear()
                     }
                 }
 
-                Separator { visible: root.displayedPage === "wifi" || root.displayedPage === "bluetooth" || root.displayedPage === "notifications" }
+                Separator { visible: root.displayedPage === "wifi" || root.displayedPage === "bluetooth" || root.displayedPage === "nearby" || root.displayedPage === "notifications" }
 
                 ColumnLayout {
                     visible: root.displayedPage === "control"
@@ -367,10 +397,20 @@ StyledWindow {
                         }
                         ToggleTile {
                             Layout.fillWidth: true
-                            title: Tr.tr("Do not disturb")
-                            toggled: PersistentState.doNotDisturb
-                            iconPath: "M11.5 2.5 A5.5 5.5 0 1 0 13.5 11.5 A4.5 4.5 0 0 1 11.5 2.5 Z"
-                            onClicked: PersistentState.doNotDisturb = !PersistentState.doNotDisturb
+                            title: Tr.tr("AirDrop")
+                            toggled: Quiet.nearbyActive
+                            hasMore: true
+                            iconPath: "M3.1 11.6 A6 6 0 1 1 12.9 11.6 M4.9 10.4 A3.8 3.8 0 1 1 11.1 10.4 M6.7 9.1 A1.6 1.6 0 1 1 9.3 9.1 M8 12.5 H8.1"
+                            onClicked: {
+                                if (Quiet.nearbyActive) {
+                                    Quiet.stopNearby();
+                                } else if (Quiet.nearbyAvailable && !Quiet.nearbyDisruptsWifi) {
+                                    Quiet.openNearby(true, false, 300);
+                                } else {
+                                    root.page = "nearby";
+                                }
+                            }
+                            onMoreClicked: root.page = "nearby"
                         }
                         ToggleTile {
                             Layout.fillWidth: true
@@ -378,6 +418,14 @@ StyledWindow {
                             toggled: Quiet.nightLightActive
                             iconPath: "M2 11.5 H14 M4.5 11.5 A3.5 3.5 0 0 1 11.5 11.5 M8 3 V5.2 M3.7 5.5 L5.1 6.9 M12.3 5.5 L10.9 6.9"
                             onClicked: Quiet.toggleNightLight()
+                        }
+                        ToggleTile {
+                            Layout.fillWidth: true
+                            Layout.columnSpan: 2
+                            title: Tr.tr("Do not disturb")
+                            toggled: PersistentState.doNotDisturb
+                            iconPath: "M11.5 2.5 A5.5 5.5 0 1 0 13.5 11.5 A4.5 4.5 0 0 1 11.5 2.5 Z"
+                            onClicked: PersistentState.doNotDisturb = !PersistentState.doNotDisturb
                         }
                     }
 
@@ -535,6 +583,364 @@ StyledWindow {
                         label: Tr.tr("Bluetooth Settings…")
                         drawing: "M2.5 4.5 H13.5 M2.5 8 H13.5 M2.5 11.5 H13.5 M5.5 3 V6 M10.5 6.5 V9.5 M6.5 10 V13"
                         onClicked: root.settings("bluetooth")
+                    }
+                }
+
+                ColumnLayout {
+                    visible: root.displayedPage === "nearby"
+                    Layout.fillWidth: true
+                    spacing: 6
+
+                    Text {
+                        visible: Quiet.nearbyError !== ""
+                        Layout.fillWidth: true
+                        Layout.leftMargin: 6
+                        Layout.rightMargin: 6
+                        text: Quiet.nearbyError
+                        color: Quiet.light ? "#d70015" : "#ff453a"
+                        font.pixelSize: Math.round(11 * GlobalConfig.appearance.font.scale)
+                        wrapMode: Text.Wrap
+                        textFormat: Text.PlainText
+                    }
+
+                    Text {
+                        visible: Quiet.nearbyView === null && Quiet.nearbyPolling
+                        Layout.fillWidth: true
+                        Layout.leftMargin: 6
+                        Layout.rightMargin: 6
+                        Layout.topMargin: 4
+                        Layout.bottomMargin: 4
+                        text: Tr.tr("Checking radio…")
+                        color: Quiet.dim
+                        font.pixelSize: Math.round(11.5 * GlobalConfig.appearance.font.scale)
+                        textFormat: Text.PlainText
+                    }
+
+                    Text {
+                        visible: Quiet.nearbyView !== null && !Quiet.nearbyAvailable
+                        Layout.fillWidth: true
+                        Layout.leftMargin: 6
+                        Layout.rightMargin: 6
+                        Layout.topMargin: 2
+                        Layout.bottomMargin: 2
+                        text: (Quiet.nearbyView?.probe?.diagnostics && Quiet.nearbyView.probe.diagnostics.length > 0)
+                            ? String(Quiet.nearbyView.probe.diagnostics[0])
+                            : Tr.tr("Compatible Wi-Fi radio unavailable")
+                        color: Quiet.dim
+                        font.pixelSize: Math.round(11 * GlobalConfig.appearance.font.scale)
+                        wrapMode: Text.Wrap
+                        textFormat: Text.PlainText
+                    }
+
+                    QuietButton {
+                        visible: !Quiet.nearbyActive && Quiet.nearbyAvailable && Quiet.nearbyDisruptsWifi
+                        Layout.fillWidth: true
+                        implicitHeight: 28
+                        topPadding: 0
+                        bottomPadding: 0
+                        leftPadding: 8
+                        rightPadding: 8
+                        highlighted: Quiet.nearbyAllowDisruption
+                        enabled: !Quiet.nearbyBusy
+                        onClicked: Quiet.nearbyAllowDisruption = !Quiet.nearbyAllowDisruption
+                        contentItem: RowLayout {
+                            spacing: 6
+                            Text {
+                                text: Quiet.nearbyAllowDisruption ? "✓" : "○"
+                                color: Quiet.nearbyAllowDisruption ? Quiet.accent : Quiet.dim
+                                font.pixelSize: Math.round(11.5 * GlobalConfig.appearance.font.scale)
+                                font.weight: Font.Bold
+                            }
+                            Text {
+                                Layout.fillWidth: true
+                                text: Tr.tr("Allow temporary Wi-Fi pause")
+                                color: Quiet.ink
+                                font.pixelSize: Math.round(11 * GlobalConfig.appearance.font.scale)
+                                elide: Text.ElideRight
+                                textFormat: Text.PlainText
+                            }
+                        }
+                    }
+
+                    RowLayout {
+                        visible: !Quiet.nearbyActive && Quiet.nearbyAvailable
+                        Layout.fillWidth: true
+                        spacing: 6
+
+                        QuietButton {
+                            Layout.fillWidth: true
+                            implicitHeight: 30
+                            highlighted: true
+                            enabled: !Quiet.nearbyBusy && (!Quiet.nearbyDisruptsWifi || Quiet.nearbyAllowDisruption)
+                            text: Tr.tr("Receive")
+                            font.pixelSize: Math.round(11.5 * GlobalConfig.appearance.font.scale)
+                            onClicked: Quiet.openNearby(true, Quiet.nearbyAllowDisruption, 300)
+                        }
+                        QuietButton {
+                            Layout.fillWidth: true
+                            implicitHeight: 30
+                            enabled: !Quiet.nearbyBusy && (!Quiet.nearbyDisruptsWifi || Quiet.nearbyAllowDisruption)
+                            text: Tr.tr("Send")
+                            font.pixelSize: Math.round(11.5 * GlobalConfig.appearance.font.scale)
+                            onClicked: Quiet.openNearby(false, Quiet.nearbyAllowDisruption, 300)
+                        }
+                    }
+
+                    RowLayout {
+                        visible: Quiet.nearbyActive
+                        Layout.fillWidth: true
+                        Layout.leftMargin: 6
+                        Layout.rightMargin: 6
+                        spacing: 6
+
+                        Rectangle {
+                            width: 7
+                            height: 7
+                            radius: 3.5
+                            color: Quiet.light ? "#1f8a3c" : "#32d74b"
+                        }
+                        Text {
+                            Layout.fillWidth: true
+                            text: Quiet.nearbySession?.receive ? Tr.tr("Receiving (Everyone · 5m)") : Tr.tr("Ready to send")
+                            color: Quiet.ink
+                            font.pixelSize: Math.round(11.5 * GlobalConfig.appearance.font.scale)
+                            font.weight: Font.Medium
+                            elide: Text.ElideRight
+                            textFormat: Text.PlainText
+                        }
+                    }
+
+                    Repeater {
+                        model: (root.visible && root.displayedPage === "nearby" && Quiet.nearbySession?.offers) ? Quiet.nearbySession.offers : []
+                        delegate: Rectangle {
+                            id: offerCard
+                            required property var modelData
+                            readonly property bool pending: `${modelData?.phase || ""}` === "offered"
+                            Layout.fillWidth: true
+                            implicitHeight: offerCol.implicitHeight + 12
+                            radius: 8
+                            color: Quiet.field
+                            border.width: 1
+                            border.color: Quiet.line
+
+                            ColumnLayout {
+                                id: offerCol
+                                anchors.fill: parent
+                                anchors.margins: 6
+                                spacing: 4
+
+                                Text {
+                                    Layout.fillWidth: true
+                                    text: `${offerCard.modelData?.sender || ""}`
+                                    color: Quiet.ink
+                                    font.pixelSize: Math.round(11.5 * GlobalConfig.appearance.font.scale)
+                                    font.weight: Font.DemiBold
+                                    elide: Text.ElideRight
+                                    textFormat: Text.PlainText
+                                }
+                                Text {
+                                    Layout.fillWidth: true
+                                    text: (offerCard.modelData?.files || []).map(f => f.name).join(", ")
+                                    color: Quiet.dim
+                                    font.pixelSize: Math.round(10.5 * GlobalConfig.appearance.font.scale)
+                                    elide: Text.ElideRight
+                                    textFormat: Text.PlainText
+                                }
+                                RowLayout {
+                                    visible: offerCard.pending
+                                    Layout.fillWidth: true
+                                    spacing: 6
+                                    QuietButton {
+                                        Layout.fillWidth: true
+                                        implicitHeight: 26
+                                        highlighted: true
+                                        enabled: !Quiet.nearbyBusy && Quiet.nearbyReady
+                                        text: Tr.tr("Accept")
+                                        font.pixelSize: Math.round(11 * GlobalConfig.appearance.font.scale)
+                                        onClicked: Quiet.decideNearby(`${offerCard.modelData.id}`, true)
+                                    }
+                                    QuietButton {
+                                        Layout.fillWidth: true
+                                        implicitHeight: 26
+                                        enabled: !Quiet.nearbyBusy
+                                        text: Tr.tr("Decline")
+                                        font.pixelSize: Math.round(11 * GlobalConfig.appearance.font.scale)
+                                        onClicked: Quiet.decideNearby(`${offerCard.modelData.id}`, false)
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    RowLayout {
+                        visible: Quiet.nearbyActive
+                        Layout.fillWidth: true
+                        Layout.leftMargin: 6
+                        Layout.rightMargin: 2
+                        spacing: 4
+
+                        Text {
+                            Layout.fillWidth: true
+                            text: Tr.tr("Devices")
+                            color: Quiet.dim
+                            font.pixelSize: Math.round(11 * GlobalConfig.appearance.font.scale)
+                            font.weight: Font.Medium
+                        }
+                        QuietButton {
+                            implicitHeight: 24
+                            topPadding: 2
+                            bottomPadding: 2
+                            leftPadding: 8
+                            rightPadding: 8
+                            enabled: !Quiet.nearbyBusy && Quiet.nearbyReady && !(Quiet.nearbySession?.discovering ?? false)
+                            text: (Quiet.nearbySession?.discovering ?? false) ? Tr.tr("Scanning…") : Tr.tr("Scan")
+                            font.pixelSize: Math.round(10.5 * GlobalConfig.appearance.font.scale)
+                            onClicked: Quiet.scanNearby()
+                        }
+                    }
+
+                    Repeater {
+                        model: (root.visible && root.displayedPage === "nearby" && Quiet.nearbySession?.peers) ? Quiet.nearbySession.peers : []
+                        delegate: QuietButton {
+                            id: peerRow
+                            required property var modelData
+                            readonly property bool selected: Quiet.nearbySelectedPeer === `${modelData?.id || ""}`
+                            Layout.fillWidth: true
+                            implicitHeight: 28
+                            topPadding: 0
+                            bottomPadding: 0
+                            leftPadding: 8
+                            rightPadding: 8
+                            highlighted: selected
+                            onClicked: Quiet.nearbySelectedPeer = `${modelData?.id || ""}`
+                            contentItem: RowLayout {
+                                spacing: 6
+                                Text {
+                                    Layout.fillWidth: true
+                                    text: `${peerRow.modelData?.name || ""}`
+                                    color: Quiet.ink
+                                    font.pixelSize: Math.round(11.5 * GlobalConfig.appearance.font.scale)
+                                    elide: Text.ElideRight
+                                    textFormat: Text.PlainText
+                                }
+                                Text {
+                                    visible: peerRow.selected
+                                    text: "✓"
+                                    color: Quiet.accent
+                                    font.pixelSize: Math.round(11 * GlobalConfig.appearance.font.scale)
+                                    font.weight: Font.Bold
+                                }
+                            }
+                        }
+                    }
+
+                    RowLayout {
+                        visible: Quiet.nearbyActive
+                        Layout.fillWidth: true
+                        Layout.leftMargin: 6
+                        Layout.rightMargin: 2
+                        spacing: 4
+
+                        Text {
+                            Layout.fillWidth: true
+                            text: Tr.tr("Files")
+                            color: Quiet.dim
+                            font.pixelSize: Math.round(11 * GlobalConfig.appearance.font.scale)
+                            font.weight: Font.Medium
+                        }
+                        QuietButton {
+                            implicitHeight: 24
+                            topPadding: 2
+                            bottomPadding: 2
+                            leftPadding: 8
+                            rightPadding: 8
+                            enabled: !Quiet.nearbyBusy
+                            text: Tr.tr("Add")
+                            font.pixelSize: Math.round(10.5 * GlobalConfig.appearance.font.scale)
+                            onClicked: Quiet.pickNearbyFiles()
+                        }
+                    }
+
+                    Repeater {
+                        model: (root.visible && root.displayedPage === "nearby" && Quiet.nearbyActive) ? Quiet.nearbyFiles : []
+                        delegate: RowLayout {
+                            id: fileRow
+                            required property string modelData
+                            Layout.fillWidth: true
+                            Layout.leftMargin: 8
+                            Layout.rightMargin: 2
+                            spacing: 4
+
+                            Text {
+                                Layout.fillWidth: true
+                                text: fileRow.modelData.split("/").pop() || fileRow.modelData
+                                color: Quiet.ink
+                                font.pixelSize: Math.round(11 * GlobalConfig.appearance.font.scale)
+                                elide: Text.ElideRight
+                                textFormat: Text.PlainText
+                            }
+                            QuietButton {
+                                implicitWidth: 20
+                                implicitHeight: 20
+                                padding: 0
+                                text: "\u00d7"
+                                onClicked: Quiet.removeNearbyFile(fileRow.modelData)
+                            }
+                        }
+                    }
+
+                    QuietButton {
+                        visible: Quiet.nearbyActive && Quiet.nearbySelectedPeer !== "" && Quiet.nearbyFiles.length > 0
+                        Layout.fillWidth: true
+                        implicitHeight: 28
+                        highlighted: true
+                        enabled: !Quiet.nearbyBusy && Quiet.nearbyReady
+                        text: Tr.tr("Send files")
+                        font.pixelSize: Math.round(11.5 * GlobalConfig.appearance.font.scale)
+                        onClicked: Quiet.sendNearby(Quiet.nearbySelectedPeer)
+                    }
+
+                    Repeater {
+                        model: (root.visible && root.displayedPage === "nearby" && Quiet.nearbySession?.transfers) ? Quiet.nearbySession.transfers : []
+                        delegate: RowLayout {
+                            id: txRow
+                            required property var modelData
+                            Layout.fillWidth: true
+                            Layout.leftMargin: 8
+                            Layout.rightMargin: 4
+                            spacing: 6
+
+                            Text {
+                                Layout.fillWidth: true
+                                text: `${txRow.modelData?.peer || ""} · ${txRow.modelData?.phase || ""}`
+                                color: Quiet.dim
+                                font.pixelSize: Math.round(10.5 * GlobalConfig.appearance.font.scale)
+                                elide: Text.ElideRight
+                                textFormat: Text.PlainText
+                            }
+                            QuietButton {
+                                visible: !(txRow.modelData?.incoming ?? true) && `${txRow.modelData?.phase || ""}` === "sending"
+                                implicitHeight: 22
+                                topPadding: 1
+                                bottomPadding: 1
+                                leftPadding: 6
+                                rightPadding: 6
+                                text: Tr.tr("Cancel")
+                                font.pixelSize: Math.round(10 * GlobalConfig.appearance.font.scale)
+                                onClicked: Quiet.cancelNearby(`${txRow.modelData.id}`)
+                            }
+                        }
+                    }
+
+                    Separator { visible: Quiet.nearbyInbox !== "" }
+                    PinMenuItem {
+                        visible: Quiet.nearbyInbox !== ""
+                        label: Tr.tr("Open Inbox")
+                        drawing: "M2.5 4.5 H6.5 L8 6 H13.5 V12.5 H2.5 Z"
+                        onClicked: {
+                            root.page = "";
+                            Quiet.openNearbyInbox();
+                        }
                     }
                 }
 

@@ -206,8 +206,6 @@ impl App {
     fn route_title(&self) -> &'static str {
         if self.spaces.is_visible() {
             "Workspaces"
-        } else if self.nearby.is_visible() {
-            "Nearby Sharing"
         } else if self.activities.is_visible() {
             "Activities"
         } else if self.memory.is_visible() {
@@ -226,7 +224,6 @@ impl App {
 
     fn page_open(&self) -> bool {
         self.activities.is_visible()
-            || self.nearby.is_visible()
             || self.spaces.is_visible()
             || self.memory.is_visible()
             || self.page != Page::Chat
@@ -235,8 +232,6 @@ impl App {
     pub(super) fn view_standalone(&self) -> Element<'_, Message> {
         let main: Element<'_, Message> = if self.spaces.is_visible() {
             self.spaces.view()
-        } else if self.nearby.is_visible() {
-            self.nearby.view()
         } else if self.memory.is_visible() {
             self.memory.view()
         } else if self.activities.is_visible() {
@@ -2065,7 +2060,7 @@ impl App {
         ));
         if self.nav_open {
             let page = |target: Page| self.page == target && !self.activities.is_visible()
-                && !self.spaces.is_visible() && !self.memory.is_visible() && !self.nearby.is_visible();
+                && !self.spaces.is_visible() && !self.memory.is_visible();
             nav = nav.push(
                 Column::new()
                     .push(Self::nav_item(
@@ -2087,13 +2082,6 @@ impl App {
                         "Memory",
                         self.memory.is_visible(),
                         Some(Message::Memory(crate::memory_center::Message::Show)),
-                        0,
-                    ))
-                    .push(Self::nav_item(
-                        icons::ARCHIVE,
-                        "Nearby Sharing",
-                        self.nearby.is_visible(),
-                        Some(Message::Nearby(crate::nearby::Message::Show)),
                         0,
                     ))
                     .push(Self::nav_item(icons::INBOX, "Inbox", page(Page::Inbox), Some(Message::Navigate(Page::Inbox)), 0))
@@ -2258,8 +2246,7 @@ impl App {
         let settings_active = self.page == Page::Settings
             && !self.activities.is_visible()
             && !self.spaces.is_visible()
-            && !self.memory.is_visible()
-            && !self.nearby.is_visible();
+            && !self.memory.is_visible();
         let footer = button::custom(
             Row::new()
                 .push(avatar_badge)

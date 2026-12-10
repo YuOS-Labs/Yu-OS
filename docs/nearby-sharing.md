@@ -73,7 +73,7 @@ Wi-Fi recovery still require the target physical radio and phone.
 | --- | --- |
 | CLI | `yu share status` / `doctor`, `receive --seconds 300`, `open`, `browse`, `send PEER_ID FILE...`, `accept OFFER_ID`, `decline OFFER_ID`, `cancel TRANSFER_ID`, `stop`, `watch` |
 | Yu OS TUI | `/share` opens the dedicated center. `O`/`I` compose an explicit send/receive window command, `D` discovers, `S` composes a peer-ID plus JSON file-list command, arrows scroll/select and `A`/`N` decides only the selected offer. `X` stops; `Esc` only detaches |
-| Native Desktop | Nearby Sharing in the Agent sidebar, or `yuos-agent-ui --nearby` / the Agent launcher action. Pick local files, explicitly acknowledge disruptive modes, choose a discovered recipient, confirm each offer, inspect progress and stop |
+| Desktop Control Center | AirDrop tile and detail panel in the OS desktop shell (`QuietMenu.qml`), backed by `yu share` (`nearby_control.py`). Toggle receiving/sending, explicitly acknowledge disruptive modes, scan devices, pick local files, accept/decline offers, inspect transfers and open the inbox |
 | Authenticated Web | `#/nearby` in the Agent Web shell. Select browser files first, stage them in bounded chunks, then activate a window. Receiving writes the OS host's inbox, not an arbitrary browser download location |
 
 CLI output is structured JSON. For example:
