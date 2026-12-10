@@ -688,7 +688,10 @@ Singleton {
     property bool nearbyBusy: false
     property bool nearbyPolling: false
     property string nearbyError: ""
-    property bool nearbyAllowDisruption: false
+    property bool nearbyConfirmPending: false
+    property bool nearbyConfirmReceive: true
+    property bool nearbyReopenAfterOpen: false
+    property string _lastPoppedOfferId: ""
     property var nearbyFiles: []
     property string nearbySelectedPeer: ""
     readonly property var nearbySession: nearbyView?.session ?? null
@@ -700,20 +703,26 @@ Singleton {
     readonly property bool nearbyDisruptsWifi: nearbyMode !== "" && nearbyMode !== "shared"
     readonly property string nearbyInbox: `${nearbyView?.inbox || ""}`
 
+    signal nearbyAttentionRequested()
+
     function applyNearbyReply(raw: string, isPoll: bool): void {
         try {
             const parsed = JSON.parse((raw || "").trim());
             if (parsed && parsed.view && typeof parsed.view === "object") {
-                const prevMode = `${nearbyView?.probe?.mode || ""}`;
-                const nextMode = `${parsed.view?.probe?.mode || ""}`;
                 const prevSid = `${nearbyView?.session?.id || ""}`;
                 const nextSid = `${parsed.view?.session?.id || ""}`;
-                const nextPhase = `${parsed.view?.session?.phase || ""}`;
-                if (prevMode !== nextMode || nextPhase === "ended" || nextPhase === "failed" || nextPhase === "interrupted")
-                    nearbyAllowDisruption = false;
                 if (prevSid !== nextSid)
                     nearbySelectedPeer = "";
                 nearbyView = parsed.view;
+
+                const offers = parsed.view?.session?.offers || [];
+                for (const offer of offers) {
+                    if (`${offer?.phase || ""}` === "offered" && offer?.id && `${offer.id}` !== _lastPoppedOfferId) {
+                        _lastPoppedOfferId = `${offer.id}`;
+                        nearbyAttentionRequested();
+                        break;
+                    }
+                }
             }
             if (parsed && parsed.ok === false) {
                 if (!isPoll || !nearbyView)
@@ -721,10 +730,43 @@ Singleton {
             } else if (!isPoll) {
                 nearbyError = "";
             }
+            if (nearbyReopenAfterOpen && !isPoll) {
+                nearbyReopenAfterOpen = false;
+                nearbyAttentionRequested();
+            }
         } catch (err) {
             if (!isPoll)
                 nearbyError = Tr.tr("Invalid Nearby Sharing response.");
+            if (nearbyReopenAfterOpen && !isPoll) {
+                nearbyReopenAfterOpen = false;
+                nearbyAttentionRequested();
+            }
         }
+    }
+
+    function requestNearbyStart(receive: bool): bool {
+        if (nearbyBusy)
+            return false;
+        if (nearbyDisruptsWifi) {
+            nearbyConfirmReceive = receive;
+            nearbyConfirmPending = true;
+            return true;
+        }
+        openNearby(receive, false, 300);
+        return false;
+    }
+
+    function confirmNearbyStart(): void {
+        if (!nearbyConfirmPending)
+            return;
+        const receive = nearbyConfirmReceive;
+        nearbyConfirmPending = false;
+        nearbyReopenAfterOpen = true;
+        openNearby(receive, true, 300);
+    }
+
+    function cancelNearbyStart(): void {
+        nearbyConfirmPending = false;
     }
 
     function refreshNearby(silent = false): void {
@@ -878,7 +920,7 @@ Singleton {
     }
 
     Timer {
-        interval: 4000
+        interval: 1500
         repeat: true
         running: root.nearbyActive
         onTriggered: root.refreshNearby(true)

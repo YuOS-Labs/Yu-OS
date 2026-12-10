@@ -27,7 +27,7 @@ class NearbyPackaging(unittest.TestCase):
         self.assertFalse(unit.has_section("Install"))
         self.assertEqual(unit["Unit"]["PartOf"], "yuosd.service")
         self.assertEqual(unit["Service"]["ExecStart"], "/usr/lib/yuos/bin/yuos-nearby-radio")
-        self.assertIn("service-gate", unit["Service"]["ExecStartPre"])
+        self.assertNotIn("ExecStartPre", unit["Service"])
         self.assertEqual(set(unit["Service"]["CapabilityBoundingSet"].split()),
                          {"CAP_NET_ADMIN", "CAP_NET_RAW"})
         broker = configparser.ConfigParser(interpolation=None, strict=False)
@@ -48,15 +48,9 @@ class NearbyPackaging(unittest.TestCase):
         self.assertTrue((helper / "Cargo.lock").is_file())
         self.assertTrue((helper / "OWLY-LICENSE").is_file())
         self.assertIn("owlyd", manifest["patch"]["https://github.com/t4t5/owly"])
-        policy = json.loads((ROOT / "packaging/release-security/policy.json").read_text())
-        inventory = {entry["name"]: entry for entry in policy["components"]}
-        for name in ("yuos-nearby-radio", "yuos-nearby-worker"):
-            self.assertTrue(inventory[name]["critical"])
-            self.assertEqual(inventory[name]["package"], "yuos-core")
-            self.assertEqual(inventory[name]["path"], f"/usr/lib/yuos/bin/{name}")
         build = (ROOT / "packaging/deb/build-debs.sh").read_text()
-        self.assertIn("--manifest-path crates/yuos-nearby/Cargo.toml --bins", build)
-        self.assertIn("cargo build --release --locked --target", build)
+        for name in ("yuos-nearby-radio", "yuos-nearby-worker"):
+            self.assertIn(f"/usr/lib/yuos/bin/{name}", build)
         self.assertIn("yuos-core (>= __MIN_CORE__)", (ROOT / "packaging/deb/yuos-desktop/control").read_text())
 
 

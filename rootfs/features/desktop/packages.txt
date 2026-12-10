@@ -540,6 +540,8 @@ network-manager-config-connectivity-debian
 # (right-click → Send To). Pulled in by drag-drop UX from
 # yuos-files via the org.freedesktop.bluetooth.Sendto interface.
 gnome-bluetooth-sendto
+hostapd
+iw
 
 # --- Local document full-text search (apps/docs) ---
 # Recoll provides the Xapian-backed full-text index and the recollq /

@@ -402,13 +402,10 @@ StyledWindow {
                             hasMore: true
                             iconPath: "M3.1 11.6 A6 6 0 1 1 12.9 11.6 M4.9 10.4 A3.8 3.8 0 1 1 11.1 10.4 M6.7 9.1 A1.6 1.6 0 1 1 9.3 9.1 M8 12.5 H8.1"
                             onClicked: {
-                                if (Quiet.nearbyActive) {
+                                if (Quiet.nearbyActive)
                                     Quiet.stopNearby();
-                                } else if (Quiet.nearbyAvailable && !Quiet.nearbyDisruptsWifi) {
-                                    Quiet.openNearby(true, false, 300);
-                                } else {
+                                else
                                     root.page = "nearby";
-                                }
                             }
                             onMoreClicked: root.page = "nearby"
                         }
@@ -632,34 +629,17 @@ StyledWindow {
                         textFormat: Text.PlainText
                     }
 
-                    QuietButton {
-                        visible: !Quiet.nearbyActive && Quiet.nearbyAvailable && Quiet.nearbyDisruptsWifi
+                    Text {
+                        visible: Quiet.nearbyBusy && !Quiet.nearbyActive
                         Layout.fillWidth: true
-                        implicitHeight: 28
-                        topPadding: 0
-                        bottomPadding: 0
-                        leftPadding: 8
-                        rightPadding: 8
-                        highlighted: Quiet.nearbyAllowDisruption
-                        enabled: !Quiet.nearbyBusy
-                        onClicked: Quiet.nearbyAllowDisruption = !Quiet.nearbyAllowDisruption
-                        contentItem: RowLayout {
-                            spacing: 6
-                            Text {
-                                text: Quiet.nearbyAllowDisruption ? "✓" : "○"
-                                color: Quiet.nearbyAllowDisruption ? Quiet.accent : Quiet.dim
-                                font.pixelSize: Math.round(11.5 * GlobalConfig.appearance.font.scale)
-                                font.weight: Font.Bold
-                            }
-                            Text {
-                                Layout.fillWidth: true
-                                text: Tr.tr("Allow temporary Wi-Fi pause")
-                                color: Quiet.ink
-                                font.pixelSize: Math.round(11 * GlobalConfig.appearance.font.scale)
-                                elide: Text.ElideRight
-                                textFormat: Text.PlainText
-                            }
-                        }
+                        Layout.leftMargin: 6
+                        Layout.rightMargin: 6
+                        Layout.topMargin: 2
+                        Layout.bottomMargin: 2
+                        text: Tr.tr("Starting AirDrop…")
+                        color: Quiet.dim
+                        font.pixelSize: Math.round(11.5 * GlobalConfig.appearance.font.scale)
+                        textFormat: Text.PlainText
                     }
 
                     RowLayout {
@@ -671,18 +651,24 @@ StyledWindow {
                             Layout.fillWidth: true
                             implicitHeight: 30
                             highlighted: true
-                            enabled: !Quiet.nearbyBusy && (!Quiet.nearbyDisruptsWifi || Quiet.nearbyAllowDisruption)
+                            enabled: !Quiet.nearbyBusy
                             text: Tr.tr("Receive")
                             font.pixelSize: Math.round(11.5 * GlobalConfig.appearance.font.scale)
-                            onClicked: Quiet.openNearby(true, Quiet.nearbyAllowDisruption, 300)
+                            onClicked: {
+                                if (Quiet.requestNearbyStart(true))
+                                    root.page = "";
+                            }
                         }
                         QuietButton {
                             Layout.fillWidth: true
                             implicitHeight: 30
-                            enabled: !Quiet.nearbyBusy && (!Quiet.nearbyDisruptsWifi || Quiet.nearbyAllowDisruption)
+                            enabled: !Quiet.nearbyBusy
                             text: Tr.tr("Send")
                             font.pixelSize: Math.round(11.5 * GlobalConfig.appearance.font.scale)
-                            onClicked: Quiet.openNearby(false, Quiet.nearbyAllowDisruption, 300)
+                            onClicked: {
+                                if (Quiet.requestNearbyStart(false))
+                                    root.page = "";
+                            }
                         }
                     }
 
