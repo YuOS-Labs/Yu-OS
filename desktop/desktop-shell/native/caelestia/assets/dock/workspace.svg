@@ -1,6 +1,11 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 256 256" fill="none">
-  <rect x="24" y="24" width="208" height="208" rx="52" fill="#F7F8FA" stroke="#E1E3E8" stroke-width="4"/>
-  <rect x="58" y="62" width="84" height="132" rx="24" fill="#1E293B"/>
-  <rect x="116" y="62" width="82" height="78" rx="24" fill="#005CFE"/>
-  <circle cx="174" cy="174" r="22" fill="#F59E0B"/>
+  <defs>
+    <linearGradient id="ws_slate" x1="34" y1="38" x2="148" y2="218" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#334155"/>
+      <stop offset="1" stop-color="#1E293B"/>
+    </linearGradient>
+  </defs>
+  <rect x="34" y="38" width="114" height="180" rx="32" fill="url(#ws_slate)"/>
+  <rect x="112" y="38" width="110" height="106" rx="32" fill="#005CFE"/>
+  <circle cx="190" cy="188" r="30" fill="#F59E0B"/>
 </svg>
