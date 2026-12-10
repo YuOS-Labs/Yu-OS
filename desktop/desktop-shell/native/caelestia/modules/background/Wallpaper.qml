@@ -13,6 +13,7 @@ Item {
     id: root
 
     property bool completed
+    property bool audible
 
     Component.onCompleted: completed = true
 
@@ -86,5 +87,6 @@ Item {
         id: impl
 
         anchors.fill: parent
+        audible: root.audible
     }
 }
