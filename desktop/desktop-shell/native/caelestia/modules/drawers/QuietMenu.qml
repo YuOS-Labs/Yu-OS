@@ -665,34 +665,109 @@ StyledWindow {
                                     Layout.alignment: Qt.AlignHCenter
                                     spacing: 14
 
-                                    MediaButton {
-                                        anchors.verticalCenter: parent.verticalCenter
-                                        fillPath: "M12.2 3.8 L6.2 8 L12.2 12.2 Z"
-                                        strokePath: "M3.8 3.9 V12.1"
-                                        strokeWidth: 1.7
-                                        enabled: Players.active?.canGoPrevious ?? false
-                                        Accessible.name: Tr.tr("Previous")
-                                        onClicked: Players.previous()
-                                    }
-                                    MediaButton {
-                                        anchors.verticalCenter: parent.verticalCenter
-                                        primary: true
-                                        readonly property bool playing: Players.active?.isPlaying ?? false
-                                        fillPath: playing ? "" : "M5.3 3.2 L12.5 8 L5.3 12.8 Z"
-                                        strokePath: playing ? "M5.5 3.6 V12.4 M10.5 3.6 V12.4" : ""
-                                        strokeWidth: 2.5
-                                        enabled: Boolean(Players.active && (Players.active.canTogglePlaying || Players.active.canPlay || Players.active.canPause))
-                                        Accessible.name: playing ? Tr.tr("Pause") : Tr.tr("Play")
-                                        onClicked: Players.playPause()
-                                    }
-                                    MediaButton {
-                                        anchors.verticalCenter: parent.verticalCenter
-                                        fillPath: "M3.8 3.8 L9.8 8 L3.8 12.2 Z"
-                                        strokePath: "M12.2 3.9 V12.1"
-                                        strokeWidth: 1.7
-                                        enabled: Players.active?.canGoNext ?? false
-                                        Accessible.name: Tr.tr("Next")
-                                        onClicked: Players.next()
+                                    Repeater {
+                                        model: ["previous", "toggle", "next"]
+                                        delegate: Rectangle {
+                                            id: mbtn
+
+                                            required property string modelData
+                                            readonly property bool primary: modelData === "toggle"
+                                            readonly property bool playing: Players.active?.isPlaying ?? false
+                                            readonly property bool btnEnabled: modelData === "previous"
+                                                ? (Players.active?.canGoPrevious ?? false)
+                                                : modelData === "next"
+                                                    ? (Players.active?.canGoNext ?? false)
+                                                    : Boolean(Players.active && (Players.active.canTogglePlaying || Players.active.canPlay || Players.active.canPause))
+                                            readonly property string fillPath: modelData === "previous"
+                                                ? "M12.2 3.8 L6.2 8 L12.2 12.2 Z"
+                                                : modelData === "next"
+                                                    ? "M3.8 3.8 L9.8 8 L3.8 12.2 Z"
+                                                    : (playing ? "" : "M5.3 3.2 L12.5 8 L5.3 12.8 Z")
+                                            readonly property string strokePath: modelData === "previous"
+                                                ? "M3.8 3.9 V12.1"
+                                                : modelData === "next"
+                                                    ? "M12.2 3.9 V12.1"
+                                                    : (playing ? "M5.5 3.6 V12.4 M10.5 3.6 V12.4" : "")
+                                            readonly property real strokeWidth: primary ? 2.5 : 1.7
+
+                                            anchors.verticalCenter: parent.verticalCenter
+                                            width: primary ? 36 : 32
+                                            height: width
+                                            radius: width / 2
+                                            Accessible.name: modelData === "previous"
+                                                ? Tr.tr("Previous")
+                                                : modelData === "next"
+                                                    ? Tr.tr("Next")
+                                                    : (playing ? Tr.tr("Pause") : Tr.tr("Play"))
+                                            color: {
+                                                if (!btnEnabled)
+                                                    return primary ? Qt.alpha(Quiet.selected, 0.45) : "transparent";
+                                                if (mediaMouse.pressed)
+                                                    return Quiet.pressed;
+                                                if (mediaMouse.containsMouse)
+                                                    return primary ? Quiet.pressed : Quiet.selected;
+                                                return primary ? Quiet.selected : "transparent";
+                                            }
+
+                                            Behavior on color {
+                                                ColorAnimation {
+                                                    duration: 150
+                                                    easing.type: Easing.OutCubic
+                                                }
+                                            }
+
+                                            Item {
+                                                anchors.centerIn: parent
+                                                width: 16
+                                                height: 16
+                                                scale: (mbtn.primary ? 15 : 14) / 16.0
+                                                opacity: mbtn.btnEnabled ? 0.9 : 0.28
+
+                                                Shape {
+                                                    anchors.fill: parent
+                                                    visible: mbtn.fillPath !== ""
+                                                    preferredRendererType: Shape.CurveRenderer
+                                                    ShapePath {
+                                                        fillColor: Quiet.ink
+                                                        strokeColor: Quiet.ink
+                                                        strokeWidth: 1.0
+                                                        capStyle: ShapePath.RoundCap
+                                                        joinStyle: ShapePath.RoundJoin
+                                                        PathSvg { path: mbtn.fillPath !== "" ? mbtn.fillPath : "M0 0" }
+                                                    }
+                                                }
+
+                                                Shape {
+                                                    anchors.fill: parent
+                                                    visible: mbtn.strokePath !== ""
+                                                    preferredRendererType: Shape.CurveRenderer
+                                                    ShapePath {
+                                                        fillColor: "transparent"
+                                                        strokeColor: Quiet.ink
+                                                        strokeWidth: mbtn.strokeWidth
+                                                        capStyle: ShapePath.RoundCap
+                                                        joinStyle: ShapePath.RoundJoin
+                                                        PathSvg { path: mbtn.strokePath !== "" ? mbtn.strokePath : "M0 0" }
+                                                    }
+                                                }
+                                            }
+
+                                            MouseArea {
+                                                id: mediaMouse
+                                                anchors.fill: parent
+                                                hoverEnabled: true
+                                                enabled: mbtn.btnEnabled
+                                                cursorShape: mbtn.btnEnabled ? Qt.PointingHandCursor : Qt.ArrowCursor
+                                                onClicked: {
+                                                    if (mbtn.modelData === "previous")
+                                                        Players.previous();
+                                                    else if (mbtn.modelData === "next")
+                                                        Players.next();
+                                                    else
+                                                        Players.playPause();
+                                                }
+                                            }
+                                        }
                                     }
                                 }
                             }
@@ -1260,82 +1335,6 @@ StyledWindow {
                 fillColor: "transparent"
                 PathSvg { path: cicon.drawing }
             }
-        }
-    }
-
-    component MediaButton: Rectangle {
-        id: mbtn
-
-        property bool primary: false
-        property string fillPath: ""
-        property string strokePath: ""
-        property real strokeWidth: 1.7
-        property real iconSize: primary ? 15 : 14
-        signal clicked()
-
-        implicitWidth: primary ? 36 : 32
-        implicitHeight: implicitWidth
-        radius: implicitWidth / 2
-        color: {
-            if (!enabled)
-                return primary ? Qt.alpha(Quiet.selected, 0.45) : "transparent";
-            if (mediaMouse.pressed)
-                return Quiet.pressed;
-            if (mediaMouse.containsMouse)
-                return primary ? Quiet.pressed : Quiet.selected;
-            return primary ? Quiet.selected : "transparent";
-        }
-
-        Behavior on color {
-            ColorAnimation {
-                duration: Tokens.anim.durations.expressiveFastEffects
-                easing.type: Tokens.anim.expressiveFastEffects
-            }
-        }
-
-        Item {
-            anchors.centerIn: parent
-            width: 16
-            height: 16
-            scale: mbtn.iconSize / 16.0
-            opacity: mbtn.enabled ? 0.9 : 0.28
-
-            Shape {
-                anchors.fill: parent
-                visible: mbtn.fillPath !== ""
-                preferredRendererType: Shape.CurveRenderer
-                ShapePath {
-                    fillColor: Quiet.ink
-                    strokeColor: Quiet.ink
-                    strokeWidth: 1.0
-                    capStyle: ShapePath.RoundCap
-                    joinStyle: ShapePath.RoundJoin
-                    PathSvg { path: mbtn.fillPath !== "" ? mbtn.fillPath : "M0 0" }
-                }
-            }
-
-            Shape {
-                anchors.fill: parent
-                visible: mbtn.strokePath !== ""
-                preferredRendererType: Shape.CurveRenderer
-                ShapePath {
-                    fillColor: "transparent"
-                    strokeColor: Quiet.ink
-                    strokeWidth: mbtn.strokeWidth
-                    capStyle: ShapePath.RoundCap
-                    joinStyle: ShapePath.RoundJoin
-                    PathSvg { path: mbtn.strokePath !== "" ? mbtn.strokePath : "M0 0" }
-                }
-            }
-        }
-
-        MouseArea {
-            id: mediaMouse
-            anchors.fill: parent
-            hoverEnabled: true
-            enabled: mbtn.enabled
-            cursorShape: mbtn.enabled ? Qt.PointingHandCursor : Qt.ArrowCursor
-            onClicked: mbtn.clicked()
         }
     }
 
