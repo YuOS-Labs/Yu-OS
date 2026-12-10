@@ -36,6 +36,7 @@ engine and private Qt runtime; they must not depend on a distribution
 | `native/caelestia/services/Hypr.qml` | Broker-backed window, workspace and output presentation |
 | `native/caelestia/services/Quiet.qml` | Shared light/dark palette, Dock window projection and private presentation preferences |
 | `native/caelestia/modules/drawers/{TopBar,QuietMenu}.qml` | Per-output reserved top edge, Dock and locally anchored Quiet panels |
+| `native/caelestia/modules/background/WidgetCanvas.qml` | Per-display layout and renderer for built-in desktop widgets |
 | `native/caelestia/plugin/` | Original native C++ QML extensions |
 | `native/caelestia/plugin/cmake/libcava.cmake` | Build adapter for the pinned waveform DSP core |
 | `native/caelestia/plugin/3rdparty/libcava/` | Complete MIT libcava 1.0.0 source and notices |
@@ -68,6 +69,13 @@ as its default wallpaper, shared with the boot and login screens. The common
 Host exposes it read-only under `/usr`. The Shell migrates only the exact
 saved path to its retired bundled default; custom selections still take
 precedence. The wallpaper fills each display with an aspect-preserving crop.
+
+The desktop background can host Shell-owned Clock and MPRIS Now Playing
+widgets. Their position and presence are persisted per display in the Shell's
+private preferences; edit mode supports moving and removing them. These
+built-ins do not execute App code. App-provided and third-party widgets require
+a versioned SDK declaration and a Root-controlled App Host data/action route;
+they are not enabled by this Shell-only catalog.
 
 The top Dock reads public desktop entries for labels and artwork. Selected
 entries use transparent SVG overrides in the Shell's private `assets/dock/`

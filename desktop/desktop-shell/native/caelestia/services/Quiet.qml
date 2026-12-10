@@ -128,6 +128,7 @@ Singleton {
     readonly property color barSelected: barPalette.selected
     readonly property color barPressed: barPalette.pressed
     readonly property color barAccent: barPalette.accent
+    readonly property var widgetLayouts: preferences.widgetLayouts ?? ({})
 
     property bool reordering: false
     readonly property string runtimeDir: Quickshell.env("XDG_RUNTIME_DIR") || ""
@@ -236,6 +237,13 @@ Singleton {
             return "";
         const window = Hypr.toplevels.values.find(window => window.identifier === identifier);
         return window ? dockId(window.lastIpcObject.class) : "";
+    }
+
+    function saveWidgetLayout(screenName: string, widgets: var): void {
+        preferences.widgetLayouts = {
+            ...widgetLayouts,
+            [screenName]: widgets
+        };
     }
 
     onDockWindowsChanged: Qt.callLater(refreshRuntimeIcons)
@@ -819,6 +827,7 @@ Singleton {
             property bool barShowSeconds: false
             property bool barShowDate: true
             property bool barShowBatteryPercent: true
+            property var widgetLayouts: ({})
         }
     }
 }

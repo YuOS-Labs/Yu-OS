@@ -19,12 +19,15 @@ Variants {
         property bool contextMenuOpen: false
         property real menuX: 0
         property real menuY: 0
+        property bool widgetsEditing: false
 
         screen: modelData
         name: "background"
         WlrLayershell.exclusionMode: ExclusionMode.Ignore
         WlrLayershell.layer: contentItem.Config.background.wallpaperEnabled ? WlrLayer.Background : WlrLayer.Bottom
-        WlrLayershell.keyboardFocus: contextMenuOpen ? WlrKeyboardFocus.OnDemand : WlrKeyboardFocus.None
+        WlrLayershell.keyboardFocus: contextMenuOpen || widgetCanvas.galleryVisible
+            ? WlrKeyboardFocus.OnDemand
+            : WlrKeyboardFocus.None
         color: contentItem.Config.background.wallpaperEnabled ? "black" : "transparent"
         surfaceFormat.opaque: false
 
@@ -179,8 +182,18 @@ Variants {
                     contextMenu.forceActiveFocus();
                 } else if (win.contextMenuOpen) {
                     win.contextMenuOpen = false;
+                } else if (widgetCanvas.galleryVisible) {
+                    widgetCanvas.galleryVisible = false;
                 }
             }
+        }
+
+        WidgetCanvas {
+            id: widgetCanvas
+
+            anchors.fill: parent
+            screen: win.screen
+            editing: win.widgetsEditing
         }
 
         Rectangle {
@@ -189,8 +202,8 @@ Variants {
             visible: win.contextMenuOpen
             x: win.menuX
             y: win.menuY
-            width: 184
-            height: menuItem.implicitHeight + 10
+            width: 208
+            height: menuActions.implicitHeight + 10
             radius: 10
             color: Quiet.panel
             border.width: 1
@@ -198,41 +211,108 @@ Variants {
             focus: visible
             Keys.onEscapePressed: win.contextMenuOpen = false
 
-            Rectangle {
-                id: menuItem
+            Column {
+                id: menuActions
 
                 anchors.fill: parent
                 anchors.margins: 5
-                implicitHeight: 32
-                radius: 6
-                color: changeWallMouse.containsMouse ? Quiet.selected : "transparent"
+                spacing: 2
 
-                Text {
-                    anchors.verticalCenter: parent.verticalCenter
-                    anchors.left: parent.left
-                    anchors.leftMargin: 10
-                    anchors.right: parent.right
-                    anchors.rightMargin: 10
-                    text: Tr.tr("Change Wallpaper...")
-                    color: Quiet.ink
-                    font.pixelSize: 13
-                    elide: Text.ElideRight
-                    textFormat: Text.PlainText
+                Rectangle {
+                    width: parent.width
+                    implicitHeight: 32
+                    radius: 6
+                    color: addWidgetsMouse.containsMouse ? Quiet.selected : "transparent"
+
+                    Text {
+                        anchors.fill: parent
+                        anchors.leftMargin: 10
+                        anchors.rightMargin: 10
+                        text: Tr.tr("Add Widgets...")
+                        color: Quiet.ink
+                        font.pixelSize: 13
+                        elide: Text.ElideRight
+                        verticalAlignment: Text.AlignVCenter
+                        textFormat: Text.PlainText
+                    }
+
+                    MouseArea {
+                        id: addWidgetsMouse
+
+                        anchors.fill: parent
+                        hoverEnabled: true
+                        cursorShape: Qt.PointingHandCursor
+                        onClicked: {
+                            win.contextMenuOpen = false;
+                            widgetCanvas.galleryVisible = true;
+                            widgetCanvas.forceActiveFocus();
+                        }
+                    }
                 }
 
-                MouseArea {
-                    id: changeWallMouse
+                Rectangle {
+                    width: parent.width
+                    implicitHeight: 32
+                    radius: 6
+                    color: editWidgetsMouse.containsMouse ? Quiet.selected : "transparent"
 
-                    anchors.fill: parent
-                    hoverEnabled: true
-                    cursorShape: Qt.PointingHandCursor
-                    onClicked: {
-                        win.contextMenuOpen = false;
-                        Quickshell.execDetached([
-                            "/usr/lib/yuos/apps/yuos-settings/bin/yuos-settings",
-                            "--gui",
-                            "wallpaper"
-                        ]);
+                    Text {
+                        anchors.fill: parent
+                        anchors.leftMargin: 10
+                        anchors.rightMargin: 10
+                        text: win.widgetsEditing ? Tr.tr("Done Editing") : Tr.tr("Edit Widgets")
+                        color: Quiet.ink
+                        font.pixelSize: 13
+                        elide: Text.ElideRight
+                        verticalAlignment: Text.AlignVCenter
+                        textFormat: Text.PlainText
+                    }
+
+                    MouseArea {
+                        id: editWidgetsMouse
+
+                        anchors.fill: parent
+                        hoverEnabled: true
+                        cursorShape: Qt.PointingHandCursor
+                        onClicked: {
+                            win.widgetsEditing = !win.widgetsEditing;
+                            win.contextMenuOpen = false;
+                        }
+                    }
+                }
+
+                Rectangle {
+                    width: parent.width
+                    implicitHeight: 32
+                    radius: 6
+                    color: changeWallMouse.containsMouse ? Quiet.selected : "transparent"
+
+                    Text {
+                        anchors.fill: parent
+                        anchors.leftMargin: 10
+                        anchors.rightMargin: 10
+                        text: Tr.tr("Change Wallpaper...")
+                        color: Quiet.ink
+                        font.pixelSize: 13
+                        elide: Text.ElideRight
+                        verticalAlignment: Text.AlignVCenter
+                        textFormat: Text.PlainText
+                    }
+
+                    MouseArea {
+                        id: changeWallMouse
+
+                        anchors.fill: parent
+                        hoverEnabled: true
+                        cursorShape: Qt.PointingHandCursor
+                        onClicked: {
+                            win.contextMenuOpen = false;
+                            Quickshell.execDetached([
+                                "/usr/lib/yuos/apps/yuos-settings/bin/yuos-settings",
+                                "--gui",
+                                "wallpaper"
+                            ]);
+                        }
                     }
                 }
             }
