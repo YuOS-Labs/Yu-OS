@@ -27,7 +27,7 @@ enum {
 	FIELD_WIDTH = 280, FIELD_HEIGHT = 44,
 	FIELD_X = (CONTENT_WIDTH - FIELD_WIDTH) / 2,
 	BUTTON_X = FIELD_X + FIELD_WIDTH - FIELD_HEIGHT,
-	POWER_SIZE = 44, POWER_MENU_WIDTH = 216, POWER_ROW_HEIGHT = 48,
+	POWER_SIZE = 34, POWER_MENU_WIDTH = 184, POWER_ROW_HEIGHT = 40, POWER_ROWS = 3,
 };
 
 static const char *account = "Screen locked";
@@ -40,7 +40,16 @@ static int power_selection = -1;
 static char power_error[256];
 
 enum target {
-	TARGET_NONE, TARGET_UNLOCK, TARGET_POWER, TARGET_RESTART, TARGET_SHUTDOWN,
+	TARGET_NONE, TARGET_UNLOCK, TARGET_POWER, TARGET_SLEEP, TARGET_SHUTDOWN, TARGET_RESTART,
+};
+
+static const struct {
+	enum target target;
+	const char *label, *method;
+} power_rows[POWER_ROWS] = {
+	{TARGET_SLEEP, "Sleep", "Suspend"},
+	{TARGET_SHUTDOWN, "Shut down", "PowerOff"},
+	{TARGET_RESTART, "Restart", "Reboot"},
 };
 
 struct layout {
@@ -102,7 +111,7 @@ static void power_dispatch(int fd, short events, void *data) {
 	}
 }
 
-static void request_power(struct swaylock_state *state, enum target target) {
+static void request_power(struct swaylock_state *state, int row) {
 	if (power_pending) {
 		return;
 	}
@@ -110,7 +119,7 @@ static void request_power(struct swaylock_state *state, enum target target) {
 	int result = power_bus ? sd_bus_call_method_async(power_bus, NULL,
 			"org.freedesktop.login1", "/org/freedesktop/login1",
 			"org.freedesktop.login1.Manager",
-			target == TARGET_RESTART ? "Reboot" : "PowerOff",
+			power_rows[row].method,
 			power_reply, state, "b", 0) : -ENOTCONN;
 	if (result < 0) {
 		snprintf(power_error, sizeof(power_error), "Power service: %s", strerror(-result));
@@ -364,20 +373,29 @@ static void paint_form(cairo_t *cr, const struct layout *box, enum auth_state au
 	}
 }
 
-static void power_icon(cairo_t *cr, double x, double y, bool restart) {
+static void power_icon(cairo_t *cr, double x, double y, enum target kind) {
 	const double pi = acos(-1);
-	cairo_set_line_width(cr, 1.8);
+	bool restart = kind == TARGET_RESTART;
+	cairo_set_line_width(cr, 1.6);
+	if (kind == TARGET_SLEEP) {
+		cairo_new_sub_path(cr);
+		cairo_arc(cr, x, y, 7, 0.213, 4.5);
+		cairo_arc_negative(cr, x + 3.5, y - 3.5, 6, 3.73, 1.08);
+		cairo_close_path(cr);
+		cairo_stroke(cr);
+		return;
+	}
 	cairo_set_line_cap(cr, CAIRO_LINE_CAP_ROUND);
 	cairo_set_line_join(cr, CAIRO_LINE_JOIN_ROUND);
 	cairo_new_sub_path(cr);
-	cairo_arc(cr, x, y + 1, 8, restart ? -pi / 2 : -pi / 3,
+	cairo_arc(cr, x, y + 1, 7, restart ? -pi / 2 : -pi / 3,
 			restart ? pi : 4 * pi / 3);
 	if (restart) {
-		cairo_move_to(cr, x - 8, y - 4);
-		cairo_line_to(cr, x - 8, y + 1);
+		cairo_move_to(cr, x - 7, y - 3);
+		cairo_line_to(cr, x - 7, y + 1);
 		cairo_line_to(cr, x - 3, y + 1);
 	} else {
-		cairo_move_to(cr, x, y - 10);
+		cairo_move_to(cr, x, y - 8);
 		cairo_line_to(cr, x, y);
 	}
 	cairo_stroke(cr);
@@ -393,33 +411,33 @@ static void paint_power(cairo_t *cr, const struct layout *box) {
 	cairo_set_line_width(cr, 1);
 	cairo_stroke(cr);
 	cairo_set_source_u32(cr, 0xf4f8ffff);
-	power_icon(cr, right - POWER_SIZE / 2.0, y + POWER_SIZE / 2.0, false);
+	power_icon(cr, right - POWER_SIZE / 2.0, y + POWER_SIZE / 2.0, TARGET_SHUTDOWN);
 	if (!power_open) {
 		return;
 	}
 
 	double x = right - POWER_MENU_WIDTH;
-	double menu_y = y - 12 - (2 * POWER_ROW_HEIGHT + 16);
-	rounded(cr, x, menu_y, POWER_MENU_WIDTH, 2 * POWER_ROW_HEIGHT + 16, 16);
+	double menu_y = y - 10 - (POWER_ROWS * POWER_ROW_HEIGHT + 12);
+	rounded(cr, x, menu_y, POWER_MENU_WIDTH, POWER_ROWS * POWER_ROW_HEIGHT + 12, 14);
 	cairo_set_source_u32(cr, 0x151c26f5);
 	cairo_fill_preserve(cr);
 	cairo_set_source_u32(cr, 0xffffff55);
 	cairo_stroke(cr);
-	for (int row = 0; row < 2; ++row) {
-		double row_y = menu_y + 8 + row * POWER_ROW_HEIGHT;
+	for (int row = 0; row < POWER_ROWS; ++row) {
+		double row_y = menu_y + 6 + row * POWER_ROW_HEIGHT;
 		if (!power_pending && row == power_selection) {
-			rounded(cr, x + 8, row_y, POWER_MENU_WIDTH - 16, POWER_ROW_HEIGHT, 10);
+			rounded(cr, x + 6, row_y, POWER_MENU_WIDTH - 12, POWER_ROW_HEIGHT, 9);
 			cairo_set_source_u32(cr, 0xffffff24);
 			cairo_fill(cr);
 		}
 		cairo_set_source_u32(cr, power_pending ? 0xffffff66 : 0xf4f8ffff);
-		power_icon(cr, x + 30, row_y + POWER_ROW_HEIGHT / 2.0, row == 0);
-		text(cr, row == 0 ? "Restart" : "Shut down", x + 54,
-				row_y + POWER_ROW_HEIGHT / 2.0, POWER_MENU_WIDTH - 70, 15,
+		power_icon(cr, x + 26, row_y + POWER_ROW_HEIGHT / 2.0, power_rows[row].target);
+		text(cr, power_rows[row].label, x + 48,
+				row_y + POWER_ROW_HEIGHT / 2.0, POWER_MENU_WIDTH - 62, 14,
 				power_pending ? 0xffffff66 : 0xf4f8ffff, false, PANGO_ALIGN_LEFT);
 	}
 	if (power_pending || power_error[0]) {
-		double status_y = menu_y - 60;
+		double status_y = menu_y - 58;
 		rounded(cr, right - 320, status_y, 320, 48, 12);
 		cairo_set_source_u32(cr, 0x151c26f5);
 		cairo_fill(cr);
@@ -442,11 +460,12 @@ bool yuos_lock_handle_key(struct swaylock_state *state, xkb_keysym_t keysym) {
 	} else if (keysym == XKB_KEY_Escape) {
 		power_open = false;
 	} else if (keysym == XKB_KEY_Up || keysym == XKB_KEY_Down || keysym == XKB_KEY_Tab) {
-		power_selection = power_selection < 0 ? (keysym == XKB_KEY_Up ? 1 : 0)
-			: 1 - power_selection;
+		int step = keysym == XKB_KEY_Up ? POWER_ROWS - 1 : 1;
+		power_selection = power_selection < 0 ? (keysym == XKB_KEY_Up ? POWER_ROWS - 1 : 0)
+			: (power_selection + step) % POWER_ROWS;
 	} else if (keysym == XKB_KEY_Return || keysym == XKB_KEY_KP_Enter) {
 		if (power_selection >= 0) {
-			request_power(state, power_selection == 0 ? TARGET_RESTART : TARGET_SHUTDOWN);
+			request_power(state, power_selection);
 		}
 	} else {
 		power_open = false;
@@ -595,7 +614,7 @@ void yuos_lock_pointer_motion(void *data, struct wl_pointer *pointer,
 	seat->pointer_y = wl_fixed_to_double(y);
 	if (power_open) {
 		enum target target = pointer_target(seat);
-		int selection = target == TARGET_RESTART ? 0 : target == TARGET_SHUTDOWN ? 1 : -1;
+		int selection = target >= TARGET_SLEEP ? (int)target - TARGET_SLEEP : -1;
 		if (selection != power_selection) {
 			power_selection = selection;
 			damage_state(seat->state);
@@ -619,10 +638,10 @@ static enum target pointer_target(const struct swaylock_seat *seat) {
 				&& y >= power_y && y < power_y + POWER_SIZE) {
 			return TARGET_POWER;
 		}
-		double menu_y = power_y - 12 - (2 * POWER_ROW_HEIGHT + 16);
-		if (power_open && x >= right - POWER_MENU_WIDTH + 8 && x < right - 8
-				&& y >= menu_y + 8 && y < menu_y + 8 + 2 * POWER_ROW_HEIGHT) {
-			return y < menu_y + 8 + POWER_ROW_HEIGHT ? TARGET_RESTART : TARGET_SHUTDOWN;
+		double menu_y = power_y - 10 - (POWER_ROWS * POWER_ROW_HEIGHT + 12);
+		if (power_open && x >= right - POWER_MENU_WIDTH + 6 && x < right - 6
+				&& y >= menu_y + 6 && y < menu_y + 6 + POWER_ROWS * POWER_ROW_HEIGHT) {
+			return power_rows[(int)((y - menu_y - 6) / POWER_ROW_HEIGHT)].target;
 		}
 		x -= (box.width / box.zoom - CONTENT_WIDTH) / 2;
 		return x >= BUTTON_X && x < FIELD_X + FIELD_WIDTH
@@ -657,8 +676,8 @@ void yuos_lock_pointer_button(void *data, struct wl_pointer *pointer,
 			power_open = !power_open;
 			power_selection = -1;
 			power_error[0] = '\0';
-		} else if (target == TARGET_RESTART || target == TARGET_SHUTDOWN) {
-			request_power(seat->state, target);
+		} else if (target >= TARGET_SLEEP) {
+			request_power(seat->state, (int)target - TARGET_SLEEP);
 		} else {
 			power_open = false;
 		}
