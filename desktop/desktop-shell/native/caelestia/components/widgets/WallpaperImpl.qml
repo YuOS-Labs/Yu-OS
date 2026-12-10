@@ -1,4 +1,5 @@
 import QtQuick
+import QtMultimedia
 import Caelestia
 import Caelestia.Config
 import Caelestia.Multimedia
@@ -20,6 +21,7 @@ Item {
     }
 
     property string source: Wallpapers.current
+    property bool audible
     property ShaderEffectSource currentCapture: capture1
     property real transitionProgress: 1
 
@@ -82,17 +84,110 @@ Item {
         }
     }
 
-    Visual {
+    Item {
         id: live
 
+        property string source
+        readonly property bool isVideo: /\.(mp4|webm|mkv|mov|avi)$/i.test(source)
+        readonly property bool ready: isVideo ? (videoLoader.item?.ready ?? false) : visual.ready
+        readonly property var clip: isVideo ? (Wallpapers.videoClips[source] ?? null) : null
+
         anchors.fill: parent
-        playing: PersistentState.wallpaperPlaying
-        animate: false
         layer.enabled: true
 
         onReadyChanged: {
             if (ready && source === root.source)
                 transitionAnim.start();
+        }
+
+        Visual {
+            id: visual
+
+            anchors.fill: parent
+            visible: !live.isVideo
+            source: live.isVideo ? "" : live.source
+            playing: PersistentState.wallpaperPlaying
+            animate: false
+        }
+
+        Loader {
+            id: videoLoader
+
+            anchors.fill: parent
+            active: live.isVideo
+            sourceComponent: Item {
+                readonly property bool ready: player.mediaStatus === MediaPlayer.LoadedMedia
+                    || player.mediaStatus === MediaPlayer.BufferingMedia
+                    || player.mediaStatus === MediaPlayer.BufferedMedia
+
+                Connections {
+                    target: live
+                    function onClipChanged(): void {
+                        player.syncPlayback();
+                    }
+                }
+
+                VideoOutput {
+                    id: videoOutput
+
+                    anchors.fill: parent
+                    fillMode: VideoOutput.PreserveAspectCrop
+                    endOfStreamPolicy: VideoOutput.KeepLastFrame
+                }
+
+                AudioOutput {
+                    id: audioOut
+
+                    muted: !(root.audible && Wallpapers.videoSound)
+                }
+
+                MediaPlayer {
+                    id: player
+
+                    readonly property bool active: PersistentState.wallpaperPlaying
+                    property double lastSeekAt: 0
+
+                    function seekStart(): void {
+                        if (!live.clip)
+                            return;
+                        const now = Date.now();
+                        if (now - lastSeekAt < 120)
+                            return;
+                        lastSeekAt = now;
+                        setPosition(Math.max(0, Math.round(live.clip[0] * 1000)));
+                    }
+
+                    function syncPlayback(): void {
+                        seekStart();
+                        if (active)
+                            play();
+                        else
+                            pause();
+                    }
+
+                    source: live.source.startsWith("file://")
+                        ? live.source
+                        : "file://" + live.source.split("/").map(encodeURIComponent).join("/")
+                    loops: MediaPlayer.Infinite
+                    videoOutput: videoOutput
+                    audioOutput: root.audible && Wallpapers.videoSound ? audioOut : null
+
+                    onActiveChanged: active ? play() : pause()
+                    onMediaStatusChanged: {
+                        if (mediaStatus === MediaPlayer.LoadedMedia)
+                            syncPlayback();
+                    }
+                    onPositionChanged: pos => {
+                        if (!live.clip)
+                            return;
+                        const startMs = Math.max(0, Math.round(live.clip[0] * 1000));
+                        const endMs = Math.round(live.clip[1] * 1000);
+                        const limitMs = duration > 120 ? Math.min(endMs, duration - 60) : endMs;
+                        if (pos >= limitMs || (startMs > 50 && pos + 150 < startMs))
+                            seekStart();
+                    }
+                }
+            }
         }
     }
 

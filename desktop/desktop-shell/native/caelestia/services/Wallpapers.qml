@@ -12,6 +12,8 @@ Searcher {
     id: root
 
     readonly property string currentNamePath: `${Paths.state}/wallpaper/path.txt`
+    property bool videoSound
+    property var videoClips: ({})
     readonly property string cacheDir: `${Quickshell.env("HOME") || ""}/.cache/yuos`
     readonly property string activeSpacePath: `${cacheDir}/active-space`
     readonly property string spaceWallpapersPath: `${cacheDir}/space-wallpapers.json`
@@ -38,7 +40,7 @@ Searcher {
 
     function urlForWorkspace(wsId: int): string {
         const raw = `${forWorkspace(wsId) || ""}`.trim();
-        if (!raw)
+        if (!raw || /\.(mp4|webm|mkv|mov|avi)$/i.test(raw))
             return "";
         return raw.startsWith("file://") ? raw : `file://${raw}`;
     }
@@ -180,6 +182,20 @@ Searcher {
                 const parsed = JSON.parse(text());
                 if (parsed && typeof parsed === "object" && !Array.isArray(parsed))
                     root.spaceWallpapers = parsed;
+            } catch (error) {}
+        }
+    }
+
+    FileView {
+        path: `${Paths.state}/wallpaper/video.json`
+        watchChanges: true
+        printErrors: false
+        onFileChanged: reload()
+        onLoaded: {
+            try {
+                const parsed = JSON.parse(text());
+                root.videoSound = parsed.sound === true;
+                root.videoClips = parsed.clips ?? {};
             } catch (error) {}
         }
     }
