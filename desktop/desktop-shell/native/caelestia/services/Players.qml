@@ -38,6 +38,46 @@ Singleton {
         return "";
     }
 
+    function play(): void {
+        const active = root.active;
+        if (active?.canPlay)
+            active.play();
+    }
+
+    function pause(): void {
+        const active = root.active;
+        if (active?.canPause)
+            active.pause();
+    }
+
+    function playPause(): void {
+        const active = root.active;
+        if (!active)
+            return;
+        if (active.canTogglePlaying)
+            active.togglePlaying();
+        else if (active.isPlaying && active.canPause)
+            active.pause();
+        else if (!active.isPlaying && active.canPlay)
+            active.play();
+    }
+
+    function previous(): void {
+        const active = root.active;
+        if (active?.canGoPrevious)
+            active.previous();
+    }
+
+    function next(): void {
+        const active = root.active;
+        if (active?.canGoNext)
+            active.next();
+    }
+
+    function stop(): void {
+        root.active?.stop();
+    }
+
     PersistentProperties {
         id: props
 
@@ -51,11 +91,7 @@ Singleton {
         // qmllint enable unresolved-type
         name: "mediaToggle"
         description: "Toggle media playback"
-        onPressed: {
-            const active = root.active;
-            if (active && active.canTogglePlaying)
-                active.togglePlaying();
-        }
+        onPressed: root.playPause()
     }
 
     // qmllint disable unresolved-type
@@ -63,11 +99,7 @@ Singleton {
         // qmllint enable unresolved-type
         name: "mediaPrev"
         description: "Previous track"
-        onPressed: {
-            const active = root.active;
-            if (active && active.canGoPrevious)
-                active.previous();
-        }
+        onPressed: root.previous()
     }
 
     // qmllint disable unresolved-type
@@ -75,11 +107,7 @@ Singleton {
         // qmllint enable unresolved-type
         name: "mediaNext"
         description: "Next track"
-        onPressed: {
-            const active = root.active;
-            if (active && active.canGoNext)
-                active.next();
-        }
+        onPressed: root.next()
     }
 
     // qmllint disable unresolved-type
@@ -87,7 +115,7 @@ Singleton {
         // qmllint enable unresolved-type
         name: "mediaStop"
         description: "Stop media playback"
-        onPressed: root.active?.stop()
+        onPressed: root.stop()
     }
 
     IpcHandler {
@@ -101,37 +129,27 @@ Singleton {
         }
 
         function play(): void {
-            const active = root.active;
-            if (active?.canPlay)
-                active.play();
+            root.play();
         }
 
         function pause(): void {
-            const active = root.active;
-            if (active?.canPause)
-                active.pause();
+            root.pause();
         }
 
         function playPause(): void {
-            const active = root.active;
-            if (active?.canTogglePlaying)
-                active.togglePlaying();
+            root.playPause();
         }
 
         function previous(): void {
-            const active = root.active;
-            if (active?.canGoPrevious)
-                active.previous();
+            root.previous();
         }
 
         function next(): void {
-            const active = root.active;
-            if (active?.canGoNext)
-                active.next();
+            root.next();
         }
 
         function stop(): void {
-            root.active?.stop();
+            root.stop();
         }
 
         target: "mpris"
