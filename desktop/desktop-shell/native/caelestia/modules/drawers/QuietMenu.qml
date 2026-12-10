@@ -68,6 +68,16 @@ StyledWindow {
         calYear = y;
     }
 
+    function formatMediaTime(sec: real): string {
+        if (!isFinite(sec) || sec < 0)
+            return "0:00";
+        const total = Math.floor(sec);
+        const h = Math.floor(total / 3600);
+        const m = Math.floor((total % 3600) / 60);
+        const s = (total % 60).toString().padStart(2, "0");
+        return h > 0 ? `${h}:${m.toString().padStart(2, "0")}:${s}` : `${m}:${s}`;
+    }
+
     readonly property var calendarCells: {
         const firstDay = new Date(calYear, calMonth, 1).getDay();
         const daysInMonth = new Date(calYear, calMonth + 1, 0).getDate();
@@ -612,7 +622,7 @@ StyledWindow {
                     ColumnLayout {
                         Layout.fillWidth: true
                         Layout.fillHeight: true
-                        spacing: 10
+                        spacing: 12
 
                         ColumnLayout {
                             Layout.fillWidth: true
@@ -631,39 +641,212 @@ StyledWindow {
                         }
 
                         Rectangle {
+                            id: mediaCard
+
+                            readonly property var player: Players.active
+                            readonly property bool hasPlayer: player !== null
+                            readonly property string artUrl: player ? Players.getArtUrl(player) : ""
+                            readonly property real trackLength: (player && isFinite(player.length) && player.length > 0 && player.length < 2147483647) ? player.length : 0
+                            readonly property bool hasLength: trackLength > 0
+                            readonly property bool canSeekTrack: hasLength && Boolean(player?.canSeek && player?.positionSupported)
+                            property bool seeking: false
+                            property real seekFraction: 0
+                            readonly property real displayFraction: {
+                                if (seeking)
+                                    return seekFraction;
+                                if (!hasLength || !player)
+                                    return 0;
+                                return Math.max(0, Math.min(1, (player.position || 0) / trackLength));
+                            }
+
                             Layout.fillWidth: true
-                            implicitHeight: 110
-                            radius: 10
+                            Layout.fillHeight: true
+                            Layout.minimumHeight: 164
+                            radius: 12
                             color: Quiet.field
                             border.width: 1
                             border.color: Quiet.line
 
+                            Timer {
+                                running: root.opened && root.displayedPage === "overview" && (mediaCard.player?.isPlaying ?? false)
+                                interval: 1000
+                                triggeredOnStart: true
+                                repeat: true
+                                onTriggered: mediaCard.player?.positionChanged()
+                            }
+
                             ColumnLayout {
                                 anchors.fill: parent
                                 anchors.margins: 12
-                                spacing: 4
+                                spacing: 10
 
-                                Text {
+                                RowLayout {
                                     Layout.fillWidth: true
-                                    text: Players.active?.trackTitle || Tr.tr("No media playing")
-                                    color: Quiet.ink
-                                    font.pixelSize: Math.round(13 * GlobalConfig.appearance.font.scale)
-                                    font.weight: Font.DemiBold
-                                    elide: Text.ElideRight
-                                    textFormat: Text.PlainText
+                                    spacing: 10
+
+                                    ClippingRectangle {
+                                        Layout.preferredWidth: 46
+                                        Layout.preferredHeight: 46
+                                        Layout.alignment: Qt.AlignTop
+                                        radius: 9
+                                        antialiasing: true
+                                        color: Quiet.selected
+
+                                        Image {
+                                            id: mediaArt
+                                            anchors.fill: parent
+                                            source: mediaCard.artUrl
+                                            fillMode: Image.PreserveAspectCrop
+                                            asynchronous: true
+                                            visible: status === Image.Ready
+                                        }
+
+                                        Shape {
+                                            visible: mediaArt.status !== Image.Ready
+                                            anchors.centerIn: parent
+                                            width: 16
+                                            height: 16
+                                            scale: 1.15
+                                            preferredRendererType: Shape.CurveRenderer
+                                            ShapePath {
+                                                strokeColor: Quiet.dim
+                                                strokeWidth: 1.5
+                                                capStyle: ShapePath.RoundCap
+                                                joinStyle: ShapePath.RoundJoin
+                                                fillColor: "transparent"
+                                                PathSvg { path: "M6.5 13.2 V4.4 L13.8 2.8 V11.4 M4.6 13.2 A1.9 1.9 0 1 0 6.5 13.2 M11.9 11.4 A1.9 1.9 0 1 0 13.8 11.4" }
+                                            }
+                                        }
+
+                                        Rectangle {
+                                            anchors.fill: parent
+                                            radius: parent.radius
+                                            color: "transparent"
+                                            border.width: 1
+                                            border.color: Quiet.line
+                                        }
+                                    }
+
+                                    ColumnLayout {
+                                        Layout.fillWidth: true
+                                        Layout.alignment: Qt.AlignVCenter
+                                        spacing: 3
+
+                                        Text {
+                                            Layout.fillWidth: true
+                                            text: mediaCard.player?.trackTitle || Tr.tr("No media playing")
+                                            color: mediaCard.hasPlayer ? Quiet.ink : Quiet.dim
+                                            font.pixelSize: Math.round(12.5 * GlobalConfig.appearance.font.scale)
+                                            font.weight: Font.DemiBold
+                                            lineHeight: 1.18
+                                            wrapMode: Text.Wrap
+                                            maximumLineCount: 2
+                                            elide: Text.ElideRight
+                                            textFormat: Text.PlainText
+                                        }
+
+                                        Text {
+                                            Layout.fillWidth: true
+                                            visible: text.length > 0
+                                            text: mediaCard.player?.trackArtist || mediaCard.player?.identity || ""
+                                            color: Quiet.dim
+                                            font.pixelSize: Math.round(11 * GlobalConfig.appearance.font.scale)
+                                            elide: Text.ElideRight
+                                            textFormat: Text.PlainText
+                                        }
+                                    }
                                 }
-                                Text {
-                                    Layout.fillWidth: true
-                                    text: Players.active?.trackArtist || Players.active?.identity || Tr.tr("Media Player")
-                                    color: Quiet.dim
-                                    font.pixelSize: Math.round(11 * GlobalConfig.appearance.font.scale)
-                                    elide: Text.ElideRight
-                                    textFormat: Text.PlainText
-                                }
+
                                 Item { Layout.fillHeight: true }
+
+                                ColumnLayout {
+                                    visible: mediaCard.hasPlayer
+                                    Layout.fillWidth: true
+                                    spacing: 4
+
+                                    Item {
+                                        id: seekBar
+                                        Layout.fillWidth: true
+                                        implicitHeight: 14
+
+                                        Rectangle {
+                                            id: seekTrack
+                                            readonly property bool activeHover: mediaCard.canSeekTrack && (seekMouse.containsMouse || mediaCard.seeking)
+                                            anchors.left: parent.left
+                                            anchors.right: parent.right
+                                            anchors.verticalCenter: parent.verticalCenter
+                                            height: activeHover ? 6 : 4
+                                            radius: height / 2
+                                            color: Quiet.selected
+                                            opacity: mediaCard.hasLength ? 1.0 : 0.45
+
+                                            Behavior on height {
+                                                NumberAnimation {
+                                                    duration: 120
+                                                    easing.type: Easing.OutCubic
+                                                }
+                                            }
+
+                                            Rectangle {
+                                                anchors.left: parent.left
+                                                anchors.top: parent.top
+                                                anchors.bottom: parent.bottom
+                                                width: Math.max(mediaCard.displayFraction > 0 ? parent.height : 0, Math.round(parent.width * mediaCard.displayFraction))
+                                                radius: parent.radius
+                                                color: Quiet.ink
+                                                opacity: mediaCard.hasLength ? 0.85 : 0
+                                            }
+                                        }
+
+                                        MouseArea {
+                                            id: seekMouse
+                                            anchors.fill: parent
+                                            hoverEnabled: true
+                                            enabled: mediaCard.canSeekTrack
+                                            cursorShape: mediaCard.canSeekTrack ? Qt.PointingHandCursor : Qt.ArrowCursor
+                                            onPressed: mouse => {
+                                                mediaCard.seeking = true;
+                                                mediaCard.seekFraction = Math.max(0, Math.min(1, mouse.x / Math.max(1, width)));
+                                            }
+                                            onPositionChanged: mouse => {
+                                                if (pressed)
+                                                    mediaCard.seekFraction = Math.max(0, Math.min(1, mouse.x / Math.max(1, width)));
+                                            }
+                                            onReleased: {
+                                                const active = mediaCard.player;
+                                                if (active && mediaCard.canSeekTrack)
+                                                    active.position = mediaCard.seekFraction * mediaCard.trackLength;
+                                                mediaCard.seeking = false;
+                                            }
+                                            onCanceled: mediaCard.seeking = false
+                                        }
+                                    }
+
+                                    RowLayout {
+                                        Layout.fillWidth: true
+                                        visible: mediaCard.hasLength
+
+                                        Text {
+                                            text: root.formatMediaTime(mediaCard.seeking
+                                                ? mediaCard.seekFraction * mediaCard.trackLength
+                                                : (mediaCard.player?.position ?? 0))
+                                            color: Quiet.dim
+                                            font.pixelSize: Math.round(10 * GlobalConfig.appearance.font.scale)
+                                            textFormat: Text.PlainText
+                                        }
+                                        Item { Layout.fillWidth: true }
+                                        Text {
+                                            text: root.formatMediaTime(mediaCard.trackLength)
+                                            color: Quiet.dim
+                                            font.pixelSize: Math.round(10 * GlobalConfig.appearance.font.scale)
+                                            textFormat: Text.PlainText
+                                        }
+                                    }
+                                }
+
                                 Row {
                                     Layout.alignment: Qt.AlignHCenter
-                                    spacing: 14
+                                    spacing: 16
 
                                     Repeater {
                                         model: ["previous", "toggle", "next"]
@@ -682,36 +865,51 @@ StyledWindow {
                                                 ? "M12.2 3.8 L6.2 8 L12.2 12.2 Z"
                                                 : modelData === "next"
                                                     ? "M3.8 3.8 L9.8 8 L3.8 12.2 Z"
-                                                    : (playing ? "" : "M5.3 3.2 L12.5 8 L5.3 12.8 Z")
+                                                    : (playing ? "" : "M5.4 3.2 L12.6 8 L5.4 12.8 Z")
                                             readonly property string strokePath: modelData === "previous"
                                                 ? "M3.8 3.9 V12.1"
                                                 : modelData === "next"
                                                     ? "M12.2 3.9 V12.1"
                                                     : (playing ? "M5.5 3.6 V12.4 M10.5 3.6 V12.4" : "")
                                             readonly property real strokeWidth: primary ? 2.5 : 1.7
+                                            readonly property color glyphColor: primary
+                                                ? (Quiet.light ? "#ffffff" : "#11141c")
+                                                : Quiet.ink
 
                                             anchors.verticalCenter: parent.verticalCenter
-                                            width: primary ? 36 : 32
+                                            width: primary ? 38 : 32
                                             height: width
                                             radius: width / 2
+                                            scale: !btnEnabled ? 1.0 : (mediaMouse.pressed ? 0.94 : (primary && mediaMouse.containsMouse ? 1.05 : 1.0))
                                             Accessible.name: modelData === "previous"
                                                 ? Tr.tr("Previous")
                                                 : modelData === "next"
                                                     ? Tr.tr("Next")
                                                     : (playing ? Tr.tr("Pause") : Tr.tr("Play"))
                                             color: {
+                                                if (primary) {
+                                                    if (!btnEnabled)
+                                                        return Qt.alpha(Quiet.ink, 0.14);
+                                                    return mediaMouse.pressed ? Qt.alpha(Quiet.ink, 0.82) : Quiet.ink;
+                                                }
                                                 if (!btnEnabled)
-                                                    return primary ? Qt.alpha(Quiet.selected, 0.45) : "transparent";
+                                                    return "transparent";
                                                 if (mediaMouse.pressed)
                                                     return Quiet.pressed;
                                                 if (mediaMouse.containsMouse)
-                                                    return primary ? Quiet.pressed : Quiet.selected;
-                                                return primary ? Quiet.selected : "transparent";
+                                                    return Quiet.selected;
+                                                return "transparent";
                                             }
 
                                             Behavior on color {
                                                 ColorAnimation {
-                                                    duration: 150
+                                                    duration: 140
+                                                    easing.type: Easing.OutCubic
+                                                }
+                                            }
+                                            Behavior on scale {
+                                                NumberAnimation {
+                                                    duration: 120
                                                     easing.type: Easing.OutCubic
                                                 }
                                             }
@@ -721,15 +919,15 @@ StyledWindow {
                                                 width: 16
                                                 height: 16
                                                 scale: (mbtn.primary ? 15 : 14) / 16.0
-                                                opacity: mbtn.btnEnabled ? 0.9 : 0.28
+                                                opacity: mbtn.btnEnabled ? (mbtn.primary ? 1.0 : 0.88) : 0.28
 
                                                 Shape {
                                                     anchors.fill: parent
                                                     visible: mbtn.fillPath !== ""
                                                     preferredRendererType: Shape.CurveRenderer
                                                     ShapePath {
-                                                        fillColor: Quiet.ink
-                                                        strokeColor: Quiet.ink
+                                                        fillColor: mbtn.glyphColor
+                                                        strokeColor: mbtn.glyphColor
                                                         strokeWidth: 1.0
                                                         capStyle: ShapePath.RoundCap
                                                         joinStyle: ShapePath.RoundJoin
@@ -743,7 +941,7 @@ StyledWindow {
                                                     preferredRendererType: Shape.CurveRenderer
                                                     ShapePath {
                                                         fillColor: "transparent"
-                                                        strokeColor: Quiet.ink
+                                                        strokeColor: mbtn.glyphColor
                                                         strokeWidth: mbtn.strokeWidth
                                                         capStyle: ShapePath.RoundCap
                                                         joinStyle: ShapePath.RoundJoin
@@ -770,26 +968,6 @@ StyledWindow {
                                         }
                                     }
                                 }
-                            }
-                        }
-
-                        Item { Layout.fillHeight: true }
-
-                        RowLayout {
-                            Layout.fillWidth: true
-                            spacing: 6
-                            QuietButton {
-                                Layout.fillWidth: true
-                                text: Tr.tr("Calendar")
-                                onClicked: {
-                                    root.page = "";
-                                    DesktopMenu.activate("com.yuos.Calendar");
-                                }
-                            }
-                            QuietButton {
-                                Layout.fillWidth: true
-                                text: Tr.tr("Settings")
-                                onClicked: root.settings("")
                             }
                         }
                     }
