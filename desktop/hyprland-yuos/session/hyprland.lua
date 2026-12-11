@@ -366,14 +366,16 @@ local function yuos_lid_display()
     end
 end
 _G.__yuos_lid_display = yuos_lid_display
--- Sleep until logind reports a resume; then sleep again if the lid is still
--- closed and no external display is connected. Repeated quick wakes stop it.
+-- Wait for logind's resume signal; sleep again while the lid stays closed and
+-- the current lid setting is still sleep. Repeated quick wakes stop it.
 local yuos_lid_resleep = "flock -n \"$XDG_RUNTIME_DIR/yuos-lid-sleep.lock\" sh -c '"
     .. "last=$(date +%%s); quick=0; "
     .. "while r=$(busctl --system wait /org/freedesktop/login1 org.freedesktop.login1.Manager PrepareForSleep); do "
     .. "case $r in *false*) ;; *) continue ;; esac; "
     .. "grep -q closed /proc/acpi/button/lid/*/state || exit 0; "
-    .. "for s in /sys/class/drm/*/status; do case $s in *eDP*|*LVDS*|*DSI*) ;; *) [ \"$(cat $s)\" = connected ] && exit 0 ;; esac; done; "
+    .. "p=ac; grep -qs 1 /sys/class/power_supply/*/online || p=battery; "
+    .. "a=$(grep -o \"[a-z]*\" \"$HOME/.config/cosmic/com.yuos.Idle/v1/lid_close_on_$p\" 2>/dev/null | head -n 1); "
+    .. "[ \"${a:-suspend}\" = suspend ] || exit 0; "
     .. "now=$(date +%%s); if [ $((now - last)) -lt 30 ]; then quick=$((quick + 1)); else quick=0; fi; "
     .. "[ $quick -lt 3 ] || exit 0; last=$now; %s; done'"
 hl.bind("switch:on:Lid Switch", function()

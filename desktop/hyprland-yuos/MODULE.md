@@ -201,8 +201,8 @@ Settings choices in `~/.config/cosmic/com.yuos.Idle/v1`
 sleep, hibernate, shut down, or, for the power button, turn off the display.
 Both default to sleep. Lid close follows the selected action even with an
 external monitor. For sleep, a watcher blocks on logind's `PrepareForSleep`
-signal without polling; after each resume it sleeps again if the lid is still
-closed and no external display is connected. Three wakes within 30 seconds of
+signal without polling; after each resume it sleeps again while the lid is
+still closed and the current lid setting is still sleep. Three wakes within 30 seconds of
 each other stop it to avoid a suspend loop. With "do nothing" the internal panel is disabled
 while an external monitor is attached and blanked otherwise.
 
