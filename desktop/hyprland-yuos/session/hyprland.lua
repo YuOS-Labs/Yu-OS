@@ -325,7 +325,7 @@ local function yuos_read(cmd)
     end
     return out
 end
--- Windows-style "Lid & power button controls", written by the Nexus Power & battery page.
+-- Windows-style "Lid & power button controls", written by Settings > Power & battery.
 local function yuos_power_setting(name)
     local on_ac = yuos_read("cat /sys/class/power_supply/*/online 2>/dev/null"):find("1") ~= nil
     local f = io.open((os.getenv("HOME") or "") .. "/.config/cosmic/com.yuos.Idle/v1/" .. name .. "_on_" .. (on_ac and "ac" or "battery"))
@@ -366,10 +366,16 @@ local function yuos_lid_display()
     end
 end
 _G.__yuos_lid_display = yuos_lid_display
+-- Wait out an in-flight sleep (the lid may close during resume), then repeat the
+-- action after every wake while the lid stays closed, like logind's lid recheck.
+local yuos_lid_loop = "flock -n \"$XDG_RUNTIME_DIR/yuos-lid-sleep.lock\" sh -c '"
+    .. "busy() { systemctl show -P ActiveState systemd-suspend.service systemd-suspend-then-hibernate.service systemd-hibernate.service | grep -qx -e active -e activating; }; "
+    .. "closed() { grep -q closed /proc/acpi/button/lid/*/state; }; "
+    .. "while closed; do while busy; do sleep 1; done; sleep 2; closed || break; %s; sleep 5; done'"
 hl.bind("switch:on:Lid Switch", function()
     local command = yuos_power_commands[yuos_power_setting("lid_close")]
     if command then
-        hl.exec_cmd(command)
+        hl.exec_cmd(string.format(yuos_lid_loop, command))
     else
         yuos_lid_display()
     end
