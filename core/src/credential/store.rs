@@ -858,6 +858,14 @@ pub(super) fn read_credential_value(
         ));
     }
 
+    // Root yuosd acting for an owner (App AI gate) cannot reach their desktop keyring.
+    if let Some(owner_uid) = crate::paths::current_owner_uid_override()
+        .filter(|_| unsafe { libc::geteuid() } == 0)
+    {
+        let home = crate::paths::current_home_override().unwrap_or_default();
+        return decrypt_as_owner(&cred, &home, owner_uid);
+    }
+
     let bytes = decrypt_value(&cred)?;
     String::from_utf8(bytes).map_err(|source| {
         CredentialError::with_source(
