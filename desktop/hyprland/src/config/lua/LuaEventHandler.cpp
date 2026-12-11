@@ -212,6 +212,18 @@ bool CLuaEventHandler::unregisterEvent(uint64_t handle) {
     return true;
 }
 
+bool CLuaEventHandler::hasListeners(const std::string& name) const {
+    const auto it = m_callbacks.find(name);
+    return it != m_callbacks.end() && !it->second.empty();
+}
+
+void CLuaEventHandler::dispatchMouseLongPress(double x, double y) {
+    dispatch("input.mouse.longpress", 2, [&](lua_State* L) {
+        lua_pushnumber(L, x);
+        lua_pushnumber(L, y);
+    });
+}
+
 void CLuaEventHandler::clearEvents() {
     m_subscriptions.clear();
     m_callbacks.clear();
@@ -286,6 +298,7 @@ std::unordered_set<std::string> CLuaEventHandler::knownEvents() {
         "hyprland.start",
         "hyprland.shutdown",
         "input.keyboard.key",
+        "input.mouse.longpress",
     };
     for (auto& kv : Event::bus()->m_events.plugin)
         EVENTS.emplace(kv.first);

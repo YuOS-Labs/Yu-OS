@@ -80,6 +80,8 @@ Singleton {
         return Math.max(0, Math.min(24, isFinite(n) ? Math.round(n) : 10));
     }
     readonly property bool barMagnify: preferences.barMagnify !== false
+    readonly property string longRightPress: preferences.longRightPress || "translate"
+    readonly property string longRightPressLanguage: preferences.longRightPressLanguage || "Simplified Chinese"
     readonly property bool barLiveIsland: preferences.barLiveIsland !== false
     readonly property bool barLiquidGlass: preferences.barLiquidGlass !== false
     readonly property bool barGenie: preferences.barGenie !== false
@@ -1033,6 +1035,8 @@ Singleton {
             property bool barShowDate: true
             property bool barShowBatteryPercent: true
             property var widgetLayouts: ({})
+            property string longRightPress: "translate"
+            property string longRightPressLanguage: "Simplified Chinese"
         }
     }
 }

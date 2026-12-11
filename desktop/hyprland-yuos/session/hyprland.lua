@@ -311,6 +311,21 @@ else
     end)
 end
 local shell_ipc = "qs ipc -p /usr/lib/yuos/system-desktop/resources/usr/share/yuos-desktop-shell/shell.qml call -- "
+-- Long right press on selected text, chosen in Settings > Mouse (off | translate | rewrite).
+local function yuos_long_right_press_action()
+    local f = io.open((os.getenv("HOME") or "") .. "/.local/share/yuos/apps/desktop-shell/quiet-desktop.json")
+    if not f then
+        return "translate"
+    end
+    local raw = f:read("*a")
+    f:close()
+    return raw:match('"longRightPress"%s*:%s*"(%a+)"') or "translate"
+end
+if yuos_long_right_press_action() ~= "off" then
+    pcall(hl.on, "input.mouse.longpress", function(x, y)
+        pcall(hl.exec_cmd, shell_ipc .. string.format("textAction run %d %d", math.floor(x), math.floor(y)))
+    end)
+end
 local desktop_lock = "/usr/bin/python3 /usr/lib/yuos/system-desktop/resources/usr/share/yuos-desktop-shell/utils/scripts/desktop_lock.py"
 local yuos_power_commands = {
     suspend = "systemctl suspend-then-hibernate || systemctl suspend",

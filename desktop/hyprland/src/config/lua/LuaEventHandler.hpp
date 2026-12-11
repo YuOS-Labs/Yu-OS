@@ -40,6 +40,10 @@ namespace Config::Lua {
 
         void                                   clearEvents();
 
+        bool                                   hasListeners(const std::string& name) const;
+        // A held right button: (x, y) is the cursor in layout coordinates.
+        void                                   dispatchMouseLongPress(double x, double y);
+
         std::expected<void, std::string>       addCustomEvent(SP<Event::CEventBus::CCustomEvent> event);
         std::expected<void, std::string>       removeCustomEvent(const std::string& name);
 

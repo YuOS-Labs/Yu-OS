@@ -15,6 +15,7 @@
 #include "../../devices/Tablet.hpp"
 #include "../SessionLockManager.hpp"
 #include "../SeatManager.hpp"
+#include "../eventLoop/EventLoopTimer.hpp"
 
 class CPointerConstraint;
 class CIdleInhibitor;
@@ -266,6 +267,18 @@ class CInputManager {
 
     void               processMouseDownNormal(const IPointer::SButtonEvent& e, SP<IPointer>);
     void               processMouseDownKill(const IPointer::SButtonEvent& e);
+
+    // Holds the right button back while a Lua `input.mouse.longpress` handler exists:
+    // a short click is replayed on release, a long hold fires the handler and is swallowed.
+    bool handleLongRightPress(const IPointer::SButtonEvent& e, SP<IPointer> mouse);
+    struct {
+        SP<CEventLoopTimer>    timer;
+        IPointer::SButtonEvent press;
+        WP<IPointer>           mouse;
+        bool                   pending   = false;
+        bool                   fired     = false;
+        bool                   replaying = false;
+    } m_longRightPress;
 
     bool               cursorImageUnlocked();
 

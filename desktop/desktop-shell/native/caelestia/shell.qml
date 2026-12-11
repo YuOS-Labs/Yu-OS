@@ -16,6 +16,7 @@ import qs.modules.filepicker
 import qs.modules.launchpad
 import qs.modules.overview
 import qs.modules.review
+import qs.modules.textaction
 import qs.daemons
 
 ShellRoot {
@@ -58,6 +59,7 @@ ShellRoot {
     AreaPicker {}
     FilePicker {}
     PermissionReview {}
+    TextAction {}
 
     // Daemons
     Shortcuts {}

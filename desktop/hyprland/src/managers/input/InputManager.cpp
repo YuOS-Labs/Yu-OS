@@ -9,6 +9,8 @@
 #include "../../config/ConfigValue.hpp"
 #include "../../config/shared/actions/ConfigActions.hpp"
 #include "../../config/ConfigManager.hpp"
+#include "../../config/lua/ConfigManager.hpp"
+#include "../eventLoop/EventLoopManager.hpp"
 
 #include "../../desktop/view/WLSurface.hpp"
 #include "../../desktop/state/FocusState.hpp"
@@ -744,6 +746,9 @@ void CInputManager::mouseMoveUnified(uint32_t time, bool refocus, bool mouse, st
 }
 
 void CInputManager::onMouseButton(IPointer::SButtonEvent e, SP<IPointer> mouse) {
+    if (handleLongRightPress(e, mouse))
+        return;
+
     Event::SCallbackInfo info;
     Event::bus()->m_events.input.mouse.button.emit(e, info);
     if (info.cancelled)
@@ -796,6 +801,62 @@ void CInputManager::onMouseButton(IPointer::SButtonEvent e, SP<IPointer> mouse) 
     }
 
     g_pSeatManager->sendPointerFrame();
+}
+
+static Config::Lua::CLuaEventHandler* luaEvents() {
+    const auto lua = Config::Lua::mgr().lock();
+    return lua && lua->m_eventHandler ? lua->m_eventHandler.get() : nullptr;
+}
+
+bool CInputManager::handleLongRightPress(const IPointer::SButtonEvent& e, SP<IPointer> mouse) {
+    constexpr uint32_t RIGHT_BUTTON = 273; // BTN_RIGHT
+    auto&              lp           = m_longRightPress;
+    if (e.button != RIGHT_BUTTON || lp.replaying)
+        return false;
+
+    if (e.state == WL_POINTER_BUTTON_STATE_PRESSED) {
+        const auto events = luaEvents();
+        if (!events || !events->hasListeners("input.mouse.longpress") || g_pSessionLockManager->isSessionLocked())
+            return false;
+        if (!lp.timer) {
+            lp.timer = makeShared<CEventLoopTimer>(
+                std::nullopt,
+                [this](SP<CEventLoopTimer>, void*) {
+                    auto& lp = m_longRightPress;
+                    if (!lp.pending)
+                        return;
+                    lp.pending = false;
+                    lp.fired   = true;
+                    if (const auto events = luaEvents()) {
+                        const auto pos = getMouseCoordsInternal();
+                        events->dispatchMouseLongPress(pos.x, pos.y);
+                    }
+                },
+                nullptr);
+            g_pEventLoopManager->addTimer(lp.timer);
+        }
+        lp.press   = e;
+        lp.mouse   = mouse;
+        lp.pending = true;
+        lp.fired   = false;
+        lp.timer->updateTimeout(std::chrono::milliseconds(450));
+        return true;
+    }
+
+    if (lp.fired) {
+        lp.fired = false;
+        return true;
+    }
+    if (!lp.pending)
+        return false;
+
+    lp.pending = false;
+    lp.timer->updateTimeout(std::nullopt);
+    lp.replaying = true;
+    onMouseButton(lp.press, lp.mouse.lock());
+    onMouseButton(e, mouse);
+    lp.replaying = false;
+    return true;
 }
 
 void CInputManager::processMouseRequest(const CSeatManager::SSetCursorEvent& event) {
