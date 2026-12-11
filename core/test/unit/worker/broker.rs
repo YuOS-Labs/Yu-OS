@@ -113,6 +113,30 @@ fn notification_inbox_grant_admits_only_the_typed_source_scoped_provider() {
 }
 
 #[test]
+fn calendar_invitation_route_requires_its_specific_capability() {
+    let granted = relaying_authority(vec![Cap::new(
+        Verb::DATA_CALENDAR_INVITATION,
+        Scope::name("local"),
+    )]);
+    admit(Command::SystemCalendarInvitation, &granted).unwrap();
+
+    for verb in [
+        Verb::SYS_OBSERVE,
+        Verb::DATA_DB_WRITE,
+        Verb::DATA_INBOX_WRITE,
+    ] {
+        let unrelated = relaying_authority(vec![Cap::new(verb, Scope::Wild)]);
+        assert!(admit(Command::SystemCalendarInvitation, &unrelated).is_err());
+    }
+
+    let no_relay = authority(vec![Cap::new(
+        Verb::DATA_CALENDAR_INVITATION,
+        Scope::name("local"),
+    )]);
+    assert!(admit(Command::SystemCalendarInvitation, &no_relay).is_err());
+}
+
+#[test]
 fn package_catalog_relay_requires_read_authority_without_admitting_package_mutation() {
     let read = Cap::new(Verb::SYS_OBSERVE, Scope::name("packages"));
     admit(Command::SystemPackageQuery, &relaying_authority(vec![read.clone()])).unwrap();

@@ -416,6 +416,7 @@ fn required_verbs(command: Command) -> &'static [Verb] {
             Verb::AI_IMAGE_GENERATE, Verb::AI_DECIDE,
         ],
         "system.app-permissions" => &[Verb::SYS_PERMISSIONS],
+        "system.calendar.apply-invitation" => &[Verb::DATA_CALENDAR_INVITATION],
         "system.clipboard.control" => &[Verb::CLIPBOARD_READ, Verb::CLIPBOARD_WRITE],
         "system.desktop.control" => &[Verb::SYS_OBSERVE, Verb::DESKTOP_WINDOW, Verb::DESKTOP_LAUNCH],
         "system.desktop.widget_catalog" | "system.desktop.widget_call" => &[Verb::SYS_OBSERVE],
