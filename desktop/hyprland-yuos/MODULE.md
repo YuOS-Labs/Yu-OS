@@ -200,10 +200,10 @@ Settings choices in `~/.config/cosmic/com.yuos.Idle/v1`
 (`lid_close_on_{ac,battery}`, `power_button_on_{ac,battery}`): do nothing,
 sleep, hibernate, shut down, or, for the power button, turn off the display.
 Both default to sleep. Lid close follows the selected action even with an
-external monitor. For sleep, a compositor timer rechecks the lid after resume
-and immediately sleeps again if it is still closed and no external monitor is
-active; it allows up to three retries to avoid an endless suspend loop. Opening
-the lid cancels the recheck. With "do nothing" the internal panel is disabled
+external monitor. For sleep, a watcher blocks on logind's `PrepareForSleep`
+signal without polling; after each resume it sleeps again if the lid is still
+closed and no external display is connected. Three wakes within 30 seconds of
+each other stop it to avoid a suspend loop. With "do nothing" the internal panel is disabled
 while an external monitor is attached and blanked otherwise.
 
 ## Required contracts
