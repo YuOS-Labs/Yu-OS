@@ -2296,9 +2296,16 @@ target App's MCP tool; there is no second bus.
   callers fail closed with `not_authorized`.
 
 Agent→App authority is unchanged. Cross-owner calls, discovery, background
-chaining and access to another App's data partition remain unavailable. The
-first use case is Mail submitting a selected invitation to Calendar's
-`import_invite`, not reading Calendar's store.
+chaining and access to another App's data partition remain unavailable.
+
+Local invitation changes do not use general App→App authorization. The
+`calendar-invitations` permission opts the signed Email invitation tool into
+the private App Service Host. A separate Root route verifies the bound tool
+and package, checks owner policy, and consumes an exact Allow Once decision
+before invoking the fixed, verified Calendar importer. Calendar retains its
+own store and enforces the invitation revision; Email receives only the
+receipt for this write, never Calendar data, provider credentials or the
+ability to select another target. See the [invitation SDK contract](docs/app-development.md#local-calendar-invitation-writes).
 
 Agent-to-App calls use the private App Gateway. `yuosd` authenticates the
 built-in Agent's task and Host, re-verifies the installed package and enabled

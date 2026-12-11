@@ -60,6 +60,8 @@ pub enum Access {
     Root,
     /// A task Host identity injected only by its verified private broker.
     PrivateTaskHost,
+    /// An App MCP child identity injected only by its private service broker.
+    PrivateAppServiceChild,
 }
 
 /// Whether a route changes privileged state.
@@ -334,6 +336,17 @@ impl Route {
                 Ok(())
             }
             Access::PrivateTaskHost => Err(Fault::NotAuthorized),
+            Access::PrivateAppServiceChild
+                if client.extension_host.as_ref().is_some_and(|host| {
+                    host.purpose == crate::extension_host::protocol::HostPurpose::AppService
+                        && client.pid.is_some_and(|pid| pid != host.host_pid)
+                        && client.execution_uid == Some(host.extension_uid)
+                        && uid == host.owner_uid
+                }) =>
+            {
+                Ok(())
+            }
+            Access::PrivateAppServiceChild => Err(Fault::NotAuthorized),
         }
     }
 }
@@ -1869,6 +1882,22 @@ routes! {
         run: |c| {
             let authority = c.authority()?;
             app_services::app_call(c.state, c.params, authority).await
+        },
+    }
+    SystemCalendarInvitation {
+        name: "system.calendar.apply-invitation",
+        access: Access::PrivateAppServiceChild,
+        kind: Kind::Mutation,
+        budget: Budget::launch(),
+        authority: RouteAuthority {
+            approval: Approval::Ineligible,
+            ..session(Audience::SystemService)
+        },
+        body: body::CalendarInvitation,
+        audit: &[("response", FieldRule::Token), ("approval_id", FieldRule::Token)],
+        run: |c| {
+            let authority = c.authority()?;
+            super::calendar_invitations::apply(c.state, c.client, authority, c.params).await
         },
     }
     AppSessionRegister {

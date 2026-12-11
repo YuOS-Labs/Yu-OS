@@ -22,7 +22,7 @@
         "type": "string",
         "enum": [
           "network", "background", "usb", "printing",
-          "files", "camera", "microphone", "location", "bluetooth", "contacts", "calendar",
+          "files", "camera", "microphone", "location", "bluetooth", "contacts", "calendar", "calendar-invitations",
           "screen", "notifications", "apps", "clipboard", "ai", "browser",
           "full-disk", "accessibility", "input-monitoring"
         ]

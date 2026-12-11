@@ -1167,7 +1167,11 @@ def ts_type(schema: dict, defs: dict, ctx: str) -> str:
     if t == "boolean":
         return "boolean"
     if t == "array":
-        return f"{ts_type(schema.get('items', {}), defs, ctx)}[]"
+        items = schema.get("items", {})
+        item_type = ts_type(items, defs, ctx)
+        if items.get("type") == "string" and "enum" in items:
+            return f"({item_type})[]"
+        return f"{item_type}[]"
     if t == "object":
         if "properties" in schema:
             return _camel(ctx)

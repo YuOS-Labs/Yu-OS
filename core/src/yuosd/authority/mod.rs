@@ -479,9 +479,15 @@ async fn finish(
     uid: u32,
     client: &ClientIdentity,
 ) -> Result<Option<Decision>, Fault> {
-    let official = is_official_caller(client)
-        || view.issuer == Issuer::TrustedSession
-        || view.subject.app_id.as_deref().is_some_and(is_official_app_id);
+    let protected_invitation = view.issuer == Issuer::AppGateway
+        && super::calendar_invitations::is_source(
+            view.subject.app_id.as_deref(),
+            view.subject.app_tool.as_deref(),
+        );
+    let official = !protected_invitation
+        && (is_official_caller(client)
+            || view.issuer == Issuer::TrustedSession
+            || view.subject.app_id.as_deref().is_some_and(is_official_app_id));
     if view.owner_uid != uid && !official {
         return Err(Fault::NotAuthorized);
     }

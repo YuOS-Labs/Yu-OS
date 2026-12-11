@@ -457,6 +457,14 @@ pub const CATALOG: &[CapMeta] = &[
         Risk::Medium,
     ),
     CapMeta::new(
+        Verb::DATA_CALENDAR_INVITATION,
+        ScopeKind::Name,
+        LocalizedStr::new("Change one local calendar invitation"),
+        LocalizedStr::new("Apply a confirmed invitation response or cancellation without reading the calendar or sending an RSVP."),
+        "📅",
+        Risk::Medium,
+    ),
+    CapMeta::new(
         Verb::DATA_LOG_READ,
         ScopeKind::Name,
         LocalizedStr::new("Read system logs"),
@@ -954,6 +962,7 @@ pub const APP_PERMISSIONS: &[Verb] = &[
     Verb::DATA_KV_DELETE,
     Verb::DATA_DB_READ,
     Verb::DATA_DB_WRITE,
+    Verb::DATA_CALENDAR_INVITATION,
     Verb::DATA_LOG_READ,
     Verb::DATA_LOG_WRITE,
     Verb::SECRET_READ,

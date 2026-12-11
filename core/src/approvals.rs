@@ -960,6 +960,9 @@ fn authorization_for_request(request: &Request) -> Result<ApprovalAuthorization,
         ));
     }
     let now = now_secs();
+    if is_calendar_invitation_approval(request) && !calendar_invitation_review_is_live(request) {
+        return Err("Calendar invitation review expired; request a fresh approval".into());
+    }
     let mut resume_request_id = None;
     match (request.context, request.execution.as_ref()) {
         (Some(_), Some(execution)) => {
@@ -1002,6 +1005,8 @@ fn authorization_for_request(request: &Request) -> Result<ApprovalAuthorization,
 
 pub(crate) const DESKTOP_LAUNCH_APPROVAL: &str = "desktop-launch:";
 pub(crate) const DESKTOP_POWER_APPROVAL: &str = "desktop-power:";
+pub(crate) const CALENDAR_INVITATION_APPROVAL: &str = "calendar-invitation:";
+const CALENDAR_INVITATION_REVIEW_SECS: u64 = 5 * 60;
 const ADMINISTRATOR_APPROVAL: &str = "#administrator";
 
 /// The approval session for a third-party App's system permissions.
@@ -1037,10 +1042,26 @@ pub(crate) fn is_desktop_effect_approval(
         }
 }
 
+pub(crate) fn is_calendar_invitation_approval(request: &Request) -> bool {
+    request.session.starts_with(CALENDAR_INVITATION_APPROVAL)
+        && request.operation_digest.is_some()
+        && request.verb == Verb::DATA_CALENDAR_INVITATION.as_str()
+        && request.scope == crate::caps::AppPermission::CalendarInvitations.representative_cap().scope
+}
+
+pub(crate) fn calendar_invitation_review_is_live(request: &Request) -> bool {
+    now_secs() < request.requested_at.saturating_add(CALENDAR_INVITATION_REVIEW_SECS)
+}
+
 fn validate_duration(
     authorization: &ApprovalAuthorization,
     duration: GrantDuration,
 ) -> Result<(), String> {
+    if authorization.capability.verb == Verb::DATA_CALENDAR_INVITATION
+        && duration != GrantDuration::Once
+    {
+        return Err("calendar invitation changes can only be approved once".into());
+    }
     if (is_desktop_effect_approval(
         authorization.capability.verb,
         &authorization.session,
@@ -1925,6 +1946,44 @@ pub(crate) fn redeem_matching_grant_for_owner_operation(
     )
 }
 
+/// Consume the displayed operation's own decision, never a sibling approval.
+pub(crate) fn redeem_exact_operation(
+    id: &str,
+    session: &str,
+    cap: &Cap,
+    owner_uid: u32,
+    operation_digest: &str,
+) -> Result<Option<ConsumedGrant>, String> {
+    validate_approval_id(id)?;
+    let (capability, risk) = canonical_capability(cap.verb, cap.scope.clone())?;
+    let expected = ApprovalAuthorization {
+        owner_uid: Some(owner_uid),
+        session: session.to_owned(),
+        capability,
+        risk,
+        context: None,
+        execution: None,
+        resume_request_id: None,
+        resumable_until: None,
+        operation_digest: canonical_operation_digest(Some(operation_digest))?,
+    };
+    ensure_dirs().map_err(|error| format!("approvals dir: {error}"))?;
+    crate::filelock::with_exclusive_path_lock(&grant_lock_path(), || {
+        let path = approved_dir().join(format!("{id}.json"));
+        let Some(resolved) = load_matching_grant(&path, &expected, None) else {
+            return Ok(None);
+        };
+        if resolved.request.id != id
+            || resolved.decision.duration != Some(GrantDuration::Once)
+            || (is_calendar_invitation_approval(&resolved.request)
+                && !calendar_invitation_review_is_live(&resolved.request))
+        {
+            return Ok(None);
+        }
+        spend_grant(&path, resolved, true)
+    })
+}
+
 #[allow(clippy::too_many_arguments)]
 fn redeem_matching_grant_for_execution_operation(
     session: &str,
@@ -2243,6 +2302,8 @@ fn find_pending_exact_for_execution_operation(
                 && request.context == context
                 && request.risk == Some(risk)
                 && request.operation_digest == operation_digest
+                && (!is_calendar_invitation_approval(request)
+                    || calendar_invitation_review_is_live(request))
                 && execution_matches(request.execution.as_ref(), execution, owner_uid, session)
         })
 }

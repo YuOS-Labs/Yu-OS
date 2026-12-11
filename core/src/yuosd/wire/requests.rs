@@ -1359,6 +1359,27 @@ pub struct AppServiceAppCall {
     pub assertions: Option<Structured>,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum InvitationResponse {
+    Accept,
+    Tentative,
+    Decline,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct CalendarInvitation {
+    pub session: Token,
+    pub ics: Text<{ 64 * 1024 }>,
+    pub source_mailbox: Text<254>,
+    pub organizer: Text<254>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub response: Option<InvitationResponse>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub approval_id: Option<Token>,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct AppSessionRegister {

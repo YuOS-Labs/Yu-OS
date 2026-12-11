@@ -53,7 +53,7 @@ impl PermissionTier {
     }
 }
 
-/// The 21 coarse permissions an App can declare in `app.json`.
+/// The coarse permissions an App can declare in `app.json`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum AppPermission {
     // Tier 1: Entitlement (declare -> granted, no prompt)
@@ -69,6 +69,7 @@ pub enum AppPermission {
     Bluetooth,
     Contacts,
     Calendar,
+    CalendarInvitations,
     Screen,
     Notifications,
     Apps,
@@ -93,6 +94,7 @@ pub const ALL_APP_PERMISSIONS: &[AppPermission] = &[
     AppPermission::Bluetooth,
     AppPermission::Contacts,
     AppPermission::Calendar,
+    AppPermission::CalendarInvitations,
     AppPermission::Screen,
     AppPermission::Notifications,
     AppPermission::Apps,
@@ -118,6 +120,7 @@ impl AppPermission {
             Self::Bluetooth => "bluetooth",
             Self::Contacts => "contacts",
             Self::Calendar => "calendar",
+            Self::CalendarInvitations => "calendar-invitations",
             Self::Screen => "screen",
             Self::Notifications => "notifications",
             Self::Apps => "apps",
@@ -143,6 +146,7 @@ impl AppPermission {
             "bluetooth" => Some(Self::Bluetooth),
             "contacts" => Some(Self::Contacts),
             "calendar" => Some(Self::Calendar),
+            "calendar-invitations" => Some(Self::CalendarInvitations),
             "screen" => Some(Self::Screen),
             "notifications" => Some(Self::Notifications),
             "apps" => Some(Self::Apps),
@@ -168,6 +172,7 @@ impl AppPermission {
             | Self::Bluetooth
             | Self::Contacts
             | Self::Calendar
+            | Self::CalendarInvitations
             | Self::Screen
             | Self::Notifications
             | Self::Apps
@@ -193,6 +198,7 @@ impl AppPermission {
             Self::Bluetooth => "Bluetooth",
             Self::Contacts => "Contacts",
             Self::Calendar => "Calendar",
+            Self::CalendarInvitations => "Calendar Invitation Changes",
             Self::Screen => "Screen Recording",
             Self::Notifications => "Notifications",
             Self::Apps => "App Automation & Media",
@@ -218,6 +224,7 @@ impl AppPermission {
             Self::Bluetooth => "Discover and communicate with nearby Bluetooth devices.",
             Self::Contacts => "Read and update your system contacts.",
             Self::Calendar => "Read and update your calendar events.",
+            Self::CalendarInvitations => "Apply one confirmed invitation change to your local calendar. Does not read your calendar or send a reply.",
             Self::Screen => "Capture screenshots or record the contents of your screen.",
             Self::Notifications => "Display desktop alerts and notifications.",
             Self::Apps => "Invoke tools exposed by other Apps and control media playback.",
@@ -244,6 +251,7 @@ impl AppPermission {
             | Self::Bluetooth
             | Self::Contacts
             | Self::Calendar
+            | Self::CalendarInvitations
             | Self::Apps
             | Self::Clipboard
             | Self::Ai => Risk::Medium,
@@ -269,6 +277,7 @@ impl AppPermission {
             Self::Bluetooth => Cap::new(Verb::DEVICE_BLUETOOTH, Scope::Wild),
             Self::Contacts => Cap::new(Verb::DATA_DB_READ, Scope::name("contacts")),
             Self::Calendar => Cap::new(Verb::DATA_DB_READ, Scope::name("calendar")),
+            Self::CalendarInvitations => Cap::new(Verb::DATA_CALENDAR_INVITATION, Scope::name("local")),
             Self::Screen => Cap::new(Verb::DESKTOP_CAPTURE, Scope::Wild),
             Self::Notifications => Cap::new(Verb::UI_NOTIFY, Scope::Wild),
             Self::Apps => Cap::new(Verb::IPC_INVOKE, Scope::Wild),
@@ -327,6 +336,7 @@ impl AppPermission {
             },
             Verb::DESKTOP_CAPTURE => Some(Self::Screen),
             Verb::UI_NOTIFY => Some(Self::Notifications),
+            Verb::DATA_CALENDAR_INVITATION => Some(Self::CalendarInvitations),
             Verb::IPC_PUBLISH
             | Verb::IPC_SUBSCRIBE
             | Verb::IPC_INVOKE
@@ -410,6 +420,7 @@ impl AppPermission {
                 Cap::new(Verb::DATA_DB_WRITE, Scope::name("calendar")),
                 Cap::new(Verb::IPC_INVOKE, Scope::name("calendar")),
             ],
+            Self::CalendarInvitations => vec![self.representative_cap()],
             Self::Screen => vec![Cap::new(Verb::DESKTOP_CAPTURE, Scope::Wild)],
             Self::Notifications => vec![Cap::new(Verb::UI_NOTIFY, Scope::Wild)],
             Self::Apps => vec![

@@ -80,7 +80,8 @@ fn containment_requires_every_resource_limit() {
             std::fs::write(root.path().join(name), "").unwrap();
         }
     }
-    let error = configure_limits(root.path()).expect_err("missing memory limit must fail");
+    let error =
+        configure_limits(root.path(), &CGROUP_LIMITS).expect_err("missing memory limit must fail");
     assert!(error.contains("memory.max"), "{error}");
 }
 

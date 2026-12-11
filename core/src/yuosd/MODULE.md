@@ -64,6 +64,7 @@ and agent tasks.
 | `workspaces.rs`, `owner_files.rs` | Owner-only Workspace management, exact source sharing, pinned source traversal and deletion/cancellation coordination |
 | `app_workspaces.rs` | `system.workspace.control`: official Apps' capability-gated create/update/archive/share over the owner implementation; owner-only actions are refused before authority is spent |
 | `app_events.rs` | App/source/owner-bound reported events, exact named IPC publication, durable same-key deduplication and existing trigger journal; no task authority |
+| `calendar_invitations.rs` | Private Email tool admission, exact owner Allow Once and fixed write-only local Calendar provider; no generic App call, retrieval or RSVP |
 | `channels.rs`, `channels/providers.rs` | Protected human channel bindings, owner credential custody, Discord/Telegram polling, signed Slack/WhatsApp ingress and retained reply receipts; wakes existing Activity triggers, never grants task authority |
 | `activity_attention.rs` | Shared read-only Job issue/count, protected approval, and task-linked notification projection; never consent or authority |
 | `activity_execution_limits.rs` | Owner-scoped revision-checked attempt/turn/expiry controls; constraints only, never capability grants |

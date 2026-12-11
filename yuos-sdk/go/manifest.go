@@ -15,6 +15,7 @@ var ValidPermissions = []string{
 	"bluetooth",
 	"contacts",
 	"calendar",
+	"calendar-invitations",
 	"screen",
 	"notifications",
 	"apps",

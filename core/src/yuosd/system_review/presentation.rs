@@ -343,6 +343,7 @@ pub(super) fn legacy(owner: u32, review: LegacyReview) -> Result<SystemReview, S
         &request.session,
         request.operation_digest.as_deref(),
     );
+    let calendar_invitation = approvals::is_calendar_invitation_approval(&request);
     let desktop_visual = approvals::is_desktop_visual_approval(&capability, request.operation_digest.as_deref());
     let mut context = vec![
         ReviewDetail {
@@ -360,7 +361,7 @@ pub(super) fn legacy(owner: u32, review: LegacyReview) -> Result<SystemReview, S
     ];
     if !request.reason.trim().is_empty() {
         context.push(ReviewDetail {
-            label: if desktop_effect {
+            label: if desktop_effect || calendar_invitation {
                 "Requested action"
             } else {
                 "Requester-supplied reason"
@@ -386,6 +387,11 @@ pub(super) fn legacy(owner: u32, review: LegacyReview) -> Result<SystemReview, S
             label: "Restoration".into(),
             value: "Restores the existing App policy only; it does not mint execution authority."
                 .into(),
+        }]
+    } else if calendar_invitation {
+        vec![ReviewDetail {
+            label: "One local Calendar change".into(),
+            value: "Only this invitation can be changed once, within five minutes of the request. This does not send an RSVP.".into(),
         }]
     } else if desktop_visual {
         vec![ReviewDetail {

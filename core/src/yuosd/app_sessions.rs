@@ -54,6 +54,7 @@ use crate::provenance::Ceiling;
 use crate::yuosd::protocol::{BrokerError, BrokerErrorKind};
 
 use super::authority;
+use super::calendar_invitations;
 use super::client_identity::ClientIdentity;
 use super::routes::{Access, Command, Route, RouteCall};
 use super::state::DaemonState;
@@ -545,19 +546,23 @@ pub async fn register(params: Value, client: &ClientIdentity) -> Result<Value, B
     if !desktop_shell && !preinstalled && !official_vendor {
         super::system_review::require_app_review(uid, &app, &delegation.requester)?;
     }
-    let mut caps = authorize_coarse_app_permissions(
-        uid,
-        &app,
-        &home,
-        &delegation,
-        &ceiling,
-        official_vendor || desktop_shell || owner_settings,
-    )?;
-    if official_vendor || desktop_shell || owner_settings {
-        for &verb in crate::caps::ALL_VERBS {
-            caps.insert(Cap::new(verb, Scope::Wild));
-        }
-    }
+    let protected_invitation_host = kind == LaunchKind::Mcp
+        && calendar_invitations::uses_protected_host(
+            &app.manifest,
+            calendar_invitations::SOURCE_TOOL,
+        );
+    let caps = if protected_invitation_host {
+        CapSet::new()
+    } else {
+        authorize_coarse_app_permissions(
+            uid,
+            &app,
+            &home,
+            &delegation,
+            &ceiling,
+            official_vendor || desktop_shell || owner_settings,
+        )?
+    };
     let session_id = format!("app-{}", uuid::Uuid::new_v4().simple());
     let info = SessionInfo {
         session_id: session_id.clone(),
@@ -1035,6 +1040,20 @@ fn finalize_prepared_app_service_call(
     let app_id = app.manifest.id.as_str();
     let verified = app.require_verified()?;
     super::trust_withdrawal::check_package(uid, verified).map_err(BrokerError::authorization)?;
+    let invitation_source = calendar_invitations::uses_protected_host(&app.manifest, tool);
+    if invitation_source {
+        use crate::agent::tools::app_gateway::McpPrincipalKind;
+        if !matches!(
+            context.caller.kind,
+            McpPrincipalKind::SystemAgent | McpPrincipalKind::Cli
+        ) {
+            return Err(BrokerError::authorization(
+                "Only the owner CLI or System Agent may invoke Email's protected invitation tool",
+            ));
+        }
+        verify_vendor_app(verified, &crate::provenance::trust_store())
+            .map_err(BrokerError::authorization)?;
+    }
     let ceiling = verified.ceiling();
     if !ceiling.allows_mcp_attach() {
         return Err(BrokerError::authorization(
@@ -1068,14 +1087,21 @@ fn finalize_prepared_app_service_call(
     if !official {
         super::system_review::require_app_review(uid, app, &delegation.requester)?;
     }
-    let session_caps = authorize_coarse_app_permissions(
-        uid,
-        app,
-        &delegation.paths.home,
-        delegation,
-        &ceiling,
-        official || local_defaults,
-    )?;
+    let session_caps = if invitation_source {
+        let caps = CapSet::from_caps([calendar_invitations::permission()]);
+        crate::approvals::app_policy::require(uid, app_id, &caps)
+            .map_err(BrokerError::authorization)?;
+        caps
+    } else {
+        authorize_coarse_app_permissions(
+            uid,
+            app,
+            &delegation.paths.home,
+            delegation,
+            &ceiling,
+            official || local_defaults,
+        )?
+    };
     let activity = delegation
         .activity
         .as_ref()
@@ -1184,6 +1210,11 @@ pub(crate) async fn prepare_cli_app_service_call(
     context.validate().map_err(BrokerError::authorization)?;
 
     let app = installed_app(&app_id)?;
+    if calendar_invitations::uses_protected_host(&app.manifest, &tool) && !client.attended_local {
+        return Err(BrokerError::authorization(
+            "Calendar invitation changes require an attended owner terminal",
+        ));
+    }
     let supplied: BTreeMap<String, Value> = arguments
         .iter()
         .map(|(name, value)| (name.clone(), value.clone()))
@@ -1322,6 +1353,14 @@ pub(crate) async fn prepare_app_to_app_call(
     };
     use crate::provenance::runtime::PackageRef;
 
+    let app_id = required_string(&params, "app_id")?;
+    let tool = required_string(&params, "tool")?;
+    if calendar_invitations::is_provider(&app_id, &tool) {
+        return Err(BrokerError::authorization(
+            "Use the protected Calendar invitation service for this mutation",
+        ));
+    }
+
     let caller_id = decision
         .app_id()
         .ok_or_else(|| {
@@ -1358,8 +1397,6 @@ pub(crate) async fn prepare_app_to_app_call(
     super::trust_withdrawal::check_package(uid, caller_package)
         .map_err(BrokerError::authorization)?;
 
-    let app_id = required_string(&params, "app_id")?;
-    let tool = required_string(&params, "tool")?;
     if !caller.manifest.declares_app_call(&app_id, &tool) {
         return Err(BrokerError::authorization(format!(
             "App `{caller_id}` did not declare a call to `{app_id}/{tool}`"
@@ -1438,6 +1475,68 @@ pub(crate) async fn prepare_app_to_app_call(
         .ensure_current()
         .map_err(BrokerError::authorization)?;
     Ok(prepared)
+}
+
+/// Prepare the one installed Calendar provider for an already checked Email
+/// invocation. No target, context, arguments other than invitation data, or
+/// inherited capability set is selected by the requesting process.
+pub(super) fn prepare_calendar_invitation(
+    app: &App,
+    request: &super::wire::requests::CalendarInvitation,
+    source: &authority::Decision,
+) -> Result<super::app_services::PreparedAppServiceCall, BrokerError> {
+    use crate::agent::tools::app_gateway::{
+        CALL_CONTEXT_WIRE_VERSION, McpCallContext, McpPrincipal, McpPrincipalKind,
+    };
+
+    let uid = source.owner_uid();
+    let caller_id = calendar_invitations::SOURCE_APP.to_string();
+    let session = source.session()?;
+    let home = crate::paths::verified_home_for_uid(uid).map_err(BrokerError::execution)?;
+    let delegation = Delegation {
+        uid,
+        grant_session: session.session_id.clone(),
+        requester: format!(
+            "app:{caller_id} {}",
+            requester_identity(uid, session.pid, session.start_time_ticks)
+        ),
+        ceiling: CapSet::new(),
+        paths: crate::caps::args::PathContext { home, cwd: None },
+        activity: None,
+        workspace: None,
+    };
+    let call_id = format!("calendar-{}", uuid::Uuid::new_v4().simple());
+    let context = McpCallContext {
+        wire_version: CALL_CONTEXT_WIRE_VERSION,
+        trace_id: call_id.clone(),
+        call_id,
+        deadline_unix_ms: Some(crate::agentd::grant::now_ms().saturating_add(30_000)),
+        session_id: None,
+        task_id: None,
+        caller: McpPrincipal {
+            kind: McpPrincipalKind::App,
+            id: caller_id,
+            owner_uid: uid,
+        },
+        assertions: BTreeMap::from([
+            ("source_mailbox".into(), request.source_mailbox.as_str().into()),
+            ("organizer".into(), request.organizer.as_str().into()),
+        ]),
+    };
+    context.validate().map_err(BrokerError::authorization)?;
+    let mut supplied = BTreeMap::from([("ics".into(), json!(request.ics))]);
+    if let Some(response) = request.response {
+        supplied.insert("response".into(), json!(response));
+    }
+    finalize_prepared_app_service_call(
+        app,
+        calendar_invitations::PROVIDER_TOOL,
+        &supplied,
+        &delegation,
+        context,
+        uid,
+        false,
+    )
 }
 
 pub async fn set_transient(
@@ -2260,7 +2359,7 @@ pub(crate) fn installed_system_desktop() -> Result<App, String> {
     })
 }
 
-fn installed_app_for_session(
+pub(super) fn installed_app_for_session(
     owner: u32,
     session_id: &str,
     app_id: &str,

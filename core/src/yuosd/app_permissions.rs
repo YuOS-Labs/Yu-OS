@@ -22,7 +22,11 @@ fn build_by_permission_catalog(
     for &perm in ALL_APP_PERMISSIONS {
         let mut app_entries = Vec::new();
         for (app_id, app) in &discovered.verified {
-            if app
+            let protected_invitation = perm == AppPermission::CalendarInvitations
+                && super::calendar_invitations::uses_protected_host(
+                    &app.manifest, super::calendar_invitations::SOURCE_TOOL,
+                );
+            if !protected_invitation && app
                 .require_verified()
                 .is_ok_and(|p| super::preinstalled::approved(p))
             {

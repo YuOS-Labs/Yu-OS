@@ -22,7 +22,7 @@ separate description from system authority.
 | Path | Role |
 | --- | --- |
 | `catalog.rs` | Known capability verbs and metadata; the App permission list |
-| `permissions.rs` | 21 coarse App permissions across 3 tiers (Entitlement, Privacy/TCC, Settings-Only) and `CapSet` expansion |
+| `permissions.rs` | Coarse App permissions across 3 tiers (Entitlement, Privacy/TCC, Settings-Only) and `CapSet` expansion |
 | `consent.rs` | Attended versus unattended consent context |
 | `scope.rs` | Scope kinds, normalization, containment |
 | `manifest.rs` | `app.json` schema and validation |
@@ -94,6 +94,10 @@ GUI declaration and live grant bind it. The provider exports leased display
 projections, never a global inbox or raw bus. `ui.panel` only permits the
 surface; `ui.notify` and `data.inbox.read` retain their existing producer and
 own-source meanings. See the [GUI resource contract](../yuosd/gui/MODULE.md#notification-presentation).
+
+`calendar-invitations` maps only to `data.calendar.invitation:local`, not
+Calendar database access or generic IPC. The broker requires the exact
+signed Email MCP call and a separate, operation-bound owner decision.
 
 ## Tests
 

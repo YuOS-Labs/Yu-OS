@@ -142,6 +142,13 @@ nearest child session. Admission does not mint its independent
 The provider derives the owner from authenticated identity and performs fresh
 capability spending; no owner/path/command or polkit approval route is exposed.
 
+`system.calendar.apply-invitation` is admitted only by the private App
+Service Host broker for its bound MCP child. Email's signed
+`calendar-invitations` declaration moves only `email.invite_respond` off the
+official native fast path. The provider additionally requires that exact
+per-call gateway grant and the owner's single-use decision; neither the
+Host, a task worker nor another Email tool can call it directly.
+
 The task binding signed at bootstrap remains immutable. The supervisor stores
 the rolling private-broker deadline separately and returns each renewal over
 the authenticated worker channel; the worker mirrors it in its installed

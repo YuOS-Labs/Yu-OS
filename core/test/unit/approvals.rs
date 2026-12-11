@@ -1,6 +1,34 @@
 use super::*;
 
 #[test]
+fn calendar_invitation_confirmation_never_substitutes_a_guessed_or_spent_decision() {
+    let _tmp = isolated_env();
+    let cap = crate::caps::AppPermission::CalendarInvitations.representative_cap();
+    let digest = "a".repeat(64);
+    let session = format!("{CALENDAR_INVITATION_APPROVAL}{digest}");
+    let submit = || {
+        submit_owned_with_context_for_operation(
+            cap.verb, cap.scope.clone(), &session, "Accept an invitation",
+            None, Some(1000), None, Some(&digest),
+        ).unwrap()
+    };
+    let id = submit();
+    let sibling = submit();
+    let pending = lookup_pending(&id).unwrap();
+    assert_eq!(supported_durations(&pending).unwrap(), [GrantDuration::Once]);
+    approve_for_owner(&id, GrantDuration::Once, None, None, Some(1000)).unwrap();
+    for (candidate, owner, hash) in [
+        (sibling.as_str(), 1000, "a".repeat(64)),
+        (id.as_str(), 1001, "a".repeat(64)),
+        (id.as_str(), 1000, "b".repeat(64)),
+    ] {
+        assert!(redeem_exact_operation(candidate, &session, &cap, owner, &hash).unwrap().is_none());
+    }
+    assert!(redeem_exact_operation(&id, &session, &cap, 1000, &digest).unwrap().is_some());
+    assert!(redeem_exact_operation(&id, &session, &cap, 1000, &digest).unwrap().is_none());
+}
+
+#[test]
 fn operation_bound_grant_sets_preserve_digest_bounds_and_atomicity() {
     let _tmp = isolated_env();
     let digest = "a".repeat(64);

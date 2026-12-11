@@ -32,8 +32,9 @@ fn child_proxy_is_an_explicit_session_route_allowlist() {
     let expected = [
         AiChat, AiInference, CredentialOauthRefresh, SystemAppCall,
         SystemAppEventPublish, SystemAppPermissions, SystemBrowserControl,
-        SystemBrowserRender, SystemBrowserSearch, SystemChannelControl, SystemClipboardControl,
-        SystemDesktopControl, SystemNotificationControl, SystemPackageControl,
+        SystemBrowserRender, SystemBrowserSearch, SystemCalendarInvitation, SystemChannelControl,
+        SystemClipboardControl, SystemDesktopControl, SystemDesktopWidgetCatalog,
+        SystemDesktopWidgetCall, SystemNotificationControl, SystemPackageControl,
         SystemPackageInstall, SystemPackageQuery, SystemPackageRestore,
         SystemScreenshotCapture, SystemServiceRestore,
     ];

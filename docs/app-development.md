@@ -225,24 +225,79 @@ declare it. The caller lists the target in its manifest, and the target tool
 admits the caller:
 
 ```json
-// caller (email/app.json)
-"app_calls": ["calendar/calendar.import_invite"]
+// caller (caller/app.json)
+"app_calls": ["example/example.export"]
 
-// target tool (calendar/app.json, mcp.tools[])
-"app_access": {"callers": ["email"], "assertions": ["source_mailbox", "organizer"]}
+// target tool (example/app.json, mcp.tools[])
+"app_access": {"callers": ["caller"]}
 ```
 
 `callers` is an App id allowlist or `["*"]` for any installed App. The caller
-invokes it with `yuos_sdk.app_calls.call("calendar", "calendar.import_invite", {...},
-assertions={"source_mailbox": ..., "organizer": ...})`. The target sees
-`context.caller.kind == "app"`, `context.caller.id == "email"` and the bounded
-`context.assertions`; these are the caller's claims, not OS-verified facts.
+invokes it with `yuos_sdk.app_calls.call("example", "example.export", {...})`.
+The target sees `context.caller.kind == "app"` and `context.caller.id == "caller"`.
+If the target declares bounded `context.assertions`, they are caller claims,
+not OS-verified facts.
 The OS binds the caller id to its signed package, authorizes the target only
 from its own `needs[]`, audits and deadline-bounds the call. Built-in Apps
 call each other without a prompt; third-party callers will get a one-time OS
 consent prompt per caller, tool and user (revocable in Settings → Privacy)
 and currently receive `not_authorized`. See
 [ARCHITECTURE.md](../ARCHITECTURE.md#controlled-app-to-app-calls).
+
+### Local Calendar invitation writes
+
+The local invitation API is separate from Calendar reading, generic App
+automation, and provider RSVP. The vendor-signed Email App adds
+`"calendar-invitations"` to `permissions` (not `"calendar"` or `"apps"`).
+Only its `email.invite_respond` MCP tool may call this API. The OS routes
+that declared tool through the private App Service Host, not the native
+`host-email` shortcut. Remove `calendar/calendar.import_invite` from Email's
+`app_calls`; the generic route cannot invoke it. Calendar's existing signed
+`calendar.import_invite` provider and `app_access` declarations are unchanged.
+
+```python
+from yuos_sdk import calendar
+
+result = calendar.apply_invitation(
+    ics,
+    source_mailbox=mailbox_address,
+    organizer=message_sender_address,
+    response="accept",  # also "tentative" or "decline"; None for METHOD:CANCEL
+    approval_id=approval_id,  # None when proposing the change
+    deadline_unix_ms=context.deadline_unix_ms,
+    check_cancelled=context.raise_if_cancelled,
+)
+```
+
+Resolve the original message and its calendar attachment from the selected
+Email mailbox on both calls. The request accepts one non-recurring
+iCalendar 2.0 invitation (up to 64 KiB), with UTC start/end for a `REQUEST`,
+or a `CANCEL` for a previously imported invitation. Email supplies the actual
+mailbox and organizer; the broker checks them against the invitation but does
+not authenticate the email sender. Neither the App nor the model may decide
+the approval.
+
+- A first call returns `{"status":"approval_required","approval_id":"ap-…"}`;
+  it does not write anything. Show this as a pending owner decision, not an
+  imported event. The protected OS review identifies the action, mailbox,
+  organizer, invitation UID and (for a request) UTC start/end.
+- On the owner's **Allow Once**, repeat the same call with that approval ID.
+  Bind it as an optional Email tool argument, not as a caller-chosen grant
+  or a `confirm: true` bypass. The ID is bound to the owner, both signed
+  packages, and the exact invitation bytes, mailbox, organizer and response.
+  Pending decisions still return `approval_required`; denied, expired,
+  mismatched and already-used decisions do not execute. The review and
+  redemption window is five minutes from proposal.
+- Success returns `{"status":"applied","event_id":"evt-invite-…","response":"accepted"}`.
+  Other response values are `tentative`, `declined` and `cancelled`. Calendar
+  owns revision checks, local persistence and idempotence; the OS projects
+  only that receipt. After an indeterminate outcome, check Calendar before
+  proposing another write.
+
+Unattended Jobs cannot request or apply changes. The owner can disable the
+capability in App permissions; enabling it still does not waive review.
+The broker records the action and authorization metadata, not raw iCalendar
+or mailbox content in its audit log.
 
 ## 1. What is a Yu OS app?
 

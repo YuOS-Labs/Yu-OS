@@ -546,6 +546,11 @@ fn request_allowed(request: &Request, process: peer::PeerProcess, lease: &Extens
     if !crate::proc::process_descends_from(process.pid, lease.host_pid) {
         return false;
     }
+    if route.access == Access::PrivateAppServiceChild
+        && lease.purpose != crate::extension_host::protocol::HostPurpose::AppService
+    {
+        return false;
+    }
     if !child_route(route) {
         return false;
     }
@@ -578,7 +583,8 @@ fn host_lifecycle_route(command: Command) -> bool {
 }
 
 fn child_route(route: &Route) -> bool {
-    route.access == Access::User && CHILD_PROVIDER_ROUTES.contains(&route.command)
+    (route.access == Access::User && CHILD_PROVIDER_ROUTES.contains(&route.command))
+        || route.command == Command::SystemCalendarInvitation
 }
 
 fn process_matches(pid: u32, start_time_ticks: Option<u64>) -> bool {

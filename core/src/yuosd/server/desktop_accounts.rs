@@ -48,6 +48,7 @@ pub(super) fn permits(command: Command, params: &Value, client: &ClientIdentity)
         | SystemDesktopWidgetCatalog
         | SystemDesktopWidgetCall
         | SystemNotificationControl
+        | SystemCalendarInvitation
         | SystemAppPermissions => true,
         _ => false,
     }

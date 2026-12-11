@@ -363,6 +363,15 @@ fn cli_and_private_app_service_routes_are_separate() {
         task_session: None,
     });
     assert_eq!(private.authorize(&task_host), Ok(()));
+
+    let calendar = Command::SystemCalendarInvitation.route();
+    assert_eq!(calendar.authorize(&task_host), Err(Fault::NotAuthorized));
+    let mut service = task_host;
+    service.extension_host.as_mut().unwrap().purpose =
+        crate::extension_host::protocol::HostPurpose::AppService;
+    assert_eq!(calendar.authorize(&service), Err(Fault::NotAuthorized));
+    service.pid = Some(43);
+    assert_eq!(calendar.authorize(&service), Ok(()));
 }
 
 #[test]

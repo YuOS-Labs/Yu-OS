@@ -22,6 +22,7 @@ pub mod app_events;
 pub mod app_host;
 pub mod app_permissions;
 pub mod app_services;
+mod calendar_invitations;
 pub mod app_sessions;
 pub mod app_store;
 pub(crate) mod app_install;

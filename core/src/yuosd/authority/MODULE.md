@@ -44,6 +44,10 @@ before its handler runs.
 | `PeerSession` | Addressed by the caller's own registered session; authenticated from process ancestry and given a single-use request-scoped grant | `system.package.restore`, `system.service.restore`, `credential.oauth-refresh` |
 | `Handle` | Addressed by the opaque handle itself | App session bind / set-transient / deregister |
 
+The Calendar invitation route spends a live gateway grant even for official
+Apps; ambient host authority cannot satisfy it. The separate exact owner
+decision is redeemed once for the verified source and provider packages.
+
 Peer-scoped task routes additionally authenticate non-App process/session
 ancestry. An App or App-owned agent cannot turn a task request into fresh
 system-Agent authority.

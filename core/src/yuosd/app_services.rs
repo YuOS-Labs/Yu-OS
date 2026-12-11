@@ -316,9 +316,17 @@ impl AppServiceManager {
         super::trust_withdrawal::check_package(
             prepared.owner_uid, current.require_verified().map_err(BrokerError::authorization)?,
         ).map_err(BrokerError::authorization)?;
-        if current
-            .require_verified()
-            .is_ok_and(|p| super::preinstalled::approved(p))
+        let package = current.require_verified().map_err(BrokerError::authorization)?;
+        if PackageRef::of(package) != prepared.package
+            || current.manifest.mcp.as_ref().map(|service| service.lifecycle)
+                != Some(prepared.lifecycle)
+        {
+            return Err(BrokerError::authorization(
+                "App package or lifecycle changed before service dispatch",
+            ));
+        }
+        if super::preinstalled::approved(package)
+            && !super::calendar_invitations::uses_protected_host(&current.manifest, &prepared.tool)
         {
             let receipt = prepared.receipt_binding().map(|(activity, task)| {
                 (
@@ -345,22 +353,6 @@ impl AppServiceManager {
                 }
                 None => outcome,
             };
-        }
-        if PackageRef::of(
-            current
-                .require_verified()
-                .map_err(BrokerError::authorization)?,
-        ) != prepared.package
-            || current
-                .manifest
-                .mcp
-                .as_ref()
-                .map(|service| service.lifecycle)
-                != Some(prepared.lifecycle)
-        {
-            return Err(BrokerError::authorization(
-                "App package or lifecycle changed before service dispatch",
-            ));
         }
         if prepared.lifecycle == McpLifecycle::WhileAppRunning
             && !owner_app_is_running(prepared.owner_uid, &prepared.app_id)
@@ -1516,9 +1508,14 @@ async fn call_official_app_native(
     let client = McpClient::new(transport);
     client.start().await;
 
-    let timeout_dur = Duration::from_secs(60);
+    let remaining = || {
+        prepared
+            .context
+            .remaining(Duration::from_secs(60))
+            .map_err(BrokerError::authorization)
+    };
     let init = tokio::time::timeout(
-        timeout_dur,
+        remaining()?,
         client.initialize(
             Implementation {
                 name: "yuos-agent".to_string(),
@@ -1534,7 +1531,7 @@ async fn call_official_app_native(
     let _ = client.notify("notifications/initialized", None).await;
 
     let call_res = tokio::time::timeout(
-        timeout_dur,
+        remaining()?,
         client.call_tool_with_context(
             &prepared.tool,
             Some(prepared.arguments.clone()),

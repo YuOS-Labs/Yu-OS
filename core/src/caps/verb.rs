@@ -127,6 +127,7 @@ impl Verb {
     pub const DATA_KV_DELETE: Verb = Verb::new("data.kv.delete");
     pub const DATA_DB_READ: Verb = Verb::new("data.db.read");
     pub const DATA_DB_WRITE: Verb = Verb::new("data.db.write");
+    pub const DATA_CALENDAR_INVITATION: Verb = Verb::new("data.calendar.invitation");
     pub const DATA_LOG_READ: Verb = Verb::new("data.log.read");
     pub const DATA_LOG_WRITE: Verb = Verb::new("data.log.write");
     pub const DATA_INBOX_READ: Verb = Verb::new("data.inbox.read");
@@ -288,6 +289,7 @@ pub const ALL_VERBS: &[Verb] = &[
     Verb::DATA_KV_DELETE,
     Verb::DATA_DB_READ,
     Verb::DATA_DB_WRITE,
+    Verb::DATA_CALENDAR_INVITATION,
     Verb::DATA_LOG_READ,
     Verb::DATA_LOG_WRITE,
     Verb::DATA_INBOX_READ,

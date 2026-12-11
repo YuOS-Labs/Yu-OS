@@ -247,7 +247,18 @@ impl Decision {
     /// obligation — and obtain an [`Authorized`] proof — without ever
     /// naming a capability.
     pub fn require_all(&self, required: &[Cap]) -> Result<Authorized, String> {
-        if self.official
+        self.spend(required, true)
+    }
+
+    /// Spend the live bound grant even for an official App. Providers with
+    /// their own protected consent boundary must not use ambient host authority.
+    pub(crate) fn require_bound(&self, required: Cap) -> Result<Authorized, String> {
+        self.spend(std::slice::from_ref(&required), false)
+    }
+
+    fn spend(&self, required: &[Cap], allow_official: bool) -> Result<Authorized, String> {
+        if allow_official
+            && self.official
             && self.subject.task_id.is_none()
             && self.subject.activity.is_none()
             && self.subject.workspace.is_none()

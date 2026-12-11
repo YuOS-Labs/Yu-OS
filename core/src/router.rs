@@ -696,6 +696,16 @@ fn dispatch_with_stdin_impl(
         let value = request_wire_yuosd(Command::SystemAppCall, Value::Object(request))?;
         return Ok(Some(value.to_string()));
     }
+    if name == "__calendar_invitation" {
+        if args.len() != 1 {
+            return Err("Calendar invitation bridge takes its request on bounded stdin".into());
+        }
+        let mut request =
+            parse_internal_request_object(stdin_data.as_deref(), 256 * 1024, "Calendar invitation")?;
+        request.insert("session".into(), json!(session_or_host()));
+        let value = request_wire_yuosd(Command::SystemCalendarInvitation, Value::Object(request))?;
+        return Ok(Some(value.to_string()));
+    }
     if name == "__channel" {
         if args.len() != 2 || args[1] != "control" {
             return Err("channel bridge requires `control` with bounded stdin".into());

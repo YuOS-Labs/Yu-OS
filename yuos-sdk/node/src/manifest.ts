@@ -12,6 +12,7 @@ export const VALID_PERMISSIONS: ReadonlySet<string> = new Set([
   "bluetooth",
   "contacts",
   "calendar",
+  "calendar-invitations",
   "screen",
   "notifications",
   "apps",
