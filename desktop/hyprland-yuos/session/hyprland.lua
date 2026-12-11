@@ -366,21 +366,114 @@ local function yuos_lid_display()
     end
 end
 _G.__yuos_lid_display = yuos_lid_display
--- Wait out an in-flight sleep (the lid may close during resume), then repeat the
--- action after every wake while the lid stays closed, like logind's lid recheck.
-local yuos_lid_loop = "flock -n \"$XDG_RUNTIME_DIR/yuos-lid-sleep.lock\" sh -c '"
-    .. "busy() { systemctl show -P ActiveState systemd-suspend.service systemd-suspend-then-hibernate.service systemd-hibernate.service | grep -qx -e active -e activating; }; "
-    .. "closed() { grep -q closed /proc/acpi/button/lid/*/state; }; "
-    .. "while closed; do while busy; do sleep 1; done; sleep 2; closed || break; %s; sleep 5; done'"
+local yuos_lid_sleep_active = false
+local yuos_lid_sleep_attempts = 0
+local yuos_lid_sleep_seen_busy = false
+local yuos_lid_sleep_wait_ticks = 0
+local yuos_lid_sleep_timer
+local function yuos_lid_closed()
+    local state = yuos_read("cat /proc/acpi/button/lid/*/state 2>/dev/null")
+    if state ~= "" then
+        return state:find("closed") ~= nil
+    end
+    return yuos_read("cat /sys/class/switch/lid/state 2>/dev/null"):match("^%s*1") ~= nil
+end
+local function yuos_lid_has_external_monitor()
+    for _, m in ipairs(hl.get_monitors({ all = true })) do
+        if m.enabled and not (m.name:match("^eDP") or m.name:match("^LVDS") or m.name:match("^DSI")) then
+            return true
+        end
+    end
+    return false
+end
+local function yuos_lid_blank_internal_monitor()
+    for _, m in ipairs(hl.get_monitors({ all = true })) do
+        if m.enabled and (m.name:match("^eDP") or m.name:match("^LVDS") or m.name:match("^DSI")) then
+            hl.dispatch(hl.dsp.dpms({ action = "off", monitor = m.name }))
+        end
+    end
+end
+local function yuos_lid_sleep_busy()
+    local states = yuos_read("systemctl show -P ActiveState systemd-suspend.service systemd-suspend-then-hibernate.service systemd-hibernate.service 2>/dev/null")
+    for state in states:gmatch("[^\r\n]+") do
+        if state == "active" or state == "activating" then
+            return true
+        end
+    end
+    return false
+end
+local yuos_lid_sleep_recheck
+local function yuos_schedule_lid_sleep_recheck(command)
+    yuos_lid_sleep_timer = hl.timer(function()
+        yuos_lid_sleep_recheck(command)
+    end, { timeout = 100, type = "oneshot" })
+end
+yuos_lid_sleep_recheck = function(command)
+    if not yuos_lid_sleep_active then
+        return
+    end
+    if not yuos_lid_closed() or yuos_lid_has_external_monitor() then
+        yuos_lid_sleep_active = false
+        return
+    end
+    if yuos_lid_sleep_busy() then
+        yuos_lid_sleep_seen_busy = true
+        yuos_lid_sleep_wait_ticks = 0
+        yuos_schedule_lid_sleep_recheck(command)
+        return
+    end
+    if not yuos_lid_sleep_seen_busy then
+        yuos_lid_sleep_wait_ticks = yuos_lid_sleep_wait_ticks + 1
+        if yuos_lid_sleep_wait_ticks < 50 then
+            yuos_schedule_lid_sleep_recheck(command)
+        else
+            yuos_lid_sleep_active = false
+        end
+        return
+    end
+    yuos_lid_sleep_seen_busy = false
+    yuos_lid_sleep_wait_ticks = 0
+    if yuos_lid_sleep_attempts >= 3 then
+        yuos_lid_blank_internal_monitor()
+        yuos_lid_sleep_active = false
+        return
+    end
+    yuos_lid_blank_internal_monitor()
+    yuos_lid_sleep_attempts = yuos_lid_sleep_attempts + 1
+    hl.exec_cmd(command)
+    yuos_schedule_lid_sleep_recheck(command)
+end
+local function yuos_lid_sleep_stop()
+    yuos_lid_sleep_active = false
+    yuos_lid_sleep_seen_busy = false
+    yuos_lid_sleep_wait_ticks = 0
+    if yuos_lid_sleep_timer then
+        yuos_lid_sleep_timer:set_enabled(false)
+        yuos_lid_sleep_timer = nil
+    end
+end
 hl.bind("switch:on:Lid Switch", function()
     local command = yuos_power_commands[yuos_power_setting("lid_close")]
     if command then
-        hl.exec_cmd(string.format(yuos_lid_loop, command))
+        if command == yuos_power_commands.suspend then
+            if yuos_lid_sleep_active then
+                return
+            end
+            yuos_lid_sleep_active = true
+            yuos_lid_sleep_attempts = 0
+            yuos_lid_sleep_seen_busy = false
+            yuos_lid_sleep_wait_ticks = 0
+            hl.exec_cmd(command)
+            yuos_schedule_lid_sleep_recheck(command)
+        else
+            hl.exec_cmd(command)
+        end
     else
         yuos_lid_display()
     end
 end, { locked = true })
 hl.bind("switch:off:Lid Switch", function()
+    yuos_lid_sleep_stop()
     yuos_lid_display()
     hl.dispatch(hl.dsp.dpms({ action = "on" }))
 end, { locked = true })
