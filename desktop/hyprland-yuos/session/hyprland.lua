@@ -311,7 +311,7 @@ else
     end)
 end
 local shell_ipc = "qs ipc -p /usr/lib/yuos/system-desktop/resources/usr/share/yuos-desktop-shell/shell.qml call -- "
--- Long right press on selected text, chosen in Settings > Mouse (off | translate | rewrite).
+-- Long right press on selected text, chosen in Settings > Mouse (off | translate | rewrite | custom).
 local function yuos_long_right_press_action()
     local f = io.open((os.getenv("HOME") or "") .. "/.local/share/yuos/apps/desktop-shell/quiet-desktop.json")
     if not f then

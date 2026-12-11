@@ -25,10 +25,12 @@ Scope {
 
     readonly property string title: action === "rewrite"
         ? Tr.tr("Rewrite")
-        : Tr.tr("Translate to %1").arg(Quiet.longRightPressLanguage)
+        : action === "custom"
+            ? Tr.tr("Custom prompt")
+            : Tr.tr("Translate to %1").arg(Quiet.longRightPressLanguage)
 
     function run(x: real, y: real): void {
-        action = Quiet.longRightPress === "rewrite" ? "rewrite" : "translate";
+        action = ["rewrite", "custom"].includes(Quiet.longRightPress) ? Quiet.longRightPress : "translate";
         screen = Screens.screens.find(s => x >= s.x && x < s.x + s.width && y >= s.y && y < s.y + s.height)
             ?? Screens.screens[0] ?? null;
         if (!screen)
@@ -39,7 +41,8 @@ Scope {
         errorText = "";
         busy = true;
         open = true;
-        proc.exec(["/usr/bin/python3", Quickshell.shellPath("utils/scripts/text_action.py"), action, Quiet.longRightPressLanguage]);
+        proc.exec(["/usr/bin/python3", Quickshell.shellPath("utils/scripts/text_action.py"), action,
+            action === "custom" ? Quiet.longRightPressPrompt : Quiet.longRightPressLanguage]);
     }
 
     function close(): void {
@@ -69,7 +72,11 @@ Scope {
                     if (reply.ok)
                         root.resultText = reply.text;
                     else
-                        root.errorText = reply.error === "no_selection" ? Tr.tr("Select some text first.") : `${reply.error}`;
+                        root.errorText = reply.error === "no_selection"
+                            ? Tr.tr("Select some text first.")
+                            : reply.error === "no_prompt"
+                                ? Tr.tr("Add a custom prompt in Settings > Mouse.")
+                                : `${reply.error}`;
                 } catch (error) {
                     root.errorText = Tr.tr("Couldn't reach Yu OS AI.");
                 }

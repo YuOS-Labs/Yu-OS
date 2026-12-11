@@ -82,6 +82,7 @@ Singleton {
     readonly property bool barMagnify: preferences.barMagnify !== false
     readonly property string longRightPress: preferences.longRightPress || "translate"
     readonly property string longRightPressLanguage: preferences.longRightPressLanguage || "Simplified Chinese"
+    readonly property string longRightPressPrompt: preferences.longRightPressPrompt || ""
     readonly property bool barLiveIsland: preferences.barLiveIsland !== false
     readonly property bool barLiquidGlass: preferences.barLiquidGlass !== false
     readonly property bool barGenie: preferences.barGenie !== false
@@ -1037,6 +1038,7 @@ Singleton {
             property var widgetLayouts: ({})
             property string longRightPress: "translate"
             property string longRightPressLanguage: "Simplified Chinese"
+            property string longRightPressPrompt: ""
         }
     }
 }

@@ -24,7 +24,10 @@ def selected_text() -> str:
 
 
 def main() -> int:
-    action, language = sys.argv[1], sys.argv[2]
+    action, detail = sys.argv[1], sys.argv[2].strip()
+    if action == "custom" and not detail:
+        print(json.dumps({"ok": False, "error": "no_prompt"}))
+        return 0
     text = selected_text()
     if not text:
         print(json.dumps({"ok": False, "error": "no_selection"}))
@@ -32,8 +35,10 @@ def main() -> int:
     if action == "rewrite":
         system = ("Rewrite the user's text so it reads clearly and naturally. Keep its meaning, "
                   "tone and language. Reply with only the rewritten text.")
+    elif action == "custom":
+        system = f"{detail}\nApply this instruction to the user's text. Reply with only the result."
     else:
-        system = f"Translate the user's text into {language}. Reply with only the translation."
+        system = f"Translate the user's text into {detail}. Reply with only the translation."
     try:
         response = ai.chat(text, origin="user-input", system=system)
     except ai.AiError as error:
