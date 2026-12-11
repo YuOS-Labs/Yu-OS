@@ -305,8 +305,8 @@ async fn discover_peers(
         uuid::Uuid::new_v4().simple().to_string()[..12].to_string(),
     ))?;
     let mut browse = Mdns::new(config.index).browse().await?;
-    let end = Instant::now() + Duration::from_secs(25);
-    let mut ticker = tokio::time::interval(Duration::from_millis(750));
+    let end = Instant::now() + Duration::from_secs(30);
+    let mut ticker = tokio::time::interval(Duration::from_millis(900));
     let mut found = std::collections::HashSet::new();
     loop {
         let candidates = tokio::select! {
@@ -324,7 +324,13 @@ async fn discover_peers(
             if found.contains(&addr) {
                 continue;
             }
-            if let Ok(Ok(Some(peer))) = timeout(Duration::from_secs(2), sender.discover(addr)).await
+            // On channel 6 (Intel exclusive mode), an iPhone visits only 1-2 slots per ~1.05s
+            // superframe, so NDP + TCP + TLS + HTTP /Discover needs several seconds to complete.
+            let budget = end.saturating_duration_since(Instant::now()).min(Duration::from_secs(10));
+            if budget.is_zero() {
+                return Ok(());
+            }
+            if let Ok(Ok(Some(peer))) = timeout(budget, sender.discover(addr)).await
             {
                 found.insert(addr);
                 emit(

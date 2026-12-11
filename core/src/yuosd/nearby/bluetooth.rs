@@ -118,16 +118,23 @@ impl Registration {
     }
 
     pub async fn stop(self) -> Result<(), String> {
-        self.connection
+        let res = self
+            .connection
             .call_method(
                 Some("org.bluez"),
                 self.adapter.as_str(),
                 Some("org.bluez.LEAdvertisingManager1"),
                 "UnregisterAdvertisement",
-                &(ObjectPath::from(self.path),),
+                &(ObjectPath::from(self.path.clone()),),
             )
             .await
-            .map_err(|e| format!("Bluetooth advertisement cleanup: {e}"))?;
+            .map_err(|e| format!("Bluetooth advertisement cleanup: {e}"));
+        let _ = self
+            .connection
+            .object_server()
+            .remove::<Advert, _>(&self.path)
+            .await;
+        res?;
         Ok(())
     }
 }

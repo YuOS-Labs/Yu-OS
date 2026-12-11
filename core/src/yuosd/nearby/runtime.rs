@@ -469,6 +469,43 @@ fn ensure_receive_capacity(store: &Store, view: &NearbyView, id: &str) -> Result
     Ok(())
 }
 
+async fn refresh_bluetooth_advert(
+    advertisement: &mut Option<super::bluetooth::Registration>,
+    view: &mut NearbyView,
+) -> Result<bool, String> {
+    if let Some(previous) = advertisement.take() {
+        let _ = tokio::time::timeout(Duration::from_secs(3), previous.stop()).await;
+    }
+    match tokio::time::timeout(Duration::from_secs(5), super::bluetooth::Registration::start()).await {
+        Ok(Ok(held)) => {
+            *advertisement = Some(held);
+            if let Some(session) = &mut view.session {
+                if session
+                    .message
+                    .as_deref()
+                    .is_some_and(|m| m.starts_with("Bluetooth wake is unavailable:"))
+                {
+                    session.message = None;
+                }
+            }
+            Ok(false)
+        }
+        failed => {
+            let error = match failed {
+                Ok(Err(error)) => error,
+                _ => "Bluetooth advertisement setup timed out".into(),
+            };
+            view.session.as_mut().ok_or("window disappeared")?.message = Some(clip(
+                &format!(
+                    "Bluetooth wake is unavailable: {error}. Receiving can continue; discovery may find only already-listening devices."
+                ),
+                2048,
+            ));
+            Ok(true)
+        }
+    }
+}
+
 async fn run(
     store: &Store,
     mut view: NearbyView,
@@ -489,15 +526,8 @@ async fn run(
     let mut launched = false;
     let mut reaped = false;
     let result=async {
-        match tokio::time::timeout(Duration::from_secs(5),super::bluetooth::Registration::start()).await {
-            Ok(Ok(held))=>advertisement=Some(held),
-            failed=>{
-                let error=match failed {Ok(Err(error))=>error,_=>"Bluetooth advertisement setup timed out".into()};
-                view.session.as_mut().ok_or("window disappeared")?.message=Some(clip(&format!(
-                    "Bluetooth wake is unavailable: {error}. Receiving can continue; discovery may find only already-listening devices."
-                ),2048));
-                publish(store,&mut view,updates)?;
-            }
+        if refresh_bluetooth_advert(&mut advertisement, &mut view).await? {
+            publish(store, &mut view, updates)?;
         }
         let root=store.session(&view.session.as_ref().ok_or("window is missing")?.id)?;
         let mut child=process::spawn(&root,store.owner)?;
@@ -530,7 +560,18 @@ async fn run(
                     }
                     call=calls.recv(),if !stopping=>{
                         let Some(call)=call else {break;};
-                        match action(store,&mut view,input,call.action,&mut targets,&mut offers,window.deadline).await {
+                        let is_discover = matches!(call.action, NearbyAction::Discover { .. });
+                        if is_discover {
+                            // BLE-5: rotate to a fresh random AirDrop BLE tag on every Scan
+                            // so iPhones that ignored an earlier tag wake their AWDL radio now.
+                            let _ = refresh_bluetooth_advert(&mut advertisement, &mut view).await;
+                        }
+                        let initial_peers = if is_discover {
+                            lease.peers().await.unwrap_or_default()
+                        } else {
+                            Vec::new()
+                        };
+                        match action(store,&mut view,input,call.action,initial_peers,&mut targets,&mut offers,window.deadline).await {
                             Ok(stop)=>{
                                 publish(store,&mut view,updates)?;
                                 target_updates.send_replace(targets.clone());
@@ -654,6 +695,7 @@ async fn action(
     view: &mut NearbyView,
     input: &mut tokio::process::ChildStdin,
     action: NearbyAction,
+    initial_peers: Vec<String>,
     targets: &mut HashMap<String, Target>,
     pending: &mut HashMap<String, Pending>,
     deadline: Instant,
@@ -682,7 +724,7 @@ async fn action(
             session.peers.clear();
             targets.clear();
             session.discovering = true;
-            process::send(input, &WorkerCommand::Discover { peers: Vec::new() })
+            process::send(input, &WorkerCommand::Discover { peers: initial_peers })
                 .await
                 .map_err(ActionError::Transport)?;
         }

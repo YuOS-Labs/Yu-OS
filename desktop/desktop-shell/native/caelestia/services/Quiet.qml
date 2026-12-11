@@ -692,6 +692,7 @@ Singleton {
     property bool nearbyConfirmReceive: true
     property bool nearbyReopenAfterOpen: false
     property string _lastPoppedOfferId: ""
+    property string _autoScannedSid: ""
     property var nearbyFiles: []
     property string nearbySelectedPeer: ""
     readonly property var nearbySession: nearbyView?.session ?? null
@@ -722,6 +723,13 @@ Singleton {
                         nearbyAttentionRequested();
                         break;
                     }
+                }
+
+                const sess = parsed.view?.session;
+                if (sess && `${sess.phase || ""}` === "ready" && !sess.receive && !sess.discovering
+                    && sess.id && `${sess.id}` !== _autoScannedSid) {
+                    _autoScannedSid = `${sess.id}`;
+                    Qt.callLater(() => root.scanNearby());
                 }
             }
             if (parsed && parsed.ok === false) {

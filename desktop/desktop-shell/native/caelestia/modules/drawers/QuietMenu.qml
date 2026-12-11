@@ -696,6 +696,18 @@ StyledWindow {
                         }
                     }
 
+                    Text {
+                        visible: Quiet.nearbyActive && Boolean(Quiet.nearbySession?.message)
+                        Layout.fillWidth: true
+                        Layout.leftMargin: 6
+                        Layout.rightMargin: 6
+                        text: `${Quiet.nearbySession?.message || ""}`
+                        color: Quiet.dim
+                        font.pixelSize: Math.round(10.5 * GlobalConfig.appearance.font.scale)
+                        wrapMode: Text.Wrap
+                        textFormat: Text.PlainText
+                    }
+
                     Repeater {
                         model: (root.visible && root.displayedPage === "nearby" && Quiet.nearbySession?.offers) ? Quiet.nearbySession.offers : []
                         delegate: Rectangle {
