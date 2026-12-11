@@ -615,6 +615,9 @@ where
             }
             Event::Mouse(mouse::Event::ButtonReleased(mouse::Button::Left)) => {
                 if let Some(press_pos) = state.press_pos.take() {
+                    if let Some(text) = self.selection.collect_text() {
+                        clipboard.write(clipboard::Kind::Primary, text);
+                    }
                     let short_click = cursor
                         .position()
                         .is_none_or(|p| press_pos.distance(p) < 4.0);
