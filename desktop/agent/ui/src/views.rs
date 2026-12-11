@@ -1745,45 +1745,46 @@ impl App {
             (has_payload && can_submit).then_some(Message::Submit),
         ));
 
-        let mut composer_inner = Column::new().spacing(2).width(Length::Fill);
-        if !self.attachments.is_empty() || !self.attached_paths.is_empty() {
-            let mut items: Vec<Element<'_, Message>> = Vec::new();
-            for (idx, attachment) in self.attachments.iter().enumerate() {
-                let preview: Element<'_, Message> = if let Some(handle) =
-                    self.attachment_previews.get(idx).and_then(|h| h.clone())
-                {
-                    cosmic::iced::widget::image(handle)
-                        .width(Length::Fixed(56.0))
-                        .height(Length::Fixed(56.0))
-                        .content_fit(cosmic::iced::ContentFit::Cover)
-                        .border_radius(9.0)
-                        .into()
-                } else {
-                    container(muted(&attachment.name, 10.0))
-                        .width(Length::Fixed(56.0))
-                        .height(Length::Fixed(56.0))
-                        .center_x(Length::Fill)
-                        .center_y(Length::Fill)
-                        .into()
-                };
-                let card = container(preview)
-                    .width(Length::Fixed(58.0))
-                    .height(Length::Fixed(58.0))
-                    .padding(1)
-                    .class(theme::Container::custom(styles::thumb_card));
-                let remove = button::custom(
-                    container(lucide(icons::X, 10))
-                        .center_x(Length::Fill)
-                        .center_y(Length::Fill),
-                )
-                .width(Length::Fixed(18.0))
-                .height(Length::Fixed(18.0))
-                .padding(0)
-                .class(styles::thumb_close_btn())
-                .on_press(Message::RemoveAttachment(idx));
-                let tile = cosmic::iced::widget::Stack::new()
-                    .push(card)
-                    .push(
+        // Keep the attachment strip as a permanent slot before `editor` so
+        // `EDITOR_ID` stays at child index 1; shifting a custom-ID widget's
+        // index in a Column triggers a libcosmic tree-diff panic.
+        let attachments_slot: Element<'_, Message> =
+            if !self.attachments.is_empty() || !self.attached_paths.is_empty() {
+                let mut items: Vec<Element<'_, Message>> = Vec::new();
+                for (idx, attachment) in self.attachments.iter().enumerate() {
+                    let preview: Element<'_, Message> = if let Some(handle) =
+                        self.attachment_previews.get(idx).and_then(|h| h.clone())
+                    {
+                        cosmic::iced::widget::image(handle)
+                            .width(Length::Fixed(56.0))
+                            .height(Length::Fixed(56.0))
+                            .content_fit(cosmic::iced::ContentFit::Cover)
+                            .border_radius(9.0)
+                            .into()
+                    } else {
+                        container(muted(&attachment.name, 10.0))
+                            .width(Length::Fixed(56.0))
+                            .height(Length::Fixed(56.0))
+                            .center_x(Length::Fill)
+                            .center_y(Length::Fill)
+                            .into()
+                    };
+                    let card = container(preview)
+                        .width(Length::Fixed(58.0))
+                        .height(Length::Fixed(58.0))
+                        .padding(1)
+                        .class(theme::Container::custom(styles::thumb_card));
+                    let remove = button::custom(
+                        container(lucide(icons::X, 10))
+                            .center_x(Length::Fill)
+                            .center_y(Length::Fill),
+                    )
+                    .width(Length::Fixed(18.0))
+                    .height(Length::Fixed(18.0))
+                    .padding(0)
+                    .class(styles::thumb_close_btn())
+                    .on_press(Message::RemoveAttachment(idx));
+                    let tile = cosmic::iced::widget::Stack::new().push(card).push(
                         container(remove)
                             .width(Length::Fixed(58.0))
                             .height(Length::Fixed(58.0))
@@ -1791,54 +1792,58 @@ impl App {
                             .align_y(Alignment::Start)
                             .padding([3, 3, 0, 0]),
                     );
-                items.push(tile.into());
-            }
-            for (idx, item) in self.attached_paths.iter().enumerate() {
-                let icon_bytes = if item.is_dir {
-                    icons::FOLDER
-                } else {
-                    icons::FILE_TEXT
-                };
-                let label: String = {
-                    let mut chars = item.name.chars();
-                    let head: String = chars.by_ref().take(28).collect();
-                    if chars.next().is_some() {
-                        format!("{head}…")
+                    items.push(tile.into());
+                }
+                for (idx, item) in self.attached_paths.iter().enumerate() {
+                    let icon_bytes = if item.is_dir {
+                        icons::FOLDER
                     } else {
-                        head
-                    }
-                };
-                let chip = container(
-                    Row::new()
-                        .push(lucide(icon_bytes, 14))
-                        .push(text(label).size(12.5).font(medium()))
-                        .push(
-                            button::custom(
-                                container(lucide(icons::X, 11))
-                                    .center_x(Length::Fill)
-                                    .center_y(Length::Fill),
+                        icons::FILE_TEXT
+                    };
+                    let label: String = {
+                        let mut chars = item.name.chars();
+                        let head: String = chars.by_ref().take(28).collect();
+                        if chars.next().is_some() {
+                            format!("{head}…")
+                        } else {
+                            head
+                        }
+                    };
+                    let chip = container(
+                        Row::new()
+                            .push(lucide(icon_bytes, 14))
+                            .push(text(label).size(12.5).font(medium()))
+                            .push(
+                                button::custom(
+                                    container(lucide(icons::X, 11))
+                                        .center_x(Length::Fill)
+                                        .center_y(Length::Fill),
+                                )
+                                .width(Length::Fixed(18.0))
+                                .height(Length::Fixed(18.0))
+                                .padding(0)
+                                .class(styles::btn(Btn::Ghost))
+                                .on_press(Message::RemoveAttachedPath(idx)),
                             )
-                            .width(Length::Fixed(18.0))
-                            .height(Length::Fixed(18.0))
-                            .padding(0)
-                            .class(styles::btn(Btn::Ghost))
-                            .on_press(Message::RemoveAttachedPath(idx)),
-                        )
-                        .spacing(6)
-                        .align_y(Alignment::Center),
-                )
-                .padding([5, 8])
-                .class(theme::Container::custom(styles::file_attachment_chip));
-                items.push(chip.into());
-            }
-            composer_inner = composer_inner.push(
+                            .spacing(6)
+                            .align_y(Alignment::Center),
+                    )
+                    .padding([5, 8])
+                    .class(theme::Container::custom(styles::file_attachment_chip));
+                    items.push(chip.into());
+                }
                 container(widget::flex_row(items).column_spacing(8).row_spacing(6))
-                    .padding([10, 14, 2, 14]),
-            );
-        }
-        composer_inner = composer_inner
+                    .padding([10, 14, 4, 14])
+                    .into()
+            } else {
+                // Shrink (not Fixed(0.0)) so Column::push does not drop the slot as void.
+                container(widget::Space::new()).into()
+            };
+        let composer_inner = Column::new()
+            .width(Length::Fill)
+            .push(attachments_slot)
             .push(editor)
-            .push(container(toolbar).padding([4, 12, 10, 9]));
+            .push(container(toolbar).padding([6, 12, 10, 9]));
 
         let composer = container(composer_inner)
             .width(Length::Fill)
