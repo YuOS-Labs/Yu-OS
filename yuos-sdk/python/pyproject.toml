@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "yuos-sdk"
-version = "0.1.0.dev2026121202"
+version = "0.1.0.dev2026121203"
 description = "Official Python SDK for Yu OS Apps: AI models, app entrypoints, GUI helpers, and manifest-bound MCP tools."
 readme = "README.md"
 requires-python = ">=3.11"
