@@ -25,6 +25,8 @@ Live calls require the [Yu OS runtime](../quickstart.html#install).
 |--------------|---------------------------------------------------------------|--------------------------------------|
 | `app`        | Command-line and desktop functions (`command`, `desktop`, `run`) | `yu app <id> <command>` / `--gui` |
 | `mcp`        | Manifest-bound MCP App service runtime over private stdio      | launched by the Yu OS App Host        |
+| `appCalls`   | Controlled App-to-App calls (`call(appId, tool, args)`)        | `yu __app_call`                       |
+| `calendar`   | Write-only local Calendar & Tasks (`createEvent`, `createTask`) | `yu __calendar_write`                 |
 | `ai`         | `chat`, `embed`, `tts`, `stt`, `imagegen`, and `decide` | `yu ai chat` / `yu ai infer` |
 | `tools`      | Explicit catalog operations (`call`, `catalog`)               | `yu ai tool <name> --app <id>`      |
 | `gui`        | Desktop GUI bootstrap (kernel context, agent overlay)          | launched via `yu app <id> --gui`    |

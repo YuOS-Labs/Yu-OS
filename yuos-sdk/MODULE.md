@@ -13,7 +13,9 @@ Rust, Python, Node, and Go bindings.
 - Only the built-in System Agent calls enabled App MCP tools as an Agent; the
   authenticated owner's direct CLI/UI is separate. Apps call other Apps only
   through the controlled, mutually declared `app_calls`/`app_access` path
-  (Python `yuos_sdk.app_calls.call`).
+  (`yuos_sdk.app_calls.call` in Python, `appCalls.call` in Node,
+  `yuos_sdk::app_calls::call` in Rust), or use write-only OS services such as
+  `calendar` (`create_event` / `create_task` under `"calendar-write"`).
 - Provide public SDK calls without exposing internal broker details.
 - Let Apps mark the functions Yu OS starts for their command line
   (`operations`) and desktop window (`desktop`): Python `@command`/`@desktop`,

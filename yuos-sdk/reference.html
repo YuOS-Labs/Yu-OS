@@ -57,6 +57,8 @@
           <tr><td><code>name</code></td><td><code>{"en": string, ...}</code></td><td>Yes</td><td>Localized display name.</td></tr>
           <tr><td><code>runtime</code></td><td><code>"python" | "node" | "binary" | "shell"</code></td><td>No (default <code>"python"</code>)</td><td>How Yu OS launches the App entry point.</td></tr>
           <tr><td><code>entry</code></td><td><code>string</code></td><td>No</td><td>Entry file relative to the App directory.</td></tr>
+          <tr><td><code>permissions</code></td><td><code>string[]</code></td><td>No</td><td>Coarse App permissions (e.g. <code>"calendar-write"</code>, <code>"notifications"</code>, <code>"files"</code>, <code>"network"</code>, <code>"ai"</code>).</td></tr>
+          <tr><td><code>app_calls</code></td><td><code>string[]</code></td><td>For App&rarr;App</td><td>Exact <code>"&lt;target-app-id&gt;/&lt;tool&gt;"</code> entries this App calls via <code>app_calls</code>.</td></tr>
           <tr><td><code>ai</code></td><td><code>object ({})</code></td><td>When using <code>ai.*</code></td><td>Enables system AI access for this App.</td></tr>
           <tr><td><code>operations</code></td><td><code>Record&lt;string, Operation&gt;</code></td><td>For CLI / Desktop</td><td>Commands shared by CLI and Desktop (<code>--gui</code>).</td></tr>
           <tr><td><code>mcp</code></td><td><code>McpService</code></td><td>For Agent tools</td><td>Tools exposed to the built-in Yu OS System Agent (<code>schema_version: 2</code>).</td></tr>
@@ -131,7 +133,29 @@
           <tr><td><code>desktop.capture</code></td><td><code>wild</code></td><td>Capture screenshots or screen recordings.</td></tr>
           <tr><td><code>desktop.media.observe</code>, <code>desktop.media.control</code></td><td><code>wild</code></td><td>Observe or control active media playback.</td></tr>
           <tr><td><code>clipboard.read</code>, <code>clipboard.write</code></td><td><code>name</code> (<code>selection</code> / <code>history</code>)</td><td>Read or write the clipboard.</td></tr>
+          <tr><td><code>calendar-write</code> (<code>data.calendar.write</code>)</td><td><code>name:local</code></td><td>EventKit-style write-only permission: add local Calendar events and Todo tasks via <code>calendar.create_event</code> / <code>create_task</code> without reading existing items.</td></tr>
+          <tr><td><code>calendar-invitations</code> (<code>data.calendar.invitation</code>)</td><td><code>name:local</code></td><td>Propose and apply one owner-approved iCalendar invitation change without reading Calendar or sending RSVP.</td></tr>
+          <tr><td><code>ipc.invoke</code> (via <code>app_calls</code>)</td><td><code>name:&lt;target-app-id&gt;/&lt;tool&gt;</code></td><td>Invoke one mutually declared MCP tool on another App through the OS Gateway (prompted once on first use for third-party Apps).</td></tr>
           <tr><td><code>data.kv.*</code>, <code>data.log.write</code></td><td><code>app:&lt;id&gt;</code></td><td>Access App-owned KV storage and structured logs.</td></tr>
+        </tbody>
+      </table>
+
+      <h2 id="app-to-app">App IDs &amp; Controlled App-to-App Calls</h2>
+      <p>Apps never connect to each other directly. Every cross-App action goes through the OS daemon (<code>yuosd</code>), which verifies package signatures, manifest declarations, and user consent.</p>
+      <ul>
+        <li><strong>Your own <code>app_id</code></strong>: Defined by you in your <code>app.json</code> <code>"id"</code> field (e.g. <code>"my-notes"</code>, matching <code>^[a-z][a-z0-9_-]*$</code> — never the display <code>name</code>). Store signing binds this ID globally to your publisher key, installs to <code>/usr/lib/yuos/apps/&lt;id&gt;</code>, and injects <code>$YUOS_APP_ID</code> at runtime.</li>
+        <li><strong>Target <code>app_id</code> discovery</strong>: Runtime enumeration of installed Apps is forbidden to prevent fingerprinting. Look up built-in Yu OS App IDs below, read the target App's developer documentation, or inspect an installed App during development with <code>yu app</code> and <code>yu app &lt;target-id&gt; --schema</code>.</li>
+        <li><strong>Path 1 &mdash; System domain write (Calendar / Todo / Notifications)</strong>: Declare <code>"permissions": ["calendar-write"]</code> and call <code>calendar.create_event(...)</code> / <code>calendar.create_task(...)</code>. No target <code>app_id</code> is needed.</li>
+        <li><strong>Path 2 &mdash; Specific App capability (<code>app_calls</code> / <code>app_access</code>)</strong>: Declare <code>"app_calls": ["&lt;target-id&gt;/&lt;tool&gt;"]</code> in the caller's <code>app.json</code>; the target App must list the caller ID (or <code>"*"</code>) in <code>mcp.tools[].app_access.callers</code>. Built-in vendor Apps run without an extra prompt; third-party Apps prompt the user once per <code>&lt;target-id&gt;/&lt;tool&gt;</code> and remain revocable in Settings.</li>
+      </ul>
+      <table class="summary-table">
+        <thead><tr><th>Built-in <code>app_id</code></th><th>Display Name</th><th>Representative MCP Tools / Notes</th></tr></thead>
+        <tbody>
+          <tr><td><code>email</code></td><td>Yu Mail</td><td><code>email.accounts</code>, <code>email.list</code>, <code>email.search</code>, <code>email.native_message</code>, <code>email.draft_save</code></td></tr>
+          <tr><td><code>calendar</code></td><td>Calendar &amp; Tasks</td><td>Prefer OS SDK <code>calendar.create_event</code> / <code>create_task</code> for writes; MCP tools include <code>calendar.list</code>, <code>calendar.create</code>, <code>calendar.tasks</code>, <code>calendar.task_create</code></td></tr>
+          <tr><td><code>fs</code></td><td>Files</td><td><code>fs.ls</code>, <code>fs.stat</code>, <code>fs.read</code>, <code>fs.read_bytes</code>, <code>fs.mkdir</code>, <code>fs.write</code></td></tr>
+          <tr><td><code>workspace</code></td><td>Workspace</td><td><code>workspace.spaces</code>, <code>workspace.candidates</code></td></tr>
+          <tr><td><code>notify</code></td><td>Notifications</td><td>Prefer OS helper <code>app.notify(summary, body)</code> for posting notifications</td></tr>
         </tbody>
       </table>
 

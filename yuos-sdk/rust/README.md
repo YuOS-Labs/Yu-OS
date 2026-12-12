@@ -21,6 +21,8 @@ Live calls require the [Yu OS runtime](../quickstart.html#install).
 | `app`       | Command-line and desktop functions for the App.                                  |
 | `ai`        | `chat`, `embed`, `tts`, `stt`, `imagegen`, and `decide`. |
 | `mcp`       | Manifest-bound App MCP runtime, call context, and stdio transport.                |
+| `app_calls` | Controlled App-to-App calls (`call(app_id, tool, args, assertions)`).            |
+| `calendar`  | Write-only local Calendar events & Todo tasks (`create_event`, `create_task`).   |
 | `tools`     | `yu ai tool <name>` — explicitly call a catalog operation.                   |
 | `gui`       | Desktop GUI bootstrap and kernel-provided launch context.                       |
 | `objects`   | Format and parse canonical App object references. |
