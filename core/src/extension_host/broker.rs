@@ -37,6 +37,7 @@ const HOST_LIFECYCLE_ROUTES: &[Command] = &[
 const CHILD_PROVIDER_ROUTES: &[Command] = &[
     Command::SystemAppEventPublish,
     Command::SystemAppCall,
+    Command::SystemCalendarWrite,
     Command::SystemChannelControl,
     Command::SystemAppPermissions,
     Command::AiChat,

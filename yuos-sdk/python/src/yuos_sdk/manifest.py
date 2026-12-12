@@ -17,6 +17,7 @@ VALID_PERMISSIONS: frozenset[str] = frozenset({
     "contacts",
     "calendar",
     "calendar-invitations",
+    "calendar-write",
     "screen",
     "notifications",
     "apps",

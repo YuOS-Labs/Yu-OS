@@ -70,6 +70,7 @@ pub enum AppPermission {
     Contacts,
     Calendar,
     CalendarInvitations,
+    CalendarWrite,
     Screen,
     Notifications,
     Apps,
@@ -95,6 +96,7 @@ pub const ALL_APP_PERMISSIONS: &[AppPermission] = &[
     AppPermission::Contacts,
     AppPermission::Calendar,
     AppPermission::CalendarInvitations,
+    AppPermission::CalendarWrite,
     AppPermission::Screen,
     AppPermission::Notifications,
     AppPermission::Apps,
@@ -121,6 +123,7 @@ impl AppPermission {
             Self::Contacts => "contacts",
             Self::Calendar => "calendar",
             Self::CalendarInvitations => "calendar-invitations",
+            Self::CalendarWrite => "calendar-write",
             Self::Screen => "screen",
             Self::Notifications => "notifications",
             Self::Apps => "apps",
@@ -147,6 +150,7 @@ impl AppPermission {
             "contacts" => Some(Self::Contacts),
             "calendar" => Some(Self::Calendar),
             "calendar-invitations" => Some(Self::CalendarInvitations),
+            "calendar-write" => Some(Self::CalendarWrite),
             "screen" => Some(Self::Screen),
             "notifications" => Some(Self::Notifications),
             "apps" => Some(Self::Apps),
@@ -173,6 +177,7 @@ impl AppPermission {
             | Self::Contacts
             | Self::Calendar
             | Self::CalendarInvitations
+            | Self::CalendarWrite
             | Self::Screen
             | Self::Notifications
             | Self::Apps
@@ -199,6 +204,7 @@ impl AppPermission {
             Self::Contacts => "Contacts",
             Self::Calendar => "Calendar",
             Self::CalendarInvitations => "Calendar Invitation Changes",
+            Self::CalendarWrite => "Calendar & Tasks (Add Only)",
             Self::Screen => "Screen Recording",
             Self::Notifications => "Notifications",
             Self::Apps => "App Automation & Media",
@@ -225,6 +231,7 @@ impl AppPermission {
             Self::Contacts => "Read and update your system contacts.",
             Self::Calendar => "Read and update your calendar events.",
             Self::CalendarInvitations => "Apply one confirmed invitation change to your local calendar. Does not read your calendar or send a reply.",
+            Self::CalendarWrite => "Add events and tasks to your local calendar without reading existing items.",
             Self::Screen => "Capture screenshots or record the contents of your screen.",
             Self::Notifications => "Display desktop alerts and notifications.",
             Self::Apps => "Invoke tools exposed by other Apps and control media playback.",
@@ -252,6 +259,7 @@ impl AppPermission {
             | Self::Contacts
             | Self::Calendar
             | Self::CalendarInvitations
+            | Self::CalendarWrite
             | Self::Apps
             | Self::Clipboard
             | Self::Ai => Risk::Medium,
@@ -278,6 +286,7 @@ impl AppPermission {
             Self::Contacts => Cap::new(Verb::DATA_DB_READ, Scope::name("contacts")),
             Self::Calendar => Cap::new(Verb::DATA_DB_READ, Scope::name("calendar")),
             Self::CalendarInvitations => Cap::new(Verb::DATA_CALENDAR_INVITATION, Scope::name("local")),
+            Self::CalendarWrite => Cap::new(Verb::DATA_CALENDAR_WRITE, Scope::name("local")),
             Self::Screen => Cap::new(Verb::DESKTOP_CAPTURE, Scope::Wild),
             Self::Notifications => Cap::new(Verb::UI_NOTIFY, Scope::Wild),
             Self::Apps => Cap::new(Verb::IPC_INVOKE, Scope::Wild),
@@ -337,6 +346,7 @@ impl AppPermission {
             Verb::DESKTOP_CAPTURE => Some(Self::Screen),
             Verb::UI_NOTIFY => Some(Self::Notifications),
             Verb::DATA_CALENDAR_INVITATION => Some(Self::CalendarInvitations),
+            Verb::DATA_CALENDAR_WRITE => Some(Self::CalendarWrite),
             Verb::IPC_PUBLISH
             | Verb::IPC_SUBSCRIBE
             | Verb::IPC_INVOKE
@@ -418,9 +428,10 @@ impl AppPermission {
             Self::Calendar => vec![
                 Cap::new(Verb::DATA_DB_READ, Scope::name("calendar")),
                 Cap::new(Verb::DATA_DB_WRITE, Scope::name("calendar")),
+                Cap::new(Verb::DATA_CALENDAR_WRITE, Scope::name("local")),
                 Cap::new(Verb::IPC_INVOKE, Scope::name("calendar")),
             ],
-            Self::CalendarInvitations => vec![self.representative_cap()],
+            Self::CalendarInvitations | Self::CalendarWrite => vec![self.representative_cap()],
             Self::Screen => vec![Cap::new(Verb::DESKTOP_CAPTURE, Scope::Wild)],
             Self::Notifications => vec![Cap::new(Verb::UI_NOTIFY, Scope::Wild)],
             Self::Apps => vec![
@@ -556,7 +567,6 @@ pub fn is_forbidden_for_third_party(verb: Verb) -> bool {
                 | Verb::MEMORY_WRITE
                 | Verb::IPC_PUBLISH
                 | Verb::IPC_SUBSCRIBE
-                | Verb::IPC_INVOKE
                 | Verb::WORKSPACE_OBSERVE
                 | Verb::WORKSPACE_MANAGE
         )

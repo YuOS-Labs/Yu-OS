@@ -42,6 +42,8 @@ public SDK surface.
 from . import (
     ai,
     app,
+    app_calls,
+    calendar,
     gui,
     manifest,
     mcp,
@@ -53,6 +55,8 @@ from . import (
 __all__ = [
     "ai",
     "app",
+    "app_calls",
+    "calendar",
     "gui",
     "manifest",
     "mcp",

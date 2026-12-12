@@ -16,6 +16,7 @@ var ValidPermissions = []string{
 	"contacts",
 	"calendar",
 	"calendar-invitations",
+	"calendar-write",
 	"screen",
 	"notifications",
 	"apps",

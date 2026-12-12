@@ -299,6 +299,26 @@ capability in App permissions; enabling it still does not waive review.
 The broker records the action and authorization metadata, not raw iCalendar
 or mailbox content in its audit log.
 
+### Write-only local Calendar events and Tasks (`calendar-write`)
+
+Apps that only need to add an event or task to the owner's local Calendar
+declare `"calendar-write"` in `permissions` (prompted once on first use and
+revocable in Settings, without granting Calendar read access) and call
+`yuos_sdk.calendar.create_event(...)` / `create_task(...)` (Python),
+`yuos_sdk::calendar::create_event` / `create_task` (Rust), or
+`calendar.createEvent` / `calendar.createTask` (Node). Only the created item's
+receipt (`created`, `kind`, `id`, `title`, `object`) is returned.
+
+### Controlled App-to-App calls (`app_calls` / `app_access`)
+
+When App A needs a structured operation from App B, App A lists
+`"<target-app>/<tool>"` in top-level `app_calls` and App B lists `"<caller>"`
+(or `"*"`) in `mcp.tools[].app_access.callers`. Call via
+`yuos_sdk.app_calls.call` (Python), `yuos_sdk::app_calls::call` (Rust), or
+`appCalls.call` (Node). Built-in vendor Apps run without an extra prompt;
+third-party Apps prompt the owner on first use per `<target-app>/<tool>` and
+can be revoked in Settings.
+
 ## 1. What is a Yu OS app?
 
 A Yu OS App ships `app.json` and the entrypoints for its declared surfaces:

@@ -88,6 +88,36 @@ fn coarse_app_permissions_view(uid: u32, app: &crate::apps::App) -> Result<Vec<V
     Ok(out)
 }
 
+fn app_calls_view(uid: u32, app: &crate::apps::App) -> Result<Vec<Value>, String> {
+    let builtin = app
+        .require_verified()
+        .is_ok_and(|package| super::preinstalled::approved(package));
+    let saved_calls = app_policy::app_call_choices(uid, &app.manifest.id)?;
+    let mut call_targets: std::collections::BTreeSet<String> =
+        app.manifest.app_calls.iter().cloned().collect();
+    for target in saved_calls.keys() {
+        call_targets.insert(target.clone());
+    }
+    Ok(call_targets
+        .into_iter()
+        .map(|target| {
+            let (enabled, state_str) = match saved_calls.get(&target).copied() {
+                Some(true) => (true, "granted"),
+                Some(false) => (false, "revoked"),
+                None if builtin => (true, "granted"),
+                None => (false, "ask"),
+            };
+            json!({
+                "target": target,
+                "declared": app.manifest.app_calls.contains(&target),
+                "manageable": true,
+                "enabled": enabled,
+                "state": state_str,
+            })
+        })
+        .collect())
+}
+
 #[cfg(target_os = "linux")]
 pub(super) async fn owner_settings(
     params: Value,
@@ -124,7 +154,39 @@ pub(super) async fn owner_settings(
         );
         if show {
             let permissions = coarse_app_permissions_view(uid, &app)?;
-            return Ok(json!({"app_id": app_id, "permissions": permissions, "revision": revision}));
+            let app_calls = app_calls_view(uid, &app)?;
+            return Ok(json!({
+                "app_id": app_id,
+                "permissions": permissions,
+                "app_calls": app_calls,
+                "revision": revision,
+            }));
+        }
+        if let Some(target) = params.get("app_call").and_then(Value::as_str) {
+            let allowed = match action.as_str() {
+                "allow" | "grant" | "enable" => true,
+                "deny" | "revoke" | "disable" => false,
+                "set" => params
+                    .get("enabled")
+                    .and_then(Value::as_bool)
+                    .ok_or("set requires boolean `enabled`")?,
+                _ => return Err("Invalid App call permission choice.".into()),
+            };
+            app_policy::set_app_call_permission(uid, &app_id, target, allowed)?;
+            crate::provenance::audit("app.call_permission_changed", json!({
+                "owner_uid": uid,
+                "app_id": app_id,
+                "target": target,
+                "allowed": allowed,
+            }));
+            let fence = fence.expect("permission changes are fenced");
+            super::authority::authority().revoke_app(uid, &app_id);
+            let _ = super::app_store::retire_for_owner(state, &app_id, uid, fence).await;
+            return Ok(json!({
+                "app_id": app_id,
+                "app_call": target,
+                "enabled": allowed,
+            }));
         }
         let perm = coarse_permission_from_params(&params)
             .ok_or("This permission is not available for the current app.")?;
@@ -182,7 +244,8 @@ pub async fn control(
     ) {
         return Err("supported App permission actions: list, overview, by_permission, show, request, revoke, allow, deny; approval requires the privileged helper".into());
     }
-    let is_coarse = coarse_permission_from_params(&params).is_some();
+    let has_app_call = params.get("app_call").and_then(Value::as_str).is_some();
+    let is_coarse = coarse_permission_from_params(&params).is_some() || has_app_call;
     if !matches!(action.as_str(), "list" | "overview" | "by_permission") {
         let app = super::permissions::required_string(&params, "app_id")?;
         validate_app_id(&app)?;
@@ -266,12 +329,34 @@ pub async fn control(
         }
         if matches!(action.as_str(), "show" | "show_choices") {
             let permissions = coarse_app_permissions_view(uid, &app)?;
+            let app_calls = app_calls_view(uid, &app)?;
             return Ok(json!({
                 "app_id": app_id,
                 "trust": app.trust_label(),
                 "permissions": permissions,
+                "app_calls": app_calls,
                 "pending": [],
                 "recent": [],
+            }));
+        }
+        if let Some(target) = params.get("app_call").and_then(Value::as_str) {
+            let allowed = match action.as_str() {
+                "allow" | "grant" | "enable" | "request" => true,
+                "deny" | "revoke" | "disable" => false,
+                "set" => params
+                    .get("enabled")
+                    .and_then(Value::as_bool)
+                    .ok_or("set requires boolean `enabled`")?,
+                _ => return Err("Invalid App call permission action.".into()),
+            };
+            app_policy::set_app_call_permission(uid, &app_id, target, allowed)?;
+            let retired = super::authority::authority().revoke_app(uid, &app_id);
+            return Ok(json!({
+                "app_id": app_id,
+                "app_call": target,
+                "enabled": allowed,
+                "revoked": !allowed,
+                "retired_grants": retired,
             }));
         }
         let perm = coarse_permission_from_params(&params)

@@ -235,6 +235,8 @@ pub struct AppPermissions {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub permission: Option<Name>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub app_call: Option<Text<LABEL_BYTES>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub enabled: Option<bool>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub reason: Option<Text<4096>>,
@@ -1378,6 +1380,55 @@ pub struct CalendarInvitation {
     pub response: Option<InvitationResponse>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub approval_id: Option<Token>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum CalendarWriteKind {
+    Event,
+    Task,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum CalendarTaskPriority {
+    High,
+    Normal,
+    Low,
+}
+
+impl CalendarTaskPriority {
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::High => "high",
+            Self::Normal => "normal",
+            Self::Low => "low",
+        }
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct CalendarWrite {
+    pub session: Token,
+    pub kind: CalendarWriteKind,
+    pub title: Text<512>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub start: Option<Text<64>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub end: Option<Text<64>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub description: Option<Text<8192>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub location: Option<Text<512>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub due: Option<Text<64>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub priority: Option<CalendarTaskPriority>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub today: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tags: Option<Text<512>>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

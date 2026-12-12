@@ -1250,6 +1250,12 @@ impl Manifest {
                 caps.insert(cap);
             }
         }
+        for entry in &self.app_calls {
+            caps.insert(super::cap::Cap::new(
+                super::verb::Verb::IPC_INVOKE,
+                super::scope::Scope::name(entry.clone()),
+            ));
+        }
         caps
     }
 

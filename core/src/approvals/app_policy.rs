@@ -9,6 +9,7 @@ use crate::caps::{Cap, CapSet, Verb};
 
 pub const SESSION_PREFIX: &str = "app-permission:";
 pub const COARSE_SESSION_PREFIX: &str = "app-coarse:";
+pub const APP_CALL_SESSION_PREFIX: &str = "app-call:";
 
 use crate::apps::permission_review::{PermissionReview, RequestedPermission};
 use crate::caps::{AppPermission, PermissionTier};
@@ -42,6 +43,8 @@ impl CoarsePermissionState {
 struct OwnerCoarseStore {
     #[serde(default)]
     apps: BTreeMap<String, BTreeMap<String, bool>>,
+    #[serde(default)]
+    app_calls: BTreeMap<String, BTreeMap<String, bool>>,
     #[serde(default)]
     background_notified: Vec<String>,
 }
@@ -156,7 +159,64 @@ pub(super) fn record_coarse_prompt_decision_locked(resolved: &super::Resolved) {
     if let Some((uid, app_id, perm)) = parse_coarse_prompt_session(&resolved.request.session) {
         let allowed = resolved.decision.outcome == super::Outcome::Approved;
         let _ = set_coarse_permission_locked(uid, app_id, perm, allowed);
+    } else if let Some((uid, caller_id, target)) =
+        parse_app_call_prompt_session(&resolved.request.session)
+    {
+        let allowed = resolved.decision.outcome == super::Outcome::Approved;
+        let _ = set_app_call_permission_locked(uid, caller_id, target, allowed);
     }
+}
+
+pub fn app_call_prompt_session(uid: u32, caller_id: &str, target: &str) -> String {
+    format!("{APP_CALL_SESSION_PREFIX}{uid}:{caller_id}:{target}")
+}
+
+pub fn parse_app_call_prompt_session(session: &str) -> Option<(u32, &str, &str)> {
+    let rest = session.strip_prefix(APP_CALL_SESSION_PREFIX)?;
+    let mut parts = rest.splitn(3, ':');
+    let uid = parts.next()?.parse::<u32>().ok()?;
+    let caller_id = parts.next()?;
+    let target = parts.next()?;
+    crate::caps::Manifest::parse_app_call(target)?;
+    Some((uid, caller_id, target))
+}
+
+fn set_app_call_permission_locked(
+    uid: u32,
+    caller_id: &str,
+    target: &str,
+    allowed: bool,
+) -> Result<(), String> {
+    let mut store = read_coarse_store_unlocked(uid)?;
+    store
+        .app_calls
+        .entry(caller_id.to_string())
+        .or_default()
+        .insert(target.to_string(), allowed);
+    write_coarse_store_unlocked(uid, &store)
+}
+
+pub fn set_app_call_permission(
+    uid: u32,
+    caller_id: &str,
+    target: &str,
+    allowed: bool,
+) -> Result<(), String> {
+    if crate::caps::Manifest::parse_app_call(target).is_none() {
+        return Err("App call target must be `<app-id>/<tool>`".into());
+    }
+    super::ensure_dirs().map_err(|error| error.to_string())?;
+    crate::filelock::with_exclusive_path_lock(&super::grant_lock_path(), || {
+        set_app_call_permission_locked(uid, caller_id, target, allowed)
+    })
+}
+
+pub fn app_call_choices(uid: u32, caller_id: &str) -> Result<BTreeMap<String, bool>, String> {
+    super::ensure_dirs().map_err(|error| error.to_string())?;
+    crate::filelock::with_exclusive_path_lock(&super::grant_lock_path(), || {
+        let store = read_coarse_store_unlocked(uid)?;
+        Ok(store.app_calls.get(caller_id).cloned().unwrap_or_default())
+    })
 }
 
 pub fn mark_background_notified(uid: u32, app_id: &str) -> Result<bool, String> {

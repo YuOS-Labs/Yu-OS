@@ -1,4 +1,4 @@
-"""Write one confirmed invitation to the owner's local Calendar."""
+"""EventKit-style OS Calendar & Task write surface for Yu OS Apps."""
 
 from __future__ import annotations
 
@@ -6,7 +6,7 @@ import json
 import os
 import time
 from collections.abc import Callable
-from typing import Literal, TypedDict
+from typing import Any, Literal, TypedDict
 
 from .kernel import KernelUnavailable, call_json_with_stdin_binary
 
@@ -20,6 +20,111 @@ class InvitationApplied(TypedDict):
     status: Literal["applied"]
     event_id: str
     response: Literal["accepted", "tentative", "declined", "cancelled"]
+
+
+class CalendarItemCreated(TypedDict):
+    created: Literal[True]
+    kind: Literal["event", "task"]
+    id: str
+    title: str
+    object: Any
+
+
+def _kernel_bin(binary: str | None) -> str:
+    return binary if binary is not None else os.environ.get("YUOS_KERNEL_BIN", "/usr/local/bin/yu")
+
+
+def _write_item(
+    payload: dict[str, Any],
+    *,
+    deadline_unix_ms: int | None = None,
+    check_cancelled: Callable[[], None] | None = None,
+    binary: str | None = None,
+) -> CalendarItemCreated:
+    data = json.dumps(payload, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+    if len(data) > 64 * 1024:
+        raise ValueError("Calendar write request exceeds 64 KiB")
+    result = call_json_with_stdin_binary(
+        _kernel_bin(binary),
+        ["__calendar_write"],
+        data,
+        deadline_unix_ms=(
+            time.time_ns() // 1_000_000 + 30_000 if deadline_unix_ms is None else deadline_unix_ms
+        ),
+        check_cancelled=check_cancelled,
+    )
+    if (
+        result.get("created") is True
+        and result.get("kind") in ("event", "task")
+        and isinstance(result.get("id"), str)
+    ):
+        return {
+            "created": True,
+            "kind": result["kind"],
+            "id": result["id"],
+            "title": str(result.get("title") or ""),
+            "object": result.get("object"),
+        }
+    raise KernelUnavailable("Calendar returned no valid write receipt; outcome is indeterminate")
+
+
+def create_event(
+    title: str,
+    *,
+    start: str,
+    end: str | None = None,
+    description: str = "",
+    location: str = "",
+    deadline_unix_ms: int | None = None,
+    check_cancelled: Callable[[], None] | None = None,
+    binary: str | None = None,
+) -> CalendarItemCreated:
+    """Create a local Calendar event without reading existing calendar items."""
+    payload: dict[str, Any] = {"kind": "event", "title": title, "start": start}
+    if end is not None:
+        payload["end"] = end
+    if description:
+        payload["description"] = description
+    if location:
+        payload["location"] = location
+    return _write_item(
+        payload,
+        deadline_unix_ms=deadline_unix_ms,
+        check_cancelled=check_cancelled,
+        binary=binary,
+    )
+
+
+def create_task(
+    title: str,
+    *,
+    notes: str = "",
+    due: str | None = None,
+    priority: Literal["high", "normal", "low"] | None = None,
+    today: bool | None = None,
+    tags: str | None = None,
+    deadline_unix_ms: int | None = None,
+    check_cancelled: Callable[[], None] | None = None,
+    binary: str | None = None,
+) -> CalendarItemCreated:
+    """Create a local Todo task without reading existing tasks."""
+    payload: dict[str, Any] = {"kind": "task", "title": title}
+    if notes:
+        payload["description"] = notes
+    if due is not None:
+        payload["due"] = due
+    if priority is not None:
+        payload["priority"] = priority
+    if today is not None:
+        payload["today"] = today
+    if tags is not None:
+        payload["tags"] = tags
+    return _write_item(
+        payload,
+        deadline_unix_ms=deadline_unix_ms,
+        check_cancelled=check_cancelled,
+        binary=binary,
+    )
 
 
 def apply_invitation(

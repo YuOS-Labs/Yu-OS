@@ -63,7 +63,7 @@ use super::state::DaemonState;
 pub(crate) mod gui;
 
 /// The live, bound App instance behind an authenticated App session.
-fn live_app_instance(
+pub(super) fn live_app_instance(
     decision: &authority::Decision,
     app_id: &str,
 ) -> Result<crate::provenance::runtime::Instance, String> {
@@ -1447,17 +1447,99 @@ pub(crate) async fn prepare_app_to_app_call(
     };
     context.validate().map_err(BrokerError::authorization)?;
 
+    let target_entry = format!("{app_id}/{tool}");
+    let invoke_cap = Cap::new(crate::caps::Verb::IPC_INVOKE, Scope::name(target_entry.clone()));
+    let _authorized = decision
+        .require(invoke_cap.clone())
+        .map_err(BrokerError::authorization)?;
+
+    let target = installed_app(&app_id)?;
     let builtin = verify_vendor_app(caller_package, &crate::provenance::trust_store()).is_ok()
         && super::preinstalled::approved(caller_package);
-    if !builtin {
-        // Third-party callers need the per-user first-call consent
-        // (caller + target tool + owner) from the protected OS review,
-        // which is not wired yet. Fail closed rather than reuse approvals.
+    if crate::approvals::app_policy::effective_coarse_state(
+        uid,
+        &caller_id,
+        crate::caps::AppPermission::Apps,
+    )
+    .map_err(BrokerError::authorization)?
+        == crate::approvals::app_policy::CoarsePermissionState::Revoked
+    {
         return Err(BrokerError::authorization(format!(
-            "not_authorized: App `{caller_id}` has no consent to call `{app_id}/{tool}`"
+            "not_authorized: App automation is disabled for `{caller_id}`"
         )));
     }
-    let target = installed_app(&app_id)?;
+    let saved_calls = crate::approvals::app_policy::app_call_choices(uid, &caller_id)
+        .map_err(BrokerError::authorization)?;
+    match saved_calls.get(&target_entry).copied() {
+        Some(false) => {
+            return Err(BrokerError::authorization(format!(
+                "not_authorized: App `{caller_id}` is not allowed to call `{target_entry}`"
+            )));
+        }
+        Some(true) => {}
+        None if builtin => {}
+        None => {
+            let prompt_session =
+                crate::approvals::app_policy::app_call_prompt_session(uid, &caller_id, &target_entry);
+            if crate::approvals::has_approved_grant_for_owner(
+                &prompt_session,
+                &invoke_cap,
+                Some(uid),
+            )
+            .unwrap_or(false)
+            {
+                let _ = crate::approvals::consume_app_grant_set_once_for_owner(
+                    &prompt_session,
+                    std::slice::from_ref(&invoke_cap),
+                    &[],
+                    Some(uid),
+                );
+                let _ = crate::approvals::app_policy::set_app_call_permission(
+                    uid,
+                    &caller_id,
+                    &target_entry,
+                    true,
+                );
+            } else {
+                let caller_name = {
+                    let raw = caller.manifest.name.current().trim();
+                    if raw.is_empty() { caller_id.clone() } else { raw.to_string() }
+                };
+                let target_name = {
+                    let raw = target.manifest.name.current().trim();
+                    if raw.is_empty() { app_id.clone() } else { raw.to_string() }
+                };
+                let existing = crate::approvals::list_pending_for_owner(Some(uid))
+                    .into_iter()
+                    .find(|req| {
+                        req.session == prompt_session
+                            && req.verb == invoke_cap.verb.as_str()
+                            && req.scope == invoke_cap.scope
+                    });
+                let approval_id = match existing {
+                    Some(req) => req.id,
+                    None => crate::approvals::submit_owned(
+                        invoke_cap.verb,
+                        invoke_cap.scope,
+                        prompt_session,
+                        format!("{caller_name} wants to use {target_name} ({tool})."),
+                        Some(format!("{caller_name} · App Automation")),
+                        Some(uid),
+                    )
+                    .map_err(BrokerError::unavailable)?,
+                };
+                return Err(BrokerError::authorization_required(
+                    format!("App `{caller_id}` requires owner consent to call `{target_entry}`"),
+                    json!({
+                        "status": "approval_required",
+                        "approval_id": approval_id,
+                        "caller": caller_id,
+                        "target": target_entry,
+                    }),
+                ));
+            }
+        }
+    }
     let supplied: BTreeMap<String, Value> = arguments
         .iter()
         .map(|(name, value)| (name.clone(), value.clone()))
@@ -1469,7 +1551,7 @@ pub(crate) async fn prepare_app_to_app_call(
         &delegation,
         context,
         uid,
-        true,
+        builtin,
     )?;
     decision
         .ensure_current()
@@ -1537,6 +1619,51 @@ pub(super) fn prepare_calendar_invitation(
         uid,
         false,
     )
+}
+
+pub(super) fn prepare_calendar_write(
+    app: &App,
+    tool: &str,
+    supplied: &BTreeMap<String, Value>,
+    uid: u32,
+    caller_id: &str,
+    source: &authority::Decision,
+) -> Result<super::app_services::PreparedAppServiceCall, BrokerError> {
+    use crate::agent::tools::app_gateway::{
+        CALL_CONTEXT_WIRE_VERSION, McpCallContext, McpPrincipal, McpPrincipalKind,
+    };
+
+    let session = source.session()?;
+    let home = crate::paths::verified_home_for_uid(uid).map_err(BrokerError::execution)?;
+    let delegation = Delegation {
+        uid,
+        grant_session: session.session_id.clone(),
+        requester: format!(
+            "app:{caller_id} {}",
+            requester_identity(uid, session.pid, session.start_time_ticks)
+        ),
+        ceiling: CapSet::new(),
+        paths: crate::caps::args::PathContext { home, cwd: None },
+        activity: None,
+        workspace: None,
+    };
+    let call_id = format!("calwrite-{}", uuid::Uuid::new_v4().simple());
+    let context = McpCallContext {
+        wire_version: CALL_CONTEXT_WIRE_VERSION,
+        trace_id: call_id.clone(),
+        call_id,
+        deadline_unix_ms: Some(crate::agentd::grant::now_ms().saturating_add(30_000)),
+        session_id: None,
+        task_id: None,
+        caller: McpPrincipal {
+            kind: McpPrincipalKind::Cli,
+            id: format!("os.calendar-write.{caller_id}"),
+            owner_uid: uid,
+        },
+        assertions: BTreeMap::new(),
+    };
+    context.validate().map_err(BrokerError::authorization)?;
+    finalize_prepared_app_service_call(app, tool, supplied, &delegation, context, uid, true)
 }
 
 pub async fn set_transient(

@@ -137,6 +137,23 @@ fn calendar_invitation_route_requires_its_specific_capability() {
 }
 
 #[test]
+fn app_call_and_calendar_write_routes_require_their_capabilities() {
+    let app_call = relaying_authority(vec![Cap::new(
+        Verb::IPC_INVOKE,
+        Scope::name("calendar/calendar.list"),
+    )]);
+    admit(Command::SystemAppCall, &app_call).unwrap();
+    assert!(admit(Command::SystemCalendarWrite, &app_call).is_err());
+
+    let cal_write = relaying_authority(vec![Cap::new(
+        Verb::DATA_CALENDAR_WRITE,
+        Scope::name("local"),
+    )]);
+    admit(Command::SystemCalendarWrite, &cal_write).unwrap();
+    assert!(admit(Command::SystemAppCall, &cal_write).is_err());
+}
+
+#[test]
 fn package_catalog_relay_requires_read_authority_without_admitting_package_mutation() {
     let read = Cap::new(Verb::SYS_OBSERVE, Scope::name("packages"));
     admit(Command::SystemPackageQuery, &relaying_authority(vec![read.clone()])).unwrap();

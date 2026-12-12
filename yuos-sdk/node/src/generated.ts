@@ -329,7 +329,7 @@ export interface Manifest {
   icon?: string;
   runtime?: "python" | "node" | "shell" | "binary";
   entry?: string;
-  permissions?: ("network" | "background" | "usb" | "printing" | "files" | "camera" | "microphone" | "location" | "bluetooth" | "contacts" | "calendar" | "calendar-invitations" | "screen" | "notifications" | "apps" | "clipboard" | "ai" | "browser" | "full-disk" | "accessibility" | "input-monitoring")[];
+  permissions?: ("network" | "background" | "usb" | "printing" | "files" | "camera" | "microphone" | "location" | "bluetooth" | "contacts" | "calendar" | "calendar-invitations" | "calendar-write" | "screen" | "notifications" | "apps" | "clipboard" | "ai" | "browser" | "full-disk" | "accessibility" | "input-monitoring")[];
   operations?: Record<string, unknown>;
   ai?: Aipolicy;
   mcp?: Mcpservice;

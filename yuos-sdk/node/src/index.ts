@@ -12,6 +12,8 @@
 export * as ai from "./ai";
 export { chat, embed, tts, stt, imagegen, decide } from "./ai";
 export * as app from "./app";
+export * as appCalls from "./appCalls";
+export * as calendar from "./calendar";
 export * as tools from "./tools";
 export * as gui from "./gui";
 export * as manifest from "./manifest";

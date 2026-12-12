@@ -30,6 +30,7 @@ const EXPECTED_USER_COMMANDS: &[&str] = &[
     "system.channel.control",
     "system.app-event.publish",
     "system.app-call",
+    "system.calendar.write",
     "activity.create",
     "activity.list",
     "activity.get",

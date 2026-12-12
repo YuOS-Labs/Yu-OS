@@ -14,6 +14,8 @@ pub const VALID_PERMISSIONS: &[&str] = &[
     "bluetooth",
     "contacts",
     "calendar",
+    "calendar-invitations",
+    "calendar-write",
     "screen",
     "notifications",
     "apps",

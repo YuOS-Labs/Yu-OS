@@ -62,7 +62,9 @@ use serde::de::DeserializeOwned;
 
 pub mod ai;
 pub mod app;
+pub mod app_calls;
 pub mod ask_yu;
+pub mod calendar;
 pub mod channels;
 pub mod envelope;
 pub mod events;

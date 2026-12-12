@@ -1900,6 +1900,19 @@ routes! {
             super::calendar_invitations::apply(c.state, c.client, authority, c.params).await
         },
     }
+    SystemCalendarWrite {
+        name: "system.calendar.write",
+        access: Access::User,
+        kind: Kind::Mutation,
+        budget: Budget::launch(),
+        authority: session(Audience::SystemService),
+        body: body::CalendarWrite,
+        audit: &[("kind", FieldRule::Token), ("title", FieldRule::Size)],
+        run: |c| {
+            let authority = c.authority()?;
+            super::calendar_write::write(c.state, authority, c.params).await
+        },
+    }
     AppSessionRegister {
         name: "app_session.register",
         access: Access::User,

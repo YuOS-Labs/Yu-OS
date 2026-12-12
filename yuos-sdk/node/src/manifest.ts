@@ -13,6 +13,7 @@ export const VALID_PERMISSIONS: ReadonlySet<string> = new Set([
   "contacts",
   "calendar",
   "calendar-invitations",
+  "calendar-write",
   "screen",
   "notifications",
   "apps",
