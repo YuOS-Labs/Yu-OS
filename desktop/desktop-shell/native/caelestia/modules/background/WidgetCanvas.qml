@@ -558,9 +558,7 @@ Item {
         z: 20
         width: Math.max(1, Math.min(520, root.width - 32))
         height: 198
-        anchors.horizontalCenter: parent.horizontalCenter
-        anchors.bottom: parent.bottom
-        anchors.bottomMargin: 24
+        anchors.centerIn: parent
         radius: 20
         color: Quiet.panel
         border.width: 1
