@@ -25,7 +25,17 @@ Item {
     property var previewSnapshots: ({})
     property var previewQueue: []
     property var activePreviewTarget: null
+    property int activeDragCount: 0
+    property string menuWidgetId: ""
+    property real menuX: 0
+    property real menuY: 0
 
+    readonly property bool dragging: activeDragCount > 0
+    readonly property var menuWidget: widgets.find(w => w.id === menuWidgetId) ?? null
+    readonly property bool menuOpen: menuWidgetId.length > 0 && menuWidget !== null
+    readonly property var menuWidgetSizes: menuWidget?.kind === "app"
+        ? (widgetInfo(menuWidget.appId, menuWidget.widgetId)?.sizes ?? ["small"])
+        : ["small"]
     readonly property bool zhLocale: Qt.locale().name.startsWith("zh")
     readonly property string screenName: screen?.name ?? ""
     readonly property real widgetWidth: Math.max(1, Math.min(236, width - 24))
@@ -56,6 +66,7 @@ Item {
                     sizes: widget.sizes?.length ? widget.sizes : ["small"],
                     size: widget.sizes?.[0] ?? "small",
                     desktopId: widget.desktop_id ?? "",
+                    iconSource: widget.desktop_id ? Quiet.icon(widget.desktop_id) : Quiet.appIcon(app.id, appName),
                     actions: widget.actions ?? []
                 });
             }
@@ -116,6 +127,7 @@ Item {
                     label: root.localizedText(widget.label, widget.id),
                     sizes: widget.sizes?.length ? widget.sizes : ["small"],
                     desktopId: widget.desktop_id ?? "",
+                    iconSource: widget.desktop_id ? Quiet.icon(widget.desktop_id) : Quiet.appIcon(app.id, appName),
                     actions: widget.actions ?? []
                 }))
             });
@@ -180,6 +192,141 @@ Item {
         return fallback;
     }
 
+    function openContextMenu(widgetId: string, px: real, py: real): void {
+        menuWidgetId = widgetId;
+        menuX = Math.max(12, Math.min(width - 208, px));
+        menuY = Math.max(12, Math.min(height - 230, py));
+    }
+
+    function closeContextMenu(): void {
+        menuWidgetId = "";
+    }
+
+    function setWidgetSize(id: string, size: string): void {
+        Quiet.saveWidgetLayout(screenName, savedWidgets.map(item =>
+            item?.id === id ? Object.assign({}, item, { size }) : item
+        ));
+    }
+
+    function sampleSnapshot(item: var): var {
+        const samples = {
+            "audio-manager:sound": {
+                title: "Sound",
+                detail: "75%",
+                items: [
+                    { title: "Speakers", detail: "Output · 75%" },
+                    { title: "Microphone", detail: "Input · 60%" }
+                ]
+            },
+            "bluetooth-manager:devices": {
+                title: "Bluetooth",
+                detail: "On",
+                items: [
+                    { title: "Wireless Headphones", detail: "Connected" },
+                    { title: "Magic Trackpad", detail: "Connected" }
+                ]
+            },
+            "calendar:today": {
+                title: "Today's agenda",
+                detail: "2 events today",
+                items: [
+                    { title: "Design review", detail: "10:00 – 11:00" },
+                    { title: "Product sync", detail: "14:30 – 15:15" },
+                    { title: "Release check-in", detail: "17:00 – 17:30" }
+                ]
+            },
+            "calendar:tasks": {
+                title: "Today's tasks",
+                detail: "3 open tasks",
+                items: [
+                    { title: "Finalize desktop polish", detail: "Today" },
+                    { title: "Review PR notes", detail: "15:00" },
+                    { title: "Publish build", detail: "18:00" }
+                ]
+            },
+            "email:unread": {
+                title: "Unread mail",
+                detail: "2 unread",
+                items: [
+                    { title: "Weekly engineering digest", detail: "team@yuos.dev" },
+                    { title: "Build pipeline succeeded", detail: "ci@yuos.dev" }
+                ]
+            },
+            "fs:recent": {
+                title: "Recent files",
+                detail: "Recently modified",
+                items: [
+                    { title: "Notes.md", detail: "Today · Documents" },
+                    { title: "Architecture.pdf", detail: "Yesterday · Downloads" },
+                    { title: "Wallpaper.png", detail: "Pictures" },
+                    { title: "Report.xlsx", detail: "Documents" }
+                ]
+            },
+            "hardware-center:status": {
+                title: "System status",
+                detail: "Memory 42% · Disk 57%",
+                items: [
+                    { title: "CPU load", detail: "0.84 / 0.71 / 0.62" },
+                    { title: "Memory", detail: "13.4 / 32.0 GiB" },
+                    { title: "Disk /", detail: "103 / 192 GiB" },
+                    { title: "Temperature", detail: "48 °C" }
+                ]
+            },
+            "network-manager:status": {
+                title: "Network",
+                detail: "Connected · Wi-Fi",
+                items: [
+                    { title: "Wi-Fi", detail: "wlan0 · 94%" }
+                ]
+            },
+            "power-manager:battery": {
+                title: "Battery",
+                detail: "98%",
+                items: [
+                    { title: "BAT0 98%", detail: "Charging" }
+                ]
+            },
+            "storage-manager:volumes": {
+                title: "Storage",
+                detail: "1 mounted volume",
+                items: [
+                    { title: "/", detail: "80 GiB free of 192 GiB" }
+                ]
+            },
+            "workspace:recent": {
+                title: "Recent workspace items",
+                detail: "2 active items",
+                items: [
+                    { title: "Desktop widgets spec", detail: "Yu OS · note" },
+                    { title: "Release checklist", detail: "Yu OS · doc" }
+                ]
+            }
+        };
+        return samples[item.key] ?? {
+            title: item.label,
+            detail: item.appName,
+            items: []
+        };
+    }
+
+    function headlineFor(label: string, snap: var, fallback: string): string {
+        const rawTitle = (snap?.title ?? "").trim();
+        const rawDetail = (snap?.detail ?? "").trim();
+        if (rawTitle.length > 0 && rawTitle.toLowerCase() !== label.trim().toLowerCase())
+            return rawTitle;
+        if (rawDetail.length > 0)
+            return rawDetail;
+        return rawTitle || fallback;
+    }
+
+    function sublineFor(label: string, snap: var): string {
+        const rawTitle = (snap?.title ?? "").trim();
+        const rawDetail = (snap?.detail ?? "").trim();
+        if (rawTitle.length > 0 && rawTitle.toLowerCase() !== label.trim().toLowerCase())
+            return rawDetail;
+        return "";
+    }
+
     function selectedPreviewSize(item: var): string {
         const chosen = previewSizes[item.key];
         const sizes = item.sizes ?? ["small"];
@@ -223,7 +370,22 @@ Item {
             "--app-id", next.appId,
             "--widget-id", next.widgetId
         ];
+        previewRead.stdinEnabled = true;
         previewRead.running = true;
+    }
+
+    function cardRect(widget: var): var {
+        const size = widget?.kind === "app" ? (widget.size ?? "small") : "small";
+        const cardWidth = size === "small" ? widgetWidth : Math.min(484, width - 24);
+        const cardHeight = widget?.kind === "clock" ? 132
+            : widget?.kind !== "app" ? 152
+                : size === "large" ? 340 : size === "medium" ? 244 : 204;
+        return {
+            x: Math.max(12, Math.min(width - cardWidth - 12, Number(widget?.x) || 24)),
+            y: Math.max(72, Math.min(height - cardHeight - 12, Number(widget?.y) || 84)),
+            width: cardWidth,
+            height: cardHeight
+        };
     }
 
     function widgetInfo(appId: string, widgetId: string): var {
@@ -304,18 +466,23 @@ Item {
         Quiet.saveWidgetLayout(screenName, moved);
     }
 
-    focus: galleryVisible
+    focus: galleryVisible || menuOpen
     Component.onCompleted: catalogRead.running = true
     Keys.onEscapePressed: {
-        if (galleryVisible && searchQuery.length > 0) {
+        if (menuOpen) {
+            closeContextMenu();
+        } else if (galleryVisible && searchQuery.length > 0) {
             searchInput.text = "";
             searchQuery = "";
         } else if (galleryVisible) {
             galleryVisible = false;
+        } else {
+            editing = false;
         }
     }
     onGalleryVisibleChanged: {
         if (galleryVisible) {
+            closeContextMenu();
             catalogError = "";
             if (!catalogRead.running)
                 catalogRead.running = true;
@@ -351,7 +518,10 @@ Item {
     Process {
         id: previewRead
 
-        onStarted: write("{}\n")
+        onStarted: {
+            write("{\"arguments\":{}}\n");
+            stdinEnabled = false;
+        }
         stdout: StdioCollector {
             onStreamFinished: {
                 const target = root.activePreviewTarget;
@@ -374,7 +544,7 @@ Item {
     Repeater {
         model: root.widgets
 
-        delegate: Rectangle {
+        delegate: Item {
             id: widgetCard
 
             required property var modelData
@@ -383,36 +553,91 @@ Item {
             property string openUri: ""
             property bool openHome: false
             property string snapshotError: ""
+            property bool dragActive: false
             readonly property var appInfo: modelData.kind === "app"
                 ? root.widgetInfo(modelData.appId, modelData.widgetId)
                 : null
+            readonly property string cardLabel: modelData.kind === "clock"
+                ? Tr.tr("Clock")
+                : modelData.kind === "media"
+                    ? Tr.tr("Now Playing")
+                    : (appInfo?.label ?? modelData.widgetId)
+            readonly property string appHeadline: snapshot
+                ? root.headlineFor(cardLabel, snapshot, appInfo?.appName ?? "")
+                : (snapshotError ? Tr.tr("Unavailable") : Tr.tr("Loading..."))
+            readonly property string appSubline: snapshot
+                ? root.sublineFor(cardLabel, snapshot)
+                : snapshotError
             readonly property var availableActions: (snapshot?.actions ?? []).filter(action =>
                 appInfo?.actions?.some(declared => declared.id === action.id) ?? false
             )
             readonly property string size: modelData.kind === "app" ? (modelData.size ?? "small") : "small"
-            readonly property real savedX: Math.max(12, Math.min(root.width - width - 12, Number(modelData.x) || 24))
-            readonly property real savedY: Math.max(72, Math.min(root.height - height - 12, Number(modelData.y) || 84))
+            readonly property var rect: root.cardRect(modelData)
+            readonly property real savedX: rect.x
+            readonly property real savedY: rect.y
+
+            function refreshSnapshot(): void {
+                if (modelData.kind !== "app" || appRefresh.running)
+                    return;
+                callAction = null;
+                appRefresh.stdinEnabled = true;
+                appRefresh.running = true;
+            }
+
+            function invokeAction(action: var): void {
+                if (appRefresh.running)
+                    return;
+                openUri = "";
+                openHome = false;
+                callAction = action;
+                appRefresh.stdinEnabled = true;
+                appRefresh.running = true;
+            }
+
+            function openTarget(uri: string, home = false): void {
+                if (appRefresh.running || !appInfo?.desktopId)
+                    return;
+                callAction = null;
+                openUri = uri;
+                openHome = home;
+                appRefresh.stdinEnabled = true;
+                appRefresh.running = true;
+            }
 
             x: savedX
             y: savedY
-            width: size === "small" ? root.widgetWidth : Math.min(484, root.width - 24)
-            height: modelData.kind === "clock" ? 132
-                : modelData.kind !== "app" ? 152
-                    : size === "large" ? 340 : size === "medium" ? 244 : 204
-            radius: 18
-            color: Quiet.panel
-            border.width: root.editing ? 2 : 1
-            border.color: root.editing ? Quiet.accent : Quiet.floatingLine
+            width: rect.width
+            height: rect.height
             z: drag.active ? 10 : 1
+            scale: drag.active ? 1.02 : 1.0
+            Component.onDestruction: {
+                if (dragActive)
+                    root.activeDragCount = Math.max(0, root.activeDragCount - 1);
+            }
+
+            Behavior on scale {
+                NumberAnimation {
+                    duration: 120
+                    easing.type: Easing.OutCubic
+                }
+            }
 
             DragHandler {
                 id: drag
 
                 target: widgetCard
-                enabled: root.editing
+                enabled: !root.galleryVisible && !root.menuOpen
+                acceptedButtons: Qt.LeftButton
                 onActiveChanged: {
-                    if (!active)
+                    if (active && !widgetCard.dragActive) {
+                        widgetCard.dragActive = true;
+                        root.activeDragCount += 1;
+                        root.closeContextMenu();
+                    } else if (!active && widgetCard.dragActive) {
+                        widgetCard.dragActive = false;
+                        root.activeDragCount = Math.max(0, root.activeDragCount - 1);
                         root.moveWidget(widgetCard.modelData.id, widgetCard.x, widgetCard.y, widgetCard.width, widgetCard.height);
+                    }
                 }
             }
 
@@ -430,31 +655,6 @@ Item {
                 when: !drag.active
             }
 
-            function refreshSnapshot(): void {
-                if (modelData.kind !== "app" || appRefresh.running)
-                    return;
-                callAction = null;
-                appRefresh.running = true;
-            }
-
-            function invokeAction(action: var): void {
-                if (appRefresh.running)
-                    return;
-                openUri = "";
-                openHome = false;
-                callAction = action;
-                appRefresh.running = true;
-            }
-
-            function openTarget(uri: string, home = false): void {
-                if (appRefresh.running || !appInfo?.desktopId)
-                    return;
-                callAction = null;
-                openUri = uri;
-                openHome = home;
-                appRefresh.running = true;
-            }
-
             Process {
                 id: appRefresh
 
@@ -465,43 +665,47 @@ Item {
                     "--app-id", widgetCard.modelData.appId,
                     "--widget-id", widgetCard.modelData.widgetId
                 ]
-                stdout: StdioCollector { id: appResult }
-                onStarted: write(JSON.stringify(widgetCard.callAction
-                    ? {
-                        action_id: widgetCard.callAction.id,
-                        arguments: widgetCard.callAction.arguments ?? {}
+                onStarted: {
+                    write(JSON.stringify(widgetCard.callAction
+                        ? {
+                            action_id: widgetCard.callAction.id,
+                            arguments: widgetCard.callAction.arguments ?? {}
+                        }
+                        : widgetCard.openHome
+                            ? { open_home: true, arguments: {} }
+                            : widgetCard.openUri
+                                ? { open_uri: widgetCard.openUri, arguments: {} }
+                                : { arguments: {} }) + "\n");
+                    stdinEnabled = false;
+                }
+                stdout: StdioCollector {
+                    onStreamFinished: {
+                        let reply = null;
+                        try {
+                            reply = JSON.parse(text);
+                        } catch (error) {
+                            console.warn("Invalid App widget response:", error);
+                        }
+                        if (reply?.ok
+                                && widgetCard.callAction === null
+                                && !widgetCard.openHome
+                                && !widgetCard.openUri) {
+                            widgetCard.snapshot = reply.result;
+                            widgetCard.snapshotError = "";
+                        } else if (reply?.ok
+                                && (widgetCard.openHome || widgetCard.openUri)) {
+                            widgetCard.snapshotError = "";
+                        } else if (reply?.ok) {
+                            widgetCard.snapshotError = "";
+                            Qt.callLater(widgetCard.refreshSnapshot);
+                        } else {
+                            widgetCard.snapshotError = typeof reply?.error === "string"
+                                ? reply.error : Tr.tr("Widget could not be refreshed.");
+                        }
+                        widgetCard.callAction = null;
+                        widgetCard.openUri = "";
+                        widgetCard.openHome = false;
                     }
-                    : widgetCard.openHome
-                        ? { open_home: true, arguments: {} }
-                        : widgetCard.openUri
-                            ? { open_uri: widgetCard.openUri, arguments: {} }
-                            : { arguments: {} }) + "\n")
-                onExited: exitCode => {
-                    let reply = null;
-                    try {
-                        reply = JSON.parse(appResult.text);
-                    } catch (error) {
-                        console.warn("Invalid App widget response:", error);
-                    }
-                    if (exitCode === 0 && reply?.ok
-                            && widgetCard.callAction === null
-                            && !widgetCard.openHome
-                            && !widgetCard.openUri) {
-                        widgetCard.snapshot = reply.result;
-                        widgetCard.snapshotError = "";
-                    } else if (exitCode === 0 && reply?.ok
-                            && (widgetCard.openHome || widgetCard.openUri)) {
-                        widgetCard.snapshotError = "";
-                    } else if (exitCode === 0 && reply?.ok) {
-                        widgetCard.snapshotError = "";
-                        Qt.callLater(widgetCard.refreshSnapshot);
-                    } else {
-                        widgetCard.snapshotError = typeof reply?.error === "string"
-                            ? reply.error : Tr.tr("Widget could not be refreshed.");
-                    }
-                    widgetCard.callAction = null;
-                    widgetCard.openUri = "";
-                    widgetCard.openHome = false;
                 }
             }
 
@@ -515,185 +719,251 @@ Item {
                 onTriggered: widgetCard.refreshSnapshot()
             }
 
-            ColumnLayout {
+            RectangularShadow {
+                anchors.fill: cardSurface
+                radius: cardSurface.radius
+                blur: drag.active ? 28 : 18
+                spread: -4
+                offset.y: drag.active ? 10 : 5
+                color: Quiet.light ? Qt.alpha("#0a1630", drag.active ? 0.22 : 0.12) : Qt.rgba(0, 0, 0, drag.active ? 0.52 : 0.35)
+            }
+
+            Rectangle {
+                id: cardSurface
+
                 anchors.fill: parent
-                anchors.margins: 16
-                spacing: 4
+                radius: 18
+                color: Quiet.panel
+                border.width: (root.editing || drag.active || root.menuWidgetId === widgetCard.modelData.id) ? 2 : 1
+                border.color: (root.editing || drag.active || root.menuWidgetId === widgetCard.modelData.id) ? Quiet.accent : Quiet.floatingLine
+                clip: true
 
-                Text {
-                    Layout.fillWidth: true
-                    text: widgetCard.modelData.kind === "clock"
-                        ? Tr.tr("Clock")
-                        : widgetCard.modelData.kind === "media"
-                            ? Tr.tr("Now Playing")
-                            : (widgetCard.appInfo?.label ?? widgetCard.modelData.widgetId)
-                    color: Quiet.dim
-                    font.pixelSize: 12
-                    elide: Text.ElideRight
-                    textFormat: Text.PlainText
+                MouseArea {
+                    id: cardHitArea
 
-                    MouseArea {
-                        anchors.fill: parent
-                        enabled: widgetCard.modelData.kind === "app"
-                            && !!widgetCard.appInfo?.desktopId
-                            && !root.editing
-                        cursorShape: enabled ? Qt.PointingHandCursor : Qt.ArrowCursor
-                        onClicked: widgetCard.openTarget("", true)
+                    anchors.fill: parent
+                    acceptedButtons: Qt.LeftButton | Qt.RightButton
+                    pressAndHoldInterval: 350
+                    cursorShape: drag.active ? Qt.ClosedHandCursor : Qt.ArrowCursor
+                    onPressed: mouse => {
+                        if (mouse.button === Qt.RightButton) {
+                            mouse.accepted = true;
+                            root.openContextMenu(
+                                widgetCard.modelData.id,
+                                widgetCard.x + mouse.x,
+                                widgetCard.y + mouse.y
+                            );
+                        } else if (root.menuOpen) {
+                            root.closeContextMenu();
+                        }
+                    }
+                    onPressAndHold: mouse => {
+                        if (mouse.button === Qt.LeftButton && !drag.active)
+                            root.editing = true;
                     }
                 }
 
-                Text {
-                    Layout.fillWidth: true
-                    text: widgetCard.modelData.kind === "clock"
-                        ? `${Time.hourStr}:${Time.minuteStr}`
-                        : widgetCard.modelData.kind === "media"
-                            ? (Players.active?.metadata["xesam:title"] || Tr.tr("Nothing playing"))
-                            : (widgetCard.snapshot?.title ?? (widgetCard.snapshotError
-                                ? Tr.tr("Unavailable") : Tr.tr("Loading...")))
-                    color: Quiet.ink
-                    font.pixelSize: widgetCard.modelData.kind === "clock" ? 34 : 19
-                    font.weight: Font.DemiBold
-                    elide: Text.ElideRight
-                    textFormat: Text.PlainText
-                }
+                ColumnLayout {
+                    anchors.fill: parent
+                    anchors.margins: 15
+                    spacing: 4
 
-                Text {
-                    Layout.fillWidth: true
-                    visible: widgetCard.modelData.kind === "clock"
-                        || (widgetCard.modelData.kind === "media" && !!Players.active)
-                        || (widgetCard.modelData.kind === "app"
-                            && (!!widgetCard.snapshot?.detail || !!widgetCard.snapshotError))
-                    text: widgetCard.modelData.kind === "clock"
-                        ? Time.format("dddd, MMMM d")
-                        : widgetCard.modelData.kind === "media"
-                            ? (Players.active?.metadata["xesam:artist"] || "")
-                            : (widgetCard.snapshotError || widgetCard.snapshot?.detail || "")
-                    color: Quiet.dim
-                    font.pixelSize: 13
-                    elide: Text.ElideRight
-                    textFormat: Text.PlainText
-                }
-
-                Repeater {
-                    model: widgetCard.modelData.kind === "app"
-                        ? (widgetCard.snapshot?.items ?? []).slice(
-                            0,
-                            widgetCard.size === "large" ? 8 : widgetCard.size === "medium" ? 5 : 3
-                        )
-                        : []
-
-                    delegate: ColumnLayout {
-                        required property var modelData
+                    RowLayout {
                         Layout.fillWidth: true
-                        spacing: 1
+                        spacing: 6
 
-                        Text {
-                            Layout.fillWidth: true
-                            text: modelData.title
-                            color: Quiet.ink
-                            font.pixelSize: 12
-                            elide: Text.ElideRight
-                            textFormat: Text.PlainText
+                        Image {
+                            visible: widgetCard.modelData.kind === "app" && !!(widgetCard.appInfo?.iconSource)
+                            Layout.preferredWidth: 14
+                            Layout.preferredHeight: 14
+                            source: widgetCard.appInfo?.iconSource ?? ""
+                            sourceSize: Qt.size(28, 28)
+                            fillMode: Image.PreserveAspectFit
+                            smooth: true
                         }
 
                         Text {
                             Layout.fillWidth: true
-                            visible: !!modelData.detail
-                            text: modelData.detail ?? ""
+                            text: widgetCard.cardLabel
                             color: Quiet.dim
-                            font.pixelSize: 11
+                            font.pixelSize: 12
+                            font.weight: Font.Medium
                             elide: Text.ElideRight
                             textFormat: Text.PlainText
-                        }
-
-                        MouseArea {
-                            anchors.fill: parent
-                            enabled: typeof modelData.link === "string" && !root.editing
-                            cursorShape: enabled ? Qt.PointingHandCursor : Qt.ArrowCursor
-                            onClicked: widgetCard.openTarget(modelData.link)
-                        }
-                    }
-                }
-
-                RowLayout {
-                    visible: widgetCard.modelData.kind === "media" && !!Players.active
-                    spacing: 8
-                    Layout.fillWidth: true
-
-                    Repeater {
-                        model: 3
-
-                        delegate: Rectangle {
-                            required property int index
-
-                            Layout.fillWidth: true
-                            implicitHeight: 28
-                            radius: 8
-                            color: Quiet.selected
-
-                            Text {
-                                anchors.centerIn: parent
-                                text: index === 0
-                                    ? Tr.tr("Previous")
-                                    : index === 1
-                                        ? (Players.active?.isPlaying ? Tr.tr("Pause") : Tr.tr("Play"))
-                                        : Tr.tr("Next")
-                                color: Quiet.ink
-                                font.pixelSize: 11
-                            }
 
                             MouseArea {
                                 anchors.fill: parent
-                                cursorShape: Qt.PointingHandCursor
-                                onClicked: {
-                                    if (index === 0)
-                                        Players.previous();
-                                    else if (index === 1)
-                                        Players.playPause();
-                                    else
-                                        Players.next();
+                                enabled: widgetCard.modelData.kind === "app"
+                                    && !!widgetCard.appInfo?.desktopId
+                                    && !root.editing
+                                    && !drag.active
+                                cursorShape: enabled ? Qt.PointingHandCursor : Qt.ArrowCursor
+                                onClicked: widgetCard.openTarget("", true)
+                            }
+                        }
+                    }
+
+                    Text {
+                        Layout.fillWidth: true
+                        text: widgetCard.modelData.kind === "clock"
+                            ? `${Time.hourStr}:${Time.minuteStr}`
+                            : widgetCard.modelData.kind === "media"
+                                ? (Players.active?.metadata["xesam:title"] || Tr.tr("Nothing playing"))
+                                : widgetCard.appHeadline
+                        color: Quiet.ink
+                        font.pixelSize: widgetCard.modelData.kind === "clock" ? 34 : 17
+                        font.weight: Font.DemiBold
+                        elide: Text.ElideRight
+                        textFormat: Text.PlainText
+                    }
+
+                    Text {
+                        Layout.fillWidth: true
+                        visible: widgetCard.modelData.kind === "clock"
+                            || (widgetCard.modelData.kind === "media" && !!Players.active)
+                            || (widgetCard.modelData.kind === "app" && widgetCard.appSubline.length > 0)
+                        text: widgetCard.modelData.kind === "clock"
+                            ? Time.format("dddd, MMMM d")
+                            : widgetCard.modelData.kind === "media"
+                                ? (Players.active?.metadata["xesam:artist"] || "")
+                                : widgetCard.appSubline
+                        color: Quiet.dim
+                        font.pixelSize: 12
+                        elide: Text.ElideRight
+                        textFormat: Text.PlainText
+                    }
+
+                    Repeater {
+                        model: widgetCard.modelData.kind === "app"
+                            ? (widgetCard.snapshot?.items ?? []).slice(
+                                0,
+                                widgetCard.size === "large" ? 7 : widgetCard.size === "medium" ? 4 : 3
+                            )
+                            : []
+
+                        delegate: RowLayout {
+                            id: liveItemRow
+
+                            required property var modelData
+
+                            Layout.fillWidth: true
+                            spacing: 8
+
+                            Text {
+                                Layout.fillWidth: true
+                                text: liveItemRow.modelData.title ?? ""
+                                color: Quiet.ink
+                                font.pixelSize: 12
+                                elide: Text.ElideRight
+                                textFormat: Text.PlainText
+
+                                MouseArea {
+                                    anchors.fill: parent
+                                    enabled: typeof liveItemRow.modelData.link === "string" && !root.editing && !drag.active
+                                    cursorShape: enabled ? Qt.PointingHandCursor : Qt.ArrowCursor
+                                    onClicked: widgetCard.openTarget(liveItemRow.modelData.link)
+                                }
+                            }
+
+                            Text {
+                                visible: !!liveItemRow.modelData.detail
+                                Layout.maximumWidth: parent.width * 0.52
+                                text: liveItemRow.modelData.detail ?? ""
+                                color: Quiet.dim
+                                font.pixelSize: 11
+                                elide: Text.ElideRight
+                                horizontalAlignment: Text.AlignRight
+                                textFormat: Text.PlainText
+                            }
+                        }
+                    }
+
+                    Item {
+                        Layout.fillHeight: true
+                    }
+
+                    RowLayout {
+                        visible: widgetCard.modelData.kind === "media" && !!Players.active
+                        spacing: 8
+                        Layout.fillWidth: true
+
+                        Repeater {
+                            model: 3
+
+                            delegate: Rectangle {
+                                required property int index
+
+                                Layout.fillWidth: true
+                                implicitHeight: 26
+                                radius: 8
+                                color: Quiet.selected
+
+                                Text {
+                                    anchors.centerIn: parent
+                                    text: index === 0
+                                        ? Tr.tr("Previous")
+                                        : index === 1
+                                            ? (Players.active?.isPlaying ? Tr.tr("Pause") : Tr.tr("Play"))
+                                            : Tr.tr("Next")
+                                    color: Quiet.ink
+                                    font.pixelSize: 11
+                                }
+
+                                MouseArea {
+                                    anchors.fill: parent
+                                    cursorShape: Qt.PointingHandCursor
+                                    onClicked: {
+                                        if (index === 0)
+                                            Players.previous();
+                                        else if (index === 1)
+                                            Players.playPause();
+                                        else
+                                            Players.next();
+                                    }
                                 }
                             }
                         }
+                    }
 
-                        RowLayout {
-                            visible: widgetCard.modelData.kind === "app" && widgetCard.availableActions.length > 0
-                            spacing: 6
-                            Layout.fillWidth: true
+                    RowLayout {
+                        visible: widgetCard.modelData.kind === "app" && widgetCard.availableActions.length > 0
+                        spacing: 6
+                        Layout.fillWidth: true
 
-                            Repeater {
-                                model: widgetCard.availableActions
+                        Repeater {
+                            model: widgetCard.availableActions
 
-                                delegate: Rectangle {
-                                    required property var modelData
-                                    readonly property var declaration: widgetCard.appInfo?.actions?.find(
-                                        action => action.id === modelData.id
-                                    )
+                            delegate: Rectangle {
+                                id: cardActionBtn
 
-                                    Layout.fillWidth: true
-                                    implicitHeight: 28
-                                    radius: 8
-                                    color: Quiet.selected
+                                required property var modelData
+                                readonly property var declaration: widgetCard.appInfo?.actions?.find(
+                                    action => action.id === modelData.id
+                                )
 
-                                    Text {
-                                        anchors.fill: parent
-                                        anchors.leftMargin: 6
-                                        anchors.rightMargin: 6
-                                        text: parent.declaration?.label?.en ?? modelData.id
-                                        color: Quiet.ink
-                                        font.pixelSize: 11
-                                        elide: Text.ElideRight
-                                        horizontalAlignment: Text.AlignHCenter
-                                        verticalAlignment: Text.AlignVCenter
-                                        textFormat: Text.PlainText
-                                    }
+                                Layout.fillWidth: true
+                                implicitHeight: 26
+                                radius: 8
+                                color: Quiet.selected
 
-                                    MouseArea {
-                                        anchors.fill: parent
-                                        enabled: !appRefresh.running
-                                        cursorShape: enabled ? Qt.PointingHandCursor : Qt.ArrowCursor
-                                        onClicked: widgetCard.invokeAction(modelData)
-                                    }
+                                Text {
+                                    anchors.fill: parent
+                                    anchors.leftMargin: 6
+                                    anchors.rightMargin: 6
+                                    text: root.localizedText(cardActionBtn.declaration?.label, cardActionBtn.modelData.id)
+                                    color: Quiet.ink
+                                    font.pixelSize: 11
+                                    elide: Text.ElideRight
+                                    horizontalAlignment: Text.AlignHCenter
+                                    verticalAlignment: Text.AlignVCenter
+                                    textFormat: Text.PlainText
+                                }
+
+                                MouseArea {
+                                    anchors.fill: parent
+                                    enabled: !appRefresh.running && !drag.active
+                                    cursorShape: enabled ? Qt.PointingHandCursor : Qt.ArrowCursor
+                                    onClicked: widgetCard.invokeAction(cardActionBtn.modelData)
                                 }
                             }
                         }
@@ -703,19 +973,22 @@ Item {
 
             Rectangle {
                 visible: root.editing
-                anchors.top: parent.top
-                anchors.right: parent.right
-                anchors.margins: 6
+                x: -6
+                y: -6
                 width: 24
                 height: 24
                 radius: 12
-                color: Quiet.pressed
+                color: Quiet.panel
+                border.width: 1
+                border.color: Quiet.floatingLine
 
                 Text {
                     anchors.centerIn: parent
-                    text: "×"
+                    anchors.verticalCenterOffset: -1
+                    text: "−"
                     color: Quiet.ink
-                    font.pixelSize: 18
+                    font.pixelSize: 16
+                    font.weight: Font.Bold
                 }
 
                 MouseArea {
@@ -729,11 +1002,11 @@ Item {
                 visible: root.editing && widgetCard.modelData.kind === "app"
                     && (widgetCard.appInfo?.sizes?.length ?? 0) > 1
                 anchors.top: parent.top
-                anchors.left: parent.left
+                anchors.right: parent.right
                 anchors.margins: 6
                 width: 52
-                height: 24
-                radius: 12
+                height: 22
+                radius: 11
                 color: Quiet.pressed
 
                 Text {
@@ -741,6 +1014,7 @@ Item {
                     text: widgetCard.size
                     color: Quiet.ink
                     font.pixelSize: 10
+                    font.weight: Font.Medium
                     textFormat: Text.PlainText
                 }
 
@@ -748,6 +1022,215 @@ Item {
                     anchors.fill: parent
                     cursorShape: Qt.PointingHandCursor
                     onClicked: root.resizeWidget(widgetCard.modelData.id)
+                }
+            }
+        }
+    }
+
+    Item {
+        id: widgetContextMenu
+
+        visible: root.menuOpen
+        z: 30
+        x: root.menuX
+        y: root.menuY
+        width: 196
+        height: widgetMenuColumn.implicitHeight + 10
+
+        RectangularShadow {
+            anchors.fill: widgetMenuBg
+            radius: widgetMenuBg.radius
+            blur: 24
+            spread: -4
+            offset.y: 8
+            color: Quiet.light ? Qt.alpha("#0a1630", 0.2) : Qt.rgba(0, 0, 0, 0.55)
+        }
+
+        Rectangle {
+            id: widgetMenuBg
+
+            anchors.fill: parent
+            radius: 11
+            color: Quiet.panel
+            border.width: 1
+            border.color: Quiet.floatingLine
+
+            MouseArea {
+                anchors.fill: parent
+            }
+
+            Column {
+                id: widgetMenuColumn
+
+                anchors.fill: parent
+                anchors.margins: 5
+                spacing: 2
+
+                Rectangle {
+                    width: parent.width
+                    height: 30
+                    radius: 6
+                    color: editMenuMouse.containsMouse ? Quiet.selected : "transparent"
+
+                    Text {
+                        anchors.fill: parent
+                        anchors.leftMargin: 10
+                        anchors.rightMargin: 10
+                        verticalAlignment: Text.AlignVCenter
+                        text: root.editing ? Tr.tr("Done Editing") : Tr.tr("Edit Widgets")
+                        color: Quiet.ink
+                        font.pixelSize: 13
+                        elide: Text.ElideRight
+                        textFormat: Text.PlainText
+                    }
+
+                    MouseArea {
+                        id: editMenuMouse
+
+                        anchors.fill: parent
+                        hoverEnabled: true
+                        cursorShape: Qt.PointingHandCursor
+                        onClicked: {
+                            root.editing = !root.editing;
+                            root.closeContextMenu();
+                        }
+                    }
+                }
+
+                Rectangle {
+                    width: parent.width
+                    height: 30
+                    radius: 6
+                    color: addMenuMouse.containsMouse ? Quiet.selected : "transparent"
+
+                    Text {
+                        anchors.fill: parent
+                        anchors.leftMargin: 10
+                        anchors.rightMargin: 10
+                        verticalAlignment: Text.AlignVCenter
+                        text: Tr.tr("Add Widgets...")
+                        color: Quiet.ink
+                        font.pixelSize: 13
+                        elide: Text.ElideRight
+                        textFormat: Text.PlainText
+                    }
+
+                    MouseArea {
+                        id: addMenuMouse
+
+                        anchors.fill: parent
+                        hoverEnabled: true
+                        cursorShape: Qt.PointingHandCursor
+                        onClicked: {
+                            root.closeContextMenu();
+                            root.galleryVisible = true;
+                            root.forceActiveFocus();
+                        }
+                    }
+                }
+
+                Rectangle {
+                    visible: root.menuWidgetSizes.length > 1
+                    width: parent.width - 12
+                    anchors.horizontalCenter: parent.horizontalCenter
+                    height: 1
+                    color: Quiet.line
+                }
+
+                Repeater {
+                    model: root.menuWidgetSizes.length > 1 ? root.menuWidgetSizes : []
+
+                    delegate: Rectangle {
+                        id: menuSizeRow
+
+                        required property string modelData
+                        readonly property bool isCurrent: (root.menuWidget?.size ?? "small") === modelData
+                        readonly property string sizeTitle: modelData === "large"
+                            ? Tr.tr("Large")
+                            : (modelData === "medium" ? Tr.tr("Medium") : Tr.tr("Small"))
+
+                        width: widgetMenuColumn.width
+                        height: 30
+                        radius: 6
+                        color: menuSizeMouse.containsMouse ? Quiet.selected : "transparent"
+
+                        RowLayout {
+                            anchors.fill: parent
+                            anchors.leftMargin: 10
+                            anchors.rightMargin: 10
+                            spacing: 6
+
+                            Text {
+                                Layout.fillWidth: true
+                                text: menuSizeRow.sizeTitle
+                                color: Quiet.ink
+                                font.pixelSize: 13
+                                elide: Text.ElideRight
+                                textFormat: Text.PlainText
+                            }
+
+                            Text {
+                                visible: menuSizeRow.isCurrent
+                                text: "✓"
+                                color: Quiet.accent
+                                font.pixelSize: 13
+                                font.weight: Font.DemiBold
+                            }
+                        }
+
+                        MouseArea {
+                            id: menuSizeMouse
+
+                            anchors.fill: parent
+                            hoverEnabled: true
+                            cursorShape: Qt.PointingHandCursor
+                            onClicked: {
+                                if (root.menuWidget)
+                                    root.setWidgetSize(root.menuWidget.id, menuSizeRow.modelData);
+                                root.closeContextMenu();
+                            }
+                        }
+                    }
+                }
+
+                Rectangle {
+                    width: parent.width - 12
+                    anchors.horizontalCenter: parent.horizontalCenter
+                    height: 1
+                    color: Quiet.line
+                }
+
+                Rectangle {
+                    width: parent.width
+                    height: 30
+                    radius: 6
+                    color: removeMenuMouse.containsMouse ? Quiet.selected : "transparent"
+
+                    Text {
+                        anchors.fill: parent
+                        anchors.leftMargin: 10
+                        anchors.rightMargin: 10
+                        verticalAlignment: Text.AlignVCenter
+                        text: Tr.tr("Remove Widget")
+                        color: "#e5484d"
+                        font.pixelSize: 13
+                        elide: Text.ElideRight
+                        textFormat: Text.PlainText
+                    }
+
+                    MouseArea {
+                        id: removeMenuMouse
+
+                        anchors.fill: parent
+                        hoverEnabled: true
+                        cursorShape: Qt.PointingHandCursor
+                        onClicked: {
+                            const id = root.menuWidgetId;
+                            root.closeContextMenu();
+                            if (id)
+                                root.removeWidget(id);
+                        }
+                    }
                 }
             }
         }
@@ -1035,12 +1518,26 @@ Item {
                                         required property var modelData
                                         readonly property string chosenSize: root.selectedPreviewSize(modelData)
                                         readonly property bool isSmall: chosenSize === "small"
-                                        readonly property real cardW: isSmall ? 226 : Math.min(472, previewGrid.width)
-                                        readonly property real cardH: chosenSize === "large" ? 268 : (chosenSize === "medium" ? 182 : 154)
-                                        readonly property var snap: root.previewSnapshots[modelData.key] ?? null
-                                        readonly property var previewRows: (snap?.items ?? []).slice(
+                                        readonly property real cardW: isSmall ? 228 : Math.min(472, previewGrid.width)
+                                        readonly property real cardH: chosenSize === "large" ? 272 : (chosenSize === "medium" ? 190 : 162)
+                                        readonly property var liveSnap: root.previewSnapshots[modelData.key] ?? null
+                                        readonly property var sampleSnap: root.sampleSnapshot(modelData)
+                                        readonly property var effectiveSnap: liveSnap ?? sampleSnap
+                                        readonly property string previewHeadline: root.headlineFor(
+                                            modelData.label,
+                                            effectiveSnap,
+                                            modelData.appName
+                                        )
+                                        readonly property string previewSubline: root.sublineFor(
+                                            modelData.label,
+                                            effectiveSnap
+                                        )
+                                        readonly property var sourceItems: (liveSnap?.items?.length ?? 0) > 0
+                                            ? liveSnap.items
+                                            : (liveSnap ? [] : (sampleSnap.items ?? []))
+                                        readonly property var previewRows: sourceItems.slice(
                                             0,
-                                            chosenSize === "large" ? 7 : (chosenSize === "medium" ? 4 : 2)
+                                            chosenSize === "large" ? 6 : (chosenSize === "medium" ? 4 : 3)
                                         )
 
                                         function triggerAdd(): void {
@@ -1076,6 +1573,7 @@ Item {
                                                 color: root.previewCardBg
                                                 border.width: 1
                                                 border.color: cardMouse.containsMouse ? Quiet.accent : Quiet.floatingLine
+                                                clip: true
                                                 scale: cardMouse.containsMouse ? 1.012 : 1.0
 
                                                 Behavior on scale {
@@ -1087,21 +1585,36 @@ Item {
 
                                                 ColumnLayout {
                                                     anchors.fill: parent
-                                                    anchors.margins: 16
-                                                    spacing: 5
+                                                    anchors.margins: 15
+                                                    spacing: 4
 
-                                                    Text {
+                                                    RowLayout {
                                                         Layout.fillWidth: true
-                                                        text: previewTile.modelData.kind === "clock"
-                                                            ? Tr.tr("Clock")
-                                                            : previewTile.modelData.kind === "media"
-                                                                ? Tr.tr("Now Playing")
-                                                                : previewTile.modelData.label
-                                                        color: Quiet.dim
-                                                        font.pixelSize: 12
-                                                        font.weight: Font.Medium
-                                                        elide: Text.ElideRight
-                                                        textFormat: Text.PlainText
+                                                        spacing: 6
+
+                                                        Image {
+                                                            visible: previewTile.modelData.kind === "app" && !!previewTile.modelData.iconSource
+                                                            Layout.preferredWidth: 14
+                                                            Layout.preferredHeight: 14
+                                                            source: previewTile.modelData.iconSource ?? ""
+                                                            sourceSize: Qt.size(28, 28)
+                                                            fillMode: Image.PreserveAspectFit
+                                                            smooth: true
+                                                        }
+
+                                                        Text {
+                                                            Layout.fillWidth: true
+                                                            text: previewTile.modelData.kind === "clock"
+                                                                ? Tr.tr("Clock")
+                                                                : previewTile.modelData.kind === "media"
+                                                                    ? Tr.tr("Now Playing")
+                                                                    : previewTile.modelData.label
+                                                            color: Quiet.dim
+                                                            font.pixelSize: 12
+                                                            font.weight: Font.Medium
+                                                            elide: Text.ElideRight
+                                                            textFormat: Text.PlainText
+                                                        }
                                                     }
 
                                                     Text {
@@ -1110,9 +1623,9 @@ Item {
                                                             ? `${Time.hourStr}:${Time.minuteStr}`
                                                             : previewTile.modelData.kind === "media"
                                                                 ? (Players.active?.metadata["xesam:title"] || Tr.tr("Nothing playing"))
-                                                                : (previewTile.snap?.title ?? previewTile.modelData.appName)
+                                                                : previewTile.previewHeadline
                                                         color: Quiet.ink
-                                                        font.pixelSize: previewTile.modelData.kind === "clock" ? 34 : 19
+                                                        font.pixelSize: previewTile.modelData.kind === "clock" ? 34 : 17
                                                         font.weight: Font.DemiBold
                                                         elide: Text.ElideRight
                                                         textFormat: Text.PlainText
@@ -1122,12 +1635,12 @@ Item {
                                                         Layout.fillWidth: true
                                                         visible: previewTile.modelData.kind === "clock"
                                                             || previewTile.modelData.kind === "media"
-                                                            || !!(previewTile.snap?.detail)
+                                                            || previewTile.previewSubline.length > 0
                                                         text: previewTile.modelData.kind === "clock"
                                                             ? Time.format("dddd, MMMM d")
                                                             : previewTile.modelData.kind === "media"
                                                                 ? (Players.active?.metadata["xesam:artist"] || Tr.tr("Media playback"))
-                                                                : (previewTile.snap?.detail ?? "")
+                                                                : previewTile.previewSubline
                                                         color: Quiet.dim
                                                         font.pixelSize: 12
                                                         elide: Text.ElideRight
@@ -1137,13 +1650,13 @@ Item {
                                                     Repeater {
                                                         model: previewTile.modelData.kind === "app" ? previewTile.previewRows : []
 
-                                                        delegate: ColumnLayout {
+                                                        delegate: RowLayout {
                                                             id: snapRow
 
                                                             required property var modelData
 
                                                             Layout.fillWidth: true
-                                                            spacing: 1
+                                                            spacing: 8
 
                                                             Text {
                                                                 Layout.fillWidth: true
@@ -1155,12 +1668,13 @@ Item {
                                                             }
 
                                                             Text {
-                                                                Layout.fillWidth: true
                                                                 visible: !!snapRow.modelData.detail
+                                                                Layout.maximumWidth: parent.width * 0.52
                                                                 text: snapRow.modelData.detail ?? ""
                                                                 color: Quiet.dim
                                                                 font.pixelSize: 11
                                                                 elide: Text.ElideRight
+                                                                horizontalAlignment: Text.AlignRight
                                                                 textFormat: Text.PlainText
                                                             }
                                                         }

@@ -369,9 +369,15 @@ pub async fn authorize(
         descriptor.audience,
         route_name,
     );
-    let requested_app = (route_name != "system.app-call")
-        .then(|| string_field(params, "app_id"))
-        .flatten();
+    let requested_app = (!matches!(
+        route_name,
+        "system.app-call"
+            | "system.app-permissions"
+            | "system.desktop.control"
+            | "system.desktop.widget_call"
+    ))
+    .then(|| string_field(params, "app_id"))
+    .flatten();
 
     let view = match descriptor.subject {
         SubjectSource::Peer => unreachable!("handled above"),
