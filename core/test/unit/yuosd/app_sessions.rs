@@ -1792,6 +1792,38 @@ fn root_peer_and_handle_routes_are_never_relayable() {
             );
         }
     }
+
+    let make_host_client = |purpose, pid| {
+        ClientIdentity::from_verified_delegation(
+            pid,
+            1000,
+            61_001,
+            1000,
+            12345,
+            crate::yuosd::client_identity::AuthenticatedExtensionHost {
+                purpose,
+                lease_id: "lease-1".into(),
+                authority_session_id: Some("host-ses".into()),
+                host_session_id: Some("host-ses".into()),
+                owner_uid: 1000,
+                extension_uid: 61_001,
+                capability_generation: "gen".into(),
+                host_pid: 500,
+                host_start_time_ticks: Some(12345),
+                task_session: None,
+            },
+        )
+    };
+    let app_service = make_host_client(crate::extension_host::protocol::HostPurpose::AppService, 500);
+    assert!(relayable_route_for(Command::SystemCalendarInvitation, &app_service).is_ok());
+    let task_host = make_host_client(crate::extension_host::protocol::HostPurpose::Task, 500);
+    assert!(relayable_route_for(Command::SystemCalendarInvitation, &task_host).is_err());
+    let wrong_pid = make_host_client(crate::extension_host::protocol::HostPurpose::AppService, 501);
+    assert!(relayable_route_for(Command::SystemCalendarInvitation, &wrong_pid).is_err());
+    let mut direct = ClientIdentity::unknown();
+    direct.uid = Some(1000);
+    direct.pid = Some(500);
+    assert!(relayable_route_for(Command::SystemCalendarInvitation, &direct).is_err());
 }
 
 #[test]

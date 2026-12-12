@@ -428,7 +428,12 @@ pub fn is_mcp_only_cli(manifest: &Manifest) -> bool {
 /// An explicit operation takes precedence. Independent MCP commands remain
 /// available when an App also declares an ordinary host transport operation.
 pub fn command_uses_mcp_cli(manifest: &Manifest, command: &str) -> bool {
-    !manifest.operations.contains_key(command) && manifest.mcp.is_some()
+    (!manifest.operations.contains_key(command)
+        || crate::yuosd::calendar_invitations::uses_protected_host(
+            manifest,
+            &format!("{}.{command}", manifest.id),
+        ))
+        && manifest.mcp.is_some()
 }
 
 /// Resolve a human `yu app <id> <command>` to the exact MCP tool it

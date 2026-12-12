@@ -2949,7 +2949,7 @@ pub async fn relay(
     let command = required_string(&params, "command")?;
     let inner =
         Command::parse(&command).ok_or_else(|| format!("unknown relay route `{command}`"))?;
-    let route = relayable_route(inner)?;
+    let route = relayable_route_for(inner, client)?;
 
     // Replace the child's claimed session with the one the relay grant names.
     let mut inner_params = params
@@ -3071,6 +3071,23 @@ async fn assert_relay_package_live(
 /// session and identity control, the scheduler, the journal, and the
 /// relay route itself — is refused here and refused again by
 /// [`authority::authorize_relayed`].
+fn relayable_route_for(command: Command, client: &ClientIdentity) -> Result<&'static Route, String> {
+    let route = command.route();
+    if route.access == Access::PrivateAppServiceChild
+        && route.authority.subject == authority::SubjectSource::Session
+        && route.authority.audience == authority::Audience::SystemService
+        && client.extension_host.as_ref().is_some_and(|host| {
+            host.purpose == crate::extension_host::protocol::HostPurpose::AppService
+                && client.pid == Some(host.host_pid)
+                && client.execution_uid == Some(host.extension_uid)
+                && client.uid == Some(host.owner_uid)
+        })
+    {
+        return Ok(route);
+    }
+    relayable_route(command)
+}
+
 fn relayable_route(command: Command) -> Result<&'static Route, String> {
     let route = command.route();
     let refuse = |reason: &str| Err(format!("route `{}` {reason}", route.name));
@@ -3308,7 +3325,7 @@ fn is_descendant_of(_child: u32, _ancestor: u32) -> bool {
 }
 
 #[cfg(target_os = "linux")]
-fn process_uid(pid: u32) -> Option<u32> {
+pub(super) fn process_uid(pid: u32) -> Option<u32> {
     std::fs::read_to_string(format!("/proc/{pid}/status"))
         .ok()?
         .lines()
@@ -3320,7 +3337,7 @@ fn process_uid(pid: u32) -> Option<u32> {
 }
 
 #[cfg(not(target_os = "linux"))]
-fn process_uid(_pid: u32) -> Option<u32> {
+pub(super) fn process_uid(_pid: u32) -> Option<u32> {
     None
 }
 

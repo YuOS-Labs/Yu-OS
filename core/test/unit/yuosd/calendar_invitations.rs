@@ -117,3 +117,55 @@ fn calendar_invitation_receipt_does_not_export_other_provider_data() {
     let decline = preview(&request(INVITATION, Some("decline"))).unwrap();
     assert!(project_result(&decline, result).is_err());
 }
+
+#[test]
+fn foreground_broker_tasks_allow_invitation_requests_while_unattended_jobs_do_not() {
+    use crate::agent::service::{Job, JobStatus};
+    use crate::session::{SessionClient, SessionSource};
+
+    let make = |source: SessionSource| {
+        let mut job = Job::new_pending_with_client(
+            "respond to invite".into(),
+            None,
+            None,
+            Some("ses-1".into()),
+            None,
+            Some(1000),
+            Some("/home/ucm".into()),
+            SessionClient::new(source, false, true),
+        );
+        job.status = JobStatus::Running;
+        job
+    };
+
+    let foreground = make(SessionSource::BrokerTask);
+    assert!(!foreground.client.attended);
+    assert!(job_allows_invitation(&foreground, 1000));
+    assert!(!job_allows_invitation(&foreground, 1001));
+
+    for source in [
+        SessionSource::ScheduledTrigger,
+        SessionSource::DelegatedAgent,
+        SessionSource::ExternalMcp,
+        SessionSource::System,
+        SessionSource::Unknown,
+    ] {
+        assert!(!job_allows_invitation(&make(source), 1000), "{source:?}");
+    }
+
+    let mut delegated = make(SessionSource::BrokerTask);
+    delegated.delegated_from_session_id = Some("ses-parent".into());
+    assert!(!job_allows_invitation(&delegated, 1000));
+
+    let mut auto_work = make(SessionSource::BrokerTask);
+    auto_work.activity_work_generation = Some("gen-1".into());
+    assert!(!job_allows_invitation(&auto_work, 1000));
+
+    let mut plan_only = make(SessionSource::BrokerTask);
+    plan_only.plan_only = true;
+    assert!(!job_allows_invitation(&plan_only, 1000));
+
+    let mut cancelled = make(SessionSource::BrokerTask);
+    cancelled.cancel_requested_at = Some("2026-12-11T00:00:00Z".into());
+    assert!(!job_allows_invitation(&cancelled, 1000));
+}

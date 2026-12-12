@@ -25,7 +25,7 @@ pub(super) fn permission() -> Cap {
     AppPermission::CalendarInvitations.representative_cap()
 }
 
-pub(super) fn uses_protected_host(manifest: &Manifest, tool: &str) -> bool {
+pub(crate) fn uses_protected_host(manifest: &Manifest, tool: &str) -> bool {
     is_source(Some(&manifest.id), Some(tool))
         && manifest
             .permissions
@@ -40,15 +40,28 @@ pub(super) fn is_provider(app: &str, tool: &str) -> bool {
     app == PROVIDER_APP && tool == PROVIDER_TOOL
 }
 
+pub(super) fn job_allows_invitation(job: &crate::agent::service::Job, owner: u32) -> bool {
+    use crate::session::SessionSource;
+
+    job.owner_uid == Some(owner)
+        && job.status == crate::agent::service::JobStatus::Running
+        && job.cancel_requested_at.is_none()
+        && !job.plan_only
+        && job.delegated_from_session_id.is_none()
+        && job.activity_work_generation.is_none()
+        && job.client.local
+        && matches!(
+            job.client.source,
+            SessionSource::BrokerTask | SessionSource::LocalCli | SessionSource::LocalWeb
+        )
+}
+
 pub(super) async fn apply(
     state: &DaemonState,
     client: &ClientIdentity,
     authority: &Decision,
     params: Value,
 ) -> Result<Value, BrokerError> {
-    let request: CalendarInvitation = serde_json::from_value(params)
-        .map_err(|_| BrokerError::execution("Invalid Calendar invitation request"))?;
-    let preview = preview(&request).map_err(BrokerError::execution)?;
     let owner = authority.owner_uid();
     if owner == 0
         || authority.issuer() != Issuer::AppGateway
@@ -59,15 +72,32 @@ pub(super) async fn apply(
             "Calendar invitations require the bound Email invitation tool",
         ));
     }
+    let host = client
+        .extension_host
+        .as_ref()
+        .filter(|host| {
+            host.purpose == crate::extension_host::protocol::HostPurpose::AppService
+                && host.owner_uid == owner
+                && client.execution_uid == Some(host.extension_uid)
+        })
+        .ok_or_else(|| {
+            BrokerError::authorization(
+                "Calendar invitations require the private Email App service host",
+            )
+        })?;
+    let cap = permission();
+    let _authorized = authority
+        .require_bound(cap.clone())
+        .map_err(BrokerError::authorization)?;
+    let request: CalendarInvitation = serde_json::from_value(params)
+        .map_err(|_| BrokerError::execution("Invalid Calendar invitation request"))?;
+    let preview = preview(&request).map_err(BrokerError::execution)?;
     if let Some(task) = authority.task_id() {
         let (_, job) = crate::agent::service::Store::open_default()
             .and_then(|store| store.locate_for_owner(task, Some(owner)))
             .map_err(|error| BrokerError::unavailable(error.to_string()))?
             .ok_or_else(|| BrokerError::authorization("The Calendar request has no current Job"))?;
-        if !job.client.attended
-            || job.status != crate::agent::service::JobStatus::Running
-            || job.cancel_requested_at.is_some()
-        {
+        if !job_allows_invitation(&job, owner) {
             return Err(BrokerError::authorization(
                 "Unattended or cancelled Jobs cannot request or apply Calendar invitation changes",
             ));
@@ -105,7 +135,9 @@ pub(super) async fn apply(
         .ok_or_else(|| {
             BrokerError::authorization("The Email process is not bound to its package")
         })?;
-    if Some(process.uid) != client.execution_uid
+    if process.uid != owner
+        || super::app_sessions::process_uid(process.pid) != client.execution_uid
+        || !crate::proc::process_descends_from(process.pid, host.host_pid)
         || process.pid != authority.bound_pid()
         || process.pid != session.pid
         || process.start_time_ticks.is_none()
@@ -117,7 +149,6 @@ pub(super) async fn apply(
         ));
     }
 
-    let cap = permission();
     let caps = CapSet::from_caps([cap.clone()]);
     crate::approvals::app_policy::require(owner, SOURCE_APP, &caps)
         .map_err(BrokerError::authorization)?;
@@ -135,9 +166,6 @@ pub(super) async fn apply(
     let prepared = super::app_sessions::prepare_calendar_invitation(&target, &request, authority)?;
     let digest = operation_digest(&PackageRef::of(source_package), &prepared.package, &request)?;
     let review_session = format!("{CALENDAR_INVITATION_APPROVAL}{digest}");
-    let _authorized = authority
-        .require_bound(cap.clone())
-        .map_err(BrokerError::authorization)?;
 
     let Some(approval_id) = request.approval_id.as_ref().map(|id| id.as_str()) else {
         let _admission = REVIEW_SUBMISSION
