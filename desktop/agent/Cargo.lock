@@ -7395,7 +7395,7 @@ dependencies = [
 
 [[package]]
 name = "yuos-sdk"
-version = "0.1.0-dev.2026121001"
+version = "0.1.0-dev.2026121201"
 dependencies = [
  "async-trait",
  "base64",
