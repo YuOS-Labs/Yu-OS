@@ -195,6 +195,7 @@ struct Subscriber {
 impl Supervisor {
     fn start(mut controllers: Controllers) -> Result<Self, Error> {
         let containment = Containment::prepare(&controllers.parent, controllers.epoch)?;
+        containment::set_oom_score_adj(b"-900");
         let descriptor = containment.workload.duplicate()?;
         let deadline = Instant::now() + STARTUP;
         controllers.pam.send(
@@ -422,16 +423,17 @@ impl Supervisor {
                 self.controllers.renew(epoch, expires_monotonic_ms)?;
                 self.controllers.assert_live()?;
                 let forwarded_expires = self.controllers.expires_ms;
-                self.control
-                    .send(
-                        &CompositorCommand::Heartbeat {
-                            epoch,
-                            expires_monotonic_ms: forwarded_expires,
-                        },
-                        &[],
-                        self.controllers.live_io_deadline()?,
-                    )
-                    .map_err(|error| io_timeout(error, "timed out forwarding display heartbeat"))?;
+                match self.control.send(
+                    &CompositorCommand::Heartbeat {
+                        epoch,
+                        expires_monotonic_ms: forwarded_expires,
+                    },
+                    &[],
+                    self.controllers.live_io_deadline()?,
+                ) {
+                    Ok(()) | Err(Error::Timeout) => {}
+                    Err(error) => return Err(error),
+                }
                 continue;
             }
             self.controllers.assert_live()?;
@@ -570,15 +572,21 @@ impl Supervisor {
         } else {
             false
         };
-        self.controllers.authority.send(
-            &AuthorityReply::Launch {
-                epoch: self.controllers.epoch,
-                request,
-                submitted,
-            },
-            &[],
-            self.controllers.live_io_deadline()?,
-        )
+        self.reply_authority(&AuthorityReply::Launch {
+            epoch: self.controllers.epoch,
+            request,
+            submitted,
+        })
+    }
+
+    fn reply_authority(&mut self, reply: &AuthorityReply) -> Result<(), Error> {
+        if !self.controllers.authority_closed {
+            let deadline = self.controllers.live_io_deadline()?;
+            if self.controllers.authority.send(reply, &[], deadline).is_err() {
+                self.controllers.authority_closed = true;
+            }
+        }
+        Ok(())
     }
 
     fn lock(
@@ -620,17 +628,13 @@ impl Supervisor {
                 }
             }
         };
-        self.controllers.authority.send(
-            &AuthorityReply::Gui {
-                reply: CompositorReply::Rejected {
-                    epoch,
-                    instance,
-                    reason: failure,
-                },
+        self.reply_authority(&AuthorityReply::Gui {
+            reply: CompositorReply::Rejected {
+                epoch,
+                instance,
+                reason: failure,
             },
-            &[],
-            self.controllers.live_io_deadline()?,
-        )
+        })
     }
 
     fn unlock(
@@ -641,17 +645,13 @@ impl Supervisor {
         let now = monotonic_ms()?;
         let epoch = self.controllers.epoch;
         if expires <= now || expires > now.saturating_add(LOCK_START_MS) {
-            return self.controllers.authority.send(
-                &AuthorityReply::Gui {
-                    reply: CompositorReply::Rejected {
-                        epoch,
-                        instance,
-                        reason: GuiRefusal::Expired,
-                    },
+            return self.reply_authority(&AuthorityReply::Gui {
+                reply: CompositorReply::Rejected {
+                    epoch,
+                    instance,
+                    reason: GuiRefusal::Expired,
                 },
-                &[],
-                self.controllers.live_io_deadline()?,
-            );
+            });
         }
         let Some(locker) = self.locker.as_mut() else {
             // Already unlocked — sync logind and confirm immediately.
@@ -664,26 +664,18 @@ impl Supervisor {
                 .stdout(Stdio::null())
                 .stderr(Stdio::null())
                 .spawn();
-            return self.controllers.authority.send(
-                &AuthorityReply::Gui {
-                    reply: CompositorReply::Unlocked { epoch, instance },
-                },
-                &[],
-                self.controllers.live_io_deadline()?,
-            );
+            return self.reply_authority(&AuthorityReply::Gui {
+                reply: CompositorReply::Unlocked { epoch, instance },
+            });
         };
         if !locker.request_unlock(instance)? {
-            return self.controllers.authority.send(
-                &AuthorityReply::Gui {
-                    reply: CompositorReply::Rejected {
-                        epoch,
-                        instance,
-                        reason: GuiRefusal::Unavailable,
-                    },
+            return self.reply_authority(&AuthorityReply::Gui {
+                reply: CompositorReply::Rejected {
+                    epoch,
+                    instance,
+                    reason: GuiRefusal::Unavailable,
                 },
-                &[],
-                self.controllers.live_io_deadline()?,
-            );
+            });
         }
         Ok(())
     }
@@ -1269,7 +1261,7 @@ fn spawn_desktop_process(
     } else {
         containment.apps_membership().as_raw_fd()
     };
-    let oom_adj: &'static [u8] = if is_core_process { b"-900" } else { b"0" };
+    let oom_adj: &'static [u8] = if is_core_process { b"-900" } else { b"100" };
     let parent = unsafe { libc::getpid() };
     let mut create_app_data_dir: Option<std::path::PathBuf> = None;
     let owner_home_for_pre_exec = home.clone();

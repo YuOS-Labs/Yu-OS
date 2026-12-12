@@ -125,6 +125,7 @@ case "$component" in
             usr/lib/yuos/system-desktop/bin/yuos-desktop-shell
             usr/lib/yuos/system-desktop/app.json
             usr/libexec/yuos-greeter
+            usr/libexec/yuos-app-launch
             usr/libexec/yuos-create-local-owner
             usr/libexec/yuos-desktop-locales
             usr/libexec/yuos-oobe
@@ -132,6 +133,12 @@ case "$component" in
             usr/libexec/yuos_oobe_regions.py
             usr/libexec/yuos_oobe_updates.py
             usr/libexec/yuos-setup-update
+            usr/lib/sysctl.d/60-yuos-desktop-responsiveness.conf
+            usr/lib/systemd/system/user.slice.d/50-yuos-core-memory.conf
+            usr/lib/systemd/system/user-.slice.d/50-yuos-core-memory.conf
+            usr/lib/systemd/system/user@.service.d/50-yuos-core-memory.conf
+            usr/lib/systemd/user/session.slice.d/50-yuos-core-memory.conf
+            usr/lib/systemd/user/app.slice.d/50-yuos-app-limits.conf
             usr/lib/systemd/system/yuos-update-setup.service
             usr/lib/systemd/system/yuos-driver-online.service
             usr/lib/systemd/system/plymouth-poweroff.service.d/yuos-desktop.conf

@@ -713,7 +713,7 @@ fn monitor(
         }
         // A stalled host must not fill its socket with renewals the lease does not need.
         if Instant::now() >= heartbeat {
-            channel.send(
+            match channel.send(
                 &AuthorityCommand::Heartbeat {
                     epoch,
                     expires_monotonic_ms: monotonic_ms()?
@@ -722,7 +722,10 @@ fn monitor(
                 },
                 &[],
                 Instant::now() + Duration::from_millis(250),
-            )?;
+            ) {
+                Ok(()) | Err(Error::Timeout) => {}
+                Err(error) => return Err(error),
+            }
             heartbeat = Instant::now() + Duration::from_millis(LEASE_MS / 10);
         }
         if launch_pending
@@ -825,13 +828,16 @@ fn monitor(
                 ));
             }
             if !matches!(kind, 6..=8) {
-                channel.send(
+                match channel.send(
                     &AuthorityCommand::Gui {
                         command: CompositorCommand::Retire { epoch, instance },
                     },
                     &[],
-                    Instant::now() + Duration::from_millis(250),
-                )?;
+                    Instant::now() + Duration::from_secs(2),
+                ) {
+                    Ok(()) | Err(Error::Timeout) => {}
+                    Err(error) => return Err(error),
+                }
             }
         }
         for index in 0..32 {
@@ -949,13 +955,16 @@ fn monitor(
                             tracing::warn!(
                                 "GUI control requester disappeared; retiring its instance"
                             );
-                            channel.send(
+                            match channel.send(
                                 &AuthorityCommand::Gui {
                                     command: CompositorCommand::Retire { epoch, instance },
                                 },
                                 &[],
-                                Instant::now() + Duration::from_millis(250),
-                            )?;
+                                Instant::now() + Duration::from_secs(2),
+                            ) {
+                                Ok(()) | Err(Error::Timeout) => {}
+                                Err(error) => return Err(error),
+                            }
                         }
                     }
                     _ => return Err(Error::Protocol("stale display epoch")),

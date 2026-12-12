@@ -9,6 +9,25 @@ import subprocess
 import sys
 
 APPS_ROOT = Path("/usr/lib/yuos/apps")
+APP_LAUNCH_HELPER = Path("/usr/libexec/yuos-app-launch")
+SHELL_PRIVATE_ENV_KEYS = (
+    "YUOS_APP_ID",
+    "YUOS_APP_GUI",
+    "YUOS_APP_OPTIONAL_NEEDS_UNGRANTED_JSON",
+    "YUOS_APP_RESOURCE_DIR",
+    "YUOS_ARGS_JSON",
+    "YUOS_COMMAND",
+    "YUOS_CREDENTIALS_DIR",
+    "YUOS_DATA_DIR",
+    "YUOS_OWNER_HOME",
+    "YUOS_PERMS_MODE",
+    "YUOS_SESSION",
+    "YUOS_USER_CONFIG_DIR",
+    "APPIMAGE",
+    "APPDIR",
+    "ARGV0",
+    "OWNING_APPIMAGE",
+)
 DESKTOP_ID_MAP = {
     "com.yuos.Term": "yuos-term",
     "com.yuos.Settings": "yuos-settings",
@@ -29,6 +48,21 @@ SINGLE_INSTANCE_APPS = {"yuos-settings", "yuos-launcher"}
 
 def emit(**fields) -> None:
     print(json.dumps(fields), flush=True)
+
+
+def clean_app_env() -> dict[str, str]:
+    env = os.environ.copy()
+    for key in SHELL_PRIVATE_ENV_KEYS:
+        env.pop(key, None)
+    return env
+
+
+def wrap_app_launch(argv: list[str]) -> list[str]:
+    if APP_LAUNCH_HELPER.is_file():
+        return [str(APP_LAUNCH_HELPER), "--", *argv]
+    if Path("/usr/bin/choom").is_file():
+        return ["/usr/bin/choom", "-n", "100", "--", *argv]
+    return argv
 
 
 def focus_existing_window(selection: str, app_id: str | None, extra: list[str] | None = None) -> bool:
@@ -146,8 +180,9 @@ def launch_browser(home: Path, new_window: bool = False) -> bool:
             if url:
                 argv.append(url)
             subprocess.Popen(
-                argv,
+                wrap_app_launch(argv),
                 cwd=str(home),
+                env=clean_app_env(),
                 stdin=subprocess.DEVNULL,
                 stdout=subprocess.DEVNULL,
                 stderr=subprocess.DEVNULL,
@@ -196,8 +231,9 @@ def launch_desktop_new_window(selection: str, home: Path) -> bool:
         return False
     try:
         subprocess.Popen(
-            argv,
+            wrap_app_launch(argv),
             cwd=str(home),
+            env=clean_app_env(),
             stdin=subprocess.DEVNULL,
             stdout=subprocess.DEVNULL,
             stderr=subprocess.DEVNULL,
@@ -245,7 +281,7 @@ def launch_yuos_app(app_dir: Path, kind: str, selection: str, home: Path) -> boo
         except OSError:
             pass
 
-    env = os.environ.copy()
+    env = clean_app_env()
     uid = os.getuid()
     runtime_dir = env.get("XDG_RUNTIME_DIR") or f"/run/user/{uid}"
     env["HOME"] = str(home)
@@ -271,7 +307,7 @@ def launch_yuos_app(app_dir: Path, kind: str, selection: str, home: Path) -> boo
             env["XDG_DATA_DIRS"] = f"{share_dir}:/usr/local/share:/usr/share"
 
     subprocess.Popen(
-        argv,
+        wrap_app_launch(argv),
         cwd=str(home),
         env=env,
         stdin=subprocess.DEVNULL,
@@ -354,7 +390,12 @@ def main(args: list[str]) -> int:
         emit(submitted=True)
         return 0
 
-    proc = subprocess.run(["/usr/bin/gtk4-launch", selection], check=False, timeout=5)
+    proc = subprocess.run(
+        wrap_app_launch(["/usr/bin/gtk4-launch", selection]),
+        env=clean_app_env(),
+        check=False,
+        timeout=10,
+    )
     if proc.returncode == 0:
         emit(submitted=True)
         return 0

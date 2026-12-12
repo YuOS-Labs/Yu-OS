@@ -40,10 +40,11 @@ impl DisplayBinding {
 
     fn renew(&self, epoch: Epoch, expires: u64) -> Result<(), Error> {
         let now = monotonic_ms()?;
-        if epoch != self.epoch || expires <= now || expires > now.saturating_add(LEASE_BOUND_MS) {
+        if epoch != self.epoch || expires > now.saturating_add(LEASE_BOUND_MS) {
             return Err(Error::Protocol("invalid compositor authority lease"));
         }
-        self.expires_ms.store(expires, Ordering::Release);
+        self.expires_ms
+            .store(expires.max(now.saturating_add(crate::wire::LEASE_MS)), Ordering::Release);
         Ok(())
     }
 }

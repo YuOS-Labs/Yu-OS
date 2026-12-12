@@ -131,10 +131,16 @@ if [[ -d "$cached_stage" && -s "$cached_deps" \
     install -Dm0644 "$session/hyprland.lua" "$stage/etc/xdg/hypr/hyprland.lua"
     install -Dm0644 "$session/greetd.toml" "$stage/etc/greetd/yuos-desktop.toml"
     install -Dm0644 "$session/greetd.conf" "$stage/usr/lib/systemd/system/greetd.service.d/yuos-desktop.conf"
+    install -Dm0644 "$session/50-yuos-core-top-user-slice.conf" \
+        "$stage/usr/lib/systemd/system/user.slice.d/50-yuos-core-memory.conf"
     install -Dm0644 "$session/50-yuos-core-user-slice.conf" \
         "$stage/usr/lib/systemd/system/user-.slice.d/50-yuos-core-memory.conf"
     install -Dm0644 "$session/50-yuos-core-user-service.conf" \
         "$stage/usr/lib/systemd/system/user@.service.d/50-yuos-core-memory.conf"
+    install -Dm0644 "$session/50-yuos-user-session-slice.conf" \
+        "$stage/usr/lib/systemd/user/session.slice.d/50-yuos-core-memory.conf"
+    install -Dm0644 "$session/50-yuos-user-app-slice.conf" \
+        "$stage/usr/lib/systemd/user/app.slice.d/50-yuos-app-limits.conf"
     install -Dm0644 "$session/yuos-desktop-session.target" "$stage/usr/lib/systemd/user/yuos-desktop-session.target"
     install -Dm0644 "$session/yuos-files-desktop.service" "$stage/usr/lib/systemd/user/yuos-files-desktop.service"
     install -Dm0644 "$session/yuos-user-dirs.service" "$stage/usr/lib/systemd/user/yuos-user-dirs.service"
@@ -175,7 +181,7 @@ if [[ -d "$cached_stage" && -s "$cached_deps" \
         install -Dm0644 "$project/assets/brand/wallpaper/$wall" "$stage/usr/share/backgrounds/yuos/$wall"
     done
     install -Dm0644 "$project/assets/brand/wallpaper/yuos-default-blurred.jpg" "$stage/usr/share/yuos/oobe/wallpaper-blurred.jpg"
-    for name in yuos-system-settings yuos-updates yuos-setup-update yuos-error-notify yuos-bug-report; do
+    for name in yuos-app-launch yuos-system-settings yuos-updates yuos-setup-update yuos-error-notify yuos-bug-report; do
         install -Dm0755 "$session/$name" "$stage/usr/libexec/$name"
     done
     install -Dm0644 "$session/org.yuos.desktop.settings.policy" \
@@ -304,7 +310,7 @@ install -Dm0644 "$session/yuos-desktop.pam" "$stage/etc/pam.d/yuos-desktop"
 install -Dm0644 "$session/desktop-session.env" "$stage/usr/share/yuos/desktop-session.env"
 install -Dm0755 "$session/yuos-greeter" "$stage/usr/libexec/yuos-greeter"
 install -Dm0755 "$session/yuos-desktop-login" "$stage/usr/libexec/yuos-desktop-login"
-for name in yuos-system-settings yuos-updates yuos-setup-update yuos-error-notify yuos-bug-report; do
+for name in yuos-app-launch yuos-system-settings yuos-updates yuos-setup-update yuos-error-notify yuos-bug-report; do
     install -Dm0755 "$session/$name" "$stage/usr/libexec/$name"
 done
 install -Dm0644 "$session/org.yuos.desktop.settings.policy" \
@@ -329,10 +335,18 @@ install -Dm0755 "$session/yuos-desktop-locales" "$stage/usr/libexec/yuos-desktop
 install -Dm0755 "$session/yuos-desktop-reviews" "$stage/usr/libexec/yuos-desktop-reviews"
 install -Dm0644 "$session/greetd.toml" "$stage/etc/greetd/yuos-desktop.toml"
 install -Dm0644 "$session/greetd.conf" "$stage/usr/lib/systemd/system/greetd.service.d/yuos-desktop.conf"
+install -Dm0644 "$session/50-yuos-core-top-user-slice.conf" \
+    "$units/user.slice.d/50-yuos-core-memory.conf"
 install -Dm0644 "$session/50-yuos-core-user-slice.conf" \
     "$units/user-.slice.d/50-yuos-core-memory.conf"
 install -Dm0644 "$session/50-yuos-core-user-service.conf" \
     "$units/user@.service.d/50-yuos-core-memory.conf"
+install -Dm0644 "$session/50-yuos-user-session-slice.conf" \
+    "$stage/usr/lib/systemd/user/session.slice.d/50-yuos-core-memory.conf"
+install -Dm0644 "$session/50-yuos-user-app-slice.conf" \
+    "$stage/usr/lib/systemd/user/app.slice.d/50-yuos-app-limits.conf"
+install -Dm0644 "$project/rootfs/features/desktop/overlay/usr/lib/sysctl.d/60-yuos-desktop-responsiveness.conf" \
+    "$stage/usr/lib/sysctl.d/60-yuos-desktop-responsiveness.conf"
 install -Dm0644 "$session/yuos-desktop-accounts.conf" \
     "$units/yuosd.service.d/yuos-desktop-accounts.conf"
 install -Dm0644 "$session/yuos-desktop-users.conf" "$stage/usr/lib/sysusers.d/yuos-desktop-users.conf"

@@ -468,13 +468,7 @@ pub(crate) fn launch_external(target: &ActionTarget) {
         ActionTarget::OpenApp(query) => {
             let mut cmd = Command::new("/usr/local/bin/yu");
             cmd.args(["app", query, "--gui"]);
-            if cmd
-                .stdin(Stdio::null())
-                .stdout(Stdio::null())
-                .stderr(Stdio::null())
-                .spawn()
-                .is_err()
-            {
+            if !spawn_in_app_slice(&mut cmd) {
                 let mut fallback = Command::new("gtk-launch");
                 fallback.arg(query);
                 spawn_detached(&mut fallback);
@@ -505,9 +499,24 @@ pub(crate) fn launch_external(target: &ActionTarget) {
 }
 
 fn spawn_detached(cmd: &mut Command) {
-    let _ = cmd
-        .stdin(Stdio::null())
+    let _ = spawn_in_app_slice(cmd);
+}
+
+fn spawn_in_app_slice(cmd: &mut Command) -> bool {
+    const APP_LAUNCH: &str = "/usr/libexec/yuos-app-launch";
+    if Path::new(APP_LAUNCH).is_file() {
+        let mut wrapped = Command::new(APP_LAUNCH);
+        wrapped.arg("--").arg(cmd.get_program()).args(cmd.get_args());
+        return wrapped
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+            .is_ok();
+    }
+    cmd.stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null())
-        .spawn();
+        .spawn()
+        .is_ok()
 }

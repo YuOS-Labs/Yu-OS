@@ -245,7 +245,10 @@ impl Authority {
         if !self.ready || !binding.active()? {
             return Err(Error::Closed);
         }
-        self.link.reply(&CompositorReply::DesktopChanged { epoch: binding.epoch() })
+        match self.link.reply(&CompositorReply::DesktopChanged { epoch: binding.epoch() }) {
+            Ok(()) | Err(Error::Timeout) => Ok(()),
+            Err(error) => Err(error),
+        }
     }
 
     pub fn rights(&self, origin: Origin) -> Result<u32, Error> {

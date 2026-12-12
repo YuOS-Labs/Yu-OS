@@ -20,8 +20,23 @@ pub struct Containment {
     retired: bool,
 }
 
-const CORE_MEMORY_MIN: &[u8] = b"536870912"; // 512 MiB for Hyprland + Shell + Agent UI
-const CORE_CPU_WEIGHT: &[u8] = b"1000";
+const LEADER_MEMORY_MIN: &[u8] = b"134217728"; // 128 MiB for Root display host + login subscriber
+const CORE_MEMORY_MIN: &[u8] = b"939524096"; // 896 MiB hard floor for Hyprland + Shell + Agent UI
+const CORE_MEMORY_LOW: &[u8] = b"1476395008"; // 1408 MiB soft floor to keep desktop code/GPU pages resident
+const LEADER_CPU_WEIGHT: &[u8] = b"1000";
+const CORE_CPU_WEIGHT: &[u8] = b"10000";
+const APPS_CPU_WEIGHT: &[u8] = b"100";
+
+fn system_mem_total_bytes() -> Option<u64> {
+    let info = std::fs::read_to_string("/proc/meminfo").ok()?;
+    for line in info.lines() {
+        if let Some(rest) = line.strip_prefix("MemTotal:") {
+            let kb = rest.split_whitespace().next()?.parse::<u64>().ok()?;
+            return kb.checked_mul(1024);
+        }
+    }
+    None
+}
 
 impl Containment {
     pub fn prepare(parent: &ProcessIdentity, epoch: Epoch) -> Result<Self, Error> {
@@ -131,7 +146,11 @@ impl Containment {
             // session retirement uses cgroup.kill=1.
             write_file(workload.as_fd(), "memory.oom.group", b"0")?;
             let _ = write_file(directory.as_fd(), "memory.min", CORE_MEMORY_MIN);
+            let _ = write_file(directory.as_fd(), "memory.low", CORE_MEMORY_LOW);
+            let _ = write_file(leader_directory.as_fd(), "memory.min", LEADER_MEMORY_MIN);
+            let _ = write_file(leader_directory.as_fd(), "cpu.weight", LEADER_CPU_WEIGHT);
             let _ = write_file(workload.as_fd(), "memory.min", CORE_MEMORY_MIN);
+            let _ = write_file(workload.as_fd(), "memory.low", CORE_MEMORY_LOW);
             std::fs::create_dir(&compositor_path)?;
             preparation.compositor_created = true;
             let compositor = open_directory(&compositor_path)?;
@@ -139,6 +158,7 @@ impl Containment {
                 return Err(std::io::Error::last_os_error().into());
             }
             let _ = write_file(compositor.as_fd(), "memory.min", CORE_MEMORY_MIN);
+            let _ = write_file(compositor.as_fd(), "memory.low", CORE_MEMORY_LOW);
             let _ = write_file(compositor.as_fd(), "cpu.weight", CORE_CPU_WEIGHT);
             let descriptor = unsafe {
                 libc::openat(
@@ -157,6 +177,16 @@ impl Containment {
             let apps = open_directory(&apps_path)?;
             if unsafe { libc::fchmod(apps.as_raw_fd(), 0o755) } != 0 {
                 return Err(std::io::Error::last_os_error().into());
+            }
+            let _ = write_file(apps.as_fd(), "memory.oom.group", b"0");
+            let _ = write_file(apps.as_fd(), "cpu.weight", APPS_CPU_WEIGHT);
+            if let Some(total) = system_mem_total_bytes().filter(|&b| b >= 2 * 1024 * 1024 * 1024) {
+                let high = ((total / 100) * 68).to_string();
+                let max = ((total / 100) * 75).to_string();
+                let swap_max = (total / 2).to_string();
+                let _ = write_file(apps.as_fd(), "memory.high", high.as_bytes());
+                let _ = write_file(apps.as_fd(), "memory.max", max.as_bytes());
+                let _ = write_file(apps.as_fd(), "memory.swap.max", swap_max.as_bytes());
             }
             let apps_fd = unsafe {
                 libc::openat(

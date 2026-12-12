@@ -221,6 +221,9 @@ if [ "$1" = "configure" ]; then
         if [ -d /run/systemd/system ] && command -v systemctl >/dev/null 2>&1; then
             systemctl daemon-reload >/dev/null 2>&1 || true
         fi
+        if [ -x /usr/lib/systemd/systemd-sysctl ] && [ -f /usr/lib/sysctl.d/60-yuos-desktop-responsiveness.conf ]; then
+            /usr/lib/systemd/systemd-sysctl /usr/lib/sysctl.d/60-yuos-desktop-responsiveness.conf >/dev/null 2>&1 || true
+        fi
         /usr/libexec/yuos-desktop-locales
         plymouth-set-default-theme yuos
         if command -v update-initramfs >/dev/null 2>&1; then

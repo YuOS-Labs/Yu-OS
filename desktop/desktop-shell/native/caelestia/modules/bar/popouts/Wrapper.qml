@@ -44,7 +44,13 @@ Item {
     function detach(mode: string): void {
         if (mode !== "winfo") {
             close();
-            Quickshell.execDetached(["yuos-settings", mode === "audio" ? "sound" : mode]);
+            Quickshell.execDetached([
+                "/usr/libexec/yuos-app-launch",
+                "--",
+                "/usr/lib/yuos/apps/yuos-settings/bin/yuos-settings",
+                "--gui",
+                mode === "audio" ? "sound" : mode
+            ]);
             return;
         }
         setAnims(true);
