@@ -9,12 +9,12 @@ XB-YuOS-Abi: __ABI__
 Conflicts: yuos-desktop, yuos-apps-desktop, yuos-app-desktop-shell
 Replaces: yuos-desktop
 Depends: yuos-core (>= __MIN_CORE__), yuos-abi-__ABI__, adduser, libpam0g, debconf,
- __APP_DEPS__, __NATIVE_DEPS__, greetd, cage, gir1.2-gtk-3.0, mate-polkit,
+ __APP_DEPS__, __NATIVE_DEPS__, greetd, cage, gir1.2-gtk-3.0,
  kbd, gnome-keyring, libpam-gnome-keyring, polkitd, pkexec, dbus, pipewire,
  pipewire-pulse, pipewire-alsa, wireplumber, libspa-0.2-libcamera,
  libcamera-ipa, alsa-utils, alsa-ucm-conf, alsa-topology-conf, brightnessctl,
  playerctl, network-manager, wpasupplicant, bluez, bluez-tools, rfkill, udev,
- python3-gi, gir1.2-nm-1.0, qt6-wayland, passwd, sudo, tzdata, upower,
+ python3-gi, gir1.2-nm-1.0, gir1.2-polkit-1.0, qt6-wayland, passwd, sudo, tzdata, upower,
  power-profiles-daemon, accountsservice, xdg-user-dirs, libwayland-client0,
  libwayland-server0, libwayland-cursor0, libwayland-egl1, libxkbcommon0,
  libxkbcommon-x11-0, libinput10, libdrm2, libgbm1, libegl1, libgles2, libgl1,

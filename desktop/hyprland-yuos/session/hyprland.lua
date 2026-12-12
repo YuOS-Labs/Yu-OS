@@ -129,6 +129,14 @@ hl.layer_rule({
 })
 
 hl.layer_rule({
+    name = "yuos-polkit",
+    match = { namespace = "^caelestia-yuos-polkit$" },
+    no_anim = true,
+    ignore_alpha = 0.05,
+    xray = false,
+})
+
+hl.layer_rule({
     name = "yuos-mission-control",
     match = { namespace = "^(caelestia-)?yuos-mission-control$" },
     no_anim = true,

@@ -115,6 +115,7 @@ gnome-keyring
 # first launch.
 libpam-gnome-keyring
 polkitd
+gir1.2-polkit-1.0
 pkexec
 udev
 xdg-user-dirs

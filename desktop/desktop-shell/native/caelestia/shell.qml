@@ -15,6 +15,7 @@ import qs.modules.drawers
 import qs.modules.filepicker
 import qs.modules.launchpad
 import qs.modules.overview
+import qs.modules.polkit
 import qs.modules.review
 import qs.modules.textaction
 import qs.daemons
@@ -59,6 +60,7 @@ ShellRoot {
     AreaPicker {}
     FilePicker {}
     PermissionReview {}
+    PolkitPrompt {}
     TextAction {}
 
     // Daemons

@@ -4,7 +4,6 @@
 import json
 import re
 import signal
-import subprocess
 import unicodedata
 
 import gi
@@ -494,20 +493,15 @@ class Reviews:
 
 
 def main():
-    auth = subprocess.Popen(["/usr/libexec/polkit-mate-authentication-agent-1"])
-    try:
-        reviews = Reviews()
+    reviews = Reviews()
 
-        def stop():
-            Gtk.main_quit()
-            return GLib.SOURCE_REMOVE
+    def stop():
+        Gtk.main_quit()
+        return GLib.SOURCE_REMOVE
 
-        GLib.unix_signal_add(GLib.PRIORITY_DEFAULT, signal.SIGTERM, stop)
-        GLib.timeout_add_seconds(1, reviews.poll)
-        Gtk.main()
-    finally:
-        auth.terminate()
-        auth.wait(timeout=5)
+    GLib.unix_signal_add(GLib.PRIORITY_DEFAULT, signal.SIGTERM, stop)
+    GLib.timeout_add_seconds(1, reviews.poll)
+    Gtk.main()
 
 
 if __name__ == "__main__":
