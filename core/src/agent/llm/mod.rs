@@ -51,6 +51,12 @@ pub enum LlmError {
     #[error("rate limited; retry after {retry_after_ms}ms")]
     RateLimited { retry_after_ms: u64 },
 
+    #[error("Not enough disk space to save AI usage. Free up disk space and try again.")]
+    InsufficientStorage,
+
+    #[error("The system Agent has reached its configured AI usage limit.")]
+    BudgetLimitReached,
+
     #[error("authentication failed")]
     Auth,
 

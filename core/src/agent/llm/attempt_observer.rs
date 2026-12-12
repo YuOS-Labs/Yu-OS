@@ -300,6 +300,8 @@ fn error_class(error: &LlmError) -> &'static str {
         LlmError::Provider { status, .. } if *status >= 500 => "provider_transient",
         LlmError::Provider { .. } => "provider_error",
         LlmError::RateLimited { .. } => "rate_limited",
+        LlmError::InsufficientStorage => "insufficient_storage",
+        LlmError::BudgetLimitReached => "budget_limit_reached",
         LlmError::Auth => "auth",
         LlmError::CredentialStore { .. } => "credential_store",
         LlmError::Infrastructure(_) => "infrastructure",

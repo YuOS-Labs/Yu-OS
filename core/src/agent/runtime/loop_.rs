@@ -85,6 +85,75 @@ pub enum AgentError {
     Internal(String),
 }
 
+impl AgentError {
+    pub fn llm_user_message(error: &llm::LlmError) -> &'static str {
+        match error {
+            llm::LlmError::NotConfigured(_) => {
+                "No AI model is configured. Set one up in Settings before retrying."
+            }
+            llm::LlmError::InvalidRequest(_) => {
+                "The AI request could not be processed. Check your message and selected model."
+            }
+            llm::LlmError::Transport(_) => {
+                "Could not connect to the AI provider. Check your connection and try again."
+            }
+            llm::LlmError::Provider { .. }
+            | llm::LlmError::Infrastructure(_)
+            | llm::LlmError::Parse(_)
+            | llm::LlmError::UpstreamMalformed(_)
+            | llm::LlmError::Stream(_) => {
+                "The AI provider could not complete this request. Try again or check provider settings."
+            }
+            llm::LlmError::RateLimited { .. } => {
+                "The AI provider is busy. Wait a moment and try again."
+            }
+            llm::LlmError::InsufficientStorage => {
+                "Disk space is full, so Yu OS could not save AI usage or deliver the response. Free space before retrying; the model may already have processed this request."
+            }
+            llm::LlmError::BudgetLimitReached => {
+                "The system Agent has reached its configured AI usage limit."
+            }
+            llm::LlmError::Auth | llm::LlmError::CredentialStore { .. } => {
+                "AI provider credentials are unavailable or invalid. Check provider settings."
+            }
+            llm::LlmError::Internal(_) => {
+                "The Agent encountered an internal error. Try again; if it persists, check system logs."
+            }
+        }
+    }
+
+    pub fn user_message(&self) -> &'static str {
+        match self {
+            Self::ProviderUnavailable(_) => {
+                "The configured AI provider is unavailable. Check provider settings and try again."
+            }
+            Self::Llm(error) => Self::llm_user_message(error),
+            Self::Context(crate::agent::context::budget::ContextError::BudgetExceeded { .. }) => {
+                "This request is too large for the available model context. Shorten it and try again."
+            }
+            Self::Context(crate::agent::context::budget::ContextError::InvalidBudget(_)) => {
+                "The Agent's context settings are invalid. Review them in Settings."
+            }
+            Self::Context(crate::agent::context::budget::ContextError::Source { .. }) => {
+                "The Agent could not load the context needed for this request. Try again; if it persists, check system logs."
+            }
+            Self::MemoryIntegrity(_) => {
+                "Conversation history could not be verified safely. Start a new conversation or check system logs."
+            }
+            Self::Compression(_) => {
+                "The conversation could not be safely prepared. Try a new conversation or check system logs."
+            }
+            Self::Internal(_) => {
+                "The Agent encountered an internal error. Try again; if it persists, check system logs."
+            }
+            Self::MaxTurnsExceeded(_) => {
+                "The Agent reached its work limit before finishing. Ask it to continue."
+            }
+            Self::Interrupted(_) => "This task was interrupted.",
+        }
+    }
+}
+
 #[derive(Debug, Clone, Copy)]
 struct CompressionRetryPolicy {
     max_replans: usize,

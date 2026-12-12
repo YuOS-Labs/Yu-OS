@@ -522,6 +522,8 @@ fn llm_error_kind(e: &llm::LlmError) -> &'static str {
         llm::LlmError::Transport(_) => "transport",
         llm::LlmError::Provider { .. } => "provider",
         llm::LlmError::RateLimited { .. } => "rate_limited",
+        llm::LlmError::InsufficientStorage => "insufficient_storage",
+        llm::LlmError::BudgetLimitReached => "budget_limit_reached",
         llm::LlmError::Auth => "auth",
         llm::LlmError::CredentialStore { .. } => "credential_store",
         llm::LlmError::Infrastructure(_) => "infrastructure",

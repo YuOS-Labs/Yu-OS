@@ -20,6 +20,20 @@ fn temp_store() -> Store {
 }
 
 #[test]
+fn recognizes_sqlite_disk_full_as_storage_failure() {
+    let error = rusqlite::Error::SqliteFailure(
+        rusqlite::ffi::Error::new(rusqlite::ffi::SQLITE_FULL),
+        Some("database or disk is full".into()),
+    );
+    assert!(BudgetError::Sqlite(error).is_storage_full());
+    assert!(!BudgetError::Sqlite(rusqlite::Error::InvalidQuery).is_storage_full());
+    assert!(
+        BudgetError::Filesystem(std::io::Error::from(std::io::ErrorKind::StorageFull))
+            .is_storage_full()
+    );
+}
+
+#[test]
 fn reserve_within_cap_ok() {
     let mut s = temp_store();
     let snap = s.reserve("app1", 100, 1000).unwrap();

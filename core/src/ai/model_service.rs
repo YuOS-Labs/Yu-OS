@@ -181,13 +181,23 @@ pub(crate) async fn await_live<T, E: std::fmt::Display>(
 }
 
 fn system_meter(cap: u64, owner: Option<u32>) -> llm::Result<Meter> {
-    let store = match owner {
-        Some(uid) => Store::open_for_owner(uid),
-        None => Store::open(),
+    let store =
+        Store::open_for_agent(owner).map_err(|error| system_budget_error(error, "opening"))?;
+    Meter::system(store, cap).map_err(|error| system_budget_error(error, "admission"))
+}
+
+fn system_budget_error(error: BudgetError, phase: &'static str) -> llm::LlmError {
+    let details = crate::agent::safety::redact::Redactor::default_set().redact(&error.to_string());
+    if error.is_storage_full() {
+        tracing::error!(error = %details, phase, "System Agent budget storage is full");
+        return llm::LlmError::InsufficientStorage;
     }
-    .map_err(|e| llm::LlmError::Internal(format!("system-agent budget store: {e}")))?;
-    Meter::system(store, cap)
-        .map_err(|e| llm::LlmError::InvalidRequest(format!("system-agent budget: {e}")))
+    if matches!(&error, BudgetError::OverUnitCap { .. }) {
+        tracing::warn!(error = %details, "System Agent reached its configured AI usage limit");
+        return llm::LlmError::BudgetLimitReached;
+    }
+    tracing::error!(error = %details, phase, "System Agent budget operation failed");
+    llm::LlmError::Internal(format!("system-agent budget {phase}: {details}"))
 }
 
 pub(crate) async fn system_media<T, E>(
@@ -290,7 +300,7 @@ impl embed::Embedder for SystemEmbedder {
 }
 
 fn settlement_error(error: BudgetError) -> llm::LlmError {
-    llm::LlmError::InvalidRequest(format!("system-agent budget settlement: {error}"))
+    system_budget_error(error, "settlement")
 }
 
 fn admit_system_chat(request: &ChatRequest) -> llm::Result<Meter> {

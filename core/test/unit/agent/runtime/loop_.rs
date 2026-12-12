@@ -43,6 +43,18 @@ fn flatten_plain_text_is_unchanged() {
 }
 
 #[test]
+fn task_error_messages_hide_internal_details_but_explain_storage_full() {
+    let internal = AgentError::Llm(crate::agent::llm::LlmError::Internal(
+        "database or disk is full".into(),
+    ));
+    assert!(!internal.user_message().contains("database or disk is full"));
+
+    let storage = AgentError::Llm(crate::agent::llm::LlmError::InsufficientStorage);
+    assert!(storage.user_message().contains("Disk space is full"));
+    assert!(storage.user_message().contains("model may already have processed"));
+}
+
+#[test]
 fn flatten_collapses_tool_use_to_one_line_summary() {
     let stored = "[tool_use:yu_sysinfo] {\"interval\":1000}";
     assert_eq!(flatten_stored_content(stored), "[tool: yu_sysinfo]");

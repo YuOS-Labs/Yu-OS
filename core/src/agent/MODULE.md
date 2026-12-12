@@ -18,6 +18,8 @@ surfaces.
   separate from owner-controlled, extension and third-party content.
 - Run model turns, dispatch authorized tools, and preserve provider state.
 - Maintain memory, sessions, checkpoints, audit views, and usage records.
+- Keep task-facing errors actionable and safe to display; retain internal
+  diagnostics in structured logs instead of exposing them in task results.
 - Publish meaningful background outcomes and approval notifications after
   durable transitions, not routine queue/start/resume progress. Current Web
   conversation outcomes stay inline while its owner-scoped viewing lease is
@@ -93,7 +95,7 @@ surfaces.
 | `runtime/turn.rs` | One provider turn, hooks, tool ordering, results |
 | `attachments.rs` | Shared image count/size/base64/MIME/magic validation and persisted metadata |
 | `runtime/monetary_budget.rs` | Injected Activity turn reservation/settlement contract and request-byte upper bound |
-| `service.rs`, `../../test/unit/agent/service.rs` | Task queue, approval-wait state, ownership/lease records, and `execute_job` — the runtime entry the `agentd` worker calls |
+| `service.rs`, `../../test/unit/agent/service.rs` | Task queue, approval-wait state, ownership/lease records, and `execute_job` — the runtime entry the `agentd` worker calls; maps internal failures to safe task messages |
 | `service.rs`, `../activities/scheduling_policy.rs` | Shared pending admission ordering from current owner Activity policy, with 30-minute bounded aging and standalone FIFO compatibility |
 | `service/activity_context.rs` | Bounded untrusted Activity planning/object-state snapshots, recorded at task claim and refreshed on retry |
 | `tools/activity_work.rs`, `../triggers/work.rs` | Task-local bounded handoff reports and Root-owned cross-Job progression using the existing scheduler |

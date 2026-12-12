@@ -305,6 +305,8 @@ fn fallback_class(error: &LlmError) -> Option<&'static str> {
         }
         LlmError::CredentialStore { .. }
         | LlmError::Infrastructure(_)
+        | LlmError::InsufficientStorage
+        | LlmError::BudgetLimitReached
         | LlmError::InvalidRequest(_)
         | LlmError::Internal(_) => None,
     }

@@ -32,6 +32,10 @@ pub struct Snapshot {
 pub enum BudgetError {
     #[error("budget store error: {0}")]
     Sqlite(#[from] rusqlite::Error),
+    #[error("budget store filesystem error: {0}")]
+    Filesystem(#[from] std::io::Error),
+    #[error("budget owner state error: {0}")]
+    OwnerState(String),
     #[error("budget exceeded: app `{app}` used {used} of {cap} units this period")]
     OverUnitCap { app: String, used: u64, cap: u64 },
     #[error("the owner's AI budget does not have room for this request")]
@@ -49,6 +53,18 @@ pub enum BudgetError {
         requested: u64,
         reserved: u64,
     },
+}
+
+impl BudgetError {
+    pub(crate) fn is_storage_full(&self) -> bool {
+        match self {
+            Self::Sqlite(rusqlite::Error::SqliteFailure(error, _)) => {
+                error.code == rusqlite::ErrorCode::DiskFull
+            }
+            Self::Filesystem(error) => error.kind() == std::io::ErrorKind::StorageFull,
+            _ => false,
+        }
+    }
 }
 
 pub struct Store {
@@ -175,17 +191,29 @@ fn ensure_owner_app_row(conn: &Connection, period: &str) -> Result<(), BudgetErr
 
 impl Store {
     pub(crate) fn open_for_owner(uid: u32) -> Result<Self, String> {
-        let (gid, _) = crate::yuosd::client_identity::owner_groups(uid)?;
-        if uid != 0 {
-            crate::storage::ensure_owner_agent_state_dir(uid, gid)
-                .map_err(|error| error.to_string())?;
+        Self::open_for_agent(Some(uid)).map_err(|error| error.to_string())
+    }
+
+    /// Open with typed storage errors for the Agent's user-facing error mapping.
+    pub(crate) fn open_for_agent(owner: Option<u32>) -> Result<Self, BudgetError> {
+        if let Some(uid) = owner {
+            let (gid, _) = crate::yuosd::client_identity::owner_groups(uid)
+                .map_err(BudgetError::OwnerState)?;
+            if uid != 0 {
+                crate::storage::ensure_owner_agent_state_dir(uid, gid)?;
+            }
         }
         // SQLite creation/schema work is synchronous. Never carry filesystem
-        // credentials across the provider await. Keep the shared ledger
-        // owner-accessible when the system Agent subsequently opens it.
-        let _identity = crate::yuosd::client_identity::FsIdentityGuard::enter(uid)?;
-        let store = Self::open()?;
-        crate::storage::set_private_file(&db_path()).map_err(|error| error.to_string())?;
+        // credentials across the provider await.
+        let _identity = owner
+            .map(crate::yuosd::client_identity::FsIdentityGuard::enter)
+            .transpose()
+            .map_err(BudgetError::OwnerState)?;
+        let store = Self::open_database()?;
+        if owner.is_some() {
+            crate::storage::set_private_file(&db_path())
+                .map_err(|error| BudgetError::OwnerState(error.to_string()))?;
+        }
         Ok(store)
     }
 
@@ -216,11 +244,15 @@ impl Store {
 
     /// Open (and create on first use) the budget store.
     pub fn open() -> Result<Self, String> {
+        Self::open_database().map_err(|error| error.to_string())
+    }
+
+    fn open_database() -> Result<Self, BudgetError> {
         let path = db_path();
         if let Some(parent) = path.parent() {
-            std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
+            std::fs::create_dir_all(parent)?;
         }
-        let conn = Connection::open(&path).map_err(|e| e.to_string())?;
+        let conn = Connection::open(&path)?;
         conn.execute_batch(
             r#"
             CREATE TABLE IF NOT EXISTS ai_budget (
@@ -231,9 +263,8 @@ impl Store {
                 PRIMARY KEY (app_id, period)
             );
             "#,
-        )
-        .map_err(|e| e.to_string())?;
-        ensure_reserved_column(&conn).map_err(|e| e.to_string())?;
+        )?;
+        ensure_reserved_column(&conn)?;
         Ok(Self { conn })
     }
 

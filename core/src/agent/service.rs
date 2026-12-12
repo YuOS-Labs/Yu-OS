@@ -3938,7 +3938,12 @@ async fn run_one_routed_job(job: &Job) -> FinishOutcome {
 async fn run_one_job_inner(job: &Job) -> FinishOutcome {
     let session = match job_session_info(job) {
         Ok(session) => session,
-        Err(err) => return FinishOutcome::Error(format!("session unavailable: {err}")),
+        Err(error) => {
+            return task_error(
+                error,
+                "The Agent could not load this conversation. Reopen it and try again.",
+            );
+        }
     };
     match session {
         Some(session) => {
@@ -3951,11 +3956,21 @@ async fn run_one_job_inner(job: &Job) -> FinishOutcome {
 async fn run_one_job_scoped(job: &Job) -> FinishOutcome {
     let activity_boundary = match crate::caps::activity_boundary::ActivityBoundary::for_job(job) {
         Ok(boundary) => boundary,
-        Err(error) => return FinishOutcome::Error(error),
+        Err(error) => {
+            return task_error(
+                error,
+                "The Activity permissions could not be verified. Reload the Activity and try again.",
+            );
+        }
     };
     let mut execution_limits = match execution_limits::ExecutionLimitsGuard::new(job) {
         Ok(guard) => guard,
-        Err(error) => return FinishOutcome::Error(error),
+        Err(error) => {
+            return task_error(
+                error,
+                "The Activity execution limit could not be verified. Review the Activity settings and try again.",
+            );
+        }
     };
     let hooks = standalone_runtime_hooks();
     let stream_sink: Arc<dyn crate::agent::llm::accumulate::StreamSink> = Arc::new(JobStreamSink {
@@ -3970,9 +3985,10 @@ async fn run_one_job_scoped(job: &Job) -> FinishOutcome {
             let service = match crate::activities::open_default() {
                 Ok(service) => Arc::new(service) as Arc<dyn crate::activities::ActivityService>,
                 Err(error) => {
-                    return FinishOutcome::Error(format!(
-                        "Activity monetary budget unavailable: {error}"
-                    ))
+                    return task_error(
+                        error,
+                        "The Activity usage limit could not be checked. Review the Activity settings and try again.",
+                    );
                 }
             };
             Some(Arc::new(
@@ -4024,24 +4040,38 @@ async fn run_one_job_scoped(job: &Job) -> FinishOutcome {
             outcome = &mut run => {
                 if let Some(boundary) = &activity_boundary {
                     if let Err(error) = boundary.check() {
-                        return FinishOutcome::Error(error);
+                        return task_error(
+                            error,
+                            "The Activity permissions changed or could not be verified. Reload the Activity and try again.",
+                        );
                     }
                 }
                 return match execution_limits.check_now(job) {
                     Ok(None) => outcome,
-                    Ok(Some(reason)) | Err(reason) => FinishOutcome::Error(reason),
+                    Ok(Some(reason)) | Err(reason) => task_error(
+                        reason,
+                        "The Activity execution limit or policy changed. Review the Activity settings and try again.",
+                    ),
                 };
             }
             _ = tick.tick() => {
                 match execution_limits.check(job) {
                     Ok(None) => {}
-                    Ok(Some(reason)) | Err(reason) => return FinishOutcome::Error(reason),
+                    Ok(Some(reason)) | Err(reason) => {
+                        return task_error(
+                            reason,
+                            "The Activity execution limit or policy changed. Review the Activity settings and try again.",
+                        );
+                    }
                 }
                 if std::time::Instant::now() >= next_boundary_check {
                     next_boundary_check = std::time::Instant::now() + Duration::from_secs(1);
                     if let Some(boundary) = &activity_boundary {
                         if let Err(error) = boundary.check() {
-                            return FinishOutcome::Error(error);
+                            return task_error(
+                                error,
+                                "The Activity permissions changed or could not be verified. Reload the Activity and try again.",
+                            );
                         }
                     }
                 }
@@ -4124,6 +4154,12 @@ pub async fn execute_job(
     execute_job_with_hooks(job, stream_sink, progress_sink, standalone_runtime_hooks()).await
 }
 
+fn task_error(error: impl std::fmt::Display, message: &'static str) -> FinishOutcome {
+    let details = crate::agent::safety::redact::Redactor::default_set().redact(&error.to_string());
+    tracing::error!(error = %details, "Agent task failed");
+    FinishOutcome::Error(message.to_string())
+}
+
 pub async fn execute_job_with_hooks(
     job: JobExecution,
     stream_sink: Arc<dyn crate::agent::llm::accumulate::StreamSink>,
@@ -4160,13 +4196,21 @@ pub(crate) async fn execute_job_with_worker_tools(
     use crate::agent::runtime::loop_;
 
     if let Err(error) = crate::agentd::guard::ensure_agent_runtime_allowed("agent job execution") {
-        return FinishOutcome::Error(error);
+        return task_error(
+            error,
+            "The Agent could not start this task. Try again; if it persists, check system logs.",
+        );
     }
 
     let current_config = crate::config::current_snapshot();
     let cfg = match job_config(&current_config.agent, &job) {
         Ok(config) => config,
-        Err(error) => return FinishOutcome::Error(error),
+        Err(error) => {
+            return task_error(
+                error,
+                "The Agent task settings could not be loaded. Review Settings and try again.",
+            );
+        }
     };
     let mut guardrails = loop_::guardrails_from_cfg(&cfg);
     if !job.use_memory {
@@ -4190,7 +4234,12 @@ pub(crate) async fn execute_job_with_worker_tools(
                     loop_::guardrails_from_cfg(&cfg),
                 )
             }
-            Err(error) => return FinishOutcome::Error(error),
+            Err(error) => {
+                return task_error(
+                    error,
+                    "The Agent could not verify permissions for this task. Start a new conversation and try again.",
+                );
+            }
         };
     let mut effective_config = (*current_config).clone();
     effective_config.agent = cfg.clone();
@@ -4205,8 +4254,18 @@ pub(crate) async fn execute_job_with_worker_tools(
             crate::workspaces::gateway::ContextOperation::Workspace { request:crate::workspaces::WorkspaceRead::Context },
         ).await.and_then(|value|serde_json::from_value::<crate::workspaces::gateway::Prelude>(value).map_err(|e|e.to_string())) {
             Ok(prelude) if prelude.workspace_id==workspace_id => prelude,
-            Ok(_) => return FinishOutcome::Error("Root returned a different Workspace context".into()),
-            Err(error) => return FinishOutcome::Error(error),
+            Ok(_) => {
+                return task_error(
+                    "Root returned a different Workspace context",
+                    "The selected Workspace context could not be verified. Reload the Workspace and try again.",
+                );
+            }
+            Err(error) => {
+                return task_error(
+                    error,
+                    "The selected Workspace context is unavailable. Reload the Workspace and try again.",
+                );
+            }
         };
         runtime_deps = runtime_deps.with_workspace(prelude);
     }
@@ -4244,16 +4303,20 @@ pub(crate) async fn execute_job_with_worker_tools(
     ) {
         Ok(provider) => provider,
         Err(error) => {
-            let message = format!("provider unavailable: {error}");
+            let message = loop_::AgentError::llm_user_message(&error);
+            let error_details = error.to_string();
             if let Err(cleanup) = extension_runtime
-                .finish(false, 0, None, Some(&message))
+                .finish(false, 0, None, Some(&error_details))
                 .await
             {
-                return FinishOutcome::Error(format!(
-                    "{message}; Agent extension containment teardown failed: {cleanup}"
-                ));
+                let details = crate::agent::safety::redact::Redactor::default_set()
+                    .redact(&cleanup.to_string());
+                tracing::error!(
+                    error = %details,
+                    "Agent extension containment teardown failed after provider setup"
+                );
             }
-            return FinishOutcome::Error(message);
+            return task_error(error, message);
         }
     };
 
@@ -4339,14 +4402,26 @@ pub(crate) async fn execute_job_with_worker_tools(
         }
     };
     if let Err(error) = extension_finish {
-        let original = result
-            .as_ref()
-            .err()
-            .map(|failure| format!("{}; ", failure))
-            .unwrap_or_default();
-        return FinishOutcome::Error(format!(
-            "{original}Agent extension containment teardown failed: {error}"
-        ));
+        let details =
+            crate::agent::safety::redact::Redactor::default_set().redact(&error.to_string());
+        tracing::error!(error = %details, "Agent extension containment teardown failed");
+        return FinishOutcome::Error(
+            result.as_ref().err().map_or_else(
+                || {
+                    "The Agent could not safely close an extension. Try again; if it persists, check system logs."
+                        .to_string()
+                },
+                |failure| {
+                    let details = crate::agent::safety::redact::Redactor::default_set()
+                        .redact(&failure.to_string());
+                    tracing::error!(error = %details, "Agent task failed during extension cleanup");
+                    format!(
+                        "{} The Agent also could not safely close an extension; check system logs.",
+                        failure.user_message()
+                    )
+                },
+            ),
+        );
     }
 
     match result {
@@ -4357,7 +4432,12 @@ pub(crate) async fn execute_job_with_worker_tools(
             model: r.model,
             fallback: Box::new(r.fallback),
         },
-        Err(e) => FinishOutcome::Error(e.to_string()),
+        Err(error) => {
+            let details =
+                crate::agent::safety::redact::Redactor::default_set().redact(&error.to_string());
+            tracing::error!(error = %details, "Agent task failed");
+            FinishOutcome::Error(error.user_message().to_string())
+        }
     }
 }
 

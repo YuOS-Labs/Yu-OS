@@ -487,6 +487,14 @@ fn llm_error_kind_classification_is_complete() {
         llm_error_kind(&llm::LlmError::RateLimited { retry_after_ms: 0 }),
         "rate_limited"
     );
+    assert_eq!(
+        llm_error_kind(&llm::LlmError::InsufficientStorage),
+        "insufficient_storage"
+    );
+    assert_eq!(
+        llm_error_kind(&llm::LlmError::BudgetLimitReached),
+        "budget_limit_reached"
+    );
     assert_eq!(llm_error_kind(&llm::LlmError::Auth), "auth");
     assert_eq!(llm_error_kind(&llm::LlmError::Parse("x".into())), "parse");
     assert_eq!(llm_error_kind(&llm::LlmError::Stream("x".into())), "stream");
