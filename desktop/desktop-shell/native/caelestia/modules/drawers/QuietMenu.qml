@@ -37,6 +37,7 @@ StyledWindow {
     readonly property int trayGridGap: 2
     readonly property bool pinMenu: displayedPage === "pin"
     readonly property bool barContextMenu: displayedPage === "bar"
+    readonly property bool dockWidgetsPage: displayedPage === "dockwidgets"
     readonly property bool contextMenu: pinMenu || barContextMenu || trayPopup
     readonly property bool compactListPage: displayedPage === "wifi" || displayedPage === "bluetooth" || displayedPage === "nearby"
     readonly property int slideDistance: contextMenu ? 0 : 4
@@ -143,8 +144,8 @@ StyledWindow {
     anchors {
         top: !root.fromBottom
         bottom: root.fromBottom
-        left: Quiet.barPosition === "left" || (!Quiet.barVertical && root.contextMenu)
-        right: Quiet.barPosition === "right" || (!Quiet.barVertical && !root.contextMenu)
+        left: Quiet.barPosition === "left" || (!Quiet.barVertical && (root.contextMenu || root.dockWidgetsPage))
+        right: Quiet.barPosition === "right" || (!Quiet.barVertical && !root.contextMenu && !root.dockWidgetsPage)
     }
     margins {
         top: root.fromBottom ? 0 : Quiet.barVertical
@@ -153,10 +154,12 @@ StyledWindow {
         bottom: !root.fromBottom ? 0 : (Quiet.barVertical
             ? (root.contextMenu ? 4 : 8) - root.slideDistance
             : root.barOffset + (root.contextMenu ? 4 : 6) - root.slideDistance)
-        left: Quiet.barPosition === "left" ? root.barOffset + 6 : (root.contextMenu
-            ? Math.max(8, Math.min(root.pinX, root.screen.width - root.implicitWidth - 8))
-            : 0)
-        right: Quiet.barPosition === "right" ? root.barOffset + 6 : (root.contextMenu ? 0 : root.capsuleRightMargin)
+        left: Quiet.barPosition === "left" ? root.barOffset + 6 : (root.dockWidgetsPage
+            ? Math.max(8, Math.round(((root.screen ? root.screen.width : 1280) - root.implicitWidth) / 2))
+            : (root.contextMenu
+                ? Math.max(8, Math.min(root.pinX, root.screen.width - root.implicitWidth - 8))
+                : 0))
+        right: Quiet.barPosition === "right" ? root.barOffset + 6 : ((root.contextMenu || root.dockWidgetsPage) ? 0 : root.capsuleRightMargin)
     }
     exclusiveZone: 0
     implicitWidth: Math.min(trayGrid
@@ -164,7 +167,8 @@ StyledWindow {
         : trayMenuView ? 216
         : displayedPage === "nearby" ? 280
         : compactListPage ? 256
-        : contextMenu ? 188
+        : contextMenu ? 196
+        : dockWidgetsPage ? 436
         : displayedPage === "overview" ? (Players.active !== null ? 520 : Math.max(468, Math.round(468 * GlobalConfig.appearance.font.scale))) : 348, screen.width - 16)
     implicitHeight: slideDistance
         + Math.max(1, Math.min(body.implicitHeight + (contextMenu ? 8 : compactListPage ? 12 : 28),
@@ -938,6 +942,206 @@ StyledWindow {
                         onClicked: {
                             root.page = "";
                             Quiet.openNearbyInbox();
+                        }
+                    }
+                }
+
+                // CoolDock Widget Picker modal centered above/below the Dock
+                ColumnLayout {
+                    id: dockWidgetsLayout
+                    visible: root.dockWidgetsPage
+                    Layout.fillWidth: true
+                    spacing: 10
+
+                    readonly property var catalog: [
+                        { id: "weather", title: Tr.tr("Weather"), icon: "M8 4.8 A3.2 3.2 0 1 0 8 11.2 A3.2 3.2 0 1 0 8 4.8 Z M8 1.5 V2.8 M8 13.2 V14.5 M1.5 8 H2.8 M13.2 8 H14.5 M3.4 3.4 L4.4 4.4 M11.6 11.6 L12.6 12.6 M12.6 3.4 L11.6 4.4 M4.4 11.6 L3.4 12.6" },
+                        { id: "cpu_sparkline", title: Tr.tr("CPU & Memory"), icon: "M1.8 11.8 L5.2 8.2 L8.2 9.8 L11.6 4.8 L14.2 6.4" },
+                        { id: "net_sparkline", title: Tr.tr("Network"), icon: "M5 3 V12.5 M2.6 5.4 L5 3 L7.4 5.4 M11 13 V3.5 M8.6 10.6 L11 13 L13.4 10.6" },
+                        { id: "dot_progress", title: Tr.tr("Time Progress"), icon: "M3.2 5.5 H4.8 M7.2 5.5 H8.8 M11.2 5.5 H12.8 M3.2 10.5 H4.8 M7.2 10.5 H8.8 M11.2 10.5 H12.8" },
+                        { id: "now_playing", title: Tr.tr("Now Playing"), icon: "M5.5 11.8 V4.2 L12.2 2.8 V10.4 M3.8 11.8 A1.7 1.7 0 1 0 5.5 11.8 M10.5 10.4 A1.7 1.7 0 1 0 12.2 10.4" },
+                        { id: "pomodoro", title: Tr.tr("Focus Timer"), icon: "M8 3.5 A5.2 5.2 0 1 0 8 13.9 A5.2 5.2 0 1 0 8 3.5 Z M8 6.0 V8.8 L9.8 10.0 M6.2 1.8 H9.8" },
+                        { id: "quick_actions", title: Tr.tr("Quick Actions"), icon: "M4.2 2.2 V10.2 H12.4 M2.2 4.2 H10.0 V12.4" }
+                    ]
+
+                    RowLayout {
+                        Layout.fillWidth: true
+                        spacing: 8
+
+                        Text {
+                            Layout.fillWidth: true
+                            text: Tr.tr("Dock Widgets")
+                            color: Quiet.ink
+                            font.pixelSize: Math.round(14 * GlobalConfig.appearance.font.scale)
+                            font.weight: Font.DemiBold
+                        }
+
+                        QuietButton {
+                            implicitHeight: 28
+                            leftPadding: 11
+                            rightPadding: 11
+                            cornerRadius: 14
+                            highlighted: Quiet.barDockWidgets
+                            onClicked: Quiet.setBarDockWidgets(!Quiet.barDockWidgets)
+                            contentItem: Text {
+                                text: Quiet.barDockWidgets ? Tr.tr("On") : Tr.tr("Off")
+                                color: Quiet.barDockWidgets ? Quiet.onAccent : Quiet.ink
+                                font.pixelSize: Math.round(11.5 * GlobalConfig.appearance.font.scale)
+                                font.weight: Font.DemiBold
+                                horizontalAlignment: Text.AlignHCenter
+                                verticalAlignment: Text.AlignVCenter
+                            }
+                        }
+
+                        QuietButton {
+                            implicitWidth: 28
+                            implicitHeight: 28
+                            padding: 0
+                            cornerRadius: 14
+                            onClicked: root.page = ""
+                            contentItem: Item {
+                                StatusIcon {
+                                    anchors.centerIn: parent
+                                    drawing: "M4.5 4.5 L11.5 11.5 M11.5 4.5 L4.5 11.5"
+                                }
+                            }
+                        }
+                    }
+
+                    GridLayout {
+                        Layout.fillWidth: true
+                        columns: 2
+                        columnSpacing: 8
+                        rowSpacing: 8
+                        opacity: Quiet.barDockWidgets ? 1.0 : 0.48
+
+                        Repeater {
+                            model: dockWidgetsLayout.catalog
+                            delegate: Rectangle {
+                                id: pickerCard
+                                required property var modelData
+                                readonly property int activeIndex: Quiet.activeDockWidgets.indexOf(modelData.id)
+                                readonly property bool added: activeIndex >= 0
+
+                                Layout.fillWidth: true
+                                implicitHeight: 46
+                                radius: 12
+                                color: added ? Quiet.selected : Quiet.field
+                                border.width: 1
+                                border.color: added ? Qt.alpha(Quiet.accent, 0.45) : Quiet.line
+
+                                RowLayout {
+                                    anchors.fill: parent
+                                    anchors.leftMargin: 10
+                                    anchors.rightMargin: 8
+                                    spacing: 8
+
+                                    Rectangle {
+                                        Layout.preferredWidth: 28
+                                        Layout.preferredHeight: 28
+                                        radius: 8
+                                        color: pickerCard.added ? Qt.alpha(Quiet.accent, 0.16) : Quiet.subtle
+
+                                        Shape {
+                                            anchors.centerIn: parent
+                                            width: 15
+                                            height: 15
+                                            preferredRendererType: Shape.CurveRenderer
+                                            ShapePath {
+                                                fillColor: "transparent"
+                                                strokeColor: pickerCard.added ? Quiet.accent : Quiet.ink
+                                                strokeWidth: 1.5
+                                                capStyle: ShapePath.RoundCap
+                                                joinStyle: ShapePath.RoundJoin
+                                                PathSvg { path: pickerCard.modelData.icon }
+                                            }
+                                        }
+                                    }
+
+                                    Text {
+                                        Layout.fillWidth: true
+                                        text: pickerCard.modelData.title
+                                        color: Quiet.ink
+                                        font.pixelSize: Math.round(12 * GlobalConfig.appearance.font.scale)
+                                        font.weight: Font.Medium
+                                        elide: Text.ElideRight
+                                    }
+
+                                    Row {
+                                        visible: pickerCard.added && Quiet.activeDockWidgets.length > 1
+                                        spacing: 2
+
+                                        QuietButton {
+                                            implicitWidth: 20
+                                            implicitHeight: 20
+                                            padding: 0
+                                            cornerRadius: 10
+                                            enabled: pickerCard.activeIndex > 0
+                                            opacity: enabled ? 0.85 : 0.25
+                                            onClicked: Quiet.moveDockWidget(pickerCard.modelData.id, -1)
+                                            contentItem: Item {
+                                                StatusIcon {
+                                                    anchors.centerIn: parent
+                                                    size: 11
+                                                    drawing: "M9.5 4.2 L5.8 8 L9.5 11.8"
+                                                }
+                                            }
+                                        }
+
+                                        QuietButton {
+                                            implicitWidth: 20
+                                            implicitHeight: 20
+                                            padding: 0
+                                            cornerRadius: 10
+                                            enabled: pickerCard.activeIndex >= 0 && pickerCard.activeIndex < Quiet.activeDockWidgets.length - 1
+                                            opacity: enabled ? 0.85 : 0.25
+                                            onClicked: Quiet.moveDockWidget(pickerCard.modelData.id, 1)
+                                            contentItem: Item {
+                                                StatusIcon {
+                                                    anchors.centerIn: parent
+                                                    size: 11
+                                                    drawing: "M6.5 4.2 L10.2 8 L6.5 11.8"
+                                                }
+                                            }
+                                        }
+                                    }
+
+                                    Rectangle {
+                                        Layout.preferredWidth: 24
+                                        Layout.preferredHeight: 24
+                                        radius: 12
+                                        color: pickerCard.added ? Quiet.accent : Quiet.subtle
+
+                                        Shape {
+                                            anchors.centerIn: parent
+                                            width: 12
+                                            height: 12
+                                            preferredRendererType: Shape.CurveRenderer
+                                            ShapePath {
+                                                fillColor: "transparent"
+                                                strokeColor: pickerCard.added ? Quiet.onAccent : Quiet.ink
+                                                strokeWidth: 1.7
+                                                capStyle: ShapePath.RoundCap
+                                                joinStyle: ShapePath.RoundJoin
+                                                PathSvg {
+                                                    path: pickerCard.added
+                                                        ? "M2.8 6.4 L5.2 8.8 L9.6 3.8"
+                                                        : "M6 2.8 V9.2 M2.8 6 H9.2"
+                                                }
+                                            }
+                                        }
+
+                                        MouseArea {
+                                            anchors.fill: parent
+                                            cursorShape: Qt.PointingHandCursor
+                                            onClicked: {
+                                                if (!Quiet.barDockWidgets)
+                                                    Quiet.setBarDockWidgets(true);
+                                                Quiet.toggleDockWidget(pickerCard.modelData.id);
+                                            }
+                                        }
+                                    }
+                                }
+                            }
                         }
                     }
                 }
@@ -1800,6 +2004,23 @@ StyledWindow {
                         onClicked: {
                             Quiet.setBarGenie(!Quiet.barGenie);
                             root.page = "";
+                        }
+                    }
+
+                    PinMenuItem {
+                        label: Quiet.barDockWidgets ? Tr.tr("Dock widgets  ✓") : Tr.tr("Dock widgets")
+                        drawing: "M2.5 3.5 H7.2 V8.2 H2.5 Z M8.8 3.5 H13.5 V8.2 H8.8 Z M2.5 9.8 H13.5 V13 H2.5 Z"
+                        onClicked: {
+                            Quiet.setBarDockWidgets(!Quiet.barDockWidgets);
+                            root.page = "";
+                        }
+                    }
+
+                    PinMenuItem {
+                        label: Tr.tr("Customize widgets…")
+                        drawing: "M8 2.8 V13.2 M2.8 8 H13.2"
+                        onClicked: {
+                            root.page = "dockwidgets";
                         }
                     }
 

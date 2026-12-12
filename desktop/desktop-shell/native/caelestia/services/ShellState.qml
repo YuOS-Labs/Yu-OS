@@ -11,6 +11,7 @@ Singleton {
 
     property ShellRoot shellRoot
     signal osdRequested(string kind)
+    signal screenshotRequested()
     signal launchpadToggleRequested()
     signal launchpadCloseRequested()
     signal missionControlCloseRequested()

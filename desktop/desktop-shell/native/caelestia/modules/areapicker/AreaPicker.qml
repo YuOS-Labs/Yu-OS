@@ -82,6 +82,13 @@ Scope {
         onPressed: root.start()
     }
 
+    Connections {
+        target: ShellState
+        function onScreenshotRequested(): void {
+            root.start();
+        }
+    }
+
     IpcHandler {
         target: "screenshot"
 

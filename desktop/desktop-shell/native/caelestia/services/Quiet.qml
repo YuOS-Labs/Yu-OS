@@ -86,6 +86,32 @@ Singleton {
     readonly property bool barLiveIsland: preferences.barLiveIsland !== false
     readonly property bool barLiquidGlass: preferences.barLiquidGlass !== false
     readonly property bool barGenie: preferences.barGenie !== false
+    readonly property bool barDockWidgets: preferences.barDockWidgets !== false
+    readonly property list<string> allDockWidgetIds: [
+        "weather",
+        "cpu_sparkline",
+        "net_sparkline",
+        "dot_progress",
+        "now_playing",
+        "pomodoro",
+        "quick_actions"
+    ]
+    readonly property list<string> activeDockWidgets: {
+        const raw = preferences.dockWidgets;
+        if (!Array.isArray(raw))
+            return allDockWidgetIds;
+        const allowed = new Set(allDockWidgetIds);
+        const seen = new Set();
+        const out = [];
+        for (let i = 0; i < raw.length; ++i) {
+            const id = `${raw[i] || ""}`.trim();
+            if (allowed.has(id) && !seen.has(id)) {
+                seen.add(id);
+                out.push(id);
+            }
+        }
+        return out;
+    }
     readonly property string barAlignment: (preferences.barAlignment || "left").toLowerCase() === "center" ? "center" : "left"
     readonly property int barHeight: Math.max(36, Math.min(64, Math.round(Number(preferences.barHeight) || 48)))
     readonly property int barReservedExtent: barAutoHide ? 0 : (barHeight + barEdgeGap)
@@ -683,6 +709,36 @@ Singleton {
         preferences.barGenie = enabled;
     }
 
+    function setBarDockWidgets(enabled: bool): void {
+        preferences.barDockWidgets = enabled;
+    }
+
+    function toggleDockWidget(widgetId: string): void {
+        const id = `${widgetId || ""}`.trim();
+        if (!allDockWidgetIds.includes(id))
+            return;
+        const cur = activeDockWidgets.slice();
+        const idx = cur.indexOf(id);
+        if (idx >= 0) {
+            cur.splice(idx, 1);
+        } else {
+            cur.push(id);
+        }
+        preferences.dockWidgets = cur;
+    }
+
+    function moveDockWidget(widgetId: string, delta: int): void {
+        const cur = activeDockWidgets.slice();
+        const idx = cur.indexOf(widgetId);
+        const nextIdx = idx + delta;
+        if (idx < 0 || nextIdx < 0 || nextIdx >= cur.length)
+            return;
+        const tmp = cur[idx];
+        cur[idx] = cur[nextIdx];
+        cur[nextIdx] = tmp;
+        preferences.dockWidgets = cur;
+    }
+
     function setBarAutoHide(enabled: bool): void {
         preferences.barAutoHide = enabled;
     }
@@ -1035,6 +1091,16 @@ Singleton {
             property bool barLiveIsland: true
             property bool barLiquidGlass: true
             property bool barGenie: true
+            property bool barDockWidgets: true
+            property list<string> dockWidgets: [
+                "weather",
+                "cpu_sparkline",
+                "net_sparkline",
+                "dot_progress",
+                "now_playing",
+                "pomodoro",
+                "quick_actions"
+            ]
             property string barAlignment: "left"
             property int barHeight: 48
             property string barIconSize: "medium"

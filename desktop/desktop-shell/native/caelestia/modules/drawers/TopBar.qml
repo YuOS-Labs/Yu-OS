@@ -593,7 +593,11 @@ StyledWindow {
         const half = (isVertical ? itemHeight : itemWidth) / 2;
         return Math.max(0, Math.min(view.count, Math.floor((along - half) / itemStep) + 1));
     }
-    readonly property int maxDockWidth: Math.max(0, maxCapsuleWidth - root.padMain * 2 - leading.prefixWidth - status.width - (root.floating ? root.sectionGap * 2 + 1 : 16))
+    readonly property int leadingContentBudget: Math.max(0, maxCapsuleWidth - root.padMain * 2 - leading.agentPrefixWidth - status.width - (root.floating ? root.sectionGap * 2 + 1 : 16))
+    readonly property int dockWidgetsSepSpan: dock.count > 0 ? (1 + leading.spacing * 2) : 0
+    readonly property int minAppDockReserve: Math.min(dockNaturalWidth, Math.max(root.itemStep * 4, Math.round(leadingContentBudget * 0.36)))
+    readonly property int maxDockWidgetsWidth: Math.max(0, leadingContentBudget - minAppDockReserve - dockWidgetsSepSpan)
+    readonly property int maxDockWidth: Math.max(0, leadingContentBudget - (dockWidgets.visible ? dockWidgets.width + dockWidgetsSepSpan : 0))
     readonly property int maxVDockHeight: Math.max(0, maxCapsuleHeight - root.padMain * 2 - verticalLeading.prefixHeight - verticalStatus.height - (root.floating ? root.sectionGap * 2 + 1 : 16))
     readonly property real slideDistance: root.barThickness + root.edgeGap + 12
 
@@ -1203,7 +1207,7 @@ StyledWindow {
                 Row {
                     id: leading
                     visible: !root.isVertical
-                    readonly property int prefixWidth: Quiet.barShowAgent ? (root.btnSize + 1 + spacing * 2) : 0
+                    readonly property int agentPrefixWidth: Quiet.barShowAgent ? (root.btnSize + 1 + spacing * 2) : 0
 
                     x: {
                         if (root.floating)
@@ -1244,6 +1248,27 @@ StyledWindow {
 
                     Rectangle {
                         visible: Quiet.barShowAgent
+                        anchors.verticalCenter: parent.verticalCenter
+                        width: 1
+                        height: Math.max(16, Math.round(root.btnSize * 0.56))
+                        color: root.floating
+                            ? (root.isLightBar ? Qt.rgba(0, 0, 0, 0.12) : Qt.rgba(1, 1, 1, 0.16))
+                            : Quiet.barLine
+                    }
+
+                    DockWidgets {
+                        id: dockWidgets
+                        anchors.verticalCenter: parent.verticalCenter
+                        tileHeight: root.btnSize
+                        tileRadius: Math.min(12, Math.max(9, root.cardRadius))
+                        maxAvailableWidth: root.maxDockWidgetsWidth
+                        editing: root.menuPage === "dockwidgets"
+                        onOverviewRequested: root.menuRequested("overview")
+                        onLaunched: root.launched()
+                    }
+
+                    Rectangle {
+                        visible: dockWidgets.visible && dock.count > 0
                         anchors.verticalCenter: parent.verticalCenter
                         width: 1
                         height: Math.max(16, Math.round(root.btnSize * 0.56))
@@ -1332,7 +1357,7 @@ StyledWindow {
                     }
 
                     QuietButton {
-                        visible: Quiet.barShowMedia && Players.active !== null
+                        visible: Quiet.barShowMedia && Players.active !== null && !(Quiet.barDockWidgets && Quiet.activeDockWidgets.includes("now_playing"))
                         barTone: true
                         cornerRadius: root.cardRadius
                         height: root.btnSize
