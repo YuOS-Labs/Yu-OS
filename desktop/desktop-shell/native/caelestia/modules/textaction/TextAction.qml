@@ -23,12 +23,6 @@ Scope {
     property real pointX: 0
     property real pointY: 0
 
-    readonly property string title: action === "rewrite"
-        ? Tr.tr("Rewrite")
-        : action === "custom"
-            ? Tr.tr("Custom prompt")
-            : Tr.tr("Translate to %1").arg(Quiet.longRightPressLanguage)
-
     function run(x: real, y: real): void {
         action = ["rewrite", "custom"].includes(Quiet.longRightPress) ? Quiet.longRightPress : "translate";
         screen = Screens.screens.find(s => x >= s.x && x < s.x + s.width && y >= s.y && y < s.y + s.height)
@@ -152,42 +146,6 @@ Scope {
                     anchors.fill: parent
                     anchors.margins: 16
                     spacing: 10
-
-                    RowLayout {
-                        Layout.fillWidth: true
-
-                        Text {
-                            Layout.fillWidth: true
-                            text: root.title
-                            color: overlay.textSecondary
-                            font.pixelSize: 12
-                            font.weight: Font.DemiBold
-                        }
-
-                        Text {
-                            visible: root.resultText.length > 0
-                            text: copied.running ? Tr.tr("Copied") : Tr.tr("Copy")
-                            color: Quiet.accent
-                            font.pixelSize: 12
-                            font.weight: Font.DemiBold
-
-                            MouseArea {
-                                anchors.fill: parent
-                                anchors.margins: -6
-                                cursorShape: Qt.PointingHandCursor
-                                onClicked: {
-                                    Quickshell.execDetached(["wl-copy", "--", root.resultText]);
-                                    copied.restart();
-                                }
-                            }
-
-                            Timer {
-                                id: copied
-
-                                interval: 1200
-                            }
-                        }
-                    }
 
                     Flickable {
                         Layout.fillWidth: true
