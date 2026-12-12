@@ -165,7 +165,7 @@ StyledWindow {
         : displayedPage === "nearby" ? 280
         : compactListPage ? 256
         : contextMenu ? 188
-        : displayedPage === "overview" ? 520 : 348, screen.width - 16)
+        : displayedPage === "overview" ? (Players.active !== null ? 520 : Math.max(468, Math.round(468 * GlobalConfig.appearance.font.scale))) : 348, screen.width - 16)
     implicitHeight: slideDistance
         + Math.max(1, Math.min(body.implicitHeight + (contextMenu ? 8 : compactListPage ? 12 : 28),
             Math.min(compactListPage ? 340 : screen.height,
@@ -1028,20 +1028,36 @@ StyledWindow {
                         Layout.fillHeight: true
                         spacing: 12
 
+                        Item {
+                            visible: !mediaCard.hasPlayer
+                            Layout.fillHeight: true
+                        }
+
                         ColumnLayout {
                             Layout.fillWidth: true
                             spacing: 2
                             Text {
+                                Layout.fillWidth: true
                                 color: Quiet.ink
                                 font.pixelSize: Math.round(28 * GlobalConfig.appearance.font.scale)
                                 font.weight: Font.DemiBold
+                                horizontalAlignment: mediaCard.hasPlayer ? Text.AlignLeft : Text.AlignHCenter
+                                elide: Text.ElideRight
                                 text: Time.format("hh:mm")
                             }
                             Text {
+                                Layout.fillWidth: true
                                 color: Quiet.dim
                                 font.pixelSize: Math.round(12 * GlobalConfig.appearance.font.scale)
+                                horizontalAlignment: mediaCard.hasPlayer ? Text.AlignLeft : Text.AlignHCenter
+                                elide: Text.ElideRight
                                 text: Time.format("dddd, MMMM d")
                             }
+                        }
+
+                        Item {
+                            visible: !mediaCard.hasPlayer
+                            Layout.fillHeight: true
                         }
 
                         Rectangle {
@@ -1049,6 +1065,7 @@ StyledWindow {
 
                             readonly property var player: Players.active
                             readonly property bool hasPlayer: player !== null
+                            visible: hasPlayer
                             readonly property string artUrl: player ? Players.getArtUrl(player) : ""
                             readonly property real trackLength: (player && isFinite(player.length) && player.length > 0 && player.length < 2147483647) ? player.length : 0
                             readonly property bool hasLength: trackLength > 0
@@ -1138,8 +1155,8 @@ StyledWindow {
 
                                         Text {
                                             Layout.fillWidth: true
-                                            text: mediaCard.player?.trackTitle || Tr.tr("No media playing")
-                                            color: mediaCard.hasPlayer ? Quiet.ink : Quiet.dim
+                                            text: mediaCard.player?.trackTitle || mediaCard.player?.identity || ""
+                                            color: Quiet.ink
                                             font.pixelSize: Math.round(12.5 * GlobalConfig.appearance.font.scale)
                                             font.weight: Font.DemiBold
                                             lineHeight: 1.18
@@ -1152,7 +1169,7 @@ StyledWindow {
                                         Text {
                                             Layout.fillWidth: true
                                             visible: text.length > 0
-                                            text: mediaCard.player?.trackArtist || mediaCard.player?.identity || ""
+                                            text: mediaCard.player?.trackArtist || (mediaCard.player?.trackTitle ? (mediaCard.player?.identity || "") : "")
                                             color: Quiet.dim
                                             font.pixelSize: Math.round(11 * GlobalConfig.appearance.font.scale)
                                             elide: Text.ElideRight
