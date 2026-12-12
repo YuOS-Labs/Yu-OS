@@ -170,3 +170,45 @@ fn foreground_broker_tasks_allow_invitation_requests_while_unattended_jobs_do_no
     cancelled.cancel_requested_at = Some("2026-12-11T00:00:00Z".into());
     assert!(!job_allows_invitation(&cancelled, 1000));
 }
+
+#[test]
+fn calendar_invitation_tcc_permission_persists_allow_and_honors_revocation() {
+    use crate::approvals::{self, GrantDuration, app_policy::{self, CoarsePermissionState}};
+
+    let _lock = crate::test_env::lock_env();
+    let root = tempfile::tempdir().unwrap();
+    let _data = crate::test_env::TestEnvVarGuard::set("YUOS_DATA_DIR", root.path());
+
+    let owner = 1000;
+    let perm = AppPermission::CalendarInvitations;
+    assert_eq!(
+        app_policy::effective_coarse_state(owner, SOURCE_APP, perm).unwrap(),
+        CoarsePermissionState::AskOnFirstUse
+    );
+
+    let cap = permission();
+    let prompt_session = app_policy::coarse_prompt_session(owner, SOURCE_APP, perm);
+    let id = approvals::submit_owned(
+        cap.verb,
+        cap.scope.clone(),
+        &prompt_session,
+        "Add and update calendar invitations without reading existing events or sending replies.",
+        Some("Email · Calendar".into()),
+        Some(owner),
+    )
+    .unwrap();
+    let pending = approvals::lookup_pending(&id).unwrap();
+    assert!(approvals::supported_durations(&pending).unwrap().contains(&GrantDuration::Forever));
+
+    approvals::approve_for_owner(&id, GrantDuration::Forever, None, None, Some(owner)).unwrap();
+    assert_eq!(
+        app_policy::effective_coarse_state(owner, SOURCE_APP, perm).unwrap(),
+        CoarsePermissionState::Granted
+    );
+
+    app_policy::set_coarse_permission(owner, SOURCE_APP, perm, false).unwrap();
+    assert_eq!(
+        app_policy::effective_coarse_state(owner, SOURCE_APP, perm).unwrap(),
+        CoarsePermissionState::Revoked
+    );
+}

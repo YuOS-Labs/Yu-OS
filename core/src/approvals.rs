@@ -1057,10 +1057,10 @@ fn validate_duration(
     authorization: &ApprovalAuthorization,
     duration: GrantDuration,
 ) -> Result<(), String> {
-    if authorization.capability.verb == Verb::DATA_CALENDAR_INVITATION
+    if authorization.session.starts_with(CALENDAR_INVITATION_APPROVAL)
         && duration != GrantDuration::Once
     {
-        return Err("calendar invitation changes can only be approved once".into());
+        return Err("operation-bound calendar invitation approvals are single-use".into());
     }
     if (is_desktop_effect_approval(
         authorization.capability.verb,

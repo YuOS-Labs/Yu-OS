@@ -277,25 +277,22 @@ mailbox and organizer; the broker checks them against the invitation but does
 not authenticate the email sender. Neither the App nor the model may decide
 the approval.
 
-- A first call returns `{"status":"approval_required","approval_id":"ap-…"}`;
-  it does not write anything. Show this as a pending owner decision, not an
-  imported event. The protected OS review identifies the action, mailbox,
-  organizer, invitation UID and (for a request) UTC start/end.
-- On the owner's **Allow Once**, repeat the same call with that approval ID.
-  Bind it as an optional Email tool argument, not as a caller-chosen grant
-  or a `confirm: true` bypass. The ID is bound to the owner, both signed
-  packages, and the exact invitation bytes, mailbox, organizer and response.
-  Pending decisions still return `approval_required`; denied, expired,
-  mismatched and already-used decisions do not execute. The review and
-  redemption window is five minutes from proposal.
+- Before the owner has granted `calendar-invitations` to Email, the first call
+  submits a macOS TCC-style permission prompt (**Don't Allow** / **Allow**) and
+  returns `{"status":"approval_required","approval_id":"ap-…"}` without writing.
+- Once the owner clicks **Allow** (or enables **Calendar Invitation Changes**
+  for Email in Settings › Privacy & Security), the choice is persisted per
+  owner and subsequent calls apply directly in a single call without prompting
+  again. Clicking **Don't Allow** or toggling the permission off in Settings
+  revokes access.
 - Success returns `{"status":"applied","event_id":"evt-invite-…","response":"accepted"}`.
   Other response values are `tentative`, `declined` and `cancelled`. Calendar
   owns revision checks, local persistence and idempotence; the OS projects
   only that receipt. After an indeterminate outcome, check Calendar before
   proposing another write.
 
-Unattended Jobs cannot request or apply changes. The owner can disable the
-capability in App permissions; enabling it still does not waive review.
+Unattended Jobs cannot request or apply changes. The owner can toggle the
+capability anytime in Settings › Privacy & Security.
 The broker records the action and authorization metadata, not raw iCalendar
 or mailbox content in its audit log.
 

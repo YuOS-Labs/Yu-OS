@@ -166,54 +166,107 @@ pub(super) async fn apply(
     let prepared = super::app_sessions::prepare_calendar_invitation(&target, &request, authority)?;
     let digest = operation_digest(&PackageRef::of(source_package), &prepared.package, &request)?;
     let review_session = format!("{CALENDAR_INVITATION_APPROVAL}{digest}");
+    let prompt_session = crate::approvals::app_policy::coarse_prompt_session(
+        owner,
+        SOURCE_APP,
+        AppPermission::CalendarInvitations,
+    );
 
-    let Some(approval_id) = request.approval_id.as_ref().map(|id| id.as_str()) else {
-        let _admission = REVIEW_SUBMISSION
-            .lock()
-            .map_err(|_| BrokerError::unavailable("Calendar invitation review is unavailable"))?;
-        let pending = approvals::find_pending_exact_for_operation(
-            &review_session,
-            &cap,
+    use crate::approvals::app_policy::{self, CoarsePermissionState};
+    let mut state_now =
+        app_policy::effective_coarse_state(owner, SOURCE_APP, AppPermission::CalendarInvitations)
+            .map_err(BrokerError::authorization)?;
+    if state_now == CoarsePermissionState::AskOnFirstUse
+        && approvals::has_approved_grant_for_owner(&prompt_session, &cap, Some(owner))
+            .unwrap_or(false)
+    {
+        let _ = approvals::consume_app_grant_set_once_for_owner(
+            &prompt_session,
+            std::slice::from_ref(&cap),
+            &[],
             Some(owner),
-            None,
-            Some(&digest),
         );
-        let id = match pending {
-            Some(request) => request.id,
-            None => approvals::submit_owned_with_context_for_operation(
-                cap.verb,
-                cap.scope,
-                &review_session,
-                preview.reason(&request),
-                Some("Email · Calendar invitations".into()),
-                Some(owner),
-                None,
-                Some(&digest),
-            )
-            .map_err(BrokerError::unavailable)?,
-        };
-        return Ok(json!({"status": "approval_required", "approval_id": id}));
-    };
-    if approvals::lookup_pending(approval_id).is_some_and(|pending| {
-        pending.owner_uid == Some(owner)
-            && pending.session == review_session
-            && pending.operation_digest.as_deref() == Some(&digest)
-            && approvals::is_calendar_invitation_approval(&pending)
-            && approvals::calendar_invitation_review_is_live(&pending)
-    }) {
-        return Ok(json!({"status": "approval_required", "approval_id": approval_id}));
+        let _ = app_policy::set_coarse_permission(
+            owner,
+            SOURCE_APP,
+            AppPermission::CalendarInvitations,
+            true,
+        );
+        state_now = CoarsePermissionState::Granted;
     }
+
+    let approval_ref = match state_now {
+        CoarsePermissionState::Revoked | CoarsePermissionState::SettingsOnlyDisabled => {
+            return Err(BrokerError::authorization(
+                "Calendar invitation changes are disabled for Email. Enable it in Settings › Privacy & Security.",
+            ));
+        }
+        CoarsePermissionState::Granted => {
+            let _ = approvals::consume_app_grant_set_once_for_owner(
+                &prompt_session,
+                std::slice::from_ref(&cap),
+                &[],
+                Some(owner),
+            );
+            "tcc_granted".to_string()
+        }
+        CoarsePermissionState::AskOnFirstUse => {
+            if let Some(approval_id) = request.approval_id.as_ref().map(|id| id.as_str()) {
+                if approvals::lookup_pending(approval_id).is_some_and(|pending| {
+                    pending.owner_uid == Some(owner)
+                        && (pending.session == prompt_session
+                            || (pending.session == review_session
+                                && pending.operation_digest.as_deref() == Some(&digest)
+                                && approvals::is_calendar_invitation_approval(&pending)
+                                && approvals::calendar_invitation_review_is_live(&pending)))
+                }) {
+                    return Ok(json!({"status": "approval_required", "approval_id": approval_id}));
+                }
+                let evidence = approvals::redeem_exact_operation(
+                    approval_id,
+                    &review_session,
+                    &cap,
+                    owner,
+                    &digest,
+                )
+                .map_err(BrokerError::authorization)?
+                .ok_or_else(|| {
+                    BrokerError::authorization(
+                        "Calendar invitation permission was not granted for Email",
+                    )
+                })?;
+                evidence.reference
+            } else {
+                let _admission = REVIEW_SUBMISSION.lock().map_err(|_| {
+                    BrokerError::unavailable("Calendar invitation review is unavailable")
+                })?;
+                let existing = approvals::list_pending_for_owner(Some(owner))
+                    .into_iter()
+                    .find(|pending| {
+                        pending.session == prompt_session
+                            && pending.verb == cap.verb.as_str()
+                            && pending.scope == cap.scope
+                    });
+                let id = match existing {
+                    Some(pending) => pending.id,
+                    None => approvals::submit_owned(
+                        cap.verb,
+                        cap.scope,
+                        &prompt_session,
+                        "Add and update calendar invitations without reading existing events or sending replies.",
+                        Some("Email · Calendar".into()),
+                        Some(owner),
+                    )
+                    .map_err(BrokerError::unavailable)?,
+                };
+                return Ok(json!({"status": "approval_required", "approval_id": id}));
+            }
+        }
+    };
+
     let manager = state
         .app_service_manager()
         .ok_or_else(|| BrokerError::unavailable("Calendar's App service is unavailable"))?;
-    let evidence =
-        approvals::redeem_exact_operation(approval_id, &review_session, &cap, owner, &digest)
-            .map_err(BrokerError::authorization)?
-            .ok_or_else(|| {
-                BrokerError::authorization(
-                    "This invitation does not have a matching unused Allow Once decision",
-                )
-            })?;
     crate::provenance::audit(
         "calendar.invitation_admitted",
         json!({
@@ -222,13 +275,18 @@ pub(super) async fn apply(
             "tool": SOURCE_TOOL,
             "target_app": PROVIDER_APP,
             "target_tool": PROVIDER_TOOL,
-            "approval_id": approval_id,
-            "approval_ref": evidence.reference,
+            "approval_id": request.approval_id,
+            "approval_ref": approval_ref,
+            "uid": preview.uid,
             "action": preview.action(),
         }),
     );
     let result = manager.call(prepared).await.map_err(|error| {
-        tracing::warn!(approval_id, kind = ?error.kind, "approved Calendar invitation dispatch failed");
+        tracing::warn!(
+            approval_id = ?request.approval_id.as_ref().map(|t| t.as_str()),
+            kind = ?error.kind,
+            "approved Calendar invitation dispatch failed"
+        );
         BrokerError::indeterminate(
             "Calendar did not confirm the write; check the local calendar before requesting another change",
         )
@@ -259,6 +317,7 @@ fn operation_digest(
 #[derive(Debug)]
 struct Preview {
     uid: String,
+    #[cfg_attr(not(test), allow(dead_code))]
     times: Option<(chrono::NaiveDateTime, chrono::NaiveDateTime)>,
     response: Option<InvitationResponse>,
 }
@@ -273,6 +332,7 @@ impl Preview {
         }
     }
 
+    #[cfg(test)]
     fn reason(&self, request: &CalendarInvitation) -> String {
         let action = match self.response {
             Some(InvitationResponse::Accept) => "Add accepted invitation to Calendar",

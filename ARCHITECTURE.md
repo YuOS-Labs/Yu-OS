@@ -2301,7 +2301,8 @@ chaining and access to another App's data partition remain unavailable.
 Local invitation changes do not use general App→App authorization. The
 `calendar-invitations` permission opts the signed Email invitation tool into
 the private App Service Host. A separate Root route verifies the bound tool
-and package, checks owner policy, and consumes an exact Allow Once decision
+and package, checks macOS TCC-style owner permission (`Don't Allow` / `Allow`
+on first use, persisted and revocable in Settings › Privacy & Security),
 before invoking the fixed, verified Calendar importer. Calendar retains its
 own store and enforces the invitation revision; Email receives only the
 receipt for this write, never Calendar data, provider credentials or the

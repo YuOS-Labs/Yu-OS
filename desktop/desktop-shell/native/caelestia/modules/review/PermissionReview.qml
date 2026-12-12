@@ -28,7 +28,18 @@ Scope {
     readonly property var permissions: review?.permissions ?? []
     readonly property var selectable: permissions.filter(p => (p.supported_choices ?? []).length > 0)
     readonly property bool singleDirect: review?.kind === "capability" && permissions.length === 1 && selectable.length === 1
-    readonly property var directAllowChoices: singleDirect ? (selectable[0].supported_choices ?? []).filter(c => c !== "deny") : []
+    readonly property var directAllowChoices: {
+        if (!singleDirect)
+            return [];
+        const supported = (selectable[0].supported_choices ?? []).filter(c => c !== "deny");
+        const sessionVal = ((review?.context ?? []).find(d => d.label === "Session")?.value) ?? "";
+        const isTcc = sessionVal.startsWith("app-coarse:") || sessionVal.startsWith("app-call:");
+        if (isTcc && supported.includes("allow_forever"))
+            return ["allow_forever"];
+        if (supported.includes("allow_forever") && supported.includes("allow_once"))
+            return ["allow_once", "allow_forever"];
+        return supported;
+    }
     readonly property bool ready: selectable.every(p => choices[p.id] !== undefined)
     readonly property string primaryAction: (review?.actions ?? []).find(a => a !== "cancel") ?? ""
     readonly property var targetScreen: {
@@ -52,7 +63,8 @@ Scope {
             if (singleDirect) {
                 const p = selectable[0];
                 if (appName && review?.subject?.app_id) {
-                    if (p.verb === "data.calendar.invitation" || p.verb === "data.calendar.write")
+                    if (p.verb === "calendar-invitations" || p.verb === "calendar-write"
+                            || p.verb === "data.calendar.invitation" || p.verb === "data.calendar.write")
                         return Tr.tr("Allow %1 to update Calendar?").arg(appName);
                     return Tr.tr("Allow %1 to use %2?").arg(appName).arg(p.label);
                 }
