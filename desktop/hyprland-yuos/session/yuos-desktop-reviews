@@ -2,6 +2,7 @@
 """Present existing OS reviews in the authenticated desktop, not on a VT."""
 
 import json
+import os
 import re
 import signal
 import unicodedata
@@ -493,6 +494,12 @@ class Reviews:
 
 
 def main():
+    if os.path.isfile("/usr/lib/yuos/system-desktop/resources/usr/share/yuos-desktop-shell/shell.qml"):
+        loop = GLib.MainLoop()
+        GLib.unix_signal_add(GLib.PRIORITY_DEFAULT, signal.SIGTERM, lambda: (loop.quit(), GLib.SOURCE_REMOVE)[1])
+        loop.run()
+        return
+
     reviews = Reviews()
 
     def stop():

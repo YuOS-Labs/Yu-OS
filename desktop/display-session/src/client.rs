@@ -105,6 +105,10 @@ fn desktop_session(subscription: &Subscription) -> Result<(), Error> {
             "could not initialize the authenticated desktop user environment",
         ));
     }
+    let shell_qml = "/usr/lib/yuos/system-desktop/resources/usr/share/yuos-desktop-shell/shell.qml";
+    if Path::new(shell_qml).try_exists()? {
+        return run_desktop(&command, subscription);
+    }
     let presenter = "/usr/libexec/yuos-desktop-reviews";
     if !Path::new(presenter).try_exists()? {
         eprintln!("Graphical reviews are unavailable until the Desktop package is updated");

@@ -275,20 +275,31 @@ impl Preview {
 
     fn reason(&self, request: &CalendarInvitation) -> String {
         let action = match self.response {
-            Some(InvitationResponse::Accept) => "Accept",
-            Some(InvitationResponse::Tentative) => "Mark tentative",
-            Some(InvitationResponse::Decline) => "Decline",
-            None => "Apply cancellation for",
+            Some(InvitationResponse::Accept) => "Add accepted invitation to Calendar",
+            Some(InvitationResponse::Tentative) => "Add tentative invitation to Calendar",
+            Some(InvitationResponse::Decline) => "Decline invitation in Calendar",
+            None => "Remove cancelled invitation from Calendar",
         };
         let times = self.times.map_or_else(String::new, |(start, end)| {
-            format!("\nStarts: {start} UTC\nEnds: {end} UTC")
+            if start.date() == end.date() {
+                format!(
+                    "\n{} · {} – {} UTC",
+                    start.format("%Y-%m-%d"),
+                    start.format("%H:%M"),
+                    end.format("%H:%M")
+                )
+            } else {
+                format!(
+                    "\n{} – {} UTC",
+                    start.format("%Y-%m-%d %H:%M"),
+                    end.format("%Y-%m-%d %H:%M")
+                )
+            }
         });
         format!(
-            "{action} this invitation in your local Calendar without sending an RSVP.\n\
-             Mailbox: {}\nOrganizer: {}\nInvitation UID: {}{times}",
-            request.source_mailbox.as_str(),
+            "{action}\nOrganizer: {}\nMailbox: {}{times}",
             request.organizer.as_str(),
-            self.uid
+            request.source_mailbox.as_str(),
         )
     }
 }

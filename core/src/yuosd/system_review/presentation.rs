@@ -259,24 +259,54 @@ pub(super) fn legacy(owner: u32, review: LegacyReview) -> Result<SystemReview, S
         .starts_with(approvals::app_policy::SESSION_PREFIX);
     let administrator = approvals::requires_administrator(&request);
     let coarse_prompt = approvals::app_policy::parse_coarse_prompt_session(&request.session);
+    let app_call_prompt = approvals::app_policy::parse_app_call_prompt_session(&request.session);
+    let calendar_invitation_subject = approvals::is_calendar_invitation_approval(&request);
+    let inferred_app_id = coarse_prompt
+        .map(|(_, app_id, _)| app_id)
+        .or_else(|| app_call_prompt.map(|(_, caller_id, _)| caller_id))
+        .or_else(|| calendar_invitation_subject.then_some("email"));
     let coarse_perm = coarse_prompt
         .map(|(_, _, perm)| perm)
         .or_else(|| crate::caps::AppPermission::from_verb_scope(verb, &request.scope));
-    let mut subject = ReviewSubject {
-        app_id: coarse_prompt.map(|(_, app_id, _)| app_id.to_string()),
-        name: if let Some((_, app_id, _)) = coarse_prompt {
-            super::super::app_sessions::installed_app(app_id)
-                .map(|app| app.manifest.name.current().to_string())
-                .unwrap_or_else(|_| app_id.to_string())
-        } else if restoration {
-            "App permission restoration".into()
-        } else if request.context.is_some() {
-            "Yu OS Agent".into()
-        } else {
-            "System capability request".into()
-        },
-        version: None,
-        publisher: None,
+    let mut subject = if let Some(app_id) = inferred_app_id {
+        match super::super::app_sessions::installed_app(app_id) {
+            Ok(app) => ReviewSubject {
+                app_id: Some(app.manifest.id.clone()),
+                name: app.manifest.name.current().to_string(),
+                version: Some(app.manifest.version.clone()),
+                publisher: app
+                    .require_verified()
+                    .ok()
+                    .and_then(|pkg| PackageRef::of(pkg).publisher_key_id),
+            },
+            Err(_) => ReviewSubject {
+                app_id: Some(app_id.to_string()),
+                name: app_id.to_string(),
+                version: None,
+                publisher: None,
+            },
+        }
+    } else if restoration {
+        ReviewSubject {
+            app_id: None,
+            name: "App permission restoration".into(),
+            version: None,
+            publisher: None,
+        }
+    } else if request.context.is_some() {
+        ReviewSubject {
+            app_id: Some("com.yuos.Agent".into()),
+            name: "Yu Agent".into(),
+            version: None,
+            publisher: None,
+        }
+    } else {
+        ReviewSubject {
+            app_id: None,
+            name: meta.label.en().to_string(),
+            version: None,
+            publisher: None,
+        }
     };
     let mut uses = Vec::new();
     let mut status_message = None;

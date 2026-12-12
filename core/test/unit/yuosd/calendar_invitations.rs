@@ -24,8 +24,9 @@ fn calendar_invitation_review_is_bound_to_a_single_event_for_this_mailbox() {
     let reviewed = preview(&invitation).unwrap();
     assert_eq!(reviewed.action(), "accepted");
     let reason = reviewed.reason(&invitation);
-    assert!(reason.contains("invite-1@example.org"));
-    assert!(reason.contains("2027-01-09 13:00:00 UTC"));
+    assert!(reason.contains("host@EXAMPLE.ORG"));
+    assert!(reason.contains("owner@example.org"));
+    assert!(reason.contains("2027-01-09 · 13:00 – 14:30 UTC"));
     assert!(!reason.contains("SUMMARY"));
 
     for replacement in [

@@ -459,13 +459,26 @@ Singleton {
     }
 
     function appIcon(appId: string, appName: string): url {
-        const id = (appId || "").trim().toLowerCase().replace(/\.desktop$/i, "");
+        const aliases = {
+            "email": "com.yuos.mail",
+            "yuos-mail": "com.yuos.mail",
+            "calendar": "com.yuos.calendar",
+            "fs": "com.yuos.files",
+            "files": "com.yuos.files",
+            "yuos-agent": "com.yuos.agent",
+            "yuos-settings": "com.yuos.settings",
+            "yuos-term": "com.yuos.terminal"
+        };
+        const rawId = (appId || "").trim().toLowerCase().replace(/\.desktop$/i, "");
+        const id = aliases[rawId] ?? rawId;
         const name = (appName || "").trim().toLowerCase();
-        const entry = DesktopEntries.applications.values.find(item =>
-            item.id.toLowerCase().replace(/\.desktop$/i, "") === id
-            || (name && item.name.trim().toLowerCase() === name)
-            || (id && item.startupClass?.trim().toLowerCase() === id)
-        );
+        const entry = DesktopEntries.applications.values.find(item => {
+            const entryId = item.id.toLowerCase().replace(/\.desktop$/i, "");
+            return entryId === id
+                || entryId === rawId
+                || (name && item.name.trim().toLowerCase() === name)
+                || (id && item.startupClass?.trim().toLowerCase() === id);
+        });
         if (entry)
             return icon(entry.id);
 

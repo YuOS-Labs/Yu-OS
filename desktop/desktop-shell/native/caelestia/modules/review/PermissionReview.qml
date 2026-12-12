@@ -24,9 +24,11 @@ Scope {
     property string errorText: ""
     property string appStreamIcon: ""
 
-    readonly property string appName: review?.subject?.name || Tr.tr("An app")
+    readonly property string appName: review?.subject?.name || ""
     readonly property var permissions: review?.permissions ?? []
     readonly property var selectable: permissions.filter(p => (p.supported_choices ?? []).length > 0)
+    readonly property bool singleDirect: review?.kind === "capability" && permissions.length === 1 && selectable.length === 1
+    readonly property var directAllowChoices: singleDirect ? (selectable[0].supported_choices ?? []).filter(c => c !== "deny") : []
     readonly property bool ready: selectable.every(p => choices[p.id] !== undefined)
     readonly property string primaryAction: (review?.actions ?? []).find(a => a !== "cancel") ?? ""
     readonly property var targetScreen: {
@@ -39,15 +41,25 @@ Scope {
     readonly property string title: {
         switch (review?.kind) {
         case "install":
-            return Tr.tr("Install %1?").arg(appName);
+            return Tr.tr("Install %1?").arg(appName || Tr.tr("this app"));
         case "update":
-            return Tr.tr("Update %1?").arg(appName);
+            return Tr.tr("Update %1?").arg(appName || Tr.tr("this app"));
         case "activation":
-            return Tr.tr("Turn on %1?").arg(appName);
+            return Tr.tr("Turn on %1?").arg(appName || Tr.tr("this app"));
         case "package_impact":
             return Tr.tr("Close all apps to continue?");
-        default:
-            return Tr.tr("%1 wants permission").arg(appName);
+        default: {
+            if (singleDirect) {
+                const p = selectable[0];
+                if (appName && review?.subject?.app_id) {
+                    if (p.verb === "data.calendar.invitation" || p.verb === "data.calendar.write")
+                        return Tr.tr("Allow %1 to update Calendar?").arg(appName);
+                    return Tr.tr("Allow %1 to use %2?").arg(appName).arg(p.label);
+                }
+                return p.label;
+            }
+            return appName ? Tr.tr("Allow %1?").arg(appName) : Tr.tr("Permission request");
+        }
         }
     }
     readonly property string message: {
@@ -55,7 +67,9 @@ Scope {
             return review?.changes?.summary ?? "";
         if (review?.kind === "capability") {
             const reason = (review?.context ?? []).find(d => d.label === "Requested action" || d.label === "Requester-supplied reason");
-            return reason?.value ?? "";
+            if (reason?.value)
+                return reason.value;
+            return singleDirect ? (selectable[0].blurb ?? "") : "";
         }
         if (permissions.length === 0)
             return Tr.tr("This app doesn't need any special access.");
@@ -72,7 +86,7 @@ Scope {
         case "confirm_global_app_stop":
             return Tr.tr("Continue");
         default:
-            return Tr.tr("Done");
+            return Tr.tr("Allow");
         }
     }
 
@@ -82,15 +96,15 @@ Scope {
         case "allow_forever":
             return Tr.tr("Allow");
         case "allow_once":
-            return Tr.tr("Once");
+            return Tr.tr("Allow Once");
         case "allow_session":
-            return Tr.tr("For now");
+            return Tr.tr("Allow for Session");
         case "restore":
             return Tr.tr("Restore");
         case "ask":
             return Tr.tr("Ask");
         default:
-            return Tr.tr("Don't allow");
+            return Tr.tr("Don't Allow");
         }
     }
 
@@ -102,6 +116,19 @@ Scope {
         const next = Object.assign({}, choices);
         next[id] = choice;
         choices = next;
+    }
+
+    function submitDirect(choice: string): void {
+        if (!singleDirect || busy)
+            return;
+        const p = selectable[0];
+        const decision = {
+            id: review.id,
+            revision: review.revision,
+            action: primaryAction,
+            choices: [{ permission_id: p.id, choice }]
+        };
+        run(["decide", review.requires_administrator ? "true" : "false", JSON.stringify(decision)]);
     }
 
     function submit(): void {
@@ -125,11 +152,14 @@ Scope {
 
     function lookupAppStreamIcon(): void {
         appStreamIcon = "";
+        const appId = review?.subject?.app_id ?? "";
+        if (!appId)
+            return;
         iconLookup.command = [
             "/usr/bin/python3",
             Quickshell.shellPath("utils/scripts/system_review.py"),
             "icon",
-            review?.subject?.app_id ?? "",
+            appId,
             review?.subject?.name ?? ""
         ];
         iconLookup.running = true;
@@ -264,46 +294,28 @@ Scope {
                             id: badge
 
                             readonly property string iconSource: {
-                                const desktopIcon = Quiet.appIcon(root.review?.subject?.app_id ?? "", root.appName);
-                                if (desktopIcon)
-                                    return desktopIcon;
+                                const appId = root.review?.subject?.app_id ?? "";
+                                if (!appId)
+                                    return "";
+                                const desktopIcon = Quiet.appIcon(appId, root.appName);
+                                if (desktopIcon && `${desktopIcon}` !== "")
+                                    return `${desktopIcon}`;
                                 const icon = root.appStreamIcon;
+                                if (!icon)
+                                    return "";
                                 return icon.startsWith("file://") || icon.startsWith("/")
                                     ? icon
                                     : Quickshell.iconPath(icon, true);
                             }
 
+                            visible: badge.iconSource !== ""
                             Layout.alignment: Qt.AlignHCenter
-                            implicitWidth: 64
-                            implicitHeight: 64
-
-                            Rectangle {
-                                anchors.fill: parent
-                                radius: 16
-                                visible: !badge.iconSource
-                                gradient: Gradient {
-                                    GradientStop {
-                                        position: 0
-                                        color: "#4b8eff"
-                                    }
-                                    GradientStop {
-                                        position: 1
-                                        color: "#005cfe"
-                                    }
-                                }
-
-                                Text {
-                                    anchors.centerIn: parent
-                                    text: root.review?.kind === "package_impact" ? "!" : root.appName.charAt(0).toUpperCase()
-                                    color: "white"
-                                    font.pixelSize: 28
-                                    font.weight: Font.DemiBold
-                                }
-                            }
+                            Layout.bottomMargin: 16
+                            implicitWidth: 60
+                            implicitHeight: 60
 
                             Image {
                                 anchors.fill: parent
-                                visible: !!badge.iconSource
                                 source: badge.iconSource
                                 sourceSize: Qt.size(128, 128)
                                 fillMode: Image.PreserveAspectFit
@@ -312,10 +324,9 @@ Scope {
 
                         Text {
                             Layout.fillWidth: true
-                            Layout.topMargin: 16
                             text: root.title
                             color: overlay.textPrimary
-                            font.pixelSize: Math.round(19 * overlay.fontScale)
+                            font.pixelSize: Math.round(18 * overlay.fontScale)
                             font.weight: Font.DemiBold
                             horizontalAlignment: Text.AlignHCenter
                             wrapMode: Text.Wrap
@@ -323,14 +334,14 @@ Scope {
 
                         Text {
                             Layout.fillWidth: true
-                            Layout.topMargin: 6
+                            Layout.topMargin: 8
                             visible: text !== ""
                             text: root.message
                             color: overlay.textSecondary
                             font.pixelSize: Math.round(13 * overlay.fontScale)
                             horizontalAlignment: Text.AlignHCenter
                             wrapMode: Text.Wrap
-                            lineHeight: 1.15
+                            lineHeight: 1.25
                         }
 
                         Flickable {
@@ -338,7 +349,7 @@ Scope {
                             Layout.fillHeight: true
                             Layout.topMargin: 20
                             Layout.preferredHeight: list.implicitHeight
-                            visible: root.permissions.length > 0
+                            visible: root.permissions.length > 0 && !root.singleDirect
                             contentHeight: list.implicitHeight
                             clip: true
                             boundsBehavior: Flickable.StopAtBounds
@@ -489,16 +500,25 @@ Scope {
                             spacing: 10
 
                             Repeater {
-                                model: [
-                                    { label: Tr.tr("Cancel"), primary: false },
-                                    { label: root.primaryLabel, primary: true }
-                                ]
+                                model: root.singleDirect
+                                    ? [
+                                        { label: Tr.tr("Don't Allow"), primary: false, directChoice: "" },
+                                        ...root.directAllowChoices.map(c => ({
+                                            label: root.choiceLabel(c),
+                                            primary: true,
+                                            directChoice: c
+                                        }))
+                                    ]
+                                    : [
+                                        { label: Tr.tr("Cancel"), primary: false, directChoice: "" },
+                                        { label: root.primaryLabel, primary: true, directChoice: "" }
+                                    ]
 
                                 Rectangle {
                                     id: button
 
                                     required property var modelData
-                                    readonly property bool available: !modelData.primary || root.ready
+                                    readonly property bool available: !root.busy && (root.singleDirect || !modelData.primary || root.ready)
 
                                     Layout.fillWidth: true
                                     implicitHeight: 40
@@ -520,7 +540,19 @@ Scope {
                                         anchors.fill: parent
                                         enabled: button.available
                                         cursorShape: Qt.PointingHandCursor
-                                        onClicked: button.modelData.primary ? root.submit() : root.cancel()
+                                        onClicked: {
+                                            if (root.singleDirect) {
+                                                if (button.modelData.directChoice)
+                                                    root.submitDirect(button.modelData.directChoice);
+                                                else
+                                                    root.cancel();
+                                            } else {
+                                                if (button.modelData.primary)
+                                                    root.submit();
+                                                else
+                                                    root.cancel();
+                                            }
+                                        }
                                     }
                                 }
                             }
