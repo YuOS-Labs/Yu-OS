@@ -48,6 +48,7 @@ hl.config({
         },
     },
     input = {
+        follow_mouse = 2,
         sensitivity = 0.0,
         natural_scroll = false,
         left_handed = false,
