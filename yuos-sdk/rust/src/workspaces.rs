@@ -193,12 +193,18 @@ fn request<T: serde::de::DeserializeOwned>(payload: Value) -> Result<T, BridgeEr
             message: "Workspace request exceeds 256 KiB".into(),
         });
     }
-    let raw = crate::yu_call_json_with_stdin(
+    let bin_override = (std::env::var_os("YUOS_KERNEL_BIN").is_none()
+        && Path::new("/usr/local/bin/yu").is_file())
+    .then(|| std::ffi::OsStr::new("/usr/local/bin/yu"));
+    let raw = crate::yu_call_json_structured_input(
         "__workspace",
         "--request-stdin",
-        std::iter::empty::<&str>(),
-        encoded.as_bytes(),
-    )?;
+        ["__workspace", "--request-stdin"],
+        Some(encoded.as_bytes()),
+        std::process::Stdio::piped(),
+        bin_override,
+    )
+    .map_err(crate::StructuredCosError::into_bridge)?;
     serde_json::from_value(raw).map_err(|e| BridgeError::Decode {
         app: "__workspace".into(),
         verb: "decode".into(),
