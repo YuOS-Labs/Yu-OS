@@ -13,6 +13,7 @@ Singleton {
 
     property string city
     property string loc
+    property string locationOverride: ""
     property var cc
     property list<var> forecast
     property list<var> hourlyForecast
@@ -40,7 +41,7 @@ Singleton {
     }
 
     function reload(): void {
-        const configLocation = GlobalConfig.services.weatherLocation;
+        const configLocation = locationOverride.trim() || GlobalConfig.services.weatherLocation;
 
         if (configLocation) {
             if (configLocation.indexOf(",") !== -1 && !isNaN(parseFloat(configLocation.split(",")[0]))) {
@@ -58,7 +59,7 @@ Singleton {
 
                 // Protect against stale responses overwriting the manually-set location,
                 // in case the config was updated while this request was in-flight.
-                if (GlobalConfig.services.weatherLocation)
+                if (locationOverride.trim() || GlobalConfig.services.weatherLocation)
                     return;
 
                 let response;
@@ -326,6 +327,11 @@ Singleton {
     }
 
     onLocChanged: fetchWeatherData()
+    onLocationOverrideChanged: {
+        if (!locationOverride.trim())
+            loc = "";
+        reload();
+    }
     onCitiesLoadedChanged: {
         if (!citiesLoaded || !pendingCoords)
             return;

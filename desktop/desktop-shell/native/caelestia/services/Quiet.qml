@@ -112,6 +112,17 @@ Singleton {
         }
         return out;
     }
+    readonly property string dockWeatherUnit: `${preferences.dockWeatherUnit || "c"}`.toLowerCase() === "f" ? "f" : "c"
+    readonly property string dockWeatherLocation: `${preferences.dockWeatherLocation || ""}`.trim()
+    readonly property string dockSysMetric: `${preferences.dockSysMetric || "cpu"}`.toLowerCase() === "ram" ? "ram" : "cpu"
+    readonly property string dockProgressMode: {
+        const m = `${preferences.dockProgressMode || "year"}`.toLowerCase();
+        return (m === "month" || m === "day") ? m : "year";
+    }
+    readonly property int dockPomodoroMinutes: {
+        const v = Math.round(Number(preferences.dockPomodoroMinutes) || 25);
+        return Math.max(1, Math.min(180, v));
+    }
     readonly property string barAlignment: (preferences.barAlignment || "left").toLowerCase() === "center" ? "center" : "left"
     readonly property int barHeight: Math.max(36, Math.min(64, Math.round(Number(preferences.barHeight) || 48)))
     readonly property int barReservedExtent: barAutoHide ? 0 : (barHeight + barEdgeGap)
@@ -739,6 +750,28 @@ Singleton {
         preferences.dockWidgets = cur;
     }
 
+    function setDockWeatherUnit(unit: string): void {
+        preferences.dockWeatherUnit = `${unit || "c"}`.toLowerCase() === "f" ? "f" : "c";
+    }
+
+    function setDockWeatherLocation(location: string): void {
+        preferences.dockWeatherLocation = `${location || ""}`.trim();
+    }
+
+    function setDockSysMetric(metric: string): void {
+        preferences.dockSysMetric = `${metric || "cpu"}`.toLowerCase() === "ram" ? "ram" : "cpu";
+    }
+
+    function setDockProgressMode(mode: string): void {
+        const m = `${mode || "year"}`.toLowerCase();
+        preferences.dockProgressMode = (m === "month" || m === "day") ? m : "year";
+    }
+
+    function setDockPomodoroMinutes(minutes: int): void {
+        const v = Math.round(Number(minutes) || 25);
+        preferences.dockPomodoroMinutes = Math.max(1, Math.min(180, v));
+    }
+
     function setBarAutoHide(enabled: bool): void {
         preferences.barAutoHide = enabled;
     }
@@ -1101,6 +1134,11 @@ Singleton {
                 "pomodoro",
                 "quick_actions"
             ]
+            property string dockWeatherUnit: "c"
+            property string dockWeatherLocation: ""
+            property string dockSysMetric: "cpu"
+            property string dockProgressMode: "year"
+            property int dockPomodoroMinutes: 25
             property string barAlignment: "left"
             property int barHeight: 48
             property string barIconSize: "medium"

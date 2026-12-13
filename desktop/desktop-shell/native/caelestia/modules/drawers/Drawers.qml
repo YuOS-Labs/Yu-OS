@@ -23,6 +23,7 @@ Variants {
             onTrayMenuRequested: pos => menu.openTray(pos)
             onPinMenuRequested: (id, x) => menu.openPin(id, x)
             onBarMenuRequested: pos => menu.openBarMenu(pos)
+            onDockWidgetMenuRequested: id => menu.openDockWidgets(id)
             onLaunched: menu.page = ""
         }
 

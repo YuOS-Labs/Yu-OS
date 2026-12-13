@@ -19,6 +19,7 @@ Item {
     property int maxAvailableWidth: 800
     property bool editing: false
     signal overviewRequested()
+    signal customizeRequested(string widgetId)
     signal launched()
 
     readonly property bool isLight: Quiet.barPalette.light
@@ -27,12 +28,9 @@ Item {
     readonly property var widgetList: Quiet.barDockWidgets ? Quiet.activeDockWidgets : []
     readonly property bool needsSysStats: visible && (widgetList.includes("cpu_sparkline") || widgetList.includes("net_sparkline"))
 
-    // Local preferences within the session for interactive tile modes
-    property bool showMemoryMode: false
-    property int progressMode: 0 // 0 = Year, 1 = Month, 2 = Day
-    readonly property var pomoPresets: [25, 45, 5]
-    property int pomoPresetIdx: 0
-    property int pomoRemaining: 25 * 60
+    readonly property bool showMemoryMode: Quiet.dockSysMetric === "ram"
+    readonly property var pomoPresets: [15, 25, 45, 60]
+    property int pomoRemaining: Quiet.dockPomodoroMinutes * 60
     property bool pomoRunning: false
 
     // Rolling 24-sample histories for ultra-smooth CoolDock area sparklines
@@ -60,8 +58,21 @@ Item {
     implicitHeight: tileHeight
 
     Component.onCompleted: {
+        Weather.locationOverride = Quiet.dockWeatherLocation;
+        pomoRemaining = Quiet.dockPomodoroMinutes * 60;
         if (!Weather.cc)
             Weather.reload();
+    }
+
+    Connections {
+        target: Quiet
+        function onDockWeatherLocationChanged(): void {
+            Weather.locationOverride = Quiet.dockWeatherLocation;
+        }
+        function onDockPomodoroMinutesChanged(): void {
+            if (!root.pomoRunning)
+                root.pomoRemaining = Quiet.dockPomodoroMinutes * 60;
+        }
     }
 
     ServiceRef {
@@ -114,7 +125,7 @@ Item {
                 root.pomoRemaining -= 1;
             } else {
                 root.pomoRunning = false;
-                root.pomoRemaining = root.pomoPresets[root.pomoPresetIdx] * 60;
+                root.pomoRemaining = Quiet.dockPomodoroMinutes * 60;
                 Sounds.play("notification");
                 Toaster.toast(Tr.tr("Focus complete"), Tr.tr("Session finished — take a short break."), "check_circle_unread", Toast.Success);
             }
@@ -159,12 +170,23 @@ Item {
         return "sun";
     }
 
+    function formattedWeatherTemp(): string {
+        if (!Weather.cc || Weather.cc.tempC === undefined)
+            return "--°";
+        const c = Number(Weather.cc.tempC);
+        if (!isFinite(c))
+            return "--°";
+        const val = Quiet.dockWeatherUnit === "f" ? Math.round(c * 9 / 5 + 32) : Math.round(c);
+        return `${val}°`;
+    }
+
     function progressStats(): var {
         const now = Time.date;
         const y = now.getFullYear();
         const m = now.getMonth();
         const d = now.getDate();
-        if (progressMode === 1) {
+        const mode = Quiet.dockProgressMode;
+        if (mode === "month") {
             const daysInMonth = new Date(y, m + 1, 0).getDate();
             const frac = Math.max(0, Math.min(1, ((d - 1) + (now.getHours() + now.getMinutes() / 60) / 24) / Math.max(1, daysInMonth)));
             return {
@@ -173,7 +195,7 @@ Item {
                 percent: Math.round(frac * 100)
             };
         }
-        if (progressMode === 2) {
+        if (mode === "day") {
             const frac = Math.max(0, Math.min(1, (now.getHours() * 60 + now.getMinutes()) / 1440));
             return {
                 label: Tr.tr("Day"),
@@ -326,6 +348,12 @@ Item {
                             id: tileHover
                         }
 
+                        MouseArea {
+                            anchors.fill: parent
+                            acceptedButtons: Qt.RightButton
+                            onClicked: root.customizeRequested(tileWrap.kind)
+                        }
+
                         // Subtle upper rim sheen inside each widget tile
                         Rectangle {
                             anchors.left: parent.left
@@ -405,7 +433,7 @@ Item {
 
                                 Text {
                                     anchors.verticalCenter: parent.verticalCenter
-                                    text: Weather.cc ? `${Weather.temp}`.replace(/\s*[CF]$/i, "") : "--°"
+                                    text: root.formattedWeatherTemp()
                                     color: Quiet.barInk
                                     font.pixelSize: Math.round(13 * root.fontScale)
                                     font.weight: Font.DemiBold
@@ -505,7 +533,7 @@ Item {
                                 anchors.fill: parent
                                 acceptedButtons: Qt.LeftButton
                                 cursorShape: Qt.PointingHandCursor
-                                onClicked: root.showMemoryMode = !root.showMemoryMode
+                                onClicked: Quiet.setDockSysMetric(root.showMemoryMode ? "cpu" : "ram")
                             }
                         }
 
@@ -651,7 +679,10 @@ Item {
                                 anchors.fill: parent
                                 acceptedButtons: Qt.LeftButton
                                 cursorShape: Qt.PointingHandCursor
-                                onClicked: root.progressMode = (root.progressMode + 1) % 3
+                                onClicked: {
+                                    const cur = Quiet.dockProgressMode;
+                                    Quiet.setDockProgressMode(cur === "year" ? "month" : (cur === "month" ? "day" : "year"));
+                                }
                             }
                         }
 
@@ -858,7 +889,7 @@ Item {
                             radius: Math.max(0, card.radius - 1)
                             color: "transparent"
 
-                            readonly property real totalSecs: Math.max(1, root.pomoPresets[root.pomoPresetIdx] * 60)
+                            readonly property real totalSecs: Math.max(1, Quiet.dockPomodoroMinutes * 60)
                             readonly property real elapsedFrac: Math.max(0, Math.min(1, 1.0 - root.pomoRemaining / totalSecs))
 
                             Row {
@@ -887,12 +918,13 @@ Item {
                                         onClicked: {
                                             if (root.pomoRunning)
                                                 return;
-                                            const full = root.pomoPresets[root.pomoPresetIdx] * 60;
+                                            const full = Quiet.dockPomodoroMinutes * 60;
                                             if (root.pomoRemaining !== full) {
                                                 root.pomoRemaining = full;
                                             } else {
-                                                root.pomoPresetIdx = (root.pomoPresetIdx + 1) % root.pomoPresets.length;
-                                                root.pomoRemaining = root.pomoPresets[root.pomoPresetIdx] * 60;
+                                                const idx = root.pomoPresets.indexOf(Quiet.dockPomodoroMinutes);
+                                                const nextMins = root.pomoPresets[(idx + 1) % root.pomoPresets.length];
+                                                Quiet.setDockPomodoroMinutes(nextMins);
                                             }
                                         }
                                     }

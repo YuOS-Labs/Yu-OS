@@ -22,6 +22,7 @@ StyledWindow {
     signal trayMenuRequested(real position)
     signal pinMenuRequested(string desktopId, real position)
     signal barMenuRequested(real position)
+    signal dockWidgetMenuRequested(string widgetId)
     signal launched()
 
     property string menuPage
@@ -1264,6 +1265,7 @@ StyledWindow {
                         maxAvailableWidth: root.maxDockWidgetsWidth
                         editing: root.menuPage === "dockwidgets"
                         onOverviewRequested: root.menuRequested("overview")
+                        onCustomizeRequested: id => root.dockWidgetMenuRequested(id)
                         onLaunched: root.launched()
                     }
 

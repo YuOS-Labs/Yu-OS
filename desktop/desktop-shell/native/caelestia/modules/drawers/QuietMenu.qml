@@ -38,6 +38,7 @@ StyledWindow {
     readonly property bool pinMenu: displayedPage === "pin"
     readonly property bool barContextMenu: displayedPage === "bar"
     readonly property bool dockWidgetsPage: displayedPage === "dockwidgets"
+    property string focusDockWidget: ""
     readonly property bool contextMenu: pinMenu || barContextMenu || trayPopup
     readonly property bool compactListPage: displayedPage === "wifi" || displayedPage === "bluetooth" || displayedPage === "nearby"
     readonly property int slideDistance: contextMenu ? 0 : 4
@@ -168,7 +169,7 @@ StyledWindow {
         : displayedPage === "nearby" ? 280
         : compactListPage ? 256
         : contextMenu ? 196
-        : dockWidgetsPage ? 436
+        : dockWidgetsPage ? 520
         : displayedPage === "overview" ? (Players.active !== null ? 520 : Math.max(468, Math.round(468 * GlobalConfig.appearance.font.scale))) : 348, screen.width - 16)
     implicitHeight: slideDistance
         + Math.max(1, Math.min(body.implicitHeight + (contextMenu ? 8 : compactListPage ? 12 : 28),
@@ -209,8 +210,20 @@ StyledWindow {
     function openBarMenu(pos: real): void {
         displayedPage = "bar";
         pinId = "";
+        focusDockWidget = "";
         pinX = pos;
         page = "bar";
+    }
+
+    function openDockWidgets(widgetId: string): void {
+        if (page === "dockwidgets" && (!widgetId || focusDockWidget === widgetId)) {
+            page = "";
+            focusDockWidget = "";
+            return;
+        }
+        focusDockWidget = widgetId || "";
+        displayedPage = "dockwidgets";
+        page = "dockwidgets";
     }
 
     function openTray(pos: real): void {
@@ -946,22 +959,32 @@ StyledWindow {
                     }
                 }
 
-                // CoolDock Widget Picker modal centered above/below the Dock
+                // CoolDock Visual Widget Control Center centered above/below the Dock
                 ColumnLayout {
                     id: dockWidgetsLayout
                     visible: root.dockWidgetsPage
                     Layout.fillWidth: true
                     spacing: 10
 
+                    readonly property bool isLight: Quiet.barPalette.light
+                    readonly property real fScale: GlobalConfig.appearance.font.scale
                     readonly property var catalog: [
-                        { id: "weather", title: Tr.tr("Weather"), icon: "M8 4.8 A3.2 3.2 0 1 0 8 11.2 A3.2 3.2 0 1 0 8 4.8 Z M8 1.5 V2.8 M8 13.2 V14.5 M1.5 8 H2.8 M13.2 8 H14.5 M3.4 3.4 L4.4 4.4 M11.6 11.6 L12.6 12.6 M12.6 3.4 L11.6 4.4 M4.4 11.6 L3.4 12.6" },
-                        { id: "cpu_sparkline", title: Tr.tr("CPU & Memory"), icon: "M1.8 11.8 L5.2 8.2 L8.2 9.8 L11.6 4.8 L14.2 6.4" },
-                        { id: "net_sparkline", title: Tr.tr("Network"), icon: "M5 3 V12.5 M2.6 5.4 L5 3 L7.4 5.4 M11 13 V3.5 M8.6 10.6 L11 13 L13.4 10.6" },
-                        { id: "dot_progress", title: Tr.tr("Time Progress"), icon: "M3.2 5.5 H4.8 M7.2 5.5 H8.8 M11.2 5.5 H12.8 M3.2 10.5 H4.8 M7.2 10.5 H8.8 M11.2 10.5 H12.8" },
-                        { id: "now_playing", title: Tr.tr("Now Playing"), icon: "M5.5 11.8 V4.2 L12.2 2.8 V10.4 M3.8 11.8 A1.7 1.7 0 1 0 5.5 11.8 M10.5 10.4 A1.7 1.7 0 1 0 12.2 10.4" },
-                        { id: "pomodoro", title: Tr.tr("Focus Timer"), icon: "M8 3.5 A5.2 5.2 0 1 0 8 13.9 A5.2 5.2 0 1 0 8 3.5 Z M8 6.0 V8.8 L9.8 10.0 M6.2 1.8 H9.8" },
-                        { id: "quick_actions", title: Tr.tr("Quick Actions"), icon: "M4.2 2.2 V10.2 H12.4 M2.2 4.2 H10.0 V12.4" }
+                        { id: "weather", title: Tr.tr("Weather") },
+                        { id: "cpu_sparkline", title: Tr.tr("CPU & Memory") },
+                        { id: "net_sparkline", title: Tr.tr("Network") },
+                        { id: "dot_progress", title: Tr.tr("Time Progress") },
+                        { id: "now_playing", title: Tr.tr("Now Playing") },
+                        { id: "pomodoro", title: Tr.tr("Focus Timer") },
+                        { id: "quick_actions", title: Tr.tr("Quick Actions") }
                     ]
+
+                    function previewTempText(): string {
+                        const c = (Weather.cc && Weather.cc.tempC !== undefined && isFinite(Number(Weather.cc.tempC)))
+                            ? Number(Weather.cc.tempC)
+                            : 21;
+                        const v = Quiet.dockWeatherUnit === "f" ? Math.round(c * 9 / 5 + 32) : Math.round(c);
+                        return `${v}°${Quiet.dockWeatherUnit === "f" ? "F" : "C"}`;
+                    }
 
                     RowLayout {
                         Layout.fillWidth: true
@@ -971,8 +994,24 @@ StyledWindow {
                             Layout.fillWidth: true
                             text: Tr.tr("Dock Widgets")
                             color: Quiet.ink
-                            font.pixelSize: Math.round(14 * GlobalConfig.appearance.font.scale)
+                            font.pixelSize: Math.round(14 * dockWidgetsLayout.fScale)
                             font.weight: Font.DemiBold
+                        }
+
+                        QuietButton {
+                            implicitHeight: 28
+                            leftPadding: 10
+                            rightPadding: 10
+                            cornerRadius: 14
+                            onClicked: root.settings("panel")
+                            contentItem: Text {
+                                text: Tr.tr("Settings…")
+                                color: Quiet.ink
+                                font.pixelSize: Math.round(11.5 * dockWidgetsLayout.fScale)
+                                font.weight: Font.Medium
+                                horizontalAlignment: Text.AlignHCenter
+                                verticalAlignment: Text.AlignVCenter
+                            }
                         }
 
                         QuietButton {
@@ -985,7 +1024,7 @@ StyledWindow {
                             contentItem: Text {
                                 text: Quiet.barDockWidgets ? Tr.tr("On") : Tr.tr("Off")
                                 color: Quiet.barDockWidgets ? Quiet.onAccent : Quiet.ink
-                                font.pixelSize: Math.round(11.5 * GlobalConfig.appearance.font.scale)
+                                font.pixelSize: Math.round(11.5 * dockWidgetsLayout.fScale)
                                 font.weight: Font.DemiBold
                                 horizontalAlignment: Text.AlignHCenter
                                 verticalAlignment: Text.AlignVCenter
@@ -997,7 +1036,10 @@ StyledWindow {
                             implicitHeight: 28
                             padding: 0
                             cornerRadius: 14
-                            onClicked: root.page = ""
+                            onClicked: {
+                                root.focusDockWidget = "";
+                                root.page = "";
+                            }
                             contentItem: Item {
                                 Shape {
                                     anchors.centerIn: parent
@@ -1019,8 +1061,8 @@ StyledWindow {
                     GridLayout {
                         Layout.fillWidth: true
                         columns: 2
-                        columnSpacing: 8
-                        rowSpacing: 8
+                        columnSpacing: 10
+                        rowSpacing: 10
                         opacity: Quiet.barDockWidgets ? 1.0 : 0.48
 
                         Repeater {
@@ -1028,142 +1070,619 @@ StyledWindow {
                             delegate: Rectangle {
                                 id: pickerCard
                                 required property var modelData
-                                readonly property int activeIndex: Quiet.activeDockWidgets.indexOf(modelData.id)
+                                readonly property string wid: modelData.id
+                                readonly property int activeIndex: Quiet.activeDockWidgets.indexOf(wid)
                                 readonly property bool added: activeIndex >= 0
+                                readonly property bool focused: root.focusDockWidget === wid
 
                                 Layout.fillWidth: true
-                                implicitHeight: 46
-                                radius: 12
+                                Layout.alignment: Qt.AlignTop
+                                implicitHeight: cardCol.implicitHeight + 18
+                                radius: 13
                                 color: added ? Quiet.selected : Quiet.field
-                                border.width: 1
-                                border.color: added ? Qt.alpha(Quiet.accent, 0.45) : Quiet.line
+                                border.width: focused ? 1.5 : 1
+                                border.color: focused ? Quiet.accent : (added ? Qt.alpha(Quiet.accent, 0.42) : Quiet.line)
 
-                                RowLayout {
-                                    anchors.fill: parent
+                                ColumnLayout {
+                                    id: cardCol
+                                    anchors.left: parent.left
+                                    anchors.right: parent.right
+                                    anchors.top: parent.top
                                     anchors.leftMargin: 10
-                                    anchors.rightMargin: 8
+                                    anchors.rightMargin: 10
+                                    anchors.topMargin: 9
                                     spacing: 8
 
+                                    // 1:1 Authentic CoolDock Tile Preview Box
                                     Rectangle {
-                                        Layout.preferredWidth: 28
-                                        Layout.preferredHeight: 28
-                                        radius: 8
-                                        color: pickerCard.added ? Qt.alpha(Quiet.accent, 0.16) : Quiet.subtle
-
-                                        Shape {
-                                            anchors.centerIn: parent
-                                            width: 15
-                                            height: 15
-                                            preferredRendererType: Shape.CurveRenderer
-                                            ShapePath {
-                                                fillColor: "transparent"
-                                                strokeColor: pickerCard.added ? Quiet.accent : Quiet.ink
-                                                strokeWidth: 1.5
-                                                capStyle: ShapePath.RoundCap
-                                                joinStyle: ShapePath.RoundJoin
-                                                PathSvg { path: pickerCard.modelData.icon }
-                                            }
-                                        }
-                                    }
-
-                                    Text {
                                         Layout.fillWidth: true
-                                        text: pickerCard.modelData.title
-                                        color: Quiet.ink
-                                        font.pixelSize: Math.round(12 * GlobalConfig.appearance.font.scale)
-                                        font.weight: Font.Medium
-                                        elide: Text.ElideRight
-                                    }
+                                        Layout.preferredHeight: 44
+                                        radius: 10
+                                        color: dockWidgetsLayout.isLight ? Qt.rgba(0, 0, 0, 0.045) : Qt.rgba(0, 0, 0, 0.26)
+                                        border.width: 1
+                                        border.color: dockWidgetsLayout.isLight ? Qt.rgba(0, 0, 0, 0.06) : Qt.rgba(1, 1, 1, 0.08)
 
-                                    Row {
-                                        visible: pickerCard.added && Quiet.activeDockWidgets.length > 1
-                                        spacing: 2
-
-                                        QuietButton {
-                                            implicitWidth: 20
-                                            implicitHeight: 20
-                                            padding: 0
-                                            cornerRadius: 10
-                                            enabled: pickerCard.activeIndex > 0
-                                            opacity: enabled ? 0.85 : 0.25
-                                            onClicked: Quiet.moveDockWidget(pickerCard.modelData.id, -1)
-                                            contentItem: Item {
-                                                Shape {
-                                                    anchors.centerIn: parent
-                                                    width: 14
-                                                    height: 14
-                                                    preferredRendererType: Shape.CurveRenderer
-                                                    ShapePath {
-                                                        fillColor: "transparent"
-                                                        strokeColor: Quiet.ink
-                                                        strokeWidth: 1.5
-                                                        capStyle: ShapePath.RoundCap
-                                                        joinStyle: ShapePath.RoundJoin
-                                                        PathSvg { path: "M8.8 3.8 L5.2 7.0 L8.8 10.2" }
-                                                    }
-                                                }
-                                            }
-                                        }
-
-                                        QuietButton {
-                                            implicitWidth: 20
-                                            implicitHeight: 20
-                                            padding: 0
-                                            cornerRadius: 10
-                                            enabled: pickerCard.activeIndex >= 0 && pickerCard.activeIndex < Quiet.activeDockWidgets.length - 1
-                                            opacity: enabled ? 0.85 : 0.25
-                                            onClicked: Quiet.moveDockWidget(pickerCard.modelData.id, 1)
-                                            contentItem: Item {
-                                                Shape {
-                                                    anchors.centerIn: parent
-                                                    width: 14
-                                                    height: 14
-                                                    preferredRendererType: Shape.CurveRenderer
-                                                    ShapePath {
-                                                        fillColor: "transparent"
-                                                        strokeColor: Quiet.ink
-                                                        strokeWidth: 1.5
-                                                        capStyle: ShapePath.RoundCap
-                                                        joinStyle: ShapePath.RoundJoin
-                                                        PathSvg { path: "M5.2 3.8 L8.8 7.0 L5.2 10.2" }
-                                                    }
-                                                }
-                                            }
-                                        }
-                                    }
-
-                                    Rectangle {
-                                        Layout.preferredWidth: 24
-                                        Layout.preferredHeight: 24
-                                        radius: 12
-                                        color: pickerCard.added ? Quiet.accent : Quiet.subtle
-
-                                        Shape {
+                                        // Inner Dock Tile Replica
+                                        ClippingRectangle {
                                             anchors.centerIn: parent
-                                            width: 12
-                                            height: 12
-                                            preferredRendererType: Shape.CurveRenderer
-                                            ShapePath {
-                                                fillColor: "transparent"
-                                                strokeColor: pickerCard.added ? Quiet.onAccent : Quiet.ink
-                                                strokeWidth: 1.7
-                                                capStyle: ShapePath.RoundCap
-                                                joinStyle: ShapePath.RoundJoin
-                                                PathSvg {
-                                                    path: pickerCard.added
-                                                        ? "M2.8 6.4 L5.2 8.8 L9.6 3.8"
-                                                        : "M6 2.8 V9.2 M2.8 6 H9.2"
+                                            width: pickerCard.wid === "now_playing" ? 168
+                                                : (pickerCard.wid === "net_sparkline" ? 114
+                                                : (pickerCard.wid === "cpu_sparkline" || pickerCard.wid === "dot_progress" || pickerCard.wid === "pomodoro" ? 102
+                                                : (pickerCard.wid === "weather" ? 96 : 70)))
+                                            height: 34
+                                            radius: 9
+                                            color: dockWidgetsLayout.isLight ? Qt.rgba(1, 1, 1, 0.86) : Qt.rgba(1, 1, 1, 0.09)
+                                            border.width: 1
+                                            border.color: dockWidgetsLayout.isLight ? Qt.rgba(0, 0, 0, 0.09) : Qt.rgba(1, 1, 1, 0.16)
+
+                                            // Weather Preview
+                                            Row {
+                                                visible: pickerCard.wid === "weather"
+                                                anchors.centerIn: parent
+                                                spacing: 6
+
+                                                Shape {
+                                                    width: 15
+                                                    height: 15
+                                                    anchors.verticalCenter: parent.verticalCenter
+                                                    preferredRendererType: Shape.CurveRenderer
+                                                    ShapePath {
+                                                        strokeColor: dockWidgetsLayout.isLight ? "#ea8800" : "#fbbf24"
+                                                        fillColor: Qt.alpha(strokeColor, 0.24)
+                                                        strokeWidth: 1.4
+                                                        capStyle: ShapePath.RoundCap
+                                                        PathSvg { path: "M7.5 4.6 A2.9 2.9 0 1 0 7.5 10.4 A2.9 2.9 0 1 0 7.5 4.6 Z M7.5 1.2 V2.5 M7.5 12.5 V13.8 M1.2 7.5 H2.5 M12.5 7.5 H13.8 M3.1 3.1 L4.0 4.0 M11.0 11.0 L11.9 11.9 M11.9 3.1 L11.0 4.0 M4.0 11.0 L3.1 11.9" }
+                                                    }
+                                                }
+
+                                                Text {
+                                                    anchors.verticalCenter: parent.verticalCenter
+                                                    text: dockWidgetsLayout.previewTempText()
+                                                    color: Quiet.ink
+                                                    font.pixelSize: Math.round(12 * dockWidgetsLayout.fScale)
+                                                    font.weight: Font.Bold
+                                                }
+                                            }
+
+                                            // CPU / RAM Sparkline Preview
+                                            Item {
+                                                visible: pickerCard.wid === "cpu_sparkline"
+                                                anchors.fill: parent
+
+                                                Text {
+                                                    x: 7
+                                                    y: 3
+                                                    text: Quiet.dockSysMetric === "ram" ? "RAM" : "CPU"
+                                                    color: Quiet.dim
+                                                    font.pixelSize: 9
+                                                    font.weight: Font.DemiBold
+                                                }
+                                                Text {
+                                                    anchors.right: parent.right
+                                                    anchors.rightMargin: 7
+                                                    y: 3
+                                                    text: Quiet.dockSysMetric === "ram" ? "42%" : "18%"
+                                                    color: Quiet.ink
+                                                    font.pixelSize: 9.5
+                                                    font.weight: Font.Bold
+                                                }
+                                                Shape {
+                                                    anchors.left: parent.left
+                                                    anchors.right: parent.right
+                                                    anchors.bottom: parent.bottom
+                                                    height: 19
+                                                    preferredRendererType: Shape.CurveRenderer
+                                                    ShapePath {
+                                                        strokeColor: Quiet.dockSysMetric === "ram"
+                                                            ? (dockWidgetsLayout.isLight ? "#0284c7" : "#38bdf8")
+                                                            : (dockWidgetsLayout.isLight ? "#059669" : "#34d399")
+                                                        fillColor: Qt.alpha(strokeColor, 0.22)
+                                                        strokeWidth: 1.5
+                                                        capStyle: ShapePath.RoundCap
+                                                        PathSvg { path: "M0 14 Q18 11 32 13 T64 7 T102 9 V19 H0 Z" }
+                                                    }
+                                                }
+                                            }
+
+                                            // Network Dual Sparkline Preview
+                                            Item {
+                                                visible: pickerCard.wid === "net_sparkline"
+                                                anchors.fill: parent
+
+                                                Text {
+                                                    x: 6
+                                                    y: 3
+                                                    text: "↓4.2M"
+                                                    color: dockWidgetsLayout.isLight ? "#0284c7" : "#38bdf8"
+                                                    font.pixelSize: 9
+                                                    font.weight: Font.Bold
+                                                }
+                                                Text {
+                                                    anchors.right: parent.right
+                                                    anchors.rightMargin: 6
+                                                    y: 3
+                                                    text: "↑820K"
+                                                    color: dockWidgetsLayout.isLight ? "#4f46e5" : "#818cf8"
+                                                    font.pixelSize: 9
+                                                    font.weight: Font.DemiBold
+                                                }
+                                                Shape {
+                                                    anchors.left: parent.left
+                                                    anchors.right: parent.right
+                                                    anchors.bottom: parent.bottom
+                                                    height: 18
+                                                    preferredRendererType: Shape.CurveRenderer
+                                                    ShapePath {
+                                                        strokeColor: dockWidgetsLayout.isLight ? "#0284c7" : "#38bdf8"
+                                                        fillColor: Qt.alpha(strokeColor, 0.20)
+                                                        strokeWidth: 1.4
+                                                        PathSvg { path: "M0 13 Q24 6 52 10 T114 5 V18 H0 Z" }
+                                                    }
+                                                    ShapePath {
+                                                        strokeColor: dockWidgetsLayout.isLight ? "#6366f1" : "#818cf8"
+                                                        fillColor: "transparent"
+                                                        strokeWidth: 1.2
+                                                        PathSvg { path: "M0 15 Q30 12 64 14 T114 11" }
+                                                    }
+                                                }
+                                            }
+
+                                            // Dot Progress Preview
+                                            Item {
+                                                visible: pickerCard.wid === "dot_progress"
+                                                anchors.fill: parent
+
+                                                Grid {
+                                                    anchors.top: parent.top
+                                                    anchors.topMargin: 5
+                                                    anchors.horizontalCenter: parent.horizontalCenter
+                                                    columns: 12
+                                                    rows: 2
+                                                    columnSpacing: 3
+                                                    rowSpacing: 3
+                                                    Repeater {
+                                                        model: 24
+                                                        delegate: Rectangle {
+                                                            required property int index
+                                                            width: 3.4
+                                                            height: 3.4
+                                                            radius: 1.7
+                                                            color: Quiet.ink
+                                                            opacity: index < 18 ? 0.90 : 0.20
+                                                        }
+                                                    }
+                                                }
+                                                Text {
+                                                    x: 7
+                                                    anchors.bottom: parent.bottom
+                                                    anchors.bottomMargin: 3
+                                                    text: Quiet.dockProgressMode === "month"
+                                                        ? Qt.formatDate(Time.date, "MMM")
+                                                        : (Quiet.dockProgressMode === "day" ? Tr.tr("Day") : String(Time.date.getFullYear()))
+                                                    color: Quiet.dim
+                                                    font.pixelSize: 8.5
+                                                    font.weight: Font.Medium
+                                                }
+                                                Text {
+                                                    anchors.right: parent.right
+                                                    anchors.rightMargin: 7
+                                                    anchors.bottom: parent.bottom
+                                                    anchors.bottomMargin: 3
+                                                    text: "75%"
+                                                    color: Quiet.ink
+                                                    font.pixelSize: 8.5
+                                                    font.weight: Font.Bold
+                                                }
+                                            }
+
+                                            // Now Playing Preview
+                                            Item {
+                                                visible: pickerCard.wid === "now_playing"
+                                                anchors.fill: parent
+
+                                                Row {
+                                                    anchors.fill: parent
+                                                    anchors.leftMargin: 5
+                                                    anchors.rightMargin: 5
+                                                    spacing: 6
+
+                                                    Rectangle {
+                                                        width: 24
+                                                        height: 24
+                                                        radius: 5
+                                                        anchors.verticalCenter: parent.verticalCenter
+                                                        color: Qt.alpha(Quiet.accent, 0.22)
+                                                        Shape {
+                                                            anchors.centerIn: parent
+                                                            width: 12
+                                                            height: 12
+                                                            preferredRendererType: Shape.CurveRenderer
+                                                            ShapePath {
+                                                                fillColor: "transparent"
+                                                                strokeColor: Quiet.accent
+                                                                strokeWidth: 1.4
+                                                                capStyle: ShapePath.RoundCap
+                                                                PathSvg { path: "M4.5 9.6 V3.2 L10.0 2.0 V8.4 M3.0 9.6 A1.5 1.5 0 1 0 4.5 9.6 M8.5 8.4 A1.5 1.5 0 1 0 10.0 8.4" }
+                                                            }
+                                                        }
+                                                    }
+
+                                                    Column {
+                                                        width: 78
+                                                        anchors.verticalCenter: parent.verticalCenter
+                                                        Text {
+                                                            width: parent.width
+                                                            text: Players.active?.trackTitle || Tr.tr("Song Title")
+                                                            color: Quiet.ink
+                                                            font.pixelSize: 9.5
+                                                            font.weight: Font.DemiBold
+                                                            elide: Text.ElideRight
+                                                        }
+                                                        Text {
+                                                            width: parent.width
+                                                            text: Players.active?.trackArtist || Tr.tr("Artist")
+                                                            color: Quiet.dim
+                                                            font.pixelSize: 8
+                                                            elide: Text.ElideRight
+                                                        }
+                                                    }
+
+                                                    Row {
+                                                        anchors.verticalCenter: parent.verticalCenter
+                                                        spacing: 3
+                                                        Shape {
+                                                            width: 10
+                                                            height: 10
+                                                            anchors.verticalCenter: parent.verticalCenter
+                                                            preferredRendererType: Shape.CurveRenderer
+                                                            ShapePath {
+                                                                fillColor: Quiet.dim
+                                                                strokeColor: Quiet.dim
+                                                                strokeWidth: 0.8
+                                                                PathSvg { path: "M7.8 2.4 L3.8 5.0 L7.8 7.6 Z M2.4 2.5 V7.5" }
+                                                            }
+                                                        }
+                                                        Rectangle {
+                                                            width: 18
+                                                            height: 18
+                                                            radius: 9
+                                                            color: Quiet.selected
+                                                            Shape {
+                                                                anchors.centerIn: parent
+                                                                width: 9
+                                                                height: 9
+                                                                preferredRendererType: Shape.CurveRenderer
+                                                                ShapePath {
+                                                                    fillColor: Quiet.ink
+                                                                    strokeColor: Quiet.ink
+                                                                    strokeWidth: 0.6
+                                                                    PathSvg { path: "M2.8 1.8 L7.4 4.5 L2.8 7.2 Z" }
+                                                                }
+                                                            }
+                                                        }
+                                                        Shape {
+                                                            width: 10
+                                                            height: 10
+                                                            anchors.verticalCenter: parent.verticalCenter
+                                                            preferredRendererType: Shape.CurveRenderer
+                                                            ShapePath {
+                                                                fillColor: Quiet.dim
+                                                                strokeColor: Quiet.dim
+                                                                strokeWidth: 0.8
+                                                                PathSvg { path: "M2.2 2.4 L6.2 5.0 L2.2 7.6 Z M7.6 2.5 V7.5" }
+                                                            }
+                                                        }
+                                                    }
+                                                }
+
+                                                Rectangle {
+                                                    anchors.left: parent.left
+                                                    anchors.bottom: parent.bottom
+                                                    width: 92
+                                                    height: 2
+                                                    color: Quiet.accent
+                                                }
+                                            }
+
+                                            // Pomodoro Preview
+                                            Row {
+                                                visible: pickerCard.wid === "pomodoro"
+                                                anchors.centerIn: parent
+                                                spacing: 6
+
+                                                Text {
+                                                    anchors.verticalCenter: parent.verticalCenter
+                                                    text: `${String(Quiet.dockPomodoroMinutes).padStart(2, "0")}:00`
+                                                    color: Quiet.ink
+                                                    font.pixelSize: 11.5
+                                                    font.weight: Font.Bold
+                                                }
+                                                Rectangle {
+                                                    width: 19
+                                                    height: 19
+                                                    radius: 9.5
+                                                    anchors.verticalCenter: parent.verticalCenter
+                                                    color: Quiet.accent
+                                                    Shape {
+                                                        anchors.centerIn: parent
+                                                        width: 10
+                                                        height: 10
+                                                        preferredRendererType: Shape.CurveRenderer
+                                                        ShapePath {
+                                                            fillColor: "#ffffff"
+                                                            strokeColor: "#ffffff"
+                                                            strokeWidth: 0.7
+                                                            PathSvg { path: "M3.5 2.2 L8.0 5.0 L3.5 7.8 Z" }
+                                                        }
+                                                    }
+                                                }
+                                            }
+
+                                            // Quick Actions Preview
+                                            Row {
+                                                visible: pickerCard.wid === "quick_actions"
+                                                anchors.centerIn: parent
+                                                spacing: 8
+
+                                                Shape {
+                                                    width: 13
+                                                    height: 13
+                                                    preferredRendererType: Shape.CurveRenderer
+                                                    ShapePath {
+                                                        fillColor: "transparent"
+                                                        strokeColor: Quiet.ink
+                                                        strokeWidth: 1.4
+                                                        capStyle: ShapePath.RoundCap
+                                                        PathSvg { path: "M3.8 1.6 V9.4 H11.4 M1.6 3.8 H9.0 V11.4" }
+                                                    }
+                                                }
+                                                Shape {
+                                                    width: 13
+                                                    height: 13
+                                                    preferredRendererType: Shape.CurveRenderer
+                                                    ShapePath {
+                                                        fillColor: "transparent"
+                                                        strokeColor: Quiet.ink
+                                                        strokeWidth: 1.4
+                                                        capStyle: ShapePath.RoundCap
+                                                        joinStyle: ShapePath.RoundJoin
+                                                        PathSvg { path: "M3.4 6.2 H9.6 V11.2 H3.4 Z M4.6 6.2 V4.4 A1.9 1.9 0 0 1 8.4 4.4 V6.2" }
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+
+                                    // Title + Reorder + Add/Remove Action Row
+                                    RowLayout {
+                                        Layout.fillWidth: true
+                                        spacing: 6
+
+                                        Text {
+                                            Layout.fillWidth: true
+                                            text: pickerCard.modelData.title
+                                            color: Quiet.ink
+                                            font.pixelSize: Math.round(12 * dockWidgetsLayout.fScale)
+                                            font.weight: Font.DemiBold
+                                            elide: Text.ElideRight
+                                        }
+
+                                        Row {
+                                            visible: pickerCard.added && Quiet.activeDockWidgets.length > 1
+                                            spacing: 2
+
+                                            QuietButton {
+                                                implicitWidth: 22
+                                                implicitHeight: 22
+                                                padding: 0
+                                                cornerRadius: 11
+                                                enabled: pickerCard.activeIndex > 0
+                                                opacity: enabled ? 0.88 : 0.25
+                                                onClicked: Quiet.moveDockWidget(pickerCard.wid, -1)
+                                                contentItem: Item {
+                                                    Shape {
+                                                        anchors.centerIn: parent
+                                                        width: 13
+                                                        height: 13
+                                                        preferredRendererType: Shape.CurveRenderer
+                                                        ShapePath {
+                                                            fillColor: "transparent"
+                                                            strokeColor: Quiet.ink
+                                                            strokeWidth: 1.5
+                                                            capStyle: ShapePath.RoundCap
+                                                            joinStyle: ShapePath.RoundJoin
+                                                            PathSvg { path: "M8.4 3.5 L4.8 6.5 L8.4 9.5" }
+                                                        }
+                                                    }
+                                                }
+                                            }
+
+                                            QuietButton {
+                                                implicitWidth: 22
+                                                implicitHeight: 22
+                                                padding: 0
+                                                cornerRadius: 11
+                                                enabled: pickerCard.activeIndex >= 0 && pickerCard.activeIndex < Quiet.activeDockWidgets.length - 1
+                                                opacity: enabled ? 0.88 : 0.25
+                                                onClicked: Quiet.moveDockWidget(pickerCard.wid, 1)
+                                                contentItem: Item {
+                                                    Shape {
+                                                        anchors.centerIn: parent
+                                                        width: 13
+                                                        height: 13
+                                                        preferredRendererType: Shape.CurveRenderer
+                                                        ShapePath {
+                                                            fillColor: "transparent"
+                                                            strokeColor: Quiet.ink
+                                                            strokeWidth: 1.5
+                                                            capStyle: ShapePath.RoundCap
+                                                            joinStyle: ShapePath.RoundJoin
+                                                            PathSvg { path: "M4.8 3.5 L8.4 6.5 L4.8 9.5" }
+                                                        }
+                                                    }
                                                 }
                                             }
                                         }
 
-                                        MouseArea {
-                                            anchors.fill: parent
-                                            cursorShape: Qt.PointingHandCursor
+                                        QuietButton {
+                                            implicitHeight: 24
+                                            leftPadding: 10
+                                            rightPadding: 10
+                                            cornerRadius: 12
+                                            highlighted: !pickerCard.added
                                             onClicked: {
                                                 if (!Quiet.barDockWidgets)
                                                     Quiet.setBarDockWidgets(true);
-                                                Quiet.toggleDockWidget(pickerCard.modelData.id);
+                                                Quiet.toggleDockWidget(pickerCard.wid);
+                                            }
+                                            contentItem: Text {
+                                                text: pickerCard.added ? Tr.tr("Remove") : Tr.tr("+ Add")
+                                                color: !pickerCard.added ? Quiet.onAccent : Quiet.ink
+                                                font.pixelSize: Math.round(11 * dockWidgetsLayout.fScale)
+                                                font.weight: Font.DemiBold
+                                                horizontalAlignment: Text.AlignHCenter
+                                                verticalAlignment: Text.AlignVCenter
+                                            }
+                                        }
+                                    }
+
+                                    // Inline Parameter Controls (Weather: °C/°F + City)
+                                    RowLayout {
+                                        visible: pickerCard.wid === "weather"
+                                        Layout.fillWidth: true
+                                        spacing: 5
+
+                                        Repeater {
+                                            model: [
+                                                { key: "c", label: "°C" },
+                                                { key: "f", label: "°F" }
+                                            ]
+                                            delegate: QuietButton {
+                                                required property var modelData
+                                                implicitHeight: 24
+                                                leftPadding: 7
+                                                rightPadding: 7
+                                                cornerRadius: 7
+                                                highlighted: Quiet.dockWeatherUnit === modelData.key
+                                                onClicked: Quiet.setDockWeatherUnit(modelData.key)
+                                                contentItem: Text {
+                                                    text: modelData.label
+                                                    color: Quiet.dockWeatherUnit === modelData.key ? Quiet.onAccent : Quiet.ink
+                                                    font.pixelSize: 10.5
+                                                    font.weight: Font.DemiBold
+                                                }
+                                            }
+                                        }
+
+                                        TextField {
+                                            id: cityField
+                                            Layout.fillWidth: true
+                                            implicitHeight: 24
+                                            leftPadding: 7
+                                            rightPadding: 7
+                                            topPadding: 0
+                                            bottomPadding: 0
+                                            text: Quiet.dockWeatherLocation
+                                            placeholderText: Weather.city || Tr.tr("Auto")
+                                            placeholderTextColor: Quiet.dim
+                                            color: Quiet.ink
+                                            font.pixelSize: Math.round(11 * dockWidgetsLayout.fScale)
+                                            verticalAlignment: TextInput.AlignVCenter
+                                            background: Rectangle {
+                                                radius: 7
+                                                color: Quiet.subtle
+                                                border.width: cityField.activeFocus ? 1 : 0
+                                                border.color: Quiet.accent
+                                            }
+                                            onAccepted: Quiet.setDockWeatherLocation(text)
+                                            onEditingFinished: Quiet.setDockWeatherLocation(text)
+                                        }
+                                    }
+
+                                    // Inline Parameter Controls (CPU / Memory default metric)
+                                    RowLayout {
+                                        visible: pickerCard.wid === "cpu_sparkline"
+                                        Layout.fillWidth: true
+                                        spacing: 5
+
+                                        Repeater {
+                                            model: [
+                                                { key: "cpu", label: "CPU" },
+                                                { key: "ram", label: Tr.tr("Memory") }
+                                            ]
+                                            delegate: QuietButton {
+                                                required property var modelData
+                                                Layout.fillWidth: true
+                                                implicitHeight: 24
+                                                cornerRadius: 7
+                                                highlighted: Quiet.dockSysMetric === modelData.key
+                                                onClicked: Quiet.setDockSysMetric(modelData.key)
+                                                contentItem: Text {
+                                                    text: modelData.label
+                                                    color: Quiet.dockSysMetric === modelData.key ? Quiet.onAccent : Quiet.ink
+                                                    font.pixelSize: 10.5
+                                                    font.weight: Font.DemiBold
+                                                    horizontalAlignment: Text.AlignHCenter
+                                                    verticalAlignment: Text.AlignVCenter
+                                                }
+                                            }
+                                        }
+                                    }
+
+                                    // Inline Parameter Controls (Dot Progress dimension)
+                                    RowLayout {
+                                        visible: pickerCard.wid === "dot_progress"
+                                        Layout.fillWidth: true
+                                        spacing: 4
+
+                                        Repeater {
+                                            model: [
+                                                { key: "year", label: Tr.tr("Year") },
+                                                { key: "month", label: Tr.tr("Month") },
+                                                { key: "day", label: Tr.tr("Day") }
+                                            ]
+                                            delegate: QuietButton {
+                                                required property var modelData
+                                                Layout.fillWidth: true
+                                                implicitHeight: 24
+                                                cornerRadius: 7
+                                                highlighted: Quiet.dockProgressMode === modelData.key
+                                                onClicked: Quiet.setDockProgressMode(modelData.key)
+                                                contentItem: Text {
+                                                    text: modelData.label
+                                                    color: Quiet.dockProgressMode === modelData.key ? Quiet.onAccent : Quiet.ink
+                                                    font.pixelSize: 10.5
+                                                    font.weight: Font.DemiBold
+                                                    horizontalAlignment: Text.AlignHCenter
+                                                    verticalAlignment: Text.AlignVCenter
+                                                }
+                                            }
+                                        }
+                                    }
+
+                                    // Inline Parameter Controls (Focus Timer duration)
+                                    RowLayout {
+                                        visible: pickerCard.wid === "pomodoro"
+                                        Layout.fillWidth: true
+                                        spacing: 4
+
+                                        Repeater {
+                                            model: [15, 25, 45, 60]
+                                            delegate: QuietButton {
+                                                required property int modelData
+                                                Layout.fillWidth: true
+                                                implicitHeight: 24
+                                                cornerRadius: 7
+                                                highlighted: Quiet.dockPomodoroMinutes === modelData
+                                                onClicked: Quiet.setDockPomodoroMinutes(modelData)
+                                                contentItem: Text {
+                                                    text: `${modelData}m`
+                                                    color: Quiet.dockPomodoroMinutes === modelData ? Quiet.onAccent : Quiet.ink
+                                                    font.pixelSize: 10.5
+                                                    font.weight: Font.DemiBold
+                                                    horizontalAlignment: Text.AlignHCenter
+                                                    verticalAlignment: Text.AlignVCenter
+                                                }
                                             }
                                         }
                                     }
