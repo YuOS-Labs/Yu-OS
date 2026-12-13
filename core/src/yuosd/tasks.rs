@@ -158,7 +158,7 @@ pub async fn submit(params: Value, client: &ClientIdentity) -> Result<Value, Str
         .ok_or_else(|| "yuosd peer gid is unavailable".to_string())?;
     crate::storage::ensure_owner_agent_state_dir(owner_uid, owner_gid)
         .map_err(|err| format!("prepare owner agent state: {err}"))?;
-    if interrupt_active && after_task_id.is_none() {
+    if interrupt_active && !temporary && after_task_id.is_none() {
         if let Some(sid) = session_id.as_deref() {
             let mut active_ids = Vec::new();
             for status in [

@@ -977,6 +977,7 @@ routes! {
         audit: &[
             ("session_id", FieldRule::Token),
             ("after_task_id", FieldRule::Token),
+            ("interrupt_active", FieldRule::Flag),
             ("activity_id", FieldRule::Token),
             ("max_turns", FieldRule::Count),
             ("model", FieldRule::Identifier),

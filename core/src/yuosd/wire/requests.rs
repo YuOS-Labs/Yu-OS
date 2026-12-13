@@ -738,6 +738,8 @@ pub struct TaskSubmit {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub after_task_id: Option<Token<128>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub interrupt_active: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub max_turns: Option<u64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub model: Option<Text<256>>,
@@ -747,6 +749,8 @@ pub struct TaskSubmit {
     pub use_memory: Option<bool>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub temporary: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub plan_only: Option<bool>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub notification_viewer: Option<NotificationViewer>,
 }

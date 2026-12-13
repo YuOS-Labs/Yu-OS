@@ -35,6 +35,20 @@ pub(super) fn state(store: &Store, job: &Job) -> io::Result<Dependency> {
         }
         next = predecessor.after_task_id;
     }
+    // Serialize execution per conversation session so two workers never write
+    // interleaved task message bindings into the same conversation.
+    if let Some(session_id) = job.session_id.as_deref() {
+        for status in [JobStatus::Running, JobStatus::WaitingApproval] {
+            for active in store.list_bucket(status, None)? {
+                if active.id != job.id
+                    && active.owner_uid == job.owner_uid
+                    && active.session_id.as_deref() == Some(session_id)
+                {
+                    return Ok(Dependency::Blocked);
+                }
+            }
+        }
+    }
     Ok(Dependency::Ready)
 }
 
