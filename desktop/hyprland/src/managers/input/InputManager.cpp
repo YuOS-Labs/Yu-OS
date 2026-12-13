@@ -118,6 +118,9 @@ CInputManager::CInputManager() {
 }
 
 CInputManager::~CInputManager() {
+    if (m_longRightPress.timer && g_pEventLoopManager)
+        g_pEventLoopManager->removeTimer(m_longRightPress.timer);
+
     m_constraints.clear();
     m_keyboards.clear();
     m_pointers.clear();
@@ -804,7 +807,7 @@ void CInputManager::onMouseButton(IPointer::SButtonEvent e, SP<IPointer> mouse) 
 }
 
 static Config::Lua::CLuaEventHandler* luaEvents() {
-    const auto lua = Config::Lua::mgr().lock();
+    const auto lua = Config::Lua::mgr();
     return lua && lua->m_eventHandler ? lua->m_eventHandler.get() : nullptr;
 }
 
@@ -816,7 +819,7 @@ bool CInputManager::handleLongRightPress(const IPointer::SButtonEvent& e, SP<IPo
 
     if (e.state == WL_POINTER_BUTTON_STATE_PRESSED) {
         const auto events = luaEvents();
-        if (!events || !events->hasListeners("input.mouse.longpress") || g_pSessionLockManager->isSessionLocked())
+        if (!events || !events->hasListeners("input.mouse.longpress") || !g_pSessionLockManager || g_pSessionLockManager->isSessionLocked())
             return false;
         if (!lp.timer) {
             lp.timer = makeShared<CEventLoopTimer>(
