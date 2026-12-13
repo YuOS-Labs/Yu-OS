@@ -224,7 +224,9 @@ if [ "$1" = "configure" ]; then
                 [ -S "$user_rt/bus" ] || continue
                 uid="${user_rt##*/}"
                 [ "$uid" -ge 1000 ] 2>/dev/null || continue
-                runuser -u "#$uid" -- env XDG_RUNTIME_DIR="$user_rt" DBUS_SESSION_BUS_ADDRESS="unix:path=$user_rt/bus" \
+                uname="$(getent passwd "$uid" 2>/dev/null | cut -d: -f1 || true)"
+                [ -n "$uname" ] && [ -x /usr/sbin/runuser ] || continue
+                /usr/sbin/runuser -u "$uname" -- env XDG_RUNTIME_DIR="$user_rt" DBUS_SESSION_BUS_ADDRESS="unix:path=$user_rt/bus" \
                     systemctl --user daemon-reload >/dev/null 2>&1 || true
             done
         fi
