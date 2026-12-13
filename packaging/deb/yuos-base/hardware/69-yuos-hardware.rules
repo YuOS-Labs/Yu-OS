@@ -18,3 +18,6 @@ ACTION=="add|bind", SUBSYSTEM=="pci", KERNEL=="0000:01:00.0", ATTR{class}=="0x01
 # Allow video group users to control display and keyboard backlight brightness without root.
 ACTION=="add|change", SUBSYSTEM=="backlight", RUN+="/bin/chgrp video /sys$devpath/brightness", RUN+="/bin/chmod g+w /sys$devpath/brightness"
 ACTION=="add|change", SUBSYSTEM=="leds", KERNEL=="*kbd_backlight*", RUN+="/bin/chgrp video /sys$devpath/brightness", RUN+="/bin/chmod g+w /sys$devpath/brightness"
+
+# Authorize Thunderbolt docks and devices when IOMMU DMA protection is active.
+ACTION=="add", SUBSYSTEM=="thunderbolt", ATTR{authorized}=="0", ATTRS{iommu_dma_protection}=="1", ATTR{authorized}="1"
