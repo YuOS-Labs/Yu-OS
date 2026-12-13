@@ -61,7 +61,7 @@ def wrap_app_launch(argv: list[str]) -> list[str]:
     if APP_LAUNCH_HELPER.is_file():
         return [str(APP_LAUNCH_HELPER), "--", *argv]
     if Path("/usr/bin/choom").is_file():
-        return ["/usr/bin/choom", "-n", "100", "--", *argv]
+        return ["/usr/bin/choom", "-n", "200", "--", *argv]
     return argv
 
 

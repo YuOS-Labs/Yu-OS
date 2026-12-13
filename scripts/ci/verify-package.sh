@@ -139,6 +139,8 @@ case "$component" in
             usr/lib/systemd/system/user@.service.d/50-yuos-core-memory.conf
             usr/lib/systemd/user/session.slice.d/50-yuos-core-memory.conf
             usr/lib/systemd/user/app.slice.d/50-yuos-app-limits.conf
+            usr/lib/systemd/system-generators/yuos-memory-limits-generator
+            usr/lib/systemd/user-generators/yuos-user-memory-limits-generator
             usr/lib/systemd/system/yuos-update-setup.service
             usr/lib/systemd/system/yuos-driver-online.service
             usr/lib/systemd/system/plymouth-poweroff.service.d/yuos-desktop.conf

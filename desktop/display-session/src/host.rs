@@ -1261,7 +1261,7 @@ fn spawn_desktop_process(
     } else {
         containment.apps_membership().as_raw_fd()
     };
-    let oom_adj: &'static [u8] = if is_core_process { b"-900" } else { b"100" };
+    let oom_adj: &'static [u8] = if is_core_process { b"-900" } else { b"200" };
     let parent = unsafe { libc::getpid() };
     let mut create_app_data_dir: Option<std::path::PathBuf> = None;
     let owner_home_for_pre_exec = home.clone();

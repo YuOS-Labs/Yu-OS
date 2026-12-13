@@ -20,6 +20,7 @@ pub struct Containment {
     retired: bool,
 }
 
+const MIB: u64 = 1024 * 1024;
 const LEADER_MEMORY_MIN: &[u8] = b"134217728"; // 128 MiB for Root display host + login subscriber
 const CORE_MEMORY_MIN: &[u8] = b"939524096"; // 896 MiB hard floor for Hyprland + Shell + Agent UI
 const CORE_MEMORY_LOW: &[u8] = b"1476395008"; // 1408 MiB soft floor to keep desktop code/GPU pages resident
@@ -36,6 +37,25 @@ fn system_mem_total_bytes() -> Option<u64> {
         }
     }
     None
+}
+
+/// Compute concrete byte limits `(memory_high, memory_max, memory_swap_max)` for
+/// the desktop `apps` cgroup by subtracting a fixed OS + GPU + compositor byte
+/// reserve from `total_bytes`, never a percentage of total RAM.
+pub(crate) fn app_memory_limits_bytes(total_bytes: u64) -> Option<(u64, u64, u64)> {
+    let (reserve, throttle_gap) = if total_bytes >= 12 * 1024 * MIB {
+        (5120 * MIB, 512 * MIB)
+    } else if total_bytes >= 6 * 1024 * MIB {
+        (3072 * MIB, 384 * MIB)
+    } else if total_bytes >= 3 * 1024 * MIB {
+        (1792 * MIB, 256 * MIB)
+    } else {
+        return None;
+    };
+    let max_bytes = total_bytes.checked_sub(reserve)?;
+    let high_bytes = max_bytes.saturating_sub(throttle_gap);
+    let swap_max_bytes = 1024 * MIB;
+    Some((high_bytes, max_bytes, swap_max_bytes))
 }
 
 impl Containment {
@@ -180,13 +200,16 @@ impl Containment {
             }
             let _ = write_file(apps.as_fd(), "memory.oom.group", b"0");
             let _ = write_file(apps.as_fd(), "cpu.weight", APPS_CPU_WEIGHT);
-            if let Some(total) = system_mem_total_bytes().filter(|&b| b >= 2 * 1024 * 1024 * 1024) {
-                let high = ((total / 100) * 68).to_string();
-                let max = ((total / 100) * 75).to_string();
-                let swap_max = (total / 2).to_string();
-                let _ = write_file(apps.as_fd(), "memory.high", high.as_bytes());
-                let _ = write_file(apps.as_fd(), "memory.max", max.as_bytes());
-                let _ = write_file(apps.as_fd(), "memory.swap.max", swap_max.as_bytes());
+            if let Some((high, max, swap_max)) =
+                system_mem_total_bytes().and_then(app_memory_limits_bytes)
+            {
+                let _ = write_file(apps.as_fd(), "memory.high", high.to_string().as_bytes());
+                let _ = write_file(apps.as_fd(), "memory.max", max.to_string().as_bytes());
+                let _ = write_file(
+                    apps.as_fd(),
+                    "memory.swap.max",
+                    swap_max.to_string().as_bytes(),
+                );
             }
             let apps_fd = unsafe {
                 libc::openat(

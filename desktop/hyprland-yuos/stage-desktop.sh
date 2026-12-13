@@ -58,6 +58,7 @@ compositor_hash = hash_paths(
         "desktop/hyprland",
         "desktop/hyprland-yuos",
         "crates/yuos-compositor",
+        "crates/yuos-display-control",
     ],
     exclude_prefixes=("desktop/hyprland-yuos/session",),
 )
@@ -141,6 +142,10 @@ if [[ -d "$cached_stage" && -s "$cached_deps" \
         "$stage/usr/lib/systemd/user/session.slice.d/50-yuos-core-memory.conf"
     install -Dm0644 "$session/50-yuos-user-app-slice.conf" \
         "$stage/usr/lib/systemd/user/app.slice.d/50-yuos-app-limits.conf"
+    install -Dm0755 "$session/yuos-memory-limits-generator" \
+        "$stage/usr/lib/systemd/system-generators/yuos-memory-limits-generator"
+    install -Dm0755 "$session/yuos-memory-limits-generator" \
+        "$stage/usr/lib/systemd/user-generators/yuos-user-memory-limits-generator"
     install -Dm0644 "$session/yuos-desktop-session.target" "$stage/usr/lib/systemd/user/yuos-desktop-session.target"
     install -Dm0644 "$session/yuos-files-desktop.service" "$stage/usr/lib/systemd/user/yuos-files-desktop.service"
     install -Dm0644 "$session/yuos-user-dirs.service" "$stage/usr/lib/systemd/user/yuos-user-dirs.service"
@@ -345,6 +350,10 @@ install -Dm0644 "$session/50-yuos-user-session-slice.conf" \
     "$stage/usr/lib/systemd/user/session.slice.d/50-yuos-core-memory.conf"
 install -Dm0644 "$session/50-yuos-user-app-slice.conf" \
     "$stage/usr/lib/systemd/user/app.slice.d/50-yuos-app-limits.conf"
+install -Dm0755 "$session/yuos-memory-limits-generator" \
+    "$stage/usr/lib/systemd/system-generators/yuos-memory-limits-generator"
+install -Dm0755 "$session/yuos-memory-limits-generator" \
+    "$stage/usr/lib/systemd/user-generators/yuos-user-memory-limits-generator"
 install -Dm0644 "$project/rootfs/features/desktop/overlay/usr/lib/sysctl.d/60-yuos-desktop-responsiveness.conf" \
     "$stage/usr/lib/sysctl.d/60-yuos-desktop-responsiveness.conf"
 install -Dm0644 "$session/yuos-desktop-accounts.conf" \

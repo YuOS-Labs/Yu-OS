@@ -22,7 +22,7 @@ self_cg="$(sed -n 's/^0:://p' /proc/self/cgroup 2>/dev/null || true)"
 case "$self_cg" in
     */app.slice/*)
         if [ -x /usr/bin/choom ]; then
-            exec /usr/bin/choom -n 100 -- "$@"
+            exec /usr/bin/choom -n 200 -- "$@"
         fi
         exec "$@"
         ;;
@@ -38,13 +38,13 @@ if [ -x /usr/bin/systemd-run ] && [ -d "$XDG_RUNTIME_DIR/systemd" ] && [ -S "$XD
     if [ -x /usr/bin/choom ]; then
         exec /usr/bin/systemd-run --user --scope --quiet --collect \
             --slice=app.slice -p OOMPolicy=continue -- \
-            /usr/bin/choom -n 100 -- "$@"
+            /usr/bin/choom -n 200 -- "$@"
     fi
     exec /usr/bin/systemd-run --user --scope --quiet --collect \
         --slice=app.slice -p OOMPolicy=continue -- "$@"
 fi
 
 if [ -x /usr/bin/choom ]; then
-    exec /usr/bin/choom -n 100 -- "$@"
+    exec /usr/bin/choom -n 200 -- "$@"
 fi
 exec "$@"

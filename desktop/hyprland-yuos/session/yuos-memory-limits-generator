@@ -1,0 +1,58 @@
+#!/bin/sh
+# Emit concrete numeric (MiB) MemoryHigh/MemoryMax drop-ins computed by
+# subtracting a fixed OS + GPU + Desktop byte reserve from MemTotal, rather
+# than scaling reserves by percentage across different RAM capacities.
+set -eu
+
+GENDIR="${1:-}"
+[ -n "$GENDIR" ] || exit 0
+
+mem_kb="$(awk '/^MemTotal:/ { print $2; exit }' /proc/meminfo 2>/dev/null || true)"
+case "$mem_kb" in
+    ''|*[!0-9]*) exit 0 ;;
+esac
+
+total_mib=$((mem_kb / 1024))
+if [ "$total_mib" -lt 3072 ]; then
+    exit 0
+fi
+
+if [ "$total_mib" -ge 12288 ]; then
+    app_reserve_mib=5120
+    app_gap_mib=512
+    user_reserve_mib=2048
+    user_gap_mib=512
+elif [ "$total_mib" -ge 6144 ]; then
+    app_reserve_mib=3072
+    app_gap_mib=384
+    user_reserve_mib=1280
+    user_gap_mib=384
+else
+    app_reserve_mib=1792
+    app_gap_mib=256
+    user_reserve_mib=768
+    user_gap_mib=256
+fi
+
+case "$0" in
+    *user-memory-limits-generator*)
+        app_max_mib=$((total_mib - app_reserve_mib))
+        app_high_mib=$((app_max_mib - app_gap_mib))
+        mkdir -p "$GENDIR/app.slice.d"
+        cat > "$GENDIR/app.slice.d/60-yuos-memory-cap.conf" <<EOF
+[Slice]
+MemoryHigh=${app_high_mib}M
+MemoryMax=${app_max_mib}M
+EOF
+        ;;
+    *)
+        user_max_mib=$((total_mib - user_reserve_mib))
+        user_high_mib=$((user_max_mib - user_gap_mib))
+        mkdir -p "$GENDIR/user-.slice.d"
+        cat > "$GENDIR/user-.slice.d/60-yuos-memory-cap.conf" <<EOF
+[Slice]
+MemoryHigh=${user_high_mib}M
+MemoryMax=${user_max_mib}M
+EOF
+        ;;
+esac
