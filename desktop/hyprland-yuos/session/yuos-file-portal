@@ -11,7 +11,9 @@ import json
 import mimetypes
 import os
 from pathlib import Path
+import shutil
 import socket
+import subprocess
 import sys
 from urllib.parse import unquote, urlparse
 import uuid
@@ -20,7 +22,7 @@ import xml.etree.ElementTree as ET
 import dbus
 import dbus.mainloop.glib
 import dbus.service
-from gi.repository import GLib
+from gi.repository import Gio, GLib
 
 BUS_NAME = "org.freedesktop.impl.portal.desktop.yuos"
 OBJ_PATH = "/org/freedesktop/portal/desktop"
@@ -311,6 +313,45 @@ def list_recent(flt: dict | None, dirs_only: bool, query: str) -> list[dict]:
     return items
 
 
+def duplicate_target(path: str) -> str:
+    parent, name = os.path.split(path)
+    stem, ext = (name, "") if os.path.isdir(path) else os.path.splitext(name)
+    candidate = os.path.join(parent, f"{stem} copy{ext}")
+    n = 2
+    while os.path.lexists(candidate):
+        candidate = os.path.join(parent, f"{stem} copy {n}{ext}")
+        n += 1
+    return candidate
+
+
+def file_operation(op: str, path: str, name: str) -> str:
+    if not os.path.isabs(path) or not os.path.lexists(path):
+        raise ValueError("File not found")
+    if op == "rename":
+        if not name or "/" in name or name in (".", ".."):
+            raise ValueError("Invalid name")
+        target = os.path.join(os.path.dirname(path), name)
+        if target != path and os.path.lexists(target):
+            raise ValueError(f"“{name}” already exists")
+        os.rename(path, target)
+        return target
+    if op == "duplicate":
+        target = duplicate_target(path)
+        if os.path.isdir(path) and not os.path.islink(path):
+            shutil.copytree(path, target, symlinks=True)
+        else:
+            shutil.copy2(path, target, follow_symlinks=False)
+        return target
+    if op == "trash":
+        Gio.File.new_for_path(path).trash(None)
+        return path
+    if op == "reveal":
+        subprocess.Popen(["yuos-files", os.path.dirname(path)], start_new_session=True,
+                         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        return path
+    raise ValueError("Unsupported operation")
+
+
 def list_directory(
     directory: str,
     flt: dict | None,
@@ -591,6 +632,14 @@ class PickerSession:
                 self._send({"type": "mkdir_done", "path": target, "error": ""})
             except OSError as exc:
                 self._send({"type": "mkdir_done", "path": "", "error": str(exc)})
+        elif mtype == "fileop":
+            op = str(msg.get("op", ""))
+            path = str(msg.get("path", ""))
+            try:
+                result = file_operation(op, path, str(msg.get("name", "")).strip())
+                self._send({"type": "fileop_done", "op": op, "path": result, "error": ""})
+            except (OSError, GLib.Error, ValueError) as exc:
+                self._send({"type": "fileop_done", "op": op, "path": "", "error": str(exc)})
         elif mtype == "result":
             response = int(msg.get("response", 1))
             paths = [str(p) for p in (msg.get("paths") or []) if p]

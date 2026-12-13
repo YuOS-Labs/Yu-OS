@@ -44,6 +44,10 @@ Scope {
     property string errorText: ""
     property bool creatingFolder: false
     property bool filterMenuOpen: false
+    property string renamingPath: ""
+    property string pendingSelectPath: ""
+    property int menuIndex: -1
+    readonly property var menuEntry: menuIndex >= 0 && menuIndex < entries.length ? entries[menuIndex] : null
 
     readonly property bool isSave: mode === "save"
     readonly property bool isFolderMode: mode === "folder" || mode === "save_files"
@@ -120,6 +124,8 @@ Scope {
         errorText = "";
         creatingFolder = false;
         filterMenuOpen = false;
+        renamingPath = "";
+        menuIndex = -1;
     }
 
     function requestList(dir: string): void {
@@ -149,6 +155,7 @@ Scope {
         errorText = "";
         creatingFolder = false;
         filterMenuOpen = false;
+        renamingPath = "";
         requestList(dir);
     }
 
@@ -279,6 +286,31 @@ Scope {
         sendMsg({ type: "mkdir", dir: currentDir, name: clean });
     }
 
+    function fileOp(op: string, path: string, name = ""): void {
+        if (path)
+            sendMsg({ type: "fileop", op: op, path: path, name: name });
+    }
+
+    function commitRename(path: string, name: string): void {
+        if (renamingPath !== path)
+            return;
+        renamingPath = "";
+        const clean = name.trim();
+        if (clean && clean !== path.slice(path.lastIndexOf("/") + 1))
+            fileOp("rename", path, clean);
+    }
+
+    function setSort(key: string): void {
+        sortBy = key;
+        sortAsc = key === "name";
+        requestList(currentDir);
+    }
+
+    function toggleHidden(): void {
+        showHidden = !showHidden;
+        requestList(currentDir);
+    }
+
     function handleMessage(line: string, conn: var): void {
         if (!line)
             return;
@@ -335,6 +367,21 @@ Scope {
             errorText = msg.error ?? "";
             const valid = new Set(entries.map(e => e.path));
             selectedPaths = selectedPaths.filter(p => valid.has(p));
+            if (pendingSelectPath) {
+                const idx = entries.findIndex(e => e.path === pendingSelectPath);
+                pendingSelectPath = "";
+                if (idx >= 0)
+                    selectEntry(idx, 0);
+            }
+        } else if (msg.type === "fileop_done") {
+            if (msg.error) {
+                errorText = msg.error;
+            } else if (msg.op !== "reveal") {
+                errorText = "";
+                if (msg.op !== "trash")
+                    pendingSelectPath = msg.path ?? "";
+                requestList(currentDir);
+            }
         } else if (msg.type === "mkdir_done") {
             if (msg.error) {
                 errorText = msg.error;
@@ -501,10 +548,25 @@ Scope {
                         event.accepted = true;
                         return;
                     }
-                    if (searchInput.activeFocus || saveInput.activeFocus || newFolderInput.activeFocus)
+                    if ((event.modifiers & Qt.ControlModifier) && (event.modifiers & Qt.ShiftModifier) && (event.key === Qt.Key_Period || event.key === Qt.Key_Greater)) {
+                        root.toggleHidden();
+                        event.accepted = true;
+                        return;
+                    }
+                    if (searchInput.activeFocus || saveInput.activeFocus || newFolderInput.activeFocus || root.renamingPath)
                         return;
 
-                    if (event.key === Qt.Key_Backspace) {
+                    const focused = root.anchorIndex >= 0 && root.anchorIndex < root.entries.length ? root.entries[root.anchorIndex] : null;
+                    if (focused && (event.modifiers & Qt.ControlModifier) && (event.key === Qt.Key_Backspace || event.key === Qt.Key_Delete)) {
+                        root.fileOp("trash", focused.path);
+                        event.accepted = true;
+                    } else if (focused && (event.modifiers & Qt.ControlModifier) && event.key === Qt.Key_D) {
+                        root.fileOp("duplicate", focused.path);
+                        event.accepted = true;
+                    } else if (focused && (event.modifiers & Qt.ControlModifier) && event.key === Qt.Key_R) {
+                        root.fileOp("reveal", focused.path);
+                        event.accepted = true;
+                    } else if (event.key === Qt.Key_Backspace) {
                         root.goUp();
                         event.accepted = true;
                     } else if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter) {
@@ -1136,42 +1198,144 @@ Scope {
                                             acceptedButtons: Qt.RightButton
                                             onTapped: eventPoint => {
                                                 root.filterMenuOpen = false;
+                                                root.selectedPaths = [];
+                                                root.menuIndex = -1;
                                                 folderMenu.popup(eventPoint.position.x, eventPoint.position.y);
                                             }
                                         }
 
-                                        Menu {
-                                            id: folderMenu
-                                            parent: browserContent
-                                            popupType: Popup.Item
-                                            width: 210
-                                            padding: 4
+                                        function openItemMenu(idx: int, source: Item, x: real, y: real): void {
+                                            keyScope.forceActiveFocus();
+                                            root.filterMenuOpen = false;
+                                            if (!root.isPathSelected(root.entries[idx].path))
+                                                root.selectEntry(idx, 0);
+                                            root.menuIndex = idx;
+                                            const p = source.mapToItem(browserContent, x, y);
+                                            itemMenu.popup(p.x, p.y);
+                                        }
 
-                                            background: Rectangle {
-                                                radius: 10
-                                                color: overlay.cardBg
-                                                border.width: 1
-                                                border.color: overlay.outerBorder
+                                        PickerMenu {
+                                            id: folderMenu
+
+                                            parent: browserContent
+                                            hasChecks: true
+
+                                            Action {
+                                                text: Tr.tr("New Folder")
+                                                enabled: root.currentDir !== "" && root.currentDir !== "__recent__"
+                                                onTriggered: keyScope.beginCreatingFolder()
                                             }
 
-                                            MenuItem {
-                                                id: createFolderMenuItem
-                                                text: Tr.tr("New folder")
-                                                enabled: root.currentDir !== "" && root.currentDir !== "__recent__"
-                                                implicitHeight: 32
-                                                onTriggered: keyScope.beginCreatingFolder()
+                                            PickerMenuSeparator {}
 
-                                                contentItem: Text {
-                                                    text: createFolderMenuItem.text
-                                                    color: createFolderMenuItem.enabled ? overlay.textPrimary : overlay.textSecondary
-                                                    font.pixelSize: Math.round(12.5 * overlay.fontScale)
-                                                    verticalAlignment: Text.AlignVCenter
-                                                    leftPadding: 8
+                                            PickerMenu {
+                                                title: Tr.tr("Sort By")
+                                                hasChecks: true
+
+                                                Action {
+                                                    text: Tr.tr("Name")
+                                                    checkable: true
+                                                    checked: root.sortBy === "name"
+                                                    onTriggered: root.setSort("name")
                                                 }
+                                                Action {
+                                                    text: Tr.tr("Date Modified")
+                                                    checkable: true
+                                                    checked: root.sortBy === "mtime"
+                                                    onTriggered: root.setSort("mtime")
+                                                }
+                                                Action {
+                                                    text: Tr.tr("Size")
+                                                    checkable: true
+                                                    checked: root.sortBy === "size"
+                                                    onTriggered: root.setSort("size")
+                                                }
+                                            }
 
-                                                background: Rectangle {
-                                                    radius: 6
-                                                    color: createFolderMenuItem.highlighted ? overlay.selectedBg : "transparent"
+                                            Action {
+                                                text: Tr.tr("Show Hidden Files")
+                                                checkable: true
+                                                checked: root.showHidden
+                                                onTriggered: root.toggleHidden()
+                                            }
+                                        }
+
+                                        PickerMenu {
+                                            id: itemMenu
+
+                                            parent: browserContent
+
+                                            Action {
+                                                text: Tr.tr("Open")
+                                                enabled: root.menuEntry !== null && (root.menuEntry.isDir || (!root.isSave && !root.isFolderMode))
+                                                onTriggered: root.activateEntry(root.menuIndex)
+                                            }
+
+                                            PickerMenuSeparator {}
+
+                                            Action {
+                                                text: Tr.tr("Move to Trash")
+                                                onTriggered: root.fileOp("trash", root.menuEntry?.path ?? "")
+                                            }
+
+                                            PickerMenuSeparator {}
+
+                                            Action {
+                                                text: Tr.tr("Rename")
+                                                onTriggered: root.renamingPath = root.menuEntry?.path ?? ""
+                                            }
+                                            Action {
+                                                text: Tr.tr("Duplicate")
+                                                onTriggered: root.fileOp("duplicate", root.menuEntry?.path ?? "")
+                                            }
+
+                                            PickerMenuSeparator {}
+
+                                            Action {
+                                                text: Tr.tr("Show in Files")
+                                                onTriggered: root.fileOp("reveal", root.menuEntry?.path ?? "")
+                                            }
+                                        }
+
+                                        Component {
+                                            id: renameEditor
+
+                                            Rectangle {
+                                                readonly property string editPath: parent ? parent.editPath : ""
+                                                readonly property string editName: parent ? parent.editName : ""
+
+                                                radius: 4
+                                                color: overlay.cardBg
+                                                border.width: 1.5
+                                                border.color: "#005cfe"
+
+                                                TextInput {
+                                                    anchors.fill: parent
+                                                    anchors.leftMargin: 5
+                                                    anchors.rightMargin: 5
+                                                    text: parent.editName
+                                                    color: overlay.textPrimary
+                                                    selectionColor: "#005cfe"
+                                                    selectedTextColor: "#ffffff"
+                                                    font.pixelSize: Math.round(12.5 * overlay.fontScale)
+                                                    horizontalAlignment: parent.parent && parent.parent.centered ? TextInput.AlignHCenter : TextInput.AlignLeft
+                                                    verticalAlignment: TextInput.AlignVCenter
+                                                    clip: true
+                                                    Component.onCompleted: {
+                                                        forceActiveFocus();
+                                                        const dot = text.lastIndexOf(".");
+                                                        select(0, dot > 0 ? dot : text.length);
+                                                    }
+                                                    Keys.onReturnPressed: keyScope.forceActiveFocus()
+                                                    Keys.onEnterPressed: keyScope.forceActiveFocus()
+                                                    Keys.onEscapePressed: {
+                                                        root.renamingPath = "";
+                                                        keyScope.forceActiveFocus();
+                                                    }
+                                                    onActiveFocusChanged: {
+                                                        if (!activeFocus)
+                                                            root.commitRename(parent.editPath, text);
+                                                    }
                                                 }
                                             }
                                         }
@@ -1312,7 +1476,20 @@ Scope {
                                                             }
                                                         }
 
+                                                        Loader {
+                                                            property string editPath: gridTile.modelData.path
+                                                            property string editName: gridTile.modelData.name ?? ""
+                                                            property bool centered: true
+
+                                                            visible: active
+                                                            active: root.renamingPath === gridTile.modelData.path
+                                                            width: parent.width
+                                                            height: 24
+                                                            sourceComponent: renameEditor
+                                                        }
+
                                                         Text {
+                                                            visible: root.renamingPath !== gridTile.modelData.path
                                                             width: parent.width
                                                             height: 30
                                                             text: gridTile.modelData.name ?? ""
@@ -1332,13 +1509,22 @@ Scope {
                                                     MouseArea {
                                                         id: tileMouse
                                                         anchors.fill: parent
+                                                        enabled: root.renamingPath !== gridTile.modelData.path
+                                                        acceptedButtons: Qt.LeftButton | Qt.RightButton
                                                         hoverEnabled: true
                                                         cursorShape: Qt.PointingHandCursor
                                                         onClicked: mouse => {
+                                                            if (mouse.button === Qt.RightButton) {
+                                                                browserContent.openItemMenu(gridTile.index, tileMouse, mouse.x, mouse.y);
+                                                                return;
+                                                            }
                                                             keyScope.forceActiveFocus();
                                                             root.selectEntry(gridTile.index, mouse.modifiers);
                                                         }
-                                                        onDoubleClicked: root.activateEntry(gridTile.index)
+                                                        onDoubleClicked: mouse => {
+                                                            if (mouse.button === Qt.LeftButton)
+                                                                root.activateEntry(gridTile.index);
+                                                        }
                                                     }
                                                 }
                                             }
@@ -1424,7 +1610,20 @@ Scope {
                                                         }
                                                     }
 
+                                                    Loader {
+                                                        property string editPath: listRow.modelData.path
+                                                        property string editName: listRow.modelData.name ?? ""
+                                                        property bool centered: false
+
+                                                        visible: active
+                                                        active: root.renamingPath === listRow.modelData.path
+                                                        Layout.fillWidth: true
+                                                        Layout.preferredHeight: 24
+                                                        sourceComponent: renameEditor
+                                                    }
+
                                                     Text {
+                                                        visible: root.renamingPath !== listRow.modelData.path
                                                         Layout.fillWidth: true
                                                         text: listRow.modelData.name ?? ""
                                                         color: listRow.selected ? overlay.accentText : overlay.textPrimary
@@ -1458,13 +1657,22 @@ Scope {
                                                 MouseArea {
                                                     id: rowMouse
                                                     anchors.fill: parent
+                                                    enabled: root.renamingPath !== listRow.modelData.path
+                                                    acceptedButtons: Qt.LeftButton | Qt.RightButton
                                                     hoverEnabled: true
                                                     cursorShape: Qt.PointingHandCursor
                                                     onClicked: mouse => {
+                                                        if (mouse.button === Qt.RightButton) {
+                                                            browserContent.openItemMenu(listRow.index, rowMouse, mouse.x, mouse.y);
+                                                            return;
+                                                        }
                                                         keyScope.forceActiveFocus();
                                                         root.selectEntry(listRow.index, mouse.modifiers);
                                                     }
-                                                    onDoubleClicked: root.activateEntry(listRow.index)
+                                                    onDoubleClicked: mouse => {
+                                                        if (mouse.button === Qt.LeftButton)
+                                                            root.activateEntry(listRow.index);
+                                                    }
                                                 }
                                             }
                                         }

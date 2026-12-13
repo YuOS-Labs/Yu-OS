@@ -49,10 +49,12 @@ engine and private Qt runtime; they must not depend on a distribution
 | `native/caelestia/modules/review/PermissionReview.qml`, `utils/scripts/system_review.py` | Plain-language OS review prompt; decisions still go through `pkexec` and the OS approval helpers |
 | `native/caelestia/modules/textaction/TextAction.qml`, `utils/scripts/text_action.py` | Long right press on selected text: translate or rewrite it beside the cursor through the shell's own AI gate access (no Agent) |
 
-The system file picker's list and grid support a right-click **New folder**
-menu and Ctrl+Shift+N. These share the toolbar's inline folder-name editor
-and existing portal `mkdir` request, including visible filesystem errors.
-Recent files remain read-only.
+The system file picker's list and grid follow the macOS panel context menus.
+Right-clicking an item offers Open, Move to Trash, Rename (inline), Duplicate
+and Show in Files (Ctrl+Backspace, Ctrl+D and Ctrl+R also work). Right-clicking
+empty space offers New Folder (Ctrl+Shift+N), Sort By and Show Hidden Files
+(Ctrl+Shift+.). File operations run in the portal (`mkdir`/`fileop`) and
+surface filesystem errors in the picker. Recent files cannot gain new folders.
 
 Managed GUI mode accepts only `--gui` and requires the Host's absolute
 `YUOS_APP_RESOURCE_DIR`. It selects the bundled shell and QML modules there,
