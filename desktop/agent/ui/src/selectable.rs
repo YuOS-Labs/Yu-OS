@@ -19,7 +19,7 @@ use cosmic::iced::{
     alignment, Background, Border, Color, Element, Event, Font, Length, Pixels, Point, Rectangle,
     Size, Vector,
 };
-use cosmic::widget::{column, container, markdown};
+use cosmic::widget::{Column, Row, Space, column, container, markdown};
 use cosmic::{Renderer, Theme};
 
 static NEXT_BLOCK_ID: AtomicU64 = AtomicU64::new(1);
@@ -902,6 +902,135 @@ impl<'a> markdown::Viewer<'a, crate::Message, Theme, Renderer> for SelectableMar
             self.dark,
         )
     }
+
+    fn table(
+        &self,
+        settings: markdown::Settings,
+        columns: &'a [markdown::Column],
+        rows: &'a [markdown::Row],
+    ) -> Element<'a, crate::Message, Theme, Renderer> {
+        if columns.is_empty() {
+            return Space::new().into();
+        }
+        let weights: Vec<u16> = columns
+            .iter()
+            .enumerate()
+            .map(|(col_idx, col)| {
+                let mut max_w = items_display_width(&col.header, settings.style);
+                for r in rows {
+                    if let Some(cell) = r.cells.get(col_idx) {
+                        max_w = max_w.max(items_display_width(cell, settings.style));
+                    }
+                }
+                ((max_w as f32).sqrt().round() as u16).clamp(3, 10)
+            })
+            .collect();
+
+        let dark = self.dark;
+        let border_color = if dark {
+            Color { r: 1.0, g: 1.0, b: 1.0, a: 0.12 }
+        } else {
+            Color::from_rgb8(0xd8, 0xde, 0xe4)
+        };
+        let header_bg = if dark {
+            Color::from_rgb8(0x16, 0x1b, 0x22)
+        } else {
+            Color::from_rgb8(0xf6, 0xf8, 0xfa)
+        };
+
+        let make_divider = move || {
+            container(Space::new().height(Length::Fixed(1.0)))
+                .width(Length::Fill)
+                .height(Length::Fixed(1.0))
+                .style(move |_theme: &Theme| container::Style {
+                    background: Some(Background::Color(border_color)),
+                    ..Default::default()
+                })
+        };
+
+        let mut header_row = Row::new().width(Length::Fill);
+        for (i, col) in columns.iter().enumerate() {
+            let cell: Element<'a, crate::Message, Theme, Renderer> = if col.header.is_empty() {
+                Space::new().into()
+            } else {
+                markdown::items(self, settings, &col.header)
+            };
+            header_row = header_row.push(
+                container(cell)
+                    .width(Length::FillPortion(weights[i]))
+                    .padding([8, 10]),
+            );
+        }
+
+        let mut table_col = Column::new()
+            .width(Length::Fill)
+            .push(
+                container(header_row)
+                    .width(Length::Fill)
+                    .style(move |_theme: &Theme| container::Style {
+                        background: Some(Background::Color(header_bg)),
+                        ..Default::default()
+                    }),
+            );
+
+        for r in rows {
+            table_col = table_col.push(make_divider());
+            let mut data_row = Row::new().width(Length::Fill);
+            for (i, &weight) in weights.iter().enumerate() {
+                let cell: Element<'a, crate::Message, Theme, Renderer> =
+                    match r.cells.get(i).filter(|items| !items.is_empty()) {
+                        Some(items) => markdown::items(self, settings, items),
+                        None => Space::new().into(),
+                    };
+                data_row = data_row.push(
+                    container(cell)
+                        .width(Length::FillPortion(weight))
+                        .padding([8, 10]),
+                );
+            }
+            table_col = table_col.push(data_row);
+        }
+
+        let card = container(table_col)
+            .width(Length::Fill)
+            .clip(true)
+            .style(move |_theme: &Theme| container::Style {
+                border: Border {
+                    color: border_color,
+                    width: 1.0,
+                    radius: 8.0.into(),
+                },
+                ..Default::default()
+            });
+
+        container(card).width(Length::Fill).padding([4, 0]).into()
+    }
+}
+
+fn text_display_width(text: &markdown::Text, style: markdown::Style) -> usize {
+    text.spans(style)
+        .iter()
+        .flat_map(|span| span.text.chars())
+        .map(|ch| if ch.is_ascii() { 1 } else { 2 })
+        .sum()
+}
+
+fn items_display_width(items: &[markdown::Item], style: markdown::Style) -> usize {
+    items
+        .iter()
+        .map(|item| match item {
+            markdown::Item::Paragraph(t) | markdown::Item::Heading(_, t) => {
+                text_display_width(t, style)
+            }
+            markdown::Item::CodeBlock { code, .. } => code
+                .chars()
+                .map(|ch| if ch.is_ascii() { 1 } else { 2 })
+                .sum(),
+            markdown::Item::Quote(inner) => items_display_width(inner, style),
+            _ => 8,
+        })
+        .max()
+        .unwrap_or(0)
 }
 
 fn display_lang_name(raw: &str) -> String {

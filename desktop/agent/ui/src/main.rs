@@ -374,6 +374,7 @@ pub struct App {
     user_avatar: Option<cosmic::widget::image::Handle>,
     avatar_cache: Option<(std::path::PathBuf, Option<std::time::SystemTime>)>,
     last_system_dark: Option<bool>,
+    config_mtime: (Option<std::time::SystemTime>, Option<std::time::SystemTime>),
     text_selection: selectable::Selection,
     pending_open_session: Option<String>,
 }
@@ -457,6 +458,7 @@ impl Application for App {
             user_avatar,
             avatar_cache,
             last_system_dark: initial_dark,
+            config_mtime: detect_agent_config_mtime(),
             text_selection: selectable::Selection::default(),
             pending_open_session: flags.open_session.clone(),
         };
@@ -862,6 +864,13 @@ impl Application for App {
                     } else {
                         cosmic::Theme::light()
                     }));
+                }
+                let next_config_mtime = detect_agent_config_mtime();
+                if next_config_mtime != self.config_mtime {
+                    self.config_mtime = next_config_mtime;
+                    if let Some(endpoint) = self.bridge.endpoint().cloned() {
+                        tasks.push(effects::fetch_models_task(endpoint));
+                    }
                 }
                 Task::batch(tasks)
             }
@@ -3616,6 +3625,17 @@ fn overlay_settings(exit_on_close: bool) -> Settings {
                 .max_width(960.0)
                 .max_height(960.0),
         )
+}
+
+fn detect_agent_config_mtime() -> (Option<std::time::SystemTime>, Option<std::time::SystemTime>) {
+    let user = env::var_os("HOME")
+        .map(|home| std::path::PathBuf::from(home).join(".config/yuos/config.json"))
+        .and_then(|path| std::fs::metadata(path).ok())
+        .and_then(|meta| meta.modified().ok());
+    let system = std::fs::metadata("/etc/yuos/config.json")
+        .ok()
+        .and_then(|meta| meta.modified().ok());
+    (user, system)
 }
 
 fn detect_system_dark_mode() -> Option<bool> {

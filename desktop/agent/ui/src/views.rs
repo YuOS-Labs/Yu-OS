@@ -1,5 +1,6 @@
+use cosmic::iced::advanced::text::EllipsizeHeightLimit;
 use cosmic::iced::keyboard::{Key, key::Named};
-use cosmic::iced::widget::text::Wrapping;
+use cosmic::iced::widget::text::{Ellipsize, Wrapping};
 use cosmic::iced::widget::text_editor;
 use cosmic::iced::{Alignment, Color, Font, Length, font::Weight};
 use cosmic::widget::{Column, Row, button, container, scrollable, text};
@@ -1944,16 +1945,21 @@ impl App {
                     .center_y(Length::Fixed(16.0)),
             )
             .push(
-                text(session.display_title())
-                    .size(12.5)
-                    .font(if active { medium() } else { cosmic::font::default() })
-                    .wrapping(Wrapping::None)
-                    .width(Length::Fill),
+                container(
+                    text(session.display_title())
+                        .size(12.5)
+                        .font(if active { medium() } else { cosmic::font::default() })
+                        .wrapping(Wrapping::None)
+                        .ellipsize(Ellipsize::End(EllipsizeHeightLimit::Lines(1)))
+                        .width(Length::Fill),
+                )
+                .width(Length::Fill)
+                .clip(true),
             )
             .spacing(8)
             .align_y(Alignment::Center);
         if session.legacy {
-            label = label.push(muted("READ ONLY", 9.0));
+            label = label.push(muted("READ ONLY", 9.0).wrapping(Wrapping::None));
         }
         let select = button::custom(label)
             .width(Length::Fill)
@@ -2261,14 +2267,23 @@ impl App {
                         .push(
                             Row::new()
                                 .push(Self::status_dot(ready, 6.0))
-                                .push(muted(
-                                    if model.is_empty() {
-                                        provider.to_string()
-                                    } else {
-                                        format!("{provider} · {model}")
-                                    },
-                                    10.0,
-                                ))
+                                .push(
+                                    container(
+                                        muted(
+                                            if model.is_empty() {
+                                                provider.to_string()
+                                            } else {
+                                                format!("{provider} · {model}")
+                                            },
+                                            10.0,
+                                        )
+                                        .wrapping(Wrapping::None)
+                                        .ellipsize(Ellipsize::End(EllipsizeHeightLimit::Lines(1)))
+                                        .width(Length::Fill),
+                                    )
+                                    .width(Length::Fill)
+                                    .clip(true),
+                                )
                                 .spacing(4)
                                 .align_y(Alignment::Center),
                         ),
