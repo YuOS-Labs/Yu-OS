@@ -1023,7 +1023,7 @@ StyledWindow {
                             onClicked: Quiet.setBarDockWidgets(!Quiet.barDockWidgets)
                             contentItem: Text {
                                 text: Quiet.barDockWidgets ? Tr.tr("On") : Tr.tr("Off")
-                                color: Quiet.barDockWidgets ? Quiet.onAccent : Quiet.ink
+                                color: Quiet.ink
                                 font.pixelSize: Math.round(11.5 * dockWidgetsLayout.fScale)
                                 font.weight: Font.DemiBold
                                 horizontalAlignment: Text.AlignHCenter
@@ -1163,7 +1163,7 @@ StyledWindow {
                                                     y: 3
                                                     text: Quiet.dockSysMetric === "ram" ? "42%" : "18%"
                                                     color: Quiet.ink
-                                                    font.pixelSize: 9.5
+                                                    font.pixelSize: 10
                                                     font.weight: Font.Bold
                                                 }
                                                 Shape {
@@ -1260,7 +1260,7 @@ StyledWindow {
                                                         ? Qt.formatDate(Time.date, "MMM")
                                                         : (Quiet.dockProgressMode === "day" ? Tr.tr("Day") : String(Time.date.getFullYear()))
                                                     color: Quiet.dim
-                                                    font.pixelSize: 8.5
+                                                    font.pixelSize: 9
                                                     font.weight: Font.Medium
                                                 }
                                                 Text {
@@ -1270,7 +1270,7 @@ StyledWindow {
                                                     anchors.bottomMargin: 3
                                                     text: "75%"
                                                     color: Quiet.ink
-                                                    font.pixelSize: 8.5
+                                                    font.pixelSize: 9
                                                     font.weight: Font.Bold
                                                 }
                                             }
@@ -1314,7 +1314,7 @@ StyledWindow {
                                                             width: parent.width
                                                             text: Players.active?.trackTitle || Tr.tr("Song Title")
                                                             color: Quiet.ink
-                                                            font.pixelSize: 9.5
+                                                            font.pixelSize: 10
                                                             font.weight: Font.DemiBold
                                                             elide: Text.ElideRight
                                                         }
@@ -1394,7 +1394,7 @@ StyledWindow {
                                                     anchors.verticalCenter: parent.verticalCenter
                                                     text: `${String(Quiet.dockPomodoroMinutes).padStart(2, "0")}:00`
                                                     color: Quiet.ink
-                                                    font.pixelSize: 11.5
+                                                    font.pixelSize: 12
                                                     font.weight: Font.Bold
                                                 }
                                                 Rectangle {
@@ -1537,7 +1537,7 @@ StyledWindow {
                                             }
                                             contentItem: Text {
                                                 text: pickerCard.added ? Tr.tr("Remove") : Tr.tr("+ Add")
-                                                color: !pickerCard.added ? Quiet.onAccent : Quiet.ink
+                                                color: Quiet.ink
                                                 font.pixelSize: Math.round(11 * dockWidgetsLayout.fScale)
                                                 font.weight: Font.DemiBold
                                                 horizontalAlignment: Text.AlignHCenter
@@ -1567,8 +1567,8 @@ StyledWindow {
                                                 onClicked: Quiet.setDockWeatherUnit(modelData.key)
                                                 contentItem: Text {
                                                     text: modelData.label
-                                                    color: Quiet.dockWeatherUnit === modelData.key ? Quiet.onAccent : Quiet.ink
-                                                    font.pixelSize: 10.5
+                                                    color: Quiet.ink
+                                                    font.pixelSize: 11
                                                     font.weight: Font.DemiBold
                                                 }
                                             }
@@ -1590,7 +1590,7 @@ StyledWindow {
                                             verticalAlignment: TextInput.AlignVCenter
                                             background: Rectangle {
                                                 radius: 7
-                                                color: Quiet.subtle
+                                                color: Quiet.field
                                                 border.width: cityField.activeFocus ? 1 : 0
                                                 border.color: Quiet.accent
                                             }
@@ -1619,8 +1619,8 @@ StyledWindow {
                                                 onClicked: Quiet.setDockSysMetric(modelData.key)
                                                 contentItem: Text {
                                                     text: modelData.label
-                                                    color: Quiet.dockSysMetric === modelData.key ? Quiet.onAccent : Quiet.ink
-                                                    font.pixelSize: 10.5
+                                                    color: Quiet.ink
+                                                    font.pixelSize: 11
                                                     font.weight: Font.DemiBold
                                                     horizontalAlignment: Text.AlignHCenter
                                                     verticalAlignment: Text.AlignVCenter
@@ -1650,8 +1650,8 @@ StyledWindow {
                                                 onClicked: Quiet.setDockProgressMode(modelData.key)
                                                 contentItem: Text {
                                                     text: modelData.label
-                                                    color: Quiet.dockProgressMode === modelData.key ? Quiet.onAccent : Quiet.ink
-                                                    font.pixelSize: 10.5
+                                                    color: Quiet.ink
+                                                    font.pixelSize: 11
                                                     font.weight: Font.DemiBold
                                                     horizontalAlignment: Text.AlignHCenter
                                                     verticalAlignment: Text.AlignVCenter
@@ -1677,8 +1677,8 @@ StyledWindow {
                                                 onClicked: Quiet.setDockPomodoroMinutes(modelData)
                                                 contentItem: Text {
                                                     text: `${modelData}m`
-                                                    color: Quiet.dockPomodoroMinutes === modelData ? Quiet.onAccent : Quiet.ink
-                                                    font.pixelSize: 10.5
+                                                    color: Quiet.ink
+                                                    font.pixelSize: 11
                                                     font.weight: Font.DemiBold
                                                     horizontalAlignment: Text.AlignHCenter
                                                     verticalAlignment: Text.AlignVCenter
