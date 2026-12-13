@@ -458,6 +458,16 @@ Scope {
                 anchors.fill: parent
                 focus: true
 
+                function beginCreatingFolder(): void {
+                    if (!root.currentDir || root.currentDir === "__recent__")
+                        return;
+                    root.filterMenuOpen = false;
+                    root.creatingFolder = true;
+                    root.errorText = "";
+                    newFolderInput.text = "";
+                    newFolderInput.forceActiveFocus();
+                }
+
                 Keys.onEscapePressed: {
                     if (root.filterMenuOpen) {
                         root.filterMenuOpen = false;
@@ -474,6 +484,11 @@ Scope {
                 }
 
                 Keys.onPressed: event => {
+                    if ((event.modifiers & Qt.ControlModifier) && (event.modifiers & Qt.ShiftModifier) && event.key === Qt.Key_N) {
+                        beginCreatingFolder();
+                        event.accepted = true;
+                        return;
+                    }
                     if ((event.modifiers & Qt.ControlModifier) && (event.key === Qt.Key_F || event.key === Qt.Key_L)) {
                         searchInput.forceActiveFocus();
                         searchInput.selectAll();
@@ -940,12 +955,10 @@ Scope {
                                             iconName: "create_new_folder"
                                             activeState: root.creatingFolder
                                             onClicked: {
-                                                root.creatingFolder = !root.creatingFolder;
-                                                root.errorText = "";
-                                                if (root.creatingFolder) {
-                                                    newFolderInput.text = "";
-                                                    newFolderInput.forceActiveFocus();
-                                                }
+                                                if (root.creatingFolder)
+                                                    root.creatingFolder = false;
+                                                else
+                                                    keyScope.beginCreatingFolder();
                                             }
                                         }
 
@@ -1115,8 +1128,53 @@ Scope {
                                     spacing: 0
 
                                     Item {
+                                        id: browserContent
                                         Layout.fillWidth: true
                                         Layout.fillHeight: true
+
+                                        TapHandler {
+                                            acceptedButtons: Qt.RightButton
+                                            onTapped: eventPoint => {
+                                                root.filterMenuOpen = false;
+                                                folderMenu.popup(eventPoint.position.x, eventPoint.position.y);
+                                            }
+                                        }
+
+                                        Menu {
+                                            id: folderMenu
+                                            parent: browserContent
+                                            popupType: Popup.Item
+                                            width: 210
+                                            padding: 4
+
+                                            background: Rectangle {
+                                                radius: 10
+                                                color: overlay.cardBg
+                                                border.width: 1
+                                                border.color: overlay.outerBorder
+                                            }
+
+                                            MenuItem {
+                                                id: createFolderMenuItem
+                                                text: Tr.tr("New folder")
+                                                enabled: root.currentDir !== "" && root.currentDir !== "__recent__"
+                                                implicitHeight: 32
+                                                onTriggered: keyScope.beginCreatingFolder()
+
+                                                contentItem: Text {
+                                                    text: createFolderMenuItem.text
+                                                    color: createFolderMenuItem.enabled ? overlay.textPrimary : overlay.textSecondary
+                                                    font.pixelSize: Math.round(12.5 * overlay.fontScale)
+                                                    verticalAlignment: Text.AlignVCenter
+                                                    leftPadding: 8
+                                                }
+
+                                                background: Rectangle {
+                                                    radius: 6
+                                                    color: createFolderMenuItem.highlighted ? overlay.selectedBg : "transparent"
+                                                }
+                                            }
+                                        }
 
                                         // Empty state
                                         Column {
