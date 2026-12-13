@@ -595,7 +595,7 @@ StyledWindow {
     }
     readonly property int leadingContentBudget: Math.max(0, maxCapsuleWidth - root.padMain * 2 - leading.agentPrefixWidth - status.width - (root.floating ? root.sectionGap * 2 + 1 : 16))
     readonly property int dockWidgetsSepSpan: dock.count > 0 ? (1 + leading.spacing * 2) : 0
-    readonly property int minAppDockReserve: Math.min(dockNaturalWidth, Math.max(root.itemStep * 4, Math.round(leadingContentBudget * 0.36)))
+    readonly property int minAppDockReserve: Math.min(dockNaturalWidth, Math.max(root.itemStep * 5, Math.round(leadingContentBudget * 0.54)))
     readonly property int maxDockWidgetsWidth: Math.max(0, leadingContentBudget - minAppDockReserve - dockWidgetsSepSpan)
     readonly property int maxDockWidth: Math.max(0, leadingContentBudget - (dockWidgets.visible ? dockWidgets.width + dockWidgetsSepSpan : 0))
     readonly property int maxVDockHeight: Math.max(0, maxCapsuleHeight - root.padMain * 2 - verticalLeading.prefixHeight - verticalStatus.height - (root.floating ? root.sectionGap * 2 + 1 : 16))

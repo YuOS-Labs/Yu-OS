@@ -999,9 +999,18 @@ StyledWindow {
                             cornerRadius: 14
                             onClicked: root.page = ""
                             contentItem: Item {
-                                StatusIcon {
+                                Shape {
                                     anchors.centerIn: parent
-                                    drawing: "M4.5 4.5 L11.5 11.5 M11.5 4.5 L4.5 11.5"
+                                    width: 16
+                                    height: 16
+                                    preferredRendererType: Shape.CurveRenderer
+                                    ShapePath {
+                                        fillColor: "transparent"
+                                        strokeColor: Quiet.ink
+                                        strokeWidth: 1.5
+                                        capStyle: ShapePath.RoundCap
+                                        PathSvg { path: "M4.5 4.5 L11.5 11.5 M11.5 4.5 L4.5 11.5" }
+                                    }
                                 }
                             }
                         }
@@ -1079,10 +1088,19 @@ StyledWindow {
                                             opacity: enabled ? 0.85 : 0.25
                                             onClicked: Quiet.moveDockWidget(pickerCard.modelData.id, -1)
                                             contentItem: Item {
-                                                StatusIcon {
+                                                Shape {
                                                     anchors.centerIn: parent
-                                                    size: 11
-                                                    drawing: "M9.5 4.2 L5.8 8 L9.5 11.8"
+                                                    width: 14
+                                                    height: 14
+                                                    preferredRendererType: Shape.CurveRenderer
+                                                    ShapePath {
+                                                        fillColor: "transparent"
+                                                        strokeColor: Quiet.ink
+                                                        strokeWidth: 1.5
+                                                        capStyle: ShapePath.RoundCap
+                                                        joinStyle: ShapePath.RoundJoin
+                                                        PathSvg { path: "M8.8 3.8 L5.2 7.0 L8.8 10.2" }
+                                                    }
                                                 }
                                             }
                                         }
@@ -1096,10 +1114,19 @@ StyledWindow {
                                             opacity: enabled ? 0.85 : 0.25
                                             onClicked: Quiet.moveDockWidget(pickerCard.modelData.id, 1)
                                             contentItem: Item {
-                                                StatusIcon {
+                                                Shape {
                                                     anchors.centerIn: parent
-                                                    size: 11
-                                                    drawing: "M6.5 4.2 L10.2 8 L6.5 11.8"
+                                                    width: 14
+                                                    height: 14
+                                                    preferredRendererType: Shape.CurveRenderer
+                                                    ShapePath {
+                                                        fillColor: "transparent"
+                                                        strokeColor: Quiet.ink
+                                                        strokeWidth: 1.5
+                                                        capStyle: ShapePath.RoundCap
+                                                        joinStyle: ShapePath.RoundJoin
+                                                        PathSvg { path: "M5.2 3.8 L8.8 7.0 L5.2 10.2" }
+                                                    }
                                                 }
                                             }
                                         }
