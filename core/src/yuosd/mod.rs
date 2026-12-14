@@ -33,6 +33,7 @@ pub(crate) mod trust_withdrawal;
 pub(crate) mod app_execution;
 pub mod audit;
 pub mod authority;
+pub mod battery_charge;
 pub mod browser;
 pub mod capture;
 pub mod channels;

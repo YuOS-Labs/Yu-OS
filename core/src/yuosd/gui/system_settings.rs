@@ -38,6 +38,56 @@ pub(super) async fn request(params: Value, owner: u32) -> Result<Value, BrokerEr
     let action = request.action;
     if matches!(
         action,
+        SystemSettingsAction::BatteryChargeStatus
+            | SystemSettingsAction::BatteryChargeFull
+            | SystemSettingsAction::BatteryChargeAdaptive
+            | SystemSettingsAction::BatteryChargeLimit80
+    ) {
+        if request.account.is_some()
+            || request.decision_model.is_some()
+            || request.monthly_units.is_some()
+            || request.notification_preferences.is_some()
+            || request.model_id.is_some()
+        {
+            return Err(BrokerError::execution("Invalid battery charge settings request"));
+        }
+        let desired = match action {
+            SystemSettingsAction::BatteryChargeStatus => None,
+            SystemSettingsAction::BatteryChargeFull => {
+                Some(crate::yuosd::battery_charge::ChargeMode::Full)
+            }
+            SystemSettingsAction::BatteryChargeAdaptive => {
+                Some(crate::yuosd::battery_charge::ChargeMode::Adaptive)
+            }
+            SystemSettingsAction::BatteryChargeLimit80 => {
+                Some(crate::yuosd::battery_charge::ChargeMode::Limit80)
+            }
+            _ => unreachable!(),
+        };
+        let _change = if desired.is_some() {
+            Some(CHANGE.try_lock().map_err(|_| {
+                BrokerError::unavailable("Another system settings change is in progress")
+            })?)
+        } else {
+            None
+        };
+        let status = tokio::task::spawn_blocking(move || {
+            crate::yuosd::battery_charge::settings(desired)
+        })
+        .await
+        .map_err(|_| BrokerError::unavailable("Battery charge settings unavailable"))?
+        .map_err(BrokerError::execution)?;
+        if desired.is_some() {
+            crate::provenance::audit(
+                "desktop.system_settings",
+                serde_json::json!({"owner_uid": owner, "action": action}),
+            );
+        }
+        return serde_json::to_value(status)
+            .map_err(|_| BrokerError::execution("Could not read battery charge settings"));
+    }
+    if matches!(
+        action,
         SystemSettingsAction::ModelsStatus
             | SystemSettingsAction::ModelDownload
             | SystemSettingsAction::ModelCancel

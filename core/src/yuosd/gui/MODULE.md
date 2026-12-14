@@ -58,6 +58,9 @@ helper stdin, not in CLI arguments or audit fields. They are handled by the
 system password policy, separate from the administrator's polkit challenge.
 Notification preferences use the same private route, are scoped to the
 authenticated owner, and are validated and audited by the OS service.
+Battery charge limit controls (`battery-charge-status` and mode mutations) use
+the same route to read and persist hardware charge policy across standard Linux
+`power_supply` thresholds and Microsoft Surface SSAM Smart Charging.
 The Users list authenticates Debian's system bus by the kernel credentials of
 the connected socket. It still checks the exact Root-owned AccountsService
 owner for account details.

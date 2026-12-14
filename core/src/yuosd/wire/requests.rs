@@ -120,6 +120,10 @@ pub enum SystemSettingsAction {
     ModelDownload,
     ModelCancel,
     ModelRemove,
+    BatteryChargeStatus,
+    BatteryChargeFull,
+    BatteryChargeAdaptive,
+    BatteryChargeLimit80,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

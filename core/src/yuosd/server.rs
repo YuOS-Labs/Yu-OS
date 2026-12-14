@@ -193,6 +193,10 @@ pub async fn run(options: ServerOptions) -> Result<(), DaemonError> {
     super::channels::spawn();
     #[cfg(target_os = "linux")]
     super::packages::spawn_refresh();
+    #[cfg(target_os = "linux")]
+    if unsafe { libc::geteuid() } == 0 {
+        super::battery_charge::spawn_maintenance();
+    }
     spawn_heartbeat();
     let serve = async move {
         loop {
