@@ -312,8 +312,9 @@ identity_rollback_pending
 reset_fixture
 echo "yuos-extension:x:998:" > "$SCRATCH/etc/group"
 sh "$PREINST" upgrade 0.1.0 || fail "preinst legacy upgrade failed"
-grep -q '^stop yuosd.service$' "$SCRATCH/etc/systemd-invoke.log" ||
-    fail "preinst did not stop yuosd before migration"
+if grep -q '^stop yuosd.service$' "$SCRATCH/etc/systemd-invoke.log" 2>/dev/null; then
+    fail "preinst must preserve yuosd while package files are being replaced"
+fi
 [ ! -e "$identity_gid_manifest" ] ||
     fail "preinst ran identity provisioning before dependencies were configured"
 sh "$POSTRM" abort-upgrade || fail "postrm abort-upgrade rollback failed"

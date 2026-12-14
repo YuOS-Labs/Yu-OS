@@ -937,10 +937,10 @@ fn friendly_name(comm: &str, cmdline: &str, yuos_app_id: Option<&str>) -> String
     if matches!(comm, "python3" | "python" | "node" | "sh" | "bash") {
         let mut parts = cmdline.split_whitespace();
         let _ = parts.next();
-        if let Some(arg) = parts.find(|a| !a.starts_with('-'))
-            && let Some(base) = Path::new(arg).file_name().and_then(|s| s.to_str())
-        {
-            return format!("{comm} ({base})");
+        if let Some(arg) = parts.find(|a| !a.starts_with('-')) {
+            if let Some(base) = Path::new(arg).file_name().and_then(|s| s.to_str()) {
+                return format!("{comm} ({base})");
+            }
         }
     }
     comm.to_string()
@@ -959,10 +959,10 @@ fn load_uid_names() -> HashMap<u32, String> {
     if let Ok(text) = fs::read_to_string("/etc/passwd") {
         for line in text.lines() {
             let f: Vec<&str> = line.split(':').collect();
-            if f.len() >= 3
-                && let Ok(uid) = f[2].parse::<u32>()
-            {
-                map.insert(uid, f[0].to_string());
+            if f.len() >= 3 {
+                if let Ok(uid) = f[2].parse::<u32>() {
+                    map.insert(uid, f[0].to_string());
+                }
             }
         }
     }
@@ -974,10 +974,10 @@ fn load_gid_names() -> HashMap<u32, String> {
     if let Ok(text) = fs::read_to_string("/etc/group") {
         for line in text.lines() {
             let f: Vec<&str> = line.split(':').collect();
-            if f.len() >= 3
-                && let Ok(gid) = f[2].parse::<u32>()
-            {
-                map.insert(gid, f[0].to_string());
+            if f.len() >= 3 {
+                if let Ok(gid) = f[2].parse::<u32>() {
+                    map.insert(gid, f[0].to_string());
+                }
             }
         }
     }

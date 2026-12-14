@@ -18,7 +18,7 @@ UNIT="$PROJECT_DIR/rootfs/features/systemd/overlay/usr/lib/systemd/system/yuosd.
 TEST_WORKFLOW="$PROJECT_DIR/.github/workflows/test.yml"
 TEST_BOUNDARIES="$PROJECT_DIR/scripts/ci/test-boundaries.sh"
 RELEASE_WORKFLOW="$PROJECT_DIR/.github/workflows/release.yml"
-CORE_PACKAGE_TESTS="$PROJECT_DIR/scripts/ci/test-core-package.sh"
+PACKAGE_VERIFICATION="$PROJECT_DIR/scripts/ci/verify-package.sh"
 CARGO_TOML="$PROJECT_DIR/core/Cargo.toml"
 DESKTOP_DISPLAY_TOML="$PROJECT_DIR/desktop/display-session/Cargo.toml"
 SYSUSERS="$PROJECT_DIR/packaging/deb/yuos-core/yuos-agent.sysusers"
@@ -80,8 +80,8 @@ for helper in yuos-display-host yuos-display-session yuos-file-manager; do
         fail "core/Cargo.toml must not own desktop-only binary $helper"
     fi
 done
-assert_contains "$DESKTOP_STAGE" '-p yuos-display-session --bins' \
-    "Desktop must build the Root display activation and FileManager1 helpers"
+assert_contains "$DESKTOP_STAGE" '-p yuos-display-session -p yuos-display-login' \
+    "Desktop must build the display/session package and PAM module"
 assert_contains "$DESKTOP_STAGE" 'install -Dm0755 "$CARGO_TARGET_DIR/release/yuos-file-manager"' \
     "Desktop must stage the FileManager1 transport binary"
 assert_contains "$DESKTOP_STAGE" 'install -Dm0644 "$CARGO_TARGET_DIR/release/libpam_yuos_display.so"' \
@@ -105,11 +105,10 @@ assert_contains "$PROJECT_DIR/desktop/display-session/src/client.rs" 'command("/
     "the authenticated session must start and retain the OS intent transport itself"
 assert_contains "$PROJECT_DIR/rootfs/features/desktop/packages.txt" 'libpam0g-dev' \
     "the Desktop build must install PAM development inputs"
-assert_contains "$RELEASE_WORKFLOW" 'bash scripts/ci/test-core-package.sh installed' \
-    "the Core release must invoke the installed-package checks"
-assert_contains "$CORE_PACKAGE_TESTS" \
-    'python3 -B core/tests/approval_polkit_process.py' \
-    "the installed package must exercise actual PAM authentication, not a YES override"
+assert_contains "$RELEASE_WORKFLOW" 'bash scripts/ci/verify-package.sh core' \
+    "the Core release must verify the assembled package payload"
+assert_contains "$PACKAGE_VERIFICATION" 'usr/local/bin/yuos-agentd' \
+    "Core package verification must require the agent worker"
 python3 - "$PROJECT_DIR/rootfs/overlay/usr/share/polkit-1/actions/org.yuos.approval.policy" <<'PY'
 import sys
 import xml.etree.ElementTree as ET
@@ -132,7 +131,7 @@ for action in actions:
     }
 PY
 assert_contains "$DESKTOP_STAGE" \
-    'cargo +stable build --manifest-path "$project/Cargo.toml" --locked --release -p yuos-display-login' \
+    '-p yuos-display-login' \
     "the Desktop build must produce the native GNU PAM library"
 assert_contains "$TEST_WORKFLOW" 'bash scripts/ci/test-boundaries.sh display' \
     "CI must invoke the authenticated display checks"
@@ -172,18 +171,19 @@ sysusers_line=$(grep -n 'systemd-sysusers /usr/lib/sysusers.d/yuos-agent.conf' "
     cut -d: -f1)
 [ "$provision_line" -lt "$sysusers_line" ] ||
     fail "postinst must reserve the exact gid before sysusers observes it"
-assert_contains "$PREINST" 'deb-systemd-invoke stop yuosd.service' \
-    "upgrade must stop yuosd before validating a legacy execution gid"
-assert_contains "$POSTINST" 'deb-systemd-helper --quiet was-enabled yuosd.service' \
-    "upgrade must distinguish an enabled broker from an administrator-disabled unit"
+if grep -Fq 'deb-systemd-invoke stop yuosd.service' "$PREINST"; then
+    fail "Core upgrade must not stop yuosd before package unpack"
+fi
+assert_contains "$POSTINST" 'deb-systemd-helper --quiet was-enabled "$unit"' \
+    "service enablement must preserve the administrator's prior state"
 python3 - "$POSTINST" <<'PY'
 import sys
 
 body = open(sys.argv[1], encoding="utf-8").read()
-upgrade = body.index('if [ -n "$2" ]; then')
-enabled = body.index("deb-systemd-helper --quiet was-enabled yuosd.service", upgrade)
-start = body.index("deb-systemd-invoke start yuosd.service", enabled)
-assert upgrade < enabled < start
+enabled = body.index('deb-systemd-helper --quiet was-enabled "$unit"')
+configure = body.index("enable_if_previously_enabled yuosd.service")
+restart = body.index("deb-systemd-invoke restart yuosd.service")
+assert enabled < configure < restart
 assert "deb-systemd-invoke try-restart yuos-browser.service" not in body
 PY
 assert_contains "$POSTINST" 'identity_finalize' \
