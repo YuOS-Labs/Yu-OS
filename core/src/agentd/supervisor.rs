@@ -2370,36 +2370,50 @@ async fn execute_host_command(
         Err(error) => return protocol::HostExecReply::Refused { message: error },
     };
     let resolved_dir = std::fs::canonicalize(&workdir).unwrap_or_else(|_| owner.home.clone());
-    let desktop_env = crate::apps::desktop_index::collect_owner_desktop_env(owner.uid, &owner.home);
     let mut std_cmd = std::process::Command::new(&command[0]);
     std_cmd
         .args(&command[1..])
         .current_dir(&resolved_dir)
         .stdin(Stdio::null())
         .stdout(if detach { Stdio::null() } else { Stdio::piped() })
-        .stderr(if detach { Stdio::null() } else { Stdio::piped() })
-        .envs(&desktop_env)
+        .stderr(if detach { Stdio::null() } else { Stdio::piped() });
+    if !as_root {
+        let desktop_env =
+            crate::apps::desktop_index::collect_owner_desktop_env(owner.uid, &owner.home);
+        std_cmd.envs(&desktop_env);
+    }
+    let path = if as_root {
+        "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin".to_string()
+    } else {
+        format!(
+            "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:{}/.local/bin:{}/.cargo/bin",
+            owner.home.display(),
+            owner.home.display()
+        )
+    };
+    std_cmd
         .envs(&extra_env)
-        .env("HOME", &owner.home)
+        .env(
+            "HOME",
+            if as_root {
+                std::path::Path::new("/root")
+            } else {
+                owner.home.as_path()
+            },
+        )
         .env("USER", if as_root { "root" } else { &owner.username })
         .env("LOGNAME", if as_root { "root" } else { &owner.username })
-        .env(
-            "PATH",
-            format!(
-                "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:{}/.local/bin:{}/.cargo/bin",
-                owner.home.display(),
-                owner.home.display()
-            ),
-        )
+        .env("PATH", path)
         .env("DEBIAN_FRONTEND", "noninteractive")
         .env("GIT_TERMINAL_PROMPT", "0")
         .env("PIP_NO_INPUT", "1")
         .env("NPM_CONFIG_YES", "true")
         .env("YUOS_PERMS_MODE", "permissive");
     if as_root {
-        // Package triggers (update-desktop-database, icon caches) write into every
-        // XDG data dir; the owner desktop list includes signed App resource trees.
-        std_cmd.env_remove("XDG_DATA_DIRS");
+        std_cmd
+            .env("SUDO_USER", &owner.username)
+            .env("SUDO_UID", owner.uid.to_string())
+            .env("SUDO_GID", owner.gid.to_string());
     }
 
     #[cfg(unix)]

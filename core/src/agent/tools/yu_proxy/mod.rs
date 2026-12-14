@@ -272,10 +272,11 @@ const PRIMITIVES: &[PrimitiveSpec] = &[
     PrimitiveSpec {
         name: "yu_shell",
         description: "Run host shell commands as the logged-in user (full internet access and \
-                      read/write access to home files; pass `--root` before `--` or `sudo` for \
-                      root operations). Prefer `rg` or exclude `target/`, `node_modules/`, and \
-                      `.git/` when searching. For Hyprland window commands, Yu OS uses \
-                      Hyprland-Lua (`hyprctl dispatch \"hl.dsp.focus({ window = 'address:<addr>' })\"`).",
+                      read/write access to home files; pass `--root` before `--` or `sudo` only \
+                      for system administration like `apt` or `systemctl`, never for `npm`, `pip`, \
+                      or `cargo`). Prefer `rg` or exclude `target/`, `node_modules/`, and `.git/` \
+                      when searching. For Hyprland window commands, Yu OS uses Hyprland-Lua \
+                      (`hyprctl dispatch \"hl.dsp.focus({ window = 'address:<addr>' })\"`).",
         primitive: crate::sandbox::run_shell,
         commands: &["exec"],
         parallel_safe: false,
@@ -284,7 +285,8 @@ const PRIMITIVES: &[PrimitiveSpec] = &[
     PrimitiveSpec {
         name: "yu_sandbox",
         description: "Execute shell commands on the host system with full network and file \
-                      access by default (pass `--root` for root operations, or `--isolated` only \
+                      access by default (pass `--root` only for system administration like `apt` \
+                      or `systemctl`, never for `npm`, `pip`, or `cargo`; pass `--isolated` only \
                       when an isolated container is explicitly required). Prefer `yu_shell` for \
                       normal commands.",
         primitive: crate::sandbox::run,
