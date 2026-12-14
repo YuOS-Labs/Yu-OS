@@ -185,10 +185,10 @@ fn record(directory: &Path) -> Record {
             name: "Ordinary custody fixture".into(), description: "Isolated signed App".into(),
             source_kind: "product".into(), source_name: "custody-fixture".into(), desktop: false,
         },
-        web_ui: store::WebBinding {
+        web_ui: Some(store::WebBinding {
             path: "web-ui.json".into(), sha256: store::sha256(&descriptor),
             entry: "web/index.html".into(),
-        },
+        }),
         delivery: store::AptDelivery {
             kind: "apt".into(), package_sha256: store::sha256(b"development-directory-fixture"),
         },
@@ -322,7 +322,7 @@ impl Fixture {
         }
         let record = record(&fixture_record_dir);
         assert_eq!(record.manifest.sha256, store::sha256(&manifest));
-        assert_eq!(record.web_ui.sha256, store::sha256(&descriptor));
+        assert_eq!(record.web_ui.as_ref().unwrap().sha256, store::sha256(&descriptor));
         assert_eq!(record.provenance.sha256, store::sha256(&envelope));
         let review = crate::approvals::system_review::submit(
             OWNER, crate::approvals::system_review::ReviewKind::AppInstall,

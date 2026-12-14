@@ -27,6 +27,17 @@ fn catalog_value() -> Value {
 }
 
 #[test]
+fn native_release_records_are_authenticated_but_not_offered_in_the_web_store() {
+    let mut value = catalog_value();
+    value["apps"][0].as_object_mut().unwrap().remove("web_ui");
+    let catalog = Catalog::decode(&serde_json::to_vec(&value).unwrap(), Utc::now()).unwrap();
+    let record = &catalog.apps[0];
+    assert!(record.web_ui.is_none());
+    assert!(!record.web_product());
+    assert!(catalog.select("fixture", &"a".repeat(64)).is_ok());
+}
+
+#[test]
 fn catalog_refuses_stale_or_substituted_release_metadata() {
     let value = catalog_value();
     let bytes = serde_json::to_vec(&value).unwrap();
@@ -143,8 +154,35 @@ fn store_record_binds_the_exact_manifest_envelope_and_product_descriptor() {
     changed.display.source_name = "other-product".into();
     assert!(changed.verify_package(&package).is_err());
     let mut changed = record;
-    changed.web_ui.sha256 = "0".repeat(64);
+    changed.web_ui.as_mut().unwrap().sha256 = "0".repeat(64);
     assert!(changed.verify_package(&package).is_err());
+}
+
+#[test]
+fn native_store_record_verifies_without_web_resources() {
+    let _guard = crate::test_env::lock_env();
+    let package = crate::test_env::signed_native_app("native-binding");
+    let mut value = catalog_value()["apps"][0].clone();
+    value.as_object_mut().unwrap().remove("web_ui");
+    value["app_id"] = json!(package.id());
+    value["app_version"] = json!(package.version());
+    let manifest = package.read_verified("app.json").unwrap();
+    value["manifest"] = json!({
+        "path": "app.json", "size": manifest.len(), "sha256": sha256(&manifest),
+    });
+    let envelope = std::fs::read(package.dir().join(".provenance.json")).unwrap();
+    value["provenance"] = json!({
+        "path": ".provenance.json", "sha256": sha256(&envelope),
+        "content_digest": package.content_digest(),
+        "publisher_key_id": package.audit_facts()["publisher_key_id"],
+    });
+    value["display"] = json!({"name": "Native fixture", "description": "",
+        "source_kind": "product", "source_name": "fixture"});
+    value["packages"][0]["apps"] = json!(["native-binding"]);
+    let catalog = Catalog::decode(&serde_json::to_vec(&value).unwrap(), Utc::now()).unwrap();
+    let record = &catalog.apps[0];
+    record.verify_package(&package).unwrap();
+    assert!(!record.web_product());
 }
 
 #[tokio::test]

@@ -59,6 +59,7 @@ test("official Store Apps bind the exact APT package rather than a snapshot inst
         sha256: checksum, media_type: "application/gzip" },
       provenance: { content_digest: `sha256:${checksum}` },
       display: { name: "Key-value", description: "", source_name: "storage-sdk", source_kind: "capability" },
+      web_ui: { path: "web-ui.json", sha256: checksum, entry: "web/index.html" },
       delivery: { kind: "apt", package_sha256: delivery } }],
   } };
   expect(readStore(value).apps[0].package.size).toBe(8192);
@@ -72,4 +73,22 @@ test("official Store Apps bind the exact APT package rather than a snapshot inst
   wrongOwner.catalog.packages[0].apps = ["db"];
   expect(() => readStore(wrongOwner)).toThrow();
   expect(() => readStore({ ...value, catalog: { ...value.catalog, schema: "yuos.app-store/v1" } })).toThrow();
+});
+
+test("native Apps remain authenticated in the catalog but are excluded from the Web Store", () => {
+  const native = {
+    architecture: "amd64", installed: [], catalog: {
+      schema: "yuos.app-store/v2", repository: "xiaoyu-work/yuos-app", runtime_abi: 1,
+      generation: "1", expires_at: new Date(Date.now() + 86_400_000).toISOString(),
+      packages: [{ package: "yuos-app-monitor", version: "0.1.0", architecture: "amd64",
+        size: 8192, sha256: "c".repeat(64), apps: ["monitor"] }],
+      apps: [{ app_id: "monitor", app_version: "1.0.0", release_version: "0.1.0",
+        architecture: "amd64", artifact: { file: `yuos-app-snapshot-${"a".repeat(64)}.tar.gz`,
+          size: 4096, sha256: "a".repeat(64), media_type: "application/gzip" },
+        provenance: { content_digest: `sha256:${"b".repeat(64)}` },
+        display: { name: "Activity Monitor", description: "", source_name: "activity-monitor", source_kind: "product" },
+        delivery: { kind: "apt", package_sha256: "c".repeat(64) } }],
+    },
+  };
+  expect(readStore(native).apps).toEqual([]);
 });

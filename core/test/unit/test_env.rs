@@ -524,6 +524,39 @@ pub(crate) fn signed_web_app(id: &str) -> std::sync::Arc<crate::provenance::Veri
     )
 }
 
+pub(crate) fn signed_native_app(
+    id: &str,
+) -> std::sync::Arc<crate::provenance::VerifiedPackage> {
+    let dir = secure_scratch_dir("native-app").join(id);
+    std::fs::create_dir_all(dir.join("bin")).unwrap();
+    std::fs::write(
+        dir.join("app.json"),
+        serde_json::to_vec(&serde_json::json!({
+            "id": id, "version": "1.0.0", "name": {"en": "Native fixture"},
+            "runtime": "binary", "entry": "bin/fixture",
+        }))
+        .unwrap(),
+    )
+    .unwrap();
+    let entry = dir.join("bin/fixture");
+    std::fs::write(&entry, "#!/bin/sh\nexit 0\n").unwrap();
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(&entry, std::fs::Permissions::from_mode(0o755)).unwrap();
+    }
+    sign_test_package(&dir, crate::provenance::PackageKind::App, id);
+    std::sync::Arc::new(
+        crate::provenance::verify::verify_package(
+            &dir,
+            &crate::provenance::VerifyOptions::new(crate::provenance::PackageKind::App)
+                .expect_id(id),
+            &crate::provenance::trust_store(),
+        )
+        .unwrap(),
+    )
+}
+
 /// Try the same, returning the error instead of panicking.
 pub(crate) fn try_app_launch(
     dir: &std::path::Path,

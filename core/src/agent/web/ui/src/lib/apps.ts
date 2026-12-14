@@ -11,6 +11,7 @@ export type InstalledApp = {
 export type StoreApp = {
   app_id: string; app_version: string; architecture: string; release_version: string;
   artifact: { file: string; size: number; sha256: string; media_type: string };
+  web_ui?: { path: "web-ui.json"; sha256: string; entry: "web/index.html" };
   provenance: { content_digest: string };
   display: { name: string; description: string; source_name: string; source_kind: "product" | "capability" };
   delivery: { kind: "apt"; package_sha256: string };
@@ -103,6 +104,9 @@ export function readStore(value: unknown): StoreView {
         !record(app.display) || typeof app.display.name !== "string" ||
         typeof app.display.description !== "string" || typeof app.display.source_name !== "string" ||
         !oneOf(["product", "capability"] as const, app.display.source_kind) ||
+        (app.web_ui !== undefined && (!record(app.web_ui) ||
+          app.web_ui.path !== "web-ui.json" || app.web_ui.entry !== "web/index.html" ||
+          typeof app.web_ui.sha256 !== "string" || !SHA256.test(app.web_ui.sha256))) ||
         !record(app.delivery) || app.delivery.kind !== "apt" ||
         typeof app.delivery.package_sha256 !== "string") {
       throw new Error("The official App release metadata is malformed.");
@@ -115,7 +119,8 @@ export function readStore(value: unknown): StoreView {
       throw new Error("The App is not bound to its authenticated APT package.");
     }
     return { ...app, package: pkg } as unknown as StoreApp;
-  }).filter((app) => webProduct(app.app_id, app.display.source_kind, app.display.source_name));
+  }).filter((app) => app.web_ui !== undefined &&
+    webProduct(app.app_id, app.display.source_kind, app.display.source_name));
   return { apps, architecture: value.architecture, expires_at: value.catalog.expires_at,
     installed: readInstalled({ apps: value.installed }) };
 }

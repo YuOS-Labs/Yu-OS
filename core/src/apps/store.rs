@@ -1,4 +1,4 @@
-//! Authenticated official release metadata and package-local Web resources.
+//! Authenticated official release metadata and optional package-local Web resources.
 
 use std::collections::BTreeSet;
 #[cfg(test)]
@@ -80,7 +80,8 @@ pub(crate) struct Record {
     pub release_version: String,
     pub release_tag: String,
     pub display: Display,
-    pub web_ui: WebBinding,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub web_ui: Option<WebBinding>,
     pub delivery: AptDelivery,
 }
 
@@ -280,7 +281,12 @@ impl Record {
     }
 
     pub(crate) fn web_product(&self) -> bool {
-        web_product(&self.app_id, &self.display.source_kind, &self.display.source_name)
+        self.web_ui.is_some()
+            && web_product(
+                &self.app_id,
+                &self.display.source_kind,
+                &self.display.source_name,
+            )
     }
 
     fn validate(&self) -> Result<(), String> {
@@ -324,9 +330,11 @@ impl Record {
             || !valid_sha256(&self.provenance.sha256)
             || !publisher.is_some_and(valid_sha256)
             || !content.is_some_and(valid_sha256)
-            || self.web_ui.path != WEB_DESCRIPTOR
-            || self.web_ui.entry != "web/index.html"
-            || !valid_sha256(&self.web_ui.sha256)
+            || self.web_ui.as_ref().is_some_and(|web| {
+                web.path != WEB_DESCRIPTOR
+                    || web.entry != "web/index.html"
+                    || !valid_sha256(&web.sha256)
+            })
             || self.delivery.kind != "apt"
             || !valid_sha256(&self.delivery.package_sha256)
         {
@@ -339,9 +347,6 @@ impl Record {
         let manifest = package
             .read_verified("app.json")
             .map_err(|error| error.to_string())?;
-        let descriptor = package
-            .read_verified(WEB_DESCRIPTOR)
-            .map_err(|error| error.to_string())?;
         let envelope = std::fs::read(package.dir().join(".provenance.json"))
             .map_err(|error| error.to_string())?;
         let source = package.audit_facts();
@@ -353,20 +358,35 @@ impl Record {
                 != Some(self.provenance.publisher_key_id.as_str())
             || manifest.len() as u64 != self.manifest.size
             || sha256(&manifest) != self.manifest.sha256
-            || sha256(&descriptor) != self.web_ui.sha256
             || sha256(&envelope) != self.provenance.sha256
         {
             return Err("Downloaded App differs from its authenticated Store release".into());
         }
-        let web = web_descriptor(package)?;
-        if web.source_kind != self.display.source_kind
-            || web.source_name != self.display.source_name
-            || text(&web.title, package.id()) != self.display.name
-            || text(&web.description, "") != self.display.description
-        {
-            return Err(
-                "App Store presentation does not match the signed product interface".into(),
-            );
+        if let Some(binding) = &self.web_ui {
+            let descriptor = package
+                .read_verified(WEB_DESCRIPTOR)
+                .map_err(|error| error.to_string())?;
+            if sha256(&descriptor) != binding.sha256 {
+                return Err("Downloaded App differs from its authenticated Store release".into());
+            }
+            let web = web_descriptor(package)?;
+            if web.source_kind != self.display.source_kind
+                || web.source_name != self.display.source_name
+                || text(&web.title, package.id()) != self.display.name
+                || text(&web.description, "") != self.display.description
+            {
+                return Err(
+                    "App Store presentation does not match the signed product interface".into(),
+                );
+            }
+        } else {
+            let manifest: Value =
+                serde_json::from_slice(&manifest).map_err(|error| error.to_string())?;
+            if text(&manifest["name"], package.id()) != self.display.name
+                || text(&manifest["description"], "") != self.display.description
+            {
+                return Err("App Store presentation does not match the signed App manifest".into());
+            }
         }
         Ok(())
     }

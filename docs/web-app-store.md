@@ -12,6 +12,10 @@ for native and Linux software. A Yu OS App with its own Web interface can
 appear in both stores. Removing a listing neither uninstalls it nor revokes
 its existing Agent tools.
 
+The signed release catalog can also contain APT-bound native Apps. Those
+records omit `web_ui` and remain available to the desktop App Store; the Agent
+Web Store accepts the catalog but never lists or installs those entries.
+
 The Store reads the separately signed, freshness-bounded
 `https://xiaoyu-work.github.io/yuos-app/store/index.json` catalog. Artifact
 names bind SHA256 and downloads stay on the declared official HTTPS release

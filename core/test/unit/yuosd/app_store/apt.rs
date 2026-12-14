@@ -335,11 +335,11 @@ fn record(directory: &Path, package_sha256: &str) -> store::Record {
             source_name: "apt-fixture".into(),
             desktop: false,
         },
-        web_ui: store::WebBinding {
+        web_ui: Some(store::WebBinding {
             path: "web-ui.json".into(),
             sha256: store::sha256(&descriptor),
             entry: "web/index.html".into(),
-        },
+        }),
         delivery: store::AptDelivery {
             kind: "apt".into(),
             package_sha256: package_sha256.into(),
