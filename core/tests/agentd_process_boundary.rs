@@ -2264,9 +2264,8 @@ async fn the_supervisor_runs_a_task_end_to_end_through_a_real_worker() {
     );
     assert!(finished.started_at.is_some());
     assert!(finished.finished_at.is_some());
-    // With no provider configured for the owner, the honest outcome is
-    // a provider failure reported *through the worker* — which is the
-    // point: the queue's result now arrives from outside the broker.
+    // With no model configured for the owner, the honest outcome is a
+    // model/provider configuration failure reported through the worker.
     assert_eq!(
         finished.status,
         JobStatus::Error,
@@ -2275,8 +2274,8 @@ async fn the_supervisor_runs_a_task_end_to_end_through_a_real_worker() {
     );
     let error = finished.error.unwrap_or_default();
     assert!(
-        error.contains("provider"),
-        "expected a provider failure from the worker, got: {error}"
+        error.contains("provider") || error.contains("model"),
+        "expected a model configuration failure from the worker, got: {error}"
     );
     assert!(
         extension_cgroups(&harness.cgroup_root).is_empty(),
