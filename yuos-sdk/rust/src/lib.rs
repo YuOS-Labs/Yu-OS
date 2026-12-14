@@ -74,6 +74,7 @@ pub mod manifest;
 pub mod mcp;
 pub mod objects;
 pub mod packages;
+pub mod process;
 pub mod tools;
 pub mod workspaces;
 

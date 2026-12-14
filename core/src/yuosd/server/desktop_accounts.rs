@@ -51,7 +51,9 @@ pub(super) fn permits(command: Command, params: &Value, client: &ClientIdentity)
         | SystemCalendarInvitation
         | SystemCalendarWrite
         | SystemAppCall
-        | SystemAppPermissions => true,
+        | SystemAppPermissions
+        | SystemProcessSnapshot
+        | SystemProcessSignal => true,
         _ => false,
     }
 }

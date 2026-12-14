@@ -773,6 +773,18 @@ fn dispatch_with_stdin_impl(
         return Ok(Some(value.to_string()));
     }
 
+    if name == "__process_snapshot" {
+        let params = crate::yuosd::process::cli_snapshot(&args[1..])?;
+        let value = request_wire_yuosd(Command::SystemProcessSnapshot, params)?;
+        return Ok(Some(value.to_string()));
+    }
+
+    if name == "__process_signal" {
+        let params = crate::yuosd::process::cli_signal(&args[1..])?;
+        let value = request_wire_yuosd(Command::SystemProcessSignal, params)?;
+        return Ok(Some(value.to_string()));
+    }
+
     if name == "__package" {
         let package_args = if args.get(1).map(String::as_str) == Some("--retained") {
             &args[2..]

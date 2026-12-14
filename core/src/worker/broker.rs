@@ -438,6 +438,8 @@ fn required_verbs(command: Command) -> &'static [Verb] {
             &[Verb::SYS_PACKAGE]
         }
         "system.service.restore" => &[Verb::SYS_OBSERVE, Verb::SYS_SERVICE],
+        "system.process.snapshot" => &[Verb::PROC_OBSERVE],
+        "system.process.signal" => &[Verb::PROC_SIGNAL],
         "system.operations" => &[Verb::SYS_OBSERVE],
         _ => &[],
     }

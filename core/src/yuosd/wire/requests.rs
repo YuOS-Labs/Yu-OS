@@ -1827,6 +1827,22 @@ pub struct ServiceRestore {
     pub enabled: Option<bool>,
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ProcessSnapshot {
+    pub session: Token,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub detail_pid: Option<u32>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ProcessSignal {
+    pub session: Token,
+    pub pid: u32,
+    pub signal: Token,
+}
+
 #[cfg(test)]
 mod tests {
     include!(concat!(

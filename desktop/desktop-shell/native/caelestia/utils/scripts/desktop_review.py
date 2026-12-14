@@ -42,8 +42,9 @@ DESKTOP_ID_MAP = {
     "com.yuos.Notifications": "yuos-notifications",
     "com.yuos.Browser": "yuos-browser",
     "com.yuos.Workspace": "workspace",
+    "com.yuos.Monitor": "yuos-monitor",
 }
-SINGLE_INSTANCE_APPS = {"yuos-settings", "yuos-launcher"}
+SINGLE_INSTANCE_APPS = {"yuos-settings", "yuos-launcher", "yuos-monitor"}
 
 
 def emit(**fields) -> None:

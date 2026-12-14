@@ -2620,6 +2620,15 @@ StyledWindow {
                     Separator {}
 
                     PinMenuItem {
+                        label: Tr.tr("Activity Monitor")
+                        drawing: "M1.5 8.5 H4.5 L6.2 5 L8.2 12 L10.2 3.5 L11.8 9.8 L13 8.5 H14.5"
+                        onClicked: {
+                            root.page = "";
+                            DesktopMenu.launch(DesktopMenu.monitor);
+                        }
+                    }
+
+                    PinMenuItem {
                         label: Tr.tr("Panel settings")
                         drawing: "M2.5 4.5 H13.5 M2.5 8 H13.5 M2.5 11.5 H13.5 M5.5 3 V6 M10.5 6.5 V9.5 M6.5 10 V13"
                         onClicked: root.settings("panel")

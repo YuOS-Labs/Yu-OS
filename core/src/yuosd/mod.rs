@@ -59,6 +59,7 @@ pub mod packages;
 pub(crate) mod package_transactions;
 pub mod permissions;
 mod preinstalled;
+pub mod process;
 pub mod protocol;
 pub mod routes;
 pub mod scheduler;

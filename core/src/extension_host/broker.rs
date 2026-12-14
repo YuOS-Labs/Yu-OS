@@ -57,6 +57,8 @@ const CHILD_PROVIDER_ROUTES: &[Command] = &[
     Command::SystemPackageControl,
     Command::SystemPackageRestore,
     Command::SystemServiceRestore,
+    Command::SystemProcessSnapshot,
+    Command::SystemProcessSignal,
 ];
 
 #[derive(Debug)]

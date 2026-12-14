@@ -48,7 +48,7 @@ use super::{
     agent_account, agent_hooks, app_events, app_services, app_sessions, browser, channels,
     clipboard, context, context_events, conversations, credentials, desktop,
     journal as journal_ops, memory, notifications, operation_previews, packages, permissions,
-    scheduler, system_journal, systemd, tasks, transactions, usage, widgets, workspaces,
+    process, scheduler, system_journal, systemd, tasks, transactions, usage, widgets, workspaces,
 };
 
 /// Who may reach a route at all.
@@ -2569,6 +2569,39 @@ routes! {
         run: |c| {
             let authority = c.authority()?;
     systemd::restore(c.params, authority).await
+        },
+    }
+    SystemProcessSnapshot {
+        name: "system.process.snapshot",
+        access: Access::User,
+        kind: Kind::Query,
+        budget: Budget::query(),
+        authority: session(Audience::SystemService),
+        body: body::ProcessSnapshot,
+        audit: &[
+            ("session", FieldRule::Token),
+            ("detail_pid", FieldRule::Count),
+        ],
+        run: |c| {
+            let authority = c.authority()?;
+            process::snapshot(c.params, c.client, authority).await
+        },
+    }
+    SystemProcessSignal {
+        name: "system.process.signal",
+        access: Access::User,
+        kind: Kind::Mutation,
+        budget: Budget::mutation(),
+        authority: session(Audience::SystemService),
+        body: body::ProcessSignal,
+        audit: &[
+            ("session", FieldRule::Token),
+            ("pid", FieldRule::Count),
+            ("signal", FieldRule::Enum(&["term", "kill", "stop", "cont", "int", "hup"])),
+        ],
+        run: |c| {
+            let authority = c.authority()?;
+            process::signal(c.params, c.client, authority).await
         },
     }
 }

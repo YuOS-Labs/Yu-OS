@@ -29,6 +29,7 @@ Scope {
         "yuos-launchpad": true,
         "yuos-desktop-reviews": true,
         "gnome-system-monitor-kde": true,
+        "org.gnome.systemmonitor": true,
         "org.fcitx.fcitx5-migrator": true,
         "kbd-layout-viewer5": true
     })
