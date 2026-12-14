@@ -163,7 +163,7 @@ async fn ensure_cached(cache: &mut RouterVectorCache, items: &[(String, String)]
                     let Some(vecs) = embed_resident_fast(&texts).await else {
                         break;
                     };
-                    for ((key, h, _), vec) in chunk.iter().zip(vecs.into_iter()) {
+                    for ((key, h, _), vec) in chunk.iter().zip(vecs) {
                         bg_cache.vectors.insert(key.clone(), (h.clone(), vec));
                     }
                     // Persist per chunk so short-lived per-task workers make
@@ -185,7 +185,7 @@ async fn ensure_cached(cache: &mut RouterVectorCache, items: &[(String, String)]
             }
             return false;
         };
-        for ((key, h, _), vec) in chunk.iter().zip(vecs.into_iter()) {
+        for ((key, h, _), vec) in chunk.iter().zip(vecs) {
             cache.vectors.insert(key.clone(), (h.clone(), vec));
             changed = true;
         }
@@ -360,7 +360,7 @@ pub(crate) async fn route(
                         .collect();
                     if ensure_cached(&mut cache, &app_items).await {
                         let query_for_app = if !stripped.is_empty() {
-                            embed_resident_fast(&[stripped.clone()])
+                            embed_resident_fast(std::slice::from_ref(&stripped))
                                 .await
                                 .and_then(|mut v| v.pop())
                                 .unwrap_or_else(|| prompt_vec.clone())

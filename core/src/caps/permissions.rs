@@ -313,14 +313,7 @@ impl AppPermission {
             Verb::FS_READ | Verb::FS_WRITE | Verb::FS_DELETE | Verb::FS_META | Verb::FS_WATCH => {
                 match scope {
                     Scope::Wild => Some(Self::FullDisk),
-                    Scope::Path(path) => {
-                        let text = path.as_str();
-                        if USER_FOLDERS.iter().any(|folder| text.contains(folder)) {
-                            Some(Self::Files)
-                        } else {
-                            Some(Self::Files)
-                        }
-                    }
+                    Scope::Path(_) => Some(Self::Files),
                     Scope::Name(name) if name == "user-folders" => Some(Self::Files),
                     _ => Some(Self::Files),
                 }

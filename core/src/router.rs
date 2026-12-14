@@ -957,7 +957,7 @@ fn dispatch_with_stdin_impl(
                 let action_id = request.remove("action_id");
                 let arguments = request.remove("arguments").unwrap_or_else(|| json!({}));
                 let open_uri = request.remove("open_uri");
-                let open_home = request.remove("open_home").unwrap_or_else(|| json!(false));
+                let open_home = request.remove("open_home").unwrap_or(json!(false));
                 if !request.is_empty() {
                     return Err("internal widget request contains an unknown field".into());
                 }

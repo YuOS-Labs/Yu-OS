@@ -1623,7 +1623,7 @@ routes! {
             {
                 let uid = c.client.require_uid().map_err(BrokerError::authorization)?;
                 let home = c.client.require_home_dir().map_err(BrokerError::authorization)?;
-                return super::app_permissions::owner_settings(c.params, uid, &home, &c.state)
+                return super::app_permissions::owner_settings(c.params, uid, &home, c.state)
                     .await
                     .map_err(BrokerError::authorization);
             }

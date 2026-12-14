@@ -717,7 +717,7 @@ fn execute_prompt_job(
         meta.role = Some(Role::AgentHost);
         meta.credential_tier = Some(tier);
         meta.owner_uid = Some(owner_uid);
-        meta.client = client.clone();
+        meta.client = client;
         meta.origin = Some(crate::session::SessionOrigin::TriggerDelegation);
     }) {
         let _ = crate::session::end(&session, crate::session::Status::Failed);

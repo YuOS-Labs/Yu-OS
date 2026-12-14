@@ -301,7 +301,7 @@ pub fn serve() -> Result<serde_json::Value, String> {
         eprintln!("yuos-stt: stt.provider is not local; exiting cleanly");
         return Ok(serde_json::json!({"status": "disabled"}));
     }
-    let dir = resolve_model_dir(&cfg);
+    let dir = resolve_model_dir(cfg);
     let (model_file, mmproj_file) = match resolve_model_files(&dir) {
         Ok(files) => files,
         Err(err) => {
@@ -465,6 +465,7 @@ async fn ensure_resident_ready(
         .join("stt.lock");
     let lock_file = std::fs::OpenOptions::new()
         .create(true)
+        .truncate(false)
         .read(true)
         .write(true)
         .open(&lock_path)

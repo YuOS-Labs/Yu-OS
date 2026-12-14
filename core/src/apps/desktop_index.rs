@@ -938,7 +938,7 @@ fn find_matching_window(sock: &Path, entry: &DesktopAppEntry) -> Option<String> 
         ];
         let matched = fields.iter().any(|field| {
             let low = field.trim().to_ascii_lowercase();
-            !low.is_empty() && tokens.iter().any(|t| low == *t)
+            !low.is_empty() && tokens.contains(&low)
         });
         if matched {
             return Some(addr.to_string());

@@ -375,9 +375,9 @@ pub(super) fn sync_local_stt_service(spec: &ModalitySpec, provider: &str, model:
 }
 
 pub(super) fn default_provider_for(spec: &ModalitySpec) -> &'static str {
-    if is_embed_spec(spec) && local_embed_precheck(&json!({}), None).is_err() {
-        "openai"
-    } else if is_stt_spec(spec) && local_stt_precheck(&json!({}), None).is_err() {
+    if (is_embed_spec(spec) && local_embed_precheck(&json!({}), None).is_err())
+        || (is_stt_spec(spec) && local_stt_precheck(&json!({}), None).is_err())
+    {
         "openai"
     } else if spec.name == "tts" && local_tts_check(MELOTTS_ID, 1.0).is_err() {
         "edge"

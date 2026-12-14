@@ -158,7 +158,7 @@ pub(super) async fn write(
     verify_vendor_app(target.require_verified()?, &crate::provenance::trust_store())
         .map_err(BrokerError::authorization)?;
     let prepared = super::app_sessions::prepare_calendar_write(
-        &target, &tool, &supplied, uid, &caller_id, authority,
+        &target, tool, &supplied, uid, &caller_id, authority,
     )?;
     let manager = state
         .app_service_manager()
