@@ -89,6 +89,8 @@ hl.config({
         disable_watchdog_warning = true,
         disable_hyprland_guiutils_check = true,
         disable_xdg_env_checks = true,
+        enable_anr_dialog = true,
+        anr_missed_pings = 3,
     },
 })
 
@@ -131,6 +133,14 @@ hl.layer_rule({
 hl.layer_rule({
     name = "yuos-polkit",
     match = { namespace = "^caelestia-yuos-polkit$" },
+    no_anim = true,
+    ignore_alpha = 0.05,
+    xray = false,
+})
+
+hl.layer_rule({
+    name = "yuos-anr",
+    match = { namespace = "^caelestia-yuos-anr$" },
     no_anim = true,
     ignore_alpha = 0.05,
     xray = false,

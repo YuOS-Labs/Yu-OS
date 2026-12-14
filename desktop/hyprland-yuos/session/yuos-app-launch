@@ -18,15 +18,13 @@ if [ "${YUOS_APP_ID:-}" = "desktop-shell" ] || [ "${YUOS_SESSION:-}" = "host-des
 fi
 unset APPIMAGE APPDIR ARGV0 OWNING_APPIMAGE
 
-self_cg="$(sed -n 's/^0:://p' /proc/self/cgroup 2>/dev/null || true)"
-case "$self_cg" in
-    */app.slice/*)
-        if [ -x /usr/bin/choom ]; then
-            exec /usr/bin/choom -n 200 -- "$@"
-        fi
-        exec "$@"
-        ;;
-esac
+if [ "${YUOS_IN_APP_LAUNCH:-}" = "1" ]; then
+    unset YUOS_IN_APP_LAUNCH
+    if [ -x /usr/bin/choom ]; then
+        exec /usr/bin/choom -n 200 -- "$@"
+    fi
+    exec "$@"
+fi
 
 uid="$(id -u)"
 export XDG_RUNTIME_DIR="${XDG_RUNTIME_DIR:-/run/user/$uid}"
@@ -34,14 +32,47 @@ if [ -z "${DBUS_SESSION_BUS_ADDRESS:-}" ] && [ -S "$XDG_RUNTIME_DIR/bus" ]; then
     export DBUS_SESSION_BUS_ADDRESS="unix:path=$XDG_RUNTIME_DIR/bus"
 fi
 
+# Give every launched app its own independent systemd transient scope with a
+# concrete numeric per-app MemoryMax (MemTotal minus fixed desktop reserve) and
+# ZERO MemoryHigh sleep-throttling, so a heavy app/build in one scope can never
+# block launching or using another app.
+mem_props=""
+mem_kb="$(awk '/^MemTotal:/ { print $2; exit }' /proc/meminfo 2>/dev/null || true)"
+case "$mem_kb" in
+    ''|*[!0-9]*) ;;
+    *)
+        total_mib=$((mem_kb / 1024))
+        if [ "$total_mib" -ge 12288 ]; then
+            app_max_mib=$((total_mib - 4096))
+            app_swap_mib=2048
+        elif [ "$total_mib" -ge 6144 ]; then
+            app_max_mib=$((total_mib - 2560))
+            app_swap_mib=1536
+        elif [ "$total_mib" -ge 3072 ]; then
+            app_max_mib=$((total_mib - 1536))
+            app_swap_mib=1024
+        else
+            app_max_mib=0
+            app_swap_mib=0
+        fi
+        if [ "$app_max_mib" -gt 0 ]; then
+            mem_props="-p MemoryMax=${app_max_mib}M -p MemorySwapMax=${app_swap_mib}M"
+        fi
+        ;;
+esac
+
 if [ -x /usr/bin/systemd-run ] && [ -d "$XDG_RUNTIME_DIR/systemd" ] && [ -S "$XDG_RUNTIME_DIR/bus" ]; then
+    export YUOS_IN_APP_LAUNCH=1
     if [ -x /usr/bin/choom ]; then
+        # shellcheck disable=SC2086
         exec /usr/bin/systemd-run --user --scope --quiet --collect \
-            --slice=app.slice -p OOMPolicy=continue -- \
-            /usr/bin/choom -n 200 -- "$@"
+            --slice=app.slice -p OOMPolicy=continue -p CPUWeight=100 -p IOWeight=100 $mem_props -- \
+            /usr/bin/env -u YUOS_IN_APP_LAUNCH /usr/bin/choom -n 200 -- "$@"
     fi
+    # shellcheck disable=SC2086
     exec /usr/bin/systemd-run --user --scope --quiet --collect \
-        --slice=app.slice -p OOMPolicy=continue -- "$@"
+        --slice=app.slice -p OOMPolicy=continue -p CPUWeight=100 -p IOWeight=100 $mem_props -- \
+        /usr/bin/env -u YUOS_IN_APP_LAUNCH "$@"
 fi
 
 if [ -x /usr/bin/choom ]; then

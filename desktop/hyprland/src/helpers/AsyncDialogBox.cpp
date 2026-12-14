@@ -11,10 +11,19 @@ using namespace Hyprutils::OS;
 
 static std::vector<std::pair<pid_t, WP<CAsyncDialogBox>>> asyncDialogBoxes;
 
+static std::string resolveDialogBinary() {
+    constexpr const char* YUOS_ANR_BIN = "/usr/libexec/yuos-anr-dialog";
+    if (access(YUOS_ANR_BIN, X_OK) == 0)
+        return YUOS_ANR_BIN;
+    if (NFsUtils::executableExistsInPath("hyprland-dialog"))
+        return "hyprland-dialog";
+    return "";
+}
+
 //
 SP<CAsyncDialogBox> CAsyncDialogBox::create(const std::string& title, const std::string& description, std::vector<std::string> buttons) {
-    if (!NFsUtils::executableExistsInPath("hyprland-dialog")) {
-        LOG(Log::ERR, "CAsyncDialogBox: cannot create, no hyprland-dialog");
+    if (resolveDialogBinary().empty()) {
+        LOG(Log::ERR, "CAsyncDialogBox: cannot create, no dialog helper available");
         return nullptr;
     }
 
@@ -100,7 +109,11 @@ SP<CPromise<std::string>> CAsyncDialogBox::open() {
     if (!buttonsString.empty())
         buttonsString.pop_back();
 
-    CProcess proc("hyprland-dialog", std::vector<std::string>{"--title", m_title, "--text", m_description, "--buttons", buttonsString});
+    const auto dialogBin = resolveDialogBinary();
+    if (dialogBin.empty())
+        return nullptr;
+
+    CProcess proc(dialogBin, std::vector<std::string>{"--title", m_title, "--text", m_description, "--buttons", buttonsString});
 
     int      outPipe[2];
     if (pipe(outPipe)) {
@@ -123,6 +136,9 @@ SP<CPromise<std::string>> CAsyncDialogBox::open() {
 
     if (!m_execRuleToken.empty())
         proc.addEnv(Desktop::Rule::EXEC_RULE_ENV_NAME, m_execRuleToken);
+
+    for (const auto& [k, v] : m_extraEnv)
+        proc.addEnv(k, v);
 
     if (!proc.runAsync()) {
         LOG(Log::ERR, "CAsyncDialogBox::open: failed to run async");
@@ -158,6 +174,10 @@ pid_t CAsyncDialogBox::getPID() const {
 
 SP<CAsyncDialogBox> CAsyncDialogBox::lockSelf() {
     return m_selfWeakReference.lock();
+}
+
+void CAsyncDialogBox::addEnv(const std::string& key, const std::string& value) {
+    m_extraEnv.emplace_back(key, value);
 }
 
 void CAsyncDialogBox::setExecRule(std::string&& s) {

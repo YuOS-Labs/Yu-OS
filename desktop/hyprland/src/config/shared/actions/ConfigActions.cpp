@@ -33,6 +33,7 @@
 #include "../../../event/EventBus.hpp"
 #include "../../../helpers/MiscFunctions.hpp"
 #include "../../../managers/XWaylandManager.hpp"
+#include "../../../managers/ANRManager.hpp"
 #include "../../../layout/algorithm/Algorithm.hpp"
 #include "../../../layout/algorithm/tiled/master/MasterAlgorithm.hpp"
 #include "../../../layout/algorithm/tiled/monocle/MonocleAlgorithm.hpp"
@@ -207,6 +208,8 @@ ActionResult Actions::closeWindow(std::optional<PHLWINDOW> w) {
         return actionError("can't close window, it's not closeable yet (noclosefor)", eActionErrorLevel::WARNING, eActionErrorCode::INVALID_STATE);
 
     window->sendClose();
+    if (g_pANRManager && window->isNotResponding())
+        g_pANRManager->onCloseRequest(window);
 
     return {};
 }

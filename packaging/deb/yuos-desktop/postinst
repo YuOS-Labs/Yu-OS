@@ -219,6 +219,7 @@ if [ "$1" = "configure" ]; then
             systemd-tmpfiles --create || true
         fi
         if [ -d /run/systemd/system ] && command -v systemctl >/dev/null 2>&1; then
+            rm -rf /run/systemd/system.control/user-.slice.d /run/systemd/generator/user-.slice.d/60-yuos-memory-cap.conf 2>/dev/null || true
             systemctl daemon-reload >/dev/null 2>&1 || true
             for user_rt in /run/user/[0-9]*; do
                 [ -S "$user_rt/bus" ] || continue
@@ -226,8 +227,11 @@ if [ "$1" = "configure" ]; then
                 [ "$uid" -ge 1000 ] 2>/dev/null || continue
                 uname="$(getent passwd "$uid" 2>/dev/null | cut -d: -f1 || true)"
                 [ -n "$uname" ] && [ -x /usr/sbin/runuser ] || continue
+                rm -rf "$user_rt/systemd/user.control/app.slice.d" "$user_rt/systemd/generator/app.slice.d/60-yuos-memory-cap.conf" 2>/dev/null || true
                 /usr/sbin/runuser -u "$uname" -- env XDG_RUNTIME_DIR="$user_rt" DBUS_SESSION_BUS_ADDRESS="unix:path=$user_rt/bus" \
                     systemctl --user daemon-reload >/dev/null 2>&1 || true
+                /usr/sbin/runuser -u "$uname" -- env XDG_RUNTIME_DIR="$user_rt" DBUS_SESSION_BUS_ADDRESS="unix:path=$user_rt/bus" \
+                    systemctl --user restart yuos-memory-guard.service >/dev/null 2>&1 || true
             done
         fi
         if [ -x /usr/lib/systemd/systemd-sysctl ] && [ -f /usr/lib/sysctl.d/60-yuos-desktop-responsiveness.conf ]; then

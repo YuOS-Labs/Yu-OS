@@ -5,6 +5,7 @@ ConditionFileIsExecutable=/usr/bin/yuos-files-applet
 
 [Service]
 Type=exec
+Slice=session.slice
 ExecStartPre=/usr/bin/mkdir -p -m 0700 -- %h/Desktop
 ExecStart=/usr/bin/yuos-files-applet
 Environment=ICED_BACKEND=wgpu

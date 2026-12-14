@@ -16,6 +16,7 @@ class CANRManager {
     CANRManager();
 
     void onResponse(Desktop::View::SBackendClientID clientID);
+    void onCloseRequest(PHLWINDOW pWindow);
     bool isNotResponding(PHLWINDOW pWindow);
 
   private:

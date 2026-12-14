@@ -1,0 +1,16 @@
+[Unit]
+Description=Yu OS Memory Pressure Guard (Jetsam)
+PartOf=yuos-desktop-session.target
+After=graphical-session-pre.target
+
+[Service]
+Type=simple
+Slice=session.slice
+ExecStart=/usr/libexec/yuos-memory-guard
+OOMScoreAdjust=-900
+MemoryMin=16M
+CPUWeight=10000
+IOWeight=1000
+LimitMEMLOCK=infinity
+Restart=always
+RestartSec=1

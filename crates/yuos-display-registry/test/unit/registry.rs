@@ -417,19 +417,19 @@ fn app_memory_limits_subtract_fixed_desktop_headroom_across_ram_sizes() {
     assert!(app_memory_limits_bytes(2 * GIB).is_none());
     assert_eq!(
         app_memory_limits_bytes(4 * GIB),
-        Some(((4096 - 1792 - 256) * MIB, (4096 - 1792) * MIB, 1024 * MIB))
+        Some(((4096 - 1536) * MIB, 1024 * MIB))
     );
     assert_eq!(
         app_memory_limits_bytes(8 * GIB),
-        Some(((8192 - 3072 - 384) * MIB, (8192 - 3072) * MIB, 1024 * MIB))
+        Some(((8192 - 2560) * MIB, 1536 * MIB))
     );
     assert_eq!(
         app_memory_limits_bytes(16 * GIB),
-        Some(((16384 - 5120 - 512) * MIB, (16384 - 5120) * MIB, 1024 * MIB))
+        Some(((16384 - 4096) * MIB, 2048 * MIB))
     );
-    // Fixed 5 GiB desktop reserve: 64 GiB workstation keeps 59 GiB for apps instead of losing 25%.
+    // Fixed 4 GiB desktop reserve: 64 GiB workstation keeps 60 GiB per-app ceiling.
     assert_eq!(
         app_memory_limits_bytes(64 * GIB),
-        Some(((65536 - 5120 - 512) * MIB, (65536 - 5120) * MIB, 1024 * MIB))
+        Some(((65536 - 4096) * MIB, 2048 * MIB))
     );
 }

@@ -39,23 +39,22 @@ fn system_mem_total_bytes() -> Option<u64> {
     None
 }
 
-/// Compute concrete byte limits `(memory_high, memory_max, memory_swap_max)` for
-/// the desktop `apps` cgroup by subtracting a fixed OS + GPU + compositor byte
-/// reserve from `total_bytes`, never a percentage of total RAM.
-pub(crate) fn app_memory_limits_bytes(total_bytes: u64) -> Option<(u64, u64, u64)> {
-    let (reserve, throttle_gap) = if total_bytes >= 12 * 1024 * MIB {
-        (5120 * MIB, 512 * MIB)
+/// Compute concrete byte limits `(memory_max, memory_swap_max)` for an app
+/// workload by subtracting a fixed OS + GPU + compositor byte reserve from
+/// `total_bytes`, never a percentage and never setting `memory.high` (which
+/// sleep-throttles sibling apps instead of terminating the runaway process).
+pub(crate) fn app_memory_limits_bytes(total_bytes: u64) -> Option<(u64, u64)> {
+    let (reserve, swap_max_bytes) = if total_bytes >= 12 * 1024 * MIB {
+        (4096 * MIB, 2048 * MIB)
     } else if total_bytes >= 6 * 1024 * MIB {
-        (3072 * MIB, 384 * MIB)
+        (2560 * MIB, 1536 * MIB)
     } else if total_bytes >= 3 * 1024 * MIB {
-        (1792 * MIB, 256 * MIB)
+        (1536 * MIB, 1024 * MIB)
     } else {
         return None;
     };
     let max_bytes = total_bytes.checked_sub(reserve)?;
-    let high_bytes = max_bytes.saturating_sub(throttle_gap);
-    let swap_max_bytes = 1024 * MIB;
-    Some((high_bytes, max_bytes, swap_max_bytes))
+    Some((max_bytes, swap_max_bytes))
 }
 
 impl Containment {
@@ -200,10 +199,9 @@ impl Containment {
             }
             let _ = write_file(apps.as_fd(), "memory.oom.group", b"0");
             let _ = write_file(apps.as_fd(), "cpu.weight", APPS_CPU_WEIGHT);
-            if let Some((high, max, swap_max)) =
+            if let Some((max, swap_max)) =
                 system_mem_total_bytes().and_then(app_memory_limits_bytes)
             {
-                let _ = write_file(apps.as_fd(), "memory.high", high.to_string().as_bytes());
                 let _ = write_file(apps.as_fd(), "memory.max", max.to_string().as_bytes());
                 let _ = write_file(
                     apps.as_fd(),

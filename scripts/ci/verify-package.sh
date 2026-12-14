@@ -126,6 +126,8 @@ case "$component" in
             usr/lib/yuos/system-desktop/app.json
             usr/libexec/yuos-greeter
             usr/libexec/yuos-app-launch
+            usr/libexec/yuos-anr-dialog
+            usr/libexec/yuos-memory-guard
             usr/libexec/yuos-create-local-owner
             usr/libexec/yuos-desktop-locales
             usr/libexec/yuos-oobe
@@ -139,8 +141,10 @@ case "$component" in
             usr/lib/systemd/system/user@.service.d/50-yuos-core-memory.conf
             usr/lib/systemd/user/session.slice.d/50-yuos-core-memory.conf
             usr/lib/systemd/user/app.slice.d/50-yuos-app-limits.conf
-            usr/lib/systemd/system-generators/yuos-memory-limits-generator
-            usr/lib/systemd/user-generators/yuos-user-memory-limits-generator
+            usr/lib/systemd/user/yuos-memory-guard.service
+            usr/lib/systemd/user/dconf.service.d/50-yuos-session-slice.conf
+            usr/lib/systemd/user/xdg-desktop-portal-gtk.service.d/50-yuos-session-slice.conf
+            usr/lib/systemd/user/ydotool.service.d/50-yuos-session-slice.conf
             usr/lib/systemd/system/yuos-update-setup.service
             usr/lib/systemd/system/yuos-driver-online.service
             usr/lib/systemd/system/plymouth-poweroff.service.d/yuos-desktop.conf

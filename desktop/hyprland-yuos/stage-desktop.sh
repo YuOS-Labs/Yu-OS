@@ -140,12 +140,18 @@ if [[ -d "$cached_stage" && -s "$cached_deps" \
         "$stage/usr/lib/systemd/system/user@.service.d/50-yuos-core-memory.conf"
     install -Dm0644 "$session/50-yuos-user-session-slice.conf" \
         "$stage/usr/lib/systemd/user/session.slice.d/50-yuos-core-memory.conf"
+    rm -rf "$stage/usr/lib/systemd/system-generators" "$stage/usr/lib/systemd/user-generators"
     install -Dm0644 "$session/50-yuos-user-app-slice.conf" \
         "$stage/usr/lib/systemd/user/app.slice.d/50-yuos-app-limits.conf"
-    install -Dm0755 "$session/yuos-memory-limits-generator" \
-        "$stage/usr/lib/systemd/system-generators/yuos-memory-limits-generator"
-    install -Dm0755 "$session/yuos-memory-limits-generator" \
-        "$stage/usr/lib/systemd/user-generators/yuos-user-memory-limits-generator"
+    for svc in dconf.service xdg-desktop-portal-gtk.service ydotool.service; do
+        install -Dm0644 "$session/50-yuos-session-slice-service.conf" \
+            "$stage/usr/lib/systemd/user/${svc}.d/50-yuos-session-slice.conf"
+    done
+    install -Dm0644 "$session/yuos-memory-guard.service" \
+        "$stage/usr/lib/systemd/user/yuos-memory-guard.service"
+    /usr/bin/cc -O2 -Wall -Wextra "$session/yuos-memory-guard.c" -o "$work/yuos-memory-guard"
+    strip "$work/yuos-memory-guard"
+    install -Dm0755 "$work/yuos-memory-guard" "$stage/usr/libexec/yuos-memory-guard"
     install -Dm0644 "$session/yuos-desktop-session.target" "$stage/usr/lib/systemd/user/yuos-desktop-session.target"
     install -Dm0644 "$session/yuos-files-desktop.service" "$stage/usr/lib/systemd/user/yuos-files-desktop.service"
     install -Dm0644 "$session/yuos-user-dirs.service" "$stage/usr/lib/systemd/user/yuos-user-dirs.service"
@@ -186,7 +192,7 @@ if [[ -d "$cached_stage" && -s "$cached_deps" \
         install -Dm0644 "$project/assets/brand/wallpaper/$wall" "$stage/usr/share/backgrounds/yuos/$wall"
     done
     install -Dm0644 "$project/assets/brand/wallpaper/yuos-default-blurred.jpg" "$stage/usr/share/yuos/oobe/wallpaper-blurred.jpg"
-    for name in yuos-app-launch yuos-system-settings yuos-updates yuos-setup-update yuos-error-notify yuos-bug-report; do
+    for name in yuos-app-launch yuos-anr-dialog yuos-system-settings yuos-updates yuos-setup-update yuos-error-notify yuos-bug-report; do
         install -Dm0755 "$session/$name" "$stage/usr/libexec/$name"
     done
     install -Dm0644 "$session/org.yuos.desktop.settings.policy" \
@@ -315,7 +321,7 @@ install -Dm0644 "$session/yuos-desktop.pam" "$stage/etc/pam.d/yuos-desktop"
 install -Dm0644 "$session/desktop-session.env" "$stage/usr/share/yuos/desktop-session.env"
 install -Dm0755 "$session/yuos-greeter" "$stage/usr/libexec/yuos-greeter"
 install -Dm0755 "$session/yuos-desktop-login" "$stage/usr/libexec/yuos-desktop-login"
-for name in yuos-app-launch yuos-system-settings yuos-updates yuos-setup-update yuos-error-notify yuos-bug-report; do
+for name in yuos-app-launch yuos-anr-dialog yuos-system-settings yuos-updates yuos-setup-update yuos-error-notify yuos-bug-report; do
     install -Dm0755 "$session/$name" "$stage/usr/libexec/$name"
 done
 install -Dm0644 "$session/org.yuos.desktop.settings.policy" \
@@ -350,10 +356,15 @@ install -Dm0644 "$session/50-yuos-user-session-slice.conf" \
     "$stage/usr/lib/systemd/user/session.slice.d/50-yuos-core-memory.conf"
 install -Dm0644 "$session/50-yuos-user-app-slice.conf" \
     "$stage/usr/lib/systemd/user/app.slice.d/50-yuos-app-limits.conf"
-install -Dm0755 "$session/yuos-memory-limits-generator" \
-    "$stage/usr/lib/systemd/system-generators/yuos-memory-limits-generator"
-install -Dm0755 "$session/yuos-memory-limits-generator" \
-    "$stage/usr/lib/systemd/user-generators/yuos-user-memory-limits-generator"
+for svc in dconf.service xdg-desktop-portal-gtk.service ydotool.service; do
+    install -Dm0644 "$session/50-yuos-session-slice-service.conf" \
+        "$stage/usr/lib/systemd/user/${svc}.d/50-yuos-session-slice.conf"
+done
+install -Dm0644 "$session/yuos-memory-guard.service" \
+    "$stage/usr/lib/systemd/user/yuos-memory-guard.service"
+/usr/bin/cc -O2 -Wall -Wextra "$session/yuos-memory-guard.c" -o "$work/yuos-memory-guard"
+strip "$work/yuos-memory-guard"
+install -Dm0755 "$work/yuos-memory-guard" "$stage/usr/libexec/yuos-memory-guard"
 install -Dm0644 "$project/rootfs/features/desktop/overlay/usr/lib/sysctl.d/60-yuos-desktop-responsiveness.conf" \
     "$stage/usr/lib/sysctl.d/60-yuos-desktop-responsiveness.conf"
 install -Dm0644 "$session/yuos-desktop-accounts.conf" \
@@ -479,6 +490,7 @@ dpkg-shlibdeps -O -l"$native/lib" "${shell_libargs[@]}" -xyuos-desktop "$native/
     "$native/yuos-lockscreen" \
     "$stage/usr/lib/yuos/bin/yuos-display-host" "$stage/usr/local/bin/yuos-display-session" \
     "$stage/usr/lib/yuos/bin/yuos-file-manager" \
+    "$stage/usr/libexec/yuos-memory-guard" \
     "$stage/usr/lib/$pam_multiarch/security/pam_yuos_display.so" \
     | sed -n 's/^shlibs:Depends=//p' \
     | sed -E 's/libxkbcommon-x11-0 \([^)]*\)/libxkbcommon-x11-0/g; s/libxkbcommon0 \([^)]*\)/libxkbcommon0/g' \

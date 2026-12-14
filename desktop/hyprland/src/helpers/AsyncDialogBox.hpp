@@ -5,6 +5,7 @@
 #include "./defer/Promise.hpp"
 
 #include <vector>
+#include <utility>
 #include <functional>
 
 #include <hyprutils/os/Process.hpp>
@@ -28,6 +29,7 @@ class CAsyncDialogBox {
     bool                      isRunning() const;
     pid_t                     getPID() const;
     void                      setExecRule(std::string&& s);
+    void                      addEnv(const std::string& key, const std::string& value);
 
     SP<CAsyncDialogBox>       lockSelf();
 
@@ -48,6 +50,7 @@ class CAsyncDialogBox {
     const std::string                 m_title;
     const std::string                 m_description;
     const std::vector<std::string>    m_buttons;
+    std::vector<std::pair<std::string, std::string>> m_extraEnv;
 
     SP<CPromiseResolver<std::string>> m_promiseResolver;
 

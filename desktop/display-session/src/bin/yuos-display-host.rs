@@ -1,5 +1,8 @@
 fn main() {
-    yu::storage::set_private_umask();
+    #[cfg(unix)]
+    unsafe {
+        libc::umask(0o077);
+    }
     #[cfg(target_os = "linux")]
     let result = yuos_display_session::host::run();
     #[cfg(not(target_os = "linux"))]

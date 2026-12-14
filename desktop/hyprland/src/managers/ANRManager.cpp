@@ -17,17 +17,15 @@ using namespace Hyprutils::OS;
 static constexpr auto TIMER_TIMEOUT = std::chrono::milliseconds(1500);
 
 CANRManager::CANRManager() {
-    if (!NFsUtils::executableExistsInPath("hyprland-dialog")) {
-        LOG(Log::ERR, "hyprland-dialog missing from PATH, cannot start ANRManager");
-        return;
-    }
-
     m_timer = makeShared<CEventLoopTimer>(TIMER_TIMEOUT, [this](SP<CEventLoopTimer> self, void* data) { onTick(); }, this);
     g_pEventLoopManager->addTimer(m_timer);
 
     m_active = true;
 
     static auto P = Event::bus()->m_events.window.open.listen([this](PHLWINDOW window) {
+        if (window->metadata().appID() == "yuos-desktop-reviews")
+            return;
+
         for (const auto& d : m_data) {
             // Window is ANR dialog
             if (d->isRunning() && d->dialogBox->getPID() == window->backend().pid())
@@ -142,6 +140,19 @@ void CANRManager::onResponse(SP<CANRManager::SANRData> data) {
         data->killDialog();
 }
 
+void CANRManager::onCloseRequest(PHLWINDOW pWindow) {
+    if (!m_active || !pWindow)
+        return;
+
+    const auto DATA = dataFor(pWindow);
+    if (!DATA || !isNotResponding(DATA))
+        return;
+
+    DATA->dialogSaidWait = false;
+    if (!DATA->isRunning())
+        DATA->runDialog(pWindow->metadata().title(), pWindow->metadata().appID(), DATA->pid);
+}
+
 bool CANRManager::isNotResponding(PHLWINDOW pWindow) {
     const auto DATA = dataFor(pWindow);
 
@@ -186,6 +197,12 @@ void CANRManager::SANRData::runDialog(const std::string& appName, const std::str
     const auto DESCRIPTION_STR      = I18n::i18nEngine()->localize(I18n::TXT_KEY_ANR_CONTENT, {{"title", TITLE_STR}, {"class", CLASS_STR}});
 
     dialogBox = CAsyncDialogBox::create(I18n::i18nEngine()->localize(I18n::TXT_KEY_ANR_TITLE, {}), DESCRIPTION_STR, OPTIONS);
+    if (!dialogBox)
+        return;
+
+    dialogBox->addEnv("YUOS_ANR_PID", std::to_string(dialogWmPID));
+    dialogBox->addEnv("YUOS_ANR_APP_CLASS", appClass);
+    dialogBox->addEnv("YUOS_ANR_APP_TITLE", appName);
 
     for (const auto& w : Desktop::windowState()->windows()) {
         if (!w->mapped())

@@ -23,9 +23,6 @@ path = "src/bin/yuos-display-session.rs"
 name = "yuos-file-manager"
 path = "src/bin/yuos-file-manager.rs"
 
-[dependencies]
-yu = { path = "../../core" }
-
 [target.'cfg(target_os = "linux")'.dependencies]
 futures-util = "0.3"
 libc = "0.2"
