@@ -37,6 +37,7 @@ fn child_proxy_is_an_explicit_session_route_allowlist() {
         SystemClipboardControl, SystemDesktopControl, SystemDesktopWidgetCatalog,
         SystemDesktopWidgetCall, SystemNotificationControl, SystemPackageControl,
         SystemPackageInstall, SystemPackageQuery, SystemPackageRestore,
+        SystemProcessSignal, SystemProcessSnapshot,
         SystemScreenshotCapture, SystemServiceRestore,
     ];
     for &command in Command::ALL {

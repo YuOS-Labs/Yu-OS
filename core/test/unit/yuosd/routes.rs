@@ -116,6 +116,8 @@ const EXPECTED_USER_COMMANDS: &[&str] = &[
     "system.package.status",
     "system.package.recover",
     "system.service.restore",
+    "system.process.snapshot",
+    "system.process.signal",
     "scheduler.run",
     "app_store.list",
     "app_store.installed",
@@ -617,6 +619,7 @@ fn state_changing_routes_are_classified_as_mutations() {
         "app_session.bind",
         "system.package.install",
         "system.service.restore",
+        "system.process.signal",
         "credential.oauth-refresh",
     ] {
         assert_eq!(
