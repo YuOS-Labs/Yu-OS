@@ -119,7 +119,11 @@ mod process {
                     "transport": "stdio",
                     "entry": "server.py",
                     "lifecycle": lifecycle,
-                    "tools": [{"name": "ping", "summary": {"en": "Ping"}, "args": [], "needs": []}]
+                    "tools": [{
+                        "name": format!("{id}.ping"),
+                        "summary": {"en": "Ping"},
+                        "args": []
+                    }]
                 }
             }))
             .unwrap(),
