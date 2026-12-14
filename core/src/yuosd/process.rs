@@ -2,9 +2,11 @@
 
 use std::collections::HashMap;
 use std::fs;
+use std::io::{Read, Write};
+use std::os::unix::net::UnixStream;
 use std::path::Path;
 use std::sync::{Mutex, OnceLock};
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -107,6 +109,8 @@ pub struct ProcessEntry {
     pub nice: i32,
     pub kind: String,
     pub yuos_app_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub app_name: Option<String>,
     pub is_gui: bool,
 }
 
@@ -219,7 +223,7 @@ pub(crate) async fn snapshot(
         .map_err(BrokerError::authorization)?;
 
     let detail_pid = request.detail_pid;
-    let response = tokio::task::spawn_blocking(move || collect_snapshot(detail_pid))
+    let response = tokio::task::spawn_blocking(move || collect_snapshot(owner, detail_pid))
         .await
         .map_err(|e| BrokerError::execution(format!("process sampler failed: {e}")))?;
     serde_json::to_value(response).map_err(|e| BrokerError::execution(e.to_string()))
@@ -276,12 +280,13 @@ pub(crate) async fn signal(
     }))
 }
 
-fn collect_snapshot(detail_pid: Option<u32>) -> SnapshotResponse {
+fn collect_snapshot(owner: u32, detail_pid: Option<u32>) -> SnapshotResponse {
     let now = Instant::now();
     let page_size = unsafe { libc::sysconf(libc::_SC_PAGESIZE) }.max(4096) as u64;
     let clk_tck = unsafe { libc::sysconf(libc::_SC_CLK_TCK) }.max(1) as f64;
     let uid_names = load_uid_names();
     let gid_names = load_gid_names();
+    let hypr_windows = read_hypr_app_windows(owner);
 
     let (raw_total_cpu, raw_cores) = read_proc_stat();
     let load_avg = read_loadavg();
@@ -348,6 +353,7 @@ fn collect_snapshot(detail_pid: Option<u32>) -> SnapshotResponse {
 
     let mut processes = Vec::with_capacity(256);
     let mut next_procs = HashMap::with_capacity(256);
+    let mut proc_scopes: HashMap<u32, String> = HashMap::with_capacity(64);
     let mut total_threads = 0u32;
 
     if let Ok(entries) = fs::read_dir("/proc") {
@@ -355,11 +361,14 @@ fn collect_snapshot(detail_pid: Option<u32>) -> SnapshotResponse {
             let fname = entry.file_name();
             let Some(pid_str) = fname.to_str() else { continue };
             let Ok(pid) = pid_str.parse::<u32>() else { continue };
-            if let Some((proc_entry, ticks, io_r, io_w)) =
+            if let Some((proc_entry, ticks, io_r, io_w, scope)) =
                 read_process_entry(pid, page_size, clk_tck, dt, &uid_names, &state.procs)
             {
                 total_threads = total_threads.saturating_add(proc_entry.threads);
                 next_procs.insert(pid, (ticks, io_r, io_w));
+                if let Some(s) = scope {
+                    proc_scopes.insert(pid, s);
+                }
                 processes.push(proc_entry);
             }
         }
@@ -372,6 +381,8 @@ fn collect_snapshot(detail_pid: Option<u32>) -> SnapshotResponse {
     state.disk = Some(raw_disk);
     state.net = Some(raw_net);
     drop(state);
+
+    apply_window_app_groups(&mut processes, &proc_scopes, &hypr_windows);
 
     let detail = detail_pid.and_then(|pid| read_process_detail(pid, &uid_names, &gid_names, &processes));
 
@@ -435,7 +446,7 @@ fn read_process_entry(
     dt: f64,
     uid_names: &HashMap<u32, String>,
     prev_procs: &HashMap<u32, (u64, u64, u64)>,
-) -> Option<(ProcessEntry, u64, u64, u64)> {
+) -> Option<(ProcessEntry, u64, u64, u64, Option<String>)> {
     let stat = fs::read_to_string(format!("/proc/{pid}/stat")).ok()?;
     let open = stat.find('(')?;
     let close = stat.rfind(')')?;
@@ -499,13 +510,11 @@ fn read_process_entry(
 
     let yuos_app_id = detect_yuos_app(&cmdline);
     let name = friendly_name(&comm, &cmdline, yuos_app_id.as_deref());
-    let is_gui = cgroup.contains("app.slice")
-        || yuos_app_id.is_some()
-        || cmdline.contains("--gui")
-        || matches!(
-            comm.as_str(),
-            "helium" | "chrome" | "chromium" | "firefox" | "wechat" | "code" | "quickshell"
-        );
+    let scope = extract_app_scope(&cgroup);
+    let is_gui = cmdline.contains("--gui")
+        && !comm.contains("applet")
+        && comm != "yuos-desktop-sh"
+        && comm != "yuos-agent-ui";
 
     let kind = if yuos_app_id.is_some()
         || comm.starts_with("yuos")
@@ -555,12 +564,174 @@ fn read_process_entry(
             nice,
             kind,
             yuos_app_id,
+            app_name: None,
             is_gui,
         },
         ticks,
         io_read_bytes,
         io_write_bytes,
+        scope,
     ))
+}
+
+fn extract_app_scope(cgroup: &str) -> Option<String> {
+    for line in cgroup.lines() {
+        if let Some((_, path)) = line.rsplit_once("::") {
+            if let Some(pos) = path.find("/app.slice/") {
+                let unit = path[pos + "/app.slice/".len()..].split('/').next()?;
+                if unit.ends_with(".scope") {
+                    return Some(unit.to_string());
+                }
+            }
+        }
+    }
+    None
+}
+
+fn desktop_app_names() -> &'static HashMap<String, String> {
+    static NAMES: OnceLock<HashMap<String, String>> = OnceLock::new();
+    NAMES.get_or_init(|| {
+        let mut map = HashMap::new();
+        for dir in ["/usr/share/applications", "/usr/local/share/applications"] {
+            let Ok(entries) = fs::read_dir(dir) else { continue };
+            for entry in entries.flatten() {
+                let path = entry.path();
+                if path.extension().and_then(|s| s.to_str()) != Some("desktop") {
+                    continue;
+                }
+                let Ok(text) = fs::read_to_string(&path) else { continue };
+                let mut in_entry = false;
+                let mut name = None;
+                let mut wm_class = None;
+                for line in text.lines() {
+                    let line = line.trim();
+                    if line.starts_with('[') {
+                        in_entry = line == "[Desktop Entry]";
+                        continue;
+                    }
+                    if !in_entry {
+                        continue;
+                    }
+                    if let Some(v) = line.strip_prefix("Name=") {
+                        name = Some(v.trim().to_string());
+                    } else if let Some(v) = line.strip_prefix("StartupWMClass=") {
+                        wm_class = Some(v.trim().to_ascii_lowercase());
+                    }
+                }
+                if let Some(name) = name {
+                    if let Some(stem) = path.file_stem().and_then(|s| s.to_str()) {
+                        map.entry(stem.to_ascii_lowercase()).or_insert_with(|| name.clone());
+                    }
+                    if let Some(cls) = wm_class {
+                        map.insert(cls, name);
+                    }
+                }
+            }
+        }
+        map
+    })
+}
+
+fn read_hypr_app_windows(owner: u32) -> HashMap<u32, String> {
+    let mut out = HashMap::new();
+    let hypr_dir = format!("/run/user/{owner}/hypr");
+    let Ok(entries) = fs::read_dir(&hypr_dir) else {
+        return out;
+    };
+    let Some(sock_path) = entries
+        .flatten()
+        .map(|e| e.path().join(".socket.sock"))
+        .find(|p| p.exists())
+    else {
+        return out;
+    };
+    let Ok(mut stream) = UnixStream::connect(&sock_path) else {
+        return out;
+    };
+    let timeout = Some(Duration::from_millis(200));
+    let _ = stream.set_read_timeout(timeout);
+    let _ = stream.set_write_timeout(timeout);
+    if stream.write_all(b"j/clients").is_err() {
+        return out;
+    }
+    let mut buf = String::new();
+    if stream.read_to_string(&mut buf).is_err() {
+        return out;
+    }
+    let Ok(clients) = serde_json::from_str::<Vec<Value>>(&buf) else {
+        return out;
+    };
+    let names = desktop_app_names();
+    for client in clients {
+        let Some(pid) = client.get("pid").and_then(Value::as_u64).and_then(|v| u32::try_from(v).ok()) else {
+            continue;
+        };
+        if pid <= 1 {
+            continue;
+        }
+        let class = client.get("class").and_then(Value::as_str).unwrap_or("").trim();
+        let title = client.get("title").and_then(Value::as_str).unwrap_or("").trim();
+        let lower = class.to_ascii_lowercase();
+        let app_name = names
+            .get(&lower)
+            .cloned()
+            .or_else(|| (!title.is_empty() && lower == "github").then(|| "GitHub Copilot".into()))
+            .or_else(|| (!class.is_empty()).then(|| class.to_string()))
+            .or_else(|| (!title.is_empty()).then(|| title.to_string()))
+            .unwrap_or_else(|| format!("PID {pid}"));
+        out.entry(pid).or_insert(app_name);
+    }
+    out
+}
+
+fn apply_window_app_groups(
+    processes: &mut [ProcessEntry],
+    proc_scopes: &HashMap<u32, String>,
+    hypr_windows: &HashMap<u32, String>,
+) {
+    if hypr_windows.is_empty() {
+        return;
+    }
+    let ppid_map: HashMap<u32, u32> = processes.iter().map(|p| (p.pid, p.ppid)).collect();
+    let mut scope_apps: HashMap<&str, &str> = HashMap::new();
+    for (win_pid, app_name) in hypr_windows {
+        if let Some(scope) = proc_scopes.get(win_pid) {
+            scope_apps.entry(scope.as_str()).or_insert(app_name.as_str());
+        }
+    }
+
+    for p in processes.iter_mut() {
+        let mut found = hypr_windows.get(&p.pid).map(String::as_str);
+        if found.is_none() {
+            let mut cur = p.ppid;
+            for _ in 0..16 {
+                if cur <= 1 {
+                    break;
+                }
+                if let Some(name) = hypr_windows.get(&cur) {
+                    found = Some(name.as_str());
+                    break;
+                }
+                match ppid_map.get(&cur) {
+                    Some(&next) if next != cur => cur = next,
+                    _ => break,
+                }
+            }
+        }
+        if found.is_none() {
+            if let Some(scope) = proc_scopes.get(&p.pid) {
+                found = scope_apps.get(scope.as_str()).copied();
+            }
+        }
+
+        if let Some(app_name) = found {
+            p.is_gui = true;
+            p.app_name = Some(app_name.to_string());
+        } else {
+            p.is_gui = false;
+            p.app_name = None;
+        }
+    }
 }
 
 fn read_process_detail(

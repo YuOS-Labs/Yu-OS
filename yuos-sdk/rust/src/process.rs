@@ -96,6 +96,8 @@ pub struct ProcessEntry {
     pub nice: i32,
     pub kind: String,
     pub yuos_app_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub app_name: Option<String>,
     pub is_gui: bool,
 }
 
