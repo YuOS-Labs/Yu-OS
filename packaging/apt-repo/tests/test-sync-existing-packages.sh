@@ -163,9 +163,8 @@ EOF
 chmod +x "$TEST_ROOT/bin/curl" "$TEST_ROOT/bin/gpgv" \
     "$TEST_ROOT/bin/apt-cache" "$TEST_ROOT/bin/apt-get"
 
-# A published repository that predates release-security metadata: the
-# merge logic under test is the same either way, and the baseline
-# ratchet has its own suite in test-release-security-publication.sh.
+# Existing repositories may retain the retired YuOS baseline extension.
+# Package selection remains governed by the authenticated APT candidates.
 mkdir -p "$TEST_ROOT/bodies"
 # `Date` and `Valid-Until` are generated: the publisher refuses to
 # treat an undated, future-dated or expired index as current state.
@@ -267,8 +266,8 @@ test_first_publication() {
         || fail "first publication must not query a repository that does not exist"
 }
 
-test_repair_incomplete_baseline() {
-    local scenario="$TEST_ROOT/repair-incomplete-baseline"
+test_legacy_security_marker_does_not_change_package_merge() {
+    local scenario="$TEST_ROOT/legacy-security-marker"
     local debs="$scenario/debs"
     local remote="$scenario/remote"
     local candidates="$scenario/candidates"
@@ -308,11 +307,11 @@ EOF
 
     assert_file "$debs/yuos-base_2.0_all.deb"
     assert_absent "$debs/yuos-base_1.0_all.deb"
-    [ -f "$scenario/release-security-previous/.baseline-established" ] \
-        || fail "the repair path did not preserve the established baseline"
+    [ ! -e "$scenario/release-security-previous/.baseline-established" ] \
+        || fail "legacy release-security metadata must not restore the retired gate"
 }
 
 test_out_of_order_publication
 test_first_publication
-test_repair_incomplete_baseline
+test_legacy_security_marker_does_not_change_package_merge
 echo "PASS: APT package synchronization"

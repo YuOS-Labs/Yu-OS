@@ -27,10 +27,7 @@ impl DisplayBinding {
     }
 
     pub fn is_login_peer(&self, peer: &ProcessIdentity) -> Result<bool, Error> {
-        if !self.active()? || peer.uid() != self.login.owner_uid || !peer.in_host_pid_namespace()? {
-            return Ok(false);
-        }
-        Ok(true)
+        Ok(self.active()? && peer.uid() == self.login.owner_uid && peer.in_host_pid_namespace()?)
     }
 
     pub fn active(&self) -> Result<bool, Error> {
