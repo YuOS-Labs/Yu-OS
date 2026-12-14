@@ -1062,30 +1062,35 @@ Item {
                     Rectangle {
                         visible: root.editing
                         z: 10
-                        width: 15
-                        height: 15
-                        radius: 7.5
+                        width: 16
+                        height: 16
+                        radius: 8
                         anchors.top: parent.top
                         anchors.right: parent.right
                         anchors.topMargin: 2
                         anchors.rightMargin: 2
-                        color: "#ff3b30"
+                        color: removeBadgeMouse.pressed ? "#d70015" : "#ff3b30"
                         border.width: 1
-                        border.color: Qt.rgba(1, 1, 1, 0.45)
+                        border.color: Qt.rgba(1, 1, 1, 0.55)
 
                         Rectangle {
                             anchors.centerIn: parent
-                            width: 7
-                            height: 1.6
-                            radius: 0.8
+                            width: 7.4
+                            height: 1.7
+                            radius: 0.85
                             color: "#ffffff"
                         }
 
                         MouseArea {
+                            id: removeBadgeMouse
                             anchors.fill: parent
-                            acceptedButtons: Qt.LeftButton
+                            anchors.margins: -4
+                            acceptedButtons: Qt.LeftButton | Qt.RightButton
                             cursorShape: Qt.PointingHandCursor
-                            onClicked: Quiet.toggleDockWidget(tileWrap.kind)
+                            onClicked: mouse => {
+                                mouse.accepted = true;
+                                Quiet.toggleDockWidget(tileWrap.kind);
+                            }
                         }
                     }
                 }

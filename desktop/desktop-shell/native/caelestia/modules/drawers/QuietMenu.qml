@@ -1229,8 +1229,26 @@ StyledWindow {
 
                                             // Dot Progress Preview
                                             Item {
+                                                id: dotPreviewTile
                                                 visible: pickerCard.wid === "dot_progress"
                                                 anchors.fill: parent
+
+                                                readonly property real frac: {
+                                                    const now = Time.date;
+                                                    const y = now.getFullYear();
+                                                    const m = now.getMonth();
+                                                    const d = now.getDate();
+                                                    if (Quiet.dockProgressMode === "month") {
+                                                        const dim = new Date(y, m + 1, 0).getDate();
+                                                        return Math.max(0, Math.min(1, ((d - 1) + (now.getHours() + now.getMinutes() / 60) / 24) / Math.max(1, dim)));
+                                                    }
+                                                    if (Quiet.dockProgressMode === "day")
+                                                        return Math.max(0, Math.min(1, (now.getHours() * 60 + now.getMinutes()) / 1440));
+                                                    const s = new Date(y, 0, 1).getTime();
+                                                    const e = new Date(y + 1, 0, 1).getTime();
+                                                    return Math.max(0, Math.min(1, (now.getTime() - s) / Math.max(1, e - s)));
+                                                }
+                                                readonly property int litDots: Math.round(frac * 24)
 
                                                 Grid {
                                                     anchors.top: parent.top
@@ -1248,7 +1266,7 @@ StyledWindow {
                                                             height: 3.4
                                                             radius: 1.7
                                                             color: Quiet.ink
-                                                            opacity: index < 18 ? 0.90 : 0.20
+                                                            opacity: index < dotPreviewTile.litDots ? 0.90 : 0.20
                                                         }
                                                     }
                                                 }
@@ -1268,7 +1286,7 @@ StyledWindow {
                                                     anchors.rightMargin: 7
                                                     anchors.bottom: parent.bottom
                                                     anchors.bottomMargin: 3
-                                                    text: "75%"
+                                                    text: `${Math.round(dotPreviewTile.frac * 100)}%`
                                                     color: Quiet.ink
                                                     font.pixelSize: 9
                                                     font.weight: Font.Bold
@@ -1535,9 +1553,19 @@ StyledWindow {
                                                     Quiet.setBarDockWidgets(true);
                                                 Quiet.toggleDockWidget(pickerCard.wid);
                                             }
+                                            TapHandler {
+                                                acceptedButtons: Qt.RightButton
+                                                onTapped: {
+                                                    if (!Quiet.barDockWidgets)
+                                                        Quiet.setBarDockWidgets(true);
+                                                    Quiet.toggleDockWidget(pickerCard.wid);
+                                                }
+                                            }
                                             contentItem: Text {
                                                 text: pickerCard.added ? Tr.tr("Remove") : Tr.tr("+ Add")
-                                                color: Quiet.ink
+                                                color: pickerCard.added
+                                                    ? (dockWidgetsLayout.isLight ? "#ff3b30" : "#ff453a")
+                                                    : Quiet.accent
                                                 font.pixelSize: Math.round(11 * dockWidgetsLayout.fScale)
                                                 font.weight: Font.DemiBold
                                                 horizontalAlignment: Text.AlignHCenter

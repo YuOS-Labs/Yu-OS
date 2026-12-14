@@ -87,7 +87,7 @@ Singleton {
     readonly property bool barLiquidGlass: preferences.barLiquidGlass !== false
     readonly property bool barGenie: preferences.barGenie !== false
     readonly property bool barDockWidgets: preferences.barDockWidgets !== false
-    readonly property list<string> allDockWidgetIds: [
+    readonly property var allDockWidgetIds: [
         "weather",
         "cpu_sparkline",
         "net_sparkline",
@@ -96,9 +96,9 @@ Singleton {
         "pomodoro",
         "quick_actions"
     ]
-    readonly property list<string> activeDockWidgets: {
+    readonly property var activeDockWidgets: {
         const raw = preferences.dockWidgets;
-        if (!Array.isArray(raw))
+        if (raw === undefined || raw === null)
             return allDockWidgetIds;
         const allowed = new Set(allDockWidgetIds);
         const seen = new Set();
@@ -728,7 +728,7 @@ Singleton {
         const id = `${widgetId || ""}`.trim();
         if (!allDockWidgetIds.includes(id))
             return;
-        const cur = activeDockWidgets.slice();
+        const cur = [...activeDockWidgets];
         const idx = cur.indexOf(id);
         if (idx >= 0) {
             cur.splice(idx, 1);
@@ -739,7 +739,7 @@ Singleton {
     }
 
     function moveDockWidget(widgetId: string, delta: int): void {
-        const cur = activeDockWidgets.slice();
+        const cur = [...activeDockWidgets];
         const idx = cur.indexOf(widgetId);
         const nextIdx = idx + delta;
         if (idx < 0 || nextIdx < 0 || nextIdx >= cur.length)
