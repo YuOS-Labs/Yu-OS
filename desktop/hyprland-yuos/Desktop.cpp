@@ -240,8 +240,7 @@ namespace YuOs {
                         g_pInputManager->simulateMouseMovement();
                         if (Desktop::focusState()->window() == window && window->wlSurface() && window->wlSurface()->resource()) {
                             const auto targetSurface = window->wlSurface()->resource();
-                            const auto currentFocus  = g_pSeatManager->m_state.keyboardFocus.lock();
-                            if (!currentFocus || currentFocus->client() != targetSurface->client())
+                            if (g_pSeatManager->m_state.keyboardFocus.lock() != targetSurface)
                                 g_pSeatManager->setKeyboardFocus(targetSurface);
                         }
                         result.requested = 1;
