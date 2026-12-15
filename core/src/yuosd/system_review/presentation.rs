@@ -264,7 +264,7 @@ pub(super) fn legacy(owner: u32, review: LegacyReview) -> Result<SystemReview, S
     let inferred_app_id = coarse_prompt
         .map(|(_, app_id, _)| app_id)
         .or_else(|| app_call_prompt.map(|(_, caller_id, _)| caller_id))
-        .or_else(|| calendar_invitation_subject.then_some("email"));
+        .or_else(|| calendar_invitation_subject.then_some("yuos-mail"));
     let coarse_perm = coarse_prompt
         .map(|(_, _, perm)| perm)
         .or_else(|| crate::caps::AppPermission::from_verb_scope(verb, &request.scope));

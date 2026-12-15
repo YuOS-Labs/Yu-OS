@@ -15,7 +15,7 @@ use super::protocol::BrokerError;
 use super::state::DaemonState;
 use super::wire::requests::{CalendarInvitation, InvitationResponse};
 
-pub(super) const SOURCE_APP: &str = "email";
+pub(super) const SOURCE_APP: &str = "yuos-mail";
 pub(super) const SOURCE_TOOL: &str = "email.invite_respond";
 const PROVIDER_APP: &str = "calendar";
 pub(super) const PROVIDER_TOOL: &str = "calendar.import_invite";

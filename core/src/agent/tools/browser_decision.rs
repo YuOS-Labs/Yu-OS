@@ -17,7 +17,7 @@ use super::{
     Tool, ToolResult,
 };
 
-const APP: &str = "browser-attached";
+const APP: &str = "yuos-browser";
 const SNAPSHOT: &str = "browser-attached.page.snapshot";
 const FOLLOW: &str = "browser-attached.nav.follow";
 const MAX_LINKS: usize = 16;

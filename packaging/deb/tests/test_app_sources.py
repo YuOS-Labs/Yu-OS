@@ -1137,7 +1137,7 @@ def test_native_notifications_keep_private_inputs_and_legacy_state_separate(publ
     assert not (ROOT / "desktop/notifications").exists()
     assert not (ROOT / "apps/yuos-notifications").exists()
     assert not (ROOT / "apps/notify").exists()
-    assert lock["apps"].count("notify") == 1
+    assert lock["apps"].count("yuos-notifications") == 1
     for library in ("cosmic-notifications-config", "cosmic-notifications-util"):
         assert f'yuos-notifications/{library}/Cargo.toml' not in (
             ROOT / "rootfs/features/desktop/install.sh"

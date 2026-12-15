@@ -311,7 +311,7 @@ fn action_for_tool(name: &str, input: &Value, cjk: bool) -> Option<QuickAction> 
             label: pick(cjk, "通知收件箱", "Inbox"),
             target: ActionTarget::Inbox,
         }),
-        "search" | "web" | "browser-attached" => {
+        "yuos-browser" | "search" | "web" | "browser-attached" => {
             if let Some(url) = str_field(input, &["url"])
                 && (url.starts_with("https://") || url.starts_with("http://"))
             {

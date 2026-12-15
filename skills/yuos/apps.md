@@ -39,12 +39,12 @@ Read, search, draft and send through the owner's existing Thunderbird accounts.
 Discover accounts first and explicitly select the returned account ID:
 
 ```bash
-yu app email accounts
-yu app email folders --account ACCOUNT_ID
-yu app email search --account ACCOUNT_ID --query "urgent" --max-results 10
-yu app email list --account ACCOUNT_ID --unread --max-results 5
-yu app email read --account ACCOUNT_ID --id MESSAGE_REFERENCE_ID
-yu app email draft_save --account SENDER_ACCOUNT_ID \
+yu app yuos-mail accounts
+yu app yuos-mail folders --account ACCOUNT_ID
+yu app yuos-mail search --account ACCOUNT_ID --query "urgent" --max-results 10
+yu app yuos-mail list --account ACCOUNT_ID --unread --max-results 5
+yu app yuos-mail read --account ACCOUNT_ID --id MESSAGE_REFERENCE_ID
+yu app yuos-mail draft_save --account SENDER_ACCOUNT_ID \
   --to user@example.com --subject "Report" --body "Review the report"
 ```
 
@@ -132,7 +132,7 @@ uncertain side effect, silently reset progress, or infer Activity completion
 from a successful Job. Only the owner explicitly completes the goal.
 
 Mail `sync` reads one bounded inbox history/delta page without a model. Its first
-pass is an inert baseline; later new-message references enter `app:email`.
+pass is an inert baseline; later new-message references enter `app:yuos-mail`.
 Calendar and Files publish their own reported events after successful changes.
 An owner-created, normally approved Activity trigger consumes these sources.
 Publication itself neither delegates work nor proves an external effect.
@@ -232,7 +232,7 @@ yu sys uptime
 ## Browser
 
 Use the `web` App to read or render public pages in isolated Helium. Use
-`browser-attached` only for the user's authorized, signed-in Helium tabs.
+`yuos-browser` (`browser-attached.*`) only for the user's authorized, signed-in Helium tabs.
 The two modes never share a browser profile.
 
 ## Network Doctor
@@ -253,13 +253,13 @@ connection.
 ## NetworkManager Control
 
 ```bash
-yu app network-manager status
-yu app network-manager wifi-list
-yu app network-manager wifi-connect "Cafe WiFi" default/cafe_wifi_psk
-yu app network-manager wifi-toggle off
-yu app network-manager vpn-list
-yu app network-manager vpn-up work-vpn
-yu app network-manager airplane on
+yu app yuos-settings status
+yu app yuos-settings wifi-list
+yu app yuos-settings wifi-connect "Cafe WiFi" default/cafe_wifi_psk
+yu app yuos-settings wifi-toggle off
+yu app yuos-settings vpn-list
+yu app yuos-settings vpn-up work-vpn
+yu app yuos-settings airplane on
 ```
 
 The optional Wi-Fi credential uses `namespace/name` form and is loaded only
@@ -308,13 +308,13 @@ eject targets are refused.
 ## Audio Manager
 
 ```bash
-yu app audio-manager status
-yu app audio-manager output-volume 75
-yu app audio-manager output-mute toggle
-yu app audio-manager input-mute on
-yu app audio-manager output-default 42
-yu app audio-manager output-route 42 1
-yu app audio-manager profile 30 2
+yu app yuos-settings status
+yu app yuos-settings output-volume 75
+yu app yuos-settings output-mute toggle
+yu app yuos-settings input-mute on
+yu app yuos-settings output-default 42
+yu app yuos-settings output-route 42 1
+yu app yuos-settings profile 30 2
 ```
 
 Audio Manager connects to the requesting user's PipeWire and WirePlumber
@@ -345,13 +345,13 @@ duplicate instance.
 ## Bluetooth Manager
 
 ```bash
-yu app bluetooth-manager status
-yu app bluetooth-manager power AA:BB:CC:DD:EE:FF on
-yu app bluetooth-manager scan AA:BB:CC:DD:EE:FF 15
-yu app bluetooth-manager pair AA:BB:CC:DD:EE:FF 11:22:33:44:55:66
-yu app bluetooth-manager pair-respond <pairing-id> yes
-yu app bluetooth-manager trust AA:BB:CC:DD:EE:FF 11:22:33:44:55:66
-yu app bluetooth-manager connect AA:BB:CC:DD:EE:FF 11:22:33:44:55:66
+yu app yuos-settings status
+yu app yuos-settings power AA:BB:CC:DD:EE:FF on
+yu app yuos-settings scan AA:BB:CC:DD:EE:FF 15
+yu app yuos-settings pair AA:BB:CC:DD:EE:FF 11:22:33:44:55:66
+yu app yuos-settings pair-respond <pairing-id> yes
+yu app yuos-settings trust AA:BB:CC:DD:EE:FF 11:22:33:44:55:66
+yu app yuos-settings connect AA:BB:CC:DD:EE:FF 11:22:33:44:55:66
 ```
 
 All mutations require the fixed high-risk `device.bluetooth:control` scope;
@@ -366,11 +366,11 @@ than its command line. Discovery likewise runs in one bounded
 ## Power Manager
 
 ```bash
-yu app power-manager status
-yu app power-manager suspend --confirm
-yu app power-manager hibernate --confirm
-yu app power-manager reboot --confirm
-yu app power-manager poweroff --confirm
+yu app yuos-settings status
+yu app yuos-settings suspend --confirm
+yu app yuos-settings hibernate --confirm
+yu app yuos-settings reboot --confirm
+yu app yuos-settings poweroff --confirm
 ```
 
 `status` reads UPower devices and logind `Can*` capabilities. Every state

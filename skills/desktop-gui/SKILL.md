@@ -12,7 +12,7 @@ triggers:
 # Desktop GUI Automation
 
 Use this workflow only for GUI apps that do not already have a structured App MCP tool.
-For web pages inside Helium, prefer the `browser-attached` App MCP tools (`tabs.list`, `page.snapshot`, `dom.query`, `dom.click`, `dom.fill`, `dom.press`) to read DOM structure and interact directly; fall back to `yu_desktop_vision` only when `browser-attached` is unavailable or the target is a non-DOM canvas/native dialog.
+For web pages inside Helium, prefer the `yuos-browser` App MCP tools (`browser-attached.tabs.list`, `browser-attached.page.snapshot`, `browser-attached.dom.query`, `browser-attached.dom.click`, `browser-attached.dom.fill`, `browser-attached.dom.press`) to read DOM structure and interact directly; fall back to `yu_desktop_vision` only when `yuos-browser` is unavailable or the target is a non-DOM canvas/native dialog.
 
 ## Core Workflow
 1. **Open / focus**: Call `yu_open_app` with the app name. It focuses the window directly; afterwards omit `window` in `yu_desktop_vision` to operate the active window (or call `list` if switching windows).

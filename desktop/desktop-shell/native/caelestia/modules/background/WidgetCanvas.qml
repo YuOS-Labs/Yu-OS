@@ -210,7 +210,7 @@ Item {
 
     function sampleSnapshot(item: var): var {
         const samples = {
-            "audio-manager:sound": {
+            "yuos-settings:sound": {
                 title: "Sound",
                 detail: "75%",
                 items: [
@@ -218,7 +218,7 @@ Item {
                     { title: "Microphone", detail: "Input · 60%" }
                 ]
             },
-            "bluetooth-manager:devices": {
+            "yuos-settings:devices": {
                 title: "Bluetooth",
                 detail: "On",
                 items: [
@@ -244,7 +244,7 @@ Item {
                     { title: "Publish build", detail: "18:00" }
                 ]
             },
-            "email:unread": {
+            "yuos-mail:unread": {
                 title: "Unread mail",
                 detail: "2 unread",
                 items: [
@@ -252,7 +252,7 @@ Item {
                     { title: "Build pipeline succeeded", detail: "ci@yuos.dev" }
                 ]
             },
-            "fs:recent": {
+            "yuos-files:recent": {
                 title: "Recent files",
                 detail: "Recently modified",
                 items: [
@@ -272,14 +272,14 @@ Item {
                     { title: "Temperature", detail: "48 °C" }
                 ]
             },
-            "network-manager:status": {
+            "yuos-settings:status": {
                 title: "Network",
                 detail: "Connected · Wi-Fi",
                 items: [
                     { title: "Wi-Fi", detail: "wlan0 · 94%" }
                 ]
             },
-            "power-manager:battery": {
+            "yuos-settings:battery": {
                 title: "Battery",
                 detail: "98%",
                 items: [
