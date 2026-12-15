@@ -21,6 +21,15 @@ PACKAGE_ROOT_ENV = "YUOS_APP_PACKAGE_ROOT"
 APP_NAME = re.compile(r"yuos-(?:app-|apps-|cap-)[a-z0-9][a-z0-9+.-]*\Z")
 REAL_OS_PACKAGES = {"yuos-core", "yuos-base", "yuos-desktop"}
 RETIRED_DESKTOP = {"yuos-apps-desktop", "yuos-app-desktop-shell"}
+CORE_DESKTOP_PACKAGES = {
+    "yuos-apps-agent",
+    "yuos-app-files",
+    "yuos-app-launcher",
+    "yuos-app-notifications",
+    "yuos-app-settings",
+    "yuos-app-store",
+    "yuos-app-terminal",
+}
 DESKTOP_SHELL_ROOT = "usr/lib/yuos/apps/desktop-shell"
 SYSTEM_DESKTOP_ROOT = "usr/lib/yuos/system-desktop"
 PREINSTALLED_DIR = "usr/lib/yuos/preinstalled-apps"
@@ -485,6 +494,7 @@ def main():
     parser.add_argument("--stage", type=Path)
     parser.add_argument("--version")
     parser.add_argument("--print-depends", action="store_true")
+    parser.add_argument("--print-recommends", action="store_true")
     parser.add_argument("--preinstall-policy", choices=("stage", "verify"))
     options = parser.parse_args()
     if options.command == "check-version":
@@ -494,8 +504,10 @@ def main():
         return
     if not options.variant or not options.architecture:
         parser.error("--variant and --architecture are required")
-    if options.print_depends and (options.command != "check" or options.variant != "desktop"):
-        parser.error("--print-depends requires check --variant desktop")
+    if (options.print_depends or options.print_recommends) and (
+        options.command != "check" or options.variant != "desktop"
+    ):
+        parser.error("--print-depends/--print-recommends requires check --variant desktop")
     if options.preinstall_policy and (options.command != "check" or options.stage is None):
         parser.error("--preinstall-policy requires check --stage")
     directory = work_root() / f"{options.variant}-{options.architecture}"
@@ -504,8 +516,14 @@ def main():
     else:
         selected = check(options.variant, options.architecture, directory, options.stage,
                          options.preinstall_policy)
-        if options.print_depends:
-            print(", ".join(roots(selected, "desktop", settings(), desktop_app_ids())))
+        if options.print_depends or options.print_recommends:
+            desktop_roots = roots(selected, "desktop", settings(), desktop_app_ids())
+            chosen = (
+                [pkg for pkg in desktop_roots if pkg in CORE_DESKTOP_PACKAGES]
+                if options.print_depends
+                else [pkg for pkg in desktop_roots if pkg not in CORE_DESKTOP_PACKAGES]
+            )
+            print(", ".join(chosen))
             return
     print(directory)
 

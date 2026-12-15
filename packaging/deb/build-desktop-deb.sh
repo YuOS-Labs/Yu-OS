@@ -92,6 +92,9 @@ fi
 APP_DEPS="$(python3 "$PROJECT_DIR/scripts/app_packages.py" check \
     --variant desktop --architecture "$DEB_ARCH" --stage "$STAGE_ROOT" \
     --preinstall-policy stage --print-depends)"
+APP_RECOMMENDS="$(python3 "$PROJECT_DIR/scripts/app_packages.py" check \
+    --variant desktop --architecture "$DEB_ARCH" --stage "$STAGE_ROOT" \
+    --preinstall-policy verify --print-recommends)"
 rm -rf "$STAGE_ROOT/usr/lib/yuos/release-security"
 
 DPKG_DEB="$(command -v dpkg-deb || true)"
@@ -123,6 +126,7 @@ VAAPI_INTEL_NONFREE_DEP="${VAAPI_INTEL_NONFREE_PKG:+$VAAPI_INTEL_NONFREE_PKG, }"
 sed -e "s/__VERSION__/$VERSION/g" -e "s/__ARCH__/$DEB_ARCH/g" \
     -e "s/__ABI__/1/g" \
     -e "s/__APP_DEPS__/$APP_DEPS/g" \
+    -e "s/__APP_RECOMMENDS__/$APP_RECOMMENDS/g" \
     -e "s/__NATIVE_DEPS__/$NATIVE_DEPS/g" \
     -e "s/__MIN_CORE__/1:0.1.0/g" \
     -e "s/__MIN_BASE__/1:0.1.0/g" \

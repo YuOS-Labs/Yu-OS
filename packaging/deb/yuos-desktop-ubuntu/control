@@ -44,6 +44,7 @@ Depends: yuos-core (>= __MIN_CORE__), yuos-abi-__ABI__, adduser, libpam0g, debco
  va-driver-all, __VAAPI_INTEL_NONFREE_DEP__gstreamer1.0-vaapi, v4l-utils,
  libcamera-tools, modemmanager, network-manager-config-connectivity-ubuntu,
  gnome-bluetooth-sendto, recoll
+Recommends: __APP_RECOMMENDS__
 Description: Yu OS — graphical desktop for Ubuntu
  Adds the Yu OS Hyprland desktop and its greetd login to an existing Ubuntu
  26.04 system. Ubuntu keeps its own boot, update and system policy; the Yu

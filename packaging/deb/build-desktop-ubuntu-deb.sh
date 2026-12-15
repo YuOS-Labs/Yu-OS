@@ -110,6 +110,9 @@ NATIVE_DEPS="$(tr ',' '\n' <<<"$NATIVE_DEPS" | sed 's/^ *//' \
 APP_DEPS="$(python3 "$PROJECT_DIR/scripts/app_packages.py" check \
     --variant desktop --architecture "$DEB_ARCH" --stage "$stage" \
     --preinstall-policy verify --print-depends)"
+APP_RECOMMENDS="$(python3 "$PROJECT_DIR/scripts/app_packages.py" check \
+    --variant desktop --architecture "$DEB_ARCH" --stage "$stage" \
+    --preinstall-policy verify --print-recommends)"
 
 DPKG_DEB_THREADS=()
 if dpkg-deb --help 2>/dev/null | grep -q -- '--threads-max'; then
@@ -127,6 +130,7 @@ install -d -m 0755 "$stage/DEBIAN" "$OUT_DIR"
 sed -e "s/__VERSION__/$VERSION/g" -e "s/__ARCH__/$DEB_ARCH/g" \
     -e "s/__ABI__/1/g" \
     -e "s/__APP_DEPS__/$APP_DEPS/g" \
+    -e "s/__APP_RECOMMENDS__/$APP_RECOMMENDS/g" \
     -e "s/__NATIVE_DEPS__/$NATIVE_DEPS/g" \
     -e "s/__MIN_CORE__/1:0.1.0/g" \
     -e "s/__THERMALD_DEP__/$THERMALD_DEP/g" \

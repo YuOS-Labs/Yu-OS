@@ -71,8 +71,6 @@ for deb in "${SYSTEM_DEBS[@]}"; do
 done
 install -Dm0644 "$PROJECT_DIR/core/assets/app-store-archive-key.asc" \
     "$ROOTFS/usr/share/keyrings/yuos-apps-archive-key.asc"
-install -Dm0644 "$PROJECT_DIR/packaging/deb/yuos-core/yuos-apps.sources" \
-    "$ROOTFS/etc/apt/sources.list.d/yuos-apps.sources"
 install -Dm0644 "$PROJECT_DIR/packaging/deb/yuos-core/helium-archive-key.asc" \
     "$ROOTFS/usr/share/keyrings/yuos-helium-archive-key.asc"
 install -Dm0644 "$PROJECT_DIR/packaging/deb/yuos-core/yuos-helium.sources" \

@@ -46,6 +46,7 @@ Depends: yuos-core (>= __MIN_CORE__), yuos-base (>= __MIN_BASE__), yuos-abi-__AB
  va-driver-all, __VAAPI_INTEL_NONFREE_DEP__gstreamer1.0-vaapi, v4l-utils,
  libcamera-tools, modemmanager, network-manager-config-connectivity-debian,
  gnome-bluetooth-sendto, recoll
+Recommends: __APP_RECOMMENDS__
 Conflicts: yuos-apps-desktop, yuos-app-desktop-shell
 Description: Yu OS — graphical desktop environment
  Installs the Root-managed Hyprland compositor and authenticated greetd login.
