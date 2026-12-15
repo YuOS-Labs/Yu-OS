@@ -1708,7 +1708,11 @@ Singleton {
                 LC_ALL: "C.UTF-8"
             })
         stdout: SplitParser {
-            onRead: root.refreshOnConnectionChange()
+            onRead: line => {
+                if (line.includes("Connectivity is now 'portal'"))
+                    Qt.openUrlExternally("http://network-test.debian.org/nm");
+                root.refreshOnConnectionChange();
+            }
         }
         onExited: monitorRestartTimer.start()
     }
