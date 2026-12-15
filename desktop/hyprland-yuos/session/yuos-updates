@@ -355,7 +355,7 @@ def prepare_rollback(state):
             with (ROOT / "archives" / name).open("xb") as dst:
                 while chunk := file.read(1024 * 1024):
                     dst.write(chunk)
-    state.update(phase="ready", rollback=True, packages=packages)
+    state.update(phase="ready", rollback_pending=True, packages=packages)
     state.pop("error", None)
     state.pop("rollback_staged", None)
     write(STATE, state)
@@ -368,7 +368,7 @@ def prepare(state, options, *, schedule=True):
     _, expected = plan(state, options)
     state.update(phase="downloading")
     state.pop("error", None)
-    state.pop("rollback", None)
+    state.pop("rollback_pending", None)
     write(STATE, state)
     download(options, expected)
     staged = stage_rollback(options, state)
@@ -418,7 +418,7 @@ def offline(state, options):
     if state.get("phase") != "ready":
         raise ValueError("The prepared update has no confirmed download")
     environment = {**ENV, "SYSTEMD_OFFLINE": "1"}
-    if state.get("rollback"):
+    if state.get("rollback_pending"):
         info = read(ROLLBACK, None)
         if not info or not info.get("packages") or not info.get("archives"):
             raise ValueError("Saved rollback metadata is missing")
@@ -442,7 +442,7 @@ def offline(state, options):
         ROLLBACK.unlink(missing_ok=True)
         clear_dir_debs(ROLLBACK_ARCHIVES)
         state.update(phase="installed", packages=[])
-        state.pop("rollback", None)
+        state.pop("rollback_pending", None)
         write(STATE, state)
         return
     args, expected = plan(state, options)
@@ -700,7 +700,7 @@ def main(action, argument=None):
         elif action == "cancel":
             if ours():
                 OFFLINE.unlink()
-                state["phase"] = "unchecked" if state.pop("rollback", None) else "available"
+                state["phase"] = "unchecked" if state.pop("rollback_pending", None) else "available"
                 write(STATE, state)
                 clear_archives()
         elif action == "rollback":
