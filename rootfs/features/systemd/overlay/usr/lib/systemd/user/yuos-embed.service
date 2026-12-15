@@ -1,7 +1,7 @@
 [Unit]
 Description=Yu OS — Local Embedding Service (Qwen3-Embedding-0.6B)
 After=default.target
-ConditionPathIsExecutable=/usr/local/bin/yu
+ConditionFileIsExecutable=/usr/local/bin/yu
 StartLimitIntervalSec=300
 StartLimitBurst=5
 

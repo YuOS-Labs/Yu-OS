@@ -149,7 +149,6 @@ impl LocalEmbedder {
             command
                 .env_clear()
                 .env("HOME", home)
-                .env("YUOS_DATA_DIR", "/var/lib/yuos")
                 .env("PATH", "/usr/local/bin:/usr/bin:/bin");
             let (uid, gid) = (*uid, *gid);
             unsafe {
@@ -165,8 +164,6 @@ impl LocalEmbedder {
                     Ok(())
                 });
             }
-        } else if std::env::var_os("YUOS_DATA_DIR").is_none() {
-            command.env("YUOS_DATA_DIR", "/var/lib/yuos");
         }
         let mut child = command
             .spawn()

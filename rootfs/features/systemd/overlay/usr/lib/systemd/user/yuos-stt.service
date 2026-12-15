@@ -1,7 +1,7 @@
 [Unit]
 Description=Yu OS — Local Speech-to-Text Service (Qwen3-ASR)
 After=default.target
-ConditionPathIsExecutable=/usr/local/bin/yu
+ConditionFileIsExecutable=/usr/local/bin/yu
 StartLimitIntervalSec=300
 StartLimitBurst=5
 
