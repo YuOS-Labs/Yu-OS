@@ -48,10 +48,10 @@ pub(crate) const DEFAULT_ORB_Y: f32 = 0.11;
 
 pub(crate) const DEFAULT_HUD_WIDTH: f32 = 324.0;
 pub(crate) const MIN_HUD_WIDTH: f32 = 240.0;
-pub(crate) const MAX_HUD_WIDTH: f32 = 680.0;
+pub(crate) const MAX_HUD_WIDTH: f32 = 1200.0;
 pub(crate) const DEFAULT_HUD_HEIGHT: f32 = 370.0;
 pub(crate) const MIN_HUD_HEIGHT: f32 = 160.0;
-pub(crate) const MAX_HUD_HEIGHT: f32 = 680.0;
+pub(crate) const MAX_HUD_HEIGHT: f32 = 1200.0;
 pub(crate) const DEFAULT_HUD_FONT_SIZE: f32 = 12.5;
 pub(crate) const MIN_HUD_FONT_SIZE: f32 = 9.5;
 pub(crate) const MAX_HUD_FONT_SIZE: f32 = 22.5;
@@ -892,7 +892,40 @@ impl OverlayState {
     }
 
     pub(crate) fn set_hud_size(&mut self, size: VoiceHudSize) {
-        self.hud_size = VoiceHudSize::clamped(size.width, size.height);
+        self.hud_size = self.clamp_hud_size(size.width, size.height);
+    }
+
+    pub(crate) fn max_hud_size(&self) -> (f32, f32) {
+        let (usable_w, usable_h) = screen_workarea();
+        if self.kind == Some(OverlayKind::LiveVoice) {
+            let avail_w = (usable_w - 24).max(436);
+            let avail_h = (usable_h - self.voice_margin.top - 12).max(280);
+            let max_w = ((avail_w - 56) as f32).clamp(380.0, MAX_HUD_WIDTH);
+            let max_h = ((avail_h - 120) as f32).clamp(MIN_HUD_HEIGHT, MAX_HUD_HEIGHT);
+            (max_w, max_h)
+        } else {
+            let avail_w =
+                (usable_w - self.voice_margin.left.max(self.voice_margin.right) - 8).max(280);
+            let avail_h =
+                (usable_h - self.voice_margin.top.max(self.voice_margin.bottom) - 8).max(260);
+            let pad_h = if self.panel_anchor.is_some() { 30 } else { 130 };
+            let max_w = ((avail_w - 28) as f32).clamp(MIN_HUD_WIDTH, MAX_HUD_WIDTH);
+            let max_h = ((avail_h - pad_h) as f32).clamp(MIN_HUD_HEIGHT, MAX_HUD_HEIGHT);
+            (max_w, max_h)
+        }
+    }
+
+    pub(crate) fn clamp_hud_size(&self, width: f32, height: f32) -> VoiceHudSize {
+        let (max_w, max_h) = self.max_hud_size();
+        let min_w = if self.kind == Some(OverlayKind::LiveVoice) {
+            380.0
+        } else {
+            MIN_HUD_WIDTH
+        };
+        VoiceHudSize {
+            width: width.clamp(min_w, max_w).round(),
+            height: height.clamp(MIN_HUD_HEIGHT, max_h).round(),
+        }
     }
 
     pub(crate) fn resize_corner(&self) -> ResizeCorner {
@@ -950,32 +983,30 @@ impl OverlayState {
         if !matches!(self.kind, Some(OverlayKind::Voice | OverlayKind::LiveVoice)) {
             return Task::none();
         }
-        let (usable_w, usable_h) = screen_workarea();
-        let avail_w = (usable_w - self.voice_margin.left.max(self.voice_margin.right) - 8).max(360);
-        let avail_h = (usable_h - self.voice_margin.top.max(self.voice_margin.bottom) - 8).max(360);
-        let max_drag = if self.kind == Some(OverlayKind::LiveVoice) {
-            800
-        } else if self.panel_anchor.is_some() {
-            720
-        } else {
-            820
-        };
-        let dim = avail_w.min(avail_h).min(max_drag) as u32;
-        set_size(id, Some(dim), Some(dim))
+        let (max_w, max_h) = self.max_hud_size();
+        let (drag_w, drag_h) = self.voice_surface_dimensions(VoiceHudSize {
+            width: max_w,
+            height: max_h,
+        });
+        set_size(id, Some(drag_w), Some(drag_h))
     }
 
-    pub(crate) fn commit_voice_resize(&mut self, size: VoiceHudSize) -> Task<Message> {
-        let clamped = VoiceHudSize::clamped(size.width, size.height);
-        self.hud_size = clamped;
-        save_voice_hud_size(clamped);
+    pub(crate) fn restore_voice_surface(&self) -> Task<Message> {
         let Some(id) = self.surface_id else {
             return Task::none();
         };
         if !matches!(self.kind, Some(OverlayKind::Voice | OverlayKind::LiveVoice)) {
             return Task::none();
         }
-        let (w, h) = self.voice_surface_dimensions(clamped);
+        let (w, h) = self.voice_surface_dimensions(self.hud_size);
         set_size(id, Some(w), Some(h))
+    }
+
+    pub(crate) fn commit_voice_resize(&mut self, size: VoiceHudSize) -> Task<Message> {
+        let clamped = self.clamp_hud_size(size.width, size.height);
+        self.hud_size = clamped;
+        save_voice_hud_size(clamped);
+        self.restore_voice_surface()
     }
 
     pub(crate) fn open_live_voice(&mut self, expanded: bool) -> Task<Message> {

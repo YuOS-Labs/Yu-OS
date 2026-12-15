@@ -170,10 +170,44 @@ fn take_chars(text: &str, count: usize) -> &str {
     }
 }
 
-fn format_voice_tool_name(name: &str) -> String {
-    let trimmed = name.trim();
-    let short = trimmed.strip_prefix("yu_").unwrap_or(trimmed);
-    short.replace('_', " ")
+fn voice_activity_label(tool_calls: &[ToolCallView]) -> &'static str {
+    let active = tool_calls
+        .iter()
+        .rev()
+        .find(|tc| {
+            tc.in_progress
+                || matches!(tc.phase, Some(ToolPhase::Preparing | ToolPhase::Running))
+        })
+        .or_else(|| tool_calls.last());
+    let Some(tc) = active else {
+        return "Working on it…";
+    };
+    let lower = tc.name.to_ascii_lowercase();
+    if lower.contains("search_web")
+        || lower.contains("search_image")
+        || lower.contains("search.web")
+        || lower.contains("docs_search")
+        || lower.contains("files_search")
+        || lower.contains("fs_search")
+        || lower.contains("email_search")
+    {
+        "Searching…"
+    } else if lower.contains("web_read")
+        || lower.contains("web_scrape")
+        || lower.contains("web_summarize")
+        || lower.contains("page_snapshot")
+        || lower.contains("net_fetch")
+    {
+        "Reading…"
+    } else if lower.contains("location") {
+        "Checking location…"
+    } else if lower.contains("open_app") || lower.contains("launcher_open") {
+        "Opening…"
+    } else if lower.contains("desktop_vision") || lower.contains("screenshot") {
+        "Looking at screen…"
+    } else {
+        "Working on it…"
+    }
 }
 
 fn format_voice_reply_paragraphs(raw: &str) -> Vec<(String, bool)> {
@@ -480,6 +514,7 @@ impl App {
 
         if show_card {
             let hud_size = self.overlay.hud_size();
+            let max_hud_size = self.overlay.max_hud_size();
             let font_size = self.overlay.hud_font_size();
             let font_ratio = font_size / crate::overlay::DEFAULT_HUD_FONT_SIZE;
             let resize_corner = self.overlay.resize_corner();
@@ -487,9 +522,34 @@ impl App {
             let prompt_sz = (font_size - 0.5).max(9.0);
             let reply_sz = font_size;
             let tool_sz = (font_size - 1.5).max(9.0);
-            let body_max_h = (hud_size.height - (96.0 + 36.0 * font_ratio)).max(64.0);
+            let has_session = self.voice_hud_session_id().is_some();
+            let show_actions = !self.voice.is_active() && (!full_reply.is_empty() || has_session);
+            let fixed_height = self.voice_hud.resizing || self.voice_hud.pinned_height;
+            let pad_v = if show_actions { 16.0 } else { 20.0 };
+            let header_h = if spoken.is_empty() {
+                22.0
+            } else {
+                let chars_per_line = ((hud_size.width - 72.0) / (prompt_sz * 0.62)).max(12.0);
+                let lines = ((spoken.chars().count() as f32) / chars_per_line)
+                    .ceil()
+                    .clamp(1.0, 5.0);
+                (lines * prompt_sz * 1.45).max(22.0)
+            };
+            let actions_h = if show_actions { 31.0 } else { 0.0 };
+            let status_h = if is_waiting
+                || (!self.voice.is_active() && has_tools && self.stream.is_active())
+            {
+                28.0
+            } else {
+                0.0
+            };
+            let body_max_h =
+                (hud_size.height - pad_v - header_h - 8.0 - actions_h - status_h).max(64.0);
 
             let mut card = Column::new().spacing(7).width(Length::Fill);
+            if fixed_height {
+                card = card.height(Length::Fill);
+            }
 
             if !spoken.is_empty() {
                 let live_recording = self.voice.is_recording();
@@ -584,61 +644,35 @@ impl App {
                 let scroller = scrollable(body)
                     .id(VOICE_SCROLL_ID.clone())
                     .width(Length::Fill);
-                card = card.push(
+                let scroller_box = if fixed_height {
+                    container(scroller.height(Length::Fill))
+                        .width(Length::Fill)
+                        .height(Length::Fill)
+                } else {
                     container(scroller)
                         .width(Length::Fill)
-                        .max_height(body_max_h),
-                );
+                        .max_height(body_max_h)
+                };
+                card = card.push(scroller_box);
             }
             if !self.voice.is_active() && has_tools && (visible_reply.is_empty() || self.stream.is_active()) {
-                let mut row = Row::new().spacing(6).align_y(Alignment::Center);
-                if let Some(m) = msg {
-                    let mut seen = Vec::<String>::new();
-                    let mut chips = Vec::<(String, bool)>::new();
-                    for tc in m.tool_calls.iter().rev() {
-                        let label = format_voice_tool_name(&tc.name);
-                        if !seen.contains(&label) {
-                            let running = tc.in_progress
-                                || matches!(
-                                    tc.phase,
-                                    Some(ToolPhase::Preparing | ToolPhase::Running)
-                                );
-                            seen.push(label.clone());
-                            chips.push((label, running));
-                            if chips.len() >= 3 {
-                                break;
-                            }
-                        }
-                    }
-                    chips.reverse();
-                    for (label, running) in chips {
-                        let chip = container(
-                            Row::new()
-                                .push(
-                                    container(widget::Space::new())
-                                        .width(Length::Fixed(6.0))
-                                        .height(Length::Fixed(6.0))
-                                        .class(theme::Container::custom(styles::voice_tool_dot(
-                                            running,
-                                        ))),
-                                )
-                                .push(
-                                    text(label)
-                                        .size(tool_sz)
-                                        .font(medium())
-                                        .class(theme::Text::Color(styles::alpha(p.foreground, 0.86))),
-                                )
-                                .spacing(5)
-                                .align_y(Alignment::Center),
+                let status = msg
+                    .map(|m| voice_activity_label(&m.tool_calls))
+                    .unwrap_or("Working on it…");
+                card = card.push(
+                    Row::new()
+                        .push(agent_mark::thinking_dots())
+                        .push(
+                            text(status)
+                                .size(tool_sz)
+                                .font(medium())
+                                .wrapping(Wrapping::None)
+                                .class(theme::Text::Color(p.muted_foreground)),
                         )
-                        .padding([3, 8])
-                        .class(theme::Container::custom(styles::voice_tool_chip));
-                        row = row.push(chip);
-                    }
-                }
-                row = row.push(widget::space::horizontal());
-                row = row.push(agent_mark::thinking_dots());
-                card = card.push(row.width(Length::Fill));
+                        .spacing(8)
+                        .align_y(Alignment::Center)
+                        .width(Length::Fill),
+                );
             } else if visible_reply.is_empty() && is_waiting {
                 card = card.push(
                     Row::new()
@@ -659,8 +693,10 @@ impl App {
                 );
             }
 
-            let has_session = self.voice_hud_session_id().is_some();
-            let show_actions = !self.voice.is_active() && (!full_reply.is_empty() || has_session);
+            if fixed_height && (self.voice.is_active() || visible_reply.is_empty()) {
+                card = card.push(widget::space::vertical());
+            }
+
             if show_actions {
                 let mut actions = Row::new()
                     .spacing(4)
@@ -782,7 +818,7 @@ impl App {
                 card = card.push(container(controls).center_x(Length::Fill));
             }
 
-            let card_box = container(card)
+            let mut card_box = container(card)
                 .width(Length::Fixed(hud_size.width))
                 .padding(if show_actions {
                     [10, 14, 6, 14]
@@ -790,12 +826,17 @@ impl App {
                     [10, 14, 10, 14]
                 })
                 .class(theme::Container::custom(styles::voice_hud_card));
+            if fixed_height {
+                card_box = card_box.height(Length::Fixed(hud_size.height));
+            }
             let resize_grip = agent_mark::voice_resize_grip(
                 resize_corner,
-                hud_size,
-                || Message::VoiceHudResizeStart,
+                crate::overlay::MIN_HUD_WIDTH,
+                max_hud_size,
+                false,
+                |width, height| Message::VoiceHudResizeStart { width, height },
                 |width, height| Message::VoiceHudResizeUpdate { width, height },
-                |width, height| Message::VoiceHudResizeEnd { width, height },
+                |width, height, changed| Message::VoiceHudResizeEnd { width, height, changed },
                 || Message::VoiceHudResizeReset,
             );
             let card_with_grip = cosmic::iced::widget::stack![card_box, resize_grip];
@@ -1049,55 +1090,20 @@ impl App {
                             transcript = transcript.push(reply_col);
                         }
                         if m.in_progress && !m.tool_calls.is_empty() && content.is_empty() {
-                            let mut row = Row::new().spacing(6).align_y(Alignment::Center);
-                            let mut seen = Vec::<String>::new();
-                            let mut chips = Vec::<(String, bool)>::new();
-                            for tc in m.tool_calls.iter().rev() {
-                                let label = format_voice_tool_name(&tc.name);
-                                if !seen.contains(&label) {
-                                    let running = tc.in_progress
-                                        || matches!(
-                                            tc.phase,
-                                            Some(ToolPhase::Preparing | ToolPhase::Running)
-                                        );
-                                    seen.push(label.clone());
-                                    chips.push((label, running));
-                                    if chips.len() >= 3 {
-                                        break;
-                                    }
-                                }
-                            }
-                            chips.reverse();
-                            for (label, running) in chips {
-                                row = row.push(
-                                    container(
-                                        Row::new()
-                                            .push(
-                                                container(widget::Space::new())
-                                                    .width(Length::Fixed(6.0))
-                                                    .height(Length::Fixed(6.0))
-                                                    .class(theme::Container::custom(
-                                                        styles::voice_tool_dot(running),
-                                                    )),
-                                            )
-                                            .push(
-                                                text(label)
-                                                    .size(tool_sz)
-                                                    .font(medium())
-                                                    .class(theme::Text::Color(
-                                                        styles::alpha(p.foreground, 0.86),
-                                                    )),
-                                            )
-                                            .spacing(5)
-                                            .align_y(Alignment::Center),
+                            transcript = transcript.push(
+                                Row::new()
+                                    .push(agent_mark::thinking_dots())
+                                    .push(
+                                        text(voice_activity_label(&m.tool_calls))
+                                            .size(tool_sz)
+                                            .font(medium())
+                                            .wrapping(Wrapping::None)
+                                            .class(theme::Text::Color(p.muted_foreground)),
                                     )
-                                    .padding([3, 8])
-                                    .class(theme::Container::custom(styles::voice_tool_chip)),
-                                );
-                            }
-                            row = row.push(widget::space::horizontal());
-                            row = row.push(agent_mark::thinking_dots());
-                            transcript = transcript.push(row.width(Length::Fill));
+                                    .spacing(8)
+                                    .align_y(Alignment::Center)
+                                    .width(Length::Fill),
+                            );
                         } else if m.in_progress && content.is_empty() {
                             transcript = transcript.push(
                                 Row::new()
@@ -1198,25 +1204,41 @@ impl App {
             }
             footer = footer.push(widget::Space::new().width(Length::Fixed(10.0)));
 
-            let sheet_inner = Column::new()
-                .spacing(8)
-                .width(Length::Fill)
-                .push(
-                    container(scroller)
-                        .width(Length::Fill)
-                        .max_height(body_max_h),
-                )
-                .push(footer);
-            let sheet_box = container(sheet_inner)
+            let fixed_height = self.voice_hud.resizing || self.voice_hud.pinned_height;
+            let mut sheet_inner = Column::new().spacing(8).width(Length::Fill);
+            if fixed_height {
+                sheet_inner = sheet_inner
+                    .height(Length::Fill)
+                    .push(
+                        container(scroller.height(Length::Fill))
+                            .width(Length::Fill)
+                            .height(Length::Fill),
+                    )
+                    .push(footer);
+            } else {
+                sheet_inner = sheet_inner
+                    .push(
+                        container(scroller)
+                            .width(Length::Fill)
+                            .max_height(body_max_h),
+                    )
+                    .push(footer);
+            }
+            let mut sheet_box = container(sheet_inner)
                 .width(Length::Fixed(sheet_w))
                 .padding([14, 16, 8, 16])
                 .class(theme::Container::custom(styles::skydive_sheet));
+            if fixed_height {
+                sheet_box = sheet_box.height(Length::Fixed(hud_size.height));
+            }
             let resize_grip = agent_mark::voice_resize_grip(
                 crate::overlay::ResizeCorner::BottomRight,
-                hud_size,
-                || Message::VoiceHudResizeStart,
+                380.0,
+                self.overlay.max_hud_size(),
+                true,
+                |width, height| Message::VoiceHudResizeStart { width, height },
                 |width, height| Message::VoiceHudResizeUpdate { width, height },
-                |width, height| Message::VoiceHudResizeEnd { width, height },
+                |width, height, changed| Message::VoiceHudResizeEnd { width, height, changed },
                 || Message::VoiceHudResizeReset,
             );
             column = column.push(cosmic::iced::widget::stack![sheet_box, resize_grip]);

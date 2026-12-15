@@ -100,6 +100,8 @@ pub(crate) struct VoiceHudState {
     pub(crate) copied_at: Option<std::time::Instant>,
     pub(crate) hovered: bool,
     pub(crate) resizing: bool,
+    pub(crate) pinned_height: bool,
+    pub(crate) pre_resize_size: Option<overlay::VoiceHudSize>,
 }
 
 impl VoiceHudState {
@@ -111,6 +113,8 @@ impl VoiceHudState {
         self.copied_at = None;
         self.hovered = false;
         self.resizing = false;
+        self.pinned_height = false;
+        self.pre_resize_size = None;
     }
 
     fn begin_prompt(&mut self, prompt: String, min_message_index: usize) {
@@ -119,6 +123,8 @@ impl VoiceHudState {
         self.revealed_chars = 0;
         self.finished_at = None;
         self.copied_at = None;
+        self.pinned_height = false;
+        self.pre_resize_size = None;
     }
 }
 
@@ -289,9 +295,9 @@ pub enum Message {
     VoiceTick,
     VoiceHudTick,
     VoiceHudHover(bool),
-    VoiceHudResizeStart,
+    VoiceHudResizeStart { width: f32, height: f32 },
     VoiceHudResizeUpdate { width: f32, height: f32 },
-    VoiceHudResizeEnd { width: f32, height: f32 },
+    VoiceHudResizeEnd { width: f32, height: f32, changed: bool },
     VoiceHudResizeReset,
     AdjustVoiceHudFontSize(f32),
     VoiceOrbClicked,
@@ -1426,27 +1432,41 @@ impl Application for App {
                 }
                 Task::none()
             }
-            Message::VoiceHudResizeStart => {
+            Message::VoiceHudResizeStart { width, height } => {
                 self.voice_hud.resizing = true;
                 self.voice_hud.finished_at = None;
+                self.voice_hud.pre_resize_size = Some(self.overlay.hud_size());
+                let clamped = self.overlay.clamp_hud_size(width, height);
+                self.overlay.set_hud_size(clamped);
                 self.text_selection.clear();
                 self.overlay.begin_voice_resize()
             }
             Message::VoiceHudResizeUpdate { width, height } => {
-                self.overlay
-                    .set_hud_size(overlay::VoiceHudSize::clamped(width, height));
+                let clamped = self.overlay.clamp_hud_size(width, height);
+                self.overlay.set_hud_size(clamped);
                 Task::none()
             }
-            Message::VoiceHudResizeEnd { width, height } => {
+            Message::VoiceHudResizeEnd { width, height, changed } => {
                 self.voice_hud.resizing = false;
+                let prev = self.voice_hud.pre_resize_size.take();
                 if !self.stream.is_active() {
                     self.voice_hud.finished_at = Some(std::time::Instant::now());
                 }
-                self.overlay
-                    .commit_voice_resize(overlay::VoiceHudSize::clamped(width, height))
+                if changed {
+                    self.voice_hud.pinned_height = true;
+                    let clamped = self.overlay.clamp_hud_size(width, height);
+                    self.overlay.commit_voice_resize(clamped)
+                } else {
+                    if let Some(prev) = prev {
+                        self.overlay.set_hud_size(prev);
+                    }
+                    self.overlay.restore_voice_surface()
+                }
             }
             Message::VoiceHudResizeReset => {
                 self.voice_hud.resizing = false;
+                self.voice_hud.pinned_height = false;
+                self.voice_hud.pre_resize_size = None;
                 if !self.stream.is_active() {
                     self.voice_hud.finished_at = Some(std::time::Instant::now());
                 }

@@ -649,28 +649,6 @@ pub(crate) fn voice_hud_rule(theme: &Theme) -> container::Style {
     surface(Some(color), p.foreground, Border::default())
 }
 
-pub(crate) fn voice_tool_chip(theme: &Theme) -> container::Style {
-    let p = palette(theme);
-    let bg = if p.dark {
-        Color { r: 0.0, g: 0.36, b: 0.996, a: 0.14 }
-    } else {
-        Color { r: 0.0, g: 0.36, b: 0.996, a: 0.07 }
-    };
-    let border = if p.dark {
-        Color { r: 0.0, g: 0.36, b: 0.996, a: 0.28 }
-    } else {
-        Color { r: 0.0, g: 0.36, b: 0.996, a: 0.16 }
-    };
-    surface(Some(bg), p.foreground, bordered(border, 999.0))
-}
-
-pub(crate) fn voice_tool_dot(running: bool) -> impl Fn(&Theme) -> container::Style {
-    move |_theme: &Theme| {
-        let color = if running { rgb(0x005cfe) } else { rgb(0x10b981) };
-        surface(Some(color), color, Border { radius: 999.0.into(), ..Border::default() })
-    }
-}
-
 pub(crate) fn voice_copied_icon(_theme: &Theme) -> container::Style {
     container::Style {
         icon_color: Some(rgb(0x10b981)),

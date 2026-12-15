@@ -2321,6 +2321,36 @@ async fn ask_inner_scoped(request: LifecycleRequest<'_>) -> Result<AskResult, Ag
     )?;
     super::context::record(&packet, recorder)?;
     projection.extend_prelude(packet.segments());
+    if cfg.progressive_tools_enabled
+        && cfg.max_turns > 1
+        && !delegated
+        && activity_work.is_none()
+    {
+        if let Some(dir_text) = crate::agent::tools::progressive::render_compact_directory(
+            tool_projection.deferred_entries(),
+        ) {
+            if crate::agent::context::compressor::estimate_text_tokens(&dir_text)
+                < budget.input_tokens / 3
+            {
+                let section = crate::agent::context::packet::ContextSection::new(
+                    crate::agent::context::packet::ContextKind::Discovery,
+                    "installed app tool directory",
+                    dir_text,
+                );
+                let seg = section.labeled();
+                if let Some((db, sid)) = recorder {
+                    let rendered = seg.render_fenced(trust::envelope::process_seal());
+                    let _ = db.record_labeled_message(
+                        sid,
+                        crate::agent::memory::sqlite_fts::INJECTED_ROLE,
+                        &seg,
+                        &rendered,
+                    );
+                }
+                projection.extend_prelude(vec![seg]);
+            }
+        }
+    }
     if let Some(seg) = prerouted_tools_segment {
         if let Some((db, sid)) = recorder {
             let rendered = seg.render_fenced(trust::envelope::process_seal());

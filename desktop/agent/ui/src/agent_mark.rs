@@ -16,10 +16,7 @@ use cosmic::iced::widget::canvas::{
 use cosmic::iced::{Color, Length, Point, Rectangle, Size, Vector, mouse, window};
 use cosmic::{Element, Renderer, Theme};
 
-use crate::overlay::{
-    MAX_HUD_HEIGHT, MAX_HUD_WIDTH, MIN_HUD_HEIGHT, MIN_HUD_WIDTH, PanelPosition, ResizeCorner,
-    VoiceHudSize,
-};
+use crate::overlay::{MIN_HUD_HEIGHT, PanelPosition, ResizeCorner};
 
 static EPOCH: LazyLock<Instant> = LazyLock::new(Instant::now);
 
@@ -1014,15 +1011,57 @@ pub(crate) fn dictation_mic<'a, Message: 'a>(energy: Option<f32>, size: f32) -> 
 }
 
 #[derive(Clone, Copy)]
+enum AxisMode {
+    FixedStart,
+    FixedEnd,
+    Centered,
+}
+
+fn resolve_anchor_coord(
+    pos: f32,
+    vp: f32,
+    start_vp: f32,
+    last_a: f32,
+    synced: &mut bool,
+    mode: AxisMode,
+) -> f32 {
+    let calc = |v: f32| match mode {
+        AxisMode::FixedStart => pos,
+        AxisMode::FixedEnd => v - pos,
+        AxisMode::Centered => (pos - v * 0.5) * 2.0,
+    };
+    let a_cur = calc(vp);
+    if matches!(mode, AxisMode::FixedStart) || *synced || (vp - start_vp).abs() < 1.0 {
+        return a_cur;
+    }
+    // After set_size expands the Wayland layer surface, pointer motion events can
+    // briefly still arrive in the pre-resize coordinate space until the compositor
+    // latches the new buffer. Pick the continuous space and lock once latched.
+    let a_old = calc(start_vp);
+    if (a_old - last_a).abs() < (a_cur - last_a).abs() {
+        a_old
+    } else {
+        *synced = true;
+        a_cur
+    }
+}
+
+#[derive(Clone, Copy)]
 struct ResizeDrag {
     start_ax: f32,
     start_ay: f32,
+    last_ax: f32,
+    last_ay: f32,
+    start_vw: f32,
+    start_vh: f32,
+    synced_x: bool,
+    synced_y: bool,
     start_w: f32,
     start_h: f32,
-    actual_h: f32,
     last_w: f32,
     last_h: f32,
-    pressed_at: Instant,
+    started: bool,
+    moved: bool,
 }
 
 #[derive(Default)]
@@ -1034,10 +1073,12 @@ struct VoiceResizeState {
 
 struct VoiceResizeGrip<Message> {
     corner: ResizeCorner,
-    size: VoiceHudSize,
-    on_start: Box<dyn Fn() -> Message>,
+    min_width: f32,
+    max_size: (f32, f32),
+    centered_x: bool,
+    on_start: Box<dyn Fn(f32, f32) -> Message>,
     on_update: Box<dyn Fn(f32, f32) -> Message>,
-    on_end: Box<dyn Fn(f32, f32) -> Message>,
+    on_end: Box<dyn Fn(f32, f32, bool) -> Message>,
     on_reset: Box<dyn Fn() -> Message>,
 }
 
@@ -1057,16 +1098,34 @@ impl<Message> VoiceResizeGrip<Message> {
         Rectangle::new(Point::new(x, y), Size::new(hit, hit))
     }
 
-    fn anchor_pos(&self, pos: Point, viewport: &Rectangle) -> (f32, f32) {
-        let ax = if self.corner.grow_left() {
-            viewport.width - pos.x
+    fn x_mode(&self) -> AxisMode {
+        if self.centered_x {
+            AxisMode::Centered
+        } else if self.corner.grow_left() {
+            AxisMode::FixedEnd
         } else {
-            pos.x
+            AxisMode::FixedStart
+        }
+    }
+
+    fn y_mode(&self) -> AxisMode {
+        if self.corner.grow_up() {
+            AxisMode::FixedEnd
+        } else {
+            AxisMode::FixedStart
+        }
+    }
+
+    fn initial_anchor_pos(&self, pos: Point, viewport: &Rectangle) -> (f32, f32) {
+        let ax = match self.x_mode() {
+            AxisMode::FixedStart => pos.x,
+            AxisMode::FixedEnd => viewport.width - pos.x,
+            AxisMode::Centered => (pos.x - viewport.width * 0.5) * 2.0,
         };
-        let ay = if self.corner.grow_up() {
-            viewport.height - pos.y
-        } else {
-            pos.y
+        let ay = match self.y_mode() {
+            AxisMode::FixedStart => pos.y,
+            AxisMode::FixedEnd => viewport.height - pos.y,
+            AxisMode::Centered => (pos.y - viewport.height * 0.5) * 2.0,
         };
         (ax, ay)
     }
@@ -1143,18 +1202,25 @@ impl<Message> Widget<Message, Theme, Renderer> for VoiceResizeGrip<Message> {
                     return;
                 }
                 state.last_click = Some(now);
-                let (start_ax, start_ay) = self.anchor_pos(pos, viewport);
+                let (start_ax, start_ay) = self.initial_anchor_pos(pos, viewport);
+                let start_w = bounds.width.clamp(self.min_width, self.max_size.0).round();
+                let start_h = bounds.height.clamp(MIN_HUD_HEIGHT, self.max_size.1).round();
                 state.drag = Some(ResizeDrag {
                     start_ax,
                     start_ay,
-                    start_w: self.size.width,
-                    start_h: self.size.height,
-                    actual_h: bounds.height,
-                    last_w: self.size.width,
-                    last_h: self.size.height,
-                    pressed_at: now,
+                    last_ax: start_ax,
+                    last_ay: start_ay,
+                    start_vw: viewport.width,
+                    start_vh: viewport.height,
+                    synced_x: false,
+                    synced_y: false,
+                    start_w,
+                    start_h,
+                    last_w: start_w,
+                    last_h: start_h,
+                    started: false,
+                    moved: false,
                 });
-                shell.publish((self.on_start)());
                 shell.capture_event();
                 shell.request_redraw();
             }
@@ -1165,25 +1231,46 @@ impl<Message> Widget<Message, Theme, Renderer> for VoiceResizeGrip<Message> {
                 let Some(pos) = cursor.position() else {
                     return;
                 };
-                let (ax, ay) = self.anchor_pos(pos, viewport);
+                let ax = resolve_anchor_coord(
+                    pos.x,
+                    viewport.width,
+                    drag.start_vw,
+                    drag.last_ax,
+                    &mut drag.synced_x,
+                    self.x_mode(),
+                );
+                let ay = resolve_anchor_coord(
+                    pos.y,
+                    viewport.height,
+                    drag.start_vh,
+                    drag.last_ay,
+                    &mut drag.synced_y,
+                    self.y_mode(),
+                );
+                drag.last_ax = ax;
+                drag.last_ay = ay;
+
                 let dx = ax - drag.start_ax;
                 let dy = ay - drag.start_ay;
-                let new_w = (drag.start_w + dx).clamp(MIN_HUD_WIDTH, MAX_HUD_WIDTH).round();
-                let base_h = if dy < 0.0 {
-                    drag.actual_h.min(drag.start_h)
-                } else {
-                    drag.start_h
-                };
-                let new_h = (base_h + dy).clamp(MIN_HUD_HEIGHT, MAX_HUD_HEIGHT).round();
-                // Ignore a 1-frame synthetic configure offset jump right after Wayland set_size.
-                if drag.pressed_at.elapsed() < Duration::from_millis(60)
-                    && ((new_w - drag.last_w).abs() > 110.0 || (new_h - drag.last_h).abs() > 110.0)
-                {
-                    return;
+                if !drag.started {
+                    if dx.abs() < 1.0 && dy.abs() < 1.0 {
+                        shell.capture_event();
+                        return;
+                    }
+                    drag.started = true;
+                    shell.publish((self.on_start)(drag.start_w, drag.start_h));
                 }
+
+                let new_w = (drag.start_w + dx)
+                    .clamp(self.min_width, self.max_size.0)
+                    .round();
+                let new_h = (drag.start_h + dy)
+                    .clamp(MIN_HUD_HEIGHT, self.max_size.1)
+                    .round();
                 if (new_w - drag.last_w).abs() >= 1.0 || (new_h - drag.last_h).abs() >= 1.0 {
                     drag.last_w = new_w;
                     drag.last_h = new_h;
+                    drag.moved = true;
                     shell.publish((self.on_update)(new_w, new_h));
                 }
                 shell.capture_event();
@@ -1192,7 +1279,9 @@ impl<Message> Widget<Message, Theme, Renderer> for VoiceResizeGrip<Message> {
                 let Some(drag) = state.drag.take() else {
                     return;
                 };
-                shell.publish((self.on_end)(drag.last_w, drag.last_h));
+                if drag.started {
+                    shell.publish((self.on_end)(drag.last_w, drag.last_h, drag.moved));
+                }
                 shell.capture_event();
                 shell.request_redraw();
             }
@@ -1277,15 +1366,19 @@ impl<Message> Widget<Message, Theme, Renderer> for VoiceResizeGrip<Message> {
 
 pub(crate) fn voice_resize_grip<'a, Message: 'static>(
     corner: ResizeCorner,
-    size: VoiceHudSize,
-    on_start: impl Fn() -> Message + 'static,
+    min_width: f32,
+    max_size: (f32, f32),
+    centered_x: bool,
+    on_start: impl Fn(f32, f32) -> Message + 'static,
     on_update: impl Fn(f32, f32) -> Message + 'static,
-    on_end: impl Fn(f32, f32) -> Message + 'static,
+    on_end: impl Fn(f32, f32, bool) -> Message + 'static,
     on_reset: impl Fn() -> Message + 'static,
 ) -> Element<'a, Message> {
     Element::new(VoiceResizeGrip {
         corner,
-        size,
+        min_width,
+        max_size,
+        centered_x,
         on_start: Box::new(on_start),
         on_update: Box::new(on_update),
         on_end: Box::new(on_end),

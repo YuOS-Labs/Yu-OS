@@ -26,6 +26,7 @@ const MAX_TAG_CHARS: usize = 64;
 const DEFAULT_SEARCH_LIMIT: usize = 8;
 const MAX_SEARCH_LIMIT: usize = 10;
 pub(crate) const MAX_SEARCH_RESPONSE_BYTES: usize = 16 * 1024;
+const MAX_COMPACT_DIRECTORY_BYTES: usize = 12 * 1024;
 const MAX_RESULT_DESCRIPTION_CHARS: usize = 400;
 const MAX_RESULT_TOOL_NAME_CHARS: usize = 256;
 const MAX_RESULT_REMOTE_NAME_CHARS: usize = 256;
@@ -200,6 +201,115 @@ fn serialized_json_tokens(value: &Value) -> u32 {
         return u32::MAX;
     }
     counter.0.div_ceil(4).min(u32::MAX as u64) as u32
+}
+
+pub(crate) fn render_compact_directory(deferred: &[CatalogEntry]) -> Option<String> {
+    use std::collections::BTreeMap;
+
+    if deferred.is_empty() {
+        return None;
+    }
+
+    let mut quick_calls: Vec<String> = Vec::new();
+    // server -> domain_prefix -> actions
+    let mut by_server: BTreeMap<&str, BTreeMap<&str, Vec<&str>>> = BTreeMap::new();
+
+    for entry in deferred {
+        let server = entry
+            .disclosure
+            .server
+            .as_deref()
+            .unwrap_or("extension");
+        let remote = entry
+            .disclosure
+            .remote_name
+            .as_deref()
+            .unwrap_or(entry.descriptor.name.as_str());
+
+        let (domain, action) = match remote.split_once('.') {
+            Some((d, a)) => (d, a),
+            None => (server, remote),
+        };
+        if action.starts_with("widget_") {
+            continue;
+        }
+
+        match remote {
+            "location-manager.locate" => quick_calls.push(format!(
+                "{}({{\"accuracy\":\"city\"}})",
+                entry.descriptor.name
+            )),
+            "search.web" => quick_calls.push(format!(
+                "{}({{\"query\":\"...\"}})",
+                entry.descriptor.name
+            )),
+            "web.read" => quick_calls.push(format!(
+                "{}({{\"url\":\"...\"}})",
+                entry.descriptor.name
+            )),
+            _ => {}
+        }
+
+        by_server
+            .entry(server)
+            .or_default()
+            .entry(domain)
+            .or_default()
+            .push(action);
+    }
+
+    if by_server.is_empty() {
+        return None;
+    }
+
+    let mut out = String::from(
+        "Installed App tool directory (use yu_tool_describe/yu_tool_call; registered name is app_<app>__<domain>_<action> with '.' -> '_'):\n",
+    );
+    if !quick_calls.is_empty() {
+        quick_calls.sort();
+        quick_calls.dedup();
+        out.push_str("Quick calls (use yu_tool_call directly): ");
+        out.push_str(&quick_calls.join(" | "));
+        out.push('\n');
+    }
+
+    for (server, domains) in by_server {
+        let mut line = String::with_capacity(96);
+        line.push_str("- ");
+        line.push_str(server);
+        line.push_str(": ");
+        if domains.len() == 1 {
+            let (domain, actions) = domains.into_iter().next().unwrap();
+            if domain == server {
+                line.push_str(&actions.join(", "));
+            } else {
+                line.push_str(domain);
+                line.push('[');
+                line.push_str(&actions.join(", "));
+                line.push(']');
+            }
+        } else {
+            let mut first = true;
+            for (domain, actions) in domains {
+                if !first {
+                    line.push_str("; ");
+                }
+                first = false;
+                line.push_str(domain);
+                line.push('[');
+                line.push_str(&actions.join(", "));
+                line.push(']');
+            }
+        }
+        line.push('\n');
+        if out.len() + line.len() > MAX_COMPACT_DIRECTORY_BYTES {
+            out.push_str("... (use yu_tool_search for additional tools)\n");
+            break;
+        }
+        out.push_str(&line);
+    }
+
+    Some(out)
 }
 
 pub(crate) fn search_tools(
