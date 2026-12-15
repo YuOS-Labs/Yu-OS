@@ -101,7 +101,7 @@ pub(super) async fn store(owner: u32) -> Result<Value, String> {
     for record in catalog
         .apps
         .iter()
-        .filter(|record| record.display.desktop && record.desktop_available())
+        .filter(|record| record.store_app())
     {
         let package = catalog.apt_package(record)?;
         let release = Version::parse(&record.release_version)?;

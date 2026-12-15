@@ -50,6 +50,8 @@ case "$component" in
             usr/share/keyrings/yuos-archive-keyring.gpg
             etc/apt/sources.list.d/yuos.sources
             usr/share/keyrings/yuos-apps-archive-key.asc
+            etc/apt/sources.list.d/yuos-apps.sources
+            etc/apt/preferences.d/yuos-apps.pref
             usr/share/keyrings/yuos-helium-archive-key.asc
             etc/apt/sources.list.d/yuos-helium.sources
             etc/apt/preferences.d/yuos-helium.pref

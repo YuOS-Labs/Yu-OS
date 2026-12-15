@@ -334,6 +334,7 @@ fn record(directory: &Path, package_sha256: &str) -> store::Record {
             source_kind: "product".into(),
             source_name: "apt-fixture".into(),
             desktop: false,
+            system: false,
             icon: None,
         },
         web_ui: Some(store::WebBinding {

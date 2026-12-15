@@ -14,9 +14,9 @@ use serde_json::Value;
 const YU: &str = "/usr/local/bin/yu";
 const RECEIPTS_DIR: &str = "/var/lib/yuos/app-store/installed";
 const CORE: &[&str] = &[
-    "yuos-core", "yuos-app-settings", "yuos-app-files", "yuos-app-store",
-    "yuos-app-launcher", "yuos-app-notifications", "yuos-app-terminal",
-    "yuos-apps-agent", "quickshell", "xwayland",
+    "yuos-core", "yuos-app-activity-monitor", "yuos-app-browser", "yuos-app-capture",
+    "yuos-app-settings", "yuos-app-files", "yuos-app-store", "yuos-app-launcher",
+    "yuos-app-notifications", "yuos-apps-agent", "quickshell", "xwayland",
 ];
 
 fn snapshot_receipts() -> Vec<(String, String, Vec<PathBuf>)> {

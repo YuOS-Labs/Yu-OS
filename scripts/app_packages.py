@@ -23,12 +23,14 @@ REAL_OS_PACKAGES = {"yuos-core", "yuos-base", "yuos-desktop"}
 RETIRED_DESKTOP = {"yuos-apps-desktop", "yuos-app-desktop-shell"}
 CORE_DESKTOP_PACKAGES = {
     "yuos-apps-agent",
+    "yuos-app-activity-monitor",
+    "yuos-app-browser",
+    "yuos-app-capture",
     "yuos-app-files",
     "yuos-app-launcher",
     "yuos-app-notifications",
     "yuos-app-settings",
     "yuos-app-store",
-    "yuos-app-terminal",
 }
 DESKTOP_SHELL_ROOT = "usr/lib/yuos/apps/desktop-shell"
 SYSTEM_DESKTOP_ROOT = "usr/lib/yuos/system-desktop"

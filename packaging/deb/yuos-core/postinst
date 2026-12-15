@@ -78,8 +78,6 @@ case "$1" in
         done
 
         rm -f "$DPKG_ROOT/etc/systemd/user/default.target.wants/yuosd.service"
-        # Yu Apps are delivered via signed Store snapshots, not system apt upgrade.
-        rm -f "$DPKG_ROOT/etc/apt/sources.list.d/yuos-apps.sources"
 
         if [ -d "$DPKG_ROOT/usr/lib/yuos/trust/publishers.d" ]; then
             if [ -n "$DPKG_ROOT" ]; then

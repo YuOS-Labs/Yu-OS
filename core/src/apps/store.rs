@@ -30,6 +30,17 @@ pub(crate) fn web_product(app_id: &str, source_kind: &str, source_name: &str) ->
         && !matches!(app_id, "pkg" | "yuos-store" | "launcher" | "yuos-launcher")
 }
 
+pub(crate) const SYSTEM_APPS: &[&str] = &[
+    "yuos-monitor",
+    "yuos-browser",
+    "yuos-screenshot",
+    "yuos-files",
+    "yuos-launcher",
+    "yuos-notifications",
+    "yuos-settings",
+    "yuos-store",
+];
+
 pub(crate) fn app_package_name(name: &str) -> bool {
     name.starts_with("yuos-app-") || name.starts_with("yuos-cap-")
 }
@@ -117,6 +128,8 @@ pub(crate) struct Display {
     pub source_name: String,
     #[serde(default)]
     pub desktop: bool,
+    #[serde(default)]
+    pub system: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub icon: Option<String>,
 }
@@ -284,6 +297,14 @@ impl Record {
 
     pub(crate) fn desktop_available(&self) -> bool {
         self.architecture == "all" || self.architecture == architecture()
+    }
+
+    pub(crate) fn is_system(&self) -> bool {
+        self.display.system || SYSTEM_APPS.contains(&self.app_id.as_str())
+    }
+
+    pub(crate) fn store_app(&self) -> bool {
+        self.display.desktop && self.desktop_available() && !self.is_system()
     }
 
     pub(crate) fn web_product(&self) -> bool {

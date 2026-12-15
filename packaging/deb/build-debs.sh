@@ -435,6 +435,10 @@ install -Dm0644 "$SCRIPT_DIR/yuos-core/yuos.sources" \
     "$CORE_STAGE/etc/apt/sources.list.d/yuos.sources"
 install -Dm0644 "$PROJECT_DIR/core/assets/app-store-archive-key.asc" \
     "$CORE_STAGE/usr/share/keyrings/yuos-apps-archive-key.asc"
+install -Dm0644 "$SCRIPT_DIR/yuos-core/yuos-apps.sources" \
+    "$CORE_STAGE/etc/apt/sources.list.d/yuos-apps.sources"
+install -Dm0644 "$SCRIPT_DIR/yuos-core/yuos-apps.pref" \
+    "$CORE_STAGE/etc/apt/preferences.d/yuos-apps.pref"
 install -Dm0644 "$SCRIPT_DIR/yuos-core/helium-archive-key.asc" \
     "$CORE_STAGE/usr/share/keyrings/yuos-helium-archive-key.asc"
 install -Dm0644 "$SCRIPT_DIR/yuos-core/yuos-helium.sources" \

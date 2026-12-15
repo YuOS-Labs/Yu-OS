@@ -110,6 +110,9 @@ fn select_records<'a>(
     if records.is_empty() {
         return Err(format!("Release {package} {version} has no signed App snapshots"));
     }
+    if records.iter().any(|record| record.is_system()) {
+        return Err(format!("{package} is a system app and updates through system APT"));
+    }
     Ok(records)
 }
 
