@@ -28,14 +28,10 @@ const DICTATION_FORCED_OVERLAP_MS: usize = 350;
 const DICTATION_TAIL_MS: usize = 120;
 const DICTATION_FORCED_PAUSE_MS: usize = 240;
 
-const LIVE_FRAME_MS: usize = 20;
-const LIVE_PRE_ROLL_MS: usize = 320;
-const LIVE_ONSET_FRAMES: usize = 3;
-const LIVE_MIN_SPEECH_MS: usize = 260;
-const LIVE_SILENCE_END_MS: usize = 850;
-const LIVE_TAIL_KEEP_MS: usize = 160;
-const LIVE_MAX_UTTERANCE_SECS: usize = 30;
-const LIVE_WARMUP_FRAMES: usize = 12;
+const LIVE_MIN_CHUNK_MS: usize = 260;
+const LIVE_SILENCE_MS: usize = 700;
+const LIVE_PRE_ROLL_MS: usize = 350;
+const LIVE_IDLE_WINDOW_MS: usize = 1_500;
 
 #[derive(Debug, Clone, Copy)]
 pub struct RecordingMetrics {
@@ -379,6 +375,22 @@ fn dictation_chunk_boundary(
     source_rate: u32,
     from_sample: usize,
 ) -> Option<(usize, usize)> {
+    chunk_boundary_with(
+        samples,
+        source_rate,
+        from_sample,
+        DICTATION_MIN_CHUNK_MS,
+        DICTATION_SILENCE_MS,
+    )
+}
+
+fn chunk_boundary_with(
+    samples: &[f32],
+    source_rate: u32,
+    from_sample: usize,
+    min_chunk_ms: usize,
+    silence_ms: usize,
+) -> Option<(usize, usize)> {
     if source_rate == 0 || from_sample >= samples.len() {
         return None;
     }
@@ -406,8 +418,8 @@ fn dictation_chunk_boundary(
     let threshold = (noise_floor * 2.5 + 0.002)
         .max(0.004)
         .min((peak * 0.6).max(0.004));
-    let minimum_samples = source_rate as usize * DICTATION_MIN_CHUNK_MS / 1000;
-    let silence_samples = source_rate as usize * DICTATION_SILENCE_MS / 1000;
+    let minimum_samples = source_rate as usize * min_chunk_ms / 1000;
+    let silence_samples = source_rate as usize * silence_ms / 1000;
     let tail_samples = source_rate as usize * DICTATION_TAIL_MS / 1000;
     let mut silence_start = None;
     for (index, rms) in frame_rms.iter().enumerate() {
@@ -1001,40 +1013,30 @@ fn run_continuous_capture(
     stream.play().context("start continuous audio stream")?;
     let _ = ready_tx.send(Ok(source_rate));
 
-    let frame_samples = (source_rate as usize * LIVE_FRAME_MS / 1000).max(1);
-    let pre_roll_max = (source_rate as usize * LIVE_PRE_ROLL_MS / 1000).max(frame_samples);
-    let max_utterance_samples = source_rate.min(MAX_SOURCE_RATE) as usize * LIVE_MAX_UTTERANCE_SECS;
+    let frame_samples = (source_rate as usize * DICTATION_FRAME_MS / 1000).max(1);
+    let pre_roll_samples = (source_rate as usize * LIVE_PRE_ROLL_MS / 1000).max(frame_samples);
+    let idle_window_samples = (source_rate as usize * LIVE_IDLE_WINDOW_MS / 1000).max(pre_roll_samples * 2);
 
-    let mut pending = Vec::<f32>::with_capacity(frame_samples * 4);
-    let mut pre_roll = VecDeque::<f32>::with_capacity(pre_roll_max + frame_samples);
-    let mut utterance = Vec::<f32>::new();
-    let mut noise_floor: f32 = 0.004;
-    let mut warmup_frames: usize = LIVE_WARMUP_FRAMES;
+    let mut buffer = Vec::<f32>::with_capacity(idle_window_samples * 2);
+    let mut ambient_rms = VecDeque::<f32>::with_capacity(100);
+    let mut rms_cursor: usize = 0;
+    let mut consecutive_speech: usize = 0;
     let mut in_speech = false;
-    let mut onset_frames: usize = 0;
-    let mut active_speech_ms: usize = 0;
-    let mut trailing_silence_ms: usize = 0;
     let mut last_gen = mute_gen.load(Ordering::SeqCst);
 
-    let reset_vad = |pending: &mut Vec<f32>,
-                     pre_roll: &mut VecDeque<f32>,
-                     utterance: &mut Vec<f32>,
-                     in_speech: &mut bool,
-                     onset_frames: &mut usize,
-                     active_speech_ms: &mut usize,
-                     trailing_silence_ms: &mut usize,
-                     warmup_frames: &mut usize| {
-        pending.clear();
-        pre_roll.clear();
-        utterance.clear();
-        if utterance.capacity() > source_rate as usize * 4 {
-            utterance.shrink_to(source_rate as usize * 2);
+    let reset_buffer = |buffer: &mut Vec<f32>,
+                        ambient_rms: &mut VecDeque<f32>,
+                        rms_cursor: &mut usize,
+                        consecutive_speech: &mut usize,
+                        in_speech: &mut bool| {
+        buffer.clear();
+        if buffer.capacity() > source_rate as usize * 4 {
+            buffer.shrink_to(idle_window_samples * 2);
         }
+        ambient_rms.clear();
+        *rms_cursor = 0;
+        *consecutive_speech = 0;
         *in_speech = false;
-        *onset_frames = 0;
-        *active_speech_ms = 0;
-        *trailing_silence_ms = 0;
-        *warmup_frames = LIVE_WARMUP_FRAMES;
         speaking.store(false, Ordering::Relaxed);
         if let Ok(mut guard) = live_utterance.lock() {
             guard.clear();
@@ -1048,15 +1050,12 @@ fn run_continuous_capture(
         let is_muted = muted.load(Ordering::SeqCst);
         let cur_gen = mute_gen.load(Ordering::SeqCst);
         if is_muted || cur_gen != last_gen {
-            reset_vad(
-                &mut pending,
-                &mut pre_roll,
-                &mut utterance,
+            reset_buffer(
+                &mut buffer,
+                &mut ambient_rms,
+                &mut rms_cursor,
+                &mut consecutive_speech,
                 &mut in_speech,
-                &mut onset_frames,
-                &mut active_speech_ms,
-                &mut trailing_silence_ms,
-                &mut warmup_frames,
             );
             while pcm_rx.try_recv().is_ok() {}
             last_gen = cur_gen;
@@ -1069,103 +1068,107 @@ fn run_continuous_capture(
         }
 
         match pcm_rx.recv_timeout(Duration::from_millis(25)) {
-            Ok(chunk) => pending.extend_from_slice(&chunk),
+            Ok(chunk) => buffer.extend_from_slice(&chunk),
             Err(mpsc::RecvTimeoutError::Timeout) => continue,
             Err(mpsc::RecvTimeoutError::Disconnected) => break,
         }
         while let Ok(chunk) = pcm_rx.try_recv() {
-            pending.extend_from_slice(&chunk);
+            buffer.extend_from_slice(&chunk);
         }
 
         if muted.load(Ordering::SeqCst) || mute_gen.load(Ordering::SeqCst) != last_gen {
             continue;
         }
 
-        let mut offset = 0;
-        while offset + frame_samples <= pending.len() {
-            let frame = &pending[offset..offset + frame_samples];
-            offset += frame_samples;
-            let rms = (frame.iter().map(|s| s * s).sum::<f32>() / frame.len() as f32).sqrt();
-
-            if warmup_frames > 0 {
-                warmup_frames -= 1;
-                noise_floor = (noise_floor * 0.75 + rms * 0.25).clamp(0.0012, 0.035);
-                pre_roll.extend(frame.iter().copied());
-                while pre_roll.len() > pre_roll_max {
-                    pre_roll.pop_front();
+        // Drop leading near-zero PipeWire stream-warmup frames before speech starts.
+        if !in_speech && ambient_rms.is_empty() {
+            while buffer.len() >= frame_samples {
+                let frame = &buffer[..frame_samples];
+                let rms = (frame.iter().map(|s| s * s).sum::<f32>() / frame.len() as f32).sqrt();
+                if rms >= 0.0005 {
+                    break;
                 }
-                continue;
-            }
-
-            let start_thr = (noise_floor * 2.8 + 0.006).max(0.011);
-            let keep_thr = (noise_floor * 2.0 + 0.003).max(0.007);
-
-            if !in_speech {
-                pre_roll.extend(frame.iter().copied());
-                while pre_roll.len() > pre_roll_max {
-                    pre_roll.pop_front();
-                }
-                if rms >= start_thr {
-                    onset_frames += 1;
-                    if onset_frames >= LIVE_ONSET_FRAMES {
-                        in_speech = true;
-                        utterance.clear();
-                        utterance.extend(pre_roll.iter().copied());
-                        pre_roll.clear();
-                        active_speech_ms = onset_frames * LIVE_FRAME_MS;
-                        trailing_silence_ms = 0;
-                        onset_frames = 0;
-                        speaking.store(true, Ordering::Relaxed);
-                        if let Ok(mut guard) = live_utterance.lock() {
-                            guard.clear();
-                            guard.extend_from_slice(&utterance);
-                        }
-                    }
-                } else {
-                    onset_frames = 0;
-                    noise_floor = (noise_floor * 0.96 + rms * 0.04).clamp(0.0012, 0.035);
-                }
-            } else {
-                utterance.extend_from_slice(frame);
-                if let Ok(mut guard) = live_utterance.lock() {
-                    guard.extend_from_slice(frame);
-                }
-                if rms >= keep_thr {
-                    trailing_silence_ms = 0;
-                    active_speech_ms += LIVE_FRAME_MS;
-                } else {
-                    trailing_silence_ms += LIVE_FRAME_MS;
-                }
-
-                if trailing_silence_ms >= LIVE_SILENCE_END_MS
-                    || utterance.len() >= max_utterance_samples
-                {
-                    if active_speech_ms >= LIVE_MIN_SPEECH_MS {
-                        let trim_ms = trailing_silence_ms.saturating_sub(LIVE_TAIL_KEEP_MS);
-                        let trim_samples = (trim_ms * source_rate as usize) / 1000;
-                        let end = utterance.len().saturating_sub(trim_samples).max(frame_samples);
-                        if let Ok(resampled) = resample_to_16k(&utterance[..end], source_rate)
-                            && let Ok(wav) = encode_wav(&resampled)
-                        {
-                            let _ = utterance_tx.send((last_gen, wav));
-                        }
-                    }
-                    utterance.clear();
-                    if utterance.capacity() > source_rate as usize * 4 {
-                        utterance.shrink_to(source_rate as usize * 2);
-                    }
-                    if let Ok(mut guard) = live_utterance.lock() {
-                        guard.clear();
-                    }
-                    in_speech = false;
-                    active_speech_ms = 0;
-                    trailing_silence_ms = 0;
-                    speaking.store(false, Ordering::Relaxed);
-                }
+                buffer.drain(..frame_samples);
             }
         }
-        if offset > 0 {
-            pending.drain(..offset);
+
+        if !in_speech {
+            while rms_cursor + frame_samples <= buffer.len() {
+                let frame = &buffer[rms_cursor..rms_cursor + frame_samples];
+                let rms = (frame.iter().map(|s| s * s).sum::<f32>() / frame.len() as f32).sqrt();
+                rms_cursor += frame_samples;
+                if rms >= 0.0005 {
+                    ambient_rms.push_back(rms);
+                    if ambient_rms.len() > 100 {
+                        ambient_rms.pop_front();
+                    }
+                }
+                if ambient_rms.len() >= 15 {
+                    let mut sorted: Vec<f32> = ambient_rms.iter().copied().collect();
+                    sorted.sort_by(f32::total_cmp);
+                    let p20 = sorted[sorted.len() / 5];
+                    let onset_thr = (p20 * 2.5 + 0.006).max(0.012);
+                    if rms >= onset_thr {
+                        consecutive_speech += 1;
+                        if consecutive_speech >= 3 {
+                            let start = rms_cursor
+                                .saturating_sub(consecutive_speech * frame_samples + pre_roll_samples);
+                            if start > 0 {
+                                buffer.drain(..start);
+                            }
+                            rms_cursor = buffer.len();
+                            consecutive_speech = 0;
+                            in_speech = true;
+                            speaking.store(true, Ordering::Relaxed);
+                            if let Ok(mut guard) = live_utterance.lock() {
+                                guard.clear();
+                                guard.extend_from_slice(&buffer);
+                            }
+                            break;
+                        }
+                    } else {
+                        consecutive_speech = 0;
+                    }
+                }
+            }
+            if !in_speech && buffer.len() > idle_window_samples {
+                let drop_len = buffer.len() - pre_roll_samples;
+                buffer.drain(..drop_len);
+                rms_cursor = rms_cursor.saturating_sub(drop_len);
+            }
+        }
+
+        if in_speech {
+            if let Ok(mut guard) = live_utterance.lock() {
+                let have = guard.len();
+                if have < buffer.len() {
+                    guard.extend_from_slice(&buffer[have..]);
+                }
+            }
+            if let Some((end, next)) = chunk_boundary_with(
+                &buffer,
+                source_rate,
+                0,
+                LIVE_MIN_CHUNK_MS,
+                LIVE_SILENCE_MS,
+            ) {
+                let chunk = &buffer[..end];
+                if let Ok(resampled) = resample_to_16k(chunk, source_rate)
+                    && let Ok(wav) = encode_wav(&resampled)
+                {
+                    let _ = utterance_tx.send((last_gen, wav));
+                }
+                buffer.drain(..next.min(buffer.len()));
+                if buffer.capacity() > source_rate as usize * 4 {
+                    buffer.shrink_to(idle_window_samples * 2);
+                }
+                rms_cursor = buffer.len();
+                in_speech = false;
+                speaking.store(false, Ordering::Relaxed);
+                if let Ok(mut guard) = live_utterance.lock() {
+                    guard.clear();
+                }
+            }
         }
     }
 
