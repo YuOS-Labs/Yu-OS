@@ -906,11 +906,8 @@ pub async fn open(params: Value, client: &ClientIdentity) -> Result<Value, Broke
     ) {
         return Err(BrokerError::authorization("This App is not offered in the Web App Store"));
     }
-    if !reviews::has_accepted(
-        owner_uid,
-        app.require_verified().map_err(BrokerError::authorization)?,
-    )
-    .map_err(BrokerError::unavailable)?
+    if !super::system_review::app_activation_confirmed(owner_uid, package)
+        .map_err(BrokerError::unavailable)?
     {
         let review = reviews::submit(
             owner_uid,

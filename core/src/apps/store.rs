@@ -696,7 +696,16 @@ pub(crate) fn extract_snapshot(source: &Path, destination: &Path) -> Result<(), 
             .path()
             .map_err(|error| error.to_string())?
             .into_owned();
-        let relative = path.to_str().ok_or("App archive paths must be UTF-8")?;
+        let header = entry.header();
+        let size = header.size().map_err(|error| error.to_string())?;
+        let mode = header.mode().map_err(|error| error.to_string())?;
+        let kind = header.entry_type();
+        let raw_relative = path.to_str().ok_or("App archive paths must be UTF-8")?;
+        let relative = if kind.is_dir() {
+            raw_relative.strip_suffix('/').unwrap_or(raw_relative)
+        } else {
+            raw_relative
+        };
         if relative != ".provenance.json" {
             crate::provenance::envelope::validate_tree_path(relative)
                 .map_err(|error| format!("Unsafe App archive path: {error}"))?;
@@ -726,9 +735,6 @@ pub(crate) fn extract_snapshot(source: &Path, destination: &Path) -> Result<(), 
             return Err("App payloads cannot supply package-manager or root hooks".into());
         }
         let header = entry.header();
-        let size = header.size().map_err(|error| error.to_string())?;
-        let mode = header.mode().map_err(|error| error.to_string())?;
-        let kind = header.entry_type();
         total = total.checked_add(size).ok_or("App archive size overflow")?;
         if total > MAX_DOWNLOAD
             || header.uid().map_err(|error| error.to_string())? != 0
@@ -738,7 +744,7 @@ pub(crate) fn extract_snapshot(source: &Path, destination: &Path) -> Result<(), 
         {
             return Err("App archive has unsafe ownership, modes or node types".into());
         }
-        let target = destination.join(&path);
+        let target = destination.join(relative);
         if kind.is_dir() {
             std::fs::create_dir(&target).map_err(|error| error.to_string())?;
         } else {

@@ -281,6 +281,7 @@ async fn install_staged(
     }
 
     Ok(json!({
+        "confirmed": true,
         "status": "applied",
         "delivery": "snapshot",
         "package": package,
@@ -354,6 +355,7 @@ pub(crate) async fn remove_packages(
     }
 
     Ok(Some(json!({
+        "confirmed": true,
         "status": "applied",
         "delivery": "snapshot",
         "removed": packages,
@@ -377,6 +379,7 @@ pub(crate) async fn verify_installed(package: &str, version: &str) -> Result<Val
         }
     }
     Ok(json!({
+        "confirmed": true,
         "status": "applied",
         "delivery": "snapshot",
         "package": package,

@@ -121,7 +121,10 @@ pub(crate) fn gui_ai_choices(
         }
         let key = serde_json::to_vec(&(
             "settings-ai-v1",
-            &binding,
+            &binding.kind,
+            &binding.id,
+            &binding.publisher_key_id,
+            &binding.tier,
             generation,
             permission.verb,
             &target,
