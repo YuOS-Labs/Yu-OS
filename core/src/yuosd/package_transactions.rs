@@ -570,7 +570,7 @@ pub(crate) async fn accept_gui(
     state: &DaemonState, client: &ClientIdentity, authority: &Decision,
     operation: Operation, invocation: &str, flatpak_plan: Option<super::packages::flatpak::Plan>,
 ) -> Result<Value, String> {
-    let _accept = ACCEPT.try_lock().map_err(|_| "Root package acceptance is busy; no effects were dispatched")?;
+    let _accept = ACCEPT.lock().await;
     accept_locked(state, client, authority, operation, Some(invocation), flatpak_plan)
 }
 
