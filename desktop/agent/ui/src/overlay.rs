@@ -4,14 +4,14 @@ use std::os::unix::net::UnixStream as StdUnixStream;
 use std::path::PathBuf;
 
 use cosmic::app::Task;
-use cosmic::iced::{Limits, Subscription};
+use cosmic::iced::{Limits, Size, Subscription};
 use cosmic::iced::platform_specific::runtime::wayland::layer_surface::{
     IcedMargin, SctkLayerSurfaceSettings,
 };
 use cosmic::iced::platform_specific::shell::commands::layer_surface::{
-    Anchor, KeyboardInteractivity, Layer, destroy_layer_surface, get_layer_surface, set_size,
+    Anchor, KeyboardInteractivity, Layer, destroy_layer_surface, get_layer_surface,
 };
-use cosmic::iced::window::Id as SurfaceId;
+use cosmic::iced::window::{self, Id as SurfaceId};
 use tokio::io::AsyncReadExt;
 use tokio::net::UnixListener;
 
@@ -328,6 +328,13 @@ pub(crate) fn detect_panel_edge() -> PanelPosition {
         "right" => PanelPosition::Right,
         _ => PanelPosition::Top,
     }
+}
+
+fn resize_layer_surface(id: SurfaceId, width: u32, height: u32) -> Task<Message> {
+    // Use iced::window::resize -> SctkWinitWindow::request_surface_size rather than
+    // layer_surface::set_size: the latter omits wp_viewport.set_destination (breaking
+    // fractional-scale geometry in Hyprland) and synthesizes Configure with `(w, w)`.
+    window::resize(id, Size::new(width as f32, height as f32))
 }
 
 fn screen_workarea() -> (i32, i32) {
@@ -895,34 +902,32 @@ impl OverlayState {
         self.hud_size = self.clamp_hud_size(size.width, size.height);
     }
 
-    fn drag_canvas_dim(&self) -> u32 {
-        let (usable_w, usable_h) = screen_workarea();
-        let (avail_w, avail_h) = if self.kind == Some(OverlayKind::LiveVoice) {
-            (
-                (usable_w - 24).max(436),
-                (usable_h - self.voice_margin.top - 12).max(280),
-            )
-        } else {
-            (
-                (usable_w - self.voice_margin.left.max(self.voice_margin.right) - 8).max(280),
-                (usable_h - self.voice_margin.top.max(self.voice_margin.bottom) - 8).max(260),
-            )
-        };
-        avail_w.min(avail_h).min(1200) as u32
-    }
-
     pub(crate) fn max_hud_size(&self) -> (f32, f32) {
-        let dim = self.drag_canvas_dim() as i32;
+        let (usable_w, usable_h) = screen_workarea();
         if self.kind == Some(OverlayKind::LiveVoice) {
-            let max_w = ((dim - 56) as f32).clamp(380.0, MAX_HUD_WIDTH);
-            let max_h = ((dim - 120) as f32).clamp(MIN_HUD_HEIGHT, MAX_HUD_HEIGHT);
+            let avail_w = (usable_w - 24).max(436);
+            let avail_h = (usable_h - self.voice_margin.top - 24).max(280);
+            let max_w = ((avail_w - 56) as f32).clamp(380.0, MAX_HUD_WIDTH);
+            let max_h = ((avail_h - 120) as f32).clamp(MIN_HUD_HEIGHT, MAX_HUD_HEIGHT);
             (max_w, max_h)
         } else {
+            let avail_w =
+                (usable_w - self.voice_margin.left.max(self.voice_margin.right) - 16).max(280);
+            let avail_h =
+                (usable_h - self.voice_margin.top.max(self.voice_margin.bottom) - 24).max(260);
             let pad_h = if self.panel_anchor.is_some() { 30 } else { 130 };
-            let max_w = ((dim - 28) as f32).clamp(MIN_HUD_WIDTH, MAX_HUD_WIDTH);
-            let max_h = ((dim - pad_h) as f32).clamp(MIN_HUD_HEIGHT, MAX_HUD_HEIGHT);
+            let max_w = ((avail_w - 28) as f32).clamp(MIN_HUD_WIDTH, MAX_HUD_WIDTH);
+            let max_h = ((avail_h - pad_h) as f32).clamp(MIN_HUD_HEIGHT, MAX_HUD_HEIGHT);
             (max_w, max_h)
         }
+    }
+
+    pub(crate) fn drag_surface_dimensions(&self) -> (u32, u32) {
+        let (max_w, max_h) = self.max_hud_size();
+        self.voice_surface_dimensions(VoiceHudSize {
+            width: max_w,
+            height: max_h,
+        })
     }
 
     pub(crate) fn clamp_hud_size(&self, width: f32, height: f32) -> VoiceHudSize {
@@ -993,11 +998,8 @@ impl OverlayState {
         if !matches!(self.kind, Some(OverlayKind::Voice | OverlayKind::LiveVoice)) {
             return Task::none();
         }
-        // Keep the temporary drag surface square: libcosmic's layer_surface Action::Size
-        // synthesizes Configure with `(width, width)` instead of `(width, height)`, which
-        // corrupts Y coordinates during drag when width != height.
-        let dim = self.drag_canvas_dim();
-        set_size(id, Some(dim), Some(dim))
+        let (drag_w, drag_h) = self.drag_surface_dimensions();
+        resize_layer_surface(id, drag_w, drag_h)
     }
 
     pub(crate) fn restore_voice_surface(&self) -> Task<Message> {
@@ -1008,7 +1010,7 @@ impl OverlayState {
             return Task::none();
         }
         let (w, h) = self.voice_surface_dimensions(self.hud_size);
-        set_size(id, Some(w), Some(h))
+        resize_layer_surface(id, w, h)
     }
 
     pub(crate) fn commit_voice_resize(&mut self, size: VoiceHudSize) -> Task<Message> {
@@ -1022,7 +1024,7 @@ impl OverlayState {
         self.live_sheet_expanded = expanded;
         if self.visible && self.kind == Some(OverlayKind::LiveVoice) && self.surface_id.is_some() {
             let (w, h) = self.live_voice_dimensions(self.hud_size, expanded);
-            return set_size(self.surface_id.unwrap(), Some(w), Some(h));
+            return resize_layer_surface(self.surface_id.unwrap(), w, h);
         }
         self.open_kind(OverlayKind::LiveVoice)
     }
@@ -1039,7 +1041,7 @@ impl OverlayState {
             return Task::none();
         };
         let (w, h) = self.live_voice_dimensions(self.hud_size, expanded);
-        set_size(id, Some(w), Some(h))
+        resize_layer_surface(id, w, h)
     }
 
     pub(crate) fn report_panel_voice(&mut self, phase: &'static str, peak: f32) {

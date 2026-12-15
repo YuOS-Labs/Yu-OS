@@ -1019,9 +1019,10 @@ enum AxisMode {
 
 fn resolve_anchor_coord(
     pos: f32,
-    vp: f32,
     start_vp: f32,
+    target_vp: f32,
     last_a: f32,
+    started: bool,
     synced: &mut bool,
     mode: AxisMode,
 ) -> f32 {
@@ -1030,19 +1031,21 @@ fn resolve_anchor_coord(
         AxisMode::FixedEnd => v - pos,
         AxisMode::Centered => (pos - v * 0.5) * 2.0,
     };
-    let a_cur = calc(vp);
-    if matches!(mode, AxisMode::FixedStart) || *synced || (vp - start_vp).abs() < 1.0 {
-        return a_cur;
+    if matches!(mode, AxisMode::FixedStart) || !started || (target_vp - start_vp).abs() < 1.0 {
+        return calc(start_vp);
     }
-    // After set_size expands the Wayland layer surface, pointer motion events can
-    // briefly still arrive in the pre-resize coordinate space until the compositor
-    // latches the new buffer. Pick the continuous space and lock once latched.
+    let a_new = calc(target_vp);
+    if *synced {
+        return a_new;
+    }
+    // Compare against both the pre-resize and target surface sizes directly so pointer
+    // coordinates arriving before iced's next relayout never poison `last_a`.
     let a_old = calc(start_vp);
-    if (a_old - last_a).abs() < (a_cur - last_a).abs() {
-        a_old
-    } else {
+    if (a_new - last_a).abs() <= (a_old - last_a).abs() {
         *synced = true;
-        a_cur
+        a_new
+    } else {
+        a_old
     }
 }
 
@@ -1054,6 +1057,8 @@ struct ResizeDrag {
     last_ay: f32,
     start_vw: f32,
     start_vh: f32,
+    target_vw: f32,
+    target_vh: f32,
     synced_x: bool,
     synced_y: bool,
     start_w: f32,
@@ -1075,6 +1080,7 @@ struct VoiceResizeGrip<Message> {
     corner: ResizeCorner,
     min_width: f32,
     max_size: (f32, f32),
+    target_surface: (f32, f32),
     centered_x: bool,
     on_start: Box<dyn Fn(f32, f32) -> Message>,
     on_update: Box<dyn Fn(f32, f32) -> Message>,
@@ -1212,6 +1218,8 @@ impl<Message> Widget<Message, Theme, Renderer> for VoiceResizeGrip<Message> {
                     last_ay: start_ay,
                     start_vw: viewport.width,
                     start_vh: viewport.height,
+                    target_vw: self.target_surface.0,
+                    target_vh: self.target_surface.1,
                     synced_x: false,
                     synced_y: false,
                     start_w,
@@ -1231,17 +1239,19 @@ impl<Message> Widget<Message, Theme, Renderer> for VoiceResizeGrip<Message> {
                 let pos = *position;
                 let ax = resolve_anchor_coord(
                     pos.x,
-                    viewport.width,
                     drag.start_vw,
+                    drag.target_vw,
                     drag.last_ax,
+                    drag.started,
                     &mut drag.synced_x,
                     self.x_mode(),
                 );
                 let ay = resolve_anchor_coord(
                     pos.y,
-                    viewport.height,
                     drag.start_vh,
+                    drag.target_vh,
                     drag.last_ay,
+                    drag.started,
                     &mut drag.synced_y,
                     self.y_mode(),
                 );
@@ -1366,6 +1376,7 @@ pub(crate) fn voice_resize_grip<'a, Message: 'static>(
     corner: ResizeCorner,
     min_width: f32,
     max_size: (f32, f32),
+    target_surface: (f32, f32),
     centered_x: bool,
     on_start: impl Fn(f32, f32) -> Message + 'static,
     on_update: impl Fn(f32, f32) -> Message + 'static,
@@ -1376,6 +1387,7 @@ pub(crate) fn voice_resize_grip<'a, Message: 'static>(
         corner,
         min_width,
         max_size,
+        target_surface,
         centered_x,
         on_start: Box::new(on_start),
         on_update: Box::new(on_update),

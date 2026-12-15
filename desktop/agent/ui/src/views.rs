@@ -829,10 +829,12 @@ impl App {
             if fixed_height {
                 card_box = card_box.height(Length::Fixed(hud_size.height));
             }
+            let (drag_sw, drag_sh) = self.overlay.drag_surface_dimensions();
             let resize_grip = agent_mark::voice_resize_grip(
                 resize_corner,
                 crate::overlay::MIN_HUD_WIDTH,
                 max_hud_size,
+                (drag_sw as f32, drag_sh as f32),
                 false,
                 |width, height| Message::VoiceHudResizeStart { width, height },
                 |width, height| Message::VoiceHudResizeUpdate { width, height },
@@ -1231,10 +1233,12 @@ impl App {
             if fixed_height {
                 sheet_box = sheet_box.height(Length::Fixed(hud_size.height));
             }
+            let (drag_sw, drag_sh) = self.overlay.drag_surface_dimensions();
             let resize_grip = agent_mark::voice_resize_grip(
                 crate::overlay::ResizeCorner::BottomRight,
                 380.0,
                 self.overlay.max_hud_size(),
+                (drag_sw as f32, drag_sh as f32),
                 true,
                 |width, height| Message::VoiceHudResizeStart { width, height },
                 |width, height| Message::VoiceHudResizeUpdate { width, height },
