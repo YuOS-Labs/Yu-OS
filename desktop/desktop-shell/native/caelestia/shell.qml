@@ -9,6 +9,7 @@ import QtQuick
 import Quickshell
 import Caelestia.Config
 import qs.services
+import qs.modules.agentcursor
 import qs.modules.anr
 import qs.modules.areapicker
 import qs.modules.background
@@ -66,6 +67,7 @@ ShellRoot {
     PermissionReview {}
     PolkitPrompt {}
     AppNotResponding {}
+    AgentCursor {}
     TextAction {}
 
     // Daemons

@@ -70,6 +70,9 @@ mod linux {
     use yuos_display_registry::registry::GuiControl;
 
     const NATIVE_TIMEOUT: Duration = Duration::from_secs(2);
+    const CURSOR_GLIDE_MS: u64 = 160;
+    const USER_TAKEOVER_MSG: &str =
+        "User took control of the desktop; stop visual automation and ask the user how to proceed";
 
     pub(super) struct WindowSession {
         display: GuiControl,
@@ -77,6 +80,7 @@ mod linux {
         access: Option<u64>,
         observed: Option<Observation>,
         tree: Option<Tree>,
+        taken_over: bool,
     }
 
     struct Tree {
@@ -118,6 +122,7 @@ mod linux {
                 access: None,
                 observed: None,
                 tree: None,
+                taken_over: false,
             }
         }
 
@@ -129,10 +134,32 @@ mod linux {
         ) -> Result<Reply, String> {
             self.request_count += 1;
             live(store, job)?;
+            if self.taken_over {
+                return Err(USER_TAKEOVER_MSG.into());
+            }
             if self.request_count > REQUEST_LIMIT || job.owner_uid != Some(self.display.owner_uid) {
                 return Err("Desktop visual task budget or owner binding is unavailable".into());
             }
-            let outcome = match operation {
+            let outcome = self.dispatch(store, job, operation).await;
+            if let Err(err) = &outcome {
+                if err.contains("User took control") {
+                    self.taken_over = true;
+                    self.observed = None;
+                    let _ = record(store, job, json!({"action": "user_takeover"}));
+                }
+            }
+            let outcome = outcome?;
+            live(store, job)?;
+            Ok(outcome)
+        }
+
+        async fn dispatch(
+            &mut self,
+            store: &Store,
+            job: &Job,
+            operation: Operation,
+        ) -> Result<Reply, String> {
+            Ok(match operation {
                 Operation::List => {
                     let snapshot = window_snapshot(&self.display, false).await?;
                     let windows = snapshot["windows"]
@@ -197,9 +224,7 @@ mod linux {
                         value: json!({"focused": window}),
                     }
                 }
-            };
-            live(store, job)?;
-            Ok(outcome)
+            })
         }
 
         async fn observe(
@@ -594,6 +619,10 @@ mod linux {
                         },
                     )
                     .await?;
+                    // Brief glide window so the visible cursor reaches the target and the
+                    // user can move the physical mouse to cancel before the click lands.
+                    tokio::time::sleep(Duration::from_millis(CURSOR_GLIDE_MS)).await;
+                    live(store, job)?;
                     exchange(
                         &self.display,
                         Command::VisualClick {
