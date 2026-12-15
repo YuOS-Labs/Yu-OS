@@ -1,0 +1,9 @@
+{
+  "name": "com.yuos.browser",
+  "description": "Yu OS attached browser Native Messaging bridge",
+  "path": "/usr/lib/yuos/yuos-browser-host",
+  "type": "stdio",
+  "allowed_origins": [
+    "chrome-extension://fclfbhenknddfhcijnlcgamfeeokjekl/"
+  ]
+}

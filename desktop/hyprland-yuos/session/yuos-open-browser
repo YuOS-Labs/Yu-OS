@@ -17,10 +17,10 @@ if [ -d "$EXT_DIR" ]; then
 fi
 if [ -x /opt/helium/helium ]; then
     focus_browser '^(Helium|helium|net\.imput\.helium|helium-browser)$'
-    run_in_app_slice /opt/helium/helium ${EXT_ARGS:+"$EXT_ARGS"} "$@"
+    run_in_app_slice /opt/helium/helium --force-renderer-accessibility ${EXT_ARGS:+"$EXT_ARGS"} "$@"
 elif [ -x /usr/bin/helium ]; then
     focus_browser '^(Helium|helium|net\.imput\.helium|helium-browser)$'
-    run_in_app_slice /usr/bin/helium ${EXT_ARGS:+"$EXT_ARGS"} "$@"
+    run_in_app_slice /usr/bin/helium --force-renderer-accessibility ${EXT_ARGS:+"$EXT_ARGS"} "$@"
 elif [ -x /usr/lib/yuos/apps/yuos-browser/bin/yuos-browser ]; then
     focus_browser '^com\.yuos\.Browser$'
     run_in_app_slice /usr/lib/yuos/apps/yuos-browser/bin/yuos-browser --gui "$@"

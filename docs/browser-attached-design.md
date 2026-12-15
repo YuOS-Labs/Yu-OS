@@ -109,6 +109,7 @@ than as a retryable outage.
 | `page.screenshot` | `browser.dom.read` + `fs.write` | connector | declared page host + path |
 | `dom.click` | `browser.dom.write` | automator | declared page host |
 | `dom.fill` | `browser.dom.write` | automator | declared page host |
+| `dom.press` | `browser.dom.write` | automator | declared page host |
 | `dom.fill_secret` | `browser.input.secret` | admin | declared page host |
 | `eval` | `browser.eval` | admin | declared page host |
 

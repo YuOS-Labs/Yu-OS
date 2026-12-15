@@ -201,6 +201,24 @@ fn prepare_action(request: &BrowserControl) -> Result<PreparedAction, String> {
                 }),
             )
         }
+        "dom.press" => {
+            validate_fields(
+                request,
+                &["tab_id", "page_url", "value"],
+                &["tab_id", "page_url", "value", "reference"],
+            )?;
+            let mut args = json!({
+                "id": validated_tab_id(request.tab_id)?,
+                "key": required_nonempty(request.value.as_ref(), "value")?,
+            });
+            if let Some(reference) = request.reference.as_ref() {
+                if reference.as_str().trim().is_empty() {
+                    return Err("browser field `reference` must not be empty".to_string());
+                }
+                args["ref"] = Value::String(reference.as_str().to_string());
+            }
+            host_bound(request, Verb::BROWSER_DOM_WRITE, "dom.press", args)
+        }
         "dom.fill_secret" => {
             validate_fields(
                 request,

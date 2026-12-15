@@ -237,10 +237,13 @@ namespace YuOs {
                                 Action::moveToWorkspace(selector(monitor->m_activeWorkspace), false, window);
                         }
                         window->activate(true);
-                        if (Desktop::focusState()->window() == window && !g_pSeatManager->m_state.keyboardFocus.lock() && window->wlSurface() &&
-                            window->wlSurface()->resource())
-                            g_pSeatManager->setKeyboardFocus(window->wlSurface()->resource());
                         g_pInputManager->simulateMouseMovement();
+                        if (Desktop::focusState()->window() == window && window->wlSurface() && window->wlSurface()->resource()) {
+                            const auto targetSurface = window->wlSurface()->resource();
+                            const auto currentFocus  = g_pSeatManager->m_state.keyboardFocus.lock();
+                            if (!currentFocus || currentFocus->client() != targetSurface->client())
+                                g_pSeatManager->setKeyboardFocus(targetSurface);
+                        }
                         result.requested = 1;
                         break;
                     case YUOS_DESKTOP_CLOSE:

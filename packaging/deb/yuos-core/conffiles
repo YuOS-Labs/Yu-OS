@@ -1,6 +1,7 @@
 /etc/apt/sources.list.d/yuos.sources
 /etc/apt/sources.list.d/yuos-helium.sources
 /etc/apt/preferences.d/yuos-helium.pref
+/etc/chromium/native-messaging-hosts/com.yuos.browser.json
 /etc/chromium/native-messaging-hosts/com.yuos.passwords.json
 /etc/xdg/autostart/com.yuos.AgentBridge.desktop
 /etc/yuos/profile.sh

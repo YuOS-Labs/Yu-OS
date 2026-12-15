@@ -172,15 +172,14 @@ namespace YuOs {
                 return "Session is locked; no key was sent";
             if (g_pInputManager->m_forcedFocus || !g_pInputManager->getKeysFromAllKBs().empty() || g_pSeatManager->m_seatGrab)
                 return "Input is busy or grabbed; no key was sent";
-            auto focus = g_pSeatManager->m_state.keyboardFocus.lock();
-            if ((!focus || !g_pSeatManager->m_state.keyboardFocusResource) && window->wlSurface() && window->wlSurface()->resource()) {
-                // Recover stale null keyboard focus (e.g. after a transient popup destroyed itself)
-                // while `window` is still the active focused window.
-                g_pSeatManager->setKeyboardFocus(window->wlSurface()->resource());
+            auto       focus         = g_pSeatManager->m_state.keyboardFocus.lock();
+            const auto targetSurface = window->wlSurface() ? window->wlSurface()->resource() : decltype(window->wlSurface()->resource()){};
+            if (targetSurface && (!focus || !g_pSeatManager->m_state.keyboardFocusResource || focus->client() != targetSurface->client())) {
+                g_pSeatManager->setKeyboardFocus(targetSurface);
                 focus = g_pSeatManager->m_state.keyboardFocus.lock();
             }
-            if (!focus || !g_pSeatManager->m_state.keyboardFocusResource ||
-                focus->client() != window->wlSurface()->resource()->client())
+            if (!targetSurface || !focus || !g_pSeatManager->m_state.keyboardFocusResource ||
+                focus->client() != targetSurface->client())
                 return "The window does not hold keyboard focus; no key was sent";
             SP<IKeyboard> keyboard;
             for (const auto& candidate : g_pInputManager->m_keyboards) {
