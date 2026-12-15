@@ -1224,13 +1224,11 @@ impl<Message> Widget<Message, Theme, Renderer> for VoiceResizeGrip<Message> {
                 shell.capture_event();
                 shell.request_redraw();
             }
-            Event::Mouse(mouse::Event::CursorMoved { .. }) => {
+            Event::Mouse(mouse::Event::CursorMoved { position }) => {
                 let Some(drag) = state.drag.as_mut() else {
                     return;
                 };
-                let Some(pos) = cursor.position() else {
-                    return;
-                };
+                let pos = *position;
                 let ax = resolve_anchor_coord(
                     pos.x,
                     viewport.width,

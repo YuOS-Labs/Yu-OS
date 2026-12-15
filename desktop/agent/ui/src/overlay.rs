@@ -895,22 +895,32 @@ impl OverlayState {
         self.hud_size = self.clamp_hud_size(size.width, size.height);
     }
 
-    pub(crate) fn max_hud_size(&self) -> (f32, f32) {
+    fn drag_canvas_dim(&self) -> u32 {
         let (usable_w, usable_h) = screen_workarea();
+        let (avail_w, avail_h) = if self.kind == Some(OverlayKind::LiveVoice) {
+            (
+                (usable_w - 24).max(436),
+                (usable_h - self.voice_margin.top - 12).max(280),
+            )
+        } else {
+            (
+                (usable_w - self.voice_margin.left.max(self.voice_margin.right) - 8).max(280),
+                (usable_h - self.voice_margin.top.max(self.voice_margin.bottom) - 8).max(260),
+            )
+        };
+        avail_w.min(avail_h).min(1200) as u32
+    }
+
+    pub(crate) fn max_hud_size(&self) -> (f32, f32) {
+        let dim = self.drag_canvas_dim() as i32;
         if self.kind == Some(OverlayKind::LiveVoice) {
-            let avail_w = (usable_w - 24).max(436);
-            let avail_h = (usable_h - self.voice_margin.top - 12).max(280);
-            let max_w = ((avail_w - 56) as f32).clamp(380.0, MAX_HUD_WIDTH);
-            let max_h = ((avail_h - 120) as f32).clamp(MIN_HUD_HEIGHT, MAX_HUD_HEIGHT);
+            let max_w = ((dim - 56) as f32).clamp(380.0, MAX_HUD_WIDTH);
+            let max_h = ((dim - 120) as f32).clamp(MIN_HUD_HEIGHT, MAX_HUD_HEIGHT);
             (max_w, max_h)
         } else {
-            let avail_w =
-                (usable_w - self.voice_margin.left.max(self.voice_margin.right) - 8).max(280);
-            let avail_h =
-                (usable_h - self.voice_margin.top.max(self.voice_margin.bottom) - 8).max(260);
             let pad_h = if self.panel_anchor.is_some() { 30 } else { 130 };
-            let max_w = ((avail_w - 28) as f32).clamp(MIN_HUD_WIDTH, MAX_HUD_WIDTH);
-            let max_h = ((avail_h - pad_h) as f32).clamp(MIN_HUD_HEIGHT, MAX_HUD_HEIGHT);
+            let max_w = ((dim - 28) as f32).clamp(MIN_HUD_WIDTH, MAX_HUD_WIDTH);
+            let max_h = ((dim - pad_h) as f32).clamp(MIN_HUD_HEIGHT, MAX_HUD_HEIGHT);
             (max_w, max_h)
         }
     }
@@ -983,12 +993,11 @@ impl OverlayState {
         if !matches!(self.kind, Some(OverlayKind::Voice | OverlayKind::LiveVoice)) {
             return Task::none();
         }
-        let (max_w, max_h) = self.max_hud_size();
-        let (drag_w, drag_h) = self.voice_surface_dimensions(VoiceHudSize {
-            width: max_w,
-            height: max_h,
-        });
-        set_size(id, Some(drag_w), Some(drag_h))
+        // Keep the temporary drag surface square: libcosmic's layer_surface Action::Size
+        // synthesizes Configure with `(width, width)` instead of `(width, height)`, which
+        // corrupts Y coordinates during drag when width != height.
+        let dim = self.drag_canvas_dim();
+        set_size(id, Some(dim), Some(dim))
     }
 
     pub(crate) fn restore_voice_surface(&self) -> Task<Message> {
