@@ -378,6 +378,7 @@ pub struct App {
     error: Option<String>,
     voice: VoiceState,
     live_voice: LiveVoiceState,
+    last_live_stopped_by_ptt: Option<std::time::Instant>,
     live_input: String,
     live_sheet_expanded: bool,
     voice_hud: VoiceHudState,
@@ -465,6 +466,7 @@ impl Application for App {
             error: None,
             voice: VoiceState::default(),
             live_voice: LiveVoiceState::default(),
+            last_live_stopped_by_ptt: None,
             live_input: String::new(),
             live_sheet_expanded: false,
             voice_hud: VoiceHudState::default(),
@@ -1327,6 +1329,9 @@ impl Application for App {
                 } else if self.voice.is_active() {
                     Task::none()
                 } else {
+                    if self.live_voice.is_active() {
+                        self.last_live_stopped_by_ptt = Some(std::time::Instant::now());
+                    }
                     self.live_voice.stop();
                     let keep_temp = (self.overlay.is_voice_hud() || self.stream.is_active())
                         && self.sessions.is_active_temporary();
@@ -1359,6 +1364,9 @@ impl Application for App {
                 } else if self.voice.is_active() {
                     Task::none()
                 } else {
+                    if self.live_voice.is_active() {
+                        self.last_live_stopped_by_ptt = Some(std::time::Instant::now());
+                    }
                     self.live_voice.stop();
                     let cancel_prev = self.detach_active_voice_stream();
                     if !self.sessions.is_active_temporary() {
@@ -1681,6 +1689,9 @@ impl Application for App {
                         if self.voice.is_active() {
                             return Task::none();
                         }
+                        if self.live_voice.is_active() {
+                            self.last_live_stopped_by_ptt = Some(std::time::Instant::now());
+                        }
                         self.live_voice.stop();
                         let keep_temp = (self.overlay.is_voice_hud() || self.stream.is_active())
                             && self.sessions.is_active_temporary();
@@ -1705,6 +1716,9 @@ impl Application for App {
                     OverlayCommand::VoiceStartTemporary => {
                         if self.voice.is_active() {
                             return Task::none();
+                        }
+                        if self.live_voice.is_active() {
+                            self.last_live_stopped_by_ptt = Some(std::time::Instant::now());
                         }
                         self.live_voice.stop();
                         let cancel_prev = self.detach_active_voice_stream();
@@ -1744,9 +1758,23 @@ impl Application for App {
                     }
                     OverlayCommand::LiveVoiceToggle => {
                         if self.live_voice.is_active() && self.overlay.is_visible() {
+                            self.last_live_stopped_by_ptt = None;
                             self.cancel_voice_reply();
                             let cancel_stream = self.detach_active_voice_stream();
                             Task::batch([cancel_stream, self.close_overlay()])
+                        } else if self
+                            .last_live_stopped_by_ptt
+                            .take()
+                            .is_some_and(|t| t.elapsed() < Duration::from_millis(750))
+                        {
+                            // Tap 1 of a double-tap already closed the live voice bar.
+                            self.cancel_voice_reply();
+                            let cancel_voice = if self.voice.is_active() {
+                                self.cancel_voice()
+                            } else {
+                                Task::none()
+                            };
+                            Task::batch([cancel_voice, self.close_overlay()])
                         } else {
                             self.start_live_voice()
                         }

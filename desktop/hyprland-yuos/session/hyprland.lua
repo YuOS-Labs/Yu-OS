@@ -246,22 +246,60 @@ hl.bind("SUPER + Return", hl.dsp.exec_cmd("/usr/libexec/yuos-app-launch -- /usr/
 hl.bind("SUPER + I", hl.dsp.exec_cmd("/usr/libexec/yuos-app-launch -- /usr/lib/yuos/apps/yuos-settings/bin/yuos-settings --gui"))
 hl.bind("SUPER + Space", hl.dsp.exec_cmd("/usr/libexec/yuos-app-launch -- /usr/bin/yuos-launcher"))
 local agent_ui = "/usr/local/bin/yuos-agent-ui"
+local function yuos_mono_ms()
+    local f = io.open("/proc/uptime", "r")
+    if not f then
+        return _G.__yuos_last_key_ms or 0
+    end
+    local sec = f:read("*n")
+    f:close()
+    return sec and math.floor(sec * 1000) or (_G.__yuos_last_key_ms or 0)
+end
 local function yuos_ptt_start(trigger_kc, temporary)
     if _G.__yuos_ptt_key then
         return
     end
+    local now = yuos_mono_ms()
+    local last_tap = _G.__yuos_copilot_last_tap_ms
+    if (trigger_kc == 201 or trigger_kc == 591)
+        and not temporary
+        and last_tap
+        and (now - last_tap) >= 0
+        and (now - last_tap) <= 450
+    then
+        _G.__yuos_copilot_last_tap_ms = nil
+        pcall(hl.exec_cmd, agent_ui .. " --live-voice")
+        return
+    end
+    _G.__yuos_copilot_last_tap_ms = nil
     _G.__yuos_ptt_key = trigger_kc
     _G.__yuos_ptt_temp = temporary and true or false
+    _G.__yuos_ptt_start_ms = now
     pcall(hl.exec_cmd, agent_ui .. (temporary and " --ptt-start-temp" or " --ptt-start"))
 end
 local function yuos_ptt_stop()
-    if not _G.__yuos_ptt_key then
+    local active = _G.__yuos_ptt_key
+    if not active then
         return
     end
+    local was_temp = _G.__yuos_ptt_temp
+    local started = _G.__yuos_ptt_start_ms or 0
+    local now = yuos_mono_ms()
     _G.__yuos_ptt_key = nil
     _G.__yuos_ptt_temp = false
+    _G.__yuos_ptt_start_ms = nil
+    if (active == 201 or active == 591)
+        and not was_temp
+        and (now - started) >= 0
+        and (now - started) <= 360
+    then
+        _G.__yuos_copilot_last_tap_ms = now
+    else
+        _G.__yuos_copilot_last_tap_ms = nil
+    end
     pcall(hl.exec_cmd, agent_ui .. " --ptt-stop")
 end
+_G.__yuos_ptt_start_fn = yuos_ptt_start
 _G.__yuos_ptt_key_handler = function(keycode, time_ms, state)
     if type(time_ms) == "number" then
         _G.__yuos_last_key_ms = time_ms
@@ -280,6 +318,11 @@ _G.__yuos_ptt_key_handler = function(keycode, time_ms, state)
         elseif state == 0 then
             _G.__yuos_rshift_down = false
         end
+    elseif state == 1
+        and keycode ~= 201 and keycode ~= 591
+        and keycode ~= 133 and keycode ~= 134
+    then
+        _G.__yuos_copilot_last_tap_ms = nil
     end
     local active = _G.__yuos_ptt_key
     if not active then
@@ -288,6 +331,8 @@ _G.__yuos_ptt_key_handler = function(keycode, time_ms, state)
     if state == 1 and keycode == 9 then
         _G.__yuos_ptt_key = nil
         _G.__yuos_ptt_temp = false
+        _G.__yuos_ptt_start_ms = nil
+        _G.__yuos_copilot_last_tap_ms = nil
         return
     end
     if state ~= 0 then
@@ -301,15 +346,15 @@ _G.__yuos_ptt_key_handler = function(keycode, time_ms, state)
     end
 end
 hl.bind("SUPER + A", hl.dsp.exec_cmd(agent_ui .. " --open-app"))
-hl.bind("SUPER + SHIFT + A", function() yuos_ptt_start(38, false) end)
+hl.bind("SUPER + SHIFT + A", function() _G.__yuos_ptt_start_fn(38, false) end)
 hl.bind("SUPER + SHIFT + code:201", function()
     local now = _G.__yuos_last_key_ms or 0
     local lshift_held_before = _G.__yuos_lshift_down_ms and (now - _G.__yuos_lshift_down_ms) >= 50
     local is_temp = (_G.__yuos_rshift_down == true) or (lshift_held_before == true)
-    yuos_ptt_start(201, is_temp)
+    _G.__yuos_ptt_start_fn(201, is_temp)
 end)
-hl.bind("XF86Assistant", function() yuos_ptt_start(591, false) end)
-hl.bind("SHIFT + XF86Assistant", function() yuos_ptt_start(591, true) end)
+hl.bind("XF86Assistant", function() _G.__yuos_ptt_start_fn(591, false) end)
+hl.bind("SHIFT + XF86Assistant", function() _G.__yuos_ptt_start_fn(591, true) end)
 if not _G.__yuos_ptt_release_hooked then
     _G.__yuos_ptt_release_hooked = true
     hl.on("input.keyboard.key", function(keycode, time_ms, state)
@@ -319,6 +364,8 @@ if not _G.__yuos_ptt_release_hooked then
     end)
 end
 _G.__yuos_agent_ptt_v3 = true
+_G.__yuos_agent_ptt_v4 = true
+_G.__yuos_etc_ptt_v4 = true
 _G.__yuos_dictation_ui = agent_ui
 _G.__yuos_dictation_toggle_fn = function()
     hl.exec_cmd(_G.__yuos_dictation_ui .. " --dictation-toggle")
