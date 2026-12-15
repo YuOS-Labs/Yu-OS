@@ -1126,6 +1126,30 @@ StyledWindow {
                     }
 
                     QuietButton {
+                        visible: Privacy.anyActive
+                        barTone: true
+                        cornerRadius: root.cardRadius
+                        width: root.btnSize
+                        height: Math.max(20, vPrivCol.implicitHeight + 10)
+                        padding: 0
+                        anchors.horizontalCenter: parent.horizontalCenter
+                        Accessible.name: Privacy.summary
+                        ToolTip.visible: hovered && Privacy.summary !== ""
+                        ToolTip.text: Privacy.summary
+                        onClicked: Privacy.openPrivacySettings()
+                        contentItem: Item {
+                            Column {
+                                id: vPrivCol
+                                anchors.centerIn: parent
+                                spacing: 4
+                                Rectangle { visible: Privacy.cameraActive; width: 7; height: 7; radius: 3.5; color: "#30d158" }
+                                Rectangle { visible: Privacy.micActive; width: 7; height: 7; radius: 3.5; color: "#ff9f0a" }
+                                Rectangle { visible: Privacy.screenActive; width: 7; height: 7; radius: 3.5; color: "#bf5af2" }
+                            }
+                        }
+                    }
+
+                    QuietButton {
                         barTone: true
                         cornerRadius: root.cardRadius
                         width: root.btnSize
@@ -1464,6 +1488,34 @@ StyledWindow {
                                         font.weight: Font.Bold
                                     }
                                 }
+                            }
+                        }
+                    }
+
+                    QuietButton {
+                        visible: Privacy.anyActive
+                        barTone: true
+                        cornerRadius: root.cardRadius
+                        height: root.btnSize
+                        topPadding: 0
+                        bottomPadding: 0
+                        leftPadding: 7
+                        rightPadding: 7
+                        anchors.verticalCenter: parent.verticalCenter
+                        Accessible.name: Privacy.summary
+                        ToolTip.visible: hovered && Privacy.summary !== ""
+                        ToolTip.text: Privacy.summary
+                        onClicked: Privacy.openPrivacySettings()
+                        contentItem: Item {
+                            implicitWidth: hPrivRow.implicitWidth
+                            implicitHeight: hPrivRow.implicitHeight
+                            Row {
+                                id: hPrivRow
+                                anchors.centerIn: parent
+                                spacing: 5
+                                Rectangle { visible: Privacy.cameraActive; width: 7; height: 7; radius: 3.5; color: "#30d158" }
+                                Rectangle { visible: Privacy.micActive; width: 7; height: 7; radius: 3.5; color: "#ff9f0a" }
+                                Rectangle { visible: Privacy.screenActive; width: 7; height: 7; radius: 3.5; color: "#bf5af2" }
                             }
                         }
                     }

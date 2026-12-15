@@ -31,6 +31,7 @@ ShellRoot {
         // Force certain singletons to load on shell init instead of lazily
         Notifs;
         Players;
+        Privacy;
         Brightness;
         Ime;
         Weather.reload();
