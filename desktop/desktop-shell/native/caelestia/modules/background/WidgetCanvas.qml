@@ -555,7 +555,7 @@ Item {
                                     width: parent.width
                                     text: Weather.description
                                     color: Quiet.ink
-                                    font.pixelSize: 12.5
+                                    font.pixelSize: 13
                                     font.weight: Font.Medium
                                     elide: Text.ElideRight
                                 }
@@ -681,7 +681,7 @@ Item {
                             Text {
                                 text: Tr.tr("Download")
                                 color: Quiet.dim
-                                font.pixelSize: 10.5
+                                font.pixelSize: 11
                             }
                         }
 
@@ -696,7 +696,7 @@ Item {
                             Text {
                                 text: Tr.tr("Upload")
                                 color: Quiet.dim
-                                font.pixelSize: 10.5
+                                font.pixelSize: 11
                             }
                         }
                     }
@@ -842,7 +842,7 @@ Item {
                                         anchors.centerIn: parent
                                         text: `${modelData}m`
                                         color: Quiet.dockPomodoroMinutes === modelData ? Quiet.accent : Quiet.dim
-                                        font.pixelSize: 10.5
+                                        font.pixelSize: 11
                                         font.weight: Font.DemiBold
                                     }
 

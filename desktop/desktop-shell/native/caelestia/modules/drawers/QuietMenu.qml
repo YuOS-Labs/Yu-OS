@@ -1148,7 +1148,7 @@ StyledWindow {
                                                     anchors.horizontalCenter: parent.horizontalCenter
                                                     text: `${Time.hourStr}:${Time.minuteStr}`
                                                     color: Quiet.ink
-                                                    font.pixelSize: 11.5
+                                                    font.pixelSize: 12
                                                     font.weight: Font.Bold
                                                 }
                                                 Text {
@@ -1190,7 +1190,7 @@ StyledWindow {
                                                         text: appPreviewRow.sample?.items?.[0]?.title
                                                             || WidgetHub.headlineFor(pickerCard.modelData.label, appPreviewRow.sample, pickerCard.modelData.label)
                                                         color: Quiet.ink
-                                                        font.pixelSize: 9.5
+                                                        font.pixelSize: 10
                                                         font.weight: Font.DemiBold
                                                         elide: Text.ElideRight
                                                     }
@@ -2003,7 +2003,7 @@ StyledWindow {
                                 contentItem: Text {
                                     text: modelData.label
                                     color: Quiet.dockSysMetric === modelData.key ? Quiet.accent : Quiet.dim
-                                    font.pixelSize: 10.5
+                                    font.pixelSize: 11
                                     font.weight: Font.DemiBold
                                 }
                             }
@@ -2048,7 +2048,7 @@ StyledWindow {
                             Text {
                                 text: "CPU"
                                 color: Quiet.dim
-                                font.pixelSize: 11.5
+                                font.pixelSize: 12
                                 font.weight: Font.DemiBold
                             }
                             Item { Layout.fillWidth: true }
@@ -2101,7 +2101,7 @@ StyledWindow {
                             Text {
                                 text: Tr.tr("Memory")
                                 color: Quiet.dim
-                                font.pixelSize: 11.5
+                                font.pixelSize: 12
                                 font.weight: Font.DemiBold
                             }
                             Item { Layout.fillWidth: true }
@@ -2161,14 +2161,14 @@ StyledWindow {
                             Text {
                                 text: Tr.tr("Network")
                                 color: Quiet.dim
-                                font.pixelSize: 11.5
+                                font.pixelSize: 12
                                 font.weight: Font.DemiBold
                             }
                             Item { Layout.fillWidth: true }
                             Text {
                                 text: `↓ ${WidgetHub.formatRate(NetworkUsage.downloadSpeed)}/s   ↑ ${WidgetHub.formatRate(NetworkUsage.uploadSpeed)}/s`
                                 color: Quiet.ink
-                                font.pixelSize: 11.5
+                                font.pixelSize: 12
                                 font.weight: Font.Bold
                             }
                         }
