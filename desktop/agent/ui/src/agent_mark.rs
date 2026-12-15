@@ -500,6 +500,100 @@ pub(crate) fn voice_emblem<'a, Message: 'a>(
         .into()
 }
 
+struct SkydiveWave {
+    energy: f32,
+}
+
+#[derive(Default)]
+struct SkydiveWaveState {
+    smoothed: f32,
+}
+
+impl<Message> canvas::Program<Message, Theme, Renderer> for SkydiveWave {
+    type State = SkydiveWaveState;
+
+    fn update(
+        &self,
+        state: &mut Self::State,
+        event: &Event,
+        _bounds: Rectangle,
+        _cursor: mouse::Cursor,
+    ) -> Option<canvas::Action<Message>> {
+        match event {
+            Event::Window(window::Event::RedrawRequested(now)) => {
+                let target = self.energy.clamp(0.0, 1.0);
+                let alpha = if target > state.smoothed { 0.42 } else { 0.18 };
+                state.smoothed += (target - state.smoothed) * alpha;
+                Some(canvas::Action::request_redraw_at(*now + VOICE_FRAME_INTERVAL))
+            }
+            _ => None,
+        }
+    }
+
+    fn draw(
+        &self,
+        state: &Self::State,
+        renderer: &Renderer,
+        theme: &Theme,
+        bounds: Rectangle,
+        _cursor: mouse::Cursor,
+    ) -> Vec<Geometry<Renderer>> {
+        let mut frame = Frame::new(renderer, bounds.size());
+        let t = EPOCH.elapsed().as_secs_f32();
+        let e = (state.smoothed * 3.8).clamp(0.0, 1.0);
+        let is_dark = theme.cosmic().is_dark;
+        let base_ink = if is_dark {
+            Color::from_rgb8(0xec, 0xec, 0xec)
+        } else {
+            Color::from_rgb8(0x24, 0x24, 0x24)
+        };
+        let accent = if is_dark { SKY_ACCENT } else { BRAND_BLUE };
+        let tint = (e * 0.85).clamp(0.0, 0.85);
+        let bar_color = Color {
+            r: base_ink.r + (accent.r - base_ink.r) * tint,
+            g: base_ink.g + (accent.g - base_ink.g) * tint,
+            b: base_ink.b + (accent.b - base_ink.b) * tint,
+            a: 1.0,
+        };
+
+        let bar_w = 2.8_f32;
+        let gap = 3.2_f32;
+        let total_w = 4.0 * bar_w + 3.0 * gap;
+        let start_x = (bounds.width - total_w) * 0.5;
+        let cy = bounds.height * 0.5;
+        let max_h = (bounds.height - 4.0).max(8.0);
+        let weights = [0.64_f32, 1.0, 0.92, 0.58];
+        let speeds = [3.6_f32, 4.9, 4.3, 3.3];
+        let phases = [0.0_f32, 1.1, 2.3, 3.5];
+
+        for i in 0..4 {
+            let ripple = 0.5 + 0.5 * (t * speeds[i] + phases[i]).sin();
+            let idle_h = 4.6 + ripple * 3.4 * weights[i];
+            let live_h = (idle_h + e * (max_h - idle_h) * (0.45 + 0.55 * ripple) * weights[i])
+                .clamp(3.4, max_h);
+            let x = start_x + i as f32 * (bar_w + gap);
+            let y = cy - live_h * 0.5;
+            frame.fill(
+                &rounded_rect_path(x, y, bar_w, live_h, bar_w * 0.5),
+                bar_color,
+            );
+        }
+        vec![frame.into_geometry()]
+    }
+}
+
+/// Skydive-style 4-bar rounded acoustic listening waveform.
+pub(crate) fn skydive_wave<'a, Message: 'a>(
+    energy: f32,
+    width: f32,
+    height: f32,
+) -> Element<'a, Message> {
+    Canvas::new(SkydiveWave { energy })
+        .width(Length::Fixed(width))
+        .height(Length::Fixed(height))
+        .into()
+}
+
 fn rounded_rect_path(x: f32, y: f32, w: f32, h: f32, r: f32) -> Path {
     let r = r.min(w * 0.5).min(h * 0.5).max(0.0);
     Path::new(|b| {

@@ -23,6 +23,7 @@ pub enum OverlayCommand {
     VoiceStart,
     VoiceStartTemporary,
     VoiceStop,
+    LiveVoiceToggle,
     DictationToggle,
 }
 
@@ -519,6 +520,7 @@ impl PanelBridge {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum OverlayKind {
     Voice,
+    LiveVoice,
     Dictation,
 }
 
@@ -526,6 +528,7 @@ impl OverlayKind {
     const fn dimensions(self) -> (u32, u32) {
         match self {
             Self::Voice => (356, 520),
+            Self::LiveVoice => (432, 86),
             Self::Dictation => (72, 72),
         }
     }
@@ -533,6 +536,7 @@ impl OverlayKind {
     const fn anchor(self) -> Anchor {
         match self {
             Self::Dictation => Anchor::BOTTOM,
+            Self::LiveVoice => Anchor::TOP,
             Self::Voice => Anchor::TOP.union(Anchor::RIGHT),
         }
     }
@@ -543,6 +547,12 @@ impl OverlayKind {
                 top: 0,
                 right: 0,
                 bottom: 72,
+                left: 0,
+            },
+            Self::LiveVoice => IcedMargin {
+                top: 14,
+                right: 0,
+                bottom: 0,
                 left: 0,
             },
             Self::Voice => IcedMargin {
@@ -614,6 +624,10 @@ pub(crate) fn send_ptt_stop() -> bool {
 
 pub(crate) fn send_dictation_toggle() -> bool {
     send_socket_command("dictation-toggle\n", true)
+}
+
+pub(crate) fn send_live_voice_toggle() -> bool {
+    send_socket_command("live-voice-toggle\n", false)
 }
 
 pub(crate) fn is_ptt_released() -> bool {
@@ -797,6 +811,7 @@ fn control_stream(dictation: bool) -> impl futures::Stream<Item = OverlayCommand
                     "voice-start" => Some(OverlayCommand::VoiceStart),
                     "voice-start-temp" => Some(OverlayCommand::VoiceStartTemporary),
                     "voice-stop" => Some(OverlayCommand::VoiceStop),
+                    "live-voice-toggle" => Some(OverlayCommand::LiveVoiceToggle),
                     "dictation-toggle" => Some(OverlayCommand::DictationToggle),
                     _ => None,
                 };
@@ -834,6 +849,7 @@ pub(crate) struct OverlayState {
     hud_size: VoiceHudSize,
     hud_font_size: f32,
     voice_margin: IcedMargin,
+    live_sheet_expanded: bool,
 }
 
 impl OverlayState {
@@ -854,6 +870,7 @@ impl OverlayState {
             hud_size: load_voice_hud_size(),
             hud_font_size: load_voice_hud_font_size(),
             voice_margin: IcedMargin::default(),
+            live_sheet_expanded: false,
         }
     }
 
@@ -879,6 +896,9 @@ impl OverlayState {
     }
 
     pub(crate) fn resize_corner(&self) -> ResizeCorner {
+        if self.kind == Some(OverlayKind::LiveVoice) {
+            return ResizeCorner::BottomRight;
+        }
         if let Some(pa) = self.panel_anchor {
             match pa.position {
                 PanelPosition::Bottom => ResizeCorner::TopRight,
@@ -895,7 +915,23 @@ impl OverlayState {
         }
     }
 
+    fn live_voice_dimensions(&self, size: VoiceHudSize, expanded: bool) -> (u32, u32) {
+        if !expanded {
+            return (448, 98);
+        }
+        let (usable_w, usable_h) = screen_workarea();
+        let max_w = (usable_w - 24).max(400) as u32;
+        let max_h = (usable_h - self.voice_margin.top - 12).max(240) as u32;
+        let sheet_w = size.width.max(380.0).round() as u32;
+        let w = (sheet_w + 56).min(max_w);
+        let h = (size.height.round() as u32 + 120).min(max_h);
+        (w, h)
+    }
+
     fn voice_surface_dimensions(&self, size: VoiceHudSize) -> (u32, u32) {
+        if self.kind == Some(OverlayKind::LiveVoice) {
+            return self.live_voice_dimensions(size, self.live_sheet_expanded);
+        }
         let (usable_w, usable_h) = screen_workarea();
         let max_w = (usable_w - self.voice_margin.left.max(self.voice_margin.right) - 8).max(280) as u32;
         let max_h = (usable_h - self.voice_margin.top.max(self.voice_margin.bottom) - 8).max(200) as u32;
@@ -911,13 +947,19 @@ impl OverlayState {
         let Some(id) = self.surface_id else {
             return Task::none();
         };
-        if self.kind != Some(OverlayKind::Voice) {
+        if !matches!(self.kind, Some(OverlayKind::Voice | OverlayKind::LiveVoice)) {
             return Task::none();
         }
         let (usable_w, usable_h) = screen_workarea();
         let avail_w = (usable_w - self.voice_margin.left.max(self.voice_margin.right) - 8).max(360);
         let avail_h = (usable_h - self.voice_margin.top.max(self.voice_margin.bottom) - 8).max(360);
-        let max_drag = if self.panel_anchor.is_some() { 720 } else { 820 };
+        let max_drag = if self.kind == Some(OverlayKind::LiveVoice) {
+            800
+        } else if self.panel_anchor.is_some() {
+            720
+        } else {
+            820
+        };
         let dim = avail_w.min(avail_h).min(max_drag) as u32;
         set_size(id, Some(dim), Some(dim))
     }
@@ -929,10 +971,34 @@ impl OverlayState {
         let Some(id) = self.surface_id else {
             return Task::none();
         };
-        if self.kind != Some(OverlayKind::Voice) {
+        if !matches!(self.kind, Some(OverlayKind::Voice | OverlayKind::LiveVoice)) {
             return Task::none();
         }
         let (w, h) = self.voice_surface_dimensions(clamped);
+        set_size(id, Some(w), Some(h))
+    }
+
+    pub(crate) fn open_live_voice(&mut self, expanded: bool) -> Task<Message> {
+        self.live_sheet_expanded = expanded;
+        if self.visible && self.kind == Some(OverlayKind::LiveVoice) && self.surface_id.is_some() {
+            let (w, h) = self.live_voice_dimensions(self.hud_size, expanded);
+            return set_size(self.surface_id.unwrap(), Some(w), Some(h));
+        }
+        self.open_kind(OverlayKind::LiveVoice)
+    }
+
+    pub(crate) fn sync_live_voice_surface(&mut self, expanded: bool) -> Task<Message> {
+        if self.kind != Some(OverlayKind::LiveVoice) {
+            return Task::none();
+        }
+        if self.live_sheet_expanded == expanded {
+            return Task::none();
+        }
+        self.live_sheet_expanded = expanded;
+        let Some(id) = self.surface_id else {
+            return Task::none();
+        };
+        let (w, h) = self.live_voice_dimensions(self.hud_size, expanded);
         set_size(id, Some(w), Some(h))
     }
 
@@ -966,7 +1032,15 @@ impl OverlayState {
     }
 
     pub(crate) fn is_voice_hud(&self) -> bool {
-        self.visible && matches!(self.kind, Some(OverlayKind::Voice | OverlayKind::Dictation))
+        self.visible
+            && matches!(
+                self.kind,
+                Some(OverlayKind::Voice | OverlayKind::LiveVoice | OverlayKind::Dictation)
+            )
+    }
+
+    pub(crate) fn is_live_voice_hud(&self) -> bool {
+        self.visible && self.kind == Some(OverlayKind::LiveVoice)
     }
 
     pub(crate) fn is_dictation_hud(&self) -> bool {
@@ -1048,7 +1122,7 @@ impl OverlayState {
         self.surface_id = Some(id);
         self.kind = Some(kind);
         self.visible = true;
-        if kind == OverlayKind::Voice {
+        if matches!(kind, OverlayKind::Voice | OverlayKind::LiveVoice) {
             let prefs = load_voice_prefs();
             self.hud_size = load_voice_hud_size();
             self.hud_font_size = load_voice_hud_font_size();
@@ -1058,7 +1132,18 @@ impl OverlayState {
                 None
             };
         }
-        let (width, height, anchor, margin) = if kind == OverlayKind::Voice {
+        let (width, height, anchor, margin) = if kind == OverlayKind::LiveVoice {
+            let top = match self.panel_anchor {
+                Some(pa) if pa.position == PanelPosition::Top && pa.auto_hide => {
+                    pa.bar_thickness.max(0)
+                }
+                _ => 2,
+            };
+            let margin = IcedMargin { top, left: 0, right: 0, bottom: 0 };
+            self.voice_margin = margin;
+            let (w, h) = self.live_voice_dimensions(self.hud_size, self.live_sheet_expanded);
+            (w, h, Anchor::TOP, margin)
+        } else if kind == OverlayKind::Voice {
             if let Some(pa) = self.panel_anchor {
                 let (usable_w, usable_h) = screen_workarea();
                 let w = (self.hud_size.width.round() as u32 + 28).min((usable_w - 8).max(280) as u32);

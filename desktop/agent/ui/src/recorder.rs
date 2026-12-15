@@ -1,7 +1,8 @@
 //! Bounded microphone capture and bridge voice upload.
 
+use std::collections::VecDeque;
 use std::io::Cursor;
-use std::sync::atomic::{AtomicU32, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, AtomicUsize, Ordering};
 use std::sync::mpsc;
 use std::sync::{Arc, Mutex};
 use std::thread::JoinHandle;
@@ -26,6 +27,15 @@ const DICTATION_MAX_CHUNK_MS: usize = 12_000;
 const DICTATION_FORCED_OVERLAP_MS: usize = 350;
 const DICTATION_TAIL_MS: usize = 120;
 const DICTATION_FORCED_PAUSE_MS: usize = 240;
+
+const LIVE_FRAME_MS: usize = 20;
+const LIVE_PRE_ROLL_MS: usize = 320;
+const LIVE_ONSET_FRAMES: usize = 3;
+const LIVE_MIN_SPEECH_MS: usize = 260;
+const LIVE_SILENCE_END_MS: usize = 850;
+const LIVE_TAIL_KEEP_MS: usize = 160;
+const LIVE_MAX_UTTERANCE_SECS: usize = 30;
+const LIVE_WARMUP_FRAMES: usize = 12;
 
 #[derive(Debug, Clone, Copy)]
 pub struct RecordingMetrics {
@@ -699,4 +709,466 @@ mod tests {
         env!("CARGO_MANIFEST_DIR"),
         "/test/unit/recorder.rs"
     ));
+}
+
+/// Persistent microphone listener with adaptive noise-floor VAD and rolling
+/// pre-buffer. Produces one encoded 16 kHz WAV per spoken utterance while
+/// keeping memory bounded indefinitely.
+pub struct ContinuousListener {
+    stop_tx: Option<mpsc::Sender<()>>,
+    join: Option<JoinHandle<()>>,
+    utterance_rx: mpsc::Receiver<(u64, Vec<u8>)>,
+    muted: Arc<AtomicBool>,
+    mute_gen: Arc<AtomicU64>,
+    speaking: Arc<AtomicBool>,
+    peak_bits: Arc<AtomicU32>,
+    started: Instant,
+    stream_error: Arc<Mutex<Option<String>>>,
+    live_utterance: Arc<Mutex<Vec<f32>>>,
+    source_rate: u32,
+}
+
+impl std::fmt::Debug for ContinuousListener {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter
+            .debug_struct("ContinuousListener")
+            .field("speaking", &self.is_speaking())
+            .field("muted", &self.muted.load(Ordering::Relaxed))
+            .finish_non_exhaustive()
+    }
+}
+
+impl ContinuousListener {
+    pub fn start() -> Result<Self> {
+        let (stop_tx, stop_rx) = mpsc::channel();
+        let (ready_tx, ready_rx) = mpsc::channel::<Result<u32>>();
+        let (utterance_tx, utterance_rx) = mpsc::channel::<(u64, Vec<u8>)>();
+        let muted = Arc::new(AtomicBool::new(false));
+        let mute_gen = Arc::new(AtomicU64::new(1));
+        let speaking = Arc::new(AtomicBool::new(false));
+        let peak_bits = Arc::new(AtomicU32::new(0.0f32.to_bits()));
+        let stream_error = Arc::new(Mutex::new(None));
+        let live_utterance = Arc::new(Mutex::new(Vec::<f32>::new()));
+
+        let t_muted = Arc::clone(&muted);
+        let t_mute_gen = Arc::clone(&mute_gen);
+        let t_speaking = Arc::clone(&speaking);
+        let t_peak = Arc::clone(&peak_bits);
+        let t_err = Arc::clone(&stream_error);
+        let t_live = Arc::clone(&live_utterance);
+
+        let join = std::thread::Builder::new()
+            .name("yuos-agent-ui:live-voice".into())
+            .spawn(move || {
+                let fail_tx = ready_tx.clone();
+                if let Err(error) = run_continuous_capture(
+                    stop_rx,
+                    ready_tx,
+                    utterance_tx,
+                    t_muted,
+                    t_mute_gen,
+                    t_speaking,
+                    t_peak,
+                    t_err,
+                    t_live,
+                ) {
+                    let _ = fail_tx.send(Err(error));
+                }
+            })
+            .context("spawn continuous voice thread")?;
+
+        match ready_rx.recv_timeout(Duration::from_secs(5)) {
+            Ok(Ok(source_rate)) => Ok(Self {
+                stop_tx: Some(stop_tx),
+                join: Some(join),
+                utterance_rx,
+                muted,
+                mute_gen,
+                speaking,
+                peak_bits,
+                started: Instant::now(),
+                stream_error,
+                live_utterance,
+                source_rate,
+            }),
+            Ok(Err(error)) => {
+                let _ = join.join();
+                Err(error)
+            }
+            Err(mpsc::RecvTimeoutError::Disconnected) => {
+                let _ = join.join();
+                Err(anyhow!("continuous audio thread exited before readiness"))
+            }
+            Err(mpsc::RecvTimeoutError::Timeout) => {
+                let _ = stop_tx.send(());
+                Err(anyhow!("continuous audio thread did not signal readiness"))
+            }
+        }
+    }
+
+    pub fn set_muted(&self, muted: bool) {
+        let was = self.muted.swap(muted, Ordering::SeqCst);
+        if muted {
+            self.mute_gen.fetch_add(1, Ordering::SeqCst);
+            self.speaking.store(false, Ordering::Relaxed);
+            self.peak_bits.store(0.0f32.to_bits(), Ordering::Relaxed);
+            if let Ok(mut guard) = self.live_utterance.lock() {
+                guard.clear();
+            }
+            while self.utterance_rx.try_recv().is_ok() {}
+        } else if was {
+            self.mute_gen.fetch_add(1, Ordering::SeqCst);
+            while self.utterance_rx.try_recv().is_ok() {}
+        }
+    }
+
+    pub fn is_speaking(&self) -> bool {
+        !self.muted.load(Ordering::Relaxed) && self.speaking.load(Ordering::Relaxed)
+    }
+
+    pub fn metrics(&self) -> RecordingMetrics {
+        let peak = if self.muted.load(Ordering::Relaxed) {
+            0.0
+        } else {
+            f32::from_bits(self.peak_bits.swap(0.0f32.to_bits(), Ordering::Relaxed))
+        };
+        RecordingMetrics {
+            elapsed: self.started.elapsed(),
+            peak,
+        }
+    }
+
+    pub fn stream_error(&self) -> Option<String> {
+        self.stream_error.lock().ok()?.clone()
+    }
+
+    pub fn take_utterance(&self) -> Option<Vec<u8>> {
+        if self.muted.load(Ordering::Relaxed) {
+            while self.utterance_rx.try_recv().is_ok() {}
+            return None;
+        }
+        let expected = self.mute_gen.load(Ordering::SeqCst);
+        while let Ok((generation, wav)) = self.utterance_rx.try_recv() {
+            if generation == expected {
+                return Some(wav);
+            }
+        }
+        None
+    }
+
+    pub fn snapshot_speaking_wav(
+        &self,
+        last_samples: usize,
+    ) -> Result<Option<(usize, Vec<u8>)>> {
+        if self.source_rate == 0 || !self.is_speaking() {
+            return Ok(None);
+        }
+        let min_initial = (self.source_rate as usize * 1_000) / 1000;
+        let min_new = (self.source_rate as usize * 900) / 1000;
+        let captured = {
+            let guard = self
+                .live_utterance
+                .lock()
+                .map_err(|_| anyhow!("live utterance lock poisoned"))?;
+            if guard.len() < min_initial || guard.len().saturating_sub(last_samples) < min_new {
+                return Ok(None);
+            }
+            guard.clone()
+        };
+        let count = captured.len();
+        let resampled = resample_to_16k(&captured, self.source_rate)?;
+        let wav = encode_wav(&resampled)?;
+        Ok(Some((count, wav)))
+    }
+}
+
+impl Drop for ContinuousListener {
+    fn drop(&mut self) {
+        self.muted.store(true, Ordering::SeqCst);
+        if let Some(tx) = self.stop_tx.take() {
+            let _ = tx.send(());
+        }
+        if let Some(join) = self.join.take() {
+            let _ = join.join();
+        }
+    }
+}
+
+fn push_mono_chunk<T: Copy>(
+    data: &[T],
+    channels: usize,
+    muted: &AtomicBool,
+    peak_bits: &AtomicU32,
+    tx: &mpsc::SyncSender<Vec<f32>>,
+    convert: impl Fn(T) -> f32,
+) {
+    if muted.load(Ordering::Relaxed) {
+        peak_bits.store(0.0f32.to_bits(), Ordering::Relaxed);
+        return;
+    }
+    let mut mono_buf = Vec::with_capacity(data.len() / channels.max(1));
+    let mut peak = 0.0f32;
+    for frame in data.chunks(channels.max(1)) {
+        if frame.len() < channels {
+            break;
+        }
+        let sample = (frame.iter().copied().map(&convert).sum::<f32>() / channels as f32)
+            .clamp(-1.0, 1.0);
+        peak = peak.max(sample.abs());
+        mono_buf.push(sample);
+    }
+    peak_bits.store(peak.to_bits(), Ordering::Relaxed);
+    if !mono_buf.is_empty() {
+        let _ = tx.try_send(mono_buf);
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn run_continuous_capture(
+    stop_rx: mpsc::Receiver<()>,
+    ready_tx: mpsc::Sender<Result<u32>>,
+    utterance_tx: mpsc::Sender<(u64, Vec<u8>)>,
+    muted: Arc<AtomicBool>,
+    mute_gen: Arc<AtomicU64>,
+    speaking: Arc<AtomicBool>,
+    peak_bits: Arc<AtomicU32>,
+    stream_error: Arc<Mutex<Option<String>>>,
+    live_utterance: Arc<Mutex<Vec<f32>>>,
+) -> Result<()> {
+    let host = cpal::default_host();
+    let device = host
+        .default_input_device()
+        .ok_or_else(|| anyhow!("no default input device"))?;
+    let supported = device
+        .default_input_config()
+        .context("query default input config")?;
+    let sample_format = supported.sample_format();
+    let source_rate = supported.sample_rate().0;
+    let channels = supported.channels() as usize;
+    let config: cpal::StreamConfig = supported.into();
+
+    let (pcm_tx, pcm_rx) = mpsc::sync_channel::<Vec<f32>>(128);
+    let err_slot = Arc::clone(&stream_error);
+    let on_err = move |error: cpal::StreamError| {
+        if let Ok(mut slot) = err_slot.lock() {
+            *slot = Some(error.to_string());
+        }
+    };
+
+    let stream = match sample_format {
+        cpal::SampleFormat::F32 => {
+            let m = Arc::clone(&muted);
+            let p = Arc::clone(&peak_bits);
+            device.build_input_stream(
+                &config,
+                move |data: &[f32], _| push_mono_chunk(data, channels, &m, &p, &pcm_tx, |s| s),
+                on_err,
+                None,
+            )
+        }
+        cpal::SampleFormat::I16 => {
+            let m = Arc::clone(&muted);
+            let p = Arc::clone(&peak_bits);
+            device.build_input_stream(
+                &config,
+                move |data: &[i16], _| {
+                    push_mono_chunk(data, channels, &m, &p, &pcm_tx, |s| {
+                        s as f32 / i16::MAX as f32
+                    })
+                },
+                on_err,
+                None,
+            )
+        }
+        cpal::SampleFormat::U16 => {
+            let m = Arc::clone(&muted);
+            let p = Arc::clone(&peak_bits);
+            device.build_input_stream(
+                &config,
+                move |data: &[u16], _| {
+                    push_mono_chunk(data, channels, &m, &p, &pcm_tx, |s| {
+                        (s as f32 - 32_768.0) / 32_768.0
+                    })
+                },
+                on_err,
+                None,
+            )
+        }
+        other => return Err(anyhow!("unsupported sample format: {other:?}")),
+    }
+    .context("build continuous input stream")?;
+
+    stream.play().context("start continuous audio stream")?;
+    let _ = ready_tx.send(Ok(source_rate));
+
+    let frame_samples = (source_rate as usize * LIVE_FRAME_MS / 1000).max(1);
+    let pre_roll_max = (source_rate as usize * LIVE_PRE_ROLL_MS / 1000).max(frame_samples);
+    let max_utterance_samples = source_rate.min(MAX_SOURCE_RATE) as usize * LIVE_MAX_UTTERANCE_SECS;
+
+    let mut pending = Vec::<f32>::with_capacity(frame_samples * 4);
+    let mut pre_roll = VecDeque::<f32>::with_capacity(pre_roll_max + frame_samples);
+    let mut utterance = Vec::<f32>::new();
+    let mut noise_floor: f32 = 0.004;
+    let mut warmup_frames: usize = LIVE_WARMUP_FRAMES;
+    let mut in_speech = false;
+    let mut onset_frames: usize = 0;
+    let mut active_speech_ms: usize = 0;
+    let mut trailing_silence_ms: usize = 0;
+    let mut last_gen = mute_gen.load(Ordering::SeqCst);
+
+    let reset_vad = |pending: &mut Vec<f32>,
+                     pre_roll: &mut VecDeque<f32>,
+                     utterance: &mut Vec<f32>,
+                     in_speech: &mut bool,
+                     onset_frames: &mut usize,
+                     active_speech_ms: &mut usize,
+                     trailing_silence_ms: &mut usize,
+                     warmup_frames: &mut usize| {
+        pending.clear();
+        pre_roll.clear();
+        utterance.clear();
+        if utterance.capacity() > source_rate as usize * 4 {
+            utterance.shrink_to(source_rate as usize * 2);
+        }
+        *in_speech = false;
+        *onset_frames = 0;
+        *active_speech_ms = 0;
+        *trailing_silence_ms = 0;
+        *warmup_frames = LIVE_WARMUP_FRAMES;
+        speaking.store(false, Ordering::Relaxed);
+        if let Ok(mut guard) = live_utterance.lock() {
+            guard.clear();
+        }
+    };
+
+    loop {
+        if stop_rx.try_recv().is_ok() {
+            break;
+        }
+        let is_muted = muted.load(Ordering::SeqCst);
+        let cur_gen = mute_gen.load(Ordering::SeqCst);
+        if is_muted || cur_gen != last_gen {
+            reset_vad(
+                &mut pending,
+                &mut pre_roll,
+                &mut utterance,
+                &mut in_speech,
+                &mut onset_frames,
+                &mut active_speech_ms,
+                &mut trailing_silence_ms,
+                &mut warmup_frames,
+            );
+            while pcm_rx.try_recv().is_ok() {}
+            last_gen = cur_gen;
+            if is_muted {
+                match stop_rx.recv_timeout(Duration::from_millis(25)) {
+                    Ok(()) | Err(mpsc::RecvTimeoutError::Disconnected) => break,
+                    Err(mpsc::RecvTimeoutError::Timeout) => continue,
+                }
+            }
+        }
+
+        match pcm_rx.recv_timeout(Duration::from_millis(25)) {
+            Ok(chunk) => pending.extend_from_slice(&chunk),
+            Err(mpsc::RecvTimeoutError::Timeout) => continue,
+            Err(mpsc::RecvTimeoutError::Disconnected) => break,
+        }
+        while let Ok(chunk) = pcm_rx.try_recv() {
+            pending.extend_from_slice(&chunk);
+        }
+
+        if muted.load(Ordering::SeqCst) || mute_gen.load(Ordering::SeqCst) != last_gen {
+            continue;
+        }
+
+        let mut offset = 0;
+        while offset + frame_samples <= pending.len() {
+            let frame = &pending[offset..offset + frame_samples];
+            offset += frame_samples;
+            let rms = (frame.iter().map(|s| s * s).sum::<f32>() / frame.len() as f32).sqrt();
+
+            if warmup_frames > 0 {
+                warmup_frames -= 1;
+                noise_floor = (noise_floor * 0.75 + rms * 0.25).clamp(0.0012, 0.035);
+                pre_roll.extend(frame.iter().copied());
+                while pre_roll.len() > pre_roll_max {
+                    pre_roll.pop_front();
+                }
+                continue;
+            }
+
+            let start_thr = (noise_floor * 2.8 + 0.006).max(0.011);
+            let keep_thr = (noise_floor * 2.0 + 0.003).max(0.007);
+
+            if !in_speech {
+                pre_roll.extend(frame.iter().copied());
+                while pre_roll.len() > pre_roll_max {
+                    pre_roll.pop_front();
+                }
+                if rms >= start_thr {
+                    onset_frames += 1;
+                    if onset_frames >= LIVE_ONSET_FRAMES {
+                        in_speech = true;
+                        utterance.clear();
+                        utterance.extend(pre_roll.iter().copied());
+                        pre_roll.clear();
+                        active_speech_ms = onset_frames * LIVE_FRAME_MS;
+                        trailing_silence_ms = 0;
+                        onset_frames = 0;
+                        speaking.store(true, Ordering::Relaxed);
+                        if let Ok(mut guard) = live_utterance.lock() {
+                            guard.clear();
+                            guard.extend_from_slice(&utterance);
+                        }
+                    }
+                } else {
+                    onset_frames = 0;
+                    noise_floor = (noise_floor * 0.96 + rms * 0.04).clamp(0.0012, 0.035);
+                }
+            } else {
+                utterance.extend_from_slice(frame);
+                if let Ok(mut guard) = live_utterance.lock() {
+                    guard.extend_from_slice(frame);
+                }
+                if rms >= keep_thr {
+                    trailing_silence_ms = 0;
+                    active_speech_ms += LIVE_FRAME_MS;
+                } else {
+                    trailing_silence_ms += LIVE_FRAME_MS;
+                }
+
+                if trailing_silence_ms >= LIVE_SILENCE_END_MS
+                    || utterance.len() >= max_utterance_samples
+                {
+                    if active_speech_ms >= LIVE_MIN_SPEECH_MS {
+                        let trim_ms = trailing_silence_ms.saturating_sub(LIVE_TAIL_KEEP_MS);
+                        let trim_samples = (trim_ms * source_rate as usize) / 1000;
+                        let end = utterance.len().saturating_sub(trim_samples).max(frame_samples);
+                        if let Ok(resampled) = resample_to_16k(&utterance[..end], source_rate)
+                            && let Ok(wav) = encode_wav(&resampled)
+                        {
+                            let _ = utterance_tx.send((last_gen, wav));
+                        }
+                    }
+                    utterance.clear();
+                    if utterance.capacity() > source_rate as usize * 4 {
+                        utterance.shrink_to(source_rate as usize * 2);
+                    }
+                    if let Ok(mut guard) = live_utterance.lock() {
+                        guard.clear();
+                    }
+                    in_speech = false;
+                    active_speech_ms = 0;
+                    trailing_silence_ms = 0;
+                    speaking.store(false, Ordering::Relaxed);
+                }
+            }
+        }
+        if offset > 0 {
+            pending.drain(..offset);
+        }
+    }
+
+    drop(stream);
+    Ok(())
 }

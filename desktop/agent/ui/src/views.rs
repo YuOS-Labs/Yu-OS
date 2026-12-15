@@ -12,7 +12,10 @@ use crate::fl;
 use crate::icons::{self, lucide};
 use crate::session::{ChatMessage, ChatRole, HistoryState, LocalSession, MessageSegment, TokenUsage};
 use crate::styles::{self, Btn};
-use crate::{App, CHAT_SCROLL_ID, EDITOR_ID, Message, Page, SESSION_SEARCH_ID, VOICE_SCROLL_ID};
+use crate::{
+    App, CHAT_SCROLL_ID, EDITOR_ID, LIVE_INPUT_ID, Message, Page, SESSION_SEARCH_ID,
+    VOICE_SCROLL_ID,
+};
 
 const SIDEBAR_WIDTH: f32 = 256.0;
 const CONTENT_WIDTH: f32 = 768.0;
@@ -393,6 +396,9 @@ impl App {
                 .center(Length::Fill)
                 .into();
         }
+        if self.overlay.is_live_voice_hud() {
+            return self.skydive_live_overlay();
+        }
         self.voice_overlay()
     }
 
@@ -702,6 +708,13 @@ impl App {
                             .then_some(Message::AdjustVoiceHudFontSize(1.0)),
                     ));
                 }
+                actions = actions.push(icon_button(
+                    icons::MIC,
+                    13,
+                    24.0,
+                    Btn::Ghost,
+                    Some(Message::ToggleLiveVoice),
+                ));
                 if self.voice_reply_generation.is_some() {
                     actions = actions.push(icon_button(
                         icons::PAUSE,
@@ -814,6 +827,410 @@ impl App {
             .height(Length::Fill)
             .align_y(align_y)
             .padding(pad)
+            .class(theme::Container::custom(styles::transparent))
+            .into()
+    }
+
+    fn skydive_live_overlay(&self) -> Element<'_, Message> {
+        let p = styles::active();
+        let hud_size = self.overlay.hud_size();
+        let font_size = self.overlay.hud_font_size();
+        let font_ratio = font_size / crate::overlay::DEFAULT_HUD_FONT_SIZE;
+        let prompt_sz = (font_size - 0.5).max(9.5);
+        let reply_sz = font_size;
+        let tool_sz = (font_size - 1.5).max(9.0);
+
+        let sheet_visible = self.live_sheet_visible();
+        let has_content = self.has_live_sheet_content();
+        let pill_w = if sheet_visible {
+            hud_size.width.clamp(380.0, 520.0)
+        } else {
+            380.0
+        };
+        let listening = self.live_voice.is_listening();
+        let busy = self.live_voice.is_waiting_reply()
+            || self.live_voice.is_transcribing()
+            || self.stream.is_active()
+            || self.voice_reply_generation.is_some();
+        let preview = self.live_voice.preview_text().trim();
+        let has_typed = !self.live_input.trim().is_empty();
+
+        // Left side of the capsule pill: live spoken words when hearing speech,
+        // otherwise a seamless borderless single-line input ("Ask Yu").
+        let left_slot: Element<'_, Message> = if !preview.is_empty() && !has_typed {
+            let chars: Vec<char> = preview.chars().collect();
+            let tail = if chars.len() > 30 {
+                format!("…{}", chars[chars.len() - 29..].iter().collect::<String>())
+            } else {
+                preview.to_string()
+            };
+            container(
+                text(tail)
+                    .size(14.5)
+                    .font(medium())
+                    .wrapping(Wrapping::None)
+                    .class(theme::Text::Color(p.foreground)),
+            )
+            .width(Length::Fill)
+            .align_y(Alignment::Center)
+            .into()
+        } else {
+            widget::text_input("Ask Yu", &self.live_input)
+                .id(LIVE_INPUT_ID.clone())
+                .size(14.5)
+                .padding([0, 6, 0, 0])
+                .width(Length::Fill)
+                .style(styles::skydive_input())
+                .on_input(Message::LiveVoiceInputChanged)
+                .on_submit(|_| Message::LiveVoiceSubmit)
+                .into()
+        };
+
+        // Right concentric control: Send (when typing) / Stop circle (when busy) /
+        // Skydive 4-bar wave (when listening) / Mic icon (when paused/typing).
+        let primary_control: Element<'_, Message> = if has_typed {
+            button::custom(
+                container(lucide(icons::ARROW_UP, 15))
+                    .center_x(Length::Fill)
+                    .center_y(Length::Fill),
+            )
+            .width(Length::Fixed(32.0))
+            .height(Length::Fixed(32.0))
+            .padding(0)
+            .class(styles::skydive_action_circle())
+            .on_press(Message::LiveVoiceSubmit)
+            .into()
+        } else if busy {
+            button::custom(
+                container(lucide(icons::SQUARE, 11))
+                    .center_x(Length::Fill)
+                    .center_y(Length::Fill),
+            )
+            .width(Length::Fixed(32.0))
+            .height(Length::Fixed(32.0))
+            .padding(0)
+            .class(styles::skydive_action_circle())
+            .on_press(Message::ToggleLiveVoice)
+            .into()
+        } else if listening {
+            button::custom(
+                container(agent_mark::skydive_wave(self.live_voice.peak(), 26.0, 22.0))
+                    .center_x(Length::Fill)
+                    .center_y(Length::Fill),
+            )
+            .width(Length::Fixed(34.0))
+            .height(Length::Fixed(34.0))
+            .padding(0)
+            .class(styles::skydive_pill_icon_btn())
+            .on_press(Message::ToggleLiveVoice)
+            .into()
+        } else {
+            button::custom(
+                container(lucide(icons::MIC, 16))
+                    .center_x(Length::Fill)
+                    .center_y(Length::Fill),
+            )
+            .width(Length::Fixed(34.0))
+            .height(Length::Fixed(34.0))
+            .padding(0)
+            .class(styles::skydive_pill_icon_btn())
+            .on_press(Message::ToggleLiveVoice)
+            .into()
+        };
+
+        let mut pill_row = Row::new()
+            .spacing(4)
+            .align_y(Alignment::Center)
+            .width(Length::Fill)
+            .push(left_slot);
+
+        if has_content && !sheet_visible && self.voice_hud.hovered {
+            pill_row = pill_row.push(
+                button::custom(
+                    container(lucide(icons::CHEVRON_DOWN, 14))
+                        .center_x(Length::Fill)
+                        .center_y(Length::Fill),
+                )
+                .width(Length::Fixed(28.0))
+                .height(Length::Fixed(28.0))
+                .padding(0)
+                .class(styles::skydive_pill_icon_btn())
+                .on_press(Message::ToggleLiveVoiceSheet),
+            );
+        }
+        if self.voice_hud.hovered {
+            pill_row = pill_row.push(
+                button::custom(
+                    container(lucide(icons::X, 13))
+                        .center_x(Length::Fill)
+                        .center_y(Length::Fill),
+                )
+                .width(Length::Fixed(28.0))
+                .height(Length::Fixed(28.0))
+                .padding(0)
+                .class(styles::skydive_pill_icon_btn())
+                .on_press(Message::DismissVoiceHud),
+            );
+        }
+        pill_row = pill_row.push(primary_control);
+
+        let active_ring = listening || busy || has_typed;
+        let pill = container(pill_row)
+            .width(Length::Fixed(pill_w))
+            .height(Length::Fixed(46.0))
+            .padding([0, 7, 0, 18])
+            .align_y(Alignment::Center)
+            .class(theme::Container::custom(styles::skydive_pill(active_ring)));
+
+        let mut column = Column::new()
+            .align_x(Alignment::Center)
+            .spacing(8)
+            .width(Length::Fill)
+            .push(pill);
+
+        if sheet_visible {
+            let sheet_w = hud_size.width.max(380.0);
+            let body_max_h = (hud_size.height - 56.0).max(90.0);
+            let messages = self
+                .active_session()
+                .map(|s| s.messages.as_slice())
+                .unwrap_or(&[]);
+            let has_any_reply = messages.iter().any(|m| {
+                m.role() == ChatRole::Assistant && !m.content.trim().is_empty()
+            });
+
+            let mut transcript = Column::new()
+                .spacing((8.0 * font_ratio).round().clamp(6.0, 12.0))
+                .width(Length::Fill);
+            let mut shown_any = false;
+            for m in messages {
+                if m.is_visibly_empty() && !m.in_progress && m.error.is_none() {
+                    continue;
+                }
+                match m.role() {
+                    ChatRole::User => {
+                        if shown_any {
+                            transcript = transcript.push(
+                                container(widget::Space::new().height(Length::Fixed(1.0)))
+                                    .width(Length::Fill)
+                                    .height(Length::Fixed(1.0))
+                                    .class(theme::Container::custom(styles::voice_hud_rule)),
+                            );
+                        }
+                        transcript = transcript.push(crate::selectable::plain_text(
+                            m.content.trim(),
+                            prompt_sz,
+                            None,
+                            Some(p.muted_foreground),
+                            Length::Fill,
+                            self.text_selection.clone(),
+                            p.dark,
+                        ));
+                        shown_any = true;
+                    }
+                    ChatRole::Assistant => {
+                        let content = m.content.trim();
+                        if !content.is_empty() {
+                            let paragraphs = format_voice_reply_paragraphs(content);
+                            let mut reply_col = Column::new()
+                                .spacing((5.0 * font_ratio).round().clamp(4.0, 9.0))
+                                .width(Length::Fill);
+                            for (para, is_heading) in paragraphs {
+                                reply_col = reply_col.push(crate::selectable::plain_text(
+                                    &para,
+                                    reply_sz,
+                                    is_heading.then(semibold),
+                                    Some(styles::alpha(p.foreground, 0.94)),
+                                    Length::Fill,
+                                    self.text_selection.clone(),
+                                    p.dark,
+                                ));
+                            }
+                            transcript = transcript.push(reply_col);
+                        }
+                        if m.in_progress && !m.tool_calls.is_empty() && content.is_empty() {
+                            let mut row = Row::new().spacing(6).align_y(Alignment::Center);
+                            let mut seen = Vec::<String>::new();
+                            let mut chips = Vec::<(String, bool)>::new();
+                            for tc in m.tool_calls.iter().rev() {
+                                let label = format_voice_tool_name(&tc.name);
+                                if !seen.contains(&label) {
+                                    let running = tc.in_progress
+                                        || matches!(
+                                            tc.phase,
+                                            Some(ToolPhase::Preparing | ToolPhase::Running)
+                                        );
+                                    seen.push(label.clone());
+                                    chips.push((label, running));
+                                    if chips.len() >= 3 {
+                                        break;
+                                    }
+                                }
+                            }
+                            chips.reverse();
+                            for (label, running) in chips {
+                                row = row.push(
+                                    container(
+                                        Row::new()
+                                            .push(
+                                                container(widget::Space::new())
+                                                    .width(Length::Fixed(6.0))
+                                                    .height(Length::Fixed(6.0))
+                                                    .class(theme::Container::custom(
+                                                        styles::voice_tool_dot(running),
+                                                    )),
+                                            )
+                                            .push(
+                                                text(label)
+                                                    .size(tool_sz)
+                                                    .font(medium())
+                                                    .class(theme::Text::Color(
+                                                        styles::alpha(p.foreground, 0.86),
+                                                    )),
+                                            )
+                                            .spacing(5)
+                                            .align_y(Alignment::Center),
+                                    )
+                                    .padding([3, 8])
+                                    .class(theme::Container::custom(styles::voice_tool_chip)),
+                                );
+                            }
+                            row = row.push(widget::space::horizontal());
+                            row = row.push(agent_mark::thinking_dots());
+                            transcript = transcript.push(row.width(Length::Fill));
+                        } else if m.in_progress && content.is_empty() {
+                            transcript = transcript.push(
+                                Row::new()
+                                    .push(agent_mark::thinking_dots())
+                                    .align_y(Alignment::Center),
+                            );
+                        }
+                        if let Some(err) = m.error.as_deref() {
+                            transcript = transcript.push(crate::selectable::plain_text(
+                                err,
+                                prompt_sz,
+                                None,
+                                Some(p.destructive),
+                                Length::Fill,
+                                self.text_selection.clone(),
+                                p.dark,
+                            ));
+                        }
+                        shown_any = true;
+                    }
+                }
+            }
+            if let Some(err) = self.error.as_deref() {
+                transcript = transcript.push(crate::selectable::plain_text(
+                    err,
+                    prompt_sz,
+                    None,
+                    Some(p.destructive),
+                    Length::Fill,
+                    self.text_selection.clone(),
+                    p.dark,
+                ));
+            }
+
+            let scroller = scrollable(transcript)
+                .id(VOICE_SCROLL_ID.clone())
+                .width(Length::Fill);
+
+            let mut footer = Row::new()
+                .spacing(4)
+                .align_y(Alignment::Center)
+                .width(Length::Fill);
+            if has_any_reply {
+                let copied = self.voice_hud_copied_recently();
+                let copy_icon: Element<'_, Message> = if copied {
+                    container(lucide(icons::CHECK, 13))
+                        .center_x(Length::Fill)
+                        .center_y(Length::Fill)
+                        .class(theme::Container::custom(styles::voice_copied_icon))
+                        .into()
+                } else {
+                    container(lucide(icons::COPY, 13))
+                        .center_x(Length::Fill)
+                        .center_y(Length::Fill)
+                        .into()
+                };
+                footer = footer.push(
+                    button::custom(copy_icon)
+                        .width(Length::Fixed(24.0))
+                        .height(Length::Fixed(24.0))
+                        .padding(0)
+                        .class(styles::btn(Btn::Ghost))
+                        .on_press(Message::CopyVoiceReply),
+                );
+            }
+            footer = footer.push(icon_button(
+                icons::MINUS,
+                13,
+                24.0,
+                Btn::Ghost,
+                (font_size > crate::overlay::MIN_HUD_FONT_SIZE + 0.05)
+                    .then_some(Message::AdjustVoiceHudFontSize(-1.0)),
+            ));
+            footer = footer.push(icon_button(
+                icons::PLUS,
+                13,
+                24.0,
+                Btn::Ghost,
+                (font_size < crate::overlay::MAX_HUD_FONT_SIZE - 0.05)
+                    .then_some(Message::AdjustVoiceHudFontSize(1.0)),
+            ));
+            footer = footer.push(widget::space::horizontal());
+            footer = footer.push(icon_button(
+                icons::CHEVRON_UP,
+                13,
+                24.0,
+                Btn::Ghost,
+                Some(Message::ToggleLiveVoiceSheet),
+            ));
+            if self.voice_hud_session_id().is_some() && !self.sessions.is_active_temporary() {
+                footer = footer.push(icon_button(
+                    icons::EXTERNAL_LINK,
+                    13,
+                    24.0,
+                    Btn::Ghost,
+                    Some(Message::OpenVoiceInApp),
+                ));
+            }
+            footer = footer.push(widget::Space::new().width(Length::Fixed(10.0)));
+
+            let sheet_inner = Column::new()
+                .spacing(8)
+                .width(Length::Fill)
+                .push(
+                    container(scroller)
+                        .width(Length::Fill)
+                        .max_height(body_max_h),
+                )
+                .push(footer);
+            let sheet_box = container(sheet_inner)
+                .width(Length::Fixed(sheet_w))
+                .padding([14, 16, 8, 16])
+                .class(theme::Container::custom(styles::skydive_sheet));
+            let resize_grip = agent_mark::voice_resize_grip(
+                crate::overlay::ResizeCorner::BottomRight,
+                hud_size,
+                || Message::VoiceHudResizeStart,
+                |width, height| Message::VoiceHudResizeUpdate { width, height },
+                |width, height| Message::VoiceHudResizeEnd { width, height },
+                || Message::VoiceHudResizeReset,
+            );
+            column = column.push(cosmic::iced::widget::stack![sheet_box, resize_grip]);
+        }
+
+        let interactive = widget::mouse_area(column)
+            .on_enter(Message::VoiceHudHover(true))
+            .on_exit(Message::VoiceHudHover(false));
+
+        container(interactive)
+            .width(Length::Fill)
+            .height(Length::Fill)
+            .align_y(Alignment::Start)
+            .padding([18, 28, 30, 28])
             .class(theme::Container::custom(styles::transparent))
             .into()
     }
@@ -1716,6 +2133,34 @@ impl App {
             .spacing(8)
             .align_y(Alignment::Center);
 
+        if self.live_voice.is_active() {
+            let preview = self.live_voice.preview_text().trim();
+            if !preview.is_empty() {
+                let chars: Vec<char> = preview.chars().collect();
+                let compact_preview = if chars.len() > 36 {
+                    format!("…{}", chars[chars.len() - 35..].iter().collect::<String>())
+                } else {
+                    preview.to_string()
+                };
+                toolbar = toolbar.push(
+                    text(compact_preview)
+                        .size(12.5)
+                        .font(medium())
+                        .wrapping(Wrapping::None)
+                        .class(theme::Text::Color(styles::active().muted_foreground)),
+                );
+            }
+            if self.voice_reply_generation.is_some() {
+                toolbar = toolbar.push(icon_button(
+                    icons::PAUSE,
+                    13,
+                    26.0,
+                    Btn::Ghost,
+                    Some(Message::StopVoicePlayback),
+                ));
+            }
+        }
+
         toolbar = toolbar.push(widget::space::horizontal());
 
         if streaming {
@@ -1733,6 +2178,36 @@ impl App {
                 30.0,
                 Btn::Outline,
                 None,
+            ));
+        }
+
+        if self.live_voice.is_listening() {
+            toolbar = toolbar.push(
+                button::custom(
+                    container(agent_mark::skydive_wave(self.live_voice.peak(), 24.0, 20.0))
+                        .center_x(Length::Fill)
+                        .center_y(Length::Fill),
+                )
+                .width(Length::Fixed(32.0))
+                .height(Length::Fixed(30.0))
+                .padding(0)
+                .class(styles::skydive_pill_icon_btn())
+                .on_press(Message::ToggleLiveVoice),
+            );
+        } else {
+            let live_mic_style = if self.live_voice.is_transcribing() {
+                Btn::Primary
+            } else if self.live_voice.is_waiting_reply() {
+                Btn::Outline
+            } else {
+                Btn::Ghost
+            };
+            toolbar = toolbar.push(circle_icon_button(
+                icons::MIC,
+                15,
+                30.0,
+                live_mic_style,
+                (!self.voice.is_active()).then_some(Message::ToggleLiveVoice),
             ));
         }
 

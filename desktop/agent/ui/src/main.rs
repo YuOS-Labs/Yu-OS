@@ -29,6 +29,7 @@ mod dictation;
 mod dnd;
 mod effects;
 mod icons;
+mod live_voice;
 mod localize;
 mod memory_center;
 mod workspaces;
@@ -51,6 +52,7 @@ use crate::bridge::{
     SessionUpdateRequest, StreamEvent, validate_chat_attachments,
 };
 use crate::bridge_state::BridgeState;
+use crate::live_voice::{LiveVoiceState, LiveVoiceTick};
 use crate::overlay::{AppCommand, OverlayActivation, OverlayCommand, OverlayKind, OverlayState};
 use crate::session::{HistoryState, LocalSession, SessionState};
 use crate::stream_state::{CancelRequest, StreamReduction, StreamState};
@@ -60,6 +62,8 @@ static EDITOR_ID: LazyLock<widget::Id> = LazyLock::new(|| widget::Id::new("agent
 static CHAT_SCROLL_ID: LazyLock<widget::Id> = LazyLock::new(|| widget::Id::new("agent-transcript"));
 static VOICE_SCROLL_ID: LazyLock<widget::Id> =
     LazyLock::new(|| widget::Id::new("agent-voice-transcript"));
+static LIVE_INPUT_ID: LazyLock<widget::Id> =
+    LazyLock::new(|| widget::Id::new("agent-live-voice-input"));
 static SESSION_SEARCH_ID: LazyLock<widget::Id> =
     LazyLock::new(|| widget::Id::new("agent-session-search"));
 
@@ -71,6 +75,8 @@ pub struct Flags {
     #[serde(default)]
     pub hidden: bool,
     pub voice: bool,
+    #[serde(default)]
+    pub live_voice: bool,
     #[serde(default)]
     pub temp: bool,
     #[serde(default)]
@@ -258,6 +264,20 @@ pub enum Message {
     FocusSessionSearch,
     LinkClicked(String),
     ToggleMic,
+    ToggleLiveVoice,
+    LiveVoiceInputChanged(String),
+    LiveVoiceSubmit,
+    ToggleLiveVoiceSheet,
+    LiveVoiceTick,
+    LiveVoicePartial {
+        generation: u64,
+        text: Option<String>,
+        sample_count: Option<usize>,
+    },
+    LiveVoiceTranscribed {
+        generation: u64,
+        result: Result<(String, bool, BridgeEndpoint), String>,
+    },
     StartVoicePtt,
     StartVoicePttTemporary,
     StartDictation,
@@ -357,6 +377,9 @@ pub struct App {
     voice_prefs: overlay::VoicePrefs,
     error: Option<String>,
     voice: VoiceState,
+    live_voice: LiveVoiceState,
+    live_input: String,
+    live_sheet_expanded: bool,
     voice_hud: VoiceHudState,
     voice_reply_generation: Option<u64>,
     voice_reply_buffer: String,
@@ -441,6 +464,9 @@ impl Application for App {
             voice_prefs: overlay::load_voice_prefs(),
             error: None,
             voice: VoiceState::default(),
+            live_voice: LiveVoiceState::default(),
+            live_input: String::new(),
+            live_sheet_expanded: false,
             voice_hud: VoiceHudState::default(),
             voice_reply_generation: None,
             voice_reply_buffer: String::new(),
@@ -495,6 +521,8 @@ impl Application for App {
             if !flags.hidden {
                 let kind = if flags.dictation {
                     OverlayKind::Dictation
+                } else if flags.live_voice {
+                    OverlayKind::LiveVoice
                 } else {
                     OverlayKind::Voice
                 };
@@ -507,6 +535,8 @@ impl Application for App {
         }
         if flags.dictation {
             tasks.push(Task::done(cosmic::Action::App(Message::StartDictation)));
+        } else if flags.live_voice {
+            tasks.push(Task::done(cosmic::Action::App(Message::ToggleLiveVoice)));
         } else if flags.voice && flags.temp {
             tasks.push(Task::done(cosmic::Action::App(Message::StartVoicePttTemporary)));
         } else if flags.voice {
@@ -658,7 +688,11 @@ impl Application for App {
                 Some(id) => cosmic::command::toggle_maximize(id),
                 None => Task::none(),
             },
-            Message::CloseWindow => Task::done(cosmic::Action::Cosmic(cosmic::app::Action::Close)),
+            Message::CloseWindow => {
+                self.live_voice.stop();
+                self.cancel_voice_reply();
+                Task::done(cosmic::Action::Cosmic(cosmic::app::Action::Close))
+            }
             Message::HoverSession(index, inside) => {
                 if inside {
                     self.hovered_session = Some(index);
@@ -1216,6 +1250,22 @@ impl Application for App {
                 if !self.flags.overlay {
                     return Task::none();
                 }
+                if self.live_voice.is_active() {
+                    if !self.live_input.is_empty() {
+                        self.live_input.clear();
+                        return Task::none();
+                    }
+                    if self.stream.is_active() || self.voice_reply_generation.is_some() {
+                        self.cancel_voice_reply();
+                        let stop = if self.stream.is_active() {
+                            self.stop_stream()
+                        } else {
+                            Task::none()
+                        };
+                        let _ = self.live_voice.interrupt_to_listen();
+                        return stop;
+                    }
+                }
                 self.cancel_voice_reply();
                 let action = if self.voice.is_active() {
                     self.cancel_voice()
@@ -1244,12 +1294,40 @@ impl Application for App {
                     self.start_voice_with_mode(VoiceMode::Draft)
                 }
             }
+            Message::ToggleLiveVoice => self.toggle_live_voice(),
+            Message::LiveVoiceInputChanged(value) => {
+                self.live_input = value;
+                Task::none()
+            }
+            Message::LiveVoiceSubmit => self.submit_live_voice_text(),
+            Message::ToggleLiveVoiceSheet => {
+                self.live_sheet_expanded = !self.live_sheet_expanded;
+                let expanded = self.live_sheet_visible();
+                self.overlay.sync_live_voice_surface(expanded)
+            }
+            Message::LiveVoiceTick => self.live_voice_tick(),
+            Message::LiveVoicePartial {
+                generation,
+                text,
+                sample_count,
+            } => {
+                self.live_voice.apply_partial(generation, text, sample_count);
+                if self.flags.overlay && self.live_voice.is_active() {
+                    operation::snap_to_end(VOICE_SCROLL_ID.clone())
+                } else {
+                    Task::none()
+                }
+            }
+            Message::LiveVoiceTranscribed { generation, result } => {
+                self.handle_live_voice_transcribed(generation, result)
+            }
             Message::StartVoicePtt => {
                 if self.flags.overlay && overlay::is_ptt_released() {
                     self.close_overlay()
                 } else if self.voice.is_active() {
                     Task::none()
                 } else {
+                    self.live_voice.stop();
                     let keep_temp = (self.overlay.is_voice_hud() || self.stream.is_active())
                         && self.sessions.is_active_temporary();
                     let cancel_prev = self.detach_active_voice_stream();
@@ -1281,6 +1359,7 @@ impl Application for App {
                 } else if self.voice.is_active() {
                     Task::none()
                 } else {
+                    self.live_voice.stop();
                     let cancel_prev = self.detach_active_voice_stream();
                     if !self.sessions.is_active_temporary() {
                         self.sessions.new_temporary_session();
@@ -1454,7 +1533,9 @@ impl Application for App {
                 self.run_quick_action(target)
             }
             Message::VoiceOrbClicked => {
-                if !self.voice.is_active() && !self.stream.is_active() {
+                if self.live_voice.is_active() {
+                    self.toggle_live_voice()
+                } else if !self.voice.is_active() && !self.stream.is_active() {
                     self.close_overlay()
                 } else {
                     Task::none()
@@ -1600,6 +1681,7 @@ impl Application for App {
                         if self.voice.is_active() {
                             return Task::none();
                         }
+                        self.live_voice.stop();
                         let keep_temp = (self.overlay.is_voice_hud() || self.stream.is_active())
                             && self.sessions.is_active_temporary();
                         let cancel_prev = self.detach_active_voice_stream();
@@ -1624,6 +1706,7 @@ impl Application for App {
                         if self.voice.is_active() {
                             return Task::none();
                         }
+                        self.live_voice.stop();
                         let cancel_prev = self.detach_active_voice_stream();
                         if !self.sessions.is_active_temporary() {
                             self.sessions.new_temporary_session();
@@ -1657,6 +1740,15 @@ impl Application for App {
                             self.close_overlay()
                         } else {
                             Task::none()
+                        }
+                    }
+                    OverlayCommand::LiveVoiceToggle => {
+                        if self.live_voice.is_active() && self.overlay.is_visible() {
+                            self.cancel_voice_reply();
+                            let cancel_stream = self.detach_active_voice_stream();
+                            Task::batch([cancel_stream, self.close_overlay()])
+                        } else {
+                            self.start_live_voice()
                         }
                     }
                     OverlayCommand::DictationToggle => {
@@ -2149,11 +2241,13 @@ impl Application for App {
                 self.close_overlay()
             }
             Message::Layer(LayerEvent::Done, id) => {
-                if self.overlay.layer_done_for(id) && self.voice.is_active() {
-                    self.cancel_voice()
-                } else {
-                    Task::none()
+                if self.overlay.layer_done_for(id) {
+                    self.live_voice.stop();
+                    if self.voice.is_active() {
+                        return self.cancel_voice();
+                    }
                 }
+                Task::none()
             }
         }
         })();
@@ -2224,6 +2318,7 @@ impl Application for App {
                 {
                     match key.as_str() {
                         "c" | "C" if !modifiers.shift() => Some(Message::CopySelection),
+                        "d" | "D" if !modifiers.shift() => Some(Message::ToggleLiveVoice),
                         "v" | "V" if !modifiers.shift() => Some(Message::PasteFromClipboard),
                         "+" | "=" => Some(Message::AdjustChatFontSize(1.0)),
                         "-" | "_" => Some(Message::AdjustChatFontSize(-1.0)),
@@ -2289,6 +2384,12 @@ impl Application for App {
         if self.voice.is_recording() {
             subscriptions.push(
                 cosmic::iced::time::every(Duration::from_millis(50)).map(|_| Message::VoiceTick),
+            );
+        }
+        if self.live_voice.needs_tick() {
+            subscriptions.push(
+                cosmic::iced::time::every(Duration::from_millis(50))
+                    .map(|_| Message::LiveVoiceTick),
             );
         }
         if !self.flags.overlay {
@@ -2390,6 +2491,9 @@ impl App {
     }
 
     fn close_overlay(&mut self) -> Task<Message> {
+        self.live_voice.stop();
+        self.live_input.clear();
+        self.live_sheet_expanded = false;
         self.cancel_voice_reply();
         self.input = text_editor::Content::new();
         self.voice_hud.clear();
@@ -2419,6 +2523,25 @@ impl App {
             ("listening", metrics.peak)
         } else if self.voice.is_processing() {
             ("thinking", 0.0)
+        } else if self.live_voice.is_listening() {
+            ("listening", self.live_voice.peak())
+        } else if self.live_voice.is_transcribing() {
+            ("thinking", 0.0)
+        } else if self.live_voice.is_waiting_reply() {
+            if self.voice_reply_generation.is_some() {
+                ("speaking", 0.0)
+            } else if self.stream.is_active() {
+                let (full_reply, _) = self.voice_hud_reply();
+                if full_reply.is_empty() {
+                    ("thinking", 0.0)
+                } else {
+                    ("speaking", 0.0)
+                }
+            } else {
+                ("listening", 0.0)
+            }
+        } else if self.live_voice.is_paused() {
+            ("idle", 0.0)
         } else if self.overlay.is_voice_hud() {
             let (full_reply, _) = self.voice_hud_reply();
             let full_chars = full_reply.chars().count();
@@ -2649,6 +2772,10 @@ impl App {
             self.voice_hud.finished_at = None;
             return operation::snap_to_end(VOICE_SCROLL_ID.clone());
         }
+        if self.live_voice.is_active() {
+            self.voice_hud.finished_at = None;
+            return Task::none();
+        }
         if self.stream.is_active() {
             self.voice_hud.finished_at = None;
             return Task::none();
@@ -2728,7 +2855,9 @@ impl App {
     }
 
     fn maybe_scroll_to_bottom(&self) -> Task<Message> {
-        if self.auto_scroll {
+        if self.flags.overlay && self.live_voice.is_active() {
+            operation::snap_to_end(VOICE_SCROLL_ID.clone())
+        } else if self.auto_scroll {
             scroll_to_bottom()
         } else {
             Task::none()
@@ -2852,6 +2981,9 @@ impl App {
         interrupt_active: bool,
     ) -> Task<Message> {
         self.cancel_voice_reply();
+        if self.live_voice.is_active() {
+            self.live_voice.enter_waiting_reply();
+        }
         let cancel_voice = if self.voice.is_active() {
             self.cancel_voice()
         } else {
@@ -3255,6 +3387,197 @@ impl App {
         self.error = None;
         self.close_overlay()
     }
+
+    pub(crate) fn has_live_sheet_content(&self) -> bool {
+        self.error.is_some()
+            || self.active_session().is_some_and(|s| {
+                s.messages
+                    .iter()
+                    .any(|m| !m.is_visibly_empty() || m.in_progress || m.error.is_some())
+            })
+    }
+
+    pub(crate) fn live_sheet_visible(&self) -> bool {
+        self.live_sheet_expanded && self.has_live_sheet_content()
+    }
+
+    fn start_live_voice(&mut self) -> Task<Message> {
+        let cancel_ptt = if self.voice.is_active() {
+            self.cancel_voice()
+        } else {
+            Task::none()
+        };
+        self.error = None;
+        self.voice_hud.finished_at = None;
+        self.live_input.clear();
+        let has_content = self.has_live_sheet_content();
+        self.live_sheet_expanded = has_content;
+        if let Err(error) = self.live_voice.start() {
+            self.error = Some(error);
+            self.live_sheet_expanded = true;
+            return if self.flags.overlay {
+                Task::batch([cancel_ptt, self.overlay.open_live_voice(true)])
+            } else {
+                cancel_ptt
+            };
+        }
+        if self.stream.is_active() || self.voice_reply_generation.is_some() {
+            self.live_voice.enter_waiting_reply();
+        }
+        let mut tasks = vec![cancel_ptt];
+        if self.flags.overlay {
+            let expanded = self.live_sheet_visible();
+            tasks.push(self.overlay.open_live_voice(expanded));
+            if expanded {
+                tasks.push(operation::snap_to_end(VOICE_SCROLL_ID.clone()));
+            }
+        }
+        let endpoint = self.bridge.endpoint().cloned();
+        tasks.push(Task::perform(
+            async move {
+                recorder::warmup(endpoint).await;
+            },
+            |_| cosmic::Action::None,
+        ));
+        Task::batch(tasks)
+    }
+
+    fn submit_live_voice_text(&mut self) -> Task<Message> {
+        let prompt = self.live_input.trim().to_string();
+        if prompt.is_empty() {
+            return Task::none();
+        }
+        self.live_input.clear();
+        self.error = None;
+        self.live_sheet_expanded = true;
+        if !self.sessions.history_ready()
+            || self
+                .active_session()
+                .is_some_and(|s| s.provisional_remote_id.is_some())
+        {
+            self.sessions.new_session();
+        }
+        let min_idx = self.active_session().map_or(0, |s| s.messages.len());
+        self.text_selection.clear();
+        self.voice_hud.begin_prompt(prompt.clone(), min_idx);
+        self.input = text_editor::Content::with_text(&prompt);
+        let submit = self.submit(false);
+        if self.flags.overlay {
+            Task::batch([
+                self.overlay.open_live_voice(true),
+                submit,
+                operation::snap_to_end(VOICE_SCROLL_ID.clone()),
+            ])
+        } else {
+            Task::batch([submit, self.maybe_scroll_to_bottom()])
+        }
+    }
+
+    fn toggle_live_voice(&mut self) -> Task<Message> {
+        if self.live_voice.is_waiting_reply() {
+            // Clicking Stop/Mic while AI is streaming/speaking interrupts AI and listens immediately.
+            self.cancel_voice_reply();
+            let stop_stream = if self.stream.is_active() {
+                self.stop_stream()
+            } else {
+                Task::none()
+            };
+            if let Err(error) = self.live_voice.interrupt_to_listen() {
+                self.error = Some(error);
+            }
+            return stop_stream;
+        }
+        if self.live_voice.is_listening() || self.live_voice.is_transcribing() {
+            if self.flags.overlay {
+                // Keep the persistent Skydive pill open for typing, release the microphone.
+                self.live_voice.pause();
+                return operation::focus(LIVE_INPUT_ID.clone());
+            } else {
+                self.live_voice.stop();
+            }
+            return Task::none();
+        }
+        self.start_live_voice()
+    }
+
+    fn live_voice_tick(&mut self) -> Task<Message> {
+        let ai_busy = self.stream.is_active()
+            || self.stream.is_cancelling()
+            || self.voice_reply_generation.is_some();
+        match self
+            .live_voice
+            .tick(self.bridge.endpoint().cloned(), ai_busy)
+        {
+            LiveVoiceTick::Continue => Task::none(),
+            LiveVoiceTick::Transcribe(task) | LiveVoiceTick::Partial(task) => task,
+            LiveVoiceTick::AutoPaused => Task::none(),
+            LiveVoiceTick::Failed(error) => {
+                self.error = Some(error);
+                if self.flags.overlay {
+                    self.live_sheet_expanded = true;
+                    self.overlay.sync_live_voice_surface(true)
+                } else {
+                    Task::none()
+                }
+            }
+        }
+    }
+
+    fn handle_live_voice_transcribed(
+        &mut self,
+        generation: u64,
+        result: Result<(String, bool, BridgeEndpoint), String>,
+    ) -> Task<Message> {
+        let transcript = match result {
+            Ok((text, false, fresh_ep)) => {
+                self.bridge.connected(fresh_ep);
+                Some(text)
+            }
+            Ok((_, true, fresh_ep)) => {
+                self.bridge.connected(fresh_ep);
+                self.error = Some(fl!("voice-placeholder"));
+                None
+            }
+            Err(error) => {
+                if !error.is_empty() {
+                    warn!("live voice transcription failed: {error}");
+                    self.error = Some(error);
+                }
+                None
+            }
+        };
+        let Some(prompt) = self.live_voice.finish_transcription(generation, transcript) else {
+            if self.flags.overlay && self.error.is_some() {
+                self.live_sheet_expanded = true;
+                return self.overlay.sync_live_voice_surface(true);
+            }
+            return Task::none();
+        };
+        self.error = None;
+        self.live_input.clear();
+        self.live_sheet_expanded = true;
+        if !self.sessions.history_ready()
+            || self
+                .active_session()
+                .is_some_and(|s| s.provisional_remote_id.is_some())
+        {
+            self.sessions.new_session();
+        }
+        let min_idx = self.active_session().map_or(0, |s| s.messages.len());
+        self.text_selection.clear();
+        self.voice_hud.begin_prompt(prompt.clone(), min_idx);
+        self.input = text_editor::Content::with_text(&prompt);
+        let submit = self.submit(true);
+        if self.flags.overlay {
+            Task::batch([
+                self.overlay.open_live_voice(true),
+                submit,
+                operation::snap_to_end(VOICE_SCROLL_ID.clone()),
+            ])
+        } else {
+            Task::batch([submit, self.maybe_scroll_to_bottom()])
+        }
+    }
 }
 
 async fn run_wl_paste(args: &[&str]) -> Option<Vec<u8>> {
@@ -3423,6 +3746,7 @@ fn parse_arguments() -> (
     bool,
     bool,
     bool,
+    bool,
     Option<String>,
     Option<String>,
 ) {
@@ -3462,16 +3786,19 @@ fn parse_arguments() -> (
         .any(|argument| argument.as_str() == "--hidden");
     let dictation = parsed.unknown.iter().any(|argument| argument == "--dictation");
     let temp = parsed.unknown.iter().any(|argument| argument == "--temp");
+    let live_voice = parsed.unknown.iter().any(|argument| argument == "--live-voice");
     parsed.unknown.retain(|argument| {
         argument != "--hidden"
             && argument != "--dictation"
             && argument != "--temp"
+            && argument != "--live-voice"
             && argument != "--open-app"
     });
     if parsed.help {
         eprintln!("{}", yuos_sdk::ask_yu::UI_USAGE);
         eprintln!("yuos-agent-ui --open-app        Focus or launch the Yu Agent app window");
         eprintln!("yuos-agent-ui --session <id>    Open a specific conversation in the Agent app");
+        eprintln!("yuos-agent-ui --live-voice      Toggle persistent hands-free voice listening dialog");
         eprintln!("yuos-agent-ui --ptt-start       Start push-to-talk voice overlay");
         eprintln!("yuos-agent-ui --ptt-start-temp  Start temporary push-to-talk voice overlay (no history/memory)");
         eprintln!("yuos-agent-ui --ptt-stop        Stop push-to-talk and send to Yu Agent");
@@ -3481,7 +3808,7 @@ fn parse_arguments() -> (
     for argument in &parsed.unknown {
         eprintln!("warning: ignoring unknown flag: {argument}");
     }
-    (parsed, hidden, dictation, temp, open_session, open_view)
+    (parsed, hidden, dictation, temp, live_voice, open_session, open_view)
 }
 
 /// Deliver a share request to the Agent window, starting it when it is not running.
@@ -3515,6 +3842,12 @@ fn spawn_detached_overlay(args: &[&str]) {
 fn handle_fast_control_cli() -> bool {
     let args: Vec<String> = env::args().skip(1).collect();
     match args.first().map(String::as_str) {
+        Some("--live-voice") => {
+            if !overlay::send_live_voice_toggle() {
+                spawn_detached_overlay(&["--overlay", "--live-voice"]);
+            }
+            true
+        }
         Some("--ptt-start") => {
             if !overlay::send_ptt_start() {
                 spawn_detached_overlay(&["--overlay", "--voice"]);
@@ -3581,6 +3914,7 @@ fn flags_from_arguments(parsed: yuos_sdk::ask_yu::UiArguments) -> Flags {
         open_session: None,
         open_view: None,
         voice,
+        live_voice: false,
         temp: false,
         query,
         context,
@@ -3790,7 +4124,7 @@ fn main() -> cosmic::iced::Result {
     if handle_fast_control_cli() {
         return Ok(());
     }
-    let (parsed, hidden, dictation, temp, open_session, open_view) = parse_arguments();
+    let (parsed, hidden, dictation, temp, live_voice, open_session, open_view) = parse_arguments();
     if parsed.overlay && hidden && overlay::is_daemon_running(dictation) {
         return Ok(());
     }
@@ -3817,12 +4151,13 @@ fn main() -> cosmic::iced::Result {
             std::process::exit(2);
         }
     }
-    let use_layer_overlay = flags.overlay && (hidden || dictation || flags.voice);
+    let use_layer_overlay = flags.overlay && (hidden || dictation || flags.voice || live_voice);
     flags.overlay = use_layer_overlay;
     flags.private_overlay = use_layer_overlay && launch_mode == UiLaunchMode::PrivateOverlay;
     flags.hidden = hidden;
     flags.dictation = dictation;
     flags.temp = temp;
+    flags.live_voice = live_voice;
     flags.open_session = open_session;
     flags.open_view = open_view;
     let mut settings = if use_layer_overlay {

@@ -454,6 +454,191 @@ pub(crate) fn voice_hud_card(theme: &Theme) -> container::Style {
     }
 }
 
+/// Skydive-inspired frosted glass top-center capsule pill.
+pub(crate) fn skydive_pill(active_ring: bool) -> impl Fn(&Theme) -> container::Style {
+    move |theme: &Theme| {
+        let p = palette(theme);
+        let bg = if p.dark {
+            Color { r: 0.095, g: 0.106, b: 0.132, a: 0.93 }
+        } else {
+            Color { r: 0.935, g: 0.945, b: 0.962, a: 0.93 }
+        };
+        let border = if active_ring {
+            if p.dark {
+                Color { r: 0.33, g: 0.78, b: 1.0, a: 0.56 }
+            } else {
+                Color { r: 0.24, g: 0.58, b: 0.99, a: 0.65 }
+            }
+        } else if p.dark {
+            white(0.16)
+        } else {
+            Color { r: 1.0, g: 1.0, b: 1.0, a: 0.80 }
+        };
+        container::Style {
+            text_color: Some(p.foreground),
+            background: Some(Background::Color(bg)),
+            border: Border {
+                radius: 999.0.into(),
+                width: if active_ring { 1.5 } else { 1.2 },
+                color: border,
+            },
+            shadow: Shadow {
+                color: Color {
+                    r: 0.0,
+                    g: 0.0,
+                    b: 0.0,
+                    a: if p.dark { 0.46 } else { 0.15 },
+                },
+                offset: Vector::new(0.0, 8.0),
+                blur_radius: 22.0,
+            },
+            icon_color: Some(p.foreground),
+            snap: true,
+        }
+    }
+}
+
+/// Translucent frosted reply sheet floating cleanly below the Skydive pill.
+pub(crate) fn skydive_sheet(theme: &Theme) -> container::Style {
+    let p = palette(theme);
+    let bg = if p.dark {
+        Color { r: 0.082, g: 0.092, b: 0.118, a: 0.94 }
+    } else {
+        Color { r: 0.965, g: 0.972, b: 0.985, a: 0.95 }
+    };
+    let border = if p.dark {
+        white(0.12)
+    } else {
+        Color { r: 0.06, g: 0.09, b: 0.16, a: 0.10 }
+    };
+    container::Style {
+        text_color: Some(p.foreground),
+        background: Some(Background::Color(bg)),
+        border: Border {
+            radius: 20.0.into(),
+            width: 1.0,
+            color: border,
+        },
+        shadow: Shadow {
+            color: Color {
+                r: 0.0,
+                g: 0.0,
+                b: 0.0,
+                a: if p.dark { 0.52 } else { 0.15 },
+            },
+            offset: Vector::new(0.0, 14.0),
+            blur_radius: 30.0,
+        },
+        icon_color: Some(p.foreground),
+        snap: true,
+    }
+}
+
+/// High-contrast circular stop/send button inside the Skydive pill.
+pub(crate) fn skydive_action_circle() -> theme::Button {
+    let style = |theme: &Theme, hovered: bool| {
+        let p = palette(theme);
+        let (bg, fg) = if p.dark {
+            (
+                if hovered { rgb(0xdcdcdc) } else { rgb(0xf5f5f5) },
+                rgb(0x171717),
+            )
+        } else {
+            (
+                if hovered { rgb(0x2a2a2a) } else { rgb(0x141414) },
+                rgb(0xffffff),
+            )
+        };
+        button::Style {
+            shadow_offset: Vector::ZERO,
+            background: Some(Background::Color(bg)),
+            overlay: None,
+            border_radius: 999.0.into(),
+            border_width: 0.0,
+            border_color: Color::TRANSPARENT,
+            outline_width: 0.0,
+            outline_color: Color::TRANSPARENT,
+            icon_color: Some(fg),
+            text_color: Some(fg),
+        }
+    };
+    theme::Button::Custom {
+        active: Box::new(move |_, t| style(t, false)),
+        disabled: Box::new(move |t| style(t, false)),
+        hovered: Box::new(move |_, t| style(t, true)),
+        pressed: Box::new(move |_, t| style(t, true)),
+    }
+}
+
+/// Concentric subtle circular icon button inside the Skydive pill.
+pub(crate) fn skydive_pill_icon_btn() -> theme::Button {
+    let style = |theme: &Theme, hovered: bool| {
+        let p = palette(theme);
+        let bg = hovered.then_some(if p.dark {
+            white(0.10)
+        } else {
+            Color { r: 0.0, g: 0.0, b: 0.0, a: 0.06 }
+        });
+        let fg = if p.dark {
+            if hovered { rgb(0xf5f5f5) } else { rgb(0xc6c7c8) }
+        } else if hovered {
+            rgb(0x141414)
+        } else {
+            rgb(0x525558)
+        };
+        button::Style {
+            shadow_offset: Vector::ZERO,
+            background: bg.map(Background::Color),
+            overlay: None,
+            border_radius: 999.0.into(),
+            border_width: 0.0,
+            border_color: Color::TRANSPARENT,
+            outline_width: 0.0,
+            outline_color: Color::TRANSPARENT,
+            icon_color: Some(fg),
+            text_color: Some(fg),
+        }
+    };
+    theme::Button::Custom {
+        active: Box::new(move |_, t| style(t, false)),
+        disabled: Box::new(move |t| style(t, false)),
+        hovered: Box::new(move |_, t| style(t, true)),
+        pressed: Box::new(move |_, t| style(t, true)),
+    }
+}
+
+/// Borderless single-line text input embedded inside the Skydive pill.
+pub(crate) fn skydive_input() -> theme::TextInput {
+    let appearance = |theme: &Theme| {
+        let p = palette(theme);
+        let placeholder = if p.dark { rgb(0x9ea3ab) } else { rgb(0x6d6e6e) };
+        text_input::Appearance {
+            background: Background::Color(Color::TRANSPARENT),
+            border_radius: 0.0.into(),
+            border_offset: None,
+            border_width: 0.0,
+            border_color: Color::TRANSPARENT,
+            label_color: p.foreground,
+            placeholder_color: placeholder,
+            selected_text_color: p.primary_foreground,
+            icon_color: Some(placeholder),
+            text_color: Some(p.foreground),
+            selected_fill: if p.dark {
+                Color::from_rgba8(88, 166, 255, 0.34)
+            } else {
+                Color::from_rgba8(0, 92, 254, 0.22)
+            },
+        }
+    };
+    theme::TextInput::Custom {
+        active: Box::new(appearance),
+        error: Box::new(appearance),
+        hovered: Box::new(appearance),
+        focused: Box::new(appearance),
+        disabled: Box::new(appearance),
+    }
+}
+
 pub(crate) fn voice_hud_rule(theme: &Theme) -> container::Style {
     let p = palette(theme);
     let color = if p.dark {
