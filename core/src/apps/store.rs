@@ -120,6 +120,8 @@ pub(crate) struct Display {
     pub source_name: String,
     #[serde(default)]
     pub desktop: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub icon: Option<String>,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -317,6 +319,11 @@ impl Record {
             || self.display.name.is_empty()
             || self.display.name.len() > 1024
             || self.display.description.len() > 16 * 1024
+            || self.display.icon.as_ref().is_some_and(|icon| {
+                icon.len() > 128 * 1024
+                    || !(icon.starts_with("data:image/svg+xml;base64,")
+                        || icon.starts_with("data:image/png;base64,"))
+            })
             || !valid_sha256(&self.artifact.sha256)
             || self.artifact.file != format!("yuos-app-snapshot-{}.tar.gz", self.artifact.sha256)
             || self.artifact.size == 0

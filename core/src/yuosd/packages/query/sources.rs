@@ -146,7 +146,7 @@ pub(super) async fn store(owner: u32) -> Result<Value, String> {
         apps.push(json!({
             "id": record.app_id, "name": record.display.name, "description": record.display.description,
             "package": package.package, "released": package.version, "installed": installed,
-            "update": update,
+            "update": update, "icon": record.display.icon,
         }));
     }
     let checked_at = REFRESH.try_lock().ok().and_then(|state| state.checked_at);
