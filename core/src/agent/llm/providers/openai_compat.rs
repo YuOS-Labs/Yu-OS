@@ -922,6 +922,7 @@ impl Provider for OpenAICompatProvider {
             }
         };
 
+        let mut transport_retries: u32 = 0;
         loop {
             let body = match build_wire_request_body(
                 &request,
@@ -962,6 +963,12 @@ impl Provider for OpenAICompatProvider {
             let resp = match http.send().await {
                 Ok(r) => r,
                 Err(e) => {
+                    if transport_retries < 2 {
+                        transport_retries += 1;
+                        let delay_ms = 400 * u64::from(transport_retries);
+                        tokio::time::sleep(Duration::from_millis(delay_ms)).await;
+                        continue;
+                    }
                     if let (Some(pool), Some(l)) = (&self.cfg.pool, &lease) {
                         pool.try_report_failure(
                             l,

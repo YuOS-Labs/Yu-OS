@@ -875,7 +875,7 @@ impl App {
             .align_y(Alignment::Center)
             .into()
         } else {
-            widget::text_input("Ask Yu", &self.live_input)
+            widget::text_input("", &self.live_input)
                 .id(LIVE_INPUT_ID.clone())
                 .size(14.5)
                 .padding([0, 6, 0, 0])
