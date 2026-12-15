@@ -470,8 +470,24 @@ fn sync_desktop_assets(
     Ok(synced.into_iter().collect())
 }
 
+fn ensure_public_dir(base: &Path, dst: &Path) -> Result<(), String> {
+    let mut current = base.to_path_buf();
+    let relative = dst.strip_prefix(base).unwrap_or(dst);
+    for component in relative.components() {
+        current.push(component);
+        std::fs::create_dir_all(&current).map_err(|error| error.to_string())?;
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            std::fs::set_permissions(&current, std::fs::Permissions::from_mode(0o755))
+                .map_err(|error| error.to_string())?;
+        }
+    }
+    Ok(())
+}
+
 fn copy_tree(src: &Path, dst: &Path, synced: &mut BTreeSet<PathBuf>) -> Result<(), String> {
-    std::fs::create_dir_all(dst).map_err(|error| error.to_string())?;
+    ensure_public_dir(Path::new("/usr/local/share"), dst)?;
     for entry in std::fs::read_dir(src).map_err(|error| error.to_string())? {
         let entry = entry.map_err(|error| error.to_string())?;
         let from = entry.path();

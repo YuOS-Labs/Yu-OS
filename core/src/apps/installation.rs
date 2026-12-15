@@ -403,6 +403,13 @@ where
         ));
     }
 
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        fs::set_permissions(&staging, fs::Permissions::from_mode(0o755))
+            .map_err(|e| format!("set permissions on staged app {}: {e}", staging.display()))?;
+    }
+
     if destination_exists {
         match exchange(&staging, dest) {
             Ok(true) => {
