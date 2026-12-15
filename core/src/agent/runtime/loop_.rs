@@ -2321,6 +2321,44 @@ async fn ask_inner_scoped(request: LifecycleRequest<'_>) -> Result<AskResult, Ag
     )?;
     super::context::record(&packet, recorder)?;
     projection.extend_prelude(packet.segments());
+    if tools.get_for(exposure, "now").is_some() && budget.input_tokens > 1024 {
+        let local = i64::try_from(deps.now_ms())
+            .ok()
+            .and_then(chrono::DateTime::from_timestamp_millis)
+            .map(|dt| dt.with_timezone(&chrono::Local))
+            .unwrap_or_else(chrono::Local::now);
+        let date_line = match crate::agent::tools::builtin::local_timezone_name() {
+            Some(tz) => format!(
+                "Local date: {} ({}, UTC{}, {}). Call `now` only if exact clock time is needed.",
+                local.format("%Y-%m-%d"),
+                local.format("%A"),
+                local.format("%:z"),
+                tz,
+            ),
+            None => format!(
+                "Local date: {} ({}, UTC{}). Call `now` only if exact clock time is needed.",
+                local.format("%Y-%m-%d"),
+                local.format("%A"),
+                local.format("%:z"),
+            ),
+        };
+        let section = crate::agent::context::packet::ContextSection::new(
+            crate::agent::context::packet::ContextKind::Request,
+            "local date",
+            date_line,
+        );
+        let seg = section.labeled();
+        if let Some((db, sid)) = recorder {
+            let rendered = seg.render_fenced(trust::envelope::process_seal());
+            let _ = db.record_labeled_message(
+                sid,
+                crate::agent::memory::sqlite_fts::INJECTED_ROLE,
+                &seg,
+                &rendered,
+            );
+        }
+        projection.extend_prelude(vec![seg]);
+    }
     if cfg.progressive_tools_enabled
         && cfg.max_turns > 1
         && !delegated

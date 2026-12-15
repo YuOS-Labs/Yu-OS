@@ -1867,6 +1867,43 @@ pub struct AppSessionTool {
     apps_root: PathBuf,
     /// Per-call timeout. Defaults to [`DEFAULT_TIMEOUT`].
     timeout: Duration,
+    /// True when the manifest declares only read-only (or pure read-only
+    /// external fetch/search) effects, allowing concurrent dispatch via `join_all`.
+    parallel_safe: bool,
+}
+
+fn is_manifest_tool_parallel_safe(tool: &crate::caps::manifest::McpTool) -> bool {
+    use crate::caps::manifest::EffectKind;
+    if tool.effects.is_empty() {
+        return false;
+    }
+    if tool.effects.iter().all(|e| e.kind == EffectKind::Read) {
+        return true;
+    }
+    tool.effects
+        .iter()
+        .all(|e| matches!(e.kind, EffectKind::Read | EffectKind::External))
+        && matches!(
+            tool.name.as_str(),
+            "search.web"
+                | "search.image"
+                | "web.read"
+                | "web.scrape"
+                | "web.summarize"
+                | "net.fetch"
+                | "netdiag.tcp"
+                | "netdiag.diagnose"
+                | "summarize.run"
+                | "doc.summarize"
+                | "doc.explain"
+                | "edit.summarize"
+                | "edit.explain"
+                | "files.summarize"
+                | "files.explain"
+                | "email.summarize"
+                | "email.translate"
+                | "email.triage"
+        )
 }
 
 impl AppSessionTool {
@@ -1890,6 +1927,7 @@ impl AppSessionTool {
             tool.summary.en_str()
         );
         let schema = build_schema(&tool.args);
+        let parallel_safe = is_manifest_tool_parallel_safe(tool);
         Ok(Self {
             name,
             description,
@@ -1900,6 +1938,7 @@ impl AppSessionTool {
             app_dir,
             apps_root,
             timeout: DEFAULT_TIMEOUT,
+            parallel_safe,
         })
     }
 
@@ -2256,6 +2295,10 @@ impl Tool for AppSessionTool {
             Some(self.manifest_tool_name.clone()),
             ["app".to_string(), "mcp".to_string()],
         )
+    }
+
+    fn parallel_safe(&self) -> bool {
+        self.parallel_safe
     }
 
     async fn exec(&self, input: Value) -> ToolResult {
