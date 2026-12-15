@@ -211,7 +211,7 @@ hl.window_rule({
     rounding = 12,
 })
 
-local shell_ipc = "qs ipc -p /usr/lib/yuos/system-desktop/resources/usr/share/yuos-desktop-shell/shell.qml call -- "
+local shell_ipc = "/usr/lib/yuos/system-desktop/bin/yuos-desktop-shell ipc -p /usr/lib/yuos/system-desktop/resources/usr/share/yuos-desktop-shell/shell.qml call -- "
 
 hl.bind("SUPER + Q", hl.dsp.window.close())
 hl.bind("ALT + F4",  hl.dsp.window.close())

@@ -79,7 +79,7 @@ for launcher in yuos-greeter yuos-oobe; do
         exit 1
     fi
 done
-if grep -rlF /usr/bin/quickshell "$STAGE_ROOT/usr/libexec" "$STAGE_ROOT/usr/local/bin" "$STAGE_ROOT/usr/lib/yuos/bin"; then
+if grep -rlE '/usr/bin/quickshell|\bqs ipc\b' "$STAGE_ROOT/usr/libexec" "$STAGE_ROOT/usr/local/bin" "$STAGE_ROOT/usr/lib/yuos/bin" "$STAGE_ROOT/etc/xdg/hypr"; then
     echo "error: desktop package still references a distribution Quickshell" >&2
     exit 1
 fi

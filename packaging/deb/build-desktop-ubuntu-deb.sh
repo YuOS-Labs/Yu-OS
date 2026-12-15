@@ -77,7 +77,7 @@ GLFW_IM_MODULE=ibus
 EOF
 
 shell_bin=/usr/lib/yuos/system-desktop/bin/yuos-desktop-shell
-if grep -rlF /usr/bin/quickshell "$stage/usr/libexec" "$stage/usr/local/bin" "$stage/usr/lib/yuos/bin"; then
+if grep -rlE '/usr/bin/quickshell|\bqs ipc\b' "$stage/usr/libexec" "$stage/usr/local/bin" "$stage/usr/lib/yuos/bin" "$stage/etc/xdg/hypr"; then
     echo "error: Ubuntu desktop still references Debian quickshell" >&2
     exit 1
 fi
