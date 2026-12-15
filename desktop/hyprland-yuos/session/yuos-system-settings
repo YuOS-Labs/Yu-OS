@@ -137,6 +137,7 @@ def main(action, uid):
         "enable-automatic-restart": "restart-on",
         "disable-automatic-restart": "restart-off",
         "cancel-updates": "cancel",
+        "rollback-updates": "rollback",
     }
     if os.getuid() != 0 or not 1000 <= uid < 60000:
         raise PermissionError("Machine settings require the local desktop")

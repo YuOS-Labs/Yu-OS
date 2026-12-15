@@ -101,6 +101,7 @@ pub enum SystemSettingsAction {
     CheckUpdates,
     PrepareUpdates,
     CancelUpdates,
+    RollbackUpdates,
     EnableAutomaticUpdates,
     DisableAutomaticUpdates,
     EnableAutomaticRestart,

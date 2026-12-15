@@ -26,6 +26,9 @@ OBSOLETE = ("yuos-framework", "yuos-agent", "yuos-agent-desktop")
 ROOT = Path("/var/lib/yuos-updates")
 STATE = ROOT / "state.json"
 POLICY = ROOT / "policy.json"
+ROLLBACK = ROOT / "rollback.json"
+ROLLBACK_ARCHIVES = ROOT / "rollback-archives"
+ROLLBACK_STAGED = ROOT / "rollback-staged"
 OFFLINE = Path("/system-update")
 OFFLINE_STARTED = Path("/run/yuos-offline-updating")
 SOURCE = Path("/etc/apt/sources.list.d/yuos.list")
@@ -87,13 +90,24 @@ def jobs_busy(*jobs):
     )
 
 
+def rollback_info():
+    info = read(ROLLBACK, None)
+    if not isinstance(info, dict) or not info.get("packages") or not info.get("archives"):
+        return None
+    if not all((ROLLBACK_ARCHIVES / name).is_file() for name in info["archives"]):
+        return None
+    return {"saved_at": info.get("saved_at"), "packages": info["packages"]}
+
+
 def status():
     state = read(STATE, {"phase": "unchecked"})
     # A queued or in-flight operation is not a successful check or install.
     busy = jobs_busy(*JOBS)
     if state["phase"] in {"checking", "downloading", "installing"} and not busy:
         state["phase"] = "interrupted"
-    print(json.dumps({"updates": {**state, **policy(), "ready": ours(), "busy": busy}}))
+    print(json.dumps({
+        "updates": {**state, **policy(), "ready": ours(), "busy": busy, "rollback": rollback_info()}
+    }))
 
 
 def apt_options():
@@ -136,7 +150,10 @@ def installed():
     )
     states = {}
     for line in result.stdout.splitlines():
-        name, mark, version = line.split()
+        parts = line.split()
+        if len(parts) != 3:
+            continue
+        name, mark, version = parts
         if name in PACKAGES + OBSOLETE and mark in {"ii", "hi"} and VERSION.fullmatch(version):
             states[name] = (version, mark == "hi")
     return states
@@ -214,9 +231,14 @@ def plan(state, options):
     return args, expected
 
 
+def clear_dir_debs(directory):
+    if directory.is_dir():
+        for file in directory.glob("*.deb"):
+            file.unlink()
+
+
 def clear_archives():
-    for file in (ROOT / "archives").glob("*.deb"):
-        file.unlink()
+    clear_dir_debs(ROOT / "archives")
 
 
 def archive_hashes(options, expected):
@@ -240,9 +262,10 @@ def verify_archive(file, name, size, digest):
         raise ValueError(f"Cached archive does not match the signed APT index: {name}")
 
 
-def download(options, expected):
+def download_to(options, expected, destination):
     hashes = archive_hashes(options, expected)
     apt = pwd.getpwnam("_apt")
+    destination.mkdir(exist_ok=True)
     with tempfile.TemporaryDirectory(prefix="download-", dir=ROOT) as directory:
         os.chown(directory, apt.pw_uid, apt.pw_gid)
         # Unlike install --download-only, download also copies file: archives.
@@ -252,10 +275,10 @@ def download(options, expected):
             stdin=subprocess.DEVNULL, env=ENV, cwd=directory, check=True, timeout=900,
             user=apt.pw_uid, group=apt.pw_gid, extra_groups=(),
         )
-        clear_archives()
+        clear_dir_debs(destination)
         for name, (size, digest) in hashes.items():
             source = os.open(Path(directory) / name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
-            with os.fdopen(source, "rb") as file, (ROOT / "archives" / name).open("xb+") as archive:
+            with os.fdopen(source, "rb") as file, (destination / name).open("xb+") as archive:
                 details = os.fstat(file.fileno())
                 if not stat.S_ISREG(details.st_mode) or details.st_size != size:
                     raise ValueError("APT did not materialize a regular archive of the expected size")
@@ -266,6 +289,77 @@ def download(options, expected):
                     remaining -= len(chunk)
                 archive.seek(0)
                 verify_archive(archive, name, size, digest)
+    return hashes
+
+
+def download(options, expected):
+    return download_to(options, expected, ROOT / "archives")
+
+
+def stage_rollback(options, state):
+    previous = {
+        item["package"]: item["installed"]
+        for item in state.get("packages", [])
+        if item.get("package") in PACKAGES and item.get("installed")
+    }
+    if not previous:
+        return None
+    try:
+        hashes = download_to(options, previous, ROLLBACK_STAGED)
+    except (OSError, ValueError, subprocess.SubprocessError):
+        clear_dir_debs(ROLLBACK_STAGED)
+        return None
+    return {
+        "saved_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+        "packages": previous,
+        "archives": {name: [size, digest] for name, (size, digest) in hashes.items()},
+    }
+
+
+def promote_rollback(staged):
+    if not staged or not ROLLBACK_STAGED.is_dir():
+        return
+    ROLLBACK_ARCHIVES.mkdir(exist_ok=True)
+    clear_dir_debs(ROLLBACK_ARCHIVES)
+    for name in staged["archives"]:
+        src = ROLLBACK_STAGED / name
+        if not src.is_file():
+            clear_dir_debs(ROLLBACK_ARCHIVES)
+            return
+        src.replace(ROLLBACK_ARCHIVES / name)
+    write(ROLLBACK, staged)
+
+
+def prepare_rollback(state):
+    if os.path.lexists(OFFLINE):
+        raise ValueError("An offline update is already scheduled")
+    if run("/usr/bin/dpkg", "--audit", capture=True, timeout=15).strip():
+        raise ValueError("Repair the incomplete dpkg transaction before rolling back")
+    info = read(ROLLBACK, None)
+    if not info or not info.get("packages") or not info.get("archives"):
+        raise ValueError("No saved previous Yu OS version is available for rollback")
+    current = installed()
+    packages = []
+    for name, version in info["packages"].items():
+        if name not in PACKAGES or not VERSION.fullmatch(version):
+            raise ValueError("Saved rollback metadata is invalid")
+        cur_ver = current.get(name, (None, False))[0]
+        packages.append({"package": name, "installed": cur_ver, "version": version, "held": False})
+    (ROOT / "archives").mkdir(exist_ok=True)
+    clear_archives()
+    for name, (size, digest) in info["archives"].items():
+        src = ROLLBACK_ARCHIVES / name
+        with src.open("rb") as file:
+            verify_archive(file, name, size, digest)
+            file.seek(0)
+            with (ROOT / "archives" / name).open("xb") as dst:
+                while chunk := file.read(1024 * 1024):
+                    dst.write(chunk)
+    state.update(phase="ready", rollback=True, packages=packages)
+    state.pop("error", None)
+    state.pop("rollback_staged", None)
+    write(STATE, state)
+    OFFLINE.symlink_to(ROOT)
 
 
 def prepare(state, options, *, schedule=True):
@@ -274,10 +368,16 @@ def prepare(state, options, *, schedule=True):
     _, expected = plan(state, options)
     state.update(phase="downloading")
     state.pop("error", None)
+    state.pop("rollback", None)
     write(STATE, state)
     download(options, expected)
+    staged = stage_rollback(options, state)
     plan(state, options)
     state["phase"] = "ready"
+    if staged:
+        state["rollback_staged"] = staged
+    else:
+        state.pop("rollback_staged", None)
     write(STATE, state)
     if schedule:
         OFFLINE.symlink_to(ROOT)
@@ -317,6 +417,34 @@ def automatic_restart(settings):
 def offline(state, options):
     if state.get("phase") != "ready":
         raise ValueError("The prepared update has no confirmed download")
+    environment = {**ENV, "SYSTEMD_OFFLINE": "1"}
+    if state.get("rollback"):
+        info = read(ROLLBACK, None)
+        if not info or not info.get("packages") or not info.get("archives"):
+            raise ValueError("Saved rollback metadata is missing")
+        expected = info["packages"]
+        debs = []
+        for name, (size, digest) in info["archives"].items():
+            archive_path = ROOT / "archives" / name
+            with archive_path.open("rb") as archive:
+                verify_archive(archive, name, size, digest)
+            debs.append(str(archive_path))
+        state["phase"] = "installing"
+        write(STATE, state)
+        subprocess.run(
+            ["/usr/bin/apt-get", *options, "--no-download", "-y", "--allow-downgrades",
+             "-o", "Dpkg::Options::=--force-confold", "install", *debs],
+            stdin=subprocess.DEVNULL, env=environment, timeout=1800, check=True,
+        )
+        after = installed()
+        if any(after.get(name) != (version, False) for name, version in expected.items()):
+            raise ValueError("APT did not confirm the rolled-back package versions")
+        ROLLBACK.unlink(missing_ok=True)
+        clear_dir_debs(ROLLBACK_ARCHIVES)
+        state.update(phase="installed", packages=[])
+        state.pop("rollback", None)
+        write(STATE, state)
+        return
     args, expected = plan(state, options)
     for name, (size, digest) in archive_hashes(options, expected).items():
         with (ROOT / "archives" / name).open("rb") as archive:
@@ -325,7 +453,6 @@ def offline(state, options):
     if state.get("setup_update"):
         state["setup_mutating"] = True
     write(STATE, state)
-    environment = {**ENV, "SYSTEMD_OFFLINE": "1"}
     subprocess.run(
         ["/usr/bin/apt-get", *options, "--no-download", "-y",
          "-o", "Dpkg::Options::=--force-confold", *args],
@@ -334,6 +461,7 @@ def offline(state, options):
     after = installed()
     if any(after.get(name) != (version, False) for name, version in expected.items()):
         raise ValueError("APT did not confirm the intended installed versions")
+    promote_rollback(state.pop("rollback_staged", None))
     state.update(phase="installed", packages=[])
     state.pop("setup_mutating", None)
     write(STATE, state)
@@ -572,9 +700,11 @@ def main(action, argument=None):
         elif action == "cancel":
             if ours():
                 OFFLINE.unlink()
-                state["phase"] = "available"
+                state["phase"] = "unchecked" if state.pop("rollback", None) else "available"
                 write(STATE, state)
                 clear_archives()
+        elif action == "rollback":
+            prepare_rollback(state)
         elif action == "reboot":
             reboot(argument)
         elif action in {"check", "prepare", "automatic", "offline"}:
