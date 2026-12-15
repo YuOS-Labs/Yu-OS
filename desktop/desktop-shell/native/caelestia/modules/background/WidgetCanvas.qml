@@ -3,11 +3,14 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Effects
 import QtQuick.Layouts
+import QtQuick.Shapes
 import QtQuick.Controls.Basic
 import Quickshell
 import Quickshell.Io
+import Quickshell.Widgets
 import Caelestia
 import Caelestia.I18n
+import Caelestia.Services
 import Caelestia.State
 import qs.services
 
@@ -17,14 +20,9 @@ Item {
     required property var screen
     property bool editing: false
     property bool galleryVisible: false
-    property var appCatalog: null
-    property string catalogError: ""
     property string selectedSource: "__all__"
     property string searchQuery: ""
     property var previewSizes: ({})
-    property var previewSnapshots: ({})
-    property var previewQueue: []
-    property var activePreviewTarget: null
     property int activeDragCount: 0
     property string menuWidgetId: ""
     property real menuX: 0
@@ -32,10 +30,10 @@ Item {
 
     readonly property bool dragging: activeDragCount > 0
     readonly property var menuWidget: widgets.find(w => w.id === menuWidgetId) ?? null
+    readonly property string menuWidgetKey: menuWidget ? WidgetHub.keyForDesktopEntry(menuWidget) : ""
+    readonly property var menuWidgetMeta: menuWidgetKey ? WidgetHub.itemByKey(menuWidgetKey) : null
     readonly property bool menuOpen: menuWidgetId.length > 0 && menuWidget !== null
-    readonly property var menuWidgetSizes: menuWidget?.kind === "app"
-        ? (widgetInfo(menuWidget.appId, menuWidget.widgetId)?.sizes ?? ["small"])
-        : ["small"]
+    readonly property var menuWidgetSizes: menuWidgetMeta?.sizes ?? ["small"]
     readonly property bool zhLocale: Qt.locale().name.startsWith("zh")
     readonly property string screenName: screen?.name ?? ""
     readonly property real widgetWidth: Math.max(1, Math.min(236, width - 24))
@@ -44,96 +42,8 @@ Item {
         const values = Quiet.widgetLayouts[screenName];
         return Array.isArray(values) ? values : [];
     }
-    readonly property var widgets: savedWidgets.filter(widget =>
-        widget
-        && typeof widget.id === "string"
-        && (widget.kind === "clock" || widget.kind === "media"
-            || (widget.kind === "app" && typeof widget.appId === "string"
-                && typeof widget.widgetId === "string"))
-    ).slice(0, 12)
-    readonly property var appWidgetItems: {
-        const items = [];
-        for (const app of (appCatalog?.apps ?? [])) {
-            const appName = root.localizedText(app.name, app.id);
-            for (const widget of (app.widgets ?? [])) {
-                items.push({
-                    key: `${app.id}:${widget.id}`,
-                    kind: "app",
-                    appId: app.id,
-                    appName: appName,
-                    widgetId: widget.id,
-                    label: root.localizedText(widget.label, widget.id),
-                    sizes: widget.sizes?.length ? widget.sizes : ["small"],
-                    size: widget.sizes?.[0] ?? "small",
-                    desktopId: widget.desktop_id ?? "",
-                    iconSource: widget.desktop_id ? Quiet.icon(widget.desktop_id) : Quiet.appIcon(app.id, appName),
-                    actions: widget.actions ?? []
-                });
-            }
-        }
-        return items;
-    }
-    readonly property var gallerySources: {
-        const sources = [
-            {
-                id: "clock",
-                name: Tr.tr("Clock"),
-                iconSource: Quickshell.iconPath("preferences-system-time", true) || Quiet.icon("com.yuos.Settings"),
-                widgets: [{
-                    key: "clock",
-                    kind: "clock",
-                    appId: "clock",
-                    appName: Tr.tr("Clock"),
-                    widgetId: "clock",
-                    label: Tr.tr("Clock"),
-                    sizes: ["small"],
-                    desktopId: "",
-                    actions: []
-                }]
-            },
-            {
-                id: "media",
-                name: Tr.tr("Now Playing"),
-                iconSource: Quickshell.iconPath("multimedia-audio-player", true) || Quickshell.iconPath("audio-x-generic", true),
-                widgets: [{
-                    key: "media",
-                    kind: "media",
-                    appId: "media",
-                    appName: Tr.tr("Now Playing"),
-                    widgetId: "media",
-                    label: Tr.tr("Now Playing"),
-                    sizes: ["small"],
-                    desktopId: "",
-                    actions: []
-                }]
-            }
-        ];
-        for (const app of (appCatalog?.apps ?? [])) {
-            const rawWidgets = app.widgets ?? [];
-            if (rawWidgets.length === 0)
-                continue;
-            const appName = root.localizedText(app.name, app.id);
-            const firstDesktop = rawWidgets[0]?.desktop_id ?? "";
-            sources.push({
-                id: app.id,
-                name: appName,
-                iconSource: firstDesktop ? Quiet.icon(firstDesktop) : Quiet.appIcon(app.id, appName),
-                widgets: rawWidgets.map(widget => ({
-                    key: `${app.id}:${widget.id}`,
-                    kind: "app",
-                    appId: app.id,
-                    appName: appName,
-                    widgetId: widget.id,
-                    label: root.localizedText(widget.label, widget.id),
-                    sizes: widget.sizes?.length ? widget.sizes : ["small"],
-                    desktopId: widget.desktop_id ?? "",
-                    iconSource: widget.desktop_id ? Quiet.icon(widget.desktop_id) : Quiet.appIcon(app.id, appName),
-                    actions: widget.actions ?? []
-                }))
-            });
-        }
-        return sources;
-    }
+    readonly property var widgets: savedWidgets.filter(widget => WidgetHub.isValidDesktopEntry(widget)).slice(0, 12)
+    readonly property var gallerySources: WidgetHub.sources
     readonly property var filteredSources: {
         const q = searchQuery.trim().toLowerCase();
         if (!q)
@@ -141,15 +51,15 @@ Item {
         const matched = [];
         for (const src of gallerySources) {
             const nameHit = src.name.toLowerCase().includes(q) || src.id.toLowerCase().includes(q);
-            const widgets = nameHit
+            const list = nameHit
                 ? src.widgets
                 : src.widgets.filter(w => w.label.toLowerCase().includes(q) || w.widgetId.toLowerCase().includes(q));
-            if (widgets.length > 0) {
+            if (list.length > 0) {
                 matched.push({
                     id: src.id,
                     name: src.name,
                     iconSource: src.iconSource,
-                    widgets: widgets
+                    widgets: list
                 });
             }
         }
@@ -183,19 +93,13 @@ Item {
     }
 
     function localizedText(map: var, fallback: string): string {
-        if (!map || typeof map !== "object")
-            return fallback;
-        if (zhLocale && typeof map["zh-CN"] === "string" && map["zh-CN"].length > 0)
-            return map["zh-CN"];
-        if (typeof map.en === "string" && map.en.length > 0)
-            return map.en;
-        return fallback;
+        return WidgetHub.localizedText(map, fallback);
     }
 
     function openContextMenu(widgetId: string, px: real, py: real): void {
         menuWidgetId = widgetId;
-        menuX = Math.max(12, Math.min(width - 208, px));
-        menuY = Math.max(12, Math.min(height - 230, py));
+        menuX = Math.max(12, Math.min(width - 216, px));
+        menuY = Math.max(12, Math.min(height - 260, py));
     }
 
     function closeContextMenu(): void {
@@ -206,125 +110,6 @@ Item {
         Quiet.saveWidgetLayout(screenName, savedWidgets.map(item =>
             item?.id === id ? Object.assign({}, item, { size }) : item
         ));
-    }
-
-    function sampleSnapshot(item: var): var {
-        const samples = {
-            "yuos-settings:sound": {
-                title: "Sound",
-                detail: "75%",
-                items: [
-                    { title: "Speakers", detail: "Output · 75%" },
-                    { title: "Microphone", detail: "Input · 60%" }
-                ]
-            },
-            "yuos-settings:devices": {
-                title: "Bluetooth",
-                detail: "On",
-                items: [
-                    { title: "Wireless Headphones", detail: "Connected" },
-                    { title: "Magic Trackpad", detail: "Connected" }
-                ]
-            },
-            "calendar:today": {
-                title: "Today's agenda",
-                detail: "2 events today",
-                items: [
-                    { title: "Design review", detail: "10:00 – 11:00" },
-                    { title: "Product sync", detail: "14:30 – 15:15" },
-                    { title: "Release check-in", detail: "17:00 – 17:30" }
-                ]
-            },
-            "calendar:tasks": {
-                title: "Today's tasks",
-                detail: "3 open tasks",
-                items: [
-                    { title: "Finalize desktop polish", detail: "Today" },
-                    { title: "Review PR notes", detail: "15:00" },
-                    { title: "Publish build", detail: "18:00" }
-                ]
-            },
-            "yuos-mail:unread": {
-                title: "Unread mail",
-                detail: "2 unread",
-                items: [
-                    { title: "Weekly engineering digest", detail: "team@yuos.dev" },
-                    { title: "Build pipeline succeeded", detail: "ci@yuos.dev" }
-                ]
-            },
-            "yuos-files:recent": {
-                title: "Recent files",
-                detail: "Recently modified",
-                items: [
-                    { title: "Notes.md", detail: "Today · Documents" },
-                    { title: "Architecture.pdf", detail: "Yesterday · Downloads" },
-                    { title: "Wallpaper.png", detail: "Pictures" },
-                    { title: "Report.xlsx", detail: "Documents" }
-                ]
-            },
-            "hardware-center:status": {
-                title: "System status",
-                detail: "Memory 42% · Disk 57%",
-                items: [
-                    { title: "CPU load", detail: "0.84 / 0.71 / 0.62" },
-                    { title: "Memory", detail: "13.4 / 32.0 GiB" },
-                    { title: "Disk /", detail: "103 / 192 GiB" },
-                    { title: "Temperature", detail: "48 °C" }
-                ]
-            },
-            "yuos-settings:status": {
-                title: "Network",
-                detail: "Connected · Wi-Fi",
-                items: [
-                    { title: "Wi-Fi", detail: "wlan0 · 94%" }
-                ]
-            },
-            "yuos-settings:battery": {
-                title: "Battery",
-                detail: "98%",
-                items: [
-                    { title: "BAT0 98%", detail: "Charging" }
-                ]
-            },
-            "storage-manager:volumes": {
-                title: "Storage",
-                detail: "1 mounted volume",
-                items: [
-                    { title: "/", detail: "80 GiB free of 192 GiB" }
-                ]
-            },
-            "workspace:recent": {
-                title: "Recent workspace items",
-                detail: "2 active items",
-                items: [
-                    { title: "Desktop widgets spec", detail: "Yu OS · note" },
-                    { title: "Release checklist", detail: "Yu OS · doc" }
-                ]
-            }
-        };
-        return samples[item.key] ?? {
-            title: item.label,
-            detail: item.appName,
-            items: []
-        };
-    }
-
-    function headlineFor(label: string, snap: var, fallback: string): string {
-        const rawTitle = (snap?.title ?? "").trim();
-        const rawDetail = (snap?.detail ?? "").trim();
-        if (rawTitle.length > 0 && rawTitle.toLowerCase() !== label.trim().toLowerCase())
-            return rawTitle;
-        if (rawDetail.length > 0)
-            return rawDetail;
-        return rawTitle || fallback;
-    }
-
-    function sublineFor(label: string, snap: var): string {
-        const rawTitle = (snap?.title ?? "").trim();
-        const rawDetail = (snap?.detail ?? "").trim();
-        if (rawTitle.length > 0 && rawTitle.toLowerCase() !== label.trim().toLowerCase())
-            return rawDetail;
-        return "";
     }
 
     function selectedPreviewSize(item: var): string {
@@ -342,44 +127,22 @@ Item {
     function queuePreviewSnapshots(): void {
         if (!galleryVisible)
             return;
-        const pending = [...previewQueue];
         for (const item of previewItems) {
-            if (item.kind !== "app")
-                continue;
-            if (previewSnapshots[item.key])
-                continue;
-            if (activePreviewTarget?.key === item.key)
-                continue;
-            if (!pending.some(entry => entry.key === item.key))
-                pending.push({ key: item.key, appId: item.appId, widgetId: item.widgetId });
+            if (item.kind === "app")
+                WidgetHub.enqueueSnapshot(item.key, false);
         }
-        previewQueue = pending;
-        pumpPreviewQueue();
-    }
-
-    function pumpPreviewQueue(): void {
-        if (previewRead.running || previewQueue.length === 0)
-            return;
-        const next = previewQueue[0];
-        previewQueue = previewQueue.slice(1);
-        activePreviewTarget = next;
-        previewRead.command = [
-            "/usr/bin/python3",
-            Quickshell.shellPath("utils/scripts/desktop_control.py"),
-            "widget-call",
-            "--app-id", next.appId,
-            "--widget-id", next.widgetId
-        ];
-        previewRead.stdinEnabled = true;
-        previewRead.running = true;
     }
 
     function cardRect(widget: var): var {
-        const size = widget?.kind === "app" ? (widget.size ?? "small") : "small";
+        const wkey = WidgetHub.keyForDesktopEntry(widget);
+        const meta = WidgetHub.itemByKey(wkey);
+        const sizes = meta?.sizes ?? ["small"];
+        const size = (widget?.size && sizes.includes(widget.size)) ? widget.size : (sizes[0] ?? "small");
         const cardWidth = size === "small" ? widgetWidth : Math.min(484, width - 24);
-        const cardHeight = widget?.kind === "clock" ? 132
-            : widget?.kind !== "app" ? 152
-                : size === "large" ? 340 : size === "medium" ? 244 : 204;
+        const cardHeight = wkey === "clock" || wkey === "quick_actions" ? 132
+            : (wkey === "dot_progress" || wkey === "pomodoro") ? 168
+            : widget?.kind !== "app" ? (size === "medium" ? 228 : 178)
+            : size === "large" ? 340 : size === "medium" ? 244 : 204;
         return {
             x: Math.max(12, Math.min(width - cardWidth - 12, Number(widget?.x) || 24)),
             y: Math.max(72, Math.min(height - cardHeight - 12, Number(widget?.y) || 84)),
@@ -388,54 +151,8 @@ Item {
         };
     }
 
-    function widgetInfo(appId: string, widgetId: string): var {
-        return appWidgetItems.find(widget => widget.appId === appId && widget.widgetId === widgetId) ?? null;
-    }
-
-    function addWidget(kind: string): void {
-        if (kind !== "clock" && kind !== "media")
-            return;
-        if (savedWidgets.length >= 12) {
-            Toaster.toast(Tr.tr("Widget limit reached"), Tr.tr("Remove a widget before adding another."), "error");
-            return;
-        }
-
-        let sequence = Date.now();
-        let id = `${kind}-${sequence.toString(36)}`;
-        while (widgets.some(widget => widget.id === id)) {
-            sequence++;
-            id = `${kind}-${sequence.toString(36)}`;
-        }
-
-        const column = widgets.length % 3;
-        const row = Math.floor(widgets.length / 3);
-        const x = Math.max(12, Math.min(width - widgetWidth - 12, 24 + column * (widgetWidth + 12)));
-        const y = Math.max(72, 84 + row * 172);
-        Quiet.saveWidgetLayout(screenName, [...savedWidgets, { id, kind, x, y }]);
-    }
-
-    function addAppWidget(appId: string, widgetId: string, size: string): void {
-        if (savedWidgets.length >= 12) {
-            Toaster.toast(Tr.tr("Widget limit reached"), Tr.tr("Remove a widget before adding another."), "error");
-            return;
-        }
-
-        let sequence = Date.now();
-        let id = `app-${sequence.toString(36)}`;
-        while (widgets.some(widget => widget.id === id)) {
-            sequence++;
-            id = `app-${sequence.toString(36)}`;
-        }
-
-        const itemWidth = size === "small" ? widgetWidth : Math.min(484, width - 24);
-        const column = size === "small" ? widgets.length % 2 : 0;
-        const row = Math.floor(widgets.length / 2);
-        const x = Math.max(12, Math.min(width - itemWidth - 12, 24 + column * (itemWidth + 12)));
-        const y = Math.max(72, 84 + row * 172);
-        Quiet.saveWidgetLayout(screenName, [
-            ...savedWidgets,
-            { id, kind: "app", appId, widgetId, size, x, y }
-        ]);
+    function addUnifiedWidget(key: string, size: string): void {
+        WidgetHub.addToDesktop(key, size, screenName, width);
     }
 
     function removeWidget(id: string): void {
@@ -444,9 +161,10 @@ Item {
 
     function resizeWidget(id: string): void {
         const widget = savedWidgets.find(item => item?.id === id);
-        if (widget?.kind !== "app")
+        if (!widget)
             return;
-        const sizes = widgetInfo(widget.appId, widget.widgetId)?.sizes ?? [];
+        const meta = WidgetHub.itemByKey(WidgetHub.keyForDesktopEntry(widget));
+        const sizes = meta?.sizes ?? [];
         if (sizes.length < 2)
             return;
         const current = sizes.indexOf(widget.size ?? sizes[0]);
@@ -467,7 +185,6 @@ Item {
     }
 
     focus: galleryVisible || menuOpen
-    Component.onCompleted: catalogRead.running = true
     Keys.onEscapePressed: {
         if (menuOpen) {
             closeContextMenu();
@@ -481,65 +198,14 @@ Item {
         }
     }
     onGalleryVisibleChanged: {
+        WidgetHub.previewActive = galleryVisible;
         if (galleryVisible) {
             closeContextMenu();
-            catalogError = "";
-            if (!catalogRead.running)
-                catalogRead.running = true;
+            WidgetHub.reloadCatalog();
             Qt.callLater(queuePreviewSnapshots);
         }
     }
     onPreviewItemsChanged: Qt.callLater(queuePreviewSnapshots)
-
-    Process {
-        id: catalogRead
-
-        command: ["/usr/bin/python3", Quickshell.shellPath("utils/scripts/desktop_control.py"), "widget-catalog"]
-        stdout: StdioCollector {
-            onStreamFinished: {
-                let reply = null;
-                try {
-                    reply = JSON.parse(text);
-                } catch (error) {
-                    console.warn("Invalid desktop widget catalog response:", error);
-                }
-                if (reply?.ok && Array.isArray(reply?.result?.apps)) {
-                    root.appCatalog = reply.result;
-                    root.catalogError = "";
-                    Qt.callLater(root.queuePreviewSnapshots);
-                } else if (!root.appCatalog) {
-                    root.catalogError = typeof reply?.error === "string"
-                        ? reply.error : Tr.tr("Widgets could not be loaded.");
-                }
-            }
-        }
-    }
-
-    Process {
-        id: previewRead
-
-        onStarted: {
-            write("{\"arguments\":{}}\n");
-            stdinEnabled = false;
-        }
-        stdout: StdioCollector {
-            onStreamFinished: {
-                const target = root.activePreviewTarget;
-                root.activePreviewTarget = null;
-                if (target) {
-                    try {
-                        const reply = JSON.parse(text);
-                        if (reply?.ok && reply.result) {
-                            const next = Object.assign({}, root.previewSnapshots);
-                            next[target.key] = reply.result;
-                            root.previewSnapshots = next;
-                        }
-                    } catch (error) {}
-                }
-                Qt.callLater(root.pumpPreviewQueue);
-            }
-        }
-    }
 
     Repeater {
         model: root.widgets
@@ -548,60 +214,40 @@ Item {
             id: widgetCard
 
             required property var modelData
-            property var snapshot: null
-            property var callAction: null
-            property string openUri: ""
-            property bool openHome: false
-            property string snapshotError: ""
             property bool dragActive: false
-            readonly property var appInfo: modelData.kind === "app"
-                ? root.widgetInfo(modelData.appId, modelData.widgetId)
-                : null
-            readonly property string cardLabel: modelData.kind === "clock"
-                ? Tr.tr("Clock")
-                : modelData.kind === "media"
-                    ? Tr.tr("Now Playing")
-                    : (appInfo?.label ?? modelData.widgetId)
+            readonly property string wkey: WidgetHub.keyForDesktopEntry(modelData)
+            readonly property bool isApp: modelData.kind === "app"
+            readonly property var appInfo: WidgetHub.itemByKey(wkey)
+            readonly property var snapshot: isApp ? (WidgetHub.snapshots[wkey] ?? null) : null
+            readonly property string snapshotError: isApp ? (WidgetHub.snapshotErrors[wkey] ?? "") : ""
+            readonly property string cardLabel: appInfo?.label ?? wkey
             readonly property string appHeadline: snapshot
-                ? root.headlineFor(cardLabel, snapshot, appInfo?.appName ?? "")
+                ? WidgetHub.headlineFor(cardLabel, snapshot, appInfo?.appName ?? "")
                 : (snapshotError ? Tr.tr("Unavailable") : Tr.tr("Loading..."))
             readonly property string appSubline: snapshot
-                ? root.sublineFor(cardLabel, snapshot)
+                ? WidgetHub.sublineFor(cardLabel, snapshot)
                 : snapshotError
             readonly property var availableActions: (snapshot?.actions ?? []).filter(action =>
                 appInfo?.actions?.some(declared => declared.id === action.id) ?? false
             )
-            readonly property string size: modelData.kind === "app" ? (modelData.size ?? "small") : "small"
+            readonly property string size: {
+                const sizes = appInfo?.sizes ?? ["small"];
+                return (modelData.size && sizes.includes(modelData.size)) ? modelData.size : (sizes[0] ?? "small");
+            }
             readonly property var rect: root.cardRect(modelData)
             readonly property real savedX: rect.x
             readonly property real savedY: rect.y
 
-            function refreshSnapshot(): void {
-                if (modelData.kind !== "app" || appRefresh.running)
-                    return;
-                callAction = null;
-                appRefresh.stdinEnabled = true;
-                appRefresh.running = true;
-            }
-
             function invokeAction(action: var): void {
-                if (appRefresh.running)
-                    return;
-                openUri = "";
-                openHome = false;
-                callAction = action;
-                appRefresh.stdinEnabled = true;
-                appRefresh.running = true;
+                if (isApp)
+                    WidgetHub.invokeAppAction(modelData.appId, modelData.widgetId, action);
             }
 
             function openTarget(uri: string, home = false): void {
-                if (appRefresh.running || !appInfo?.desktopId)
-                    return;
-                callAction = null;
-                openUri = uri;
-                openHome = home;
-                appRefresh.stdinEnabled = true;
-                appRefresh.running = true;
+                if (isApp)
+                    WidgetHub.openAppTarget(modelData.appId, modelData.widgetId, uri, home);
+                else if (appInfo?.desktopId)
+                    Quiet.activate(appInfo.desktopId);
             }
 
             x: savedX
@@ -655,70 +301,6 @@ Item {
                 when: !drag.active
             }
 
-            Process {
-                id: appRefresh
-
-                command: [
-                    "/usr/bin/python3",
-                    Quickshell.shellPath("utils/scripts/desktop_control.py"),
-                    "widget-call",
-                    "--app-id", widgetCard.modelData.appId,
-                    "--widget-id", widgetCard.modelData.widgetId
-                ]
-                onStarted: {
-                    write(JSON.stringify(widgetCard.callAction
-                        ? {
-                            action_id: widgetCard.callAction.id,
-                            arguments: widgetCard.callAction.arguments ?? {}
-                        }
-                        : widgetCard.openHome
-                            ? { open_home: true, arguments: {} }
-                            : widgetCard.openUri
-                                ? { open_uri: widgetCard.openUri, arguments: {} }
-                                : { arguments: {} }) + "\n");
-                    stdinEnabled = false;
-                }
-                stdout: StdioCollector {
-                    onStreamFinished: {
-                        let reply = null;
-                        try {
-                            reply = JSON.parse(text);
-                        } catch (error) {
-                            console.warn("Invalid App widget response:", error);
-                        }
-                        if (reply?.ok
-                                && widgetCard.callAction === null
-                                && !widgetCard.openHome
-                                && !widgetCard.openUri) {
-                            widgetCard.snapshot = reply.result;
-                            widgetCard.snapshotError = "";
-                        } else if (reply?.ok
-                                && (widgetCard.openHome || widgetCard.openUri)) {
-                            widgetCard.snapshotError = "";
-                        } else if (reply?.ok) {
-                            widgetCard.snapshotError = "";
-                            Qt.callLater(widgetCard.refreshSnapshot);
-                        } else {
-                            widgetCard.snapshotError = typeof reply?.error === "string"
-                                ? reply.error : Tr.tr("Widget could not be refreshed.");
-                        }
-                        widgetCard.callAction = null;
-                        widgetCard.openUri = "";
-                        widgetCard.openHome = false;
-                    }
-                }
-            }
-
-            Timer {
-                id: snapshotTimer
-
-                running: widgetCard.modelData.kind === "app"
-                repeat: true
-                interval: Math.max(30, Number(widgetCard.snapshot?.refresh_seconds) || 300) * 1000
-                triggeredOnStart: true
-                onTriggered: widgetCard.refreshSnapshot()
-            }
-
             RectangularShadow {
                 anchors.fill: cardSurface
                 radius: cardSurface.radius
@@ -737,6 +319,79 @@ Item {
                 border.width: (root.editing || drag.active || root.menuWidgetId === widgetCard.modelData.id) ? 2 : 1
                 border.color: (root.editing || drag.active || root.menuWidgetId === widgetCard.modelData.id) ? Quiet.accent : Quiet.floatingLine
                 clip: true
+
+                // Background live sparkline canvas for CPU/Memory & Network desktop cards
+                Canvas {
+                    id: desktopCardSpark
+                    visible: widgetCard.wkey === "cpu_sparkline" || widgetCard.wkey === "net_sparkline"
+                    readonly property int rev: WidgetHub.statsTickRev
+                    readonly property bool lightMode: Quiet.light
+                    readonly property bool memMode: Quiet.dockSysMetric === "ram"
+                    readonly property string sz: widgetCard.size
+
+                    anchors.left: parent.left
+                    anchors.right: parent.right
+                    anchors.bottom: parent.bottom
+                    height: Math.round(parent.height * 0.52)
+
+                    onRevChanged: requestPaint()
+                    onLightModeChanged: requestPaint()
+                    onMemModeChanged: requestPaint()
+                    onSzChanged: requestPaint()
+                    onWidthChanged: requestPaint()
+                    onHeightChanged: requestPaint()
+
+                    onPaint: {
+                        const ctx = getContext("2d");
+                        ctx.clearRect(0, 0, width, height);
+                        if (widgetCard.wkey === "cpu_sparkline") {
+                            if (widgetCard.size === "medium") {
+                                WidgetHub.paintSmoothArea(
+                                    ctx, width, height, WidgetHub.memHistory, 1.0,
+                                    Quiet.light ? "#0284c7" : "#38bdf8",
+                                    Quiet.light ? "2, 132, 199" : "56, 189, 248",
+                                    0.18
+                                );
+                                WidgetHub.paintSmoothArea(
+                                    ctx, width, height, WidgetHub.cpuHistory, 1.0,
+                                    Quiet.light ? "#059669" : "#34d399",
+                                    Quiet.light ? "5, 150, 105" : "52, 211, 153",
+                                    0.26
+                                );
+                            } else if (Quiet.dockSysMetric === "ram") {
+                                WidgetHub.paintSmoothArea(
+                                    ctx, width, height, WidgetHub.memHistory, 1.0,
+                                    Quiet.light ? "#0284c7" : "#38bdf8",
+                                    Quiet.light ? "2, 132, 199" : "56, 189, 248",
+                                    0.26
+                                );
+                            } else {
+                                WidgetHub.paintSmoothArea(
+                                    ctx, width, height, WidgetHub.cpuHistory, 1.0,
+                                    Quiet.light ? "#059669" : "#34d399",
+                                    Quiet.light ? "5, 150, 105" : "52, 211, 153",
+                                    0.26
+                                );
+                            }
+                        } else if (widgetCard.wkey === "net_sparkline") {
+                            let peak = 32768;
+                            for (let i = 0; i < WidgetHub.rxHistory.length; ++i)
+                                peak = Math.max(peak, WidgetHub.rxHistory[i] || 0, WidgetHub.txHistory[i] || 0);
+                            WidgetHub.paintSmoothArea(
+                                ctx, width, height, WidgetHub.txHistory, peak,
+                                Quiet.light ? "#6366f1" : "#818cf8",
+                                Quiet.light ? "99, 102, 241" : "129, 140, 248",
+                                0.18
+                            );
+                            WidgetHub.paintSmoothArea(
+                                ctx, width, height, WidgetHub.rxHistory, peak,
+                                Quiet.light ? "#0284c7" : "#38bdf8",
+                                Quiet.light ? "2, 132, 199" : "56, 189, 248",
+                                0.26
+                            );
+                        }
+                    }
+                }
 
                 MouseArea {
                     id: cardHitArea
@@ -766,14 +421,15 @@ Item {
                 ColumnLayout {
                     anchors.fill: parent
                     anchors.margins: 15
-                    spacing: 4
+                    spacing: 5
 
+                    // Unified Card Header
                     RowLayout {
                         Layout.fillWidth: true
                         spacing: 6
 
                         Image {
-                            visible: widgetCard.modelData.kind === "app" && !!(widgetCard.appInfo?.iconSource)
+                            visible: !!(widgetCard.appInfo?.iconSource) && !widgetCard.appInfo?.isSystem
                             Layout.preferredWidth: 14
                             Layout.preferredHeight: 14
                             source: widgetCard.appInfo?.iconSource ?? ""
@@ -782,9 +438,26 @@ Item {
                             smooth: true
                         }
 
+                        Shape {
+                            visible: Boolean(widgetCard.appInfo?.isSystem && widgetCard.appInfo?.iconSvg)
+                            Layout.preferredWidth: 14
+                            Layout.preferredHeight: 14
+                            preferredRendererType: Shape.CurveRenderer
+                            ShapePath {
+                                fillColor: "transparent"
+                                strokeColor: Quiet.dim
+                                strokeWidth: 1.4
+                                capStyle: ShapePath.RoundCap
+                                joinStyle: ShapePath.RoundJoin
+                                PathSvg { path: widgetCard.appInfo?.iconSvg ?? "" }
+                            }
+                        }
+
                         Text {
                             Layout.fillWidth: true
-                            text: widgetCard.cardLabel
+                            text: widgetCard.wkey === "weather"
+                                ? (Weather.city || Quiet.dockWeatherLocation || Tr.tr("Weather"))
+                                : widgetCard.cardLabel
                             color: Quiet.dim
                             font.pixelSize: 12
                             font.weight: Font.Medium
@@ -793,25 +466,48 @@ Item {
 
                             MouseArea {
                                 anchors.fill: parent
-                                enabled: widgetCard.modelData.kind === "app"
-                                    && !!widgetCard.appInfo?.desktopId
-                                    && !root.editing
-                                    && !drag.active
+                                enabled: !!(widgetCard.appInfo?.desktopId) && !root.editing && !drag.active
                                 cursorShape: enabled ? Qt.PointingHandCursor : Qt.ArrowCursor
                                 onClicked: widgetCard.openTarget("", true)
                             }
                         }
+
+                        // Inline CPU/RAM toggle for small CPU card
+                        Rectangle {
+                            visible: widgetCard.wkey === "cpu_sparkline" && widgetCard.size === "small"
+                            implicitWidth: cpuToggleLbl.implicitWidth + 12
+                            implicitHeight: 20
+                            radius: 10
+                            color: Quiet.selected
+
+                            Text {
+                                id: cpuToggleLbl
+                                anchors.centerIn: parent
+                                text: Quiet.dockSysMetric === "ram" ? "RAM" : "CPU"
+                                color: Quiet.ink
+                                font.pixelSize: 10
+                                font.weight: Font.DemiBold
+                            }
+
+                            MouseArea {
+                                anchors.fill: parent
+                                cursorShape: Qt.PointingHandCursor
+                                onClicked: Quiet.setDockSysMetric(Quiet.dockSysMetric === "ram" ? "cpu" : "ram")
+                            }
+                        }
                     }
 
+                    // 1. CLOCK / MEDIA / APP Primary Headline
                     Text {
+                        visible: widgetCard.wkey === "clock" || widgetCard.wkey === "now_playing" || widgetCard.isApp
                         Layout.fillWidth: true
-                        text: widgetCard.modelData.kind === "clock"
+                        text: widgetCard.wkey === "clock"
                             ? `${Time.hourStr}:${Time.minuteStr}`
-                            : widgetCard.modelData.kind === "media"
-                                ? (Players.active?.metadata["xesam:title"] || Tr.tr("Nothing playing"))
+                            : widgetCard.wkey === "now_playing"
+                                ? (Players.active?.trackTitle || Tr.tr("Nothing playing"))
                                 : widgetCard.appHeadline
                         color: Quiet.ink
-                        font.pixelSize: widgetCard.modelData.kind === "clock" ? 34 : 17
+                        font.pixelSize: widgetCard.wkey === "clock" ? 34 : 17
                         font.weight: Font.DemiBold
                         elide: Text.ElideRight
                         textFormat: Text.PlainText
@@ -819,13 +515,13 @@ Item {
 
                     Text {
                         Layout.fillWidth: true
-                        visible: widgetCard.modelData.kind === "clock"
-                            || (widgetCard.modelData.kind === "media" && !!Players.active)
-                            || (widgetCard.modelData.kind === "app" && widgetCard.appSubline.length > 0)
-                        text: widgetCard.modelData.kind === "clock"
+                        visible: widgetCard.wkey === "clock"
+                            || (widgetCard.wkey === "now_playing" && !!Players.active)
+                            || (widgetCard.isApp && widgetCard.appSubline.length > 0)
+                        text: widgetCard.wkey === "clock"
                             ? Time.format("dddd, MMMM d")
-                            : widgetCard.modelData.kind === "media"
-                                ? (Players.active?.metadata["xesam:artist"] || "")
+                            : widgetCard.wkey === "now_playing"
+                                ? (Players.active?.trackArtist || Players.active?.identity || "")
                                 : widgetCard.appSubline
                         color: Quiet.dim
                         font.pixelSize: 12
@@ -833,8 +529,400 @@ Item {
                         textFormat: Text.PlainText
                     }
 
+                    // 2. WEATHER Desktop Body
+                    ColumnLayout {
+                        visible: widgetCard.wkey === "weather"
+                        Layout.fillWidth: true
+                        spacing: 4
+
+                        RowLayout {
+                            Layout.fillWidth: true
+                            spacing: 10
+
+                            Text {
+                                text: WidgetHub.currentTempText(true)
+                                color: Quiet.ink
+                                font.pixelSize: 32
+                                font.weight: Font.DemiBold
+                                textFormat: Text.PlainText
+                            }
+
+                            Column {
+                                Layout.fillWidth: true
+                                spacing: 1
+
+                                Text {
+                                    width: parent.width
+                                    text: Weather.description
+                                    color: Quiet.ink
+                                    font.pixelSize: 12.5
+                                    font.weight: Font.Medium
+                                    elide: Text.ElideRight
+                                }
+
+                                Text {
+                                    width: parent.width
+                                    visible: Weather.cc !== null && Weather.cc !== undefined
+                                    text: Weather.cc
+                                        ? `${Tr.tr("Feels")} ${WidgetHub.formatTempValue(Weather.cc.feelsLikeC, false)} · ${Weather.humidity}%`
+                                        : ""
+                                    color: Quiet.dim
+                                    font.pixelSize: 11
+                                    elide: Text.ElideRight
+                                }
+                            }
+                        }
+
+                        RowLayout {
+                            visible: widgetCard.size === "medium" && (Weather.forecast?.length ?? 0) > 0
+                            Layout.fillWidth: true
+                            Layout.topMargin: 6
+                            spacing: 6
+
+                            Repeater {
+                                model: (Weather.forecast ?? []).slice(0, 5)
+                                delegate: Rectangle {
+                                    id: deskFcCol
+                                    required property var modelData
+                                    required property int index
+
+                                    Layout.fillWidth: true
+                                    implicitHeight: 54
+                                    radius: 10
+                                    color: Quiet.field
+
+                                    Column {
+                                        anchors.centerIn: parent
+                                        spacing: 2
+
+                                        Text {
+                                            anchors.horizontalCenter: parent.horizontalCenter
+                                            text: deskFcCol.index === 0 ? Tr.tr("Today") : Qt.formatDate(new Date(deskFcCol.modelData.date), "ddd")
+                                            color: Quiet.dim
+                                            font.pixelSize: 10
+                                            font.weight: Font.Medium
+                                        }
+
+                                        Text {
+                                            anchors.horizontalCenter: parent.horizontalCenter
+                                            text: WidgetHub.formatTempValue(deskFcCol.modelData.maxTempC, false)
+                                            color: Quiet.ink
+                                            font.pixelSize: 12
+                                            font.weight: Font.Bold
+                                        }
+
+                                        Text {
+                                            anchors.horizontalCenter: parent.horizontalCenter
+                                            text: WidgetHub.formatTempValue(deskFcCol.modelData.minTempC, false)
+                                            color: Quiet.dim
+                                            font.pixelSize: 10
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    // 3. CPU & MEMORY Desktop Body
+                    RowLayout {
+                        visible: widgetCard.wkey === "cpu_sparkline"
+                        Layout.fillWidth: true
+                        spacing: 14
+
+                        Column {
+                            visible: widgetCard.size === "medium" || Quiet.dockSysMetric !== "ram"
+                            spacing: 1
+
+                            Text {
+                                text: `${Math.round(Cpu.percentage * 100)}%`
+                                color: Quiet.light ? "#059669" : "#34d399"
+                                font.pixelSize: 26
+                                font.weight: Font.Bold
+                            }
+                            Text {
+                                text: Cpu.temperature > 0 ? `CPU · ${Math.round(Cpu.temperature)}°C` : "CPU"
+                                color: Quiet.dim
+                                font.pixelSize: 11
+                            }
+                        }
+
+                        Column {
+                            visible: widgetCard.size === "medium" || Quiet.dockSysMetric === "ram"
+                            spacing: 1
+
+                            Text {
+                                text: `${Math.round(Memory.percentage * 100)}%`
+                                color: Quiet.light ? "#0284c7" : "#38bdf8"
+                                font.pixelSize: 26
+                                font.weight: Font.Bold
+                            }
+                            Text {
+                                text: `${((Number(Memory.used) || 0) / (1024 * 1024)).toFixed(1)} / ${Math.max(1, Math.round((Number(Memory.total) || 0) / (1024 * 1024)))} GiB`
+                                color: Quiet.dim
+                                font.pixelSize: 11
+                            }
+                        }
+                    }
+
+                    // 4. NETWORK Desktop Body
+                    RowLayout {
+                        visible: widgetCard.wkey === "net_sparkline"
+                        Layout.fillWidth: true
+                        spacing: 14
+
+                        Column {
+                            spacing: 1
+                            Text {
+                                text: `↓ ${WidgetHub.formatRate(NetworkUsage.downloadSpeed)}/s`
+                                color: Quiet.light ? "#0284c7" : "#38bdf8"
+                                font.pixelSize: widgetCard.size === "medium" ? 22 : 17
+                                font.weight: Font.Bold
+                            }
+                            Text {
+                                text: Tr.tr("Download")
+                                color: Quiet.dim
+                                font.pixelSize: 10.5
+                            }
+                        }
+
+                        Column {
+                            spacing: 1
+                            Text {
+                                text: `↑ ${WidgetHub.formatRate(NetworkUsage.uploadSpeed)}/s`
+                                color: Quiet.light ? "#4f46e5" : "#818cf8"
+                                font.pixelSize: widgetCard.size === "medium" ? 22 : 17
+                                font.weight: Font.Bold
+                            }
+                            Text {
+                                text: Tr.tr("Upload")
+                                color: Quiet.dim
+                                font.pixelSize: 10.5
+                            }
+                        }
+                    }
+
+                    // 5. DOT PROGRESS Desktop Body
+                    ColumnLayout {
+                        id: deskDotBody
+                        visible: widgetCard.wkey === "dot_progress"
+                        Layout.fillWidth: true
+                        spacing: 8
+
+                        readonly property var pstat: WidgetHub.progressStats()
+
+                        Grid {
+                            Layout.topMargin: 4
+                            columns: 12
+                            rows: 2
+                            columnSpacing: 7
+                            rowSpacing: 7
+
+                            Repeater {
+                                model: 24
+                                delegate: Rectangle {
+                                    required property int index
+                                    width: 7
+                                    height: 7
+                                    radius: 3.5
+                                    color: Quiet.ink
+                                    opacity: index < (deskDotBody.pstat?.litDots ?? 0) ? 0.92 : 0.18
+                                }
+                            }
+                        }
+
+                        RowLayout {
+                            Layout.fillWidth: true
+                            spacing: 6
+
+                            Text {
+                                text: `${deskDotBody.pstat?.percent ?? 0}%`
+                                color: Quiet.ink
+                                font.pixelSize: 22
+                                font.weight: Font.Bold
+                            }
+
+                            Item { Layout.fillWidth: true }
+
+                            Repeater {
+                                model: [
+                                    { key: "year", label: Tr.tr("Y") },
+                                    { key: "month", label: Tr.tr("M") },
+                                    { key: "day", label: Tr.tr("D") }
+                                ]
+                                delegate: Rectangle {
+                                    required property var modelData
+                                    width: 24
+                                    height: 22
+                                    radius: 7
+                                    color: Quiet.dockProgressMode === modelData.key ? Quiet.accent : Quiet.selected
+
+                                    Text {
+                                        anchors.centerIn: parent
+                                        text: modelData.label
+                                        color: Quiet.dockProgressMode === modelData.key ? "#ffffff" : Quiet.ink
+                                        font.pixelSize: 10
+                                        font.weight: Font.DemiBold
+                                    }
+
+                                    MouseArea {
+                                        anchors.fill: parent
+                                        cursorShape: Qt.PointingHandCursor
+                                        onClicked: Quiet.setDockProgressMode(modelData.key)
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    // 6. POMODORO Desktop Body (shared live countdown with Dock)
+                    ColumnLayout {
+                        visible: widgetCard.wkey === "pomodoro"
+                        Layout.fillWidth: true
+                        spacing: 8
+
+                        RowLayout {
+                            Layout.fillWidth: true
+                            spacing: 10
+
+                            Text {
+                                text: WidgetHub.formatPomo(WidgetHub.pomoRemaining)
+                                color: Quiet.ink
+                                font.pixelSize: 30
+                                font.weight: Font.Bold
+                            }
+
+                            Item { Layout.fillWidth: true }
+
+                            Rectangle {
+                                width: 34
+                                height: 34
+                                radius: 17
+                                color: WidgetHub.pomoRunning ? "#ff453a" : Quiet.accent
+
+                                Shape {
+                                    anchors.centerIn: parent
+                                    width: 14
+                                    height: 14
+                                    preferredRendererType: Shape.CurveRenderer
+                                    ShapePath {
+                                        fillColor: WidgetHub.pomoRunning ? "transparent" : "#ffffff"
+                                        strokeColor: "#ffffff"
+                                        strokeWidth: WidgetHub.pomoRunning ? 2.0 : 0.8
+                                        capStyle: ShapePath.RoundCap
+                                        PathSvg {
+                                            path: WidgetHub.pomoRunning
+                                                ? "M4.5 3.0 V11.0 M9.5 3.0 V11.0"
+                                                : "M4.5 2.8 L11.0 7.0 L4.5 11.2 Z"
+                                        }
+                                    }
+                                }
+
+                                MouseArea {
+                                    anchors.fill: parent
+                                    cursorShape: Qt.PointingHandCursor
+                                    onClicked: WidgetHub.togglePomodoro()
+                                }
+                            }
+                        }
+
+                        RowLayout {
+                            Layout.fillWidth: true
+                            spacing: 5
+
+                            Repeater {
+                                model: WidgetHub.pomoPresets
+                                delegate: Rectangle {
+                                    required property int modelData
+                                    Layout.fillWidth: true
+                                    implicitHeight: 24
+                                    radius: 7
+                                    color: Quiet.dockPomodoroMinutes === modelData ? Quiet.selected : Quiet.field
+
+                                    Text {
+                                        anchors.centerIn: parent
+                                        text: `${modelData}m`
+                                        color: Quiet.dockPomodoroMinutes === modelData ? Quiet.accent : Quiet.dim
+                                        font.pixelSize: 10.5
+                                        font.weight: Font.DemiBold
+                                    }
+
+                                    MouseArea {
+                                        anchors.fill: parent
+                                        cursorShape: Qt.PointingHandCursor
+                                        onClicked: Quiet.setDockPomodoroMinutes(modelData)
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    // 7. QUICK ACTIONS Desktop Body
+                    RowLayout {
+                        visible: widgetCard.wkey === "quick_actions"
+                        Layout.fillWidth: true
+                        Layout.topMargin: 6
+                        spacing: 8
+
+                        Repeater {
+                            model: [
+                                { id: "shot", label: Tr.tr("Capture"), svg: "M4.2 1.8 V10.2 H12.4 M1.8 4.2 H9.8 V12.4" },
+                                { id: "lock", label: Tr.tr("Lock"), svg: "M3.8 6.8 H10.2 V12.0 H3.8 Z M5.0 6.8 V4.8 A2.0 2.0 0 0 1 9.0 4.8 V6.8" }
+                            ]
+                            delegate: Rectangle {
+                                id: deskQaBtn
+                                required property var modelData
+                                Layout.fillWidth: true
+                                implicitHeight: 62
+                                radius: 12
+                                color: deskQaMouse.containsMouse ? Quiet.selected : Quiet.field
+
+                                Column {
+                                    anchors.centerIn: parent
+                                    spacing: 4
+
+                                    Shape {
+                                        anchors.horizontalCenter: parent.horizontalCenter
+                                        width: 16
+                                        height: 16
+                                        preferredRendererType: Shape.CurveRenderer
+                                        ShapePath {
+                                            fillColor: "transparent"
+                                            strokeColor: Quiet.ink
+                                            strokeWidth: 1.5
+                                            capStyle: ShapePath.RoundCap
+                                            joinStyle: ShapePath.RoundJoin
+                                            PathSvg { path: deskQaBtn.modelData.svg }
+                                        }
+                                    }
+
+                                    Text {
+                                        anchors.horizontalCenter: parent.horizontalCenter
+                                        text: deskQaBtn.modelData.label
+                                        color: Quiet.ink
+                                        font.pixelSize: 11
+                                        font.weight: Font.Medium
+                                    }
+                                }
+
+                                MouseArea {
+                                    id: deskQaMouse
+                                    anchors.fill: parent
+                                    hoverEnabled: true
+                                    cursorShape: Qt.PointingHandCursor
+                                    onClicked: {
+                                        if (deskQaBtn.modelData.id === "shot")
+                                            ShellState.screenshotRequested();
+                                        else
+                                            ScreenLock.request();
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    // 8. APP Widget Items List
                     Repeater {
-                        model: widgetCard.modelData.kind === "app"
+                        model: widgetCard.isApp
                             ? (widgetCard.snapshot?.items ?? []).slice(
                                 0,
                                 widgetCard.size === "large" ? 7 : widgetCard.size === "medium" ? 4 : 3
@@ -883,7 +971,7 @@ Item {
                     }
 
                     RowLayout {
-                        visible: widgetCard.modelData.kind === "media" && !!Players.active
+                        visible: widgetCard.wkey === "now_playing" && !!Players.active
                         spacing: 8
                         Layout.fillWidth: true
 
@@ -926,7 +1014,7 @@ Item {
                     }
 
                     RowLayout {
-                        visible: widgetCard.modelData.kind === "app" && widgetCard.availableActions.length > 0
+                        visible: widgetCard.isApp && widgetCard.availableActions.length > 0
                         spacing: 6
                         Layout.fillWidth: true
 
@@ -961,7 +1049,7 @@ Item {
 
                                 MouseArea {
                                     anchors.fill: parent
-                                    enabled: !appRefresh.running && !drag.active
+                                    enabled: !drag.active
                                     cursorShape: enabled ? Qt.PointingHandCursor : Qt.ArrowCursor
                                     onClicked: widgetCard.invokeAction(cardActionBtn.modelData)
                                 }
@@ -999,8 +1087,7 @@ Item {
             }
 
             Rectangle {
-                visible: root.editing && widgetCard.modelData.kind === "app"
-                    && (widgetCard.appInfo?.sizes?.length ?? 0) > 1
+                visible: root.editing && (widgetCard.appInfo?.sizes?.length ?? 0) > 1
                 anchors.top: parent.top
                 anchors.right: parent.right
                 anchors.margins: 6
@@ -1198,6 +1285,42 @@ Item {
                     anchors.horizontalCenter: parent.horizontalCenter
                     height: 1
                     color: Quiet.line
+                }
+
+                Rectangle {
+                    visible: root.menuWidgetKey.length > 0
+                    width: parent.width
+                    height: 30
+                    radius: 6
+                    color: dockPinMenuMouse.containsMouse ? Quiet.selected : "transparent"
+
+                    Text {
+                        anchors.fill: parent
+                        anchors.leftMargin: 10
+                        anchors.rightMargin: 10
+                        verticalAlignment: Text.AlignVCenter
+                        text: WidgetHub.isInDock(root.menuWidgetKey)
+                            ? Tr.tr("Remove from Dock")
+                            : Tr.tr("Pin to Dock")
+                        color: Quiet.ink
+                        font.pixelSize: 13
+                        elide: Text.ElideRight
+                        textFormat: Text.PlainText
+                    }
+
+                    MouseArea {
+                        id: dockPinMenuMouse
+
+                        anchors.fill: parent
+                        hoverEnabled: true
+                        cursorShape: Qt.PointingHandCursor
+                        onClicked: {
+                            const k = root.menuWidgetKey;
+                            root.closeContextMenu();
+                            if (k)
+                                WidgetHub.toggleInDock(k);
+                        }
+                    }
                 }
 
                 Rectangle {
@@ -1495,7 +1618,7 @@ Item {
 
                                 visible: root.previewItems.length === 0
                                 anchors.centerIn: parent
-                                text: root.catalogError || Tr.tr("No matching widgets")
+                                text: WidgetHub.catalogError || Tr.tr("No matching widgets")
                                 color: Quiet.dim
                                 font.pixelSize: 13
                                 textFormat: Text.PlainText
@@ -1516,19 +1639,22 @@ Item {
                                         id: previewTile
 
                                         required property var modelData
+                                        readonly property string wkey: modelData.key
                                         readonly property string chosenSize: root.selectedPreviewSize(modelData)
                                         readonly property bool isSmall: chosenSize === "small"
+                                        readonly property bool inDock: WidgetHub.isInDock(wkey)
+                                        readonly property bool onDesktop: WidgetHub.isOnDesktop(wkey, root.screenName)
                                         readonly property real cardW: isSmall ? 228 : Math.min(472, previewGrid.width)
                                         readonly property real cardH: chosenSize === "large" ? 272 : (chosenSize === "medium" ? 190 : 162)
-                                        readonly property var liveSnap: root.previewSnapshots[modelData.key] ?? null
-                                        readonly property var sampleSnap: root.sampleSnapshot(modelData)
+                                        readonly property var liveSnap: WidgetHub.snapshots[wkey] ?? null
+                                        readonly property var sampleSnap: WidgetHub.sampleSnapshot(wkey)
                                         readonly property var effectiveSnap: liveSnap ?? sampleSnap
-                                        readonly property string previewHeadline: root.headlineFor(
+                                        readonly property string previewHeadline: WidgetHub.headlineFor(
                                             modelData.label,
                                             effectiveSnap,
                                             modelData.appName
                                         )
-                                        readonly property string previewSubline: root.sublineFor(
+                                        readonly property string previewSubline: WidgetHub.sublineFor(
                                             modelData.label,
                                             effectiveSnap
                                         )
@@ -1541,10 +1667,7 @@ Item {
                                         )
 
                                         function triggerAdd(): void {
-                                            if (modelData.kind === "app")
-                                                root.addAppWidget(modelData.appId, modelData.widgetId, chosenSize);
-                                            else
-                                                root.addWidget(modelData.kind);
+                                            root.addUnifiedWidget(wkey, chosenSize);
                                             root.galleryVisible = false;
                                             root.editing = true;
                                         }
@@ -1583,6 +1706,40 @@ Item {
                                                     }
                                                 }
 
+                                                // Live sparkline preview in Gallery for CPU / Network
+                                                Canvas {
+                                                    visible: previewTile.wkey === "cpu_sparkline" || previewTile.wkey === "net_sparkline"
+                                                    readonly property int rev: WidgetHub.statsTickRev
+                                                    anchors.left: parent.left
+                                                    anchors.right: parent.right
+                                                    anchors.bottom: parent.bottom
+                                                    height: Math.round(parent.height * 0.48)
+                                                    onRevChanged: requestPaint()
+                                                    onWidthChanged: requestPaint()
+                                                    onPaint: {
+                                                        const ctx = getContext("2d");
+                                                        ctx.clearRect(0, 0, width, height);
+                                                        if (previewTile.wkey === "cpu_sparkline") {
+                                                            WidgetHub.paintSmoothArea(
+                                                                ctx, width, height, WidgetHub.cpuHistory, 1.0,
+                                                                Quiet.light ? "#059669" : "#34d399",
+                                                                Quiet.light ? "5, 150, 105" : "52, 211, 153",
+                                                                0.25
+                                                            );
+                                                        } else {
+                                                            let peak = 32768;
+                                                            for (let i = 0; i < WidgetHub.rxHistory.length; ++i)
+                                                                peak = Math.max(peak, WidgetHub.rxHistory[i] || 0, WidgetHub.txHistory[i] || 0);
+                                                            WidgetHub.paintSmoothArea(
+                                                                ctx, width, height, WidgetHub.rxHistory, peak,
+                                                                Quiet.light ? "#0284c7" : "#38bdf8",
+                                                                Quiet.light ? "2, 132, 199" : "56, 189, 248",
+                                                                0.25
+                                                            );
+                                                        }
+                                                    }
+                                                }
+
                                                 ColumnLayout {
                                                     anchors.fill: parent
                                                     anchors.margins: 15
@@ -1593,7 +1750,7 @@ Item {
                                                         spacing: 6
 
                                                         Image {
-                                                            visible: previewTile.modelData.kind === "app" && !!previewTile.modelData.iconSource
+                                                            visible: !previewTile.modelData.isSystem && !!previewTile.modelData.iconSource
                                                             Layout.preferredWidth: 14
                                                             Layout.preferredHeight: 14
                                                             source: previewTile.modelData.iconSource ?? ""
@@ -1602,13 +1759,26 @@ Item {
                                                             smooth: true
                                                         }
 
+                                                        Shape {
+                                                            visible: Boolean(previewTile.modelData.isSystem && previewTile.modelData.iconSvg)
+                                                            Layout.preferredWidth: 14
+                                                            Layout.preferredHeight: 14
+                                                            preferredRendererType: Shape.CurveRenderer
+                                                            ShapePath {
+                                                                fillColor: "transparent"
+                                                                strokeColor: Quiet.dim
+                                                                strokeWidth: 1.4
+                                                                capStyle: ShapePath.RoundCap
+                                                                joinStyle: ShapePath.RoundJoin
+                                                                PathSvg { path: previewTile.modelData.iconSvg ?? "" }
+                                                            }
+                                                        }
+
                                                         Text {
                                                             Layout.fillWidth: true
-                                                            text: previewTile.modelData.kind === "clock"
-                                                                ? Tr.tr("Clock")
-                                                                : previewTile.modelData.kind === "media"
-                                                                    ? Tr.tr("Now Playing")
-                                                                    : previewTile.modelData.label
+                                                            text: previewTile.wkey === "weather"
+                                                                ? (Weather.city || Quiet.dockWeatherLocation || previewTile.modelData.label)
+                                                                : previewTile.modelData.label
                                                             color: Quiet.dim
                                                             font.pixelSize: 12
                                                             font.weight: Font.Medium
@@ -1619,13 +1789,22 @@ Item {
 
                                                     Text {
                                                         Layout.fillWidth: true
-                                                        text: previewTile.modelData.kind === "clock"
+                                                        visible: previewTile.wkey !== "dot_progress" && previewTile.wkey !== "quick_actions"
+                                                        text: previewTile.wkey === "clock"
                                                             ? `${Time.hourStr}:${Time.minuteStr}`
-                                                            : previewTile.modelData.kind === "media"
-                                                                ? (Players.active?.metadata["xesam:title"] || Tr.tr("Nothing playing"))
-                                                                : previewTile.previewHeadline
+                                                            : previewTile.wkey === "weather"
+                                                                ? WidgetHub.currentTempText(true)
+                                                                : previewTile.wkey === "cpu_sparkline"
+                                                                    ? `${Math.round(Cpu.percentage * 100)}% CPU · ${Math.round(Memory.percentage * 100)}% RAM`
+                                                                    : previewTile.wkey === "net_sparkline"
+                                                                        ? `↓ ${WidgetHub.formatRate(NetworkUsage.downloadSpeed)}/s   ↑ ${WidgetHub.formatRate(NetworkUsage.uploadSpeed)}/s`
+                                                                        : previewTile.wkey === "pomodoro"
+                                                                            ? WidgetHub.formatPomo(WidgetHub.pomoRemaining)
+                                                                            : previewTile.wkey === "now_playing"
+                                                                                ? (Players.active?.trackTitle || Tr.tr("Nothing playing"))
+                                                                                : previewTile.previewHeadline
                                                         color: Quiet.ink
-                                                        font.pixelSize: previewTile.modelData.kind === "clock" ? 34 : 17
+                                                        font.pixelSize: (previewTile.wkey === "clock" || previewTile.wkey === "weather" || previewTile.wkey === "pomodoro") ? 28 : 17
                                                         font.weight: Font.DemiBold
                                                         elide: Text.ElideRight
                                                         textFormat: Text.PlainText
@@ -1633,22 +1812,84 @@ Item {
 
                                                     Text {
                                                         Layout.fillWidth: true
-                                                        visible: previewTile.modelData.kind === "clock"
-                                                            || previewTile.modelData.kind === "media"
-                                                            || previewTile.previewSubline.length > 0
-                                                        text: previewTile.modelData.kind === "clock"
+                                                        visible: previewTile.wkey === "clock"
+                                                            || previewTile.wkey === "weather"
+                                                            || previewTile.wkey === "now_playing"
+                                                            || (!previewTile.modelData.isSystem && previewTile.previewSubline.length > 0)
+                                                        text: previewTile.wkey === "clock"
                                                             ? Time.format("dddd, MMMM d")
-                                                            : previewTile.modelData.kind === "media"
-                                                                ? (Players.active?.metadata["xesam:artist"] || Tr.tr("Media playback"))
-                                                                : previewTile.previewSubline
+                                                            : previewTile.wkey === "weather"
+                                                                ? Weather.description
+                                                                : previewTile.wkey === "now_playing"
+                                                                    ? (Players.active?.trackArtist || Tr.tr("Media playback"))
+                                                                    : previewTile.previewSubline
                                                         color: Quiet.dim
                                                         font.pixelSize: 12
                                                         elide: Text.ElideRight
                                                         textFormat: Text.PlainText
                                                     }
 
+                                                    // Dot Progress Gallery Preview
+                                                    Column {
+                                                        id: galDotPrev
+                                                        visible: previewTile.wkey === "dot_progress"
+                                                        spacing: 8
+                                                        readonly property var pstat: WidgetHub.progressStats()
+
+                                                        Grid {
+                                                            columns: 12
+                                                            rows: 2
+                                                            columnSpacing: 6
+                                                            rowSpacing: 6
+                                                            Repeater {
+                                                                model: 24
+                                                                delegate: Rectangle {
+                                                                    required property int index
+                                                                    width: 6.4
+                                                                    height: 6.4
+                                                                    radius: 3.2
+                                                                    color: Quiet.ink
+                                                                    opacity: index < (galDotPrev.pstat?.litDots ?? 0) ? 0.90 : 0.20
+                                                                }
+                                                            }
+                                                        }
+
+                                                        Text {
+                                                            text: `${galDotPrev.pstat?.label ?? ""} · ${galDotPrev.pstat?.percent ?? 0}%`
+                                                            color: Quiet.ink
+                                                            font.pixelSize: 16
+                                                            font.weight: Font.Bold
+                                                        }
+                                                    }
+
+                                                    // Quick Actions Gallery Preview
+                                                    RowLayout {
+                                                        visible: previewTile.wkey === "quick_actions"
+                                                        Layout.fillWidth: true
+                                                        Layout.topMargin: 8
+                                                        spacing: 8
+
+                                                        Repeater {
+                                                            model: [Tr.tr("Capture"), Tr.tr("Lock")]
+                                                            delegate: Rectangle {
+                                                                required property string modelData
+                                                                Layout.fillWidth: true
+                                                                implicitHeight: 54
+                                                                radius: 10
+                                                                color: Quiet.selected
+                                                                Text {
+                                                                    anchors.centerIn: parent
+                                                                    text: modelData
+                                                                    color: Quiet.ink
+                                                                    font.pixelSize: 12
+                                                                    font.weight: Font.Medium
+                                                                }
+                                                            }
+                                                        }
+                                                    }
+
                                                     Repeater {
-                                                        model: previewTile.modelData.kind === "app" ? previewTile.previewRows : []
+                                                        model: !previewTile.modelData.isSystem ? previewTile.previewRows : []
 
                                                         delegate: RowLayout {
                                                             id: snapRow
@@ -1685,7 +1926,7 @@ Item {
                                                     }
 
                                                     RowLayout {
-                                                        visible: previewTile.modelData.kind === "media"
+                                                        visible: previewTile.wkey === "now_playing"
                                                         Layout.fillWidth: true
                                                         spacing: 6
 
@@ -1714,7 +1955,7 @@ Item {
                                                     }
 
                                                     RowLayout {
-                                                        visible: previewTile.modelData.kind === "app"
+                                                        visible: !previewTile.modelData.isSystem
                                                             && (previewTile.modelData.actions?.length ?? 0) > 0
                                                         Layout.fillWidth: true
                                                         spacing: 6
@@ -1801,13 +2042,13 @@ Item {
                                             textFormat: Text.PlainText
                                         }
 
+                                        // Unified Size + Surface Placement Bar (Desktop & Dock)
                                         Row {
-                                            visible: (previewTile.modelData.sizes?.length ?? 0) > 1
                                             anchors.horizontalCenter: parent.horizontalCenter
-                                            spacing: 6
+                                            spacing: 5
 
                                             Repeater {
-                                                model: previewTile.modelData.sizes ?? []
+                                                model: (previewTile.modelData.sizes?.length ?? 0) > 1 ? previewTile.modelData.sizes : []
 
                                                 delegate: Rectangle {
                                                     id: sizePill
@@ -1836,6 +2077,56 @@ Item {
                                                         cursorShape: Qt.PointingHandCursor
                                                         onClicked: root.setPreviewSize(previewTile.modelData.key, sizePill.modelData)
                                                     }
+                                                }
+                                            }
+
+                                            Rectangle {
+                                                width: deskPillText.implicitWidth + 14
+                                                height: 22
+                                                radius: 11
+                                                color: previewTile.onDesktop ? Qt.alpha(Quiet.accent, 0.16) : Quiet.field
+                                                border.width: 1
+                                                border.color: previewTile.onDesktop ? Qt.alpha(Quiet.accent, 0.45) : Quiet.line
+
+                                                Text {
+                                                    id: deskPillText
+                                                    anchors.centerIn: parent
+                                                    text: previewTile.onDesktop ? Tr.tr("✓ Desktop") : Tr.tr("+ Desktop")
+                                                    color: previewTile.onDesktop ? Quiet.accent : Quiet.ink
+                                                    font.pixelSize: 10
+                                                    font.weight: Font.DemiBold
+                                                    textFormat: Text.PlainText
+                                                }
+
+                                                MouseArea {
+                                                    anchors.fill: parent
+                                                    cursorShape: Qt.PointingHandCursor
+                                                    onClicked: WidgetHub.toggleOnDesktop(previewTile.wkey, previewTile.chosenSize, root.screenName)
+                                                }
+                                            }
+
+                                            Rectangle {
+                                                width: dockPillText.implicitWidth + 14
+                                                height: 22
+                                                radius: 11
+                                                color: previewTile.inDock ? Qt.alpha(Quiet.accent, 0.16) : Quiet.field
+                                                border.width: 1
+                                                border.color: previewTile.inDock ? Qt.alpha(Quiet.accent, 0.45) : Quiet.line
+
+                                                Text {
+                                                    id: dockPillText
+                                                    anchors.centerIn: parent
+                                                    text: previewTile.inDock ? Tr.tr("✓ Dock") : Tr.tr("+ Dock")
+                                                    color: previewTile.inDock ? Quiet.accent : Quiet.ink
+                                                    font.pixelSize: 10
+                                                    font.weight: Font.DemiBold
+                                                    textFormat: Text.PlainText
+                                                }
+
+                                                MouseArea {
+                                                    anchors.fill: parent
+                                                    cursorShape: Qt.PointingHandCursor
+                                                    onClicked: WidgetHub.toggleInDock(previewTile.wkey)
                                                 }
                                             }
                                         }

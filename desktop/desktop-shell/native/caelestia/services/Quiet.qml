@@ -87,6 +87,16 @@ Singleton {
     readonly property bool barLiquidGlass: preferences.barLiquidGlass !== false
     readonly property bool barGenie: preferences.barGenie !== false
     readonly property bool barDockWidgets: preferences.barDockWidgets !== false
+    readonly property var systemWidgetIds: [
+        "clock",
+        "weather",
+        "cpu_sparkline",
+        "net_sparkline",
+        "dot_progress",
+        "now_playing",
+        "pomodoro",
+        "quick_actions"
+    ]
     readonly property var allDockWidgetIds: [
         "weather",
         "cpu_sparkline",
@@ -96,16 +106,25 @@ Singleton {
         "pomodoro",
         "quick_actions"
     ]
+    function normalizeWidgetKey(rawId: string): string {
+        const id = `${rawId || ""}`.trim();
+        return id === "media" ? "now_playing" : id;
+    }
+    function isValidWidgetKey(rawId: string): bool {
+        const id = normalizeWidgetKey(rawId);
+        if (systemWidgetIds.includes(id))
+            return true;
+        return /^[A-Za-z0-9][A-Za-z0-9._-]{0,254}:[a-z][a-z0-9_-]{0,63}$/.test(id);
+    }
     readonly property var activeDockWidgets: {
         const raw = preferences.dockWidgets;
         if (raw === undefined || raw === null)
             return allDockWidgetIds;
-        const allowed = new Set(allDockWidgetIds);
         const seen = new Set();
         const out = [];
         for (let i = 0; i < raw.length; ++i) {
-            const id = `${raw[i] || ""}`.trim();
-            if (allowed.has(id) && !seen.has(id)) {
+            const id = normalizeWidgetKey(`${raw[i] || ""}`);
+            if (isValidWidgetKey(id) && !seen.has(id)) {
                 seen.add(id);
                 out.push(id);
             }
@@ -725,8 +744,8 @@ Singleton {
     }
 
     function toggleDockWidget(widgetId: string): void {
-        const id = `${widgetId || ""}`.trim();
-        if (!allDockWidgetIds.includes(id))
+        const id = normalizeWidgetKey(widgetId);
+        if (!isValidWidgetKey(id))
             return;
         const cur = [...activeDockWidgets];
         const idx = cur.indexOf(id);
@@ -739,8 +758,9 @@ Singleton {
     }
 
     function moveDockWidget(widgetId: string, delta: int): void {
+        const id = normalizeWidgetKey(widgetId);
         const cur = [...activeDockWidgets];
-        const idx = cur.indexOf(widgetId);
+        const idx = cur.indexOf(id);
         const nextIdx = idx + delta;
         if (idx < 0 || nextIdx < 0 || nextIdx >= cur.length)
             return;

@@ -13,6 +13,7 @@ import Quickshell.Services.SystemTray
 import Caelestia
 import Caelestia.Config
 import Caelestia.I18n
+import Caelestia.Services
 import Caelestia.State
 import qs.components
 import qs.components.containers
@@ -38,6 +39,9 @@ StyledWindow {
     readonly property bool pinMenu: displayedPage === "pin"
     readonly property bool barContextMenu: displayedPage === "bar"
     readonly property bool dockWidgetsPage: displayedPage === "dockwidgets"
+    readonly property bool weatherPage: displayedPage === "weather"
+    readonly property bool sysStatsPage: displayedPage === "sysstats"
+    readonly property bool centeredDockPopup: dockWidgetsPage || weatherPage || sysStatsPage
     property string focusDockWidget: ""
     readonly property bool contextMenu: pinMenu || barContextMenu || trayPopup
     readonly property bool compactListPage: displayedPage === "wifi" || displayedPage === "bluetooth" || displayedPage === "nearby"
@@ -116,8 +120,13 @@ StyledWindow {
                 Quiet.refreshNearby(true);
             } else if (page === "nearby") {
                 Quiet.refreshNearby(false);
+            } else if (page === "weather") {
+                Weather.reload();
+            } else if (page === "dockwidgets") {
+                WidgetHub.reloadCatalog();
             }
         }
+        WidgetHub.previewActive = opened && (page === "dockwidgets" || page === "sysstats");
     }
 
     Timer {
@@ -127,6 +136,7 @@ StyledWindow {
         onTriggered: Quiet.refreshNearby(true)
     }
     onOpenedChanged: {
+        WidgetHub.previewActive = opened && (displayedPage === "dockwidgets" || displayedPage === "sysstats");
         if (opened)
             scroll.forceActiveFocus();
         else
@@ -145,8 +155,8 @@ StyledWindow {
     anchors {
         top: !root.fromBottom
         bottom: root.fromBottom
-        left: Quiet.barPosition === "left" || (!Quiet.barVertical && (root.contextMenu || root.dockWidgetsPage))
-        right: Quiet.barPosition === "right" || (!Quiet.barVertical && !root.contextMenu && !root.dockWidgetsPage)
+        left: Quiet.barPosition === "left" || (!Quiet.barVertical && (root.contextMenu || root.centeredDockPopup))
+        right: Quiet.barPosition === "right" || (!Quiet.barVertical && !root.contextMenu && !root.centeredDockPopup)
     }
     margins {
         top: root.fromBottom ? 0 : Quiet.barVertical
@@ -155,12 +165,12 @@ StyledWindow {
         bottom: !root.fromBottom ? 0 : (Quiet.barVertical
             ? (root.contextMenu ? 4 : 8) - root.slideDistance
             : root.barOffset + (root.contextMenu ? 4 : 6) - root.slideDistance)
-        left: Quiet.barPosition === "left" ? root.barOffset + 6 : (root.dockWidgetsPage
+        left: Quiet.barPosition === "left" ? root.barOffset + 6 : (root.centeredDockPopup
             ? Math.max(8, Math.round(((root.screen ? root.screen.width : 1280) - root.implicitWidth) / 2))
             : (root.contextMenu
                 ? Math.max(8, Math.min(root.pinX, root.screen.width - root.implicitWidth - 8))
                 : 0))
-        right: Quiet.barPosition === "right" ? root.barOffset + 6 : ((root.contextMenu || root.dockWidgetsPage) ? 0 : root.capsuleRightMargin)
+        right: Quiet.barPosition === "right" ? root.barOffset + 6 : ((root.contextMenu || root.centeredDockPopup) ? 0 : root.capsuleRightMargin)
     }
     exclusiveZone: 0
     implicitWidth: Math.min(trayGrid
@@ -169,11 +179,13 @@ StyledWindow {
         : displayedPage === "nearby" ? 280
         : compactListPage ? 256
         : contextMenu ? 196
-        : dockWidgetsPage ? 520
+        : weatherPage ? 332
+        : sysStatsPage ? 336
+        : dockWidgetsPage ? 556
         : displayedPage === "overview" ? (Players.active !== null ? 520 : Math.max(468, Math.round(468 * GlobalConfig.appearance.font.scale))) : 348, screen.width - 16)
     implicitHeight: slideDistance
         + Math.max(1, Math.min(body.implicitHeight + (contextMenu ? 8 : compactListPage ? 12 : 28),
-            Math.min(compactListPage ? 340 : screen.height,
+            Math.min(compactListPage ? 340 : dockWidgetsPage ? 500 : screen.height,
                 screen.height - (Quiet.barVertical ? 0 : bar.outerExtent) - 16)))
     WlrLayershell.layer: WlrLayer.Overlay
     WlrLayershell.keyboardFocus: opened ? WlrKeyboardFocus.OnDemand : WlrKeyboardFocus.None
@@ -959,7 +971,7 @@ StyledWindow {
                     }
                 }
 
-                // CoolDock Visual Widget Control Center centered above/below the Dock
+                // Unified Visual Widget Center centered above/below the Dock
                 ColumnLayout {
                     id: dockWidgetsLayout
                     visible: root.dockWidgetsPage
@@ -968,22 +980,11 @@ StyledWindow {
 
                     readonly property bool isLight: Quiet.barPalette.light
                     readonly property real fScale: GlobalConfig.appearance.font.scale
-                    readonly property var catalog: [
-                        { id: "weather", title: Tr.tr("Weather") },
-                        { id: "cpu_sparkline", title: Tr.tr("CPU & Memory") },
-                        { id: "net_sparkline", title: Tr.tr("Network") },
-                        { id: "dot_progress", title: Tr.tr("Time Progress") },
-                        { id: "now_playing", title: Tr.tr("Now Playing") },
-                        { id: "pomodoro", title: Tr.tr("Focus Timer") },
-                        { id: "quick_actions", title: Tr.tr("Quick Actions") }
-                    ]
+                    readonly property string screenName: root.screen?.name ?? ""
+                    readonly property var catalog: WidgetHub.allItems
 
                     function previewTempText(): string {
-                        const c = (Weather.cc && Weather.cc.tempC !== undefined && isFinite(Number(Weather.cc.tempC)))
-                            ? Number(Weather.cc.tempC)
-                            : 21;
-                        const v = Quiet.dockWeatherUnit === "f" ? Math.round(c * 9 / 5 + 32) : Math.round(c);
-                        return `${v}°${Quiet.dockWeatherUnit === "f" ? "F" : "C"}`;
+                        return WidgetHub.currentTempText(true);
                     }
 
                     RowLayout {
@@ -992,10 +993,30 @@ StyledWindow {
 
                         Text {
                             Layout.fillWidth: true
-                            text: Tr.tr("Dock Widgets")
+                            text: Tr.tr("Widgets")
                             color: Quiet.ink
                             font.pixelSize: Math.round(14 * dockWidgetsLayout.fScale)
                             font.weight: Font.DemiBold
+                        }
+
+                        QuietButton {
+                            implicitHeight: 28
+                            leftPadding: 10
+                            rightPadding: 10
+                            cornerRadius: 14
+                            onClicked: {
+                                root.focusDockWidget = "";
+                                root.page = "";
+                                ShellState.widgetGalleryRequested("__all__");
+                            }
+                            contentItem: Text {
+                                text: Tr.tr("Desktop Gallery…")
+                                color: Quiet.ink
+                                font.pixelSize: Math.round(11.5 * dockWidgetsLayout.fScale)
+                                font.weight: Font.Medium
+                                horizontalAlignment: Text.AlignHCenter
+                                verticalAlignment: Text.AlignVCenter
+                            }
                         }
 
                         QuietButton {
@@ -1022,7 +1043,7 @@ StyledWindow {
                             highlighted: Quiet.barDockWidgets
                             onClicked: Quiet.setBarDockWidgets(!Quiet.barDockWidgets)
                             contentItem: Text {
-                                text: Quiet.barDockWidgets ? Tr.tr("On") : Tr.tr("Off")
+                                text: Quiet.barDockWidgets ? Tr.tr("Dock On") : Tr.tr("Dock Off")
                                 color: Quiet.ink
                                 font.pixelSize: Math.round(11.5 * dockWidgetsLayout.fScale)
                                 font.weight: Font.DemiBold
@@ -1063,25 +1084,26 @@ StyledWindow {
                         columns: 2
                         columnSpacing: 10
                         rowSpacing: 10
-                        opacity: Quiet.barDockWidgets ? 1.0 : 0.48
 
                         Repeater {
                             model: dockWidgetsLayout.catalog
                             delegate: Rectangle {
                                 id: pickerCard
                                 required property var modelData
-                                readonly property string wid: modelData.id
+                                readonly property string wid: modelData.key
+                                readonly property bool isApp: !modelData.isSystem
                                 readonly property int activeIndex: Quiet.activeDockWidgets.indexOf(wid)
-                                readonly property bool added: activeIndex >= 0
+                                readonly property bool added: Quiet.barDockWidgets && activeIndex >= 0
+                                readonly property bool onDesktop: WidgetHub.isOnDesktop(wid, dockWidgetsLayout.screenName)
                                 readonly property bool focused: root.focusDockWidget === wid
 
                                 Layout.fillWidth: true
                                 Layout.alignment: Qt.AlignTop
                                 implicitHeight: cardCol.implicitHeight + 18
                                 radius: 13
-                                color: added ? Quiet.selected : Quiet.field
+                                color: (added || onDesktop) ? Quiet.selected : Quiet.field
                                 border.width: focused ? 1.5 : 1
-                                border.color: focused ? Quiet.accent : (added ? Qt.alpha(Quiet.accent, 0.42) : Quiet.line)
+                                border.color: focused ? Quiet.accent : ((added || onDesktop) ? Qt.alpha(Quiet.accent, 0.42) : Quiet.line)
 
                                 ColumnLayout {
                                     id: cardCol
@@ -1106,14 +1128,82 @@ StyledWindow {
                                         ClippingRectangle {
                                             anchors.centerIn: parent
                                             width: pickerCard.wid === "now_playing" ? 168
+                                                : (pickerCard.isApp ? 152
                                                 : (pickerCard.wid === "net_sparkline" ? 114
                                                 : (pickerCard.wid === "cpu_sparkline" || pickerCard.wid === "dot_progress" || pickerCard.wid === "pomodoro" ? 102
-                                                : (pickerCard.wid === "weather" ? 96 : 70)))
+                                                : (pickerCard.wid === "weather" ? 96 : 74))))
                                             height: 34
                                             radius: 9
                                             color: dockWidgetsLayout.isLight ? Qt.rgba(1, 1, 1, 0.86) : Qt.rgba(1, 1, 1, 0.09)
                                             border.width: 1
                                             border.color: dockWidgetsLayout.isLight ? Qt.rgba(0, 0, 0, 0.09) : Qt.rgba(1, 1, 1, 0.16)
+
+                                            // Clock Preview
+                                            Column {
+                                                visible: pickerCard.wid === "clock"
+                                                anchors.centerIn: parent
+                                                spacing: 0
+
+                                                Text {
+                                                    anchors.horizontalCenter: parent.horizontalCenter
+                                                    text: `${Time.hourStr}:${Time.minuteStr}`
+                                                    color: Quiet.ink
+                                                    font.pixelSize: 11.5
+                                                    font.weight: Font.Bold
+                                                }
+                                                Text {
+                                                    anchors.horizontalCenter: parent.horizontalCenter
+                                                    text: Qt.formatDate(Time.date, "ddd d")
+                                                    color: Quiet.dim
+                                                    font.pixelSize: 8
+                                                }
+                                            }
+
+                                            // App Widget Preview
+                                            Row {
+                                                id: appPreviewRow
+                                                visible: pickerCard.isApp
+                                                anchors.fill: parent
+                                                anchors.leftMargin: 7
+                                                anchors.rightMargin: 7
+                                                spacing: 6
+
+                                                readonly property var sample: WidgetHub.snapshots[pickerCard.wid] ?? WidgetHub.sampleSnapshot(pickerCard.wid)
+
+                                                Image {
+                                                    width: 18
+                                                    height: 18
+                                                    anchors.verticalCenter: parent.verticalCenter
+                                                    source: pickerCard.modelData.iconSource ?? ""
+                                                    sourceSize: Qt.size(36, 36)
+                                                    fillMode: Image.PreserveAspectFit
+                                                    smooth: true
+                                                }
+
+                                                Column {
+                                                    width: Math.max(40, parent.width - 28)
+                                                    anchors.verticalCenter: parent.verticalCenter
+                                                    spacing: 0
+
+                                                    Text {
+                                                        width: parent.width
+                                                        text: appPreviewRow.sample?.items?.[0]?.title
+                                                            || WidgetHub.headlineFor(pickerCard.modelData.label, appPreviewRow.sample, pickerCard.modelData.label)
+                                                        color: Quiet.ink
+                                                        font.pixelSize: 9.5
+                                                        font.weight: Font.DemiBold
+                                                        elide: Text.ElideRight
+                                                    }
+
+                                                    Text {
+                                                        width: parent.width
+                                                        text: appPreviewRow.sample?.detail || pickerCard.modelData.appName
+                                                        color: Quiet.dim
+                                                        font.pixelSize: 8
+                                                        elide: Text.ElideRight
+                                                    }
+                                                }
+                                            }
 
                                             // Weather Preview
                                             Row {
@@ -1471,16 +1561,16 @@ StyledWindow {
                                         }
                                     }
 
-                                    // Title + Reorder + Add/Remove Action Row
+                                    // Title + Dual Surface Placement Row (Desktop & Dock)
                                     RowLayout {
                                         Layout.fillWidth: true
-                                        spacing: 6
+                                        spacing: 4
 
                                         Text {
                                             Layout.fillWidth: true
-                                            text: pickerCard.modelData.title
+                                            text: pickerCard.modelData.label
                                             color: Quiet.ink
-                                            font.pixelSize: Math.round(12 * dockWidgetsLayout.fScale)
+                                            font.pixelSize: Math.round(11.8 * dockWidgetsLayout.fScale)
                                             font.weight: Font.DemiBold
                                             elide: Text.ElideRight
                                         }
@@ -1490,18 +1580,18 @@ StyledWindow {
                                             spacing: 2
 
                                             QuietButton {
-                                                implicitWidth: 22
+                                                implicitWidth: 20
                                                 implicitHeight: 22
                                                 padding: 0
-                                                cornerRadius: 11
+                                                cornerRadius: 10
                                                 enabled: pickerCard.activeIndex > 0
                                                 opacity: enabled ? 0.88 : 0.25
                                                 onClicked: Quiet.moveDockWidget(pickerCard.wid, -1)
                                                 contentItem: Item {
                                                     Shape {
                                                         anchors.centerIn: parent
-                                                        width: 13
-                                                        height: 13
+                                                        width: 12
+                                                        height: 12
                                                         preferredRendererType: Shape.CurveRenderer
                                                         ShapePath {
                                                             fillColor: "transparent"
@@ -1509,25 +1599,25 @@ StyledWindow {
                                                             strokeWidth: 1.5
                                                             capStyle: ShapePath.RoundCap
                                                             joinStyle: ShapePath.RoundJoin
-                                                            PathSvg { path: "M8.4 3.5 L4.8 6.5 L8.4 9.5" }
+                                                            PathSvg { path: "M8.0 3.2 L4.4 6.0 L8.0 8.8" }
                                                         }
                                                     }
                                                 }
                                             }
 
                                             QuietButton {
-                                                implicitWidth: 22
+                                                implicitWidth: 20
                                                 implicitHeight: 22
                                                 padding: 0
-                                                cornerRadius: 11
+                                                cornerRadius: 10
                                                 enabled: pickerCard.activeIndex >= 0 && pickerCard.activeIndex < Quiet.activeDockWidgets.length - 1
                                                 opacity: enabled ? 0.88 : 0.25
                                                 onClicked: Quiet.moveDockWidget(pickerCard.wid, 1)
                                                 contentItem: Item {
                                                     Shape {
                                                         anchors.centerIn: parent
-                                                        width: 13
-                                                        height: 13
+                                                        width: 12
+                                                        height: 12
                                                         preferredRendererType: Shape.CurveRenderer
                                                         ShapePath {
                                                             fillColor: "transparent"
@@ -1535,7 +1625,7 @@ StyledWindow {
                                                             strokeWidth: 1.5
                                                             capStyle: ShapePath.RoundCap
                                                             joinStyle: ShapePath.RoundJoin
-                                                            PathSvg { path: "M4.8 3.5 L8.4 6.5 L4.8 9.5" }
+                                                            PathSvg { path: "M4.4 3.2 L8.0 6.0 L4.4 8.8" }
                                                         }
                                                     }
                                                 }
@@ -1543,30 +1633,39 @@ StyledWindow {
                                         }
 
                                         QuietButton {
-                                            implicitHeight: 24
-                                            leftPadding: 10
-                                            rightPadding: 10
-                                            cornerRadius: 12
-                                            highlighted: !pickerCard.added
-                                            onClicked: {
-                                                if (!Quiet.barDockWidgets)
-                                                    Quiet.setBarDockWidgets(true);
-                                                Quiet.toggleDockWidget(pickerCard.wid);
+                                            implicitHeight: 23
+                                            leftPadding: 8
+                                            rightPadding: 8
+                                            cornerRadius: 11.5
+                                            highlighted: pickerCard.onDesktop
+                                            onClicked: WidgetHub.toggleOnDesktop(pickerCard.wid, "", dockWidgetsLayout.screenName)
+                                            contentItem: Text {
+                                                text: pickerCard.onDesktop ? Tr.tr("✓ Desktop") : Tr.tr("+ Desktop")
+                                                color: pickerCard.onDesktop ? Quiet.accent : Quiet.dim
+                                                font.pixelSize: Math.round(10.2 * dockWidgetsLayout.fScale)
+                                                font.weight: Font.DemiBold
+                                                horizontalAlignment: Text.AlignHCenter
+                                                verticalAlignment: Text.AlignVCenter
                                             }
+                                        }
+
+                                        QuietButton {
+                                            implicitHeight: 23
+                                            leftPadding: 8
+                                            rightPadding: 8
+                                            cornerRadius: 11.5
+                                            highlighted: !pickerCard.added
+                                            onClicked: WidgetHub.toggleInDock(pickerCard.wid)
                                             TapHandler {
                                                 acceptedButtons: Qt.RightButton
-                                                onTapped: {
-                                                    if (!Quiet.barDockWidgets)
-                                                        Quiet.setBarDockWidgets(true);
-                                                    Quiet.toggleDockWidget(pickerCard.wid);
-                                                }
+                                                onTapped: WidgetHub.toggleInDock(pickerCard.wid)
                                             }
                                             contentItem: Text {
-                                                text: pickerCard.added ? Tr.tr("Remove") : Tr.tr("+ Add")
+                                                text: pickerCard.added ? Tr.tr("− Dock") : Tr.tr("+ Dock")
                                                 color: pickerCard.added
                                                     ? (dockWidgetsLayout.isLight ? "#ff3b30" : "#ff453a")
                                                     : Quiet.accent
-                                                font.pixelSize: Math.round(11 * dockWidgetsLayout.fScale)
+                                                font.pixelSize: Math.round(10.2 * dockWidgetsLayout.fScale)
                                                 font.weight: Font.DemiBold
                                                 horizontalAlignment: Text.AlignHCenter
                                                 verticalAlignment: Text.AlignVCenter
@@ -1716,6 +1815,371 @@ StyledWindow {
                                     }
                                 }
                             }
+                        }
+                    }
+                }
+
+                // Dedicated Frosted Weather Forecast Popup (opened by clicking Weather Dock tile)
+                ColumnLayout {
+                    id: weatherPopup
+                    visible: root.weatherPage
+                    Layout.fillWidth: true
+                    spacing: 12
+
+                    readonly property real fScale: GlobalConfig.appearance.font.scale
+                    readonly property var todayFc: Weather.forecast?.length > 0 ? Weather.forecast[0] : null
+
+                    RowLayout {
+                        Layout.fillWidth: true
+                        spacing: 8
+
+                        ColumnLayout {
+                            Layout.fillWidth: true
+                            spacing: 1
+
+                            Text {
+                                Layout.fillWidth: true
+                                text: Weather.city || Quiet.dockWeatherLocation || Tr.tr("Weather")
+                                color: Quiet.ink
+                                font.pixelSize: Math.round(15 * weatherPopup.fScale)
+                                font.weight: Font.Bold
+                                elide: Text.ElideRight
+                            }
+
+                            Text {
+                                Layout.fillWidth: true
+                                text: Weather.description
+                                color: Quiet.dim
+                                font.pixelSize: Math.round(11.5 * weatherPopup.fScale)
+                                elide: Text.ElideRight
+                            }
+                        }
+
+                        Row {
+                            spacing: 3
+                            Repeater {
+                                model: ["c", "f"]
+                                delegate: QuietButton {
+                                    required property string modelData
+                                    implicitHeight: 24
+                                    leftPadding: 8
+                                    rightPadding: 8
+                                    cornerRadius: 12
+                                    highlighted: Quiet.dockWeatherUnit === modelData
+                                    onClicked: Quiet.setDockWeatherUnit(modelData)
+                                    contentItem: Text {
+                                        text: modelData === "f" ? "°F" : "°C"
+                                        color: Quiet.dockWeatherUnit === modelData ? Quiet.accent : Quiet.dim
+                                        font.pixelSize: 11
+                                        font.weight: Font.DemiBold
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    RowLayout {
+                        Layout.fillWidth: true
+                        spacing: 12
+
+                        Text {
+                            text: WidgetHub.currentTempText(true)
+                            color: Quiet.ink
+                            font.pixelSize: Math.round(34 * weatherPopup.fScale)
+                            font.weight: Font.DemiBold
+                        }
+
+                        Item { Layout.fillWidth: true }
+
+                        Column {
+                            visible: weatherPopup.todayFc !== null
+                            spacing: 2
+
+                            Text {
+                                anchors.right: parent.right
+                                text: weatherPopup.todayFc
+                                    ? `${Tr.tr("H")}: ${WidgetHub.formatTempValue(weatherPopup.todayFc.maxTempC, false)}  ${Tr.tr("L")}: ${WidgetHub.formatTempValue(weatherPopup.todayFc.minTempC, false)}`
+                                    : ""
+                                color: Quiet.ink
+                                font.pixelSize: Math.round(11.5 * weatherPopup.fScale)
+                                font.weight: Font.Medium
+                            }
+
+                            Text {
+                                anchors.right: parent.right
+                                text: Weather.cc
+                                    ? `${Tr.tr("Feels")} ${WidgetHub.formatTempValue(Weather.cc.feelsLikeC, false)} · ${Weather.humidity}% · ${Math.round(Weather.windSpeed)} km/h`
+                                    : ""
+                                color: Quiet.dim
+                                font.pixelSize: Math.round(10.5 * weatherPopup.fScale)
+                            }
+                        }
+                    }
+
+                    Separator { visible: (Weather.forecast?.length ?? 0) > 0 }
+
+                    ColumnLayout {
+                        visible: (Weather.forecast?.length ?? 0) > 0
+                        Layout.fillWidth: true
+                        spacing: 6
+
+                        Repeater {
+                            model: (Weather.forecast ?? []).slice(0, 5)
+                            delegate: RowLayout {
+                                id: fcRow
+                                required property var modelData
+                                required property int index
+
+                                Layout.fillWidth: true
+                                spacing: 8
+
+                                Text {
+                                    Layout.preferredWidth: 78
+                                    text: fcRow.index === 0
+                                        ? Tr.tr("Today")
+                                        : Qt.formatDate(new Date(fcRow.modelData.date), "ddd, MMM d")
+                                    color: Quiet.ink
+                                    font.pixelSize: Math.round(12 * weatherPopup.fScale)
+                                    font.weight: fcRow.index === 0 ? Font.DemiBold : Font.Normal
+                                    elide: Text.ElideRight
+                                }
+
+                                Text {
+                                    Layout.fillWidth: true
+                                    text: Weather.getWeatherCondition(String(fcRow.modelData.weatherCode ?? 0))
+                                    color: Quiet.dim
+                                    font.pixelSize: Math.round(11 * weatherPopup.fScale)
+                                    elide: Text.ElideRight
+                                }
+
+                                Text {
+                                    text: `${WidgetHub.formatTempValue(fcRow.modelData.minTempC, false)} / ${WidgetHub.formatTempValue(fcRow.modelData.maxTempC, false)}`
+                                    color: Quiet.ink
+                                    font.pixelSize: Math.round(12 * weatherPopup.fScale)
+                                    font.weight: Font.DemiBold
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // Dedicated Frosted System Monitor Popup (opened by clicking CPU or Network Dock tile)
+                ColumnLayout {
+                    id: sysStatsPopup
+                    visible: root.sysStatsPage
+                    Layout.fillWidth: true
+                    spacing: 10
+
+                    readonly property real fScale: GlobalConfig.appearance.font.scale
+                    readonly property bool isLight: Quiet.barPalette.light
+                    readonly property real memUsedGib: (Number(Memory.used) || 0) / (1024 * 1024)
+                    readonly property real memTotalGib: Math.max(0.1, (Number(Memory.total) || 0) / (1024 * 1024))
+
+                    RowLayout {
+                        Layout.fillWidth: true
+                        spacing: 6
+
+                        Text {
+                            Layout.fillWidth: true
+                            text: Tr.tr("System Monitor")
+                            color: Quiet.ink
+                            font.pixelSize: Math.round(14 * sysStatsPopup.fScale)
+                            font.weight: Font.DemiBold
+                        }
+
+                        Repeater {
+                            model: [
+                                { key: "cpu", label: "CPU" },
+                                { key: "ram", label: "RAM" }
+                            ]
+                            delegate: QuietButton {
+                                required property var modelData
+                                implicitHeight: 24
+                                leftPadding: 8
+                                rightPadding: 8
+                                cornerRadius: 12
+                                highlighted: Quiet.dockSysMetric === modelData.key
+                                onClicked: Quiet.setDockSysMetric(modelData.key)
+                                contentItem: Text {
+                                    text: modelData.label
+                                    color: Quiet.dockSysMetric === modelData.key ? Quiet.accent : Quiet.dim
+                                    font.pixelSize: 10.5
+                                    font.weight: Font.DemiBold
+                                }
+                            }
+                        }
+                    }
+
+                    // CPU Live Card
+                    Rectangle {
+                        Layout.fillWidth: true
+                        implicitHeight: 62
+                        radius: 11
+                        color: Quiet.field
+                        border.width: 1
+                        border.color: Quiet.line
+                        clip: true
+
+                        Canvas {
+                            readonly property int rev: WidgetHub.statsTickRev
+                            anchors.left: parent.left
+                            anchors.right: parent.right
+                            anchors.bottom: parent.bottom
+                            height: 36
+                            onRevChanged: requestPaint()
+                            onWidthChanged: requestPaint()
+                            onPaint: {
+                                const ctx = getContext("2d");
+                                ctx.clearRect(0, 0, width, height);
+                                WidgetHub.paintSmoothArea(
+                                    ctx, width, height, WidgetHub.cpuHistory, 1.0,
+                                    sysStatsPopup.isLight ? "#059669" : "#34d399",
+                                    sysStatsPopup.isLight ? "5, 150, 105" : "52, 211, 153",
+                                    0.24
+                                );
+                            }
+                        }
+
+                        RowLayout {
+                            anchors.left: parent.left
+                            anchors.right: parent.right
+                            anchors.top: parent.top
+                            anchors.margins: 9
+                            Text {
+                                text: "CPU"
+                                color: Quiet.dim
+                                font.pixelSize: 11.5
+                                font.weight: Font.DemiBold
+                            }
+                            Item { Layout.fillWidth: true }
+                            Text {
+                                text: Cpu.temperature > 0
+                                    ? `${Math.round(Cpu.temperature)}°C · ${Math.round(Cpu.percentage * 100)}%`
+                                    : `${Math.round(Cpu.percentage * 100)}%`
+                                color: Quiet.ink
+                                font.pixelSize: 12
+                                font.weight: Font.Bold
+                            }
+                        }
+                    }
+
+                    // Memory Live Card
+                    Rectangle {
+                        Layout.fillWidth: true
+                        implicitHeight: 62
+                        radius: 11
+                        color: Quiet.field
+                        border.width: 1
+                        border.color: Quiet.line
+                        clip: true
+
+                        Canvas {
+                            readonly property int rev: WidgetHub.statsTickRev
+                            anchors.left: parent.left
+                            anchors.right: parent.right
+                            anchors.bottom: parent.bottom
+                            height: 36
+                            onRevChanged: requestPaint()
+                            onWidthChanged: requestPaint()
+                            onPaint: {
+                                const ctx = getContext("2d");
+                                ctx.clearRect(0, 0, width, height);
+                                WidgetHub.paintSmoothArea(
+                                    ctx, width, height, WidgetHub.memHistory, 1.0,
+                                    sysStatsPopup.isLight ? "#0284c7" : "#38bdf8",
+                                    sysStatsPopup.isLight ? "2, 132, 199" : "56, 189, 248",
+                                    0.24
+                                );
+                            }
+                        }
+
+                        RowLayout {
+                            anchors.left: parent.left
+                            anchors.right: parent.right
+                            anchors.top: parent.top
+                            anchors.margins: 9
+                            Text {
+                                text: Tr.tr("Memory")
+                                color: Quiet.dim
+                                font.pixelSize: 11.5
+                                font.weight: Font.DemiBold
+                            }
+                            Item { Layout.fillWidth: true }
+                            Text {
+                                text: `${sysStatsPopup.memUsedGib.toFixed(1)} / ${sysStatsPopup.memTotalGib.toFixed(0)} GiB · ${Math.round(Memory.percentage * 100)}%`
+                                color: Quiet.ink
+                                font.pixelSize: 12
+                                font.weight: Font.Bold
+                            }
+                        }
+                    }
+
+                    // Network Live Card
+                    Rectangle {
+                        Layout.fillWidth: true
+                        implicitHeight: 62
+                        radius: 11
+                        color: Quiet.field
+                        border.width: 1
+                        border.color: Quiet.line
+                        clip: true
+
+                        Canvas {
+                            readonly property int rev: WidgetHub.statsTickRev
+                            anchors.left: parent.left
+                            anchors.right: parent.right
+                            anchors.bottom: parent.bottom
+                            height: 36
+                            onRevChanged: requestPaint()
+                            onWidthChanged: requestPaint()
+                            onPaint: {
+                                const ctx = getContext("2d");
+                                ctx.clearRect(0, 0, width, height);
+                                let peak = 32768;
+                                for (let i = 0; i < WidgetHub.rxHistory.length; ++i)
+                                    peak = Math.max(peak, WidgetHub.rxHistory[i] || 0, WidgetHub.txHistory[i] || 0);
+                                WidgetHub.paintSmoothArea(
+                                    ctx, width, height, WidgetHub.txHistory, peak,
+                                    sysStatsPopup.isLight ? "#6366f1" : "#818cf8",
+                                    sysStatsPopup.isLight ? "99, 102, 241" : "129, 140, 248",
+                                    0.18
+                                );
+                                WidgetHub.paintSmoothArea(
+                                    ctx, width, height, WidgetHub.rxHistory, peak,
+                                    sysStatsPopup.isLight ? "#0284c7" : "#38bdf8",
+                                    sysStatsPopup.isLight ? "2, 132, 199" : "56, 189, 248",
+                                    0.24
+                                );
+                            }
+                        }
+
+                        RowLayout {
+                            anchors.left: parent.left
+                            anchors.right: parent.right
+                            anchors.top: parent.top
+                            anchors.margins: 9
+                            Text {
+                                text: Tr.tr("Network")
+                                color: Quiet.dim
+                                font.pixelSize: 11.5
+                                font.weight: Font.DemiBold
+                            }
+                            Item { Layout.fillWidth: true }
+                            Text {
+                                text: `↓ ${WidgetHub.formatRate(NetworkUsage.downloadSpeed)}/s   ↑ ${WidgetHub.formatRate(NetworkUsage.uploadSpeed)}/s`
+                                color: Quiet.ink
+                                font.pixelSize: 11.5
+                                font.weight: Font.Bold
+                            }
+                        }
+                    }
+
+                    PinMenuItem {
+                        label: Tr.tr("Open Activity Monitor")
+                        drawing: "M1.8 11.8 L5.2 8.2 L8.2 9.8 L11.6 4.8 L14.2 6.4"
+                        onClicked: {
+                            root.page = "";
+                            Quiet.activate("com.yuos.Monitor");
                         }
                     }
                 }

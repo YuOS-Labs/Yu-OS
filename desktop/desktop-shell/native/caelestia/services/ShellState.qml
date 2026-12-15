@@ -13,6 +13,7 @@ Singleton {
     signal osdRequested(string kind)
     signal screenshotRequested()
     signal launchpadToggleRequested()
+    signal widgetGalleryRequested(string source)
     signal launchpadCloseRequested()
     signal missionControlCloseRequested()
 

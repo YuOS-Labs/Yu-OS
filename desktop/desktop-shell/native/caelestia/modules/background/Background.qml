@@ -23,6 +23,13 @@ Scope {
             widgetsRequested(target, editing);
     }
 
+    Connections {
+        target: ShellState
+        function onWidgetGalleryRequested(source: string): void {
+            root.requestWidgets("", false);
+        }
+    }
+
     IpcHandler {
         function add(screen: string): void {
             root.requestWidgets(screen, false);

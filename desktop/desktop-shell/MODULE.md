@@ -35,8 +35,9 @@ engine and private Qt runtime; they must not depend on a distribution
 | `apps/desktop-shell/app.json` | Fixed GUI entry and its machine-checked capability declaration |
 | `native/caelestia/services/Hypr.qml` | Broker-backed window, workspace and output presentation |
 | `native/caelestia/services/Quiet.qml` | Shared light/dark palette, Dock window projection and private presentation preferences |
-| `native/caelestia/modules/drawers/{TopBar,QuietMenu}.qml` | Per-output reserved top edge, Dock and locally anchored Quiet panels |
-| `native/caelestia/modules/background/WidgetCanvas.qml` | Per-display layout and renderer for built-in desktop widgets |
+| `native/caelestia/services/WidgetHub.qml` | Unified catalog, live sensor/timer streams and App widget snapshot cache shared by Desktop cards and Dock pills |
+| `native/caelestia/modules/drawers/{TopBar,DockWidgets,QuietMenu}.qml` | Per-output reserved edge, floating Dock, unified live Dock widget pills and locally anchored Quiet panels |
+| `native/caelestia/modules/background/WidgetCanvas.qml` | Per-display layout, Unified Widget Gallery and renderer for Desktop widget cards |
 | `native/caelestia/plugin/` | Original native C++ QML extensions |
 | `native/caelestia/plugin/cmake/libcava.cmake` | Build adapter for the pinned waveform DSP core |
 | `native/caelestia/plugin/3rdparty/libcava/` | Complete MIT libcava 1.0.0 source and notices |

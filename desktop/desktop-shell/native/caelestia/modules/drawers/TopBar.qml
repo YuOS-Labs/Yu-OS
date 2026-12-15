@@ -1289,6 +1289,8 @@ StyledWindow {
                         maxAvailableWidth: root.maxDockWidgetsWidth
                         editing: root.menuPage === "dockwidgets"
                         onOverviewRequested: root.menuRequested("overview")
+                        onWeatherRequested: root.menuRequested("weather")
+                        onSysStatsRequested: root.menuRequested("sysstats")
                         onCustomizeRequested: id => root.dockWidgetMenuRequested(id)
                         onLaunched: root.launched()
                     }

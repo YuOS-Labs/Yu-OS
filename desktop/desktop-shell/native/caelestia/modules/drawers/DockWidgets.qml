@@ -19,6 +19,8 @@ Item {
     property int maxAvailableWidth: 800
     property bool editing: false
     signal overviewRequested()
+    signal weatherRequested()
+    signal sysStatsRequested()
     signal customizeRequested(string widgetId)
     signal launched()
 
@@ -26,19 +28,7 @@ Item {
     readonly property real fontScale: GlobalConfig.appearance.font.scale
     readonly property int tileGap: 5
     readonly property var widgetList: Quiet.barDockWidgets ? Quiet.activeDockWidgets : []
-    readonly property bool needsSysStats: visible && (widgetList.includes("cpu_sparkline") || widgetList.includes("net_sparkline"))
-
     readonly property bool showMemoryMode: Quiet.dockSysMetric === "ram"
-    readonly property var pomoPresets: [15, 25, 45, 60]
-    property int pomoRemaining: Quiet.dockPomodoroMinutes * 60
-    property bool pomoRunning: false
-
-    // Rolling 24-sample histories for ultra-smooth CoolDock area sparklines
-    property var cpuHistory: [0.06, 0.07, 0.06, 0.08, 0.07, 0.06, 0.07, 0.08, 0.07, 0.06, 0.07, 0.08, 0.07, 0.06, 0.07, 0.08, 0.07, 0.06, 0.07, 0.08, 0.07, 0.06, 0.07, 0.08]
-    property var memHistory: [0.28, 0.28, 0.28, 0.28, 0.28, 0.28, 0.28, 0.28, 0.28, 0.28, 0.28, 0.28, 0.28, 0.28, 0.28, 0.28, 0.28, 0.28, 0.28, 0.28, 0.28, 0.28, 0.28, 0.28]
-    property var rxHistory: [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
-    property var txHistory: [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
-    property int statsTickRev: 0
 
     readonly property bool hasVisibleItems: {
         for (let i = 0; i < widgetList.length; ++i) {
@@ -57,210 +47,11 @@ Item {
     implicitWidth: width
     implicitHeight: tileHeight
 
-    Component.onCompleted: {
-        Weather.locationOverride = Quiet.dockWeatherLocation;
-        pomoRemaining = Quiet.dockPomodoroMinutes * 60;
-        if (!Weather.cc)
-            Weather.reload();
-    }
-
-    Connections {
-        target: Quiet
-        function onDockWeatherLocationChanged(): void {
-            Weather.locationOverride = Quiet.dockWeatherLocation;
-        }
-        function onDockPomodoroMinutesChanged(): void {
-            if (!root.pomoRunning)
-                root.pomoRemaining = Quiet.dockPomodoroMinutes * 60;
-        }
-    }
-
-    ServiceRef {
-        service: root.visible && root.widgetList.includes("cpu_sparkline") ? Cpu : null
-    }
-
-    ServiceRef {
-        service: root.visible && root.widgetList.includes("cpu_sparkline") ? Memory : null
-    }
-
-    ServiceRef {
-        service: root.visible && root.widgetList.includes("net_sparkline") ? NetworkUsage : null
-    }
-
-    Timer {
-        interval: 1000
-        repeat: true
-        running: root.needsSysStats
-        onTriggered: {
-            if (root.widgetList.includes("cpu_sparkline")) {
-                const c = Math.max(0.02, Math.min(1.0, Number(Cpu.percentage) || 0));
-                const m = Math.max(0.02, Math.min(1.0, Number(Memory.percentage) || 0));
-                const nextCpu = root.cpuHistory.slice(1);
-                nextCpu.push(c);
-                root.cpuHistory = nextCpu;
-                const nextMem = root.memHistory.slice(1);
-                nextMem.push(m);
-                root.memHistory = nextMem;
-            }
-            if (root.widgetList.includes("net_sparkline")) {
-                const rx = Math.max(0, Number(NetworkUsage.downloadSpeed) || 0);
-                const tx = Math.max(0, Number(NetworkUsage.uploadSpeed) || 0);
-                const nextRx = root.rxHistory.slice(1);
-                nextRx.push(rx);
-                root.rxHistory = nextRx;
-                const nextTx = root.txHistory.slice(1);
-                nextTx.push(tx);
-                root.txHistory = nextTx;
-            }
-            root.statsTickRev = (root.statsTickRev + 1) % 1000000;
-        }
-    }
-
-    Timer {
-        interval: 1000
-        repeat: true
-        running: root.pomoRunning
-        onTriggered: {
-            if (root.pomoRemaining > 1) {
-                root.pomoRemaining -= 1;
-            } else {
-                root.pomoRunning = false;
-                root.pomoRemaining = Quiet.dockPomodoroMinutes * 60;
-                Sounds.play("notification");
-                Toaster.toast(Tr.tr("Focus complete"), Tr.tr("Session finished — take a short break."), "check_circle_unread", Toast.Success);
-            }
-        }
-    }
-
     Timer {
         interval: 1000
         repeat: true
         running: root.visible && root.widgetList.includes("now_playing") && Boolean(Players.active?.isPlaying)
         onTriggered: Players.active?.positionChanged()
-    }
-
-    function formatRate(bytesPerSec: real): string {
-        const b = Math.max(0, Number(bytesPerSec) || 0);
-        if (b >= 1024 * 1024) {
-            const mb = b / (1024 * 1024);
-            return mb >= 10 ? `${Math.round(mb)}M` : `${mb.toFixed(1)}M`;
-        }
-        if (b >= 1024)
-            return `${Math.round(b / 1024)}K`;
-        return "0K";
-    }
-
-    function formatPomo(sec: int): string {
-        const s = Math.max(0, Math.floor(sec));
-        const m = Math.floor(s / 60).toString().padStart(2, "0");
-        const rem = (s % 60).toString().padStart(2, "0");
-        return `${m}:${rem}`;
-    }
-
-    function weatherCategory(): string {
-        const raw = Number(Weather.cc?.weatherCode ?? 0);
-        if (raw >= 95)
-            return "storm";
-        if ((raw >= 71 && raw <= 77) || raw === 85 || raw === 86)
-            return "snow";
-        if ((raw >= 51 && raw <= 67) || (raw >= 80 && raw <= 82))
-            return "rain";
-        if (raw >= 2 && raw <= 48)
-            return "cloud";
-        return "sun";
-    }
-
-    function formattedWeatherTemp(): string {
-        if (!Weather.cc || Weather.cc.tempC === undefined)
-            return "--°";
-        const c = Number(Weather.cc.tempC);
-        if (!isFinite(c))
-            return "--°";
-        const val = Quiet.dockWeatherUnit === "f" ? Math.round(c * 9 / 5 + 32) : Math.round(c);
-        return `${val}°`;
-    }
-
-    function progressStats(): var {
-        const now = Time.date;
-        const y = now.getFullYear();
-        const m = now.getMonth();
-        const d = now.getDate();
-        const mode = Quiet.dockProgressMode;
-        if (mode === "month") {
-            const daysInMonth = new Date(y, m + 1, 0).getDate();
-            const frac = Math.max(0, Math.min(1, ((d - 1) + (now.getHours() + now.getMinutes() / 60) / 24) / Math.max(1, daysInMonth)));
-            return {
-                label: Qt.formatDate(now, "MMM"),
-                fraction: frac,
-                percent: Math.round(frac * 100)
-            };
-        }
-        if (mode === "day") {
-            const frac = Math.max(0, Math.min(1, (now.getHours() * 60 + now.getMinutes()) / 1440));
-            return {
-                label: Tr.tr("Day"),
-                fraction: frac,
-                percent: Math.round(frac * 100)
-            };
-        }
-        const start = new Date(y, 0, 1);
-        const end = new Date(y + 1, 0, 1);
-        const frac = Math.max(0, Math.min(1, (now.getTime() - start.getTime()) / Math.max(1, end.getTime() - start.getTime())));
-        return {
-            label: String(y),
-            fraction: frac,
-            percent: Math.round(frac * 100)
-        };
-    }
-
-    function paintSmoothArea(ctx: var, w: real, h: real, samples: var, maxVal: real, strokeHex: string, fillRgb: string, fillAlpha: real): void {
-        const n = samples ? samples.length : 0;
-        if (n < 2 || w <= 2 || h <= 2)
-            return;
-        const padTop = 2.0;
-        const usableH = Math.max(2.0, h - padTop - 1.0);
-        const denom = Math.max(0.0001, maxVal);
-        const pts = [];
-        for (let i = 0; i < n; ++i) {
-            const x = (i / (n - 1)) * w;
-            const norm = Math.max(0.0, Math.min(1.0, (Number(samples[i]) || 0) / denom));
-            const y = padTop + usableH * (1.0 - norm);
-            pts.push({ x: x, y: y });
-        }
-
-        ctx.save();
-        ctx.beginPath();
-        ctx.moveTo(pts[0].x, pts[0].y);
-        for (let i = 0; i < n - 1; ++i) {
-            const mx = (pts[i].x + pts[i + 1].x) * 0.5;
-            const my = (pts[i].y + pts[i + 1].y) * 0.5;
-            ctx.quadraticCurveTo(pts[i].x, pts[i].y, mx, my);
-        }
-        ctx.lineTo(pts[n - 1].x, pts[n - 1].y);
-        ctx.lineTo(w, h);
-        ctx.lineTo(0, h);
-        ctx.closePath();
-
-        const grad = ctx.createLinearGradient(0, 0, 0, h);
-        grad.addColorStop(0.0, `rgba(${fillRgb}, ${fillAlpha})`);
-        grad.addColorStop(1.0, `rgba(${fillRgb}, 0.0)`);
-        ctx.fillStyle = grad;
-        ctx.fill();
-
-        ctx.beginPath();
-        ctx.moveTo(pts[0].x, pts[0].y);
-        for (let i = 0; i < n - 1; ++i) {
-            const mx = (pts[i].x + pts[i + 1].x) * 0.5;
-            const my = (pts[i].y + pts[i + 1].y) * 0.5;
-            ctx.quadraticCurveTo(pts[i].x, pts[i].y, mx, my);
-        }
-        ctx.lineTo(pts[n - 1].x, pts[n - 1].y);
-        ctx.strokeStyle = strokeHex;
-        ctx.lineWidth = 1.5;
-        ctx.lineJoin = "round";
-        ctx.lineCap = "round";
-        ctx.stroke();
-        ctx.restore();
     }
 
     Flickable {
@@ -295,11 +86,18 @@ Item {
 
                     required property string modelData
                     readonly property string kind: modelData
+                    readonly property bool isAppWidget: kind.indexOf(":") > 0
+                    readonly property var appMeta: isAppWidget ? WidgetHub.itemByKey(kind) : null
+                    readonly property var appSummary: isAppWidget ? WidgetHub.compactDockSummary(kind) : null
                     readonly property bool hasMedia: Players.active !== null
                     readonly property bool shown: kind !== "now_playing" || root.editing || hasMedia
                     readonly property int targetW: {
                         if (!shown)
                             return 0;
+                        if (isAppWidget)
+                            return Math.max(98, Math.min(148, Math.ceil(appPrimaryMetrics.advanceWidth) + 38));
+                        if (kind === "clock")
+                            return 72;
                         if (kind === "weather")
                             return 74;
                         if (kind === "cpu_sparkline")
@@ -315,6 +113,13 @@ Item {
                         if (kind === "quick_actions")
                             return 66;
                         return 84;
+                    }
+
+                    TextMetrics {
+                        id: appPrimaryMetrics
+                        font.pixelSize: Math.round(10.5 * root.fontScale)
+                        font.weight: Font.DemiBold
+                        text: tileWrap.appSummary?.primary ?? ""
                     }
 
                     visible: shown
@@ -374,6 +179,42 @@ Item {
                             }
                         }
 
+                        // 0. CLOCK TILE
+                        Item {
+                            visible: tileWrap.kind === "clock"
+                            anchors.fill: parent
+
+                            Column {
+                                anchors.centerIn: parent
+                                spacing: 0
+
+                                Text {
+                                    anchors.horizontalCenter: parent.horizontalCenter
+                                    text: `${Time.hourStr}:${Time.minuteStr}`
+                                    color: Quiet.barInk
+                                    font.pixelSize: Math.round(12.5 * root.fontScale)
+                                    font.weight: Font.Bold
+                                    textFormat: Text.PlainText
+                                }
+
+                                Text {
+                                    anchors.horizontalCenter: parent.horizontalCenter
+                                    text: Qt.formatDate(Time.date, "ddd d")
+                                    color: Quiet.barDim
+                                    font.pixelSize: Math.round(8.5 * root.fontScale)
+                                    font.weight: Font.Medium
+                                    textFormat: Text.PlainText
+                                }
+                            }
+
+                            MouseArea {
+                                anchors.fill: parent
+                                acceptedButtons: Qt.LeftButton
+                                cursorShape: Qt.PointingHandCursor
+                                onClicked: root.overviewRequested()
+                            }
+                        }
+
                         // 1. WEATHER TILE (CoolDock [ ☀  21° ])
                         Item {
                             visible: tileWrap.kind === "weather"
@@ -389,7 +230,7 @@ Item {
                                     height: 17
                                     anchors.verticalCenter: parent.verticalCenter
 
-                                    readonly property string wcat: root.weatherCategory()
+                                    readonly property string wcat: WidgetHub.weatherCategory()
 
                                     // Clear / Sunny
                                     Shape {
@@ -433,7 +274,7 @@ Item {
 
                                 Text {
                                     anchors.verticalCenter: parent.verticalCenter
-                                    text: root.formattedWeatherTemp()
+                                    text: WidgetHub.currentTempText(false)
                                     color: Quiet.barInk
                                     font.pixelSize: Math.round(13 * root.fontScale)
                                     font.weight: Font.DemiBold
@@ -447,7 +288,7 @@ Item {
                                 cursorShape: Qt.PointingHandCursor
                                 onClicked: {
                                     Weather.reload();
-                                    root.overviewRequested();
+                                    root.weatherRequested();
                                 }
                             }
                         }
@@ -463,7 +304,7 @@ Item {
                             Canvas {
                                 id: cpuCanvas
 
-                                readonly property int rev: root.statsTickRev
+                                readonly property int rev: WidgetHub.statsTickRev
                                 readonly property bool memMode: root.showMemoryMode
                                 readonly property bool lightMode: root.isLight
 
@@ -482,15 +323,15 @@ Item {
                                     const ctx = getContext("2d");
                                     ctx.clearRect(0, 0, width, height);
                                     if (root.showMemoryMode) {
-                                        root.paintSmoothArea(
-                                            ctx, width, height, root.memHistory, 1.0,
+                                        WidgetHub.paintSmoothArea(
+                                            ctx, width, height, WidgetHub.memHistory, 1.0,
                                             root.isLight ? "#0284c7" : "#38bdf8",
                                             root.isLight ? "2, 132, 199" : "56, 189, 248",
                                             root.isLight ? 0.24 : 0.30
                                         );
                                     } else {
-                                        root.paintSmoothArea(
-                                            ctx, width, height, root.cpuHistory, 1.0,
+                                        WidgetHub.paintSmoothArea(
+                                            ctx, width, height, WidgetHub.cpuHistory, 1.0,
                                             root.isLight ? "#059669" : "#34d399",
                                             root.isLight ? "5, 150, 105" : "52, 211, 153",
                                             root.isLight ? 0.24 : 0.30
@@ -533,7 +374,7 @@ Item {
                                 anchors.fill: parent
                                 acceptedButtons: Qt.LeftButton
                                 cursorShape: Qt.PointingHandCursor
-                                onClicked: Quiet.setDockSysMetric(root.showMemoryMode ? "cpu" : "ram")
+                                onClicked: root.sysStatsRequested()
                             }
                         }
 
@@ -548,7 +389,7 @@ Item {
                             Canvas {
                                 id: netCanvas
 
-                                readonly property int rev: root.statsTickRev
+                                readonly property int rev: WidgetHub.statsTickRev
                                 readonly property bool lightMode: root.isLight
 
                                 anchors.left: parent.left
@@ -565,17 +406,17 @@ Item {
                                     const ctx = getContext("2d");
                                     ctx.clearRect(0, 0, width, height);
                                     let peak = 32768;
-                                    for (let i = 0; i < root.rxHistory.length; ++i) {
-                                        peak = Math.max(peak, root.rxHistory[i] || 0, root.txHistory[i] || 0);
+                                    for (let i = 0; i < WidgetHub.rxHistory.length; ++i) {
+                                        peak = Math.max(peak, WidgetHub.rxHistory[i] || 0, WidgetHub.txHistory[i] || 0);
                                     }
-                                    root.paintSmoothArea(
-                                        ctx, width, height, root.txHistory, peak,
+                                    WidgetHub.paintSmoothArea(
+                                        ctx, width, height, WidgetHub.txHistory, peak,
                                         root.isLight ? "#6366f1" : "#818cf8",
                                         root.isLight ? "99, 102, 241" : "129, 140, 248",
                                         root.isLight ? 0.18 : 0.22
                                     );
-                                    root.paintSmoothArea(
-                                        ctx, width, height, root.rxHistory, peak,
+                                    WidgetHub.paintSmoothArea(
+                                        ctx, width, height, WidgetHub.rxHistory, peak,
                                         root.isLight ? "#0284c7" : "#38bdf8",
                                         root.isLight ? "2, 132, 199" : "56, 189, 248",
                                         root.isLight ? 0.24 : 0.30
@@ -595,7 +436,7 @@ Item {
                                 Text {
                                     anchors.left: parent.left
                                     anchors.verticalCenter: parent.verticalCenter
-                                    text: `↓${root.formatRate(NetworkUsage.downloadSpeed)}`
+                                    text: `↓${WidgetHub.formatRate(NetworkUsage.downloadSpeed)}`
                                     color: root.isLight ? "#0284c7" : "#38bdf8"
                                     font.pixelSize: Math.round(9.5 * root.fontScale)
                                     font.weight: Font.Bold
@@ -605,12 +446,19 @@ Item {
                                 Text {
                                     anchors.right: parent.right
                                     anchors.verticalCenter: parent.verticalCenter
-                                    text: `↑${root.formatRate(NetworkUsage.uploadSpeed)}`
+                                    text: `↑${WidgetHub.formatRate(NetworkUsage.uploadSpeed)}`
                                     color: root.isLight ? "#4f46e5" : "#818cf8"
                                     font.pixelSize: Math.round(9.5 * root.fontScale)
                                     font.weight: Font.DemiBold
                                     textFormat: Text.PlainText
                                 }
+                            }
+
+                            MouseArea {
+                                anchors.fill: parent
+                                acceptedButtons: Qt.LeftButton
+                                cursorShape: Qt.PointingHandCursor
+                                onClicked: root.sysStatsRequested()
                             }
                         }
 
@@ -620,8 +468,8 @@ Item {
                             visible: tileWrap.kind === "dot_progress"
                             anchors.fill: parent
 
-                            readonly property var pstat: root.progressStats()
-                            readonly property int litDots: Math.round((pstat?.fraction ?? 0) * 24)
+                            readonly property var pstat: WidgetHub.progressStats()
+                            readonly property int litDots: pstat?.litDots ?? 0
 
                             Grid {
                                 anchors.top: parent.top
@@ -890,7 +738,7 @@ Item {
                             color: "transparent"
 
                             readonly property real totalSecs: Math.max(1, Quiet.dockPomodoroMinutes * 60)
-                            readonly property real elapsedFrac: Math.max(0, Math.min(1, 1.0 - root.pomoRemaining / totalSecs))
+                            readonly property real elapsedFrac: Math.max(0, Math.min(1, 1.0 - WidgetHub.pomoRemaining / totalSecs))
 
                             Row {
                                 anchors.centerIn: parent
@@ -904,7 +752,7 @@ Item {
                                     Text {
                                         id: pomoText
                                         anchors.centerIn: parent
-                                        text: root.formatPomo(root.pomoRemaining)
+                                        text: WidgetHub.formatPomo(WidgetHub.pomoRemaining)
                                         color: Quiet.barInk
                                         font.pixelSize: Math.round(12.5 * root.fontScale)
                                         font.weight: Font.Bold
@@ -915,18 +763,7 @@ Item {
                                         anchors.fill: parent
                                         acceptedButtons: Qt.LeftButton
                                         cursorShape: Qt.PointingHandCursor
-                                        onClicked: {
-                                            if (root.pomoRunning)
-                                                return;
-                                            const full = Quiet.dockPomodoroMinutes * 60;
-                                            if (root.pomoRemaining !== full) {
-                                                root.pomoRemaining = full;
-                                            } else {
-                                                const idx = root.pomoPresets.indexOf(Quiet.dockPomodoroMinutes);
-                                                const nextMins = root.pomoPresets[(idx + 1) % root.pomoPresets.length];
-                                                Quiet.setDockPomodoroMinutes(nextMins);
-                                            }
-                                        }
+                                        onClicked: WidgetHub.cycleOrResetPomodoro()
                                     }
                                 }
 
@@ -936,7 +773,7 @@ Item {
                                     radius: 11
                                     anchors.verticalCenter: parent.verticalCenter
                                     scale: pomoBtnMouse.pressed ? 0.92 : 1.0
-                                    color: root.pomoRunning ? "#ff453a" : Quiet.barAccent
+                                    color: WidgetHub.pomoRunning ? "#ff453a" : Quiet.barAccent
 
                                     Behavior on color {
                                         ColorAnimation {
@@ -952,7 +789,7 @@ Item {
 
                                         Shape {
                                             anchors.fill: parent
-                                            visible: !root.pomoRunning
+                                            visible: !WidgetHub.pomoRunning
                                             preferredRendererType: Shape.CurveRenderer
                                             ShapePath {
                                                 fillColor: "#ffffff"
@@ -966,7 +803,7 @@ Item {
 
                                         Shape {
                                             anchors.fill: parent
-                                            visible: root.pomoRunning
+                                            visible: WidgetHub.pomoRunning
                                             preferredRendererType: Shape.CurveRenderer
                                             ShapePath {
                                                 fillColor: "transparent"
@@ -983,18 +820,18 @@ Item {
                                         anchors.fill: parent
                                         acceptedButtons: Qt.LeftButton
                                         cursorShape: Qt.PointingHandCursor
-                                        onClicked: root.pomoRunning = !root.pomoRunning
+                                        onClicked: WidgetHub.togglePomodoro()
                                     }
                                 }
                             }
 
                             Rectangle {
-                                visible: root.pomoRunning || pomoTile.elapsedFrac > 0.005
+                                visible: WidgetHub.pomoRunning || pomoTile.elapsedFrac > 0.005
                                 anchors.left: parent.left
                                 anchors.bottom: parent.bottom
                                 height: 2
                                 width: Math.round(parent.width * pomoTile.elapsedFrac)
-                                color: root.pomoRunning ? "#ff453a" : Quiet.barAccent
+                                color: WidgetHub.pomoRunning ? "#ff453a" : Quiet.barAccent
                             }
                         }
 
@@ -1053,6 +890,68 @@ Item {
                                             }
                                         }
                                     }
+                                }
+                            }
+                        }
+
+                        // 8. UNIFIED APP WIDGET DOCK CAPSULE (Calendar, Mail, Files, Workspace, Settings, Storage, Hardware)
+                        Item {
+                            visible: tileWrap.isAppWidget
+                            anchors.fill: parent
+
+                            Row {
+                                anchors.fill: parent
+                                anchors.leftMargin: 7
+                                anchors.rightMargin: 8
+                                spacing: 6
+
+                                Image {
+                                    width: 19
+                                    height: 19
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    source: tileWrap.appMeta?.iconSource ?? ""
+                                    sourceSize: Qt.size(38, 38)
+                                    fillMode: Image.PreserveAspectFit
+                                    smooth: true
+                                }
+
+                                Column {
+                                    width: Math.max(40, parent.width - 28)
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    spacing: 0
+
+                                    Text {
+                                        width: parent.width
+                                        text: tileWrap.appSummary?.primary ?? ""
+                                        color: Quiet.barInk
+                                        font.pixelSize: Math.round(10.5 * root.fontScale)
+                                        font.weight: Font.DemiBold
+                                        elide: Text.ElideRight
+                                        maximumLineCount: 1
+                                        textFormat: Text.PlainText
+                                    }
+
+                                    Text {
+                                        width: parent.width
+                                        visible: text.length > 0
+                                        text: tileWrap.appSummary?.secondary ?? ""
+                                        color: Quiet.barDim
+                                        font.pixelSize: Math.round(8.6 * root.fontScale)
+                                        elide: Text.ElideRight
+                                        maximumLineCount: 1
+                                        textFormat: Text.PlainText
+                                    }
+                                }
+                            }
+
+                            MouseArea {
+                                anchors.fill: parent
+                                acceptedButtons: Qt.LeftButton
+                                cursorShape: Qt.PointingHandCursor
+                                onClicked: {
+                                    root.launched();
+                                    if (tileWrap.appMeta)
+                                        WidgetHub.openAppTarget(tileWrap.appMeta.appId, tileWrap.appMeta.widgetId, "", true);
                                 }
                             }
                         }
