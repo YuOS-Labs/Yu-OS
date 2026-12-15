@@ -1,5 +1,4 @@
 use std::collections::BTreeMap;
-use std::path::Path;
 use std::time::{Duration, Instant};
 
 use chrono::{DateTime, Utc};
@@ -8,7 +7,6 @@ use serde_json::{json, Value};
 use crate::yuosd::app_store;
 use crate::update::debver::Version;
 
-const APP_SOURCE: &str = "/etc/apt/sources.list.d/yuos-apps.sources";
 const REFRESH_INTERVAL: Duration = Duration::from_secs(60 * 60);
 const MIN_ATTEMPT_INTERVAL: Duration = Duration::from_secs(60);
 
@@ -26,7 +24,7 @@ static REFRESH: tokio::sync::Mutex<RefreshState> = tokio::sync::Mutex::const_new
 });
 
 pub(crate) fn spawn_refresh() {
-    if unsafe { libc::geteuid() } != 0 || !Path::new(APP_SOURCE).is_file() {
+    if unsafe { libc::geteuid() } != 0 {
         return;
     }
     tokio::spawn(async {
@@ -53,21 +51,12 @@ pub(super) async fn refresh() -> Result<Value, String> {
         .is_none_or(|attempt| attempt.elapsed() >= MIN_ATTEMPT_INTERVAL)
     {
         state.attempt = Some(Instant::now());
-        let (apt, catalog) = tokio::join!(
-            refresh_apt(),
-            tokio::time::timeout(Duration::from_secs(45), app_store::refresh_catalog()),
-        );
-        let errors = [
-            apt.err(),
-            match catalog {
-                Ok(result) => result.err().map(|error| format!("Yu OS Apps: {error}")),
-                Err(_) => Some("Yu OS Apps catalog refresh timed out".into()),
-            },
-        ]
-        .into_iter()
-        .flatten()
-        .collect::<Vec<_>>();
-        state.error = (!errors.is_empty()).then(|| errors.join("; "));
+        let catalog = tokio::time::timeout(Duration::from_secs(45), app_store::refresh_catalog()).await;
+        state.error = match catalog {
+            Ok(Ok(_)) => None,
+            Ok(Err(error)) => Some(format!("Yu OS Apps: {error}")),
+            Err(_) => Some("Yu OS Apps catalog refresh timed out".into()),
+        };
         if state.error.is_none() {
             state.checked_at = Some(Utc::now());
         }
@@ -75,44 +64,22 @@ pub(super) async fn refresh() -> Result<Value, String> {
     Ok(json!({"checked_at": state.checked_at, "error": state.error}))
 }
 
-async fn refresh_apt() -> Result<(), String> {
-    // APT index refresh must not race a retained payload plan.
-    let _apt = app_store::apt::TRANSACTION
-        .try_lock()
-        .map_err(|_| "APT is busy; retry after the current package operation".to_string())?;
-    app_store::apt::run_bounded(
-        "/usr/bin/apt-get",
-        [
-            "-o",
-            "Acquire::AllowInsecureRepositories=false",
-            "-o",
-            "Acquire::AllowWeakRepositories=false",
-            "-o",
-            "Acquire::AllowDowngradeToInsecureRepositories=false",
-            "-o",
-            "Acquire::Check-Valid-Until=true",
-            "-o",
-            "Acquire::Retries=0",
-            "--error-on=any",
-            "update",
-        ]
-        .into_iter()
-        .map(str::to_string)
-        .collect(),
-        None,
-        None,
-        Duration::from_secs(75),
-    )
-    .await
-    .map_err(|_| "APT could not refresh every configured source".to_string())?;
-    Ok(())
-}
-
 pub(super) async fn store(owner: u32) -> Result<Value, String> {
     let catalog = tokio::time::timeout(Duration::from_secs(45), app_store::package_catalog())
         .await
         .map_err(|_| "Yu OS Apps catalog request timed out")??;
-    let installed = super::execute(
+    let discovery = tokio::task::spawn_blocking(|| {
+        let apps = crate::apps::discover_all(&app_store::apps_root());
+        let receipts = app_store::snapshot::installed_receipts();
+        (apps, receipts)
+    })
+    .await
+    .map_err(|error| error.to_string())?;
+    let (discovered, receipts) = discovery;
+
+    // Legacy dpkg versions only supply the display label for preinstalled .deb apps
+    // that haven't been updated via snapshot yet.
+    let dpkg_versions: BTreeMap<String, String> = match super::execute(
         "/usr/bin/dpkg-query",
         &[
             "--show",
@@ -120,13 +87,15 @@ pub(super) async fn store(owner: u32) -> Result<Value, String> {
         ],
         owner,
     )
-    .await?;
-    if !installed.status.success() {
-        return Err("Cannot read installed Debian package versions".into());
-    }
-    let installed = super::installed_result(&installed.stdout)?;
-    let versions: BTreeMap<String, String> = serde_json::from_value(installed["versions"].clone())
-        .map_err(|_| "Installed Debian versions are not available")?;
+    .await
+    {
+        Ok(output) if output.status.success() => super::installed_result(&output.stdout)
+            .ok()
+            .and_then(|value| serde_json::from_value(value["versions"].clone()).ok())
+            .unwrap_or_default(),
+        _ => BTreeMap::new(),
+    };
+
     let architecture = crate::apps::store::architecture();
     let mut apps = Vec::new();
     for record in catalog
@@ -135,18 +104,45 @@ pub(super) async fn store(owner: u32) -> Result<Value, String> {
         .filter(|record| record.display.desktop && record.desktop_available())
     {
         let package = catalog.apt_package(record)?;
-        let installed = versions
-            .get(&package.package)
-            .or_else(|| versions.get(&format!("{}:{architecture}", package.package)));
-        let release = Version::parse(&package.version)?;
-        let update = match installed {
-            Some(current) => Version::parse(current)? < release,
-            None => false,
+        let release = Version::parse(&record.release_version)?;
+        let verified = discovered
+            .verified
+            .get(&record.app_id)
+            .and_then(|app| app.require_verified().ok());
+        let (installed, update) = match verified {
+            Some(installed_pkg) => {
+                let digest = installed_pkg.content_digest();
+                let receipt = receipts
+                    .get(&record.app_id)
+                    .filter(|receipt| receipt.content_digest == digest);
+                let current = receipt
+                    .map(|receipt| receipt.release_version.clone())
+                    .or_else(|| {
+                        dpkg_versions
+                            .get(&package.package)
+                            .or_else(|| dpkg_versions.get(&format!("{}:{architecture}", package.package)))
+                            .cloned()
+                    })
+                    .unwrap_or_else(|| installed_pkg.version().to_string());
+                let needs_update = if digest == record.provenance.content_digest {
+                    false
+                } else {
+                    Version::parse(&current).ok().is_none_or(|ver| ver < release)
+                };
+                (Some(current), needs_update)
+            }
+            None => (None, false),
         };
         apps.push(json!({
-            "id": record.app_id, "name": record.display.name, "description": record.display.description,
-            "package": package.package, "released": package.version, "installed": installed,
-            "update": update, "icon": record.display.icon,
+            "id": record.app_id,
+            "name": record.display.name,
+            "description": record.display.description,
+            "package": package.package,
+            "released": record.release_version,
+            "installed": installed,
+            "update": update,
+            "size": record.artifact.size,
+            "icon": record.display.icon,
         }));
     }
     let checked_at = REFRESH.try_lock().ok().and_then(|state| state.checked_at);

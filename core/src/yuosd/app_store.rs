@@ -18,6 +18,8 @@ use super::protocol::BrokerError;
 
 #[cfg(target_os = "linux")]
 pub(crate) mod apt;
+#[cfg(target_os = "linux")]
+pub(crate) mod snapshot;
 
 const STORE_ROOT: &str = "/var/lib/yuos/app-store";
 static SERIALIZER: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
@@ -155,6 +157,7 @@ pub(crate) fn initialize() -> Result<(), String> {
     secure_directory(&root(), 0o711)?;
     secure_directory(&root().join("metadata"), 0o700)?;
     secure_directory(&root().join("requests"), 0o700)?;
+    secure_directory(&root().join("installed"), 0o755)?;
     secure_directory(&root().join("staging"), 0o711)
 }
 

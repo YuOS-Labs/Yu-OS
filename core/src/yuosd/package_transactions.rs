@@ -537,7 +537,10 @@ fn projection(record: &Record) -> Value {
         "completion": record.completion,
         "error": record.error,
         "download": (record.phase == Phase::Planning)
-            .then(|| backend::download_progress(&record.request_id))
+            .then(|| {
+                app_store::snapshot::download_progress(&record.request_id)
+                    .or_else(|| backend::download_progress(&record.request_id))
+            })
             .flatten(),
     })
 }
@@ -821,6 +824,43 @@ async fn execute(
         record.phase = Phase::Applied;
         record.error = None;
         return save(record);
+    }
+    if let Operation::InstallRelease { package, version } = record.operation.clone() {
+        record.phase = Phase::Planning;
+        save(record)?;
+        let completion = app_store::snapshot::install_release(
+            state,
+            &record.request_id,
+            &package,
+            &version,
+        )
+        .await?;
+        record.cleanup_confirmed = true;
+        record.completion = Some(completion);
+        record.phase = Phase::Applied;
+        record.error = None;
+        return save(record);
+    }
+    if matches!(
+        record.operation,
+        Operation::Remove { .. }
+            | Operation::RemovePackages { .. }
+            | Operation::Purge { .. }
+            | Operation::PurgePackages { .. }
+    ) {
+        let packages: Vec<String> = record
+            .operation
+            .packages()
+            .into_iter()
+            .map(str::to_string)
+            .collect();
+        if let Some(completion) = app_store::snapshot::remove_packages(state, &packages).await? {
+            record.cleanup_confirmed = true;
+            record.completion = Some(completion);
+            record.phase = Phase::Applied;
+            record.error = None;
+            return save(record);
+        }
     }
     record.phase = Phase::Planning;
     save(record)?;
@@ -1140,6 +1180,17 @@ pub(crate) async fn recover(params: Value, client: &ClientIdentity) -> Result<Va
                 record.completion = Some(super::packages::flatpak::verify(
                     owner, &client.require_home_dir().map_err(BrokerError::authorization)?, target, plan,
                 ).await.map_err(BrokerError::indeterminate)?);
+                record.phase = Phase::Applied;
+                record.error = None;
+                save(&record).map_err(BrokerError::indeterminate)?;
+                return Ok(projection(&record));
+            }
+            if let Operation::InstallRelease { package, version } = &record.operation {
+                record.completion = Some(
+                    app_store::snapshot::verify_installed(package, version)
+                        .await
+                        .map_err(BrokerError::indeterminate)?,
+                );
                 record.phase = Phase::Applied;
                 record.error = None;
                 save(&record).map_err(BrokerError::indeterminate)?;

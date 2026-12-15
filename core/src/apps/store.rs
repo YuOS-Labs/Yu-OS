@@ -1,9 +1,7 @@
 //! Authenticated official release metadata and optional package-local Web resources.
 
 use std::collections::BTreeSet;
-#[cfg(test)]
 use std::io::{Read, Write};
-#[cfg(test)]
 use std::path::Path;
 use std::time::Duration;
 
@@ -20,7 +18,6 @@ pub(crate) const REPOSITORY: &str = "xiaoyu-work/yuos-app";
 pub(crate) const INDEX_URL: &str = "https://xiaoyu-work.github.io/yuos-app/store/index.json";
 pub(crate) const ARCHIVE_FINGERPRINT: &str = "298947DD10F7AA7B826CB5E955F6681DBB421765";
 pub(crate) const MAX_METADATA: usize = 8 * 1024 * 1024;
-#[cfg(test)]
 pub(crate) const MAX_DOWNLOAD: u64 = 256 * 1024 * 1024;
 pub(crate) const WEB_DESCRIPTOR: &str = "web-ui.json";
 pub(crate) const WEB_PROTOCOL: &str = "yuos.web-app/v1";
@@ -278,6 +275,13 @@ impl AptPackage {
 }
 
 impl Record {
+    pub(crate) fn artifact_url(&self) -> String {
+        format!(
+            "https://github.com/{REPOSITORY}/releases/download/{}/{}",
+            self.release_tag, self.artifact.file
+        )
+    }
+
     pub(crate) fn desktop_available(&self) -> bool {
         self.architecture == "all" || self.architecture == architecture()
     }
@@ -389,8 +393,12 @@ impl Record {
         } else {
             let manifest: Value =
                 serde_json::from_slice(&manifest).map_err(|error| error.to_string())?;
+            let description = manifest
+                .get("summary")
+                .or_else(|| manifest.get("description"))
+                .unwrap_or(&Value::Null);
             if text(&manifest["name"], package.id()) != self.display.name
-                || text(&manifest["description"], "") != self.display.description
+                || text(description, "") != self.display.description
             {
                 return Err("App Store presentation does not match the signed App manifest".into());
             }
@@ -601,7 +609,6 @@ async fn verify_signature(
     Ok(())
 }
 
-#[cfg(test)]
 fn check_tar_headers(source: &Path) -> Result<(), String> {
     let file = std::fs::File::open(source).map_err(|error| error.to_string())?;
     let mut stream = flate2::read::MultiGzDecoder::new(file);
@@ -655,7 +662,6 @@ fn check_tar_headers(source: &Path) -> Result<(), String> {
     }
 }
 
-#[cfg(test)]
 pub(crate) fn extract_snapshot(source: &Path, destination: &Path) -> Result<(), String> {
     check_tar_headers(source)?;
     std::fs::create_dir(destination).map_err(|error| error.to_string())?;
