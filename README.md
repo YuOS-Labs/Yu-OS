@@ -10,10 +10,10 @@
 <p align="center"><strong>The world’s first agent-native operating system from the future.</strong></p>
 
 <p align="center">
-  <a href="https://xiaoyu-work.github.io/Yu-OS"><img alt="Website" src="https://img.shields.io/badge/website-xiaoyu--work.github.io%2FYu--OS-2563eb?style=flat-square"></a>
-  <a href="https://github.com/xiaoyu-work/Yu-OS/actions/workflows/release.yml"><img alt="Release pipeline" src="https://img.shields.io/github/actions/workflow/status/xiaoyu-work/Yu-OS/release.yml?branch=main&style=flat-square"></a>
+  <a href="https://yuos-labs.github.io/Yu-OS"><img alt="Website" src="https://img.shields.io/badge/website-xiaoyu--work.github.io%2FYu--OS-2563eb?style=flat-square"></a>
+  <a href="https://github.com/YuOS-Labs/Yu-OS/actions/workflows/release.yml"><img alt="Release pipeline" src="https://img.shields.io/github/actions/workflow/status/YuOS-Labs/Yu-OS/release.yml?branch=main&style=flat-square"></a>
   <a href="LICENSE"><img alt="License" src="https://img.shields.io/badge/license-Apache--2.0-D22128?style=flat-square"></a>
-  <a href="https://github.com/xiaoyu-work/Yu-OS/releases"><img alt="Release" src="https://img.shields.io/github/v/release/xiaoyu-work/Yu-OS?include_prereleases&style=flat-square"></a>
+  <a href="https://github.com/YuOS-Labs/Yu-OS/releases"><img alt="Release" src="https://img.shields.io/github/v/release/YuOS-Labs/Yu-OS?include_prereleases&style=flat-square"></a>
 </p>
 
 > **Yu OS is under active development; its architecture, APIs, and behavior may change significantly.**
@@ -70,7 +70,7 @@ scoped permission model, cross-app session store, audit trail, and app SDK form
 one integrated agent-native OS layer.
 
 Application products are developed in
-[`yuos-app`](https://github.com/xiaoyu-work/yuos-app) and composed into signed
+[`yuos-app`](https://github.com/YuOS-Labs/yuos-app) and composed into signed
 OS packages from an immutable source pin. Native Notifications now lives there
 with its complete UI/MCP/config/util source; Yu OS retains notification
 authority, durable state and delivery. The [migration plan](docs/app-product-redesign.md)
@@ -101,12 +101,12 @@ Helium sources used by the second update:
 ```bash
 sudo install -d -m 0755 /usr/share/keyrings
 
-curl -fsSL https://xiaoyu-work.github.io/Yu-OS/apt/yuos-archive-keyring.gpg \
+curl -fsSL https://yuos-labs.github.io/Yu-OS/apt/yuos-archive-keyring.gpg \
   | sudo tee /usr/share/keyrings/yuos-archive-keyring.gpg >/dev/null
 
 sudo tee /etc/apt/sources.list.d/yuos.sources >/dev/null <<'EOF'
 Types: deb
-URIs: https://xiaoyu-work.github.io/Yu-OS/apt
+URIs: https://yuos-labs.github.io/Yu-OS/apt
 Suites: trixie
 Components: main
 Signed-By: /usr/share/keyrings/yuos-archive-keyring.gpg
@@ -148,7 +148,7 @@ sudo systemctl status yuosd.service --no-pager
 <details>
 <summary><strong>WSL</strong></summary>
 
-Download [`yuos-wsl-amd64.wsl`](https://github.com/xiaoyu-work/Yu-OS/releases/download/wsl/yuos-wsl-amd64.wsl)
+Download [`yuos-wsl-amd64.wsl`](https://github.com/YuOS-Labs/Yu-OS/releases/download/wsl/yuos-wsl-amd64.wsl)
 (x64), then in PowerShell:
 
 ```powershell

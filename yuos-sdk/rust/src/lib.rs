@@ -1,11 +1,11 @@
 //! # yuos-sdk
 //!
-//! Official Rust SDK for [Yu OS](https://github.com/xiaoyu-work/Yu-OS).
+//! Official Rust SDK for [Yu OS](https://github.com/YuOS-Labs/Yu-OS).
 //! This crate is the typed, language-idiomatic surface a Rust app uses
 //! to add AI capabilities to itself — call the system LLM, expose
 //! tools to the agent, discover the kernel tool catalogue.
 //!
-//! See [the SDK README](https://github.com/xiaoyu-work/Yu-OS/tree/main/yuos-sdk)
+//! See [the SDK README](https://github.com/YuOS-Labs/Yu-OS/tree/main/yuos-sdk)
 //! and `wire/v1/README.md` for the protocol specification this crate
 //! implements.
 //!

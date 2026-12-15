@@ -129,7 +129,7 @@ pub(crate) fn pack_app_deb(
     }))
 }
 
-pub(crate) const DEFAULT_STORE_REPO: &str = "xiaoyu-work/yuos-app";
+pub(crate) const DEFAULT_STORE_REPO: &str = "YuOS-Labs/yuos-app";
 
 /// Inspect a `.deb` created by `yu app pack` and submit it to the Store review queue.
 pub(crate) fn submit_app_deb(

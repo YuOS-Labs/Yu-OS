@@ -4,7 +4,7 @@
  "http://www.freedesktop.org/standards/PolicyKit/1.0/policyconfig.dtd">
 <policyconfig>
   <vendor>Yu OS</vendor>
-  <vendor_url>https://github.com/xiaoyu-work/Yu-OS</vendor_url>
+  <vendor_url>https://github.com/YuOS-Labs/Yu-OS</vendor_url>
 
   <action id="org.yuos.approval.decide">
     <description>Confirm a Yu OS permission decision</description>

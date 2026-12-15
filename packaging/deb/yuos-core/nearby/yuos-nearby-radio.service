@@ -1,6 +1,6 @@
 [Unit]
 Description=Yu OS Nearby Sharing radio
-Documentation=https://github.com/xiaoyu-work/Yu-OS/blob/main/docs/nearby-sharing.md
+Documentation=https://github.com/YuOS-Labs/Yu-OS/blob/main/docs/nearby-sharing.md
 After=dbus.service NetworkManager.service yuosd.service
 PartOf=yuosd.service
 Wants=sys-kernel-debug.mount

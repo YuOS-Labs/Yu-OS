@@ -112,8 +112,8 @@ def stamp_docs(display_version: str, semver_version: str) -> None:
             text,
         )
         text = re.sub(
-            r"github\.com/xiaoyu-work/Yu-OS/yuos-sdk/go@v[0-9]+\.[0-9]+\.[0-9]+(?:-dev\.[0-9]+)?",
-            f"github.com/xiaoyu-work/Yu-OS/yuos-sdk/go@v{semver_version}",
+            r"github\.com/YuOS-Labs/Yu-OS/yuos-sdk/go@v[0-9]+\.[0-9]+\.[0-9]+(?:-dev\.[0-9]+)?",
+            f"github.com/YuOS-Labs/Yu-OS/yuos-sdk/go@v{semver_version}",
             text,
         )
         text = re.sub(

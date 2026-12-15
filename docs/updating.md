@@ -220,7 +220,7 @@ for example `1:0.1.0+r20261121.01`. The next dispatch on the same day uses
 epoch, dated releases sort after the old `+git` packages and upgrade normally
 through APT. See [release numbering](../packaging/README.md#independent-publication).
 
-Mail product source now lives in the separate `xiaoyu-work/yuos-app`
+Mail product source now lives in the separate `YuOS-Labs/yuos-app`
 repository. OS package builds consume the exact revision recorded in
 [their resolved App-main build snapshot](../packaging/README.md), keeping the Python
 implementation and XPI together. This is a source-ownership change, not a
@@ -1463,7 +1463,7 @@ cat /etc/apt/sources.list.d/yuos.list
 The file should reference the signed repository:
 
 ```text
-deb [signed-by=/usr/share/keyrings/yuos-archive-keyring.gpg check-valid-until=yes allow-insecure=no allow-weak=no allow-downgrade-to-insecure=no by-hash=yes] https://xiaoyu-work.github.io/Yu-OS/apt trixie main
+deb [signed-by=/usr/share/keyrings/yuos-archive-keyring.gpg check-valid-until=yes allow-insecure=no allow-weak=no allow-downgrade-to-insecure=no by-hash=yes] https://yuos-labs.github.io/Yu-OS/apt trixie main
 ```
 
 Yu OS repository indexes intentionally omit `Valid-Until`: an infrequently
@@ -1507,12 +1507,12 @@ The source file matches the one `yuos-core` owns. Once installed, `yuos-core`
 adds the App and Helium sources used by the second update:
 
 ```bash
-curl -fsSL https://xiaoyu-work.github.io/Yu-OS/apt/yuos-archive-keyring.gpg \
+curl -fsSL https://yuos-labs.github.io/Yu-OS/apt/yuos-archive-keyring.gpg \
   | sudo tee /usr/share/keyrings/yuos-archive-keyring.gpg >/dev/null
 
 sudo tee /etc/apt/sources.list.d/yuos.sources >/dev/null <<'EOF'
 Types: deb
-URIs: https://xiaoyu-work.github.io/Yu-OS/apt
+URIs: https://yuos-labs.github.io/Yu-OS/apt
 Suites: trixie
 Components: main
 Signed-By: /usr/share/keyrings/yuos-archive-keyring.gpg

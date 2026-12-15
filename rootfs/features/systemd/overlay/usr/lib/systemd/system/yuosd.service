@@ -1,6 +1,6 @@
 [Unit]
 Description=Yu OS — System Agent Daemon (yuosd)
-Documentation=https://github.com/xiaoyu-work/Yu-OS
+Documentation=https://github.com/YuOS-Labs/Yu-OS
 After=basic.target
 
 [Service]

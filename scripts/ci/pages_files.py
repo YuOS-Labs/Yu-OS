@@ -12,7 +12,7 @@ from urllib.request import HTTPRedirectHandler, Request, build_opener
 from uuid import uuid4
 
 
-PAGES_URL = "https://xiaoyu-work.github.io/Yu-OS/"
+PAGES_URL = "https://yuos-labs.github.io/Yu-OS/"
 INVENTORY = "pages-files.sha256"
 SIGNATURE = INVENTORY + ".asc"
 KEYRING = "yuos-archive-keyring.gpg"

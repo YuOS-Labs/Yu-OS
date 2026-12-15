@@ -107,7 +107,7 @@ route.
 | Agent voice reply | The native Agent plays the final successful reply to a voice-shortcut turn using the owner's TTS configuration; local MeloTTS runs under the desktop user through the managed sherpa-onnx engine | `desktop/agent/ui/src/effects.rs`, `core/src/model/tasks/tts.rs` |
 | Desktop Shell | Root-managed Hyprland with an OS-owned Quickshell/Caelestia frontend and private Qt; its complete fixed tree is bound to the Desktop release and independently admitted by Root. Built-in desktop widgets consume Shell-visible system services; App-provided widgets require a separate brokered SDK contract. | `desktop/desktop-shell/MODULE.md`, `desktop/hyprland-yuos/MODULE.md`, `desktop/PROVENANCE.md`, `core/src/update/system_desktop.rs` |
 | Native compositor enforcement | OS-private Root display/instance enforcement, native window effects and change signals; the broker projects epoch-bound window IDs and GUI lifetime to the verified Shell | `crates/yuos-compositor/`, `crates/yuos-display-control/src/desktop.rs`, `core/src/yuosd/gui/desktop_events.rs`, `desktop/hyprland-yuos/` |
-| Migrated App products | Product UI, business implementation, MCP and upstream source live in a separate repository; Mail native build and product cutover remain in progress | [`yuos-app`](https://github.com/xiaoyu-work/yuos-app), `packaging/apps.lock.json` |
+| Migrated App products | Product UI, business implementation, MCP and upstream source live in a separate repository; Mail native build and product cutover remain in progress | [`yuos-app`](https://github.com/YuOS-Labs/yuos-app), `packaging/apps.lock.json` |
 | Shared-capability clients | Legacy facades are explicitly separate from business products; Document Engine owns `doc` and Storage SDK owns `db`, while privileged providers and SDK stay in the OS | External `yuos-app/capabilities/`, `packaging/apps.lock.json` |
 | Image composition | Reusable rootfs features and profile definitions | `rootfs/`, `scripts/lib/image-profiles.sh` |
 | Website | Independently published static marketing site beside the signed APT repository | `web/`, `.github/workflows/publish-website.yml` |
@@ -478,7 +478,7 @@ Private portal/process tests do not establish physical display or complete
 installed-native acceptance; publication gates and platform pins are unchanged.
 
 Products migrate individually from this repository to
-[`xiaoyu-work/yuos-app`](https://github.com/xiaoyu-work/yuos-app).
+[`YuOS-Labs/yuos-app`](https://github.com/YuOS-Labs/yuos-app).
 Mail's native source and `email` implementation
 have moved; the legacy `gateway-email` App is explicitly retired without
 credential or installed-data deletion.

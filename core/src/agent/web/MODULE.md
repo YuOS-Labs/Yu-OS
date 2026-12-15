@@ -87,7 +87,7 @@ web UI.
 - Serve built UI assets without exposing credentials.
 - Provide the official App Store, retained installation/review status and
   installed App navigation without a model request. Catalogs and immutable
-  snapshots come only from `xiaoyu-work/yuos-app`; `yuosd` verifies freshness,
+  snapshots come only from `YuOS-Labs/yuos-app`; `yuosd` verifies freshness,
   digests and publisher provenance and publishes only after protected owner
   confirmation.
   Individual and bundled APT App reviews retain full-width display revisions

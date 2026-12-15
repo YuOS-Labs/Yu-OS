@@ -5,7 +5,7 @@
   "license": "Apache-2.0",
   "repository": {
     "type": "git",
-    "url": "https://github.com/xiaoyu-work/Yu-OS.git",
+    "url": "https://github.com/YuOS-Labs/Yu-OS.git",
     "directory": "yuos-sdk/node"
   },
   "type": "commonjs",

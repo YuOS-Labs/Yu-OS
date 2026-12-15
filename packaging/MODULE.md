@@ -148,7 +148,7 @@ The following source-move record predates the 0.2.1 production ownership
 cutover above. Its Agent/Desktop payload claims describe compatibility
 fixtures, not current production builders.
 
-Migrated products live in `xiaoyu-work/yuos-app`, not a second local App
+Migrated products live in `YuOS-Labs/yuos-app`, not a second local App
 implementation. `apps.lock.json` tracks their `main` branch. Builds resolve one commit and
 record it in their package's `usr/share/doc/<package>/app-sources.json`;
 subsequent staging reuses that snapshot rather than moving with the branch.

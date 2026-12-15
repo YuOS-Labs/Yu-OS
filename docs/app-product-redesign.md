@@ -13,7 +13,7 @@ directory. Each completed slice is committed and published separately.
 ## Repository split
 
 Product UI, business logic, MCP, upstream source, tests and product builds move
-to [`xiaoyu-work/yuos-app`](https://github.com/xiaoyu-work/yuos-app).
+to [`YuOS-Labs/yuos-app`](https://github.com/YuOS-Labs/yuos-app).
 Core Agent, App Host, authority, system services, SDK/runtime and OS package
 integration remain here. Each source migration is a paired App-repository and
 OS-repository commit: publish the product commit first, then pin that exact
@@ -279,7 +279,7 @@ and installed-product acceptance remain necessary before completing Mail.
 
 Source import and native build now precede further M2 interface work, following
 the source-first product decision. Implement against the actual engine in
-[`yuos-app/products/mail`](https://github.com/xiaoyu-work/yuos-app/tree/main/products/mail),
+[`yuos-app/products/mail`](https://github.com/YuOS-Labs/yuos-app/tree/main/products/mail),
 not an expanding external wrapper.
 Do not design a second mailbox engine first and merely attach the upstream UI
 afterward.

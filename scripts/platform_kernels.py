@@ -213,7 +213,7 @@ def kernel_package(profile, source, provenance, work, out, *, board_tools=False)
             patch = ROOT / "packaging/surface-romulus-camss.patch"
             provenance[patch.stem] = {
                 "sha256": digest(patch),
-                "source": f"https://github.com/xiaoyu-work/Yu-OS/blob/main/packaging/{patch.name}",
+                "source": f"https://github.com/YuOS-Labs/Yu-OS/blob/main/packaging/{patch.name}",
             }
     else:
         raise ValueError(f"{release}: no platform kernel source configured")
@@ -267,7 +267,7 @@ def romulus_trees(boards, work, provenance, include_ir):
         subprocess.run(["dtc", "-@", "-I", "dts", "-O", "dtb", "-o", overlays[name], source], check=True)
         provenance[Path(file).stem] = {
             "sha256": digest(source),
-            "source": f"https://github.com/xiaoyu-work/Yu-OS/blob/main/packaging/{file}",
+            "source": f"https://github.com/YuOS-Labs/Yu-OS/blob/main/packaging/{file}",
             "board_reference": reference,
         }
 

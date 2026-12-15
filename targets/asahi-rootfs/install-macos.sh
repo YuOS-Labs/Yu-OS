@@ -84,6 +84,6 @@ cd "$work/runtime"
 
 # Do not inherit Asahi expert, alternate restore-server, or telemetry settings.
 /usr/bin/env -i HOME="$work" PATH=/usr/bin:/bin:/usr/sbin:/sbin \
-    DISTRO='Yu OS' DISTRO_DOCS='https://github.com/xiaoyu-work/Yu-OS/blob/main/docs/image-architecture.md' \
+    DISTRO='Yu OS' DISTRO_DOCS='https://github.com/YuOS-Labs/Yu-OS/blob/main/docs/image-architecture.md' \
     OMARCHY_RESTORE_IMAGE="$decoder" OMARCHY_RESTORE_IMAGE_REQUIREMENT="$requirement" \
     REPO_BASE="$work" /usr/bin/caffeinate -dis /bin/sh ./install.sh "$mode"

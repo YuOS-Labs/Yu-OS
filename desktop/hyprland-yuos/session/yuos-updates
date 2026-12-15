@@ -124,7 +124,7 @@ def apt_options():
             raise ValueError("The signed Yu OS APT channel is not configured")
         uri, suite = match[2], match[3]
     elif Path("/etc/apt/sources.list.d/yuos.sources").is_file() and Path(KEY).is_file():
-        uri, suite = "https://xiaoyu-work.github.io/Yu-OS/apt", "trixie"
+        uri, suite = "https://yuos-labs.github.io/Yu-OS/apt", "trixie"
     else:
         raise ValueError("The signed Yu OS APT channel is not configured")
     source = ROOT / "channel.list"

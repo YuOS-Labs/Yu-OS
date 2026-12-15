@@ -131,7 +131,7 @@ def main():
         assert not any(app["id"] == "kv" for app in request("/api/apps", token)["apps"])
         store = request("/api/app-store", token)
         catalog = store["catalog"]
-        assert catalog["repository"] == "xiaoyu-work/yuos-app", catalog["repository"]
+        assert catalog["repository"] == "YuOS-Labs/yuos-app", catalog["repository"]
         candidates = [
             entry for entry in catalog["apps"] if entry["app_id"] == "kv"
             and entry["architecture"] in ("all", store["architecture"])

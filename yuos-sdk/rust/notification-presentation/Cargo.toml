@@ -4,7 +4,7 @@ version = "0.1.0"
 edition = "2021"
 license = "Apache-2.0"
 description = "Versioned, renderer-independent notification presentation contract for Yu OS Apps"
-repository = "https://github.com/xiaoyu-work/Yu-OS"
+repository = "https://github.com/YuOS-Labs/Yu-OS"
 readme = "README.md"
 
 [features]

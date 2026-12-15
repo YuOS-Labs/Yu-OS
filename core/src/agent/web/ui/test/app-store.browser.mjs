@@ -66,7 +66,7 @@ const server = createServer(async (req, res) => {
     if (url.pathname === "/api/app-store") {
       if (!catalogAvailable) return json({ error: "Official release catalog unavailable" }, 503);
       return json({ architecture: "amd64", installed: installed ? [app] : [], catalog: {
-        schema: "yuos.app-store/v2", repository: "xiaoyu-work/yuos-app", runtime_abi: 1,
+        schema: "yuos.app-store/v2", repository: "YuOS-Labs/yuos-app", runtime_abi: 1,
         generation: "1", expires_at: new Date(Date.now() + 86400000).toISOString(),
         packages: [{ package: "yuos-cap-storage-sdk", version: "1.0.0", architecture: "all",
           size: 8192, sha256: "f".repeat(64), apps: ["db", "kv"] }],

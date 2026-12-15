@@ -1,13 +1,13 @@
 # System apps and headless Agent capabilities update through APT.
 # User desktop apps (yuos-app-*) update independently via App Store snapshots.
 Package: yuos-apps-agent yuos-app-activity-monitor yuos-app-backup-recovery yuos-app-browser yuos-app-capture yuos-app-clipboard yuos-app-containers yuos-app-diagnostics yuos-app-events-audit yuos-app-files yuos-app-home-integration yuos-app-launcher yuos-app-maintenance yuos-app-messaging-channels yuos-app-notification-delivery yuos-app-notifications yuos-app-security yuos-app-settings yuos-app-storage yuos-app-store
-Pin: origin xiaoyu-work.github.io
+Pin: origin yuos-labs.github.io
 Pin-Priority: 500
 
 Package: yuos-cap-*
-Pin: origin xiaoyu-work.github.io
+Pin: origin yuos-labs.github.io
 Pin-Priority: 500
 
 Package: yuos-app-*
-Pin: origin xiaoyu-work.github.io
+Pin: origin yuos-labs.github.io
 Pin-Priority: -1

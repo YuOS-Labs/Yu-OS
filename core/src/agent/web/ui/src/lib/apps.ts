@@ -60,7 +60,7 @@ export function readInstalled(value: unknown): InstalledApp[] {
 
 export function readStore(value: unknown): StoreView {
   if (!record(value) || !record(value.catalog) || value.catalog.schema !== "yuos.app-store/v2" ||
-      value.catalog.repository !== "xiaoyu-work/yuos-app" || value.catalog.runtime_abi !== 1 ||
+      value.catalog.repository !== "YuOS-Labs/yuos-app" || value.catalog.runtime_abi !== 1 ||
       typeof value.catalog.generation !== "string" || !/^[1-9][0-9]{0,19}$/.test(value.catalog.generation) ||
       typeof value.catalog.expires_at !== "string" ||
       !Number.isFinite(Date.parse(value.catalog.expires_at)) ||

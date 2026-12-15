@@ -17,7 +17,7 @@ records omit `web_ui` and remain available to the desktop App Store; the Agent
 Web Store accepts the catalog but never lists or installs those entries.
 
 The Store reads the separately signed, freshness-bounded
-`https://xiaoyu-work.github.io/yuos-app/store/index.json` catalog. Artifact
+`https://yuos-labs.github.io/yuos-app/store/index.json` catalog. Artifact
 names bind SHA256 and downloads stay on the declared official HTTPS release
 hosts. The compiled archive key authenticates catalog metadata; each extracted
 App also passes the ordinary Ed25519 provenance, complete-tree, lint and

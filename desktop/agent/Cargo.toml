@@ -6,7 +6,7 @@ members = ["bridge", "protocol", "ui"]
 version = "0.1.0"
 edition = "2024"
 license = "Apache-2.0"
-repository = "https://github.com/xiaoyu-work/Yu-OS"
+repository = "https://github.com/YuOS-Labs/Yu-OS"
 
 [workspace.dependencies]
 tokio = { version = "1", features = ["full"] }

@@ -1,6 +1,6 @@
 {
   "version": 2,
-  "repository": "https://github.com/xiaoyu-work/yuos-app.git",
+  "repository": "https://github.com/YuOS-Labs/yuos-app.git",
   "branch": "main",
   "products": [
     "activity-monitor",

@@ -53,7 +53,7 @@ def run(arguments, **kwargs):
 def settings():
     value = json.loads((ROOT / "packaging/app-packages.json").read_text())
     if value["format"] != "yuos.app-package-consumer/v1" or (
-        value["url"] != "https://xiaoyu-work.github.io/yuos-app/"
+        value["url"] != "https://yuos-labs.github.io/yuos-app/"
         or value["suite"] != "trixie" or value["component"] != "main"
         or value["architectures"] != ["amd64", "arm64"]
         or not re.fullmatch(r"[0-9A-F]{40}", value["signing_fingerprint"])

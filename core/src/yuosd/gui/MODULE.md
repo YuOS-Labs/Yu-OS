@@ -550,7 +550,7 @@ close, with a distinct checked export receipt. Clearing private presentation
 state during close can repaint an empty history; the final closed frame must
 not be mistaken for the open reader result. Neither capture asserts text or
 reply decoding, and the original UI's clearing behavior is unchanged.
-The clean Clipboard lane in [run 43404862443](https://github.com/xiaoyu-work/Yu-OS/actions/runs/43404862443)
+The clean Clipboard lane in [run 43404862443](https://github.com/YuOS-Labs/Yu-OS/actions/runs/43404862443)
 verified the original App `92f389d6` against the published platform: one actual
 47-ms history read, independent CopyQ lifetime, popup open/close and whole
 GUI/PAM retirement. Manual inspection of the same-instance pre-close frame
@@ -558,7 +558,7 @@ confirmed both public synthetic history texts at 360 by 613, configure 9,
 commit 1, checksum `6602576b23f2b603`. This is separate from the unchanged false
 automated reply-decode/text flags and does not close live Restore, delete/clear,
 display/provider binding or publication readiness.
-The continuation in [run 43412198729](https://github.com/xiaoyu-work/Yu-OS/actions/runs/43412198729)
+The continuation in [run 43412198729](https://github.com/YuOS-Labs/Yu-OS/actions/runs/43412198729)
 also verified ordinary popup delete and confirmed clear against that provider.
 The five actual list/remove/list/clear/list calls spent respectively history
 read, read/write, read, write and read. Independent CopyQ queries confirmed two,
@@ -574,7 +574,7 @@ payload to the caller's authenticated display (or the sole authenticated owner
 display for a non-login service caller). Missing or ambiguous targets refuse.
 The protected compositor installs an OS-owned selection and acknowledges the
 effect; acknowledgement loss is indeterminate, never success or replay.
-The Clipboard lane in [run 43431495753](https://github.com/xiaoyu-work/Yu-OS/actions/runs/43431495753)
+The Clipboard lane in [run 43431495753](https://github.com/YuOS-Labs/Yu-OS/actions/runs/43431495753)
 verified original UI Restore, actual Smithay selection state and plain-text/HTML
 descriptor transfers. Its six successful calls separately spent history read,
 the original restore compound including selection write, history read/write,

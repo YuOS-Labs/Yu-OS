@@ -15,10 +15,10 @@
 
 set -euo pipefail
 
-YUOS_APT_REPO_URL="${YUOS_APT_REPO_URL:-https://xiaoyu-work.github.io/Yu-OS/apt}"
+YUOS_APT_REPO_URL="${YUOS_APT_REPO_URL:-https://yuos-labs.github.io/Yu-OS/apt}"
 YUOS_APT_REPO_SUITE="${YUOS_APT_REPO_SUITE:-trixie}"
 YUOS_APT_PUBLIC_KEY_FILE="${YUOS_APT_PUBLIC_KEY_FILE:-$PROJECT_DIR/packaging/apt-repo/yuos-archive-keyring.gpg}"
-YUOS_APT_PUBLIC_KEY_URL="${YUOS_APT_PUBLIC_KEY_URL:-https://xiaoyu-work.github.io/Yu-OS/apt/yuos-archive-keyring.gpg}"
+YUOS_APT_PUBLIC_KEY_URL="${YUOS_APT_PUBLIC_KEY_URL:-https://yuos-labs.github.io/Yu-OS/apt/yuos-archive-keyring.gpg}"
 YUOS_APT_PUBLIC_KEY_FINGERPRINT="${YUOS_APT_PUBLIC_KEY_FINGERPRINT:-}"
 
 if [ ! -s "$YUOS_APT_PUBLIC_KEY_FILE" ]; then
@@ -81,7 +81,7 @@ if [ -f "$ROOTFS/etc/apt/sources.list.d/yuos.sources" ]; then
 else
     cat > "$ROOTFS/etc/apt/sources.list.d/yuos.list" <<EOF
 # Yu OS — official package repository.
-# Source: https://github.com/xiaoyu-work/Yu-OS
+# Source: https://github.com/YuOS-Labs/Yu-OS
 deb [signed-by=/usr/share/keyrings/yuos-archive-keyring.gpg check-valid-until=yes allow-insecure=no allow-weak=no allow-downgrade-to-insecure=no by-hash=yes] $YUOS_APT_REPO_URL $YUOS_APT_REPO_SUITE main
 EOF
 fi

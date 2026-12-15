@@ -1,6 +1,6 @@
 # @yuos/sdk
 
-Official **Node.js** SDK for [Yu OS](https://github.com/xiaoyu-work/Yu-OS).
+Official **Node.js** SDK for [Yu OS](https://github.com/YuOS-Labs/Yu-OS).
 
 This package is the public Node.js surface for building Yu OS Apps.
 It provides a manifest-bound MCP service runtime, gated AI and catalog
@@ -14,7 +14,7 @@ From your App's Node.js project (Node.js 18 or later):
 
 ```sh
 npm install \
-  https://github.com/xiaoyu-work/Yu-OS/releases/download/yuos-sdk-v0.1.0.dev2026121401/yuos-sdk-node-0.1.0.dev2026121401.tgz
+  https://github.com/YuOS-Labs/Yu-OS/releases/download/yuos-sdk-v0.1.0.dev2026121401/yuos-sdk-node-0.1.0.dev2026121401.tgz
 ```
 
 Live calls require the [Yu OS runtime](../quickstart.html#install).

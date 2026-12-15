@@ -30,7 +30,7 @@ Pulls `nodejs` and `npm` from apt (`packages.txt`) — npm is required to instal
 
 ## Used by
 
-* [Terminal shell integration](https://github.com/xiaoyu-work/yuos-app/blob/main/products/terminal/native/cosmic-term/src/ai/shell_integration.rs) — embeds `copilot` in the
+* [Terminal shell integration](https://github.com/YuOS-Labs/yuos-app/blob/main/products/terminal/native/cosmic-term/src/ai/shell_integration.rs) — embeds `copilot` in the
   generated bash/zsh/fish/pwsh `__yuos_ai` functions
-* [Terminal AI runtime](https://github.com/xiaoyu-work/yuos-app/blob/main/products/terminal/native/cosmic-term/src/ai/mod.rs) — `$YUOS_AI_COPILOT_BIN` env override resolves
+* [Terminal AI runtime](https://github.com/YuOS-Labs/yuos-app/blob/main/products/terminal/native/cosmic-term/src/ai/mod.rs) — `$YUOS_AI_COPILOT_BIN` env override resolves
   the binary path; defaults to bare `copilot` so the user's `$PATH` lookup wins

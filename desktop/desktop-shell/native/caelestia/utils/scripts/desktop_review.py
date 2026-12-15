@@ -155,7 +155,7 @@ def take_pending_browser_url(home: Path) -> str | None:
             raw = candidate.read_text(encoding="utf-8")
             candidate.unlink(missing_ok=True)
             trimmed = raw.strip()
-            if trimmed.startswith("https://github.com/xiaoyu-work/Yu-OS/issues/new?"):
+            if trimmed.startswith("https://github.com/YuOS-Labs/Yu-OS/issues/new?"):
                 return trimmed
         except OSError:
             pass

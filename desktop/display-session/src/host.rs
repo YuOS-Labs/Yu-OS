@@ -1275,7 +1275,7 @@ fn spawn_desktop_process(
             if let Ok(raw) = std::fs::read_to_string(&candidate) {
                 let _ = std::fs::remove_file(&candidate);
                 let trimmed = raw.trim().to_string();
-                if trimmed.starts_with("https://github.com/xiaoyu-work/Yu-OS/issues/new?") {
+                if trimmed.starts_with("https://github.com/YuOS-Labs/Yu-OS/issues/new?") {
                     found = Some(trimmed);
                 }
             }

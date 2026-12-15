@@ -10,7 +10,7 @@ def app_repository(uri):
     parsed = urlsplit(uri)
     return (
         parsed.scheme == "https"
-        and parsed.hostname == "xiaoyu-work.github.io"
+        and parsed.hostname == "yuos-labs.github.io"
         and parsed.port in (None, 443)
         and parsed.path.rstrip("/") == "/yuos-app"
     )

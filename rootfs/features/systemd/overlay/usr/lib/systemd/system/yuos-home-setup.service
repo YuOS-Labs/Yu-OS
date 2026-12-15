@@ -1,6 +1,6 @@
 [Unit]
 Description=Yu OS — set up agent-home OverlayFS
-Documentation=https://github.com/xiaoyu-work/Yu-OS
+Documentation=https://github.com/YuOS-Labs/Yu-OS
 DefaultDependencies=no
 After=local-fs.target
 Before=multi-user.target shutdown.target

@@ -521,7 +521,7 @@ Python filenames.
 ### Filesystem MCP contract
 
 The bundled `fs` App is MCP-only: all 14 commands are declared once under
-[`products/files/apps/fs/app.json`](https://github.com/xiaoyu-work/yuos-app/blob/main/products/files/apps/fs/app.json)'s `mcp.tools`, with direct SDK
+[`products/files/apps/fs/app.json`](https://github.com/YuOS-Labs/yuos-app/blob/main/products/files/apps/fs/app.json)'s `mcp.tools`, with direct SDK
 handlers in `server.py` and typed behavior in `main.py`. Human CLI calls use
 the same tools:
 
@@ -909,7 +909,7 @@ and ship an app
 | `yu app <id> <op> --schema` | Schema for one op. |
 | `yu app dev <dir> <op> [args…]` | Run a local App directory during development (use `YUOS_DEV_AI_URL` for a local or OpenAI-compatible AI endpoint). |
 | `yu app pack <dir> [--out <file.deb>] [--arch all\|amd64\|arm64]` | Validate and package an App directory into a `.deb` archive. |
-| `yu app submit <file.deb> [--repo <owner/repo>]` | Submit a packaged `.deb` archive to the Store review queue (`xiaoyu-work/yuos-app/submissions/incoming/`). |
+| `yu app submit <file.deb> [--repo <owner/repo>]` | Submit a packaged `.deb` archive to the Store review queue (`YuOS-Labs/yuos-app/submissions/incoming/`). |
 | `yu app lint [<id>]` | Check declared MCP entrypoints and look for blocked model-provider imports in Python files. Run on every discovered App if no ID is given. |
 | `yu app tool list [<id>]` | Show the manifest-declared MCP tools this App exposes through the private Gateway. |
 | `yu app install <dir> --review` | Verify the package and return its requested permissions, scopes, conditions, AI policy and execution surfaces as JSON, without installing or granting anything. |
@@ -1469,7 +1469,7 @@ for trust, revocation, and rollback.
 * [`browser-attached-design.md`](browser-attached-design.md) —
   worked example of a non-trivial app with a Chromium extension and a
   native-messaging bridge.
-* [`yuos-app/products/notifications/apps/notify/`](https://github.com/xiaoyu-work/yuos-app/tree/main/products/notifications/apps/notify),
-  [`yuos-app/capabilities/storage-sdk/apps/kv/`](https://github.com/xiaoyu-work/yuos-app/tree/main/capabilities/storage-sdk/apps/kv),
-  [`yuos-app/products/files/apps/fs/`](https://github.com/xiaoyu-work/yuos-app/tree/main/products/files/apps/fs) — small bundled apps that double as
+* [`yuos-app/products/notifications/apps/notify/`](https://github.com/YuOS-Labs/yuos-app/tree/main/products/notifications/apps/notify),
+  [`yuos-app/capabilities/storage-sdk/apps/kv/`](https://github.com/YuOS-Labs/yuos-app/tree/main/capabilities/storage-sdk/apps/kv),
+  [`yuos-app/products/files/apps/fs/`](https://github.com/YuOS-Labs/yuos-app/tree/main/products/files/apps/fs) — small bundled apps that double as
   reference templates.

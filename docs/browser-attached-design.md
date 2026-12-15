@@ -1,7 +1,7 @@
 # Browser (attached) design
 
 The `browser-attached` App drives the user's running, signed-in Helium tabs.
-The [`web` App](https://github.com/xiaoyu-work/yuos-app/tree/main/products/browser/apps/web)
+The [`web` App](https://github.com/YuOS-Labs/yuos-app/tree/main/products/browser/apps/web)
 requests headless rendering through `system.browser.render`. Both use the same
 installed Helium binary. The renderer never receives the desktop profile or
 the Native Messaging extension.
@@ -153,7 +153,7 @@ origin-bound capability and frame identity.
 ## Installed layout
 
 The App, transport launchers and MV3 extension source are owned by
-[`yuos-app/products/browser`](https://github.com/xiaoyu-work/yuos-app/tree/main/products/browser).
+[`yuos-app/products/browser`](https://github.com/YuOS-Labs/yuos-app/tree/main/products/browser).
 Helium retains Chromium's Linux system Native Messaging path. Keep that
 compatible path and the `chrome.*` extension APIs unchanged. Browser package upgrades
 update the extension and launchers together; profile data, grants and OS

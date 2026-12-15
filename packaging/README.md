@@ -159,7 +159,7 @@ icons and confirmed popup mute are retained without merging renderer graphs.
 Native acceptance fixtures use the resolved App source snapshot; production
 does not mount native App sources or copy their manifests.
 Actual Linux native builds and installed native/GUI acceptance remain
-required. Publishing the [SDK](https://github.com/xiaoyu-work/Yu-OS/releases)
+required. Publishing the [SDK](https://github.com/YuOS-Labs/Yu-OS/releases)
 does not publish the separate App APT packages or verify an installed desktop.
 
 ### Pre-cutover compatibility history (not production 0.2.1 ownership)
@@ -690,16 +690,16 @@ Never apply this CI-only cleanup to a developer host.
 ## Apt repo URL
 
 CI publishes the repo to GitHub Pages. The default URL hard-coded in the
-`apt-source` rootfs feature is `https://xiaoyu-work.github.io/Yu-OS/apt`.
+`apt-source` rootfs feature is `https://yuos-labs.github.io/Yu-OS/apt`.
 
 End-user setup on a non-Yu OS-OS Debian/Ubuntu machine:
 
 ```bash
-curl -fsSL https://xiaoyu-work.github.io/Yu-OS/apt/yuos-archive-keyring.gpg \
+curl -fsSL https://yuos-labs.github.io/Yu-OS/apt/yuos-archive-keyring.gpg \
   | sudo tee /usr/share/keyrings/yuos-archive-keyring.gpg >/dev/null
 sudo tee /etc/apt/sources.list.d/yuos.sources >/dev/null <<'EOF'
 Types: deb
-URIs: https://xiaoyu-work.github.io/Yu-OS/apt
+URIs: https://yuos-labs.github.io/Yu-OS/apt
 Suites: trixie
 Components: main
 Signed-By: /usr/share/keyrings/yuos-archive-keyring.gpg

@@ -17,7 +17,7 @@ installed.
 ## Document Search: Recoll
 
 The `docs` App, owned by
-[`yuos-app/products/files/apps/docs`](https://github.com/xiaoyu-work/yuos-app/tree/main/products/files/apps/docs),
+[`yuos-app/products/files/apps/docs`](https://github.com/YuOS-Labs/yuos-app/tree/main/products/files/apps/docs),
 currently uses Recoll only. OS builds consume its fixed revision through
 `packaging/apps.lock.json`; Recoll binaries and background service installation
 remain system responsibilities.

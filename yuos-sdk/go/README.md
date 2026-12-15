@@ -1,6 +1,6 @@
 # yuos-sdk (Go)
 
-Official **Go** SDK for [Yu OS](https://github.com/xiaoyu-work/Yu-OS).
+Official **Go** SDK for [Yu OS](https://github.com/YuOS-Labs/Yu-OS).
 
 Use this module to call models and catalog tools, expose MCP tools, and
 bootstrap a desktop GUI. Outbound calls use `yu` and wire protocol v1.
@@ -11,11 +11,11 @@ Yu OS handles capability checks, input policy, budgets, and auditing.
 From your App's Go module (Go 1.21 or later):
 
 ```sh
-go get github.com/xiaoyu-work/Yu-OS/yuos-sdk/go@v0.1.0-dev.2026121401
+go get github.com/YuOS-Labs/Yu-OS/yuos-sdk/go@v0.1.0-dev.2026121401
 ```
 
 ```go
-import yuossdk "github.com/xiaoyu-work/Yu-OS/yuos-sdk/go"
+import yuossdk "github.com/YuOS-Labs/Yu-OS/yuos-sdk/go"
 ```
 
 Live calls require the [Yu OS runtime](../quickstart.html#install).
@@ -42,7 +42,7 @@ package main
 import (
 	"context"
 
-	yuossdk "github.com/xiaoyu-work/Yu-OS/yuos-sdk/go"
+	yuossdk "github.com/YuOS-Labs/Yu-OS/yuos-sdk/go"
 )
 
 func summarize(ctx context.Context, body string) (string, error) {
@@ -65,7 +65,7 @@ package main
 import (
 	"log"
 
-	yuossdk "github.com/xiaoyu-work/Yu-OS/yuos-sdk/go"
+	yuossdk "github.com/YuOS-Labs/Yu-OS/yuos-sdk/go"
 )
 
 func main() {
@@ -102,7 +102,7 @@ package main
 import (
 	"log"
 
-	yuossdk "github.com/xiaoyu-work/Yu-OS/yuos-sdk/go"
+	yuossdk "github.com/YuOS-Labs/Yu-OS/yuos-sdk/go"
 )
 
 func main() {

@@ -50,7 +50,7 @@ test("official Store Apps bind the exact APT package rather than a snapshot inst
   const checksum = "b".repeat(64);
   const delivery = "c".repeat(64);
   const value = { architecture: "amd64", installed: [], catalog: {
-    schema: "yuos.app-store/v2", repository: "xiaoyu-work/yuos-app", runtime_abi: 1,
+    schema: "yuos.app-store/v2", repository: "YuOS-Labs/yuos-app", runtime_abi: 1,
     generation: "1", expires_at: new Date(Date.now() + 86_400_000).toISOString(),
     packages: [{ package: "yuos-cap-storage-sdk", version: "0.2.1", architecture: "all",
       size: 8192, sha256: delivery, apps: ["db", "kv"] }],
@@ -78,7 +78,7 @@ test("official Store Apps bind the exact APT package rather than a snapshot inst
 test("native Apps remain authenticated in the catalog but are excluded from the Web Store", () => {
   const native = {
     architecture: "amd64", installed: [], catalog: {
-      schema: "yuos.app-store/v2", repository: "xiaoyu-work/yuos-app", runtime_abi: 1,
+      schema: "yuos.app-store/v2", repository: "YuOS-Labs/yuos-app", runtime_abi: 1,
       generation: "1", expires_at: new Date(Date.now() + 86_400_000).toISOString(),
       packages: [{ package: "yuos-app-monitor", version: "0.1.0", architecture: "amd64",
         size: 8192, sha256: "c".repeat(64), apps: ["monitor"] }],

@@ -166,11 +166,11 @@ a temporary branch to dispatch it. GitHub blocks creating branches under `ci/`.
 The repository is consumable as:
 
 ```bash
-curl -fsSL https://xiaoyu-work.github.io/Yu-OS/apt/yuos-archive-keyring.gpg \
+curl -fsSL https://yuos-labs.github.io/Yu-OS/apt/yuos-archive-keyring.gpg \
   | sudo tee /usr/share/keyrings/yuos-archive-keyring.gpg >/dev/null
 sudo tee /etc/apt/sources.list.d/yuos.sources >/dev/null <<'EOF'
 Types: deb
-URIs: https://xiaoyu-work.github.io/Yu-OS/apt
+URIs: https://yuos-labs.github.io/Yu-OS/apt
 Suites: trixie
 Components: main
 Signed-By: /usr/share/keyrings/yuos-archive-keyring.gpg

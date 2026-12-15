@@ -14,8 +14,8 @@ use sha2::{Digest, Sha256};
 
 use crate::provenance::VerifiedPackage;
 
-pub(crate) const REPOSITORY: &str = "xiaoyu-work/yuos-app";
-pub(crate) const INDEX_URL: &str = "https://xiaoyu-work.github.io/yuos-app/store/index.json";
+pub(crate) const REPOSITORY: &str = "YuOS-Labs/yuos-app";
+pub(crate) const INDEX_URL: &str = "https://yuos-labs.github.io/yuos-app/store/index.json";
 pub(crate) const ARCHIVE_FINGERPRINT: &str = "298947DD10F7AA7B826CB5E955F6681DBB421765";
 pub(crate) const MAX_METADATA: usize = 8 * 1024 * 1024;
 pub(crate) const MAX_DOWNLOAD: u64 = 256 * 1024 * 1024;
@@ -506,7 +506,7 @@ fn allowed_download(url: &url::Url) -> bool {
         && matches!(
             url.host_str(),
             Some(
-                "xiaoyu-work.github.io"
+                "yuos-labs.github.io"
                     | "github.com"
                     | "release-assets.githubusercontent.com"
                     | "objects.githubusercontent.com"

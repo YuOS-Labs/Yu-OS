@@ -1,6 +1,6 @@
 [Unit]
 Description=Yu OS — detect GPU and surface driver status
-Documentation=https://github.com/xiaoyu-work/Yu-OS
+Documentation=https://github.com/YuOS-Labs/Yu-OS
 # Run late in boot so lspci + any loaded GPU driver are visible. PCI is
 # enumerated early, so plain ordering after local-fs is enough; we avoid the
 # deprecated systemd-udev-settle.service.

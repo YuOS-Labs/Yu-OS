@@ -4,7 +4,7 @@ Section: x11
 Priority: optional
 Architecture: __ARCH__
 Maintainer: Yu OS <noreply@github.com>
-Homepage: https://github.com/xiaoyu-work/Yu-OS
+Homepage: https://github.com/YuOS-Labs/Yu-OS
 XB-YuOS-Abi: __ABI__
 Breaks: yuos-framework, yuos-agent (<< __VERSION__)
 Replaces: yuos-framework, yuos-agent (<< __VERSION__)
