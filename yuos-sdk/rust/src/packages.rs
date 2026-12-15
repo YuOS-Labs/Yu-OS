@@ -12,34 +12,104 @@ use std::time::{Duration, Instant};
 use serde_json::Value;
 
 const YU: &str = "/usr/local/bin/yu";
+const RECEIPTS_DIR: &str = "/var/lib/yuos/app-store/installed";
 const CORE: &[&str] = &[
     "yuos-core", "yuos-app-settings", "yuos-app-files", "yuos-app-store",
-    "yuos-app-launcher", "quickshell", "xwayland",
+    "yuos-app-launcher", "yuos-app-notifications", "yuos-app-terminal",
+    "yuos-apps-agent", "quickshell", "xwayland",
 ];
 
-/// Debian package that installed each of `paths`, in one query.
-pub fn owners(paths: &[PathBuf]) -> HashMap<PathBuf, String> {
-    let Ok(output) = Command::new("dpkg-query").arg("-S").args(paths).output() else {
-        return HashMap::new();
+fn snapshot_receipts() -> Vec<(String, String, Vec<PathBuf>)> {
+    let Ok(entries) = std::fs::read_dir(RECEIPTS_DIR) else {
+        return Vec::new();
     };
-    String::from_utf8_lossy(&output.stdout).lines().filter_map(|line| {
-        let (packages, path) = line.split_once(": ")?;
-        let package = packages.split(", ").next()?.split(':').next()?.trim();
-        (!package.is_empty() && !packages.starts_with("diversion"))
-            .then(|| (PathBuf::from(path), package.to_string()))
-    }).collect()
+    entries
+        .flatten()
+        .filter_map(|entry| {
+            let bytes = std::fs::read(entry.path()).ok()?;
+            let value: Value = serde_json::from_slice(&bytes).ok()?;
+            let app_id = value["app_id"].as_str()?.to_string();
+            let package = value["package"].as_str()?.to_string();
+            let synced = value["synced_files"]
+                .as_array()
+                .map(|items| {
+                    items
+                        .iter()
+                        .filter_map(|item| item.as_str().map(PathBuf::from))
+                        .collect()
+                })
+                .unwrap_or_default();
+            Some((app_id, package, synced))
+        })
+        .collect()
+}
+
+/// Package that installed each of `paths` (snapshot-installed Yu Apps or Debian packages).
+pub fn owners(paths: &[PathBuf]) -> HashMap<PathBuf, String> {
+    let mut map: HashMap<PathBuf, String> = Command::new("dpkg-query")
+        .arg("-S")
+        .args(paths)
+        .output()
+        .ok()
+        .map(|output| {
+            String::from_utf8_lossy(&output.stdout)
+                .lines()
+                .filter_map(|line| {
+                    let (packages, path) = line.split_once(": ")?;
+                    let package = packages.split(", ").next()?.split(':').next()?.trim();
+                    (!package.is_empty() && !packages.starts_with("diversion"))
+                        .then(|| (PathBuf::from(path), package.to_string()))
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+
+    if map.len() < paths.len() {
+        let receipts = snapshot_receipts();
+        for path in paths {
+            if map.contains_key(path) {
+                continue;
+            }
+            for (app_id, package, synced) in &receipts {
+                let app_root = PathBuf::from("/usr/lib/yuos/apps").join(app_id);
+                if path == &app_root || path.starts_with(&app_root) || synced.contains(path) {
+                    map.insert(path.clone(), package.clone());
+                    break;
+                }
+            }
+        }
+    }
+    map
 }
 
 /// The subset of `packages` whose removal leaves the OS itself usable.
 pub fn removable(packages: &[String]) -> HashSet<String> {
-    let Ok(output) = Command::new("dpkg-query")
-        .args(["-W", "-f=${Package} ${Essential}\\n"]).args(packages).output() else {
-        return HashSet::new();
-    };
-    String::from_utf8_lossy(&output.stdout).lines().filter_map(|line| {
-        let (package, essential) = line.split_once(' ')?;
-        (essential != "yes" && !CORE.contains(&package)).then(|| package.to_string())
-    }).collect()
+    let mut allowed: HashSet<String> = Command::new("dpkg-query")
+        .args(["-W", "-f=${Package} ${Essential}\\n"])
+        .args(packages)
+        .output()
+        .ok()
+        .map(|output| {
+            String::from_utf8_lossy(&output.stdout)
+                .lines()
+                .filter_map(|line| {
+                    let (package, essential) = line.split_once(' ')?;
+                    (essential != "yes" && !CORE.contains(&package)).then(|| package.to_string())
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+
+    let snapshot_pkgs: HashSet<String> = snapshot_receipts()
+        .into_iter()
+        .map(|(_, package, _)| package)
+        .collect();
+    for package in packages {
+        if snapshot_pkgs.contains(package) && !CORE.contains(&package.as_str()) {
+            allowed.insert(package.clone());
+        }
+    }
+    allowed
 }
 
 /// Remove `packages` and wait until Root reports the transaction finished.
