@@ -211,10 +211,33 @@ hl.window_rule({
     rounding = 12,
 })
 
+local shell_ipc = "qs ipc -p /usr/lib/yuos/system-desktop/resources/usr/share/yuos-desktop-shell/shell.qml call -- "
+
 hl.bind("SUPER + Q", hl.dsp.window.close())
 hl.bind("ALT + F4",  hl.dsp.window.close())
-hl.bind("ALT + Tab", hl.dsp.window.cycle_next())
-hl.bind("ALT + SHIFT + Tab", hl.dsp.window.cycle_next({ next = false }))
+hl.bind("ALT + Tab", function()
+    _G.__yuos_switcher_active = true
+    hl.exec_cmd(shell_ipc .. "switcher next")
+end)
+hl.bind("ALT + SHIFT + Tab", function()
+    _G.__yuos_switcher_active = true
+    hl.exec_cmd(shell_ipc .. "switcher prev")
+end)
+if not _G.__yuos_switcher_release_hooked then
+    _G.__yuos_switcher_release_hooked = true
+    hl.on("input.keyboard.key", function(keycode, _time, state)
+        if not _G.__yuos_switcher_active then
+            return
+        end
+        if (keycode == 64 or keycode == 108) and state == 0 then
+            _G.__yuos_switcher_active = false
+            hl.exec_cmd(shell_ipc .. "switcher commit")
+        elseif keycode == 9 and state ~= 0 then
+            _G.__yuos_switcher_active = false
+            hl.exec_cmd(shell_ipc .. "switcher cancel")
+        end
+    end)
+end
 hl.bind("SUPER + F", hl.dsp.window.fullscreen())
 hl.bind("SUPER + L", hl.dsp.exec_cmd("loginctl lock-session"))
 hl.bind("SUPER + E", hl.dsp.exec_cmd("/usr/libexec/yuos-app-launch -- /usr/lib/yuos/apps/yuos-files/bin/yuos-files --gui"))
@@ -329,7 +352,6 @@ else
         pcall(hl.exec_cmd, agent_ui .. " --overlay --hidden")
     end)
 end
-local shell_ipc = "qs ipc -p /usr/lib/yuos/system-desktop/resources/usr/share/yuos-desktop-shell/shell.qml call -- "
 -- Long right press on selected text, chosen in Settings > Mouse (off | translate | rewrite | custom).
 local function yuos_long_right_press_action()
     local f = io.open((os.getenv("HOME") or "") .. "/.local/share/yuos/apps/desktop-shell/quiet-desktop.json")

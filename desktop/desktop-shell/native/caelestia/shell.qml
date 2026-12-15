@@ -18,6 +18,7 @@ import qs.modules.launchpad
 import qs.modules.overview
 import qs.modules.polkit
 import qs.modules.review
+import qs.modules.switcher
 import qs.modules.textaction
 import qs.daemons
 
@@ -57,6 +58,7 @@ ShellRoot {
     Background {}
     Drawers {}
     MissionControl {}
+    WindowSwitcher {}
     Launchpad {}
     AreaPicker {}
     FilePicker {}
