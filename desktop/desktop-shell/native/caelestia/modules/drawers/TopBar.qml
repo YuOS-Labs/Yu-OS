@@ -19,13 +19,15 @@ StyledWindow {
     id: root
 
     signal menuRequested(string name)
+    signal widgetPopupRequested(string name, string triggerId, real position)
     signal trayMenuRequested(real position)
     signal pinMenuRequested(string desktopId, real position)
     signal barMenuRequested(real position)
-    signal dockWidgetMenuRequested(string widgetId)
+    signal dockWidgetMenuRequested(string widgetId, real position)
     signal launched()
 
     property string menuPage
+    property string activeWidgetPopupId: ""
     property var genieOverlay: null
     property DockItem hoveredApp
     property string previewDesktopId: ""
@@ -1288,10 +1290,9 @@ StyledWindow {
                         tileRadius: Math.min(12, Math.max(9, root.cardRadius))
                         maxAvailableWidth: root.maxDockWidgetsWidth
                         editing: root.menuPage === "dockwidgets"
-                        onOverviewRequested: root.menuRequested("overview")
-                        onWeatherRequested: root.menuRequested("weather")
-                        onSysStatsRequested: root.menuRequested("sysstats")
-                        onCustomizeRequested: id => root.dockWidgetMenuRequested(id)
+                        activeTriggerId: root.activeWidgetPopupId
+                        onPopupRequested: (pageName, triggerId, pos) => root.widgetPopupRequested(pageName, triggerId, pos)
+                        onCustomizeRequested: (id, pos) => root.dockWidgetMenuRequested(id, pos)
                         onLaunched: root.launched()
                     }
 
@@ -1394,7 +1395,7 @@ StyledWindow {
                         leftPadding: root.statusBtnPad
                         rightPadding: root.statusBtnPad
                         anchors.verticalCenter: parent.verticalCenter
-                        highlighted: root.menuPage === "overview"
+                        highlighted: root.menuPage === "overview" && root.activeWidgetPopupId === ""
                         Accessible.name: Tr.tr("Now playing")
                         onClicked: root.menuRequested("overview")
 
@@ -1651,7 +1652,7 @@ StyledWindow {
                         leftPadding: root.statusBtnPad
                         rightPadding: root.statusBtnPad
                         anchors.verticalCenter: parent.verticalCenter
-                        highlighted: root.menuPage === "overview"
+                        highlighted: root.menuPage === "overview" && root.activeWidgetPopupId === ""
                         Accessible.name: Tr.tr("Desktop overview")
                         onClicked: root.menuRequested("overview")
 

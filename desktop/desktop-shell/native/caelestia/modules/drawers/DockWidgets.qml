@@ -18,10 +18,9 @@ Item {
     property int tileRadius: 11
     property int maxAvailableWidth: 800
     property bool editing: false
-    signal overviewRequested()
-    signal weatherRequested()
-    signal sysStatsRequested()
-    signal customizeRequested(string widgetId)
+    property string activeTriggerId: ""
+    signal popupRequested(string pageName, string triggerId, real centerPos)
+    signal customizeRequested(string widgetId, real centerPos)
     signal launched()
 
     readonly property bool isLight: Quiet.barPalette.light
@@ -126,21 +125,29 @@ Item {
                     width: targetW
                     height: root.tileHeight
 
+                    function anchorCenter(): real {
+                        const p = tileWrap.mapToItem(null, tileWrap.width / 2, tileWrap.height / 2);
+                        return Quiet.barVertical ? p.y : p.x;
+                    }
+
                     // CoolDock frosted inner tile card
                     Rectangle {
                         id: card
 
                         readonly property bool hovered: tileHover.hovered
+                        readonly property bool activeOpen: root.activeTriggerId !== "" && root.activeTriggerId === tileWrap.kind
 
                         anchors.fill: parent
                         radius: root.tileRadius
                         color: root.isLight
-                            ? Qt.rgba(1, 1, 1, hovered ? 0.78 : 0.60)
-                            : Qt.rgba(1, 1, 1, hovered ? 0.11 : 0.068)
+                            ? Qt.rgba(1, 1, 1, (hovered || activeOpen) ? 0.80 : 0.60)
+                            : Qt.rgba(1, 1, 1, (hovered || activeOpen) ? 0.13 : 0.068)
                         border.width: 1
-                        border.color: root.isLight
-                            ? Qt.rgba(0, 0, 0, hovered ? 0.13 : 0.08)
-                            : Qt.rgba(1, 1, 1, hovered ? 0.20 : 0.12)
+                        border.color: activeOpen
+                            ? Qt.alpha(Quiet.barAccent, root.isLight ? 0.55 : 0.65)
+                            : (root.isLight
+                                ? Qt.rgba(0, 0, 0, hovered ? 0.13 : 0.08)
+                                : Qt.rgba(1, 1, 1, hovered ? 0.20 : 0.12))
 
                         Behavior on color {
                             ColorAnimation {
@@ -156,7 +163,7 @@ Item {
                         MouseArea {
                             anchors.fill: parent
                             acceptedButtons: Qt.RightButton
-                            onClicked: root.customizeRequested(tileWrap.kind)
+                            onClicked: root.customizeRequested(tileWrap.kind, tileWrap.anchorCenter())
                         }
 
                         // Subtle upper rim sheen inside each widget tile
@@ -211,7 +218,7 @@ Item {
                                 anchors.fill: parent
                                 acceptedButtons: Qt.LeftButton
                                 cursorShape: Qt.PointingHandCursor
-                                onClicked: root.overviewRequested()
+                                onClicked: root.popupRequested("overview", tileWrap.kind, tileWrap.anchorCenter())
                             }
                         }
 
@@ -288,7 +295,7 @@ Item {
                                 cursorShape: Qt.PointingHandCursor
                                 onClicked: {
                                     Weather.reload();
-                                    root.weatherRequested();
+                                    root.popupRequested("weather", tileWrap.kind, tileWrap.anchorCenter());
                                 }
                             }
                         }
@@ -374,7 +381,7 @@ Item {
                                 anchors.fill: parent
                                 acceptedButtons: Qt.LeftButton
                                 cursorShape: Qt.PointingHandCursor
-                                onClicked: root.sysStatsRequested()
+                                onClicked: root.popupRequested("sysstats", tileWrap.kind, tileWrap.anchorCenter())
                             }
                         }
 
@@ -458,7 +465,7 @@ Item {
                                 anchors.fill: parent
                                 acceptedButtons: Qt.LeftButton
                                 cursorShape: Qt.PointingHandCursor
-                                onClicked: root.sysStatsRequested()
+                                onClicked: root.popupRequested("sysstats", tileWrap.kind, tileWrap.anchorCenter())
                             }
                         }
 
@@ -548,6 +555,13 @@ Item {
                             readonly property real trackLen: (player && isFinite(player.length) && player.length > 0 && player.length < 2147483647) ? player.length : 0
                             readonly property real trackFrac: trackLen > 0 ? Math.max(0, Math.min(1, (player?.position || 0) / trackLen)) : 0
 
+                            MouseArea {
+                                anchors.fill: parent
+                                acceptedButtons: Qt.LeftButton
+                                cursorShape: Qt.PointingHandCursor
+                                onClicked: root.popupRequested("overview", tileWrap.kind, tileWrap.anchorCenter())
+                            }
+
                             Row {
                                 id: npRow
                                 anchors.fill: parent
@@ -625,7 +639,7 @@ Item {
                                         anchors.fill: parent
                                         acceptedButtons: Qt.LeftButton
                                         cursorShape: Qt.PointingHandCursor
-                                        onClicked: root.overviewRequested()
+                                        onClicked: root.popupRequested("overview", tileWrap.kind, tileWrap.anchorCenter())
                                     }
                                 }
 

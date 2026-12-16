@@ -41,9 +41,12 @@ StyledWindow {
     readonly property bool dockWidgetsPage: displayedPage === "dockwidgets"
     readonly property bool weatherPage: displayedPage === "weather"
     readonly property bool sysStatsPage: displayedPage === "sysstats"
-    readonly property bool centeredDockPopup: dockWidgetsPage || weatherPage || sysStatsPage
+    property real widgetAnchorPos: -1
+    property string widgetTriggerId: ""
     property string focusDockWidget: ""
     readonly property bool contextMenu: pinMenu || barContextMenu || trayPopup
+    readonly property bool widgetAnchored: widgetAnchorPos >= 0 && !contextMenu
+    readonly property bool centeredDockPopup: !widgetAnchored && (dockWidgetsPage || weatherPage || sysStatsPage)
     readonly property bool compactListPage: displayedPage === "wifi" || displayedPage === "bluetooth" || displayedPage === "nearby"
     readonly property int slideDistance: contextMenu ? 0 : 4
     readonly property int barOffset: (Quiet.barAutoHide || bar.hasFullscreen) ? bar.outerExtent : 0
@@ -151,26 +154,28 @@ StyledWindow {
     visible: opened || reveal > 0
     // Menus open next to the buttons that requested them: status buttons sit at the
     // bottom of a vertical panel, while its dock pins open beside the pressed icon.
-    readonly property bool fromBottom: Quiet.barPosition === "bottom" || (Quiet.barVertical && !contextMenu)
+    readonly property bool fromBottom: Quiet.barPosition === "bottom" || (Quiet.barVertical && !contextMenu && !widgetAnchored)
     anchors {
         top: !root.fromBottom
         bottom: root.fromBottom
-        left: Quiet.barPosition === "left" || (!Quiet.barVertical && (root.contextMenu || root.centeredDockPopup))
-        right: Quiet.barPosition === "right" || (!Quiet.barVertical && !root.contextMenu && !root.centeredDockPopup)
+        left: Quiet.barPosition === "left" || (!Quiet.barVertical && (root.contextMenu || root.widgetAnchored || root.centeredDockPopup))
+        right: Quiet.barPosition === "right" || (!Quiet.barVertical && !root.contextMenu && !root.widgetAnchored && !root.centeredDockPopup)
     }
     margins {
         top: root.fromBottom ? 0 : Quiet.barVertical
-            ? Math.max(8, Math.min(root.pinX, root.screen.height - root.implicitHeight - 8))
+            ? Math.max(8, Math.min(root.widgetAnchored ? Math.round(root.widgetAnchorPos - root.implicitHeight / 2) : root.pinX, root.screen.height - root.implicitHeight - 8))
             : root.barOffset + (root.contextMenu ? 4 : 6) - root.slideDistance
         bottom: !root.fromBottom ? 0 : (Quiet.barVertical
             ? (root.contextMenu ? 4 : 8) - root.slideDistance
             : root.barOffset + (root.contextMenu ? 4 : 6) - root.slideDistance)
-        left: Quiet.barPosition === "left" ? root.barOffset + 6 : (root.centeredDockPopup
-            ? Math.max(8, Math.round(((root.screen ? root.screen.width : 1280) - root.implicitWidth) / 2))
-            : (root.contextMenu
-                ? Math.max(8, Math.min(root.pinX, root.screen.width - root.implicitWidth - 8))
-                : 0))
-        right: Quiet.barPosition === "right" ? root.barOffset + 6 : ((root.contextMenu || root.centeredDockPopup) ? 0 : root.capsuleRightMargin)
+        left: Quiet.barPosition === "left" ? root.barOffset + 6 : (root.widgetAnchored
+            ? Math.max(8, Math.min(Math.round(root.widgetAnchorPos - root.implicitWidth / 2), (root.screen ? root.screen.width : 1280) - root.implicitWidth - 8))
+            : (root.centeredDockPopup
+                ? Math.max(8, Math.round(((root.screen ? root.screen.width : 1280) - root.implicitWidth) / 2))
+                : (root.contextMenu
+                    ? Math.max(8, Math.min(root.pinX, root.screen.width - root.implicitWidth - 8))
+                    : 0)))
+        right: Quiet.barPosition === "right" ? root.barOffset + 6 : ((root.contextMenu || root.widgetAnchored || root.centeredDockPopup) ? 0 : root.capsuleRightMargin)
     }
     exclusiveZone: 0
     implicitWidth: Math.min(trayGrid
@@ -204,12 +209,25 @@ StyledWindow {
     }
 
     function toggle(name: string): void {
-        if (page === name) {
+        if (page === name && !widgetAnchored) {
             page = "";
         } else {
+            widgetTriggerId = "";
+            widgetAnchorPos = -1;
             displayedPage = name;
             page = name;
         }
+    }
+
+    function toggleWidgetPopup(name: string, triggerId: string, pos: real): void {
+        if (page === name && widgetAnchored && widgetTriggerId === triggerId) {
+            page = "";
+            return;
+        }
+        widgetTriggerId = triggerId;
+        widgetAnchorPos = pos;
+        displayedPage = name;
+        page = name;
     }
 
     function openPin(id: string, x: real): void {
@@ -227,13 +245,15 @@ StyledWindow {
         page = "bar";
     }
 
-    function openDockWidgets(widgetId: string): void {
+    function openDockWidgets(widgetId: string, pos: real): void {
         if (page === "dockwidgets" && (!widgetId || focusDockWidget === widgetId)) {
             page = "";
             focusDockWidget = "";
             return;
         }
         focusDockWidget = widgetId || "";
+        widgetTriggerId = widgetId || "dockwidgets";
+        widgetAnchorPos = isFinite(pos) ? pos : -1;
         displayedPage = "dockwidgets";
         page = "dockwidgets";
     }
@@ -3058,7 +3078,7 @@ StyledWindow {
                         label: Tr.tr("Customize widgets…")
                         drawing: "M8 2.8 V13.2 M2.8 8 H13.2"
                         onClicked: {
-                            root.page = "dockwidgets";
+                            root.openDockWidgets("", root.pinX);
                         }
                     }
 
