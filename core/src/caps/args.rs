@@ -286,6 +286,7 @@ fn value_matches_kind(kind: ArgKind, value: &Value) -> bool {
         ArgKind::Number => value.is_number(),
         ArgKind::Integer => value.as_i64().is_some() || value.as_u64().is_some(),
         ArgKind::Bool => value.is_boolean(),
+        ArgKind::Json => true,
     }
 }
 
@@ -312,6 +313,7 @@ fn kind_label(kind: ArgKind) -> &'static str {
         ArgKind::Number => "number",
         ArgKind::Integer => "integer",
         ArgKind::Bool => "boolean",
+        ArgKind::Json => "json",
     }
 }
 
@@ -354,6 +356,7 @@ fn parse_arg_value(kind: ArgKind, raw: Option<&str>) -> Option<Value> {
         ArgKind::Path | ArgKind::Host | ArgKind::Name | ArgKind::Text => {
             raw.map(|value| Value::String(value.to_string()))
         }
+        ArgKind::Json => raw.and_then(|value| serde_json::from_str::<Value>(value).ok()),
     }
 }
 

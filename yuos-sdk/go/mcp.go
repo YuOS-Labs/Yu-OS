@@ -1202,6 +1202,9 @@ func parseMCPArguments(toolName string, rawArgs []any) ([]mcpArgument, error) {
 			}
 		}
 		if hasDefault {
+			if defaultValue == nil {
+				return nil, &MCPManifestError{Message: fmt.Sprintf("default for %q cannot be null", name)}
+			}
 			if repeatable {
 				values, ok := defaultValue.([]any)
 				if !ok {
@@ -1281,7 +1284,10 @@ func buildMCPInputSchema(args []mcpArgument) map[string]any {
 	required := make([]string, 0)
 	allOf := make([]any, 0)
 	for _, arg := range args {
-		scalar := map[string]any{"type": mcpJSONType(arg.kind)}
+		scalar := map[string]any{}
+		if typ := mcpJSONType(arg.kind); typ != "" {
+			scalar["type"] = typ
+		}
 		if len(arg.choices) > 0 {
 			scalar["enum"] = arg.choices
 		}
@@ -1429,6 +1435,8 @@ func validateMCPScalar(name, kind string, value any) error {
 		if !wireNumberValid(value) {
 			return fmt.Errorf("%q must be a number", name)
 		}
+	case "json":
+		return nil
 	default:
 		return fmt.Errorf("%q has unsupported kind %q", name, kind)
 	}
@@ -1618,7 +1626,7 @@ func validProgressNumber(value float64) bool {
 
 func validMCPArgKind(kind string) bool {
 	switch kind {
-	case "path", "host", "name", "text", "number", "integer", "bool":
+	case "path", "host", "name", "text", "number", "integer", "bool", "json":
 		return true
 	default:
 		return false
@@ -1627,6 +1635,8 @@ func validMCPArgKind(kind string) bool {
 
 func mcpJSONType(kind string) string {
 	switch kind {
+	case "json":
+		return ""
 	case "number":
 		return "number"
 	case "integer":

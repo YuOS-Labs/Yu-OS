@@ -1977,28 +1977,27 @@ fn build_schema(args: &[crate::caps::manifest::Arg]) -> Value {
     let mut conditional = Vec::new();
     for a in args {
         let json_type = match a.kind {
-            ArgKind::Path | ArgKind::Host | ArgKind::Name | ArgKind::Text => "string",
-            ArgKind::Number => "number",
-            ArgKind::Integer => "integer",
-            ArgKind::Bool => "boolean",
+            ArgKind::Path | ArgKind::Host | ArgKind::Name | ArgKind::Text => Some("string"),
+            ArgKind::Number => Some("number"),
+            ArgKind::Integer => Some("integer"),
+            ArgKind::Bool => Some("boolean"),
+            ArgKind::Json => None,
         };
-        let mut prop = serde_json::Map::new();
-        if a.repeatable {
-            prop.insert("type".to_string(), Value::String("array".to_string()));
-            let mut items = serde_json::Map::from_iter([(
-                "type".to_string(),
-                Value::String(json_type.to_string()),
-            )]);
-            if !a.choices.is_empty() {
-                items.insert("enum".to_string(), Value::Array(a.choices.clone()));
-            }
-            prop.insert("items".to_string(), Value::Object(items));
-        } else {
-            prop.insert("type".to_string(), Value::String(json_type.to_string()));
-            if !a.choices.is_empty() {
-                prop.insert("enum".to_string(), Value::Array(a.choices.clone()));
-            }
+        let mut scalar = serde_json::Map::new();
+        if let Some(json_type) = json_type {
+            scalar.insert("type".to_string(), Value::String(json_type.to_string()));
         }
+        if !a.choices.is_empty() {
+            scalar.insert("enum".to_string(), Value::Array(a.choices.clone()));
+        }
+        let mut prop = if a.repeatable {
+            serde_json::Map::from_iter([
+                ("type".to_string(), Value::String("array".to_string())),
+                ("items".to_string(), Value::Object(scalar)),
+            ])
+        } else {
+            scalar
+        };
         if a.label.has_english() {
             prop.insert(
                 "description".to_string(),

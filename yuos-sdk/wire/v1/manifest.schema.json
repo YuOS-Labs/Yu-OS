@@ -289,12 +289,15 @@
               "kind": { "not": { "const": "bool" } }
             }
           },
-          "else": { "properties": { "default": { "not": { "type": "array" } } } }
+          "else": {
+            "if": { "properties": { "kind": { "not": { "const": "json" } } } },
+            "then": { "properties": { "default": { "not": { "type": "array" } } } }
+          }
         }
       ],
       "properties": {
         "name": { "type": "string", "description": "Identifier referenced by from-arg scope bindings." },
-        "kind": { "type": "string", "enum": ["path", "host", "name", "text", "number", "integer", "bool"], "description": "Value kind. path/host/name can populate a scope; text/number/integer/bool cannot." },
+        "kind": { "type": "string", "enum": ["path", "host", "name", "text", "number", "integer", "bool", "json"], "description": "Value kind. path/host/name can populate a scope; text/number/integer/bool/json cannot." },
         "binding": { "type": "string", "enum": ["positional", "flag"], "description": "How one-shot CLI argv binds this value. Omitted booleans retain their historical flag form; every other omitted binding is positional. On an MCP tool arg this is CLI-only metadata: it keeps `yu app <id> <command>` syntax stable without operations and is never emitted into the model-facing MCP inputSchema." },
         "required": { "type": "boolean" },
         "required_when": { "$ref": "#/$defs/needCondition", "description": "Require and accept this argument only when an earlier declared argument satisfies the condition." },

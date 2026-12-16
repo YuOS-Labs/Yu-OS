@@ -254,9 +254,40 @@ impl ServiceRuntime {
     }
 }
 
+struct NativeServiceRuntime {
+    child: tokio::process::Child,
+    client: Arc<crate::agent::tools::mcp::client::McpClient>,
+    package: PackageRef,
+}
+
+struct NativeServiceSlot {
+    lifecycle: McpLifecycle,
+    last_used: Instant,
+    runtime: Option<NativeServiceRuntime>,
+}
+
+impl NativeServiceSlot {
+    fn new(lifecycle: McpLifecycle) -> Self {
+        Self {
+            lifecycle,
+            last_used: Instant::now(),
+            runtime: None,
+        }
+    }
+
+    async fn retire(&mut self) {
+        if let Some(mut runtime) = self.runtime.take() {
+            drop(runtime.client);
+            let _ = runtime.child.start_kill();
+            let _ = runtime.child.wait().await;
+        }
+    }
+}
+
 pub struct AppServiceManager {
     broker: BrokerContext,
     slots: AsyncMutex<HashMap<ServiceKey, Arc<AsyncMutex<ServiceSlot>>>>,
+    native_slots: AsyncMutex<HashMap<ServiceKey, Arc<AsyncMutex<NativeServiceSlot>>>>,
     capacity: Arc<Semaphore>,
     owner_counts: Mutex<HashMap<u32, usize>>,
 }
@@ -277,6 +308,7 @@ impl AppServiceManager {
         Arc::new(Self {
             broker,
             slots: AsyncMutex::new(HashMap::new()),
+            native_slots: AsyncMutex::new(HashMap::new()),
             capacity: Arc::new(Semaphore::new(GLOBAL_SERVICE_LIMIT)),
             owner_counts: Mutex::new(HashMap::new()),
         })
@@ -328,6 +360,15 @@ impl AppServiceManager {
         if super::preinstalled::approved(package)
             && !super::calendar_invitations::uses_protected_host(&current.manifest, &prepared.tool)
         {
+            if prepared.lifecycle == McpLifecycle::WhileAppRunning
+                && !owner_app_is_running(prepared.owner_uid, &prepared.app_id)
+                    .await
+                    .map_err(BrokerError::unavailable)?
+            {
+                return Err(BrokerError::authorization(
+                    "App service requires its desktop App to be running",
+                ));
+            }
             let receipt = prepared.receipt_binding().map(|(activity, task)| {
                 (
                     activity.owner_uid,
@@ -338,7 +379,7 @@ impl AppServiceManager {
                     task.to_string(),
                 )
             });
-            let outcome = call_official_app_native(&current, &prepared).await;
+            let outcome = self.call_official_app_native(&current, &prepared).await;
             return match receipt {
                 Some((owner, activity, app, tool, package, task)) => {
                     super::activity_receipts::record_service_result(
@@ -1212,9 +1253,52 @@ impl AppServiceManager {
         for owner_uid in owners {
             self.warm_always_on_for_owner(owner_uid).await;
         }
+        let native_entries = self
+            .native_slots
+            .lock()
+            .await
+            .iter()
+            .map(|(key, slot)| (key.clone(), Arc::clone(slot)))
+            .collect::<Vec<_>>();
+        for (key, slot) in native_entries {
+            let Ok(mut slot) = slot.try_lock() else {
+                continue;
+            };
+            let lifecycle = slot.lifecycle;
+            let idle = lifecycle == McpLifecycle::Lazy && slot.last_used.elapsed() >= LAZY_IDLE;
+            let app_stopped = lifecycle == McpLifecycle::WhileAppRunning
+                && !owner_app_is_running(key.owner_uid, &key.app_id)
+                    .await
+                    .unwrap_or(false);
+            let should_retire = match slot.runtime.as_mut() {
+                None => false,
+                Some(runtime) => {
+                    let exited = !matches!(runtime.child.try_wait(), Ok(None));
+                    let package_changed = current_app(&key.app_id)
+                        .ok()
+                        .and_then(|app| app.require_verified().ok().map(|v| PackageRef::of(v)))
+                        .as_ref()
+                        != Some(&runtime.package);
+                    exited || idle || app_stopped || package_changed
+                }
+            };
+            if should_retire {
+                slot.retire().await;
+            }
+        }
     }
 
     async fn stop_all(&self) -> Result<(), String> {
+        let native_slots = self
+            .native_slots
+            .lock()
+            .await
+            .values()
+            .cloned()
+            .collect::<Vec<_>>();
+        for slot in native_slots {
+            slot.lock().await.retire().await;
+        }
         let slots = self
             .slots
             .lock()
@@ -1245,6 +1329,14 @@ impl AppServiceManager {
     pub(crate) async fn retire_app_for_owner(
         &self, app: &str, owner: Option<u32>, deadline: Instant,
     ) -> Result<Vec<(u32, String)>, String> {
+        let native_slots: Vec<_> = self.native_slots.lock().await.iter()
+            .filter(|(key, _)| key.app_id == app && owner.is_none_or(|owner| key.owner_uid == owner))
+            .map(|(_, slot)| slot.clone()).collect();
+        for slot in native_slots {
+            let mut slot = tokio::time::timeout_at(tokio::time::Instant::from_std(deadline), slot.lock())
+                .await.map_err(|_| "App service calls have not drained before package mutation")?;
+            slot.retire().await;
+        }
         let slots: Vec<_> = self.slots.lock().await.iter()
             .filter(|(key, _)| key.app_id == app && owner.is_none_or(|owner| key.owner_uid == owner))
             .map(|(key, slot)| (key.owner_uid, slot.clone())).collect();
@@ -1398,10 +1490,78 @@ fn join_cleanup_error(error: String, cleanup: Result<(), String>) -> String {
     }
 }
 
-async fn call_official_app_native(
+impl AppServiceManager {
+    async fn call_official_app_native(
+        &self,
+        app: &crate::apps::App,
+        prepared: &PreparedAppServiceCall,
+    ) -> Result<crate::agent::tools::mcp::protocol::CallToolResult, BrokerError> {
+        use crate::agent::tools::mcp::client::ClientError;
+
+        let key = ServiceKey {
+            owner_uid: prepared.owner_uid,
+            app_id: prepared.app_id.clone(),
+        };
+        let slot = {
+            let mut slots = self.native_slots.lock().await;
+            Arc::clone(
+                slots
+                    .entry(key)
+                    .or_insert_with(|| Arc::new(AsyncMutex::new(NativeServiceSlot::new(prepared.lifecycle)))),
+            )
+        };
+        let mut slot = slot.lock().await;
+        slot.lifecycle = prepared.lifecycle;
+        let needs_respawn = match slot.runtime.as_mut() {
+            None => true,
+            Some(runtime) => {
+                runtime.package != prepared.package
+                    || !matches!(runtime.child.try_wait(), Ok(None))
+            }
+        };
+        if needs_respawn {
+            slot.retire().await;
+            let runtime = spawn_official_app_native(app, prepared).await?;
+            slot.runtime = Some(runtime);
+        }
+
+        let remaining = prepared
+            .context
+            .remaining(Duration::from_secs(60))
+            .map_err(BrokerError::authorization)?;
+        let client = Arc::clone(&slot.runtime.as_ref().expect("native runtime present").client);
+        let outcome = tokio::time::timeout(
+            remaining,
+            client.call_tool_with_context(
+                &prepared.tool,
+                Some(prepared.arguments.clone()),
+                prepared.context.clone(),
+            ),
+        )
+        .await;
+        slot.last_used = Instant::now();
+        match outcome {
+            Ok(Ok(result)) => Ok(result),
+            Ok(Err(error)) => {
+                if matches!(error, ClientError::Transport(_) | ClientError::ConnectionClosed | ClientError::Timeout(_)) {
+                    slot.retire().await;
+                }
+                Err(BrokerError::execution(format!(
+                    "official App MCP tool call failed: {error}"
+                )))
+            }
+            Err(_) => {
+                slot.retire().await;
+                Err(BrokerError::unavailable("official App MCP tool call timed out"))
+            }
+        }
+    }
+}
+
+async fn spawn_official_app_native(
     app: &crate::apps::App,
     prepared: &PreparedAppServiceCall,
-) -> Result<crate::agent::tools::mcp::protocol::CallToolResult, BrokerError> {
+) -> Result<NativeServiceRuntime, BrokerError> {
     use crate::agent::tools::mcp::client::McpClient;
     use crate::agent::tools::mcp::protocol::{ClientCapabilities, Implementation};
     use crate::agent::tools::mcp::transport::StdioTransport;
@@ -1530,21 +1690,11 @@ async fn call_official_app_native(
     let _ = init;
     let _ = client.notify("notifications/initialized", None).await;
 
-    let call_res = tokio::time::timeout(
-        remaining()?,
-        client.call_tool_with_context(
-            &prepared.tool,
-            Some(prepared.arguments.clone()),
-            prepared.context.clone(),
-        ),
-    )
-    .await
-    .map_err(|_| BrokerError::unavailable("official App MCP tool call timed out"))?
-    .map_err(|e| BrokerError::execution(format!("official App MCP tool call failed: {e}")));
-
-    let _ = child.start_kill();
-    let _ = child.wait().await;
-    call_res
+    Ok(NativeServiceRuntime {
+        child,
+        client,
+        package: prepared.package.clone(),
+    })
 }
 
 /// Ensure an App's per-user data directory exists and is owned by `uid:gid`

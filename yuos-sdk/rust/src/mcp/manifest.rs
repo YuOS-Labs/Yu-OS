@@ -39,6 +39,7 @@ enum ArgumentKind {
     Number,
     Integer,
     Bool,
+    Json,
 }
 
 #[derive(Debug, Clone)]
@@ -95,6 +96,7 @@ impl Manifest {
                     ArgumentKind::Integer | ArgumentKind::Number => "::serde_json::Number",
                     ArgumentKind::Bool => "bool",
                     ArgumentKind::String => "String",
+                    ArgumentKind::Json => "::serde_json::Value",
                 };
                 let ty = if arg.repeatable {
                     format!("Vec<{ty}>")
@@ -461,6 +463,7 @@ fn parse_arguments(tool_name: &str, raw_args: &[Value]) -> Result<Vec<ManifestAr
             Some("number") => ArgumentKind::Number,
             Some("integer") => ArgumentKind::Integer,
             Some("bool") => ArgumentKind::Bool,
+            Some("json") => ArgumentKind::Json,
             _ => {
                 return Err(AppError::Manifest(format!(
                     "tool `{tool_name}` arg `{name}` has invalid kind"
@@ -538,6 +541,11 @@ fn parse_arguments(tool_name: &str, raw_args: &[Value]) -> Result<Vec<ManifestAr
             )));
         }
         if let Some(default_value) = default.as_ref() {
+            if default_value.is_null() {
+                return Err(AppError::Manifest(format!(
+                    "default for `{name}` cannot be null"
+                )));
+            }
             if repeatable {
                 let values = default_value.as_array().ok_or_else(|| {
                     AppError::Manifest(format!("default for `{name}` must be an array"))
@@ -658,7 +666,9 @@ fn build_input_schema(args: &[ManifestArgument]) -> Value {
     let mut all_of = Vec::new();
     for arg in args {
         let mut scalar = Map::new();
-        scalar.insert("type".into(), Value::String(json_type(arg.kind).into()));
+        if let Some(ty) = json_type(arg.kind) {
+            scalar.insert("type".into(), Value::String(ty.into()));
+        }
         if !arg.choices.is_empty() {
             scalar.insert("enum".into(), Value::Array(arg.choices.clone()));
         }
@@ -794,6 +804,7 @@ fn validate_scalar(name: &str, kind: ArgumentKind, value: &Value) -> Result<(), 
         ArgumentKind::Bool => value.is_boolean(),
         ArgumentKind::Number => value.is_number(),
         ArgumentKind::Integer => value.as_number().is_some_and(number_is_integer),
+        ArgumentKind::Json => true,
     };
     if valid {
         return Ok(());
@@ -803,6 +814,7 @@ fn validate_scalar(name: &str, kind: ArgumentKind, value: &Value) -> Result<(), 
         ArgumentKind::Bool => "a boolean",
         ArgumentKind::Number => "a number",
         ArgumentKind::Integer => "an integer",
+        ArgumentKind::Json => "a JSON value",
     };
     Err(format!("`{name}` must be {expected}"))
 }
@@ -856,12 +868,13 @@ fn localized_english(value: Option<&Value>, field: &str) -> Result<String, AppEr
         .ok_or_else(|| AppError::Manifest(format!("`{field}` requires non-empty English text")))
 }
 
-fn json_type(kind: ArgumentKind) -> &'static str {
+fn json_type(kind: ArgumentKind) -> Option<&'static str> {
     match kind {
-        ArgumentKind::String => "string",
-        ArgumentKind::Number => "number",
-        ArgumentKind::Integer => "integer",
-        ArgumentKind::Bool => "boolean",
+        ArgumentKind::String => Some("string"),
+        ArgumentKind::Number => Some("number"),
+        ArgumentKind::Integer => Some("integer"),
+        ArgumentKind::Bool => Some("boolean"),
+        ArgumentKind::Json => None,
     }
 }
 

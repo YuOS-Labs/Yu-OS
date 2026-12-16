@@ -44,11 +44,12 @@ const ARG_KINDS = new Set([
   "number",
   "integer",
   "bool",
+  "json",
 ]);
 const UTF8_DECODER = new TextDecoder("utf-8", { fatal: true });
 
 type JsonObject = Record<string, unknown>;
-type ArgKind = "path" | "host" | "name" | "text" | "number" | "integer" | "bool";
+type ArgKind = "path" | "host" | "name" | "text" | "number" | "integer" | "bool" | "json";
 type ConditionKind = "arg-present" | "arg-equals" | "arg-not-equals";
 
 interface ManifestCondition {
@@ -858,7 +859,8 @@ export function toolTypes(path = "app.json"): string {
       for (const arg of tool.args) {
         const type = arg.kind === "integer" ? "number | bigint"
           : arg.kind === "number" ? "number | bigint | WireDecimal"
-            : arg.kind === "bool" ? "boolean" : "string";
+            : arg.kind === "bool" ? "boolean"
+              : arg.kind === "json" ? "unknown" : "string";
         out += `  readonly ${JSON.stringify(arg.name)}${optional(arg) ? "?" : ""}: `
           + `${arg.repeatable ? `ReadonlyArray<${type}>` : type};\n`;
       }
@@ -870,11 +872,13 @@ export function toolTypes(path = "app.json"): string {
       + "    Object.keys(args).every(key => keys.includes(key))";
     for (const arg of tool.args) {
       const value = `args[${JSON.stringify(arg.name)}]`;
-      const check = (item: string) => arg.kind === "integer"
-        ? `(typeof ${item} === "bigint" || (typeof ${item} === "number" && Number.isSafeInteger(${item})))`
-        : arg.kind === "number"
-          ? `(typeof ${item} === "number" || typeof ${item} === "bigint" || ${item} instanceof WireDecimal)`
-          : `typeof ${item} === "${arg.kind === "bool" ? "boolean" : "string"}"`;
+      const check = (item: string) => arg.kind === "json"
+        ? "true"
+        : arg.kind === "integer"
+          ? `(typeof ${item} === "bigint" || (typeof ${item} === "number" && Number.isSafeInteger(${item})))`
+          : arg.kind === "number"
+            ? `(typeof ${item} === "number" || typeof ${item} === "bigint" || ${item} instanceof WireDecimal)`
+            : `typeof ${item} === "${arg.kind === "bool" ? "boolean" : "string"}"`;
       const predicate = arg.repeatable
         ? `(Array.isArray(${value}) && ${value}.every((item: unknown) => ${check("item")}))`
         : check(value);
@@ -1304,7 +1308,8 @@ function buildInputSchema(args: readonly ManifestArgument[]): JsonObject {
   const required: string[] = [];
   const allOf: JsonObject[] = [];
   for (const arg of args) {
-    const scalar: JsonObject = { type: jsonType(arg.kind) };
+    const type = jsonType(arg.kind);
+    const scalar: JsonObject = type === undefined ? {} : { type };
     if (arg.choices.length > 0) scalar.enum = arg.choices;
     const property: JsonObject = arg.repeatable
       ? { type: "array", items: scalar }
@@ -1442,6 +1447,12 @@ function validateScalar(
       throw scalarValidationError(source, `${prefix} must be an integer`);
     }
   }
+  if (kind === "json") {
+    if (source === "default" && value === null) {
+      throw scalarValidationError(source, `${prefix} cannot be null`);
+    }
+    return value;
+  }
   if (!isWireNumber(value)) throw scalarValidationError(source, `${prefix} must be a number`);
   return value;
 }
@@ -1476,7 +1487,8 @@ function localizedEnglish(value: unknown, field: string): string {
   return value.en;
 }
 
-function jsonType(kind: ArgKind): string {
+function jsonType(kind: ArgKind): string | undefined {
+  if (kind === "json") return undefined;
   if (kind === "number") return "number";
   if (kind === "integer") return "integer";
   if (kind === "bool") return "boolean";

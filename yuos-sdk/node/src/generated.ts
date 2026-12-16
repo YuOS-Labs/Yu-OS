@@ -422,7 +422,7 @@ export interface Operationeffect {
  */
 export interface Arg {
   name: string;
-  kind: "path" | "host" | "name" | "text" | "number" | "integer" | "bool";
+  kind: "path" | "host" | "name" | "text" | "number" | "integer" | "bool" | "json";
   binding?: "positional" | "flag";
   required?: boolean;
   required_when?: Needcondition;

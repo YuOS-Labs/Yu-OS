@@ -413,6 +413,8 @@ pub enum ArgKind {
     Integer,
     /// Boolean toggle.
     Bool,
+    /// Arbitrary JSON value — not bindable to a scope.
+    Json,
 }
 
 #[derive(Clone, Copy, Debug, Default, Serialize, Deserialize, PartialEq, Eq)]
@@ -486,6 +488,7 @@ impl ArgKind {
             ArgKind::Number => value.is_number(),
             ArgKind::Integer => value.as_i64().is_some() || value.as_u64().is_some(),
             ArgKind::Bool => value.is_boolean(),
+            ArgKind::Json => !value.is_null(),
         }
     }
 }

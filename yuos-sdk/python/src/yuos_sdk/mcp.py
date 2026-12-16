@@ -1052,7 +1052,7 @@ def _manifest_input_schema(
     args: List[Any],
     tool_name: str,
 ) -> Dict[str, Any]:
-    json_types = {
+    json_types: Dict[str, Optional[str]] = {
         "path": "string",
         "host": "string",
         "name": "string",
@@ -1060,6 +1060,7 @@ def _manifest_input_schema(
         "number": "number",
         "integer": "integer",
         "bool": "boolean",
+        "json": None,
     }
     properties: Dict[str, Any] = {}
     required: List[str] = []
@@ -1092,11 +1093,11 @@ def _manifest_input_schema(
             )
         if name in properties:
             raise ManifestError(f"tool `{tool_name}` arg `{name}` is duplicated")
-        json_type = json_types.get(kind)
-        if json_type is None:
+        if kind not in json_types:
             raise ManifestError(
                 f"tool `{tool_name}` arg `{name}` has invalid kind `{kind}`"
             )
+        json_type = json_types[kind]
         # `binding` is one-shot CLI metadata only: validated for shape here and
         # deliberately never copied into the model-facing input schema.
         binding = raw_arg.get("binding")
@@ -1109,18 +1110,18 @@ def _manifest_input_schema(
             raise ManifestError(
                 f"tool `{tool_name}` arg `{name}` choices must be an array"
             )
+        scalar_schema: Dict[str, Any] = {}
+        if json_type is not None:
+            scalar_schema["type"] = json_type
+        if choices:
+            scalar_schema["enum"] = choices
         if raw_arg.get("repeatable", False):
-            item_schema: Dict[str, Any] = {"type": json_type}
-            if choices:
-                item_schema["enum"] = choices
             prop: Dict[str, Any] = {
                 "type": "array",
-                "items": item_schema,
+                "items": scalar_schema,
             }
         else:
-            prop = {"type": json_type}
-            if choices:
-                prop["enum"] = choices
+            prop = scalar_schema
         label = raw_arg.get("label")
         if label is not None:
             prop["description"] = _localized_english(
@@ -1293,6 +1294,8 @@ def _validate_manifest_scalar(
             raise _ToolArgumentError(f"`{name}` must be a finite number")
         if isinstance(value, Decimal) and not value.is_finite():
             raise _ToolArgumentError(f"`{name}` must be a finite number")
+        normalized = value
+    elif kind == "json":
         normalized = value
     else:
         raise _ToolArgumentError(f"`{name}` has unsupported kind `{kind}`")
@@ -1561,7 +1564,7 @@ def _scalar_text(value: Any) -> str:
         return "true" if value else "false"
     if isinstance(value, (int, float)):
         return str(value)
-    raise TypeError(f"unsupported manifest argument value: {type(value).__name__}")
+    return json.dumps(value, ensure_ascii=False, separators=(",", ":"))
 
 
 def _tool_result(value: Any) -> Any:

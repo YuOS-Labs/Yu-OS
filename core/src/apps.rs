@@ -469,6 +469,7 @@ fn arg_schema(arg: &Arg) -> Value {
         ArgKind::Number => "number",
         ArgKind::Integer => "integer",
         ArgKind::Bool => "boolean",
+        ArgKind::Json => "json",
     };
     let mut schema = json!({
         "name": arg.name,
