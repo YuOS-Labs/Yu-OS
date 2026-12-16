@@ -135,13 +135,22 @@ def resolve_app_dir(selection: str) -> Path | None:
     clean = selection.removesuffix(".desktop")
     mapped = DESKTOP_ID_MAP.get(clean, clean)
     direct = APPS_ROOT / mapped
-    if (direct / "app.json").is_file():
-        return direct
-    if APPS_ROOT.is_dir():
-        for app_dir in sorted(APPS_ROOT.iterdir()):
-            desktop_file = app_dir / "resources/usr/share/applications" / f"{clean}.desktop"
-            if desktop_file.is_file() and (app_dir / "app.json").is_file():
-                return app_dir
+    try:
+        if (direct / "app.json").is_file():
+            return direct
+    except OSError:
+        pass
+    try:
+        if APPS_ROOT.is_dir():
+            for app_dir in sorted(APPS_ROOT.iterdir()):
+                try:
+                    desktop_file = app_dir / "resources/usr/share/applications" / f"{clean}.desktop"
+                    if desktop_file.is_file() and (app_dir / "app.json").is_file():
+                        return app_dir
+                except OSError:
+                    continue
+    except OSError:
+        pass
     return None
 
 
