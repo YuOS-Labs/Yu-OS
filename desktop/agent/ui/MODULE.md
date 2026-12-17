@@ -14,7 +14,8 @@ session lifetime, not a Yu-desktop prerequisite.
 
 | Module | Ownership |
 | --- | --- |
-| `src/main.rs` | Application assembly, top-level message routing, subscriptions, startup, and bounded image selection |
+| `src/main.rs` | Application assembly, top-level message routing, subscriptions, startup, bounded image selection, and streamed voice reply playback |
+| `src/voice_text.rs` | Pipecat-style sentence aggregation of streamed reply text for TTS (sentencex boundaries with one-word lookahead) |
 | `src/activities.rs` | Activity list/detail and shared attention widgets, unsaved metadata/work/object forms, and generation-aware reduction of fetched responses; no lifecycle authority or persistence |
 | `src/activities/continuity.rs` | Exact bounded continuity-v1 export/import presentation, broker-revalidated copy, paste validation and explicit local-placement confirmation; no filesystem, persistence, sync, authority or proof restoration |
 | `src/activities/object_state.rs` | Fixed Object state section, bounded caller-report drafts, resource selection, receipt links and immutable history presentation inside the Activity reducer |

@@ -40,6 +40,8 @@ yuos-sdk = { path = "../../../yuos-sdk/rust" }
 # backend treats `audio/wav` as the canonical upload format.
 cpal = "0.15"
 hound = "3.5"
+# Same sentence segmenter Pipecat uses for streamed TTS text.
+sentencex = "0.1"
 
 [dependencies.libcosmic]
 git = "https://github.com/pop-os/libcosmic.git"

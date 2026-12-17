@@ -45,6 +45,7 @@ mod stream_state;
 mod styles;
 mod views;
 mod voice;
+mod voice_text;
 mod workspace_share;
 
 use crate::bridge::{
@@ -126,40 +127,6 @@ impl VoiceHudState {
         self.pinned_height = false;
         self.pre_resize_size = None;
     }
-}
-
-fn next_voice_chunk_boundary(text: &str, flush: bool) -> Option<usize> {
-    let mut last_word_boundary = None;
-    for (index, ch) in text.char_indices() {
-        let end = index + ch.len_utf8();
-        let previous = text[..index].chars().next_back();
-        let next = text[end..].chars().next();
-        let chars = text[..end].trim().chars().count();
-        let sentence_boundary = match ch {
-            '。' | '！' | '？' | '!' | '?' | ';' | '；' | '\n' => true,
-            '.' => {
-                (next.is_some_and(|next| {
-                    next.is_whitespace() || matches!(next as u32, 0x3400..=0x9fff)
-                }) || (flush && next.is_none()))
-                    && !previous.is_some_and(|previous| previous.is_ascii_digit())
-                    && !next.is_some_and(|next| next.is_ascii_digit())
-            }
-            _ => false,
-        };
-        if sentence_boundary && chars >= 12 {
-            return Some(end);
-        }
-        if matches!(ch, '，' | ',' | '、' | ':' | '：') && chars >= 14 {
-            return Some(end);
-        }
-        if ch.is_whitespace() && chars >= 24 {
-            last_word_boundary = Some(end);
-        }
-        if chars >= 32 {
-            return Some(last_word_boundary.unwrap_or(end));
-        }
-    }
-    (flush && !text.trim().is_empty()).then_some(text.len())
 }
 
 impl CosmicFlags for Flags {
@@ -389,7 +356,7 @@ pub struct App {
     live_sheet_expanded: bool,
     voice_hud: VoiceHudState,
     voice_reply_generation: Option<u64>,
-    voice_reply_buffer: String,
+    voice_reply_text: voice_text::SentenceAggregator,
     voice_reply_chunks: VecDeque<String>,
     voice_reply_stream_done: bool,
     voice_reply_emitted: bool,
@@ -477,7 +444,7 @@ impl Application for App {
             live_sheet_expanded: false,
             voice_hud: VoiceHudState::default(),
             voice_reply_generation: None,
-            voice_reply_buffer: String::new(),
+            voice_reply_text: voice_text::SentenceAggregator::default(),
             voice_reply_chunks: VecDeque::new(),
             voice_reply_stream_done: false,
             voice_reply_emitted: false,
@@ -3081,7 +3048,7 @@ impl App {
         let generation = self.stream.start(stream_session.index, abort_handle);
         let voice_reply_enabled = voice_reply && overlay::load_voice_prefs().voice_reply;
         self.voice_reply_generation = voice_reply_enabled.then_some(generation);
-        self.voice_reply_buffer.clear();
+        self.voice_reply_text.reset();
         self.voice_reply_chunks.clear();
         self.voice_reply_stream_done = false;
         self.voice_reply_emitted = false;
@@ -3122,27 +3089,25 @@ impl App {
         if self.voice_reply_generation != Some(generation) {
             return Task::none();
         }
-        self.voice_reply_buffer.push_str(delta);
-        while let Some(end) = next_voice_chunk_boundary(&self.voice_reply_buffer, false) {
-            let chunk = self.voice_reply_buffer.drain(..end).collect::<String>();
-            if !chunk.trim().is_empty() {
-                self.voice_reply_chunks.push_back(chunk);
-                self.voice_reply_emitted = true;
-            }
+        for sentence in self.voice_reply_text.push(delta) {
+            self.queue_voice_sentence(sentence);
         }
         self.play_next_voice_chunk(generation)
+    }
+
+    fn queue_voice_sentence(&mut self, sentence: String) {
+        if !sentence.trim().is_empty() {
+            self.voice_reply_chunks.push_back(sentence);
+            self.voice_reply_emitted = true;
+        }
     }
 
     fn finish_voice_reply(&mut self, generation: u64, fallback: Option<String>) -> Task<Message> {
         if self.voice_reply_generation != Some(generation) {
             return Task::none();
         }
-        while let Some(end) = next_voice_chunk_boundary(&self.voice_reply_buffer, true) {
-            let chunk = self.voice_reply_buffer.drain(..end).collect::<String>();
-            if !chunk.trim().is_empty() {
-                self.voice_reply_chunks.push_back(chunk);
-                self.voice_reply_emitted = true;
-            }
+        if let Some(sentence) = self.voice_reply_text.flush() {
+            self.queue_voice_sentence(sentence);
         }
         if !self.voice_reply_emitted
             && let Some(answer) = fallback.filter(|answer| !answer.trim().is_empty())
@@ -3190,7 +3155,7 @@ impl App {
 
     fn cancel_voice_reply(&mut self) {
         self.voice_reply_generation = None;
-        self.voice_reply_buffer.clear();
+        self.voice_reply_text.reset();
         self.voice_reply_chunks.clear();
         self.voice_reply_stream_done = false;
         self.voice_reply_emitted = false;
