@@ -46,6 +46,7 @@ mod styles;
 mod views;
 mod voice;
 mod voice_text;
+mod turn;
 mod workspace_share;
 
 use crate::bridge::{

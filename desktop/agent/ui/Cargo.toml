@@ -42,6 +42,9 @@ cpal = "0.15"
 hound = "3.5"
 # Same sentence segmenter Pipecat uses for streamed TTS text.
 sentencex = "0.1"
+# Silero VAD + Smart Turn (Pipecat turn detection) on the ONNX Runtime shipped
+# with the managed sherpa-onnx engine.
+ort = { version = "=2.0.0-rc.15", default-features = false, features = ["std", "load-dynamic"] }
 
 [dependencies.libcosmic]
 git = "https://github.com/pop-os/libcosmic.git"
