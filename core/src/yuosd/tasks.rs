@@ -108,6 +108,9 @@ pub async fn submit(params: Value, client: &ClientIdentity) -> Result<Value, Str
             .and_then(Value::as_bool)
             .unwrap_or(true)
     };
+    if !temporary && !use_memory && params.get("spoken_reply").is_some_and(|value| !value.is_null()) {
+        return Err("spoken reply requires conversation memory".into());
+    }
     let plan_only = params
         .get("plan_only")
         .and_then(Value::as_bool)
@@ -209,6 +212,13 @@ pub async fn submit(params: Value, client: &ClientIdentity) -> Result<Value, Str
         )?),
         _ => None,
     };
+    if let Some(spoken) = &spoken_reply {
+        match after_task_id.as_deref() {
+            None => after_task_id = Some(spoken.task_id.clone()),
+            Some(id) if id == spoken.task_id => {}
+            Some(_) => return Err("spoken reply does not match the queued predecessor".into()),
+        }
+    }
     let session_client = SessionClient::new(SessionSource::BrokerTask, false, true);
     let session_id = if temporary { None } else { session_id };
     let created_new_session = session_id.is_none();
@@ -820,6 +830,7 @@ pub fn retry(params: Value, client: &ClientIdentity) -> Result<Value, String> {
     retried.workspace = original.workspace;
     retried.workspace_id = workspace_id;
     retried.after_task_id = original.after_task_id;
+    retried.spoken_reply = original.spoken_reply;
     retried.delegated_from_session_id = original.delegated_from_session_id;
     let task_id = retried.id.clone();
     let retried =
@@ -1105,8 +1116,6 @@ fn verified_spoken_reply(
     session_id: Option<&str>,
     value: &Value,
 ) -> Result<crate::agent::service::SpokenReply, String> {
-    use crate::agent::llm::{ContentBlock, StreamEvent};
-
     let spoken: super::wire::requests::SpokenReply = serde_json::from_value(value.clone())
         .map_err(|error| format!("invalid spoken reply: {error}"))?;
     let task_id = spoken.task_id.as_str();
@@ -1121,22 +1130,9 @@ fn verified_spoken_reply(
     let (_, records) = store
         .read_stream_events(task_id, 0)
         .map_err(|error| error.to_string())?;
-    let mut streamed = String::new();
-    for record in records {
-        let Some(event) = record.get("event").cloned() else {
-            continue;
-        };
-        match serde_json::from_value::<StreamEvent>(event) {
-            Ok(StreamEvent::TextDelta { text }) => streamed.push_str(&text),
-            Ok(StreamEvent::Message(response)) => {
-                for block in response.content {
-                    if let ContentBlock::Text { text } = block {
-                        streamed.push_str(&text);
-                    }
-                }
-            }
-            _ => {}
-        }
+    let mut streamed = streamed_speech_text(records);
+    if streamed.is_empty() {
+        streamed = task.response.unwrap_or_default();
     }
     let compact = |text: &str| text.chars().filter(|ch| !ch.is_whitespace()).collect::<String>();
     if !compact(&streamed).starts_with(&compact(spoken.text.as_str())) {
@@ -1146,4 +1142,32 @@ fn verified_spoken_reply(
         task_id: task_id.to_string(),
         text: spoken.text.as_str().trim().to_string(),
     })
+}
+
+fn streamed_speech_text(records: Vec<Value>) -> String {
+    use crate::agent::llm::{ContentBlock, StreamEvent};
+
+    let mut streamed = String::new();
+    let mut turn_emitted_text = false;
+    for record in records {
+        let Some(event) = record.get("event").cloned() else {
+            continue;
+        };
+        match serde_json::from_value::<StreamEvent>(event) {
+            Ok(StreamEvent::TextDelta { text }) if !text.is_empty() => {
+                turn_emitted_text = true;
+                streamed.push_str(&text);
+            }
+            Ok(StreamEvent::Message(response)) if !turn_emitted_text => {
+                let text = response.content.into_iter().filter_map(|block| match block {
+                    ContentBlock::Text { text } if !text.is_empty() => Some(text),
+                    _ => None,
+                }).collect::<Vec<_>>().join("\n");
+                streamed.push_str(&text);
+            }
+            Ok(StreamEvent::Done { .. }) => turn_emitted_text = false,
+            _ => {}
+        }
+    }
+    streamed
 }

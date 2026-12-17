@@ -4,10 +4,10 @@ use serde::{Deserialize, Serialize};
 pub const PROTOCOL_VERSION_HEADER: &str = "x-yuos-agent-protocol-version";
 /// Response header advertising the oldest protocol accepted after refusal.
 pub const PROTOCOL_MIN_VERSION_HEADER: &str = "x-yuos-agent-min-protocol-version";
-pub const CURRENT_PROTOCOL_VERSION: u16 = 4;
-pub const MIN_SUPPORTED_PROTOCOL_VERSION: u16 = 4;
-pub const CURRENT_PROTOCOL_VERSION_HEADER_VALUE: &str = "4";
-pub const MIN_SUPPORTED_PROTOCOL_VERSION_HEADER_VALUE: &str = "4";
+pub const CURRENT_PROTOCOL_VERSION: u16 = 5;
+pub const MIN_SUPPORTED_PROTOCOL_VERSION: u16 = 5;
+pub const CURRENT_PROTOCOL_VERSION_HEADER_VALUE: &str = "5";
+pub const MIN_SUPPORTED_PROTOCOL_VERSION_HEADER_VALUE: &str = "5";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(transparent)]

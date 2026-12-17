@@ -4263,6 +4263,30 @@ pub(crate) async fn execute_job_with_worker_tools(
         hooks.clone(),
     );
     let mut runtime_deps = registry_deps.runtime.clone();
+    if job.use_memory {
+        if let Some(spoken) = &job.spoken_reply {
+            let (sid, db) = match (job.session_id.as_deref(), registry_deps.memory.as_ref()) {
+                (Some(sid), Some(db)) => (sid, db),
+                _ => {
+                    return task_error(
+                        "spoken reply has no conversation memory",
+                        "The interrupted voice reply could not be saved. Try again.",
+                    );
+                }
+            };
+            let text = if cfg.redact_memory_enabled {
+                crate::agent::safety::redact::Redactor::default_set().redact(&spoken.text)
+            } else {
+                spoken.text.clone()
+            };
+            if let Err(error) = db.replace_task_reply(sid, &spoken.task_id, &text) {
+                return task_error(
+                    error,
+                    "The interrupted voice reply could not be saved. Try again.",
+                );
+            }
+        }
+    }
     if let Some(workspace_id) = job.workspace_id.as_deref() {
         let prelude = match crate::workspaces::gateway::request(
             crate::workspaces::gateway::ContextOperation::Workspace { request:crate::workspaces::WorkspaceRead::Context },
@@ -4390,16 +4414,6 @@ pub(crate) async fn execute_job_with_worker_tools(
                             %error,
                             "failed to seed retry branch context"
                         );
-                    }
-                }
-                if let Some(spoken) = &job.spoken_reply {
-                    let text = if cfg.redact_memory_enabled {
-                        crate::agent::safety::redact::Redactor::default_set().redact(&spoken.text)
-                    } else {
-                        spoken.text.clone()
-                    };
-                    if let Err(error) = db.replace_task_reply(sid, &spoken.task_id, &text) {
-                        tracing::warn!(session_id = sid, %error, "failed to record spoken reply");
                     }
                 }
                 request.with_continuation(db, sid, 100)

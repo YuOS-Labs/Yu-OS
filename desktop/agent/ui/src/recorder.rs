@@ -947,6 +947,10 @@ fn run_continuous_capture(
             if !in_turn {
                 in_turn = true;
                 utterance = pre_roll.iter().copied().collect();
+                if let Ok(mut guard) = live_utterance.lock() {
+                    guard.clear();
+                    guard.extend_from_slice(&utterance);
+                }
                 speaking.store(true, Ordering::Relaxed);
             }
         } else if stopped {
@@ -956,8 +960,7 @@ fn run_continuous_capture(
         if in_turn {
             utterance.extend_from_slice(&chunk);
             if let Ok(mut guard) = live_utterance.lock() {
-                guard.clear();
-                guard.extend_from_slice(&utterance);
+                guard.extend_from_slice(&chunk);
             }
         } else {
             pre_roll.extend(chunk.iter().copied());
@@ -969,6 +972,12 @@ fn run_continuous_capture(
         let mut end_of_turn = smart_turn.append_audio(now, &chunk, vad_speaking);
         if stopped && end_of_turn == crate::turn::EndOfTurn::Incomplete {
             end_of_turn = smart_turn.analyze_end_of_turn();
+        }
+        if in_turn && utterance.len() >= MAX_OUTPUT_SAMPLES {
+            end_of_turn = crate::turn::EndOfTurn::Complete;
+            smart_turn.reset();
+            vad_speaking = false;
+            pre_roll.clear();
         }
         if end_of_turn == crate::turn::EndOfTurn::Complete && in_turn {
             if let Ok(wav) = encode_wav(&to_i16(&utterance)) {

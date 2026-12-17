@@ -3,6 +3,27 @@ use crate::activities::{Activity, ActivityService, ActivityState};
 use crate::test_env::{lock_env, TestEnvVarGuard};
 use base64::Engine;
 
+#[test]
+fn spoken_reply_verification_uses_the_same_text_as_the_bridge() {
+    use crate::agent::llm::{ChatResponse, ContentBlock, FinishReason, StreamEvent, Usage};
+
+    let event = |event: StreamEvent| json!({"event": event});
+    let message = |text: &str| StreamEvent::Message(ChatResponse {
+        model: "test".into(),
+        content: vec![ContentBlock::Text { text: text.into() }],
+        tool_calls: vec![],
+        finish_reason: FinishReason::Stop,
+        usage: Usage::default(),
+    });
+    let records = vec![
+        event(StreamEvent::TextDelta { text: "First.".into() }),
+        event(message("First.")),
+        event(StreamEvent::Done { finish: FinishReason::Stop, usage: Usage::default() }),
+        event(message("Second.")),
+    ];
+    assert_eq!(streamed_speech_text(records), "First.Second.");
+}
+
 fn activity_task_root() -> tempfile::TempDir {
     tempfile::Builder::new()
         .prefix(".activity-tasks-test-")

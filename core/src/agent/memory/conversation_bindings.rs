@@ -154,9 +154,32 @@ impl MemoryDb {
             )
             .optional()?
         else {
-            return Ok(());
+            return if spoken.is_empty() {
+                Ok(())
+            } else {
+                Err(MemoryError::InvalidRecording(
+                    "spoken reply has no recorded task prompt".to_string(),
+                ))
+            };
         };
         let filter = super::conversations::active_replay_filter(&tx)?;
+        let newer_prompt: bool = tx.query_row(
+            &format!(
+                "SELECT EXISTS(
+                    SELECT 1 FROM messages
+                    JOIN conversation_message_tasks AS binding ON binding.message_id = messages.id
+                    WHERE binding.session_id = ?1 AND binding.is_user_prompt = 1
+                      AND messages.id > ?2 {filter}
+                )"
+            ),
+            params![session_id, user_message_id],
+            |row| row.get(0),
+        )?;
+        if newer_prompt {
+            return Err(MemoryError::InvalidRecording(
+                "spoken reply is not the latest conversation turn".to_string(),
+            ));
+        }
         let replies = {
             let mut statement = tx.prepare(&format!(
                 "SELECT messages.id, messages.content FROM messages
@@ -172,6 +195,14 @@ impl MemoryDb {
                 .collect::<Result<Vec<_>, _>>()?;
             rows
         };
+        for (_, content) in &replies {
+            let parsed = super::history::parse_stored_content(content);
+            if !parsed.tool_calls.is_empty() && !parsed.text.trim().is_empty() {
+                return Err(MemoryError::InvalidRecording(
+                    "interrupted reply contains text mixed with a tool call".to_string(),
+                ));
+            }
+        }
         let replies = replies
             .into_iter()
             .filter(|(_, content)| !content.contains("[tool_use:"))

@@ -6,6 +6,72 @@ fn segment(kind: SourceKind) -> LabeledSegment {
 }
 
 #[test]
+fn interrupted_reply_replays_only_completed_speech() {
+    let db = MemoryDb::open_in_memory().unwrap();
+    let turn = db
+        .record_task_user_message("session", "task", &segment(SourceKind::UserMessage), "prompt")
+        .unwrap();
+    db.record_task_message(
+        &turn,
+        "assistant",
+        &segment(SourceKind::ModelResponse),
+        "First sentence. Unheard sentence.",
+    )
+    .unwrap();
+
+    db.replace_task_reply("session", "task", "First sentence.").unwrap();
+    db.replace_task_reply("session", "task", "First sentence.").unwrap();
+    let page = db.conversation_history_page("session", 20).unwrap();
+    assert_eq!(page.messages.len(), 2);
+    assert_eq!(page.messages[1].message.content, "First sentence.");
+    assert_eq!(page.messages[1].task_id.as_deref(), Some("task"));
+}
+
+#[test]
+fn interrupted_reply_without_completed_speech_has_no_assistant_row() {
+    let db = MemoryDb::open_in_memory().unwrap();
+    let turn = db
+        .record_task_user_message("session", "task", &segment(SourceKind::UserMessage), "prompt")
+        .unwrap();
+    db.record_task_message(&turn, "assistant", &segment(SourceKind::ModelResponse), "Unheard.")
+        .unwrap();
+    db.replace_task_reply("session", "task", "").unwrap();
+    let page = db.conversation_history_page("session", 20).unwrap();
+    assert_eq!(page.messages.len(), 1);
+    assert_eq!(page.messages[0].message.content, "prompt");
+}
+
+#[test]
+fn interrupted_reply_never_reorders_a_later_turn() {
+    let db = MemoryDb::open_in_memory().unwrap();
+    let user = segment(SourceKind::UserMessage);
+    let model = segment(SourceKind::ModelResponse);
+    let old = db.record_task_user_message("session", "old", &user, "first").unwrap();
+    db.record_task_message(&old, "assistant", &model, "old reply").unwrap();
+    db.record_task_user_message("session", "new", &user, "second").unwrap();
+
+    assert!(db.replace_task_reply("session", "old", "old").is_err());
+    assert_eq!(db.conversation_history_page("session", 20).unwrap().messages.len(), 3);
+    assert!(db.replace_task_reply("session", "missing", "heard").is_err());
+}
+
+#[test]
+fn interrupted_reply_does_not_replay_unheard_text_in_a_tool_call() {
+    let db = MemoryDb::open_in_memory().unwrap();
+    let turn = db
+        .record_task_user_message("session", "task", &segment(SourceKind::UserMessage), "prompt")
+        .unwrap();
+    db.record_task_message(
+        &turn,
+        "assistant",
+        &segment(SourceKind::ModelResponse),
+        "Unheard text.\n[tool_use:search] {}",
+    )
+    .unwrap();
+    assert!(db.replace_task_reply("session", "task", "").is_err());
+}
+
+#[test]
 fn task_messages_and_provenance_are_bound_transactionally() {
     let db = MemoryDb::open_in_memory().unwrap();
     let user = segment(SourceKind::UserMessage);

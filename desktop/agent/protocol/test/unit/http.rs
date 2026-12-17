@@ -192,7 +192,7 @@ fn discovery_metadata_has_a_golden_shape_and_valid_range() {
     );
     assert_eq!(
         serde_json::to_string(&endpoint).unwrap(),
-        r#"{"port":43123,"token":"token","protocol_version":4,"min_protocol_version":4}"#
+        r#"{"port":43123,"token":"token","protocol_version":5,"min_protocol_version":5}"#
     );
     assert!(
         serde_json::from_str::<BridgeEndpoint>(

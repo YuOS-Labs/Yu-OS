@@ -374,6 +374,10 @@ impl SmartTurn {
         self.vad_start_secs = secs;
     }
 
+    pub fn reset(&mut self) {
+        self.clear_with(EndOfTurn::Complete);
+    }
+
     /// `now` is a monotonic time in seconds for the chunk's arrival.
     pub fn append_audio(&mut self, now: f64, audio: &[f32], is_speech: bool) -> EndOfTurn {
         self.buffer.push((now, audio.to_vec()));

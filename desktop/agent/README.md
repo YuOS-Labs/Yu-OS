@@ -68,8 +68,8 @@ cross-Workspace selection is closed to exact note/tag/file IDs, an existing
 Job/conversation and expiry. Root owns all privacy, grants and persistence.
 See [Workspaces](../../docs/workspaces.md).
 
-Presentation protocol v4 pairs UI and bridge so semantic associations cannot be
-discarded by an older client. It re-exports the renderer-independent
+Presentation protocol v5 pairs UI and bridge so interrupted speech and semantic
+associations cannot be discarded by an older client. It re-exports the renderer-independent
 `yuosd-client::workspaces` DTOs; no privileged Agent implementation is linked
 into the UI.
 
@@ -121,9 +121,9 @@ The bridge and approval applet share `crates/yuosd-client` for canonical
 `YUOSD_SOCKET` discovery (`YUOS_YUOSD_SOCKET` remains a compatibility alias),
 v2 broker envelopes and request correlation, `CBK1` length-prefixed framing,
 deadlines, bounds, and typed transport/protocol errors. This broker wire
-version is independent of desktop HTTP/SSE presentation protocol v4. The
-paired UI/bridge minimum is v4 so semantic Workspace associations cannot be
-silently discarded. The v3 image and durable viewer-detachment guarantees remain. Activity detail
+version is independent of desktop HTTP/SSE presentation protocol v5. The
+paired UI/bridge minimum is v5 so interrupted speech and semantic Workspace
+associations cannot be silently discarded. The v3 image and durable viewer-detachment guarantees remain. Activity detail
 also carries the shared `activity.attention` projection; the bridge validates
 its Activity identity and derives the legacy pending-approval presentation only
 from exact pending decisions in that projection. Grouped notification
