@@ -165,7 +165,7 @@ fn system_agent_caps_withhold_sensitive_operations() {
     }
 
     // System, package, service, identity, storage, mount, power,
-    // firewall and backup mutation.
+    // firewall, backup and root command mutation.
     for (verb, scope) in [
         (Verb::SYS_PACKAGE, Scope::name("openssh-server")),
         (Verb::SYS_SERVICE, Scope::name("sshd")),
@@ -178,6 +178,7 @@ fn system_agent_caps_withhold_sensitive_operations() {
         (Verb::SYS_POWER, Scope::Wild),
         (Verb::SYS_TIME, Scope::Wild),
         (Verb::SYS_KERNEL, Scope::Wild),
+        (Verb::SYS_ROOT_EXEC, Scope::name("root-exec:[...]")),
         (Verb::SYS_EVENTS, Scope::name("observe")),
         (Verb::SYS_CONTAINER, Scope::name("control")),
         (Verb::SYS_CRASH, Scope::name("system")),

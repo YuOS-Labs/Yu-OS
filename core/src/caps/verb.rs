@@ -110,6 +110,7 @@ impl Verb {
     pub const SYS_TIME: Verb = Verb::new("sys.time");
     pub const SYS_POWER: Verb = Verb::new("sys.power");
     pub const SYS_KERNEL: Verb = Verb::new("sys.kernel");
+    pub const SYS_ROOT_EXEC: Verb = Verb::new("sys.root-exec");
 
     // -- Secrets / credentials --------------------------------------------
     pub const SECRET_READ: Verb = Verb::new("secret.read");
@@ -279,6 +280,7 @@ pub const ALL_VERBS: &[Verb] = &[
     Verb::SYS_TIME,
     Verb::SYS_POWER,
     Verb::SYS_KERNEL,
+    Verb::SYS_ROOT_EXEC,
     Verb::SECRET_READ,
     Verb::SECRET_WRITE,
     Verb::SECRET_GRANT,

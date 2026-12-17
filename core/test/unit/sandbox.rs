@@ -113,6 +113,59 @@ fn an_unknown_command_is_not_dispatched() {
 }
 
 #[test]
+fn root_execution_requires_an_explicit_flag_and_never_infers_from_command_text() {
+    let request = parse_exec(&exec_args(&["--root", "--", "apt", "install", "sl"]))
+        .expect("explicit root request");
+    assert!(request.as_root);
+
+    assert!(parse_exec(&exec_args(&["--sudo", "--", "apt", "install", "sl"])).is_err());
+    assert_eq!(
+        normalize_host_command(&exec_args(&["apt", "install", "sl"]), false)
+            .expect("ordinary apt command"),
+        (exec_args(&["apt", "install", "sl"]), false)
+    );
+    assert!(normalize_host_command(&exec_args(&["sudo", "id"]), false).is_err());
+    assert!(normalize_host_command(&exec_args(&["sudo", "id"]), true).is_err());
+}
+
+#[test]
+fn root_approval_binds_command_workdir_and_timeout() {
+    let root = tempfile::tempdir().expect("root");
+    let nested = root.path().join("nested");
+    std::fs::create_dir(&nested).expect("nested directory");
+
+    let first = root_exec_approval(
+        &exec_args(&["apt", "install", "sl"]),
+        root.path().to_str().unwrap(),
+        60,
+    )
+    .expect("root approval");
+    let second = root_exec_approval(
+        &exec_args(&["apt", "install", "sl"]),
+        nested.to_str().unwrap(),
+        60,
+    )
+    .expect("different workdir approval");
+    let third = root_exec_approval(
+        &exec_args(&["apt", "install", "sl"]),
+        root.path().to_str().unwrap(),
+        61,
+    )
+    .expect("different timeout approval");
+    let fourth = root_exec_approval(
+        &exec_args(&["apt", "remove", "sl"]),
+        root.path().to_str().unwrap(),
+        60,
+    )
+    .expect("different command approval");
+
+    assert!(first.scope.human_target().contains("apt"));
+    assert_ne!(first.digest, second.digest);
+    assert_ne!(first.digest, third.digest);
+    assert_ne!(first.digest, fourth.digest);
+}
+
+#[test]
 fn the_workspace_flag_selects_the_only_bound_host_path() {
     let request = parse_exec(&exec_args(&[
         "--workspace",

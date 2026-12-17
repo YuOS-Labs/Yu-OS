@@ -602,6 +602,38 @@ pub fn record_worker_approval(
 }
 
 #[derive(Debug, Serialize)]
+struct WorkerRootExecAudit {
+    ts: chrono::DateTime<Utc>,
+    event: &'static str,
+    job_id: String,
+    owner_uid: u32,
+    worker_pid: u32,
+    operation_digest: String,
+    action: &'static str,
+}
+
+pub(crate) fn record_worker_root_exec(
+    task_id: &str,
+    owner_uid: u32,
+    worker_pid: u32,
+    operation_digest: &str,
+    action: &'static str,
+) {
+    let record = WorkerRootExecAudit {
+        ts: Utc::now(),
+        event: "yuosd.agent.root_exec",
+        job_id: audit_policy::safe_identity(task_id),
+        owner_uid,
+        worker_pid,
+        operation_digest: audit_policy::safe_reference(operation_digest),
+        action,
+    };
+    if let Err(error) = append_jsonl(&record) {
+        tracing::error!(%error, "failed to write root command audit record");
+    }
+}
+
+#[derive(Debug, Serialize)]
 struct WorkerBoundaryAudit {
     ts: chrono::DateTime<Utc>,
     event: &'static str,

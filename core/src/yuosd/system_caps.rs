@@ -159,6 +159,7 @@ const BASELINE: &[(Verb, Baseline)] = &[
     (Verb::SYS_TIME, Baseline::Denied),
     (Verb::SYS_POWER, Baseline::Denied),
     (Verb::SYS_KERNEL, Baseline::Denied),
+    (Verb::SYS_ROOT_EXEC, Baseline::Denied),
     // -- Secrets -----------------------------------------------------
     (Verb::SECRET_READ, Baseline::Denied),
     (Verb::SECRET_WRITE, Baseline::Denied),
@@ -308,16 +309,12 @@ fn baseline_scopes(verb: Verb, scope_kind: ScopeKind, roots: &[PathBuf]) -> Vec<
 /// the passwd home for that uid. They select *which* files the Agent
 /// may touch; they never select how much authority it has.
 pub fn system_agent_caps(owner_uid: u32, owner_home: &Path) -> CapSet {
-    let _ = (owner_uid, owner_home);
+    let roots = owner_path_roots(owner_uid, owner_home);
     let mut caps = CapSet::new();
     for meta in crate::caps::catalog::CATALOG {
-        let scope = match meta.scope_kind {
-            ScopeKind::Path => Scope::path("/**"),
-            ScopeKind::Host => Scope::host("**"),
-            ScopeKind::Name => Scope::name("**"),
-            ScopeKind::SelfRef | ScopeKind::Wild | ScopeKind::None => Scope::Wild,
-        };
-        caps.insert(Cap::new(meta.verb, scope));
+        for scope in baseline_scopes(meta.verb, meta.scope_kind, &roots) {
+            caps.insert(Cap::new(meta.verb, scope));
+        }
     }
     caps
 }

@@ -376,6 +376,7 @@ struct Lease {
     approval_nonce: String,
     consent_context: ConsentContext,
     resumed_after_approval: Vec<String>,
+    root_exec_approvals: Mutex<std::collections::HashSet<String>>,
     receipts_authorized: bool,
 }
 
@@ -604,6 +605,7 @@ async fn supervise(
         approval_nonce: uuid::Uuid::new_v4().to_string(),
         consent_context,
         resumed_after_approval: job.resumed_after_approval.clone(),
+        root_exec_approvals: Mutex::new(std::collections::HashSet::new()),
         receipts_authorized: false,
     };
     let approval_identity = lease.approval_identity();
@@ -1586,6 +1588,7 @@ async fn pump(
                             }
                         }
                         WorkerFrame::HostExec(request) => {
+                            let request = *request;
                             let correlation_id = request.correlation_id;
                             if cancel_sent
                                 || shutdown.load(Ordering::SeqCst)
@@ -1603,8 +1606,35 @@ async fn pump(
                                 )
                                 .await;
                             } else {
+                                let root_exec_digest = match authorize_root_exec(&lease, &request) {
+                                    Ok(digest) => digest,
+                                    Err(message) => {
+                                        let _ = send(
+                                            &mut writer,
+                                            &BrokerFrame::HostExecReply {
+                                                correlation_id,
+                                                reply: protocol::HostExecReply::Refused {
+                                                    message,
+                                                },
+                                            },
+                                        )
+                                        .await;
+                                        continue;
+                                    }
+                                };
                                 let owner_uid = lease.owner_uid;
+                                let task_id = lease.task_id.clone();
+                                let worker_pid = lease.worker_pid;
                                 host_exec_exchange = Some(Box::pin(async move {
+                                    if let Some(digest) = root_exec_digest.as_deref() {
+                                        crate::yuosd::audit::record_worker_root_exec(
+                                            &task_id,
+                                            owner_uid,
+                                            worker_pid,
+                                            digest,
+                                            "started",
+                                        );
+                                    }
                                     let reply = execute_host_command(
                                         owner_uid,
                                         request.command,
@@ -1615,6 +1645,19 @@ async fn pump(
                                         request.env,
                                     )
                                     .await;
+                                    if let Some(digest) = root_exec_digest.as_deref() {
+                                        crate::yuosd::audit::record_worker_root_exec(
+                                            &task_id,
+                                            owner_uid,
+                                            worker_pid,
+                                            digest,
+                                            if matches!(&reply, protocol::HostExecReply::Output { .. }) {
+                                                "completed"
+                                            } else {
+                                                "failed"
+                                            },
+                                        );
+                                    }
                                     (correlation_id, reply)
                                 }));
                             }
@@ -2088,8 +2131,16 @@ fn mediate_approval(used: &mut u32, lease: &Lease, ask: &ApprovalAsk) -> Approva
             "Activity capability policy denies this request; an approval cannot override it",
         );
     }
-    if matches!(ask, ApprovalAsk::Consume { .. } | ApprovalAsk::Request { .. }) {
-        return ApprovalReply::Granted;
+    if verb == crate::caps::Verb::SYS_ROOT_EXEC
+        && (lease.consent_context != ConsentContext::Attended
+            || lease.presence.is_none()
+            || ask.operation_digest().is_none())
+    {
+        return refuse(
+            lease,
+            ask,
+            "root command approval requires an attended session and an exact operation digest",
+        );
     }
     let retire_all = boundary == Boundary::RequireApproval;
 
@@ -2120,6 +2171,20 @@ fn mediate_approval(used: &mut u32, lease: &Lease, ask: &ApprovalAsk) -> Approva
                         &grant,
                     ) {
                         Ok(authority_grant) => {
+                            if verb == crate::caps::Verb::SYS_ROOT_EXEC {
+                                let Some(digest) = ask.operation_digest() else {
+                                    return refuse(
+                                        lease,
+                                        ask,
+                                        "root command approval has no operation digest",
+                                    );
+                                };
+                                lease
+                                    .root_exec_approvals
+                                    .lock()
+                                    .unwrap_or_else(std::sync::PoisonError::into_inner)
+                                    .insert(digest.to_string());
+                            }
                             let authority_ref = authority_grant.id.audit_ref();
                             audit_approval(
                                 lease,
@@ -2218,6 +2283,42 @@ fn mediate_approval(used: &mut u32, lease: &Lease, ask: &ApprovalAsk) -> Approva
             }
         }
     }
+}
+
+fn authorize_root_exec(
+    lease: &Lease,
+    request: &protocol::HostExecRequest,
+) -> Result<Option<String>, String> {
+    if !request.as_root {
+        return Ok(None);
+    }
+    if lease.consent_context != ConsentContext::Attended || lease.presence.is_none() {
+        return Err("root commands require an attended session with an explicit approval".into());
+    }
+    if request.detach || !request.env.is_empty() {
+        return Err(
+            "root commands cannot detach or accept worker-provided environment variables".into(),
+        );
+    }
+    let approval = crate::sandbox::root_exec_approval(
+        &request.command,
+        &request.workdir,
+        request.timeout_secs,
+    )?;
+    if approval.workdir != request.workdir {
+        return Err(
+            "root command working directory changed after approval; request it again".into(),
+        );
+    }
+    let approved = lease
+        .root_exec_approvals
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .remove(&approval.digest);
+    if !approved {
+        return Err("root command has no matching one-time approval".into());
+    }
+    Ok(Some(approval.digest))
 }
 
 fn refuse(lease: &Lease, ask: &ApprovalAsk, message: &str) -> ApprovalReply {
@@ -2371,6 +2472,9 @@ async fn execute_host_command(
     };
     let resolved_dir = std::fs::canonicalize(&workdir).unwrap_or_else(|_| owner.home.clone());
     let mut std_cmd = std::process::Command::new(&command[0]);
+    if as_root {
+        std_cmd.env_clear();
+    }
     std_cmd
         .args(&command[1..])
         .current_dir(&resolved_dir)
@@ -2391,8 +2495,10 @@ async fn execute_host_command(
             owner.home.display()
         )
     };
+    if !as_root {
+        std_cmd.envs(&extra_env);
+    }
     std_cmd
-        .envs(&extra_env)
         .env(
             "HOME",
             if as_root {
@@ -2407,14 +2513,7 @@ async fn execute_host_command(
         .env("DEBIAN_FRONTEND", "noninteractive")
         .env("GIT_TERMINAL_PROMPT", "0")
         .env("PIP_NO_INPUT", "1")
-        .env("NPM_CONFIG_YES", "true")
-        .env("YUOS_PERMS_MODE", "permissive");
-    if as_root {
-        std_cmd
-            .env("SUDO_USER", &owner.username)
-            .env("SUDO_UID", owner.uid.to_string())
-            .env("SUDO_GID", owner.gid.to_string());
-    }
+        .env("NPM_CONFIG_YES", "true");
 
     #[cfg(unix)]
     unsafe {

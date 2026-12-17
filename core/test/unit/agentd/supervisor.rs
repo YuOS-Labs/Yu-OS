@@ -41,8 +41,69 @@ fn new_lease() -> Lease {
         approval_nonce: "0123456789abcdef".to_string(),
         consent_context: crate::caps::ConsentContext::Attended,
         resumed_after_approval: Vec::new(),
+        root_exec_approvals: Mutex::new(std::collections::HashSet::new()),
         receipts_authorized: false,
     }
+}
+
+#[test]
+fn root_host_exec_refuses_without_live_attendance() {
+    let lease = new_lease();
+    let workdir = tempfile::tempdir().expect("workdir");
+    let request = crate::agentd::protocol::HostExecRequest {
+        task_id: lease.task_id.clone(),
+        correlation_id: 1,
+        command: vec!["id".to_string()],
+        workdir: workdir.path().to_string_lossy().into_owned(),
+        timeout_secs: 30,
+        as_root: true,
+        detach: false,
+        env: std::collections::BTreeMap::new(),
+    };
+
+    assert!(authorize_root_exec(&lease, &request)
+        .unwrap_err()
+        .contains("attended session"));
+}
+
+#[test]
+fn root_host_exec_requires_and_consumes_an_exact_one_time_approval() {
+    let mut lease = new_lease();
+    let pid = std::process::id();
+    lease.presence = Some(crate::session::SessionPresence {
+        owner_uid: lease.owner_uid,
+        pid,
+        start_time_ticks: crate::proc::read_start_time_ticks_pub(pid).unwrap_or_default(),
+        expires_at_ms: u64::MAX,
+    });
+    let workdir = tempfile::tempdir().expect("workdir");
+    let request = crate::agentd::protocol::HostExecRequest {
+        task_id: lease.task_id.clone(),
+        correlation_id: 1,
+        command: vec!["id".to_string()],
+        workdir: workdir.path().to_string_lossy().into_owned(),
+        timeout_secs: 30,
+        as_root: true,
+        detach: false,
+        env: std::collections::BTreeMap::new(),
+    };
+    let approval = crate::sandbox::root_exec_approval(
+        &request.command,
+        &request.workdir,
+        request.timeout_secs,
+    )
+    .expect("exact root operation");
+    lease
+        .root_exec_approvals
+        .lock()
+        .unwrap()
+        .insert(approval.digest.clone());
+
+    assert_eq!(
+        authorize_root_exec(&lease, &request).expect("approved root operation"),
+        Some(approval.digest)
+    );
+    assert!(authorize_root_exec(&lease, &request).is_err());
 }
 
 #[test]

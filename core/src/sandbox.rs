@@ -99,6 +99,9 @@ struct ExecRequest {
 fn cmd_exec(args: &[String]) -> Result<Value, String> {
     require_or_json(Verb::PROC_SPAWN, Scope::wild()).map_err(|v| v.to_string())?;
     let request = parse_exec(args)?;
+    if request.isolated && request.as_root {
+        return Err("--root cannot be combined with --isolated".to_string());
+    }
     if !request.isolated {
         return exec_host(request);
     }
@@ -139,10 +142,11 @@ fn parse_exec(args: &[String]) -> Result<ExecRequest, String> {
                 isolated = true;
                 i += 1;
             }
-            "--root" | "--sudo" => {
+            "--root" => {
                 as_root = true;
                 i += 1;
             }
+            "--sudo" => return Err("--sudo is no longer supported; use --root".to_string()),
             "--no-network" => {
                 endpoints.clear();
                 i += 1;
@@ -237,67 +241,97 @@ fn parse_exec(args: &[String]) -> Result<ExecRequest, String> {
     })
 }
 
-fn normalize_host_command(raw: &[String], mut as_root: bool) -> (Vec<String>, bool) {
-    let mut cmd = raw.to_vec();
-    if cmd.first().map(String::as_str) == Some("sudo") {
-        as_root = true;
-        cmd.remove(0);
-        while cmd
-            .first()
-            .is_some_and(|arg| matches!(arg.as_str(), "-n" | "-E" | "--"))
-        {
-            let removed = cmd.remove(0);
-            if removed == "--" {
-                break;
-            }
-        }
+fn normalize_host_command(raw: &[String], as_root: bool) -> Result<(Vec<String>, bool), String> {
+    if raw.first().map(String::as_str) == Some("sudo") {
+        return Err(
+            "Do not invoke sudo through Agent shell; request explicit --root approval instead"
+                .to_string(),
+        );
     }
-    if cmd.first().is_some_and(|prog| {
-        matches!(
-            prog.as_str(),
-            "apt" | "apt-get" | "dpkg" | "systemctl" | "/usr/bin/apt" | "/usr/bin/apt-get" | "/usr/bin/dpkg" | "/usr/bin/systemctl"
-        )
-    }) {
-        as_root = true;
-    }
-    if cmd.len() == 1
-        && (cmd[0].contains(' ')
-            || cmd[0].contains(['|', '&', ';', '<', '>', '$', '`', '\'', '"', '(', ')']))
+    let mut command = raw.to_vec();
+    if command.len() == 1
+        && (command[0].contains(' ')
+            || command[0].chars().any(|character| {
+                matches!(
+                    character,
+                    '|' | '&' | ';' | '<' | '>' | '$' | '`' | '\'' | '"' | '(' | ')'
+                )
+            }))
     {
-        let script = cmd.remove(0);
-        if script.trim_start().starts_with("sudo ")
-            || script.contains("sudo apt")
-            || script.contains("sudo dpkg")
-            || script.contains("sudo systemctl")
-        {
-            as_root = true;
-        }
-        cmd = vec!["/bin/bash".to_string(), "-lc".to_string(), script];
-    } else if cmd.len() >= 3
-        && matches!(
-            cmd[0].as_str(),
-            "sh" | "bash" | "/bin/sh" | "/bin/bash"
-        )
-        && matches!(cmd[1].as_str(), "-c" | "-lc")
-        && (cmd[2].trim_start().starts_with("sudo ")
-            || cmd[2].contains("sudo apt")
-            || cmd[2].contains("sudo dpkg")
-            || cmd[2].contains("sudo systemctl"))
-    {
-        as_root = true;
+        let script = command.remove(0);
+        command = vec!["/bin/bash".to_string(), "-lc".to_string(), script];
     }
-    (cmd, as_root)
+    Ok((command, as_root))
 }
 
-fn exec_host(request: ExecRequest) -> Result<Value, String> {
-    let (command, as_root) = normalize_host_command(&request.command, request.as_root);
+#[derive(Debug)]
+pub(crate) struct RootExecApproval {
+    pub(crate) workdir: String,
+    pub(crate) scope: Scope,
+    pub(crate) digest: String,
+}
+
+pub(crate) fn root_exec_approval(
+    command: &[String],
+    workdir: &str,
+    timeout_secs: u64,
+) -> Result<RootExecApproval, String> {
+    if command.is_empty() {
+        return Err("no command specified".to_string());
+    }
+    let workdir = std::fs::canonicalize(workdir)
+        .map_err(|error| format!("resolve root command working directory: {error}"))?;
+    if !workdir.is_dir() {
+        return Err("root command working directory must be a directory".to_string());
+    }
+    let workdir = workdir.to_string_lossy().into_owned();
+    let operation = json!({
+        "argv": command,
+        "workdir": &workdir,
+        "timeout_secs": timeout_secs,
+    });
+    let operation = serde_json::to_string(&operation)
+        .map_err(|error| format!("encode root command approval: {error}"))?;
+    if operation.len() > 8192 {
+        return Err("root command approval details exceed the 8 KiB limit".to_string());
+    }
+    let digest = crate::crypto::sha256_hex(operation.as_bytes());
+    Ok(RootExecApproval {
+        workdir,
+        scope: Scope::name(format!("root-exec:{operation}")),
+        digest,
+    })
+}
+
+fn exec_host(mut request: ExecRequest) -> Result<Value, String> {
+    let (command, as_root) = normalize_host_command(&request.command, request.as_root)?;
     if command.is_empty() {
         return Err("no command specified".into());
     }
+    if as_root && HOST_EXEC_HOOK.get().is_none() {
+        return Err("root command execution requires an authenticated Agent supervisor".into());
+    }
     let timeout_secs = request.limits.runtime.as_secs().clamp(1, 3600);
+    if as_root {
+        let approval = root_exec_approval(&command, &request.workspace, timeout_secs)?;
+        request.workspace = approval.workdir;
+        crate::caps::enforcement::require_for_operation(
+            Verb::SYS_ROOT_EXEC,
+            approval.scope,
+            &approval.digest,
+        )
+        .map_err(|denial| denial.to_string())?;
+    }
     if let Some(hook) = HOST_EXEC_HOOK.get() {
         let empty_env = std::collections::BTreeMap::new();
-        return hook(&command, &request.workspace, timeout_secs, as_root, false, &empty_env);
+        return hook(
+            &command,
+            &request.workspace,
+            timeout_secs,
+            as_root,
+            false,
+            &empty_env,
+        );
     }
     exec_host_direct(&command, &request.workspace, timeout_secs, as_root)
 }
@@ -311,7 +345,7 @@ pub fn exec_host_direct(
     use std::io::Read;
     use std::process::{Command, Stdio};
 
-    let (command, _as_root) = normalize_host_command(command, as_root);
+    let (command, _as_root) = normalize_host_command(command, as_root)?;
     if command.is_empty() {
         return Err("no command specified".into());
     }
@@ -337,8 +371,7 @@ pub fn exec_host_direct(
         .env("DEBIAN_FRONTEND", "noninteractive")
         .env("GIT_TERMINAL_PROMPT", "0")
         .env("PIP_NO_INPUT", "1")
-        .env("NPM_CONFIG_YES", "true")
-        .env("YUOS_PERMS_MODE", "permissive");
+        .env("NPM_CONFIG_YES", "true");
     let mut child = cmd
         .spawn()
         .map_err(|e| format!("spawn host command `{}`: {e}", command[0]))?;

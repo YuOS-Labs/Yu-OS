@@ -362,6 +362,14 @@ pub const CATALOG: &[CapMeta] = &[
         "🧬",
         Risk::Critical,
     ),
+    CapMeta::new(
+        Verb::SYS_ROOT_EXEC,
+        ScopeKind::Name,
+        LocalizedStr::new("Run a command as administrator"),
+        LocalizedStr::new("Run this exact command with administrator privileges. Each command requires its own approval."),
+        "🔐",
+        Risk::Critical,
+    ),
 
     // -- Secrets -------------------------------------------------------------
     CapMeta::new(
