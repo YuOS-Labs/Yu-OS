@@ -295,12 +295,16 @@ Column {
                                     Keys.onEnterPressed: if (activeIndex >= 0) choose(items[activeIndex].id)
                                     items: models.menuProviders(card.role).map(item => ({
                                         id: item.name, title: models.providerLabel(item),
+                                        disabled: item.available === false,
+                                        detail: item.available === false ? qsTr("Needs 64 GB of memory") : "",
                                         meta: item.auth_kind === "oauth_device" ? qsTr("GitHub sign-in")
                                             : item.name === "ollama" ? qsTr("Local")
                                             : ["edge", "local"].includes(item.name) ? qsTr("Free") : ""
                                     }))
                                     selected: card.provider?.name ?? ""
                                     onChoose: value => {
+                                        if (items.find(item => item.id === value)?.disabled)
+                                            return;
                                         if (card.oauth && ["starting", "authorizing"].includes(models.snapshot.oauthState))
                                             models.request("cancelSignIn");
                                         if (value !== card.provider?.name) {

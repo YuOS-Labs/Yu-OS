@@ -30,6 +30,7 @@ use std::io::{IsTerminal, Read, Write};
 use std::path::{Path, PathBuf};
 
 use crate::agent::llm;
+use crate::model::host_memory;
 use crate::model::tasks::stt::azure as azure_stt;
 
 mod copilot;
@@ -1464,6 +1465,7 @@ fn user_facing_providers() -> Vec<&'static str> {
 
 fn providers_llm() -> Value {
     let names = user_facing_providers();
+    let local_llm = host_memory::local_llm_allowed();
     let providers: Vec<Value> = names
         .iter()
         .map(|name| {
@@ -1501,6 +1503,11 @@ fn providers_llm() -> Value {
                     .as_object_mut()
                     .expect("entry is object")
                     .insert("auth_kind".into(), json!(kind));
+            }
+            if let (true, Err(reason)) = (host_memory::is_local_llm(name, None), &local_llm) {
+                let entry = entry.as_object_mut().expect("entry is object");
+                entry.insert("available".into(), json!(false));
+                entry.insert("unavailable_reason".into(), json!(reason));
             }
             entry
         })
@@ -1647,6 +1654,9 @@ fn apply_llm(args: ApplyArgs) -> Result<Value, String> {
         args.base_url.as_deref(),
         args.api_version.as_deref(),
     )?;
+    if host_memory::is_local_llm(&provider, resolved_base_url.as_deref()) {
+        host_memory::local_llm_allowed()?;
+    }
 
     let needs_cred = provider_needs_credential(&provider);
     let credential_hint = format!("{provider}_api_key");

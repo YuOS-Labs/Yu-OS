@@ -19,6 +19,7 @@ implementations outside the conversational provider layer.
 | `tasks/` | Embedding and task-specific model interfaces/implementations |
 | `engines/` | `llama.cpp` backend |
 | `compat.rs` | Host/model compatibility |
+| `host_memory.rs` | 64 GB gate for local LLMs (`llama_local`, loopback Ollama) |
 | `import.rs` | Model import lifecycle |
 | `mod.rs` | CLI/task dispatch and exports |
 | `local_embedding.rs` | Versioned fixed-Qwen3 pipe for installed file indexers and Root-produced non-root owner helpers |
@@ -28,6 +29,12 @@ implementations outside the conversational provider layer.
 | `tasks/tts.rs` | Offline Chinese/English MeloTTS FP32 through the managed sherpa-onnx CLI, plus remote speech providers |
 
 ## Dependencies
+
+Local LLMs need a 64 GB host (`MemTotal` ≥ 60 GiB). Smaller hosts must use
+cloud LLM providers: `yu agent setup text apply` and provider construction
+reject local LLMs there, and the setup catalogue marks them
+`available: false` with an `unavailable_reason`. Embedding, speech and other
+small local models are not gated.
 
 Task callers depend on model-task interfaces, not engine implementation
 details. Engine packages are validated before loading; local failure must not

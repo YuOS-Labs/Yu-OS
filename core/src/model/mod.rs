@@ -8,6 +8,7 @@ pub mod bench;
 pub mod catalog;
 pub mod compat;
 pub mod engines;
+pub mod host_memory;
 pub mod import;
 pub mod local_embedding;
 pub mod ipc;

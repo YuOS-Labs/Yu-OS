@@ -68,6 +68,8 @@ SetupGroup {
             roundTop: index === 0
             roundBottom: index + 1 === choices.items.length
             reserveCheck: true
+            interactive: modelData.disabled !== true
+            opacity: interactive ? 1 : 0.45
             selected: modelData.id === choices.selected
             highlighted: index === choices.activeIndex
             suppressDivider: index > 0 && index - 1 === choices.activeIndex

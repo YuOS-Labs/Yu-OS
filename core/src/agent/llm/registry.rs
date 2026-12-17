@@ -68,6 +68,9 @@ pub fn build_with_context(
                 .into(),
         ));
     }
+    if crate::model::host_memory::is_local_llm(name, agent_cfg.base_url.as_deref()) {
+        crate::model::host_memory::local_llm_allowed().map_err(LlmError::NotConfigured)?;
+    }
     if providers::openai_compat::is_alias(name) {
         let config = openai_config(name, model, agent_cfg, context.typed_credentials())?;
         return Ok(Arc::new(
