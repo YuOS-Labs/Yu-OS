@@ -11,6 +11,7 @@ use std::time::{Duration, Instant};
 
 use async_trait::async_trait;
 use base64::Engine as _;
+use futures_util::StreamExt;
 use reqwest::multipart::{Form, Part};
 use serde::Deserialize;
 use tokio::process::{Child, Command};
@@ -18,6 +19,7 @@ use tokio::sync::Mutex;
 
 use super::adapter::{
     AdapterCapabilities, BrokerRequest, BrokerResponse, LoadedHandle, ModelSpec, RuntimeAdapter,
+    StreamChunk,
 };
 use crate::model::host_memory::MIB;
 use crate::model::registry::Task;
@@ -503,6 +505,146 @@ impl RuntimeAdapter for LlamaCppAdapter {
             }
         }
     }
+
+    async fn infer_stream(
+        &self,
+        handle: &LoadedHandle,
+        spec: &ModelSpec,
+        request: BrokerRequest,
+        tx: tokio::sync::mpsc::Sender<StreamChunk>,
+    ) {
+        let Some(instance) = handle.inner.downcast_ref::<LlamaInstance>() else {
+            let _ = tx
+                .send(StreamChunk::Error {
+                    message: "invalid llama-cpp handle".into(),
+                })
+                .await;
+            return;
+        };
+        let BrokerRequest::Chat {
+            messages,
+            max_tokens,
+            temperature,
+            cache_prompt,
+        } = request
+        else {
+            let _ = tx
+                .send(StreamChunk::Error {
+                    message: "streaming is only supported for chat requests".into(),
+                })
+                .await;
+            return;
+        };
+
+        let mut body = serde_json::json!({
+            "model": spec.id,
+            "messages": messages,
+            "cache_prompt": cache_prompt,
+            "stream": true,
+            "stream_options": { "include_usage": true },
+        });
+        if max_tokens > 0 {
+            body["max_tokens"] = serde_json::json!(max_tokens);
+        }
+        if let Some(temp) = temperature {
+            body["temperature"] = serde_json::json!(temp);
+        }
+
+        let url = format!("{}/v1/chat/completions", instance.base_url);
+        let resp = match instance.client.post(&url).json(&body).send().await {
+            Ok(r) => r,
+            Err(e) => {
+                let _ = tx
+                    .send(StreamChunk::Error {
+                        message: format!("llama-server chat stream failed: {e}"),
+                    })
+                    .await;
+                return;
+            }
+        };
+        if !resp.status().is_success() {
+            let status = resp.status().as_u16();
+            let text = resp.text().await.unwrap_or_default();
+            let _ = tx
+                .send(StreamChunk::Error {
+                    message: format!("llama-server chat HTTP {status}: {text}"),
+                })
+                .await;
+            return;
+        }
+
+        let mut finish_reason = "stop".to_string();
+        let mut prompt_tokens = 0u32;
+        let mut completion_tokens = 0u32;
+        let mut buf = String::new();
+        let mut bytes_stream = resp.bytes_stream();
+
+        while let Some(item) = bytes_stream.next().await {
+            let bytes = match item {
+                Ok(b) => b,
+                Err(e) => {
+                    let _ = tx
+                        .send(StreamChunk::Error {
+                            message: format!("read llama-server stream: {e}"),
+                        })
+                        .await;
+                    return;
+                }
+            };
+            buf.push_str(&String::from_utf8_lossy(&bytes));
+            while let Some(nl) = buf.find('\n') {
+                let line = buf[..nl].trim().to_string();
+                buf.drain(..=nl);
+                let Some(data) = line.strip_prefix("data:") else {
+                    continue;
+                };
+                let data = data.trim();
+                if data.is_empty() || data == "[DONE]" {
+                    continue;
+                }
+                if let Ok(chunk) = serde_json::from_str::<WireStreamResponse>(data) {
+                    if let Some(usage) = chunk.usage {
+                        prompt_tokens = usage.prompt_tokens;
+                        completion_tokens = usage.completion_tokens;
+                    }
+                    if let Some(choice) = chunk.choices.into_iter().next() {
+                        if let Some(reason) = choice.finish_reason {
+                            finish_reason = reason;
+                        }
+                        if let Some(text) = choice.delta.content.filter(|s| !s.is_empty()) {
+                            if tx.send(StreamChunk::TextDelta { text }).await.is_err() {
+                                return;
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        let _ = tx
+            .send(StreamChunk::Done {
+                finish_reason,
+                prompt_tokens,
+                completion_tokens,
+            })
+            .await;
+    }
+}
+
+#[derive(Deserialize)]
+struct WireStreamResponse {
+    #[serde(default)]
+    choices: Vec<WireStreamChoice>,
+    #[serde(default)]
+    usage: Option<WireChatUsage>,
+}
+
+#[derive(Deserialize)]
+struct WireStreamChoice {
+    #[serde(default)]
+    delta: WireChatMessage,
+    #[serde(default)]
+    finish_reason: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -519,7 +661,7 @@ struct WireChatChoice {
     finish_reason: Option<String>,
 }
 
-#[derive(Deserialize)]
+#[derive(Default, Deserialize)]
 struct WireChatMessage {
     #[serde(default)]
     content: Option<String>,

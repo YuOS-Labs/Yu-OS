@@ -264,8 +264,91 @@ impl Provider for LlamaLocalProvider {
         &self,
         request: ChatRequest,
     ) -> Result<BoxStream<'static, Result<StreamEvent>>> {
-        // No native streaming yet — fall back to a single-shot stream
-        // wrapping the buffered chat() response, identical to mock.rs.
+        #[cfg(unix)]
+        if crate::model::ipc::should_use_broker() && llama_engine::is_server_installed() {
+            use crate::model::broker::adapter::{
+                BrokerRequest, ChatMessage, ModelSpec, Priority, StreamChunk,
+            };
+
+            let mut messages = Vec::new();
+            if let Some(sys) = request.system.as_deref().filter(|s| !s.is_empty()) {
+                messages.push(ChatMessage {
+                    role: "system".into(),
+                    content: sys.to_string(),
+                });
+            }
+            for msg in &request.messages {
+                let role = match msg.role {
+                    crate::agent::llm::Role::System => "system",
+                    crate::agent::llm::Role::User => "user",
+                    crate::agent::llm::Role::Assistant => "assistant",
+                    crate::agent::llm::Role::Tool => "tool",
+                };
+                let text = msg
+                    .content
+                    .iter()
+                    .filter_map(|block| match block {
+                        ContentBlock::Text { text } => Some(text.as_str()),
+                        ContentBlock::ToolResult { content, .. } => Some(content.as_str()),
+                        _ => None,
+                    })
+                    .collect::<Vec<_>>()
+                    .join("\n");
+                messages.push(ChatMessage {
+                    role: role.into(),
+                    content: text,
+                });
+            }
+
+            let spec = ModelSpec {
+                id: format!("llm:{}", self.cfg.model_path.display()),
+                task: crate::model::registry::Task::Llm,
+                engine: crate::model::broker::llama_adapter::ENGINE_NAME.into(),
+                model_path: self.cfg.model_path.clone(),
+                mmproj_path: None,
+                ctx_size: self.cfg.n_ctx,
+                idle_timeout_secs: 600,
+            };
+
+            let chunks = crate::model::ipc::infer_stream(
+                spec,
+                Priority::Interactive,
+                BrokerRequest::Chat {
+                    messages,
+                    max_tokens: request.max_tokens.unwrap_or(self.cfg.max_tokens),
+                    temperature: request.temperature.or(Some(self.cfg.temperature)),
+                    cache_prompt: true,
+                },
+                std::time::Duration::from_secs(300),
+            )
+            .await
+            .map_err(LlmError::Internal)?;
+
+            let events = chunks.map(|item| match item {
+                Ok(StreamChunk::TextDelta { text }) => Ok(StreamEvent::TextDelta { text }),
+                Ok(StreamChunk::Done {
+                    finish_reason,
+                    prompt_tokens,
+                    completion_tokens,
+                }) => Ok(StreamEvent::Done {
+                    finish: match finish_reason.as_str() {
+                        "stop" => FinishReason::Stop,
+                        "length" => FinishReason::Length,
+                        _ => FinishReason::Other,
+                    },
+                    usage: Usage {
+                        input_tokens: prompt_tokens,
+                        output_tokens: completion_tokens,
+                        ..Default::default()
+                    },
+                }),
+                Ok(StreamChunk::Error { message }) => Err(LlmError::Internal(message)),
+                Err(message) => Err(LlmError::Internal(message)),
+            });
+            return Ok(events.boxed());
+        }
+
+        // Fallback single-shot stream for tests / non-broker builds.
         let response = self.chat(request).await?;
         let finish = response.finish_reason;
         let usage = response.usage.clone();

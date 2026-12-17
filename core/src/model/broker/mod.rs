@@ -20,7 +20,7 @@ use tokio::sync::Mutex;
 
 use adapter::{
     AdapterRegistry, BrokerRequest, BrokerResponse, LoadedHandle, ModelSpec, Priority,
-    RuntimeAdapter,
+    RuntimeAdapter, StreamChunk,
 };
 use scheduler::PriorityScheduler;
 
@@ -134,6 +134,35 @@ impl ModelBroker {
         }
 
         result
+    }
+
+    pub async fn infer_stream(
+        self: &Arc<Self>,
+        spec: ModelSpec,
+        priority: Priority,
+        request: BrokerRequest,
+    ) -> Result<tokio::sync::mpsc::Receiver<StreamChunk>, String> {
+        if spec.task == Task::Llm {
+            host_memory::local_llm_allowed()?;
+        }
+
+        let permit = self.scheduler.acquire(priority).await;
+        let (adapter, handle) = self.acquire_model(&spec, priority).await?;
+        let (tx, rx) = tokio::sync::mpsc::channel(32);
+        let broker = self.clone();
+
+        tokio::spawn(async move {
+            let _permit = permit;
+            adapter.infer_stream(&handle, &spec, request, tx).await;
+            let mut map = broker.loaded.lock().await;
+            if let Some(entry) = map.get_mut(&spec.id) {
+                entry.in_flight = entry.in_flight.saturating_sub(1);
+                entry.last_used = Instant::now();
+                entry.actual_bytes = adapter.actual_bytes(&handle);
+            }
+        });
+
+        Ok(rx)
     }
 
     pub async fn load(&self, spec: ModelSpec) -> Result<LoadedModelStatus, String> {

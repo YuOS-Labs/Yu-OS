@@ -89,7 +89,7 @@ Eviction runs in three situations:
 - `GET /health` — liveness probe.
 - `GET /v1/status` — host memory, pool budget, pressure state, registered
   runtimes, queue counts, and loaded models.
-- `POST /v1/load`, `POST /v1/unload`, `POST /v1/infer` — lifecycle and
-  inference endpoints.
+- `POST /v1/load`, `POST /v1/unload`, `POST /v1/infer`, `POST /v1/infer/stream`
+  — lifecycle, unary inference, and SSE streaming chat endpoints.
 - CLI: `yu model serve`, `yu model load <name>@<ver>`, `yu model unload <id>`,
   `yu model status`.

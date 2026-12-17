@@ -385,27 +385,40 @@ fn spawn_detached_server(model_dir: &Path) -> Result<(), String> {
     Ok(())
 }
 
-/// Start the resident local STT service in the background without blocking.
+/// Start the unified local model broker in the background without blocking.
 pub fn start_resident_background(cfg: &crate::config::SttConfig) {
     #[cfg(unix)]
     {
         if precheck(cfg).is_err() {
             return;
         }
-        if try_systemctl_user(&["start", "--no-block", SYSTEMD_UNIT]) {
-            return;
-        }
-        let dir = resolve_model_dir(cfg);
-        let _ = spawn_detached_server(&dir);
+        let _ = try_systemctl_user(&["start", "--no-block", crate::model::ipc::SYSTEMD_UNIT]);
     }
     #[cfg(not(unix))]
     let _ = cfg;
 }
 
-/// Stop the resident local STT service to release RAM when disabled or switched away.
+/// Unload the local STT model from the broker (and stop any legacy unit) to
+/// release RAM when disabled or switched away.
 pub fn stop_resident() {
     #[cfg(unix)]
     {
+        let model_id = format!("stt:{MODEL_ID}");
+        match tokio::runtime::Handle::try_current() {
+            Ok(handle) => {
+                let _ = tokio::task::block_in_place(|| {
+                    handle.block_on(crate::model::ipc::unload(&model_id))
+                });
+            }
+            Err(_) => {
+                if let Ok(rt) = tokio::runtime::Builder::new_current_thread()
+                    .enable_all()
+                    .build()
+                {
+                    let _ = rt.block_on(crate::model::ipc::unload(&model_id));
+                }
+            }
+        }
         let _ = try_systemctl_user(&["stop", SYSTEMD_UNIT]);
         if let Ok(path) = pid_path() {
             if let Ok(raw) = std::fs::read_to_string(&path) {

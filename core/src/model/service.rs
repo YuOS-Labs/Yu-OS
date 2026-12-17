@@ -33,10 +33,13 @@ pub fn serve() -> Result<Value, String> {
 async fn serve_async() -> Result<Value, String> {
     use std::os::unix::fs::PermissionsExt;
 
+    use axum::body::Body;
     use axum::extract::State;
-    use axum::http::StatusCode;
+    use axum::http::{header, StatusCode};
+    use axum::response::Response;
     use axum::routing::{get, post};
     use axum::{Json, Router};
+    use futures_util::stream;
     use tokio::net::UnixListener;
 
     use super::broker::adapter::ModelSpec;
@@ -108,12 +111,44 @@ async fn serve_async() -> Result<Value, String> {
             .map_err(|err| (StatusCode::BAD_REQUEST, Json(json!({ "error": err }))))
     }
 
+    async fn infer_stream(
+        State(broker): State<Arc<ModelBroker>>,
+        Json(env): Json<InferEnvelope>,
+    ) -> Result<Response, (StatusCode, Json<Value>)> {
+        let rx = broker
+            .infer_stream(env.spec, env.priority, env.request)
+            .await
+            .map_err(|err| (StatusCode::BAD_REQUEST, Json(json!({ "error": err }))))?;
+
+        let sse_stream = stream::unfold(rx, |mut rx| async move {
+            let chunk = rx.recv().await?;
+            let line = match serde_json::to_string(&chunk) {
+                Ok(json) => format!("data: {json}\n\n"),
+                Err(_) => return None,
+            };
+            Some((Ok::<_, std::io::Error>(bytes::Bytes::from(line)), rx))
+        });
+
+        Response::builder()
+            .status(StatusCode::OK)
+            .header(header::CONTENT_TYPE, "text/event-stream")
+            .header(header::CACHE_CONTROL, "no-cache")
+            .body(Body::from_stream(sse_stream))
+            .map_err(|e| {
+                (
+                    StatusCode::INTERNAL_SERVER_ERROR,
+                    Json(json!({ "error": e.to_string() })),
+                )
+            })
+    }
+
     let app = Router::new()
         .route("/health", get(health))
         .route("/v1/status", get(status))
         .route("/v1/load", post(load_model))
         .route("/v1/unload", post(unload_model))
         .route("/v1/infer", post(infer))
+        .route("/v1/infer/stream", post(infer_stream))
         .with_state(broker.clone());
 
     let shutdown = async {

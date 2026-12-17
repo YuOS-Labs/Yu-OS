@@ -741,6 +741,21 @@ pub fn start_resident_background(cfg: &crate::config::EmbedConfig) {
 pub fn stop_resident() {
     #[cfg(unix)]
     {
+        match tokio::runtime::Handle::try_current() {
+            Ok(handle) => {
+                let _ = tokio::task::block_in_place(|| {
+                    handle.block_on(crate::model::ipc::unload("embed:qwen3-embedding-0.6b"))
+                });
+            }
+            Err(_) => {
+                if let Ok(rt) = tokio::runtime::Builder::new_current_thread()
+                    .enable_all()
+                    .build()
+                {
+                    let _ = rt.block_on(crate::model::ipc::unload("embed:qwen3-embedding-0.6b"));
+                }
+            }
+        }
         let _ = std::process::Command::new("systemctl")
             .args(["--user", "stop", SYSTEMD_UNIT])
             .stdin(Stdio::null())

@@ -9,7 +9,7 @@ use std::time::{Duration, Instant};
 
 use serde::{Deserialize, Serialize};
 
-use super::broker::adapter::{BrokerRequest, BrokerResponse, ModelSpec, Priority};
+use super::broker::adapter::{BrokerRequest, BrokerResponse, ModelSpec, Priority, StreamChunk};
 use super::broker::{BrokerStatus, LoadedModelStatus};
 
 pub const SYSTEMD_UNIT: &str = "yuos-model.service";
@@ -257,6 +257,83 @@ async fn post_infer(
         ));
     }
     serde_json::from_slice(&bytes).map_err(|e| format!("parse model broker reply: {e}"))
+}
+
+/// Stream incremental chat chunks from `/v1/infer/stream`.
+#[cfg(unix)]
+pub async fn infer_stream(
+    spec: ModelSpec,
+    priority: Priority,
+    request: BrokerRequest,
+    timeout: Duration,
+) -> Result<futures_util::stream::BoxStream<'static, Result<StreamChunk, String>>, String> {
+    use futures_util::StreamExt;
+
+    let timeout = if timeout.is_zero() {
+        DEFAULT_REQUEST_TIMEOUT
+    } else {
+        timeout
+    };
+    let client = ensure_client(timeout).await?;
+    let resp = client
+        .post("http://localhost/v1/infer/stream")
+        .json(&InferEnvelope {
+            spec,
+            priority,
+            request,
+        })
+        .send()
+        .await
+        .map_err(|e| format!("model broker stream failed: {e}"))?;
+    let status = resp.status();
+    if !status.is_success() {
+        let bytes = resp.bytes().await.unwrap_or_default();
+        if let Ok(err) = serde_json::from_slice::<ErrorReply>(&bytes) {
+            return Err(err.error);
+        }
+        return Err(format!(
+            "model broker stream HTTP {}: {}",
+            status.as_u16(),
+            String::from_utf8_lossy(&bytes)
+        ));
+    }
+
+    let (tx, rx) = tokio::sync::mpsc::channel(32);
+    let mut bytes_stream = resp.bytes_stream();
+    tokio::spawn(async move {
+        let mut buf = String::new();
+        while let Some(item) = bytes_stream.next().await {
+            let bytes = match item {
+                Ok(b) => b,
+                Err(e) => {
+                    let _ = tx.send(Err(format!("read broker stream: {e}"))).await;
+                    return;
+                }
+            };
+            buf.push_str(&String::from_utf8_lossy(&bytes));
+            while let Some(nl) = buf.find('\n') {
+                let line = buf[..nl].trim().to_string();
+                buf.drain(..=nl);
+                let Some(data) = line.strip_prefix("data:") else {
+                    continue;
+                };
+                let data = data.trim();
+                if data.is_empty() {
+                    continue;
+                }
+                let parsed = serde_json::from_str::<StreamChunk>(data)
+                    .map_err(|e| format!("parse broker stream chunk: {e}"));
+                if tx.send(parsed).await.is_err() {
+                    return;
+                }
+            }
+        }
+    });
+
+    let out = futures_util::stream::unfold(rx, |mut rx| async move {
+        rx.recv().await.map(|item| (item, rx))
+    });
+    Ok(out.boxed())
 }
 
 #[cfg(unix)]

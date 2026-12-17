@@ -153,6 +153,23 @@ pub enum BrokerResponse {
     },
 }
 
+/// Incremental SSE chunk emitted by streaming local LLM chat inference.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum StreamChunk {
+    TextDelta {
+        text: String,
+    },
+    Done {
+        finish_reason: String,
+        prompt_tokens: u32,
+        completion_tokens: u32,
+    },
+    Error {
+        message: String,
+    },
+}
+
 /// Opaque runtime-owned handle returned by [`RuntimeAdapter::load`].
 pub struct LoadedHandle {
     pub pid: Option<u32>,
@@ -196,6 +213,46 @@ pub trait RuntimeAdapter: Send + Sync {
         spec: &ModelSpec,
         request: BrokerRequest,
     ) -> Result<BrokerResponse, String>;
+
+    /// Stream incremental chat tokens when the runtime supports native
+    /// streaming. Defaults to wrapping [`Self::infer`] in a single-shot stream.
+    async fn infer_stream(
+        &self,
+        handle: &LoadedHandle,
+        spec: &ModelSpec,
+        request: BrokerRequest,
+        tx: tokio::sync::mpsc::Sender<StreamChunk>,
+    ) {
+        match self.infer(handle, spec, request).await {
+            Ok(BrokerResponse::Chat {
+                text,
+                finish_reason,
+                prompt_tokens,
+                completion_tokens,
+            }) => {
+                if !text.is_empty() {
+                    let _ = tx.send(StreamChunk::TextDelta { text }).await;
+                }
+                let _ = tx
+                    .send(StreamChunk::Done {
+                        finish_reason,
+                        prompt_tokens,
+                        completion_tokens,
+                    })
+                    .await;
+            }
+            Ok(_) => {
+                let _ = tx
+                    .send(StreamChunk::Error {
+                        message: "streaming is only supported for chat requests".into(),
+                    })
+                    .await;
+            }
+            Err(message) => {
+                let _ = tx.send(StreamChunk::Error { message }).await;
+            }
+        }
+    }
 }
 
 /// Registry of available runtime adapters keyed by engine name.

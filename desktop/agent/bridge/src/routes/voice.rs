@@ -198,8 +198,8 @@ impl Drop for TempAudio {
 pub async fn warmup(State(_state): State<AppState>) -> StatusCode {
     if resolve_local_stt_paths().is_some() {
         tokio::spawn(async {
-            if let Err(error) = ensure_local_stt_ready().await {
-                tracing::warn!(%error, "local STT warmup failed");
+            if let Err(error) = ensure_model_broker_ready().await {
+                tracing::warn!(%error, "local model broker warmup failed");
             }
         });
     }
@@ -578,7 +578,6 @@ fn clean_transcript(raw: &str) -> String {
 }
 
 struct LocalSttPaths {
-    server_bin: PathBuf,
     model_file: PathBuf,
     mmproj_file: PathBuf,
 }
@@ -588,20 +587,16 @@ fn local_stt_lock() -> &'static Mutex<()> {
     LOCK.get_or_init(|| Mutex::new(()))
 }
 
-fn stt_runtime_dir() -> io::Result<PathBuf> {
+fn broker_socket_path() -> io::Result<PathBuf> {
     let base = env::var_os("XDG_RUNTIME_DIR")
         .filter(|v| !v.is_empty())
         .map(PathBuf::from)
         .ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "XDG_RUNTIME_DIR unset"))?;
-    let dir = base.join("yuos-stt");
+    let dir = base.join("yuos-model");
     if !dir.exists() {
         fs::DirBuilder::new().recursive(true).mode(0o700).create(&dir)?;
     }
-    Ok(dir)
-}
-
-fn stt_socket_path() -> io::Result<PathBuf> {
-    Ok(stt_runtime_dir()?.join("stt.sock"))
+    Ok(dir.join("broker.sock"))
 }
 
 fn resolve_local_stt_paths() -> Option<LocalSttPaths> {
@@ -641,10 +636,9 @@ fn resolve_local_stt_paths() -> Option<LocalSttPaths> {
     let (model_file, mmproj_file) = model_candidates
         .into_iter()
         .find_map(|dir| find_asr_gguf_pair(&dir))?;
-    let server_bin = find_llama_server(&home)?;
+    find_llama_server(&home)?;
 
     Some(LocalSttPaths {
-        server_bin,
         model_file,
         mmproj_file,
     })
@@ -715,28 +709,7 @@ async fn local_stt_healthy(sock: &Path) -> bool {
         .unwrap_or(false)
 }
 
-fn available_vulkan_device(server_bin: &Path) -> Option<String> {
-    let mut probe = std::process::Command::new(server_bin);
-    probe
-        .arg("--list-devices")
-        .stdin(Stdio::null())
-        .stderr(Stdio::null());
-    if let Some(lib_dir) = server_bin.parent() {
-        let mut library_paths = vec![lib_dir.to_path_buf()];
-        if let Some(existing) = env::var_os("LD_LIBRARY_PATH") {
-            library_paths.extend(env::split_paths(&existing));
-        }
-        if let Ok(joined) = env::join_paths(library_paths) {
-            probe.env("LD_LIBRARY_PATH", joined);
-        }
-    }
-    let output = probe.output().ok()?;
-    if !output.status.success() {
-        return None;
-    }
-    available_vulkan_device_from_output(&String::from_utf8_lossy(&output.stdout))
-}
-
+#[cfg(test)]
 fn available_vulkan_device_from_output(output: &str) -> Option<String> {
     output
         .lines()
@@ -745,8 +718,8 @@ fn available_vulkan_device_from_output(output: &str) -> Option<String> {
         .map(str::to_string)
 }
 
-async fn ensure_local_stt_ready() -> io::Result<PathBuf> {
-    let sock = stt_socket_path()?;
+async fn ensure_model_broker_ready() -> io::Result<PathBuf> {
+    let sock = broker_socket_path()?;
     if sock.exists() && local_stt_healthy(&sock).await {
         return Ok(sock);
     }
@@ -754,11 +727,9 @@ async fn ensure_local_stt_ready() -> io::Result<PathBuf> {
     if sock.exists() && local_stt_healthy(&sock).await {
         return Ok(sock);
     }
-    let paths = resolve_local_stt_paths()
-        .ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "local STT model or llama-server not installed"))?;
 
     let started_by_systemd = Command::new("systemctl")
-        .args(["--user", "start", "--no-block", "yuos-stt.service"])
+        .args(["--user", "start", "--no-block", "yuos-model.service"])
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null())
@@ -766,101 +737,86 @@ async fn ensure_local_stt_ready() -> io::Result<PathBuf> {
         .await
         .is_ok_and(|s| s.success());
 
-    if started_by_systemd {
-        let wait_systemd = Instant::now() + Duration::from_secs(12);
-        while Instant::now() < wait_systemd {
-            if sock.exists() && local_stt_healthy(&sock).await {
-                return Ok(sock);
-            }
-            tokio::time::sleep(Duration::from_millis(120)).await;
-        }
+    if !started_by_systemd {
+        let mut child = std::process::Command::new("/usr/local/bin/yu")
+            .args(["model", "serve"])
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()?;
+        std::thread::spawn(move || {
+            let _ = child.wait();
+        });
     }
 
-    // Start detached resident llama-server directly on the shared socket.
-    let _ = fs::remove_file(&sock);
-    let threads = std::thread::available_parallelism()
-        .map(|n| n.get())
-        .unwrap_or(4)
-        .to_string();
-    let mut cmd = std::process::Command::new(&paths.server_bin);
-    cmd.arg("--model")
-        .arg(&paths.model_file)
-        .arg("--mmproj")
-        .arg(&paths.mmproj_file)
-        .arg("--host")
-        .arg(&sock)
-        .arg("--ctx-size")
-        .arg("4096")
-        .arg("--threads")
-        .arg(&threads)
-        .arg("--threads-batch")
-        .arg(&threads)
-        .arg("--flash-attn")
-        .arg("on")
-        .arg("--no-webui")
-        .arg("--log-disable")
-        .stdin(Stdio::null())
-        .stdout(Stdio::null())
-        .stderr(Stdio::null());
-    if let Some(device) = available_vulkan_device(&paths.server_bin) {
-        cmd.arg("--device")
-            .arg(device)
-            .arg("--n-gpu-layers")
-            .arg("99");
-    }
-    if let Some(lib_dir) = paths.server_bin.parent() {
-        let mut ld = vec![lib_dir.to_path_buf()];
-        if let Some(existing) = env::var_os("LD_LIBRARY_PATH") {
-            ld.extend(env::split_paths(&existing));
-        }
-        if let Ok(joined) = env::join_paths(ld) {
-            cmd.env("LD_LIBRARY_PATH", joined);
-        }
-    }
-    let mut child = cmd.spawn()?;
-    if let Ok(dir) = stt_runtime_dir() {
-        let _ = fs::write(dir.join("stt.pid"), child.id().to_string());
-    }
-    std::thread::spawn(move || {
-        let _ = child.wait();
-    });
-
-    let deadline = Instant::now() + Duration::from_secs(60);
+    let deadline = Instant::now() + Duration::from_secs(15);
     while Instant::now() < deadline {
         if sock.exists() && local_stt_healthy(&sock).await {
             return Ok(sock);
         }
-        tokio::time::sleep(Duration::from_millis(100)).await;
+        tokio::time::sleep(Duration::from_millis(80)).await;
     }
     Err(io::Error::new(
         io::ErrorKind::TimedOut,
-        "timed out waiting for local llama-server STT",
+        "timed out waiting for local model broker",
     ))
 }
 
-async fn transcribe_local_resident(body: &[u8], format: &AudioFormat) -> io::Result<String> {
-    let sock = ensure_local_stt_ready().await?;
-    let _guard = local_stt_lock().lock().await;
+fn encode_base64(bytes: &[u8]) -> String {
+    const TABLE: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    let mut out = String::with_capacity(bytes.len().div_ceil(3) * 4);
+    for chunk in bytes.chunks(3) {
+        let b0 = u32::from(chunk[0]);
+        let b1 = u32::from(*chunk.get(1).unwrap_or(&0));
+        let b2 = u32::from(*chunk.get(2).unwrap_or(&0));
+        let n = (b0 << 16) | (b1 << 8) | b2;
+        out.push(TABLE[((n >> 18) & 0x3f) as usize] as char);
+        out.push(TABLE[((n >> 12) & 0x3f) as usize] as char);
+        out.push(if chunk.len() > 1 {
+            TABLE[((n >> 6) & 0x3f) as usize] as char
+        } else {
+            '='
+        });
+        out.push(if chunk.len() > 2 {
+            TABLE[(n & 0x3f) as usize] as char
+        } else {
+            '='
+        });
+    }
+    out
+}
 
-    let boundary = "----yuosVoiceBoundary7f9a2c4e";
-    let mut payload = Vec::with_capacity(body.len() + 512);
-    payload.extend_from_slice(
-        format!(
-            "--{boundary}\r\nContent-Disposition: form-data; name=\"file\"; filename=\"voice.{}\"\r\nContent-Type: {}\r\n\r\n",
-            format.extension, format.mime_type
+async fn transcribe_local_resident(body: &[u8], format: &AudioFormat) -> io::Result<String> {
+    let paths = resolve_local_stt_paths().ok_or_else(|| {
+        io::Error::new(
+            io::ErrorKind::NotFound,
+            "local STT model or llama-server not installed",
         )
-        .as_bytes(),
-    );
-    payload.extend_from_slice(body);
-    payload.extend_from_slice(
-        format!(
-            "\r\n--{boundary}\r\nContent-Disposition: form-data; name=\"model\"\r\n\r\nqwen3-asr-1.7b\r\n--{boundary}\r\nContent-Disposition: form-data; name=\"response_format\"\r\n\r\njson\r\n--{boundary}--\r\n"
-        )
-        .as_bytes(),
-    );
+    })?;
+    let sock = ensure_model_broker_ready().await?;
+
+    let envelope = serde_json::json!({
+        "spec": {
+            "id": "stt:qwen3-asr-1.7b",
+            "task": "stt",
+            "engine": "llama-cpp",
+            "model_path": paths.model_file,
+            "mmproj_path": paths.mmproj_file,
+            "ctx_size": 4096,
+            "idle_timeout_secs": 300
+        },
+        "priority": "realtime",
+        "request": {
+            "kind": "transcribe",
+            "audio_base64": encode_base64(body),
+            "filename": format!("voice.{}", format.extension)
+        }
+    });
+    let payload = serde_json::to_vec(&envelope)
+        .map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))?;
 
     let header = format!(
-        "POST /v1/audio/transcriptions HTTP/1.1\r\nHost: localhost\r\nContent-Type: multipart/form-data; boundary={boundary}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+        "POST /v1/infer HTTP/1.1\r\nHost: localhost\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
         payload.len()
     );
 
@@ -888,7 +844,7 @@ async fn transcribe_local_resident(body: &[u8], format: &AudioFormat) -> io::Res
         .is_some_and(|line| line.contains(" 200 "));
     if !status_ok {
         return Err(io::Error::other(format!(
-            "local STT HTTP error: {}",
+            "local model broker HTTP error: {}",
             head_str.lines().next().unwrap_or("")
         )));
     }
