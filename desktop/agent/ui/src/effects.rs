@@ -31,6 +31,7 @@ pub(crate) fn connect_bridge() -> Task<Message> {
 pub(crate) fn speak_voice_reply(
     mut sentences: tokio::sync::mpsc::UnboundedReceiver<String>,
     generation: u64,
+    spoken: std::sync::Arc<std::sync::Mutex<Vec<String>>>,
     abort_registration: AbortRegistration,
 ) -> Task<Message> {
     Task::perform(
@@ -46,14 +47,14 @@ pub(crate) fn speak_voice_reply(
                         let path = dir.join(format!("{generation}-{index}.wav"));
                         index += 1;
                         synthesize_speech(&sentence, &path).await?;
-                        if audio_sender.send(path).is_err() {
+                        if audio_sender.send((sentence, path)).is_err() {
                             break;
                         }
                     }
                     Ok::<(), String>(())
                 };
                 let play = async move {
-                    while let Some(path) = audio.recv().await {
+                    while let Some((sentence, path)) = audio.recv().await {
                         let status = tokio::process::Command::new("/usr/bin/pw-play")
                             .arg(&path)
                             .stdin(Stdio::null())
@@ -65,6 +66,7 @@ pub(crate) fn speak_voice_reply(
                         if !status.success() {
                             return Err(format!("pw-play exited with {status}"));
                         }
+                        spoken.lock().unwrap_or_else(|e| e.into_inner()).push(sentence);
                     }
                     Ok(())
                 };

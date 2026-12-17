@@ -360,6 +360,8 @@ pub struct App {
     voice_reply_text: voice_text::SentenceAggregator,
     voice_reply_sender: Option<tokio::sync::mpsc::UnboundedSender<String>>,
     voice_reply_emitted: bool,
+    voice_reply_task_id: Option<String>,
+    voice_reply_spoken: std::sync::Arc<std::sync::Mutex<Vec<String>>>,
     voice_playback_abort: Option<AbortHandle>,
     page: Page,
     sidebar_open: bool,
@@ -447,6 +449,8 @@ impl Application for App {
             voice_reply_text: voice_text::SentenceAggregator::default(),
             voice_reply_sender: None,
             voice_reply_emitted: false,
+            voice_reply_task_id: None,
+            voice_reply_spoken: Default::default(),
             voice_playback_abort: None,
             page: Page::Chat,
             sidebar_open: true,
@@ -3016,6 +3020,7 @@ impl App {
         self.error = None;
         self.queued_followups = 0;
         self.queue_tail_task_id = None;
+        let spoken_reply = self.sessions.pending_spoken_reply();
         let stream_session = self.sessions.begin_stream(prompt.clone());
         let one_shot_context = self
             .overlay
@@ -3038,6 +3043,7 @@ impl App {
             model: None,
             context: one_shot_context,
             branch_context: stream_session.persistent_context,
+            spoken_reply,
             interrupt_active,
             temporary: stream_session.temporary,
             ..ChatRequest::default()
@@ -3050,6 +3056,8 @@ impl App {
         self.voice_reply_text.reset();
         self.voice_reply_sender = None;
         self.voice_reply_emitted = false;
+        self.voice_reply_task_id = None;
+        self.voice_reply_spoken = Default::default();
         let stream_task = effects::open_stream(endpoint, request, generation, abort_registration);
         Task::batch([cancel_voice, stream_task, queue_reset, self.snap_bottom()])
     }
@@ -3109,7 +3117,12 @@ impl App {
         self.voice_reply_sender = Some(sender);
         let (abort, registration) = AbortHandle::new_pair();
         self.voice_playback_abort = Some(abort);
-        effects::speak_voice_reply(receiver, generation, registration)
+        effects::speak_voice_reply(
+            receiver,
+            generation,
+            self.voice_reply_spoken.clone(),
+            registration,
+        )
     }
 
     fn finish_voice_reply(&mut self, generation: u64, fallback: Option<String>) -> Task<Message> {
@@ -3189,6 +3202,9 @@ impl App {
             _ => Task::none(),
         };
         if task_started && !matches!(reduction, StreamReduction::Stale) {
+            if self.voice_reply_generation == Some(generation) {
+                self.voice_reply_task_id = self.stream.task_id().map(str::to_string);
+            }
             if self.queue_tail_task_id.is_none() {
                 self.queue_tail_task_id = self.stream.task_id().map(str::to_string);
             }
@@ -3512,6 +3528,17 @@ impl App {
         {
             LiveVoiceTick::Continue => Task::none(),
             LiveVoiceTick::Interrupt => {
+                if self.voice_reply_generation.is_some()
+                    && let Some(task_id) = self.voice_reply_task_id.take()
+                {
+                    // Pipecat keeps only fully played sentences in context.
+                    let spoken = self
+                        .voice_reply_spoken
+                        .lock()
+                        .unwrap_or_else(|e| e.into_inner())
+                        .join(" ");
+                    self.sessions.mark_spoken(&task_id, spoken.trim().to_string());
+                }
                 self.cancel_voice_reply();
                 if self.stream.is_active() {
                     self.stop_stream()

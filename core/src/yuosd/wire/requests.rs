@@ -739,6 +739,8 @@ pub struct TaskSubmit {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub branch_context: Option<Text<PROMPT_BYTES>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub spoken_reply: Option<SpokenReply>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub session_id: Option<Token>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub after_task_id: Option<Token<128>>,
@@ -758,6 +760,13 @@ pub struct TaskSubmit {
     pub plan_only: Option<bool>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub notification_viewer: Option<NotificationViewer>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SpokenReply {
+    pub task_id: Token<128>,
+    pub text: Text<PROMPT_BYTES>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

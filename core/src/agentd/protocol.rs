@@ -443,6 +443,8 @@ pub struct JobSpec {
     pub use_memory: bool,
     #[serde(default, skip_serializing_if = "is_false")]
     pub plan_only: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub spoken_reply: Option<crate::agent::service::SpokenReply>,
     pub owner_uid: u32,
     pub owner_home: String,
     /// Broker-validated canonical directory under `owner_home`. It selects

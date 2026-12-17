@@ -81,6 +81,9 @@ fn task_submit_params(
     {
         params["branch_context"] = Value::from(context.trim().to_string());
     }
+    if let Some(spoken) = request.spoken_reply.as_ref().filter(|_| !request.temporary) {
+        params["spoken_reply"] = json!({ "task_id": spoken.task_id, "text": spoken.text });
+    }
     if request.temporary {
         params["temporary"] = Value::Bool(true);
         params["use_memory"] = Value::Bool(false);

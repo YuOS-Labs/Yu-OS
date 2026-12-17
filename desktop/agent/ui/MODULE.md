@@ -14,7 +14,7 @@ session lifetime, not a Yu-desktop prerequisite.
 
 | Module | Ownership |
 | --- | --- |
-| `src/main.rs` | Application assembly, top-level message routing, subscriptions, startup, bounded image selection, and streamed voice reply playback |
+| `src/main.rs` | Application assembly, top-level message routing, subscriptions, startup, bounded image selection, streamed voice reply playback, and the heard prefix of a barged-in reply |
 | `src/voice_text.rs` | Pipecat-style sentence aggregation of streamed reply text for TTS (sentencex boundaries with one-word lookahead) |
 | `src/turn.rs` | Pipecat turn detection for Live Voice: Silero VAD starts a user turn and Smart Turn v3 (3 s silence fallback) ends it; models vendored in `resources/turn/` (see its NOTICE), run on the sherpa-onnx engine's ONNX Runtime |
 | `src/activities.rs` | Activity list/detail and shared attention widgets, unsaved metadata/work/object forms, and generation-aware reduction of fetched responses; no lifecycle authority or persistence |
@@ -28,7 +28,7 @@ session lifetime, not a Yu-desktop prerequisite.
 | `src/session.rs` | Canonical/legacy session projection, verified Job-bound history reconstruction, presentation controls, retry branches, and transcript models |
 | `src/stream_state.rs` | Generation-aware stream reduction, viewer detachment, terminal states, explicit cancellation, and stale-event rejection |
 | `src/bridge_state.rs` | Bridge connection, model availability, failure, and reconnect state |
-| `src/effects.rs` | Async bridge, history, new/existing Job streams, durable follow-up, cancellation, and pipelined voice reply (synthesize the next sentence while the current one plays) effects that emit typed UI messages |
+| `src/effects.rs` | Async bridge, history, new/existing Job streams, durable follow-up, cancellation, and pipelined voice reply (synthesize the next sentence while the current one plays, recording each fully played sentence) effects that emit typed UI messages |
 | `src/voice.rs` | Live chunk transcription for Agent voice, whole-recording cursor dictation, processing lifecycle, and stale completion rejection |
 | `src/live_voice.rs` | Hands-free Live Voice: always-on capture from the echo-cancelled `yuos-echo-cancel-source` (Desktop PipeWire config), Pipecat turn detection, and barge-in that stops the AI reply as soon as the user starts speaking |
 | `src/dictation.rs` | Unicode cursor insertion through the desktop clipboard and `ydotool` paste chord; no Agent submission |

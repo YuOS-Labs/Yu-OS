@@ -127,6 +127,79 @@ impl MemoryDb {
         tx.commit()?;
         Ok(message_id)
     }
+
+    /// Replays an interrupted voice reply as only what the user heard
+    /// (Pipecat `LLMAssistantAggregator` on interruption): the task's
+    /// text-only assistant rows leave replay and the spoken prefix, if
+    /// any, becomes the task's reply.
+    pub(crate) fn replace_task_reply(
+        &self,
+        session_id: &str,
+        task_id: &str,
+        spoken: &str,
+    ) -> Result<(), MemoryError> {
+        validate_session_id(session_id)?;
+        validate_task_id(task_id)?;
+
+        let mut conn = self.lock_conn()?;
+        let tx = conn.transaction()?;
+        let Some(user_message_id) = tx
+            .query_row(
+                "SELECT message_id FROM conversation_message_tasks
+                 WHERE session_id = ?1 AND source_session_id = ?1 AND task_id = ?2
+                   AND is_user_prompt = 1
+                 ORDER BY message_id DESC LIMIT 1",
+                params![session_id, task_id],
+                |row| row.get::<_, i64>(0),
+            )
+            .optional()?
+        else {
+            return Ok(());
+        };
+        let filter = super::conversations::active_replay_filter(&tx)?;
+        let replies = {
+            let mut statement = tx.prepare(&format!(
+                "SELECT messages.id, messages.content FROM messages
+                 JOIN conversation_message_tasks AS binding ON binding.message_id = messages.id
+                 WHERE binding.session_id = ?1 AND binding.task_id = ?2
+                   AND binding.is_user_prompt = 0 AND messages.role = 'assistant'
+                   {filter}"
+            ))?;
+            let rows = statement
+                .query_map(params![session_id, task_id], |row| {
+                    Ok((row.get::<_, i64>(0)?, row.get::<_, String>(1)?))
+                })?
+                .collect::<Result<Vec<_>, _>>()?;
+            rows
+        };
+        let replies = replies
+            .into_iter()
+            .filter(|(_, content)| !content.contains("[tool_use:"))
+            .collect::<Vec<_>>();
+        if replies.len() == 1 && replies[0].1 == spoken {
+            return Ok(());
+        }
+        let now = current_ts_ms();
+        for (message_id, _) in &replies {
+            tx.execute(
+                "INSERT OR IGNORE INTO conversation_replay_exclusions(
+                     message_id, session_id, reverted_at_ms
+                 ) VALUES (?, ?, ?)",
+                params![message_id, session_id, now],
+            )?;
+        }
+        if !spoken.is_empty() {
+            let segment = crate::agent::trust::LabeledSegment::of(
+                crate::agent::trust::SourceKind::ModelResponse,
+                "",
+            );
+            let message_id =
+                insert_labeled_message_at(&tx, session_id, "assistant", &segment, spoken, now)?;
+            insert_binding(&tx, message_id, session_id, task_id, user_message_id, false)?;
+        }
+        tx.commit()?;
+        Ok(())
+    }
 }
 
 fn validate_session_id(value: &str) -> Result<(), MemoryError> {

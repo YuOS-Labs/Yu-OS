@@ -40,6 +40,8 @@ pub(crate) struct ChatMessage {
     pub(crate) reasoning: Vec<String>,
     pub(crate) usage: Option<TokenUsage>,
     pub(crate) task_id: Option<String>,
+    /// Heard part of an interrupted voice reply; replaces `content` in model context.
+    pub(crate) spoken: Option<String>,
     pub(crate) attachments: Vec<yuos_agent_protocol::AttachmentMetadata>,
     pub(crate) memory_sources: Vec<yuos_agent_protocol::MemoryAccess>,
     pub(crate) warnings: Vec<String>,
@@ -885,6 +887,32 @@ impl SessionState {
         }
     }
 
+    pub(crate) fn mark_spoken(&mut self, task_id: &str, spoken: String) {
+        if let Some(message) = self
+            .sessions
+            .iter_mut()
+            .flat_map(|session| session.messages.iter_mut())
+            .find(|message| {
+                message.role() == ChatRole::Assistant && message.task_id.as_deref() == Some(task_id)
+            })
+        {
+            message.spoken = Some(spoken);
+        }
+    }
+
+    /// The active conversation's interrupted voice reply, for the next turn.
+    pub(crate) fn pending_spoken_reply(&self) -> Option<yuos_agent_protocol::SpokenReply> {
+        let session = self.active()?;
+        if session.temporary {
+            return None;
+        }
+        let message = session.messages.last()?;
+        Some(yuos_agent_protocol::SpokenReply {
+            task_id: message.task_id.clone()?,
+            text: message.spoken.clone()?,
+        })
+    }
+
     pub(crate) fn streaming_assistant_mut(
         &mut self,
         session_index: usize,
@@ -1004,7 +1032,8 @@ pub(crate) fn build_branch_context(messages: &[ChatMessage]) -> Option<String> {
     let mut chunks = Vec::new();
     let mut used = 0usize;
     for message in messages.iter().rev() {
-        if message.content.trim().is_empty() {
+        let content = message.spoken.as_deref().unwrap_or(&message.content);
+        if content.trim().is_empty() {
             continue;
         }
         let role = match message.role() {
@@ -1013,7 +1042,7 @@ pub(crate) fn build_branch_context(messages: &[ChatMessage]) -> Option<String> {
         };
         let chunk = format!(
             "{role}: {}",
-            clip_preview(&message.content, MAX_BRANCH_MESSAGE_CHARS)
+            clip_preview(content, MAX_BRANCH_MESSAGE_CHARS)
         );
         let chars = chunk.chars().count() + 1;
         if used + chars > MAX_BRANCH_CONTEXT_CHARS {

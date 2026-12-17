@@ -28,7 +28,7 @@ results, and curates durable notes from completed work.
 | Path | Role |
 | --- | --- |
 | `sqlite_fts.rs` | SQLite/WAL/FTS persistence plus pending/completed tool invocations |
-| `conversation_bindings.rs` | Durable task/message membership recorded with each task-owned row |
+| `conversation_bindings.rs` | Durable task/message membership recorded with each task-owned row, and replacing a barged-in voice reply with its heard prefix |
 | `semantic.rs` | Vector/semantic recall integration |
 | `scoped.rs` | Model recall over Root-selected session projections, before ranking, pagination, listings and counts |
 | `curator.rs` | Automatic memory curation |

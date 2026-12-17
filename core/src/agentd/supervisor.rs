@@ -1135,6 +1135,7 @@ async fn pump(
             requested_reasoning_effort: job.requested_reasoning_effort.clone(),
             use_memory: job.use_memory,
             plan_only: job.plan_only,
+            spoken_reply: job.spoken_reply.clone(),
             owner_uid: lease.owner_uid,
             owner_home: job.owner_home.clone().unwrap_or_default(),
             workspace: workspace.to_string_lossy().into_owned(),

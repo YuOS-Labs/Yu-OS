@@ -80,6 +80,7 @@ fn requested_model_does_not_change_provider_policy_or_other_jobs() {
         requested_reasoning_effort: None,
         use_memory: false,
         plan_only: false,
+        spoken_reply: None,
         presence: None,
     };
     let effective = job_config(&configured, &job).unwrap();
@@ -117,6 +118,7 @@ fn reasoning_effort_is_exact_and_copilot_only() {
         requested_reasoning_effort: Some("high".into()),
         use_memory: true,
         plan_only: false,
+        spoken_reply: None,
         presence: None,
     };
     assert_eq!(
@@ -158,6 +160,7 @@ fn plan_mode_disables_every_model_tool_without_changing_global_config() {
         requested_reasoning_effort: None,
         use_memory: true,
         plan_only: true,
+        spoken_reply: None,
         presence: None,
     };
     let effective = job_config(&configured, &job).unwrap();

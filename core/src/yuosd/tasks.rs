@@ -200,6 +200,15 @@ pub async fn submit(params: Value, client: &ClientIdentity) -> Result<Value, Str
             return Err("queued predecessor belongs to another conversation".into());
         }
     }
+    let spoken_reply = match params.get("spoken_reply") {
+        Some(value) if !temporary => Some(verified_spoken_reply(
+            &store,
+            owner_uid,
+            session_id.as_deref(),
+            value,
+        )?),
+        _ => None,
+    };
     let session_client = SessionClient::new(SessionSource::BrokerTask, false, true);
     let session_id = if temporary { None } else { session_id };
     let created_new_session = session_id.is_none();
@@ -254,6 +263,7 @@ pub async fn submit(params: Value, client: &ClientIdentity) -> Result<Value, Str
     job.workspace = Some(workspace.to_string_lossy().into_owned());
     job.workspace_id = workspace_id;
     job.after_task_id = after_task_id;
+    job.spoken_reply = spoken_reply;
     if let Some(viewer) = notification_viewer.as_ref() {
         if let Err(error) =
             super::notifications::view_for_session(owner_uid, viewer, job.session_id.as_deref())
@@ -1085,4 +1095,55 @@ fn optional_activity_id(params: &Value) -> Result<Option<String>, String> {
         Some(Value::String(id)) if !id.trim().is_empty() => Ok(Some(id.clone())),
         Some(_) => Err("activity_id must be a non-empty string".to_string()),
     }
+}
+
+/// Accepts an interrupted voice reply's heard text only when it is a
+/// prefix of what that same-conversation task actually streamed.
+fn verified_spoken_reply(
+    store: &Store,
+    owner_uid: u32,
+    session_id: Option<&str>,
+    value: &Value,
+) -> Result<crate::agent::service::SpokenReply, String> {
+    use crate::agent::llm::{ContentBlock, StreamEvent};
+
+    let spoken: super::wire::requests::SpokenReply = serde_json::from_value(value.clone())
+        .map_err(|error| format!("invalid spoken reply: {error}"))?;
+    let task_id = spoken.task_id.as_str();
+    let task = store
+        .locate_for_owner(task_id, Some(owner_uid))
+        .map_err(|error| error.to_string())?
+        .map(|(_, job)| job)
+        .ok_or_else(|| format!("spoken reply task not found: {task_id}"))?;
+    if session_id.is_none() || task.session_id.as_deref() != session_id {
+        return Err("spoken reply belongs to another conversation".into());
+    }
+    let (_, records) = store
+        .read_stream_events(task_id, 0)
+        .map_err(|error| error.to_string())?;
+    let mut streamed = String::new();
+    for record in records {
+        let Some(event) = record.get("event").cloned() else {
+            continue;
+        };
+        match serde_json::from_value::<StreamEvent>(event) {
+            Ok(StreamEvent::TextDelta { text }) => streamed.push_str(&text),
+            Ok(StreamEvent::Message(response)) => {
+                for block in response.content {
+                    if let ContentBlock::Text { text } = block {
+                        streamed.push_str(&text);
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+    let compact = |text: &str| text.chars().filter(|ch| !ch.is_whitespace()).collect::<String>();
+    if !compact(&streamed).starts_with(&compact(spoken.text.as_str())) {
+        return Err("spoken reply was not streamed by its task".into());
+    }
+    Ok(crate::agent::service::SpokenReply {
+        task_id: task_id.to_string(),
+        text: spoken.text.as_str().trim().to_string(),
+    })
 }

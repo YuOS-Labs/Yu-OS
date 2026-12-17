@@ -313,6 +313,7 @@ fn assignment(
             requested_reasoning_effort: None,
             use_memory: true,
             plan_only: false,
+            spoken_reply: None,
             record_activity_receipts: false,
             activity_capability_checks: false,
             activity_monetary_checks: false,

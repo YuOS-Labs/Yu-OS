@@ -97,10 +97,20 @@ pub struct ChatRequest {
     pub context: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub branch_context: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub spoken_reply: Option<SpokenReply>,
     #[serde(default, skip_serializing_if = "is_false")]
     pub interrupt_active: bool,
     #[serde(default, skip_serializing_if = "is_false")]
     pub temporary: bool,
+}
+
+/// The part of an interrupted voice reply that finished playing.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SpokenReply {
+    pub task_id: String,
+    pub text: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

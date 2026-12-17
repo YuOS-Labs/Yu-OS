@@ -1465,6 +1465,7 @@ async fn execute(
         requested_reasoning_effort: job.requested_reasoning_effort,
         use_memory: job.use_memory,
         plan_only: job.plan_only,
+        spoken_reply: job.spoken_reply,
         presence: assignment.presence,
     };
 

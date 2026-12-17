@@ -147,6 +147,13 @@ impl JobStatus {
     }
 }
 
+/// What the user actually heard of a voice reply they interrupted.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SpokenReply {
+    pub task_id: String,
+    pub text: String,
+}
+
 /// Persistent representation of a single agent job.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Job {
@@ -196,6 +203,9 @@ pub struct Job {
     pub temporary: bool,
     #[serde(default, skip_serializing_if = "is_false")]
     pub plan_only: bool,
+    /// Broker-verified heard prefix of an interrupted voice reply.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub spoken_reply: Option<SpokenReply>,
     pub status: JobStatus,
     pub created_at: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -337,6 +347,7 @@ impl Job {
             use_memory: true,
             temporary: false,
             plan_only: false,
+            spoken_reply: None,
             status: JobStatus::Pending,
             created_at: now_iso(),
             started_at: None,
@@ -2804,6 +2815,7 @@ fn same_logical_job(left: &Job, right: &Job) -> bool {
         && left.prompt == right.prompt
         && left.context == right.context
         && left.branch_context == right.branch_context
+        && left.spoken_reply == right.spoken_reply
         && left.workspace == right.workspace
         && left.workspace_id == right.workspace_id
         && left.activity_id == right.activity_id
@@ -4021,6 +4033,7 @@ async fn run_one_job_scoped(job: &Job) -> FinishOutcome {
             requested_reasoning_effort: job.requested_reasoning_effort.clone(),
             use_memory: job.use_memory,
             plan_only: job.plan_only,
+            spoken_reply: job.spoken_reply.clone(),
             presence: None,
         },
         stream_sink,
@@ -4099,6 +4112,7 @@ pub struct JobExecution {
     pub requested_reasoning_effort: Option<String>,
     pub use_memory: bool,
     pub plan_only: bool,
+    pub spoken_reply: Option<SpokenReply>,
     pub presence: Option<crate::session::SessionPresence>,
 }
 
@@ -4376,6 +4390,16 @@ pub(crate) async fn execute_job_with_worker_tools(
                             %error,
                             "failed to seed retry branch context"
                         );
+                    }
+                }
+                if let Some(spoken) = &job.spoken_reply {
+                    let text = if cfg.redact_memory_enabled {
+                        crate::agent::safety::redact::Redactor::default_set().redact(&spoken.text)
+                    } else {
+                        spoken.text.clone()
+                    };
+                    if let Err(error) = db.replace_task_reply(sid, &spoken.task_id, &text) {
+                        tracing::warn!(session_id = sid, %error, "failed to record spoken reply");
                     }
                 }
                 request.with_continuation(db, sid, 100)

@@ -115,6 +115,7 @@ fn requested_model_round_trips_in_the_worker_assignment() {
         requested_reasoning_effort: Some("high".to_string()),
         use_memory: true,
         plan_only: true,
+        spoken_reply: None,
         owner_uid: 1000,
         owner_home: "/home/test".to_string(),
         workspace: "/home/test/project".to_string(),
