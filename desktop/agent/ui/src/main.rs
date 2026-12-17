@@ -3511,6 +3511,14 @@ impl App {
             .tick(self.bridge.endpoint().cloned(), ai_busy)
         {
             LiveVoiceTick::Continue => Task::none(),
+            LiveVoiceTick::Interrupt => {
+                self.cancel_voice_reply();
+                if self.stream.is_active() {
+                    self.stop_stream()
+                } else {
+                    Task::none()
+                }
+            }
             LiveVoiceTick::Transcribe(task) | LiveVoiceTick::Partial(task) => task,
             LiveVoiceTick::AutoPaused => Task::none(),
             LiveVoiceTick::Failed(error) => {

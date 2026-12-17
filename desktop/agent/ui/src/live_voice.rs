@@ -1,7 +1,8 @@
 //! Persistent hands-free voice conversation controller.
 //!
-//! Coordinates continuous VAD capture, live partial previews, half-duplex
-//! echo avoidance during AI streaming/TTS playback, and idle auto-pause.
+//! Coordinates continuous capture with Pipecat turn detection, live partial
+//! previews, barge-in (the user speaking interrupts the AI reply, as in
+//! Pipecat's default interruptions), and idle auto-pause.
 
 use std::time::{Duration, Instant};
 
@@ -13,7 +14,6 @@ use crate::bridge::BridgeEndpoint;
 use crate::fl;
 use crate::recorder::{self, ContinuousListener, RecordingMetrics};
 
-const ECHO_COOLDOWN: Duration = Duration::from_millis(380);
 const IDLE_AUTO_PAUSE: Duration = Duration::from_secs(600);
 
 enum LivePhase {
@@ -37,7 +37,6 @@ enum LivePhase {
     WaitingReply {
         listener: ContinuousListener,
         generation: u64,
-        cooldown_until: Option<Instant>,
     },
     Paused,
 }
@@ -46,6 +45,8 @@ pub(crate) enum LiveVoiceTick {
     Continue,
     Transcribe(Task<Message>),
     Partial(Task<Message>),
+    /// The user started speaking while the AI was replying.
+    Interrupt,
     AutoPaused,
     Failed(String),
 }
@@ -141,7 +142,7 @@ impl LiveVoiceState {
         self.phase = LivePhase::Off;
     }
 
-    /// Mute the continuous mic while an AI turn (or manual typed turn) runs.
+    /// An AI turn (or manual typed turn) is running; keep listening for barge-in.
     pub(crate) fn enter_waiting_reply(&mut self) {
         let phase = std::mem::replace(&mut self.phase, LivePhase::Off);
         match phase {
@@ -154,11 +155,9 @@ impl LiveVoiceState {
                 if let Some(abort) = partial_abort.take() {
                     abort.abort();
                 }
-                listener.set_muted(true);
                 self.phase = LivePhase::WaitingReply {
                     listener,
                     generation,
-                    cooldown_until: None,
                 };
             }
             LivePhase::Transcribing {
@@ -170,11 +169,9 @@ impl LiveVoiceState {
                 if let Some(abort) = abort.take() {
                     abort.abort();
                 }
-                listener.set_muted(true);
                 self.phase = LivePhase::WaitingReply {
                     listener,
                     generation,
-                    cooldown_until: None,
                 };
             }
             other => {
@@ -183,7 +180,7 @@ impl LiveVoiceState {
         }
     }
 
-    /// Immediately unmute and resume listening (used when user interrupts AI reply/TTS).
+    /// Resume listening immediately (the user interrupted the AI reply/TTS).
     pub(crate) fn interrupt_to_listen(&mut self) -> Result<(), String> {
         let phase = std::mem::replace(&mut self.phase, LivePhase::Off);
         match phase {
@@ -192,7 +189,6 @@ impl LiveVoiceState {
                 generation,
                 ..
             } => {
-                listener.set_muted(false);
                 let metrics = listener.metrics();
                 self.phase = LivePhase::Listening {
                     listener,
@@ -215,7 +211,6 @@ impl LiveVoiceState {
                 if let Some(abort) = abort.take() {
                     abort.abort();
                 }
-                listener.set_muted(false);
                 let metrics = listener.metrics();
                 self.phase = LivePhase::Listening {
                     listener,
@@ -262,15 +257,13 @@ impl LiveVoiceState {
                     return LiveVoiceTick::Failed(err);
                 }
 
-                if ai_busy {
+                if ai_busy && !listener.is_speaking() {
                     if let Some(abort) = partial_abort.take() {
                         abort.abort();
                     }
-                    listener.set_muted(true);
                     self.phase = LivePhase::WaitingReply {
                         listener,
                         generation,
-                        cooldown_until: None,
                     };
                     return LiveVoiceTick::Continue;
                 }
@@ -282,7 +275,6 @@ impl LiveVoiceState {
                 }
 
                 if let Some(wav) = listener.take_utterance() {
-                    listener.set_muted(true);
                     if let Some(abort) = partial_abort.take() {
                         abort.abort();
                     }
@@ -387,43 +379,35 @@ impl LiveVoiceState {
             LivePhase::WaitingReply {
                 listener,
                 generation,
-                mut cooldown_until,
             } => {
                 if let Some(err) = listener.stream_error() {
                     self.phase = LivePhase::Paused;
                     return LiveVoiceTick::Failed(err);
                 }
-                if ai_busy {
-                    cooldown_until = None;
+                let interrupted = listener.is_speaking() || listener.has_utterance();
+                if ai_busy && !interrupted {
                     self.phase = LivePhase::WaitingReply {
                         listener,
                         generation,
-                        cooldown_until,
                     };
                     return LiveVoiceTick::Continue;
                 }
-                let target = *cooldown_until.get_or_insert_with(|| Instant::now() + ECHO_COOLDOWN);
-                if Instant::now() >= target {
-                    listener.set_muted(false);
-                    let metrics = listener.metrics();
-                    self.phase = LivePhase::Listening {
-                        listener,
-                        generation,
-                        metrics,
-                        partial_text: String::new(),
-                        partial_in_flight: false,
-                        partial_abort: None,
-                        last_partial_samples: 0,
-                        last_activity: Instant::now(),
-                    };
+                let metrics = listener.metrics();
+                self.phase = LivePhase::Listening {
+                    listener,
+                    generation,
+                    metrics,
+                    partial_text: String::new(),
+                    partial_in_flight: false,
+                    partial_abort: None,
+                    last_partial_samples: 0,
+                    last_activity: Instant::now(),
+                };
+                if ai_busy {
+                    LiveVoiceTick::Interrupt
                 } else {
-                    self.phase = LivePhase::WaitingReply {
-                        listener,
-                        generation,
-                        cooldown_until: Some(target),
-                    };
+                    LiveVoiceTick::Continue
                 }
-                LiveVoiceTick::Continue
             }
             other => {
                 self.phase = other;
@@ -496,15 +480,12 @@ impl LiveVoiceState {
             .map(|s| s.trim().to_string())
             .filter(|s| is_meaningful_transcript(s))
         {
-            listener.set_muted(true);
             self.phase = LivePhase::WaitingReply {
                 listener,
                 generation,
-                cooldown_until: None,
             };
             Some(prompt)
         } else {
-            listener.set_muted(false);
             let metrics = listener.metrics();
             self.phase = LivePhase::Listening {
                 listener,

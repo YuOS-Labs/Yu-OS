@@ -259,19 +259,6 @@ impl Vad {
         })
     }
 
-    /// Forget all audio, as if newly created (used when the mic is unmuted).
-    pub fn reset(&mut self) {
-        self.model.reset_states();
-        self.buffer.clear();
-        self.volume = VolumeTracker::new();
-        self.prev_volume = 0.0;
-        self.starting_count = 0;
-        self.stopping_count = 0;
-        self.state = VadState::Quiet;
-        self.windows_since_reset = 0;
-        self.low_confidence_windows = 0;
-    }
-
     pub fn analyze(&mut self, audio: &[f32]) -> VadState {
         self.buffer.extend_from_slice(audio);
         if self.buffer.len() < SILERO_WINDOW {
@@ -422,10 +409,6 @@ impl SmartTurn {
             self.clear_with(state);
         }
         state
-    }
-
-    pub fn clear(&mut self) {
-        self.clear_with(EndOfTurn::Complete);
     }
 
     fn clear_with(&mut self, state: EndOfTurn) {

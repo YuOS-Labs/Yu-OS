@@ -2,7 +2,7 @@
 
 use std::collections::VecDeque;
 use std::io::Cursor;
-use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, AtomicUsize, Ordering};
 use std::sync::mpsc;
 use std::sync::{Arc, Mutex};
 use std::thread::JoinHandle;
@@ -721,21 +721,24 @@ mod tests {
     ));
 }
 
-/// Persistent microphone listener with adaptive noise-floor VAD and rolling
-/// pre-buffer. Produces one encoded 16 kHz WAV per spoken utterance while
-/// keeping memory bounded indefinitely.
+/// Echo-cancelled microphone (PipeWire `module-echo-cancel`, configured by the
+/// Desktop package) so Live Voice can listen while the reply plays.
+const ECHO_CANCEL_SOURCE: &str = "yuos-echo-cancel-source";
+const LIVE_CHUNK_SAMPLES: usize = TARGET_RATE as usize / 50;
+
+/// Always-on microphone listener with Pipecat turn detection. Produces one
+/// encoded 16 kHz WAV per user turn while keeping memory bounded.
 pub struct ContinuousListener {
-    stop_tx: Option<mpsc::Sender<()>>,
+    capture: Option<std::process::Child>,
     join: Option<JoinHandle<()>>,
-    utterance_rx: mpsc::Receiver<(u64, Vec<u8>)>,
-    muted: Arc<AtomicBool>,
-    mute_gen: Arc<AtomicU64>,
+    utterance_rx: mpsc::Receiver<Vec<u8>>,
+    pending: Mutex<Option<Vec<u8>>>,
     speaking: Arc<AtomicBool>,
     peak_bits: Arc<AtomicU32>,
+    stopping: Arc<AtomicBool>,
     started: Instant,
     stream_error: Arc<Mutex<Option<String>>>,
     live_utterance: Arc<Mutex<Vec<f32>>>,
-    source_rate: u32,
 }
 
 impl std::fmt::Debug for ContinuousListener {
@@ -743,108 +746,94 @@ impl std::fmt::Debug for ContinuousListener {
         formatter
             .debug_struct("ContinuousListener")
             .field("speaking", &self.is_speaking())
-            .field("muted", &self.muted.load(Ordering::Relaxed))
             .finish_non_exhaustive()
     }
 }
 
 impl ContinuousListener {
     pub fn start() -> Result<Self> {
-        let (stop_tx, stop_rx) = mpsc::channel();
-        let (ready_tx, ready_rx) = mpsc::channel::<Result<u32>>();
-        let (utterance_tx, utterance_rx) = mpsc::channel::<(u64, Vec<u8>)>();
-        let muted = Arc::new(AtomicBool::new(false));
-        let mute_gen = Arc::new(AtomicU64::new(1));
+        let mut capture = std::process::Command::new("/usr/bin/pw-record")
+            .args(["--target", ECHO_CANCEL_SOURCE, "--rate", "16000", "--channels", "1"])
+            .args(["--format", "f32", "--latency", "20ms", "--raw", "-"])
+            .stdin(std::process::Stdio::null())
+            .stdout(std::process::Stdio::piped())
+            .stderr(std::process::Stdio::null())
+            .spawn()
+            .context("start pw-record")?;
+        let stdout = capture.stdout.take().context("pw-record stdout")?;
+        let (ready_tx, ready_rx) = mpsc::channel::<Result<()>>();
+        let (utterance_tx, utterance_rx) = mpsc::channel::<Vec<u8>>();
         let speaking = Arc::new(AtomicBool::new(false));
         let peak_bits = Arc::new(AtomicU32::new(0.0f32.to_bits()));
+        let stopping = Arc::new(AtomicBool::new(false));
         let stream_error = Arc::new(Mutex::new(None));
         let live_utterance = Arc::new(Mutex::new(Vec::<f32>::new()));
 
-        let t_muted = Arc::clone(&muted);
-        let t_mute_gen = Arc::clone(&mute_gen);
         let t_speaking = Arc::clone(&speaking);
         let t_peak = Arc::clone(&peak_bits);
+        let t_stopping = Arc::clone(&stopping);
         let t_err = Arc::clone(&stream_error);
         let t_live = Arc::clone(&live_utterance);
-
         let join = std::thread::Builder::new()
             .name("yuos-agent-ui:live-voice".into())
             .spawn(move || {
-                let fail_tx = ready_tx.clone();
-                if let Err(error) = run_continuous_capture(
-                    stop_rx,
-                    ready_tx,
+                let result = run_continuous_capture(
+                    stdout,
+                    &ready_tx,
                     utterance_tx,
-                    t_muted,
-                    t_mute_gen,
                     t_speaking,
                     t_peak,
-                    t_err,
                     t_live,
-                ) {
-                    let _ = fail_tx.send(Err(error));
+                );
+                if let Err(error) = result {
+                    if !t_stopping.load(Ordering::SeqCst)
+                        && let Ok(mut slot) = t_err.lock()
+                    {
+                        *slot = Some(error.to_string());
+                    }
+                    let _ = ready_tx.send(Err(error));
                 }
             })
             .context("spawn continuous voice thread")?;
 
-        match ready_rx.recv_timeout(Duration::from_secs(5)) {
-            Ok(Ok(source_rate)) => Ok(Self {
-                stop_tx: Some(stop_tx),
-                join: Some(join),
-                utterance_rx,
-                muted,
-                mute_gen,
-                speaking,
-                peak_bits,
-                started: Instant::now(),
-                stream_error,
-                live_utterance,
-                source_rate,
-            }),
+        let mut listener = Self {
+            capture: Some(capture),
+            join: Some(join),
+            utterance_rx,
+            pending: Mutex::new(None),
+            speaking,
+            peak_bits,
+            stopping,
+            started: Instant::now(),
+            stream_error,
+            live_utterance,
+        };
+        match ready_rx.recv_timeout(Duration::from_secs(10)) {
+            Ok(Ok(())) => Ok(listener),
             Ok(Err(error)) => {
-                let _ = join.join();
+                listener.stopping.store(true, Ordering::SeqCst);
                 Err(error)
             }
-            Err(mpsc::RecvTimeoutError::Disconnected) => {
-                let _ = join.join();
-                Err(anyhow!("continuous audio thread exited before readiness"))
-            }
-            Err(mpsc::RecvTimeoutError::Timeout) => {
-                let _ = stop_tx.send(());
+            Err(_) => {
+                listener.stopping.store(true, Ordering::SeqCst);
+                if let Some(mut capture) = listener.capture.take() {
+                    let _ = capture.kill();
+                    let _ = capture.wait();
+                }
                 Err(anyhow!("continuous audio thread did not signal readiness"))
             }
         }
     }
 
-    pub fn set_muted(&self, muted: bool) {
-        let was = self.muted.swap(muted, Ordering::SeqCst);
-        if muted {
-            self.mute_gen.fetch_add(1, Ordering::SeqCst);
-            self.speaking.store(false, Ordering::Relaxed);
-            self.peak_bits.store(0.0f32.to_bits(), Ordering::Relaxed);
-            if let Ok(mut guard) = self.live_utterance.lock() {
-                guard.clear();
-            }
-            while self.utterance_rx.try_recv().is_ok() {}
-        } else if was {
-            self.mute_gen.fetch_add(1, Ordering::SeqCst);
-            while self.utterance_rx.try_recv().is_ok() {}
-        }
-    }
-
+    /// Whether the user is inside a turn (from VAD start until Smart Turn ends it).
     pub fn is_speaking(&self) -> bool {
-        !self.muted.load(Ordering::Relaxed) && self.speaking.load(Ordering::Relaxed)
+        self.speaking.load(Ordering::Relaxed)
     }
 
     pub fn metrics(&self) -> RecordingMetrics {
-        let peak = if self.muted.load(Ordering::Relaxed) {
-            0.0
-        } else {
-            f32::from_bits(self.peak_bits.swap(0.0f32.to_bits(), Ordering::Relaxed))
-        };
         RecordingMetrics {
             elapsed: self.started.elapsed(),
-            peak,
+            peak: f32::from_bits(self.peak_bits.swap(0.0f32.to_bits(), Ordering::Relaxed)),
         }
     }
 
@@ -852,29 +841,33 @@ impl ContinuousListener {
         self.stream_error.lock().ok()?.clone()
     }
 
+    pub fn has_utterance(&self) -> bool {
+        let Ok(mut pending) = self.pending.lock() else {
+            return false;
+        };
+        if pending.is_none() {
+            *pending = self.utterance_rx.try_recv().ok();
+        }
+        pending.is_some()
+    }
+
     pub fn take_utterance(&self) -> Option<Vec<u8>> {
-        if self.muted.load(Ordering::Relaxed) {
-            while self.utterance_rx.try_recv().is_ok() {}
-            return None;
-        }
-        let expected = self.mute_gen.load(Ordering::SeqCst);
-        while let Ok((generation, wav)) = self.utterance_rx.try_recv() {
-            if generation == expected {
-                return Some(wav);
-            }
-        }
-        None
+        self.pending
+            .lock()
+            .ok()?
+            .take()
+            .or_else(|| self.utterance_rx.try_recv().ok())
     }
 
     pub fn snapshot_speaking_wav(
         &self,
         last_samples: usize,
     ) -> Result<Option<(usize, Vec<u8>)>> {
-        if self.source_rate == 0 || !self.is_speaking() {
+        if !self.is_speaking() {
             return Ok(None);
         }
-        let min_initial = (self.source_rate as usize * 1_000) / 1000;
-        let min_new = (self.source_rate as usize * 900) / 1000;
+        let min_initial = TARGET_RATE as usize;
+        let min_new = TARGET_RATE as usize * 900 / 1000;
         let captured = {
             let guard = self
                 .live_utterance
@@ -886,17 +879,17 @@ impl ContinuousListener {
             guard.clone()
         };
         let count = captured.len();
-        let resampled = resample_to_16k(&captured, self.source_rate)?;
-        let wav = encode_wav(&resampled)?;
+        let wav = encode_wav(&to_i16(&captured))?;
         Ok(Some((count, wav)))
     }
 }
 
 impl Drop for ContinuousListener {
     fn drop(&mut self) {
-        self.muted.store(true, Ordering::SeqCst);
-        if let Some(tx) = self.stop_tx.take() {
-            let _ = tx.send(());
+        self.stopping.store(true, Ordering::SeqCst);
+        if let Some(mut capture) = self.capture.take() {
+            let _ = capture.kill();
+            let _ = capture.wait();
         }
         if let Some(join) = self.join.take() {
             let _ = join.join();
@@ -904,164 +897,44 @@ impl Drop for ContinuousListener {
     }
 }
 
-fn push_mono_chunk<T: Copy>(
-    data: &[T],
-    channels: usize,
-    muted: &AtomicBool,
-    peak_bits: &AtomicU32,
-    tx: &mpsc::SyncSender<Vec<f32>>,
-    convert: impl Fn(T) -> f32,
-) {
-    if muted.load(Ordering::Relaxed) {
-        peak_bits.store(0.0f32.to_bits(), Ordering::Relaxed);
-        return;
-    }
-    let mut mono_buf = Vec::with_capacity(data.len() / channels.max(1));
-    let mut peak = 0.0f32;
-    for frame in data.chunks(channels.max(1)) {
-        if frame.len() < channels {
-            break;
-        }
-        let sample = (frame.iter().copied().map(&convert).sum::<f32>() / channels as f32)
-            .clamp(-1.0, 1.0);
-        peak = peak.max(sample.abs());
-        mono_buf.push(sample);
-    }
-    peak_bits.store(peak.to_bits(), Ordering::Relaxed);
-    if !mono_buf.is_empty() {
-        let _ = tx.try_send(mono_buf);
-    }
+fn to_i16(samples: &[f32]) -> Vec<i16> {
+    samples
+        .iter()
+        .map(|sample| (sample.clamp(-1.0, 1.0) * i16::MAX as f32) as i16)
+        .collect()
 }
 
-#[allow(clippy::too_many_arguments)]
 fn run_continuous_capture(
-    stop_rx: mpsc::Receiver<()>,
-    ready_tx: mpsc::Sender<Result<u32>>,
-    utterance_tx: mpsc::Sender<(u64, Vec<u8>)>,
-    muted: Arc<AtomicBool>,
-    mute_gen: Arc<AtomicU64>,
+    mut audio: impl std::io::Read,
+    ready_tx: &mpsc::Sender<Result<()>>,
+    utterance_tx: mpsc::Sender<Vec<u8>>,
     speaking: Arc<AtomicBool>,
     peak_bits: Arc<AtomicU32>,
-    stream_error: Arc<Mutex<Option<String>>>,
     live_utterance: Arc<Mutex<Vec<f32>>>,
 ) -> Result<()> {
-    let host = cpal::default_host();
-    let device = host
-        .default_input_device()
-        .ok_or_else(|| anyhow!("no default input device"))?;
-    let supported = device
-        .default_input_config()
-        .context("query default input config")?;
-    let sample_format = supported.sample_format();
-    let source_rate = supported.sample_rate().0;
-    let channels = supported.channels() as usize;
-    let config: cpal::StreamConfig = supported.into();
-
-    let (pcm_tx, pcm_rx) = mpsc::sync_channel::<Vec<f32>>(128);
-    let err_slot = Arc::clone(&stream_error);
-    let on_err = move |error: cpal::StreamError| {
-        if let Ok(mut slot) = err_slot.lock() {
-            *slot = Some(error.to_string());
-        }
-    };
-
-    let stream = match sample_format {
-        cpal::SampleFormat::F32 => {
-            let m = Arc::clone(&muted);
-            let p = Arc::clone(&peak_bits);
-            device.build_input_stream(
-                &config,
-                move |data: &[f32], _| push_mono_chunk(data, channels, &m, &p, &pcm_tx, |s| s),
-                on_err,
-                None,
-            )
-        }
-        cpal::SampleFormat::I16 => {
-            let m = Arc::clone(&muted);
-            let p = Arc::clone(&peak_bits);
-            device.build_input_stream(
-                &config,
-                move |data: &[i16], _| {
-                    push_mono_chunk(data, channels, &m, &p, &pcm_tx, |s| {
-                        s as f32 / i16::MAX as f32
-                    })
-                },
-                on_err,
-                None,
-            )
-        }
-        cpal::SampleFormat::U16 => {
-            let m = Arc::clone(&muted);
-            let p = Arc::clone(&peak_bits);
-            device.build_input_stream(
-                &config,
-                move |data: &[u16], _| {
-                    push_mono_chunk(data, channels, &m, &p, &pcm_tx, |s| {
-                        (s as f32 - 32_768.0) / 32_768.0
-                    })
-                },
-                on_err,
-                None,
-            )
-        }
-        other => return Err(anyhow!("unsupported sample format: {other:?}")),
-    }
-    .context("build continuous input stream")?;
-
     // Pipecat turn detection: Silero VAD starts a user turn, Smart Turn ends it.
     let mut vad = crate::turn::Vad::new().map_err(|error| anyhow!(error))?;
     let mut smart_turn = crate::turn::SmartTurn::new().map_err(|error| anyhow!(error))?;
-    stream.play().context("start continuous audio stream")?;
-    let _ = ready_tx.send(Ok(TARGET_RATE));
+    let _ = ready_tx.send(Ok(()));
 
     let pre_roll_samples = TARGET_RATE as usize * LIVE_PRE_ROLL_MS / 1000;
-    let mut resampler = StreamResampler::new(source_rate);
     let mut pre_roll = VecDeque::<f32>::with_capacity(pre_roll_samples);
     let mut utterance = Vec::<f32>::new();
     let mut vad_speaking = false;
     let mut in_turn = false;
     let mut captured_samples: u64 = 0;
-    let mut last_gen = mute_gen.load(Ordering::SeqCst);
+    let mut bytes = vec![0u8; LIVE_CHUNK_SAMPLES * 4];
 
     loop {
-        if stop_rx.try_recv().is_ok() {
-            break;
-        }
-        let is_muted = muted.load(Ordering::SeqCst);
-        let cur_gen = mute_gen.load(Ordering::SeqCst);
-        if is_muted || cur_gen != last_gen {
-            vad.reset();
-            smart_turn.clear();
-            resampler = StreamResampler::new(source_rate);
-            pre_roll.clear();
-            utterance = Vec::new();
-            vad_speaking = false;
-            in_turn = false;
-            speaking.store(false, Ordering::Relaxed);
-            if let Ok(mut guard) = live_utterance.lock() {
-                guard.clear();
-            }
-            while pcm_rx.try_recv().is_ok() {}
-            last_gen = cur_gen;
-            if is_muted {
-                match stop_rx.recv_timeout(Duration::from_millis(25)) {
-                    Ok(()) | Err(mpsc::RecvTimeoutError::Disconnected) => break,
-                    Err(mpsc::RecvTimeoutError::Timeout) => continue,
-                }
-            }
-        }
-
-        let chunk = match pcm_rx.recv_timeout(Duration::from_millis(25)) {
-            Ok(chunk) => resampler.process(&chunk),
-            Err(mpsc::RecvTimeoutError::Timeout) => continue,
-            Err(mpsc::RecvTimeoutError::Disconnected) => break,
-        };
-        if chunk.is_empty()
-            || muted.load(Ordering::SeqCst)
-            || mute_gen.load(Ordering::SeqCst) != last_gen
-        {
-            continue;
-        }
+        audio
+            .read_exact(&mut bytes)
+            .context("microphone capture ended")?;
+        let chunk: Vec<f32> = bytes
+            .chunks_exact(4)
+            .map(|sample| f32::from_le_bytes([sample[0], sample[1], sample[2], sample[3]]))
+            .collect();
+        let peak = chunk.iter().fold(0.0f32, |peak, sample| peak.max(sample.abs()));
+        peak_bits.store(peak.to_bits(), Ordering::Relaxed);
         captured_samples += chunk.len() as u64;
         let now = captured_samples as f64 / TARGET_RATE as f64;
 
@@ -1098,12 +971,8 @@ fn run_continuous_capture(
             end_of_turn = smart_turn.analyze_end_of_turn();
         }
         if end_of_turn == crate::turn::EndOfTurn::Complete && in_turn {
-            let samples: Vec<i16> = utterance
-                .iter()
-                .map(|sample| (sample * i16::MAX as f32) as i16)
-                .collect();
-            if let Ok(wav) = encode_wav(&samples) {
-                let _ = utterance_tx.send((last_gen, wav));
+            if let Ok(wav) = encode_wav(&to_i16(&utterance)) {
+                let _ = utterance_tx.send(wav);
             }
             in_turn = false;
             utterance = Vec::new();
@@ -1113,56 +982,5 @@ fn run_continuous_capture(
                 guard.clear();
             }
         }
-    }
-
-    drop(stream);
-    Ok(())
-}
-
-/// Streaming version of `resample_to_16k` for continuous capture.
-struct StreamResampler {
-    step: f64,
-    window: usize,
-    pending: Vec<f32>,
-    pos: f64,
-}
-
-impl StreamResampler {
-    fn new(source_rate: u32) -> Self {
-        let step = source_rate as f64 / TARGET_RATE as f64;
-        let window = if source_rate > TARGET_RATE {
-            (step.ceil() as usize).max(2)
-        } else {
-            1
-        };
-        Self {
-            step,
-            window,
-            pending: Vec::new(),
-            pos: 0.0,
-        }
-    }
-
-    fn filtered(&self, index: usize) -> f32 {
-        let start = (index + 1).saturating_sub(self.window);
-        let slice = &self.pending[start..=index];
-        slice.iter().sum::<f32>() / slice.len() as f32
-    }
-
-    fn process(&mut self, input: &[f32]) -> Vec<f32> {
-        self.pending.extend_from_slice(input);
-        let mut output = Vec::with_capacity((input.len() as f64 / self.step) as usize + 1);
-        while (self.pos.floor() as usize) + 1 < self.pending.len() {
-            let index = self.pos.floor() as usize;
-            let frac = (self.pos - index as f64) as f32;
-            let left = self.filtered(index);
-            let right = self.filtered(index + 1);
-            output.push(left + (right - left) * frac);
-            self.pos += self.step;
-        }
-        let consumed = (self.pos.floor() as usize).saturating_sub(self.window);
-        self.pending.drain(..consumed.min(self.pending.len()));
-        self.pos -= consumed as f64;
-        output
     }
 }
