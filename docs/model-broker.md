@@ -32,7 +32,7 @@ Callers (Agent, Apps via yuosd/ai, semantic indexer, CLI)
                                ├── Memory Ledger (budget, RSS + DRM GTT accounting, LRU & pressure eviction)
                                └── AdapterRegistry (RuntimeAdapter trait)
                                      ├── LlamaCppAdapter  (LLM, STT, Embed; KV prefix cache)
-                                     ├── OnnxAdapter      (sherpa-onnx TTS; non-resident)
+                                     ├── OnnxAdapter      (sherpa-onnx TTS; resident via C API)
                                      └── Future runtimes  (ONNX GenAI, OpenVINO, etc.)
 ```
 
@@ -67,7 +67,7 @@ Eviction is fully event-driven (zero periodic polling):
 1. **Admission**: before loading a model, if `used + estimated > budget`, idle
    resident models are unloaded lowest-priority first, then least-recently-used.
 2. **Idle timeout**: sleeps until the earliest `spec.idle_timeout_secs`
-   deadline across loaded resident models (default: 60 s TTS, 180 s embed,
+   deadline across loaded resident models (default: 300 s TTS, 180 s embed,
    300 s STT, 600 s LLM) and sleeps indefinitely when no model is loaded.
 3. **Host memory pressure**: registers an unprivileged Linux PSI trigger
    (`some 150000 2000000`) on `/proc/pressure/memory` via `poll(POLLPRI)`; on

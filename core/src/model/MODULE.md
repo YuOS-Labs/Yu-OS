@@ -29,7 +29,7 @@ implementations outside the conversational provider layer.
 | `tasks/decision.rs` | Bounded decision inference over the owner's private System One socket |
 | `tasks/llama_stt.rs` | Resident local `Qwen3-ASR-1.7B` speech-to-text over `$XDG_RUNTIME_DIR/yuos-stt/stt.sock` (`yuos-stt.service`) |
 | `tasks/stt/azure.rs` | Azure OpenAI deployment audio transport, shared by model CLI and Agent media |
-| `tasks/tts.rs` | Offline Chinese/English MeloTTS FP32 through the managed sherpa-onnx CLI, plus remote speech providers |
+| `tasks/tts.rs` | Offline Chinese/English MeloTTS FP32 kept resident in the Model Broker through the managed sherpa-onnx C API (CLI fallback outside the broker), plus remote speech providers |
 
 ## Dependencies
 
@@ -81,9 +81,9 @@ Other systems run `yu model download melotts-zh-en`, then
 configuration for streamed voice replies without changing typed chats or
 cursor dictation. Local MeloTTS removes common Markdown formatting, expands
 common temperature and distance symbols, and asks sherpa-onnx for longer
-sentence pauses before synthesis. Voice replies are queued in short phrase
-chunks as text streams in, splitting at sentence and clause punctuation or a
-short maximum length; Escape or the voice HUD pause button stops queued and
+sentence pauses before synthesis. Voice replies are split into sentences as
+text streams in (Pipecat's sentence aggregator), and the next sentence is
+synthesized while the current one plays; Escape or the voice HUD pause button stops queued and
 current speech. These adjustments improve readability but do not change the
 model's underlying voice or pronunciation quality.
 

@@ -1,28 +1,218 @@
 //! `sherpa-onnx` runtime adapter for local ONNX speech synthesis.
 //!
-//! Runs on demand without holding memory between calls, while still passing
-//! through the broker's unified memory budget and priority scheduler.
+//! Loads the model once through the sherpa-onnx C API and keeps it resident,
+//! so each sentence pays only for synthesis, not for model start-up.
 
+use std::ffi::{c_char, c_void, CString};
 use std::path::PathBuf;
-use std::process::Stdio;
-use std::sync::Arc;
-use std::time::Duration;
+use std::sync::{Arc, Mutex};
 
 use async_trait::async_trait;
 use base64::Engine as _;
+use libloading::Library;
 
 use super::adapter::{
     AdapterCapabilities, BrokerRequest, BrokerResponse, LoadedHandle, ModelSpec, RuntimeAdapter,
 };
 use crate::model::host_memory::MIB;
 use crate::model::registry::Task;
-use crate::model::tasks::tts::{normalize_melo_text, validate_local_speed, SHERPA_BINARY};
+use crate::model::tasks::tts::{normalize_melo_text, validate_local_speed};
 
 pub const ENGINE_NAME: &str = "sherpa-onnx";
+const C_API_LIBRARY: &str = "sherpa-onnx-c-api";
+
+// Mirrors sherpa-onnx c-api.h (pinned SHERPA_ONNX_VERSION).
+type CStr = *const c_char;
+
+#[repr(C)]
+#[derive(Default)]
+struct VitsConfig {
+    model: CStr,
+    lexicon: CStr,
+    tokens: CStr,
+    data_dir: CStr,
+    noise_scale: f32,
+    noise_scale_w: f32,
+    length_scale: f32,
+    dict_dir: CStr,
+}
+
+#[repr(C)]
+#[derive(Default)]
+struct MatchaConfig([CStr; 5], f32, f32, CStr);
+
+#[repr(C)]
+#[derive(Default)]
+struct KokoroConfig([CStr; 4], f32, [CStr; 3]);
+
+#[repr(C)]
+#[derive(Default)]
+struct KittenConfig([CStr; 4], f32, CStr);
+
+#[repr(C)]
+#[derive(Default)]
+struct ZipvoiceConfig([CStr; 6], [f32; 4]);
+
+#[repr(C)]
+#[derive(Default)]
+struct PocketConfig([CStr; 7], i32);
+
+#[repr(C)]
+#[derive(Default)]
+struct SupertonicConfig([CStr; 7]);
+
+#[repr(C)]
+#[derive(Default)]
+struct ModelConfig {
+    vits: VitsConfig,
+    num_threads: i32,
+    debug: i32,
+    provider: CStr,
+    matcha: MatchaConfig,
+    kokoro: KokoroConfig,
+    kitten: KittenConfig,
+    zipvoice: ZipvoiceConfig,
+    pocket: PocketConfig,
+    supertonic: SupertonicConfig,
+}
+
+#[repr(C)]
+#[derive(Default)]
+struct TtsConfig {
+    model: ModelConfig,
+    rule_fsts: CStr,
+    max_num_sentences: i32,
+    rule_fars: CStr,
+    silence_scale: f32,
+}
+
+#[repr(C)]
+struct GeneratedAudio {
+    samples: *const f32,
+    n: i32,
+    sample_rate: i32,
+}
+
+type CreateFn = unsafe extern "C" fn(*const TtsConfig) -> *const c_void;
+type DestroyFn = unsafe extern "C" fn(*const c_void);
+type GenerateFn = unsafe extern "C" fn(*const c_void, CStr, i32, f32) -> *const GeneratedAudio;
+type DestroyAudioFn = unsafe extern "C" fn(*const GeneratedAudio);
 
 struct OnnxInstance {
-    bin: PathBuf,
-    model_dir: PathBuf,
+    tts: Mutex<*const c_void>,
+    destroy: DestroyFn,
+    generate: GenerateFn,
+    destroy_audio: DestroyAudioFn,
+    _library: Library,
+}
+
+// SAFETY: the sherpa handle is only touched while holding `tts`'s mutex.
+unsafe impl Send for OnnxInstance {}
+unsafe impl Sync for OnnxInstance {}
+
+impl Drop for OnnxInstance {
+    fn drop(&mut self) {
+        let tts = *self.tts.get_mut().unwrap_or_else(|e| e.into_inner());
+        // SAFETY: `tts` came from SherpaOnnxCreateOfflineTts and is destroyed once.
+        unsafe { (self.destroy)(tts) };
+    }
+}
+
+impl OnnxInstance {
+    fn load(model_dir: &std::path::Path) -> Result<Self, String> {
+        let library_path = crate::engine_pkg::active_library_path(ENGINE_NAME, C_API_LIBRARY)
+            .ok_or_else(|| "sherpa-onnx is not installed; run `yu engine update sherpa-onnx`".to_string())?;
+        let path = |name: &str| {
+            CString::new(model_dir.join(name).to_string_lossy().into_owned())
+                .map_err(|e| e.to_string())
+        };
+        let model = path("model.onnx")?;
+        let lexicon = path("lexicon.txt")?;
+        let tokens = path("tokens.txt")?;
+        let rule_fsts = CString::new(
+            ["date.fst", "number.fst", "phone.fst", "new_heteronym.fst"]
+                .map(|name| model_dir.join(name).to_string_lossy().into_owned())
+                .join(","),
+        )
+        .map_err(|e| e.to_string())?;
+        let provider = CString::new("cpu").map_err(|e| e.to_string())?;
+        let mut config = TtsConfig::default();
+        config.model.vits.model = model.as_ptr();
+        config.model.vits.lexicon = lexicon.as_ptr();
+        config.model.vits.tokens = tokens.as_ptr();
+        config.model.num_threads = 4;
+        config.model.provider = provider.as_ptr();
+        config.rule_fsts = rule_fsts.as_ptr();
+        config.max_num_sentences = 1;
+        config.silence_scale = 0.6;
+        // SAFETY: symbols are resolved from the pinned sherpa-onnx C API and
+        // the config's strings outlive the create call.
+        unsafe {
+            let library = Library::new(&library_path)
+                .map_err(|e| format!("load {}: {e}", library_path.display()))?;
+            let create: CreateFn = *library
+                .get(b"SherpaOnnxCreateOfflineTts\0")
+                .map_err(|e| e.to_string())?;
+            let destroy: DestroyFn = *library
+                .get(b"SherpaOnnxDestroyOfflineTts\0")
+                .map_err(|e| e.to_string())?;
+            let generate: GenerateFn = *library
+                .get(b"SherpaOnnxOfflineTtsGenerate\0")
+                .map_err(|e| e.to_string())?;
+            let destroy_audio: DestroyAudioFn = *library
+                .get(b"SherpaOnnxDestroyOfflineTtsGeneratedAudio\0")
+                .map_err(|e| e.to_string())?;
+            let tts = create(&config);
+            if tts.is_null() {
+                return Err(format!("sherpa-onnx failed to load {}", model_dir.display()));
+            }
+            Ok(Self {
+                tts: Mutex::new(tts),
+                destroy,
+                generate,
+                destroy_audio,
+                _library: library,
+            })
+        }
+    }
+
+    fn synthesize(&self, text: &str, speed: f32) -> Result<Vec<u8>, String> {
+        let text = CString::new(text).map_err(|e| e.to_string())?;
+        let tts = self.tts.lock().map_err(|_| "sherpa-onnx handle poisoned".to_string())?;
+        // SAFETY: `tts` is a live handle guarded by the mutex; the returned
+        // audio is copied before being released.
+        unsafe {
+            let audio = (self.generate)(*tts, text.as_ptr(), 0, speed);
+            if audio.is_null() {
+                return Err("sherpa-onnx returned no audio".into());
+            }
+            let samples = std::slice::from_raw_parts((*audio).samples, (*audio).n.max(0) as usize);
+            let wav = encode_wav(samples, (*audio).sample_rate as u32);
+            (self.destroy_audio)(audio);
+            Ok(wav)
+        }
+    }
+}
+
+fn encode_wav(samples: &[f32], sample_rate: u32) -> Vec<u8> {
+    let data_len = samples.len() as u32 * 2;
+    let mut wav = Vec::with_capacity(44 + data_len as usize);
+    wav.extend_from_slice(b"RIFF");
+    wav.extend_from_slice(&(36 + data_len).to_le_bytes());
+    wav.extend_from_slice(b"WAVEfmt ");
+    wav.extend_from_slice(&16u32.to_le_bytes());
+    wav.extend_from_slice(&1u16.to_le_bytes());
+    wav.extend_from_slice(&1u16.to_le_bytes());
+    wav.extend_from_slice(&sample_rate.to_le_bytes());
+    wav.extend_from_slice(&(sample_rate * 2).to_le_bytes());
+    wav.extend_from_slice(&2u16.to_le_bytes());
+    wav.extend_from_slice(&16u16.to_le_bytes());
+    wav.extend_from_slice(b"data");
+    wav.extend_from_slice(&data_len.to_le_bytes());
+    for sample in samples {
+        wav.extend_from_slice(&((sample.clamp(-1.0, 1.0) * i16::MAX as f32) as i16).to_le_bytes());
+    }
+    wav
 }
 
 pub struct OnnxAdapter;
@@ -42,7 +232,7 @@ impl RuntimeAdapter for OnnxAdapter {
     fn capabilities(&self) -> AdapterCapabilities {
         AdapterCapabilities {
             kv_prefix_cache: false,
-            resident: false,
+            resident: true,
         }
     }
 
@@ -60,8 +250,6 @@ impl RuntimeAdapter for OnnxAdapter {
         if spec.task != Task::Tts {
             return Err(format!("sherpa-onnx adapter only handles TTS, got {:?}", spec.task));
         }
-        let bin = crate::engine_pkg::active_binary_path("sherpa-onnx", SHERPA_BINARY)
-            .ok_or_else(|| "sherpa-onnx is not installed; run `yu engine update sherpa-onnx`".to_string())?;
         let model_dir = if spec.model_path.is_dir() {
             spec.model_path.clone()
         } else {
@@ -76,9 +264,12 @@ impl RuntimeAdapter for OnnxAdapter {
                 model_dir.display()
             ));
         }
+        let instance = tokio::task::spawn_blocking(move || OnnxInstance::load(&model_dir))
+            .await
+            .map_err(|e| e.to_string())??;
         Ok(LoadedHandle {
             pid: None,
-            inner: Arc::new(OnnxInstance { bin, model_dir }),
+            inner: Arc::new(instance),
         })
     }
 
@@ -96,11 +287,6 @@ impl RuntimeAdapter for OnnxAdapter {
         spec: &ModelSpec,
         request: BrokerRequest,
     ) -> Result<BrokerResponse, String> {
-        let instance = handle
-            .inner
-            .downcast_ref::<OnnxInstance>()
-            .ok_or_else(|| "invalid sherpa-onnx handle".to_string())?;
-
         let BrokerRequest::Synthesize { text, speed } = request else {
             return Err("sherpa-onnx adapter only supports Synthesize requests".into());
         };
@@ -111,41 +297,15 @@ impl RuntimeAdapter for OnnxAdapter {
         }
         validate_local_speed(speed)?;
 
-        let dir = tempfile::tempdir().map_err(|e| e.to_string())?;
-        let wav = dir.path().join("speech.wav");
-        let mut output_arg = std::ffi::OsString::from("--output-filename=");
-        output_arg.push(&wav);
-
-        let mut process = tokio::process::Command::new(&instance.bin);
-        process
-            .current_dir(&instance.model_dir)
-            .args([
-                "--vits-model=model.onnx",
-                "--vits-lexicon=lexicon.txt",
-                "--vits-tokens=tokens.txt",
-                "--tts-rule-fsts=date.fst,number.fst,phone.fst,new_heteronym.fst",
-                "--num-threads=4",
-                "--tts-max-num-sentences=1",
-                "--tts-silence-scale=0.6",
-            ])
-            .arg(format!("--vits-length-scale={}", speed.recip()))
-            .arg(output_arg)
-            .arg("--")
-            .arg(&text)
-            .stdin(Stdio::null())
-            .stdout(Stdio::null())
-            .stderr(Stdio::null())
-            .kill_on_drop(true);
-
-        let status = tokio::time::timeout(Duration::from_secs(60), process.status())
-            .await
-            .map_err(|_| "local TTS timed out".to_string())?
-            .map_err(|e| e.to_string())?;
-        if !status.success() {
-            return Err(format!("sherpa-onnx exited with {status}"));
-        }
-
-        let audio = tokio::fs::read(&wav).await.map_err(|e| e.to_string())?;
+        let instance = handle.inner.clone();
+        let audio = tokio::task::spawn_blocking(move || {
+            let instance = instance
+                .downcast_ref::<OnnxInstance>()
+                .ok_or_else(|| "invalid sherpa-onnx handle".to_string())?;
+            instance.synthesize(&text, speed)
+        })
+        .await
+        .map_err(|e| e.to_string())??;
         Ok(BrokerResponse::Synthesize {
             audio_base64: base64::engine::general_purpose::STANDARD.encode(audio),
             format: "wav".into(),

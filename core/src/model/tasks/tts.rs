@@ -247,7 +247,7 @@ impl TextToSpeech for LocalMeloTts {
                 model_path: self.model_dir.clone(),
                 mmproj_path: None,
                 ctx_size: 0,
-                idle_timeout_secs: 60,
+                idle_timeout_secs: 300,
             };
             let resp = crate::model::ipc::infer(
                 spec,
