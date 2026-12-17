@@ -24,7 +24,13 @@ fn interrupted_reply_replays_only_completed_speech() {
     let page = db.conversation_history_page("session", 20).unwrap();
     assert_eq!(page.messages.len(), 2);
     assert_eq!(page.messages[1].message.content, "First sentence.");
-    assert_eq!(page.messages[1].task_id.as_deref(), Some("task"));
+    let reply_id = page.messages[1].id;
+    assert!(page.bindings.members.iter().any(|binding| {
+        binding.message_id == reply_id
+            && binding.task_id == "task"
+            && binding.user_message_id == turn.user_message_id()
+            && !binding.is_user_prompt
+    }));
 }
 
 #[test]
