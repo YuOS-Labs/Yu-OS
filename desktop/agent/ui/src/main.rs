@@ -227,7 +227,7 @@ pub enum Message {
     Stream(u64, StreamEvent),
     TransportError(u64, String),
     StreamEnded(u64),
-    VoiceReplyChunkFinished { generation: u64, result: Result<(), String> },
+    VoiceReplyFinished { generation: u64, result: Result<(), String> },
     StopVoicePlayback,
     CancelFinished {
         generation: u64,
@@ -357,8 +357,7 @@ pub struct App {
     voice_hud: VoiceHudState,
     voice_reply_generation: Option<u64>,
     voice_reply_text: voice_text::SentenceAggregator,
-    voice_reply_chunks: VecDeque<String>,
-    voice_reply_stream_done: bool,
+    voice_reply_sender: Option<tokio::sync::mpsc::UnboundedSender<String>>,
     voice_reply_emitted: bool,
     voice_playback_abort: Option<AbortHandle>,
     page: Page,
@@ -445,8 +444,7 @@ impl Application for App {
             voice_hud: VoiceHudState::default(),
             voice_reply_generation: None,
             voice_reply_text: voice_text::SentenceAggregator::default(),
-            voice_reply_chunks: VecDeque::new(),
-            voice_reply_stream_done: false,
+            voice_reply_sender: None,
             voice_reply_emitted: false,
             voice_playback_abort: None,
             page: Page::Chat,
@@ -1148,8 +1146,8 @@ impl Application for App {
                 focus_editor()
             }
             Message::Stream(generation, event) => self.handle_stream_event(generation, event),
-            Message::VoiceReplyChunkFinished { generation, result } => {
-                self.voice_reply_chunk_finished(generation, result)
+            Message::VoiceReplyFinished { generation, result } => {
+                self.voice_reply_finished(generation, result)
             }
             Message::StopVoicePlayback => {
                 self.cancel_voice_reply();
@@ -3049,8 +3047,7 @@ impl App {
         let voice_reply_enabled = voice_reply && overlay::load_voice_prefs().voice_reply;
         self.voice_reply_generation = voice_reply_enabled.then_some(generation);
         self.voice_reply_text.reset();
-        self.voice_reply_chunks.clear();
-        self.voice_reply_stream_done = false;
+        self.voice_reply_sender = None;
         self.voice_reply_emitted = false;
         let stream_task = effects::open_stream(endpoint, request, generation, abort_registration);
         Task::batch([cancel_voice, stream_task, queue_reset, self.snap_bottom()])
@@ -3089,75 +3086,66 @@ impl App {
         if self.voice_reply_generation != Some(generation) {
             return Task::none();
         }
-        for sentence in self.voice_reply_text.push(delta) {
-            self.queue_voice_sentence(sentence);
-        }
-        self.play_next_voice_chunk(generation)
+        let sentences = self.voice_reply_text.push(delta);
+        Task::batch(
+            sentences
+                .into_iter()
+                .map(|sentence| self.queue_voice_sentence(generation, sentence)),
+        )
     }
 
-    fn queue_voice_sentence(&mut self, sentence: String) {
-        if !sentence.trim().is_empty() {
-            self.voice_reply_chunks.push_back(sentence);
-            self.voice_reply_emitted = true;
+    fn queue_voice_sentence(&mut self, generation: u64, sentence: String) -> Task<Message> {
+        if sentence.trim().is_empty() {
+            return Task::none();
         }
+        self.voice_reply_emitted = true;
+        if let Some(sender) = &self.voice_reply_sender {
+            let _ = sender.send(sentence);
+            return Task::none();
+        }
+        let (sender, receiver) = tokio::sync::mpsc::unbounded_channel();
+        let _ = sender.send(sentence);
+        self.voice_reply_sender = Some(sender);
+        let (abort, registration) = AbortHandle::new_pair();
+        self.voice_playback_abort = Some(abort);
+        effects::speak_voice_reply(receiver, generation, registration)
     }
 
     fn finish_voice_reply(&mut self, generation: u64, fallback: Option<String>) -> Task<Message> {
         if self.voice_reply_generation != Some(generation) {
             return Task::none();
         }
+        let mut task = Task::none();
         if let Some(sentence) = self.voice_reply_text.flush() {
-            self.queue_voice_sentence(sentence);
+            task = self.queue_voice_sentence(generation, sentence);
         }
         if !self.voice_reply_emitted
-            && let Some(answer) = fallback.filter(|answer| !answer.trim().is_empty())
+            && let Some(answer) = fallback
         {
-            self.voice_reply_chunks.push_back(answer);
-            self.voice_reply_emitted = true;
+            task = self.queue_voice_sentence(generation, answer);
         }
-        self.voice_reply_stream_done = true;
-        self.play_next_voice_chunk(generation)
+        if self.voice_reply_sender.take().is_none() {
+            self.cancel_voice_reply();
+        }
+        task
     }
 
-    fn play_next_voice_chunk(&mut self, generation: u64) -> Task<Message> {
-        if self.voice_playback_abort.is_some() {
-            return Task::none();
-        }
-        if let Some(chunk) = self.voice_reply_chunks.pop_front() {
-            let (abort, registration) = AbortHandle::new_pair();
-            self.voice_playback_abort = Some(abort);
-            return effects::play_voice_reply(chunk, generation, registration);
-        }
-        if self.voice_reply_stream_done && self.voice_reply_generation == Some(generation) {
-            self.voice_reply_generation = None;
-            self.voice_reply_stream_done = false;
-            self.voice_reply_emitted = false;
-        }
-        Task::none()
-    }
-
-    fn voice_reply_chunk_finished(
-        &mut self,
-        generation: u64,
-        result: Result<(), String>,
-    ) -> Task<Message> {
+    fn voice_reply_finished(&mut self, generation: u64, result: Result<(), String>) -> Task<Message> {
         if self.voice_reply_generation != Some(generation) {
             return Task::none();
         }
-        self.voice_playback_abort = None;
         if let Err(error) = result {
             warn!("voice reply playback failed: {error}");
-            self.cancel_voice_reply();
-            return Task::none();
         }
-        self.play_next_voice_chunk(generation)
+        self.voice_playback_abort = None;
+        self.cancel_voice_reply();
+        Task::none()
     }
 
     fn cancel_voice_reply(&mut self) {
         self.voice_reply_generation = None;
         self.voice_reply_text.reset();
-        self.voice_reply_chunks.clear();
-        self.voice_reply_stream_done = false;
+        self.voice_reply_sender = None;
         self.voice_reply_emitted = false;
         if let Some(abort) = self.voice_playback_abort.take() {
             abort.abort();

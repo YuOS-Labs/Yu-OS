@@ -26,32 +26,78 @@ pub(crate) fn connect_bridge() -> Task<Message> {
     )
 }
 
-pub(crate) fn play_voice_reply(answer: String, generation: u64, abort_registration: AbortRegistration) -> Task<Message> {
+/// Speaks reply sentences as they arrive: the next sentence is synthesized
+/// while the current one plays, like Pipecat's TTS → output transport queue.
+pub(crate) fn speak_voice_reply(
+    mut sentences: tokio::sync::mpsc::UnboundedReceiver<String>,
+    generation: u64,
+    abort_registration: AbortRegistration,
+) -> Task<Message> {
     Task::perform(
-        Abortable::new(async move {
-            let mut child = tokio::process::Command::new("/usr/local/bin/yu")
-                .args(["model", "speak", "--stdin", "--play"])
-                .stdin(Stdio::piped())
-                .stdout(Stdio::null())
-                .kill_on_drop(true)
-                .spawn()
-                .map_err(|error| error.to_string())?;
-            if let Some(mut stdin) = child.stdin.take() {
-                stdin.write_all(answer.as_bytes()).await.map_err(|error| error.to_string())?;
-            }
-            let status = child.wait().await.map_err(|error| error.to_string())?;
-            if !status.success() {
-                return Err(format!("yu model speak exited with {status}"));
-            }
-            Ok(())
-        }, abort_registration),
+        Abortable::new(
+            async move {
+                let dir = std::env::temp_dir().join(format!("yuos-voice-reply-{}", std::process::id()));
+                let _ = tokio::fs::remove_dir_all(&dir).await;
+                tokio::fs::create_dir_all(&dir).await.map_err(|error| error.to_string())?;
+                let (audio_sender, mut audio) = tokio::sync::mpsc::unbounded_channel();
+                let synthesize = async move {
+                    let mut index = 0;
+                    while let Some(sentence) = sentences.recv().await {
+                        let path = dir.join(format!("{generation}-{index}.wav"));
+                        index += 1;
+                        synthesize_speech(&sentence, &path).await?;
+                        if audio_sender.send(path).is_err() {
+                            break;
+                        }
+                    }
+                    Ok::<(), String>(())
+                };
+                let play = async move {
+                    while let Some(path) = audio.recv().await {
+                        let status = tokio::process::Command::new("/usr/bin/pw-play")
+                            .arg(&path)
+                            .stdin(Stdio::null())
+                            .kill_on_drop(true)
+                            .status()
+                            .await
+                            .map_err(|error| error.to_string())?;
+                        let _ = tokio::fs::remove_file(&path).await;
+                        if !status.success() {
+                            return Err(format!("pw-play exited with {status}"));
+                        }
+                    }
+                    Ok(())
+                };
+                futures::try_join!(synthesize, play).map(|_| ())
+            },
+            abort_registration,
+        ),
         move |result| {
-            cosmic::Action::App(Message::VoiceReplyChunkFinished {
+            cosmic::Action::App(Message::VoiceReplyFinished {
                 generation,
                 result: result.unwrap_or_else(|_| Err("speech cancelled".into())),
             })
         },
     )
+}
+
+async fn synthesize_speech(text: &str, path: &std::path::Path) -> Result<(), String> {
+    let mut child = tokio::process::Command::new("/usr/local/bin/yu")
+        .args(["model", "speak", "--stdin", "--format", "wav", "--out"])
+        .arg(path)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::null())
+        .kill_on_drop(true)
+        .spawn()
+        .map_err(|error| error.to_string())?;
+    if let Some(mut stdin) = child.stdin.take() {
+        stdin.write_all(text.as_bytes()).await.map_err(|error| error.to_string())?;
+    }
+    let status = child.wait().await.map_err(|error| error.to_string())?;
+    if !status.success() {
+        return Err(format!("yu model speak exited with {status}"));
+    }
+    Ok(())
 }
 
 pub(crate) fn workspace_task(endpoint:BridgeEndpoint,request:crate::workspaces::Request)->Task<Message>{

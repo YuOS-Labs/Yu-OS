@@ -27,7 +27,7 @@ session lifetime, not a Yu-desktop prerequisite.
 | `src/session.rs` | Canonical/legacy session projection, verified Job-bound history reconstruction, presentation controls, retry branches, and transcript models |
 | `src/stream_state.rs` | Generation-aware stream reduction, viewer detachment, terminal states, explicit cancellation, and stale-event rejection |
 | `src/bridge_state.rs` | Bridge connection, model availability, failure, and reconnect state |
-| `src/effects.rs` | Async bridge, history, new/existing Job streams, durable follow-up, and cancellation effects that emit typed UI messages |
+| `src/effects.rs` | Async bridge, history, new/existing Job streams, durable follow-up, cancellation, and pipelined voice reply (synthesize the next sentence while the current one plays) effects that emit typed UI messages |
 | `src/voice.rs` | Live chunk transcription for Agent voice, whole-recording cursor dictation, processing lifecycle, and stale completion rejection |
 | `src/dictation.rs` | Unicode cursor insertion through the desktop clipboard and `ydotool` paste chord; no Agent submission |
 | `src/memory_center.rs` | Generation-safe fetched memory sources, checked note drafts and explicit learned-entry forgetting; no local memory store or authority |
