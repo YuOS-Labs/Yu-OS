@@ -63,15 +63,16 @@ enforces one combined pool (`core/src/model/host_memory.rs`):
 - **Smaller hosts**: `(MemTotal / 3)` clamped to `3–8 GiB` for compact local
   models.
 
-Eviction runs in three situations:
+Eviction is fully event-driven (zero periodic polling):
 1. **Admission**: before loading a model, if `used + estimated > budget`, idle
    resident models are unloaded lowest-priority first, then least-recently-used.
-2. **Idle timeout**: a 10 s maintenance loop unloads models idle past
-   `spec.idle_timeout_secs` (default: 60 s TTS, 180 s embed, 300 s STT, 600 s
-   LLM).
-3. **Host memory pressure**: when `MemAvailable` drops below
-   `(MemTotal / 8)` clamped to `1.5–6 GiB`, idle models are evicted until
-   memory recovers.
+2. **Idle timeout**: sleeps until the earliest `spec.idle_timeout_secs`
+   deadline across loaded resident models (default: 60 s TTS, 180 s embed,
+   300 s STT, 600 s LLM) and sleeps indefinitely when no model is loaded.
+3. **Host memory pressure**: registers an unprivileged Linux PSI trigger
+   (`some 150000 2000000`) on `/proc/pressure/memory` via `poll(POLLPRI)`; on
+   notification, idle models are evicted until `MemAvailable` recovers above
+   `(MemTotal / 8)` clamped to `1.5–6 GiB`.
 
 ## KV Cache & Scheduling
 

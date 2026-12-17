@@ -6,7 +6,6 @@
 //! the requested models are loaded and budgeted.
 
 use std::sync::Arc;
-use std::time::Duration;
 
 use serde_json::{json, Value};
 
@@ -43,6 +42,7 @@ async fn serve_async() -> Result<Value, String> {
     use tokio::net::UnixListener;
 
     use super::broker::adapter::ModelSpec;
+    use super::broker::pressure::PressureWatcher;
     use super::broker::ModelBroker;
     use super::ipc::{
         broker_socket_path, slots_dir, InferEnvelope, UnloadEnvelope, UnloadReply,
@@ -59,14 +59,28 @@ async fn serve_async() -> Result<Value, String> {
 
     let broker = Arc::new(ModelBroker::with_default_adapters(slots));
 
-    // Periodic idle timeout & system memory pressure eviction loop.
+    // Event-driven eviction: kernel PSI (`poll(POLLPRI)`) for memory pressure
+    // and exact idle deadlines with zero periodic polling when idle.
+    let pressure_notify = Arc::new(tokio::sync::Notify::new());
+    let _pressure_watcher = PressureWatcher::start(pressure_notify.clone());
     let maint_broker = broker.clone();
     let maint_task = tokio::spawn(async move {
-        let mut interval = tokio::time::interval(Duration::from_secs(10));
-        interval.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
         loop {
-            interval.tick().await;
-            maint_broker.maintain_once().await;
+            let next_idle = maint_broker.evict_idle().await;
+            tokio::select! {
+                _ = pressure_notify.notified() => {
+                    maint_broker.evict_under_pressure().await;
+                }
+                _ = maint_broker.wait_activity() => {}
+                _ = async {
+                    match next_idle {
+                        Some(deadline) => {
+                            tokio::time::sleep_until(tokio::time::Instant::from_std(deadline)).await
+                        }
+                        None => std::future::pending::<()>().await,
+                    }
+                } => {}
+            }
         }
     });
 

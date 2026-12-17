@@ -8,6 +8,7 @@
 pub mod adapter;
 pub mod llama_adapter;
 pub mod onnx_adapter;
+pub mod pressure;
 pub mod scheduler;
 
 use std::collections::HashMap;
@@ -16,7 +17,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use serde::{Deserialize, Serialize};
-use tokio::sync::Mutex;
+use tokio::sync::{Mutex, Notify};
 
 use adapter::{
     AdapterRegistry, BrokerRequest, BrokerResponse, LoadedHandle, ModelSpec, Priority,
@@ -86,6 +87,7 @@ pub struct ModelBroker {
     /// double-load the same model or overshoot the memory budget.
     lifecycle_lock: Mutex<()>,
     scheduler: PriorityScheduler,
+    activity_notify: Notify,
 }
 
 impl ModelBroker {
@@ -106,7 +108,12 @@ impl ModelBroker {
             loaded: Mutex::new(HashMap::new()),
             lifecycle_lock: Mutex::new(()),
             scheduler: PriorityScheduler::new(2),
+            activity_notify: Notify::new(),
         }
+    }
+
+    pub async fn wait_activity(&self) {
+        self.activity_notify.notified().await;
     }
 
     pub async fn infer(
@@ -132,6 +139,7 @@ impl ModelBroker {
                 entry.actual_bytes = adapter.actual_bytes(&handle);
             }
         }
+        self.activity_notify.notify_one();
 
         result
     }
@@ -154,12 +162,15 @@ impl ModelBroker {
         tokio::spawn(async move {
             let _permit = permit;
             adapter.infer_stream(&handle, &spec, request, tx).await;
-            let mut map = broker.loaded.lock().await;
-            if let Some(entry) = map.get_mut(&spec.id) {
-                entry.in_flight = entry.in_flight.saturating_sub(1);
-                entry.last_used = Instant::now();
-                entry.actual_bytes = adapter.actual_bytes(&handle);
+            {
+                let mut map = broker.loaded.lock().await;
+                if let Some(entry) = map.get_mut(&spec.id) {
+                    entry.in_flight = entry.in_flight.saturating_sub(1);
+                    entry.last_used = Instant::now();
+                    entry.actual_bytes = adapter.actual_bytes(&handle);
+                }
             }
+            broker.activity_notify.notify_one();
         });
 
         Ok(rx)
@@ -170,13 +181,17 @@ impl ModelBroker {
             host_memory::local_llm_allowed()?;
         }
         let (adapter, handle) = self.acquire_model(&spec, Priority::Interactive).await?;
-        let mut map = self.loaded.lock().await;
-        let entry = map
-            .get_mut(&spec.id)
-            .ok_or_else(|| format!("model {} disappeared after load", spec.id))?;
-        entry.in_flight = entry.in_flight.saturating_sub(1);
-        entry.actual_bytes = adapter.actual_bytes(&handle);
-        Ok(Self::entry_status(entry))
+        let status = {
+            let mut map = self.loaded.lock().await;
+            let entry = map
+                .get_mut(&spec.id)
+                .ok_or_else(|| format!("model {} disappeared after load", spec.id))?;
+            entry.in_flight = entry.in_flight.saturating_sub(1);
+            entry.actual_bytes = adapter.actual_bytes(&handle);
+            Self::entry_status(entry)
+        };
+        self.activity_notify.notify_one();
+        Ok(status)
     }
 
     pub async fn unload(&self, id: &str) -> Result<bool, String> {
@@ -238,49 +253,64 @@ impl ModelBroker {
         }
     }
 
-    /// Periodic maintenance: evict models past their idle timeout, and if host
-    /// `MemAvailable` falls below the pressure floor, evict idle models by
-    /// lowest priority + LRU until memory recovers.
-    pub async fn maintain_once(&self) {
+    /// Evict resident models past their idle timeout and return the earliest
+    /// upcoming deadline (or `None` when no idle resident model is loaded).
+    pub async fn evict_idle(&self) -> Option<Instant> {
         let _lifecycle = self.lifecycle_lock.lock().await;
-
-        let expired = {
+        let (expired, next_deadline) = {
             let mut map = self.loaded.lock().await;
-            let mut ids = Vec::new();
+            let now = Instant::now();
+            let mut expired_ids = Vec::new();
+            let mut earliest: Option<Instant> = None;
             for (id, entry) in map.iter_mut() {
-                entry.actual_bytes = entry.adapter.actual_bytes(&entry.handle);
-                if entry.in_flight == 0 && entry.last_used.elapsed() >= entry.spec.idle_timeout() {
-                    ids.push(id.clone());
+                if !entry.adapter.capabilities().resident || entry.in_flight > 0 {
+                    continue;
+                }
+                let deadline = entry.last_used + entry.spec.idle_timeout();
+                if now >= deadline {
+                    expired_ids.push(id.clone());
+                } else {
+                    earliest = Some(match earliest {
+                        Some(cur) => cur.min(deadline),
+                        None => deadline,
+                    });
                 }
             }
-            ids.into_iter()
+            let expired = expired_ids
+                .into_iter()
                 .filter_map(|id| map.remove(&id))
-                .collect::<Vec<_>>()
+                .collect::<Vec<_>>();
+            (expired, earliest)
         };
         for entry in expired {
             let _ = entry.adapter.unload(&entry.handle).await;
         }
+        next_deadline
+    }
 
+    /// Triggered by a Linux PSI memory-pressure event: evicts idle resident
+    /// models (lowest priority first, then LRU) until `MemAvailable` recovers
+    /// above the pressure floor (evicting at least one idle model when PSI
+    /// fires under active memory contention).
+    pub async fn evict_under_pressure(&self) {
+        let _lifecycle = self.lifecycle_lock.lock().await;
         let total = host_memory::total_bytes().unwrap_or(0);
-        if total == 0 {
-            return;
-        }
         let floor = host_memory::pressure_floor_bytes(total);
+        let mut evicted = 0usize;
         loop {
             let available = host_memory::available_bytes().unwrap_or(u64::MAX);
-            if available >= floor {
+            if evicted > 0 && (total == 0 || available >= floor) {
                 break;
             }
             let victim = {
                 let mut map = self.loaded.lock().await;
-                let victim_id = Self::pick_eviction_victim(&map);
-                victim_id.and_then(|id| map.remove(&id))
+                Self::pick_eviction_victim(&map).and_then(|id| map.remove(&id))
             };
             let Some(entry) = victim else {
                 break;
             };
             let _ = entry.adapter.unload(&entry.handle).await;
-            // Allow the kernel a moment to reclaim freed pages before re-checking.
+            evicted += 1;
             tokio::time::sleep(Duration::from_millis(150)).await;
         }
     }
