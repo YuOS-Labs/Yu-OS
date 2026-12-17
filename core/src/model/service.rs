@@ -1,3 +1,146 @@
-//! `model-runtime` long-running daemon — registered via `yu service`.
+//! Foreground entry point for `yuos-model.service` (`yu model serve`).
 //!
-//! Holds loaded models in RAM. Lifecycle hooks for graceful unload.
+//! Runs the per-user unified local Model Broker over
+//! `$XDG_RUNTIME_DIR/yuos-model/broker.sock`. Models are loaded strictly on
+//! demand — when the user configures 0, 1, or any subset of local models, only
+//! the requested models are loaded and budgeted.
+
+use std::sync::Arc;
+use std::time::Duration;
+
+use serde_json::{json, Value};
+
+#[cfg(unix)]
+pub fn serve() -> Result<Value, String> {
+    if unsafe { libc::geteuid() } == 0 {
+        return Err("local model broker must run as a non-root user".into());
+    }
+
+    let rt = tokio::runtime::Builder::new_multi_thread()
+        .enable_all()
+        .build()
+        .map_err(|e| format!("start broker tokio runtime: {e}"))?;
+
+    rt.block_on(serve_async())
+}
+
+#[cfg(not(unix))]
+pub fn serve() -> Result<Value, String> {
+    Err("local model broker daemon is only supported on Unix".into())
+}
+
+#[cfg(unix)]
+async fn serve_async() -> Result<Value, String> {
+    use std::os::unix::fs::PermissionsExt;
+
+    use axum::extract::State;
+    use axum::http::StatusCode;
+    use axum::routing::{get, post};
+    use axum::{Json, Router};
+    use tokio::net::UnixListener;
+
+    use super::broker::adapter::ModelSpec;
+    use super::broker::ModelBroker;
+    use super::ipc::{
+        broker_socket_path, slots_dir, InferEnvelope, UnloadEnvelope, UnloadReply,
+    };
+
+    let sock = broker_socket_path()?;
+    let slots = slots_dir()?;
+    std::fs::create_dir_all(&slots).map_err(|e| format!("create broker slots dir: {e}"))?;
+    let _ = std::fs::remove_file(&sock);
+
+    let listener = UnixListener::bind(&sock)
+        .map_err(|e| format!("bind broker socket {}: {e}", sock.display()))?;
+    let _ = std::fs::set_permissions(&sock, std::fs::Permissions::from_mode(0o600));
+
+    let broker = Arc::new(ModelBroker::with_default_adapters(slots));
+
+    // Periodic idle timeout & system memory pressure eviction loop.
+    let maint_broker = broker.clone();
+    let maint_task = tokio::spawn(async move {
+        let mut interval = tokio::time::interval(Duration::from_secs(10));
+        interval.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+        loop {
+            interval.tick().await;
+            maint_broker.maintain_once().await;
+        }
+    });
+
+    async fn health() -> &'static str {
+        "ok"
+    }
+
+    async fn status(State(broker): State<Arc<ModelBroker>>) -> Json<Value> {
+        Json(serde_json::to_value(broker.status().await).unwrap_or_else(|_| json!({})))
+    }
+
+    async fn load_model(
+        State(broker): State<Arc<ModelBroker>>,
+        Json(spec): Json<ModelSpec>,
+    ) -> Result<Json<Value>, (StatusCode, Json<Value>)> {
+        broker
+            .load(spec)
+            .await
+            .map(|st| Json(serde_json::to_value(st).unwrap_or_else(|_| json!({}))))
+            .map_err(|err| (StatusCode::BAD_REQUEST, Json(json!({ "error": err }))))
+    }
+
+    async fn unload_model(
+        State(broker): State<Arc<ModelBroker>>,
+        Json(req): Json<UnloadEnvelope>,
+    ) -> Result<Json<UnloadReply>, (StatusCode, Json<Value>)> {
+        broker
+            .unload(&req.id)
+            .await
+            .map(|unloaded| Json(UnloadReply { unloaded }))
+            .map_err(|err| (StatusCode::CONFLICT, Json(json!({ "error": err }))))
+    }
+
+    async fn infer(
+        State(broker): State<Arc<ModelBroker>>,
+        Json(env): Json<InferEnvelope>,
+    ) -> Result<Json<Value>, (StatusCode, Json<Value>)> {
+        broker
+            .infer(env.spec, env.priority, env.request)
+            .await
+            .map(|resp| Json(serde_json::to_value(resp).unwrap_or_else(|_| json!({}))))
+            .map_err(|err| (StatusCode::BAD_REQUEST, Json(json!({ "error": err }))))
+    }
+
+    let app = Router::new()
+        .route("/health", get(health))
+        .route("/v1/status", get(status))
+        .route("/v1/load", post(load_model))
+        .route("/v1/unload", post(unload_model))
+        .route("/v1/infer", post(infer))
+        .with_state(broker.clone());
+
+    let shutdown = async {
+        let mut sigterm =
+            tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate()).ok();
+        tokio::select! {
+            _ = tokio::signal::ctrl_c() => {}
+            _ = async {
+                if let Some(ref mut s) = sigterm {
+                    s.recv().await;
+                } else {
+                    std::future::pending::<()>().await;
+                }
+            } => {}
+        }
+    };
+
+    let serve_result = axum::serve(listener, app)
+        .with_graceful_shutdown(shutdown)
+        .await
+        .map_err(|e| format!("broker server error: {e}"));
+
+    maint_task.abort();
+    broker.unload_all().await;
+    let _ = std::fs::remove_file(&sock);
+
+    serve_result?;
+    Ok(json!({ "status": "stopped" }))
+}
+

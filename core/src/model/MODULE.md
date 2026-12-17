@@ -17,9 +17,12 @@ implementations outside the conversational provider layer.
 | Path | Role |
 | --- | --- |
 | `tasks/` | Embedding and task-specific model interfaces/implementations |
+| `broker/` | Runtime-agnostic unified local Model Broker (`RuntimeAdapter` trait, memory budget, LRU & pressure eviction, KV prefix cache sizing, priority scheduler, `llama-cpp` & `sherpa-onnx` adapters) |
+| `service.rs` | Per-user `yuos-model.service` daemon (`yu model serve`) over `$XDG_RUNTIME_DIR/yuos-model/broker.sock` |
+| `ipc.rs` | Unix-socket HTTP client and on-demand launcher for the local Model Broker |
 | `engines/` | `llama.cpp` backend |
 | `compat.rs` | Host/model compatibility |
-| `host_memory.rs` | 64 GB gate for local LLMs (`llama_local`, loopback Ollama) |
+| `host_memory.rs` | 64 GB gate for local LLMs (`llama_local`, loopback Ollama), host memory budgets, and CPU RSS + DRM GPU memory accounting |
 | `import.rs` | Model import lifecycle |
 | `mod.rs` | CLI/task dispatch and exports |
 | `local_embedding.rs` | Versioned fixed-Qwen3 pipe for installed file indexers and Root-produced non-root owner helpers |
@@ -35,6 +38,12 @@ cloud LLM providers: `yu agent setup text apply` and provider construction
 reject local LLMs there, and the setup catalogue marks them
 `available: false` with an `unavailable_reason`. Embedding, speech and other
 small local models are not gated.
+
+All local model tasks (LLM, STT, Embed, TTS) route through the per-user
+unified Model Broker (`yuos-model.service` / `yu model serve`). Models are
+loaded strictly on demand — configurations with zero, one, or any subset of
+local models only load the models actually invoked, while cloud providers
+bypass the broker entirely. Runtimes plug in through `broker::adapter::RuntimeAdapter`.
 
 Task callers depend on model-task interfaces, not engine implementation
 details. Engine packages are validated before loading; local failure must not

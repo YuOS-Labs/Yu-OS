@@ -87,7 +87,7 @@ pub fn validate_local_speed(speed: f32) -> Result<(), String> {
     }
 }
 
-fn normalize_melo_text(text: &str) -> String {
+pub(crate) fn normalize_melo_text(text: &str) -> String {
     let mut sentences = Vec::new();
     for line in text.lines() {
         let mut line = line.trim();
@@ -232,6 +232,52 @@ impl TextToSpeech for LocalMeloTts {
                 "local TTS must run as a non-root user".into(),
             ));
         }
+
+        #[cfg(unix)]
+        if crate::model::ipc::should_use_broker() {
+            use base64::Engine as _;
+            use crate::model::broker::adapter::{
+                BrokerRequest, BrokerResponse, ModelSpec, Priority,
+            };
+
+            let spec = ModelSpec {
+                id: format!("tts:{}", self.model()),
+                task: crate::model::registry::Task::Tts,
+                engine: crate::model::broker::onnx_adapter::ENGINE_NAME.into(),
+                model_path: self.model_dir.clone(),
+                mmproj_path: None,
+                ctx_size: 0,
+                idle_timeout_secs: 60,
+            };
+            let resp = crate::model::ipc::infer(
+                spec,
+                Priority::Realtime,
+                BrokerRequest::Synthesize {
+                    text: request.text,
+                    speed,
+                },
+                self.timeout,
+            )
+            .await
+            .map_err(TtsError::Transport)?;
+            if let BrokerResponse::Synthesize {
+                audio_base64,
+                format,
+                ..
+            } = resp
+            {
+                let audio = base64::engine::general_purpose::STANDARD
+                    .decode(audio_base64.trim())
+                    .map_err(|e| TtsError::Transport(format!("decode tts wav: {e}")))?;
+                return Ok(TtsResponse {
+                    audio,
+                    format,
+                    model: self.model().into(),
+                });
+            }
+            return Err(TtsError::Transport("unexpected broker response for tts".into()));
+        }
+
         let io_error = |error: std::io::Error| TtsError::Transport(error.to_string());
         let dir = tempfile::tempdir().map_err(io_error)?;
         let wav = dir.path().join("speech.wav");

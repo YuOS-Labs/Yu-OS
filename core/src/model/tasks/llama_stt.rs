@@ -504,11 +504,26 @@ async fn ensure_resident_ready(
     result
 }
 
-/// Probe whether the resident local STT server is reachable (starts it if configured).
+/// Probe whether the local STT model can be loaded via the unified broker.
 pub async fn verify_resident(cfg: &crate::config::SttConfig) -> Result<(), String> {
     precheck(cfg)?;
     #[cfg(unix)]
     {
+        if crate::model::ipc::should_use_broker() {
+            let dir = resolve_model_dir(cfg);
+            let (model_file, mmproj_file) = resolve_model_files(&dir)?;
+            let spec = crate::model::broker::adapter::ModelSpec {
+                id: format!("stt:{MODEL_ID}"),
+                task: crate::model::registry::Task::Stt,
+                engine: crate::model::broker::llama_adapter::ENGINE_NAME.into(),
+                model_path: model_file,
+                mmproj_path: Some(mmproj_file),
+                ctx_size: 4096,
+                idle_timeout_secs: 300,
+            };
+            crate::model::ipc::load(spec).await?;
+            return Ok(());
+        }
         let dir = resolve_model_dir(cfg);
         ensure_resident_ready(&dir, REQUEST_TIMEOUT)
             .await
@@ -597,6 +612,58 @@ impl SpeechToText for LlamaStt {
 
         #[cfg(unix)]
         {
+            if crate::model::ipc::should_use_broker() {
+                use base64::Engine as _;
+                use crate::model::broker::adapter::{
+                    BrokerRequest, BrokerResponse, ModelSpec, Priority,
+                };
+
+                let (model_file, mmproj_file) =
+                    resolve_model_files(&self.model_dir).map_err(SttError::Transport)?;
+                let spec = ModelSpec {
+                    id: format!("stt:{MODEL_ID}"),
+                    task: crate::model::registry::Task::Stt,
+                    engine: crate::model::broker::llama_adapter::ENGINE_NAME.into(),
+                    model_path: model_file,
+                    mmproj_path: Some(mmproj_file),
+                    ctx_size: 4096,
+                    idle_timeout_secs: 300,
+                };
+                let filename = if request.filename.trim().is_empty() {
+                    "audio.wav".to_string()
+                } else {
+                    request.filename
+                };
+                let resp = crate::model::ipc::infer(
+                    spec,
+                    Priority::Realtime,
+                    BrokerRequest::Transcribe {
+                        audio_base64: base64::engine::general_purpose::STANDARD
+                            .encode(&request.audio),
+                        filename,
+                        language: request.language.filter(|l| !l.trim().is_empty()),
+                    },
+                    self.request_timeout,
+                )
+                .await
+                .map_err(SttError::Transport)?;
+                if let BrokerResponse::Transcribe {
+                    text,
+                    language,
+                    raw,
+                    ..
+                } = resp
+                {
+                    return Ok(SttResponse {
+                        text,
+                        model: self.model_name.clone(),
+                        language,
+                        raw,
+                    });
+                }
+                return Err(SttError::Parse("unexpected broker response for stt".into()));
+            }
+
             let client = ensure_resident_ready(&self.model_dir, self.request_timeout).await?;
             let filename = if request.filename.trim().is_empty() {
                 "audio.wav".to_string()

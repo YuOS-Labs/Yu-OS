@@ -5,6 +5,7 @@
 //! are stored under the active user's `~/.local/share/yuos/models/`.
 
 pub mod bench;
+pub mod broker;
 pub mod catalog;
 pub mod compat;
 pub mod engines;
@@ -37,7 +38,9 @@ pub fn run(command: &str, args: &[String]) -> Result<Value, String> {
         "download" => run_download(args),
         "import" => run_import(args),
         "load" => run_load(args),
-        "unload" | "infer" | "bench" => {
+        "unload" => run_unload(args),
+        "serve" => service::serve(),
+        "infer" | "bench" => {
             Ok(json!({"status": "not_implemented", "phase": "0.5", "subcommand": command}))
         }
         "rm" => run_rm(args),
@@ -49,22 +52,9 @@ pub fn run(command: &str, args: &[String]) -> Result<Value, String> {
         "stt-serve" => tasks::llama_stt::serve(),
         "embed-serve" => tasks::llama_embed::serve(),
         "speak" | "tts" => run_speak(args),
-        "status" => Ok(json!({
-            "status": "ok",
-            "phase": "0.5-skeleton",
-            "models_dir": paths::user_models_dir().display().to_string(),
-            "cache_dir": paths::models_cache_dir().display().to_string(),
-            "socket": paths::socket_path().display().to_string(),
-            "engines_linked": engines::engines_linked(),
-            "models_loaded": 0,
-            "embed": embed_status_json(),
-            "decision": decision::status(&crate::config::current_snapshot().decision),
-            "imagegen": imagegen_status_json(),
-            "stt": stt_status_json(),
-            "tts": tts_status_json(),
-        })),
+        "status" => run_status(),
         other => Err(format!(
-            "unknown command: {other}. try: list | catalog | download | import | load | unload | infer | embed | decide | image | transcribe | translate | speak | status | bench | rm"
+            "unknown command: {other}. try: list | catalog | download | import | load | unload | serve | infer | embed | decide | image | transcribe | translate | speak | status | bench | rm"
         )),
     }
 }
@@ -94,27 +84,126 @@ fn run_download(args: &[String]) -> Result<Value, String> {
     }
 }
 
-/// `yu model load <name>@<version>` — validates engine compat and
-/// (eventually) loads the model into the daemon. Today the actual
-/// load is a stub; what *does* run is the manifest's
-/// `requires_engine` check against the active engine + version. This
-/// is the enforcement seam for P2.4-B: every load goes through
-/// `compat::check_engine_compat` before the engine sees the file.
+/// `yu model load <name>@<version>` — validates engine compat and loads the
+/// model into the unified local Model Broker.
 fn run_load(args: &[String]) -> Result<Value, String> {
-    let spec = args
+    let spec_arg = args
         .first()
         .ok_or_else(|| "usage: yu model load <name>@<version>".to_string())?;
-    let manifest = load_model_manifest(spec)?;
+    let manifest = load_model_manifest(spec_arg)?;
     compat::check_engine_compat(&manifest).map_err(|e| e.to_string())?;
+
+    let (name, version) = spec_arg
+        .split_once('@')
+        .ok_or_else(|| format!("expected <name>@<version>, got \"{spec_arg}\""))?;
+    let dir = paths::model_version_dir(name, version);
+    let primary = manifest
+        .files
+        .iter()
+        .find(|f| !f.to_ascii_lowercase().contains("mmproj"))
+        .map(|f| dir.join(f))
+        .unwrap_or_else(|| dir.clone());
+    let mmproj = manifest
+        .files
+        .iter()
+        .find(|f| f.to_ascii_lowercase().contains("mmproj"))
+        .map(|f| dir.join(f));
+    let engine = match manifest.engine {
+        registry::Engine::Llama => broker::llama_adapter::ENGINE_NAME,
+        registry::Engine::SherpaOnnx => broker::onnx_adapter::ENGINE_NAME,
+    };
+
+    let model_spec = broker::adapter::ModelSpec {
+        id: spec_arg.to_string(),
+        task: manifest.task,
+        engine: engine.to_string(),
+        model_path: primary,
+        mmproj_path: mmproj,
+        ctx_size: 0,
+        idle_timeout_secs: 300,
+    };
+
+    #[cfg(unix)]
+    if ipc::should_use_broker() {
+        let loaded = run_async(ipc::load(model_spec))?;
+        return Ok(json!({
+            "status": "loaded",
+            "model": spec_arg,
+            "requires_engine": manifest.requires_engine,
+            "gguf_version": manifest.gguf_version,
+            "arch": manifest.arch,
+            "broker": loaded,
+        }));
+    }
+
     Ok(json!({
         "status": "compat_ok",
-        "phase": "0.5-skeleton",
-        "model": spec,
+        "model": spec_arg,
         "requires_engine": manifest.requires_engine,
         "gguf_version": manifest.gguf_version,
         "arch": manifest.arch,
-        "note": "manifest accepted; native load wiring lands with phase 0.5b",
     }))
+}
+
+fn run_unload(args: &[String]) -> Result<Value, String> {
+    let id = args
+        .first()
+        .ok_or_else(|| "usage: yu model unload <model-id>".to_string())?;
+    #[cfg(unix)]
+    let unloaded = run_async(ipc::unload(id))?;
+    #[cfg(not(unix))]
+    let unloaded = false;
+    Ok(json!({
+        "status": if unloaded { "unloaded" } else { "not_loaded" },
+        "model": id,
+    }))
+}
+
+fn run_status() -> Result<Value, String> {
+    #[cfg(unix)]
+    let broker_status = run_async(async { Ok(ipc::status_if_running().await) })?;
+    #[cfg(not(unix))]
+    let broker_status: Option<broker::BrokerStatus> = None;
+
+    let models_loaded = broker_status
+        .as_ref()
+        .map(|s| s.loaded_models.len())
+        .unwrap_or(0);
+    #[cfg(unix)]
+    let socket = ipc::broker_socket_path()
+        .map(|p| p.display().to_string())
+        .unwrap_or_else(|_| paths::socket_path().display().to_string());
+    #[cfg(not(unix))]
+    let socket = paths::socket_path().display().to_string();
+
+    Ok(json!({
+        "status": "ok",
+        "models_dir": paths::user_models_dir().display().to_string(),
+        "cache_dir": paths::models_cache_dir().display().to_string(),
+        "socket": socket,
+        "engines_linked": engines::engines_linked(),
+        "models_loaded": models_loaded,
+        "broker": broker_status,
+        "embed": embed_status_json(),
+        "decision": decision::status(&crate::config::current_snapshot().decision),
+        "imagegen": imagegen_status_json(),
+        "stt": stt_status_json(),
+        "tts": tts_status_json(),
+    }))
+}
+
+fn run_async<F, T>(work: F) -> Result<T, String>
+where
+    F: std::future::Future<Output = Result<T, String>>,
+{
+    match tokio::runtime::Handle::try_current() {
+        Ok(handle) => tokio::task::block_in_place(|| handle.block_on(work)),
+        Err(_) => tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .map_err(|e| e.to_string())?
+            .block_on(work),
+    }
 }
 
 /// Read and parse a model manifest at `<models_dir>/<name>/<version>/manifest.json`.

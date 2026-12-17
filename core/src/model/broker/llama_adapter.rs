@@ -1,0 +1,645 @@
+//! `llama-cpp` runtime adapter backed by managed `llama-server` subprocesses.
+//!
+//! Each loaded GGUF model runs in its own private Unix-socket `llama-server`
+//! instance so the broker can measure exact CPU RSS + GPU GTT memory per model
+//! and unload any model immediately on eviction or idle timeout.
+
+use std::path::{Path, PathBuf};
+use std::process::Stdio;
+use std::sync::Arc;
+use std::time::{Duration, Instant};
+
+use async_trait::async_trait;
+use base64::Engine as _;
+use reqwest::multipart::{Form, Part};
+use serde::Deserialize;
+use tokio::process::{Child, Command};
+use tokio::sync::Mutex;
+
+use super::adapter::{
+    AdapterCapabilities, BrokerRequest, BrokerResponse, LoadedHandle, ModelSpec, RuntimeAdapter,
+};
+use crate::model::host_memory::MIB;
+use crate::model::registry::Task;
+use crate::model::tasks::llama_stt::parse_qwen_asr_output;
+
+pub const ENGINE_NAME: &str = "llama-cpp";
+
+const STARTUP_TIMEOUT: Duration = Duration::from_secs(90);
+const REQUEST_TIMEOUT: Duration = Duration::from_secs(180);
+
+// Qwen3-ASR requires `<asr_text>` in the template source so llama.cpp selects
+// its native ASR prompt instead of echoing generic ChatML text on silence.
+const QWEN3_ASR_CHAT_TEMPLATE: &str = "{#- Qwen3-ASR <asr_text> -#}{% for message in messages %}{{'<|im_start|>' + message['role'] + '\\n' + message['content'] + '<|im_end|>' + '\\n'}}{% endfor %}{% if add_generation_prompt %}{{ '<|im_start|>assistant\\n' }}{% endif %}";
+
+struct LlamaInstance {
+    child: Mutex<Child>,
+    client: reqwest::Client,
+    base_url: String,
+    #[cfg(unix)]
+    socket_path: PathBuf,
+}
+
+pub struct LlamaCppAdapter {
+    slots_dir: PathBuf,
+}
+
+impl LlamaCppAdapter {
+    pub fn new(slots_dir: PathBuf) -> Self {
+        Self { slots_dir }
+    }
+
+    fn server_binary() -> Result<PathBuf, String> {
+        crate::engine_pkg::active_binary_path("llama-cpp", "llama-server").ok_or_else(|| {
+            "llama-cpp engine (llama-server) is not installed; run `yu engine update llama-cpp`"
+                .into()
+        })
+    }
+
+    fn default_ctx(task: Task) -> u32 {
+        match task {
+            Task::Llm => 8192,
+            Task::Stt => 4096,
+            Task::Embed => 2048,
+            _ => 4096,
+        }
+    }
+}
+
+#[async_trait]
+impl RuntimeAdapter for LlamaCppAdapter {
+    fn name(&self) -> &'static str {
+        ENGINE_NAME
+    }
+
+    fn capabilities(&self) -> AdapterCapabilities {
+        AdapterCapabilities {
+            kv_prefix_cache: true,
+            resident: true,
+        }
+    }
+
+    fn estimate_bytes(&self, spec: &ModelSpec, kv_cache_mib: u32) -> u64 {
+        let model_size = file_size(&spec.model_path);
+        let mmproj_size = spec.mmproj_path.as_deref().map(file_size).unwrap_or(0);
+        let weights = model_size.saturating_add(mmproj_size);
+        match spec.task {
+            Task::Embed => weights + weights / 3 + 256 * MIB,
+            Task::Stt => weights + weights / 5 + 1024 * MIB,
+            Task::Llm => {
+                let kv = u64::from(kv_cache_mib.max(512)) * MIB;
+                weights + weights / 6 + kv + 512 * MIB
+            }
+            _ => weights + 512 * MIB,
+        }
+    }
+
+    async fn load(&self, spec: &ModelSpec, kv_cache_mib: u32) -> Result<LoadedHandle, String> {
+        let server_bin = Self::server_binary()?;
+        if !spec.model_path.is_file() {
+            return Err(format!(
+                "model file does not exist: {}",
+                spec.model_path.display()
+            ));
+        }
+
+        let ctx = if spec.ctx_size > 0 {
+            spec.ctx_size
+        } else {
+            Self::default_ctx(spec.task)
+        };
+        let threads = std::thread::available_parallelism()
+            .map(|n| n.get())
+            .unwrap_or(4);
+
+        let mut cmd = Command::new(&server_bin);
+        cmd.arg("--model")
+            .arg(&spec.model_path)
+            .arg("--ctx-size")
+            .arg(ctx.to_string())
+            .arg("--no-webui")
+            .arg("--log-disable")
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .kill_on_drop(true);
+
+        match spec.task {
+            Task::Embed => {
+                cmd.arg("--embeddings")
+                    .arg("--pooling")
+                    .arg("last")
+                    .arg("--embd-normalize")
+                    .arg("2")
+                    .arg("--batch-size")
+                    .arg(ctx.to_string())
+                    .arg("--ubatch-size")
+                    .arg(ctx.to_string())
+                    .arg("--parallel")
+                    .arg("1")
+                    .arg("--cache-ram")
+                    .arg("0")
+                    .arg("--no-cache-idle-slots")
+                    .arg("--device")
+                    .arg("none")
+                    .arg("--n-gpu-layers")
+                    .arg("0")
+                    .arg("--threads")
+                    .arg(threads.min(4).to_string());
+            }
+            Task::Stt => {
+                if let Some(mmproj) = &spec.mmproj_path {
+                    cmd.arg("--mmproj").arg(mmproj);
+                }
+                cmd.arg("--parallel")
+                    .arg("1")
+                    .arg("--cache-ram")
+                    .arg("0")
+                    .arg("--no-cache-idle-slots")
+                    .arg("--threads")
+                    .arg(threads.to_string())
+                    .arg("--threads-batch")
+                    .arg(threads.to_string())
+                    .arg("--flash-attn")
+                    .arg("on")
+                    .arg("--chat-template")
+                    .arg(QWEN3_ASR_CHAT_TEMPLATE);
+                if let Some(device) = detect_vulkan_device(&server_bin) {
+                    cmd.arg("--device")
+                        .arg(device)
+                        .arg("--n-gpu-layers")
+                        .arg("99");
+                }
+            }
+            Task::Llm | Task::Decision | Task::Vision => {
+                if let Some(mmproj) = &spec.mmproj_path {
+                    cmd.arg("--mmproj").arg(mmproj);
+                }
+                cmd.arg("--kv-unified")
+                    .arg("--parallel")
+                    .arg("2")
+                    .arg("--cache-ram")
+                    .arg(kv_cache_mib.to_string())
+                    .arg("--cache-reuse")
+                    .arg("256")
+                    .arg("--threads")
+                    .arg(threads.to_string())
+                    .arg("--threads-batch")
+                    .arg(threads.to_string())
+                    .arg("--flash-attn")
+                    .arg("on");
+                if let Some(device) = detect_vulkan_device(&server_bin) {
+                    cmd.arg("--device")
+                        .arg(device)
+                        .arg("--n-gpu-layers")
+                        .arg("99");
+                }
+            }
+            other => {
+                return Err(format!("llama-cpp adapter does not support task {other:?}"));
+            }
+        }
+
+        if let Some(lib_dir) = server_bin.parent() {
+            prepend_library_path(&mut cmd, lib_dir);
+        }
+
+        #[cfg(unix)]
+        let (socket_path, client, base_url) = {
+            std::fs::create_dir_all(&self.slots_dir)
+                .map_err(|e| format!("create broker slots dir: {e}"))?;
+            let sock = self
+                .slots_dir
+                .join(format!("{}.sock", sanitize_id(&spec.id)));
+            let _ = std::fs::remove_file(&sock);
+            cmd.arg("--host").arg(&sock);
+            let client = reqwest::Client::builder()
+                .unix_socket(sock.clone())
+                .no_proxy()
+                .timeout(REQUEST_TIMEOUT)
+                .build()
+                .map_err(|e| format!("build llama-server http client: {e}"))?;
+            (sock, client, "http://localhost".to_string())
+        };
+
+        #[cfg(not(unix))]
+        let (client, base_url) = {
+            let listener = std::net::TcpListener::bind("127.0.0.1:0")
+                .map_err(|e| format!("bind loopback port: {e}"))?;
+            let port = listener
+                .local_addr()
+                .map_err(|e| format!("read loopback port: {e}"))?
+                .port();
+            drop(listener);
+            cmd.arg("--host")
+                .arg("127.0.0.1")
+                .arg("--port")
+                .arg(port.to_string());
+            let client = reqwest::Client::builder()
+                .no_proxy()
+                .timeout(REQUEST_TIMEOUT)
+                .build()
+                .map_err(|e| format!("build llama-server http client: {e}"))?;
+            (client, format!("http://127.0.0.1:{port}"))
+        };
+
+        let mut child = cmd
+            .spawn()
+            .map_err(|e| format!("spawn llama-server for {}: {e}", spec.id))?;
+        let pid = child.id();
+
+        let health_url = format!("{base_url}/health");
+        let deadline = Instant::now() + STARTUP_TIMEOUT;
+        loop {
+            if let Ok(Some(status)) = child.try_wait() {
+                #[cfg(unix)]
+                let _ = std::fs::remove_file(&socket_path);
+                return Err(format!(
+                    "llama-server for {} exited during startup with {status}",
+                    spec.id
+                ));
+            }
+            if client
+                .get(&health_url)
+                .timeout(Duration::from_secs(2))
+                .send()
+                .await
+                .is_ok_and(|r| r.status().is_success())
+            {
+                break;
+            }
+            if Instant::now() >= deadline {
+                let _ = child.start_kill();
+                let _ = child.wait().await;
+                #[cfg(unix)]
+                let _ = std::fs::remove_file(&socket_path);
+                return Err(format!(
+                    "timed out waiting for llama-server readiness for {}",
+                    spec.id
+                ));
+            }
+            tokio::time::sleep(Duration::from_millis(80)).await;
+        }
+
+        let instance = Arc::new(LlamaInstance {
+            child: Mutex::new(child),
+            client,
+            base_url,
+            #[cfg(unix)]
+            socket_path,
+        });
+
+        Ok(LoadedHandle {
+            pid,
+            inner: instance,
+        })
+    }
+
+    async fn unload(&self, handle: &LoadedHandle) -> Result<(), String> {
+        let Some(instance) = handle.inner.downcast_ref::<LlamaInstance>() else {
+            return Err("invalid llama-cpp handle".into());
+        };
+        let mut child = instance.child.lock().await;
+        #[cfg(unix)]
+        if let Some(pid) = child.id() {
+            unsafe {
+                libc::kill(pid as libc::pid_t, libc::SIGTERM);
+            }
+            let graceful = tokio::time::timeout(Duration::from_secs(3), child.wait()).await;
+            if graceful.is_err() {
+                let _ = child.start_kill();
+                let _ = child.wait().await;
+            }
+            let _ = std::fs::remove_file(&instance.socket_path);
+        }
+        #[cfg(not(unix))]
+        {
+            let _ = child.start_kill();
+            let _ = child.wait().await;
+        }
+        Ok(())
+    }
+
+    async fn is_alive(&self, handle: &LoadedHandle) -> bool {
+        let Some(instance) = handle.inner.downcast_ref::<LlamaInstance>() else {
+            return false;
+        };
+        let mut child = instance.child.lock().await;
+        matches!(child.try_wait(), Ok(None))
+    }
+
+    async fn infer(
+        &self,
+        handle: &LoadedHandle,
+        spec: &ModelSpec,
+        request: BrokerRequest,
+    ) -> Result<BrokerResponse, String> {
+        let instance = handle
+            .inner
+            .downcast_ref::<LlamaInstance>()
+            .ok_or_else(|| "invalid llama-cpp handle".to_string())?;
+
+        match request {
+            BrokerRequest::Chat {
+                messages,
+                max_tokens,
+                temperature,
+                cache_prompt,
+            } => {
+                let mut body = serde_json::json!({
+                    "model": spec.id,
+                    "messages": messages,
+                    "cache_prompt": cache_prompt,
+                    "stream": false,
+                });
+                if max_tokens > 0 {
+                    body["max_tokens"] = serde_json::json!(max_tokens);
+                }
+                if let Some(temp) = temperature {
+                    body["temperature"] = serde_json::json!(temp);
+                }
+                let url = format!("{}/v1/chat/completions", instance.base_url);
+                let resp = instance
+                    .client
+                    .post(&url)
+                    .json(&body)
+                    .send()
+                    .await
+                    .map_err(|e| format!("llama-server chat failed: {e}"))?;
+                let status = resp.status();
+                let bytes = resp
+                    .bytes()
+                    .await
+                    .map_err(|e| format!("read llama-server chat reply: {e}"))?;
+                if !status.is_success() {
+                    return Err(format!(
+                        "llama-server chat HTTP {}: {}",
+                        status.as_u16(),
+                        String::from_utf8_lossy(&bytes)
+                    ));
+                }
+                let parsed: WireChatResponse =
+                    serde_json::from_slice(&bytes).map_err(|e| format!("parse chat reply: {e}"))?;
+                let choice = parsed
+                    .choices
+                    .into_iter()
+                    .next()
+                    .ok_or_else(|| "llama-server returned no choices".to_string())?;
+                let usage = parsed.usage.unwrap_or_default();
+                Ok(BrokerResponse::Chat {
+                    text: choice.message.content.unwrap_or_default(),
+                    finish_reason: choice.finish_reason.unwrap_or_else(|| "stop".into()),
+                    prompt_tokens: usage.prompt_tokens,
+                    completion_tokens: usage.completion_tokens,
+                })
+            }
+
+            BrokerRequest::Embed { inputs, model_name } => {
+                let model = model_name.unwrap_or_else(|| spec.id.clone());
+                let body = serde_json::json!({
+                    "model": model,
+                    "input": inputs,
+                });
+                let url = format!("{}/v1/embeddings", instance.base_url);
+                let resp = instance
+                    .client
+                    .post(&url)
+                    .json(&body)
+                    .send()
+                    .await
+                    .map_err(|e| format!("llama-server embed failed: {e}"))?;
+                let status = resp.status();
+                let bytes = resp
+                    .bytes()
+                    .await
+                    .map_err(|e| format!("read llama-server embed reply: {e}"))?;
+                if !status.is_success() {
+                    return Err(format!(
+                        "llama-server embed HTTP {}: {}",
+                        status.as_u16(),
+                        String::from_utf8_lossy(&bytes)
+                    ));
+                }
+                let parsed: WireEmbedResponse = serde_json::from_slice(&bytes)
+                    .map_err(|e| format!("parse embed reply: {e}"))?;
+                let mut data = parsed.data;
+                data.sort_by_key(|d| d.index);
+                let embeddings: Vec<Vec<f32>> = data.into_iter().map(|d| d.embedding).collect();
+                let dim = embeddings.first().map(Vec::len).unwrap_or(0);
+                let prompt_tokens = parsed.usage.as_ref().map(|u| u.prompt_tokens).unwrap_or(0);
+                let total_tokens = parsed
+                    .usage
+                    .as_ref()
+                    .map(|u| u.total_tokens)
+                    .unwrap_or(prompt_tokens);
+                Ok(BrokerResponse::Embed {
+                    embeddings,
+                    model,
+                    dim,
+                    prompt_tokens,
+                    total_tokens,
+                })
+            }
+
+            BrokerRequest::Transcribe {
+                audio_base64,
+                filename,
+                language,
+            } => {
+                let audio = base64::engine::general_purpose::STANDARD
+                    .decode(audio_base64.trim())
+                    .map_err(|e| format!("decode audio base64: {e}"))?;
+                let filename = if filename.trim().is_empty() {
+                    "audio.wav".to_string()
+                } else {
+                    filename
+                };
+                let part = Part::bytes(audio)
+                    .file_name(filename.clone())
+                    .mime_str(guess_mime(&filename))
+                    .map_err(|e| e.to_string())?;
+                let mut form = Form::new()
+                    .part("file", part)
+                    .text("model", spec.id.clone())
+                    .text("response_format", "json");
+                if let Some(lang) = language.filter(|l| !l.trim().is_empty()) {
+                    form = form.text("language", lang);
+                }
+                let url = format!("{}/v1/audio/transcriptions", instance.base_url);
+                let resp = instance
+                    .client
+                    .post(&url)
+                    .multipart(form)
+                    .send()
+                    .await
+                    .map_err(|e| format!("llama-server stt failed: {e}"))?;
+                let status = resp.status();
+                let bytes = resp
+                    .bytes()
+                    .await
+                    .map_err(|e| format!("read llama-server stt reply: {e}"))?;
+                if !status.is_success() {
+                    return Err(format!(
+                        "llama-server stt HTTP {}: {}",
+                        status.as_u16(),
+                        String::from_utf8_lossy(&bytes)
+                    ));
+                }
+                let raw: serde_json::Value =
+                    serde_json::from_slice(&bytes).map_err(|e| format!("parse stt reply: {e}"))?;
+                let wire: WireTranscription = serde_json::from_value(raw.clone())
+                    .map_err(|e| format!("parse stt text: {e}"))?;
+                let (detected_lang, text) = parse_qwen_asr_output(&wire.text);
+                Ok(BrokerResponse::Transcribe {
+                    text,
+                    language: detected_lang.or(wire.language),
+                    model: spec.id.clone(),
+                    raw,
+                })
+            }
+
+            BrokerRequest::Synthesize { .. } => {
+                Err("llama-cpp adapter does not support TTS synthesis".into())
+            }
+        }
+    }
+}
+
+#[derive(Deserialize)]
+struct WireChatResponse {
+    choices: Vec<WireChatChoice>,
+    #[serde(default)]
+    usage: Option<WireChatUsage>,
+}
+
+#[derive(Deserialize)]
+struct WireChatChoice {
+    message: WireChatMessage,
+    #[serde(default)]
+    finish_reason: Option<String>,
+}
+
+#[derive(Deserialize)]
+struct WireChatMessage {
+    #[serde(default)]
+    content: Option<String>,
+}
+
+#[derive(Default, Deserialize)]
+struct WireChatUsage {
+    #[serde(default)]
+    prompt_tokens: u32,
+    #[serde(default)]
+    completion_tokens: u32,
+}
+
+#[derive(Deserialize)]
+struct WireEmbedResponse {
+    data: Vec<WireEmbedData>,
+    #[serde(default)]
+    usage: Option<WireEmbedUsage>,
+}
+
+#[derive(Deserialize)]
+struct WireEmbedData {
+    index: usize,
+    embedding: Vec<f32>,
+}
+
+#[derive(Deserialize)]
+struct WireEmbedUsage {
+    #[serde(default)]
+    prompt_tokens: u32,
+    #[serde(default)]
+    total_tokens: u32,
+}
+
+#[derive(Deserialize)]
+struct WireTranscription {
+    text: String,
+    #[serde(default)]
+    language: Option<String>,
+}
+
+fn file_size(path: &Path) -> u64 {
+    std::fs::metadata(path).map(|m| m.len()).unwrap_or(0)
+}
+
+fn sanitize_id(id: &str) -> String {
+    use sha2::{Digest, Sha256};
+    let mut hasher = Sha256::new();
+    hasher.update(id.as_bytes());
+    let digest = hex::encode(hasher.finalize());
+    digest[..16].to_string()
+}
+
+fn detect_vulkan_device(server_bin: &Path) -> Option<String> {
+    let mut probe = std::process::Command::new(server_bin);
+    probe
+        .arg("--list-devices")
+        .stdin(Stdio::null())
+        .stderr(Stdio::null());
+    if let Some(lib_dir) = server_bin.parent() {
+        prepend_std_library_path(&mut probe, lib_dir);
+    }
+    let output = probe.output().ok()?;
+    if !output.status.success() {
+        return None;
+    }
+    String::from_utf8_lossy(&output.stdout)
+        .lines()
+        .filter_map(|line| line.trim().split_once(':').map(|(name, _)| name))
+        .find(|name| name.starts_with("Vulkan"))
+        .map(str::to_string)
+}
+
+fn prepend_library_path(cmd: &mut Command, dir: &Path) {
+    #[cfg(target_os = "linux")]
+    const VAR: &str = "LD_LIBRARY_PATH";
+    #[cfg(target_os = "macos")]
+    const VAR: &str = "DYLD_LIBRARY_PATH";
+    #[cfg(not(any(target_os = "linux", target_os = "macos")))]
+    const VAR: &str = "PATH";
+
+    let mut paths = vec![dir.to_path_buf()];
+    if let Some(existing) = std::env::var_os(VAR) {
+        paths.extend(std::env::split_paths(&existing));
+    }
+    if let Ok(joined) = std::env::join_paths(paths) {
+        cmd.env(VAR, joined);
+    }
+}
+
+fn prepend_std_library_path(cmd: &mut std::process::Command, dir: &Path) {
+    #[cfg(target_os = "linux")]
+    const VAR: &str = "LD_LIBRARY_PATH";
+    #[cfg(target_os = "macos")]
+    const VAR: &str = "DYLD_LIBRARY_PATH";
+    #[cfg(not(any(target_os = "linux", target_os = "macos")))]
+    const VAR: &str = "PATH";
+
+    let mut paths = vec![dir.to_path_buf()];
+    if let Some(existing) = std::env::var_os(VAR) {
+        paths.extend(std::env::split_paths(&existing));
+    }
+    if let Ok(joined) = std::env::join_paths(paths) {
+        cmd.env(VAR, joined);
+    }
+}
+
+fn guess_mime(filename: &str) -> &'static str {
+    let ext = Path::new(filename)
+        .extension()
+        .and_then(|s| s.to_str())
+        .unwrap_or("")
+        .to_ascii_lowercase();
+    match ext.as_str() {
+        "wav" => "audio/wav",
+        "mp3" => "audio/mpeg",
+        "flac" => "audio/flac",
+        "ogg" | "opus" => "audio/ogg",
+        "m4a" | "mp4" => "audio/mp4",
+        "webm" => "audio/webm",
+        _ => "application/octet-stream",
+    }
+}

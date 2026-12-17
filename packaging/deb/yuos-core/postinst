@@ -72,12 +72,14 @@ case "$1" in
         fi
 
         mkdir -p "$DPKG_ROOT/etc/systemd/user/default.target.wants"
-        for unit in yuos-recoll-index.service yuos-semantic.service yuos-stt.service yuos-embed.service; do
+        for unit in yuos-recoll-index.service yuos-semantic.service yuos-model.service; do
             ln -sf "/usr/lib/systemd/user/$unit" \
                 "$DPKG_ROOT/etc/systemd/user/default.target.wants/$unit"
         done
 
         rm -f "$DPKG_ROOT/etc/systemd/user/default.target.wants/yuosd.service"
+        rm -f "$DPKG_ROOT/etc/systemd/user/default.target.wants/yuos-stt.service"
+        rm -f "$DPKG_ROOT/etc/systemd/user/default.target.wants/yuos-embed.service"
 
         if [ -d "$DPKG_ROOT/usr/lib/yuos/trust/publishers.d" ]; then
             if [ -n "$DPKG_ROOT" ]; then

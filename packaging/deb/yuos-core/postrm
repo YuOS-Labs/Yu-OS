@@ -27,6 +27,7 @@ case "$1" in
         fi
         rm -f "$DPKG_ROOT/etc/systemd/user/default.target.wants/yuos-recoll-index.service"
         rm -f "$DPKG_ROOT/etc/systemd/user/default.target.wants/yuos-semantic.service"
+        rm -f "$DPKG_ROOT/etc/systemd/user/default.target.wants/yuos-model.service"
         rm -f "$DPKG_ROOT/etc/systemd/user/default.target.wants/yuos-stt.service"
         rm -f "$DPKG_ROOT/etc/systemd/user/default.target.wants/yuos-embed.service"
         if [ -z "$DPKG_ROOT" ] && [ -x /usr/bin/deb-systemd-helper ]; then

@@ -77,7 +77,8 @@ impl LlamaLocalProvider {
     /// Validate both the engine runtime is installed AND the model
     /// file exists. Cheap — no library load, no FFI calls.
     fn config_is_usable(&self) -> bool {
-        llama_engine::is_installed() && llama_engine::model_path_is_usable(&self.cfg.model_path)
+        (llama_engine::is_server_installed() || llama_engine::is_installed())
+            && llama_engine::model_path_is_usable(&self.cfg.model_path)
     }
 
     async fn ensure_engine(&self) -> Result<Arc<LlamaEngine>> {
@@ -143,6 +144,94 @@ impl Provider for LlamaLocalProvider {
     }
 
     async fn chat(&self, request: ChatRequest) -> Result<ChatResponse> {
+        #[cfg(unix)]
+        if crate::model::ipc::should_use_broker() && llama_engine::is_server_installed() {
+            use crate::model::broker::adapter::{
+                BrokerRequest, BrokerResponse, ChatMessage, ModelSpec, Priority,
+            };
+
+            let mut messages = Vec::new();
+            if let Some(sys) = request.system.as_deref().filter(|s| !s.is_empty()) {
+                messages.push(ChatMessage {
+                    role: "system".into(),
+                    content: sys.to_string(),
+                });
+            }
+            for msg in &request.messages {
+                let role = match msg.role {
+                    crate::agent::llm::Role::System => "system",
+                    crate::agent::llm::Role::User => "user",
+                    crate::agent::llm::Role::Assistant => "assistant",
+                    crate::agent::llm::Role::Tool => "tool",
+                };
+                let text = msg
+                    .content
+                    .iter()
+                    .filter_map(|block| match block {
+                        ContentBlock::Text { text } => Some(text.as_str()),
+                        ContentBlock::ToolResult { content, .. } => Some(content.as_str()),
+                        _ => None,
+                    })
+                    .collect::<Vec<_>>()
+                    .join("\n");
+                messages.push(ChatMessage {
+                    role: role.into(),
+                    content: text,
+                });
+            }
+
+            let spec = ModelSpec {
+                id: format!("llm:{}", self.cfg.model_path.display()),
+                task: crate::model::registry::Task::Llm,
+                engine: crate::model::broker::llama_adapter::ENGINE_NAME.into(),
+                model_path: self.cfg.model_path.clone(),
+                mmproj_path: None,
+                ctx_size: self.cfg.n_ctx,
+                idle_timeout_secs: 600,
+            };
+
+            let resp = crate::model::ipc::infer(
+                spec,
+                Priority::Interactive,
+                BrokerRequest::Chat {
+                    messages,
+                    max_tokens: request.max_tokens.unwrap_or(self.cfg.max_tokens),
+                    temperature: request.temperature.or(Some(self.cfg.temperature)),
+                    cache_prompt: true,
+                },
+                std::time::Duration::from_secs(300),
+            )
+            .await
+            .map_err(LlmError::Internal)?;
+
+            if let BrokerResponse::Chat {
+                text,
+                finish_reason,
+                prompt_tokens,
+                completion_tokens,
+            } = resp
+            {
+                return Ok(ChatResponse {
+                    model: self.model_spec.clone(),
+                    content: vec![ContentBlock::Text { text }],
+                    tool_calls: Vec::new(),
+                    finish_reason: match finish_reason.as_str() {
+                        "stop" => FinishReason::Stop,
+                        "length" => FinishReason::Length,
+                        _ => FinishReason::Other,
+                    },
+                    usage: Usage {
+                        input_tokens: prompt_tokens,
+                        output_tokens: completion_tokens,
+                        ..Default::default()
+                    },
+                });
+            }
+            return Err(LlmError::Internal(
+                "unexpected broker response for local chat".into(),
+            ));
+        }
+
         let engine = self.ensure_engine().await?;
 
         let prompt =

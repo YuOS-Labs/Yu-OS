@@ -1,0 +1,15 @@
+[Unit]
+Description=Yu OS — Unified Local Model Broker
+After=default.target
+ConditionFileIsExecutable=/usr/local/bin/yu
+StartLimitIntervalSec=300
+StartLimitBurst=5
+
+[Service]
+Type=simple
+ExecStart=/usr/local/bin/yu model serve
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=default.target
