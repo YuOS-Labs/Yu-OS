@@ -778,16 +778,19 @@ void IHyprRenderer::renderWindow(CRenderContext& ctx, PHLWINDOW pWindow, PHLMONI
             renderdata.blur = false;
         }
 
+        const auto     WIN_GEOM = pWindow->backend().isX11() ? CBox{} : pWindow->backend().geometry().box;
+        const Vector2D NEG_GEOM = {std::min(0.0, WIN_GEOM.x), std::min(0.0, WIN_GEOM.y)};
+
         renderdata.surfaceCounter = 0;
         pWindow->wlSurface()->resource()->breadthfirst(
-            [&ctx, &renderdata, &pWindow](SP<CWLSurfaceResource> s, const Vector2D& offset, void* data) {
+            [&ctx, &renderdata, &pWindow, NEG_GEOM](SP<CWLSurfaceResource> s, const Vector2D& offset, void* data) {
                 if (!s->m_current.texture)
                     return;
 
                 if (s->m_current.size.x < 1 || s->m_current.size.y < 1)
                     return;
 
-                renderdata.localPos    = offset;
+                renderdata.localPos    = offset - NEG_GEOM;
                 renderdata.texture     = s->m_current.texture;
                 renderdata.surface     = s;
                 renderdata.mainSurface = s == pWindow->wlSurface()->resource();

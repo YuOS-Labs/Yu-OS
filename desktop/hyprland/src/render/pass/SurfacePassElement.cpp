@@ -34,6 +34,22 @@ CBox CSurfacePassElement::getTexBox() {
         // however, if surface buffer w / h < box, we need to adjust them
         const auto PWINDOW = PSURFACE ? Desktop::View::CWindow::fromView(PSURFACE->view()) : nullptr;
 
+        if (PWINDOW && !PWINDOW->backend().isX11()) {
+            const auto GEOM = PWINDOW->backend().geometry().box;
+            if (GEOM.x < 0 || GEOM.y < 0) {
+                const auto SIZE     = PSURFACE->resource()->m_current.size;
+                const auto REPORTED = PWINDOW->backend().reportedSize();
+                if (!INTERACTIVERESIZEINPROGRESS && REPORTED.x > 0 && REPORTED.y > 0) {
+                    const auto REALSIZE = PWINDOW->size(Desktop::View::IGeometric::GEOMETRIC_CURRENT);
+                    windowBox.width     = SIZE.x * (REALSIZE.x / REPORTED.x);
+                    windowBox.height    = SIZE.y * (REALSIZE.y / REPORTED.y);
+                } else {
+                    windowBox.width  = SIZE.x;
+                    windowBox.height = SIZE.y;
+                }
+            }
+        }
+
         // center the surface if it's smaller than the viewport we assign it
         if (PSURFACE && !PSURFACE->m_fillIgnoreSmall && PSURFACE->small() /* guarantees PWINDOW */) {
             const auto CORRECT  = PSURFACE->correctSmallVec();

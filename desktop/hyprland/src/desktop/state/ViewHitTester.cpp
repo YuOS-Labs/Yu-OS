@@ -15,6 +15,7 @@
 #include "../../workspace/HLWorkspace.hpp"
 #include "workspace/AbstractWorkspace.hpp"
 
+#include <algorithm>
 #include <cmath>
 #include <ranges>
 #include <tuple>
@@ -281,7 +282,11 @@ SP<CWLSurfaceResource> CViewHitTester::windowSurfaceAt(const Vector2D& pos, PHLW
         return PPOPUP->wlSurface()->resource();
     }
 
-    auto [surf, local] = window->wlSurface()->resource()->at(pos - window->position(Desktop::View::IGeometric::GEOMETRIC_GOAL), true);
+    const auto     GEOM     = window->backend().geometry().box;
+    const Vector2D NEG_GEOM = {std::min(0.0, GEOM.x), std::min(0.0, GEOM.y)};
+    const Vector2D OFFSET   = NEG_GEOM != Vector2D{} ? NEG_GEOM : -window->wlSurface()->correctSmallVec();
+
+    auto [surf, local] = window->wlSurface()->resource()->at(pos - window->position(Desktop::View::IGeometric::GEOMETRIC_GOAL) + OFFSET, true);
     if (surf) {
         surfaceLocal = local;
         return surf;

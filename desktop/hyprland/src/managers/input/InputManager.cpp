@@ -546,8 +546,10 @@ void CInputManager::mouseMoveUnified(uint32_t time, bool refocus, bool mouse, st
             if (!pFoundWindow->backend().isX11()) {
                 foundSurface = Desktop::viewState()->hitTest().windowSurfaceAt(mouseCoords, pFoundWindow, surfaceCoords);
                 if (!foundSurface) {
-                    foundSurface = pFoundWindow->wlSurface()->resource();
-                    surfacePos   = pFoundWindow->position(Desktop::View::IGeometric::GEOMETRIC_CURRENT);
+                    const auto     GEOM     = pFoundWindow->backend().geometry().box;
+                    const Vector2D NEG_GEOM = {std::min(0.0, GEOM.x), std::min(0.0, GEOM.y)};
+                    foundSurface            = pFoundWindow->wlSurface()->resource();
+                    surfacePos              = pFoundWindow->position(Desktop::View::IGeometric::GEOMETRIC_CURRENT) - NEG_GEOM;
                 }
             } else {
                 foundSurface = pFoundWindow->wlSurface()->resource();

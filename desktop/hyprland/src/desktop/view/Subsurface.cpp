@@ -8,6 +8,8 @@
 #include "../../managers/input/InputManager.hpp"
 #include "../../output/Monitor.hpp"
 
+#include <algorithm>
+
 using namespace Desktop;
 using namespace Desktop::View;
 
@@ -324,9 +326,10 @@ Vector2D CSubsurface::coordsRelativeToParent() const {
 Vector2D CSubsurface::coordsGlobal() const {
     Vector2D coords = coordsRelativeToParent();
 
-    if (!m_windowParent.expired())
-        coords += m_windowParent->position(Desktop::View::IGeometric::GEOMETRIC_CURRENT);
-    else if (m_popupParent)
+    if (!m_windowParent.expired()) {
+        const auto GEOM = m_windowParent->backend().isX11() ? CBox{} : m_windowParent->backend().geometry().box;
+        coords += m_windowParent->position(Desktop::View::IGeometric::GEOMETRIC_CURRENT) - Vector2D{std::min(0.0, GEOM.x), std::min(0.0, GEOM.y)};
+    } else if (m_popupParent)
         coords += m_popupParent->coordsGlobal();
     else if (!m_layerSurfaceParent.expired())
         coords += m_layerSurfaceParent->position(Desktop::View::IGeometric::GEOMETRIC_CURRENT);
