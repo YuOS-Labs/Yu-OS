@@ -40,10 +40,11 @@ reject local LLMs there, and the setup catalogue marks them
 small local models are not gated.
 
 All local model tasks (LLM, STT, Embed, TTS) route through the per-user
-unified Model Broker (`yuos-model.service` / `yu model serve`). Models are
-loaded strictly on demand — configurations with zero, one, or any subset of
-local models only load the models actually invoked, while cloud providers
-bypass the broker entirely. Runtimes plug in through `broker::adapter::RuntimeAdapter`.
+unified [Model Broker](../../../docs/model-broker.md) (`yuos-model.service` /
+`yu model serve`). Models are loaded strictly on demand — configurations with
+zero, one, or any subset of local models only load the models actually invoked,
+while cloud providers bypass the broker entirely. Runtimes plug in through
+`broker::adapter::RuntimeAdapter`.
 
 Task callers depend on model-task interfaces, not engine implementation
 details. Engine packages are validated before loading; local failure must not
