@@ -94,7 +94,7 @@ impl ModelBroker {
     pub fn with_default_adapters(slots_dir: PathBuf) -> Self {
         let mut adapters = AdapterRegistry::new();
         adapters.register(Arc::new(llama_adapter::LlamaCppAdapter::new(slots_dir)));
-        adapters.register(Arc::new(onnx_adapter::OnnxAdapter::new()));
+        adapters.register(Arc::new(onnx_adapter::OnnxAdapter));
         Self::new(adapters, host_memory::model_budget_bytes())
     }
 

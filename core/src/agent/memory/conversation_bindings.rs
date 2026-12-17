@@ -130,8 +130,7 @@ impl MemoryDb {
 
     /// Replays an interrupted voice reply as only what the user heard
     /// (Pipecat `LLMAssistantAggregator` on interruption): the task's
-    /// text-only assistant rows leave replay and the spoken prefix, if
-    /// any, becomes the task's reply.
+    /// unplayed assistant text leaves replay without dropping tool activity.
     pub(crate) fn replace_task_reply(
         &self,
         session_id: &str,
@@ -180,44 +179,82 @@ impl MemoryDb {
                 "spoken reply is not the latest conversation turn".to_string(),
             ));
         }
-        let replies = {
+        let rows = {
             let mut statement = tx.prepare(&format!(
-                "SELECT messages.id, messages.content FROM messages
+                "SELECT messages.id, messages.role, messages.content FROM messages
                  JOIN conversation_message_tasks AS binding ON binding.message_id = messages.id
                  WHERE binding.session_id = ?1 AND binding.task_id = ?2
-                   AND binding.is_user_prompt = 0 AND messages.role = 'assistant'
-                   {filter}"
+                   AND binding.is_user_prompt = 0 {filter}
+                 ORDER BY messages.ts_ms, messages.id"
             ))?;
             let rows = statement
                 .query_map(params![session_id, task_id], |row| {
-                    Ok((row.get::<_, i64>(0)?, row.get::<_, String>(1)?))
+                    Ok((
+                        row.get::<_, i64>(0)?,
+                        row.get::<_, String>(1)?,
+                        row.get::<_, String>(2)?,
+                    ))
                 })?
                 .collect::<Result<Vec<_>, _>>()?;
             rows
         };
-        for (_, content) in &replies {
-            let parsed = super::history::parse_stored_content(content);
-            if !parsed.tool_calls.is_empty() && !parsed.text.trim().is_empty() {
-                return Err(MemoryError::InvalidRecording(
-                    "interrupted reply contains text mixed with a tool call".to_string(),
-                ));
-            }
-        }
-        let replies = replies
-            .into_iter()
-            .filter(|(_, content)| !content.contains("[tool_use:"))
+        let retained = rows
+            .iter()
+            .map(|(_, role, content)| {
+                if role != "assistant" {
+                    return content.clone();
+                }
+                content
+                    .lines()
+                    .filter(|line| {
+                        line.trim_start().starts_with("[tool_use:")
+                            && !super::history::parse_stored_content(line).tool_calls.is_empty()
+                    })
+                    .collect::<Vec<_>>()
+                    .join("\n")
+            })
             .collect::<Vec<_>>();
-        if replies.len() == 1 && replies[0].1 == spoken {
+        let mixed = rows
+            .iter()
+            .zip(&retained)
+            .any(|((_, role, original), kept)| role == "assistant" && !kept.is_empty() && kept != original);
+        let mut text_rows = rows
+            .iter()
+            .zip(&retained)
+            .filter_map(|((_, role, original), kept)| {
+                (role == "assistant" && kept.is_empty()).then_some(original)
+            });
+        if !mixed
+            && text_rows.next().is_some_and(|text| text == spoken)
+            && text_rows.next().is_none()
+        {
             return Ok(());
         }
         let now = current_ts_ms();
-        for (message_id, _) in &replies {
+        for ((message_id, role, _), kept) in rows.iter().zip(&retained) {
+            if !mixed && (role != "assistant" || !kept.is_empty()) {
+                continue;
+            }
             tx.execute(
                 "INSERT OR IGNORE INTO conversation_replay_exclusions(
                      message_id, session_id, reverted_at_ms
                  ) VALUES (?, ?, ?)",
                 params![message_id, session_id, now],
             )?;
+            if role != "assistant" || !kept.is_empty() {
+                // Copy in replay order so equal timestamps cannot separate a
+                // retained tool call from its result. Originals remain inspectable.
+                tx.execute(
+                    "INSERT INTO messages
+                         (session_id, role, content, ts_ms, trust_class, trust_source, trust_lineage)
+                     SELECT session_id, role, ?1, ts_ms, trust_class, trust_source, trust_lineage
+                     FROM messages WHERE id = ?2",
+                    params![kept, message_id],
+                )?;
+                insert_binding(
+                    &tx, tx.last_insert_rowid(), session_id, task_id, user_message_id, false,
+                )?;
+            }
         }
         if !spoken.is_empty() {
             let segment = crate::agent::trust::LabeledSegment::of(

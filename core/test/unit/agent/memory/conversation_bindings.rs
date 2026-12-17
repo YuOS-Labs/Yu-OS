@@ -56,7 +56,7 @@ fn interrupted_reply_never_reorders_a_later_turn() {
 }
 
 #[test]
-fn interrupted_reply_does_not_replay_unheard_text_in_a_tool_call() {
+fn interrupted_reply_keeps_ordered_tool_activity_without_unheard_text() {
     let db = MemoryDb::open_in_memory().unwrap();
     let turn = db
         .record_task_user_message("session", "task", &segment(SourceKind::UserMessage), "prompt")
@@ -65,10 +65,26 @@ fn interrupted_reply_does_not_replay_unheard_text_in_a_tool_call() {
         &turn,
         "assistant",
         &segment(SourceKind::ModelResponse),
-        "Unheard text.\n[tool_use:search] {}",
+        "Heard sentence. Unheard text.\n[tool_use:search] {}",
     )
     .unwrap();
-    assert!(db.replace_task_reply("session", "task", "").is_err());
+    db.record_task_message(
+        &turn,
+        "user",
+        &segment(SourceKind::BuiltinToolResult),
+        "[tool_result] found",
+    )
+    .unwrap();
+    db.replace_task_reply("session", "task", "Heard sentence.").unwrap();
+    db.replace_task_reply("session", "task", "Heard sentence.").unwrap();
+
+    let page = db.conversation_history_page("session", 20).unwrap();
+    let content = page.messages.iter().map(|m| m.message.content.as_str()).collect::<Vec<_>>();
+    assert_eq!(
+        content,
+        ["prompt", "[tool_use:search] {}", "[tool_result] found", "Heard sentence."]
+    );
+    assert_eq!(db.count_total().unwrap(), 6);
 }
 
 #[test]

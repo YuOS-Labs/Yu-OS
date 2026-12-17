@@ -18,21 +18,16 @@ use crate::model::registry::Task;
 
 /// Inference scheduling priority. Higher-priority work jumps ahead of lower
 /// priority work in the broker queue.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Priority {
     /// Voice dictation (STT) and speech output (TTS).
     Realtime = 0,
     /// Interactive chat (LLM) and single-query semantic routing.
+    #[default]
     Interactive = 1,
     /// Bulk file indexing and background maintenance.
     Background = 2,
-}
-
-impl Default for Priority {
-    fn default() -> Self {
-        Self::Interactive
-    }
 }
 
 /// Static capabilities advertised by a runtime adapter.

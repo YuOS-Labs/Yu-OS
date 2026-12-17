@@ -217,12 +217,6 @@ fn encode_wav(samples: &[f32], sample_rate: u32) -> Vec<u8> {
 
 pub struct OnnxAdapter;
 
-impl OnnxAdapter {
-    pub fn new() -> Self {
-        Self
-    }
-}
-
 #[async_trait]
 impl RuntimeAdapter for OnnxAdapter {
     fn name(&self) -> &'static str {

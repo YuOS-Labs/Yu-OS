@@ -2,7 +2,8 @@
 //!
 //! Ports pipecat/audio/vad/{vad_analyzer,silero}.py, pipecat/audio/volume.py,
 //! pipecat/audio/turn/smart_turn/{base_smart_turn,local_smart_turn_v3,
-//! _whisper_features}.py with Pipecat's default parameters. Audio is 16 kHz
+//! _whisper_features}.py. Live Voice waits longer for VAD stop because final
+//! ASR starts only after the turn is committed. Audio is 16 kHz
 //! mono f32 in [-1, 1].
 
 use std::path::PathBuf;
@@ -216,7 +217,7 @@ fn integrated_loudness(audio: &[f32]) -> f32 {
 const VAD_CONFIDENCE: f32 = 0.7;
 const VAD_MIN_VOLUME: f32 = 0.6;
 pub const VAD_START_SECS: f64 = 0.2;
-const VAD_STOP_SECS: f64 = 0.2;
+const VAD_STOP_SECS: f64 = 0.6;
 const VOLUME_SMOOTHING: f32 = 0.2;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

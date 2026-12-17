@@ -3139,6 +3139,7 @@ impl App {
             task = self.queue_voice_sentence(generation, answer);
         }
         if self.voice_reply_sender.take().is_none() {
+            self.voice_reply_task_id = None;
             self.cancel_voice_reply();
         }
         task
@@ -3150,6 +3151,8 @@ impl App {
         }
         if let Err(error) = result {
             warn!("voice reply playback failed: {error}");
+        } else {
+            self.voice_reply_task_id = None;
         }
         self.voice_playback_abort = None;
         self.cancel_voice_reply();
@@ -3157,13 +3160,21 @@ impl App {
     }
 
     fn cancel_voice_reply(&mut self) {
+        if let Some(abort) = self.voice_playback_abort.take() {
+            abort.abort();
+        }
+        if let Some(task_id) = self.voice_reply_task_id.take() {
+            let spoken = self
+                .voice_reply_spoken
+                .lock()
+                .unwrap_or_else(|error| error.into_inner())
+                .join(" ");
+            self.sessions.mark_spoken(&task_id, spoken);
+        }
         self.voice_reply_generation = None;
         self.voice_reply_text.reset();
         self.voice_reply_sender = None;
         self.voice_reply_emitted = false;
-        if let Some(abort) = self.voice_playback_abort.take() {
-            abort.abort();
-        }
     }
 
     fn handle_stream_event(&mut self, generation: u64, event: StreamEvent) -> Task<Message> {
@@ -3528,21 +3539,10 @@ impl App {
         {
             LiveVoiceTick::Continue => Task::none(),
             LiveVoiceTick::Interrupt => {
-                if self.voice_reply_generation.is_some()
-                    && let Some(task_id) = self.voice_reply_task_id.take()
-                {
-                    // Pipecat keeps only fully played sentences in context.
-                    let spoken = self
-                        .voice_reply_spoken
-                        .lock()
-                        .unwrap_or_else(|e| e.into_inner())
-                        .join(" ");
-                    self.sessions.mark_spoken(&task_id, spoken.trim().to_string());
-                }
-                self.cancel_voice_reply();
                 if self.stream.is_active() {
                     self.stop_stream()
                 } else {
+                    self.cancel_voice_reply();
                     Task::none()
                 }
             }
