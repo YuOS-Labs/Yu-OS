@@ -37,6 +37,7 @@ mod workspaces;
 mod queue_panel;
 mod overlay;
 mod pages;
+mod presented;
 mod quick_actions;
 mod recorder;
 mod selectable;
@@ -189,6 +190,7 @@ pub enum Message {
     PickActivityContinuityFile,
     EditorAction(text_editor::Action),
     SetPrompt(String),
+    AnswerQuestion(String),
     Submit,
     StopStream,
     RetryMessage(usize),
@@ -201,6 +203,7 @@ pub enum Message {
     UserProfileLoaded(String, Option<(std::path::PathBuf, Option<std::time::SystemTime>)>),
     ToggleDetails(usize),
     ToggleTools(usize),
+    ToggleTasks,
     ToggleToolGroup(usize, String),
     ChatScrolled(scrollable::Viewport),
     ScrollToBottom,
@@ -343,6 +346,7 @@ pub struct App {
     attached_paths: Vec<dnd::AttachedPath>,
     dnd_hovered: bool,
     session_filter: String,
+    tasks_open: bool,
     renaming_session: Option<usize>,
     rename_session_title: String,
     queued_followups: usize,
@@ -433,6 +437,7 @@ impl Application for App {
             attached_paths: Vec::new(),
             dnd_hovered: false,
             session_filter: String::new(),
+            tasks_open: false,
             renaming_session: None,
             rename_session_title: String::new(),
             queued_followups: 0,
@@ -818,6 +823,10 @@ impl Application for App {
                 focus_editor()
             }
             Message::Submit => self.submit(false),
+            Message::AnswerQuestion(answer) => {
+                self.input = text_editor::Content::with_text(&answer);
+                self.submit(false)
+            }
             Message::StopStream => self.stop_stream(),
             Message::RetryMessage(message_index) => {
                 let Some((prefix, prompt, context, title)) =
@@ -927,6 +936,10 @@ impl Application for App {
                 {
                     message.tools_open = !message.tools_open;
                 }
+                Task::none()
+            }
+            Message::ToggleTasks => {
+                self.tasks_open = !self.tasks_open;
                 Task::none()
             }
             Message::ToggleToolGroup(index, name) => {

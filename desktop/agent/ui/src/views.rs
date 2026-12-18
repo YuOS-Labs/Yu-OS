@@ -9,6 +9,7 @@ use cosmic::widget::{Column, Row, button, container, scrollable, text};
 use cosmic::{Element, theme, widget};
 
 use crate::agent_mark;
+use crate::presented;
 use crate::bridge::{ModelsResponse, ToolCallView, ToolPhase, ToolResultView};
 use crate::fl;
 use crate::icons::{self, lucide};
@@ -1804,7 +1805,13 @@ impl App {
         col.into()
     }
 
-    fn message_bubble<'a>(&'a self, message: &'a ChatMessage, index: usize, compact: bool) -> Element<'a, Message> {
+    fn message_bubble<'a>(
+        &'a self,
+        messages: &'a [ChatMessage],
+        message: &'a ChatMessage,
+        index: usize,
+        compact: bool,
+    ) -> Element<'a, Message> {
         let body_size = if compact {
             (self.chat_font_size - 1.0).max(11.0)
         } else {
@@ -1888,7 +1895,11 @@ impl App {
                     column = column.push(self.reasoning_card(&message.reasoning, index, message.details_open));
                 }
                 let mut entries: Vec<(Option<&ToolCallView>, Option<&ToolResultView>)> = Vec::new();
-                for call in &message.tool_calls {
+                for call in message
+                    .tool_calls
+                    .iter()
+                    .filter(|call| !presented::is_presented(call))
+                {
                     let result = message.tool_results.iter().find(|result| {
                         !call.id.is_empty() && result.id.as_str() == call.id.as_str()
                     });
@@ -1909,6 +1920,16 @@ impl App {
                         index,
                         message.tools_open,
                     ));
+                }
+                if message.tool_calls.iter().any(|call| call.name == presented::TODO) {
+                    let mut before = None;
+                    for earlier in &messages[..index] {
+                        presented::replay(&mut before, earlier);
+                    }
+                    let mut after = before.clone();
+                    if presented::replay(&mut after, message) {
+                        column = column.push(Self::task_update(before.as_ref(), after.as_ref()));
+                    }
                 }
                 for warning in &message.warnings {
                     column = column.push(Self::warning_card(warning));
@@ -1956,6 +1977,11 @@ impl App {
                         self.text_selection.clone(),
                         dark,
                     ));
+                }
+                if let Some(answer) = presented::answer_after(messages, index) {
+                    for question in message.tool_calls.iter().filter_map(presented::question) {
+                        column = column.push(Self::question_receipt(question, &answer.content));
+                    }
                 }
                 if message.in_progress {
                     let row = if self.stream.is_cancelling() {
@@ -2167,6 +2193,227 @@ impl App {
         .into()
     }
 
+    fn task_row(
+        status: presented::TaskStatus,
+        label: String,
+        size: f32,
+    ) -> Element<'static, Message> {
+        let p = styles::active();
+        let icon = match status {
+            presented::TaskStatus::Completed => icons::CIRCLE_CHECK,
+            presented::TaskStatus::InProgress => icons::CIRCLE_DOT,
+            presented::TaskStatus::Cancelled => icons::CIRCLE_MINUS,
+            presented::TaskStatus::Pending => icons::CIRCLE,
+        };
+        let label = if status == presented::TaskStatus::InProgress {
+            text(label).size(size).font(medium()).width(Length::Fill)
+        } else {
+            colored(label, size, p.muted_foreground).width(Length::Fill)
+        };
+        Row::new()
+            .push(container(lucide(icon, 14)).padding([1, 0, 0, 0]))
+            .push(label)
+            .spacing(6)
+            .align_y(Alignment::Start)
+            .into()
+    }
+
+    fn checklist(list: &presented::TaskList, size: f32) -> Element<'static, Message> {
+        list.iter()
+            .fold(Column::new().spacing(4), |column, task| {
+                column.push(Self::task_row(task.status, task.title.clone(), size))
+            })
+            .into()
+    }
+
+    fn task_header(
+        list: Option<&presented::TaskList>,
+        chevron: Option<bool>,
+    ) -> Element<'static, Message> {
+        let (done, total) = list.map_or((0, 0), |list| (presented::completed(list), list.len()));
+        let mut row = Row::new()
+            .push(lucide(icons::LIST_CHECKS, 15))
+            .push(text("Tasks").size(12.5).font(medium()))
+            .push(muted(format!("{done}/{total}"), 12.5))
+            .spacing(6)
+            .align_y(Alignment::Center);
+        if let Some(open) = chevron {
+            row = row.push(widget::space::horizontal()).push(lucide(
+                if open {
+                    icons::CHEVRON_DOWN
+                } else {
+                    icons::CHEVRON_RIGHT
+                },
+                14,
+            ));
+        }
+        row.into()
+    }
+
+    /// Orca's inline task update: the list the first time, then what changed.
+    fn task_update(
+        before: Option<&presented::TaskList>,
+        after: Option<&presented::TaskList>,
+    ) -> Element<'static, Message> {
+        use presented::{TaskChange, TaskStatus};
+        let mut column = Column::new()
+            .push(Self::task_header(after, None))
+            .spacing(6)
+            .width(Length::Fill);
+        match (before, after) {
+            (None, Some(list)) => column = column.push(Self::checklist(list, 13.0)),
+            _ => {
+                let changes = presented::changes(before, after);
+                if changes.is_empty() {
+                    column = column.push(muted("Tasks unchanged", 12.5));
+                }
+                for change in changes {
+                    let (status, label) = match change {
+                        TaskChange::Added(task) => (TaskStatus::Pending, format!("Added {task}")),
+                        TaskChange::Removed(task) => (TaskStatus::Cancelled, format!("Removed {task}")),
+                        TaskChange::Started(task) => (TaskStatus::InProgress, format!("Started {task}")),
+                        TaskChange::Completed(task) => (TaskStatus::Completed, format!("Completed {task}")),
+                        TaskChange::Cancelled(task) => (TaskStatus::Cancelled, format!("Cancelled {task}")),
+                        TaskChange::Reset(task) => (TaskStatus::Pending, format!("Marked pending: {task}")),
+                    };
+                    column = column.push(Self::task_row(status, label, 13.0));
+                }
+            }
+        }
+        let muted_color = styles::active().muted_foreground;
+        container(column)
+            .padding([2, 0])
+            .class(theme::Container::custom(move |_| cosmic::widget::container::Style {
+                icon_color: Some(muted_color),
+                ..Default::default()
+            }))
+            .into()
+    }
+
+    /// Orca's docked task list: a collapsible `Tasks n/m` row above the composer.
+    fn task_dock(&self, list: presented::TaskList) -> Element<'static, Message> {
+        let muted_color = styles::active().muted_foreground;
+        let mut column = Column::new().width(Length::Fill).push(
+            button::custom(Self::task_header(Some(&list), Some(self.tasks_open)))
+            .width(Length::Fill)
+            .padding([8, 12])
+            .class(styles::btn(Btn::Ghost))
+            .on_press(Message::ToggleTasks),
+        );
+        if self.tasks_open {
+            column = column.push(
+                scrollable(container(Self::checklist(&list, 12.5)).padding([0, 12, 10, 12]))
+                    .height(Length::Shrink)
+                    .width(Length::Fill),
+            );
+        }
+        container(column)
+            .width(Length::Fill)
+            .max_height(200.0)
+            .class(theme::Container::custom(move |theme| cosmic::widget::container::Style {
+                icon_color: Some(muted_color),
+                ..styles::queue_tray(theme)
+            }))
+            .into()
+    }
+
+    fn question_receipt(question: presented::Question, answer: &str) -> Element<'static, Message> {
+        let picked = question.options.iter().position(|option| option == answer.trim());
+        let answer = answer.lines().next().unwrap_or_default().to_string();
+        let muted_color = styles::active().muted_foreground;
+        container(
+            Column::new()
+                .push(
+                    Row::new()
+                        .push(lucide(icons::MESSAGE_CIRCLE_QUESTION, 13))
+                        .push(muted(question.question, 12.5).width(Length::Fill))
+                        .spacing(8)
+                        .align_y(Alignment::Center),
+                )
+                .push(
+                    Row::new()
+                        .push(
+                            container(match picked {
+                                Some(index) => text((index + 1).to_string()).size(10.5).font(semibold()),
+                                None => text("·").size(10.5),
+                            })
+                            .width(Length::Fixed(18.0))
+                            .height(Length::Fixed(18.0))
+                            .center_x(Length::Fixed(18.0))
+                            .center_y(Length::Fixed(18.0))
+                            .class(theme::Container::custom(styles::option_badge(true))),
+                        )
+                        .push(text(answer).size(12.5).font(medium()).width(Length::Fill))
+                        .spacing(8)
+                        .align_y(Alignment::Center),
+                )
+                .spacing(6),
+        )
+        .padding([8, 12])
+        .width(Length::Fill)
+        .class(theme::Container::custom(move |theme| cosmic::widget::container::Style {
+            icon_color: Some(muted_color),
+            ..styles::tool_drawer(theme)
+        }))
+        .into()
+    }
+
+    /// Orca's question card: the question, then numbered answer tiles. A pick
+    /// sends at once; the composer below takes any other answer.
+    fn question_card(question: presented::Question) -> Element<'static, Message> {
+        let mut header = Column::new().spacing(4).push(
+            Row::new()
+                .push(lucide(icons::MESSAGE_CIRCLE_QUESTION, 15))
+                .push(
+                    text(question.question)
+                        .size(14.0)
+                        .font(semibold())
+                        .width(Length::Fill),
+                )
+                .spacing(8)
+                .align_y(Alignment::Start),
+        );
+        if let Some(reason) = question.reason {
+            header = header.push(
+                container(muted(reason, 12.5)).padding([0, 0, 0, 23]),
+            );
+        }
+        let mut body = Column::new()
+            .push(container(header).padding([14, 14, 4, 14]))
+            .width(Length::Fill);
+        if !question.options.is_empty() {
+            let mut options = Column::new().spacing(6);
+            for (index, option) in question.options.into_iter().enumerate() {
+                let badge = container(text((index + 1).to_string()).size(12.0).font(semibold()))
+                    .width(Length::Fixed(22.0))
+                    .height(Length::Fixed(22.0))
+                    .center_x(Length::Fixed(22.0))
+                    .center_y(Length::Fixed(22.0))
+                    .class(theme::Container::custom(styles::option_badge(false)));
+                options = options.push(
+                    button::custom(
+                        Row::new()
+                            .push(badge)
+                            .push(text(option.clone()).size(14.0).font(medium()).width(Length::Fill))
+                            .spacing(10)
+                            .align_y(Alignment::Center),
+                    )
+                    .width(Length::Fill)
+                    .padding([10, 12])
+                    .class(styles::question_option(false))
+                    .on_press(Message::AnswerQuestion(option)),
+                );
+            }
+            body = body.push(container(options).padding([8, 14, 14, 14]));
+        } else {
+            body = body.push(widget::Space::new().height(Length::Fixed(10.0)));
+        }
+        container(body)
+            .width(Length::Fill)
+            .class(theme::Container::custom(styles::question_card))
+            .into()
+    }
+
     fn warning_card(warning: &str) -> Element<'_, Message> {
         container(
             Row::new()
@@ -2198,7 +2445,7 @@ impl App {
             if message.is_visibly_empty() && !message.in_progress {
                 continue;
             }
-            column = column.push(self.message_bubble(message, index, compact));
+            column = column.push(self.message_bubble(&session.messages, message, index, compact));
         }
         if let Some(error) = &self.error {
             column = column.push(Self::error_card(error, None));
@@ -2220,10 +2467,25 @@ impl App {
     fn input_card(&self, compact: bool) -> Element<'_, Message> {
         let streaming = self.stream.is_active();
         let cancelling = self.stream.is_cancelling();
+        let question = (!streaming && !cancelling)
+            .then(|| self.active_session())
+            .flatten()
+            .and_then(|session| presented::pending_question(&session.messages));
+        let answer_keys = question
+            .as_ref()
+            .filter(|_| self.input.text().trim().is_empty())
+            .map(|question| question.options.clone())
+            .unwrap_or_default();
         let placeholder = if self.voice.is_recording() {
             fl!("listening")
         } else if self.voice.is_processing() {
             fl!("transcribing")
+        } else if let Some(question) = &question {
+            if question.options.is_empty() {
+                "Type your answer…".to_string()
+            } else {
+                "Or type another answer…".to_string()
+            }
         } else if streaming {
             "Send a follow-up…".to_string()
         } else {
@@ -2251,6 +2513,20 @@ impl App {
             .on_action(Message::EditorAction)
             .key_binding(move |press| {
                 let focused = matches!(press.status, text_editor::Status::Focused { .. });
+                if focused
+                    && !press.modifiers.command()
+                    && !press.modifiers.alt()
+                    && let Key::Character(c) = &press.key
+                    && let Some(option) = c
+                        .parse::<usize>()
+                        .ok()
+                        .and_then(|digit| digit.checked_sub(1))
+                        .and_then(|index| answer_keys.get(index))
+                {
+                    return Some(text_editor::Binding::Custom(Message::AnswerQuestion(
+                        option.clone(),
+                    )));
+                }
                 if focused && press.modifiers.command() && !press.modifiers.alt() {
                     if let Key::Character(c) = &press.key {
                         match c.as_str() {
@@ -2501,11 +2777,20 @@ impl App {
             }));
 
         let mut content = Column::new().spacing(8).max_width(CONTENT_WIDTH);
+        if let Some(list) = self
+            .active_session()
+            .and_then(|session| presented::docked(&session.messages))
+        {
+            content = content.push(self.task_dock(list));
+        }
         let local_pending = self.local_pending_prompts();
         if streaming || cancelling || !local_pending.is_empty() {
             if let Some(tray) = self.queue.view_with_local(&local_pending) {
                 content = content.push(tray);
             }
+        }
+        if let Some(question) = question {
+            content = content.push(Self::question_card(question));
         }
         content = content.push(composer);
 

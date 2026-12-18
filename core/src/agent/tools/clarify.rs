@@ -136,7 +136,9 @@ impl Tool for Clarify {
 
     fn description(&self) -> &str {
         "Ask the user a clarifying question when intent is ambiguous or required information is missing. \
-         Returns the user's answer, or a `pending` marker in headless mode."
+         Give short `options` when the answer is a choice; the user sees a card with numbered options and can \
+         also type a free answer. A `pending` result means the question is on screen: end your turn without \
+         further tool calls, and the answer arrives as the user's next message."
     }
 
     fn input_schema(&self) -> serde_json::Value {

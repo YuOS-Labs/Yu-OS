@@ -606,7 +606,8 @@ The chat stream covers `task`, `delta` (`text` remains a decode alias),
 `reasoning`, `tool_use_start`, `tool_use`, `tool_start`, `tool_result`,
 `warning`, `turn_done`, `done`, and `error`. The shared decoder also retains
 the `tool_input_delta` compatibility event, while the bridge continues
-suppressing live tool arguments. Tool results expose status, latency and
+suppressing live tool arguments except for `yu_clarify` and `yu_todo`, whose
+model-authored input is the question card or task list the UI renders. Tool results expose status, latency and
 returned-byte count; only failed tools may carry a secondarily redacted,
 2-KiB-bounded error preview. Successful result bodies remain inside the Agent
 runtime/history trajectory. Unknown future event names are ignored by v3

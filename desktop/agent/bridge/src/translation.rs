@@ -150,7 +150,12 @@ struct CoreToolCall {
     id: String,
     #[serde(default)]
     name: String,
+    #[serde(default)]
+    input: Option<serde_json::Value>,
 }
+
+/// Tools whose input is itself the presentation: question cards and task lists.
+const PRESENTED_INPUT_TOOLS: &[&str] = &["yu_clarify", "yu_todo"];
 
 #[derive(Debug, Deserialize)]
 struct CoreContentBlock {
@@ -413,10 +418,13 @@ pub fn stream_events(
 }
 
 fn tool_use_event(call: CoreToolCall) -> StreamEvent {
+    let input = call
+        .input
+        .filter(|_| PRESENTED_INPUT_TOOLS.contains(&call.name.as_str()));
     StreamEvent::ToolUse(ToolUsePayload {
         id: call.id,
         name: call.name,
-        input: None,
+        input,
     })
 }
 

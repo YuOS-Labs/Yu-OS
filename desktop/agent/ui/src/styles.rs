@@ -213,6 +213,62 @@ pub(crate) fn queue_tray(theme: &Theme) -> container::Style {
     surface(Some(bg), p.foreground, bordered(border, 12.0))
 }
 
+/// Question card docked above the composer: `rounded-xl border-primary/28 shadow-sm`.
+pub(crate) fn question_card(theme: &Theme) -> container::Style {
+    let p = palette(theme);
+    let bg = if p.dark { rgb(0x161b22) } else { rgb(0xffffff) };
+    container::Style {
+        shadow: Shadow {
+            color: Color { r: 0.0, g: 0.0, b: 0.0, a: if p.dark { 0.24 } else { 0.05 } },
+            offset: Vector::new(0.0, 1.0),
+            blur_radius: 6.0,
+        },
+        ..surface(Some(bg), p.foreground, bordered(alpha(p.foreground, 0.28), 14.0))
+    }
+}
+
+/// Answer tile: `bg-foreground/5`, hover `/8`; picked `bg-accent` with an inner ring.
+pub(crate) fn question_option(picked: bool) -> theme::Button {
+    let style = move |t: &Theme, hovered: bool| {
+        let p = palette(t);
+        button::Style {
+            shadow_offset: Vector::ZERO,
+            background: Some(Background::Color(if picked {
+                p.accent
+            } else {
+                alpha(p.foreground, if hovered { 0.08 } else { 0.05 })
+            })),
+            overlay: None,
+            border_radius: 10.0.into(),
+            border_width: if picked { 1.5 } else { 0.0 },
+            border_color: alpha(p.foreground, 0.45),
+            outline_width: 0.0,
+            outline_color: Color::TRANSPARENT,
+            icon_color: Some(p.foreground),
+            text_color: Some(p.foreground),
+        }
+    };
+    theme::Button::Custom {
+        active: Box::new(move |_, t| style(t, false)),
+        disabled: Box::new(move |t| style(t, false)),
+        hovered: Box::new(move |_, t| style(t, true)),
+        pressed: Box::new(move |_, t| style(t, true)),
+    }
+}
+
+/// Numbered option badge; picked becomes a primary check.
+pub(crate) fn option_badge(picked: bool) -> impl Fn(&Theme) -> container::Style {
+    move |theme| {
+        let p = palette(theme);
+        if picked {
+            surface(Some(p.primary), p.primary_foreground, bordered(p.primary, 6.0))
+        } else {
+            let bg = if p.dark { rgb(0x161b22) } else { rgb(0xffffff) };
+            surface(Some(bg), p.foreground, bordered(alpha(p.foreground, 0.18), 6.0))
+        }
+    }
+}
+
 pub(crate) fn jump_bottom_pill(theme: &Theme) -> container::Style {
     let p = palette(theme);
     let bg = if p.dark { rgb(0x21262d) } else { rgb(0xffffff) };

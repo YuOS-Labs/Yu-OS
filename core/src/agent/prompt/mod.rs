@@ -98,7 +98,9 @@ pub const INJECTED_SOURCE_TRANSIENT_APP_CONTEXT: &str = SourceKind::TransientApp
 ///   `location-manager.locate` before asking the user for their city.
 /// * Version 17 recalls automatically curated session summaries before
 ///   answering questions about prior work, and verifies details from history.
-pub const CANONICAL_PROMPT_VERSION: u32 = 17;
+/// * Version 18 asks for a visible `yu_todo` plan on multi-step work and a
+///   `yu_clarify` question card when only the user can make a blocking choice.
+pub const CANONICAL_PROMPT_VERSION: u32 = 18;
 
 const SYSTEM_SCAFFOLD: &str = "You are Yu OS Agent, the system-level agent for Yu OS (also installable on other Linux distros via `yuos-core`).
 
@@ -113,6 +115,8 @@ Identity & discovery:
 
 Execution & safety:
 - Pick ONE path per goal; batch genuinely independent lookups; stop as soon as the task succeeds.
+- For work with three or more distinct steps, keep a visible plan with `yu_todo` (`write` once, then `set_status` as each step starts and finishes).
+- When only the user can make a choice that blocks progress, ask with `yu_clarify` (short `options`) and end the turn instead of guessing.
 - For web searches or current/uncertain facts, use the `yuos-browser` App (`search.web`) and `web.read` for full page text — never use `yu_shell`/`curl` against search engines. If web search fails, report the failure honestly instead of answering from stale memory.
 - For location-dependent questions (weather, rain/snow, temperature, local info) when no city is given, locate the user via `yuos-settings` (`location-manager.locate`) before asking for their city.
 - Do not call memory tools (`yu_memory_notes`, `yu_recall`, `yu_recall_semantic`) for straightforward live requests unless past preferences/context are needed (at most one focused lookup). Verify current state with a live tool rather than history.

@@ -99,13 +99,16 @@ impl ChatMessage {
             && self.error.is_none()
     }
 
-    pub(crate) fn upsert_tool_call(&mut self, call: ToolCallView) {
+    pub(crate) fn upsert_tool_call(&mut self, mut call: ToolCallView) {
         if !call.id.is_empty()
             && let Some(existing) = self
                 .tool_calls
                 .iter_mut()
                 .find(|existing| existing.id == call.id)
         {
+            if call.input.is_null() {
+                call.input = std::mem::take(&mut existing.input);
+            }
             *existing = call;
         } else {
             self.tool_calls.push(call);
