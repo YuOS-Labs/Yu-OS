@@ -299,8 +299,15 @@ pub enum Message {
     CancelRenameSession,
     ArchiveSession(usize),
     ForkSession(usize),
+    ForkFrom(usize),
+    AskRewind(Option<usize>),
+    Rewind(usize),
     SessionUpdated(Result<SessionSummary, String>),
     SessionForked(Result<SessionSummary, String>),
+    SessionReverted {
+        prompt: String,
+        result: Result<SessionSummary, String>,
+    },
     FollowUpQueued {
         prompt: String,
         result: Result<yuos_agent_protocol::TaskStarted, String>,
@@ -347,6 +354,7 @@ pub struct App {
     dnd_hovered: bool,
     session_filter: String,
     tasks_open: bool,
+    rewind_confirm: Option<usize>,
     renaming_session: Option<usize>,
     rename_session_title: String,
     queued_followups: usize,
@@ -438,6 +446,7 @@ impl Application for App {
             dnd_hovered: false,
             session_filter: String::new(),
             tasks_open: false,
+            rewind_confirm: None,
             renaming_session: None,
             rename_session_title: String::new(),
             queued_followups: 0,
@@ -2002,8 +2011,55 @@ impl Application for App {
                     self.error = Some(fl!("bridge-offline"));
                     return Task::none();
                 };
-                effects::fork_session_task(endpoint, id)
+                effects::fork_session_task(endpoint, id, 0)
             }
+            Message::ForkFrom(index) => {
+                let Some((id, endpoint)) = self.idle_conversation() else {
+                    return Task::none();
+                };
+                let dropped = self
+                    .active_session()
+                    .map_or(0, |session| session::user_turns_from(&session.messages, index + 1));
+                effects::fork_session_task(endpoint, id, dropped)
+            }
+            Message::AskRewind(index) => {
+                self.rewind_confirm = index;
+                Task::none()
+            }
+            Message::Rewind(index) => {
+                self.rewind_confirm = None;
+                let Some((id, endpoint)) = self.idle_conversation() else {
+                    return Task::none();
+                };
+                let Some(session) = self.active_session() else {
+                    return Task::none();
+                };
+                let Some(prompt) = session
+                    .messages
+                    .get(index)
+                    .filter(|message| message.prompt)
+                    .map(|message| message.content.clone())
+                else {
+                    return Task::none();
+                };
+                let turns = session::user_turns_from(&session.messages, index);
+                effects::revert_session_task(endpoint, id, turns, prompt)
+            }
+            Message::SessionReverted { prompt, result } => match result {
+                Ok(summary) => {
+                    let index = self.sessions.apply_remote_summary(summary, false);
+                    self.sessions.invalidate_history(index);
+                    self.error = None;
+                    if index == self.sessions.active_index() {
+                        self.input = text_editor::Content::with_text(&prompt);
+                    }
+                    Task::batch([self.maybe_fetch_history(index), focus_editor()])
+                }
+                Err(error) => {
+                    self.error = Some(error);
+                    Task::none()
+                }
+            },
             Message::SessionUpdated(Ok(summary)) => {
                 let became_archived = summary.archived;
                 let updated_index = self.sessions.apply_remote_summary(summary, false);
@@ -2989,6 +3045,18 @@ impl App {
         for attachment in attachments {
             self.try_push_attachment(attachment);
         }
+    }
+
+    /// The active saved conversation, when nothing is running in it.
+    pub(crate) fn idle_conversation(&self) -> Option<(String, BridgeEndpoint)> {
+        if self.stream.is_active() || self.stream.is_cancelling() || self.queue_pending {
+            return None;
+        }
+        let id = self
+            .active_session()
+            .filter(|session| session.manageable && !session.temporary)
+            .and_then(|session| session.remote_id.clone())?;
+        Some((id, self.bridge.endpoint().cloned()?))
     }
 
     fn submit(&mut self, voice_reply: bool) -> Task<Message> {

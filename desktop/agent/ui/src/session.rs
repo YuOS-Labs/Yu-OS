@@ -52,7 +52,16 @@ pub(crate) struct ChatMessage {
     pub(crate) details_open: bool,
     pub(crate) tools_open: bool,
     pub(crate) expanded_tool_groups: std::collections::BTreeSet<String>,
+    /// Counted by the broker as a user turn, so rewind and fork can address it.
+    pub(crate) prompt: bool,
     interrupted: bool,
+}
+
+/// User turns from `start` to the end, as the broker counts them for revert.
+pub(crate) fn user_turns_from(messages: &[ChatMessage], start: usize) -> u32 {
+    messages
+        .get(start..)
+        .map_or(0, |rest| rest.iter().filter(|message| message.prompt).count() as u32)
 }
 
 impl ChatMessage {
@@ -60,6 +69,7 @@ impl ChatMessage {
         Self {
             role: Some(ChatRole::User),
             content,
+            prompt: true,
             ..Self::default()
         }
     }
@@ -685,6 +695,7 @@ impl SessionState {
             tool_calls: row.tool_calls,
             tool_results: row.tool_results,
             task_id: row.task_id,
+            prompt: row.is_user_prompt == Some(true),
             ..ChatMessage::default()
         };
         if role == ChatRole::Assistant {

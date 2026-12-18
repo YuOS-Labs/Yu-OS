@@ -9,7 +9,8 @@ use axum::{
 };
 use chrono::DateTime;
 use yuos_agent_protocol::{
-    ErrorCode, HistoryMessage, HistoryResponse, SessionSummary, SessionUpdateRequest,
+    ErrorCode, HistoryMessage, HistoryResponse, SessionForkRequest, SessionRevertRequest,
+    SessionSummary, SessionUpdateRequest,
 };
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -225,18 +226,56 @@ pub async fn update(
         .map(Json)
 }
 
+/// Fork, then rewind the fork by `drop_user_turns`: the broker fork keeps a
+/// leading turn count, while the desktop knows only turns from the end.
 pub async fn fork(
     State(state): State<AppState>,
     Path(id): Path<String>,
+    request: Option<Json<SessionForkRequest>>,
 ) -> Result<Json<SessionSummary>, ApiError> {
+    let drop_user_turns = request.map_or(0, |Json(request)| request.drop_user_turns);
     let value = state
         .yuosd
         .call(Command::AgentConversationFork, json!({ "id": id }))
         .await
         .map_err(|error| ApiError::bad_gateway(error.to_string()))?;
+    let mut conversation = parse_conversation(value)?;
+    if drop_user_turns > 0 {
+        conversation = revert_conversation(&state, &conversation.id, drop_user_turns).await?;
+    }
+    summary(conversation, true, false).map(Json)
+}
+
+pub async fn revert(
+    State(state): State<AppState>,
+    Path(id): Path<String>,
+    Json(request): Json<SessionRevertRequest>,
+) -> Result<Json<SessionSummary>, ApiError> {
+    if request.user_turns == 0 {
+        return Err(ApiError::new(
+            StatusCode::BAD_REQUEST,
+            ErrorCode::InvalidRequest,
+            "conversation revert requires at least one user turn",
+        ));
+    }
+    let conversation = revert_conversation(&state, &id, request.user_turns).await?;
+    summary(conversation, true, false).map(Json)
+}
+
+async fn revert_conversation(
+    state: &AppState,
+    id: &str,
+    user_turns: u32,
+) -> Result<Conversation, ApiError> {
+    let value = state
+        .yuosd
+        .call(
+            Command::AgentConversationRevert,
+            json!({ "id": id, "user_turns": user_turns }),
+        )
+        .await
+        .map_err(|error| ApiError::bad_gateway(error.to_string()))?;
     parse_conversation(value)
-        .and_then(|conversation| summary(conversation, true, false))
-        .map(Json)
 }
 
 pub async fn delete_one(

@@ -599,6 +599,8 @@ the prior non-disruptive `start` behavior.
 | `GET /api/sessions/:id` | `SessionSummary` / `ErrorEnvelope` |
 | `DELETE /api/sessions/:id` | `ErrorEnvelope` (not implemented) |
 | `GET /api/sessions/:id/history` | `HistoryResponse` / `ErrorEnvelope` |
+| `POST /api/sessions/:id/fork` | Optional `SessionForkRequest` → `SessionSummary`; `agent.conversation.fork`, then `agent.conversation.revert` on the fork when `drop_user_turns` > 0 |
+| `POST /api/sessions/:id/revert` | `SessionRevertRequest` → `SessionSummary`; `agent.conversation.revert` |
 | `GET /api/models` | `ModelsResponse` / `ErrorEnvelope` |
 | `POST /api/voice/upload` | Raw audio request; `VoiceResponse` / `ErrorEnvelope` |
 

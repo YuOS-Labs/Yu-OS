@@ -276,6 +276,21 @@ pub struct SessionUpdateRequest {
     pub archived: Option<bool>,
 }
 
+/// Fork a conversation, leaving out its last `drop_user_turns` user turns.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SessionForkRequest {
+    #[serde(default)]
+    pub drop_user_turns: u32,
+}
+
+/// Rewind a conversation by its last `user_turns` user turns.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SessionRevertRequest {
+    pub user_turns: u32,
+}
+
 /// Tool inputs are intentionally open JSON. Tool schemas are registered at
 /// runtime and are not part of the desktop presentation protocol.
 pub type ToolInput = serde_json::Value;

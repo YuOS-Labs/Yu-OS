@@ -130,6 +130,7 @@ pub fn api() -> Router<AppState> {
         )
         .route("/sessions/:id/history", get(sessions::history))
         .route("/sessions/:id/fork", post(sessions::fork))
+        .route("/sessions/:id/revert", post(sessions::revert))
         .route("/models", get(models::list))
         .route(
             "/voice/upload",

@@ -25,7 +25,7 @@ session lifetime, not a Yu-desktop prerequisite.
 | `src/activities/automatic_work.rs` | Shared automatic-work state, explicit scheduler-authorized start/stop, stopped configuration and revision-bound reviewed resumption; no local execution loop or progress authority |
 | `src/activities/progress.rs` | Progress, parent/subtask dependencies, pending edits and inspected per-step retry controls, plus history grouped by exact Job identity; no local scheduling or inferred receipt links |
 | `src/activities/capability_policy.rs` | Fixed typed capability rule/scope controls, owner-scoped snapshots and CAS-bound edits/toggles; no grants, approval decisions or resource resolution |
-| `src/session.rs` | Canonical/legacy session projection, nested agent conversation paths, verified Job-bound history reconstruction, presentation controls, retry branches, and transcript models |
+| `src/session.rs` | Canonical/legacy session projection, nested agent conversation paths, verified Job-bound history reconstruction, presentation controls, retry branches, broker user-turn addressing for rewind and fork-from-response, and transcript models |
 | `src/stream_state.rs` | Generation-aware stream reduction, viewer detachment, terminal states, explicit cancellation, and stale-event rejection |
 | `src/bridge_state.rs` | Bridge connection, model availability, failure, and reconnect state |
 | `src/effects.rs` | Async bridge, history, new/existing Job streams, durable follow-up, cancellation, and pipelined voice reply (synthesize the next sentence while the current one plays, recording each fully played sentence) effects that emit typed UI messages |

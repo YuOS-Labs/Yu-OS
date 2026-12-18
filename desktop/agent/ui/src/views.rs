@@ -1854,6 +1854,15 @@ impl App {
                         .spacing(6)
                         .align_y(Alignment::Center)
                         .push(widget::space::horizontal());
+                    if message.prompt && self.idle_conversation().is_some() {
+                        user_row = user_row.push(icon_button(
+                            icons::HISTORY,
+                            12,
+                            24.0,
+                            Btn::Ghost,
+                            Some(Message::AskRewind(Some(index))),
+                        ));
+                    }
                     if !message.content.trim().is_empty() {
                         user_row = user_row.push(icon_button(
                             icons::COPY,
@@ -1874,6 +1883,13 @@ impl App {
                             .width(Length::Fill)
                             .align_x(Alignment::End),
                     );
+                    if self.rewind_confirm == Some(index) {
+                        column = column.push(
+                            container(Self::rewind_confirmation(index))
+                                .width(Length::Fill)
+                                .align_x(Alignment::End),
+                        );
+                    }
                 }
                 if !message.tool_results.is_empty() {
                     let entries: Vec<(Option<&ToolCallView>, Option<&ToolResultView>)> = message
@@ -2068,6 +2084,19 @@ impl App {
                             Some(Message::CopyText(message.content.clone())),
                         ));
                     }
+                    let ends_turn = messages[index + 1..]
+                        .iter()
+                        .take_while(|later| !later.prompt)
+                        .all(|later| later.role() != ChatRole::Assistant);
+                    if ends_turn && self.idle_conversation().is_some() {
+                        footer = footer.push(icon_button(
+                            icons::GIT_FORK,
+                            13,
+                            24.0,
+                            Btn::Ghost,
+                            Some(Message::ForkFrom(index)),
+                        ));
+                    }
                     if let Some(usage) = &message.usage {
                         footer = footer.push(Self::usage_summary(usage));
                     }
@@ -2190,6 +2219,30 @@ impl App {
             icon_color: Some(muted_color),
             ..Default::default()
         }))
+        .into()
+    }
+
+    fn rewind_confirmation(index: usize) -> Element<'static, Message> {
+        container(
+            Column::new()
+                .push(text("Rewind to here?").size(13.5).font(semibold()))
+                .push(muted(
+                    "Discard this message and everything after it. The message returns to the composer so you can edit and resend it.",
+                    12.5,
+                ))
+                .push(
+                    Row::new()
+                        .push(widget::space::horizontal())
+                        .push(text_button(None, "Cancel", Btn::Ghost, 28.0, Some(Message::AskRewind(None))))
+                        .push(text_button(None, "Rewind", Btn::Primary, 28.0, Some(Message::Rewind(index))))
+                        .spacing(8)
+                        .align_y(Alignment::Center),
+                )
+                .spacing(8),
+        )
+        .padding([10, 12])
+        .max_width(CONTENT_WIDTH * 0.8)
+        .class(theme::Container::custom(styles::tool_drawer))
         .into()
     }
 

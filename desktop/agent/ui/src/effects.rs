@@ -156,14 +156,34 @@ pub(crate) fn update_session_task(
     )
 }
 
-pub(crate) fn fork_session_task(endpoint: BridgeEndpoint, session_id: String) -> Task<Message> {
+pub(crate) fn fork_session_task(
+    endpoint: BridgeEndpoint,
+    session_id: String,
+    drop_user_turns: u32,
+) -> Task<Message> {
     Task::perform(
         async move {
-            fork_session(endpoint, &session_id)
+            fork_session(endpoint, &session_id, drop_user_turns)
                 .await
                 .map_err(|error| format!("{error:#}"))
         },
         |result| cosmic::Action::App(Message::SessionForked(result)),
+    )
+}
+
+pub(crate) fn revert_session_task(
+    endpoint: BridgeEndpoint,
+    session_id: String,
+    user_turns: u32,
+    prompt: String,
+) -> Task<Message> {
+    Task::perform(
+        async move {
+            crate::bridge::revert_session(endpoint, &session_id, user_turns)
+                .await
+                .map_err(|error| format!("{error:#}"))
+        },
+        move |result| cosmic::Action::App(Message::SessionReverted { prompt, result }),
     )
 }
 

@@ -325,16 +325,49 @@ pub async fn update_session(
         .context("decoding updated conversation")
 }
 
-pub async fn fork_session(endpoint: BridgeEndpoint, session_id: &str) -> Result<SessionSummary> {
-    let url = bridge_url(&endpoint, &format!("/api/sessions/{session_id}/fork"));
+pub async fn fork_session(
+    endpoint: BridgeEndpoint,
+    session_id: &str,
+    drop_user_turns: u32,
+) -> Result<SessionSummary> {
+    session_post(
+        endpoint,
+        &format!("/api/sessions/{session_id}/fork"),
+        &yuos_agent_protocol::SessionForkRequest { drop_user_turns },
+    )
+    .await
+    .context("forking conversation")
+}
+
+pub async fn revert_session(
+    endpoint: BridgeEndpoint,
+    session_id: &str,
+    user_turns: u32,
+) -> Result<SessionSummary> {
+    session_post(
+        endpoint,
+        &format!("/api/sessions/{session_id}/revert"),
+        &yuos_agent_protocol::SessionRevertRequest { user_turns },
+    )
+    .await
+    .context("rewinding conversation")
+}
+
+async fn session_post(
+    endpoint: BridgeEndpoint,
+    path: &str,
+    body: &impl serde::Serialize,
+) -> Result<SessionSummary> {
+    let url = bridge_url(&endpoint, path);
     let selected = selected_protocol_version(&endpoint)?;
     let response = reqwest::Client::builder()
         .timeout(Duration::from_secs(15))
         .build()
-        .context("building session fork client")?
+        .context("building session client")?
         .post(&url)
         .header(PROTOCOL_VERSION_HEADER, selected.0)
         .bearer_auth(&endpoint.token)
+        .json(body)
         .send()
         .await
         .with_context(|| format!("POST {url}"))?;
@@ -342,10 +375,7 @@ pub async fn fork_session(endpoint: BridgeEndpoint, session_id: &str) -> Result<
     if !response.status().is_success() {
         return Err(response_error(response, &url).await);
     }
-    response
-        .json::<SessionSummary>()
-        .await
-        .context("decoding forked conversation")
+    response.json::<SessionSummary>().await.context("decoding conversation")
 }
 
 /// `GET /api/sessions/:id/history` — full transcript for `session_id`.
