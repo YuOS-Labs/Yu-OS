@@ -380,6 +380,10 @@ const TOOL_POLICIES: &[ToolPolicy] = &[
         fields: &[("command", FieldRule::Token), ("args", FieldRule::Size)],
     },
     ToolPolicy {
+        tool: "yu_agent_setup",
+        fields: &[("command", FieldRule::Token), ("args", FieldRule::Size)],
+    },
+    ToolPolicy {
         tool: "yu_delegate",
         fields: &[
             ("provider", FieldRule::Token),

@@ -68,6 +68,9 @@ File-backed opens serialize WAL/schema initialization through a separate private
 lock, then release it before returning. The shared lifecycle lock still guards
 the connection lifetime; ordinary readers/writers are not serialized by the
 initialization lock. Read-only inspection never acquires or creates that lock.
+Health diagnosis and repair take the exclusive lifecycle lock without waiting:
+while any runtime holds the database open, diagnosis reports it as in use and
+repair refuses, so neither blocks behind a live task (including its own).
 
 `USER.md` and `[always]` entries enter the bounded request profile, not the
 frozen system prompt. Other notes are read deliberately through `yu_memory`.

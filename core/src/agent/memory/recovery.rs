@@ -369,7 +369,11 @@ pub fn diagnose(path: &Path) -> Result<MemoryHealthReport, MemoryError> {
     if !database_family_exists(path) && !repair_log_path(path).exists() {
         return diagnose_locked(path, true);
     }
-    let _lock = acquire_lifecycle_lock(path, true, true)?;
+    // An open runtime (possibly this very process) holds the shared lock;
+    // waiting for exclusivity would block until every Agent task ends.
+    let Some(_lock) = try_acquire_exclusive_lifecycle_lock(path)? else {
+        return Ok(in_use_health_report(path));
+    };
     diagnose_locked(path, true)
 }
 
@@ -751,8 +755,11 @@ fn acquire_exclusive_lifecycle_lock(path: &Path) -> Result<MemoryLifecycleLock, 
     }
     #[cfg(unix)]
     {
-        acquire_lifecycle_lock(path, true, true)?.ok_or_else(|| {
-            MemoryError::Repair("failed to create memory lifecycle lock".to_string())
+        try_acquire_exclusive_lifecycle_lock(path)?.ok_or_else(|| {
+            MemoryError::Repair(
+                "memory database is open by a running Agent; stop active tasks and retry"
+                    .to_string(),
+            )
         })
     }
 }
@@ -762,9 +769,25 @@ fn acquire_lifecycle_lock(
     create: bool,
     exclusive: bool,
 ) -> Result<Option<MemoryLifecycleLock>, MemoryError> {
+    lock_lifecycle(path, create, exclusive, false)
+}
+
+/// `Ok(None)` when another open database handle holds the lock.
+fn try_acquire_exclusive_lifecycle_lock(
+    path: &Path,
+) -> Result<Option<MemoryLifecycleLock>, MemoryError> {
+    lock_lifecycle(path, true, true, true)
+}
+
+fn lock_lifecycle(
+    path: &Path,
+    create: bool,
+    exclusive: bool,
+    nonblocking: bool,
+) -> Result<Option<MemoryLifecycleLock>, MemoryError> {
     #[cfg(not(unix))]
     {
-        let _ = (path, create, exclusive);
+        let _ = (path, create, exclusive, nonblocking);
         return Ok(None);
     }
     #[cfg(unix)]
@@ -791,13 +814,20 @@ fn acquire_lifecycle_lock(
         options.custom_flags(libc::O_CLOEXEC | libc::O_NOFOLLOW);
         let file = options.open(&lock_path)?;
         crate::storage::set_private_file(&lock_path)?;
-        let operation = if exclusive {
+        let mut operation = if exclusive {
             libc::LOCK_EX
         } else {
             libc::LOCK_SH
         };
+        if nonblocking {
+            operation |= libc::LOCK_NB;
+        }
         if unsafe { libc::flock(file.as_raw_fd(), operation) } != 0 {
-            return Err(MemoryError::Io(std::io::Error::last_os_error()));
+            let error = std::io::Error::last_os_error();
+            if nonblocking && error.kind() == std::io::ErrorKind::WouldBlock {
+                return Ok(None);
+            }
+            return Err(MemoryError::Io(error));
         }
         Ok(Some(MemoryLifecycleLock { file }))
     }
@@ -1082,6 +1112,32 @@ fn diagnose_locked(
     populate_planned_repairs(&mut report);
     finalize_health_report(&mut report);
     Ok(report)
+}
+
+fn in_use_health_report(path: &Path) -> MemoryHealthReport {
+    let in_use = || {
+        MemoryHealthCheck::ok(
+            "database is open by a running Agent; run `yu agent sessions health` while no task is active for a full check",
+        )
+    };
+    MemoryHealthReport {
+        status: "ok".to_string(),
+        path: path.display().to_string(),
+        initialized: true,
+        sqlite: in_use(),
+        wal: in_use(),
+        schema: in_use(),
+        fts: in_use(),
+        prompt_references: in_use(),
+        prompt_hashes: in_use(),
+        compactions: in_use(),
+        titles: in_use(),
+        repair_lifecycle: in_use(),
+        stats: None,
+        repairable_in_place: false,
+        requires_quarantine: false,
+        planned_repairs: Vec::new(),
+    }
 }
 
 fn absent_health_report(

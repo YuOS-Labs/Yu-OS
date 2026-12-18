@@ -41,6 +41,8 @@ which tool calls are exposed and executed.
   exact input-to-capability policy; higher-order, credential, provider, MCP,
   process, shell, and legacy proxy tools remain non-proposable.
 - Keep untrusted tool output inside explicit model-data boundaries.
+- Expose `yu_agent_setup` so the Agent reads and switches the configured model
+  of each modality; API keys and account sign-in stay with the user in Settings.
 - Expose Codex-style `spawn_agent`, `send_message`, `followup_task`,
   `wait_agent`, `interrupt_agent`, and `list_agents` tools only to durable
   BrokerTask/DelegatedAgent conversations granted the private agent route.

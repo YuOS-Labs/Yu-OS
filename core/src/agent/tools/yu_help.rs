@@ -297,6 +297,8 @@ fn discover_agent_setup() -> Value {
     help["found"] = json!(true);
     help["path"] = json!(["agent", "setup"]);
     help["kind"] = json!("namespace");
+    help["model_callable"] = json!(true);
+    help["model_tool"] = json!("yu_agent_setup");
     help
 }
 

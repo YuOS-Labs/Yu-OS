@@ -536,6 +536,22 @@ const PRIMITIVES: &[PrimitiveSpec] = &[
         required_any_verbs: &[],
     },
     PrimitiveSpec {
+        name: "yu_agent_setup",
+        description: "Read and switch the Agent's configured models for each \
+                      modality: text (chat), tts, stt, imagegen, embed, decision. \
+                      `status [modality]` shows the current provider and model \
+                      (all modalities when omitted); `providers <modality>` lists \
+                      the choices; `models --provider <p>` lists a signed-in \
+                      provider's models; `apply <modality> --provider <p> --model <m>` \
+                      switches it, effective from the next task; `test <modality>` \
+                      probes it. API keys and account sign-in are entered by the \
+                      user in Settings → AI.",
+        primitive: crate::agent::setup::model_tool,
+        commands: &["status", "providers", "models", "apply", "test"],
+        parallel_safe: false,
+        required_any_verbs: &[],
+    },
+    PrimitiveSpec {
         name: "yu_diagnose",
         description: "Deterministic system diagnosis orchestrator (including Linux kernel/driver errors, OOM, panics, lockups, and prior-boot faults). Routes a symptom \
                       to bounded read-only probes, collects structured evidence, \

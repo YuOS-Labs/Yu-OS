@@ -2049,6 +2049,34 @@ pub fn config_path() -> PathBuf {
         .unwrap_or_else(crate::paths::user_config_path)
 }
 
+/// Model-facing `yu_agent_setup`: read and switch configured models.
+/// Secrets and device sign-in stay with the user in Settings.
+pub fn model_tool(command: &str, args: &[String]) -> Result<Value, String> {
+    if !matches!(command, "status" | "providers" | "models" | "apply" | "test") {
+        return Err(format!(
+            "unknown command `{command}`. try: status | providers | models | apply | test"
+        ));
+    }
+    if let Some(flag) = args.iter().find(|arg| {
+        matches!(
+            arg.as_str(),
+            "--api-key"
+                | "--api-key-stdin"
+                | "--api-key-env"
+                | "--device-code"
+                | "--device-code-stdin"
+                | "--desktop-setup"
+        )
+    }) {
+        return Err(format!(
+            "{flag} is not available to the Agent; the user enters keys and signs in from Settings → AI"
+        ));
+    }
+    let mut argv = vec![command.to_string()];
+    argv.extend(args.iter().cloned());
+    run(&argv)
+}
+
 fn read_config_or_empty(path: &Path) -> Result<Value, String> {
     if !path.is_file() {
         return Ok(json!({}));

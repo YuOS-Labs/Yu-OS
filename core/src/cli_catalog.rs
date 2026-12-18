@@ -520,6 +520,7 @@ fn model_tool_for(namespace: &str, command: &str) -> Option<&'static str> {
             "doctor" => Some("yu_doctor"),
             "diagnose" => Some("yu_diagnose"),
             "usage" => Some("yu_usage"),
+            "setup" | "status" => Some("yu_agent_setup"),
             _ => None,
         },
         _ => None,
