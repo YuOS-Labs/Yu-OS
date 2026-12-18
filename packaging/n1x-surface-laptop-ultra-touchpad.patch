@@ -1,0 +1,41 @@
+HID: multitouch: support the Surface Laptop Ultra touchpad
+
+The ELAN 04F3:3358 touchpad of the Surface Laptop Ultra (NVIDIA N1x)
+advertises a pressure range of 0 to 2048 but reports about 1 to 40 for a
+finger, so libinput, reading the axis as contact size, never starts a touch:
+mark it as a pressure pad. Its 4-byte certification blob leaves it in the
+generic multitouch group, so bind it with the Windows 8 class, whose
+Confidence handling rejects palms.
+
+Based on Teo Casares' Surface Laptop Ultra work:
+https://gist.github.com/teo-casares/8b64949638e1952602a7f435bb34d5b8
+---
+diff --git a/drivers/hid/hid-multitouch.c b/drivers/hid/hid-multitouch.c
+index 71d425f62..9c553077f 100644
+--- a/drivers/hid/hid-multitouch.c
++++ b/drivers/hid/hid-multitouch.c
+@@ -2123,6 +2123,8 @@ static const struct hid_device_id mt_pressurepad_ids[] = {
+ 	/* PixArt haptic touchpads on the ASUS ProArt P16 and P14 (NVIDIA N1x) */
+ 	{ HID_I2C_DEVICE(USB_VENDOR_ID_PIXART, 0x4f01) },
+ 	{ HID_I2C_DEVICE(USB_VENDOR_ID_PIXART, 0x4f02) },
++	/* ELAN touchpad on the Surface Laptop Ultra (NVIDIA N1x) */
++	{ HID_I2C_DEVICE(USB_VENDOR_ID_ELAN, 0x3358) },
+ 	{ }
+ };
+ 
+@@ -2438,6 +2440,15 @@ static const struct hid_device_id mt_devices[] = {
+ 		HID_DEVICE(BUS_I2C, HID_GROUP_MULTITOUCH_WIN_8,
+ 			USB_VENDOR_ID_ELAN, 0x32ae) },
+ 
++	/*
++	 * Surface Laptop Ultra: a Precision Touchpad whose 4-byte certification
++	 * blob leaves it in the generic group, so its Confidence bit would not
++	 * reject palms.
++	 */
++	{ .driver_data = MT_CLS_WIN_8,
++		HID_DEVICE(BUS_I2C, HID_GROUP_ANY,
++			USB_VENDOR_ID_ELAN, 0x3358) },
++
+ 	/* Elitegroup panel */
+ 	{ .driver_data = MT_CLS_SERIAL,
+ 		MT_USB_DEVICE(USB_VENDOR_ID_ELITEGROUP,
