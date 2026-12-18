@@ -206,11 +206,12 @@ The N1x kernel hides Windows from `_OSI` on the Microsoft Surface Laptop Ultra, 
 The kernel also brings up the rest of the Surface Laptop Ultra:
 
 - **Battery, AC and fan.** The Surface Aggregator Module sits behind an N1x UART that runs from a 52 MHz clock while `8250_mtk` assumes 26 MHz, so `surface_aggregator` requests half the ACPI rate there. `MSHW0733` registers the battery, AC, platform profile with fan, thermal sensors and fan speed.
-- **Audio.** SoundWire link 0 pads are raised from 2 mA to the 8 mA the ACPI tables ask for, and the MediaTek machine table matches its two RT1320 amplifiers and RT721 jack codec. The UCM profile, selected by the RT721 on link 0, caps the amplifiers at -9 dB because Linux runs no speaker protection.
+- **Audio.** SoundWire link 0 pads are raised from 2 mA to the 8 mA the ACPI tables ask for, and the MediaTek machine table matches its two RT1320 amplifiers and RT721 jack codec. The UCM profile, selected by the RT721 on link 0, caps the amplifiers at -9 dB because Linux runs no speaker protection. `rt721-sdca` comes from Linux v7.4-rc1, whose jack detection notices headphones being plugged in.
 - **Touchpad.** The ELAN `04F3:3358` pad is a pressure pad with Windows 8 palm rejection.
 - **Keyboard.** `hid-microsoft` exposes its backlight as `surface::kbd_backlight` and raises its repeat delay to 500 ms, as does Hyprland, because key releases can arrive late.
+- **Power button.** `surface_laptop_ultra_button` takes only the power GPIO of `MSHW0040`; `soc_button_array` skips the machine because its two volume GPIOs float.
 
-The webcam needs a camera driver and firmware that Yu OS does not ship. Build the media with the **Build platform installer ISO** workflow or `sudo env YUOS_PLATFORM=aarch64-n1x ./build.sh iso-installer`.
+The webcam needs a camera driver and firmware that Yu OS does not ship. A suspend that stays in the deepest state for about ten hours can reset the SoC at the next wake, and Linux applies no skin temperature limit. Build the media with the **Build platform installer ISO** workflow or `sudo env YUOS_PLATFORM=aarch64-n1x ./build.sh iso-installer`.
 
 For an N1x laptop with pre-release `0.x` firmware, choose the **N1x firmware framebuffer** entry on the live or installer media. After installation, the detected `0.x` BIOS keeps the NVIDIA modules disabled; the firmware framebuffer remains available. The initramfs raises a dim NVIDIA panel to a readable brightness for disk unlock when the driver exposes the backlight. Normal acceleration still requires working production firmware. After updating the BIOS, run `sudo yuos-hardware-setup` and `sudo update-grub` to remove the obsolete boot guard.
 
