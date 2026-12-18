@@ -239,6 +239,9 @@ pub fn inspect_at(state: &Path, request: InspectRequest) -> Result<serde_json::V
         MemoryKind::Notes => {
             checked(&state.join("notes"), true)?;
             for name in NotesStore::at(state.join("notes")).list()? {
+                if super::notes::is_monthly_session_summary_file(&name) {
+                    continue;
+                }
                 references.push(MemoryReference::Note { name });
             }
         }
