@@ -45,9 +45,16 @@ DesktopEntryMonitor::DesktopEntryMonitor(QObject* parent): QObject(parent) {
 
 void DesktopEntryMonitor::startMonitoring() {
 	for (const auto& path: DesktopEntryManager::desktopPaths()) {
-		if (!QDir(path).exists()) continue;
-		addPathAndParents(this->watcher, path);
-		this->scanAndWatch(path);
+		if (QDir(path).exists()) {
+			addPathAndParents(this->watcher, path);
+			this->scanAndWatch(path);
+		} else {
+			// Watch the nearest existing ancestor so a directory created later (e.g. by the
+			// first Flatpak install) is picked up.
+			auto p = QFileInfo(path).absolutePath();
+			while (!QDir(p).exists()) p = QFileInfo(p).absolutePath();
+			addPathAndParents(this->watcher, p);
+		}
 	}
 }
 
@@ -65,4 +72,7 @@ void DesktopEntryMonitor::onDirectoryChanged(const QString& /*path*/) {
 	this->debounceTimer.start();
 }
 
-void DesktopEntryMonitor::processChanges() { emit this->desktopEntriesChanged(); }
+void DesktopEntryMonitor::processChanges() {
+	this->startMonitoring();
+	emit this->desktopEntriesChanged();
+}

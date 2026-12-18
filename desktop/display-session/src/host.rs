@@ -1463,6 +1463,17 @@ fn spawn_desktop_process(
     let oom_adj: &'static [u8] = if is_core_process { b"-900" } else { b"200" };
     let parent = unsafe { libc::getpid() };
     let mut create_app_data_dir: Option<std::path::PathBuf> = None;
+    let desktop_data_dirs = |share_dir: &Path| -> String {
+        let mut dirs = Vec::new();
+        if share_dir.is_dir() {
+            dirs.push(share_dir.display().to_string());
+        }
+        dirs.push(home.join(".local/share/flatpak/exports/share").display().to_string());
+        dirs.push("/var/lib/flatpak/exports/share".to_string());
+        dirs.push("/usr/local/share".to_string());
+        dirs.push("/usr/share".to_string());
+        dirs.join(":")
+    };
     let owner_home_for_pre_exec = home.clone();
     let take_pending_browser_url = |home: &Path| -> Option<String> {
         let base = home.join(".local/share/yuos/apps/desktop-shell");
@@ -1538,12 +1549,7 @@ fn spawn_desktop_process(
             let app_data_dir = home.join(".local/share/yuos/apps").join(&target.app_id);
             let resources_dir =
                 std::path::PathBuf::from(format!("/usr/lib/yuos/apps/{}/resources", target.app_id));
-            let share_dir = resources_dir.join("usr/share");
-            let xdg_data_dirs = if share_dir.is_dir() {
-                format!("{}:/usr/local/share:/usr/share", share_dir.display())
-            } else {
-                "/usr/local/share:/usr/share".to_string()
-            };
+            let xdg_data_dirs = desktop_data_dirs(&resources_dir.join("usr/share"));
             command
                 .arg("--gui")
                 .env(
@@ -1588,12 +1594,7 @@ fn spawn_desktop_process(
         DesktopProcess::Shell if Path::new(SHELL_BIN).is_file() => {
             let app_data_dir = home.join(".local/share/yuos/apps/desktop-shell");
             let resources_dir = std::path::PathBuf::from("/usr/lib/yuos/system-desktop/resources");
-            let share_dir = resources_dir.join("usr/share");
-            let xdg_data_dirs = if share_dir.is_dir() {
-                format!("{}:/usr/local/share:/usr/share", share_dir.display())
-            } else {
-                "/usr/local/share:/usr/share".to_string()
-            };
+            let xdg_data_dirs = desktop_data_dirs(&resources_dir.join("usr/share"));
             command
                 .arg("--gui")
                 .env(
