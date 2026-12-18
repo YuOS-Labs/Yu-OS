@@ -16,8 +16,14 @@ anyhow = { workspace = true }
 async-trait = "0.1"
 bytes = "1"
 ironrdp-displaycontrol = "0.12"
+ironrdp-dvc = "0.11"
+ironrdp-egfx = "0.6"
+ironrdp-graphics = "0.12"
 ironrdp-pdu = "0.12"
-ironrdp-server = { version = "0.15", default-features = false, features = ["helper", "rustls-ring", "rayon"] }
+ironrdp-svc = "0.11"
+ironrdp-server = { version = "0.15", default-features = false, features = ["helper", "rustls-ring", "rayon", "egfx"] }
+openh264 = "0.9"
+yuv = "0.8"
 libc = "0.2"
 rcgen = { version = "0.13", default-features = false, features = ["ring", "pem"] }
 sha2 = "0.10"

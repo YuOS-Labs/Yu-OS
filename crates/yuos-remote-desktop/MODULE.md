@@ -31,8 +31,17 @@ and `NODEVICE_SELECT=1`.
 
 ## Latency
 
-- Damage only: the bridge copies with damage and the daemon sends only changed
-  rectangles.
+- Codecs: on clients with the graphics pipeline and H.264 (Windows Remote
+  Desktop Connection, Windows App, FreeRDP built with H.264), `gfx.rs` sends
+  changes up to 256x128 pixels as lossless Planar bitmaps and larger ones as
+  H.264 AVC420 (OpenH264, screen-content mode, BT.709 full range). Small
+  changes therefore skip the encode and decode. Other clients get bitmap
+  updates.
+- Damage only: the bridge copies with damage. The daemon converts only damaged
+  rectangles into its I420 copy of the screen and sends only pixels that
+  changed. The compositor also damages the area under the pointer, which the
+  client draws itself, so those frames cost nothing.
+- At most two graphics frames wait for the client's acknowledgement.
 - No queues: the daemon keeps the latest frame and merged damage. The encoder
   pulls whatever is newest, so a slow client skips frames instead of falling
   behind. With two buffers, one capture always waits for the next damage while
@@ -48,6 +57,7 @@ and `NODEVICE_SELECT=1`.
 | Path | Role |
 | --- | --- |
 | `src/server.rs` | Listener, sign-in, per-account sessions, frame link and RDP display/input handlers |
+| `src/gfx.rs` | Graphics pipeline: capability check, Planar/H.264 choice, YUV copy and OpenH264 encoder |
 | `src/session.rs`, `src/pam.rs` | Root login worker and libpam FFI |
 | `src/bridge.rs` | In-session capture, pointer and input |
 | `src/proto.rs` | Daemon/bridge `SOCK_SEQPACKET` messages with `SCM_RIGHTS` buffers |
@@ -56,6 +66,6 @@ and `NODEVICE_SELECT=1`.
 | `../../desktop/hyprland-yuos/session/yuos-remote-desktop.service`, `72-yuos-remote-seat.rules`, `yuos-remote-desktop-vkms.conf` | Unit, seat rule and `vkms create_default_dev=0` |
 
 Build with `cargo build --release -p yuos-remote-desktop --locked`; it needs the
-GNU PAM development files. `yuos-desktop` installs the binary as
+GNU PAM development files and `nasm` (OpenH264 assembly). `yuos-desktop` installs the binary as
 `/usr/lib/yuos/bin/yuos-remote-desktop`, with a symlink at
 `/usr/local/bin/yuos-remote-desktop`.

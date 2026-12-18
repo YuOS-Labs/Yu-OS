@@ -39,10 +39,15 @@ all remote users.
 
 ## Latency
 
-Only changed regions are sent, and the client draws the pointer locally.
-Frames never queue: if the network is slower than the screen, the client gets
-the newest frame instead of a backlog. The remote desktop runs at 120 Hz without
-animations, blur or shadows.
+Only changed pixels are sent, and the client draws the pointer locally. Small
+changes such as typing go out losslessly; larger ones such as scrolling or a
+new page go out as H.264. Frames never queue: if the network is slower than the
+screen, the client gets the newest frame instead of a backlog. The remote
+desktop runs at 120 Hz without animations, blur or shadows.
+
+H.264 needs a client that supports it. Windows Remote Desktop Connection and
+Windows App do. Ubuntu's FreeRDP package is built without H.264, so it falls
+back to slower bitmap updates.
 
 ## Administration
 

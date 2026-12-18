@@ -17,6 +17,7 @@ ca-certificates
 cmake
 ninja-build
 meson
+nasm
 dpkg-dev
 patchelf
 glslang-dev

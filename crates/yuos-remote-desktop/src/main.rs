@@ -2,6 +2,7 @@
 
 mod bridge;
 mod config;
+mod gfx;
 mod input;
 mod pam;
 mod proto;
