@@ -1524,7 +1524,7 @@ fn spawn_desktop_process(
         .env("QT_IM_MODULE", "fcitx")
         .env("XMODIFIERS", "@im=fcitx")
         .env("SDL_IM_MODULE", "fcitx")
-        .env("CRAFT_TITLEBAR", "app")
+        .env("CRAFT_TITLEBAR", "system")
         .current_dir(&home)
         .stdin(Stdio::null())
         .stdout(Stdio::null())

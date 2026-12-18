@@ -1,7 +1,9 @@
 #include "XDGDecoration.hpp"
+#include "XDGShell.hpp"
 #include <algorithm>
 
-CXDGDecoration::CXDGDecoration(SP<CZxdgToplevelDecorationV1> resource_, wl_resource* toplevel) : m_resource(resource_), m_toplevelResource(toplevel) {
+CXDGDecoration::CXDGDecoration(SP<CZxdgToplevelDecorationV1> resource_, wl_resource* toplevel) :
+    m_resource(resource_), m_toplevel(CXDGToplevelResource::fromResource(toplevel)), m_toplevelResource(toplevel) {
     if UNLIKELY (!m_resource->resource())
         return;
 
@@ -17,27 +19,30 @@ CXDGDecoration::CXDGDecoration(SP<CZxdgToplevelDecorationV1> resource_, wl_resou
         }
 
         auto sendMode = xdgModeOnRequestCSD(mode);
-        LOG(Log::DEBUG, "setMode: {}. Replying with MODE_CLIENT_SIDE.", modeString);
+        LOG(Log::DEBUG, "setMode: {}. Replying with MODE_SERVER_SIDE.", modeString);
+        setServerSide();
         m_resource->sendConfigure(sendMode);
         mostRecentlySent      = sendMode;
         mostRecentlyRequested = mode;
     });
 
     m_resource->setUnsetMode([this](CZxdgToplevelDecorationV1*) {
-        LOG(Log::DEBUG, "unsetMode. Sending MODE_CLIENT_SIDE.");
+        LOG(Log::DEBUG, "unsetMode. Sending MODE_SERVER_SIDE.");
         auto sendMode = xdgModeOnReleaseCSD();
+        setServerSide();
         m_resource->sendConfigure(sendMode);
         mostRecentlySent      = sendMode;
         mostRecentlyRequested = 0;
     });
 
     auto sendMode = xdgDefaultModeCSD();
+    setServerSide();
     m_resource->sendConfigure(sendMode);
     mostRecentlySent = sendMode;
 }
 
 zxdgToplevelDecorationV1Mode CXDGDecoration::xdgDefaultModeCSD() {
-    return ZXDG_TOPLEVEL_DECORATION_V1_MODE_CLIENT_SIDE;
+    return ZXDG_TOPLEVEL_DECORATION_V1_MODE_SERVER_SIDE;
 }
 
 zxdgToplevelDecorationV1Mode CXDGDecoration::xdgModeOnRequestCSD(uint32_t modeRequestedByClient) {
@@ -50,6 +55,15 @@ zxdgToplevelDecorationV1Mode CXDGDecoration::xdgModeOnReleaseCSD() {
 
 bool CXDGDecoration::good() {
     return m_resource->resource();
+}
+
+void CXDGDecoration::setServerSide() {
+    const auto toplevel = m_toplevel.lock();
+    if (!toplevel || toplevel->m_xdgServerSideDecorations)
+        return;
+
+    toplevel->m_xdgServerSideDecorations = true;
+    toplevel->m_events.stateChanged.emit();
 }
 
 wl_resource* CXDGDecoration::toplevelResource() {

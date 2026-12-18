@@ -19,6 +19,7 @@ class CServerDecorationKDE {
     bool                   good();
 
   private:
+    void                            setServerSide(bool enabled);
     uint32_t                        kdeDefaultModeCSD();
     uint32_t                        kdeModeOnRequestCSD(uint32_t modeRequestedByClient);
     uint32_t                        kdeModeOnReleaseCSD();

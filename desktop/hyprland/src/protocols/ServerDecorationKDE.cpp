@@ -1,5 +1,6 @@
 #include "ServerDecorationKDE.hpp"
 #include "core/Compositor.hpp"
+#include "XDGShell.hpp"
 
 CServerDecorationKDE::CServerDecorationKDE(SP<COrgKdeKwinServerDecoration> resource_, SP<CWLSurfaceResource> surf_) : m_surf(surf_), m_resource(resource_) {
     if UNLIKELY (!good())
@@ -13,12 +14,14 @@ CServerDecorationKDE::CServerDecorationKDE(SP<COrgKdeKwinServerDecoration> resou
 
         auto sendMode = kdeModeOnRequestCSD(mode);
         m_resource->sendMode(sendMode);
+        setServerSide(sendMode == ORG_KDE_KWIN_SERVER_DECORATION_MODE_SERVER);
         m_mostRecentlySent      = sendMode;
         m_mostRecentlyRequested = mode;
         m_requestsSent++;
     });
 
     auto sendMode = kdeDefaultModeCSD();
+    setServerSide(sendMode == ORG_KDE_KWIN_SERVER_DECORATION_MODE_SERVER);
     m_resource->sendMode(sendMode);
     m_mostRecentlySent = sendMode;
 }
@@ -28,7 +31,7 @@ bool CServerDecorationKDE::good() {
 }
 
 uint32_t CServerDecorationKDE::kdeDefaultModeCSD() {
-    return ORG_KDE_KWIN_SERVER_DECORATION_MANAGER_MODE_CLIENT;
+    return ORG_KDE_KWIN_SERVER_DECORATION_MANAGER_MODE_SERVER;
 }
 
 uint32_t CServerDecorationKDE::kdeModeOnRequestCSD(uint32_t modeRequestedByClient) {
@@ -39,6 +42,18 @@ uint32_t CServerDecorationKDE::kdeModeOnRequestCSD(uint32_t modeRequestedByClien
 
 uint32_t CServerDecorationKDE::kdeModeOnReleaseCSD() {
     return kdeDefaultModeCSD();
+}
+
+void CServerDecorationKDE::setServerSide(bool enabled) {
+    const auto surface = m_surf;
+    const auto role = surface ? dynamicPointerCast<CXDGSurfaceRole>(surface->m_role) : nullptr;
+    const auto xdgSurface = role ? role->m_xdgSurface.lock() : nullptr;
+    const auto toplevel = xdgSurface ? xdgSurface->m_toplevel.lock() : nullptr;
+    if (!toplevel || toplevel->m_kdeServerSideDecorations == enabled)
+        return;
+
+    toplevel->m_kdeServerSideDecorations = enabled;
+    toplevel->m_events.stateChanged.emit();
 }
 
 CServerDecorationKDEProtocol::CServerDecorationKDEProtocol(const wl_interface* iface, const int& ver, const std::string& name) : IWaylandProtocol(iface, ver, name) {
@@ -55,7 +70,7 @@ void CServerDecorationKDEProtocol::bindManager(wl_client* client, void* data, ui
 }
 
 uint32_t CServerDecorationKDEProtocol::kdeDefaultManagerModeCSD() {
-    return ORG_KDE_KWIN_SERVER_DECORATION_MANAGER_MODE_CLIENT;
+    return ORG_KDE_KWIN_SERVER_DECORATION_MANAGER_MODE_SERVER;
 }
 
 void CServerDecorationKDEProtocol::onManagerResourceDestroy(wl_resource* res) {

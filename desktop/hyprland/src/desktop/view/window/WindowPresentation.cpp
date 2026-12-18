@@ -12,6 +12,7 @@
 #include "../../../render/decorations/CHyprBorderDecoration.hpp"
 #include "../../../render/decorations/CHyprDropShadowDecoration.hpp"
 #include "../../../render/decorations/CHyprInnerGlowDecoration.hpp"
+#include "../../../render/decorations/CHyprServerTitlebarDecoration.hpp"
 #include "../../../render/decorations/DecorationPositioner.hpp"
 #include "../../../render/WindowRenderPresentation.hpp"
 #include "../../../render/Renderer.hpp"
@@ -71,6 +72,7 @@ void CWindowPresentation::initialize() {
     addDecorationInternal(m_glowDecoration);
 
     m_borderDecoration->initializeAnimations();
+    updateServerDecoration();
     Animation::mgr()->createAnimation(1.F, alpha(WINDOW_ALPHA_FADE), Config::animationTree()->getAnimationPropertyConfig("fadeIn"), WINDOW, AVARDAMAGE_ENTIRE);
     Animation::mgr()->createAnimation(1.F, alpha(WINDOW_ALPHA_ACTIVE), Config::animationTree()->getAnimationPropertyConfig("fadeSwitch"), WINDOW, AVARDAMAGE_ENTIRE);
     Animation::mgr()->createAnimation(1.F, alpha(WINDOW_ALPHA_FULLSCREEN), Config::animationTree()->getAnimationPropertyConfig("fadeIn"), WINDOW, AVARDAMAGE_ENTIRE);
@@ -153,6 +155,18 @@ void CWindowPresentation::updateDecorations() {
             continue;
         decoration->updateWindow(m_window.m_self.lock());
     }
+}
+
+void CWindowPresentation::updateServerDecoration() {
+    const auto traits = m_window.backend().traits();
+    const bool shouldDecorate = traits.serverSideDecorations && !traits.overrideRedirect && !traits.suggestsNoBorder &&
+        m_window.m_ruleApplicator->decorate().valueOrDefault();
+    const auto current = decoration(DECORATION_SERVER_TITLEBAR);
+
+    if (shouldDecorate && !current)
+        addDecoration(makeShared<CHyprServerTitlebarDecoration>(m_window.m_self.lock()));
+    else if (!shouldDecorate && current)
+        removeDecoration(current.get());
 }
 
 void CWindowPresentation::uncacheDecorations() {

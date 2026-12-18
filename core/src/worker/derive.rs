@@ -355,7 +355,7 @@ pub(crate) fn gui_operation(
         "XDG_CURRENT_DESKTOP".to_string(),
         yuos_display_registry::DESKTOP_NAMES.to_string(),
     );
-    policy.env.insert("CRAFT_TITLEBAR".to_string(), "app".to_string());
+    policy.env.insert("CRAFT_TITLEBAR".to_string(), "system".to_string());
     policy.env.remove("YUOS_APP_RESOURCE_DIR");
     policy.env.remove("XDG_DATA_DIRS");
     let resources = app_dir.join("resources");

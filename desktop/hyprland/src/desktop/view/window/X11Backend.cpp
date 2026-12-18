@@ -95,8 +95,9 @@ static SBackendTraits traitsFrom(const SP<CXWaylandSurface>& surface) {
         .suggestsFloat          = FLOATING_ATOM || surface->m_modal || surface->m_transient || ROLE_FLOATS || surface->m_overrideRedirect || surface->m_parent || FIXED_SIZE,
         .suggestsNoInitialFocus = NO_INITIAL_FOCUS_ATOM,
         .preventsFocus          = PREVENTS_FOCUS_ATOM,
-        .suggestsNoBorder       = NO_BORDER_ATOM || surface->m_overrideRedirect,
+        .suggestsNoBorder       = NO_BORDER_ATOM || surface->m_overrideRedirect || surface->m_motifNoDecorations,
         .fullscreen             = surface->m_fullscreen,
+        .serverSideDecorations  = !NO_BORDER_ATOM && !surface->m_overrideRedirect && !surface->m_motifNoDecorations,
     };
 }
 
@@ -130,7 +131,8 @@ static bool metadataEqual(const SBackendMetadata& lhs, const SBackendMetadata& r
 static bool traitsEqual(const SBackendTraits& lhs, const SBackendTraits& rhs) {
     return lhs.overrideRedirect == rhs.overrideRedirect && lhs.modal == rhs.modal && lhs.hasModalChild == rhs.hasModalChild && lhs.transient == rhs.transient &&
         lhs.wantsFocus == rhs.wantsFocus && lhs.suggestsFloat == rhs.suggestsFloat && lhs.suggestsNoInitialFocus == rhs.suggestsNoInitialFocus &&
-        lhs.preventsFocus == rhs.preventsFocus && lhs.suggestsNoBorder == rhs.suggestsNoBorder && lhs.fullscreen == rhs.fullscreen;
+        lhs.preventsFocus == rhs.preventsFocus && lhs.suggestsNoBorder == rhs.suggestsNoBorder && lhs.fullscreen == rhs.fullscreen &&
+        lhs.serverSideDecorations == rhs.serverSideDecorations;
 }
 
 CX11Backend::CX11Backend(SP<CXWaylandSurface> surface) : m_xwaylandSurface(surface) {

@@ -5,6 +5,8 @@
 #include "WaylandProtocol.hpp"
 #include "xdg-decoration-unstable-v1.hpp"
 
+class CXDGToplevelResource;
+
 class CXDGDecoration {
   public:
     CXDGDecoration(SP<CZxdgToplevelDecorationV1> resource_, wl_resource* toplevel);
@@ -16,12 +18,15 @@ class CXDGDecoration {
     wl_resource* toplevelResource();
 
   private:
+    void                          setServerSide();
     zxdgToplevelDecorationV1Mode  xdgDefaultModeCSD();
     zxdgToplevelDecorationV1Mode  xdgModeOnRequestCSD(uint32_t modeRequestedByClient);
     zxdgToplevelDecorationV1Mode  xdgModeOnReleaseCSD();
 
     SP<CZxdgToplevelDecorationV1> m_resource;
+    WP<CXDGToplevelResource>      m_toplevel;
     wl_resource*                  m_toplevelResource = nullptr; // READ-ONLY.
+
 };
 
 class CXDGDecorationProtocol : public IWaylandProtocol {

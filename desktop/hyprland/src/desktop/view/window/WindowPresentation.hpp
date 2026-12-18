@@ -48,6 +48,7 @@ namespace Desktop::View {
         void                                              addDecoration(SP<IHyprWindowDecoration> decoration);
         void                                              removeDecoration(IHyprWindowDecoration* decoration);
         void                                              updateDecorations();
+        void                                              updateServerDecoration();
         void                                              uncacheDecorations();
         bool                                              checkInputOnDecorations(eInputType type, const Vector2D& coordinates, std::any data = {});
 

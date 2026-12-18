@@ -653,7 +653,7 @@ pub(crate) fn collect_owner_desktop_env(uid: u32, home: &Path) -> BTreeMap<Strin
     env.insert("QT_IM_MODULE".to_string(), "fcitx".to_string());
     env.insert("XMODIFIERS".to_string(), "@im=fcitx".to_string());
     env.insert("SDL_IM_MODULE".to_string(), "fcitx".to_string());
-    env.insert("CRAFT_TITLEBAR".to_string(), "app".to_string());
+    env.insert("CRAFT_TITLEBAR".to_string(), "system".to_string());
     env.insert("PYTHONPATH".to_string(), "/usr/lib/yuos/python".to_string());
     env.insert("YUOS_APPS_DIR".to_string(), "/usr/lib/yuos/apps".to_string());
     env.insert("YUOS_PERMS_MODE".to_string(), "permissive".to_string());

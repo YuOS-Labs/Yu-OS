@@ -156,6 +156,8 @@ class CXDGToplevelResource {
 
     WP<CXDGToplevelResource>              m_parent;
     WP<CXDGDialogV1Resource>              m_dialog;
+    bool                                  m_xdgServerSideDecorations = false;
+    bool                                  m_kdeServerSideDecorations = false;
 
     std::optional<std::string>            m_toplevelTag;
     std::optional<std::string>            m_toplevelDescription;
