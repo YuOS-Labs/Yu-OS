@@ -12,7 +12,7 @@ use crate::activities::{
 use crate::bridge::SessionUpdateRequest;
 use crate::bridge::{
     BridgeEndpoint, ChatRequest, cancel_task, ensure_bridge_endpoint, fetch_history, fetch_models,
-    fetch_sessions, fork_session, queue_follow_up, session_exists, update_session,
+    fetch_sessions, fork_session, queue_follow_up, search_sessions, session_exists, update_session,
 };
 
 pub(crate) fn connect_bridge() -> Task<Message> {
@@ -138,6 +138,29 @@ pub(crate) fn fetch_sessions_task(endpoint: BridgeEndpoint, archived: bool) -> T
                 .map_err(|error| format!("{error:#}"))
         },
         |result| cosmic::Action::App(Message::SessionsFetched(result)),
+    )
+}
+
+/// Waits out typing before searching; the caller drops stale queries.
+pub(crate) fn session_search_due_task(query: String) -> Task<Message> {
+    Task::perform(
+        async move {
+            tokio::time::sleep(Duration::from_millis(250)).await;
+            query
+        },
+        |query| cosmic::Action::App(Message::SessionSearchDue(query)),
+    )
+}
+
+pub(crate) fn search_sessions_task(endpoint: BridgeEndpoint, query: String) -> Task<Message> {
+    Task::perform(
+        async move {
+            let result = search_sessions(endpoint, query.clone())
+                .await
+                .map_err(|error| format!("{error:#}"));
+            (query, result)
+        },
+        |(query, result)| cosmic::Action::App(Message::SessionSearchFetched { query, result }),
     )
 }
 

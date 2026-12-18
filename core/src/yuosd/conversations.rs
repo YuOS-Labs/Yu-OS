@@ -1,5 +1,5 @@
 //! @agent-file
-//! Responsibility: expose owner-scoped Agent conversation CRUD and frontend identity projection.
+//! Responsibility: expose owner-scoped Agent conversation CRUD, content search, and frontend identity projection.
 //! Key dependencies: root-owned SessionMeta/state, the task session baseline, and owner memory reads.
 //! Constraints: presentation UUIDs never authorize work; mutation accepts only canonical session IDs.
 
@@ -21,7 +21,7 @@ use crate::session::{self, SessionId, SessionOrigin, SessionSource};
 use self::dto::{
     Conversation, ConversationId, ConversationLookup, ConversationMetadata, ConversationResponse,
     CreateRequest, ForkRequest, GetRequest, ListRequest, ListResponse, PresentationId,
-    RevertRequest, UpdateRequest,
+    RevertRequest, SearchRequest, SearchResponse, UpdateRequest,
 };
 use self::owner_memory::OwnerMemoryView;
 use super::client_identity::ClientIdentity;
@@ -113,9 +113,48 @@ pub(super) fn list(params: Value, client: &ClientIdentity) -> Result<Value, Stri
     let request: ListRequest = serde_json::from_value(params)
         .map_err(|err| format!("invalid conversation list: {err}"))?;
     let owner_uid = owner_uid(client)?;
-    let archived = request.archived.unwrap_or(false);
     let limit = bounded_limit(request.limit, DEFAULT_LIST_LIMIT, MAX_LIST_LIMIT, "list")?;
+    let mut conversations = visible_conversations(owner_uid, request.archived.unwrap_or(false))?;
+    let total = conversations.len();
+    let conversation_count =
+        u64::try_from(total).map_err(|_| "conversation count is invalid".to_string())?;
+    conversations.truncate(limit);
+    response(ListResponse {
+        conversations,
+        conversation_count,
+        conversations_truncated: total > limit,
+    })
+}
 
+/// Content matches across the owner's listed conversations, most matching
+/// messages first; equal counts keep the newer conversation first.
+pub(super) fn search(params: Value, client: &ClientIdentity) -> Result<Value, String> {
+    let request: SearchRequest = serde_json::from_value(params)
+        .map_err(|err| format!("invalid conversation search: {err}"))?;
+    let owner_uid = owner_uid(client)?;
+    let query = request.query.trim().to_string();
+    if query.is_empty() {
+        return Err("conversation search query is empty".to_string());
+    }
+    let limit = bounded_limit(request.limit, DEFAULT_LIST_LIMIT, MAX_LIST_LIMIT, "search")?;
+    let conversations = visible_conversations(owner_uid, request.archived.unwrap_or(false))?;
+    let order = conversations
+        .iter()
+        .enumerate()
+        .map(|(index, conversation)| (conversation.id.clone(), index))
+        .collect::<std::collections::HashMap<_, _>>();
+    let ids = conversations.into_iter().map(|conversation| conversation.id).collect();
+    let mut results = owner_memory::search(owner_uid, ids, query)?;
+    results.sort_by_key(|hit| (std::cmp::Reverse(hit.matches), order.get(&hit.id).copied()));
+    results.truncate(limit);
+    response(SearchResponse { results })
+}
+
+/// The owner's non-deleted conversations in one archive state, newest first.
+fn visible_conversations(
+    owner_uid: u32,
+    archived: bool,
+) -> Result<Vec<ConversationMetadata>, String> {
     let mut sessions = session::list().map_err(|err| err.to_string())?;
     sessions.retain(|meta| is_conversation(meta, owner_uid));
     let delegation_parents = if sessions.iter().any(is_delegated) {
@@ -164,15 +203,7 @@ pub(super) fn list(params: Value, client: &ClientIdentity) -> Result<Value, Stri
             .cmp(&timestamp(&left.updated_at))
             .then_with(|| right.id.cmp(&left.id))
     });
-    let total = conversations.len();
-    let conversation_count =
-        u64::try_from(total).map_err(|_| "conversation count is invalid".to_string())?;
-    conversations.truncate(limit);
-    response(ListResponse {
-        conversations,
-        conversation_count,
-        conversations_truncated: total > limit,
-    })
+    Ok(conversations)
 }
 
 pub(super) fn update(params: Value, client: &ClientIdentity) -> Result<Value, String> {

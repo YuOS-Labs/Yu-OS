@@ -656,6 +656,16 @@ pub struct AgentConversationList {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
+pub struct AgentConversationSearch {
+    pub query: Text<512>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub archived: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub limit: Option<u32>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct AgentConversationUpdate {
     pub id: Token<128>,
     #[serde(default, skip_serializing_if = "Option::is_none")]

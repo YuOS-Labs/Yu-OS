@@ -6,7 +6,7 @@
 use serde::de::{self, Deserializer};
 use serde::{Deserialize, Serialize};
 
-use crate::agent::memory::conversations::ConversationHistoryPage;
+use crate::agent::memory::conversations::{ConversationHistoryPage, ConversationSearchHit};
 use crate::session::SessionId;
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -95,6 +95,16 @@ pub(super) struct ListRequest {
 
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
+pub(super) struct SearchRequest {
+    pub(super) query: String,
+    #[serde(default)]
+    pub(super) archived: Option<bool>,
+    #[serde(default)]
+    pub(super) limit: Option<u32>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub(super) struct UpdateRequest {
     pub(super) id: String,
     #[serde(default)]
@@ -152,6 +162,11 @@ pub(super) struct Conversation {
 #[derive(Debug, Serialize)]
 pub(super) struct ConversationResponse {
     pub(super) conversation: Conversation,
+}
+
+#[derive(Debug, Serialize)]
+pub(super) struct SearchResponse {
+    pub(super) results: Vec<ConversationSearchHit>,
 }
 
 #[derive(Debug, Serialize)]

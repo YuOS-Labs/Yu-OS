@@ -10,7 +10,7 @@ use cosmic::{Element, theme, widget};
 
 use crate::agent_mark;
 use crate::presented;
-use crate::bridge::{ModelsResponse, ToolCallView, ToolPhase, ToolResultView};
+use crate::bridge::{ModelsResponse, SessionSearchHit, ToolCallView, ToolPhase, ToolResultView};
 use crate::fl;
 use crate::icons::{self, lucide};
 use crate::session::{ChatMessage, ChatRole, HistoryState, LocalSession, MessageSegment, TokenUsage};
@@ -3068,6 +3068,87 @@ impl App {
             .into()
     }
 
+    /// Title and content matches as one flat list, like Orca's session
+    /// search: Most relevant (title, then matching message count) or Newest.
+    fn search_results<'a>(
+        &'a self,
+        visible: &[(usize, &'a LocalSession)],
+        query: &str,
+    ) -> Element<'a, Message> {
+        let p = styles::active();
+        let hits = self
+            .session_hits
+            .iter()
+            .map(|hit| (hit.id.as_str(), hit))
+            .collect::<HashMap<_, _>>();
+        let mut results = visible
+            .iter()
+            .filter_map(|&(index, session)| {
+                let id = session.remote_id.as_deref().unwrap_or_default();
+                let hit = hits.get(id).copied();
+                let titled = format!("{} {id}", session.display_title().to_lowercase()).contains(query);
+                (titled || hit.is_some()).then_some((index, session, hit, titled))
+            })
+            .collect::<Vec<_>>();
+        results.sort_by(|a, b| {
+            let newer = b.1.last_ts_ms.cmp(&a.1.last_ts_ms).then_with(|| b.0.cmp(&a.0));
+            if self.search_newest {
+                return newer;
+            }
+            let rank = |(_, _, hit, titled): &(usize, &LocalSession, Option<&SessionSearchHit>, bool)| {
+                (*titled, hit.map_or(0, |hit| hit.matches))
+            };
+            rank(b).cmp(&rank(a)).then(newer)
+        });
+        if results.is_empty() {
+            return container(muted("No matching conversations.", 11.0)).padding([8, 12]).into();
+        }
+        let sort = |label: &'static str, newest: bool| -> Element<'static, Message> {
+            let active = self.search_newest == newest;
+            button::custom(text(label).size(11.0))
+                .padding([2, 6])
+                .class(styles::btn(Btn::Nav { active }))
+                .on_press_maybe((!active).then_some(Message::ToggleSearchSort))
+                .into()
+        };
+        let header = Row::new()
+            .push(muted(format!("{} results", results.len()), 10.0))
+            .push(widget::space::horizontal())
+            .push(sort("Most relevant", false))
+            .push(sort("Newest", true))
+            .spacing(4)
+            .align_y(Alignment::Center);
+        let mut list = Column::new().push(container(header).padding([0, 12, 4, 12])).spacing(4);
+        for (index, session, hit, _) in results {
+            let row = self.session_row(session, index, None);
+            let Some(hit) = hit else {
+                list = list.push(row);
+                continue;
+            };
+            let role = if hit.role == "user" { "You" } else { "Agent" };
+            let evidence = cosmic::iced::widget::rich_text([
+                cosmic::iced::widget::span::<(), _>(format!("{role}: ")).font(medium()).color(p.foreground),
+                cosmic::iced::widget::span(hit.before.as_str()),
+                cosmic::iced::widget::span(hit.matched.as_str())
+                    .font(medium())
+                    .color(p.foreground)
+                    .background(p.sidebar_accent)
+                    .padding([0, 2]),
+                cosmic::iced::widget::span(hit.after.as_str()),
+            ])
+            .size(11.0)
+            .class(theme::Text::Color(p.muted_foreground))
+            .ellipsize(Ellipsize::End(EllipsizeHeightLimit::Lines(2)))
+            .width(Length::Fill);
+            list = list.push(
+                Column::new()
+                    .push(row)
+                    .push(container(evidence).padding([0, 12, 4, 36])),
+            );
+        }
+        list.into()
+    }
+
     fn sidebar_view(&self) -> Element<'_, Message> {
         let p = styles::active();
         let idle = !self.stream.is_active() && !self.voice.is_active();
@@ -3205,7 +3286,10 @@ impl App {
                 );
             }
             sessions = sessions.push(container(tools).padding([0, 8, 8, 8]));
-            // Search results stay flat; otherwise child conversations nest under a visible parent.
+            if !query.is_empty() {
+                sessions = sessions.push(self.search_results(&visible, &query));
+            } else {
+            // Child conversations nest under a visible parent.
             let visible_ids = visible
                 .iter()
                 .filter_map(|&(_, session)| session.remote_id.as_deref())
@@ -3213,17 +3297,7 @@ impl App {
             let mut children: HashMap<&str, Vec<(usize, &LocalSession)>> = HashMap::new();
             let mut buckets: [Vec<(usize, &LocalSession)>; 4] = Default::default();
             for (index, session) in visible {
-                if !query.is_empty() {
-                    if !format!(
-                        "{} {}",
-                        session.display_title().to_lowercase(),
-                        session.remote_id.as_deref().unwrap_or_default()
-                    )
-                    .contains(&query)
-                    {
-                        continue;
-                    }
-                } else if let Some(parent) = session
+                if let Some(parent) = session
                     .parent_id
                     .as_deref()
                     .filter(|parent| visible_ids.contains(parent))
@@ -3242,15 +3316,7 @@ impl App {
             }
             if buckets.iter().all(Vec::is_empty) {
                 sessions = sessions.push(
-                    container(muted(
-                        if !query.is_empty() {
-                            "No matching conversations."
-                        } else {
-                            "No conversations yet — start a chat."
-                        },
-                        11.0,
-                    ))
-                    .padding([8, 12]),
+                    container(muted("No conversations yet — start a chat.", 11.0)).padding([8, 12]),
                 );
             }
             for (label, list) in BUCKETS.iter().zip(buckets.iter()) {
@@ -3267,6 +3333,7 @@ impl App {
                 }
                 group = group.push(rows);
                 sessions = sessions.push(container(group).padding([0, 0, 8, 0]));
+            }
             }
         }
         let content = scrollable(

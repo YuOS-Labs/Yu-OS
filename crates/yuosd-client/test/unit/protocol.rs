@@ -86,6 +86,10 @@ fn activity_commands_have_stable_names_and_round_trip() {
         (Command::AgentConversationGet, "agent.conversation.get"),
         (Command::AgentConversationList, "agent.conversation.list"),
         (
+            Command::AgentConversationSearch,
+            "agent.conversation.search",
+        ),
+        (
             Command::AgentConversationUpdate,
             "agent.conversation.update",
         ),
@@ -228,6 +232,10 @@ fn main_routes_survive_activity_inventory_merge() {
         ),
         (Command::AgentConversationGet, "agent.conversation.get"),
         (Command::AgentConversationList, "agent.conversation.list"),
+        (
+            Command::AgentConversationSearch,
+            "agent.conversation.search",
+        ),
         (
             Command::AgentConversationUpdate,
             "agent.conversation.update",

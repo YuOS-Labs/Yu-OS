@@ -291,6 +291,18 @@ pub struct SessionRevertRequest {
     pub user_turns: u32,
 }
 
+/// One conversation whose message text contains the search query: the count
+/// of matching messages and a snippet from the newest, split around the match.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SessionSearchHit {
+    pub id: String,
+    pub matches: u64,
+    pub role: String,
+    pub before: String,
+    pub matched: String,
+    pub after: String,
+}
+
 /// Tool inputs are intentionally open JSON. Tool schemas are registered at
 /// runtime and are not part of the desktop presentation protocol.
 pub type ToolInput = serde_json::Value;

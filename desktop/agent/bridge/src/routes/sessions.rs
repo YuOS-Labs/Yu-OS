@@ -10,7 +10,7 @@ use axum::{
 use chrono::DateTime;
 use yuos_agent_protocol::{
     ErrorCode, HistoryMessage, HistoryResponse, SessionForkRequest, SessionRevertRequest,
-    SessionSummary, SessionUpdateRequest,
+    SessionSearchHit, SessionSummary, SessionUpdateRequest,
 };
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -260,6 +260,35 @@ pub async fn revert(
     }
     let conversation = revert_conversation(&state, &id, request.user_turns).await?;
     summary(conversation, true, false).map(Json)
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SearchQuery {
+    q: String,
+}
+
+#[derive(Debug, Deserialize)]
+struct SearchResults {
+    results: Vec<SessionSearchHit>,
+}
+
+/// Content search across the listed (non-archived) conversations.
+pub async fn search(
+    State(state): State<AppState>,
+    Query(query): Query<SearchQuery>,
+) -> Result<Json<Vec<SessionSearchHit>>, ApiError> {
+    let value = state
+        .yuosd
+        .call(
+            Command::AgentConversationSearch,
+            json!({ "query": query.q, "limit": 1_000 }),
+        )
+        .await
+        .map_err(|error| ApiError::bad_gateway(error.to_string()))?;
+    let results: SearchResults = serde_json::from_value(value)
+        .map_err(|error| ApiError::bad_gateway(format!("invalid conversation search: {error}")))?;
+    Ok(Json(results.results))
 }
 
 async fn revert_conversation(

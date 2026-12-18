@@ -82,9 +82,13 @@ sessions and remain decisions for the existing Approval Gate. Resource
 references are displayed as inert text, and boundaries grant no capabilities.
 
 The session sidebar consumes canonical conversation summaries through the
-bridge and offers title/ID search plus broker-backed rename, archive/restore
-and fork controls. Conversations whose summary `parent_id` names a visible
-conversation nest under it as a collapsible branch; search results stay flat.
+bridge and offers search plus broker-backed rename, archive/restore and fork
+controls. Search matches titles/IDs locally and, after a 250 ms pause, message
+text through `agent.conversation.search`; results are one flat list sorted by
+Most relevant (title match, then matching message count) or Newest, with the
+newest matching message shown under each content hit. Conversations whose
+summary `parent_id` names a visible conversation nest under it as a
+collapsible branch.
 Legacy memory-only sessions remain read-only. The UI keeps only drafts,
 selection and branch-collapse state; presentation IDs, lineage, archive state,
 idle-session locking and history remain broker-owned.

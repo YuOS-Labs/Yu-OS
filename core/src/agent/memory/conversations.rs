@@ -1,9 +1,9 @@
 //! @agent-file
-//! Responsibility: project bounded, user-visible conversation rows and recency from MemoryDb.
+//! Responsibility: project bounded, user-visible conversation rows, recency, and content search from MemoryDb.
 //! Key dependencies: the canonical SQLite message store and shared history parser.
 //! Constraints: filter private rows before limits and never return a partial serialized row.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 use rusqlite::{params, Connection, OptionalExtension, TransactionBehavior};
 use sha2::{Digest, Sha256};
@@ -80,6 +80,21 @@ pub struct ConversationMessage {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub is_user_prompt: Option<bool>,
 }
+
+/// One conversation's content matches: the count of matching visible
+/// messages and a snippet from the newest one, split around the match.
+#[derive(Debug, serde::Serialize)]
+pub struct ConversationSearchHit {
+    pub id: String,
+    pub matches: u64,
+    pub role: String,
+    pub before: String,
+    pub matched: String,
+    pub after: String,
+}
+
+const SNIPPET_LEADING_CHARS: usize = 12;
+const SNIPPET_TRAILING_CHARS: usize = 100;
 
 #[derive(Debug)]
 struct FrozenPrompt {
@@ -192,6 +207,56 @@ impl MemoryDb {
             messages,
             bindings,
         })
+    }
+
+    /// Case-insensitive substring search over the visible text of the given
+    /// conversations. Substring rather than FTS because the unicode61
+    /// tokenizer treats a run of CJK characters as one token.
+    pub fn search_conversations(
+        &self,
+        query: &str,
+        session_ids: &[String],
+    ) -> Result<Vec<ConversationSearchHit>, ConversationMemoryError> {
+        let needle = query.split_whitespace().collect::<Vec<_>>().join(" ").to_lowercase();
+        if needle.is_empty() {
+            return Ok(Vec::new());
+        }
+        let conn = self.lock_conn()?;
+        let filter = active_replay_filter(&conn)?;
+        let mut stmt = conn.prepare(&format!(
+            "SELECT id, session_id, role, content, ts_ms
+             FROM messages
+             WHERE session_id IN (SELECT value FROM json_each(?1))
+               AND role IN ('user', 'assistant')
+               AND instr(lower(content), ?2) > 0
+               {filter}
+             ORDER BY ts_ms DESC, id DESC"
+        ))?;
+        let sessions = serde_json::to_string(session_ids)?;
+        let mut hits: Vec<ConversationSearchHit> = Vec::new();
+        let mut seen: HashMap<String, usize> = HashMap::new();
+        for row in stmt.query_map(params![sessions, needle], row_to_message)? {
+            let row = row?;
+            let Some((before, matched, after)) =
+                snippet(&parse_stored_content(&row.content).text, &needle)
+            else {
+                continue;
+            };
+            if let Some(&index) = seen.get(&row.session_id) {
+                hits[index].matches += 1;
+                continue;
+            }
+            seen.insert(row.session_id.clone(), hits.len());
+            hits.push(ConversationSearchHit {
+                id: row.session_id,
+                matches: 1,
+                role: row.role,
+                before,
+                matched,
+                after,
+            });
+        }
+        Ok(hits)
     }
 
     pub fn conversation_metadata(
@@ -439,6 +504,30 @@ pub(crate) fn has_replay_exclusions(conn: &Connection) -> rusqlite::Result<bool>
         [],
         |row| row.get(0),
     )
+}
+
+/// Split whitespace-collapsed `text` around the first case-insensitive match
+/// of the already-lowercased `needle`.
+fn snippet(text: &str, needle: &str) -> Option<(String, String, String)> {
+    let chars = text.split_whitespace().collect::<Vec<_>>().join(" ").chars().collect::<Vec<_>>();
+    let mut lowered = String::new();
+    let mut owner = Vec::new();
+    for (index, ch) in chars.iter().enumerate() {
+        lowered.extend(ch.to_lowercase());
+        owner.resize(lowered.len(), index);
+    }
+    let at = lowered.find(needle)?;
+    let start = owner[at];
+    let end = owner[at + needle.len() - 1] + 1;
+    let lead = start.saturating_sub(SNIPPET_LEADING_CHARS);
+    let tail = (end + SNIPPET_TRAILING_CHARS).min(chars.len());
+    let mut before = if lead > 0 { "…".to_string() } else { String::new() };
+    before.extend(&chars[lead..start]);
+    let mut after = chars[end..tail].iter().collect::<String>();
+    if tail < chars.len() {
+        after.push('…');
+    }
+    Some((before, chars[start..end].iter().collect(), after))
 }
 
 pub(crate) fn active_replay_filter(conn: &Connection) -> rusqlite::Result<&'static str> {

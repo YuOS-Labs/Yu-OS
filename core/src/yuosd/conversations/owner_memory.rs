@@ -4,7 +4,7 @@
 //! Constraints: root owners are refused and missing databases are never created by read routes.
 
 use crate::agent::memory::conversations::{
-    ConversationHistoryPage, ConversationMetadata, ConversationSnapshot,
+    ConversationHistoryPage, ConversationMetadata, ConversationSearchHit, ConversationSnapshot,
 };
 use crate::agent::memory::sqlite_fts::MemoryDb;
 use crate::yuosd::memory::{open_owner_db, run_as_owner};
@@ -40,6 +40,20 @@ pub(super) fn read_view(
                 .conversation_history_page(&session_id, limit)
                 .map_err(|err| err.to_string())?,
         })
+    })
+}
+
+pub(super) fn search(
+    owner_uid: u32,
+    session_ids: Vec<String>,
+    query: String,
+) -> Result<Vec<ConversationSearchHit>, String> {
+    run_as_owner(owner_uid, move |path| {
+        let Some(db) = open_owner_db(&path, owner_uid)? else {
+            return Ok(Vec::new());
+        };
+        db.search_conversations(&query, &session_ids)
+            .map_err(|err| err.to_string())
     })
 }
 

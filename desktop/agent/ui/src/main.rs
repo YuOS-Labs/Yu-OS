@@ -304,6 +304,12 @@ pub enum Message {
     OpenArchivedSession(SessionSummary),
     NewSession,
     SessionFilterChanged(String),
+    SessionSearchDue(String),
+    SessionSearchFetched {
+        query: String,
+        result: Result<Vec<bridge::SessionSearchHit>, String>,
+    },
+    ToggleSearchSort,
     BeginRenameSession(usize),
     RenameSessionChanged(String),
     SaveRenamedSession,
@@ -364,6 +370,9 @@ pub struct App {
     attached_paths: Vec<dnd::AttachedPath>,
     dnd_hovered: bool,
     session_filter: String,
+    /// Content hits for the trimmed filter; kept until a newer query answers.
+    session_hits: Vec<bridge::SessionSearchHit>,
+    search_newest: bool,
     tasks_open: bool,
     rewind_confirm: Option<usize>,
     renaming_session: Option<usize>,
@@ -456,6 +465,8 @@ impl Application for App {
             attached_paths: Vec::new(),
             dnd_hovered: false,
             session_filter: String::new(),
+            session_hits: Vec::new(),
+            search_newest: false,
             tasks_open: false,
             rewind_confirm: None,
             renaming_session: None,
@@ -1980,6 +1991,32 @@ impl Application for App {
             }
             Message::SessionFilterChanged(value) => {
                 self.session_filter = value;
+                let query = self.session_filter.trim().to_string();
+                if query.is_empty() {
+                    self.session_hits.clear();
+                    return Task::none();
+                }
+                effects::session_search_due_task(query)
+            }
+            Message::SessionSearchDue(query) => {
+                match self.bridge.endpoint().cloned() {
+                    Some(endpoint) if query == self.session_filter.trim() => {
+                        effects::search_sessions_task(endpoint, query)
+                    }
+                    _ => Task::none(),
+                }
+            }
+            Message::SessionSearchFetched { query, result } => {
+                if query == self.session_filter.trim() {
+                    match result {
+                        Ok(hits) => self.session_hits = hits,
+                        Err(error) => tracing::warn!(%error, "conversation search failed"),
+                    }
+                }
+                Task::none()
+            }
+            Message::ToggleSearchSort => {
+                self.search_newest = !self.search_newest;
                 Task::none()
             }
             Message::OpenArchivedSession(summary) => {

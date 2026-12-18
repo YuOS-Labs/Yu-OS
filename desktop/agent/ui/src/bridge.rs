@@ -26,7 +26,7 @@ pub use yuos_agent_protocol::{
     ActivityUpdateRequest, ActivityView, ActivityWorkResponse, BridgeEndpoint, CancelResponse,
     ChatAttachment, ChatRequest, ConversationJob, ErrorEnvelope, HistoryMessage, HistoryResponse,
     MAX_CHAT_ATTACHMENT_BYTES, ModelsResponse,
-    ObjectStateEntry, SessionSummary, SessionUpdateRequest, StreamEvent, TaskStarted, ToolCallView,
+    ObjectStateEntry, SessionSearchHit, SessionSummary, SessionUpdateRequest, StreamEvent, TaskStarted, ToolCallView,
     ToolPhase, ToolResultView, Usage, validate_chat_attachments,
 };
 use yuos_agent_protocol::{PROTOCOL_VERSION_HEADER, ProtocolMetadata, ProtocolVersion};
@@ -295,6 +295,33 @@ pub async fn fetch_sessions(
         .await
         .context("decoding /api/sessions")?;
     Ok(sessions)
+}
+
+pub async fn search_sessions(
+    endpoint: BridgeEndpoint,
+    query: String,
+) -> Result<Vec<SessionSearchHit>> {
+    let url = bridge_url(&endpoint, "/api/sessions/search");
+    let selected = selected_protocol_version(&endpoint)?;
+    let response = reqwest::Client::builder()
+        .timeout(Duration::from_secs(10))
+        .build()
+        .context("building search client")?
+        .get(&url)
+        .query(&[("q", query)])
+        .header(PROTOCOL_VERSION_HEADER, selected.0)
+        .bearer_auth(&endpoint.token)
+        .send()
+        .await
+        .with_context(|| format!("GET {url}"))?;
+    validate_response_protocol(&response, selected)?;
+    if !response.status().is_success() {
+        return Err(response_error(response, &url).await);
+    }
+    response
+        .json::<Vec<SessionSearchHit>>()
+        .await
+        .context("decoding /api/sessions/search")
 }
 
 pub async fn update_session(

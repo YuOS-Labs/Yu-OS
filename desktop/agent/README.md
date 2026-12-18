@@ -602,6 +602,7 @@ the prior non-disruptive `start` behavior.
 | `POST /api/activities/:id/run` | `ActivityRunRequest` → `ActivityWorkResponse`; durable `activity.run` |
 | `POST /api/tasks/:task_id/retry` | `ActivityWorkResponse`; `task.retry` |
 | `GET /api/sessions` | `Vec<SessionSummary>` / `ErrorEnvelope` |
+| `GET /api/sessions/search?q=` | `Vec<SessionSearchHit>`; `agent.conversation.search` (case-insensitive substring over visible message text of listed conversations, since the FTS tokenizer cannot split CJK) |
 | `GET /api/sessions/:id` | `SessionSummary` / `ErrorEnvelope` |
 | `DELETE /api/sessions/:id` | `ErrorEnvelope` (not implemented) |
 | `GET /api/sessions/:id/history` | `HistoryResponse` / `ErrorEnvelope` |
