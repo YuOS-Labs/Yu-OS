@@ -1,0 +1,116 @@
+diff --git a/include/swaylock.h b/include/swaylock.h
+index 120ce51..d5965e3 100644
+--- a/include/swaylock.h
++++ b/include/swaylock.h
+@@ -101,6 +101,8 @@ struct swaylock_state {
+ 	bool run_display, locked;
+ 	struct ext_session_lock_manager_v1 *ext_session_lock_manager_v1;
+ 	struct ext_session_lock_v1 *ext_session_lock_v1;
++	struct wp_viewporter *viewporter;
++	struct wp_fractional_scale_manager_v1 *fractional_scale_manager;
+ };
+ 
+ struct swaylock_surface {
+@@ -117,6 +119,10 @@ struct swaylock_surface {
+ 	bool dirty;
+ 	uint32_t width, height;
+ 	int32_t scale;
++	// Preferred scale in 120ths from wp_fractional_scale_v1, or 0.
++	uint32_t fractional_scale;
++	struct wp_fractional_scale_v1 *fractional_scale_v1;
++	struct wp_viewport *viewport, *child_viewport;
+ 	enum wl_output_subpixel subpixel;
+ 	char *output_name;
+ 	struct wl_list link;
+diff --git a/main.c b/main.c
+index 256e7ce..84b772b 100644
+--- a/main.c
++++ b/main.c
+@@ -25,6 +25,8 @@
+ #include "seat.h"
+ #include "swaylock.h"
+ #include "ext-session-lock-v1-client-protocol.h"
++#include "fractional-scale-v1-client-protocol.h"
++#include "viewporter-client-protocol.h"
+ 
+ static uint32_t parse_color(const char *color) {
+ 	if (color[0] == '#') {
+@@ -96,6 +98,15 @@ static void destroy_surface(struct swaylock_surface *surface) {
+ 		wl_callback_destroy(surface->frame);
+ 	}
+ 	wl_list_remove(&surface->link);
++	if (surface->fractional_scale_v1 != NULL) {
++		wp_fractional_scale_v1_destroy(surface->fractional_scale_v1);
++	}
++	if (surface->child_viewport != NULL) {
++		wp_viewport_destroy(surface->child_viewport);
++	}
++	if (surface->viewport != NULL) {
++		wp_viewport_destroy(surface->viewport);
++	}
+ 	if (surface->ext_session_lock_surface_v1 != NULL) {
+ 		ext_session_lock_surface_v1_destroy(surface->ext_session_lock_surface_v1);
+ 	}
+@@ -126,6 +137,20 @@ static bool surface_is_opaque(struct swaylock_surface *surface) {
+ 	return (surface->state->args.colors.background & 0xff) == 0xff;
+ }
+ 
++static void handle_preferred_scale(void *data,
++		struct wp_fractional_scale_v1 *fractional_scale, uint32_t scale) {
++	struct swaylock_surface *surface = data;
++	surface->fractional_scale = scale;
++	if (surface->state->run_display) {
++		surface->dirty = true;
++		render(surface);
++	}
++}
++
++static const struct wp_fractional_scale_v1_listener fractional_scale_listener = {
++	.preferred_scale = handle_preferred_scale,
++};
++
+ static void create_surface(struct swaylock_surface *surface) {
+ 	struct swaylock_state *state = surface->state;
+ 
+@@ -140,6 +165,15 @@ static void create_surface(struct swaylock_surface *surface) {
+ 	assert(surface->subsurface);
+ 	wl_subsurface_set_sync(surface->subsurface);
+ 
++	if (state->viewporter && state->fractional_scale_manager) {
++		surface->viewport = wp_viewporter_get_viewport(state->viewporter, surface->surface);
++		surface->child_viewport = wp_viewporter_get_viewport(state->viewporter, surface->child);
++		surface->fractional_scale_v1 = wp_fractional_scale_manager_v1_get_fractional_scale(
++			state->fractional_scale_manager, surface->surface);
++		wp_fractional_scale_v1_add_listener(surface->fractional_scale_v1,
++			&fractional_scale_listener, surface);
++	}
++
+ 	surface->ext_session_lock_surface_v1 = ext_session_lock_v1_get_lock_surface(
+ 		state->ext_session_lock_v1, surface->surface, surface->output);
+ 	ext_session_lock_surface_v1_add_listener(surface->ext_session_lock_surface_v1,
+@@ -279,6 +313,12 @@ static void handle_global(void *data, struct wl_registry *registry,
+ 		surface->output_global_name = name;
+ 		wl_output_add_listener(surface->output, &_wl_output_listener, surface);
+ 		wl_list_insert(&state->surfaces, &surface->link);
++	} else if (strcmp(interface, wp_viewporter_interface.name) == 0) {
++		state->viewporter = wl_registry_bind(registry, name,
++				&wp_viewporter_interface, 1);
++	} else if (strcmp(interface, wp_fractional_scale_manager_v1_interface.name) == 0) {
++		state->fractional_scale_manager = wl_registry_bind(registry, name,
++				&wp_fractional_scale_manager_v1_interface, 1);
+ 	} else if (strcmp(interface, ext_session_lock_manager_v1_interface.name) == 0) {
+ 		state->ext_session_lock_manager_v1 = wl_registry_bind(registry, name,
+ 				&ext_session_lock_manager_v1_interface, 1);
+diff --git a/meson.build b/meson.build
+index 45c2ed5..1a1929a 100644
+--- a/meson.build
++++ b/meson.build
+@@ -70,6 +70,8 @@ wayland_scanner_client = generator(
+ 
+ client_protocols = [
+ 	wl_protocol_dir / 'staging/ext-session-lock/ext-session-lock-v1.xml',
++	wl_protocol_dir / 'staging/fractional-scale/fractional-scale-v1.xml',
++	wl_protocol_dir / 'stable/viewporter/viewporter.xml',
+ ]
+ 
+ protos_src = []

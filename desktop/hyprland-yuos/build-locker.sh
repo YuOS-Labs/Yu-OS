@@ -12,7 +12,7 @@ source="$work/swaylock-source"
 build="$work/swaylock-build"
 stamp="$work/swaylock.stamp"
 locker_hash="$(sha256sum "$here/build-locker.sh" "$here/swaylock-pam-only.patch" \
-    "$here/swaylock-password-field.patch" "$here/locker-ui.c" | sha256sum | awk '{print $1}')"
+    "$here/swaylock-password-field.patch" "$here/swaylock-fractional-scale.patch" "$here/locker-ui.c" | sha256sum | awk '{print $1}')"
 
 if [[ ! -f "$stamp" || "$(cat "$stamp")" != "$locker_hash" || ! -x "$build/swaylock" || ! -f "$source/LICENSE" ]]; then
     if [[ ! -e "$archive" ]]; then
@@ -27,7 +27,8 @@ if [[ ! -f "$stamp" || "$(cat "$stamp")" != "$locker_hash" || ! -x "$build/swayl
     (umask 022; tar -xf "$archive" --no-same-owner --no-same-permissions \
         --strip-components=1 -C "$source")
     git -C "$source" apply --unidiff-zero --whitespace=error-all \
-        "$here/swaylock-pam-only.patch" "$here/swaylock-password-field.patch"
+        "$here/swaylock-pam-only.patch" "$here/swaylock-password-field.patch" \
+        "$here/swaylock-fractional-scale.patch"
     install -m0644 "$here/locker-ui.c" "$source/render.c"
     meson setup --wrap-mode=nodownload --buildtype=release \
         -Dpam=enabled -Dgdk-pixbuf=enabled -Dman-pages=disabled "$build" "$source"

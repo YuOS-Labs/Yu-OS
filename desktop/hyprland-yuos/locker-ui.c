@@ -21,6 +21,7 @@
 #include "log.h"
 #include "loop.h"
 #include "swaylock.h"
+#include "viewporter-client-protocol.h"
 
 enum {
 	CONTENT_WIDTH = 360,
@@ -32,6 +33,7 @@ enum {
 
 static const char *account = "Screen locked";
 static cairo_surface_t *wallpaper;
+static bool light_wallpaper;
 static cairo_surface_t *avatar;
 static sd_bus *power_bus;
 static sd_event *power_events;
@@ -176,8 +178,50 @@ static cairo_surface_t *load_avatar(uid_t uid) {
 	return image;
 }
 
+// Settings stores the owner's choice as a RON string path.
+static char *lock_wallpaper_path(void) {
+	struct passwd *owner = getpwuid(getuid());
+	if (!owner || !owner->pw_dir) {
+		return NULL;
+	}
+	char config[4096];
+	snprintf(config, sizeof(config), "%s/.config/cosmic/com.yuos.LockScreen/v1/wallpaper", owner->pw_dir);
+	gchar *raw = NULL;
+	if (!g_file_get_contents(config, &raw, NULL, NULL)) {
+		return NULL;
+	}
+	char *value = g_strstrip(raw);
+	size_t length = strlen(value);
+	char *path = NULL;
+	if (length >= 2 && value[0] == '"' && value[length - 1] == '"') {
+		path = calloc(length, 1);
+		size_t out = 0;
+		for (size_t i = 1; path && i < length - 1; i++) {
+			if (value[i] == '\\') {
+				i++;
+				if (i >= length - 1 || (value[i] != '\\' && value[i] != '"')) {
+					free(path);
+					path = NULL;
+					break;
+				}
+			}
+			path[out++] = value[i];
+		}
+	}
+	g_free(raw);
+	return path;
+}
+
 void yuos_lock_style_start(struct swaylock_state *state) {
-	wallpaper = load_background_image("/usr/share/backgrounds/yuos/yuos-default.jpg");
+	char *chosen = lock_wallpaper_path();
+	if (chosen && chosen[0] == '/') {
+		wallpaper = load_background_image(chosen);
+	}
+	free(chosen);
+	light_wallpaper = !wallpaper;
+	if (!wallpaper) {
+		wallpaper = load_background_image("/usr/share/backgrounds/yuos/yuos-default.jpg");
+	}
 	avatar = load_avatar(getuid());
 
 	int result = sd_event_new(&power_events);
@@ -476,12 +520,20 @@ bool yuos_lock_handle_key(struct swaylock_state *state, xkb_keysym_t keysym) {
 	return true;
 }
 
+// Render at the output's exact pixel density when the compositor reports a fractional scale.
+static double pixel_scale(const struct swaylock_surface *surface) {
+	if (surface->viewport && surface->fractional_scale) {
+		return surface->fractional_scale / 120.0;
+	}
+	return surface->scale;
+}
+
 static bool render_form(struct swaylock_surface *surface, bool light_background) {
 	struct layout box = layout(surface);
-	int scale = surface->scale;
+	double scale = pixel_scale(surface);
 	const struct swaylock_state *state = surface->state;
-	struct pool_buffer *buffer = get_next_buffer(state->shm,
-			surface->indicator_buffers, box.width * scale, box.height * scale);
+	struct pool_buffer *buffer = get_next_buffer(state->shm, surface->indicator_buffers,
+			(int)lround(box.width * scale), (int)lround(box.height * scale));
 	if (!buffer) {
 		if (!surface->indicator_buffers[0].busy || !surface->indicator_buffers[1].busy) {
 			swaylock_log(LOG_ERROR, "Failed to allocate lock form buffer");
@@ -505,7 +557,11 @@ static bool render_form(struct swaylock_surface *surface, bool light_background)
 	paint_power(cr, &box);
 
 	wl_subsurface_set_position(surface->subsurface, box.x, box.y);
-	wl_surface_set_buffer_scale(surface->child, scale);
+	if (surface->child_viewport) {
+		wp_viewport_set_destination(surface->child_viewport, box.width, box.height);
+	} else {
+		wl_surface_set_buffer_scale(surface->child, surface->scale);
+	}
 	wl_surface_attach(surface->child, buffer->buffer, 0, 0);
 	wl_surface_damage_buffer(surface->child, 0, 0, INT32_MAX, INT32_MAX);
 	wl_surface_commit(surface->child);
@@ -522,15 +578,16 @@ static void frame_done(void *data, struct wl_callback *callback, uint32_t time) 
 static const struct wl_callback_listener frame_listener = {.done = frame_done};
 
 void render(struct swaylock_surface *surface) {
-	int width = surface->width * surface->scale;
-	int height = surface->height * surface->scale;
+	double scale = pixel_scale(surface);
+	int width = (int)lround(surface->width * scale);
+	int height = (int)lround(surface->height * scale);
 	if (!width || !height || !surface->dirty || surface->frame) {
 		return;
 	}
 
 	struct swaylock_state *state = surface->state;
 	bool custom_background = surface->image && state->args.mode != BACKGROUND_MODE_SOLID_COLOR;
-	bool light_background = wallpaper && !custom_background;
+	bool light_background = wallpaper && light_wallpaper && !custom_background;
 	struct pool_buffer background;
 	bool resized = width != surface->last_buffer_width || height != surface->last_buffer_height;
 	if (resized) {
@@ -561,7 +618,11 @@ void render(struct swaylock_surface *surface) {
 		surface->last_buffer_width = width;
 		surface->last_buffer_height = height;
 	}
-	wl_surface_set_buffer_scale(surface->surface, surface->scale);
+	if (surface->viewport) {
+		wp_viewport_set_destination(surface->viewport, surface->width, surface->height);
+	} else {
+		wl_surface_set_buffer_scale(surface->surface, surface->scale);
+	}
 	surface->dirty = !render_form(surface, light_background);
 	surface->frame = wl_surface_frame(surface->surface);
 	wl_callback_add_listener(surface->frame, &frame_listener, surface);

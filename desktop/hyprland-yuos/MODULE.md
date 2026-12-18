@@ -174,6 +174,11 @@ service. This build artifact is not a lock or display authorization.
 that masks typed characters. Enter and the arrow button use the same local
 PAM submission. The wallpaper is decoded once with GdkPixbuf and painted on an
 opaque backing; a minute change redraws only the clock and account overlay.
+The locker reads the owner's Settings choice from
+`~/.config/cosmic/com.yuos.LockScreen/v1/wallpaper` at each lock; an empty or
+unreadable path uses the Yu OS default. Other images get a dark scrim and light
+captions. The pinned Swaylock patch adds fractional-scale and viewporter
+surfaces, so the lock screen renders at the display's native pixel size.
 Authentication feedback and Caps Lock status stay on the lock surface;
 passwords never go to the renderer or the desktop Shell.
 The bottom-right power button opens Sleep, Shut down, and Restart on the lock surface.
