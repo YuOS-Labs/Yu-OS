@@ -24,8 +24,6 @@ enable_desktop_links() {
     mkdir -p /etc/systemd/system/multi-user.target.wants /etc/systemd/system/timers.target.wants
     ln -sf /usr/lib/systemd/system/yuos-driver-online.service \
         /etc/systemd/system/multi-user.target.wants/yuos-driver-online.service
-    ln -sf /usr/lib/systemd/system/yuos-flatpak-defaults.service \
-        /etc/systemd/system/multi-user.target.wants/yuos-flatpak-defaults.service
     ln -sf /usr/lib/systemd/system/bluetooth.service \
         /etc/systemd/system/multi-user.target.wants/bluetooth.service
     ln -sf /usr/lib/systemd/system/yuos-update-automatic.timer \
@@ -75,6 +73,20 @@ enable_desktop_services() {
         # are dbus-activated; no enable needed.
         # ipp-usb/brltty are device/udev activated on matching hardware.
     fi
+}
+
+install_builtin_flatpaks() {
+    # Built-in Apps that Debian does not ship current enough come from Flathub, installed with
+    # the OS (image build and the update that adds them). The stamp keeps a later uninstall.
+    for ref in org.gnome.Papers; do
+        stamp="/var/lib/yuos/builtin-flatpaks/$ref"
+        [ -e "$stamp" ] && continue
+        if flatpak install --system --noninteractive flathub "$ref" >/dev/null 2>&1; then
+            install -Dm0644 /dev/null "$stamp"
+        else
+            echo "yuos-desktop: could not install $ref from Flathub; the next update retries" >&2
+        fi
+    done
 }
 
 enable_fingerprint_auth() {
@@ -210,6 +222,7 @@ if [ "$1" = "configure" ]; then
         if command -v flatpak >/dev/null 2>&1 && [ -f /usr/share/yuos/flatpak/flathub.flatpakrepo ]; then
             flatpak remote-add --system --if-not-exists flathub \
                 /usr/share/yuos/flatpak/flathub.flatpakrepo || true
+            install_builtin_flatpaks
         fi
         if command -v systemd-sysusers >/dev/null 2>&1; then
             systemd-sysusers || true

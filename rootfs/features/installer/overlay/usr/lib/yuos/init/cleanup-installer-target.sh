@@ -43,8 +43,6 @@ if [ -x /usr/libexec/yuos-oobe ]; then
     install -d /etc/systemd/system/multi-user.target.wants
     ln -sfn /usr/lib/systemd/system/yuos-driver-online.service \
         /etc/systemd/system/multi-user.target.wants/yuos-driver-online.service
-    ln -sfn /usr/lib/systemd/system/yuos-flatpak-defaults.service \
-        /etc/systemd/system/multi-user.target.wants/yuos-flatpak-defaults.service
 fi
 
 rm -f \

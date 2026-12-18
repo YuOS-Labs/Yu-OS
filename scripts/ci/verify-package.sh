@@ -148,7 +148,6 @@ case "$component" in
             usr/lib/systemd/user/ydotool.service.d/50-yuos-session-slice.conf
             usr/lib/systemd/system/yuos-update-setup.service
             usr/lib/systemd/system/yuos-driver-online.service
-            usr/lib/systemd/system/yuos-flatpak-defaults.service
             usr/lib/systemd/system/plymouth-poweroff.service.d/yuos-desktop.conf
             usr/lib/systemd/system/plymouth-reboot.service.d/yuos-desktop.conf
             usr/lib/systemd/system/plymouth-halt.service.d/yuos-desktop.conf
