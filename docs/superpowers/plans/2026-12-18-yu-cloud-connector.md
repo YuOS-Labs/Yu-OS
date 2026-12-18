@@ -81,3 +81,13 @@
 - Pairing binds several computers to one account and authorizes only the scanning phone.
 - Relay uses the specified Noise protocol and bounded streaming frames.
 - All API requests still pass the existing Router middleware and owner authorization.
+
+## Follow-up: optional Yu Account link in System Settings
+
+The current Yu OS OOBE, local users, greetd and PAM remain the sign-in authority
+for this plan. A later Settings integration may sign the current local user
+into the same Yu Account used by the mobile app. It must not replace the local
+password, create an OS account implicitly, or enable remote access by itself;
+phone QR authorization remains an independent step. The Settings UI is owned
+by the `YuOS-Labs/yuos-app` repository and should be planned there as a separate
+change after this relay foundation is established.
