@@ -14,12 +14,28 @@
 #include <linux/memremap.h>
 #include <linux/mm.h>
 #include <linux/pagemap.h>
+#include <linux/sizes.h>
 
-/* Carveout ranges without a memmap (the rest of each RMR range has one). */
+/*
+ * Carveout ranges without a memmap (the rest of each RMR range has one). The
+ * display block's size follows the firmware's GPU reservation (4 GiB by
+ * default), so it runs up to the next memory with a memmap.
+ */
 static struct range n1x_ranges[] = {
-	{ .start = 0x200000000ULL, .end = 0x2ffffffffULL },	/* 4 GiB display block */
+	{ .start = 0x200000000ULL, .end = 0 },			/* display block */
 	{ .start = 0x0a1600000ULL, .end = 0x0b7ffffffULL },	/* RMR range 3, below the RAM section */
 };
+
+#define N1X_DISPLAY_MAX		SZ_64G
+
+static u64 n1x_display_end(u64 start)
+{
+	u64 end = start;
+
+	while (end < start + N1X_DISPLAY_MAX && !pfn_valid(PHYS_PFN(end)))
+		end += PAGES_PER_SECTION << PAGE_SHIFT;
+	return end - 1;
+}
 
 static struct dev_pagemap n1x_pgmaps[ARRAY_SIZE(n1x_ranges)];
 static bool n1x_mapped[ARRAY_SIZE(n1x_ranges)];
@@ -82,12 +98,13 @@ static int __init n1x_init(void)
 {
 	int i;
 
+	n1x_ranges[0].end = n1x_display_end(n1x_ranges[0].start);
 	for (i = 0; i < ARRAY_SIZE(n1x_ranges); i++) {
 		struct range *r = &n1x_ranges[i];
 		struct dev_pagemap *pgmap = &n1x_pgmaps[i];
 		void *ret;
 
-		if (pfn_valid(PHYS_PFN(r->start)) || pfn_valid(PHYS_PFN(r->end))) {
+		if (r->end < r->start || pfn_valid(PHYS_PFN(r->start)) || pfn_valid(PHYS_PFN(r->end))) {
 			pr_info("n1x_carveout: %#llx-%#llx already has a memmap, skipping\n",
 				r->start, r->end);
 			continue;
