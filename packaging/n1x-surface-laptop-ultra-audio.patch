@@ -1,0 +1,151 @@
+soundwire/pinctrl: bring up the Surface Laptop Ultra (NVIDIA N1x) audio
+
+Its SoundWire link 0 pads (GPIO66, GPIO67) come up at 2 mA while its ACPI
+tables ask for 8 mA, so the bus never syncs cleanly with its codecs; set
+them to 8 mA on Microsoft machines. Add its codec layout to the MediaTek
+SoundWire machine table: two RT1320 speaker amplifiers, the first also
+carrying the internal microphone array, and an RT721 for the jack.
+
+Based on Teo Casares' Surface Laptop Ultra work:
+https://gist.github.com/teo-casares/8b64949638e1952602a7f435bb34d5b8
+---
+diff --git a/drivers/pinctrl/mediatek/pinctrl-mt8901.c b/drivers/pinctrl/mediatek/pinctrl-mt8901.c
+index 4c3cca4e7..b6f4b407e 100644
+--- a/drivers/pinctrl/mediatek/pinctrl-mt8901.c
++++ b/drivers/pinctrl/mediatek/pinctrl-mt8901.c
+@@ -6,6 +6,7 @@
+ 
+ #include <linux/module.h>
+ #include <linux/acpi.h>
++#include <linux/dmi.h>
+ #include "pinctrl-mtk-mt8901.h"
+ #include "pinctrl-paris.h"
+ 
+@@ -1439,6 +1440,37 @@ static const struct mtk_pin_soc mt8901_data = {
+ 	.num_eint_event_unmask = ARRAY_SIZE(mt8901_eint_event_unmask),
+ };
+ 
++/*
++ * The Surface Laptop Ultra's SoundWire link 0 runs on GPIO66 and GPIO67. Its
++ * ACPI tables ask for 8 mA pads, but they come up at 2 mA, too weak for the
++ * bus to sync with its codecs, so no sound card appears.
++ */
++static void mt8901_surface_sdw_drive(struct platform_device *pdev)
++{
++	struct mtk_pinctrl *hw = platform_get_drvdata(pdev);
++	static const unsigned int pins[] = { 66, 67 };
++	int i, err;
++
++	if (!dmi_match(DMI_SYS_VENDOR, "Microsoft Corporation"))
++		return;
++
++	for (i = 0; i < ARRAY_SIZE(pins); i++) {
++		err = hw->soc->drive_set(hw, &hw->soc->pins[pins[i]], 8);
++		if (err)
++			dev_warn(&pdev->dev, "GPIO%u: cannot set 8 mA drive: %d\n",
++				 pins[i], err);
++	}
++}
++
++static int mt8901_pinctrl_probe(struct platform_device *pdev)
++{
++	int err = mtk_paris_pinctrl_probe(pdev);
++
++	if (!err)
++		mt8901_surface_sdw_drive(pdev);
++	return err;
++}
++
+ static const struct acpi_device_id mt8901_pinctrl_acpi_match[] = {
+ 	{"NVDA9221", (kernel_ulong_t)&mt8901_data },
+ 	{ }
+@@ -1451,7 +1483,7 @@ static struct platform_driver mt8901_pinctrl_driver = {
+ 		.acpi_match_table = ACPI_PTR(mt8901_pinctrl_acpi_match),
+ 		.pm = pm_sleep_ptr(&mtk_paris_pinctrl_pm_ops)
+ 	},
+-	.probe = mtk_paris_pinctrl_probe,
++	.probe = mt8901_pinctrl_probe,
+ };
+ 
+ static int __init mt8901_pinctrl_init(void)
+diff --git a/drivers/soundwire/mediatek/mtk-sdw-mach.c b/drivers/soundwire/mediatek/mtk-sdw-mach.c
+index 32b1a59e3..a9e9f28f9 100644
+--- a/drivers/soundwire/mediatek/mtk-sdw-mach.c
++++ b/drivers/soundwire/mediatek/mtk-sdw-mach.c
+@@ -417,7 +417,76 @@ static const struct snd_soc_acpi_link_adr mtk_sdw_cs42l43_cs35l56x4_l1[] = {
+ 	{}
+ };
+ 
++/*
++ * Microsoft Surface Laptop Ultra (NVIDIA N1X): everything on SDW0.
++ * 2x RT1320 (uids 0x30/0x32) drive the speakers; RT1320 uid 0x30 also
++ * carries the internal microphone array on its DMIC function (ACPI
++ * \_SB.AUDC "MicrophoneArray" -> \_SB.CNT0.SPD0.AF02, SDCA terminal type
++ * 0x0205), exposed by rt1320-sdw as "rt1320-aif2" (sdw_utils dai 1).
++ * RT721 (uid 0x30) is the jack codec. The 0x0718 peripheral has no
++ * Linux codec driver and is left out (extra peripherals do not prevent
++ * a match).
++ */
++static const struct snd_soc_acpi_endpoint rt1320_spk_dmic_endpoints[] = {
++	{	/* aif1: speaker amp, left of the aggregated pair */
++		.num = 0,
++		.aggregated = 1,
++		.group_position = 0,
++		.group_id = 1,
++	},
++	{	/* aif2: DMIC (internal microphone array) */
++		.num = 1,
++		.aggregated = 0,
++		.group_position = 0,
++		.group_id = 0,
++	},
++};
++
++static const struct snd_soc_acpi_endpoint rt721_jack_endpoints[] = {
++	{	/* aif1: headset jack (playback + headset mic) */
++		.num = 0,
++		.aggregated = 0,
++		.group_position = 0,
++		.group_id = 0,
++	},
++};
++
++static const struct snd_soc_acpi_adr_device surface_ultra_l0_adr[] = {
++	{
++		.adr = 0x000030025D132001ull,
++		.num_endpoints = ARRAY_SIZE(rt1320_spk_dmic_endpoints),
++		.endpoints = rt1320_spk_dmic_endpoints,
++		.name_prefix = "rt1320-1",
++	},
++	{
++		.adr = 0x000032025D132001ull,
++		.num_endpoints = 1,
++		.endpoints = &rt1320_endpoints[1],
++		.name_prefix = "rt1320-2",
++	},
++	{
++		.adr = 0x000030025D072101ull,
++		.num_endpoints = ARRAY_SIZE(rt721_jack_endpoints),
++		.endpoints = rt721_jack_endpoints,
++		.name_prefix = "rt721",
++	},
++};
++
++static const struct snd_soc_acpi_link_adr mtk_sdw_rt1320x2_rt721_l0[] = {
++	{
++		.mask = BIT(0),
++		.num_adr = ARRAY_SIZE(surface_ultra_l0_adr),
++		.adr_d = surface_ultra_l0_adr,
++	},
++	{}
++};
++
+ static struct snd_soc_acpi_mach mtk_sdw_machines[] = {
++	{
++		.link_mask = BIT(0),
++		.links     = mtk_sdw_rt1320x2_rt721_l0,
++		.drv_name  = "mtk_sdw_mc",
++	},
+ 	{
+ 		.link_mask = BIT(0) | BIT(1),
+ 		.links     = mtk_sdw_rt1320_l0_rt712_l1,

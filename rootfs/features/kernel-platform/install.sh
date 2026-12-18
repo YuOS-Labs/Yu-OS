@@ -195,6 +195,10 @@ if [[ $platform == aarch64-n1x ]]; then
     install -Dm0755 "$n1x/yuos-n1x-backlight" "$ROOTFS/usr/share/initramfs-tools/scripts/init-premount/yuos-n1x-backlight"
     install -Dm0644 "$n1x/70-yuos-n1x-cppc.rules" "$ROOTFS/usr/lib/udev/rules.d/70-yuos-n1x-cppc.rules"
     install -Dm0644 "$n1x/yuos-n1x-cppc.service" "$ROOTFS/usr/lib/systemd/system/yuos-n1x-cppc.service"
+    ucm="$ROOTFS/usr/share/alsa/ucm2"
+    install -Dm0644 -t "$ucm/MediaTek/mt8901-soundwir" "$n1x"/ucm/*.conf
+    install -d "$ucm/conf.d/mt8901-soundwir"
+    ln -sfn ../../MediaTek/mt8901-soundwir/mt8901-soundwir.conf "$ucm/conf.d/mt8901-soundwir/mt8901-soundwir.conf"
     chroot "$ROOTFS" /usr/bin/systemctl enable yuos-n1x-cppc.service
     chroot "$ROOTFS" /usr/sbin/update-initramfs -u -k "$release"
 fi
