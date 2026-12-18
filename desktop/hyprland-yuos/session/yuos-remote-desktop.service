@@ -1,0 +1,14 @@
+[Unit]
+Description=Yu OS remote desktop (RDP)
+After=network.target systemd-logind.service yuosd.service
+Wants=yuosd.service
+
+[Service]
+# Listens on 127.0.0.1:3389 unless /etc/yuos/remote-desktop.conf says otherwise.
+# Remote logins move into their own logind sessions and log out when it stops.
+ExecStart=/usr/lib/yuos/bin/yuos-remote-desktop serve
+Restart=on-failure
+RestartSec=2
+
+[Install]
+WantedBy=multi-user.target

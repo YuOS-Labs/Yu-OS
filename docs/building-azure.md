@@ -207,6 +207,7 @@ sudo passwd yuosadmin
 
 The OS-owned Desktop Shell is built and authenticated as part of
 `yuos-desktop`; ordinary Apps come from the authenticated App APT channel.
-The Azure serial console is text-only; to see the running
-Wayland session, configure a compatible remote display transport separately.
-No password or Internet-facing remote desktop service is baked into the image.
+The Azure serial console is text-only. To use the desktop, sign in over
+[RDP through an SSH tunnel](remote-desktop.md). `yuos-remote-desktop` listens
+only on `127.0.0.1:3389`, so the image contains no password and no
+Internet-facing remote desktop service.

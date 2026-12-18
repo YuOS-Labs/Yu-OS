@@ -1,0 +1,61 @@
+# Remote Desktop (RDP)
+
+`yuos-remote-desktop` signs users in to the protected Yu OS desktop over RDP on
+machines without a usable local display, such as cloud VMs. A remote login is
+an ordinary `yuos-desktop` PAM login on its own logind seat. The display chain,
+compositor authority and shell are the same as for a greetd login. The user
+guide is [`docs/remote-desktop.md`](../../docs/remote-desktop.md).
+
+## Processes
+
+| Command | Runs as | Role |
+| --- | --- | --- |
+| `serve` | Root, `yuos-remote-desktop.service` | TLS RDP listener built on IronRDP. Client Info credentials go through PAM `yuos-desktop`; one remote login per account survives disconnects; a reconnect verifies the password again and rebinds |
+| `session` | Root, one per login | The greetd equivalent: PAM auth/account/setcred/open_session with `PAM_RHOST` and `XDG_SEAT`, then `yuos-display-session --desktop` and the bridge as the user. Closing the control socket logs the user out |
+| `bridge` | The user, inside the session | `wlr-screencopy` into two sealed memfds shared with the daemon, pointer capture, virtual pointer and keyboard, and Hyprland IPC for output mode and effects |
+| `status`, `enable [--public]`, `disable` | Administrator | Listen address in `/etc/yuos/remote-desktop.conf` (default `127.0.0.1:3389`) and the unit state |
+
+The bridge is admitted as a Login-origin Wayland client: the compositor accepts
+any process of the owning UID in the host PID namespace. No compositor change
+is involved.
+
+## Display
+
+`seat.rs` creates a configfs vkms device `yuos-rdp-<uid>` with primary and cursor
+planes. `72-yuos-remote-seat.rules` assigns it `ID_SEAT=seat-yuos-rdp-<uid>`.
+logind therefore gives the login a VT-less seat, and Hyprland drives it through
+its DRM backend with Mesa llvmpipe. With no render node, Mesa's zink probe
+crashes clients in the Vulkan device-select layer. The worker and
+`yuos-display-host` therefore give remote-seat processes `LIBGL_ALWAYS_SOFTWARE=1`
+and `NODEVICE_SELECT=1`.
+
+## Latency
+
+- Damage only: the bridge copies with damage and the daemon sends only changed
+  rectangles.
+- No queues: the daemon keeps the latest frame and merged damage. The encoder
+  pulls whatever is newest, so a slow client skips frames instead of falling
+  behind. With two buffers, one capture always waits for the next damage while
+  the daemon holds the latest frame.
+- Client-drawn pointer: vkms has a cursor plane, so moving the pointer costs no
+  frame. The pointer image goes to the client as an RDP pointer.
+- The bridge sets the output to the client size at 120 Hz and turns off
+  Hyprland animations, blur and shadows.
+- `TCP_NODELAY` is set on every connection.
+
+## Files
+
+| Path | Role |
+| --- | --- |
+| `src/server.rs` | Listener, sign-in, per-account sessions, frame link and RDP display/input handlers |
+| `src/session.rs`, `src/pam.rs` | Root login worker and libpam FFI |
+| `src/bridge.rs` | In-session capture, pointer and input |
+| `src/proto.rs` | Daemon/bridge `SOCK_SEQPACKET` messages with `SCM_RIGHTS` buffers |
+| `src/seat.rs` | vkms device and logind seat lifetime |
+| `src/config.rs`, `src/tls.rs` | Administrator commands and the self-signed identity in `/var/lib/yuos/remote-desktop/` |
+| `../../desktop/hyprland-yuos/session/yuos-remote-desktop.service`, `72-yuos-remote-seat.rules`, `yuos-remote-desktop-vkms.conf` | Unit, seat rule and `vkms create_default_dev=0` |
+
+Build with `cargo build --release -p yuos-remote-desktop --locked`; it needs the
+GNU PAM development files. `yuos-desktop` installs the binary as
+`/usr/lib/yuos/bin/yuos-remote-desktop`, with a symlink at
+`/usr/local/bin/yuos-remote-desktop`.

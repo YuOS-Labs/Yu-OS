@@ -236,6 +236,11 @@ if [ "$1" = "configure" ]; then
         if [ -d /run/systemd/system ] && command -v systemctl >/dev/null 2>&1; then
             rm -rf /run/systemd/system.control/user-.slice.d /run/systemd/generator/user-.slice.d/60-yuos-memory-cap.conf 2>/dev/null || true
             systemctl daemon-reload >/dev/null 2>&1 || true
+            udevadm control --reload >/dev/null 2>&1 || true
+            # Restarting would log out active remote desktop users.
+            if ! loginctl list-seats --no-legend 2>/dev/null | grep -q '^seat-yuos-rdp-'; then
+                systemctl restart yuos-remote-desktop.service >/dev/null 2>&1 || true
+            fi
             for user_rt in /run/user/[0-9]*; do
                 [ -S "$user_rt/bus" ] || continue
                 uid="${user_rt##*/}"

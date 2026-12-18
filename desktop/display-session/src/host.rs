@@ -1367,6 +1367,15 @@ enum DesktopProcess {
     Agent,
 }
 
+/// Whether this login runs on a remote desktop seat (`yuos-remote-desktop`
+/// gives each remote session its own `seat-yuos-rdp-*` virtual display). The
+/// host shares the login's audit session, which names its logind session.
+fn remote_seat() -> bool {
+    std::fs::read_to_string("/proc/self/sessionid")
+        .and_then(|session| std::fs::read_to_string(format!("/run/systemd/sessions/{}", session.trim())))
+        .is_ok_and(|state| state.lines().any(|line| line.starts_with("SEAT=seat-yuos-rdp-")))
+}
+
 fn discover_hyprland_signature(runtime: &str) -> Option<String> {
     let mut newest: Option<(std::time::SystemTime, String)> = None;
     for base in [format!("{runtime}/hypr"), "/tmp/hypr".to_string()] {
@@ -1521,6 +1530,11 @@ fn spawn_desktop_process(
         .stderr(Stdio::inherit());
     if let Some(sig) = discover_hyprland_signature(&runtime) {
         command.env("HYPRLAND_INSTANCE_SIGNATURE", sig);
+    }
+    if remote_seat() {
+        // The remote desktop's virtual display has no GPU render node; Mesa's
+        // hardware probing (zink's Vulkan device selection) crashes there.
+        command.env("LIBGL_ALWAYS_SOFTWARE", "1").env("NODEVICE_SELECT", "1");
     }
     match process {
         DesktopProcess::App { target, .. } if target.app_id == "yuos-browser" => {

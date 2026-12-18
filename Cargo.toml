@@ -9,6 +9,7 @@ members = [
     "crates/yuos-display-registry",
     "crates/yuos-compositor",
     "crates/yuos-display-login",
+    "crates/yuos-remote-desktop",
     "desktop/display-session",
     "crates/yuos-semantic",
     "crates/yuos-embed",

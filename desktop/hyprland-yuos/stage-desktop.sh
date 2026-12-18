@@ -48,6 +48,7 @@ desktop_hash = hash_paths([
     "crates/yuos-display-control",
     "crates/yuos-display-login",
     "crates/yuos-display-registry",
+    "crates/yuos-remote-desktop",
     "packaging/deb/yuos-base/hardware",
     "assets/brand",
 ])
@@ -100,13 +101,16 @@ if [[ -d "$cached_stage" && -s "$cached_deps" \
         rustup toolchain install stable --profile minimal
     fi
     cargo +stable build --manifest-path "$project/Cargo.toml" --locked --release \
-        -p yuos-display-session -p yuos-display-login
+        -p yuos-display-session -p yuos-display-login -p yuos-remote-desktop
     install -Dm0755 "$CARGO_TARGET_DIR/release/yuos-display-host" \
         "$stage/usr/lib/yuos/bin/yuos-display-host"
     install -Dm0755 "$CARGO_TARGET_DIR/release/yuos-display-session" \
         "$stage/usr/local/bin/yuos-display-session"
     install -Dm0755 "$CARGO_TARGET_DIR/release/yuos-file-manager" \
         "$stage/usr/lib/yuos/bin/yuos-file-manager"
+    install -Dm0755 "$CARGO_TARGET_DIR/release/yuos-remote-desktop" \
+        "$stage/usr/lib/yuos/bin/yuos-remote-desktop"
+    ln -sf /usr/lib/yuos/bin/yuos-remote-desktop "$stage/usr/local/bin/yuos-remote-desktop"
     install -Dm0644 "$CARGO_TARGET_DIR/release/libpam_yuos_display.so" \
         "$stage/usr/lib/$pam_multiarch/security/pam_yuos_display.so"
     for xkblib in "/usr/lib/$pam_multiarch"/libxkbcommon.so.0* \
@@ -132,6 +136,11 @@ if [[ -d "$cached_stage" && -s "$cached_deps" \
     install -Dm0644 "$session/hyprland.lua" "$stage/etc/xdg/hypr/hyprland.lua"
     install -Dm0644 "$session/greetd.toml" "$stage/etc/greetd/yuos-desktop.toml"
     install -Dm0644 "$session/greetd.conf" "$stage/usr/lib/systemd/system/greetd.service.d/yuos-desktop.conf"
+    install -Dm0644 "$session/yuos-remote-desktop.service" "$stage/usr/lib/systemd/system/yuos-remote-desktop.service"
+    install -d "$stage/usr/lib/systemd/system/multi-user.target.wants"
+    ln -sf ../yuos-remote-desktop.service "$stage/usr/lib/systemd/system/multi-user.target.wants/"
+    install -Dm0644 "$session/72-yuos-remote-seat.rules" "$stage/usr/lib/udev/rules.d/72-yuos-remote-seat.rules"
+    install -Dm0644 "$session/yuos-remote-desktop-vkms.conf" "$stage/usr/lib/modprobe.d/yuos-remote-desktop-vkms.conf"
     install -Dm0644 "$session/50-yuos-core-top-user-slice.conf" \
         "$stage/usr/lib/systemd/system/user.slice.d/50-yuos-core-memory.conf"
     install -Dm0644 "$session/50-yuos-core-user-slice.conf" \
@@ -223,13 +232,16 @@ if ! rustup toolchain list 2>/dev/null | grep -q '^stable'; then
 fi
 
 cargo +stable build --manifest-path "$project/Cargo.toml" --locked --release \
-    -p yuos-compositor -p yuos-display-session -p yuos-display-login
+    -p yuos-compositor -p yuos-display-session -p yuos-display-login -p yuos-remote-desktop
 install -Dm0755 "$CARGO_TARGET_DIR/release/yuos-display-host" \
     "$stage/usr/lib/yuos/bin/yuos-display-host"
 install -Dm0755 "$CARGO_TARGET_DIR/release/yuos-display-session" \
     "$stage/usr/local/bin/yuos-display-session"
 install -Dm0755 "$CARGO_TARGET_DIR/release/yuos-file-manager" \
     "$stage/usr/lib/yuos/bin/yuos-file-manager"
+install -Dm0755 "$CARGO_TARGET_DIR/release/yuos-remote-desktop" \
+    "$stage/usr/lib/yuos/bin/yuos-remote-desktop"
+ln -sf /usr/lib/yuos/bin/yuos-remote-desktop "$stage/usr/local/bin/yuos-remote-desktop"
 install -Dm0644 "$CARGO_TARGET_DIR/release/libpam_yuos_display.so" \
     "$stage/usr/lib/$pam_multiarch/security/pam_yuos_display.so"
 
@@ -346,6 +358,11 @@ install -Dm0755 "$session/yuos-desktop-locales" "$stage/usr/libexec/yuos-desktop
 install -Dm0755 "$session/yuos-desktop-reviews" "$stage/usr/libexec/yuos-desktop-reviews"
 install -Dm0644 "$session/greetd.toml" "$stage/etc/greetd/yuos-desktop.toml"
 install -Dm0644 "$session/greetd.conf" "$stage/usr/lib/systemd/system/greetd.service.d/yuos-desktop.conf"
+install -Dm0644 "$session/yuos-remote-desktop.service" "$stage/usr/lib/systemd/system/yuos-remote-desktop.service"
+install -d "$stage/usr/lib/systemd/system/multi-user.target.wants"
+ln -sf ../yuos-remote-desktop.service "$stage/usr/lib/systemd/system/multi-user.target.wants/"
+install -Dm0644 "$session/72-yuos-remote-seat.rules" "$stage/usr/lib/udev/rules.d/72-yuos-remote-seat.rules"
+install -Dm0644 "$session/yuos-remote-desktop-vkms.conf" "$stage/usr/lib/modprobe.d/yuos-remote-desktop-vkms.conf"
 install -Dm0644 "$session/50-yuos-core-top-user-slice.conf" \
     "$units/user.slice.d/50-yuos-core-memory.conf"
 install -Dm0644 "$session/50-yuos-core-user-slice.conf" \
@@ -490,6 +507,7 @@ dpkg-shlibdeps -O -l"$native/lib" "${shell_libargs[@]}" -xyuos-desktop "$native/
     "$native/yuos-lockscreen" \
     "$stage/usr/lib/yuos/bin/yuos-display-host" "$stage/usr/local/bin/yuos-display-session" \
     "$stage/usr/lib/yuos/bin/yuos-file-manager" \
+    "$stage/usr/lib/yuos/bin/yuos-remote-desktop" \
     "$stage/usr/libexec/yuos-memory-guard" \
     "$stage/usr/lib/$pam_multiarch/security/pam_yuos_display.so" \
     | sed -n 's/^shlibs:Depends=//p' \

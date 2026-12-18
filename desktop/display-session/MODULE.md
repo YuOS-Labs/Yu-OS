@@ -11,7 +11,7 @@ authenticated display supervision (`host.rs`, `locker.rs`), session subscription
 
 | Path | Role |
 | --- | --- |
-| `src/lib.rs`, `src/host.rs`, `src/locker.rs` | Root-supervised compositor process, native PAM locker custody, login subscriptions, and display teardown |
+| `src/lib.rs`, `src/host.rs`, `src/locker.rs` | Root-supervised compositor process, native PAM locker custody, login subscriptions, and display teardown; software GL for processes on `yuos-remote-desktop` seats |
 | `src/client.rs` | Unprivileged `--watch`, `--exec`, and `--desktop` session attachment |
 | `src/bin/yuos-display-host.rs` | Root-supervised display activation entry point (`/usr/lib/yuos/bin/yuos-display-host`) |
 | `src/bin/yuos-display-session.rs` | Authenticated display session subscriber (`/usr/local/bin/yuos-display-session`) |

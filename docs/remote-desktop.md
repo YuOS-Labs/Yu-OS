@@ -1,0 +1,60 @@
+# Remote Desktop
+
+Machines without a usable local display, such as cloud VMs, can show the
+Yu OS desktop over RDP. `yuos-desktop` (and `yuos-desktop-ubuntu`) runs
+`yuos-remote-desktop.service`. It listens on `127.0.0.1:3389`, so only
+connections through an SSH tunnel reach it.
+
+## Connect
+
+Remote sign-in uses the account password. Cloud accounts created with only an
+SSH key have none, so set one first: `sudo passwd <user>`.
+
+1. Open the tunnel from your computer:
+
+   ```bash
+   ssh -L 13389:127.0.0.1:3389 <user>@<host>
+   ```
+
+2. Point an RDP client at `localhost:13389` and enter the account name and
+   password:
+   - Windows: Remote Desktop Connection (`mstsc`) or Windows App.
+   - macOS, iOS and Android: Windows App.
+   - Linux: `xfreerdp3 /v:localhost:13389 /u:<user> /sec:tls /dynamic-resolution`.
+
+Local port 13389 avoids the RDP service that Windows may already run on 3389.
+The client warns about the self-signed certificate. Compare it with the
+fingerprint from `yuos-remote-desktop status` on the host.
+
+## Sessions
+
+Every remote login is a normal Yu OS desktop login, including first-run setup,
+on its own virtual display.
+Closing the client only disconnects: the desktop keeps running and the next
+connection returns to it. Signing out from the desktop ends the login. The
+desktop follows the client's window size.
+
+Each account has at most one remote desktop. Restarting the service signs out
+all remote users.
+
+## Latency
+
+Only changed regions are sent, and the client draws the pointer locally.
+Frames never queue: if the network is slower than the screen, the client gets
+the newest frame instead of a backlog. The remote desktop runs at 120 Hz without
+animations, blur or shadows.
+
+## Administration
+
+```bash
+yuos-remote-desktop status            # state, listen address, certificate fingerprint
+sudo yuos-remote-desktop enable       # listen on 127.0.0.1:3389 (default)
+sudo yuos-remote-desktop enable --public   # listen on 0.0.0.0:3389
+sudo yuos-remote-desktop disable
+journalctl -u yuos-remote-desktop
+```
+
+`--public` lets anyone who can reach port 3389 try to sign in. On cloud VMs,
+keep 3389 closed in the network firewall and use the SSH tunnel instead.
+
+Design and code: [`crates/yuos-remote-desktop/MODULE.md`](../crates/yuos-remote-desktop/MODULE.md).

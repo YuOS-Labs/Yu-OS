@@ -1,0 +1,3 @@
+# Each yuos-remote-desktop virtual display gets its own seat, so a remote
+# login is an ordinary seat session that never appears on a physical console.
+SUBSYSTEM=="drm", KERNEL=="card[0-9]*", KERNELS=="yuos-rdp-*", ENV{ID_SEAT}="seat-$id"
