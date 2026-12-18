@@ -68,24 +68,18 @@ image/vnd.microsoft.icon=org.gnome.eog.desktop
 application/pdf=ai.storyteller.pdfcraft.desktop
 application/x-pdf=ai.storyteller.pdfcraft.desktop
 
-# --- Compressed PDF / other documents (evince) ---
-application/x-bzpdf=org.gnome.Evince.desktop
-application/x-gzpdf=org.gnome.Evince.desktop
-application/x-xzpdf=org.gnome.Evince.desktop
-application/postscript=org.gnome.Evince.desktop
-application/x-bzpostscript=org.gnome.Evince.desktop
-application/x-gzpostscript=org.gnome.Evince.desktop
-image/x-eps=org.gnome.Evince.desktop
-application/x-dvi=org.gnome.Evince.desktop
-application/x-bzdvi=org.gnome.Evince.desktop
-application/x-gzdvi=org.gnome.Evince.desktop
-image/vnd.djvu+multipage=org.gnome.Evince.desktop
-application/x-cbr=org.gnome.Evince.desktop
-application/x-cbz=org.gnome.Evince.desktop
-application/x-cb7=org.gnome.Evince.desktop
-application/x-cbt=org.gnome.Evince.desktop
-application/oxps=org.gnome.Evince.desktop
-application/vnd.ms-xpsdocument=org.gnome.Evince.desktop
+# --- Compressed PDF / DjVu / comics (Papers, from Flathub) ---
+application/x-bzpdf=org.gnome.Papers.desktop
+application/x-gzpdf=org.gnome.Papers.desktop
+application/x-xzpdf=org.gnome.Papers.desktop
+image/vnd.djvu=org.gnome.Papers.desktop
+image/vnd.djvu+multipage=org.gnome.Papers.desktop
+application/vnd.comicbook-rar=org.gnome.Papers.desktop
+application/vnd.comicbook+zip=org.gnome.Papers.desktop
+application/x-cbr=org.gnome.Papers.desktop
+application/x-cbz=org.gnome.Papers.desktop
+application/x-cb7=org.gnome.Papers.desktop
+application/x-cbt=org.gnome.Papers.desktop
 
 # --- Archives (file-roller) ---
 application/zip=org.gnome.FileRoller.desktop

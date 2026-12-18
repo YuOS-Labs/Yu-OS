@@ -57,6 +57,8 @@ rm -rf -- \
     "$stage/usr/lib/systemd/system/multi-user.target.wants/bluetooth.service" \
     "$stage/usr/lib/systemd/system/multi-user.target.wants/yuos-driver-online.service" \
     "$stage/usr/lib/systemd/system/yuos-driver-online.service" \
+    "$stage/usr/lib/systemd/system/multi-user.target.wants/yuos-flatpak-defaults.service" \
+    "$stage/usr/lib/systemd/system/yuos-flatpak-defaults.service" \
     "$stage/usr/share/wayland-sessions/yuos.desktop"
 for unit in halt kexec poweroff reboot; do
     rm -f -- "$stage/usr/lib/systemd/system/plymouth-$unit.service.d/yuos-desktop.conf"

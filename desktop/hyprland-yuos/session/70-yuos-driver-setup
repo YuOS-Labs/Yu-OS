@@ -43,6 +43,12 @@ if [ "$2" = "connectivity-change" ] && [ "$CONNECTIVITY_STATE" = "FULL" ]; then
         ) >/dev/null 2>&1 &
 fi
 
+if [ ! -f /var/lib/yuos/flatpak-defaults/done ]; then
+    case "$2" in
+        up|connectivity-change) /usr/bin/systemctl --no-block start yuos-flatpak-defaults.service ;;
+    esac
+fi
+
 [ -f /var/lib/yuos/driver-setup/pending ] || exit 0
 case "$2" in
     up|connectivity-change) /usr/bin/systemctl --no-block start yuos-driver-online.service ;;

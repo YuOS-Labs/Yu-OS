@@ -381,10 +381,6 @@ plymouth-themes
 # application available". Bound to image/* in mimeapps.list.
 # Ships /usr/share/applications/org.gnome.eog.desktop.
 eog
-# evince: DjVu / PostScript / DVI / XPS / comic-book and compressed-PDF
-# reader; PdfCraft owns application/pdf. Bound in mimeapps.list. Ships
-# /usr/share/applications/org.gnome.Evince.desktop.
-evince
 # file-roller: archive manager with GUI extract / create flow for
 # zip / tar / gz / bz2 / xz / 7z / rar / iso etc. Also wires up
 # the org.gnome.ArchiveManager1 D-Bus service so file managers

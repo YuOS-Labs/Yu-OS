@@ -24,6 +24,8 @@ enable_desktop_links() {
     mkdir -p /etc/systemd/system/multi-user.target.wants /etc/systemd/system/timers.target.wants
     ln -sf /usr/lib/systemd/system/yuos-driver-online.service \
         /etc/systemd/system/multi-user.target.wants/yuos-driver-online.service
+    ln -sf /usr/lib/systemd/system/yuos-flatpak-defaults.service \
+        /etc/systemd/system/multi-user.target.wants/yuos-flatpak-defaults.service
     ln -sf /usr/lib/systemd/system/bluetooth.service \
         /etc/systemd/system/multi-user.target.wants/bluetooth.service
     ln -sf /usr/lib/systemd/system/yuos-update-automatic.timer \

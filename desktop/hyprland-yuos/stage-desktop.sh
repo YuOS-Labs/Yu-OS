@@ -340,6 +340,7 @@ install -d "$units/system-update.target.wants" "$units/timers.target.wants" "$un
 ln -s ../yuos-update-offline.service "$units/system-update.target.wants/"
 ln -s ../yuos-update-automatic.timer "$units/timers.target.wants/"
 ln -s ../yuos-driver-online.service "$units/multi-user.target.wants/"
+ln -s ../yuos-flatpak-defaults.service "$units/multi-user.target.wants/"
 ln -s ../bluetooth.service "$units/multi-user.target.wants/"
 install -Dm0755 "$session/yuos-create-local-owner" "$stage/usr/libexec/yuos-create-local-owner"
 install -Dm0755 "$session/yuos-desktop-locales" "$stage/usr/libexec/yuos-desktop-locales"
@@ -399,6 +400,7 @@ install -Dm0644 "$project/assets/brand/wallpaper/yuos-default-blurred.jpg" "$sta
 install -Dm0644 "$project/assets/brand/wallpaper/NOTICE" "$license/wallpaper.NOTICE"
 install -Dm0644 "$project/LICENSE" "$license/wallpaper.LICENSE"
 install -Dm0644 "$session/yuos-driver-online.service" "$stage/usr/lib/systemd/system/yuos-driver-online.service"
+install -Dm0644 "$session/yuos-flatpak-defaults.service" "$stage/usr/lib/systemd/system/yuos-flatpak-defaults.service"
 install -Dm0755 "$session/70-yuos-driver-setup" "$stage/usr/lib/NetworkManager/dispatcher.d/70-yuos-driver-setup"
 
 shell_build="$cache_root/system-desktop-build"
