@@ -58,7 +58,9 @@ resized when fully-on-screen placement is requested. Override-redirect menus
 retain their client-owned coordinates.
 Wayland decoration negotiation uses client-side title bars for both XDG and
 legacy KDE clients: Hyprland does not draw a server-side title bar. A client
-can still choose to draw no decorations.
+can still choose to draw no decorations. Craft apps would otherwise treat
+Hyprland as a tiling desktop and fall back to winit's frame, so the session
+sets `CRAFT_TITLEBAR=app` and they draw their own integrated title bar.
 `Desktop.cpp` handles the closed Root list/observe/focus/close operations
 against native stable window IDs. On native window, workspace and output
 events it marks the view as changed, without opening a second socket.
