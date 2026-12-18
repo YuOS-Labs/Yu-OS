@@ -448,10 +448,9 @@ impl App {
         let visible_reply = take_chars(full_reply, shown_chars);
 
         let p = styles::active();
-        // Without a visible panel the card sits in the top-right corner.
         let panel_pos = self.overlay.panel_position();
         let align_x = match panel_pos {
-            Some(crate::overlay::PanelPosition::Right) | None => Alignment::End,
+            Some(crate::overlay::PanelPosition::Right) => Alignment::End,
             _ => Alignment::Start,
         };
         let mut column = Column::new()
@@ -823,8 +822,8 @@ impl App {
         let (pad, align_y) = match panel_pos {
             Some(crate::overlay::PanelPosition::Bottom) => ([24, 20, 6, 8], Alignment::End),
             Some(crate::overlay::PanelPosition::Left) => ([6, 20, 24, 6], Alignment::Start),
-            Some(crate::overlay::PanelPosition::Right) | None => ([6, 6, 24, 20], Alignment::Start),
-            Some(crate::overlay::PanelPosition::Top) => ([6, 20, 24, 8], Alignment::Start),
+            Some(crate::overlay::PanelPosition::Right) => ([6, 6, 24, 20], Alignment::Start),
+            _ => ([6, 20, 24, 8], Alignment::Start),
         };
         container(column)
             .width(Length::Fill)

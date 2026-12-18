@@ -952,14 +952,10 @@ impl OverlayState {
         if self.kind == Some(OverlayKind::LiveVoice) {
             return ResizeCorner::BottomRight;
         }
-        if let Some(pa) = self.panel_anchor {
-            match pa.position {
-                PanelPosition::Bottom => ResizeCorner::TopRight,
-                PanelPosition::Right => ResizeCorner::BottomLeft,
-                PanelPosition::Top | PanelPosition::Left => ResizeCorner::BottomRight,
-            }
-        } else {
-            ResizeCorner::BottomLeft
+        match self.panel_anchor.map(|pa| pa.position) {
+            Some(PanelPosition::Bottom) => ResizeCorner::TopRight,
+            Some(PanelPosition::Right) => ResizeCorner::BottomLeft,
+            _ => ResizeCorner::BottomRight,
         }
     }
 
@@ -1144,6 +1140,13 @@ impl OverlayState {
         if self.visible && self.kind == Some(kind) && self.surface_id.is_some() {
             return Task::none();
         }
+        if matches!(kind, OverlayKind::Voice | OverlayKind::LiveVoice) {
+            self.panel_anchor = self.panel.read_anchor();
+            // The voice card docks to the panel's Agent button.
+            if kind == OverlayKind::Voice && self.panel_anchor.is_none() {
+                return Task::none();
+            }
+        }
         let mut tasks = Vec::new();
         if let Some(old_id) = self.surface_id.take() {
             tasks.push(destroy_layer_surface(old_id));
@@ -1155,7 +1158,6 @@ impl OverlayState {
         if matches!(kind, OverlayKind::Voice | OverlayKind::LiveVoice) {
             self.hud_size = load_voice_hud_size();
             self.hud_font_size = load_voice_hud_font_size();
-            self.panel_anchor = self.panel.read_anchor();
         }
         let (mut width, mut height, anchor, margin) = if kind == OverlayKind::LiveVoice {
             let top = match self.panel_anchor {
@@ -1168,71 +1170,63 @@ impl OverlayState {
             self.voice_margin = margin;
             let (w, h) = self.live_voice_dimensions(self.hud_size, self.live_sheet_expanded);
             (w, h, Anchor::TOP, margin)
-        } else if kind == OverlayKind::Voice {
-            if let Some(pa) = self.panel_anchor {
-                let (usable_w, usable_h) = screen_workarea(self.panel_anchor);
-                let w = (self.hud_size.width.round() as u32 + 28).min((usable_w - 8).max(280) as u32);
-                let h = (self.hud_size.height.round() as u32 + 30).min((usable_h - 8).max(200) as u32);
-                let bar_offset = if pa.auto_hide { pa.bar_thickness.max(0) } else { 0 };
-                let (anchor, margin) = match pa.position {
-                    PanelPosition::Top => {
-                        let raw_left = (pa.x - 8).max(0);
-                        let left = if pa.screen_width > w as i32 {
-                            raw_left.min((usable_w - w as i32).max(0))
-                        } else {
-                            raw_left
-                        };
-                        (
-                            Anchor::TOP.union(Anchor::LEFT),
-                            IcedMargin { top: bar_offset, left, right: 0, bottom: 0 },
-                        )
-                    }
-                    PanelPosition::Bottom => {
-                        let raw_left = (pa.x - 8).max(0);
-                        let left = if pa.screen_width > w as i32 {
-                            raw_left.min(pa.screen_width - w as i32)
-                        } else {
-                            raw_left
-                        };
-                        (
-                            Anchor::BOTTOM.union(Anchor::LEFT),
-                            IcedMargin { top: 0, left, right: 0, bottom: bar_offset },
-                        )
-                    }
-                    PanelPosition::Left => {
-                        let raw_top = (pa.y - 6).max(0);
-                        let top = if pa.screen_height > h as i32 {
-                            raw_top.min((usable_h - h as i32).max(0))
-                        } else {
-                            raw_top
-                        };
-                        (
-                            Anchor::TOP.union(Anchor::LEFT),
-                            IcedMargin { top, left: bar_offset, right: 0, bottom: 0 },
-                        )
-                    }
-                    PanelPosition::Right => {
-                        let raw_top = (pa.y - 6).max(0);
-                        let top = if pa.screen_height > h as i32 {
-                            raw_top.min(pa.screen_height - h as i32)
-                        } else {
-                            raw_top
-                        };
-                        (
-                            Anchor::TOP.union(Anchor::RIGHT),
-                            IcedMargin { top, left: 0, right: bar_offset, bottom: 0 },
-                        )
-                    }
-                };
-                self.voice_margin = margin;
-                (w, h, anchor, margin)
-            } else {
-                // No visible panel: the card sits in the top-right corner.
-                let margin = IcedMargin { top: 8, right: 8, bottom: 0, left: 0 };
-                self.voice_margin = margin;
-                let (w, h) = self.voice_surface_dimensions(self.hud_size);
-                (w, h, Anchor::TOP.union(Anchor::RIGHT), margin)
-            }
+        } else if let (OverlayKind::Voice, Some(pa)) = (kind, self.panel_anchor) {
+            let (usable_w, usable_h) = screen_workarea(self.panel_anchor);
+            let w = (self.hud_size.width.round() as u32 + 28).min((usable_w - 8).max(280) as u32);
+            let h = (self.hud_size.height.round() as u32 + 30).min((usable_h - 8).max(200) as u32);
+            let bar_offset = if pa.auto_hide { pa.bar_thickness.max(0) } else { 0 };
+            let (anchor, margin) = match pa.position {
+                PanelPosition::Top => {
+                    let raw_left = (pa.x - 8).max(0);
+                    let left = if pa.screen_width > w as i32 {
+                        raw_left.min((usable_w - w as i32).max(0))
+                    } else {
+                        raw_left
+                    };
+                    (
+                        Anchor::TOP.union(Anchor::LEFT),
+                        IcedMargin { top: bar_offset, left, right: 0, bottom: 0 },
+                    )
+                }
+                PanelPosition::Bottom => {
+                    let raw_left = (pa.x - 8).max(0);
+                    let left = if pa.screen_width > w as i32 {
+                        raw_left.min(pa.screen_width - w as i32)
+                    } else {
+                        raw_left
+                    };
+                    (
+                        Anchor::BOTTOM.union(Anchor::LEFT),
+                        IcedMargin { top: 0, left, right: 0, bottom: bar_offset },
+                    )
+                }
+                PanelPosition::Left => {
+                    let raw_top = (pa.y - 6).max(0);
+                    let top = if pa.screen_height > h as i32 {
+                        raw_top.min((usable_h - h as i32).max(0))
+                    } else {
+                        raw_top
+                    };
+                    (
+                        Anchor::TOP.union(Anchor::LEFT),
+                        IcedMargin { top, left: bar_offset, right: 0, bottom: 0 },
+                    )
+                }
+                PanelPosition::Right => {
+                    let raw_top = (pa.y - 6).max(0);
+                    let top = if pa.screen_height > h as i32 {
+                        raw_top.min(pa.screen_height - h as i32)
+                    } else {
+                        raw_top
+                    };
+                    (
+                        Anchor::TOP.union(Anchor::RIGHT),
+                        IcedMargin { top, left: 0, right: bar_offset, bottom: 0 },
+                    )
+                }
+            };
+            self.voice_margin = margin;
+            (w, h, anchor, margin)
         } else {
             let (w, h) = kind.dimensions();
             (w, h, kind.anchor(), kind.margin())
