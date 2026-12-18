@@ -157,11 +157,33 @@ pub async fn show(params: Value, client: &ClientIdentity) -> Result<Value, Broke
     .map_err(BrokerError::authorization)
 }
 
+const HELPER_REQUIRED: &str = "system review decisions require the privileged OS approval helper";
+
+/// A pending Yu Agent capability request owned by `owner`.
+fn agent_request(owner: u32, id: &str) -> Option<approvals::Request> {
+    match approvals::presentation::legacy_get(owner, id).ok()? {
+        approvals::presentation::LegacyReview::Pending(request)
+            if is_agent_request(&request) =>
+        {
+            Some(*request)
+        }
+        _ => None,
+    }
+}
+
+fn is_agent_request(request: &approvals::Request) -> bool {
+    request.context == Some(crate::caps::ConsentContext::Attended)
+        && request.execution.is_some()
+        && request.operation_digest.is_none()
+        && !approvals::requires_administrator(request)
+}
+
 pub async fn decide(params: Value, client: &ClientIdentity) -> Result<Value, BrokerError> {
-    if client.require_uid().map_err(BrokerError::authorization)? != 0 {
-        return Err(BrokerError::authorization(
-            "system review decisions require the privileged OS approval helper",
-        ));
+    let peer = client.require_uid().map_err(BrokerError::authorization)?;
+    // After one helper authentication, the owner's own login decides its
+    // Yu Agent requests directly.
+    if peer != 0 && !super::login_session::authenticated(client) {
+        return Err(BrokerError::authorization(HELPER_REQUIRED));
     }
     let body: super::wire::requests::SystemReviewDecide = serde_json::from_value(params)
         .map_err(|_| invalid_input("invalid typed system review decision"))?;
@@ -171,23 +193,44 @@ pub async fn decide(params: Value, client: &ClientIdentity) -> Result<Value, Bro
         let review = match body {
             SystemReviewDecide::Typed(body) => match body.review.0 {
                 ReviewSubmission::Ordinary(decision) => {
-                    let review = apply_decision(body.owner_uid, &decision, body.administrator)?;
+                    if peer != 0
+                        && (body.owner_uid != peer
+                            || body.administrator
+                            || agent_request(peer, &decision.id).is_none())
+                    {
+                        return Err(HELPER_REQUIRED.into());
+                    }
+                    let review =
+                        apply_decision(body.owner_uid, &decision, body.administrator, Some(&client))?;
                     if body.administrator && review.status == ReviewStatus::Completed {
                         super::administrator::record(body.owner_uid, &client);
+                    }
+                    if peer == 0 && !body.administrator {
+                        super::login_session::authenticate(body.owner_uid, &client);
                     }
                     review
                 }
                 ReviewSubmission::App(decision) => {
+                    if peer != 0 {
+                        return Err(HELPER_REQUIRED.into());
+                    }
                     let id = &decision.confirmation.id;
                     let current = presentation::get(body.owner_uid, id)?;
                     decision.validate_for(&current).map_err(|error| error.to_string())?;
                     let choices = decision.permissions.into_iter().map(|choice|
                         (choice.permission_id, choice.choice == PermissionChoice::AllowAlways)
                     ).collect();
-                    decide_app_permissions(body.owner_uid, id, true, choices)?
+                    let review = decide_app_permissions(body.owner_uid, id, true, choices)?;
+                    if !body.administrator {
+                        super::login_session::authenticate(body.owner_uid, &client);
+                    }
+                    review
                 }
             },
             SystemReviewDecide::Legacy(body) => {
+                if peer != 0 {
+                    return Err(HELPER_REQUIRED.into());
+                }
                 let approve = match body.decision.as_str() {
                     "approve" => true,
                     "deny" => false,
@@ -235,6 +278,7 @@ fn apply_decision(
     owner: u32,
     decision: &ReviewDecision,
     administrator: bool,
+    login: Option<&ClientIdentity>,
 ) -> Result<SystemReview, String> {
     let current = presentation::get(owner, &decision.id)?;
     decision
@@ -288,6 +332,17 @@ fn apply_decision(
         Some(duration) => approve(&decision.id, duration, by, None, Some(owner))?,
         None => approvals::deny_for_owner(&decision.id, by, None, Some(owner))?,
     };
+    // A Yu Agent "Allow for Session" lasts for this desktop login.
+    if let (Some(GrantDuration::Session | GrantDuration::Forever), Some(client), false) =
+        (duration, login, administrator)
+    {
+        if is_agent_request(&resolved.request) {
+            if let Some(verb) = crate::caps::Verb::parse(&resolved.request.verb) {
+                let cap = crate::caps::Cap::new(verb, resolved.request.scope.clone());
+                super::login_session::allow(owner, client, &cap);
+            }
+        }
+    }
     presentation::legacy(
         owner,
         approvals::presentation::LegacyReview::Resolved(Box::new(resolved)),
@@ -333,7 +388,7 @@ pub async fn cancel(params: Value, client: &ClientIdentity) -> Result<Value, Bro
                             .into(),
                     );
                 }
-                apply_decision(owner, &body.review.0, false)?
+                apply_decision(owner, &body.review.0, false, None)?
             }
             SystemReviewCancel::Legacy(body) => decide_app(owner, body.id.as_str(), false)?,
         };

@@ -375,6 +375,15 @@ pub(super) fn legacy(owner: u32, review: LegacyReview) -> Result<SystemReview, S
     );
     let calendar_invitation = approvals::is_calendar_invitation_approval(&request);
     let desktop_visual = approvals::is_desktop_visual_approval(&capability, request.operation_digest.as_deref());
+    let agent = request.context == Some(crate::caps::ConsentContext::Attended)
+        && request.execution.is_some()
+        && request.operation_digest.is_none()
+        && !administrator;
+    let diagnostic = agent && super::super::login_session::is_diagnostic(&capability);
+    if diagnostic {
+        // Approved as one group, so it offers the group's highest-risk choices.
+        supported_choices.retain(|choice| *choice != PermissionChoice::AllowForever);
+    }
     let mut context = vec![
         ReviewDetail {
             label: "Technical scope".into(),
@@ -389,7 +398,7 @@ pub(super) fn legacy(owner: u32, review: LegacyReview) -> Result<SystemReview, S
             value: request.requested_at.to_string(),
         },
     ];
-    if !request.reason.trim().is_empty() {
+    if !request.reason.trim().is_empty() && !diagnostic {
         context.push(ReviewDetail {
             label: if desktop_effect || calendar_invitation {
                 "Requested action"
@@ -440,6 +449,11 @@ pub(super) fn legacy(owner: u32, review: LegacyReview) -> Result<SystemReview, S
                 value: "Applies only to this selection in the current desktop login. The App's own activation and permissions are separate.".into(),
             }
         }]
+    } else if agent {
+        vec![ReviewDetail {
+            label: "Allow for Session".into(),
+            value: "Yu Agent keeps this permission until you sign out of this desktop.".into(),
+        }]
     } else {
         [("Once", GrantDuration::Once), ("Session", GrantDuration::Session), ("Reusable", GrantDuration::Forever)]
             .into_iter().map(|(label, duration)| {
@@ -489,20 +503,36 @@ pub(super) fn legacy(owner: u32, review: LegacyReview) -> Result<SystemReview, S
                 verb: coarse_perm
                     .map(|perm| perm.as_str().to_string())
                     .unwrap_or(request.verb),
-                label: coarse_perm
-                    .map(|perm| perm.label().to_string())
-                    .unwrap_or_else(|| meta.label.current().to_string()),
-                blurb: coarse_perm
-                    .map(|perm| perm.description().to_string())
-                    .unwrap_or_else(|| meta.blurb.current().to_string()),
-                risk: coarse_perm
-                    .map(|perm| risk(perm.risk()))
-                    .unwrap_or_else(|| risk(current_risk)),
+                label: if diagnostic {
+                    "System diagnostics".to_string()
+                } else {
+                    coarse_perm
+                        .map(|perm| perm.label().to_string())
+                        .unwrap_or_else(|| meta.label.current().to_string())
+                },
+                blurb: if diagnostic {
+                    "Read service status, crash reports, and system logs and events. Allow for Session covers all three.".to_string()
+                } else {
+                    coarse_perm
+                        .map(|perm| perm.description().to_string())
+                        .unwrap_or_else(|| meta.blurb.current().to_string())
+                },
+                risk: if diagnostic {
+                    ReviewRisk::High
+                } else {
+                    coarse_perm
+                        .map(|perm| risk(perm.risk()))
+                        .unwrap_or_else(|| risk(current_risk))
+                },
                 scope: ReviewScope {
                     kind: ScopeKind::Fixed,
-                    description: coarse_perm
-                        .map(|perm| perm.label().to_string())
-                        .unwrap_or_else(|| capability.scope.human_target()),
+                    description: if diagnostic {
+                        "Service status · Crash reports · System events".to_string()
+                    } else {
+                        coarse_perm
+                            .map(|perm| perm.label().to_string())
+                            .unwrap_or_else(|| capability.scope.human_target())
+                    },
                 },
                 condition: None,
                 uses,

@@ -402,7 +402,10 @@ Polkit authorization is not cached (`auth_self_keep` and unconditional `yes`
 are not used). Instead, like sudo, the broker itself lets the same owner reuse
 an administrator's approval from one terminal session for five minutes, and
 journals each reuse; a `yu` command waiting in a terminal asks for the
-password there. Web review authentication now appears in a password dialog in the
+password there. Likewise, after one ordinary helper authentication the broker
+lets the same kernel login decide Yu Agent capability requests without another
+password until that desktop login signs out (`yu review decide`), and a Yu
+Agent "Allow for Session" choice lasts until then. Web review authentication now appears in a password dialog in the
 page, not the terminal that launched `yu agent serve`. The serving process
 registers a temporary PID/start-time-bound polkit agent and accepts only its
 own OS identity. Password responses are single-use, same-origin and Web-session

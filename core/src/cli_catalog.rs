@@ -64,6 +64,7 @@ pub fn builtin_namespaces() -> Vec<NamespaceEntry> {
                 ("show", "Display one authenticated system review"),
                 ("approve", "Confirm an App review or choose permissions through the OS helper"),
                 ("deny", "Cancel one of the current user's pending system reviews"),
+                ("decide", "Submit a Yu Agent permission decision after this login authenticated once"),
             ],
         ),
         (

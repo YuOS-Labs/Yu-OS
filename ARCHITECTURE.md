@@ -211,9 +211,15 @@ as owner policy, not capability grants. Runtime grants still use the existing
 scope/lifetime/revocation authority.
 The fixed helper's polkit action requires fresh `auth_self` authentication in
 every session category, including WSL processes without a logind seat/session.
-No category gets implicit or cached authorization. Polkit owns the password
+No category gets implicit or cached polkit authorization. Polkit owns the password
 exchange; the helper derives the caller from `PKEXEC_UID`, and broker decisions
-remain scoped to that owner's exact request.
+remain scoped to that owner's exact request. After one helper authentication,
+`yuosd` lets the same kernel login (`loginuid`/`sessionid`) decide Yu Agent
+capability requests directly until its authenticated display ends; App,
+administrator and operation-bound reviews still use the helper. A Yu Agent
+"Allow for Session" choice likewise covers the owner's Agent tasks until that
+sign-out, and service status, crash reports and system events are one
+"System diagnostics" choice.
 Ordinary App registration, including UID 0, uses the authenticated broker.
 Root is not a standalone App lifecycle bypass when `yuosd` is unavailable.
 An owner override is not a local authorization shortcut. Registration checks

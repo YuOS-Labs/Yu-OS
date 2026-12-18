@@ -655,6 +655,17 @@ impl Registry {
         }
     }
 
+    /// Epoch of the ready authenticated display for one kernel login.
+    /// A logout retires the display, so the epoch changes or disappears.
+    pub fn login_epoch(&self, owner_uid: u32, session_id: u32) -> Option<Epoch> {
+        let display = self.displays.lock().ok()?.get(&session_id).cloned()?;
+        let state = display.lock().ok()?;
+        (state.login.owner_uid == owner_uid
+            && state.wayland_display.is_some()
+            && state.host.assert_current().is_ok())
+        .then_some(state.epoch)
+    }
+
     pub fn for_process(&self, process: &ProcessIdentity) -> Result<Arc<Mutex<Display>>, Error> {
         let login = KernelLogin::of(process)?;
         if process.uid() != login.owner_uid {

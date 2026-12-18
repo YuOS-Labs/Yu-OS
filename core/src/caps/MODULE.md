@@ -77,7 +77,10 @@ only after the owning operation validates its arguments. A primitive may also
 bind consent to a validated operation digest when executable arguments carry
 authority beyond the capability scope. Attended denials may create a bounded
 approval request; unattended denials never prompt. A worker approval is
-redeemed through `yuosd::authority` at the final gate.
+redeemed through `yuosd::authority` at the final gate. A Yu Agent "Allow for
+Session" choice is remembered by `yuosd::login_session` until the owner's
+desktop login ends, and each later attended worker use still mints a one-use
+authority grant at that gate.
 
 `ui.panel` is the high-risk, resourceless desktop overlay capability, with
 canonical `Scope::Wild`. It is separate from ordinary `ui.window`, global

@@ -118,6 +118,31 @@ pub(crate) fn approve_here(id: &str) -> Result<(), String> {
     submit(&review, submission).map(|_| ())
 }
 
+/// Request body for deciding as the owner after this login authenticated.
+fn direct_decision(submission: &ReviewSubmission) -> Value {
+    json!({"owner_uid": unsafe { libc::getuid() }, "review": submission})
+}
+
+fn read_submission(reader: impl std::io::Read) -> Result<ReviewSubmission, String> {
+    use std::io::Read;
+    let mut bytes = Vec::new();
+    reader
+        .take(yuosd_client::system_review::MAX_DECISION_BYTES as u64 + 1)
+        .read_to_end(&mut bytes)
+        .map_err(|error| format!("read system review decision: {error}"))?;
+    ReviewSubmission::decode(&bytes).map_err(|error| error.to_string())
+}
+
+/// A Yu Agent request needs no password once this login authenticated.
+fn reused_login(review: &SystemReview, submission: &ReviewSubmission) -> Option<SystemReview> {
+    if review.kind != ReviewKind::Capability || review.requires_administrator {
+        return None;
+    }
+    request(Command::SystemReviewDecide, direct_decision(submission))
+        .and_then(parse_review)
+        .ok()
+}
+
 /// Root approves without a password when an administrator approved from
 /// this terminal session in the last five minutes; otherwise it refuses.
 fn reused_administrator(review: &SystemReview, decision: &ReviewDecision) -> bool {
@@ -266,6 +291,8 @@ fn submit(review: &SystemReview, submission: ReviewSubmission) -> Result<SystemR
         return Err("system review decisions require an interactive OS presentation".into());
     } else if reused_administrator(review, decision) {
         Ok(review.clone())
+    } else if let Some(decided) = reused_login(review, &submission) {
+        Ok(decided)
     } else {
         helper_decision(&submission, review)
     };
@@ -375,6 +402,13 @@ pub(super) fn dispatch(args: &[String]) -> Result<Option<String>, String> {
         };
     }
     let command = args.first().map(String::as_str).unwrap_or("pending");
+    if command == "decide" && args.len() == 1 {
+        let submission = read_submission(std::io::stdin().lock())?;
+        let decided = parse_review(request(Command::SystemReviewDecide, direct_decision(&submission))?)?;
+        return Ok(Some(serde_json::to_string(&decided).map_err(|error| {
+            format!("encode decided review: {error}")
+        })?));
+    }
     if command == "pending" && args.len() <= 1 {
         let value = request(Command::SystemReviewPending, json!({"limit":100}))?;
         let pending: PendingReviews = serde_json::from_value(value.clone())
@@ -396,7 +430,7 @@ pub(super) fn dispatch(args: &[String]) -> Result<Option<String>, String> {
         ),
         _ => {
             return Err(
-                "usage: yu review pending | show <id> | approve <id> | deny <id> [revision]"
+                "usage: yu review pending | show <id> | approve <id> | deny <id> [revision] | decide < decision.json"
                     .into(),
             );
         }

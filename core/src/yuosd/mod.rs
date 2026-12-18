@@ -50,6 +50,7 @@ pub mod widgets;
 pub mod gui;
 pub mod heartbeat;
 pub mod journal;
+pub(crate) mod login_session;
 pub mod memory;
 pub mod nearby;
 pub mod notifications;

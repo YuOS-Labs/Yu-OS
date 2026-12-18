@@ -2148,6 +2148,43 @@ fn mediate_approval(used: &mut u32, lease: &Lease, ask: &ApprovalAsk) -> Approva
     match ask {
         ApprovalAsk::Boundary { .. } => unreachable!("boundary checks do not spend consent"),
         ApprovalAsk::Consume { .. } => {
+            // A Yu Agent permission the owner allowed for this desktop login.
+            if boundary == Boundary::Normal
+                && lease.consent_context == ConsentContext::Attended
+                && ask.operation_digest().is_none()
+                && verb != crate::caps::Verb::SYS_ROOT_EXEC
+                && crate::yuosd::login_session::covers(lease.owner_uid, &cap)
+            {
+                match crate::yuosd::authority::authorize_worker_login_permission(
+                    lease.owner_uid,
+                    &lease.task_id,
+                    session_id,
+                    lease.worker_pid,
+                    lease.worker_start_time_ticks,
+                    lease.deadline.saturating_duration_since(Instant::now()),
+                    cap.clone(),
+                ) {
+                    Ok(authority_grant) => {
+                        let authority_ref = authority_grant.id.audit_ref();
+                        audit_approval(
+                            lease,
+                            verb,
+                            scope,
+                            risk,
+                            None,
+                            "granted",
+                            None,
+                            Some(&authority_ref),
+                        );
+                        return ApprovalReply::Granted;
+                    }
+                    Err(error) => tracing::warn!(
+                        task = %lease.task_id,
+                        error = %error,
+                        "login-session permission could not be bound to the worker"
+                    ),
+                }
+            }
             match crate::approvals::redeem_resumed_worker_grant_for_owner_operation(
                 session_id,
                 verb,

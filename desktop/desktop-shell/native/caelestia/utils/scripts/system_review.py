@@ -94,6 +94,16 @@ def watch() -> None:
 
 
 def decide(admin: str, decision: str) -> None:
+    if admin != "true":
+        # After this login authenticated once, Yu Agent decisions need no password.
+        direct = subprocess.run(["yu", "review", "decide"], input=decision, capture_output=True, text=True)
+        if direct.returncode == 0:
+            print(json.dumps({"ok": True, "error": ""}), flush=True)
+            return
+        output = direct.stdout + direct.stderr
+        if "privileged OS approval helper" not in output:
+            print(json.dumps({"ok": False, "error": output.strip()[-400:]}), flush=True)
+            return
     helper = ADMIN_HELPER if admin == "true" else USER_HELPER
     result = subprocess.run(
         ["pkexec", "--disable-internal-agent", helper, "--system-review-json"],

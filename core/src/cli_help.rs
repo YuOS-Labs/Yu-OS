@@ -261,6 +261,12 @@ pub(crate) fn command_schemas() -> Vec<(&'static str, &'static str, Vec<CommandS
                     ],
                     example: "yu review deny rv-0123456789abcdef0123456789abcdef",
                 },
+                CommandSchema {
+                    command: "decide",
+                    description: "Submit a displayed Yu Agent permission decision from stdin after this desktop login authenticated once",
+                    params: vec![],
+                    example: "yu review decide < decision.json",
+                },
             ],
         ),
         (

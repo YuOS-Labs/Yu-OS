@@ -873,11 +873,63 @@ pub(crate) fn authorize_worker_approval(
         .expires_in()
         .min(lease_remaining)
         .min(WORKER_APPROVAL_GRANT_TTL);
+    mint_worker_approval(
+        owner_uid,
+        task_id,
+        session_id,
+        principal,
+        lifetime,
+        approval.authorization.capability.clone(),
+        approval.generation,
+    )
+}
+
+/// Exercise a Yu Agent permission the owner allowed for the current desktop
+/// login (see `yuosd::login_session`) for one live worker operation.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn authorize_worker_login_permission(
+    owner_uid: u32,
+    task_id: &str,
+    session_id: &str,
+    worker_pid: u32,
+    worker_start_time_ticks: Option<u64>,
+    lease_remaining: std::time::Duration,
+    cap: crate::caps::Cap,
+) -> Result<GrantView, String> {
+    if !super::login_session::covers(owner_uid, &cap) {
+        return Err("no Yu Agent permission for this login covers the capability".to_string());
+    }
+    let principal = Principal::of_process(owner_uid, worker_pid)
+        .ok_or_else(|| "approval worker identity is no longer live".to_string())?;
+    if principal.start_time_ticks != worker_start_time_ticks {
+        return Err("approval worker start time changed".to_string());
+    }
+    let generation = crate::approvals::generations::current(Some(owner_uid), session_id)?;
+    mint_worker_approval(
+        owner_uid,
+        task_id,
+        session_id,
+        principal,
+        lease_remaining.min(WORKER_APPROVAL_GRANT_TTL),
+        cap,
+        generation,
+    )
+}
+
+fn mint_worker_approval(
+    owner_uid: u32,
+    task_id: &str,
+    session_id: &str,
+    principal: Principal,
+    lifetime: std::time::Duration,
+    cap: crate::caps::Cap,
+    generation: u32,
+) -> Result<GrantView, String> {
     if lifetime.is_zero() {
         return Err("approval or worker lease has expired".to_string());
     }
-
-    let cap = approval.authorization.capability.clone();
+    let worker_pid = principal.pid;
+    let worker_start_time_ticks = principal.start_time_ticks;
     let requirement = Requirement::exact([cap.clone()]);
     let (_handle, view) = authority()
         .issue_with_generation(
@@ -892,12 +944,12 @@ pub(crate) fn authorize_worker_approval(
                 uses: Uses::Budget(1),
                 index_session: false,
             },
-            u64::from(approval.generation),
+            u64::from(generation),
         )
         .map_err(|error| error.to_string())?;
     audit::record_issued(&view, None);
     let current_generation = crate::approvals::generations::current(Some(owner_uid), session_id)?;
-    if current_generation != approval.generation {
+    if current_generation != generation {
         let retired = authority().revoke(view.id);
         audit::record_revoked("approval-generation", Some(session_id), retired);
         return Err("approval was revoked while execution authority was being minted".to_string());
