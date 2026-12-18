@@ -1,0 +1,290 @@
+nvkms: drive the engineering Surface Laptop Ultra backlight over AUX
+
+Engineering Surface Laptop Ultra units (GPU 10de:2e03, subsystem
+10de:0000) carry engineering GPU, VBIOS and TCON firmware whose backlight
+control chain does not match the production driver's, so the panel shows
+an image with its backlight off at any brightness RM sets. On these units,
+bypass RM and drive the TCON over AUX: DPCD backlight mode, target
+luminance and brightness, then the backlight enable bit, again after every
+modeset that powers the panel up.
+---
+diff --git a/src/nvidia-modeset/include/nvkms-private.h b/src/nvidia-modeset/include/nvkms-private.h
+index b28257e..f466ee0 100644
+--- a/src/nvidia-modeset/include/nvkms-private.h
++++ b/src/nvidia-modeset/include/nvkms-private.h
+@@ -83,6 +83,10 @@ NvBool nvKmsRegisterLuminanceBacklight(NVDispEvoRec *pDispEvo,
+                                        NvU32 display_id,
+                                        NvU32 *pBrightness);
+ 
++NvBool nvKmsRegisterDirectBacklight(NVDispEvoRec *pDispEvo,
++                                    NvU32 display_id,
++                                    NvU32 *pBrightness);
++
+ #ifdef __cplusplus
+ };
+ #endif
+diff --git a/src/nvidia-modeset/include/nvkms-types.h b/src/nvidia-modeset/include/nvkms-types.h
+index bf4f386..1be8a8a 100644
+--- a/src/nvidia-modeset/include/nvkms-types.h
++++ b/src/nvidia-modeset/include/nvkms-types.h
+@@ -2185,6 +2185,8 @@ typedef struct _NVDispEvoRec {
+         NvU32 brightness;
+         /* RM has no backlight for the panel: luminance control is the only one. */
+         NvBool luminanceOnly;
++        /* The panel's firmware ignores RM's backlight: nvkms drives the TCON. */
++        NvBool direct;
+     } auxBacklight;
+ 
+     /*
+diff --git a/src/nvidia-modeset/src/nvkms-rm.c b/src/nvidia-modeset/src/nvkms-rm.c
+index a8eaeb4..764576a 100644
+--- a/src/nvidia-modeset/src/nvkms-rm.c
++++ b/src/nvidia-modeset/src/nvkms-rm.c
+@@ -6007,6 +6007,11 @@ void nvRmRegisterBacklight(NVDispEvoRec *pDispEvo)
+ 
+         displayId = LOWESTBIT(displayMask);
+ 
++        if (nvKmsRegisterDirectBacklight(pDispEvo, displayId, &brightness))
++        {
++            break;
++        }
++
+         params.displayId         = displayId;
+         params.brightnessType = NV0073_CTRL_SPECIFIC_BACKLIGHT_BRIGHTNESS_TYPE_PERCENT100;
+ 
+diff --git a/src/nvidia-modeset/src/nvkms.c b/src/nvidia-modeset/src/nvkms.c
+index 2af449d..a6ce5f2 100644
+--- a/src/nvidia-modeset/src/nvkms.c
++++ b/src/nvidia-modeset/src/nvkms.c
+@@ -50,6 +50,7 @@
+ 
+ 
+ #include "class/clcb70.h" /* NVCB70_DISPLAY */
++#include "ctrl/ctrl2080/ctrl2080bus.h" /* NV2080_CTRL_CMD_BUS_GET_PCI_INFO */
+ 
+ #include "dp/nvdp-connector.h"
+ 
+@@ -7162,6 +7163,11 @@ void nvKmsServiceNonStallInterrupt(void *dataPtr, NvU32 dataU32)
+ #define NV_EDP_BACKLIGHT_CONTROL_MODE_DPCD      (2 << 0)
+ #define NV_EDP_PANEL_LUMINANCE_CONTROL_ENABLE   (1 << 7)
+ #define NV_EDP_PANEL_TARGET_LUMINANCE_VALUE     0x734
++#define NV_EDP_BACKLIGHT_BRIGHTNESS_BYTE_COUNT  (1 << 2)
++#define NV_EDP_DISPLAY_CONTROL_REGISTER         0x720
++#define NV_EDP_BACKLIGHT_ENABLE                 (1 << 0)
++#define NV_EDP_BACKLIGHT_BRIGHTNESS_MSB         0x722
++#define NV_EDP_BACKLIGHT_BRIGHTNESS_LSB         0x723
+ 
+ /*
+  * Luminance range for panels set in nits: the SDR range of common OLED panels
+@@ -7181,22 +7187,30 @@ void nvKmsServiceNonStallInterrupt(void *dataPtr, NvU32 dataU32)
+  * such a panel, with no PWM input, so nvkms sets its brightness as a target
+  * luminance, as the kernel's drm_edp_backlight helpers do for i915 and amdgpu.
+  */
+-static NVConnectorEvoPtr GetLuminanceBacklightConnector(NVDispEvoRec *pDispEvo,
+-                                                        NvU32 display_id,
+-                                                        NvU8 *pCap2)
++static NVConnectorEvoPtr GetInternalDpConnector(NVDispEvoRec *pDispEvo,
++                                                NvU32 display_id)
+ {
+-    NVConnectorEvoPtr pConnectorEvo, pFound = NULL;
+-    NvU8 rev = 0, cap1 = 0, gcap2 = 0;
++    NVConnectorEvoPtr pConnectorEvo;
+ 
+     FOR_ALL_EVO_CONNECTORS(pConnectorEvo, pDispEvo) {
+         if (nvDpyIdToNvU32(pConnectorEvo->displayId) == display_id) {
+-            pFound = pConnectorEvo;
+-            break;
++            return nvConnectorIsInternal(pConnectorEvo) &&
++                   pConnectorEvo->signalFormat ==
++                   NVKMS_CONNECTOR_SIGNAL_FORMAT_DP ? pConnectorEvo : NULL;
+         }
+     }
+ 
+-    if (pFound == NULL || !nvConnectorIsInternal(pFound) ||
+-        pFound->signalFormat != NVKMS_CONNECTOR_SIGNAL_FORMAT_DP) {
++    return NULL;
++}
++
++static NVConnectorEvoPtr GetLuminanceBacklightConnector(NVDispEvoRec *pDispEvo,
++                                                        NvU32 display_id,
++                                                        NvU8 *pCap2)
++{
++    NVConnectorEvoPtr pFound = GetInternalDpConnector(pDispEvo, display_id);
++    NvU8 rev = 0, cap1 = 0, gcap2 = 0;
++
++    if (pFound == NULL) {
+         return NULL;
+     }
+ 
+@@ -7312,6 +7326,108 @@ static NvBool SetLuminanceBacklight(NVDispEvoRec *pDispEvo,
+     return ok;
+ }
+ 
++/*
++ * Engineering units of the Surface Laptop Ultra (NVIDIA N1x) carry engineering
++ * GPU, VBIOS and TCON firmware whose backlight control chain does not match
++ * the production driver's: the panel shows an image with its backlight off at
++ * any brightness RM sets. They report NVIDIA's own subsystem (10de:0000)
++ * instead of Microsoft's (1414:0109).
++ */
++#define NV_N1X_PCI_DEVICE_ID                    0x2e0310de
++#define NV_N1X_ENGINEERING_SUBSYSTEM_ID         0x000010de
++
++static NvBool IsEngineeringN1x(NVDispEvoRec *pDispEvo)
++{
++    NV2080_CTRL_BUS_GET_PCI_INFO_PARAMS params = { 0 };
++    NVDevEvoRec *pDevEvo = pDispEvo->pDevEvo;
++
++    return nvRmApiControl(nvEvoGlobal.clientHandle,
++                          pDevEvo->pSubDevices[pDispEvo->displayOwner]->handle,
++                          NV2080_CTRL_CMD_BUS_GET_PCI_INFO,
++                          &params, sizeof(params)) == NV_OK &&
++           params.pciDeviceId == NV_N1X_PCI_DEVICE_ID &&
++           params.pciSubSystemId == NV_N1X_ENGINEERING_SUBSYSTEM_ID;
++}
++
++/*
++ * Drive such a panel's TCON over AUX alone, bypassing RM: put the backlight
++ * under DPCD control, set the level as a target luminance when the panel takes
++ * one and as a brightness, then enable the backlight, in the order of the
++ * kernel's drm_edp_backlight_enable().
++ */
++static NvBool WriteDirectBacklight(NVConnectorEvoPtr pConnectorEvo,
++                                   NvU32 brightness)
++{
++    NvU8 rev = 0, cap2 = 0, gcap2 = 0, control = 0;
++    NvU32 level;
++
++    if (!nvReadDPCDReg(pConnectorEvo, NV_EDP_DPCD_REV, &rev) ||
++        !nvReadDPCDReg(pConnectorEvo, NV_EDP_BACKLIGHT_ADJUSTMENT_CAP, &cap2) ||
++        !nvReadDPCDReg(pConnectorEvo, NV_EDP_GENERAL_CAP_2, &gcap2) ||
++        !nvReadDPCDReg(pConnectorEvo, NV_EDP_DISPLAY_CONTROL_REGISTER, &control)) {
++        return FALSE;
++    }
++
++    if (rev >= NV_EDP_15 && (gcap2 & NV_EDP_PANEL_LUMINANCE_CONTROL_CAPABLE)) {
++        if (!WriteLuminanceBacklight(pConnectorEvo,
++                                     NV_EDP_BACKLIGHT_BRIGHTNESS_AUX_SET_CAP,
++                                     brightness)) {
++            return FALSE;
++        }
++    } else if (!nvWriteDPCDReg(pConnectorEvo, NV_EDP_BACKLIGHT_MODE_SET_REGISTER,
++                               NV_EDP_BACKLIGHT_CONTROL_MODE_DPCD)) {
++        return FALSE;
++    }
++
++    if (cap2 & NV_EDP_BACKLIGHT_BRIGHTNESS_BYTE_COUNT) {
++        level = brightness * 0xffff / 100;
++        if (!nvWriteDPCDReg(pConnectorEvo, NV_EDP_BACKLIGHT_BRIGHTNESS_MSB,
++                            level >> 8) ||
++            !nvWriteDPCDReg(pConnectorEvo, NV_EDP_BACKLIGHT_BRIGHTNESS_LSB,
++                            level & 0xff)) {
++            return FALSE;
++        }
++    } else if (!nvWriteDPCDReg(pConnectorEvo, NV_EDP_BACKLIGHT_BRIGHTNESS_MSB,
++                               brightness * 0xff / 100)) {
++        return FALSE;
++    }
++
++    return nvWriteDPCDReg(pConnectorEvo, NV_EDP_DISPLAY_CONTROL_REGISTER,
++                          control | NV_EDP_BACKLIGHT_ENABLE);
++}
++
++static void SetDirectBacklight(NVDispEvoRec *pDispEvo,
++                               NvU32 display_id,
++                               NvU32 brightness)
++{
++    NVConnectorEvoPtr pConnectorEvo =
++        GetInternalDpConnector(pDispEvo, display_id);
++    static NvBool logged = FALSE;
++    NvU8 caps[4] = { 0 };
++    NvBool ok;
++    NvU32 i;
++
++    brightness = NV_MIN(brightness, 100);
++    pDispEvo->auxBacklight.set = TRUE;
++    pDispEvo->auxBacklight.displayId = display_id;
++    pDispEvo->auxBacklight.brightness = brightness;
++
++    ok = pConnectorEvo != NULL &&
++         WriteDirectBacklight(pConnectorEvo, brightness);
++
++    if (!logged && pConnectorEvo != NULL) {
++        for (i = 0; i < 4; i++) {
++            nvReadDPCDReg(pConnectorEvo, NV_EDP_DPCD_REV + i, &caps[i]);
++        }
++        nvEvoLogDisp(pDispEvo, EVO_LOG_INFO,
++                     "Driving the engineering eDP panel's backlight over AUX "
++                     "(eDP caps %02x %02x %02x %02x): %u%% %s",
++                     caps[0], caps[1], caps[2], caps[3], brightness,
++                     ok ? "set" : "failed");
++        logged = TRUE;
++    }
++}
++
+ /*
+  * The panel forgets a brightness set over AUX when it is powered off; set it
+  * again once a modeset has brought the panel back up.
+@@ -7328,6 +7444,15 @@ void nvKmsRestoreBacklightOverAux(NVDispEvoRec *pDispEvo,
+         return;
+     }
+ 
++    if (pDispEvo->auxBacklight.direct) {
++        pPanel = GetInternalDpConnector(pDispEvo,
++                                        pDispEvo->auxBacklight.displayId);
++        if (pPanel != NULL) {
++            WriteDirectBacklight(pPanel, pDispEvo->auxBacklight.brightness);
++        }
++        return;
++    }
++
+     pPanel = GetLuminanceBacklightConnector(pDispEvo,
+                                             pDispEvo->auxBacklight.displayId,
+                                             &cap2);
+@@ -7345,6 +7470,11 @@ NvBool nvKmsGetBacklight(NvU32 display_id, void *drv_priv, NvU32 *brightness)
+     NVConnectorEvoPtr pConnectorEvo;
+     NvU8 cap2 = 0;
+ 
++    if (pDispEvo->auxBacklight.direct) {
++        *brightness = pDispEvo->auxBacklight.brightness;
++        return TRUE;
++    }
++
+     params.displayId = display_id;
+     params.brightnessType = NV0073_CTRL_SPECIFIC_BACKLIGHT_BRIGHTNESS_TYPE_PERCENT100;
+ 
+@@ -7374,6 +7504,11 @@ NvBool nvKmsSetBacklight(NvU32 display_id, void *drv_priv, NvU32 brightness)
+     NVDevEvoRec *pDevEvo = pDispEvo->pDevEvo;
+     NvBool luminance;
+ 
++    if (pDispEvo->auxBacklight.direct) {
++        SetDirectBacklight(pDispEvo, display_id, brightness);
++        return TRUE;
++    }
++
+     params.displayId  = display_id;
+     params.brightness = brightness;
+     params.brightnessType = NV0073_CTRL_SPECIFIC_BACKLIGHT_BRIGHTNESS_TYPE_PERCENT100;
+@@ -7420,6 +7555,22 @@ NvBool nvKmsRegisterLuminanceBacklight(NVDispEvoRec *pDispEvo,
+     return TRUE;
+ }
+ 
++NvBool nvKmsRegisterDirectBacklight(NVDispEvoRec *pDispEvo,
++                                    NvU32 display_id,
++                                    NvU32 *pBrightness)
++{
++    if (GetInternalDpConnector(pDispEvo, display_id) == NULL ||
++        !IsEngineeringN1x(pDispEvo)) {
++        return FALSE;
++    }
++
++    pDispEvo->auxBacklight.direct = TRUE;
++    *pBrightness = NV_EDP_DEFAULT_BRIGHTNESS;
++    SetDirectBacklight(pDispEvo, display_id, *pBrightness);
++
++    return TRUE;
++}
++
+ NvBool nvKmsOpenDevHasSubOwnerPermissionOrBetter(const struct NvKmsPerOpenDev *pOpenDev)
+ {
+     return pOpenDev->isPrivileged ||
