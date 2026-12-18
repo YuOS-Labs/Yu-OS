@@ -45,6 +45,9 @@ private_extension_case() {
 }
 
 nearby() {
+    if [ -e /proc/sys/kernel/apparmor_restrict_unprivileged_userns ]; then
+        sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+    fi
     cargo test --manifest-path crates/yuos-nearby/Cargo.toml --locked
     cargo clippy --manifest-path crates/yuos-nearby/Cargo.toml --all-targets --locked -- -D warnings
     cargo test --manifest-path crates/yuos-nearby/vendor/owlyd/Cargo.toml --test service --locked

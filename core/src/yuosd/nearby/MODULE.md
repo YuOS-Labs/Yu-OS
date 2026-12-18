@@ -11,7 +11,7 @@ definition; CLI, TUI, authenticated Web and native bridge are consumers.
 | `mod.rs` | Closed request validation, human owner binding and exact existing capability/approval gates |
 | `runtime.rs` | One shared radio owner/window, bounded transfer state, no replay, explicit decisions and durable-before-notification publication |
 | `files.rs` | Owner-identity source access, protected-root checks, private immutable snapshots, chunked uploads, pinned non-overwriting inbox imports and staging retirement |
-| `process.rs` | Fixed root-verified transport, mandatory user/PID/mount isolation, empty home, no bus, bounded cancellation-safe pipe records and resource limits |
+| `process.rs` | Fixed root-verified transport run with the owner's host identity, mandatory user/PID/mount isolation, empty home, no bus, bounded cancellation-safe pipe records and resource limits |
 | `radio.rs` | Fixed D-Bus API, unique service-owner pinning, finite lease, live health and checked release/expiry receipt |
 | `bluetooth.rs` | Fixed anonymous AirDrop wake advertisement, without contact hashes, pairing or automatic adapter power changes |
 

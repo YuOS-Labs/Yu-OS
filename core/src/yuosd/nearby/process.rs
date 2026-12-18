@@ -1,7 +1,7 @@
 //! The fixed transport helper has an empty home and no D-Bus socket.
 
 use yuosd_client::nearby::*;
-use std::{os::unix::process::CommandExt, path::Path, process::Stdio};
+use std::{os::fd::AsRawFd, os::unix::process::CommandExt, path::Path, process::Stdio};
 use tokio::{
     io::{AsyncBufRead, AsyncBufReadExt, AsyncWriteExt},
     process::{Child, ChildStdin},
@@ -23,6 +23,13 @@ fn sandbox_command(
     executable: &str,
 ) -> Result<std::process::Command, String> {
     let gid = super::super::client_identity::owner_groups(owner)?.0;
+    // bwrap runs as the owner, who cannot traverse the root-only nearby state root.
+    let incoming = super::files::directory(&root.join("incoming"))?;
+    let outgoing = super::files::directory(&root.join("outgoing"))?;
+    let (incoming_fd, outgoing_fd) = (
+        incoming.as_raw_fd().to_string(),
+        outgoing.as_raw_fd().to_string(),
+    );
     let mut command = std::process::Command::new("/usr/bin/bwrap");
     command.args([
         "--unshare-user",
@@ -56,15 +63,11 @@ fn sandbox_command(
         "/tmp",
         "--dir",
         "/data",
-        "--bind",
-        root.join("incoming")
-            .to_str()
-            .ok_or("runtime path must be UTF-8")?,
+        "--bind-fd",
+        &incoming_fd,
         "/data/incoming",
-        "--ro-bind",
-        root.join("outgoing")
-            .to_str()
-            .ok_or("runtime path must be UTF-8")?,
+        "--ro-bind-fd",
+        &outgoing_fd,
         "/data/outgoing",
         "--chdir",
         "/data",
@@ -87,7 +90,14 @@ fn sandbox_command(
     unsafe {
         command.pre_exec(move || {
             crate::agentd::spawn::mark_inherited_descriptors_cloexec_except(3, -1);
+            for fd in [incoming.as_raw_fd(), outgoing.as_raw_fd()] {
+                if libc::fcntl(fd, libc::F_SETFD, 0) != 0 {
+                    return Err(std::io::Error::last_os_error());
+                }
+            }
             if libc::setgroups(0, std::ptr::null()) != 0
+                || libc::setresgid(gid, gid, gid) != 0
+                || libc::setresuid(owner, owner, owner) != 0
                 || libc::prctl(libc::PR_SET_NO_NEW_PRIVS, 1, 0, 0, 0) != 0
                 || libc::prctl(libc::PR_SET_PDEATHSIG, libc::SIGKILL, 0, 0, 0) != 0
             {
