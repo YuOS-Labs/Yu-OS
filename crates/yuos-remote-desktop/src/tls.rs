@@ -13,11 +13,12 @@ pub const DIR: &str = "/var/lib/yuos/remote-desktop";
 pub fn ensure() -> Result<(PathBuf, PathBuf)> {
     let dir = Path::new(DIR);
     let (cert, key) = (dir.join("cert.pem"), dir.join("key.pem"));
+    std::fs::create_dir_all(dir)?;
+    // Users read the fingerprint; the key itself is 0600.
+    std::fs::set_permissions(dir, std::os::unix::fs::PermissionsExt::from_mode(0o755))?;
     if cert.is_file() && key.is_file() {
         return Ok((cert, key));
     }
-    std::fs::create_dir_all(dir)?;
-    std::fs::set_permissions(dir, std::os::unix::fs::PermissionsExt::from_mode(0o700))?;
     let host = std::fs::read_to_string("/etc/hostname").unwrap_or_default().trim().to_owned();
     let names: Vec<String> = [host, "localhost".to_owned()].into_iter().filter(|name| !name.is_empty()).collect();
     let generated = rcgen::generate_simple_self_signed(names).context("generate TLS identity")?;

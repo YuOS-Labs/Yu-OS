@@ -29,6 +29,7 @@ use tokio::io::unix::AsyncFd;
 use tokio::runtime::Handle;
 use tokio_rustls::TlsAcceptor;
 
+use crate::gfx::{self, Pipeline};
 use crate::proto::{self, Cursor, Frame, Rect, ToBridge, ToDaemon};
 use crate::seat::{self, RemoteSeat};
 use crate::{config, input, pam, tls};
@@ -92,14 +93,16 @@ fn connection(stream: std::net::TcpStream, peer: SocketAddr, tls: TlsAcceptor, s
             Ok(stream) => stream,
             Err(error) => return tracing::warn!(%peer, %error, "connection setup"),
         };
+        let pipeline = Pipeline::new();
         let mut server = RdpServer::builder()
             .with_addr(peer)
             .with_tls(tls)
             .with_input_handler(NoInput)
             .with_display_handler(Pending)
             .with_credential_validator(Some(Arc::new(Validator { sessions: sessions.clone(), peer, main })))
-            .with_connection_binder(Some(Arc::new(Binder { sessions })))
+            .with_connection_binder(Some(Arc::new(Binder { sessions, pipeline: pipeline.clone() })))
             .with_connection_policy(ConnectionPolicy::Reject)
+            .with_gfx_factory(Some(Box::new(gfx::Factory(pipeline))))
             .build();
         match server.run_connection(stream).await {
             Ok(()) => tracing::info!(%peer, "remote desktop client disconnected"),
@@ -274,7 +277,7 @@ fn passwd(name: &str) -> Option<(String, u32)> {
 
 fn clamp(width: u32, height: u32) -> DesktopSize {
     let width = width.clamp(640, 4096) & !1;
-    let height = height.clamp(480, 2160);
+    let height = height.clamp(480, 2160) & !1;
     DesktopSize { width: width as u16, height: height as u16 }
 }
 
@@ -312,6 +315,7 @@ impl CredentialValidator for Validator {
 
 struct Binder {
     sessions: Arc<Sessions>,
+    pipeline: Arc<Pipeline>,
 }
 
 #[async_trait::async_trait]
@@ -323,7 +327,7 @@ impl ConnectionBinder for Binder {
         let size = clamp(u32::from(size.width), u32::from(size.height));
         session.link.request(size);
         Ok(BoundConnection {
-            display: Box::new(RemoteDisplay { link: session.link.clone() }),
+            display: Box::new(RemoteDisplay { link: session.link.clone(), pipeline: self.pipeline.clone() }),
             input: Box::new(RemoteInput { link: session.link.clone() }),
         })
     }
@@ -370,7 +374,7 @@ struct LinkState {
     /// A requested output size and how long to wait for the compositor.
     target: Option<(DesktopSize, Instant)>,
     resize: bool,
-    buffers: [Option<Mapping>; 2],
+    buffers: [Option<Arc<Mapping>>; 2],
     latest: Option<Frame>,
     damage: Vec<Rect>,
     full: bool,
@@ -452,7 +456,7 @@ impl Link {
                 let mut state = self.state.lock().unwrap();
                 let index = usize::from(frame.buffer);
                 if let Some(fd) = fd {
-                    state.buffers[index] = Some(Mapping::new(fd)?);
+                    state.buffers[index] = Some(Arc::new(Mapping::new(fd)?));
                 }
                 let needed = frame.stride as usize * frame.height as usize;
                 if !state.buffers[index].as_ref().is_some_and(|mapping| mapping.len >= needed) {
@@ -521,6 +525,36 @@ impl Link {
         self.send(ToBridge::Ack { buffer: frame.buffer });
         queue.pop_front().map(Some)
     }
+}
+
+impl Link {
+    /// The pointer, then (when the client has room) the newest frame, for a
+    /// connection that draws through the graphics pipeline.
+    fn take_graphics(&self, generation: u64, room: bool) -> Option<Graphics> {
+        let mut state = self.state.lock().unwrap();
+        if state.subscriber != generation {
+            return Some(Graphics::Replaced);
+        }
+        if let Some(cursor) = state.cursor.take() {
+            return Some(Graphics::Pointer(pointer(cursor)));
+        }
+        if !room {
+            return None;
+        }
+        let frame = state.latest.take()?;
+        state.resize = false;
+        let damage = std::mem::take(&mut state.damage);
+        let damage = (!std::mem::take(&mut state.full)).then_some(damage);
+        let mapping = state.buffers[usize::from(frame.buffer)].clone()?;
+        Some(Graphics::Frame(frame, mapping, damage))
+    }
+}
+
+enum Graphics {
+    Replaced,
+    Pointer(DisplayUpdate),
+    /// A frame and what changed since the previous one (`None`: everything).
+    Frame(Frame, Arc<Mapping>, Option<Vec<Rect>>),
 }
 
 async fn read_frames(link: Arc<Link>) {
@@ -593,6 +627,7 @@ struct Mapping {
 }
 
 unsafe impl Send for Mapping {}
+unsafe impl Sync for Mapping {}
 
 impl Mapping {
     fn new(fd: OwnedFd) -> Result<Self> {
@@ -625,6 +660,7 @@ impl Drop for Mapping {
 
 struct RemoteDisplay {
     link: Arc<Link>,
+    pipeline: Arc<Pipeline>,
 }
 
 #[async_trait::async_trait]
@@ -637,9 +673,17 @@ impl RdpServerDisplay for RemoteDisplay {
         self.size().await
     }
 
-    async fn updates(&mut self, _ctx: DisplayContext) -> ServerResult<Box<dyn RdpServerDisplayUpdates>> {
+    async fn updates(&mut self, ctx: DisplayContext) -> ServerResult<Box<dyn RdpServerDisplayUpdates>> {
         let generation = self.link.subscribe();
-        Ok(Box::new(Updates { link: self.link.clone(), generation, queue: Default::default() }))
+        Ok(Box::new(Updates {
+            link: self.link.clone(),
+            generation,
+            queue: Default::default(),
+            output: ctx.gfx_handle.map(|handle| gfx::Output::new(handle, self.pipeline.clone())),
+            pipeline: self.pipeline.clone(),
+            since: Instant::now(),
+            drawing: false,
+        }))
     }
 
     fn request_layout(&mut self, layout: DisplayControlMonitorLayout) {
@@ -661,17 +705,76 @@ struct Updates {
     link: Arc<Link>,
     generation: u64,
     queue: std::collections::VecDeque<DisplayUpdate>,
+    /// H.264 output while the client offers the graphics pipeline.
+    output: Option<gfx::Output>,
+    pipeline: Arc<Pipeline>,
+    since: Instant,
+    /// Frames currently go through the graphics pipeline.
+    drawing: bool,
+}
+
+impl Updates {
+    fn graphics(&mut self, room: bool) -> ServerResult<Option<Option<DisplayUpdate>>> {
+        let Some(output) = self.output.as_mut() else { return Ok(None) };
+        let (frame, mapping, damage) = match self.link.take_graphics(self.generation, room) {
+            None => return Ok(None),
+            Some(Graphics::Replaced) => return Ok(Some(None)),
+            Some(Graphics::Pointer(update)) => return Ok(Some(Some(update))),
+            Some(Graphics::Frame(frame, mapping, damage)) => (frame, mapping, damage),
+        };
+        let image = gfx::Image {
+            pixels: mapping.bytes(),
+            width: frame.width as u16,
+            height: frame.height as u16,
+            stride: frame.stride as usize,
+            y_invert: frame.y_invert,
+        };
+        let sent = output.send(&image, damage.as_deref());
+        self.link.send(ToBridge::Ack { buffer: frame.buffer });
+        match sent {
+            Ok(Some((width, height))) => Ok(Some(Some(DisplayUpdate::GraphicsResize(DesktopSize { width, height })))),
+            Ok(None) => Ok(None),
+            Err(error) => Err(ServerError::reason("graphics", format!("{error:#}"))),
+        }
+    }
 }
 
 #[async_trait::async_trait]
 impl RdpServerDisplayUpdates for Updates {
     async fn next_update(&mut self) -> ServerResult<Option<DisplayUpdate>> {
+        let (link, pipeline) = (self.link.clone(), self.pipeline.clone());
         loop {
-            let notified = self.link.changed.notified();
-            if let Some(update) = self.link.take(self.generation, &mut self.queue) {
+            let link_changed = link.changed.notified();
+            let pipeline_changed = pipeline.changed.notified();
+            let negotiating = self.output.is_some()
+                && pipeline.state() == gfx::State::Negotiating
+                && self.since.elapsed() < gfx::NEGOTIATION;
+            let update = match pipeline.state() {
+                gfx::State::Ready if self.output.is_some() => {
+                    // The client's graphics surface starts empty.
+                    if !std::mem::replace(&mut self.drawing, true) {
+                        link.send(ToBridge::Refresh);
+                    }
+                    let room = self.output.as_ref().is_some_and(gfx::Output::accepts_frame);
+                    self.graphics(room)?
+                }
+                _ if negotiating => self.graphics(false)?,
+                _ => {
+                    if std::mem::take(&mut self.drawing) {
+                        link.state.lock().unwrap().full = true;
+                        link.send(ToBridge::Refresh);
+                    }
+                    link.take(self.generation, &mut self.queue)
+                }
+            };
+            if let Some(update) = update {
                 return Ok(update);
             }
-            notified.await;
+            tokio::select! {
+                _ = link_changed => {}
+                _ = pipeline_changed => {}
+                _ = tokio::time::sleep(gfx::NEGOTIATION.saturating_sub(self.since.elapsed())), if negotiating => {}
+            }
         }
     }
 }
