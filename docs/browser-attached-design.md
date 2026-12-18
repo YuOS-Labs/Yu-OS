@@ -102,6 +102,7 @@ than as a retryable outage.
 | --- | --- | --- | --- |
 | `tabs.list` | `browser.tabs.read` | connector | wild |
 | `tabs.activate` | `browser.tabs.read` | connector | wild |
+| `tabs.open` | `browser.nav` | connector | URL host |
 | `nav.go` | `browser.nav` | connector | URL host |
 | `nav.follow` | `browser.nav` | connector | declared page host |
 | `dom.query` | `browser.dom.read` | connector | declared page host |

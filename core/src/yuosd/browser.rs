@@ -126,6 +126,15 @@ fn prepare_action(request: &BrowserControl) -> Result<PreparedAction, String> {
                 args: json!({"id": tab_id}),
             })
         }
+        "tabs.create" => {
+            validate_fields(request, &["url"], &["url"])?;
+            let (url, scope) = browser_url(required_text(request.url.as_ref(), "url")?)?;
+            Ok(PreparedAction {
+                capability: Cap::new(Verb::BROWSER_NAV, Scope::host(scope)),
+                verb: "tabs.create",
+                args: json!({"url": url}),
+            })
+        }
         "nav.go" => {
             validate_fields(request, &["tab_id", "url"], &["tab_id", "url"])?;
             let tab_id = validated_tab_id(request.tab_id)?;

@@ -24,6 +24,23 @@ fn navigation_derives_the_exact_canonical_host_capability() {
 }
 
 #[test]
+fn opening_a_tab_derives_the_exact_canonical_host_capability() {
+    let prepared = prepare_action(&request(json!({
+        "session": "app-browser",
+        "action": "tabs.create",
+        "url": "HTTPS://Example.COM/path"
+    })))
+    .unwrap();
+
+    assert_eq!(
+        prepared.capability,
+        Cap::new(Verb::BROWSER_NAV, Scope::host("example.com:443"))
+    );
+    assert_eq!(prepared.verb, "tabs.create");
+    assert_eq!(prepared.args["url"], "https://example.com/path");
+}
+
+#[test]
 fn page_actions_bind_authority_to_the_declared_origin() {
     let prepared = prepare_action(&request(json!({
         "session": "app-browser",
@@ -157,6 +174,15 @@ fn invalid_tab_ids_and_browser_schemes_are_refused() {
     assert!(prepare_action(&credentials)
         .unwrap_err()
         .contains("credentials"));
+
+    let invalid_tab_url = request(json!({
+        "session": "app-browser",
+        "action": "tabs.create",
+        "url": "file:///etc/passwd"
+    }));
+    assert!(prepare_action(&invalid_tab_url)
+        .unwrap_err()
+        .contains("http or https"));
 }
 
 #[test]
