@@ -20,7 +20,8 @@ pub struct Rect {
 #[derive(Debug)]
 pub enum ToBridge {
     /// Start capturing at this output size.
-    Attach { width: u32, height: u32 },
+    /// `scale` is the client's desktop scale factor in percent.
+    Attach { width: u32, height: u32, scale: u32 },
     /// Stop capturing; no RDP client is connected.
     Detach,
     /// The daemon copied this frame buffer; the bridge may capture into it again.
@@ -69,10 +70,11 @@ impl ToBridge {
     pub fn encode(&self) -> Vec<u8> {
         let mut out = Vec::with_capacity(16);
         match *self {
-            Self::Attach { width, height } => {
+            Self::Attach { width, height, scale } => {
                 out.push(1);
                 put(&mut out, width);
                 put(&mut out, height);
+                put(&mut out, scale);
             }
             Self::Detach => out.push(2),
             Self::Ack { buffer } => {
@@ -107,7 +109,7 @@ impl ToBridge {
     pub fn decode(data: &[u8]) -> io::Result<Self> {
         let mut r = Reader(data);
         let message = match r.u8()? {
-            1 => Self::Attach { width: r.u32()?, height: r.u32()? },
+            1 => Self::Attach { width: r.u32()?, height: r.u32()?, scale: r.u32()? },
             2 => Self::Detach,
             3 => Self::Ack { buffer: r.u8()? },
             4 => Self::Refresh,

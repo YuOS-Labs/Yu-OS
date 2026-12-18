@@ -32,7 +32,8 @@ Every remote login is a normal Yu OS desktop login, including first-run setup,
 on its own virtual display.
 Closing the client only disconnects: the desktop keeps running and the next
 connection returns to it. Signing out from the desktop ends the login. The
-desktop follows the client's window size.
+desktop starts at the client's window size and display scale (for example
+200% on a high-density screen) and follows later window resizes.
 
 Each account has at most one remote desktop. Restarting the service signs out
 all remote users.

@@ -85,6 +85,7 @@ pub fn run() -> Result<()> {
         wl_pointer: None,
         cursor: None,
         size: (1280, 800),
+        scale: 100,
         mode: None,
         attached: false,
         tuned: false,
@@ -148,8 +149,10 @@ struct State {
     cursor: Option<CursorCapture>,
     /// Output size requested by the RDP client.
     size: (u32, u32),
+    /// The output scale in percent.
+    scale: u32,
     /// Output mode last applied through the compositor IPC.
-    mode: Option<(u32, u32)>,
+    mode: Option<(u32, u32, u32)>,
     attached: bool,
     tuned: bool,
     capture: Capture,
@@ -258,8 +261,9 @@ impl State {
                 Err(error) => return Err(error.into()),
             };
             match ToBridge::decode(&data)? {
-                ToBridge::Attach { width, height } => {
+                ToBridge::Attach { width, height, scale } => {
                     self.size = (width, height);
+                    self.scale = scale;
                     self.attached = true;
                     self.capture.full = true;
                     if !self.tuned {
@@ -272,7 +276,7 @@ impl State {
                             tracing::warn!(error = %format!("{error:#}"), "could not tune the remote session");
                         }
                     }
-                    if self.mode != Some(self.size) {
+                    if self.mode != Some((width, height, scale)) {
                         self.apply_mode();
                     }
                     self.abort_capture();
@@ -324,11 +328,12 @@ impl State {
     fn apply_mode(&mut self) {
         let Some(name) = self.output_name.clone() else { return };
         let (width, height) = self.size;
+        let scale = f64::from(self.scale) / 100.0;
         let command = format!(
-            "/eval hl.monitor({{ output = \"{name}\", mode = \"{width}x{height}@{REFRESH_HZ}\", position = \"0x0\", scale = \"1\" }})"
+            "/eval hl.monitor({{ output = \"{name}\", mode = \"{width}x{height}@{REFRESH_HZ}\", position = \"0x0\", scale = \"{scale}\" }})"
         );
         match hyprland(&command) {
-            Ok(reply) if reply.trim() == "ok" => self.mode = Some(self.size),
+            Ok(reply) if reply.trim() == "ok" => self.mode = Some((width, height, self.scale)),
             Ok(reply) => tracing::warn!(%reply, "the compositor refused the remote output mode"),
             Err(error) => tracing::warn!(error = %format!("{error:#}"), "could not set the remote output mode"),
         }

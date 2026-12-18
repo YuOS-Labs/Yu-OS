@@ -12,6 +12,7 @@ use std::num::{NonZeroU16, NonZeroUsize};
 use std::os::fd::{AsRawFd, OwnedFd};
 use std::os::unix::process::CommandExt;
 use std::process::{Child, Command, Stdio};
+use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
@@ -19,7 +20,7 @@ use anyhow::{anyhow, Context, Result};
 use bytes::Bytes;
 use ironrdp_displaycontrol::pdu::DisplayControlMonitorLayout;
 use ironrdp_server::{
-    BitmapUpdate, BoundConnection, ConnectionBinder, ConnectionPolicy, CredentialDecision,
+    BitmapUpdate, BoundConnection, ConnectionBinder, ConnectionHandler, ConnectionInfo, ConnectionPolicy, CredentialDecision,
     CredentialValidationError, CredentialValidator, Credentials, DesktopSize, DisplayContext,
     DisplayUpdate, KeyboardEvent, MouseEvent, PixelFormat, RdpServer, RdpServerDisplay,
     RdpServerDisplayUpdates, RdpServerInputHandler, ServerError, ServerErrorExt, ServerResult,
@@ -37,6 +38,7 @@ use crate::{config, input, pam, tls};
 const SELF: &str = "/usr/lib/yuos/bin/yuos-remote-desktop";
 const SIGN_IN_TIMEOUT: Duration = Duration::from_secs(60);
 const RESIZE_GRACE: Duration = Duration::from_secs(3);
+const MAX_SIZE: DesktopSize = DesktopSize { width: 4096, height: 2160 };
 
 pub fn run() -> Result<()> {
     let listen = config::listen()?;
@@ -94,14 +96,18 @@ fn connection(stream: std::net::TcpStream, peer: SocketAddr, tls: TlsAcceptor, s
             Err(error) => return tracing::warn!(%peer, %error, "connection setup"),
         };
         let pipeline = Pipeline::new();
+        let scale = Arc::new(AtomicU32::new(100));
         let mut server = RdpServer::builder()
             .with_addr(peer)
             .with_tls(tls)
             .with_input_handler(NoInput)
             .with_display_handler(Pending)
             .with_credential_validator(Some(Arc::new(Validator { sessions: sessions.clone(), peer, main })))
-            .with_connection_binder(Some(Arc::new(Binder { sessions, pipeline: pipeline.clone() })))
+            .with_connection_binder(Some(Arc::new(Binder { sessions, pipeline: pipeline.clone(), scale: scale.clone() })))
+            .with_connection_handler(Some(Box::new(Scale(scale))))
             .with_connection_policy(ConnectionPolicy::Reject)
+            // Start at the client's size instead of resizing after activation.
+            .with_honor_client_desktop_size(Some(MAX_SIZE))
             .with_gfx_factory(Some(Box::new(gfx::Factory(pipeline))))
             .build();
         match server.run_connection(stream).await {
@@ -275,9 +281,11 @@ fn passwd(name: &str) -> Option<(String, u32)> {
     Some((unsafe { CStr::from_ptr(entry.pw_name) }.to_str().ok()?.to_owned(), entry.pw_uid))
 }
 
+/// Never larger than the client asked for: sides are even for H.264, so an
+/// odd side rounds down.
 fn clamp(width: u32, height: u32) -> DesktopSize {
-    let width = width.clamp(640, 4096) & !1;
-    let height = height.clamp(480, 2160) & !1;
+    let width = width.clamp(200, u32::from(MAX_SIZE.width)) & !1;
+    let height = height.clamp(200, u32::from(MAX_SIZE.height)) & !1;
     DesktopSize { width: width as u16, height: height as u16 }
 }
 
@@ -316,6 +324,22 @@ impl CredentialValidator for Validator {
 struct Binder {
     sessions: Arc<Sessions>,
     pipeline: Arc<Pipeline>,
+    scale: Arc<AtomicU32>,
+}
+
+/// The client's desktop scale factor, from its connection request.
+struct Scale(Arc<AtomicU32>);
+
+impl ConnectionHandler for Scale {
+    fn on_connection_info(&mut self, info: &ConnectionInfo) {
+        if let Some(scale) = info.desktop_scale_factor {
+            self.0.store(scale_percent(scale), Ordering::Relaxed);
+        }
+    }
+}
+
+fn scale_percent(scale: u32) -> u32 {
+    scale.clamp(100, 300)
 }
 
 #[async_trait::async_trait]
@@ -324,10 +348,13 @@ impl ConnectionBinder for Binder {
         let session = canonical(account_name(&credentials.username))
             .and_then(|name| self.sessions.get(&name))
             .ok_or_else(|| ServerError::reason("bind", "the remote session is not running"))?;
-        let size = clamp(u32::from(size.width), u32::from(size.height));
         session.link.request(size);
         Ok(BoundConnection {
-            display: Box::new(RemoteDisplay { link: session.link.clone(), pipeline: self.pipeline.clone() }),
+            display: Box::new(RemoteDisplay {
+                link: session.link.clone(),
+                pipeline: self.pipeline.clone(),
+                scale: self.scale.clone(),
+            }),
             input: Box::new(RemoteInput { link: session.link.clone() }),
         })
     }
@@ -342,8 +369,13 @@ impl RdpServerDisplay for Pending {
         DesktopSize { width: 1280, height: 800 }
     }
 
+    /// The negotiated size exactly: IronRDP drops a client whose desktop
+    /// differs from what it negotiated.
     async fn request_initial_size(&mut self, client_size: DesktopSize) -> DesktopSize {
-        clamp(u32::from(client_size.width), u32::from(client_size.height))
+        DesktopSize {
+            width: client_size.width.clamp(200, MAX_SIZE.width),
+            height: client_size.height.clamp(200, MAX_SIZE.height),
+        }
     }
 
     async fn updates(&mut self, _ctx: DisplayContext) -> ServerResult<Box<dyn RdpServerDisplayUpdates>> {
@@ -371,6 +403,8 @@ struct Link {
 struct LinkState {
     /// The size the RDP connection currently has.
     size: DesktopSize,
+    /// The output scale in percent.
+    scale: u32,
     /// A requested output size and how long to wait for the compositor.
     target: Option<(DesktopSize, Instant)>,
     resize: bool,
@@ -390,6 +424,7 @@ impl Link {
             fd: AsyncFd::new(fd)?,
             state: Mutex::new(LinkState {
                 size: DesktopSize { width: 1280, height: 800 },
+                scale: 100,
                 target: None,
                 resize: false,
                 buffers: [None, None],
@@ -410,26 +445,31 @@ impl Link {
         }
     }
 
+    /// `size` is the negotiated desktop size. The output gets it rounded to
+    /// even sides; frames at that size then resize the client to match.
     fn request(&self, size: DesktopSize) {
-        {
+        let output = clamp(u32::from(size.width), u32::from(size.height));
+        let scale = {
             let mut state = self.state.lock().unwrap();
             state.size = size;
-            state.target = Some((size, Instant::now() + RESIZE_GRACE));
-        }
-        self.send(ToBridge::Attach { width: u32::from(size.width), height: u32::from(size.height) });
+            state.target = Some((output, Instant::now() + RESIZE_GRACE));
+            state.scale
+        };
+        self.send(ToBridge::Attach { width: u32::from(output.width), height: u32::from(output.height), scale });
     }
 
     /// A newer connection replaces the previous one, whose stream then ends.
-    fn subscribe(&self) -> u64 {
+    fn subscribe(&self, scale: u32) -> u64 {
         let (generation, size) = {
             let mut state = self.state.lock().unwrap();
             state.subscriber = state.next_subscriber;
             state.next_subscriber += 1;
             state.full = true;
-            (state.subscriber, state.size)
+            state.scale = scale;
+            (state.subscriber, clamp(u32::from(state.size.width), u32::from(state.size.height)))
         };
         self.changed.notify_one();
-        self.send(ToBridge::Attach { width: u32::from(size.width), height: u32::from(size.height) });
+        self.send(ToBridge::Attach { width: u32::from(size.width), height: u32::from(size.height), scale });
         generation
     }
 
@@ -661,6 +701,7 @@ impl Drop for Mapping {
 struct RemoteDisplay {
     link: Arc<Link>,
     pipeline: Arc<Pipeline>,
+    scale: Arc<AtomicU32>,
 }
 
 #[async_trait::async_trait]
@@ -674,7 +715,7 @@ impl RdpServerDisplay for RemoteDisplay {
     }
 
     async fn updates(&mut self, ctx: DisplayContext) -> ServerResult<Box<dyn RdpServerDisplayUpdates>> {
-        let generation = self.link.subscribe();
+        let generation = self.link.subscribe(self.scale.load(Ordering::Relaxed));
         Ok(Box::new(Updates {
             link: self.link.clone(),
             generation,
@@ -690,8 +731,15 @@ impl RdpServerDisplay for RemoteDisplay {
         if let Some(primary) = layout.monitors().iter().find(|monitor| monitor.is_primary()) {
             let (width, height) = primary.dimensions();
             let size = clamp(width, height);
-            self.link.state.lock().unwrap().target = Some((size, Instant::now() + RESIZE_GRACE));
-            self.link.send(ToBridge::Attach { width: u32::from(size.width), height: u32::from(size.height) });
+            let scale = {
+                let mut state = self.link.state.lock().unwrap();
+                state.target = Some((size, Instant::now() + RESIZE_GRACE));
+                if let Some(scale) = primary.desktop_scale_factor() {
+                    state.scale = scale_percent(scale);
+                }
+                state.scale
+            };
+            self.link.send(ToBridge::Attach { width: u32::from(size.width), height: u32::from(size.height), scale });
         }
     }
 
