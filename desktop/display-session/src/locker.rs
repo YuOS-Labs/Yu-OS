@@ -9,6 +9,7 @@ use yuos_display_registry::containment;
 
 const EXECUTABLE: &str = "/usr/libexec/yuos-hyprland/yuos-lockscreen";
 pub(super) use yuos_display_registry::LOCK_START_MS;
+const STALL_MS: u64 = 1000;
 
 pub(super) enum Status {
     Waiting,
@@ -23,6 +24,7 @@ pub(super) struct Locker {
     unlock_channel: Option<UnixStream>,
     pending_unlock: Option<InstanceId>,
     expires: u64,
+    polled: u64,
     admitted: bool,
 }
 
@@ -101,14 +103,27 @@ impl Locker {
                 unlock_channel: None,
                 pending_unlock: None,
                 expires,
+                polled: monotonic_ms()?,
                 admitted: false,
             },
             server,
         ))
     }
 
+    // systemd-sleep freezes user.slice while CLOCK_MONOTONIC keeps running, so
+    // time this host spent frozen does not count against the start window.
+    fn now(&mut self) -> Result<u64, Error> {
+        let now = monotonic_ms()?;
+        let stalled = now.saturating_sub(self.polled);
+        if stalled > STALL_MS {
+            self.expires = self.expires.saturating_add(stalled);
+        }
+        self.polled = now;
+        Ok(now)
+    }
+
     pub fn admit(&mut self) -> Result<(), Error> {
-        if self.admitted || monotonic_ms()? >= self.expires {
+        if self.admitted || self.now()? >= self.expires {
             return Err(Error::Protocol("invalid native locker admission"));
         }
         self.admitted = true;
@@ -143,12 +158,12 @@ impl Locker {
                 ))
             };
         }
+        if self.readiness.is_some() && self.now()? >= self.expires {
+            return Err(Error::Timeout);
+        }
         let Some(readiness) = self.readiness.as_mut() else {
             return Ok(Status::Waiting);
         };
-        if monotonic_ms()? >= self.expires {
-            return Err(Error::Timeout);
-        }
         if self.admitted {
             let mut marker = [0];
             match readiness.read(&mut marker) {

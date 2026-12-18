@@ -13,7 +13,13 @@ if [ -x /usr/sbin/rfkill ]; then
 elif [ -x /usr/bin/rfkill ]; then
     /usr/bin/rfkill unblock bluetooth wifi >/dev/null 2>&1 || true
 fi
-/usr/bin/systemctl --no-block enable --now bluetooth.service >/dev/null 2>&1 || true
+# `enable` always reloads systemd; a reload during suspend drops systemd-sleep's
+# pending user.slice freeze reply and stalls the frozen desktop for 60 seconds.
+if /usr/bin/systemctl -q is-enabled bluetooth.service 2>/dev/null; then
+    /usr/bin/systemctl --no-block start bluetooth.service >/dev/null 2>&1 || true
+else
+    /usr/bin/systemctl --no-block enable --now bluetooth.service >/dev/null 2>&1 || true
+fi
 
 if [ -x /usr/sbin/alsactl ]; then
     /usr/sbin/alsactl init >/dev/null 2>&1 || true
