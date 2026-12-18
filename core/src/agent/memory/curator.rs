@@ -1415,39 +1415,6 @@ impl MemoryCurator {
         CurationLog::default().save(&self.log_path)
     }
 
-    /// Sessions that have never been curated, newest first. Sessions that
-    /// failed within the last day are skipped so one bad transcript cannot
-    /// starve the rest of the backfill.
-    pub fn uncurated_sessions(&self, db: &MemoryDb, exclude: &str) -> Vec<String> {
-        let log = CurationLog::load(&self.log_path);
-        let now = now_unix_s();
-        let recently_failed: std::collections::HashSet<&str> = log
-            .runs
-            .iter()
-            .filter(|run| {
-                run.phase == RunPhase::Failed && now.saturating_sub(run.at_unix_s) < 86_400
-            })
-            .map(|run| run.session_id.as_str())
-            .collect();
-        match db.sessions(10_000) {
-            Ok(sessions) => sessions
-                .into_iter()
-                .filter(|session| {
-                    session.session_id != exclude
-                        && !session.session_id.starts_with("app:")
-                        && session.message_count >= 2
-                        && log.last_id(&session.session_id).is_none()
-                        && !recently_failed.contains(session.session_id.as_str())
-                })
-                .map(|session| session.session_id)
-                .collect(),
-            Err(error) => {
-                tracing::warn!("curator: listing sessions for backfill failed: {error}");
-                Vec::new()
-            }
-        }
-    }
-
     /// Extract facts and update the cumulative summary using the most recent
     /// `max_messages` of a session. Set `dry_run = true` to skip the LLM call
     /// and all note writes (returns empty proposals).

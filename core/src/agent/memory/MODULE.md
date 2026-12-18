@@ -21,9 +21,8 @@ results, and curates durable notes from completed work.
 - Store global session summaries in searchable `SESSIONS.md`, grouped under
   local-date headings, only for non-Workspace conversations; Workspace memory
   stays within its own boundary.
-- Backfill never-curated sessions and unembedded messages in time-bounded
-  passes after each final answer; the agentd worker drains these after its
-  result frame and yuosd reaps it only afterwards.
+- The agentd worker drains curation and indexing after its result frame;
+  yuosd reaps it only afterwards.
 - Search CJK queries by substring: the FTS5 `unicode61` tokenizer keeps an
   unspaced CJK run as one token.
 - Redact sensitive model-visible memory where required.

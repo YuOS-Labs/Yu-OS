@@ -1032,39 +1032,6 @@ impl MemoryDb {
             .optional()?)
     }
 
-    /// User and assistant messages with `id < before_id`, newest first.
-    /// Used to embed history that predates the semantic index.
-    pub fn indexable_messages_before(
-        &self,
-        before_id: i64,
-        limit: usize,
-    ) -> Result<Vec<MessageRow>, MemoryError> {
-        let conn = self.lock_conn()?;
-        let filter = super::conversations::active_replay_filter(&conn)?;
-        let mut stmt = conn.prepare(&format!(
-            "SELECT id, session_id, role, content, ts_ms,
-                    trust_class, trust_source, trust_lineage
-             FROM messages
-             WHERE id < ?1 AND role IN ('user', 'assistant')
-               AND session_id NOT LIKE 'app:%' {filter}
-               AND (?3 IS NULL OR ((session_id IN (SELECT value FROM json_each(?3))) != ?4))
-             ORDER BY id DESC
-             LIMIT ?2"
-        ))?;
-        let rows = stmt
-            .query_map(
-                params![
-                    before_id,
-                    limit as i64,
-                    self.read_scope(),
-                    self.exclude_sessions
-                ],
-                row_to_message,
-            )?
-            .collect::<Result<Vec<_>, _>>()?;
-        Ok(rows)
-    }
-
     pub fn count_total(&self) -> Result<i64, MemoryError> {
         let conn = self.lock_conn()?;
         let n = conn.query_row(

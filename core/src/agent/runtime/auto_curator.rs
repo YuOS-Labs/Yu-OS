@@ -143,14 +143,16 @@ impl AutoCurator {
         self.curator.save_empty_log()
     }
 
-    /// Fire-and-forget curation pass over `session_id`, followed by a
-    /// time-bounded backfill of sessions that were never curated. The
-    /// curator reads recent messages from the DB, asks the auxiliary LLM to
-    /// extract durable facts and a cumulative session summary, then writes
-    /// accepted results to `MEMORY.md` and `SESSIONS.md`.
+    /// Fire-and-forget curation pass over `session_id`. The curator
+    /// reads recent messages from the DB, asks the auxiliary LLM to
+    /// extract durable facts and a cumulative session summary, then
+    /// writes accepted results to `MEMORY.md` and `SESSIONS.md`.
     ///
-    /// Spawned via [`runtime::background::spawn`] so the worker (and the
-    /// one-shot `yu agent ask` CLI) can drain it before the process exits.
+    /// Spawned via [`runtime::background::spawn`] so a
+    /// `runtime::background::drain` call (used by the one-shot
+    /// `yu agent ask` CLI path) can await completion before the
+    /// tokio runtime is dropped. Without the registry the curator
+    /// would be cancelled mid-LLM-call by runtime shutdown.
     pub fn spawn_curate(self: &Arc<Self>, session_id: String) {
         let curator = self.curator.clone();
         let db = self.db.clone();
@@ -159,56 +161,42 @@ impl AutoCurator {
         let trusted_session = crate::proc::current_trusted_session_for_caps();
         crate::agent::runtime::background::spawn(async move {
             with_detached_context(config, routed_paths, trusted_session, async move {
-                let started = std::time::Instant::now();
-                let result = curator.curate_session(&db, &session_id, false).await;
-                log_curation(&session_id, result);
-                for backfill in curator.uncurated_sessions(&db, &session_id) {
-                    if started.elapsed() >= BACKFILL_BUDGET {
-                        break;
+                let curate_session_id = session_id.clone();
+                let result = curator
+                    .curate_session(&db, &curate_session_id, false)
+                    .await;
+                match result {
+                    Ok(outcome) => {
+                        if outcome.skipped_no_new_messages {
+                            tracing::trace!(
+                                "curator: session={session_id} skipped (no new messages)"
+                            );
+                        } else if !outcome.facts_added.is_empty()
+                            || outcome.session_summary_updated
+                        {
+                            tracing::info!(
+                                "curator: session={} examined={} facts_added={} session_summary_updated={}",
+                                session_id,
+                                outcome.messages_examined,
+                                outcome.facts_added.len(),
+                                outcome.session_summary_updated,
+                            );
+                        } else {
+                            tracing::debug!(
+                                "curator: session={} examined={} facts_added=0 \
+                                 (no new durable facts found)",
+                                session_id,
+                                outcome.messages_examined,
+                            );
+                        }
                     }
-                    let result = curator.curate_session(&db, &backfill, false).await;
-                    log_curation(&backfill, result);
+                    Err(e) => {
+                        tracing::warn!("curator: session={session_id} extract failed: {e}");
+                    }
                 }
             })
             .await;
         });
-    }
-}
-
-/// Stop starting backfill passes after this long so the worker's
-/// post-result drain window can still finish the last one.
-const BACKFILL_BUDGET: std::time::Duration = std::time::Duration::from_secs(45);
-
-fn log_curation(
-    session_id: &str,
-    result: Result<
-        crate::agent::memory::curator::CurationOutcome,
-        crate::agent::memory::curator::CurationError,
-    >,
-) {
-    match result {
-        Ok(outcome) if outcome.skipped_no_new_messages => {
-            tracing::trace!("curator: session={session_id} skipped (no new messages)");
-        }
-        Ok(outcome) if !outcome.facts_added.is_empty() || outcome.session_summary_updated => {
-            tracing::info!(
-                "curator: session={} examined={} facts_added={} session_summary_updated={}",
-                session_id,
-                outcome.messages_examined,
-                outcome.facts_added.len(),
-                outcome.session_summary_updated,
-            );
-        }
-        Ok(outcome) => {
-            tracing::debug!(
-                "curator: session={} examined={} facts_added=0 (no new durable facts found)",
-                session_id,
-                outcome.messages_examined,
-            );
-        }
-        Err(e) => {
-            tracing::warn!("curator: session={session_id} extract failed: {e}");
-        }
     }
 }
 
