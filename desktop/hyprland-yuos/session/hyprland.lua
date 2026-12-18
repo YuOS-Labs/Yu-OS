@@ -94,6 +94,9 @@ hl.config({
     },
 })
 
+-- The Surface Laptop Ultra keyboard can deliver a key release over 100 ms late.
+hl.device({ name = "mshw0794:00-045e:0cc7-keyboard", repeat_delay = 500 })
+
 hl.curve("yuos-ease",  { type = "bezier", points = { {0.22, 1}, {0.36, 1} } })
 hl.curve("yuos-space", { type = "bezier", points = { {0.19, 1}, {0.22, 1} } })
 

@@ -1,0 +1,152 @@
+HID: microsoft: support the Surface Laptop Ultra keyboard
+
+The Surface Laptop Ultra (NVIDIA N1x) keyboard, 045E:0CC7 on I2C, takes its
+backlight level (0, 3, 6 or 12) in output report 0xd5 and reports it in
+feature report 0xd6, but no driver exposes it. Register it as the
+surface::kbd_backlight LED. The keyboard can also deliver a key release
+over 100 ms late, so raise its console repeat delay to 500 ms.
+
+Based on Teo Casares' Surface Laptop Ultra work:
+https://gist.github.com/teo-casares/8b64949638e1952602a7f435bb34d5b8
+---
+diff --git a/drivers/hid/hid-microsoft.c b/drivers/hid/hid-microsoft.c
+index a7d3493a6..76fc50ba2 100644
+--- a/drivers/hid/hid-microsoft.c
++++ b/drivers/hid/hid-microsoft.c
+@@ -15,7 +15,9 @@
+ #include <linux/device.h>
+ #include <linux/input.h>
+ #include <linux/hid.h>
++#include <linux/leds.h>
+ #include <linux/module.h>
++#include <linux/slab.h>
+ 
+ #include "hid-ids.h"
+ 
+@@ -27,6 +29,7 @@
+ #define MS_DUPLICATE_USAGES	BIT(5)
+ #define MS_SURFACE_DIAL		BIT(6)
+ #define MS_QUIRK_FF		BIT(7)
++#define MS_SURFACE_KBD		BIT(8)
+ 
+ struct ms_data {
+ 	unsigned long quirks;
+@@ -35,8 +38,75 @@ struct ms_data {
+ 	__u8 strong;
+ 	__u8 weak;
+ 	void *output_report_dmabuf;
++	struct led_classdev kbd_led;
++	bool kbd_led_registered;
+ };
+ 
++/*
++ * The Surface Laptop Ultra keyboard takes its backlight level in output
++ * report 0xd5 and reports it in feature report 0xd6. Its backlight key is
++ * handled in the keyboard, so read the level back from the hardware.
++ */
++#define MS_KBD_LEVEL_SET	0xd5
++#define MS_KBD_LEVEL_GET	0xd6
++
++static const u8 ms_kbd_levels[] = { 0, 3, 6, 12 };
++
++static int ms_kbd_led_set(struct led_classdev *led, enum led_brightness value)
++{
++	struct ms_data *ms = container_of(led, struct ms_data, kbd_led);
++	u8 *buf;
++	int ret;
++
++	buf = kmalloc(2, GFP_KERNEL);
++	if (!buf)
++		return -ENOMEM;
++
++	buf[0] = MS_KBD_LEVEL_SET;
++	buf[1] = ms_kbd_levels[value];
++	ret = hid_hw_output_report(ms->hdev, buf, 2);
++	kfree(buf);
++
++	return ret < 0 ? ret : 0;
++}
++
++static enum led_brightness ms_kbd_led_get(struct led_classdev *led)
++{
++	struct ms_data *ms = container_of(led, struct ms_data, kbd_led);
++	enum led_brightness value = led->brightness;
++	u8 *buf;
++	int i;
++
++	buf = kmalloc(2, GFP_KERNEL);
++	if (!buf)
++		return value;
++
++	if (hid_hw_raw_request(ms->hdev, MS_KBD_LEVEL_GET, buf, 2,
++			       HID_FEATURE_REPORT, HID_REQ_GET_REPORT) == 2) {
++		for (i = ARRAY_SIZE(ms_kbd_levels) - 1; i > 0; i--)
++			if (buf[1] >= ms_kbd_levels[i])
++				break;
++		value = i;
++	}
++	kfree(buf);
++
++	return value;
++}
++
++static void ms_kbd_led_register(struct hid_device *hdev, struct ms_data *ms)
++{
++	ms->hdev = hdev;
++	ms->kbd_led.name = "surface::kbd_backlight";
++	ms->kbd_led.max_brightness = ARRAY_SIZE(ms_kbd_levels) - 1;
++	ms->kbd_led.brightness_set_blocking = ms_kbd_led_set;
++	ms->kbd_led.brightness_get = ms_kbd_led_get;
++
++	if (led_classdev_register(&hdev->dev, &ms->kbd_led))
++		hid_warn(hdev, "cannot register the keyboard backlight\n");
++	else
++		ms->kbd_led_registered = true;
++}
++
+ #define XB1S_FF_REPORT		3
+ #define ENABLE_WEAK		BIT(0)
+ #define ENABLE_STRONG		BIT(1)
+@@ -328,6 +398,13 @@ static int ms_input_configured(struct hid_device *hdev, struct hid_input *hidinp
+ 	struct ms_data *ms = hid_get_drvdata(hdev);
+ 	struct input_dev *input_dev = hidinput->input;
+ 
++	/*
++	 * The Surface Laptop Ultra keyboard can deliver a key release over 100 ms
++	 * late, so the console's 250 ms repeat delay repeats ordinary keystrokes.
++	 */
++	if ((ms->quirks & MS_SURFACE_KBD) && test_bit(EV_REP, input_dev->evbit))
++		input_enable_softrepeat(input_dev, 500, 33);
++
+ 	if (!(ms->quirks & MS_QUIRK_FF))
+ 		return 0;
+ 
+@@ -380,10 +457,17 @@ static int ms_probe(struct hid_device *hdev, const struct hid_device_id *id)
+ 		return ret;
+ 	}
+ 
++	if (quirks & MS_SURFACE_KBD)
++		ms_kbd_led_register(hdev, ms);
++
+ 	return 0;
+ }
+ static void ms_remove(struct hid_device *hdev)
+ {
++	struct ms_data *ms = hid_get_drvdata(hdev);
++
++	if (ms->kbd_led_registered)
++		led_classdev_unregister(&ms->kbd_led);
+ 	hid_hw_stop(hdev);
+ }
+ 
+@@ -419,6 +503,10 @@ static const struct hid_device_id ms_devices[] = {
+ 	{ HID_USB_DEVICE(USB_VENDOR_ID_MICROSOFT, USB_DEVICE_ID_MS_COMFORT_KEYBOARD),
+ 		.driver_data = MS_ERGONOMY},
+ 
++	/* Surface Laptop Ultra keyboard */
++	{ HID_I2C_DEVICE(USB_VENDOR_ID_MICROSOFT, 0x0cc7),
++		.driver_data = MS_SURFACE_KBD },
++
+ 	{ HID_BLUETOOTH_DEVICE(USB_VENDOR_ID_MICROSOFT, USB_DEVICE_ID_MS_PRESENTER_8K_BT),
+ 		.driver_data = MS_PRESENTER },
+ 	{ HID_BLUETOOTH_DEVICE(USB_VENDOR_ID_MICROSOFT, 0x091B),
