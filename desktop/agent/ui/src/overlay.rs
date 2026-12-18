@@ -47,9 +47,6 @@ pub(crate) enum PanelPosition {
     Right,
 }
 
-pub(crate) const DEFAULT_ORB_X: f32 = 0.94;
-pub(crate) const DEFAULT_ORB_Y: f32 = 0.11;
-
 pub(crate) const DEFAULT_HUD_WIDTH: f32 = 324.0;
 pub(crate) const MIN_HUD_WIDTH: f32 = 240.0;
 pub(crate) const MAX_HUD_WIDTH: f32 = 1200.0;
@@ -190,17 +187,8 @@ pub(crate) const VOICE_HUD_DURATION_OPTIONS: &[(&str, Option<u64>)] = &[
     ("Never", None),
 ];
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum VoiceHudMode {
-    Panel,
-    Orb,
-}
-
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(crate) struct VoicePrefs {
-    pub(crate) mode: VoiceHudMode,
-    pub(crate) orb_x: f32,
-    pub(crate) orb_y: f32,
     pub(crate) voice_reply: bool,
     pub(crate) hud_duration_secs: Option<u64>,
     /// Pixel avatar replacing the Yu mark; `None` keeps the mark.
@@ -210,33 +198,9 @@ pub(crate) struct VoicePrefs {
 impl Default for VoicePrefs {
     fn default() -> Self {
         Self {
-            mode: VoiceHudMode::Panel,
-            orb_x: DEFAULT_ORB_X,
-            orb_y: DEFAULT_ORB_Y,
             voice_reply: true,
             hud_duration_secs: DEFAULT_VOICE_HUD_DURATION_SECS,
             avatar: None,
-        }
-    }
-}
-
-impl VoicePrefs {
-    pub(crate) fn is_default_orb_pos(self) -> bool {
-        (self.orb_x - DEFAULT_ORB_X).abs() < 0.01 && (self.orb_y - DEFAULT_ORB_Y).abs() < 0.01
-    }
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) struct OrbPlacement {
-    pub(crate) align_right: bool,
-    pub(crate) orb_bottom: bool,
-}
-
-impl Default for OrbPlacement {
-    fn default() -> Self {
-        Self {
-            align_right: true,
-            orb_bottom: false,
         }
     }
 }
@@ -255,20 +219,6 @@ pub(crate) fn load_voice_prefs() -> VoicePrefs {
     let Ok(val) = serde_json::from_str::<serde_json::Value>(&raw) else {
         return VoicePrefs::default();
     };
-    let mode = match val.get("voice_hud_mode").and_then(|v| v.as_str()) {
-        Some("orb") => VoiceHudMode::Orb,
-        _ => VoiceHudMode::Panel,
-    };
-    let orb_x = val
-        .get("voice_orb_x")
-        .and_then(|v| v.as_f64())
-        .map(|v| (v as f32).clamp(0.05, 0.95))
-        .unwrap_or(DEFAULT_ORB_X);
-    let orb_y = val
-        .get("voice_orb_y")
-        .and_then(|v| v.as_f64())
-        .map(|v| (v as f32).clamp(0.06, 0.94))
-        .unwrap_or(DEFAULT_ORB_Y);
     let voice_reply = val
         .get("voice_reply")
         .and_then(|v| v.as_bool())
@@ -284,9 +234,6 @@ pub(crate) fn load_voice_prefs() -> VoicePrefs {
         .and_then(crate::avatar::find)
         .map(|a| a.id.as_str());
     VoicePrefs {
-        mode,
-        orb_x,
-        orb_y,
         voice_reply,
         hud_duration_secs,
         avatar,
@@ -302,15 +249,6 @@ pub(crate) fn save_voice_prefs(prefs: VoicePrefs) {
         .and_then(|raw| serde_json::from_str::<serde_json::Value>(&raw).ok())
         .and_then(|val| val.as_object().cloned())
         .unwrap_or_default();
-    let mode_str = match prefs.mode {
-        VoiceHudMode::Panel => "panel",
-        VoiceHudMode::Orb => "orb",
-    };
-    obj.insert("voice_hud_mode".into(), serde_json::Value::String(mode_str.into()));
-    let rx = ((prefs.orb_x.clamp(0.05, 0.95) * 1000.0).round() / 1000.0) as f64;
-    let ry = ((prefs.orb_y.clamp(0.06, 0.94) * 1000.0).round() / 1000.0) as f64;
-    obj.insert("voice_orb_x".into(), serde_json::Value::from(rx));
-    obj.insert("voice_orb_y".into(), serde_json::Value::from(ry));
     obj.insert("voice_reply".into(), serde_json::Value::Bool(prefs.voice_reply));
     obj.insert(
         "voice_hud_duration_secs".into(),
@@ -325,24 +263,6 @@ pub(crate) fn save_voice_prefs(prefs: VoicePrefs) {
     }
     if let Ok(serialized) = serde_json::to_string(&serde_json::Value::Object(obj)) {
         let _ = std::fs::write(&path, format!("{serialized}\n"));
-    }
-}
-
-pub(crate) fn detect_panel_edge() -> PanelPosition {
-    let Some(path) = panel_anchor_path() else {
-        return PanelPosition::Top;
-    };
-    let Ok(raw) = std::fs::read_to_string(path) else {
-        return PanelPosition::Top;
-    };
-    let Ok(val) = serde_json::from_str::<serde_json::Value>(&raw) else {
-        return PanelPosition::Top;
-    };
-    match val.get("position").and_then(|v| v.as_str()).unwrap_or("top") {
-        "bottom" => PanelPosition::Bottom,
-        "left" => PanelPosition::Left,
-        "right" => PanelPosition::Right,
-        _ => PanelPosition::Top,
     }
 }
 
@@ -936,7 +856,6 @@ pub(crate) struct OverlayState {
     file_picker_open: bool,
     panel: PanelBridge,
     panel_anchor: Option<PanelAnchor>,
-    orb_placement: OrbPlacement,
     hud_size: VoiceHudSize,
     hud_font_size: f32,
     voice_margin: IcedMargin,
@@ -957,7 +876,6 @@ impl OverlayState {
             file_picker_open: false,
             panel: PanelBridge::default(),
             panel_anchor: None,
-            orb_placement: OrbPlacement::default(),
             hud_size: load_voice_hud_size(),
             hud_font_size: load_voice_hud_font_size(),
             voice_margin: IcedMargin::default(),
@@ -1003,9 +921,8 @@ impl OverlayState {
                 (usable_w - self.voice_margin.left.max(self.voice_margin.right) - 16).max(280);
             let avail_h =
                 (usable_h - self.voice_margin.top.max(self.voice_margin.bottom) - 24).max(260);
-            let pad_h = if self.panel_anchor.is_some() { 30 } else { 130 };
             let max_w = ((avail_w - 28) as f32).clamp(MIN_HUD_WIDTH, MAX_HUD_WIDTH);
-            let max_h = ((avail_h - pad_h) as f32).max(MIN_HUD_HEIGHT);
+            let max_h = ((avail_h - 30) as f32).max(MIN_HUD_HEIGHT);
             (max_w, max_h)
         }
     }
@@ -1042,12 +959,7 @@ impl OverlayState {
                 PanelPosition::Top | PanelPosition::Left => ResizeCorner::BottomRight,
             }
         } else {
-            match (self.orb_placement.align_right, self.orb_placement.orb_bottom) {
-                (false, false) => ResizeCorner::BottomRight,
-                (true, false) => ResizeCorner::BottomLeft,
-                (false, true) => ResizeCorner::TopRight,
-                (true, true) => ResizeCorner::TopLeft,
-            }
+            ResizeCorner::BottomLeft
         }
     }
 
@@ -1071,11 +983,7 @@ impl OverlayState {
         let (usable_w, usable_h) = screen_workarea(self.panel_anchor);
         let max_w = (usable_w - self.voice_margin.left.max(self.voice_margin.right) - 8).max(280) as u32;
         let max_h = (usable_h - self.voice_margin.top.max(self.voice_margin.bottom) - 8).max(200) as u32;
-        let (w, h) = if self.panel_anchor.is_some() {
-            (size.width.round() as u32 + 28, size.height.round() as u32 + 30)
-        } else {
-            (size.width.round() as u32 + 28, size.height.round() as u32 + 130)
-        };
+        let (w, h) = (size.width.round() as u32 + 28, size.height.round() as u32 + 30);
         (w.min(max_w), h.min(max_h))
     }
 
@@ -1137,10 +1045,6 @@ impl OverlayState {
     }
 
     pub(crate) fn refresh_panel_anchor(&mut self) -> bool {
-        if load_voice_prefs().mode == VoiceHudMode::Orb {
-            self.panel_anchor = None;
-            return false;
-        }
         self.panel_anchor = self.panel.read_anchor();
         self.panel_anchor.is_some()
     }
@@ -1151,10 +1055,6 @@ impl OverlayState {
 
     pub(crate) fn panel_position(&self) -> Option<PanelPosition> {
         self.panel_anchor.map(|a| a.position)
-    }
-
-    pub(crate) fn orb_placement(&self) -> OrbPlacement {
-        self.orb_placement
     }
 
     pub(crate) fn is_visible(&self) -> bool {
@@ -1253,14 +1153,9 @@ impl OverlayState {
         self.kind = Some(kind);
         self.visible = true;
         if matches!(kind, OverlayKind::Voice | OverlayKind::LiveVoice) {
-            let prefs = load_voice_prefs();
             self.hud_size = load_voice_hud_size();
             self.hud_font_size = load_voice_hud_font_size();
-            self.panel_anchor = if prefs.mode == VoiceHudMode::Panel {
-                self.panel.read_anchor()
-            } else {
-                None
-            };
+            self.panel_anchor = self.panel.read_anchor();
         }
         let (mut width, mut height, anchor, margin) = if kind == OverlayKind::LiveVoice {
             let top = match self.panel_anchor {
@@ -1332,32 +1227,11 @@ impl OverlayState {
                 self.voice_margin = margin;
                 (w, h, anchor, margin)
             } else {
-                let prefs = load_voice_prefs();
-                let (usable_w, usable_h) = screen_workarea(self.panel_anchor);
-                let w = (self.hud_size.width.round() as u32 + 28).min((usable_w - 8).max(280) as u32);
-                let h = (self.hud_size.height.round() as u32 + 130).min((usable_h - 8).max(260) as u32);
-                let align_right = prefs.orb_x >= 0.5;
-                let orb_bottom = prefs.orb_y > 0.55;
-                self.orb_placement = OrbPlacement { align_right, orb_bottom };
-                let cx = (prefs.orb_x.clamp(0.05, 0.95) * usable_w as f32).round() as i32;
-                let cy = (prefs.orb_y.clamp(0.06, 0.94) * usable_h as f32).round() as i32;
-                let (h_anchor, left, right) = if align_right {
-                    let r = ((usable_w - cx) - 70).clamp(0, (usable_w - w as i32).max(0));
-                    (Anchor::RIGHT, 0, r)
-                } else {
-                    let l = (cx - 70).clamp(0, (usable_w - w as i32).max(0));
-                    (Anchor::LEFT, l, 0)
-                };
-                let (v_anchor, top, bottom) = if orb_bottom {
-                    let b = ((usable_h - cy) - 56).clamp(0, (usable_h - h as i32).max(0));
-                    (Anchor::BOTTOM, 0, b)
-                } else {
-                    let t = (cy - 56).clamp(0, (usable_h - h as i32).max(0));
-                    (Anchor::TOP, t, 0)
-                };
-                let margin = IcedMargin { top, right, bottom, left };
+                // No visible panel: the card sits in the top-right corner.
+                let margin = IcedMargin { top: 8, right: 8, bottom: 0, left: 0 };
                 self.voice_margin = margin;
-                (w, h, h_anchor.union(v_anchor), margin)
+                let (w, h) = self.voice_surface_dimensions(self.hud_size);
+                (w, h, Anchor::TOP.union(Anchor::RIGHT), margin)
             }
         } else {
             let (w, h) = kind.dimensions();

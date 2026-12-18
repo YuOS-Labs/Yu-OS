@@ -221,7 +221,6 @@ pub enum Message {
     SetChatFontSize(f32),
     AdjustChatFontSize(f32),
     ResetChatFontSize,
-    SetVoiceHudMode(overlay::VoiceHudMode),
     SetVoiceReply(bool),
     SetAgentAvatar(Option<&'static str>),
     Wake(wake::Event),
@@ -230,8 +229,6 @@ pub enum Message {
     WakeEnroll,
     WakeCancel,
     SetVoiceHudDuration(Option<u64>),
-    SetVoiceOrbPos { x: f32, y: f32, save: bool },
-    ResetVoiceOrbPos,
     AttachFile,
     FileAttached(Result<Option<std::path::PathBuf>, String>),
     DragHover(bool),
@@ -291,7 +288,6 @@ pub enum Message {
     VoiceHudResizeEnd { width: f32, height: f32, changed: bool },
     VoiceHudResizeReset,
     AdjustVoiceHudFontSize(f32),
-    VoiceOrbClicked,
     DismissVoiceHud,
     CopyVoiceReply,
     OpenVoiceInApp,
@@ -1078,13 +1074,6 @@ impl Application for App {
                 self.set_chat_font_size(DEFAULT_CHAT_FONT_SIZE);
                 Task::none()
             }
-            Message::SetVoiceHudMode(mode) => {
-                if self.voice_prefs.mode != mode {
-                    self.voice_prefs.mode = mode;
-                    overlay::save_voice_prefs(self.voice_prefs);
-                }
-                Task::none()
-            }
             Message::SetVoiceReply(enabled) => {
                 if self.voice_prefs.voice_reply != enabled {
                     self.voice_prefs.voice_reply = enabled;
@@ -1140,20 +1129,6 @@ impl Application for App {
                     self.voice_prefs.hud_duration_secs = duration_secs;
                     overlay::save_voice_prefs(self.voice_prefs);
                 }
-                Task::none()
-            }
-            Message::SetVoiceOrbPos { x, y, save } => {
-                self.voice_prefs.orb_x = x.clamp(0.05, 0.95);
-                self.voice_prefs.orb_y = y.clamp(0.06, 0.94);
-                if save {
-                    overlay::save_voice_prefs(self.voice_prefs);
-                }
-                Task::none()
-            }
-            Message::ResetVoiceOrbPos => {
-                self.voice_prefs.orb_x = overlay::DEFAULT_ORB_X;
-                self.voice_prefs.orb_y = overlay::DEFAULT_ORB_Y;
-                overlay::save_voice_prefs(self.voice_prefs);
                 Task::none()
             }
             Message::AttachFile => {
@@ -1695,15 +1670,6 @@ impl Application for App {
                     _ => return Task::none(),
                 };
                 self.run_quick_action(target)
-            }
-            Message::VoiceOrbClicked => {
-                if self.live_voice.is_active() {
-                    self.toggle_live_voice()
-                } else if !self.voice.is_active() && !self.stream.is_active() {
-                    self.close_overlay()
-                } else {
-                    Task::none()
-                }
             }
             Message::VoicePartial {
                 generation,

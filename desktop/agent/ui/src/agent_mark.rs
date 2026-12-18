@@ -11,12 +11,12 @@ use cosmic::iced::advanced::renderer::Renderer as CoreRenderer;
 use cosmic::iced::advanced::widget::{self, Tree, Widget};
 use cosmic::iced::advanced::{Clipboard, Shell};
 use cosmic::iced::widget::canvas::{
-    self, Canvas, Event, Frame, Geometry, LineCap, Path, Stroke, gradient,
+    self, Canvas, Event, Frame, Geometry, LineCap, Path, Stroke,
 };
 use cosmic::iced::{Color, Length, Point, Rectangle, Size, Vector, mouse, window};
 use cosmic::{Element, Renderer, Theme};
 
-use crate::overlay::{MIN_HUD_HEIGHT, PanelPosition, ResizeCorner};
+use crate::overlay::{MIN_HUD_HEIGHT, ResizeCorner};
 
 static EPOCH: LazyLock<Instant> = LazyLock::new(Instant::now);
 
@@ -26,8 +26,6 @@ const BARS: [[f32; 7]; 3] = [
     [23.972, 53.369, 39.048, 25.016, 6.657, 0.7, 0.25],
     [39.636, 53.369, 49.197, 35.389, 6.266, 1.1, 0.5],
 ];
-/// Acoustic emblem angular speeds & phases (matches gallery variant 02).
-const VOICE_WAVE: [(f32, f32); 3] = [(4.2, 0.0), (5.4, 1.3), (3.6, 2.5)];
 const DOT: Point = Point::new(56.084, 54.152);
 const DOT_RADIUS: f32 = 3.916;
 const BRAND_BLUE: Color = Color::from_rgb8(0, 92, 254);
@@ -37,24 +35,6 @@ const VOICE_FRAME_INTERVAL: Duration = Duration::from_millis(33);
 
 struct Speaking;
 struct Symbol;
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum VoiceOrbPhase {
-    Listening,
-    Thinking,
-    Speaking,
-    Idle,
-}
-
-struct VoiceEmblem {
-    phase: VoiceOrbPhase,
-    energy: f32,
-}
-
-#[derive(Default)]
-struct VoiceEmblemState {
-    smoothed_energy: f32,
-}
 
 impl<Message> canvas::Program<Message, Theme, Renderer> for Symbol {
     type State = ();
@@ -151,202 +131,6 @@ impl<Message> canvas::Program<Message, Theme, Renderer> for Speaking {
             &Path::circle(at(DOT.x, DOT.y), DOT_RADIUS * unit),
             BRAND_BLUE,
         );
-        vec![frame.into_geometry()]
-    }
-}
-
-impl<Message> canvas::Program<Message, Theme, Renderer> for VoiceEmblem {
-    type State = VoiceEmblemState;
-
-    fn update(
-        &self,
-        state: &mut Self::State,
-        event: &Event,
-        _bounds: Rectangle,
-        _cursor: mouse::Cursor,
-    ) -> Option<canvas::Action<Message>> {
-        match event {
-            Event::Window(window::Event::RedrawRequested(now)) => {
-                let target = match self.phase {
-                    VoiceOrbPhase::Listening => self.energy.clamp(0.0, 1.0).powf(0.65).max(0.08),
-                    VoiceOrbPhase::Thinking => 0.22,
-                    VoiceOrbPhase::Speaking => 0.30,
-                    VoiceOrbPhase::Idle => 0.0,
-                };
-                state.smoothed_energy += (target - state.smoothed_energy) * 0.24;
-                if self.phase == VoiceOrbPhase::Idle && state.smoothed_energy < 0.01 {
-                    None
-                } else {
-                    Some(canvas::Action::request_redraw_at(
-                        *now + VOICE_FRAME_INTERVAL,
-                    ))
-                }
-            }
-            _ => None,
-        }
-    }
-
-    fn draw(
-        &self,
-        state: &Self::State,
-        renderer: &Renderer,
-        theme: &Theme,
-        bounds: Rectangle,
-        _cursor: mouse::Cursor,
-    ) -> Vec<Geometry<Renderer>> {
-        let mut frame = Frame::new(renderer, bounds.size());
-        let is_dark = theme.cosmic().is_dark;
-        let t = EPOCH.elapsed().as_secs_f32();
-        let e = state.smoothed_energy.clamp(0.0, 1.0);
-        let thinking = self.phase == VoiceOrbPhase::Thinking;
-        let speaking = self.phase == VoiceOrbPhase::Speaking;
-        let listening = self.phase == VoiceOrbPhase::Listening;
-
-        let cx = bounds.width / 2.0;
-        let cy = bounds.height / 2.0;
-        let scale = (bounds.width.min(bounds.height) / 196.0).max(0.5);
-        let orb_r = (54.0 + e * 8.0) * scale;
-
-        // Expanding acoustic ripple rings while listening or speaking.
-        if listening || speaking {
-            let count: &[f32] = if listening { &[0.0, 0.5] } else { &[0.0] };
-            let speed = if listening { 0.85 } else { 0.55 };
-            for &phase_offset in count {
-                let rip = (t * speed + phase_offset).fract();
-                let alpha = (1.0 - rip) * (if listening { 0.34 + e * 0.36 } else { 0.24 });
-                frame.stroke(
-                    &Path::circle(Point::new(cx, cy), orb_r + rip * (28.0 + e * 22.0) * scale),
-                    Stroke::default()
-                        .with_color(Color { a: alpha, ..BRAND_BLUE })
-                        .with_width(1.5 * scale),
-                );
-            }
-        }
-
-        // Subtle ambient aura behind the emblem orb.
-        if self.phase != VoiceOrbPhase::Idle {
-            frame.fill(
-                &Path::circle(Point::new(cx, cy), orb_r + (10.0 + e * 7.0) * scale),
-                Color {
-                    a: if is_dark { 0.10 + e * 0.10 } else { 0.055 + e * 0.065 },
-                    ..BRAND_BLUE
-                },
-            );
-        }
-
-        // Soft circular drop shadow so the orb floats cleanly with no outer box.
-        let shadow_base = if is_dark { 0.18_f32 } else { 0.075_f32 };
-        for (dy, expand, factor) in [(7.0_f32, 9.0_f32, 0.35_f32), (5.0, 5.0, 0.65), (3.0, 2.0, 1.0)] {
-            frame.fill(
-                &Path::circle(Point::new(cx, cy + dy * scale), orb_r + expand * scale),
-                Color {
-                    a: shadow_base * factor,
-                    ..Color::BLACK
-                },
-            );
-        }
-
-        // Emblem orb body with smooth top-to-bottom depth gradient.
-        let orb_gradient = if is_dark {
-            gradient::Linear::new(Point::new(cx, cy - orb_r), Point::new(cx, cy + orb_r))
-                .add_stop(0.0, Color::from_rgb8(0x1e, 0x25, 0x38))
-                .add_stop(1.0, Color::from_rgb8(0x11, 0x15, 0x21))
-        } else {
-            gradient::Linear::new(Point::new(cx, cy - orb_r), Point::new(cx, cy + orb_r))
-                .add_stop(0.0, Color::from_rgb8(0xff, 0xff, 0xff))
-                .add_stop(1.0, Color::from_rgb8(0xee, 0xf3, 0xfc))
-        };
-        frame.fill(&Path::circle(Point::new(cx, cy), orb_r), orb_gradient);
-
-        // Crisp orb rim; highlights in brand blue while transcribing/thinking.
-        let rim_color = if thinking {
-            BRAND_BLUE
-        } else if is_dark {
-            Color { r: 1.0, g: 1.0, b: 1.0, a: 0.14 }
-        } else {
-            Color { r: 0.06, g: 0.09, b: 0.16, a: 0.12 }
-        };
-        frame.stroke(
-            &Path::circle(Point::new(cx, cy), orb_r),
-            Stroke::default()
-                .with_color(rim_color)
-                .with_width((if thinking { 2.2 } else { 1.2 }) * scale),
-        );
-
-        // Orbiting progress highlight arc while transcribing/waiting for first token.
-        if thinking {
-            let start = t * 5.2;
-            let arc = Path::new(|b| {
-                let steps = 28;
-                let span = std::f32::consts::PI * 0.72;
-                for i in 0..=steps {
-                    let a = start + span * (i as f32 / steps as f32);
-                    let pt = Point::new(cx + a.cos() * orb_r, cy + a.sin() * orb_r);
-                    if i == 0 {
-                        b.move_to(pt);
-                    } else {
-                        b.line_to(pt);
-                    }
-                }
-            });
-            frame.stroke(
-                &arc,
-                Stroke::default()
-                    .with_color(SKY_ACCENT)
-                    .with_width(2.4 * scale)
-                    .with_line_cap(LineCap::Round),
-            );
-        }
-
-        // Official Yu 3 slanted acoustic bars scaled inside the orb.
-        let emblem = 1.05 * scale;
-        let ox = cx - 32.0 * emblem;
-        let oy = cy - 32.0 * emblem;
-        let at = |x: f32, y: f32| Point::new(ox + x * emblem, oy + y * emblem);
-        let ink = if is_dark {
-            Color::from_rgb8(0xf4, 0xf6, 0xfb)
-        } else {
-            Color::from_rgb8(0x0f, 0x17, 0x2a)
-        };
-
-        for (index, [x1, y1, x2, y2, width, period, lead]) in BARS.iter().copied().enumerate() {
-            let (speed, phase) = VOICE_WAVE[index];
-            let len = match self.phase {
-                VoiceOrbPhase::Listening => {
-                    (0.58 + (0.20 + e * 0.55) * (0.5 + 0.5 * (t * speed + phase).sin())).min(1.12)
-                }
-                VoiceOrbPhase::Thinking => 0.64 + 0.30 * (0.5 + 0.5 * (t * 4.5 + phase).sin()),
-                VoiceOrbPhase::Speaking => {
-                    let p = ((t + lead) / period).fract();
-                    1.0 - 0.24 * (1.0 - (std::f32::consts::TAU * p).cos())
-                }
-                VoiceOrbPhase::Idle => 1.0,
-            };
-            frame.stroke(
-                &Path::line(
-                    at(x1, y1),
-                    at(x1 + (x2 - x1) * len, y1 + (y2 - y1) * len),
-                ),
-                Stroke::default()
-                    .with_color(ink)
-                    .with_width(width * emblem)
-                    .with_line_cap(LineCap::Round),
-            );
-        }
-
-        // Brand blue accent dot with soft layered halo glow.
-        let dot_center = at(DOT.x, DOT.y);
-        let dot_r = (DOT_RADIUS + e * 2.0 + if thinking { 1.4 } else { 0.0 }) * emblem;
-        if self.phase != VoiceOrbPhase::Idle {
-            for (mult, alpha) in [(2.6_f32, 0.14_f32), (1.85, 0.26), (1.35, 0.45)] {
-                frame.fill(
-                    &Path::circle(dot_center, dot_r * mult),
-                    Color { a: alpha * (0.75 + e * 0.45), ..BRAND_BLUE },
-                );
-            }
-        }
-        frame.fill(&Path::circle(dot_center, dot_r), BRAND_BLUE);
-
         vec![frame.into_geometry()]
     }
 }
@@ -485,18 +269,6 @@ pub(crate) fn thinking_dots<'a, Message: 'a>() -> Element<'a, Message> {
         .into()
 }
 
-pub(crate) fn voice_emblem<'a, Message: 'a>(
-    phase: VoiceOrbPhase,
-    energy: f32,
-    width: f32,
-    height: f32,
-) -> Element<'a, Message> {
-    Canvas::new(VoiceEmblem { phase, energy })
-        .width(Length::Fixed(width))
-        .height(Length::Fixed(height))
-        .into()
-}
-
 struct SkydiveWave {
     energy: f32,
 }
@@ -607,309 +379,6 @@ fn rounded_rect_path(x: f32, y: f32, w: f32, h: f32, r: f32) -> Path {
     })
 }
 
-struct OrbPositionPicker<Message> {
-    orb_x: f32,
-    orb_y: f32,
-    panel_edge: PanelPosition,
-    on_move: Box<dyn Fn(f32, f32, bool) -> Message>,
-}
-
-#[derive(Default)]
-struct OrbPickerState {
-    dragging: bool,
-    last_pos: Option<(f32, f32)>,
-}
-
-impl<Message> OrbPositionPicker<Message> {
-    fn usable_rect(&self, bounds: Rectangle) -> Rectangle {
-        let bar = 16.0;
-        let pad = 2.0;
-        match self.panel_edge {
-            PanelPosition::Top => Rectangle::new(
-                Point::new(pad, pad + bar),
-                Size::new((bounds.width - pad * 2.0).max(40.0), (bounds.height - pad * 2.0 - bar).max(40.0)),
-            ),
-            PanelPosition::Bottom => Rectangle::new(
-                Point::new(pad, pad),
-                Size::new((bounds.width - pad * 2.0).max(40.0), (bounds.height - pad * 2.0 - bar).max(40.0)),
-            ),
-            PanelPosition::Left => Rectangle::new(
-                Point::new(pad + bar, pad),
-                Size::new((bounds.width - pad * 2.0 - bar).max(40.0), (bounds.height - pad * 2.0).max(40.0)),
-            ),
-            PanelPosition::Right => Rectangle::new(
-                Point::new(pad, pad),
-                Size::new((bounds.width - pad * 2.0 - bar).max(40.0), (bounds.height - pad * 2.0).max(40.0)),
-            ),
-        }
-    }
-
-    fn normalize(&self, bounds: Rectangle, local: Point) -> (f32, f32) {
-        let u = self.usable_rect(bounds);
-        let nx = ((local.x - u.x) / u.width).clamp(0.05, 0.95);
-        let ny = ((local.y - u.y) / u.height).clamp(0.06, 0.94);
-        (nx, ny)
-    }
-
-    fn orb_center(&self, bounds: Rectangle, orb_x: f32, orb_y: f32) -> Point {
-        let u = self.usable_rect(bounds);
-        Point::new(
-            u.x + orb_x.clamp(0.05, 0.95) * u.width,
-            u.y + orb_y.clamp(0.06, 0.94) * u.height,
-        )
-    }
-}
-
-impl<Message> canvas::Program<Message, Theme, Renderer> for OrbPositionPicker<Message> {
-    type State = OrbPickerState;
-
-    fn update(
-        &self,
-        state: &mut Self::State,
-        event: &Event,
-        bounds: Rectangle,
-        cursor: mouse::Cursor,
-    ) -> Option<canvas::Action<Message>> {
-        match event {
-            Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left)) => {
-                let local = cursor.position_in(bounds)?;
-                let (nx, ny) = self.normalize(bounds, local);
-                state.dragging = true;
-                state.last_pos = Some((nx, ny));
-                Some(canvas::Action::publish((self.on_move)(nx, ny, true)).and_capture())
-            }
-            Event::Mouse(mouse::Event::CursorMoved { .. }) => {
-                if !state.dragging {
-                    return None;
-                }
-                let pos = cursor.position()?;
-                let local = Point::new(pos.x - bounds.x, pos.y - bounds.y);
-                let (nx, ny) = self.normalize(bounds, local);
-                state.last_pos = Some((nx, ny));
-                Some(canvas::Action::publish((self.on_move)(nx, ny, false)).and_capture())
-            }
-            Event::Mouse(mouse::Event::ButtonReleased(mouse::Button::Left)) => {
-                if !state.dragging {
-                    return None;
-                }
-                state.dragging = false;
-                let (nx, ny) = cursor
-                    .position()
-                    .map(|p| self.normalize(bounds, Point::new(p.x - bounds.x, p.y - bounds.y)))
-                    .or(state.last_pos)
-                    .unwrap_or((self.orb_x, self.orb_y));
-                state.last_pos = None;
-                Some(canvas::Action::publish((self.on_move)(nx, ny, true)).and_capture())
-            }
-            _ => None,
-        }
-    }
-
-    fn mouse_interaction(
-        &self,
-        state: &Self::State,
-        bounds: Rectangle,
-        cursor: mouse::Cursor,
-    ) -> mouse::Interaction {
-        if state.dragging {
-            return mouse::Interaction::Grabbing;
-        }
-        if let Some(local) = cursor.position_in(bounds) {
-            let center = self.orb_center(bounds, self.orb_x, self.orb_y);
-            if local.distance(center) <= 22.0 {
-                return mouse::Interaction::Grab;
-            }
-            return mouse::Interaction::Pointer;
-        }
-        mouse::Interaction::default()
-    }
-
-    fn draw(
-        &self,
-        state: &Self::State,
-        renderer: &Renderer,
-        theme: &Theme,
-        bounds: Rectangle,
-        _cursor: mouse::Cursor,
-    ) -> Vec<Geometry<Renderer>> {
-        let mut frame = Frame::new(renderer, bounds.size());
-        let is_dark = theme.cosmic().is_dark;
-        let w = bounds.width;
-        let h = bounds.height;
-
-        // Miniature desktop screen surface.
-        let bg = if is_dark {
-            gradient::Linear::new(Point::new(0.0, 0.0), Point::new(w, h))
-                .add_stop(0.0, Color::from_rgb8(0x11, 0x16, 0x24))
-                .add_stop(1.0, Color::from_rgb8(0x18, 0x20, 0x33))
-        } else {
-            gradient::Linear::new(Point::new(0.0, 0.0), Point::new(w, h))
-                .add_stop(0.0, Color::from_rgb8(0xee, 0xf2, 0xf9))
-                .add_stop(1.0, Color::from_rgb8(0xe2, 0xe9, 0xf5))
-        };
-        let screen_path = rounded_rect_path(1.0, 1.0, w - 2.0, h - 2.0, 12.0);
-        frame.fill(&screen_path, bg);
-
-        let border_col = if is_dark {
-            Color { r: 1.0, g: 1.0, b: 1.0, a: 0.12 }
-        } else {
-            Color { r: 0.06, g: 0.09, b: 0.16, a: 0.12 }
-        };
-        frame.stroke(&screen_path, Stroke::default().with_color(border_col).with_width(1.0));
-
-        // Faint rule-of-thirds alignment grid.
-        let u = self.usable_rect(bounds);
-        let grid_col = if is_dark {
-            Color { r: 1.0, g: 1.0, b: 1.0, a: 0.045 }
-        } else {
-            Color { r: 0.06, g: 0.09, b: 0.16, a: 0.055 }
-        };
-        for frac in [1.0 / 3.0, 2.0 / 3.0] {
-            let gx = u.x + u.width * frac;
-            let gy = u.y + u.height * frac;
-            frame.stroke(
-                &Path::line(Point::new(gx, u.y + 8.0), Point::new(gx, u.y + u.height - 8.0)),
-                Stroke::default().with_color(grid_col).with_width(1.0),
-            );
-            frame.stroke(
-                &Path::line(Point::new(u.x + 8.0, gy), Point::new(u.x + u.width - 8.0, gy)),
-                Stroke::default().with_color(grid_col).with_width(1.0),
-            );
-        }
-
-        // User's actual panel strip on its current edge.
-        let panel_bg = if is_dark {
-            Color { r: 0.06, g: 0.08, b: 0.12, a: 0.85 }
-        } else {
-            Color { r: 1.0, g: 1.0, b: 1.0, a: 0.85 }
-        };
-        let (px, py, pw, ph, dot_p) = match self.panel_edge {
-            PanelPosition::Top => (2.0, 2.0, w - 4.0, 14.0, Point::new(12.0, 9.0)),
-            PanelPosition::Bottom => (2.0, h - 16.0, w - 4.0, 14.0, Point::new(12.0, h - 9.0)),
-            PanelPosition::Left => (2.0, 2.0, 14.0, h - 4.0, Point::new(9.0, 12.0)),
-            PanelPosition::Right => (w - 16.0, 2.0, 14.0, h - 4.0, Point::new(w - 9.0, 12.0)),
-        };
-        frame.fill(&rounded_rect_path(px, py, pw, ph, 5.0), panel_bg);
-        frame.fill(&Path::circle(dot_p, 2.6), Color { a: 0.75, ..BRAND_BLUE });
-
-        let (ox_norm, oy_norm) = state.last_pos.unwrap_or((self.orb_x, self.orb_y));
-        let center = self.orb_center(bounds, ox_norm, oy_norm);
-        let orb_r = if state.dragging { 17.5 } else { 16.0 };
-
-        // Miniature reply card preview showing automatic expansion direction.
-        let card_w = (u.width * 0.25).clamp(76.0, 118.0);
-        let card_h = 36.0;
-        let align_right = ox_norm >= 0.5;
-        let orb_bottom = oy_norm > 0.55;
-        let card_x = if align_right {
-            (center.x + orb_r - card_w).clamp(u.x + 6.0, u.x + u.width - card_w - 6.0)
-        } else {
-            (center.x - orb_r).clamp(u.x + 6.0, u.x + u.width - card_w - 6.0)
-        };
-        let card_y = if orb_bottom {
-            (center.y - orb_r - 7.0 - card_h).max(u.y + 6.0)
-        } else {
-            (center.y + orb_r + 7.0).min(u.y + u.height - card_h - 6.0)
-        };
-        let card_path = rounded_rect_path(card_x, card_y, card_w, card_h, 7.0);
-        let card_bg = if is_dark {
-            Color { r: 0.09, g: 0.11, b: 0.16, a: 0.88 }
-        } else {
-            Color { r: 1.0, g: 1.0, b: 1.0, a: 0.90 }
-        };
-        frame.fill(&card_path, card_bg);
-        frame.stroke(&card_path, Stroke::default().with_color(border_col).with_width(1.0));
-        let line_col = if is_dark {
-            Color { r: 1.0, g: 1.0, b: 1.0, a: 0.22 }
-        } else {
-            Color { r: 0.06, g: 0.09, b: 0.16, a: 0.18 }
-        };
-        frame.fill(&rounded_rect_path(card_x + 8.0, card_y + 9.0, card_w * 0.56, 4.0, 2.0), line_col);
-        frame.fill(
-            &rounded_rect_path(card_x + 8.0, card_y + 18.0, card_w * 0.78, 3.5, 1.75),
-            Color { a: line_col.a * 0.7, ..line_col },
-        );
-        frame.fill(
-            &rounded_rect_path(card_x + 8.0, card_y + 25.0, card_w * 0.48, 3.5, 1.75),
-            Color { a: line_col.a * 0.7, ..line_col },
-        );
-
-        // Ambient brand-blue halo & draggable orb body.
-        frame.fill(
-            &Path::circle(center, orb_r + if state.dragging { 7.0 } else { 4.5 }),
-            Color {
-                a: if state.dragging { 0.22 } else { 0.11 },
-                ..BRAND_BLUE
-            },
-        );
-        let orb_grad = if is_dark {
-            gradient::Linear::new(
-                Point::new(center.x, center.y - orb_r),
-                Point::new(center.x, center.y + orb_r),
-            )
-            .add_stop(0.0, Color::from_rgb8(0x1e, 0x25, 0x38))
-            .add_stop(1.0, Color::from_rgb8(0x11, 0x15, 0x21))
-        } else {
-            gradient::Linear::new(
-                Point::new(center.x, center.y - orb_r),
-                Point::new(center.x, center.y + orb_r),
-            )
-            .add_stop(0.0, Color::from_rgb8(0xff, 0xff, 0xff))
-            .add_stop(1.0, Color::from_rgb8(0xee, 0xf3, 0xfc))
-        };
-        frame.fill(&Path::circle(center, orb_r), orb_grad);
-        frame.stroke(
-            &Path::circle(center, orb_r),
-            Stroke::default()
-                .with_color(if state.dragging { BRAND_BLUE } else { Color { a: 0.45, ..BRAND_BLUE } })
-                .with_width(if state.dragging { 2.0 } else { 1.3 }),
-        );
-
-        // Yu emblem 3 slanted bars + blue dot inside the draggable orb.
-        let unit = (orb_r * 1.15) / 64.0;
-        let ox = center.x - 32.0 * unit;
-        let oy = center.y - 32.0 * unit;
-        let at = |x: f32, y: f32| Point::new(ox + x * unit, oy + y * unit);
-        let ink = if is_dark {
-            Color::from_rgb8(0xf4, 0xf6, 0xfb)
-        } else {
-            Color::from_rgb8(0x0f, 0x17, 0x2a)
-        };
-        for [x1, y1, x2, y2, width, _, _] in BARS {
-            frame.stroke(
-                &Path::line(at(x1, y1), at(x2, y2)),
-                Stroke::default()
-                    .with_color(ink)
-                    .with_width((width * unit).max(1.3))
-                    .with_line_cap(LineCap::Round),
-            );
-        }
-        frame.fill(
-            &Path::circle(at(DOT.x, DOT.y), (DOT_RADIUS * unit).max(1.4)),
-            BRAND_BLUE,
-        );
-
-        vec![frame.into_geometry()]
-    }
-}
-
-pub(crate) fn orb_position_picker<'a, Message: 'static>(
-    orb_x: f32,
-    orb_y: f32,
-    panel_edge: PanelPosition,
-    on_move: impl Fn(f32, f32, bool) -> Message + 'static,
-) -> Element<'a, Message> {
-    Canvas::new(OrbPositionPicker {
-        orb_x,
-        orb_y,
-        panel_edge,
-        on_move: Box::new(on_move),
-    })
-    .width(Length::Fill)
-    .height(Length::Fixed(230.0))
-    .into()
-}
-
 /// Cursor dictation mark: a small microphone whose halo follows the input
 /// level while recording (`Some(peak)`) and shows a spinning arc while
 /// transcribing (`None`).
@@ -917,8 +386,13 @@ struct DictationMic {
     energy: Option<f32>,
 }
 
+#[derive(Default)]
+struct DictationMicState {
+    smoothed_energy: f32,
+}
+
 impl<Message> canvas::Program<Message, Theme, Renderer> for DictationMic {
-    type State = VoiceEmblemState;
+    type State = DictationMicState;
 
     fn update(
         &self,

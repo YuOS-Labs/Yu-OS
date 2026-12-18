@@ -643,58 +643,6 @@ impl Pages {
             .push(slider_row)
             .push(preview);
 
-        let is_orb = voice_prefs.mode == crate::overlay::VoiceHudMode::Orb;
-        let mut voice_header = Row::new()
-            .push(text("Voice").size(14.0).font(medium()))
-            .push(widget::space::horizontal())
-            .spacing(8)
-            .align_y(Alignment::Center)
-            .width(Length::Fill);
-        if is_orb && !voice_prefs.is_default_orb_pos() {
-            voice_header = voice_header.push(crate::views::icon_button(
-                icons::ROTATE_CCW,
-                13,
-                26.0,
-                Btn::Ghost,
-                Some(AppMessage::ResetVoiceOrbPos),
-            ));
-        }
-
-        let mode_choice = |label: &'static str, selected: bool, mode: crate::overlay::VoiceHudMode| -> Element<'static, AppMessage> {
-            button::custom(
-                container(text(label).size(13.0).font(if selected { semibold() } else { medium() }))
-                    .center_x(Length::Fill)
-                    .center_y(Length::Fill),
-            )
-            .width(Length::Fill)
-            .height(Length::Fixed(34.0))
-            .padding([0, 12])
-            .class(styles::btn(if selected { Btn::Primary } else { Btn::Outline }))
-            .on_press(AppMessage::SetVoiceHudMode(mode))
-            .into()
-        };
-
-        let mode_row = Row::new()
-            .spacing(8)
-            .width(Length::Fill)
-            .push(mode_choice("Panel", !is_orb, crate::overlay::VoiceHudMode::Panel))
-            .push(mode_choice("Floating orb", is_orb, crate::overlay::VoiceHudMode::Orb));
-
-        let mut voice_card = Column::new()
-            .spacing(14)
-            .push(voice_header)
-            .push(mode_row);
-
-        if is_orb {
-            let panel_edge = crate::overlay::detect_panel_edge();
-            voice_card = voice_card.push(crate::agent_mark::orb_position_picker(
-                voice_prefs.orb_x,
-                voice_prefs.orb_y,
-                panel_edge,
-                |x, y, save| AppMessage::SetVoiceOrbPos { x, y, save },
-            ));
-        }
-
         let voice_reply_row = Row::new()
             .push(text("Voice reply").size(14.0).font(medium()))
             .push(widget::space::horizontal())
@@ -727,8 +675,9 @@ impl Pages {
             .push(text("Popup duration").size(14.0).font(medium()))
             .push(duration_row);
 
-        voice_card = voice_card
-            .push(hrule())
+        let voice_card = Column::new()
+            .spacing(14)
+            .push(text("Voice").size(14.0).font(medium()))
             .push(voice_reply_row)
             .push(hrule())
             .push(duration_section);
@@ -756,7 +705,7 @@ impl Pages {
             let mut row = Row::new().spacing(6).width(Length::Fill);
             for a in crate::avatar::all().iter().filter(|a| a.category == category) {
                 row = row.push(avatar_tile(
-                    crate::avatar::view(a, crate::agent_mark::VoiceOrbPhase::Idle, 36.0),
+                    crate::avatar::view(a, 36.0),
                     Some(a.id.as_str()),
                 ));
             }

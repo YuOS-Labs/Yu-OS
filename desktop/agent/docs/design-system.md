@@ -10,7 +10,7 @@ and high-contrast choices made in system settings apply automatically.
   one content page (chat, Activities, Workspaces, Memory or Nearby).
 - `overlay` — a 520 px Wayland layer-shell composer (`Super+A`). Its
   transcript shrinks to content and caps at 300 px.
-- `voice` — the recording orb (`Super+Shift+A`).
+- `voice` — the voice card docked to the panel's Agent button (`Super+Shift+A`).
 
 ## Tokens
 

@@ -447,53 +447,17 @@ impl App {
         let shown_chars = self.voice_hud.revealed_chars.min(full_chars);
         let visible_reply = take_chars(full_reply, shown_chars);
 
-        let (phase, peak) = if let Some(metrics) = self.voice.metrics() {
-            (agent_mark::VoiceOrbPhase::Listening, metrics.peak)
-        } else if self.voice.is_processing() {
-            (agent_mark::VoiceOrbPhase::Thinking, 0.22)
-        } else if self.stream.is_active() {
-            if visible_reply.is_empty() {
-                (agent_mark::VoiceOrbPhase::Thinking, 0.22)
-            } else {
-                (agent_mark::VoiceOrbPhase::Speaking, 0.30)
-            }
-        } else if shown_chars < full_chars {
-            (agent_mark::VoiceOrbPhase::Speaking, 0.30)
-        } else {
-            (agent_mark::VoiceOrbPhase::Idle, 0.0)
-        };
-
         let p = styles::active();
-        let docked = self.overlay.is_panel_docked();
+        // Without a visible panel the card sits in the top-right corner.
         let panel_pos = self.overlay.panel_position();
-        let orb_placement = self.overlay.orb_placement();
-        let align_x = if docked {
-            match panel_pos {
-                Some(crate::overlay::PanelPosition::Right) => Alignment::End,
-                _ => Alignment::Start,
-            }
-        } else if orb_placement.align_right {
-            Alignment::End
-        } else {
-            Alignment::Start
+        let align_x = match panel_pos {
+            Some(crate::overlay::PanelPosition::Right) | None => Alignment::End,
+            _ => Alignment::Start,
         };
         let mut column = Column::new()
             .align_x(align_x)
             .spacing(2)
             .width(Length::Fill);
-        let make_orb = || {
-            let emblem = match self.voice_prefs.avatar.and_then(crate::avatar::find) {
-                Some(a) => crate::avatar::view(a, phase, 112.0),
-                None => agent_mark::voice_emblem(phase, peak, 112.0, 112.0),
-            };
-            widget::mouse_area(emblem)
-                .on_press(Message::VoiceOrbClicked)
-                .on_enter(Message::VoiceHudHover(true))
-                .on_exit(Message::VoiceHudHover(false))
-        };
-        if !docked && !orb_placement.orb_bottom {
-            column = column.push(make_orb());
-        }
 
         let spoken = if self.voice.is_active() {
             self.voice.partial_text().trim()
@@ -856,21 +820,11 @@ impl App {
             );
         }
 
-        if !docked && orb_placement.orb_bottom {
-            column = column.push(make_orb());
-        }
-
-        let (pad, align_y) = if docked {
-            match panel_pos {
-                Some(crate::overlay::PanelPosition::Bottom) => ([24, 20, 6, 8], Alignment::End),
-                Some(crate::overlay::PanelPosition::Left) => ([6, 20, 24, 6], Alignment::Start),
-                Some(crate::overlay::PanelPosition::Right) => ([6, 6, 24, 20], Alignment::Start),
-                _ => ([6, 20, 24, 8], Alignment::Start),
-            }
-        } else if orb_placement.orb_bottom {
-            ([16, 14, 0, 14], Alignment::End)
-        } else {
-            ([0, 14, 16, 14], Alignment::Start)
+        let (pad, align_y) = match panel_pos {
+            Some(crate::overlay::PanelPosition::Bottom) => ([24, 20, 6, 8], Alignment::End),
+            Some(crate::overlay::PanelPosition::Left) => ([6, 20, 24, 6], Alignment::Start),
+            Some(crate::overlay::PanelPosition::Right) | None => ([6, 6, 24, 20], Alignment::Start),
+            Some(crate::overlay::PanelPosition::Top) => ([6, 20, 24, 8], Alignment::Start),
         };
         container(column)
             .width(Length::Fill)

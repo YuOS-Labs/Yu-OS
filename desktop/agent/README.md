@@ -181,7 +181,7 @@ talks only to the `/api/*` endpoints.
 The overlay is a single-instance Wayland layer-shell surface:
 
 - `Super+A` opens the compact multiline summon composer.
-- `Super+Shift+A` opens the live voice orb and begins recording.
+- `Super+Shift+A` begins recording; the panel's Agent button animates and the voice card docks to it.
 - Re-invoking either shortcut reuses the existing overlay process.
 - App-provided private context opens a separate transient overlay so its
   activation is never forwarded through the well-known D-Bus name.
