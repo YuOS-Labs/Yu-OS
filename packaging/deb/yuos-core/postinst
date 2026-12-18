@@ -114,8 +114,32 @@ case "$1" in
                 fi
                 deb-systemd-invoke restart yuosd.service >/dev/null 2>&1 || deb-systemd-invoke start yuosd.service >/dev/null 2>&1 || true
             fi
-            # Hotkey voice overlays stay resident; the next press relaunches the new binary.
-            pkill -x -f '/usr/local/bin/yuos-agent-ui --overlay --(voice|dictation).*' >/dev/null 2>&1 || true
+            # A live upgrade replaces the binaries under each signed-in session. Restart that
+            # session's yuos-core user services and its resident Agent overlays (started by
+            # the session outside systemd) so none keeps running the previous version.
+            core_units="$(dpkg-query -L yuos-core 2>/dev/null | sed -n 's|^/usr/lib/systemd/user/\([^@/]*\.service\)$|\1|p' | tr '\n' ' ')"
+            overlay='/usr/local/bin/yuos-agent-ui --overlay( .*)?'
+            for user_rt in /run/user/[0-9]*; do
+                [ -S "$user_rt/bus" ] || continue
+                uid="${user_rt##*/}"
+                [ "$uid" -ge 1000 ] 2>/dev/null || continue
+                uname="$(getent passwd "$uid" 2>/dev/null | cut -d: -f1 || true)"
+                [ -n "$uname" ] && [ -x /usr/sbin/runuser ] || continue
+                as_user() {
+                    /usr/sbin/runuser -u "$uname" -- env XDG_RUNTIME_DIR="$user_rt" \
+                        DBUS_SESSION_BUS_ADDRESS="unix:path=$user_rt/bus" "$@"
+                }
+                # shellcheck disable=SC2086
+                as_user systemctl --user --no-block try-restart $core_units >/dev/null 2>&1 || true
+                if pkill -u "$uid" -x -f "$overlay" >/dev/null 2>&1; then
+                    for _ in 1 2 3 4 5 6 7 8 9 10; do
+                        pgrep -u "$uid" -x -f "$overlay" >/dev/null 2>&1 || break
+                        sleep 0.2
+                    done
+                    as_user systemd-run --user --quiet --collect \
+                        /usr/local/bin/yuos-agent-ui --overlay --hidden >/dev/null 2>&1 || true
+                fi
+            done
         fi
         ;;
     abort-upgrade)
