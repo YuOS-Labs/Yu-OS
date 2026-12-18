@@ -728,11 +728,47 @@ impl Pages {
             .push(hrule())
             .push(duration_section);
 
+        let avatar_tile = |content: Element<'static, AppMessage>, id: Option<&'static str>| -> Element<'static, AppMessage> {
+            let selected = voice_prefs.avatar == id;
+            button::custom(container(content).center_x(Length::Fill).center_y(Length::Fill))
+                .width(Length::Fill)
+                .height(Length::Fixed(44.0))
+                .padding(0)
+                .class(styles::btn(if selected { Btn::Outline } else { Btn::Ghost }))
+                .on_press(AppMessage::SetAgentAvatar(id))
+                .into()
+        };
+        let mut avatar_card = Column::new()
+            .spacing(6)
+            .push(container(text("Avatar").size(14.0).font(medium())).padding([0, 0, 8, 0]))
+            .push(
+                Row::new()
+                    .spacing(6)
+                    .push(avatar_tile(crate::agent_mark::symbol(26.0), None))
+                    .push(widget::space::horizontal().width(Length::FillPortion(11))),
+            );
+        for category in ["human", "animal", "plant"] {
+            let mut row = Row::new().spacing(6).width(Length::Fill);
+            for a in crate::avatar::all().iter().filter(|a| a.category == category) {
+                row = row.push(avatar_tile(
+                    crate::avatar::view(a, crate::agent_mark::VoiceOrbPhase::Idle, 36.0),
+                    Some(a.id.as_str()),
+                ));
+            }
+            avatar_card = avatar_card.push(row);
+        }
+
         container(
             container(
                 Column::new()
                     .spacing(16)
                     .push(title("Appearance"))
+                    .push(
+                        container(avatar_card)
+                            .padding(20)
+                            .width(Length::Fill)
+                            .class(theme::Container::custom(styles::card)),
+                    )
                     .push(
                         container(font_card)
                             .padding(20)

@@ -201,6 +201,8 @@ pub(crate) struct VoicePrefs {
     pub(crate) orb_y: f32,
     pub(crate) voice_reply: bool,
     pub(crate) hud_duration_secs: Option<u64>,
+    /// Pixel avatar replacing the Yu mark; `None` keeps the mark.
+    pub(crate) avatar: Option<&'static str>,
 }
 
 impl Default for VoicePrefs {
@@ -211,6 +213,7 @@ impl Default for VoicePrefs {
             orb_y: DEFAULT_ORB_Y,
             voice_reply: true,
             hud_duration_secs: DEFAULT_VOICE_HUD_DURATION_SECS,
+            avatar: None,
         }
     }
 }
@@ -273,12 +276,18 @@ pub(crate) fn load_voice_prefs() -> VoicePrefs {
         Some(secs) => Some(secs),
         None => DEFAULT_VOICE_HUD_DURATION_SECS,
     };
+    let avatar = val
+        .get("agent_avatar")
+        .and_then(|v| v.as_str())
+        .and_then(crate::avatar::find)
+        .map(|a| a.id.as_str());
     VoicePrefs {
         mode,
         orb_x,
         orb_y,
         voice_reply,
         hud_duration_secs,
+        avatar,
     }
 }
 
@@ -305,6 +314,10 @@ pub(crate) fn save_voice_prefs(prefs: VoicePrefs) {
         "voice_hud_duration_secs".into(),
         serde_json::Value::from(prefs.hud_duration_secs.unwrap_or(0)),
     );
+    match prefs.avatar {
+        Some(id) => obj.insert("agent_avatar".into(), serde_json::Value::String(id.into())),
+        None => obj.remove("agent_avatar"),
+    };
     if let Some(parent) = path.parent() {
         let _ = std::fs::create_dir_all(parent);
     }

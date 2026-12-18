@@ -202,6 +202,10 @@ Singleton {
     property string agentVoicePhase: "idle"
     property real agentVoicePeak: 0.0
     readonly property bool agentVoiceActive: agentVoicePhase !== "idle"
+    // Agent avatar chosen in the Agent UI settings; empty keeps the Yu mark.
+    property string agentAvatarId: ""
+    property var agentAvatarCatalog: ({ outline: "#1E1B2E", mouthOpen: "#9F1239", avatars: [] })
+    readonly property var agentAvatar: agentAvatarCatalog.avatars.find(a => a.id === agentAvatarId) ?? null
     property string _lastAgentAnchorJson: ""
     property var _agentAnchors: ({})
     property var _activeVoiceSocket: null
@@ -1120,6 +1124,31 @@ Singleton {
 
         path: root.runtimeDir ? `${root.runtimeDir}/yuos-agent-panel-anchor.json` : ""
         printErrors: false
+    }
+
+    FileView {
+        path: Quickshell.shellPath("assets/agent-avatars.json")
+        printErrors: false
+        onLoaded: {
+            try {
+                root.agentAvatarCatalog = JSON.parse(text());
+            } catch (err) {}
+        }
+    }
+
+    FileView {
+        path: root.homeDir ? `${root.homeDir}/.config/yuos/agent-ui.json` : ""
+        watchChanges: true
+        printErrors: false
+        onLoaded: {
+            try {
+                root.agentAvatarId = `${JSON.parse(text()).agent_avatar || ""}`;
+            } catch (err) {
+                root.agentAvatarId = "";
+            }
+        }
+        onFileChanged: reload()
+        onLoadFailed: root.agentAvatarId = ""
     }
 
     SocketServer {

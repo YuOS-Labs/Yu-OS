@@ -32,7 +32,7 @@ Item {
     FrameAnimation {
         id: anim
 
-        running: mark.active || mark.returning
+        running: !Quiet.agentAvatar && (mark.active || mark.returning)
         onTriggered: {
             const dt = Math.min(0.05, Math.max(0.001, anim.frameTime));
             mark.elapsed += dt;
@@ -97,12 +97,23 @@ Item {
         }
     }
 
+    AgentAvatar {
+        anchors.centerIn: parent
+        width: Math.round(mark.btnSize * 0.86)
+        height: width
+        visible: !!sprite
+        sprite: Quiet.agentAvatar
+        outline: Quiet.agentAvatarCatalog.outline
+        mouthOpen: Quiet.agentAvatarCatalog.mouthOpen
+        phase: mark.phase
+    }
+
     Rectangle {
         anchors.centerIn: parent
         width: mark.btnSize - 2
         height: mark.btnSize - 2
         radius: 7
-        visible: mark.haloAlpha > 0.004
+        visible: !Quiet.agentAvatar && mark.haloAlpha > 0.004
         color: Qt.alpha("#005CFE", mark.haloAlpha)
         border.width: 1
         border.color: Qt.alpha("#005CFE", Math.min(0.65, mark.haloAlpha * 2.4))
@@ -113,6 +124,7 @@ Item {
         width: 24
         height: 24
         scale: mark.logoScale
+        visible: !Quiet.agentAvatar
 
         Shape {
             anchors.fill: parent

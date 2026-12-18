@@ -482,7 +482,11 @@ impl App {
             .spacing(2)
             .width(Length::Fill);
         let make_orb = || {
-            widget::mouse_area(agent_mark::voice_emblem(phase, peak, 112.0, 112.0))
+            let emblem = match self.voice_prefs.avatar.and_then(crate::avatar::find) {
+                Some(a) => crate::avatar::view(a, phase, 112.0),
+                None => agent_mark::voice_emblem(phase, peak, 112.0, 112.0),
+            };
+            widget::mouse_area(emblem)
                 .on_press(Message::VoiceOrbClicked)
                 .on_enter(Message::VoiceHudHover(true))
                 .on_exit(Message::VoiceHudHover(false))

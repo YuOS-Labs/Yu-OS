@@ -23,6 +23,7 @@ use tracing::warn;
 
 mod activities;
 mod agent_mark;
+mod avatar;
 mod automations;
 mod bridge;
 mod bridge_state;
@@ -221,6 +222,7 @@ pub enum Message {
     ResetChatFontSize,
     SetVoiceHudMode(overlay::VoiceHudMode),
     SetVoiceReply(bool),
+    SetAgentAvatar(Option<&'static str>),
     SetVoiceHudDuration(Option<u64>),
     SetVoiceOrbPos { x: f32, y: f32, save: bool },
     ResetVoiceOrbPos,
@@ -1071,6 +1073,13 @@ impl Application for App {
                 }
                 if !enabled {
                     self.cancel_voice_reply();
+                }
+                Task::none()
+            }
+            Message::SetAgentAvatar(avatar) => {
+                if self.voice_prefs.avatar != avatar {
+                    self.voice_prefs.avatar = avatar;
+                    overlay::save_voice_prefs(self.voice_prefs);
                 }
                 Task::none()
             }
