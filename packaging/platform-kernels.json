@@ -330,7 +330,7 @@
       "dtbs": true,
       "kernel_patches": ["n1x-surface-laptop-ultra-osi.patch", "n1x-surface-laptop-ultra-ssam.patch",
                          "n1x-surface-laptop-ultra-audio.patch", "n1x-surface-laptop-ultra-touchpad.patch",
-                         "n1x-surface-laptop-ultra-keyboard.patch"],
+                         "n1x-surface-laptop-ultra-keyboard.patch", "n1x-surface-laptop-ultra-jack.patch"],
       "gpu": ["nvidia-modules", "nvidia-userspace"],
       "nvidia_carveout": true,
       "speaker_firmware": "n1x-proart-p14-audio"
