@@ -121,12 +121,14 @@ def prepare_arm_source(source, work):
     return tree
 
 
-def build_arm_kernel(release, tree, source, work, stage, *, board_tools):
+def build_arm_kernel(release, tree, source, work, stage, *, board_tools, patches=()):
     from surface_laptop7 import patch
 
     if board_tools:
         patch(tree, source["surface-snapdragon-posture-fix"])
         patch(tree, ROOT / "packaging/surface-romulus-camss.patch")
+    for name in patches:
+        patch(tree, ROOT / "packaging" / name)
     config = tree / ".config"
     copy_required(work / "pkgbuilds/linux-omarchy-aarch64/config.aarch64", config)
     options = ["--enable", "HIBERNATION"] if board_tools else []
@@ -208,7 +210,13 @@ def kernel_package(profile, source, provenance, work, out, *, board_tools=False)
 
         build_asahi_kernel(release, source, work, stage)
     elif tree is not None:
-        build_arm_kernel(release, tree, source, work, stage, board_tools=board_tools)
+        build_arm_kernel(release, tree, source, work, stage, board_tools=board_tools,
+                         patches=profile.get("kernel_patches", ()))
+        for name in profile.get("kernel_patches", ()):
+            provenance[Path(name).stem] = {
+                "sha256": digest(ROOT / "packaging" / name),
+                "source": f"https://github.com/YuOS-Labs/Yu-OS/blob/main/packaging/{name}",
+            }
         if board_tools:
             patch = ROOT / "packaging/surface-romulus-camss.patch"
             provenance[patch.stem] = {
@@ -320,13 +328,16 @@ def nvidia_package(profile, source, provenance, work, out, kernel_version):
     release = profile["release"]
     version = "615.78.08"
     stage = work / "nvidia"
-    build_nvidia_modules(source["nvidia-modules"], version, release, work / "linux", work, stage)
+    carveout = profile.get("nvidia_carveout", False)
+    build_nvidia_modules(source["nvidia-modules"], version, release, work / "linux", work, stage, carveout=carveout)
     stage_nvidia_userspace(source["nvidia-userspace"], version, work, stage)
     options = stage / "usr/lib/modprobe.d/90-yuos-nvidia.conf"
     options.parent.mkdir(parents=True)
-    options.write_text("options nvidia_drm modeset=1 fbdev=1\nsoftdep nvidia post: nvidia_drm\n", encoding="utf-8")
+    # The memmap must exist before nvidia maps the Surface Laptop Ultra carveout.
+    softdep = "softdep nvidia pre: n1x_carveout_memmap post: nvidia_drm" if carveout else "softdep nvidia post: nvidia_drm"
+    options.write_text(f"options nvidia_drm modeset=1 fbdev=1\n{softdep}\n", encoding="utf-8")
     package(
-        stage, out, "yuos-nvidia-platform", version + "+yuos2", profile["arch"],
+        stage, out, "yuos-nvidia-platform", version + "+yuos3", profile["arch"],
         f"linux-image-{release.lower()} (= {kernel_version}), libglvnd0, libegl1, libgl1, libgbm1, libx11-6, libxext6, libvulkan1, "
         "libnvidia-egl-gbm1, libnvidia-egl-wayland1",
         "Matched NVIDIA platform kernel modules and driver libraries", provenance,

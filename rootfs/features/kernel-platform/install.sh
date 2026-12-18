@@ -25,11 +25,13 @@ fi
 stage=$(mktemp -d "$ROOTFS/tmp/yuos-platform.XXXXXX")
 trap 'rm -rf -- "$stage"' EXIT
 if [[ $platform == aarch64-qualcomm || $platform == aarch64-n1x || $platform == aarch64-gb10 ]]; then
-    install -d "$stage"/{scripts,packaging}
+    install -d "$stage"/{scripts,packaging/nvidia}
     install -m0644 "$PROJECT_DIR"/scripts/{platform_kernels,surface_laptop7,nvidia_platform}.py "$stage/scripts/"
     install -m0644 "$PROJECT_DIR"/packaging/platform-kernels.json \
         "$PROJECT_DIR"/packaging/surface-romulus*.dtso \
-        "$PROJECT_DIR"/packaging/{surface-romulus-camss.patch,thinkpad-t14s-camera.dtso} "$stage/packaging/"
+        "$PROJECT_DIR"/packaging/{surface-romulus-camss.patch,thinkpad-t14s-camera.dtso,n1x-surface-laptop-ultra-osi.patch} \
+        "$stage/packaging/"
+    install -m0644 "$PROJECT_DIR"/packaging/nvidia/* "$stage/packaging/nvidia/"
     build_packages=(build-essential pkg-config zstd device-tree-compiler patch bc bison flex cpio gawk
         pahole libdw-dev libelf-dev libssl-dev zlib1g-dev libzstd-dev openssl kmod)
     if [[ ${mode[0]:-} == --board-tools ]]; then

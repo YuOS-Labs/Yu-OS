@@ -1,0 +1,26 @@
+ACPI: OSI: hide Windows from the Surface Laptop Ultra
+
+Its firmware hides the SSPM (NVDA8400) from an OS that claims Windows
+2022, so USB, I2C and SPI never come up. Applied on top of Omarchy's 1106.
+---
+--- a/drivers/acpi/osi.c
++++ b/drivers/acpi/osi.c
+@@ -510,6 +510,18 @@
+ 		    DMI_MATCH(DMI_PRODUCT_NAME, "H7407BA"),
+ 		},
+ 	},
++	/*
++	 * The Surface Laptop Ultra hides the SSPM the same way, and with it
++	 * USB, I2C and SPI. This kernel only runs on NVIDIA N1x, so match the
++	 * vendor alone: engineering samples report other product names.
++	 */
++	{
++	.callback = dmi_disable_osi_windows,
++	.ident = "Microsoft Surface Laptop Ultra",
++	.matches = {
++		    DMI_MATCH(DMI_SYS_VENDOR, "Microsoft Corporation"),
++		},
++	},
+ 
+ 	/*
+ 	 * BIOS invocation of _OSI(Linux) is almost always a BIOS bug.

@@ -1,6 +1,7 @@
 """Build matching NVIDIA ARM64 modules and stage the original vendor runtime."""
 
 import os
+from pathlib import Path
 import re
 import subprocess
 
@@ -16,14 +17,17 @@ LIBRARIES = (
 )
 
 
-def build_nvidia_modules(archive, version, release, tree, work, stage):
+OWN = Path(__file__).resolve().parents[1] / "packaging/nvidia"
+
+
+def build_nvidia_modules(archive, version, release, tree, work, stage, *, carveout=False):
     driver = work / "nvidia-source"
     extract(archive, driver)
     recipe = work / "pkgbuilds/linux-omarchy-aarch64"
     fixes = sorted(recipe.glob("nvidia-*.patch"))
     if not fixes:
         raise ValueError("the pinned ARM recipe is missing its NVIDIA driver fixes")
-    for path in fixes:
+    for path in fixes + sorted(OWN.glob("*.patch")):
         patch(driver, path)
 
     cross = os.environ.get("CROSS_COMPILE", "")
@@ -31,10 +35,20 @@ def build_nvidia_modules(archive, version, release, tree, work, stage):
     subprocess.run(["make", "-C", driver, f"-j{os.cpu_count() or 1}", f"SYSSRC={tree}", f"SYSOUT={tree}", "ARCH=arm64",
                     "TARGET_ARCH=aarch64", f"CC={cross}gcc", f"CXX={cross}g++", f"LD={cross}ld", f"AR={cross}ar",
                     f"OBJCOPY={cross}objcopy", "IGNORE_PREEMPT_RT_PRESENCE=1", "modules"], env=env, check=True)
+    modules = {name: driver / "kernel-open" / f"{name}.ko"
+               for name in ("nvidia", "nvidia-drm", "nvidia-modeset", "nvidia-uvm", "nvidia-peermem")}
+    if carveout:
+        memmap = work / "n1x-carveout-memmap"
+        memmap.mkdir()
+        for name in ("Kbuild", "n1x_carveout_memmap.c"):
+            stage_file(OWN / name, memmap / name)
+        subprocess.run(["make", "-C", tree, f"M={memmap}", "ARCH=arm64", f"CROSS_COMPILE={cross}", "modules"],
+                       env=env, check=True)
+        modules["n1x_carveout_memmap"] = memmap / "n1x_carveout_memmap.ko"
     destination = stage / f"usr/lib/modules/{release}/extramodules"
-    for name in ("nvidia", "nvidia-drm", "nvidia-modeset", "nvidia-uvm", "nvidia-peermem"):
+    for name, source in modules.items():
         module = destination / f"{name}.ko"
-        stage_file(driver / "kernel-open" / module.name, module)
+        stage_file(source, module)
         kernel = subprocess.check_output(["modinfo", "-F", "vermagic", module], text=True).strip().partition(" ")[0]
         if kernel != release:
             raise ValueError(f"{name}: kernel ABI {kernel}, expected {release}")

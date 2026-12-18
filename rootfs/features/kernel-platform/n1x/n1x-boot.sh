@@ -8,7 +8,9 @@ yuos_n1x_present() {
         [ -r "$device/vendor" ] && [ -r "$device/device" ] || continue
         read -r vendor <"$device/vendor"
         read -r id <"$device/device"
-        [ "$vendor:$id" != "0x10de:0x2e06" ] || return 0
+        case "$vendor:$id" in
+            0x10de:0x2e03|0x10de:0x2e06) return 0 ;;
+        esac
     done
     return 1
 }

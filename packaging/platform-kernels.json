@@ -328,7 +328,9 @@
       "release": "7.3.0-72-yuos",
       "boot_args": "console=tty0 acpi=nospcr pci=hpbussize=0x20",
       "dtbs": true,
+      "kernel_patches": ["n1x-surface-laptop-ultra-osi.patch"],
       "gpu": ["nvidia-modules", "nvidia-userspace"],
+      "nvidia_carveout": true,
       "speaker_firmware": "n1x-proart-p14-audio"
     },
     "aarch64-gb10": {

@@ -101,7 +101,9 @@ See [Website publication](../../web/MODULE.md#publication) for first use.
 Non-expiring indexes need no scheduled refresh. The OS release also
 builds amd64 and arm64 WSL images from the same-run Core, Base and frozen App
 packages and uploads them to the `wsl` GitHub prerelease, so the download links
-stay fixed. It does not build installer or Docker images.
+stay fixed. It does not build installer or Docker images; `build-platform-iso.yml`
+(manual) builds a platform installer ISO, such as `aarch64-n1x`, from the published
+arm64 packages as a workflow artifact.
 
 SDK publication uploads the language packages, source archive and checksums
 to GitHub Releases. It does not publish App packages. `release.yml` consumes

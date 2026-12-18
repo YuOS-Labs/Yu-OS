@@ -13,7 +13,8 @@ configure_boot() {
             args='pci=hpbussize=0x80,hpmmiosize=32M,hpmmioprefsize=32G'
         fi
     fi
-    if [ -r "$dmi/bios_version" ]; then
+    # The Surface Laptop Ultra needs the NVIDIA driver to light its panel, on any firmware.
+    if [ -r "$dmi/bios_version" ] && [ ! -e /sys/bus/acpi/devices/MSHW0733:00 ]; then
         case "$(cat "$dmi/bios_version")" in
             0.*) args="$args $yuos_n1x_no_gpu" ;;
         esac

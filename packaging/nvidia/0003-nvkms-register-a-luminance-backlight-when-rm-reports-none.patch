@@ -1,0 +1,121 @@
+nvkms: register a luminance backlight when RM reports none
+
+RM reports no backlight for the Surface Laptop Ultra's eDP 1.5 mini-LED
+panel, so nvkms registers no backlight device and the panel stays as dark
+as the firmware left it. When no internal display has an RM backlight,
+register one for an eDP 1.5 panel that supports luminance control, drive it
+through luminance alone, and light the panel when it is dark.
+---
+diff --git a/src/nvidia-modeset/include/nvkms-private.h b/src/nvidia-modeset/include/nvkms-private.h
+index d6d861c..b28257e 100644
+--- a/src/nvidia-modeset/include/nvkms-private.h
++++ b/src/nvidia-modeset/include/nvkms-private.h
+@@ -79,6 +79,10 @@ void nvKmsServiceNonStallInterrupt(void *dataPtr, NvU32 dataU32);
+ void nvKmsRestoreBacklightOverAux(NVDispEvoRec *pDispEvo,
+                                   const NVConnectorEvoRec *pConnectorEvo);
+ 
++NvBool nvKmsRegisterLuminanceBacklight(NVDispEvoRec *pDispEvo,
++                                       NvU32 display_id,
++                                       NvU32 *pBrightness);
++
+ #ifdef __cplusplus
+ };
+ #endif
+diff --git a/src/nvidia-modeset/include/nvkms-types.h b/src/nvidia-modeset/include/nvkms-types.h
+index 655a2a4..bf4f386 100644
+--- a/src/nvidia-modeset/include/nvkms-types.h
++++ b/src/nvidia-modeset/include/nvkms-types.h
+@@ -2183,6 +2183,8 @@ typedef struct _NVDispEvoRec {
+         NvBool set;
+         NvU32 displayId;
+         NvU32 brightness;
++        /* RM has no backlight for the panel: luminance control is the only one. */
++        NvBool luminanceOnly;
+     } auxBacklight;
+ 
+     /*
+diff --git a/src/nvidia-modeset/src/nvkms-rm.c b/src/nvidia-modeset/src/nvkms-rm.c
+index 6f26fd3..a8eaeb4 100644
+--- a/src/nvidia-modeset/src/nvkms-rm.c
++++ b/src/nvidia-modeset/src/nvkms-rm.c
+@@ -6022,6 +6022,19 @@ void nvRmRegisterBacklight(NVDispEvoRec *pDispEvo)
+         }
+     }
+ 
++    if (displayMask == 0)
++    {
++        displayMask = dispParams.availableInternalDisplaysMask;
++        for (; displayMask; displayMask &= ~LOWESTBIT(displayMask))
++        {
++            displayId = LOWESTBIT(displayMask);
++            if (nvKmsRegisterLuminanceBacklight(pDispEvo, displayId, &brightness))
++            {
++                break;
++            }
++        }
++    }
++
+     if (displayMask == 0)
+     {
+         /* No internal display has backlight */
+diff --git a/src/nvidia-modeset/src/nvkms.c b/src/nvidia-modeset/src/nvkms.c
+index 2e493c7..2af449d 100644
+--- a/src/nvidia-modeset/src/nvkms.c
++++ b/src/nvidia-modeset/src/nvkms.c
+@@ -7208,12 +7208,16 @@ static NVConnectorEvoPtr GetLuminanceBacklightConnector(NVDispEvoRec *pDispEvo,
+     }
+ 
+     if (rev < NV_EDP_15 ||
+-        !(cap1 & NV_EDP_TCON_BACKLIGHT_ADJUSTMENT_CAP) ||
+-        (*pCap2 & NV_EDP_BACKLIGHT_BRIGHTNESS_PWM_PIN_CAP) ||
+         !(gcap2 & NV_EDP_PANEL_LUMINANCE_CONTROL_CAPABLE)) {
+         return NULL;
+     }
+ 
++    if (!pDispEvo->auxBacklight.luminanceOnly &&
++        (!(cap1 & NV_EDP_TCON_BACKLIGHT_ADJUSTMENT_CAP) ||
++         (*pCap2 & NV_EDP_BACKLIGHT_BRIGHTNESS_PWM_PIN_CAP))) {
++        return NULL;
++    }
++
+     return pFound;
+ }
+ 
+@@ -7385,6 +7389,37 @@ NvBool nvKmsSetBacklight(NvU32 display_id, void *drv_priv, NvU32 brightness)
+     return status == NV_OK || luminance;
+ }
+ 
++/*
++ * RM reports no backlight for some internal eDP 1.5 panels that take a target
++ * luminance, such as the mini-LED panel of the Surface Laptop Ultra (NVIDIA
++ * N1x), so nvkms would register none and the panel would stay as dark as the
++ * firmware left it. Control such a panel through luminance alone, and light it
++ * when it is dark.
++ */
++#define NV_EDP_DARK_BRIGHTNESS                  10
++#define NV_EDP_DEFAULT_BRIGHTNESS               60
++
++NvBool nvKmsRegisterLuminanceBacklight(NVDispEvoRec *pDispEvo,
++                                       NvU32 display_id,
++                                       NvU32 *pBrightness)
++{
++    NvU8 cap2 = 0;
++
++    pDispEvo->auxBacklight.luminanceOnly = TRUE;
++    if (GetLuminanceBacklightConnector(pDispEvo, display_id, &cap2) == NULL) {
++        pDispEvo->auxBacklight.luminanceOnly = FALSE;
++        return FALSE;
++    }
++
++    if (!nvKmsGetBacklight(display_id, pDispEvo, pBrightness) ||
++        *pBrightness < NV_EDP_DARK_BRIGHTNESS) {
++        *pBrightness = NV_EDP_DEFAULT_BRIGHTNESS;
++        SetLuminanceBacklight(pDispEvo, display_id, *pBrightness);
++    }
++
++    return TRUE;
++}
++
+ NvBool nvKmsOpenDevHasSubOwnerPermissionOrBetter(const struct NvKmsPerOpenDev *pOpenDev)
+ {
+     return pOpenDev->isPrivileged ||
