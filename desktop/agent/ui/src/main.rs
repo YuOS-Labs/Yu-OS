@@ -184,6 +184,15 @@ pub enum Message {
     WorkspaceConversationCreated { generation:u64, session_index:usize, result:Result<SessionSummary,String> },
     Queue(queue_panel::Message),
     QueueTick,
+    QueueSubmit,
+    QueueEdit(String),
+    QueueMove(String, bool),
+    QueueSteer(String),
+    QueueSendAll,
+    QueueRebuilt {
+        result: Result<Vec<String>, String>,
+        stop: bool,
+    },
     OpenActivitySession(String),
     CopyActivityObjectOperation(String),
     CopyActivityContinuity,
@@ -767,6 +776,67 @@ impl Application for App {
                 task
             }
             Message::QueueTick => self.queue.update(queue_panel::Message::Poll(self.stream.task_id().map(str::to_string)),self.bridge.endpoint().cloned()),
+            Message::QueueSubmit => self.queue_submit(),
+            Message::QueueEdit(id) => {
+                let Some(prompt) = self.queued_prompt(&id) else {
+                    return Task::none();
+                };
+                let draft = self.input.text().trim().to_string();
+                self.input = text_editor::Content::with_text(&if draft.is_empty() {
+                    prompt
+                } else {
+                    format!("{prompt}\n\n{draft}")
+                });
+                let cancel = self.queue.update(
+                    queue_panel::Message::Cancel(id),
+                    self.bridge.endpoint().cloned(),
+                );
+                Task::batch([cancel, focus_editor()])
+            }
+            Message::QueueMove(id, up) => {
+                let mut prompts = self.queued_prompts();
+                let Some(index) = self.queue.tasks().iter().position(|task| task.id == id) else {
+                    return Task::none();
+                };
+                let other = if up { index.checked_sub(1) } else { Some(index + 1) };
+                let Some(other) = other.filter(|other| *other < prompts.len()) else {
+                    return Task::none();
+                };
+                prompts.swap(index, other);
+                self.rebuild_queue(prompts, Vec::new(), false)
+            }
+            Message::QueueSteer(id) => {
+                let mut prompts = self.queued_prompts();
+                let Some(index) = self.queue.tasks().iter().position(|task| task.id == id) else {
+                    return Task::none();
+                };
+                let steered = prompts.remove(index);
+                prompts.insert(0, steered);
+                self.rebuild_queue(prompts, Vec::new(), true)
+            }
+            Message::QueueSendAll => {
+                let combined = self.queued_prompts().join("\n\n");
+                self.rebuild_queue(vec![combined], Vec::new(), false)
+            }
+            Message::QueueRebuilt { result, stop } => {
+                self.queue_pending = false;
+                let poll = Task::done(cosmic::Action::App(Message::QueueTick));
+                match result {
+                    Ok(ids) => {
+                        self.queued_followups = ids.len();
+                        self.queue_tail_task_id = ids
+                            .last()
+                            .cloned()
+                            .or_else(|| self.stream.task_id().map(str::to_string));
+                        let stop = if stop { self.stop_stream() } else { Task::none() };
+                        Task::batch([stop, poll, self.flush_pending_followup()])
+                    }
+                    Err(error) => {
+                        self.error = Some(error);
+                        poll
+                    }
+                }
+            }
             Message::Memory(message) => {
                 if self.flags.overlay { return Task::none(); }
                 if matches!(message, memory_center::Message::Show) { self.activities.hide();self.spaces.hide(); }
@@ -3047,6 +3117,106 @@ impl App {
         }
     }
 
+    fn queued_prompt(&self, id: &str) -> Option<String> {
+        self.queue
+            .tasks()
+            .iter()
+            .find(|task| task.id == id)
+            .map(|task| task.prompt.clone())
+    }
+
+    fn queued_prompts(&self) -> Vec<String> {
+        self.queue.tasks().iter().map(|task| task.prompt.clone()).collect()
+    }
+
+    fn follow_up_request(&self, prompt: String, attachments: Vec<ChatAttachment>) -> ChatRequest {
+        ChatRequest {
+            prompt: Some(prompt),
+            attachments,
+            model: None,
+            context: self
+                .overlay
+                .pending_context()
+                .map(str::trim)
+                .filter(|context| !context.is_empty())
+                .map(ToOwned::to_owned),
+            branch_context: self
+                .active_session()
+                .and_then(|session| session.persistent_context.clone()),
+            ..ChatRequest::default()
+        }
+    }
+
+    /// Orca's Queue: while a turn runs, chain the draft after the queue tail
+    /// instead of steering into the running turn.
+    fn queue_submit(&mut self) -> Task<Message> {
+        if !self.stream.is_active() {
+            return self.submit(false);
+        }
+        if self.queue_pending {
+            return Task::none();
+        }
+        let Some(predecessor) = self
+            .queue_tail_task_id
+            .clone()
+            .or_else(|| self.stream.task_id().map(str::to_string))
+        else {
+            return Task::none();
+        };
+        let Some(endpoint) = self.bridge.endpoint().cloned() else {
+            self.error = Some(fl!("bridge-offline"));
+            return Task::none();
+        };
+        let mut prompt = self.input.text().trim().to_string();
+        let attached_paths = self.take_attached_paths();
+        if !attached_paths.is_empty() {
+            prompt = dnd::format_prompt_with_paths(prompt, &attached_paths);
+        }
+        if prompt.is_empty() && self.attachments.is_empty() {
+            return Task::none();
+        }
+        if prompt.is_empty() {
+            prompt = "Please inspect the attached image.".to_string();
+        }
+        let attachments = self.take_attachments();
+        self.input = text_editor::Content::new();
+        self.queue_pending = true;
+        self.in_flight_followup = Some(prompt.clone());
+        let request = self.follow_up_request(prompt.clone(), attachments);
+        Task::batch([
+            effects::queue_follow_up_task(endpoint, predecessor, request, prompt),
+            focus_editor(),
+        ])
+    }
+
+    /// Re-chain the queue as `prompts` after the running Job: cancel the
+    /// queued Jobs tail-first, then queue the new order. `attachments` go with
+    /// the first prompt; `stop` then ends the running turn so it runs next.
+    fn rebuild_queue(
+        &mut self,
+        prompts: Vec<String>,
+        attachments: Vec<ChatAttachment>,
+        stop: bool,
+    ) -> Task<Message> {
+        if self.queue_pending || self.queue.is_busy() || !self.stream.is_active() {
+            return Task::none();
+        }
+        let (Some(running), Some(endpoint)) = (
+            self.stream.task_id().map(str::to_string),
+            self.bridge.endpoint().cloned(),
+        ) else {
+            return Task::none();
+        };
+        let queued = self.queue.tasks().iter().map(|task| task.id.clone()).collect();
+        let mut attachments = Some(attachments);
+        let requests = prompts
+            .into_iter()
+            .map(|prompt| self.follow_up_request(prompt, attachments.take().unwrap_or_default()))
+            .collect();
+        self.queue_pending = true;
+        effects::rebuild_queue_task(endpoint, running, queued, requests, stop)
+    }
+
     /// The active saved conversation, when nothing is running in it.
     pub(crate) fn idle_conversation(&self) -> Option<(String, BridgeEndpoint)> {
         if self.stream.is_active() || self.stream.is_cancelling() || self.queue_pending {
@@ -3181,9 +3351,20 @@ impl App {
             let has_session_id = self.active_session().is_some_and(|session| {
                 session.remote_id.is_some() || session.provisional_remote_id.is_some()
             });
-            if !has_session_id {
+            if !has_session_id || self.queue_pending {
                 // Wait ~20ms for TaskStarted so the steering turn lands in the same session.
                 return Task::none();
+            }
+            if self.stream.is_active() && self.queue.count() > 0 {
+                // An interrupt cancels every active Job in the conversation, so
+                // steer by putting the message first in the queue and stopping
+                // only the running turn.
+                let Some((prompt, attachments, _)) = self.pending_followups.pop_front() else {
+                    return Task::none();
+                };
+                let mut prompts = self.queued_prompts();
+                prompts.insert(0, prompt);
+                return self.rebuild_queue(prompts, attachments, true);
             }
             let Some((prompt, attachments, voice_reply)) = self.pending_followups.pop_front() else {
                 return Task::none();

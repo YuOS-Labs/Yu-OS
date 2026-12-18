@@ -2606,7 +2606,9 @@ impl App {
                     }
                 }
                 if focused && matches!(press.key, Key::Named(Named::Enter)) {
-                    if press.modifiers.shift() {
+                    if streaming && press.modifiers.command() {
+                        Some(text_editor::Binding::Custom(Message::QueueSubmit))
+                    } else if press.modifiers.shift() {
                         Some(text_editor::Binding::Enter)
                     } else if can_submit {
                         Some(text_editor::Binding::Custom(Message::Submit))
@@ -2713,6 +2715,15 @@ impl App {
 
         let has_payload =
             has_text || !self.attachments.is_empty() || !self.attached_paths.is_empty();
+        if streaming {
+            toolbar = toolbar.push(circle_icon_button(
+                icons::LIST_PLUS,
+                15,
+                30.0,
+                Btn::Outline,
+                (has_payload && !self.queue_pending).then_some(Message::QueueSubmit),
+            ));
+        }
         toolbar = toolbar.push(circle_icon_button(
             icons::ARROW_UP,
             15,
@@ -2838,7 +2849,7 @@ impl App {
         }
         let local_pending = self.local_pending_prompts();
         if streaming || cancelling || !local_pending.is_empty() {
-            if let Some(tray) = self.queue.view_with_local(&local_pending) {
+            if let Some(tray) = self.queue.view_with_local(&local_pending, self.queue_pending) {
                 content = content.push(tray);
             }
         }

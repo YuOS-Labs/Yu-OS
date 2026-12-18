@@ -44,6 +44,14 @@ impl QueuePanel {
         self.queue.as_ref().map_or(0, |q| q.tasks.len())
     }
 
+    pub fn tasks(&self) -> &[FollowUp] {
+        self.queue.as_ref().map_or(&[], |q| q.tasks.as_slice())
+    }
+
+    pub fn is_busy(&self) -> bool {
+        self.cancelling
+    }
+
     pub fn update(
         &mut self,
         message: Message,
@@ -170,11 +178,18 @@ impl QueuePanel {
 
     #[allow(dead_code)]
     pub fn view(&self) -> Element<'_, AppMessage> {
-        self.view_with_local(&[])
+        self.view_with_local(&[], false)
             .unwrap_or_else(|| Column::new().into())
     }
 
-    pub fn view_with_local(&self, local_pending: &[String]) -> Option<Element<'_, AppMessage>> {
+    /// Orca's queued-message cards: steer, edit, reorder or delete each one,
+    /// or send them all as one turn. `rebuilding` blocks edits while the
+    /// App re-chains the queue.
+    pub fn view_with_local(
+        &self,
+        local_pending: &[String],
+        rebuilding: bool,
+    ) -> Option<Element<'_, AppMessage>> {
         let server_tasks: &[FollowUp] = self
             .selection
             .as_deref()
@@ -209,8 +224,14 @@ impl QueuePanel {
             );
         }
 
-        for task in server_tasks {
+        let editable = !self.cancelling
+            && !rebuilding
+            && self.selection.is_none()
+            && self.queue.as_ref().is_some_and(|q| !q.tasks.is_empty());
+        let last = server_tasks.len().saturating_sub(1);
+        for (index, task) in server_tasks.iter().enumerate() {
             let preview = task.prompt.lines().next().unwrap_or(&task.prompt).trim();
+            let action = |message: AppMessage| editable.then_some(message);
             let cancel_msg = (!self.cancelling
                 && self.queue.as_ref().is_some_and(|q| !q.tasks.is_empty()))
             .then_some(AppMessage::Queue(Message::Cancel(task.id.clone())));
@@ -223,8 +244,36 @@ impl QueuePanel {
                             .wrapping(Wrapping::None)
                             .width(Length::Fill),
                     )
+                    .push(icon_button(
+                        icons::CHEVRON_UP,
+                        12,
+                        22.0,
+                        Btn::Ghost,
+                        (index > 0).then(|| action(AppMessage::QueueMove(task.id.clone(), true))).flatten(),
+                    ))
+                    .push(icon_button(
+                        icons::CHEVRON_DOWN,
+                        12,
+                        22.0,
+                        Btn::Ghost,
+                        (index < last).then(|| action(AppMessage::QueueMove(task.id.clone(), false))).flatten(),
+                    ))
+                    .push(icon_button(
+                        icons::ZAP,
+                        12,
+                        22.0,
+                        Btn::Ghost,
+                        action(AppMessage::QueueSteer(task.id.clone())),
+                    ))
+                    .push(icon_button(
+                        icons::PENCIL,
+                        12,
+                        22.0,
+                        Btn::Ghost,
+                        action(AppMessage::QueueEdit(task.id.clone())),
+                    ))
                     .push(icon_button(icons::X, 12, 22.0, Btn::Ghost, cancel_msg))
-                    .spacing(8)
+                    .spacing(4)
                     .align_y(Alignment::Center),
             );
         }
@@ -266,13 +315,21 @@ impl QueuePanel {
                         Some(AppMessage::Queue(Message::CancelAll)),
                     ));
             } else {
-                footer = footer.push(text_button(
-                    None,
-                    "Clear",
-                    Btn::Ghost,
-                    22.0,
-                    Some(AppMessage::Queue(Message::AskAll)),
-                ));
+                footer = footer
+                    .push(text_button(
+                        None,
+                        "Clear",
+                        Btn::Ghost,
+                        22.0,
+                        Some(AppMessage::Queue(Message::AskAll)),
+                    ))
+                    .push(text_button(
+                        Some(icons::SEND),
+                        "Send all",
+                        Btn::Outline,
+                        22.0,
+                        editable.then_some(AppMessage::QueueSendAll),
+                    ));
             }
             rows = rows.push(footer);
         }

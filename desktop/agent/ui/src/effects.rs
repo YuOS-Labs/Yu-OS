@@ -483,6 +483,35 @@ pub(crate) fn open_task_stream(
     .map(cosmic::Action::App)
 }
 
+pub(crate) fn rebuild_queue_task(
+    endpoint: BridgeEndpoint,
+    running: String,
+    queued: Vec<String>,
+    requests: Vec<ChatRequest>,
+    stop: bool,
+) -> Task<Message> {
+    Task::perform(
+        async move {
+            for id in queued.iter().rev() {
+                crate::bridge::cancel_followup(endpoint.clone(), id)
+                    .await
+                    .map_err(|error| format!("{error:#}"))?;
+            }
+            let mut tail = running;
+            let mut ids = Vec::new();
+            for request in requests {
+                tail = queue_follow_up(endpoint.clone(), &tail, request)
+                    .await
+                    .map_err(|error| format!("{error:#}"))?
+                    .task_id;
+                ids.push(tail.clone());
+            }
+            Ok(ids)
+        },
+        move |result| cosmic::Action::App(Message::QueueRebuilt { result, stop }),
+    )
+}
+
 pub(crate) fn queue_follow_up_task(
     endpoint: BridgeEndpoint,
     predecessor_id: String,

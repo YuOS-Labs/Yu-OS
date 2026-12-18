@@ -36,7 +36,7 @@ session lifetime, not a Yu-desktop prerequisite.
 | `src/workspace_share.rs` | Validates and encodes the App-to-Workspace-center path hand-off (`workspace_share` Ask Yu intent and the private `workspace-share` control line); suggestions only pre-fill the sharing form, with no authority, broker call or persistence |
 | `src/workspaces.rs`, `src/bridge/workspaces.rs` | Fluent semantic Workspace center, exact context/sharing revisions, local file/folder selection and scoped source/search/index presentation over shared DTOs |
 | `src/presented.rs` | Replays `yu_clarify` question cards and `yu_todo` task lists from transcript tool inputs: the pending question, its answering prompt, the docked list and per-message task changes; no tool execution or persistence |
-| `src/queue_panel.rs` | Fetched per-Job follow-up previews, individual cancellation and exact selected-list confirmation; no local queue or cancellation authority |
+| `src/queue_panel.rs` | Fetched per-Job follow-up cards with steer, edit, reorder, delete and Send all actions, individual cancellation and exact selected-list confirmation; no local queue or cancellation authority |
 | `src/overlay.rs` | Deferred context submission, file-picker focus, and layer-surface lifecycle; activation type is owned by `yuos-runtime` |
 | `src/views.rs` | Read-only widget composition for reasoning summaries, cumulative usage, collaboration tool cards and agent mail, nested session navigation, safe tool status/metrics, selected-image metadata, and other presentation state |
 | `src/styles.rs` | Presentation styles |
@@ -93,9 +93,13 @@ Closing or navigating away from a live stream detaches only the viewer after
 task identity and canonical session identity are known. Reopening fetches the
 broker's bounded Job/message projection, refuses incomplete task bindings, and
 replays the existing task from cursor zero without resubmission. Stop remains
-an explicit `task.cancel`. Busy composer submissions create durable
-`after_task_id` follow-ups through a bridge route that derives the session from
-the owner-checked predecessor; UI queue counts are presentation state only.
+an explicit `task.cancel`. While busy, Enter steers (interrupts the running
+turn) and Ctrl+Enter or Queue creates durable `after_task_id` follow-ups through
+a bridge route that derives the session from the owner-checked predecessor; UI
+queue counts are presentation state only. Steer, edit, reorder and Send all
+re-chain the queue: cancel queued Jobs tail-first, then queue the new order
+after the running Job; steering with a non-empty queue stops only the running
+Job instead of interrupting (which would cancel every queued Job).
 Web/native queue controls cancel only explicitly listed Jobs through the
 existing task cancellation route. Stopping current work keeps its successors.
 Selected-list confirmations freeze their task ids and exclude later arrivals;

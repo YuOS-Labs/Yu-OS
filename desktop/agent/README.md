@@ -199,9 +199,15 @@ formatting is rendered as text arrives. Stop freezes reply text and waits for
 the durable task result before showing the outcome. Dropping the client stream
 only detaches that viewer. Reopening its canonical conversation uses verified task bindings
 to reconstruct the prompt and replay `task.stream`. While a stream is active,
-follow-ups are durable `after_task_id` Jobs whose session is derived from the
-owner-checked predecessor rather than from UI input. Stopping the current Job
-leaves follow-ups queued; the terminal event triggers attachment to the next Job.
+Enter steers: the draft interrupts the running turn. Ctrl+Enter (or the Queue
+button) queues it instead as a durable `after_task_id` Job whose session is
+derived from the owner-checked predecessor rather than from UI input. Queued
+cards can be steered, edited, reordered, deleted, or sent all as one turn; the
+UI re-chains the queue by cancelling queued Jobs tail-first and queueing the
+new order after the running Job (queued previews carry text only, so re-chained
+items drop attachments). Steering with a queue puts the message first and stops
+only the running Job. Stopping the current Job leaves follow-ups queued; the
+terminal event triggers attachment to the next Job.
 
 Native image attachment uses desktop presentation protocol v3. The file chooser
 reads only an explicitly selected PNG/JPEG/GIF/WebP image, enforces the shared
