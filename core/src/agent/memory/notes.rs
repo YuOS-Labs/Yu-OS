@@ -24,8 +24,6 @@ use super::ontology::{self, FactLifetime};
 pub const MEMORY_FILE: &str = "MEMORY.md";
 /// Canonical file name for user preferences / persona.
 pub const USER_FILE: &str = "USER.md";
-/// Legacy note name for summaries written before the monthly split.
-pub const SESSION_SUMMARIES_FILE: &str = "SESSIONS.md";
 /// Prefix for monthly session-summary notes.
 pub const MONTHLY_SESSION_SUMMARIES_PREFIX: &str = "SESSIONS-";
 

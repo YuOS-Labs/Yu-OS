@@ -74,7 +74,7 @@ use sha2::{Digest, Sha256};
 use crate::agent::llm::auxiliary::AuxiliaryClient;
 use crate::agent::memory::notes::{
     current_structured_values, is_monthly_session_summary_file, NotesStore, MEMORY_FILE,
-    sort_session_summary_notes, MONTHLY_SESSION_SUMMARIES_PREFIX, SESSION_SUMMARIES_FILE,
+    sort_session_summary_notes, MONTHLY_SESSION_SUMMARIES_PREFIX,
 };
 use crate::agent::memory::ontology::{self, FactLifetime};
 use crate::agent::memory::sqlite_fts::{MemoryDb, MessageRow};
@@ -705,7 +705,7 @@ fn prior_session_summary(
 ) -> Result<Option<String>, CurationError> {
     let digest = session_summary_digest(session_id);
     let mut names = notes.list().map_err(CurationError::Notes)?;
-    names.retain(|name| name == SESSION_SUMMARIES_FILE || is_monthly_session_summary_file(name));
+    names.retain(|name| is_monthly_session_summary_file(name));
     sort_session_summary_notes(&mut names);
     for name in names {
         let Some(content) = notes.read(&name).map_err(CurationError::Notes)? else {
@@ -828,9 +828,7 @@ fn update_session_summary(
         .map_err(CurationError::Notes)?;
 
     for name in notes.list().map_err(CurationError::Notes)? {
-        if name == target_file
-            || (name != SESSION_SUMMARIES_FILE && !is_monthly_session_summary_file(&name))
-        {
+        if name == target_file || !is_monthly_session_summary_file(&name) {
             continue;
         }
         notes
