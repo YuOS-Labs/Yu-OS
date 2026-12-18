@@ -7615,6 +7615,7 @@ dependencies = [
  "sentencex",
  "serde",
  "serde_json",
+ "smithay-client-toolkit",
  "tokio",
  "tracing",
  "tracing-subscriber",

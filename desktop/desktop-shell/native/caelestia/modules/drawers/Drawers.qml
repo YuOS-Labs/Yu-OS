@@ -16,7 +16,7 @@ Variants {
             id: top
 
             screen: scope.modelData
-            visible: Quiet.barShowAllDisplays || scope.modelData === Screens.screens[0]
+            visible: Quiet.barShowAllDisplays || scope.modelData.name === Quiet.primaryDisplayName
             menuPage: menu.page
             activeWidgetPopupId: menu.opened && menu.widgetAnchored ? (menu.dockWidgetsPage ? menu.focusDockWidget : menu.widgetTriggerId) : ""
             genieOverlay: genie

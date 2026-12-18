@@ -23,7 +23,7 @@ Singleton {
     property bool previewActive: false
 
     readonly property bool zhLocale: Qt.locale().name.startsWith("zh")
-    readonly property string primaryScreenName: Screens.screens[0]?.name ?? "eDP-1"
+    readonly property string primaryScreenName: Quiet.primaryDisplayName
 
     // Shared Pomodoro Focus Timer state (synchronized across Desktop card and Dock pill)
     readonly property var pomoPresets: [15, 25, 45, 60]

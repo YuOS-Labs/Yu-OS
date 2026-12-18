@@ -337,12 +337,9 @@ StyledWindow {
     }
 
     function publishAgentAnchor(): void {
-        const primary = !Hypr.focusedMonitor
-            || (screen && screen.name === Hypr.focusedMonitor.name)
-            || screen === Screens.screens[0];
-        if (!primary)
+        if (!screen?.name)
             return;
-        Quiet.updateAgentAnchor({
+        Quiet.updateAgentAnchor(screen.name, {
             visible: root.visible && Quiet.barShowAgent,
             position: Quiet.barPosition,
             alignment: Quiet.barAlignment,
@@ -431,6 +428,12 @@ StyledWindow {
             Qt.callLater(root.publishAgentAnchor);
         }
         function onBarShowAgentChanged(): void {
+            Qt.callLater(root.publishAgentAnchor);
+        }
+        function onBarShowAllDisplaysChanged(): void {
+            Qt.callLater(root.publishAgentAnchor);
+        }
+        function onPrimaryDisplayNameChanged(): void {
             Qt.callLater(root.publishAgentAnchor);
         }
     }
@@ -974,6 +977,7 @@ StyledWindow {
                         anchors.horizontalCenter: parent.horizontalCenter
                         Accessible.name: Tr.tr("Yu Agent")
                         onClicked: {
+                            root.publishAgentAnchor();
                             root.launched();
                             Quiet.activate(DesktopMenu.agent);
                         }
@@ -1260,6 +1264,7 @@ StyledWindow {
                         objectName: "taskbarLogo"
                         Accessible.name: Tr.tr("Yu Agent")
                         onClicked: {
+                            root.publishAgentAnchor();
                             root.launched();
                             Quiet.activate(DesktopMenu.agent);
                         }

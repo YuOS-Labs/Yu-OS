@@ -26,7 +26,7 @@ Scope {
     function run(x: real, y: real): void {
         action = ["rewrite", "custom"].includes(Quiet.longRightPress) ? Quiet.longRightPress : "translate";
         screen = Screens.screens.find(s => x >= s.x && x < s.x + s.width && y >= s.y && y < s.y + s.height)
-            ?? Screens.screens[0] ?? null;
+            ?? Screens.screens.find(s => s.name === Quiet.primaryDisplayName) ?? null;
         if (!screen)
             return;
         pointX = x - screen.x;

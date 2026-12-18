@@ -1,17 +1,19 @@
+use std::collections::HashMap;
 use std::io::{Read as _, Write as _};
 use std::os::unix::fs::PermissionsExt;
 use std::os::unix::net::UnixStream as StdUnixStream;
 use std::path::PathBuf;
 
 use cosmic::app::Task;
-use cosmic::iced::{Limits, Size, Subscription};
 use cosmic::iced::platform_specific::runtime::wayland::layer_surface::{
-    IcedMargin, SctkLayerSurfaceSettings,
+    IcedMargin, IcedOutput, SctkLayerSurfaceSettings,
 };
 use cosmic::iced::platform_specific::shell::commands::layer_surface::{
     Anchor, KeyboardInteractivity, Layer, destroy_layer_surface, get_layer_surface,
 };
+use cosmic::iced::{Limits, Size, Subscription};
 use cosmic::iced::window::{self, Id as SurfaceId};
+use smithay_client_toolkit::reexports::client::protocol::wl_output::WlOutput;
 use tokio::io::AsyncReadExt;
 use tokio::net::UnixListener;
 
@@ -51,7 +53,6 @@ pub(crate) const MIN_HUD_WIDTH: f32 = 240.0;
 pub(crate) const MAX_HUD_WIDTH: f32 = 1200.0;
 pub(crate) const DEFAULT_HUD_HEIGHT: f32 = 370.0;
 pub(crate) const MIN_HUD_HEIGHT: f32 = 160.0;
-pub(crate) const MAX_HUD_HEIGHT: f32 = 1200.0;
 pub(crate) const DEFAULT_HUD_FONT_SIZE: f32 = 12.5;
 pub(crate) const MIN_HUD_FONT_SIZE: f32 = 9.5;
 pub(crate) const MAX_HUD_FONT_SIZE: f32 = 22.5;
@@ -93,7 +94,7 @@ impl VoiceHudSize {
     pub(crate) fn clamped(width: f32, height: f32) -> Self {
         Self {
             width: width.clamp(MIN_HUD_WIDTH, MAX_HUD_WIDTH).round(),
-            height: height.clamp(MIN_HUD_HEIGHT, MAX_HUD_HEIGHT).round(),
+            height: height.max(MIN_HUD_HEIGHT).round(),
         }
     }
 }
@@ -337,26 +338,24 @@ fn resize_layer_surface(id: SurfaceId, width: u32, height: u32) -> Task<Message>
     window::resize(id, Size::new(width as f32, height as f32))
 }
 
-fn screen_workarea() -> (i32, i32) {
-    if let Some(path) = panel_anchor_path()
-        && let Ok(raw) = std::fs::read_to_string(path)
-        && let Ok(val) = serde_json::from_str::<serde_json::Value>(&raw)
+fn screen_workarea(anchor: Option<PanelAnchor>) -> (i32, i32) {
+    if let Some(pa) = anchor
+        && pa.screen_width >= 400
+        && pa.screen_height >= 400
     {
-        let sw = val.get("screenWidth").and_then(|v| v.as_i64()).unwrap_or(0) as i32;
-        let sh = val.get("screenHeight").and_then(|v| v.as_i64()).unwrap_or(0) as i32;
-        if sw >= 400 && sh >= 400 {
-            let visible = val.get("visible").and_then(|v| v.as_bool()).unwrap_or(true);
-            let auto_hide = val.get("autoHide").and_then(|v| v.as_bool()).unwrap_or(false);
-            let thick = if visible && !auto_hide {
-                val.get("barThickness").and_then(|v| v.as_i64()).unwrap_or(44) as i32
-            } else {
-                0
-            };
-            return match val.get("position").and_then(|v| v.as_str()).unwrap_or("top") {
-                "left" | "right" => ((sw - thick).max(400), sh),
-                _ => (sw, (sh - thick).max(400)),
-            };
-        }
+        let thick = if !pa.auto_hide {
+            pa.bar_thickness.max(0)
+        } else {
+            0
+        };
+        return match pa.position {
+            PanelPosition::Left | PanelPosition::Right => {
+                ((pa.screen_width - thick).max(400), pa.screen_height)
+            }
+            PanelPosition::Top | PanelPosition::Bottom => {
+                (pa.screen_width, (pa.screen_height - thick).max(400))
+            }
+        };
     }
     if let Some(sock) = hyprland_socket_path()
         && let Some(raw) = hyprland_ipc(&sock, "j/monitors")
@@ -422,7 +421,23 @@ fn panel_socket_path() -> Option<PathBuf> {
     if let Some(anchor_path) = panel_anchor_path()
         && let Ok(raw) = std::fs::read_to_string(anchor_path)
         && let Ok(val) = serde_json::from_str::<serde_json::Value>(&raw)
-        && let Some(sock) = panel_socket_from_anchor(&val)
+        && let Some(sock) = panel_socket_from_anchor(&val).or_else(|| {
+            let screens = val.get("screens").and_then(serde_json::Value::as_object)?;
+            let focused = focused_monitor_name();
+            let primary = val
+                .get("primaryScreenName")
+                .and_then(serde_json::Value::as_str);
+            let selected = focused
+                .as_deref()
+                .and_then(|name| screens.get(name))
+                .filter(|item| item.get("visible").and_then(|v| v.as_bool()).unwrap_or(false))
+                .or_else(|| {
+                    primary
+                        .and_then(|name| screens.get(name))
+                        .filter(|item| item.get("visible").and_then(|v| v.as_bool()).unwrap_or(false))
+                })?;
+            panel_socket_from_anchor(selected)
+        })
     {
         return Some(sock);
     }
@@ -437,6 +452,8 @@ struct PanelBridge {
     stream: Option<StdUnixStream>,
     socket_path: Option<PathBuf>,
     last_phase: Option<&'static str>,
+    output_handles: HashMap<String, WlOutput>,
+    selected_output: Option<WlOutput>,
 }
 
 impl PanelBridge {
@@ -497,16 +514,44 @@ impl PanelBridge {
     }
 
     fn read_anchor(&mut self) -> Option<PanelAnchor> {
+        self.selected_output = None;
         let path = panel_anchor_path()?;
         let raw = std::fs::read_to_string(path).ok()?;
         let val: serde_json::Value = serde_json::from_str(&raw).ok()?;
-        if !val.get("visible").and_then(|v| v.as_bool()).unwrap_or(false) {
-            return None;
-        }
+        let focused_screen = focused_monitor_name();
+        let screens = val.get("screens").and_then(serde_json::Value::as_object);
+        let primary_screen = val
+            .get("primaryScreenName")
+            .and_then(serde_json::Value::as_str);
+        let (screen_name, anchor) = focused_screen
+            .as_deref()
+            .and_then(|name| screens.and_then(|items| items.get(name)).map(|item| (name, item)))
+            .filter(|(_, item)| item.get("visible").and_then(|v| v.as_bool()).unwrap_or(false))
+            .or_else(|| {
+                primary_screen
+                    .and_then(|name| screens.and_then(|items| items.get(name)).map(|item| (name, item)))
+                    .filter(|(_, item)| item.get("visible").and_then(|v| v.as_bool()).unwrap_or(false))
+            })
+            .or_else(|| {
+                val.get("visible")
+                    .and_then(|v| v.as_bool())
+                    .unwrap_or(false)
+                    .then(|| {
+                        (
+                            val.get("screenName")
+                                .and_then(|v| v.as_str())
+                                .or(focused_screen.as_deref())
+                                .or(primary_screen)
+                                .unwrap_or(""),
+                            &val,
+                        )
+                    })
+            })?;
+        self.selected_output = self.output_handles.get(screen_name).cloned();
         // Best-effort connect/rebind to the panel voice socket (e.g. after a shell reload);
         // keep docking to the visible panel even if the animation socket is temporarily unavailable.
-        let _ = self.connect_to(panel_socket_from_anchor(&val));
-        let position = match val.get("position").and_then(|v| v.as_str()).unwrap_or("top") {
+        let _ = self.connect_to(panel_socket_from_anchor(anchor));
+        let position = match anchor.get("position").and_then(|v| v.as_str()).unwrap_or("top") {
             "bottom" => PanelPosition::Bottom,
             "left" => PanelPosition::Left,
             "right" => PanelPosition::Right,
@@ -514,14 +559,33 @@ impl PanelBridge {
         };
         Some(PanelAnchor {
             position,
-            x: val.get("x").and_then(|v| v.as_i64()).unwrap_or(8) as i32,
-            y: val.get("y").and_then(|v| v.as_i64()).unwrap_or(0) as i32,
-            bar_thickness: val.get("barThickness").and_then(|v| v.as_i64()).unwrap_or(44) as i32,
-            auto_hide: val.get("autoHide").and_then(|v| v.as_bool()).unwrap_or(false),
-            screen_width: val.get("screenWidth").and_then(|v| v.as_i64()).unwrap_or(0) as i32,
-            screen_height: val.get("screenHeight").and_then(|v| v.as_i64()).unwrap_or(0) as i32,
+            x: anchor.get("x").and_then(|v| v.as_i64()).unwrap_or(8) as i32,
+            y: anchor.get("y").and_then(|v| v.as_i64()).unwrap_or(0) as i32,
+            bar_thickness: anchor.get("barThickness").and_then(|v| v.as_i64()).unwrap_or(44) as i32,
+            auto_hide: anchor.get("autoHide").and_then(|v| v.as_bool()).unwrap_or(false),
+            screen_width: anchor.get("screenWidth").and_then(|v| v.as_i64()).unwrap_or(0) as i32,
+            screen_height: anchor.get("screenHeight").and_then(|v| v.as_i64()).unwrap_or(0) as i32,
         })
     }
+
+    fn set_output_handle(&mut self, name: String, output: WlOutput) {
+        self.output_handles.insert(name, output);
+    }
+
+    fn take_output_handle(&mut self) -> Option<WlOutput> {
+        self.selected_output.take()
+    }
+}
+
+fn focused_monitor_name() -> Option<String> {
+    let sock = hyprland_socket_path()?;
+    let raw = hyprland_ipc(&sock, "j/monitors")?;
+    let monitors: Vec<serde_json::Value> = serde_json::from_str(&raw).ok()?;
+    monitors
+        .iter()
+        .find(|monitor| monitor.get("focused").and_then(|v| v.as_bool()).unwrap_or(false))
+        .and_then(|monitor| monitor.get("name").and_then(|v| v.as_str()))
+        .map(str::to_string)
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -889,6 +953,10 @@ impl OverlayState {
         self.hud_font_size
     }
 
+    pub(crate) fn set_output_handle(&mut self, name: String, output: WlOutput) {
+        self.panel.set_output_handle(name, output);
+    }
+
     pub(crate) fn adjust_hud_font_size(&mut self, delta: f32) {
         let next = ((self.hud_font_size + delta) * 2.0).round() / 2.0;
         let clamped = next.clamp(MIN_HUD_FONT_SIZE, MAX_HUD_FONT_SIZE);
@@ -903,12 +971,12 @@ impl OverlayState {
     }
 
     pub(crate) fn max_hud_size(&self) -> (f32, f32) {
-        let (usable_w, usable_h) = screen_workarea();
+        let (usable_w, usable_h) = screen_workarea(self.panel_anchor);
         if self.kind == Some(OverlayKind::LiveVoice) {
             let avail_w = (usable_w - 24).max(436);
             let avail_h = (usable_h - self.voice_margin.top - 24).max(280);
             let max_w = ((avail_w - 56) as f32).clamp(380.0, MAX_HUD_WIDTH);
-            let max_h = ((avail_h - 120) as f32).clamp(MIN_HUD_HEIGHT, MAX_HUD_HEIGHT);
+            let max_h = ((avail_h - 120) as f32).max(MIN_HUD_HEIGHT);
             (max_w, max_h)
         } else {
             let avail_w =
@@ -917,7 +985,7 @@ impl OverlayState {
                 (usable_h - self.voice_margin.top.max(self.voice_margin.bottom) - 24).max(260);
             let pad_h = if self.panel_anchor.is_some() { 30 } else { 130 };
             let max_w = ((avail_w - 28) as f32).clamp(MIN_HUD_WIDTH, MAX_HUD_WIDTH);
-            let max_h = ((avail_h - pad_h) as f32).clamp(MIN_HUD_HEIGHT, MAX_HUD_HEIGHT);
+            let max_h = ((avail_h - pad_h) as f32).max(MIN_HUD_HEIGHT);
             (max_w, max_h)
         }
     }
@@ -967,7 +1035,7 @@ impl OverlayState {
         if !expanded {
             return (448, 98);
         }
-        let (usable_w, usable_h) = screen_workarea();
+        let (usable_w, usable_h) = screen_workarea(self.panel_anchor);
         let max_w = (usable_w - 24).max(400) as u32;
         let max_h = (usable_h - self.voice_margin.top - 12).max(240) as u32;
         let sheet_w = size.width.max(380.0).round() as u32;
@@ -980,7 +1048,7 @@ impl OverlayState {
         if self.kind == Some(OverlayKind::LiveVoice) {
             return self.live_voice_dimensions(size, self.live_sheet_expanded);
         }
-        let (usable_w, usable_h) = screen_workarea();
+        let (usable_w, usable_h) = screen_workarea(self.panel_anchor);
         let max_w = (usable_w - self.voice_margin.left.max(self.voice_margin.right) - 8).max(280) as u32;
         let max_h = (usable_h - self.voice_margin.top.max(self.voice_margin.bottom) - 8).max(200) as u32;
         let (w, h) = if self.panel_anchor.is_some() {
@@ -1174,7 +1242,7 @@ impl OverlayState {
                 None
             };
         }
-        let (width, height, anchor, margin) = if kind == OverlayKind::LiveVoice {
+        let (mut width, mut height, anchor, margin) = if kind == OverlayKind::LiveVoice {
             let top = match self.panel_anchor {
                 Some(pa) if pa.position == PanelPosition::Top && pa.auto_hide => {
                     pa.bar_thickness.max(0)
@@ -1187,7 +1255,7 @@ impl OverlayState {
             (w, h, Anchor::TOP, margin)
         } else if kind == OverlayKind::Voice {
             if let Some(pa) = self.panel_anchor {
-                let (usable_w, usable_h) = screen_workarea();
+                let (usable_w, usable_h) = screen_workarea(self.panel_anchor);
                 let w = (self.hud_size.width.round() as u32 + 28).min((usable_w - 8).max(280) as u32);
                 let h = (self.hud_size.height.round() as u32 + 30).min((usable_h - 8).max(200) as u32);
                 let bar_offset = if pa.auto_hide { pa.bar_thickness.max(0) } else { 0 };
@@ -1195,7 +1263,7 @@ impl OverlayState {
                     PanelPosition::Top => {
                         let raw_left = (pa.x - 8).max(0);
                         let left = if pa.screen_width > w as i32 {
-                            raw_left.min(pa.screen_width - w as i32)
+                            raw_left.min((usable_w - w as i32).max(0))
                         } else {
                             raw_left
                         };
@@ -1219,7 +1287,7 @@ impl OverlayState {
                     PanelPosition::Left => {
                         let raw_top = (pa.y - 6).max(0);
                         let top = if pa.screen_height > h as i32 {
-                            raw_top.min(pa.screen_height - h as i32)
+                            raw_top.min((usable_h - h as i32).max(0))
                         } else {
                             raw_top
                         };
@@ -1245,7 +1313,7 @@ impl OverlayState {
                 (w, h, anchor, margin)
             } else {
                 let prefs = load_voice_prefs();
-                let (usable_w, usable_h) = screen_workarea();
+                let (usable_w, usable_h) = screen_workarea(self.panel_anchor);
                 let w = (self.hud_size.width.round() as u32 + 28).min((usable_w - 8).max(280) as u32);
                 let h = (self.hud_size.height.round() as u32 + 130).min((usable_h - 8).max(260) as u32);
                 let align_right = prefs.orb_x >= 0.5;
@@ -1275,6 +1343,20 @@ impl OverlayState {
             let (w, h) = kind.dimensions();
             (w, h, kind.anchor(), kind.margin())
         };
+        if matches!(kind, OverlayKind::Voice | OverlayKind::LiveVoice) {
+            self.hud_size = self.clamp_hud_size(self.hud_size.width, self.hud_size.height);
+            (width, height) = self.voice_surface_dimensions(self.hud_size);
+        }
+        let output = if matches!(kind, OverlayKind::Voice | OverlayKind::LiveVoice)
+            && self.panel_anchor.is_some()
+        {
+            self.panel
+                .take_output_handle()
+                .map(IcedOutput::Output)
+                .unwrap_or_default()
+        } else {
+            IcedOutput::default()
+        };
         tasks.push(get_layer_surface(SctkLayerSurfaceSettings {
             id,
             layer: Layer::Overlay,
@@ -1284,7 +1366,7 @@ impl OverlayState {
                 KeyboardInteractivity::OnDemand
             },
             anchor,
-            output: Default::default(),
+            output,
             namespace: "yuos-agent".into(),
             margin,
             size: Some((Some(width), Some(height))),

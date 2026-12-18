@@ -87,6 +87,6 @@ Item {
         id: impl
 
         anchors.fill: parent
-        audible: QsWindow.window?.screen === Screens.screens[0]
+        audible: QsWindow.window?.screen?.name === Quiet.primaryDisplayName
     }
 }

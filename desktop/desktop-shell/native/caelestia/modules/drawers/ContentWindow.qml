@@ -26,7 +26,7 @@ StyledWindow {
             if (Hypr.monitorFor(s)?.focused)
                 return root.screen === s;
         }
-        return root.screen === Screens.screens[0];
+        return root.screen?.name === Quiet.primaryDisplayName;
     }
     readonly property bool showNearbyConfirm: Quiet.nearbyConfirmPending && isTargetModalScreen
     readonly property bool hasContent: screenState.osd
@@ -89,7 +89,7 @@ StyledWindow {
         id: liveIsland
 
         suppressed: root.topBar.hasFullscreen
-        primaryScreen: root.screen === Screens.screens[0]
+        primaryScreen: root.screen?.name === Quiet.primaryDisplayName
         anchors.horizontalCenter: parent.horizontalCenter
         y: Quiet.barVertical
             ? 16

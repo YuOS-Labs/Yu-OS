@@ -18,6 +18,7 @@ use cosmic::widget::container;
 use cosmic::{Application, Element, executor, theme, widget};
 use futures::future::AbortHandle;
 use serde::{Deserialize, Serialize};
+use smithay_client_toolkit::reexports::client::protocol::wl_output::WlOutput;
 use tracing::warn;
 
 mod activities;
@@ -177,6 +178,7 @@ pub enum Message {
     Activities(activities::Message),
     Memory(memory_center::Message),
     Workspaces(workspaces::Message),
+    OpenAgent(String),
     NewWorkspaceConversation(Option<String>),
     WorkspaceConversationCreated { generation:u64, session_index:usize, result:Result<SessionSummary,String> },
     Queue(queue_panel::Message),
@@ -317,6 +319,7 @@ pub enum Message {
     BridgeTick,
     BridgeConnected(Result<BridgeEndpoint, String>),
     Layer(LayerEvent, SurfaceId),
+    OutputAvailable(String, WlOutput),
 }
 
 pub struct App {
@@ -663,6 +666,7 @@ impl Application for App {
                 }
                 Task::none()
             }
+            Message::OpenAgent(id) => self.select_and_load_remote_session(id),
             Message::DragWindow => match self.core.main_window_id() {
                 Some(id) => cosmic::command::drag(id),
                 None => Task::none(),
@@ -2255,6 +2259,10 @@ impl Application for App {
                     Task::none()
                 }
             }
+            Message::OutputAvailable(name, output) => {
+                self.overlay.set_output_handle(name, output);
+                Task::none()
+            }
             Message::Layer(LayerEvent::Unfocused, id) => {
                 if !self.overlay.is_surface(id)
                     || self.overlay.file_picker_open()
@@ -2302,6 +2310,19 @@ impl Application for App {
 
     fn subscription(&self) -> Subscription<Message> {
         let mut subscriptions = Vec::new();
+        subscriptions.push(event::listen_with(|event, _, _| match event {
+            cosmic::iced::Event::PlatformSpecific(PlatformSpecific::Wayland(
+                wayland::Event::Output(output_event, output),
+            )) => {
+                let name = match output_event {
+                    wayland::OutputEvent::Created(Some(info))
+                    | wayland::OutputEvent::InfoUpdate(info) => info.name,
+                    _ => None,
+                };
+                name.map(|name| Message::OutputAvailable(name, output))
+            }
+            _ => None,
+        }));
         if self.stream.is_active() { subscriptions.push(cosmic::iced::time::every(Duration::from_secs(3)).map(|_|Message::QueueTick)); }
         if self.flags.overlay {
             if !self.flags.private_overlay {

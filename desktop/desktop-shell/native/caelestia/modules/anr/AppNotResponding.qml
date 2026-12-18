@@ -28,7 +28,7 @@ Scope {
         for (const s of Screens.screens)
             if (Hypr.monitorFor(s)?.focused)
                 return s;
-        return Screens.screens[0] ?? null;
+        return Screens.screens.find(s => s.name === Quiet.primaryDisplayName) ?? null;
     }
 
     function displayNameFor(appClass: string, appTitle: string): string {

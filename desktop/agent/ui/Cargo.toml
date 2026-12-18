@@ -40,6 +40,7 @@ yuos-sdk = { path = "../../../yuos-sdk/rust" }
 # backend treats `audio/wav` as the canonical upload format.
 cpal = "0.15"
 hound = "3.5"
+smithay-client-toolkit = "0.20.0"
 # Same sentence segmenter Pipecat uses for streamed TTS text.
 sentencex = "0.1"
 # Silero VAD + Smart Turn (Pipecat turn detection) on the ONNX Runtime shipped

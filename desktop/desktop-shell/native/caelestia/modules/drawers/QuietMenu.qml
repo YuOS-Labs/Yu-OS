@@ -3094,6 +3094,19 @@ StyledWindow {
                     Separator {}
 
                     PinMenuItem {
+                        label: Quiet.barShowAllDisplays
+                            ? Tr.tr("Show on main display only")
+                            : Tr.tr("Show on all displays")
+                        drawing: "M2.5 3.5 H7.2 V7.2 H2.5 Z M8.8 3.5 H13.5 V7.2 H8.8 Z M2.5 8.8 H7.2 V12.5 H2.5 Z M8.8 8.8 H13.5 V12.5 H8.8 Z"
+                        onClicked: {
+                            Quiet.setBarShowAllDisplays(!Quiet.barShowAllDisplays);
+                            root.page = "";
+                        }
+                    }
+
+                    Separator {}
+
+                    PinMenuItem {
                         label: Quiet.barPosition === "bottom" ? Tr.tr("Bottom  ✓") : Tr.tr("Bottom")
                         drawing: "M2.5 3 H13.5 V13 H2.5 Z M2.5 10 H13.5"
                         onClicked: {

@@ -71,6 +71,12 @@ Singleton {
         const pos = (preferences.barPosition || "top").toLowerCase();
         return (pos === "bottom" || pos === "left" || pos === "right") ? pos : "top";
     }
+    readonly property string primaryDisplayName: {
+        const selected = `${preferences.primaryDisplayName || ""}`;
+        return Screens.screens.some(screen => screen.name === selected)
+            ? selected
+            : (Screens.screens[0]?.name ?? "");
+    }
     readonly property bool barVertical: barPosition === "left" || barPosition === "right"
     readonly property bool barFloating: preferences.barFloating !== false
     readonly property int barEdgeGap: {
@@ -151,7 +157,7 @@ Singleton {
     }
     readonly property int barIconPx: barIconSize === "small" ? 24 : (barIconSize === "large" ? 36 : 30)
     readonly property bool barAutoHide: Boolean(preferences.barAutoHide)
-    readonly property bool barShowAllDisplays: preferences.barShowAllDisplays !== false
+    readonly property bool barShowAllDisplays: Boolean(preferences.barShowAllDisplays)
     readonly property real barOpacity: {
         const v = Number(preferences.barOpacity);
         return isFinite(v) && v > 0 ? Math.max(0.5, Math.min(1.0, v)) : 0.94;
@@ -197,13 +203,37 @@ Singleton {
     property real agentVoicePeak: 0.0
     readonly property bool agentVoiceActive: agentVoicePhase !== "idle"
     property string _lastAgentAnchorJson: ""
+    property var _agentAnchors: ({})
     property var _activeVoiceSocket: null
 
-    function updateAgentAnchor(anchor: var): void {
+    onPrimaryDisplayNameChanged: writeAgentAnchors()
+    onBarShowAllDisplaysChanged: writeAgentAnchors()
+
+    function updateAgentAnchor(screenName: string, anchor: var): void {
+        if (!runtimeDir || !screenName)
+            return;
+        const anchors = Object.assign({}, _agentAnchors);
+        anchors[screenName] = Object.assign({}, anchor, {
+            screenName,
+            socket: agentVoiceSocketPath
+        });
+        _agentAnchors = anchors;
+        writeAgentAnchors();
+    }
+
+    function writeAgentAnchors(): void {
         if (!runtimeDir)
             return;
-        const payload = Object.assign({}, anchor, { socket: agentVoiceSocketPath });
-        const json = JSON.stringify(payload);
+        const screens = {};
+        for (const screen of Screens.screens) {
+            const anchor = _agentAnchors[screen.name];
+            if (anchor && (barShowAllDisplays || screen.name === primaryDisplayName))
+                screens[screen.name] = anchor;
+        }
+        const json = JSON.stringify({
+            primaryScreenName: primaryDisplayName,
+            screens
+        });
         if (json === _lastAgentAnchorJson)
             return;
         _lastAgentAnchorJson = json;
@@ -796,6 +826,10 @@ Singleton {
         preferences.barAutoHide = enabled;
     }
 
+    function setBarShowAllDisplays(enabled: bool): void {
+        preferences.barShowAllDisplays = enabled;
+    }
+
     function setBarPosition(pos: string): void {
         const lower = `${pos || ""}`.toLowerCase();
         if (lower === "top" || lower === "bottom" || lower === "left" || lower === "right")
@@ -1138,6 +1172,7 @@ Singleton {
             property string appearance: "dark"
             property string themePreset: ""
             property string barPosition: "top"
+            property string primaryDisplayName: ""
             property bool barFloating: true
             property int barEdgeGap: 10
             property bool barMagnify: true
@@ -1163,7 +1198,7 @@ Singleton {
             property int barHeight: 48
             property string barIconSize: "medium"
             property bool barAutoHide: false
-            property bool barShowAllDisplays: true
+            property bool barShowAllDisplays: false
             property real barOpacity: 0.94
             property string barAppearance: "match"
             property bool barShowAgent: true
