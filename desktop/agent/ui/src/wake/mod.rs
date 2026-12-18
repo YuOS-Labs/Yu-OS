@@ -36,6 +36,9 @@ struct WakeConfig {
     enabled: bool,
     #[serde(default)]
     name: String,
+    /// Model phone tokens learned from the first enrollment recording.
+    #[serde(default)]
+    pronunciation: Vec<String>,
     /// Normalized speaker embeddings of the enrolled wake phrases.
     #[serde(default)]
     profile: Vec<Vec<f32>>,
@@ -43,7 +46,8 @@ struct WakeConfig {
 
 impl WakeConfig {
     fn path() -> Option<PathBuf> {
-        std::env::var_os("HOME").map(|home| PathBuf::from(home).join(".config/yuos/agent-wake.json"))
+        std::env::var_os("HOME")
+            .map(|home| PathBuf::from(home).join(".config/yuos/agent-wake.json"))
     }
 
     fn load() -> Self {
@@ -75,8 +79,11 @@ impl WakeConfig {
 
 #[derive(Debug, Clone)]
 pub enum Event {
-    /// Enrollment heard the wake phrase; carries its speaker embedding.
-    Heard(Vec<f32>),
+    /// Enrollment heard a wake phrase and, on the first step, learned its sounds.
+    Heard {
+        embedding: Vec<f32>,
+        pronunciation: Option<Vec<String>>,
+    },
     /// The owner said the wake phrase.
     Wake,
     Failed(String),
@@ -89,8 +96,14 @@ pub(crate) struct WakeState {
     keywords: Option<String>,
     revision: u64,
     pub(crate) draft: String,
-    enrollment: Option<(String, Vec<Vec<f32>>)>,
+    enrollment: Option<Enrollment>,
     pub(crate) error: Option<String>,
+}
+
+struct Enrollment {
+    keywords: Option<String>,
+    pronunciation: Option<Vec<String>>,
+    profile: Vec<Vec<f32>>,
 }
 
 impl WakeState {
@@ -105,7 +118,7 @@ impl WakeState {
     pub(crate) fn reload(&mut self) {
         self.config = WakeConfig::load();
         self.profile = Arc::new(self.config.profile.clone());
-        self.keywords = engine::wake_keywords(&self.config.name).ok();
+        self.keywords = engine::wake_keywords(&self.config.pronunciation).ok();
         self.revision += 1;
     }
 
@@ -114,7 +127,9 @@ impl WakeState {
     }
 
     pub(crate) fn is_enrolled(&self) -> bool {
-        !self.config.profile.is_empty() && self.config.name == self.draft.trim()
+        !self.config.profile.is_empty()
+            && !self.config.pronunciation.is_empty()
+            && self.config.name == self.draft.trim()
     }
 
     pub(crate) fn is_enrolling(&self) -> bool {
@@ -123,30 +138,35 @@ impl WakeState {
 
     /// Wake phrase the user should say now, and the step number.
     pub(crate) fn prompt(&self) -> Option<(usize, String)> {
-        let (_, heard) = self.enrollment.as_ref()?;
-        let step = heard.len();
-        Some((step + 1, format!("Hey {}{}", self.draft.trim(), ENROLL_FOLLOW_UPS[step])))
+        let enrollment = self.enrollment.as_ref()?;
+        let step = enrollment.profile.len();
+        Some((
+            step + 1,
+            format!("Hey {}{}", self.draft.trim(), ENROLL_FOLLOW_UPS[step]),
+        ))
     }
 
     /// Always-on listener, run by the resident overlay instance.
     pub(crate) fn listen(&self) -> Option<Subscription<Event>> {
-        if !self.config.enabled || self.profile.is_empty() {
+        if !self.config.enabled || self.profile.is_empty() || self.config.pronunciation.is_empty() {
             return None;
         }
         Some(subscription(Key {
             revision: self.revision,
-            keywords: self.keywords.clone()?,
+            keywords: Some(self.keywords.clone()?),
             profile: Some(Arc::clone(&self.profile)),
+            learn_pronunciation: false,
         }))
     }
 
     /// Microphone for the Settings enrollment.
     pub(crate) fn enroll(&self) -> Option<Subscription<Event>> {
-        let (keywords, _) = self.enrollment.as_ref()?;
+        let enrollment = self.enrollment.as_ref()?;
         Some(subscription(Key {
             revision: self.revision,
-            keywords: keywords.clone(),
+            keywords: enrollment.keywords.clone(),
             profile: None,
+            learn_pronunciation: enrollment.pronunciation.is_none(),
         }))
     }
 
@@ -169,19 +189,22 @@ impl WakeState {
     }
 
     pub(crate) fn start_enrollment(&mut self) {
-        match engine::wake_keywords(self.draft.trim()) {
-            Ok(keywords) => {
-                self.error = None;
-                self.enrollment = Some((keywords, Vec::new()));
-                self.revision += 1;
-                // The listener must not answer while the owner enrolls.
-                let config = self.config.clone();
-                self.config.enabled = false;
-                self.persist();
-                self.config = config;
-            }
-            Err(error) => self.error = Some(error),
+        if self.draft.trim().is_empty() {
+            self.error = Some("Enter a name first.".into());
+            return;
         }
+        self.error = None;
+        self.enrollment = Some(Enrollment {
+            keywords: None,
+            pronunciation: None,
+            profile: Vec::new(),
+        });
+        self.revision += 1;
+        // The listener must not answer while the owner enrolls.
+        let config = self.config.clone();
+        self.config.enabled = false;
+        self.persist();
+        self.config = config;
     }
 
     pub(crate) fn cancel_enrollment(&mut self) {
@@ -190,23 +213,57 @@ impl WakeState {
         }
     }
 
-    pub(crate) fn heard(&mut self, embedding: Vec<f32>) {
-        let Some((_, heard)) = self.enrollment.as_mut() else {
+    pub(crate) fn heard(&mut self, embedding: Vec<f32>, pronunciation: Option<Vec<String>>) {
+        let needs_pronunciation = self
+            .enrollment
+            .as_ref()
+            .is_some_and(|enrollment| enrollment.pronunciation.is_none());
+        if needs_pronunciation {
+            let Some(pronunciation) = pronunciation else {
+                self.cancel_enrollment();
+                self.error =
+                    Some("Couldn't learn the name's pronunciation. Record it again.".into());
+                return;
+            };
+            match engine::wake_keywords(&pronunciation) {
+                Ok(keywords) => {
+                    let Some(enrollment) = self.enrollment.as_mut() else {
+                        return;
+                    };
+                    enrollment.pronunciation = Some(pronunciation);
+                    enrollment.keywords = Some(keywords);
+                    self.revision += 1;
+                }
+                Err(error) => {
+                    self.cancel_enrollment();
+                    self.error = Some(error);
+                    return;
+                }
+            }
+        }
+        let Some(enrollment) = self.enrollment.as_mut() else {
             return;
         };
-        heard.push(embedding);
-        if heard.len() < ENROLL_FOLLOW_UPS.len() {
+        enrollment.profile.push(embedding);
+        if enrollment.profile.len() < ENROLL_FOLLOW_UPS.len() {
             return;
         }
-        let profile = self.enrollment.take().map(|(_, heard)| heard).unwrap_or_default();
+        let Some(enrollment) = self.enrollment.take() else {
+            return;
+        };
+        let Some(pronunciation) = enrollment.pronunciation else {
+            self.error = Some("Couldn't learn the name's pronunciation.".into());
+            return;
+        };
         self.config = WakeConfig {
             enabled: true,
             name: self.draft.trim().to_string(),
-            profile,
+            pronunciation,
+            profile: enrollment.profile,
         };
         self.persist();
         self.profile = Arc::new(self.config.profile.clone());
-        self.keywords = engine::wake_keywords(&self.config.name).ok();
+        self.keywords = engine::wake_keywords(&self.config.pronunciation).ok();
     }
 
     pub(crate) fn failed(&mut self, error: String) {
@@ -228,9 +285,10 @@ impl WakeState {
 #[derive(Clone)]
 struct Key {
     revision: u64,
-    keywords: String,
+    keywords: Option<String>,
     /// `None` while enrolling.
     profile: Option<Arc<Vec<Vec<f32>>>>,
+    learn_pronunciation: bool,
 }
 
 impl Hash for Key {
@@ -238,6 +296,7 @@ impl Hash for Key {
         self.revision.hash(state);
         self.keywords.hash(state);
         self.profile.is_some().hash(state);
+        self.learn_pronunciation.hash(state);
     }
 }
 
@@ -266,11 +325,33 @@ fn subscription(key: Key) -> Subscription<Event> {
 }
 
 fn listen(key: &Key, tx: &UnboundedSender<Event>) -> Result<(), String> {
-    let mut detector = engine::Detector::new(&key.keywords)?;
+    let mut detector = key
+        .keywords
+        .as_deref()
+        .map(engine::Detector::new)
+        .transpose()?;
     let encoder = engine::SpeakerEncoder::new()?;
+    let mut pronunciation_decoder = key
+        .learn_pronunciation
+        .then(engine::PronunciationDecoder::new)
+        .transpose()?;
     let mut capture = std::process::Command::new("/usr/bin/pw-record")
-        .args(["--target", crate::recorder::ECHO_CANCEL_SOURCE, "--rate", "16000"])
-        .args(["--channels", "1", "--format", "f32", "--latency", "20ms", "--raw", "-"])
+        .args([
+            "--target",
+            crate::recorder::ECHO_CANCEL_SOURCE,
+            "--rate",
+            "16000",
+        ])
+        .args([
+            "--channels",
+            "1",
+            "--format",
+            "f32",
+            "--latency",
+            "20ms",
+            "--raw",
+            "-",
+        ])
         .stdin(std::process::Stdio::null())
         .stdout(std::process::Stdio::piped())
         .stderr(std::process::Stdio::null())
@@ -278,25 +359,50 @@ fn listen(key: &Key, tx: &UnboundedSender<Event>) -> Result<(), String> {
         .map_err(|error| format!("start pw-record: {error}"))?;
     let mut audio = capture.stdout.take().ok_or("pw-record has no stdout")?;
     let mut bytes = vec![0u8; CHUNK_SAMPLES * 4];
-    let result = loop {
+    let result = 'capture: loop {
         if tx.is_closed() {
-            break Ok(());
+            break 'capture Ok(());
         }
         if let Err(error) = audio.read_exact(&mut bytes) {
-            break Err(format!("microphone capture ended: {error}"));
+            break 'capture Err(format!("microphone capture ended: {error}"));
         }
         let chunk: Vec<f32> = bytes
             .chunks_exact(4)
             .map(|sample| f32::from_le_bytes([sample[0], sample[1], sample[2], sample[3]]))
             .collect();
-        let Some(phrase) = detector.push(&chunk) else {
+        if let Some(decoder) = pronunciation_decoder.as_mut() {
+            let Some((tokens, phrase)) = decoder.push(&chunk) else {
+                continue;
+            };
+            let pronunciation = match engine::pronunciation_from_utterance(&tokens) {
+                Ok(pronunciation) => pronunciation,
+                Err(error) => break 'capture Err(error),
+            };
+            let Some(embedding) = encoder.embed(&phrase) else {
+                continue;
+            };
+            if tx
+                .send(Event::Heard {
+                    embedding,
+                    pronunciation: Some(pronunciation),
+                })
+                .is_err()
+            {
+                break 'capture Ok(());
+            }
+            continue;
+        }
+        let Some(phrase) = detector.as_mut().and_then(|detector| detector.push(&chunk)) else {
             continue;
         };
         let Some(embedding) = encoder.embed(&phrase) else {
             continue;
         };
         let event = match &key.profile {
-            None => Event::Heard(embedding),
+            None => Event::Heard {
+                embedding,
+                pronunciation: None,
+            },
             Some(profile) => {
                 let score = engine::speaker_score(profile, &embedding);
                 let owner = score >= engine::SPEAKER_THRESHOLD;
@@ -308,7 +414,7 @@ fn listen(key: &Key, tx: &UnboundedSender<Event>) -> Result<(), String> {
             }
         };
         if tx.send(event).is_err() {
-            break Ok(());
+            break 'capture Ok(());
         }
     };
     let _ = capture.kill();

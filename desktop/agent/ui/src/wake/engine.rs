@@ -1,14 +1,13 @@
 //! On-device voice trigger: open-vocabulary keyword spotting plus speaker
 //! verification, the two-stage design of "Hey Siri" / Voice Match.
 //!
-//! Stage 1 is the sherpa-onnx streaming Zipformer transducer KWS (zh + en,
-//! 3M params) with the user-chosen name encoded as pinyin / CMU phone tokens.
-//! Stage 2 extracts a CAM++ speaker embedding of the detected phrase and
-//! compares it with the enrolled profile (mean cosine, as in Personalized
-//! Hey Siri). Both run through the sherpa-onnx C API of the managed engine.
+//! The first enrollment recording is decoded into model phone tokens, so the
+//! spoken pronunciation—not the name's spelling—defines the wake phrase.
+//! Streaming Zipformer KWS (zh + en) detects it; CAM++ speaker embeddings
+//! verify the enrolled owner. Both run through the managed sherpa-onnx C API.
 //! Audio is 16 kHz mono f32.
 
-use std::collections::{HashMap, HashSet, VecDeque};
+use std::collections::{HashSet, VecDeque};
 use std::ffi::{CStr, CString, c_char};
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
@@ -33,18 +32,12 @@ static KWS_DECODER: &[u8] =
 static KWS_JOINER: &[u8] =
     include_bytes!("../../resources/wake/joiner-epoch-13-avg-2-chunk-16-left-64.int8.onnx");
 static KWS_TOKENS: &str = include_str!("../../resources/wake/tokens.txt");
-static EN_LEXICON: &str = include_str!("../../resources/wake/en.phone");
 static SPEAKER_MODEL: &[u8] = include_bytes!(
     "../../resources/wake/3dspeaker_speech_campplus_sv_zh_en_16k-common_advanced.onnx"
 );
 
 // ---------------------------------------------------------------------------
 // Wake phrase → model tokens
-
-const PINYIN_INITIALS: [&str; 23] = [
-    "zh", "ch", "sh", "b", "p", "m", "f", "d", "t", "n", "l", "g", "k", "h", "j", "q", "x", "r",
-    "z", "c", "s", "y", "w",
-];
 
 fn vocabulary() -> &'static HashSet<&'static str> {
     static VOCAB: OnceLock<HashSet<&'static str>> = OnceLock::new();
@@ -56,73 +49,39 @@ fn vocabulary() -> &'static HashSet<&'static str> {
     })
 }
 
-fn lexicon() -> &'static HashMap<&'static str, &'static str> {
-    static LEXICON: OnceLock<HashMap<&'static str, &'static str>> = OnceLock::new();
-    LEXICON.get_or_init(|| {
-        let mut map = HashMap::new();
-        for line in EN_LEXICON.lines() {
-            if let Some((word, phones)) = line.split_once(' ') {
-                map.entry(word).or_insert(phones.trim());
-            }
-        }
-        map
-    })
+/// Extract the user-chosen name pronunciation from the first "Hey <name>"
+/// enrollment utterance. The name is never inferred from its spelling.
+pub(crate) fn pronunciation_from_utterance(tokens: &[String]) -> Result<Vec<String>, String> {
+    let name = if tokens.starts_with(&["HH", "EY1"].map(str::to_string)) {
+        &tokens[2..]
+    } else if tokens.starts_with(&["h", "ēi"].map(str::to_string)) {
+        &tokens[2..]
+    } else {
+        return Err("Say “Hey” followed by the name.".into());
+    };
+    if name.is_empty() {
+        return Err("The recording did not include a name after “Hey”.".into());
+    }
+    if name.len() > 40 {
+        return Err("The spoken name was too long. Try a shorter name.".into());
+    }
+    if let Some(token) = name
+        .iter()
+        .find(|token| !vocabulary().contains(token.as_str()))
+    {
+        return Err(format!(
+            "Could not learn the sound “{token}”. Try recording again."
+        ));
+    }
+    Ok(name.to_vec())
 }
 
-fn push_english(word: &mut String, tokens: &mut Vec<String>) -> Result<(), String> {
-    if word.is_empty() {
-        return Ok(());
+/// KWS keyword lines for "Hey <pronunciation>", accepting English "Hey" and 嘿.
+pub(crate) fn wake_keywords(pronunciation: &[String]) -> Result<String, String> {
+    if pronunciation.is_empty() {
+        return Err("Record the name pronunciation first.".into());
     }
-    let upper = word.to_uppercase();
-    let phones = lexicon()
-        .get(upper.as_str())
-        .ok_or_else(|| format!("Unknown word \"{word}\""))?;
-    tokens.extend(phones.split_whitespace().map(str::to_string));
-    word.clear();
-    Ok(())
-}
-
-/// Model tokens for a name: Chinese characters become pinyin initial + tonal
-/// final, English words CMU phones.
-pub(crate) fn name_tokens(name: &str) -> Result<Vec<String>, String> {
-    use pinyin::ToPinyin;
-    let mut tokens = Vec::new();
-    let mut word = String::new();
-    for ch in name.chars() {
-        if let Some(pinyin) = ch.to_pinyin() {
-            push_english(&mut word, &mut tokens)?;
-            let syllable = pinyin.with_tone();
-            let initial = PINYIN_INITIALS
-                .iter()
-                .find(|initial| syllable.starts_with(**initial))
-                .copied()
-                .unwrap_or("");
-            if !initial.is_empty() {
-                tokens.push(initial.to_string());
-            }
-            tokens.push(syllable[initial.len()..].to_string());
-        } else if ch.is_ascii_alphabetic() || ch == '\'' {
-            word.push(ch);
-        } else if ch.is_whitespace() || ch.is_ascii_punctuation() {
-            push_english(&mut word, &mut tokens)?;
-        } else {
-            return Err(format!("Unsupported character \"{ch}\""));
-        }
-    }
-    push_english(&mut word, &mut tokens)?;
-    if let Some(token) = tokens.iter().find(|token| !vocabulary().contains(token.as_str())) {
-        return Err(format!("Unsupported sound \"{token}\""));
-    }
-    Ok(tokens)
-}
-
-/// KWS keyword lines for "Hey <name>", accepting both English "Hey" and "嘿".
-pub(crate) fn wake_keywords(name: &str) -> Result<String, String> {
-    let tokens = name_tokens(name)?;
-    if tokens.is_empty() {
-        return Err("Enter a name".into());
-    }
-    let name = tokens.join(" ");
+    let name = pronunciation.join(" ");
     Ok(format!("HH EY1 {name} @HEY\nh ēi {name} @HEI"))
 }
 
@@ -203,10 +162,64 @@ struct SpeakerEmbeddingConfig {
     provider: *const c_char,
 }
 
+#[repr(C)]
+struct OnlineCtcFstDecoderConfig {
+    graph: *const c_char,
+    max_active: i32,
+}
+
+#[repr(C)]
+struct HomophoneReplacerConfig {
+    dict_dir: *const c_char,
+    lexicon: *const c_char,
+    rule_fsts: *const c_char,
+}
+
+#[repr(C)]
+struct OnlineRecognizerConfig {
+    feat_config: FeatureConfig,
+    model_config: OnlineModelConfig,
+    decoding_method: *const c_char,
+    max_active_paths: i32,
+    enable_endpoint: i32,
+    rule1_min_trailing_silence: f32,
+    rule2_min_trailing_silence: f32,
+    rule3_min_utterance_length: f32,
+    hotwords_file: *const c_char,
+    hotwords_score: f32,
+    ctc_fst_decoder_config: OnlineCtcFstDecoderConfig,
+    rule_fsts: *const c_char,
+    rule_fars: *const c_char,
+    blank_penalty: f32,
+    hotwords_buf: *const c_char,
+    hotwords_buf_size: i32,
+    hr: HomophoneReplacerConfig,
+}
+
+#[repr(C)]
+struct OnlineRecognizerResult {
+    text: *const c_char,
+    tokens: *const c_char,
+    tokens_arr: *const *const c_char,
+    timestamps: *mut f32,
+    count: i32,
+    json: *const c_char,
+}
+
 enum Opaque {}
 
 struct Api {
     _library: libloading::Library,
+    create_recognizer: unsafe extern "C" fn(*const OnlineRecognizerConfig) -> *const Opaque,
+    destroy_recognizer: unsafe extern "C" fn(*const Opaque),
+    create_recognizer_stream: unsafe extern "C" fn(*const Opaque) -> *const Opaque,
+    recognizer_ready: unsafe extern "C" fn(*const Opaque, *const Opaque) -> i32,
+    recognizer_decode: unsafe extern "C" fn(*const Opaque, *const Opaque),
+    recognizer_result:
+        unsafe extern "C" fn(*const Opaque, *const Opaque) -> *const OnlineRecognizerResult,
+    recognizer_destroy_result: unsafe extern "C" fn(*const OnlineRecognizerResult),
+    recognizer_reset: unsafe extern "C" fn(*const Opaque, *const Opaque),
+    recognizer_is_endpoint: unsafe extern "C" fn(*const Opaque, *const Opaque) -> i32,
     create_kws: unsafe extern "C" fn(*const KeywordSpotterConfig) -> *const Opaque,
     destroy_kws: unsafe extern "C" fn(*const Opaque),
     create_kws_stream: unsafe extern "C" fn(*const Opaque) -> *const Opaque,
@@ -246,6 +259,15 @@ fn api() -> Result<&'static Api, String> {
                 };
             }
             Ok(Api {
+                create_recognizer: sym!("SherpaOnnxCreateOnlineRecognizer"),
+                destroy_recognizer: sym!("SherpaOnnxDestroyOnlineRecognizer"),
+                create_recognizer_stream: sym!("SherpaOnnxCreateOnlineStream"),
+                recognizer_ready: sym!("SherpaOnnxIsOnlineStreamReady"),
+                recognizer_decode: sym!("SherpaOnnxDecodeOnlineStream"),
+                recognizer_result: sym!("SherpaOnnxGetOnlineStreamResult"),
+                recognizer_destroy_result: sym!("SherpaOnnxDestroyOnlineRecognizerResult"),
+                recognizer_reset: sym!("SherpaOnnxOnlineStreamReset"),
+                recognizer_is_endpoint: sym!("SherpaOnnxOnlineStreamIsEndpoint"),
                 create_kws: sym!("SherpaOnnxCreateKeywordSpotter"),
                 destroy_kws: sym!("SherpaOnnxDestroyKeywordSpotter"),
                 create_kws_stream: sym!("SherpaOnnxCreateKeywordStream"),
@@ -293,6 +315,127 @@ fn model_file(name: &str, bytes: &[u8]) -> Result<PathBuf, String> {
 
 fn c_path(path: PathBuf) -> Result<CString, String> {
     CString::new(path.into_os_string().into_encoded_bytes()).map_err(|error| error.to_string())
+}
+
+// ---------------------------------------------------------------------------
+// First enrollment phrase decoding
+
+pub(crate) struct PronunciationDecoder {
+    api: &'static Api,
+    recognizer: *const Opaque,
+    stream: *const Opaque,
+    ring: VecDeque<f32>,
+}
+
+impl PronunciationDecoder {
+    pub(crate) fn new() -> Result<Self, String> {
+        let api = api()?;
+        let encoder = c_path(model_file("kws-encoder.int8.onnx", KWS_ENCODER)?)?;
+        let decoder = c_path(model_file("kws-decoder.onnx", KWS_DECODER)?)?;
+        let joiner = c_path(model_file("kws-joiner.int8.onnx", KWS_JOINER)?)?;
+        let tokens = c_path(model_file("kws-tokens.txt", KWS_TOKENS.as_bytes())?)?;
+        let provider = c"cpu";
+        let decoding_method = c"greedy_search";
+        let mut config: OnlineRecognizerConfig = unsafe { std::mem::zeroed() };
+        config.feat_config = FeatureConfig {
+            sample_rate: SAMPLE_RATE as i32,
+            feature_dim: 80,
+        };
+        config.model_config.transducer = TransducerConfig {
+            encoder: encoder.as_ptr(),
+            decoder: decoder.as_ptr(),
+            joiner: joiner.as_ptr(),
+        };
+        config.model_config.tokens = tokens.as_ptr();
+        config.model_config.num_threads = 1;
+        config.model_config.provider = provider.as_ptr();
+        config.decoding_method = decoding_method.as_ptr();
+        config.max_active_paths = 4;
+        config.enable_endpoint = 1;
+        config.rule1_min_trailing_silence = 0.8;
+        config.rule2_min_trailing_silence = 0.8;
+        config.rule3_min_utterance_length = 5.0;
+        let recognizer = unsafe { (api.create_recognizer)(&config) };
+        if recognizer.is_null() {
+            return Err("failed to create the pronunciation recognizer".into());
+        }
+        let stream = unsafe { (api.create_recognizer_stream)(recognizer) };
+        if stream.is_null() {
+            unsafe { (api.destroy_recognizer)(recognizer) };
+            return Err("failed to create the pronunciation stream".into());
+        }
+        Ok(Self {
+            api,
+            recognizer,
+            stream,
+            ring: VecDeque::with_capacity(RING_SECS * SAMPLE_RATE),
+        })
+    }
+
+    /// Returns the utterance's model phone tokens and its wake-phrase audio.
+    pub(crate) fn push(&mut self, samples: &[f32]) -> Option<(Vec<String>, Vec<f32>)> {
+        self.ring.extend(samples.iter().copied());
+        if self.ring.len() > RING_SECS * SAMPLE_RATE {
+            let excess = self.ring.len() - RING_SECS * SAMPLE_RATE;
+            self.ring.drain(..excess);
+        }
+        unsafe {
+            (self.api.accept_waveform)(
+                self.stream,
+                SAMPLE_RATE as i32,
+                samples.as_ptr(),
+                samples.len() as i32,
+            );
+            while (self.api.recognizer_ready)(self.recognizer, self.stream) != 0 {
+                (self.api.recognizer_decode)(self.recognizer, self.stream);
+            }
+            if (self.api.recognizer_is_endpoint)(self.recognizer, self.stream) == 0 {
+                return None;
+            }
+            let result = (self.api.recognizer_result)(self.recognizer, self.stream);
+            let (tokens, phrase) = if result.is_null() {
+                (Vec::new(), self.ring.iter().copied().collect())
+            } else {
+                let result = &*result;
+                let count = result.count.max(0) as usize;
+                let tokens = if count == 0 || result.tokens_arr.is_null() {
+                    Vec::new()
+                } else {
+                    std::slice::from_raw_parts(result.tokens_arr, count)
+                        .iter()
+                        .filter_map(|token| {
+                            (!token.is_null())
+                                .then(|| CStr::from_ptr(*token).to_string_lossy().into_owned())
+                        })
+                        .collect()
+                };
+                let phrase = if count > 0 && !result.timestamps.is_null() {
+                    let timestamps = std::slice::from_raw_parts(result.timestamps, count);
+                    let span = (timestamps[count - 1] - timestamps[0]).max(0.0);
+                    let len =
+                        ((span + LEAD_SECS + TRIGGER_DELAY_SECS) * SAMPLE_RATE as f32) as usize;
+                    let start = self.ring.len().saturating_sub(len);
+                    self.ring.range(start..).copied().collect()
+                } else {
+                    self.ring.iter().copied().collect()
+                };
+                (self.api.recognizer_destroy_result)(result);
+                (tokens, phrase)
+            };
+            (self.api.recognizer_reset)(self.recognizer, self.stream);
+            self.ring.clear();
+            Some((tokens, phrase))
+        }
+    }
+}
+
+impl Drop for PronunciationDecoder {
+    fn drop(&mut self) {
+        unsafe {
+            (self.api.destroy_stream)(self.stream);
+            (self.api.destroy_recognizer)(self.recognizer);
+        }
+    }
 }
 
 // ---------------------------------------------------------------------------
@@ -378,8 +521,8 @@ impl Detector {
                 if triggered {
                     let times = std::slice::from_raw_parts(r.timestamps, r.count as usize);
                     let span = times[times.len() - 1] - times[0];
-                    let len = ((span + LEAD_SECS + TRIGGER_DELAY_SECS) * SAMPLE_RATE as f32)
-                        as usize;
+                    let len =
+                        ((span + LEAD_SECS + TRIGGER_DELAY_SECS) * SAMPLE_RATE as f32) as usize;
                     let start = self.ring.len().saturating_sub(len);
                     phrase = Some(self.ring.range(start..).copied().collect());
                 }
@@ -479,7 +622,13 @@ pub(crate) fn speaker_score(profile: &[Vec<f32>], embedding: &[f32]) -> f32 {
     }
     profile
         .iter()
-        .map(|enrolled| enrolled.iter().zip(embedding).map(|(a, b)| a * b).sum::<f32>())
+        .map(|enrolled| {
+            enrolled
+                .iter()
+                .zip(embedding)
+                .map(|(a, b)| a * b)
+                .sum::<f32>()
+        })
         .sum::<f32>()
         / profile.len() as f32
 }

@@ -1092,8 +1092,11 @@ impl Application for App {
                     play_system_sound("agent", "0.80");
                     self.start_live_voice()
                 }
-                wake::Event::Heard(embedding) => {
-                    self.wake.heard(embedding);
+                wake::Event::Heard {
+                    embedding,
+                    pronunciation,
+                } => {
+                    self.wake.heard(embedding, pronunciation);
                     Task::none()
                 }
                 wake::Event::Failed(error) => {

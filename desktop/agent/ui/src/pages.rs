@@ -1012,14 +1012,18 @@ fn wake_view(wake: &crate::wake::WakeState) -> Element<'_, AppMessage> {
                     })),
             );
         }
+        let mut prompt_view = Column::new()
+            .spacing(12)
+            .align_x(Alignment::Center)
+            .width(Length::Fill)
+            .padding([8, 0])
+            .push(muted("Say", 12.5))
+            .push(text(format!("\u{201c}{prompt}\u{201d}")).size(20.0).font(semibold()));
+        if step == 1 {
+            prompt_view = prompt_view.push(muted("Say the name the way you want it pronounced.", 12.5));
+        }
         card = card.push(hrule()).push(
-            Column::new()
-                .spacing(12)
-                .align_x(Alignment::Center)
-                .width(Length::Fill)
-                .padding([8, 0])
-                .push(muted("Say", 12.5))
-                .push(text(format!("\u{201c}{prompt}\u{201d}")).size(20.0).font(semibold()))
+            prompt_view
                 .push(dots)
                 .push(sm_button(None, "Cancel", Btn::Ghost, Some(AppMessage::WakeCancel))),
         );

@@ -5,15 +5,11 @@ encoder-epoch-13-avg-2-chunk-16-left-64.int8.onnx
 decoder-epoch-13-avg-2-chunk-16-left-64.onnx
 joiner-epoch-13-avg-2-chunk-16-left-64.int8.onnx
 tokens.txt
-en.phone
   sherpa-onnx-kws-zipformer-zh-en-3M-2025-12-20 (streaming Zipformer
   transducer keyword spotter, Chinese + English)
   https://github.com/k2-fsa/sherpa-onnx/releases/tag/kws-models
   Trained with icefall (https://github.com/k2-fsa/icefall).
   Apache License 2.0, Copyright (c) k2-fsa contributors.
-  en.phone is the release's English pronunciation lexicon (CMUdict phone set,
-  https://github.com/cmusphinx/cmudict, BSD 2-Clause License,
-  Copyright (c) 1993-2015 Carnegie Mellon University).
 
 3dspeaker_speech_campplus_sv_zh_en_16k-common_advanced.onnx
   CAM++ speaker verification model (Chinese + English) from 3D-Speaker
@@ -25,6 +21,5 @@ SHA-256
   53cab20ba8f2eb2f6e2d89ecc18e88ef3222169b61b4419cbc13666744a4574b  3dspeaker_speech_campplus_sv_zh_en_16k-common_advanced.onnx
   63a22dd60f40fff082ac3e09afa507f6787da36df76ded2fbe145fa233e22c21  decoder-epoch-13-avg-2-chunk-16-left-64.onnx
   408bbd740838c42d5bf6d1c5b80b3c88b616c7860b92d980328b5b068c76ae48  encoder-epoch-13-avg-2-chunk-16-left-64.int8.onnx
-  f7000ec3a90544c0c7c16090d8951779c2b322e14dad5006290f498567d439ea  en.phone
   190d4067b4cc20b72a42a1916e69d92052000fb7051a427ebb1bc72a69207dc1  joiner-epoch-13-avg-2-chunk-16-left-64.int8.onnx
   2d3f32311f9b692b964da3c90e830258d3e78e013cb0c992dbfb15cd5a1a71b0  tokens.txt
