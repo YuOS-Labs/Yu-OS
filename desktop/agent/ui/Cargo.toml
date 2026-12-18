@@ -46,6 +46,10 @@ sentencex = "0.1"
 # Silero VAD + Smart Turn (Pipecat turn detection) on the ONNX Runtime shipped
 # with the managed sherpa-onnx engine.
 ort = { version = "=2.0.0-rc.15", default-features = false, features = ["std", "load-dynamic"] }
+# Voice wake: keyword spotting + speaker verification through the managed
+# sherpa-onnx engine's C API, and pinyin for Chinese wake names.
+libloading = "0.8"
+pinyin = "0.10"
 
 [dependencies.libcosmic]
 git = "https://github.com/pop-os/libcosmic.git"

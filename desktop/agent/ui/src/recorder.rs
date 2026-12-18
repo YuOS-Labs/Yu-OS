@@ -723,7 +723,7 @@ mod tests {
 
 /// Echo-cancelled microphone (PipeWire `module-echo-cancel`, configured by the
 /// Desktop package) so Live Voice can listen while the reply plays.
-const ECHO_CANCEL_SOURCE: &str = "yuos-echo-cancel-source";
+pub(crate) const ECHO_CANCEL_SOURCE: &str = "yuos-echo-cancel-source";
 const LIVE_CHUNK_SAMPLES: usize = TARGET_RATE as usize / 50;
 
 /// Always-on microphone listener with Pipecat turn detection. Produces one

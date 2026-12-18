@@ -325,18 +325,20 @@ impl Pages {
 // ---------- views ----------
 
 impl Pages {
-    pub fn view(
-        &self,
+    #[allow(clippy::too_many_arguments)]
+    pub fn view<'a>(
+        &'a self,
         page: Page,
         provider: &str,
         model: &str,
         hostname: &str,
         chat_font_size: f32,
         voice_prefs: crate::overlay::VoicePrefs,
-    ) -> Element<'_, AppMessage> {
+        wake: &'a crate::wake::WakeState,
+    ) -> Element<'a, AppMessage> {
         match page {
             Page::Inbox => self.inbox_view(),
-            Page::Settings => self.settings_view(provider, model, hostname, chat_font_size, voice_prefs),
+            Page::Settings => self.settings_view(provider, model, hostname, chat_font_size, voice_prefs, wake),
             Page::Chat | Page::Automations => widget::Space::new().into(),
         }
     }
@@ -526,14 +528,15 @@ impl Pages {
             .into()
     }
 
-    fn settings_view(
-        &self,
+    fn settings_view<'a>(
+        &'a self,
         provider: &str,
         model: &str,
         hostname: &str,
         chat_font_size: f32,
         voice_prefs: crate::overlay::VoicePrefs,
-    ) -> Element<'_, AppMessage> {
+        wake: &'a crate::wake::WakeState,
+    ) -> Element<'a, AppMessage> {
         let s = &self.settings;
         let mut nav = Column::new().spacing(2).push(
             container(text("SETTINGS").size(12.0).font(semibold()).class(theme::Text::Color(styles::active().muted_foreground))).padding([0, 8, 8, 8]),
@@ -554,10 +557,12 @@ impl Pages {
         };
         nav = nav
             .push(item("appearance", "Appearance"))
+            .push(item("wake", "Voice wake"))
             .push(item("archived", "Archived"))
             .push(item("about", "About"));
         let panel = match s.tab {
             "archived" => self.archived_view(),
+            "wake" => wake_view(wake),
             "about" => self.about_view(provider, model, hostname),
             _ => self.appearance_view(chat_font_size, voice_prefs),
         };
@@ -1004,3 +1009,97 @@ fn select_style(t: &Theme) -> button::Style {
     button_from(Some(if p.dark { styles::alpha(p.input, 0.3) } else { Color::TRANSPARENT }), p.foreground, Some(p.input), 8.0, false)
 }
 
+
+fn wake_view(wake: &crate::wake::WakeState) -> Element<'_, AppMessage> {
+    let p = styles::active();
+    let enrolling = wake.is_enrolling();
+    let mut name_input = text_field("Name", &wake.draft).width(Length::Fixed(220.0));
+    if !enrolling {
+        name_input = name_input
+            .on_input(AppMessage::WakeName)
+            .on_submit(|_| AppMessage::WakeEnabled(true));
+    }
+    let name_row = Row::new()
+        .push(text("Name").size(14.0).font(medium()))
+        .push(widget::space::horizontal())
+        .push(name_input)
+        .align_y(Alignment::Center)
+        .width(Length::Fill);
+
+    let phrase = format!("Listen for \u{201c}Hey {}\u{201d}", wake.draft.trim());
+    let listen_row = Row::new()
+        .push(text(phrase).size(14.0).font(medium()))
+        .push(widget::space::horizontal())
+        .push(crate::automations::toggle_switch(
+            wake.is_on() || enrolling,
+            if enrolling {
+                AppMessage::WakeCancel
+            } else {
+                AppMessage::WakeEnabled(!wake.is_on())
+            },
+        ))
+        .align_y(Alignment::Center)
+        .width(Length::Fill);
+
+    let mut card = Column::new()
+        .spacing(14)
+        .push(name_row)
+        .push(hrule())
+        .push(listen_row);
+
+    if let Some((step, prompt)) = wake.prompt() {
+        let total = crate::wake::ENROLL_FOLLOW_UPS.len();
+        let mut dots = Row::new().spacing(6);
+        for index in 1..=total {
+            let color = if index < step { p.primary } else { p.border };
+            dots = dots.push(
+                container(widget::Space::new())
+                    .width(Length::Fixed(8.0))
+                    .height(Length::Fixed(8.0))
+                    .class(style(move |_| container::Style {
+                        background: Some(Background::Color(color)),
+                        border: Border { radius: 999.0.into(), ..Default::default() },
+                        ..Default::default()
+                    })),
+            );
+        }
+        card = card.push(hrule()).push(
+            Column::new()
+                .spacing(12)
+                .align_x(Alignment::Center)
+                .width(Length::Fill)
+                .padding([8, 0])
+                .push(muted("Say", 12.5))
+                .push(text(format!("\u{201c}{prompt}\u{201d}")).size(20.0).font(semibold()))
+                .push(dots)
+                .push(sm_button(None, "Cancel", Btn::Ghost, Some(AppMessage::WakeCancel))),
+        );
+    } else if wake.is_enrolled() {
+        card = card.push(hrule()).push(
+            Row::new()
+                .push(widget::space::horizontal())
+                .push(sm_button(None, "Record voice again", Btn::Outline, Some(AppMessage::WakeEnroll)))
+                .width(Length::Fill),
+        );
+    }
+    if let Some(error) = wake.error.as_deref() {
+        card = card.push(colored(error, 12.5, p.destructive));
+    }
+
+    container(
+        container(
+            Column::new().spacing(16).push(title("Voice wake")).push(
+                container(card)
+                    .padding(20)
+                    .width(Length::Fill)
+                    .class(theme::Container::custom(styles::card)),
+            ),
+        )
+        .max_width(640.0)
+        .width(Length::Fill)
+        .padding(24),
+    )
+    .center_x(Length::Fill)
+    .width(Length::Fill)
+    .into()
+}

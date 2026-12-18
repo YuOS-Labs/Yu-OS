@@ -31,6 +31,7 @@ session lifetime, not a Yu-desktop prerequisite.
 | `src/effects.rs` | Async bridge, history, new/existing Job streams, durable follow-up, cancellation, and pipelined voice reply (synthesize the next sentence while the current one plays, recording each fully played sentence) effects that emit typed UI messages |
 | `src/voice.rs` | Live chunk transcription for Agent voice, whole-recording cursor dictation, processing lifecycle, and stale completion rejection |
 | `src/live_voice.rs` | Hands-free Live Voice: always-on capture from the echo-cancelled `yuos-echo-cancel-source` (Desktop PipeWire config), Pipecat turn detection, and barge-in that stops the AI reply as soon as the user starts speaking |
+| `src/wake/` | "Hey <name>" voice wake: Settings enrollment (five wake phrases → CAM++ speaker embeddings in owner-only `~/.config/yuos/agent-wake.json`) and the resident overlay's always-on listener on the echo-cancelled source, which spots the phrase with the sherpa-onnx zh-en KWS, verifies the owner (mean cosine ≥ 0.45) and opens Live Voice; models vendored in `resources/wake/` (see its NOTICE), run through the sherpa-onnx engine's C API |
 | `src/dictation.rs` | Unicode cursor insertion through the desktop clipboard and `ydotool` paste chord; no Agent submission |
 | `src/memory_center.rs` | Generation-safe fetched memory sources, checked note drafts and explicit learned-entry forgetting; no local memory store or authority |
 | `src/workspace_share.rs` | Validates and encodes the App-to-Workspace-center path hand-off (`workspace_share` Ask Yu intent and the private `workspace-share` control line); suggestions only pre-fill the sharing form, with no authority, broker call or persistence |
@@ -48,8 +49,17 @@ mutable state. `main.rs` composes their typed transitions and dispatches
 effects. The stream reducer is the only owner of active, terminal, cancelled,
 and stale stream-event handling.
 
-Agent Settings only covers Appearance and About. Model providers and local
+Agent Settings covers Appearance, Voice wake, Archived and About. Model providers and local
 model downloads are configured in the system Settings App.
+
+Voice wake names the Agent and opens Live Voice when the owner says "Hey
+<name>" (English "Hey" or 嘿). Turning it on records the wake phrase five
+times, as "Hey Siri" setup does; changing the name turns it off until the
+phrase is recorded again. While on, the resident overlay keeps the
+echo-cancelled microphone open except when voice input already uses it.
+Audio stays in a 4-second memory ring buffer; a phrase from another speaker is
+ignored. The Settings window tells the overlay to reload through its control
+socket (`wake-reload`).
 
 On Yu Desktop, press **left Ctrl + left Alt** (either press order) once to start
 cursor dictation and press the chord again to stop. Dictation transcribes the full

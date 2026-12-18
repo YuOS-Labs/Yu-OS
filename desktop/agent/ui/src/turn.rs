@@ -34,7 +34,7 @@ fn environment() -> Result<&'static ort::environment::Environment, String> {
 }
 
 /// ONNX Runtime shipped with the active managed sherpa-onnx engine.
-fn onnxruntime_library() -> Option<PathBuf> {
+pub(crate) fn onnxruntime_library() -> Option<PathBuf> {
     let home = std::env::var_os("HOME").map(PathBuf::from)?;
     [
         home.join(".local/share/yuos/engines"),

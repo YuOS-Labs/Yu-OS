@@ -27,6 +27,8 @@ pub enum OverlayCommand {
     VoiceStop,
     LiveVoiceToggle,
     DictationToggle,
+    /// The Settings window changed the voice wake configuration.
+    WakeReload,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -714,6 +716,10 @@ pub(crate) fn send_live_voice_toggle() -> bool {
     send_socket_command("live-voice-toggle\n", false)
 }
 
+pub(crate) fn send_wake_reload() -> bool {
+    send_socket_command("wake-reload\n", false)
+}
+
 pub(crate) fn is_ptt_released() -> bool {
     ptt_state_path()
         .and_then(|p| std::fs::read_to_string(p).ok())
@@ -897,6 +903,7 @@ fn control_stream(dictation: bool) -> impl futures::Stream<Item = OverlayCommand
                     "voice-stop" => Some(OverlayCommand::VoiceStop),
                     "live-voice-toggle" => Some(OverlayCommand::LiveVoiceToggle),
                     "dictation-toggle" => Some(OverlayCommand::DictationToggle),
+                    "wake-reload" => Some(OverlayCommand::WakeReload),
                     _ => None,
                 };
                 if let Some(cmd) = cmd {

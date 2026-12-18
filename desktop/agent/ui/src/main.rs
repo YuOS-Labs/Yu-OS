@@ -50,6 +50,7 @@ mod views;
 mod voice;
 mod voice_text;
 mod turn;
+mod wake;
 mod workspace_share;
 
 use crate::bridge::{
@@ -223,6 +224,11 @@ pub enum Message {
     SetVoiceHudMode(overlay::VoiceHudMode),
     SetVoiceReply(bool),
     SetAgentAvatar(Option<&'static str>),
+    Wake(wake::Event),
+    WakeName(String),
+    WakeEnabled(bool),
+    WakeEnroll,
+    WakeCancel,
     SetVoiceHudDuration(Option<u64>),
     SetVoiceOrbPos { x: f32, y: f32, save: bool },
     ResetVoiceOrbPos,
@@ -388,6 +394,7 @@ pub struct App {
     error: Option<String>,
     voice: VoiceState,
     live_voice: LiveVoiceState,
+    pub(crate) wake: wake::WakeState,
     last_live_stopped_by_ptt: Option<std::time::Instant>,
     live_input: String,
     live_sheet_expanded: bool,
@@ -482,6 +489,7 @@ impl Application for App {
             error: None,
             voice: VoiceState::default(),
             live_voice: LiveVoiceState::default(),
+            wake: wake::WakeState::load(),
             last_live_stopped_by_ptt: None,
             live_input: String::new(),
             live_sheet_expanded: false,
@@ -1085,6 +1093,39 @@ impl Application for App {
                 if !enabled {
                     self.cancel_voice_reply();
                 }
+                Task::none()
+            }
+            Message::Wake(event) => match event {
+                wake::Event::Wake => {
+                    if self.live_voice.needs_tick() {
+                        return Task::none();
+                    }
+                    play_system_sound("agent", "0.80");
+                    self.start_live_voice()
+                }
+                wake::Event::Heard(embedding) => {
+                    self.wake.heard(embedding);
+                    Task::none()
+                }
+                wake::Event::Failed(error) => {
+                    self.wake.failed(error);
+                    Task::none()
+                }
+            },
+            Message::WakeName(name) => {
+                self.wake.set_draft(name);
+                Task::none()
+            }
+            Message::WakeEnabled(enabled) => {
+                self.wake.set_enabled(enabled);
+                Task::none()
+            }
+            Message::WakeEnroll => {
+                self.wake.start_enrollment();
+                Task::none()
+            }
+            Message::WakeCancel => {
+                self.wake.cancel_enrollment();
                 Task::none()
             }
             Message::SetAgentAvatar(avatar) => {
@@ -1901,6 +1942,10 @@ impl Application for App {
                             Task::done(cosmic::Action::App(Message::StartDictation))
                         }
                     }
+                    OverlayCommand::WakeReload => {
+                        self.wake.reload();
+                        Task::none()
+                    }
                 }
             }
             Message::SelectSession(index) => {
@@ -2624,6 +2669,18 @@ impl Application for App {
                 cosmic::iced::time::every(Duration::from_millis(50))
                     .map(|_| Message::LiveVoiceTick),
             );
+        }
+        // The resident overlay listens for "Hey <name>" whenever the
+        // microphone is not already in use for voice input.
+        let wake = if self.flags.overlay {
+            (!self.flags.dictation && !self.live_voice.needs_tick() && !self.voice.is_active())
+                .then(|| self.wake.listen())
+                .flatten()
+        } else {
+            self.wake.enroll()
+        };
+        if let Some(wake) = wake {
+            subscriptions.push(wake.map(Message::Wake));
         }
         if !self.flags.overlay {
             subscriptions.push(overlay::app_control_subscription().map(Message::AppControl));

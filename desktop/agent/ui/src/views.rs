@@ -281,7 +281,7 @@ impl App {
             self.automations.view()
         } else if self.page != Page::Chat {
             let (provider, model) = self.bridge.models().map_or(("", ""), |m| (m.provider.as_str(), m.model.as_str()));
-            self.pages.view(self.page, provider, model, &self.hostname, self.chat_font_size, self.voice_prefs)
+            self.pages.view(self.page, provider, model, &self.hostname, self.chat_font_size, self.voice_prefs, &self.wake)
         } else {
             self.chat_page()
         };
