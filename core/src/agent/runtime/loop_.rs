@@ -2167,7 +2167,7 @@ async fn ask_inner_scoped(request: LifecycleRequest<'_>) -> Result<AskResult, Ag
             Some(task_id) => db
                 .record_task_user_message(sid, task_id, &segment, &to_record)
                 .map(|turn| {
-                    let message_id = turn.user_message_id();
+                    let message_id = turn.message_id();
                     recorded_task_turn = Some(turn);
                     message_id
                 }),

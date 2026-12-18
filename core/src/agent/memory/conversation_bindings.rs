@@ -50,11 +50,16 @@ pub(crate) struct RecordedTaskTurn {
     session_id: String,
     task_id: String,
     user_message_id: i64,
+    message_id: i64,
 }
 
 impl RecordedTaskTurn {
     pub(crate) fn user_message_id(&self) -> i64 {
         self.user_message_id
+    }
+
+    pub(crate) fn message_id(&self) -> i64 {
+        self.message_id
     }
 }
 
@@ -71,15 +76,83 @@ impl MemoryDb {
 
         let mut conn = self.lock_conn()?;
         let tx = conn.transaction()?;
+        let prompt_count: i64 = tx.query_row(
+            "SELECT COUNT(*) FROM conversation_message_tasks
+             WHERE session_id = ?1 AND source_session_id = ?1 AND task_id = ?2
+               AND is_user_prompt = 1",
+            params![session_id, task_id],
+            |row| row.get(0),
+        )?;
+        let prompts = {
+            let mut statement = tx.prepare(
+                "SELECT binding.message_id, binding.user_message_id,
+                        binding.source_message_id, binding.source_user_message_id,
+                        messages.role
+                 FROM conversation_message_tasks AS binding
+                 JOIN messages ON messages.id = binding.message_id
+                 WHERE binding.session_id = ?1 AND binding.source_session_id = ?1
+                   AND binding.task_id = ?2 AND binding.is_user_prompt = 1
+                 ORDER BY binding.message_id",
+            )?;
+            let rows = statement
+                .query_map(params![session_id, task_id], |row| {
+                    Ok((
+                        row.get::<_, i64>(0)?,
+                        row.get::<_, i64>(1)?,
+                        row.get::<_, i64>(2)?,
+                        row.get::<_, i64>(3)?,
+                        row.get::<_, String>(4)?,
+                    ))
+                })?
+                .collect::<Result<Vec<_>, _>>()?;
+            rows
+        };
+        if prompts.len() as i64 != prompt_count {
+            return Err(MemoryError::InvalidRecording(
+                "task prompt binding is missing its message".to_string(),
+            ));
+        }
+        for (message_id, user_message_id, source_message_id, source_user_message_id, role) in
+            &prompts
+        {
+            if *user_message_id != *message_id
+                || *source_message_id != *message_id
+                || *source_user_message_id != *message_id
+                || role != "user"
+            {
+                return Err(MemoryError::InvalidRecording(
+                    "task prompt binding has an invalid outer message".to_string(),
+                ));
+            }
+        }
+        let existing_user_message_id = prompts.first().map(|prompt| prompt.0);
+        for prompt in prompts.iter().skip(1) {
+            tx.execute(
+                "UPDATE conversation_message_tasks
+                 SET user_message_id = ?1, source_user_message_id = ?1, is_user_prompt = 0
+                 WHERE session_id = ?2 AND source_session_id = ?2
+                   AND task_id = ?3 AND user_message_id = ?4",
+                params![existing_user_message_id, session_id, task_id, prompt.0],
+            )?;
+        }
         let message_id =
             insert_labeled_message_at(&tx, session_id, "user", segment, content, current_ts_ms())?;
-        insert_binding(&tx, message_id, session_id, task_id, message_id, true)?;
+        let user_message_id = existing_user_message_id.unwrap_or(message_id);
+        insert_binding(
+            &tx,
+            message_id,
+            session_id,
+            task_id,
+            user_message_id,
+            existing_user_message_id.is_none(),
+        )?;
         tx.commit()?;
 
         Ok(RecordedTaskTurn {
             session_id: session_id.to_string(),
             task_id: task_id.to_string(),
-            user_message_id: message_id,
+            user_message_id,
+            message_id,
         })
     }
 

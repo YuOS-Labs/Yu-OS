@@ -148,6 +148,70 @@ fn task_messages_and_provenance_are_bound_transactionally() {
 }
 
 #[test]
+fn repeated_task_prompts_keep_one_outer_message_and_repair_old_duplicates() {
+    let db = MemoryDb::open_in_memory().unwrap();
+    let user = segment(SourceKind::UserMessage);
+
+    let first = db
+        .record_task_user_message("session", "task", &user, "original prompt")
+        .unwrap();
+    let resumed = db
+        .record_task_user_message("session", "task", &user, "approval resume")
+        .unwrap();
+    let reply = db
+        .record_task_message(
+            &resumed,
+            "assistant",
+            &segment(SourceKind::ModelResponse),
+            "resumed answer",
+        )
+        .unwrap();
+
+    assert_eq!(resumed.user_message_id(), first.user_message_id());
+    assert_ne!(resumed.message_id(), first.message_id());
+    let state = super::state(&db.lock_conn().unwrap(), "session").unwrap();
+    assert_eq!(
+        state
+            .members
+            .iter()
+            .filter(|binding| binding.is_user_prompt)
+            .count(),
+        1
+    );
+    assert!(state.members.iter().all(|binding| {
+        binding.user_message_id == first.user_message_id()
+            && binding.source_user_message_id == first.user_message_id()
+    }));
+
+    db.lock_conn()
+        .unwrap()
+        .execute(
+            "UPDATE conversation_message_tasks
+             SET user_message_id = ?1, source_user_message_id = ?1,
+                 is_user_prompt = (message_id = ?1)
+             WHERE message_id IN (?1, ?2)",
+            rusqlite::params![resumed.message_id(), reply],
+        )
+        .unwrap();
+    db.record_task_user_message("session", "task", &user, "next approval resume")
+        .unwrap();
+
+    let state = super::state(&db.lock_conn().unwrap(), "session").unwrap();
+    assert_eq!(
+        state
+            .members
+            .iter()
+            .filter(|binding| binding.is_user_prompt)
+            .count(),
+        1
+    );
+    assert!(state.members.iter().all(|binding| {
+        binding.user_message_id == first.user_message_id()
+            && binding.source_user_message_id == first.user_message_id()
+    }));
+}
+
+#[test]
 fn failed_binding_insert_rolls_back_the_message() {
     let db = MemoryDb::open_in_memory().unwrap();
     db.lock_conn()
