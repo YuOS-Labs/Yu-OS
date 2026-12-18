@@ -29,7 +29,8 @@ if [[ $platform == aarch64-qualcomm || $platform == aarch64-n1x || $platform == 
     install -m0644 "$PROJECT_DIR"/scripts/{platform_kernels,surface_laptop7,nvidia_platform}.py "$stage/scripts/"
     install -m0644 "$PROJECT_DIR"/packaging/platform-kernels.json \
         "$PROJECT_DIR"/packaging/surface-romulus*.dtso \
-        "$PROJECT_DIR"/packaging/{surface-romulus-camss.patch,thinkpad-t14s-camera.dtso,n1x-surface-laptop-ultra-osi.patch} \
+        "$PROJECT_DIR"/packaging/{surface-romulus-camss.patch,thinkpad-t14s-camera.dtso} \
+        "$PROJECT_DIR"/packaging/n1x-surface-laptop-ultra-*.patch \
         "$stage/packaging/"
     install -m0644 "$PROJECT_DIR"/packaging/nvidia/* "$stage/packaging/nvidia/"
     build_packages=(build-essential pkg-config zstd device-tree-compiler patch bc bison flex cpio gawk

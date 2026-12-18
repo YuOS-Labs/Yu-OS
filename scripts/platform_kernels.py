@@ -234,6 +234,8 @@ def kernel_package(profile, source, provenance, work, out, *, board_tools=False)
             romulus_trees(boards, work, provenance, board_tools)
             thinkpad_camera_trees(boards, work, provenance)
             version += "+yuos3"
+        elif "kernel_patches" in profile:
+            version += "+yuos2"
         else:
             version += "+yuos1"
         write_qualcomm_boards(boards)

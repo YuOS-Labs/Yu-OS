@@ -1,0 +1,107 @@
+platform/surface: support the Surface Laptop Ultra (NVIDIA N1x)
+
+Its Surface Aggregator Module sits behind an N1x UART (NVDA0240) that runs
+from a 52 MHz clock, while 8250_mtk assumes 26 MHz on ACPI, so request half
+the ACPI rate to get the real one on the wire. Register its battery, AC,
+platform profile with fan, thermal sensors and fan speed (MSHW0733), and
+accept the performance profile value 8 its EC reports after profile 4.
+
+Based on Teo Casares' Surface Laptop Ultra work:
+https://gist.github.com/teo-casares/8b64949638e1952602a7f435bb34d5b8
+---
+diff --git a/drivers/platform/surface/aggregator/core.c b/drivers/platform/surface/aggregator/core.c
+index 43d5988fb..209606ff3 100644
+--- a/drivers/platform/surface/aggregator/core.c
++++ b/drivers/platform/surface/aggregator/core.c
+@@ -304,6 +304,26 @@ static const struct attribute_group ssam_sam_group = {
+ 
+ /* -- Serial device setup. -------------------------------------------------- */
+ 
++/*
++ * The NVIDIA N1x UART (NVDA0240) of the Surface Laptop Ultra runs from a
++ * 52 MHz clock, but 8250_mtk has no clock on ACPI and assumes 26 MHz, so every
++ * rate it sets comes out doubled on the wire.
++ */
++static bool ssam_uart_clock_doubled(struct acpi_resource_uart_serialbus *uart)
++{
++	struct acpi_device *adev;
++	acpi_handle handle;
++
++	if (!uart->resource_source.string_length || !uart->resource_source.string_ptr)
++		return false;
++
++	if (ACPI_FAILURE(acpi_get_handle(NULL, uart->resource_source.string_ptr, &handle)))
++		return false;
++
++	adev = acpi_fetch_acpi_dev(handle);
++	return adev && acpi_dev_hid_match(adev, "NVDA0240");
++}
++
+ static acpi_status ssam_serdev_setup_via_acpi_crs(struct acpi_resource *rsc,
+ 						  void *ctx)
+ {
+@@ -316,7 +336,10 @@ static acpi_status ssam_serdev_setup_via_acpi_crs(struct acpi_resource *rsc,
+ 		return AE_OK;
+ 
+ 	/* Set up serdev device. */
+-	serdev_device_set_baudrate(serdev, uart->default_baud_rate);
++	if (ssam_uart_clock_doubled(uart))
++		serdev_device_set_baudrate(serdev, uart->default_baud_rate / 2);
++	else
++		serdev_device_set_baudrate(serdev, uart->default_baud_rate);
+ 
+ 	/* serdev currently only supports RTSCTS flow control. */
+ 	if (uart->flow_control & (~((u8)ACPI_UART_FLOW_CONTROL_HW))) {
+diff --git a/drivers/platform/surface/surface_aggregator_registry.c b/drivers/platform/surface/surface_aggregator_registry.c
+index 311f02a1a..76ab0dba7 100644
+--- a/drivers/platform/surface/surface_aggregator_registry.c
++++ b/drivers/platform/surface/surface_aggregator_registry.c
+@@ -331,6 +331,17 @@ static const struct software_node *ssam_node_group_sl8[] = {
+ 	NULL,
+ };
+ 
++/* Devices for Surface Laptop Ultra (NVIDIA N1x). */
++static const struct software_node *ssam_node_group_slu[] = {
++	&ssam_node_root,
++	&ssam_node_bat_ac,
++	&ssam_node_bat_main,
++	&ssam_node_tmp_perf_profile_with_fan,
++	&ssam_node_tmp_sensors,
++	&ssam_node_fan_speed,
++	NULL,
++};
++
+ /* Devices for Surface Laptop Studio 1. */
+ static const struct software_node *ssam_node_group_sls1[] = {
+ 	&ssam_node_root,
+@@ -604,6 +615,9 @@ static const struct acpi_device_id ssam_platform_hub_acpi_match[] = {
+ 	/* Surface Laptop Studio 2 */
+ 	{ "MSHW0360", (unsigned long)ssam_node_group_sls2 },
+ 
++	/* Surface Laptop Ultra */
++	{ "MSHW0733", (unsigned long)ssam_node_group_slu },
++
+ 	{ },
+ };
+ MODULE_DEVICE_TABLE(acpi, ssam_platform_hub_acpi_match);
+diff --git a/drivers/platform/surface/surface_platform_profile.c b/drivers/platform/surface/surface_platform_profile.c
+index 0b257503c..feafede13 100644
+--- a/drivers/platform/surface/surface_platform_profile.c
++++ b/drivers/platform/surface/surface_platform_profile.c
+@@ -21,6 +21,8 @@ enum ssam_tmp_profile {
+ 	SSAM_TMP_PROFILE_BATTERY_SAVER      = 2,
+ 	SSAM_TMP_PROFILE_BETTER_PERFORMANCE = 3,
+ 	SSAM_TMP_PROFILE_BEST_PERFORMANCE   = 4,
++	/* The Surface Laptop Ultra reports this once BEST_PERFORMANCE is set. */
++	SSAM_TMP_PROFILE_BEST_PERFORMANCE_ALT = 8,
+ };
+ 
+ // Enum for the fan profile sent to the FAN module. This fan profile is
+@@ -104,6 +106,7 @@ static int convert_ssam_tmp_to_profile(struct ssam_device *sdev, enum ssam_tmp_p
+ 		return PLATFORM_PROFILE_BALANCED_PERFORMANCE;
+ 
+ 	case SSAM_TMP_PROFILE_BEST_PERFORMANCE:
++	case SSAM_TMP_PROFILE_BEST_PERFORMANCE_ALT:
+ 		return PLATFORM_PROFILE_PERFORMANCE;
+ 
+ 	default:
