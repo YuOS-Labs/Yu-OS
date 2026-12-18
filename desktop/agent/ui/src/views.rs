@@ -1401,6 +1401,15 @@ impl App {
         if trimmed.is_empty() {
             return fl!("tool-unnamed");
         }
+        match trimmed {
+            "spawn_agent" => return "Spawn agent".into(),
+            "send_message" => return "Send message".into(),
+            "followup_task" => return "Follow-up task".into(),
+            "wait_agent" => return "Wait for agents".into(),
+            "interrupt_agent" => return "Interrupt agent".into(),
+            "list_agents" => return "List agents".into(),
+            _ => {}
+        }
         if let Some(rest) = trimmed.strip_prefix("app_") {
             if let Some((app, op)) = rest.split_once("__") {
                 return format!("{app} · {}", op.replace(['_', '-'], " "));
@@ -1425,6 +1434,116 @@ impl App {
             s = before;
         }
         s.trim()
+    }
+
+    fn agent_mail_parts(content: &str) -> Option<(&str, &str, &str, &str)> {
+        let (header, payload) = content.split_once("Payload:\n")?;
+        let mut lines = header.lines();
+        let kind = lines.next()?.strip_prefix("Message Type: ")?.trim();
+        let task = lines.next()?.strip_prefix("Task name: ")?.trim();
+        let sender = lines.next()?.strip_prefix("Sender: ")?.trim();
+        Some((kind, task, sender, payload.trim()))
+    }
+
+    fn agent_target(
+        &self,
+        call: &ToolCallView,
+        result: Option<&ToolResultView>,
+    ) -> Option<String> {
+        let path = if call.name == "spawn_agent" {
+            result
+                .and_then(|result| serde_json::from_str::<serde_json::Value>(&result.text).ok())
+                .and_then(|value| value.get("task_name")?.as_str().map(str::to_string))
+                .or_else(|| {
+                    call.input
+                        .get("task_name")
+                        .and_then(|value| value.as_str())
+                        .and_then(|name| self.sessions.resolve_agent_path(name))
+                })
+        } else {
+            call.input
+                .get("target")
+                .and_then(|value| value.as_str())
+                .and_then(|target| self.sessions.resolve_agent_path(target))
+        }?;
+        let session_id = self.sessions.agent_session_id(&path)?;
+        Some(session_id)
+    }
+
+    fn agent_mail_card<'a>(
+        &'a self,
+        content: &'a str,
+        compact: bool,
+    ) -> Element<'a, Message> {
+        let Some((kind, task, sender, payload)) = Self::agent_mail_parts(content) else {
+            return widget::Space::new().into();
+        };
+        let p = styles::active();
+        let title = match kind {
+            "NEW_TASK" => "Task from agent",
+            "MESSAGE" => "Message from agent",
+            "FINAL_ANSWER" => "Agent result",
+            _ => "Agent update",
+        };
+        let sender_action: Element<'a, Message> = self
+            .sessions
+            .agent_session_id(sender)
+            .map(|id| {
+                widget::mouse_area(
+                    container(
+                        Row::new()
+                            .push(muted(sender, 11.5))
+                            .push(lucide(icons::CHEVRON_RIGHT, 11))
+                            .spacing(4)
+                            .align_y(Alignment::Center),
+                    )
+                    .padding([3, 5]),
+                )
+                .on_press(Message::OpenAgent(id))
+                .into()
+            })
+            .unwrap_or_else(|| muted(sender, 11.5).into());
+        let body_size = if compact {
+            (self.chat_font_size - 1.0).max(11.0)
+        } else {
+            self.chat_font_size
+        };
+        let mut card = Column::new()
+            .push(
+                Row::new()
+                    .push(lucide(icons::GIT_FORK, 14))
+                    .push(text(title).size(12.5).font(medium()))
+                    .push(widget::space::horizontal())
+                    .push(sender_action)
+                    .spacing(7)
+                    .align_y(Alignment::Center),
+            )
+            .push(muted(format!("For {task}"), 11.0))
+            .spacing(7);
+        if !payload.is_empty() {
+            card = card.push(crate::selectable::plain_text(
+                payload,
+                body_size,
+                None,
+                None,
+                Length::Fill,
+                self.text_selection.clone(),
+                Self::is_dark(),
+            ));
+        }
+        container(card)
+            .padding([10, 12])
+            .width(Length::Fill)
+            .class(theme::Container::custom(move |_| cosmic::widget::container::Style {
+                background: Some(cosmic::iced::Background::Color(p.card)),
+                border: cosmic::iced::Border {
+                    color: p.border,
+                    width: 1.0,
+                    radius: 10.0.into(),
+                },
+                ..Default::default()
+            }))
+            .into()
     }
 
     fn format_tool_error_preview(raw: &str) -> String {
@@ -1621,6 +1740,27 @@ impl App {
                     item_row = item_row.push(muted(metrics.join(" · "), 11.5));
                 }
                 list = list.push(item_row);
+                if matches!(
+                    call.map(|call| call.name.as_str()),
+                    Some("spawn_agent" | "send_message" | "followup_task" | "interrupt_agent")
+                ) && let Some(call) = call
+                    && let Some(session_id) = self.agent_target(call, *result)
+                {
+                    list = list.push(
+                        widget::mouse_area(
+                            container(
+                                Row::new()
+                                    .push(lucide(icons::GIT_FORK, 12))
+                                    .push(muted("Open agent conversation", 11.5))
+                                    .push(lucide(icons::CHEVRON_RIGHT, 11))
+                                    .spacing(5)
+                                    .align_y(Alignment::Center),
+                            )
+                            .padding([4, 8]),
+                        )
+                        .on_press(Message::OpenAgent(session_id)),
+                    );
+                }
                 if let Some(preview) = result.and_then(|r| r.error_preview.as_deref()) {
                     let display = Self::format_tool_error_preview(preview);
                     list = list.push(
@@ -1673,6 +1813,9 @@ impl App {
         let code_size = (body_size - 1.5).max(10.5);
         match message.role() {
             ChatRole::User => {
+                if Self::agent_mail_parts(&message.content).is_some() {
+                    return self.agent_mail_card(&message.content, compact);
+                }
                 let mut column = Column::new().spacing(10).width(Length::Fill);
                 if !message.content.trim().is_empty() || !message.attachments.is_empty() {
                     let mut pill = Column::new().spacing(6);

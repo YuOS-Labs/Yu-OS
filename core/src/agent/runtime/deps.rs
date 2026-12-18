@@ -64,6 +64,7 @@ pub struct RuntimeDeps {
     monetary_budget: Option<Arc<dyn super::monetary_budget::MonetaryBudgetController>>,
     _auto_hook_guard: Option<Arc<super::hooks_config::AutoHookGuard>>,
     workspace: Option<crate::workspaces::gateway::Prelude>,
+    agents: Option<Arc<dyn crate::agent::tools::agents::AgentLink>>,
 }
 
 impl RuntimeDeps {
@@ -84,6 +85,7 @@ impl RuntimeDeps {
             monetary_budget: None,
             _auto_hook_guard: None,
             workspace: None,
+            agents: None,
         }
     }
 
@@ -202,6 +204,18 @@ impl RuntimeDeps {
     }
     pub(crate) fn workspace(&self) -> Option<&crate::workspaces::gateway::Prelude> {
         self.workspace.as_ref()
+    }
+
+    pub(crate) fn with_agents(
+        mut self,
+        link: Arc<dyn crate::agent::tools::agents::AgentLink>,
+    ) -> Self {
+        self.agents = Some(link);
+        self
+    }
+
+    pub(crate) fn agents(&self) -> Option<Arc<dyn crate::agent::tools::agents::AgentLink>> {
+        self.agents.clone()
     }
 }
 

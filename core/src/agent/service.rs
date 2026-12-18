@@ -398,11 +398,17 @@ impl Job {
         }
     }
 
-    pub(crate) fn can_delegate_background(&self) -> bool {
-        self.client.source == crate::session::SessionSource::BrokerTask
-            && self.session_id.is_some()
+    /// Whether this job joins a multi-agent conversation tree: a durable
+    /// conversation the owner started, or an agent spawned inside one.
+    pub(crate) fn can_use_agents(&self) -> bool {
+        matches!(
+            self.client.source,
+            crate::session::SessionSource::BrokerTask
+                | crate::session::SessionSource::DelegatedAgent
+        ) && self.session_id.is_some()
             && !self.plan_only
-            && self.delegated_from_session_id.is_none()
+            && self.use_memory
+            && !self.temporary
             && self.activity_id.is_none()
     }
 }
@@ -608,6 +614,7 @@ impl Store {
     fn notify(&self, job: &Job, phase: &str) {
         if self.publish_notifications {
             publish_task_notification(job, phase);
+            crate::yuosd::agents::task_event(self, job, phase);
         }
     }
 
@@ -3202,6 +3209,12 @@ fn task_notification_draft(
     if matches!(phase, "submitted" | "started" | "resumed" | "recovered") {
         return None;
     }
+    // A sub-agent reports to its parent agent, which tells the user.
+    if job.client.source == crate::session::SessionSource::DelegatedAgent
+        && matches!(phase, "completed" | "cancelled" | "failed")
+    {
+        return None;
+    }
     let session_meta = job
         .session_id
         .as_deref()
@@ -4205,7 +4218,7 @@ pub(crate) async fn execute_job_with_worker_tools(
     hooks: crate::agent::runtime::hooks::HookRegistry,
     monetary_budget: Option<Arc<dyn crate::agent::runtime::monetary_budget::MonetaryBudgetController>>,
     work: Option<Arc<crate::agent::tools::activity_work::WorkCheckpointSlot>>,
-    background: Option<Arc<dyn crate::agent::tools::background::BackgroundSubmitter>>,
+    agents: Option<Arc<dyn crate::agent::tools::agents::AgentLink>>,
 ) -> FinishOutcome {
     use crate::agent::runtime::loop_;
 
@@ -4310,15 +4323,23 @@ pub(crate) async fn execute_job_with_worker_tools(
     if let Some(controller) = monetary_budget {
         runtime_deps = runtime_deps.with_monetary_budget(controller);
     }
+    if let Some(link) = agents.clone() {
+        runtime_deps = runtime_deps.with_agents(link);
+    }
     registry_deps.runtime=runtime_deps.clone();
     let mut tools = crate::agent::tools::registry::default_registry_with_deps(&registry_deps);
     if let Some(slot) = work {
         tools.set_activity_work(slot);
     }
-    if let Some(submitter) = background {
-        tools.register(Arc::new(crate::agent::tools::background::BackgroundDelegate(
-            submitter,
-        )));
+    if let Some(link) = agents.clone() {
+        let fork = match (job.session_id.as_ref(), registry_deps.memory.as_ref()) {
+            (Some(session_id), Some(db)) => Some(crate::agent::tools::agents::ForkSource {
+                db: db.clone(),
+                session_id: session_id.clone(),
+            }),
+            _ => None,
+        };
+        crate::agent::tools::agents::register(&mut tools, link, fork);
     }
     tools.set_guardrails(guardrails);
     tools.set_approval(loop_::approval_from_cfg(&cfg));

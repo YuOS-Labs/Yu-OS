@@ -83,11 +83,12 @@ fn the_worker_channel_exposes_only_job_lifecycle_routes() {
             ROUTE_RECEIPT,
             ROUTE_MONETARY_BUDGET,
             ROUTE_CONTEXT,
-            ROUTE_BACKGROUND_DELEGATION,
+            ROUTE_AGENTS,
             ROUTE_DESKTOP_VISUAL,
+            ROUTE_HOST_EXEC,
         ]
     );
-    assert_eq!(PROTOCOL_VERSION, 22);
+    assert_eq!(PROTOCOL_VERSION, 26);
     assert_eq!(crate::extension_host::protocol::PROTOCOL_VERSION, 9);
     assert!(!WORKER_ROUTES.contains(&"app_host"));
 }

@@ -28,7 +28,7 @@ use super::grant::SignedGrant;
 /// Bumped whenever a frame changes shape. `yuosd` refuses a worker that
 /// reports a different version, and the worker refuses an assignment
 /// that carries one.
-pub const PROTOCOL_VERSION: u32 = 25;
+pub const PROTOCOL_VERSION: u32 = 26;
 
 /// Descriptor the broker dups the worker end of the channel onto.
 pub const CHANNEL_FD: i32 = 3;
@@ -61,7 +61,8 @@ pub const ROUTE_APPROVAL: &str = "approval";
 pub const ROUTE_RECEIPT: &str = "receipt";
 pub const ROUTE_MONETARY_BUDGET: &str = "monetary_budget";
 pub const ROUTE_CONTEXT: &str = "context";
-pub const ROUTE_BACKGROUND_DELEGATION: &str = "background_delegation";
+/// Multi-agent registry and mailboxes of the task's conversation tree.
+pub const ROUTE_AGENTS: &str = "agents";
 pub const ROUTE_DESKTOP_VISUAL: &str = "desktop_visual";
 pub const ROUTE_HOST_EXEC: &str = "host_exec";
 
@@ -78,7 +79,7 @@ pub const WORKER_ROUTES: &[&str] = &[
     ROUTE_RECEIPT,
     ROUTE_MONETARY_BUDGET,
     ROUTE_CONTEXT,
-    ROUTE_BACKGROUND_DELEGATION,
+    ROUTE_AGENTS,
     ROUTE_DESKTOP_VISUAL,
     ROUTE_HOST_EXEC,
 ];
@@ -143,9 +144,9 @@ pub enum BrokerFrame {
         nonce: String,
         reply: ContextReply,
     },
-    BackgroundDelegationReply {
+    AgentsReply {
         correlation_id: u64,
-        reply: BackgroundDelegationReply,
+        reply: crate::agent::tools::agents::AgentReply,
     },
     DesktopVisualReply {
         correlation_id: u64,
@@ -176,13 +177,6 @@ pub struct HostExecRequest {
 #[serde(tag = "status", rename_all = "snake_case", deny_unknown_fields)]
 pub enum HostExecReply {
     Output { value: Value },
-    Refused { message: String },
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(tag = "status", rename_all = "snake_case", deny_unknown_fields)]
-pub enum BackgroundDelegationReply {
-    Accepted { job_id: String },
     Refused { message: String },
 }
 
@@ -511,10 +505,10 @@ pub enum WorkerFrame {
     Receipt(Box<ReceiptRequest>),
     MonetaryBudget(Box<MonetaryBudgetRequest>),
     Context(Box<ContextRequest>),
-    BackgroundDelegation {
+    Agents {
         task_id: String,
         correlation_id: u64,
-        brief: String,
+        request: crate::agent::tools::agents::AgentRequest,
     },
     DesktopVisual {
         task_id: String,
@@ -541,7 +535,7 @@ impl WorkerFrame {
             WorkerFrame::Receipt(_) => ROUTE_RECEIPT,
             WorkerFrame::MonetaryBudget(_) => ROUTE_MONETARY_BUDGET,
             WorkerFrame::Context(_) => ROUTE_CONTEXT,
-            WorkerFrame::BackgroundDelegation { .. } => ROUTE_BACKGROUND_DELEGATION,
+            WorkerFrame::Agents { .. } => ROUTE_AGENTS,
             WorkerFrame::DesktopVisual { .. } => ROUTE_DESKTOP_VISUAL,
             WorkerFrame::HostExec(_) => ROUTE_HOST_EXEC,
             WorkerFrame::Result { .. } => ROUTE_RESULT,
@@ -563,7 +557,7 @@ impl WorkerFrame {
             | WorkerFrame::Audit { task_id, .. }
             | WorkerFrame::Heartbeat { task_id }
             | WorkerFrame::Approval { task_id, .. }
-            | WorkerFrame::BackgroundDelegation { task_id, .. }
+            | WorkerFrame::Agents { task_id, .. }
             | WorkerFrame::DesktopVisual { task_id, .. }
             | WorkerFrame::Result { task_id, .. } => Some(task_id.as_str()),
         }

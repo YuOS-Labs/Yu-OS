@@ -95,16 +95,26 @@ pub fn load_history(
         .into_iter()
         .map(|r| {
             let parsed = parse_stored_content(&r.content);
+            let text = agent_message_payload(&parsed.text).unwrap_or(parsed.text);
             HistoryMessage {
                 role: r.role,
                 content: r.content,
-                text: parsed.text,
+                text,
                 tool_calls: parsed.tool_calls,
                 tool_results: parsed.tool_results,
                 ts_ms: r.ts_ms,
             }
         })
         .collect())
+}
+
+/// The `Message Type: ...` text of a stored agent-mail row, unwrapped
+/// from its data envelope so chat surfaces can render it.
+pub fn agent_message_payload(text: &str) -> Option<String> {
+    use crate::agent::trust::{envelope, SourceKind};
+
+    let parsed = envelope::parse(text)?;
+    (parsed.source.kind() == SourceKind::AgentMessage).then_some(parsed.payload)
 }
 
 /// Parse a stored memory row back into structured text + tool calls +

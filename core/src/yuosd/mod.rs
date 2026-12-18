@@ -12,6 +12,7 @@ pub mod activity_scheduling_policy;
 mod activity_work;
 mod administrator;
 pub mod agent_account;
+pub(crate) mod agents;
 pub mod agent_client;
 pub mod agent_hooks;
 pub mod ai;

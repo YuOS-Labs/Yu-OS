@@ -127,6 +127,7 @@ pub(super) fn list(params: Value, client: &ClientIdentity) -> Result<Value, Stri
         .iter()
         .map(|meta| meta.id.to_string())
         .collect::<Vec<_>>();
+    let agent_paths = super::agents::conversation_paths(owner_uid, &session_ids)?;
     let summaries = owner_memory::read_summaries(owner_uid, session_ids)?;
     if summaries.len() != sessions.len() {
         return Err("owner memory summary count changed".to_string());
@@ -144,8 +145,16 @@ pub(super) fn list(params: Value, client: &ClientIdentity) -> Result<Value, Stri
         }
         let presentation = read_presentation(&meta.id)?;
         let mut metadata = presentation_metadata(&meta, presentation, summary.metadata)?;
-        if metadata.parent_id.is_none() {
+        if let Some((parent, path)) = agent_paths.get(meta.id.as_str()) {
+            if metadata.parent_id.is_none() {
+                metadata.parent_id = Some(parent.clone());
+            }
+            metadata.agent_path = Some(path.clone());
+        } else if metadata.parent_id.is_none() {
             metadata.parent_id = delegation_parents.get(meta.id.as_str()).cloned();
+        }
+        if metadata.agent_path.is_none() && metadata.parent_id.is_none() {
+            metadata.agent_path = Some("/root".to_string());
         }
         conversations.push(metadata);
     }
@@ -470,6 +479,7 @@ fn presentation_metadata(
         archived: presentation.archived,
         deleted: presentation.deleted,
         parent_id,
+        agent_path: None,
         workspace_id: meta.workspace_id.clone(),
         activity_id: meta.activity_id.clone(),
     })

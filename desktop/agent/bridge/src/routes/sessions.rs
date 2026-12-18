@@ -48,6 +48,8 @@ struct Conversation {
     #[serde(default)]
     parent_id: Option<String>,
     #[serde(default)]
+    agent_path: Option<String>,
+    #[serde(default)]
     workspace_id:Option<String>,
     #[serde(default)]
     activity_id:Option<String>,
@@ -331,6 +333,7 @@ fn summary(
         legacy,
         running: false,
         parent_id: conversation.parent_id,
+        agent_path: conversation.agent_path,
         workspace_id:conversation.workspace_id,
         activity_id:conversation.activity_id,
     })

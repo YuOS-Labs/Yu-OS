@@ -1574,6 +1574,14 @@ CLI / web UI / bridge
   -> yuosd persists usage/session/audit records and finishes the task
 ```
 
+Multi-agent collaboration stays inside this task boundary: model-visible
+collaboration tools send typed requests over the grant-authenticated worker
+channel, while `yuosd` owns the conversation tree and durable mailboxes. Mail is
+delivered at model-turn boundaries and acknowledged only after it is recorded in
+conversation history; child completion reports to and wakes its parent through
+the existing task lifecycle. Agents receive separate conversations and do not
+inherit the caller's approval or capability grants.
+
 Agent image attachments are bounded request data, not filesystem references or
 capabilities. Web and native Desktop accept up to four PNG/JPEG/GIF/WebP
 images, with 20 MiB decoded in total and no mandatory resizing or compression.

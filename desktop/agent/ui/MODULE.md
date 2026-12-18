@@ -25,7 +25,7 @@ session lifetime, not a Yu-desktop prerequisite.
 | `src/activities/automatic_work.rs` | Shared automatic-work state, explicit scheduler-authorized start/stop, stopped configuration and revision-bound reviewed resumption; no local execution loop or progress authority |
 | `src/activities/progress.rs` | Progress, parent/subtask dependencies, pending edits and inspected per-step retry controls, plus history grouped by exact Job identity; no local scheduling or inferred receipt links |
 | `src/activities/capability_policy.rs` | Fixed typed capability rule/scope controls, owner-scoped snapshots and CAS-bound edits/toggles; no grants, approval decisions or resource resolution |
-| `src/session.rs` | Canonical/legacy session projection, verified Job-bound history reconstruction, presentation controls, retry branches, and transcript models |
+| `src/session.rs` | Canonical/legacy session projection, nested agent conversation paths, verified Job-bound history reconstruction, presentation controls, retry branches, and transcript models |
 | `src/stream_state.rs` | Generation-aware stream reduction, viewer detachment, terminal states, explicit cancellation, and stale-event rejection |
 | `src/bridge_state.rs` | Bridge connection, model availability, failure, and reconnect state |
 | `src/effects.rs` | Async bridge, history, new/existing Job streams, durable follow-up, cancellation, and pipelined voice reply (synthesize the next sentence while the current one plays, recording each fully played sentence) effects that emit typed UI messages |
@@ -37,7 +37,7 @@ session lifetime, not a Yu-desktop prerequisite.
 | `src/workspaces.rs`, `src/bridge/workspaces.rs` | Fluent semantic Workspace center, exact context/sharing revisions, local file/folder selection and scoped source/search/index presentation over shared DTOs |
 | `src/queue_panel.rs` | Fetched per-Job follow-up previews, individual cancellation and exact selected-list confirmation; no local queue or cancellation authority |
 | `src/overlay.rs` | Deferred context submission, file-picker focus, and layer-surface lifecycle; activation type is owned by `yuos-runtime` |
-| `src/views.rs` | Read-only widget composition for reasoning summaries, cumulative usage, safe tool status/metrics, selected-image metadata, and other presentation state |
+| `src/views.rs` | Read-only widget composition for reasoning summaries, cumulative usage, collaboration tool cards and agent mail, nested session navigation, safe tool status/metrics, selected-image metadata, and other presentation state |
 | `src/styles.rs` | Presentation styles |
 | `src/agent_mark.rs` | Yu Agent speaking mark drawn on a canvas while a reply is in progress; the same bar animation as the Web and terminal clients |
 | `src/bridge.rs`, `src/sse.rs`, `src/recorder.rs` | Protocol transport, SSE decoding, and audio capture/upload adapters |

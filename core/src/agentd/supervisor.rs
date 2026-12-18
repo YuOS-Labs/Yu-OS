@@ -29,7 +29,7 @@ use crate::yuosd::transport::limits::{Admission, Limits};
 
 use super::grant::{GrantClaims, GrantExpectation, GrantSigner, GRANT_AUDIENCE, GRANT_VERSION};
 use super::protocol::{
-    self, ApprovalAsk, ApprovalReply, Assignment, BackgroundDelegationReply, BrokerFrame,
+    self, ApprovalAsk, ApprovalReply, Assignment, BrokerFrame,
     ExecutionCommit, FrameReader, JobSpec, MonetaryBudgetOperation, MonetaryBudgetReply,
     RuntimeAuditRecord, WorkerFrame, WorkerHello, WorkerOutcome, WorkerPrepared,
 };
@@ -292,6 +292,7 @@ fn reconcile(store: &Store) {
         Ok(_) => {}
         Err(error) => tracing::warn!(error = %error, "agentd lease reconciliation failed"),
     }
+    crate::yuosd::agents::wake_pending(store);
     reconcile_revoked_instances();
 }
 
@@ -1117,8 +1118,8 @@ async fn pump(
     if desktop.is_none() {
         claims.routes.retain(|route| route != protocol::ROUTE_DESKTOP_VISUAL);
     }
-    if !job.can_delegate_background() {
-        claims.routes.retain(|route| route != protocol::ROUTE_BACKGROUND_DELEGATION);
+    if !job.can_use_agents() {
+        claims.routes.retain(|route| route != protocol::ROUTE_AGENTS);
     }
     let assignment = Assignment {
         protocol: protocol::PROTOCOL_VERSION,
@@ -1276,7 +1277,6 @@ async fn pump(
     let mut receipts_used: u32 = 0;
     let mut monetary_exchanges: u32 = 0;
     let mut context_exchanges: u32 = 0;
-    let mut delegation_attempts: u32 = 0;
     type VisualExchange<'a> = std::pin::Pin<Box<dyn std::future::Future<
         Output = (u64, super::visual::State, desktop_vision::Reply),
     > + Send + 'a>>;
@@ -1545,28 +1545,27 @@ async fn pump(
                                 return TaskOutcome::Indeterminate(format!("could not acknowledge Root context read: {error}"));
                             }
                         }
-                        WorkerFrame::BackgroundDelegation { correlation_id, brief, .. } => {
-                            delegation_attempts = delegation_attempts.saturating_add(1);
-                            let submitted = if !assignment.grant.claims.allows_route(protocol::ROUTE_BACKGROUND_DELEGATION) {
-                                Err("the worker grant does not allow background delegation".into())
+                        WorkerFrame::Agents { correlation_id, request, .. } => {
+                            let reply = if !assignment.grant.claims.allows_route(protocol::ROUTE_AGENTS) {
+                                crate::agent::tools::agents::AgentReply::Refused {
+                                    message: "the worker grant does not allow agent collaboration".into(),
+                                }
                             } else if cancel_sent || shutdown.load(Ordering::SeqCst) {
-                                Err("the foreground task is shutting down".into())
-                            } else if delegation_attempts > crate::agent::tools::background::MAX_SUBMISSIONS {
-                                Err("the foreground task reached its background delegation limit".into())
+                                crate::agent::tools::agents::AgentReply::Refused {
+                                    message: "the task is shutting down".into(),
+                                }
                             } else if let Some(caps) = assignment.session.as_ref().and_then(|session| session.caps.as_ref()) {
-                                crate::yuosd::tasks::delegate_background(store, job, caps, &brief)
+                                crate::yuosd::agents::handle(store, job, caps, request)
                             } else {
-                                Err("the foreground task has no authenticated session".into())
+                                crate::agent::tools::agents::AgentReply::Refused {
+                                    message: "the task has no authenticated session".into(),
+                                }
                             };
-                            let reply = match submitted {
-                                Ok(job_id) => BackgroundDelegationReply::Accepted { job_id },
-                                Err(message) => BackgroundDelegationReply::Refused { message },
-                            };
-                            if let Err(error) = send(&mut writer, &BrokerFrame::BackgroundDelegationReply {
+                            if let Err(error) = send(&mut writer, &BrokerFrame::AgentsReply {
                                 correlation_id, reply,
                             }).await {
                                 return TaskOutcome::Indeterminate(format!(
-                                    "could not acknowledge background delegation; inspect the task list before retrying: {error}"
+                                    "could not answer an agent collaboration request: {error}"
                                 ));
                             }
                         }
@@ -2016,7 +2015,7 @@ fn accept(
     if frame.task_id() != Some(lease.task_id.as_str()) {
         return Err("frame is addressed to a different task".to_string());
     }
-    if matches!(frame, WorkerFrame::BackgroundDelegation { correlation_id: 0, .. }
+    if matches!(frame, WorkerFrame::Agents { correlation_id: 0, .. }
         | WorkerFrame::DesktopVisual { correlation_id: 0, .. })
     {
         return Err("invalid task action correlation".into());

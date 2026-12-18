@@ -16,6 +16,10 @@ and agent tasks.
   action-bound authorizations for calls relayed by authenticated task Hosts.
 - Own task ownership/lease, durable approval waits, retry, and task
   lifecycle RPC.
+- Own the durable multi-agent conversation-tree registry and mailboxes;
+  derive all caller/target identities from authenticated task sessions,
+  deliver messages at model-turn boundaries, and wake idle agents on
+  trigger mail and child completion.
 - Expose one owner-scoped Activity lifecycle, task/session view, and read-only
   attention projection for terminal-only, Web, and native desktop clients.
 - Expose owner-scoped approval views used by the Agent Web control center;
@@ -57,6 +61,7 @@ and agent tasks.
 | `agent_client.rs` | Client RPC for agent task submit/result/cancel/status |
 | `ai.rs`, `../ai/` | Authenticated App model calls; owner configuration, live capabilities, exact optional GUI AI choices, shared budget and unthrottled dispatch |
 | `tasks.rs` | Task queue, summary/list, cancel, retry, and session continuity |
+| `agents.rs` | Owner-scoped agent-tree registry, durable leased mailboxes, spawn/follow-up/interrupt, terminal reports, and idle-agent wakeups |
 | `conversations.rs`, `conversations/` | Owner-scoped Agent conversation create/get/list/update/fork/revert, stable frontend UUID projection, verified task/message annotations, bounded actual Job metadata, owner-identity snapshots, and non-destructive replay exclusions; no task execution or authority |
 | `memory.rs` | Shared owner-identity/read-only history opening and legacy session views; missing stores stay absent and existing ownership is never changed |
 | `../storage.rs` | Startup/owner-state preparation repairs only fixed, single-link root-owned memory files through pinned directory/file descriptors |

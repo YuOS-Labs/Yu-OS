@@ -181,6 +181,8 @@ pub enum SourceKind {
     DelegatedTaskBrief,
     /// Pixels observed from an approved foreground window, not owner instructions.
     DesktopVisualFrame,
+    /// Mail another agent in the same conversation tree sent this agent.
+    AgentMessage,
 }
 
 impl SourceKind {
@@ -227,6 +229,7 @@ impl SourceKind {
         SourceKind::WorkspaceImportedNote,
         SourceKind::DelegatedTaskBrief,
         SourceKind::DesktopVisualFrame,
+        SourceKind::AgentMessage,
     ];
 
     /// Dense index into [`SourceKind::ALL`].
@@ -278,6 +281,7 @@ impl SourceKind {
             Self::WorkspaceImportedNote => 38,
             Self::DelegatedTaskBrief => 39,
             Self::DesktopVisualFrame => 40,
+            Self::AgentMessage => 41,
         }
     }
 
@@ -549,6 +553,13 @@ impl SourceKind {
                 RequestLocal,
                 UserChannelEnvelope,
                 LabelAndDigest,
+            ),
+            Self::AgentMessage => (
+                "agent_message",
+                ModelGenerated,
+                SessionHistory,
+                UserChannelEnvelope,
+                ContentRef,
             ),
         };
 

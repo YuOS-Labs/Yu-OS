@@ -167,6 +167,7 @@ pub(crate) struct LocalSession {
     pub(crate) messages: Vec<ChatMessage>,
     pub(crate) remote_id: Option<String>,
     pub(crate) parent_id: Option<String>,
+    pub(crate) agent_path: Option<String>,
     pub(crate) workspace_id:Option<String>,
     pub(crate) provisional_remote_id: Option<String>,
     pub(crate) persistent_context: Option<String>,
@@ -188,6 +189,7 @@ impl LocalSession {
             messages: Vec::new(),
             remote_id: None,
             parent_id: None,
+            agent_path: None,
             workspace_id:None,
             provisional_remote_id: None,
             persistent_context: None,
@@ -217,6 +219,7 @@ impl LocalSession {
             messages: Vec::new(),
             remote_id: Some(summary.id.clone()),
             parent_id: summary.parent_id.clone(),
+            agent_path: summary.agent_path.clone(),
             workspace_id:summary.workspace_id.clone(),
             provisional_remote_id: None,
             persistent_context: None,
@@ -303,6 +306,50 @@ impl SessionState {
 
     pub(crate) fn iter(&self) -> impl Iterator<Item = &LocalSession> {
         self.sessions.iter()
+    }
+
+    pub(crate) fn agent_path(&self, id: &str) -> Option<String> {
+        let session = self
+            .sessions
+            .iter()
+            .find(|session| session.remote_id.as_deref() == Some(id))?;
+        session
+            .agent_path
+            .clone()
+            .or_else(|| session.parent_id.is_none().then(|| "/root".to_string()))
+    }
+
+    pub(crate) fn resolve_agent_path(&self, reference: &str) -> Option<String> {
+        if reference.starts_with('/') {
+            return Some(reference.to_string());
+        }
+        let current = self.active()?.remote_id.as_deref()?;
+        Some(format!("{}/{}", self.agent_path(current)?, reference))
+    }
+
+    pub(crate) fn agent_session_id(&self, path: &str) -> Option<String> {
+        fn root_id(sessions: &SessionState, id: &str, depth: usize) -> Option<String> {
+            if depth > 3 {
+                return None;
+            }
+            let session = sessions
+                .sessions
+                .iter()
+                .find(|session| session.remote_id.as_deref() == Some(id))?;
+            match session.parent_id.as_deref() {
+                Some(parent) => root_id(sessions, parent, depth + 1),
+                None => Some(id.to_string()),
+            }
+        }
+
+        let active_id = self.active()?.remote_id.as_deref()?;
+        let active_root = root_id(self, active_id, 0)?;
+        self.sessions.iter().find_map(|session| {
+            let id = session.remote_id.as_ref()?;
+            (root_id(self, id, 0).as_deref() == Some(active_root.as_str())
+                && self.agent_path(id).as_deref() == Some(path))
+            .then(|| id.clone())
+        })
     }
 
     pub(crate) fn error(&self) -> Option<&str> {
@@ -426,6 +473,7 @@ impl SessionState {
                 existing.legacy = summary.legacy;
                 existing.workspace_id = summary.workspace_id;
                 existing.parent_id = summary.parent_id;
+                existing.agent_path = summary.agent_path;
                 if newer && matches!(existing.history, HistoryState::Loaded) {
                     existing.history = HistoryState::NotLoaded;
                     if index == self.active {
@@ -481,6 +529,7 @@ impl SessionState {
         session.legacy = summary.legacy;
         session.workspace_id=summary.workspace_id;
         session.parent_id = summary.parent_id;
+        session.agent_path = summary.agent_path;
         if select {
             self.active = index;
         }
@@ -614,6 +663,9 @@ impl SessionState {
     }
 
     fn history_message(row: HistoryMessage) -> ChatMessage {
+        if row.text.starts_with("[Agent mailbox delivery]\n") {
+            return ChatMessage::default();
+        }
         let role = if row.role == "assistant" {
             ChatRole::Assistant
         } else {

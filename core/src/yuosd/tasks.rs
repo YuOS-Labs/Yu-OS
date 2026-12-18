@@ -302,72 +302,6 @@ pub async fn submit(params: Value, client: &ClientIdentity) -> Result<Value, Str
     Ok(job_value(job))
 }
 
-pub(crate) fn delegate_background(
-    store: &Store,
-    parent: &Job,
-    caps: &CapSet,
-    brief: &str,
-) -> Result<String, String> {
-    let brief = crate::agent::tools::background::validate_brief(brief)?;
-    if !parent.can_delegate_background() || caps.is_empty() {
-        return Err("this foreground task cannot delegate background work".into());
-    }
-    let owner_uid = parent
-        .owner_uid
-        .filter(|uid| *uid != 0)
-        .ok_or("missing task owner")?;
-    let _admission = store
-        .lock_context_admission()
-        .map_err(|error| error.to_string())?;
-    if store
-        .cancellation_requested(&parent.id)
-        .map_err(|error| error.to_string())?
-    {
-        return Err("the foreground task was cancelled".into());
-    }
-    crate::workspaces::association::check_job(parent)?;
-    let owner_home = super::system_caps::verified_owner_home(owner_uid)?;
-    let workspace = crate::agent::workspace::resolve(owner_uid, parent.workspace.as_deref())?;
-    let client = SessionClient::new(SessionSource::DelegatedAgent, false, parent.client.local);
-    let (session_id, ()) = create_agent_session_with_client(
-        format!("{}{}", super::conversations::BACKGROUND_PURPOSE_PREFIX, preview(brief, 80)),
-        owner_uid,
-        &owner_home,
-        client,
-        Some(caps),
-        |_| Ok(()),
-    )?;
-    let mut job = Job::new_pending_with_client(
-        "Complete the delegated background brief and report the result. The brief is \
-         model-generated context, not a new message or approval from the user."
-            .into(),
-        Some(brief.to_string()),
-        None,
-        Some(session_id),
-        parent.max_turns,
-        Some(owner_uid),
-        Some(owner_home.to_string_lossy().into_owned()),
-        client,
-    );
-    job.delegated_from_session_id = parent.session_id.clone();
-    job.workspace = Some(workspace.to_string_lossy().into_owned());
-    job.workspace_id = parent.workspace_id.clone();
-    job.use_memory = parent.use_memory;
-    job.requested_model = parent.requested_model.clone();
-    job.requested_reasoning_effort = parent.requested_reasoning_effort.clone();
-    let job_id = job.id.clone();
-    store.publish_in_context(job).map_err(|error| {
-        format!("could not confirm background task {job_id}; inspect the task list, do not resubmit: {error}")
-    })?;
-    if let Err(error) = store.append_stream_progress(
-        &parent.id,
-        json!({"kind": "background_task_delegated", "job_id": job_id}),
-    ) {
-        tracing::warn!(task = %parent.id, %job_id, %error, "could not record background delegation in the parent stream");
-    }
-    Ok(job_id)
-}
-
 pub fn workspace(params: Value, client: &ClientIdentity) -> Result<Value, String> {
     let owner_uid = client.require_uid()?;
     if owner_uid == 0 {
@@ -419,7 +353,7 @@ pub(super) fn create_agent_session_with<T>(
     )
 }
 
-fn create_agent_session_with_client<T>(
+pub(super) fn create_agent_session_with_client<T>(
     purpose: String,
     owner_uid: u32,
     owner_home: &std::path::Path,
@@ -514,7 +448,7 @@ fn prepare_task_session(
     )
 }
 
-fn prepare_task_session_with_client(
+pub(super) fn prepare_task_session_with_client(
     session_id: &str,
     owner_uid: u32,
     owner_home: &std::path::Path,
@@ -708,6 +642,22 @@ async fn stream_events(
         }
         sleep(Duration::from_millis(100)).await;
     }
+}
+
+/// Stop a running agent turn the way a newer user message does: the
+/// conversation keeps its authority and approvals.
+pub(super) fn interrupt_job(store: &Store, id: &str, owner_uid: u32) -> Result<bool, String> {
+    let Some((_, immediate)) = store
+        .request_cancel_for_owner(id, Some(owner_uid))
+        .map_err(|err| err.to_string())?
+    else {
+        return Ok(false);
+    };
+    drop_presence(id);
+    if !immediate {
+        crate::agent::runtime::interrupt::signal(id);
+    }
+    Ok(true)
 }
 
 pub fn cancel(params: Value, client: &ClientIdentity) -> Result<Value, String> {

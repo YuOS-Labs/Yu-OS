@@ -120,7 +120,8 @@ pub fn journal_origin(kind: SourceKind) -> crate::session::journal::Origin {
         SourceKind::UserMessage | SourceKind::UserReference => Origin::User,
         SourceKind::ModelResponse
         | SourceKind::ModelCompressionSummary
-        | SourceKind::ModelReasoning => Origin::Model,
+        | SourceKind::ModelReasoning
+        | SourceKind::AgentMessage => Origin::Model,
         SourceKind::AppToolResult
         | SourceKind::AppToolMetadata
         | SourceKind::AppMemory

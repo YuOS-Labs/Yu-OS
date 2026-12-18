@@ -307,6 +307,7 @@ pub fn sessions(value: Value) -> Result<Vec<SessionSummary>, String> {
                 legacy: false,
                 running: false,
                 parent_id: None,
+                agent_path: None,
                 workspace_id: None,
                 activity_id: None,
             }

@@ -132,6 +132,8 @@ pub(super) struct ConversationMetadata {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(super) parent_id: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
+    pub(super) agent_path: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub(super) workspace_id: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(super) activity_id: Option<String>,

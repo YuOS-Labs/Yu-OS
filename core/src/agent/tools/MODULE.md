@@ -41,12 +41,18 @@ which tool calls are exposed and executed.
   exact input-to-capability policy; higher-order, credential, provider, MCP,
   process, shell, and legacy proxy tools remain non-proposable.
 - Keep untrusted tool output inside explicit model-data boundaries.
+- Expose Codex-style `spawn_agent`, `send_message`, `followup_task`,
+  `wait_agent`, `interrupt_agent`, and `list_agents` tools only to durable
+  BrokerTask/DelegatedAgent conversations granted the private agent route.
+  Collaboration addresses agents by validated canonical task paths; inbound
+  mail is model-generated context, never user approval or new authority.
 
 ## Key Files
 
 | Path | Role |
 | --- | --- |
 | `registry.rs` | Tool registration, filtering, lookup, and explicit registry resources/paths |
+| `agents.rs`, `agent_path.rs` | Multi-agent tools, canonical conversation-tree paths, bounded mail, forked history, and agent-role guidance |
 | `progressive.rs` | Deferred-tool classification, compact catalog, bridge schemas, and envelope validation |
 | `guardrails.rs` | Tool exposure/dispatch policy |
 | `yu_help.rs` | Read-only progressive discovery over the shared public `yu` command tree |

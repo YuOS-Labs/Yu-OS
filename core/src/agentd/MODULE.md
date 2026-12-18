@@ -25,16 +25,20 @@ executes neither.
 
 ## Key Files
 
-Private worker protocol v24 carries the foreground [desktop visual tool](../../../docs/desktop-vision.md).
+Private worker protocol v26 carries the foreground [desktop visual tool](../../../docs/desktop-vision.md)
+and the bounded multi-agent registry/mailbox exchange.
 Root binds the authenticated display before exposing the route. Its per-window
 review and one-use observation stay in the current task; only the authorized
 image goes to the worker. Neither the task stream nor the journal stores pixels.
 
-The dedicated background submission exchange is separate.
-Only an ordinary foreground Job can use it, with at most two submissions per
-worker. Root derives the owner, origin conversation, Workspace, and capability
-ceiling; the worker contributes only a bounded brief. A delegated Job has
-its own session and no inherited presence or approval grants.
+The agents exchange carries only typed collaboration requests over a task-bound
+grant. Root derives caller identity, owner, tree membership, target session,
+Workspace and capabilities; workers cannot name a session id, owner or
+capability. Root persists mail before acknowledging delivery, leases it to a
+turn until that turn records it in history, and wakes an idle recipient when
+trigger mail arrives. Child completion sends a bounded final-answer mail to
+the parent, which is also woken when idle. Each child has its own durable
+conversation and no inherited presence or approval grants.
 
 V20 added bounded current-domain context/recall/source
 reads and reporting over the existing private channel. Root derives owner,

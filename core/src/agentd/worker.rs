@@ -55,7 +55,7 @@ use super::protocol::{
     FrameReader, MonetaryBudgetOperation, MonetaryBudgetReply, MonetaryBudgetRequest,
     ProgressRecord, ReceiptReply, ReceiptRequest, RuntimeAuditRecord, WorkerFrame, WorkerHello,
     WorkerOutcome, WorkerPrepared,
-    BackgroundDelegationReply, ContextReply, ContextRequest,
+    ContextReply, ContextRequest,
 };
 
 const HEARTBEAT_INTERVAL: Duration = Duration::from_secs(15);
@@ -351,7 +351,7 @@ struct ChannelState {
     receipt_waiters: Mutex<HashMap<u64, SyncSender<ReceiptReply>>>,
     monetary_waiters: Mutex<HashMap<u64, SyncSender<MonetaryBudgetReply>>>,
     context_waiters: Mutex<HashMap<u64, (String, SyncSender<ContextReply>)>>,
-    delegation_waiters: Mutex<HashMap<u64, oneshot::Sender<BackgroundDelegationReply>>>,
+    agent_waiters: Mutex<HashMap<u64, oneshot::Sender<crate::agent::tools::agents::AgentReply>>>,
     visual_waiters: Mutex<HashMap<u64, oneshot::Sender<desktop_vision::Reply>>>,
     host_exec_waiters: Mutex<HashMap<u64, SyncSender<protocol::HostExecReply>>>,
     pending_approvals: Mutex<Vec<String>>,
@@ -465,7 +465,7 @@ impl ChannelState {
     /// Wake every outstanding waiter so a cancelled or disconnected task
     /// cannot leave a tool call blocked until its timeout.
     fn refuse_all(&self, message: &str) {
-        if let Ok(mut waiters) = self.delegation_waiters.lock() {
+        if let Ok(mut waiters) = self.agent_waiters.lock() {
             waiters.clear();
         }
         if let Ok(mut waiters) = self.visual_waiters.lock() {
@@ -551,7 +551,7 @@ impl ChannelIo {
             receipt_waiters: Mutex::new(HashMap::new()),
             monetary_waiters: Mutex::new(HashMap::new()),
             context_waiters: Mutex::new(HashMap::new()),
-            delegation_waiters: Mutex::new(HashMap::new()),
+            agent_waiters: Mutex::new(HashMap::new()),
             visual_waiters: Mutex::new(HashMap::new()),
             host_exec_waiters: Mutex::new(HashMap::new()),
             pending_approvals: Mutex::new(Vec::new()),
@@ -985,8 +985,8 @@ where
                 }
                 state.deliver_context(correlation_id,&nonce,reply);
             }
-            Ok(Some(BrokerFrame::BackgroundDelegationReply { correlation_id, reply })) => {
-                if let Some(waiter) = state.delegation_waiters.lock().ok()
+            Ok(Some(BrokerFrame::AgentsReply { correlation_id, reply })) => {
+                if let Some(waiter) = state.agent_waiters.lock().ok()
                     .and_then(|mut waiters| waiters.remove(&correlation_id))
                 {
                     let _ = waiter.send(reply);
@@ -1335,7 +1335,7 @@ impl crate::workspaces::gateway::ContextGateway for ChannelContextGateway {
     }
 }
 
-struct ChannelBackgroundSubmitter {
+struct ChannelAgentLink {
     task_id: String,
     state: Arc<ChannelState>,
 }
@@ -1369,22 +1369,25 @@ impl desktop_vision::Gateway for ChannelDesktopVision {
 }
 
 #[async_trait::async_trait]
-impl crate::agent::tools::background::BackgroundSubmitter for ChannelBackgroundSubmitter {
-    async fn submit(&self, brief: String) -> Result<String, String> {
+impl crate::agent::tools::agents::AgentLink for ChannelAgentLink {
+    async fn call(
+        &self,
+        request: crate::agent::tools::agents::AgentRequest,
+    ) -> Result<crate::agent::tools::agents::AgentReply, String> {
         if self.state.cancelled.load(Ordering::SeqCst) {
             return Err("task is cancelled".into());
         }
         let correlation_id = self.state.next_correlation.fetch_add(1, Ordering::SeqCst);
         let (sender, receiver) = oneshot::channel();
         self.state
-            .delegation_waiters
+            .agent_waiters
             .lock()
-            .map_err(|_| "background delegation reply registry is poisoned")?
+            .map_err(|_| "agent reply registry is poisoned")?
             .insert(correlation_id, sender);
-        let sent = self.state.tx.send(WorkerFrame::BackgroundDelegation {
+        let sent = self.state.tx.send(WorkerFrame::Agents {
             task_id: self.task_id.clone(),
             correlation_id,
-            brief,
+            request,
         });
         let reply = if sent.is_ok() {
             tokio::time::timeout(APPROVAL_TIMEOUT, receiver)
@@ -1394,17 +1397,10 @@ impl crate::agent::tools::background::BackgroundSubmitter for ChannelBackgroundS
         } else {
             None
         };
-        if let Ok(mut waiters) = self.state.delegation_waiters.lock() {
+        if let Ok(mut waiters) = self.state.agent_waiters.lock() {
             waiters.remove(&correlation_id);
         }
-        match reply {
-            Some(BackgroundDelegationReply::Accepted { job_id }) => Ok(job_id),
-            Some(BackgroundDelegationReply::Refused { message }) => Err(message),
-            None => Err(
-                "background submission was not confirmed; inspect the task list, do not resubmit"
-                    .into(),
-            ),
-        }
+        reply.ok_or_else(|| "the agent registry did not answer; check list_agents before retrying".into())
     }
 }
 
@@ -1474,15 +1470,15 @@ async fn execute(
     let work = job.activity_work.then(|| Arc::new(
         crate::agent::tools::activity_work::WorkCheckpointSlot::default()
     ));
-    let background = assignment
+    let agents = assignment
         .grant
         .claims
-        .allows_route(protocol::ROUTE_BACKGROUND_DELEGATION)
+        .allows_route(protocol::ROUTE_AGENTS)
         .then(|| {
-            Arc::new(ChannelBackgroundSubmitter {
+            Arc::new(ChannelAgentLink {
                 task_id: task_id.clone(),
                 state: state.clone(),
-            }) as Arc<dyn crate::agent::tools::background::BackgroundSubmitter>
+            }) as Arc<dyn crate::agent::tools::agents::AgentLink>
         });
     let visual = assignment.grant.claims.allows_route(protocol::ROUTE_DESKTOP_VISUAL).then(|| {
         Arc::new(ChannelDesktopVision { task_id: task_id.clone(), state: state.clone() }) as Arc<dyn desktop_vision::Gateway>
@@ -1495,7 +1491,7 @@ async fn execute(
         hooks,
         monetary_budget,
         work.clone(),
-        background,
+        agents,
     ));
     let scoped = reporting::with_recorder(recorder, scoped);
     let scoped = desktop_vision::scope(visual, scoped);

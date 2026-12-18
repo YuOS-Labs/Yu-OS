@@ -1279,6 +1279,32 @@ fn is_flattened_tool_result(line: &str) -> bool {
 /// fenced it with, and an unfenced tool result falls back to
 /// [`trust::SourceKind::BuiltinToolResult`]. The result takes the
 /// least-trusted class across the blocks.
+/// Append mail other agents sent this agent as enveloped user-channel
+/// turns. Taking the mail consumes it; the caller persists the rows with
+/// the turn they precede.
+async fn inject_agent_mail(deps: &RuntimeDeps, messages: &mut Vec<Message>) -> Vec<String> {
+    use crate::agent::tools::agents::{AgentReply, AgentRequest};
+
+    let Some(link) = deps.agents() else {
+        return Vec::new();
+    };
+    let items = match link.call(AgentRequest::Take).await {
+        Ok(AgentReply::Mail { items }) => items,
+        Ok(_) => return Vec::new(),
+        Err(error) => {
+            tracing::warn!(%error, "agents: could not take pending mail");
+            return Vec::new();
+        }
+    };
+    let seal = trust::envelope::process_seal();
+    let ids = items.iter().map(|mail| mail.id.clone()).collect();
+    for mail in &items {
+        let segment = trust::LabeledSegment::of(trust::SourceKind::AgentMessage, mail.render());
+        messages.push(Message::user_text(segment.render_fenced(seal)));
+    }
+    ids
+}
+
 fn message_provenance(message: &Message) -> trust::LabeledSegment {
     use crate::agent::llm::{ContentBlock, Role};
 
@@ -2196,6 +2222,12 @@ async fn ask_inner_scoped(request: LifecycleRequest<'_>) -> Result<AskResult, Ag
         recorder,
     )?;
     let mut system = projection.system_text();
+    if deps.agents().is_some() {
+        system.push_str("\n\n");
+        system.push_str(&crate::agent::tools::agents::role_instructions(
+            exposure.client().source != crate::session::SessionSource::DelegatedAgent,
+        ));
+    }
     let activity_work = tools.activity_work();
     if activity_work.is_some() {
         let instructions = crate::agent::tools::activity_work::WORK_INSTRUCTIONS;
@@ -2551,13 +2583,14 @@ async fn ask_inner_scoped(request: LifecycleRequest<'_>) -> Result<AskResult, Ag
             }
         }
 
+        let injected_mail = inject_agent_mail(deps, &mut messages).await;
         budget.check(
             "model request after context selection/compression",
             turn_system,
             &messages,
             if force_finalize && activity_work.is_none() { &[] } else { turn_tools },
         )?;
-        let len_before = messages.len();
+        let len_before = messages.len() - injected_mail.len();
         let outcome_result = match (&output, force_finalize && activity_work.is_none()) {
             (LifecycleOutput::Buffered, true) => {
                 super::turn::run_final_turn_interruptible_with_reasoning(
@@ -2752,12 +2785,16 @@ async fn ask_inner_scoped(request: LifecycleRequest<'_>) -> Result<AskResult, Ag
         // index. The in-memory `messages` vec is left untouched — the model
         // still sees the originals on the next turn.
         let mut appended_origins = Vec::with_capacity(messages.len().saturating_sub(len_before));
+        let mut agent_mail_persisted = true;
         if let Some((db, sid)) = recorder {
-            for new_msg in &messages[len_before..] {
+            for (index, new_msg) in messages[len_before..].iter().enumerate() {
                 let role = sqlite_fts::role_str(new_msg.role);
                 let content = sqlite_fts::render_message_content(new_msg);
                 if content.is_empty() {
                     appended_origins.push(MessageOrigin::Ephemeral);
+                    if index < injected_mail.len() {
+                        agent_mail_persisted = false;
+                    }
                     continue;
                 }
                 let to_record = redactor
@@ -2793,6 +2830,9 @@ async fn ask_inner_scoped(request: LifecycleRequest<'_>) -> Result<AskResult, Ag
                         }
                     }
                     Err(e) => {
+                        if index < injected_mail.len() {
+                            agent_mail_persisted = false;
+                        }
                         appended_origins.push(MessageOrigin::Ephemeral);
                         tracing::warn!("memory: failed to record {role} message: {e}");
                     }
@@ -2803,8 +2843,21 @@ async fn ask_inner_scoped(request: LifecycleRequest<'_>) -> Result<AskResult, Ag
                 messages.len().saturating_sub(len_before),
                 MessageOrigin::Ephemeral,
             );
+            agent_mail_persisted = false;
         }
         origins.extend(appended_origins);
+        if agent_mail_persisted && !injected_mail.is_empty() {
+            if let Some(link) = deps.agents() {
+                if let Err(error) = link
+                    .call(crate::agent::tools::agents::AgentRequest::Ack {
+                        ids: injected_mail,
+                    })
+                    .await
+                {
+                    tracing::warn!(%error, "agents: persisted mail acknowledgement failed; mail will be redelivered");
+                }
+            }
+        }
 
         if let super::turn::TurnOutcome::Final(answer) = outcome {
             let fallback = provider.fallback_state();
