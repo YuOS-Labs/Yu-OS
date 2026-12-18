@@ -7,5 +7,4 @@
 
 set -eu
 
-busctl call --system org.freedesktop.login1 /org/freedesktop/login1 org.freedesktop.login1.Manager SuspendThenHibernate b false ||
-    busctl call --system org.freedesktop.login1 /org/freedesktop/login1 org.freedesktop.login1.Manager Suspend b false
+systemctl suspend-then-hibernate || systemctl suspend

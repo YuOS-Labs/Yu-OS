@@ -19,7 +19,7 @@ use yuos_display_registry::containment::{self, Containment};
 use yuos_display_registry::{registry::parent_pid, DESKTOP_NAMES, OWNER_MENU_YU_ARG0, SHELL_APP};
 
 use super::locker::{Locker, Status as LockStatus, LOCK_START_MS};
-use super::sleep::SleepWatcher;
+use super::sleep::{SleepEvent, SleepWatcher};
 
 const STARTUP: Duration = Duration::from_secs(20);
 const STOP: Duration = Duration::from_secs(5);
@@ -187,9 +187,15 @@ struct Supervisor {
     shell: Option<(ProcessIdentity, ChildProcess)>,
     locker: Option<Locker>,
     locker_request: Option<InstanceId>,
-    sleep: SleepWatcher,
-    sleep_pending: bool,
+    sleep: Option<SleepWatcher>,
+    sleep_state: SleepState,
     last_reconnect: Option<Instant>,
+}
+
+enum SleepState {
+    Awake,
+    Preparing(Instant),
+    WaitingForResume,
 }
 
 struct ChildProcess {
@@ -249,18 +255,19 @@ impl Supervisor {
         }
         controllers.wait_authority(false, deadline)?;
         controllers.assert_live()?;
+        let sleep = SleepWatcher::start()?;
         let (control, child_control) = Connection::pair()?;
         let mut compositor = spawn_compositor(&controllers, &containment, child_control)?;
-        let identity = match ProcessIdentity::child(&compositor) {
-            Ok(identity) => identity,
+        let (identity, compositor_pidfd) = match ProcessIdentity::child(&compositor)
+            .and_then(|identity| Ok((identity.pidfd()?, identity)))
+        {
+            Ok((pidfd, identity)) => (identity, pidfd),
             Err(error) => {
                 containment.workload.retire(Instant::now() + STOP)?;
                 compositor.wait()?;
                 return Err(error);
             }
         };
-        let compositor_pidfd = identity.pidfd()?;
-        let sleep = SleepWatcher::start()?;
         let mut supervisor = Self {
             controllers,
             containment,
@@ -277,7 +284,7 @@ impl Supervisor {
             locker: None,
             locker_request: None,
             sleep,
-            sleep_pending: false,
+            sleep_state: SleepState::Awake,
             last_reconnect: None,
         };
         supervisor.control.send(
@@ -311,7 +318,7 @@ impl Supervisor {
             if Instant::now() >= deadline {
                 return Err(Error::Timeout);
             }
-            supervisor.wait_for_activity()?;
+            supervisor.wait_for_activity(Some(deadline))?;
         };
         match ready.message {
             CompositorReply::Ready {
@@ -413,6 +420,11 @@ impl Supervisor {
     }
 
     fn poll_authority(&mut self) -> Result<(), Error> {
+        if !self.controllers.authority_closed
+            && pidfd_exited(self.controllers.broker_pidfd.as_fd())?
+        {
+            self.controllers.authority_closed = true;
+        }
         if self.controllers.authority_closed {
             self.try_reconnect_authority();
             if self.controllers.authority_closed {
@@ -691,6 +703,15 @@ impl Supervisor {
                 },
             });
         }
+        if !matches!(self.sleep_state, SleepState::Awake) {
+            return self.reply_authority(&AuthorityReply::Gui {
+                reply: CompositorReply::Rejected {
+                    epoch,
+                    instance,
+                    reason: GuiRefusal::Unavailable,
+                },
+            });
+        }
         let Some(locker) = self.locker.as_mut() else {
             // Already unlocked — sync logind and confirm immediately.
             let _ = Command::new("/usr/bin/loginctl")
@@ -738,10 +759,6 @@ impl Supervisor {
                         },
                     })?;
                 }
-                if self.sleep_pending {
-                    self.sleep.acknowledge()?;
-                    self.sleep_pending = false;
-                }
             }
             LockStatus::Unlocked => {
                 let pending_unlock = self.locker.as_mut().and_then(Locker::take_pending_unlock);
@@ -782,28 +799,22 @@ impl Supervisor {
     }
 
     fn ensure_sleep_locked(&mut self) -> Result<(), Error> {
-        if !self.sleep_pending {
+        let SleepState::Preparing(deadline) = self.sleep_state else {
             return Ok(());
+        };
+        if Instant::now() >= deadline {
+            return Err(Error::Protocol("native lock did not complete before sleep"));
         }
-        if self.locker.as_ref().is_some_and(Locker::is_locked) {
-            if self.locker.as_ref().is_some_and(Locker::has_pending_unlock) {
-                return Err(Error::Protocol(
-                    "sleep was requested while the display was unlocking",
-                ));
+        if let Some(locker) = &self.locker {
+            if locker.is_locked() && !locker.has_pending_unlock() {
+                self.sleep.as_mut().ok_or(Error::Identity)?.acknowledge()?;
+                self.sleep_state = SleepState::WaitingForResume;
             }
-            self.sleep.acknowledge()?;
-            self.sleep_pending = false;
-            return Ok(());
-        }
-        if self.locker.is_some() {
             return Ok(());
         }
 
         let instance = InstanceId::random()?;
-        let lock_window = self
-            .sleep
-            .lock_window()
-            .min(Duration::from_millis(LOCK_START_MS));
+        let lock_window = deadline.saturating_duration_since(Instant::now());
         let expires = monotonic_ms()?.saturating_add(lock_window.as_millis() as u64);
         let (locker, compositor_fd) = Locker::spawn(
             instance,
@@ -820,22 +831,33 @@ impl Supervisor {
                 expires_monotonic_ms: expires,
             },
             &[compositor_fd.as_fd()],
-            Instant::now() + lock_window,
+            deadline,
         )?;
         Ok(())
     }
 
     fn watch(&mut self) -> Result<(), Error> {
         loop {
-            if self.sleep.take_prepare()? {
-                self.sleep_pending = true;
+            if let Some(sleep) = &mut self.sleep {
+                while let Some(event) = sleep.take_event()? {
+                    self.sleep_state = match event {
+                        SleepEvent::Prepare => SleepState::Preparing(
+                            Instant::now()
+                                + sleep
+                                    .lock_window()
+                                    .min(Duration::from_millis(LOCK_START_MS)),
+                        ),
+                        SleepEvent::Resume => SleepState::Awake,
+                    };
+                }
             }
             if pidfd_exited(self.compositor_pidfd.as_fd())? {
                 return Err(Error::Protocol("compositor exited during the login"));
             }
+            self.poll_locker()?;
+            self.ensure_sleep_locked()?;
             self.poll_authority()?;
             self.controllers.assert_live()?;
-            self.ensure_sleep_locked()?;
             for _ in 0..32 {
                 if !self.control.readable()? {
                     break;
@@ -967,11 +989,11 @@ impl Supervisor {
             }
             self.poll_locker()?;
             self.ensure_sleep_locked()?;
-            self.wait_for_activity()?;
+            self.wait_for_activity(None)?;
         }
     }
 
-    fn wait_for_activity(&self) -> Result<(), Error> {
+    fn wait_for_activity(&self, startup: Option<Instant>) -> Result<(), Error> {
         let mut descriptors = Vec::new();
         let mut add = |fd| {
             descriptors.push(libc::pollfd {
@@ -981,14 +1003,18 @@ impl Supervisor {
             });
         };
         add(self.controllers.parent_pidfd.as_raw_fd());
-        add(self.controllers.broker_pidfd.as_raw_fd());
-        add(self.controllers.pam.as_fd().as_raw_fd());
+        if startup.is_none() {
+            add(self.controllers.pam.as_fd().as_raw_fd());
+            if let Some(sleep) = &self.sleep {
+                add(sleep.as_fd().as_raw_fd());
+            }
+        }
         if !self.controllers.authority_closed {
+            add(self.controllers.broker_pidfd.as_raw_fd());
             add(self.controllers.authority.as_fd().as_raw_fd());
         }
         add(self.control.as_fd().as_raw_fd());
         add(self.compositor_pidfd.as_raw_fd());
-        add(self.sleep.as_fd().as_raw_fd());
         if let Some(listener) = &self.listener {
             add(listener.as_fd().as_raw_fd());
         }
@@ -1008,10 +1034,14 @@ impl Supervisor {
                 add(readiness.as_raw_fd());
             }
         }
-        drop(add);
-
-        let mut timeout_ms = None;
-        if self.controllers.authority_closed {
+        let remaining_ms = |deadline: Instant| {
+            let nanos = deadline
+                .saturating_duration_since(Instant::now())
+                .as_nanos();
+            nanos.div_ceil(1_000_000) as u64
+        };
+        let mut timeout_ms = startup.map(remaining_ms);
+        if self.controllers.authority_closed && startup.is_none() {
             let remaining = self
                 .last_reconnect
                 .map(|last| Duration::from_millis(200).saturating_sub(last.elapsed()))
@@ -1024,6 +1054,10 @@ impl Supervisor {
                 let remaining = locker.remaining_ms()?;
                 timeout_ms = Some(timeout_ms.map_or(remaining, |current| current.min(remaining)));
             }
+        }
+        if let SleepState::Preparing(deadline) = self.sleep_state {
+            let remaining = remaining_ms(deadline);
+            timeout_ms = Some(timeout_ms.map_or(remaining, |current| current.min(remaining)));
         }
         let timeout = timeout_ms
             .map(|millis| i32::try_from(millis).unwrap_or(i32::MAX))
