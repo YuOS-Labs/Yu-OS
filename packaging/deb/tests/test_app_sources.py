@@ -744,7 +744,7 @@ def _assert_summarize_public_wire(app, python, root):
 def test_published_capability_pin_stages_all_partitions_and_real_agent_runtime(tmp_path):
     lock = sources.read_lock()
     assert lock["capabilities"] == ["document-engine", "storage-sdk", "http", "ai-helpers"]
-    assert len(lock["products"]) == 28
+    assert len(lock["products"]) == 29
     assert len(lock["apps"]) == 64
     source = sources.prepare_sources(lock)
     lock = sources.resolved_lock(lock, source)

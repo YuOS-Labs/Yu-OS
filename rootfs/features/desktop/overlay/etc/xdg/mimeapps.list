@@ -64,9 +64,11 @@ image/x-xpixmap=org.gnome.eog.desktop
 image/x-icon=org.gnome.eog.desktop
 image/vnd.microsoft.icon=org.gnome.eog.desktop
 
-# --- PDF / documents (evince) ---
-application/pdf=org.gnome.Evince.desktop
-application/x-pdf=org.gnome.Evince.desktop
+# --- PDF (PdfCraft) ---
+application/pdf=ai.storyteller.pdfcraft.desktop
+application/x-pdf=ai.storyteller.pdfcraft.desktop
+
+# --- Compressed PDF / other documents (evince) ---
 application/x-bzpdf=org.gnome.Evince.desktop
 application/x-gzpdf=org.gnome.Evince.desktop
 application/x-xzpdf=org.gnome.Evince.desktop

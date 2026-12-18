@@ -30,6 +30,7 @@
     "wordcraft",
     "gridcraft",
     "deckcraft",
+    "pdfcraft",
     "workspace"
   ],
   "capabilities": [
@@ -83,6 +84,7 @@
     "wordcraft",
     "gridcraft",
     "deckcraft",
+    "pdfcraft",
     "workspace"
   ]
 }

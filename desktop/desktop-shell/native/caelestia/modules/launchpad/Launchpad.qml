@@ -49,7 +49,8 @@ Scope {
         "com.yuos.workspace",
         "ai.storyteller.wordcraft",
         "ai.storyteller.gridcraft",
-        "ai.storyteller.deckcraft"
+        "ai.storyteller.deckcraft",
+        "ai.storyteller.pdfcraft"
     ]
 
     readonly property var allApps: {
