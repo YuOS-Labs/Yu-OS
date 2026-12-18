@@ -582,6 +582,8 @@ install -m 644 "$USER_UNITS_SRC/yuos-stt.service" \
     "$CORE_STAGE/usr/lib/systemd/user/yuos-stt.service"
 install -m 644 "$USER_UNITS_SRC/yuos-embed.service" \
     "$CORE_STAGE/usr/lib/systemd/user/yuos-embed.service"
+install -m 644 "$USER_UNITS_SRC/yuos-cloud.service" \
+    "$CORE_STAGE/usr/lib/systemd/user/yuos-cloud.service"
 
 # The graphical Agent owns its runtime dependencies, independently of Desktop.
 AGENT_GUI_ELFS=()

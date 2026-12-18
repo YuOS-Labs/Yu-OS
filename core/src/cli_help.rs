@@ -276,6 +276,7 @@ pub(crate) fn command_schemas() -> Vec<(&'static str, &'static str, Vec<CommandS
         ),
         ("workspace", "Owner-scoped shared context above Activities", workspace_schemas()),
         ("share","Nearby AirDrop file sharing independent of the Agent",share_schemas()),
+        ("cloud", "Encrypted phone access through the Yu cloud relay", cloud_schemas()),
         (
             "object",
             "Authenticated App object contracts and explicit resolution",
@@ -733,6 +734,44 @@ fn trigger_schemas() -> Vec<CommandSchema> {
         });
     }
     schemas
+}
+
+fn cloud_schemas() -> Vec<CommandSchema> {
+    vec![
+        CommandSchema {
+            command: "pair",
+            description: "Bind this computer to the Yu account that scans the QR and authorize that phone",
+            params: vec![
+                Param::flag("--server", "string", false, "Yu cloud server URL"),
+                Param::flag("--name", "string", false, "Computer name shown in the app; default hostname"),
+            ],
+            example: "yu cloud pair",
+        },
+        CommandSchema {
+            command: "authorize-phone",
+            description: "Show a one-time QR that authorizes another phone of the owning account",
+            params: vec![],
+            example: "yu cloud authorize-phone",
+        },
+        CommandSchema {
+            command: "status",
+            description: "Show the binding, authorized phone fingerprints and connector service state",
+            params: vec![],
+            example: "yu cloud status",
+        },
+        CommandSchema {
+            command: "unpair",
+            description: "Unbind this computer, stop the connector and forget authorized phones",
+            params: vec![],
+            example: "yu cloud unpair",
+        },
+        CommandSchema {
+            command: "run",
+            description: "Run the relay connector in the foreground",
+            params: vec![],
+            example: "yu cloud run",
+        },
+    ]
 }
 
 fn share_schemas()->Vec<CommandSchema> {

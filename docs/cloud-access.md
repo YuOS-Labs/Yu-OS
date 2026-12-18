@@ -1,0 +1,47 @@
+# Phone access through Yu cloud
+
+The Yu app reaches a computer from any network through the yuos-cloud relay.
+Requests and notifications are end-to-end encrypted between the phone and the
+computer; the relay only sees account, device and routing metadata.
+`yu agent serve` is not required and no inbound port is opened.
+
+## Bind a computer
+
+```bash
+yu cloud pair                 # default server https://yu-cloud.example
+yu cloud pair --name "Studio" --server https://cloud.example.com
+```
+
+Sign in to the Yu app, open **Computers → Add computer** and scan the QR. The
+command waits until the account claims the pairing, enables
+`yuos-cloud.service` for this user, and returns once the phone has completed
+the encrypted handshake. QR codes expire after 10 minutes and work once.
+
+One account can bind any number of computers. Each phone must be authorized on
+each computer:
+
+```bash
+yu cloud authorize-phone      # QR for another phone of the same account
+```
+
+## Inspect and unbind
+
+```bash
+yu cloud status               # server, device id, phone fingerprints, service state
+yu cloud unpair               # unbind, stop the service, forget phones
+journalctl --user -u yuos-cloud.service
+```
+
+Removing the computer in the app has the same effect: the connector receives
+401, deletes `$YUOS_DATA_DIR/cloud/` and stops.
+
+## Network
+
+The computer needs outbound HTTPS/WebSocket access to the server. The
+connector reconnects with exponential backoff up to 30 seconds.
+
+## Notifications
+
+Unread notifications with the `immediate` delivery policy are sealed to each
+authorized phone and pushed through APNs. The phone decrypts them locally and
+labels them with the computer's name.

@@ -1,0 +1,339 @@
+//! Outbound relay connection: Noise IK responder per phone connection and
+//! in-process dispatch of decrypted requests to the agent web Router.
+
+use std::collections::HashMap;
+use std::sync::Arc;
+use std::time::Duration;
+
+use axum::body::Body;
+use axum::http::Request;
+use futures_util::{SinkExt, StreamExt};
+use serde::Deserialize;
+use serde_json::{json, Value};
+use tokio::sync::{mpsc, Mutex};
+use tokio_tungstenite::tungstenite::client::IntoClientRequest;
+use tokio_tungstenite::tungstenite::{Error as WsError, Message};
+
+use super::{b64, noise_params, unb64, Config, NOISE_IK};
+use crate::agent::web::{auth, server, state};
+
+const OPEN: u8 = 1;
+const DATA: u8 = 2;
+const CLOSE: u8 = 3;
+
+const REQ_HEAD: u8 = 1;
+const REQ_BODY: u8 = 2;
+const REQ_END: u8 = 3;
+const RES_HEAD: u8 = 4;
+const RES_BODY: u8 = 5;
+const RES_END: u8 = 6;
+const CANCEL: u8 = 7;
+
+const MAX_PLAINTEXT: usize = 60 * 1024;
+const MAX_REQUEST_BODY: usize = 64 * 1024 * 1024;
+const CLOUD_HOST: &str = "yu-cloud";
+const DROPPED_HEADERS: &[&str] = &[
+    "authorization", "cookie", "host", "origin", "content-length", "connection", "keep-alive",
+    "proxy-authorization", "proxy-connection", "te", "trailer", "transfer-encoding", "upgrade",
+];
+
+pub(super) struct Ctx {
+    pub config: Config,
+    router: axum::Router,
+    owner_uid: u32,
+    private_key: Vec<u8>,
+}
+
+enum End {
+    Retry(String),
+    Revoked,
+}
+
+pub(super) async fn run(config: Config) -> Result<Value, String> {
+    let _ = rustls::crypto::ring::default_provider().install_default();
+    let owner_uid = state::current_owner_uid()?;
+    state::validate_owner_storage(owner_uid)?;
+    auth::load_or_generate_token()?;
+    auth::ensure_signing_key()?;
+    let agent = crate::config::current_snapshot().agent.clone();
+    let router = server::build_app(state::AppState::new_with_locality(agent, owner_uid, false));
+    let private_key = unb64(&config.private_key).ok_or("cloud config has an invalid private key")?;
+    let ctx = Arc::new(Ctx { config, router, owner_uid, private_key });
+    tokio::spawn(super::push::run(ctx.clone()));
+
+    let mut backoff = 1;
+    loop {
+        match session(&ctx, &mut backoff).await {
+            End::Revoked => {
+                eprintln!("yu cloud: this computer was unbound from its account; run `yu cloud pair` to bind it again");
+                let _ = std::fs::remove_dir_all(super::dir());
+                return Ok(json!({ "status": "unbound" }));
+            }
+            End::Retry(reason) => {
+                eprintln!("yu cloud: relay disconnected ({reason}); retrying in {backoff}s");
+                tokio::time::sleep(Duration::from_secs(backoff)).await;
+                backoff = (backoff * 2).min(30);
+            }
+        }
+    }
+}
+
+async fn session(ctx: &Arc<Ctx>, backoff: &mut u64) -> End {
+    let url = format!(
+        "{}/v1/relay/device",
+        ctx.config.server.replacen("https://", "wss://", 1).replacen("http://", "ws://", 1)
+    );
+    let mut request = match url.into_client_request() {
+        Ok(request) => request,
+        Err(error) => return End::Retry(error.to_string()),
+    };
+    match ctx.config.authorization().parse() {
+        Ok(value) => request.headers_mut().insert("authorization", value),
+        Err(_) => return End::Revoked,
+    };
+    let socket = match tokio_tungstenite::connect_async(request).await {
+        Ok((socket, _)) => socket,
+        Err(WsError::Http(response)) if response.status() == 401 => return End::Revoked,
+        Err(error) => return End::Retry(error.to_string()),
+    };
+    *backoff = 1;
+    eprintln!("yu cloud: connected to {}", ctx.config.server);
+
+    let (mut sink, mut stream) = socket.split();
+    let (out, mut outgoing) = mpsc::channel::<Message>(64);
+    let writer = tokio::spawn(async move {
+        while let Some(message) = outgoing.recv().await {
+            if sink.send(message).await.is_err() {
+                break;
+            }
+        }
+    });
+    let mut phones: HashMap<u32, mpsc::Sender<Vec<u8>>> = HashMap::new();
+    let reason = loop {
+        let message = match tokio::time::timeout(Duration::from_secs(70), stream.next()).await {
+            Ok(Some(Ok(message))) => message,
+            Ok(Some(Err(error))) => break error.to_string(),
+            Ok(None) => break "closed".to_string(),
+            Err(_) => break "timed out".to_string(),
+        };
+        let data = match message {
+            Message::Binary(data) if data.len() >= 5 => data,
+            Message::Close(_) => break "closed by server".to_string(),
+            _ => continue,
+        };
+        let channel = u32::from_be_bytes([data[0], data[1], data[2], data[3]]);
+        let payload = data[5..].to_vec();
+        match data[4] {
+            OPEN => {
+                let (tx, rx) = mpsc::channel(64);
+                phones.insert(channel, tx);
+                tokio::spawn(phone(ctx.clone(), channel, rx, out.clone()));
+            }
+            DATA => {
+                if let Some(tx) = phones.get(&channel) {
+                    if tx.send(payload).await.is_err() {
+                        phones.remove(&channel);
+                    }
+                }
+            }
+            CLOSE => {
+                phones.remove(&channel);
+            }
+            _ => {}
+        }
+    };
+    writer.abort();
+    End::Retry(reason)
+}
+
+fn frame(channel: u32, kind: u8, payload: &[u8]) -> Message {
+    let mut data = Vec::with_capacity(payload.len() + 5);
+    data.extend_from_slice(&channel.to_be_bytes());
+    data.push(kind);
+    data.extend_from_slice(payload);
+    Message::Binary(data.into())
+}
+
+struct Link {
+    channel: u32,
+    out: mpsc::Sender<Message>,
+    noise: Mutex<snow::TransportState>,
+}
+
+impl Link {
+    async fn send(&self, kind: u8, id: u32, data: &[u8]) -> bool {
+        let mut plain = vec![kind];
+        plain.extend_from_slice(&id.to_be_bytes());
+        plain.extend_from_slice(data);
+        self.encrypt(plain).await
+    }
+
+    async fn send_head(&self, head: &Value) -> bool {
+        let mut plain = vec![RES_HEAD];
+        plain.extend_from_slice(head.to_string().as_bytes());
+        self.encrypt(plain).await
+    }
+
+    async fn encrypt(&self, plain: Vec<u8>) -> bool {
+        let mut noise = self.noise.lock().await;
+        let mut buffer = vec![0u8; plain.len() + 16];
+        let Ok(len) = noise.write_message(&plain, &mut buffer) else {
+            return false;
+        };
+        buffer.truncate(len);
+        self.out.send(frame(self.channel, DATA, &buffer)).await.is_ok()
+    }
+}
+
+#[derive(Deserialize)]
+struct Head {
+    id: u32,
+    method: String,
+    path: String,
+    #[serde(default)]
+    headers: HashMap<String, String>,
+}
+
+/// One phone connection: handshake, then multiplexed requests.
+async fn phone(
+    ctx: Arc<Ctx>,
+    channel: u32,
+    mut incoming: mpsc::Receiver<Vec<u8>>,
+    out: mpsc::Sender<Message>,
+) {
+    let Some(first) = incoming.recv().await else { return };
+    let (transport, reply) = match handshake(&ctx, &first) {
+        Ok(result) => result,
+        Err(reason) => {
+            let _ = out.send(frame(channel, CLOSE, reason.as_bytes())).await;
+            return;
+        }
+    };
+    if out.send(frame(channel, DATA, &reply)).await.is_err() {
+        return;
+    }
+    let link = Arc::new(Link { channel, out, noise: Mutex::new(transport) });
+    let mut pending: HashMap<u32, (Head, Vec<u8>)> = HashMap::new();
+    let mut running: HashMap<u32, tokio::task::JoinHandle<()>> = HashMap::new();
+
+    while let Some(ciphertext) = incoming.recv().await {
+        let mut plain = vec![0u8; ciphertext.len()];
+        let len = match link.noise.lock().await.read_message(&ciphertext, &mut plain) {
+            Ok(len) => len,
+            Err(_) => break,
+        };
+        plain.truncate(len);
+        let Some((&kind, rest)) = plain.split_first() else { break };
+        if kind == REQ_HEAD {
+            let Ok(head) = serde_json::from_slice::<Head>(rest) else { break };
+            pending.insert(head.id, (head, Vec::new()));
+            continue;
+        }
+        if rest.len() < 4 {
+            break;
+        }
+        let id = u32::from_be_bytes([rest[0], rest[1], rest[2], rest[3]]);
+        match kind {
+            REQ_BODY => {
+                let Some((_, body)) = pending.get_mut(&id) else { continue };
+                if body.len() + rest.len() - 4 > MAX_REQUEST_BODY {
+                    break;
+                }
+                body.extend_from_slice(&rest[4..]);
+            }
+            REQ_END => {
+                let Some((head, body)) = pending.remove(&id) else { continue };
+                let task = tokio::spawn(dispatch(ctx.clone(), link.clone(), head, body));
+                running.retain(|_, task| !task.is_finished());
+                running.insert(id, task);
+            }
+            CANCEL => {
+                pending.remove(&id);
+                if let Some(task) = running.remove(&id) {
+                    task.abort();
+                }
+            }
+            _ => break,
+        }
+    }
+    for task in running.values() {
+        task.abort();
+    }
+    let _ = link.out.send(frame(channel, CLOSE, &[])).await;
+}
+
+fn handshake(ctx: &Ctx, message: &[u8]) -> Result<(snow::TransportState, Vec<u8>), &'static str> {
+    let failed = "handshake_failed";
+    let mut noise = snow::Builder::new(noise_params(NOISE_IK))
+        .local_private_key(&ctx.private_key)
+        .and_then(|builder| builder.build_responder())
+        .map_err(|_| failed)?;
+    let mut buffer = vec![0u8; 65535];
+    let len = noise.read_message(message, &mut buffer).map_err(|_| failed)?;
+    let phone = b64(noise.get_remote_static().ok_or(failed)?);
+    if !super::authorize_phone_key(&phone, &buffer[..len]).map_err(|_| failed)? {
+        return Err("phone_authorization_required");
+    }
+    let len = noise.write_message(&[], &mut buffer).map_err(|_| failed)?;
+    let transport = noise.into_transport_mode().map_err(|_| failed)?;
+    Ok((transport, buffer[..len].to_vec()))
+}
+
+async fn dispatch(ctx: Arc<Ctx>, link: Arc<Link>, head: Head, body: Vec<u8>) {
+    let id = head.id;
+    let response = match build_request(&ctx, head, body) {
+        Ok(request) => match tower::ServiceExt::oneshot(ctx.router.clone(), request).await {
+            Ok(response) => response,
+            Err(never) => match never {},
+        },
+        Err(error) => {
+            let body = json!({ "error": error }).to_string();
+            link.send_head(&json!({ "id": id, "status": 400, "headers": { "content-type": "application/json" } }))
+                .await;
+            link.send(RES_BODY, id, body.as_bytes()).await;
+            link.send(RES_END, id, &[]).await;
+            return;
+        }
+    };
+    let (parts, body) = response.into_parts();
+    let headers: serde_json::Map<String, Value> = parts
+        .headers
+        .iter()
+        .filter(|(name, _)| !DROPPED_HEADERS.contains(&name.as_str()))
+        .filter_map(|(name, value)| Some((name.to_string(), Value::from(value.to_str().ok()?))))
+        .collect();
+    if !link.send_head(&json!({ "id": id, "status": parts.status.as_u16(), "headers": headers })).await {
+        return;
+    }
+    let mut stream = body.into_data_stream();
+    while let Some(Ok(chunk)) = stream.next().await {
+        for piece in chunk.chunks(MAX_PLAINTEXT - 5) {
+            if !link.send(RES_BODY, id, piece).await {
+                return;
+            }
+        }
+    }
+    link.send(RES_END, id, &[]).await;
+}
+
+fn build_request(ctx: &Ctx, head: Head, body: Vec<u8>) -> Result<Request<Body>, String> {
+    if !head.path.starts_with('/') || head.path.starts_with("//") {
+        return Err("invalid request path".into());
+    }
+    let bootstrap = auth::load_or_generate_token()?;
+    let token = auth::exchange_bootstrap_token(&bootstrap, ctx.owner_uid, Some(300))
+        .map_err(|error| error.to_string())?;
+    let mut builder = Request::builder().method(head.method.as_str()).uri(&head.path);
+    for (name, value) in &head.headers {
+        let name = name.to_ascii_lowercase();
+        if !DROPPED_HEADERS.contains(&name.as_str()) {
+            builder = builder.header(name, value);
+        }
+    }
+    builder
+        .header("authorization", format!("Bearer {}", token.access_token))
+        .header("host", CLOUD_HOST)
+        .header("origin", format!("https://{CLOUD_HOST}"))
+        .body(Body::from(body))
+        .map_err(|error| error.to_string())
+}

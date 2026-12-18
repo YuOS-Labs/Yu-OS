@@ -2318,7 +2318,7 @@ fn read_net_dev() -> Result<std::collections::HashMap<String, NetStat>, String> 
     Ok(map)
 }
 
-fn hostname() -> String {
+pub(crate) fn hostname() -> String {
     #[cfg(unix)]
     {
         use std::ffi::CStr;

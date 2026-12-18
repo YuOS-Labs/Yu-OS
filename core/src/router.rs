@@ -1291,6 +1291,7 @@ fn dispatch_with_stdin_impl(
         "activity" => dispatch_builtin(args, "activity", crate::activity::run),
         "workspace" => dispatch_builtin(args, "workspace", crate::workspaces::cli::run),
         "share" => dispatch_builtin(args, "share", crate::nearby::run),
+        "cloud" => dispatch_builtin(args, "cloud", crate::cloud::run),
         "object" => dispatch_builtin(args, "object", object_commands::run),
         "operation" => dispatch_builtin(args, "operation", operation_commands::run),
         "sys" => dispatch_builtin(args, "sys", sysinfo::run),

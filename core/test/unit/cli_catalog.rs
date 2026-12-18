@@ -22,6 +22,7 @@ fn catalogue_contains_every_public_router_namespace() {
         vec![
             "workspace",
             "share",
+            "cloud",
             "review",
             "activity",
             "object",

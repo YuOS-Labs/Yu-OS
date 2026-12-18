@@ -27,6 +27,7 @@ pub mod audit_policy;
 pub mod bridge;
 pub mod caps;
 pub mod checkpoint;
+pub mod cloud;
 pub(crate) mod cli_catalog;
 pub(crate) mod cli_help;
 pub mod yuosd;
