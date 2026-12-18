@@ -52,7 +52,7 @@ Debian packages and a signed multi-architecture APT repository.
 | `deb/tests/test-agentd-packaging.sh` | Worker/extension-host binary, identity, service, and isolation contract |
 | `deb/yuos-core/nearby/`, `deb/tests/test_nearby.py` | D-Bus-only Root radio activation, network/link policies and isolated nearby transport package contract |
 | `../desktop/display-session/src/bin/yuos-file-manager.rs`, `../desktop/display-session/src/client.rs` | Desktop-owned unprivileged FileManager1 transport started only by the authenticated desktop subscriber |
-| `../desktop/hyprland-yuos/stage-desktop.sh`, `../scripts/system_desktop_tree.py` | Target-native compositor and OS Shell staging, complete Shell inventory and greetd/PAM integration |
+| `../desktop/hyprland-yuos/stage-desktop.sh` | Target-native compositor and OS Shell staging, complete Shell inventory and greetd/PAM integration |
 | `../crates/yuos-display-login/MODULE.md`, `../crates/yuos-display-registry/MODULE.md` | Desktop-owned native GNU PAM/display activation, Core broker display registry, private installation fixture and logout boundary |
 | `../rootfs/overlay/usr/lib/yuos/init/remove-home-overlay.sh` | Safe managed-home flattening before Base removal |
 | `deb/tests/test-remove-home-overlay.sh` | Merged-tree, metadata, whiteout, and opaque-directory removal regression tests |
