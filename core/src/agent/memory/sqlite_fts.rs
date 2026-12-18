@@ -1453,6 +1453,21 @@ impl MemoryDb {
         }
     }
 
+    /// Text of the session's first user message, the seed for its title.
+    pub fn first_user_text(&self, session_id: &str) -> Result<Option<String>, MemoryError> {
+        let conn = self.lock_conn()?;
+        let mut stmt = conn.prepare(
+            "SELECT content FROM messages WHERE session_id = ? AND role = 'user'
+             ORDER BY ts_ms ASC, id ASC LIMIT 1",
+        )?;
+        let mut rows = stmt.query(params![session_id])?;
+        if let Some(row) = rows.next()? {
+            Ok(Some(row.get(0)?))
+        } else {
+            Ok(None)
+        }
+    }
+
     pub(crate) fn lock_conn(&self) -> Result<std::sync::MutexGuard<'_, Connection>, MemoryError> {
         self.conn
             .lock()

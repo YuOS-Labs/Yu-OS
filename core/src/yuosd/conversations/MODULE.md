@@ -35,7 +35,9 @@ conversation metadata. Creating or branching a conversation never loads a model.
   read-only projection for older records. The existing whole-session-ID hash
   projection is preserved; no timestamp is inferred from the ID. Resolve a
   fork's canonical `parent_id` through the same owner-scoped `get` operation
-  when its parent's presentation UUID is needed.
+  when its parent's presentation UUID is needed. `list` reports a delegated
+  background session's `parent_id` from its Job's `delegated_from_session_id`,
+  and titles it from its task purpose rather than the delegation brief.
 - `get.id` accepts either the canonical `ses_*` ID or its presentation UUID.
   UUID lookup searches owner-scoped canonical identity metadata, not a recent
   history/list window, so an old, archived or deleted conversation remains

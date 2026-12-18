@@ -16,7 +16,7 @@ use sha2::{Digest, Sha256};
 use crate::agent::service::Store;
 use crate::agentd::spawn::ROOT_OWNER_REFUSAL;
 use crate::caps::Role;
-use crate::session::{self, SessionId, SessionOrigin};
+use crate::session::{self, SessionId, SessionOrigin, SessionSource};
 
 use self::dto::{
     Conversation, ConversationId, ConversationLookup, ConversationMetadata, ConversationResponse,
@@ -28,6 +28,7 @@ use super::client_identity::ClientIdentity;
 
 const PRESENTATION_NAMESPACE: &str = "conversation";
 const DEFAULT_TITLE: &str = "New conversation";
+pub(super) const BACKGROUND_PURPOSE_PREFIX: &str = "background task: ";
 const DEFAULT_HISTORY_LIMIT: usize = 1_000;
 const MAX_HISTORY_LIMIT: usize = 10_000;
 const DEFAULT_LIST_LIMIT: usize = 100;
@@ -117,6 +118,11 @@ pub(super) fn list(params: Value, client: &ClientIdentity) -> Result<Value, Stri
 
     let mut sessions = session::list().map_err(|err| err.to_string())?;
     sessions.retain(|meta| is_conversation(meta, owner_uid));
+    let delegation_parents = if sessions.iter().any(is_delegated) {
+        jobs::delegation_parents(owner_uid)?
+    } else {
+        Default::default()
+    };
     let session_ids = sessions
         .iter()
         .map(|meta| meta.id.to_string())
@@ -137,7 +143,11 @@ pub(super) fn list(params: Value, client: &ClientIdentity) -> Result<Value, Stri
             continue;
         }
         let presentation = read_presentation(&meta.id)?;
-        conversations.push(presentation_metadata(&meta, presentation, summary.metadata)?);
+        let mut metadata = presentation_metadata(&meta, presentation, summary.metadata)?;
+        if metadata.parent_id.is_none() {
+            metadata.parent_id = delegation_parents.get(meta.id.as_str()).cloned();
+        }
+        conversations.push(metadata);
     }
     conversations.retain(|value| !value.deleted && value.archived == archived);
     conversations.sort_by(|left, right| {
@@ -395,6 +405,10 @@ fn owned_meta(id: &ConversationId, owner_uid: u32) -> Result<session::SessionMet
     }
 }
 
+fn is_delegated(meta: &session::SessionMeta) -> bool {
+    meta.client.source == SessionSource::DelegatedAgent
+}
+
 fn is_conversation(meta: &session::SessionMeta, owner_uid: u32) -> bool {
     meta.owner_uid == Some(owner_uid)
         && meta.creator_runtime.as_deref() == Some("yuosd")
@@ -429,9 +443,19 @@ fn presentation_metadata(
     let fallback_title = if meta.purpose == "Agent conversation" || meta.purpose.trim().is_empty() {
         DEFAULT_TITLE.to_string()
     } else {
-        validate_title(meta.purpose.clone())?
+        validate_title(
+            meta.purpose
+                .strip_prefix(BACKGROUND_PURPOSE_PREFIX)
+                .unwrap_or(&meta.purpose)
+                .to_string(),
+        )?
     };
-    let memory_title = memory.title.map(validate_title).transpose()?;
+    // A delegated child's first prompt is fixed boilerplate; its brief is in the purpose.
+    let memory_title = if is_delegated(meta) {
+        None
+    } else {
+        memory.title.map(validate_title).transpose()?
+    };
     Ok(ConversationMetadata {
         id: meta.id.to_string(),
         presentation_id: presentation

@@ -1,3 +1,5 @@
+use std::collections::{HashMap, HashSet};
+
 use cosmic::iced::advanced::text::EllipsizeHeightLimit;
 use cosmic::iced::keyboard::{Key, key::Named};
 use cosmic::iced::widget::text::{Ellipsize, Wrapping};
@@ -2421,13 +2423,59 @@ impl App {
         .into()
     }
 
-    fn session_row<'a>(&'a self, session: &'a LocalSession, index: usize) -> Element<'a, Message> {
+    /// A conversation row followed, when expanded, by its child conversations.
+    fn session_tree<'a>(
+        &'a self,
+        session: &'a LocalSession,
+        index: usize,
+        children: &HashMap<&'a str, Vec<(usize, &'a LocalSession)>>,
+    ) -> Element<'a, Message> {
+        let kids = session.remote_id.as_deref().and_then(|id| children.get(id));
+        let open = kids.is_some()
+            && !session
+                .remote_id
+                .as_ref()
+                .is_some_and(|id| self.collapsed_sessions.contains(id));
+        let row = self.session_row(session, index, kids.map(|_| open));
+        let Some(kids) = kids.filter(|_| open) else {
+            return row;
+        };
+        let nested = kids.iter().fold(Column::new().spacing(4), |column, (child_index, child)| {
+            column.push(self.session_tree(child, *child_index, children))
+        });
+        Column::new()
+            .push(row)
+            .push(
+                Row::new()
+                    .push(widget::Space::new().width(Length::Fixed(15.0)))
+                    .push(vrule())
+                    .push(nested)
+                    .spacing(4)
+                    .height(Length::Shrink),
+            )
+            .spacing(4)
+            .into()
+    }
+
+    /// `branch` is `Some(expanded)` when the conversation has child conversations.
+    fn session_row<'a>(
+        &'a self,
+        session: &'a LocalSession,
+        index: usize,
+        branch: Option<bool>,
+    ) -> Element<'a, Message> {
         let active = !self.page_open() && index == self.sessions.active_index();
         let working = session.running
             || ((self.stream.is_active() || self.stream.is_cancelling())
                 && self.stream.session_index() == Some(index));
         let indicator: Element<'_, Message> = if working {
             agent_mark::braille_spinner(14.0)
+        } else if let (Some(open), Some(id)) = (branch, session.remote_id.as_ref()) {
+            button::custom(lucide(if open { icons::CHEVRON_DOWN } else { icons::CHEVRON_RIGHT }, 14))
+                .padding(0)
+                .class(styles::btn(Btn::Ghost))
+                .on_press(Message::ToggleSessionChildren(id.clone()))
+                .into()
         } else {
             container(
                 widget::Space::new()
@@ -2661,21 +2709,35 @@ impl App {
                 );
             }
             sessions = sessions.push(container(tools).padding([0, 8, 8, 8]));
+            // Search results stay flat; otherwise child conversations nest under a visible parent.
+            let visible_ids = visible
+                .iter()
+                .filter_map(|&(_, session)| session.remote_id.as_deref())
+                .collect::<HashSet<_>>();
+            let mut children: HashMap<&str, Vec<(usize, &LocalSession)>> = HashMap::new();
             let mut buckets: [Vec<(usize, &LocalSession)>; 4] = Default::default();
             for (index, session) in visible {
-                if !query.is_empty()
-                    && !format!(
+                if !query.is_empty() {
+                    if !format!(
                         "{} {}",
                         session.display_title().to_lowercase(),
                         session.remote_id.as_deref().unwrap_or_default()
                     )
                     .contains(&query)
+                    {
+                        continue;
+                    }
+                } else if let Some(parent) = session
+                    .parent_id
+                    .as_deref()
+                    .filter(|parent| visible_ids.contains(parent))
                 {
+                    children.entry(parent).or_default().push((index, session));
                     continue;
                 }
                 buckets[date_bucket(session.last_ts_ms)].push((index, session));
             }
-            for list in &mut buckets {
+            for list in buckets.iter_mut().chain(children.values_mut()) {
                 list.sort_by(|(idx_a, a), (idx_b, b)| {
                     b.last_ts_ms
                         .cmp(&a.last_ts_ms)
@@ -2705,7 +2767,7 @@ impl App {
                 );
                 let mut rows = Column::new().spacing(4);
                 for (index, session) in list {
-                    rows = rows.push(self.session_row(session, *index));
+                    rows = rows.push(self.session_tree(session, *index, &children));
                 }
                 group = group.push(rows);
                 sessions = sessions.push(container(group).padding([0, 0, 8, 0]));

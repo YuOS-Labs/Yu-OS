@@ -330,7 +330,7 @@ pub(crate) fn delegate_background(
     let workspace = crate::agent::workspace::resolve(owner_uid, parent.workspace.as_deref())?;
     let client = SessionClient::new(SessionSource::DelegatedAgent, false, parent.client.local);
     let (session_id, ()) = create_agent_session_with_client(
-        format!("background task: {}", preview(brief, 80)),
+        format!("{}{}", super::conversations::BACKGROUND_PURPOSE_PREFIX, preview(brief, 80)),
         owner_uid,
         &owner_home,
         client,

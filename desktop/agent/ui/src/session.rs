@@ -166,6 +166,7 @@ pub(crate) struct LocalSession {
     started_at: Instant,
     pub(crate) messages: Vec<ChatMessage>,
     pub(crate) remote_id: Option<String>,
+    pub(crate) parent_id: Option<String>,
     pub(crate) workspace_id:Option<String>,
     pub(crate) provisional_remote_id: Option<String>,
     pub(crate) persistent_context: Option<String>,
@@ -186,6 +187,7 @@ impl LocalSession {
             started_at: Instant::now(),
             messages: Vec::new(),
             remote_id: None,
+            parent_id: None,
             workspace_id:None,
             provisional_remote_id: None,
             persistent_context: None,
@@ -214,6 +216,7 @@ impl LocalSession {
             started_at: Instant::now(),
             messages: Vec::new(),
             remote_id: Some(summary.id.clone()),
+            parent_id: summary.parent_id.clone(),
             workspace_id:summary.workspace_id.clone(),
             provisional_remote_id: None,
             persistent_context: None,
@@ -422,6 +425,7 @@ impl SessionState {
                 existing.manageable = summary.manageable;
                 existing.legacy = summary.legacy;
                 existing.workspace_id = summary.workspace_id;
+                existing.parent_id = summary.parent_id;
                 if newer && matches!(existing.history, HistoryState::Loaded) {
                     existing.history = HistoryState::NotLoaded;
                     if index == self.active {
@@ -476,6 +480,7 @@ impl SessionState {
         session.manageable = summary.manageable;
         session.legacy = summary.legacy;
         session.workspace_id=summary.workspace_id;
+        session.parent_id = summary.parent_id;
         if select {
             self.active = index;
         }

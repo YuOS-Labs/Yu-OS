@@ -82,8 +82,10 @@ references are displayed as inert text, and boundaries grant no capabilities.
 
 The session sidebar consumes canonical conversation summaries through the
 bridge and offers title/ID search plus broker-backed rename, archive/restore
-and fork controls. Legacy memory-only sessions remain read-only. The UI keeps
-only drafts and selection state; presentation IDs, lineage, archive state,
+and fork controls. Conversations whose summary `parent_id` names a visible
+conversation nest under it as a collapsible branch; search results stay flat.
+Legacy memory-only sessions remain read-only. The UI keeps only drafts,
+selection and branch-collapse state; presentation IDs, lineage, archive state,
 idle-session locking and history remain broker-owned.
 
 Closing or navigating away from a live stream detaches only the viewer after

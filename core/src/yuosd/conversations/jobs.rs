@@ -105,6 +105,28 @@ pub(super) fn load(sid: &SessionId, owner_uid: u32) -> Result<ConversationJobs, 
     collect(&store, sid, owner_uid)
 }
 
+/// Parent conversation of each background-delegated session, keyed by child session.
+pub(super) fn delegation_parents(owner_uid: u32) -> Result<BTreeMap<String, String>, String> {
+    let store = Store::open_default().map_err(|error| format!("open agent jobs: {error}"))?;
+    let mut parents = BTreeMap::new();
+    for bucket in [
+        JobStatus::Pending,
+        JobStatus::Running,
+        JobStatus::WaitingApproval,
+        JobStatus::Ok,
+    ] {
+        for job in store
+            .list_bucket_for_owner(bucket, None, Some(owner_uid))
+            .map_err(|error| format!("read conversation jobs: {error}"))?
+        {
+            if let (Some(child), Some(parent)) = (job.session_id, job.delegated_from_session_id) {
+                parents.insert(child, parent);
+            }
+        }
+    }
+    Ok(parents)
+}
+
 fn collect(store: &Store, sid: &SessionId, owner_uid: u32) -> Result<ConversationJobs, String> {
     let mut observed = BTreeMap::new();
     for bucket in [

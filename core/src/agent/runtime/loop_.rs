@@ -2825,8 +2825,14 @@ async fn ask_inner_scoped(request: LifecycleRequest<'_>) -> Result<AskResult, Ag
                             None
                         }
                     };
-                    let title =
-                        crate::agent::title::generate_title(aux.as_ref(), user_prompt).await;
+                    // A resumed task's prompt is a continuation notice; title the
+                    // conversation from the request that started it.
+                    let seed = db.first_user_text(sid).ok().flatten();
+                    let title = crate::agent::title::generate_title(
+                        aux.as_ref(),
+                        seed.as_deref().unwrap_or(user_prompt),
+                    )
+                    .await;
                     if let Err(e) = db.set_title(sid, &title) {
                         tracing::warn!("title: failed to record session title: {e}");
                     }

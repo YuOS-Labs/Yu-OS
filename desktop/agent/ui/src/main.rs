@@ -1,6 +1,6 @@
 //! Native Yu OS Agent chat UI.
 
-use std::collections::VecDeque;
+use std::collections::{HashSet, VecDeque};
 use std::env;
 use std::str::FromStr;
 use std::sync::LazyLock;
@@ -167,6 +167,7 @@ pub enum Message {
     ToggleSidebar,
     ToggleNavSection,
     ToggleSessionsSection,
+    ToggleSessionChildren(String),
     DragWindow,
     SessionMenu(Option<usize>),
     HoverSession(usize, bool),
@@ -367,6 +368,7 @@ pub struct App {
     sidebar_open: bool,
     nav_open: bool,
     sessions_open: bool,
+    collapsed_sessions: HashSet<String>,
     session_menu: Option<usize>,
     hovered_session: Option<usize>,
     hostname: String,
@@ -456,6 +458,7 @@ impl Application for App {
             sidebar_open: true,
             nav_open: true,
             sessions_open: true,
+            collapsed_sessions: HashSet::new(),
             session_menu: None,
             hovered_session: None,
             hostname: user_name,
@@ -652,6 +655,12 @@ impl Application for App {
             }
             Message::ToggleSessionsSection => {
                 self.sessions_open = !self.sessions_open;
+                Task::none()
+            }
+            Message::ToggleSessionChildren(id) => {
+                if !self.collapsed_sessions.remove(&id) {
+                    self.collapsed_sessions.insert(id);
+                }
                 Task::none()
             }
             Message::DragWindow => match self.core.main_window_id() {
