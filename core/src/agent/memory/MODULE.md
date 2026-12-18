@@ -16,7 +16,10 @@ results, and curates durable notes from completed work.
 - Provide FTS and semantic recall behind stable interfaces.
 - Provide paged model reads with stable source IDs; the model chooses which
   sources and queries are relevant.
-- Curate notes with crash-safe run bracketing, excluding injected/compacted data.
+- Curate durable facts and cumulative per-session summaries with crash-safe run
+  bracketing, excluding injected/compacted data.
+- Store global session summaries in searchable `SESSIONS.md` only for
+  non-Workspace conversations; Workspace memory stays within its own boundary.
 - Redact sensitive model-visible memory where required.
 - Preserve schema, transaction, and recovery behavior.
 - Reset owner-learned notes, App memory and derived semantic rows only through
@@ -32,6 +35,7 @@ results, and curates durable notes from completed work.
 | `semantic.rs` | Vector/semantic recall integration |
 | `scoped.rs` | Model recall over Root-selected session projections, before ranking, pagination, listings and counts |
 | `curator.rs` | Automatic memory curation |
+| `notes.rs` | Durable notes, pinned profile entries, session summaries and model-invoked literal search |
 | `notes.rs` | Durable notes, pinned profile entries and model-invoked literal search |
 | `history.rs` | Conversation history queries and versioned UTF-8-safe read windows |
 | `conversations.rs` | Bounded owner-facing history plus atomic, provenance-preserving conversation snapshots |

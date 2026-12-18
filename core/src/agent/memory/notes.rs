@@ -24,6 +24,8 @@ use super::ontology::{self, FactLifetime};
 pub const MEMORY_FILE: &str = "MEMORY.md";
 /// Canonical file name for user preferences / persona.
 pub const USER_FILE: &str = "USER.md";
+/// Automatically maintained summaries of completed Agent conversations.
+pub const SESSION_SUMMARIES_FILE: &str = "SESSIONS.md";
 
 const ALL_KNOWN: &[&str] = &[MEMORY_FILE, USER_FILE];
 

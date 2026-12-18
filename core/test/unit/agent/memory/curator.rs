@@ -73,6 +73,91 @@
     }
 
     #[test]
+    fn session_summary_parser_requires_confidence_and_rejects_secrets() {
+        assert_eq!(
+            parse_session_summary(
+                r#"<fact category="preference">Use Rust</fact>
+                <session_summary confidence="0.9">Fixed the workspace build failure.</session_summary>"#
+            )
+            .as_deref(),
+            Some("Fixed the workspace build failure.")
+        );
+        assert!(parse_session_summary(
+            "<session_summary confidence=\"0.5\">Low confidence</session_summary>"
+        )
+        .is_none());
+        assert!(parse_session_summary(
+            "<session_summary>Missing confidence</session_summary>"
+        )
+        .is_none());
+        assert!(parse_session_summary(
+            "<session_summary confidence=\"0.9\">password=secret</session_summary>"
+        )
+        .is_none());
+    }
+
+    #[test]
+    fn session_summary_upsert_preserves_other_sessions_and_is_searchable() {
+        let directory = tempfile::tempdir().unwrap();
+        let notes = NotesStore::at(directory.path());
+        let stats = |session_id: &str, title: &str| {
+            crate::agent::memory::sqlite_fts::SessionStats {
+                session_id: session_id.to_string(),
+                title: Some(title.to_string()),
+                total_messages: 2,
+                messages_last_1d: 2,
+                messages_last_7d: 2,
+                messages_last_30d: 2,
+                by_role: vec![("user".to_string(), 1), ("assistant".to_string(), 1)],
+                oldest_ts_ms: Some(1_797_000_000_000),
+                newest_ts_ms: Some(1_797_000_060_000),
+            }
+        };
+
+        update_session_summary(
+            &notes,
+            "session-a",
+            &stats("session-a", "Build fix"),
+            Some("/repo"),
+            "Fixed a broken workspace build.",
+        )
+        .unwrap();
+        update_session_summary(
+            &notes,
+            "session-b",
+            &stats("session-b", "Other work"),
+            None,
+            "Reviewed the release plan.",
+        )
+        .unwrap();
+        update_session_summary(
+            &notes,
+            "session-a",
+            &stats("session-a", "Build fix"),
+            Some("/repo"),
+            "Fixed the workspace build and verified the package.",
+        )
+        .unwrap();
+
+        let content = notes.read(SESSION_SUMMARIES_FILE).unwrap().unwrap();
+        assert_eq!(content.matches("yuos-session-summary:").count(), 4);
+        assert!(content.contains("Reviewed the release plan."));
+        assert!(content.contains("Fixed the workspace build and verified the package."));
+        assert!(!content.contains("Fixed a broken workspace build."));
+        assert!(
+            content.find("## Build fix").unwrap() < content.find("## Other work").unwrap()
+        );
+        assert_eq!(
+            notes
+                .search("verified the package", Some(SESSION_SUMMARIES_FILE), 5)
+                .unwrap()
+                .hits
+                .len(),
+            1
+        );
+    }
+
+    #[test]
     fn parse_facts_clamps_confidence_to_unit_interval() {
         let out = parse_facts(
             r#"<fact category="preference" confidence="2.5">over the moon</fact>
@@ -582,12 +667,13 @@ other content
         use crate::config::AgentConfig;
         use std::sync::Arc;
 
-        // Mock provider that always returns two well-formed facts.
+        // Mock provider that returns durable facts and a cumulative session summary.
         let cfg = AgentConfig::default();
         let provider = MockProvider::new("mock-aux", &cfg);
         provider.push_response(MockResponse::Text(
             r#"<fact category="preference" entity="programming_language" attribute="preferred" value="Rust over Go" lifetime="durable" source_message_id="1" confidence="0.9">User prefers Rust over Go</fact>
-<fact category="environment" entity="operating_system" attribute="name" value="Windows 11" lifetime="observed" ttl_days="30" source_message_id="3" confidence="0.95">User runs Windows 11 with PowerShell</fact>"#
+            <fact category="environment" entity="operating_system" attribute="name" value="Windows 11" lifetime="observed" ttl_days="30" source_message_id="3" confidence="0.95">User runs Windows 11 with PowerShell</fact>
+            <session_summary confidence="0.9">The user prefers Rust and runs Windows 11. The conversation recorded their editor preferences and environment.</session_summary>"#
                 .to_string(),
         ));
         let provider = Arc::new(provider);
@@ -626,6 +712,7 @@ other content
         }));
         assert_eq!(outcome.facts_proposed.len(), 2);
         assert_eq!(outcome.facts_added.len(), 2);
+        assert!(outcome.session_summary_updated);
         assert!(!outcome.skipped_no_new_messages);
 
         let mem = notes.read(MEMORY_FILE).unwrap().unwrap();
@@ -635,6 +722,9 @@ other content
         assert!(mem.contains("source_session:sess-1"));
         assert!(mem.contains("source_message:3"));
         assert!(mem.contains("ttl=30d"));
+        let sessions = notes.read(SESSION_SUMMARIES_FILE).unwrap().unwrap();
+        assert!(sessions.contains("Session ID: `sess-1`"));
+        assert!(sessions.contains("The user prefers Rust and runs Windows 11."));
 
         // Log persisted.
         let loaded = CurationLog::load(&log_path);

@@ -54,9 +54,12 @@ impl Tool for YuMemoryTool {
     }
 
     fn description(&self) -> &str {
-        "Search/read/write the agent's persistent notes (MEMORY.md, USER.md, and any \
-         user-named .md note). MEMORY.md is your own working memory across \
+        "Search/read/write the agent's persistent notes (MEMORY.md, USER.md, automatically \
+         maintained SESSIONS.md summaries, and any user-named .md note). MEMORY.md is your own working memory across \
          conversations; USER.md captures persistent preferences about the user. \
+         SESSIONS.md records dated summaries of prior conversations, including their \
+         project/location, goals, work, outcomes and unresolved steps. Search it when \
+         the user asks what happened in an earlier session. \
          The initial request profile includes bounded USER.md and explicitly \
          [always]-pinned entries. Choose which other notes to read based on \
          the user's request; they are not automatically selected by keywords. \

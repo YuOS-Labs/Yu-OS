@@ -1,8 +1,9 @@
 //! Auto-triggered memory curator.
 //!
-//! After every turn that produces a final answer, the runtime
-//! fires `MemoryCurator::curate_session(...)` in the background. The
-//! curator itself short-circuits on `skip_if_no_new_messages` (its
+//! After every turn that produces a final answer, the runtime fires
+//! `MemoryCurator::curate_session(...)` in the background to extract durable
+//! facts and update the cumulative session summary. The curator itself
+//! short-circuits on `skip_if_no_new_messages` (its
 //! default) so calling it after every turn is cheap when nothing new
 //! has been said — the LLM call only fires when there ARE new
 //! messages to extract facts from.
@@ -144,9 +145,8 @@ impl AutoCurator {
 
     /// Fire-and-forget curation pass over `session_id`. The curator
     /// reads recent messages from the DB, asks the auxiliary LLM to
-    /// extract durable facts, and appends accepted facts to
-    /// `MEMORY.md`. Logs at `info!` on a successful pass that
-    /// actually added facts; logs at `warn!` on failure.
+    /// extract durable facts and a cumulative session summary, then
+    /// writes accepted results to `MEMORY.md` and `SESSIONS.md`.
     ///
     /// Spawned via [`runtime::background::spawn`] so a
     /// `runtime::background::drain` call (used by the one-shot
@@ -171,12 +171,15 @@ impl AutoCurator {
                             tracing::trace!(
                                 "curator: session={session_id} skipped (no new messages)"
                             );
-                        } else if !outcome.facts_added.is_empty() {
+                        } else if !outcome.facts_added.is_empty()
+                            || outcome.session_summary_updated
+                        {
                             tracing::info!(
-                                "curator: session={} examined={} facts_added={}",
+                                "curator: session={} examined={} facts_added={} session_summary_updated={}",
                                 session_id,
                                 outcome.messages_examined,
-                                outcome.facts_added.len()
+                                outcome.facts_added.len(),
+                                outcome.session_summary_updated,
                             );
                         } else {
                             tracing::debug!(

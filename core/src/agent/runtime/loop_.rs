@@ -2138,9 +2138,8 @@ async fn ask_inner_scoped(request: LifecycleRequest<'_>) -> Result<AskResult, Ag
     } else {
         None
     };
-    // Auto-curator: opt-in via `[agent] auxiliary_*` config. After
-    // each final answer, fires `curate_session` in the background to
-    // extract durable user facts and append them to MEMORY.md.
+    // Auto-curator: when a real provider is configured, updates durable
+    // user facts and cumulative session summaries after final answers.
     let auto_curator = recorder.filter(|_|deps.workspace().is_none()).and_then(|(db, _)| {
         let config = deps
             .config_snapshot()

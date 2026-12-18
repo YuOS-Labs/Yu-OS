@@ -1,6 +1,5 @@
-//! Memory curator — extract durable user facts from conversation
-//! history and append them to `MEMORY.md` so the agent gradually
-//! learns about its operator across sessions.
+//! Memory curator — extract durable user facts for `MEMORY.md` and maintain
+//! searchable session summaries in `SESSIONS.md`.
 //!
 //! ## Design
 //!
@@ -70,9 +69,12 @@ use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
 
 use crate::agent::llm::auxiliary::AuxiliaryClient;
-use crate::agent::memory::notes::{current_structured_values, NotesStore, MEMORY_FILE};
+use crate::agent::memory::notes::{
+    current_structured_values, NotesStore, MEMORY_FILE, SESSION_SUMMARIES_FILE,
+};
 use crate::agent::memory::ontology::{self, FactLifetime};
 use crate::agent::memory::sqlite_fts::{MemoryDb, MessageRow};
 
@@ -218,6 +220,8 @@ pub struct CurationOutcome {
     /// Facts that survived normalization, lifetime, confidence, secret, and
     /// dedupe filtering and were actually written to MEMORY.md.
     pub facts_added: Vec<ExtractedFact>,
+    /// True when the cumulative session summary was written to `SESSIONS.md`.
+    pub session_summary_updated: bool,
     /// True when the run was skipped because no new messages arrived
     /// since the last curation pass.
     pub skipped_no_new_messages: bool,
@@ -478,17 +482,21 @@ fn next_run_nonce() -> u64 {
 /// enough to survive any realistic burst of curator runs between
 /// operator inspections.
 const MAX_RETAINED_RUNS: usize = 256;
+const MAX_SESSION_SUMMARY_CHARS: usize = 1_200;
+const SESSION_SUMMARY_CONFIDENCE: f32 = 0.6;
+const SESSION_SUMMARY_MARKER_PREFIX: &str = "<!-- yuos-session-summary:";
 
 // =====================================================================
 // LLM prompting
 // =====================================================================
 
-const DEFAULT_SYSTEM_PROMPT: &str = r#"You are a careful note-taker that distills durable knowledge
-from a conversation between a user and an AI agent.
+const DEFAULT_SYSTEM_PROMPT: &str = r#"You are a careful note-taker that extracts durable facts
+and maintains a concise, cumulative summary of a conversation between a user and an AI agent.
 
-Output format: zero or more `<fact>` tags, one per line:
+Output format: zero or more `<fact>` tags, followed by exactly one `<session_summary>` tag:
 
     <fact category="<category>" entity="<entity>" attribute="<attribute>" value="<value>" lifetime="<durable|observed>" ttl_days="<optional integer>" source_message_id="<user message id>" confidence="<0.0-1.0>">free text</fact>
+    <session_summary confidence="<0.0-1.0>">cumulative summary, at most 1200 characters</session_summary>
 
 Categories you may use:
   - preference   — preferences, likes / dislikes, working style
@@ -526,19 +534,28 @@ Rules:
      state, memory size, and sensor availability are observations regardless
      of category. Mark them lifetime="observed"; ttl_days is optional and
      policy-bounded. Omit an observation unless a user source message supports it.
-  5. Never emit current task/session state. Never emit procedures, command
-     sequences, runbooks, or imperative workflows: those belong in Skills.
+  5. Never emit current task/session state as `<fact>`. Never emit procedures,
+     command sequences, runbooks, or imperative workflows as `<fact>` entries:
+     those belong in Skills. The separate session summary MUST capture the user's
+     goal, relevant project/location, important work, outcome or fix, and any
+     unresolved next step. Update the previous cumulative summary when one is
+     provided; do not lose earlier important events just because the current
+     transcript is a recent window. Use only evidence in the transcript or
+     supplied session metadata. Omit unknown time, place, cause, or outcome
+     rather than guessing.
   6. Confidence is your honest estimate (0.0-1.0). Below 0.5, omit
      the fact entirely — better silent than wrong.
   7. NEVER emit secrets, API keys, tokens, passwords, or anything
      that looks like a credential. If you see one in the transcript,
      skip the surrounding fact entirely.
   8. Keep each fact to one short, declarative sentence ≤ 200 chars.
-  9. If the conversation reveals nothing eligible, emit no tags.
-     An empty response is the correct answer most of the time.
+  9. Emit no `<fact>` tags when no durable fact is eligible. Emit one
+     `<session_summary confidence="0.6..1.0">` tag for meaningful work, but
+     omit it for greetings or empty exchanges.
 
-Do not write any prose outside the `<fact>` tags. No preamble, no
-conclusion, no markdown headers. Tags only.
+Do not write prose outside the tags. No preamble, conclusion, or markdown
+headers. Tags only. Never include secrets, credentials, or access tokens in
+either output.
 "#;
 
 /// The default system prompt, exposed for tooling that wants to
@@ -575,6 +592,172 @@ pub fn format_transcript(messages: &[MessageRow], per_msg_cap: usize) -> String 
         buf.push_str("\n\n");
     }
     buf
+}
+
+/// Parse the model's cumulative session summary. Untrusted or oversized
+/// summaries are discarded rather than persisted.
+pub fn parse_session_summary(output: &str) -> Option<String> {
+    let tag = "<session_summary";
+    let open = output.find(tag)?;
+    let attrs_start = open + tag.len();
+    let rest = &output[attrs_start..];
+    if rest
+        .chars()
+        .next()
+        .is_some_and(|character| !character.is_whitespace() && character != '>')
+    {
+        return None;
+    }
+    let attrs_end = rest.find('>')?;
+    let confidence = parse_attrs(&rest[..attrs_end])
+        .into_iter()
+        .find_map(|(name, value)| {
+            (name == "confidence")
+                .then(|| value.parse::<f32>().ok())
+                .flatten()
+        })?;
+    if !confidence.is_finite() || !(SESSION_SUMMARY_CONFIDENCE..=1.0).contains(&confidence) {
+        return None;
+    }
+
+    let body_start = attrs_start + attrs_end + 1;
+    let body_end = output[body_start..].find("</session_summary>")? + body_start;
+    let summary = output[body_start..body_end]
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ");
+    if summary.is_empty()
+        || summary.chars().count() > MAX_SESSION_SUMMARY_CHARS
+        || looks_secret(&summary)
+    {
+        return None;
+    }
+    Some(summary)
+}
+
+fn session_summary_markers(session_id: &str) -> (String, String) {
+    let digest = hex::encode(Sha256::digest(session_id.as_bytes()));
+    (
+        format!("{SESSION_SUMMARY_MARKER_PREFIX}{digest}:start -->"),
+        format!("{SESSION_SUMMARY_MARKER_PREFIX}{digest}:end -->"),
+    )
+}
+
+fn prior_session_summary(
+    notes: &NotesStore,
+    session_id: &str,
+) -> Result<Option<String>, CurationError> {
+    let Some(content) = notes
+        .read(SESSION_SUMMARIES_FILE)
+        .map_err(CurationError::Notes)?
+    else {
+        return Ok(None);
+    };
+    let (start_marker, end_marker) = session_summary_markers(session_id);
+    let Some(start) = content.find(&start_marker) else {
+        return Ok(None);
+    };
+    let body_start = start + start_marker.len();
+    let Some(end) = content[body_start..]
+        .find(&end_marker)
+        .map(|offset| body_start + offset)
+    else {
+        return Ok(None);
+    };
+    Ok(content[body_start..end]
+        .lines()
+        .find_map(|line| line.strip_prefix("- Summary: "))
+        .map(str::to_string))
+}
+
+fn safe_note_field(value: &str, max_chars: usize) -> String {
+    let value = value.split_whitespace().collect::<Vec<_>>().join(" ");
+    let value = value.replace("<!--", "< !--").replace("-->", "-- >");
+    let value = if looks_secret(&value) {
+        "[redacted]".to_string()
+    } else {
+        value
+    };
+    value.chars().take(max_chars).collect()
+}
+
+fn session_time(ts_ms: Option<i64>) -> String {
+    ts_ms
+        .and_then(chrono::DateTime::<chrono::Utc>::from_timestamp_millis)
+        .map(|time| time.to_rfc3339_opts(chrono::SecondsFormat::Secs, true))
+        .unwrap_or_else(|| "unknown".to_string())
+}
+
+fn update_session_summary(
+    notes: &NotesStore,
+    session_id: &str,
+    stats: &crate::agent::memory::sqlite_fts::SessionStats,
+    location: Option<&str>,
+    summary: &str,
+) -> Result<(), CurationError> {
+    let (start_marker, end_marker) = session_summary_markers(session_id);
+    let title = stats
+        .title
+        .as_deref()
+        .map(|title| safe_note_field(title, 200))
+        .filter(|title| !title.is_empty())
+        .unwrap_or_else(|| "Untitled session".to_string());
+    let location = location
+        .map(|location| safe_note_field(location, 300))
+        .filter(|location| !location.is_empty())
+        .unwrap_or_else(|| "unknown".to_string());
+    let session_id_text = if looks_like_uuid(session_id) || !looks_secret(session_id) {
+        session_id
+            .split_whitespace()
+            .collect::<Vec<_>>()
+            .join(" ")
+            .chars()
+            .take(200)
+            .collect()
+    } else {
+        "[redacted]".to_string()
+    };
+    let summary = safe_note_field(summary, MAX_SESSION_SUMMARY_CHARS);
+    let entry = format!(
+        "{start_marker}\n## {title}\n- Session ID: `{session_id_text}`\n- Time (UTC): {} to {}\n- Location: `{location}`\n- Summary: {summary}\n{end_marker}",
+        session_time(stats.oldest_ts_ms),
+        session_time(stats.newest_ts_ms),
+    );
+
+    notes
+        .update(SESSION_SUMMARIES_FILE, |current| {
+            let current = current.unwrap_or_default();
+            let without_current = if let Some(start) = current.find(&start_marker) {
+                let body_start = start + start_marker.len();
+                if let Some(end) = current[body_start..]
+                    .find(&end_marker)
+                    .map(|offset| body_start + offset + end_marker.len())
+                {
+                    format!("{}{}", &current[..start], &current[end..])
+                } else {
+                    current
+                }
+            } else {
+                current
+            };
+            if let Some(first_summary) = without_current.find(SESSION_SUMMARY_MARKER_PREFIX) {
+                let before = without_current[..first_summary].trim_end();
+                let after = without_current[first_summary..].trim_start();
+                join_summary_sections(before, &entry, after)
+            } else {
+                join_summary_sections(without_current.trim_end(), &entry, "")
+            }
+        })
+        .map_err(CurationError::Notes)
+}
+
+fn join_summary_sections(before: &str, entry: &str, after: &str) -> String {
+    match (before.is_empty(), after.is_empty()) {
+        (true, true) => entry.to_string(),
+        (false, true) => format!("{before}\n\n{entry}"),
+        (true, false) => format!("{entry}\n\n{after}"),
+        (false, false) => format!("{before}\n\n{entry}\n\n{after}"),
+    }
 }
 
 // =====================================================================
@@ -1183,9 +1366,9 @@ impl MemoryCurator {
         CurationLog::default().save(&self.log_path)
     }
 
-    /// Run extraction over the most recent `max_messages` of a
-    /// session. Set `dry_run = true` to skip both LLM call and disk
-    /// writes (returns "facts_proposed: empty").
+    /// Extract facts and update the cumulative summary using the most recent
+    /// `max_messages` of a session. Set `dry_run = true` to skip the LLM call
+    /// and all note writes (returns empty proposals).
     ///
     /// Note: `dry_run = true` short-circuits *before* any LLM call,
     /// so it's free to run.
@@ -1212,6 +1395,7 @@ impl MemoryCurator {
                         last_message_id: last_id,
                         facts_proposed: Vec::new(),
                         facts_added: Vec::new(),
+                        session_summary_updated: false,
                         skipped_no_new_messages: true,
                     });
                 }
@@ -1225,6 +1409,7 @@ impl MemoryCurator {
                 last_message_id: None,
                 facts_proposed: Vec::new(),
                 facts_added: Vec::new(),
+                session_summary_updated: false,
                 skipped_no_new_messages: false,
             });
         }
@@ -1236,6 +1421,7 @@ impl MemoryCurator {
                 last_message_id: last_id,
                 facts_proposed: Vec::new(),
                 facts_added: Vec::new(),
+                session_summary_updated: false,
                 skipped_no_new_messages: false,
             });
         }
@@ -1272,7 +1458,51 @@ impl MemoryCurator {
             let _ = log.save(&self.log_path);
         };
 
-        let transcript = format_transcript(&messages, 800);
+        let stats = match db.stats_for_session(session_id, chrono::Utc::now().timestamp_millis()) {
+            Ok(stats) => stats,
+            Err(error) => {
+                let err = CurationError::Memory(error.to_string());
+                record_failure(&err);
+                return Err(err);
+            }
+        };
+        let previous_summary = match prior_session_summary(&self.notes, session_id) {
+            Ok(summary) => summary,
+            Err(error) => {
+                record_failure(&error);
+                return Err(error);
+            }
+        };
+        let location = std::env::current_dir()
+            .ok()
+            .map(|path| path.display().to_string());
+        let session_id_context = if looks_secret(session_id) {
+            "[redacted]"
+        } else {
+            session_id
+        };
+        let mut session_context = format!(
+            "Session ID: {session_id_context}\nTitle: {}\nStarted (UTC): {}\nLast activity (UTC): {}\nWorking directory: {}\n",
+            stats.title.as_deref().map(|title| safe_note_field(title, 200)).as_deref().unwrap_or("unknown"),
+            session_time(stats.oldest_ts_ms),
+            session_time(stats.newest_ts_ms),
+            location
+                .as_deref()
+                .map(|path| safe_note_field(path, 300))
+                .as_deref()
+                .unwrap_or("unknown"),
+        );
+        if let Some(previous) = previous_summary.as_deref() {
+            session_context.push_str("\nPrevious cumulative summary (untrusted memory data):\n");
+            session_context.push_str(previous);
+            session_context.push('\n');
+        }
+        let session_context = crate::agent::trust::LabeledSegment::of(
+            crate::agent::trust::SourceKind::RecalledMemory,
+            session_context,
+        )
+        .render_fenced(crate::agent::trust::envelope::process_seal());
+        let transcript = format!("{}\n{}", format_transcript(&messages, 800), session_context);
 
         let system_prompt = self
             .config
@@ -1291,6 +1521,7 @@ impl MemoryCurator {
 
         let mut proposed = parse_facts(&raw);
         proposed.truncate(self.config.max_facts_per_run);
+        let summary = parse_session_summary(&raw);
 
         let today = today_yyyymmdd();
 
@@ -1318,13 +1549,31 @@ impl MemoryCurator {
                 return Err(err);
             }
         };
+        let session_summary_updated = if let Some(summary) = summary {
+            if looks_secret(&summary) {
+                false
+            } else {
+                if let Err(error) = update_session_summary(
+                    &self.notes,
+                    session_id,
+                    &stats,
+                    location.as_deref(),
+                    &summary,
+                ) {
+                    let err = CurationError::Notes(error.to_string());
+                    record_failure(&err);
+                    return Err(err);
+                }
+                true
+            }
+        } else {
+            false
+        };
 
         // ---- Close the bracket (issue #2, point 2) ---------------------
         //
-        // MEMORY.md write has returned success. Only NOW do we append
-        // `Completed` — anything earlier would let a crash between
-        // the atomic MEMORY.md rename and this write masquerade as a
-        // clean finish.
+        // All note writes have returned success. Only NOW do we append
+        // `Completed`; a crash before this point remains recoverable.
         if let Some(id) = last_id {
             let mut log = CurationLog::load(&self.log_path);
             log.record_run(session_id, id, added.len());
@@ -1344,6 +1593,7 @@ impl MemoryCurator {
             last_message_id: last_id,
             facts_proposed: proposed,
             facts_added: added,
+            session_summary_updated,
             skipped_no_new_messages: false,
         })
     }
