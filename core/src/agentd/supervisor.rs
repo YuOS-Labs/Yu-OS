@@ -631,7 +631,10 @@ async fn supervise(
 
     extension.lease.close();
     extension.broker_task.abort();
-    reap(&mut child, pid).await;
+    let reported = matches!(outcome, TaskOutcome::Reported(_));
+    if !reported {
+        reap(&mut child, pid).await;
+    }
     if let Some(session_id) = extension.host_session_id.as_deref() {
         for child_session in crate::proc::deregister_child_sessions_for_owner(session_id, owner_uid)
         {
@@ -669,6 +672,13 @@ async fn supervise(
     let resulting_status = finish_task_outcome(&store, &job, outcome);
     if job.activity_work_generation.is_some() {
         crate::yuosd::heartbeat::wake_activity_work();
+    }
+    if reported {
+        // The result is already visible; let the worker finish memory
+        // curation and indexing before its process group is reaped.
+        let _ =
+            tokio::time::timeout(protocol::POST_RESULT_DRAIN + SHUTDOWN_GRACE, child.wait()).await;
+        reap(&mut child, pid).await;
     }
     if resulting_status != Some(crate::agent::service::JobStatus::WaitingApproval) {
         if let Some(session_id) = job.session_id.as_deref() {

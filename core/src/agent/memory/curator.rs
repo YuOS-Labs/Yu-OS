@@ -536,9 +536,10 @@ Rules:
      policy-bounded. Omit an observation unless a user source message supports it.
   5. Never emit current task/session state as `<fact>`. Never emit procedures,
      command sequences, runbooks, or imperative workflows as `<fact>` entries:
-     those belong in Skills. The separate session summary MUST capture the user's
-     goal, relevant project/location, important work, outcome or fix, and any
-     unresolved next step. Update the previous cumulative summary when one is
+     those belong in Skills. The separate session summary MUST capture what the
+     user wanted, where it happened when stated (place, app, device or project),
+     the important work, the outcome or fix, and any unresolved next step. Write
+     it in the user's language. Update the previous cumulative summary when one is
      provided; do not lose earlier important events just because the current
      transcript is a recent window. Use only evidence in the transcript or
      supplied session metadata. Omit unknown time, place, cause, or outcome
@@ -635,12 +636,66 @@ pub fn parse_session_summary(output: &str) -> Option<String> {
     Some(summary)
 }
 
-fn session_summary_markers(session_id: &str) -> (String, String) {
-    let digest = hex::encode(Sha256::digest(session_id.as_bytes()));
-    (
-        format!("{SESSION_SUMMARY_MARKER_PREFIX}{digest}:start -->"),
-        format!("{SESSION_SUMMARY_MARKER_PREFIX}{digest}:end -->"),
-    )
+struct SessionSummaryEntry {
+    digest: String,
+    last_ts_ms: i64,
+    block: String,
+}
+
+fn session_summary_digest(session_id: &str) -> String {
+    hex::encode(Sha256::digest(session_id.as_bytes()))
+}
+
+/// Parse the curator-owned entries of `SESSIONS.md`. Each entry is fenced
+/// by `<!-- yuos-session-summary:<digest>:start:<last_ts_ms> -->` and
+/// `<!-- yuos-session-summary:<digest>:end -->`.
+fn session_summary_entries(content: &str) -> Vec<SessionSummaryEntry> {
+    let mut entries = Vec::new();
+    let mut rest = content;
+    while let Some(start) = rest.find(SESSION_SUMMARY_MARKER_PREFIX) {
+        let header = &rest[start + SESSION_SUMMARY_MARKER_PREFIX.len()..];
+        let Some(header_end) = header.find(" -->") else {
+            break;
+        };
+        let mut parts = header[..header_end].split(':');
+        let (Some(digest), Some("start"), Some(ts)) = (parts.next(), parts.next(), parts.next())
+        else {
+            rest = &header[header_end..];
+            continue;
+        };
+        let end_marker = format!("{SESSION_SUMMARY_MARKER_PREFIX}{digest}:end -->");
+        let Some(end) = rest[start..].find(&end_marker) else {
+            break;
+        };
+        let block_end = start + end + end_marker.len();
+        entries.push(SessionSummaryEntry {
+            digest: digest.to_string(),
+            last_ts_ms: ts.parse().unwrap_or(0),
+            block: rest[start..block_end].to_string(),
+        });
+        rest = &rest[block_end..];
+    }
+    entries
+}
+
+/// Render entries newest first, grouped under local-date headings.
+fn render_session_summaries(mut entries: Vec<SessionSummaryEntry>) -> String {
+    entries.sort_by(|a, b| b.last_ts_ms.cmp(&a.last_ts_ms));
+    let mut out = String::from("# Session summaries\n");
+    let mut current_day = None;
+    for entry in entries {
+        let day = local_time(Some(entry.last_ts_ms))
+            .map(|time| time.format("%Y-%m-%d").to_string())
+            .unwrap_or_else(|| "Unknown date".to_string());
+        if current_day.as_ref() != Some(&day) {
+            out.push_str(&format!("\n## {day}\n"));
+            current_day = Some(day);
+        }
+        out.push('\n');
+        out.push_str(&entry.block);
+        out.push('\n');
+    }
+    out
 }
 
 fn prior_session_summary(
@@ -653,21 +708,17 @@ fn prior_session_summary(
     else {
         return Ok(None);
     };
-    let (start_marker, end_marker) = session_summary_markers(session_id);
-    let Some(start) = content.find(&start_marker) else {
-        return Ok(None);
-    };
-    let body_start = start + start_marker.len();
-    let Some(end) = content[body_start..]
-        .find(&end_marker)
-        .map(|offset| body_start + offset)
-    else {
-        return Ok(None);
-    };
-    Ok(content[body_start..end]
-        .lines()
-        .find_map(|line| line.strip_prefix("- Summary: "))
-        .map(str::to_string))
+    let digest = session_summary_digest(session_id);
+    Ok(session_summary_entries(&content)
+        .into_iter()
+        .find(|entry| entry.digest == digest)
+        .and_then(|entry| {
+            entry
+                .block
+                .lines()
+                .find_map(|line| line.strip_prefix("- Summary: "))
+                .map(str::to_string)
+        }))
 }
 
 fn safe_note_field(value: &str, max_chars: usize) -> String {
@@ -681,31 +732,50 @@ fn safe_note_field(value: &str, max_chars: usize) -> String {
     value.chars().take(max_chars).collect()
 }
 
-fn session_time(ts_ms: Option<i64>) -> String {
+fn local_time(ts_ms: Option<i64>) -> Option<chrono::DateTime<chrono::Local>> {
     ts_ms
+        .filter(|ts| *ts > 0)
         .and_then(chrono::DateTime::<chrono::Utc>::from_timestamp_millis)
-        .map(|time| time.to_rfc3339_opts(chrono::SecondsFormat::Secs, true))
-        .unwrap_or_else(|| "unknown".to_string())
+        .map(|time| time.with_timezone(&chrono::Local))
+}
+
+/// Local wall-clock span of a session, e.g. `2026-12-17 21:05 – 23:41 (-08:00)`.
+fn session_time_range(start_ms: Option<i64>, end_ms: Option<i64>) -> String {
+    match (local_time(start_ms), local_time(end_ms)) {
+        (Some(start), Some(end)) => {
+            let end_format = if start.date_naive() == end.date_naive() {
+                "%H:%M"
+            } else {
+                "%Y-%m-%d %H:%M"
+            };
+            format!(
+                "{} – {} ({})",
+                start.format("%Y-%m-%d %H:%M"),
+                end.format(end_format),
+                end.format("%:z")
+            )
+        }
+        (Some(time), None) | (None, Some(time)) => {
+            format!("{} ({})", time.format("%Y-%m-%d %H:%M"), time.format("%:z"))
+        }
+        (None, None) => "unknown".to_string(),
+    }
 }
 
 fn update_session_summary(
     notes: &NotesStore,
     session_id: &str,
     stats: &crate::agent::memory::sqlite_fts::SessionStats,
-    location: Option<&str>,
     summary: &str,
 ) -> Result<(), CurationError> {
-    let (start_marker, end_marker) = session_summary_markers(session_id);
+    let digest = session_summary_digest(session_id);
+    let last_ts_ms = stats.newest_ts_ms.unwrap_or(0);
     let title = stats
         .title
         .as_deref()
         .map(|title| safe_note_field(title, 200))
         .filter(|title| !title.is_empty())
         .unwrap_or_else(|| "Untitled session".to_string());
-    let location = location
-        .map(|location| safe_note_field(location, 300))
-        .filter(|location| !location.is_empty())
-        .unwrap_or_else(|| "unknown".to_string());
     let session_id_text = if looks_like_uuid(session_id) || !looks_secret(session_id) {
         session_id
             .split_whitespace()
@@ -718,46 +788,25 @@ fn update_session_summary(
         "[redacted]".to_string()
     };
     let summary = safe_note_field(summary, MAX_SESSION_SUMMARY_CHARS);
-    let entry = format!(
-        "{start_marker}\n## {title}\n- Session ID: `{session_id_text}`\n- Time (UTC): {} to {}\n- Location: `{location}`\n- Summary: {summary}\n{end_marker}",
-        session_time(stats.oldest_ts_ms),
-        session_time(stats.newest_ts_ms),
+    let block = format!(
+        "{SESSION_SUMMARY_MARKER_PREFIX}{digest}:start:{last_ts_ms} -->\n### {title}\n- Time: {}\n- Session ID: `{session_id_text}`\n- Summary: {summary}\n{SESSION_SUMMARY_MARKER_PREFIX}{digest}:end -->",
+        session_time_range(stats.oldest_ts_ms, stats.newest_ts_ms),
     );
 
     notes
         .update(SESSION_SUMMARIES_FILE, |current| {
-            let current = current.unwrap_or_default();
-            let without_current = if let Some(start) = current.find(&start_marker) {
-                let body_start = start + start_marker.len();
-                if let Some(end) = current[body_start..]
-                    .find(&end_marker)
-                    .map(|offset| body_start + offset + end_marker.len())
-                {
-                    format!("{}{}", &current[..start], &current[end..])
-                } else {
-                    current
-                }
-            } else {
-                current
-            };
-            if let Some(first_summary) = without_current.find(SESSION_SUMMARY_MARKER_PREFIX) {
-                let before = without_current[..first_summary].trim_end();
-                let after = without_current[first_summary..].trim_start();
-                join_summary_sections(before, &entry, after)
-            } else {
-                join_summary_sections(without_current.trim_end(), &entry, "")
-            }
+            let mut entries: Vec<_> = session_summary_entries(&current.unwrap_or_default())
+                .into_iter()
+                .filter(|entry| entry.digest != digest)
+                .collect();
+            entries.push(SessionSummaryEntry {
+                digest: digest.clone(),
+                last_ts_ms,
+                block: block.clone(),
+            });
+            render_session_summaries(entries)
         })
         .map_err(CurationError::Notes)
-}
-
-fn join_summary_sections(before: &str, entry: &str, after: &str) -> String {
-    match (before.is_empty(), after.is_empty()) {
-        (true, true) => entry.to_string(),
-        (false, true) => format!("{before}\n\n{entry}"),
-        (true, false) => format!("{entry}\n\n{after}"),
-        (false, false) => format!("{before}\n\n{entry}\n\n{after}"),
-    }
 }
 
 // =====================================================================
@@ -1366,6 +1415,39 @@ impl MemoryCurator {
         CurationLog::default().save(&self.log_path)
     }
 
+    /// Sessions that have never been curated, newest first. Sessions that
+    /// failed within the last day are skipped so one bad transcript cannot
+    /// starve the rest of the backfill.
+    pub fn uncurated_sessions(&self, db: &MemoryDb, exclude: &str) -> Vec<String> {
+        let log = CurationLog::load(&self.log_path);
+        let now = now_unix_s();
+        let recently_failed: std::collections::HashSet<&str> = log
+            .runs
+            .iter()
+            .filter(|run| {
+                run.phase == RunPhase::Failed && now.saturating_sub(run.at_unix_s) < 86_400
+            })
+            .map(|run| run.session_id.as_str())
+            .collect();
+        match db.sessions(10_000) {
+            Ok(sessions) => sessions
+                .into_iter()
+                .filter(|session| {
+                    session.session_id != exclude
+                        && !session.session_id.starts_with("app:")
+                        && session.message_count >= 2
+                        && log.last_id(&session.session_id).is_none()
+                        && !recently_failed.contains(session.session_id.as_str())
+                })
+                .map(|session| session.session_id)
+                .collect(),
+            Err(error) => {
+                tracing::warn!("curator: listing sessions for backfill failed: {error}");
+                Vec::new()
+            }
+        }
+    }
+
     /// Extract facts and update the cumulative summary using the most recent
     /// `max_messages` of a session. Set `dry_run = true` to skip the LLM call
     /// and all note writes (returns empty proposals).
@@ -1473,24 +1555,20 @@ impl MemoryCurator {
                 return Err(error);
             }
         };
-        let location = std::env::current_dir()
-            .ok()
-            .map(|path| path.display().to_string());
         let session_id_context = if looks_secret(session_id) {
             "[redacted]"
         } else {
             session_id
         };
         let mut session_context = format!(
-            "Session ID: {session_id_context}\nTitle: {}\nStarted (UTC): {}\nLast activity (UTC): {}\nWorking directory: {}\n",
-            stats.title.as_deref().map(|title| safe_note_field(title, 200)).as_deref().unwrap_or("unknown"),
-            session_time(stats.oldest_ts_ms),
-            session_time(stats.newest_ts_ms),
-            location
+            "Session ID: {session_id_context}\nTitle: {}\nTime (local): {}\n",
+            stats
+                .title
                 .as_deref()
-                .map(|path| safe_note_field(path, 300))
+                .map(|title| safe_note_field(title, 200))
                 .as_deref()
                 .unwrap_or("unknown"),
+            session_time_range(stats.oldest_ts_ms, stats.newest_ts_ms),
         );
         if let Some(previous) = previous_summary.as_deref() {
             session_context.push_str("\nPrevious cumulative summary (untrusted memory data):\n");
@@ -1553,13 +1631,9 @@ impl MemoryCurator {
             if looks_secret(&summary) {
                 false
             } else {
-                if let Err(error) = update_session_summary(
-                    &self.notes,
-                    session_id,
-                    &stats,
-                    location.as_deref(),
-                    &summary,
-                ) {
+                if let Err(error) =
+                    update_session_summary(&self.notes, session_id, &stats, &summary)
+                {
                     let err = CurationError::Notes(error.to_string());
                     record_failure(&err);
                     return Err(err);

@@ -69,6 +69,11 @@ impl LlamaEmbedder {
         let user = crate::model::paths::user_model_version_dir("qwen3-embedding-0.6b", "v1");
         let configured = crate::model::paths::model_version_dir("qwen3-embedding-0.6b", "v1");
         if !crate::paths::uses_shared_user_stores() {
+            // System Agent workers run with the daemon data root, while the
+            // owner's downloaded models live in the owner's own store.
+            if find_gguf_file(&configured).is_err() && find_gguf_file(&user).is_ok() {
+                return user;
+            }
             return configured;
         }
         if find_gguf_file(&user).is_ok() {

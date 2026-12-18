@@ -922,10 +922,37 @@ impl MemoryDb {
         rows: SearchRows,
         limit: usize,
     ) -> Result<Vec<SearchHit>, MemoryError> {
-        let escaped = fts5_escape(query);
-        if escaped.is_empty() {
+        // unicode61 keeps an unspaced CJK run as one token, so FTS misses
+        // words inside Chinese/Japanese/Korean text; match substrings instead.
+        let cjk = query.chars().any(is_cjk);
+        let pattern = if cjk {
+            let terms: Vec<&str> = query.split_whitespace().collect();
+            if terms.is_empty() {
+                return Ok(Vec::new());
+            }
+            serde_json::json!(terms).to_string()
+        } else {
+            fts5_escape(query)
+        };
+        if pattern.is_empty() {
             return Ok(Vec::new());
         }
+        let (rank, source, matcher, order) = if cjk {
+            (
+                "0.0",
+                "messages AS m",
+                "NOT EXISTS (SELECT 1 FROM json_each(?1) AS term
+                             WHERE instr(lower(m.content), lower(term.value)) = 0)",
+                "m.ts_ms DESC, m.id DESC",
+            )
+        } else {
+            (
+                "bm25(messages_fts)",
+                "messages_fts JOIN messages m ON m.id = messages_fts.rowid",
+                "messages_fts MATCH ?1",
+                "rank, m.id",
+            )
+        };
         let conn = self.lock_conn()?;
         let replay_filter = if matches!(rows, SearchRows::History)
             && super::conversations::has_replay_exclusions(&conn)?
@@ -940,22 +967,21 @@ impl MemoryDb {
             ""
         };
         let mut stmt = conn.prepare(&format!(
-            "SELECT m.id, m.session_id, m.role, m.content, m.ts_ms, m.trust_class, m.trust_source, m.trust_lineage, bm25(messages_fts) AS rank
-             FROM messages_fts
-             JOIN messages m ON m.id = messages_fts.rowid
-             WHERE messages_fts MATCH ?1
+            "SELECT m.id, m.session_id, m.role, m.content, m.ts_ms, m.trust_class, m.trust_source, m.trust_lineage, {rank} AS rank
+             FROM {source}
+             WHERE {matcher}
                AND (?2 IS NULL OR m.session_id = ?2)
                AND (NOT ?3 OR m.role <> ?4)
                AND (NOT ?5 OR (m.role = 'app' AND m.session_id LIKE 'app:%'))
                AND (?7 IS NULL OR ((m.session_id IN (SELECT value FROM json_each(?7))) != ?8))
                {replay_filter}
-             ORDER BY rank, m.id
+             ORDER BY {order}
              LIMIT ?6"
         ))?;
         let hits = stmt
             .query_map(
                 params![
-                    escaped,
+                    pattern,
                     session_id,
                     !matches!(rows, SearchRows::All),
                     INJECTED_ROLE,
@@ -1004,6 +1030,39 @@ impl MemoryDb {
                 row_to_message,
             )
             .optional()?)
+    }
+
+    /// User and assistant messages with `id < before_id`, newest first.
+    /// Used to embed history that predates the semantic index.
+    pub fn indexable_messages_before(
+        &self,
+        before_id: i64,
+        limit: usize,
+    ) -> Result<Vec<MessageRow>, MemoryError> {
+        let conn = self.lock_conn()?;
+        let filter = super::conversations::active_replay_filter(&conn)?;
+        let mut stmt = conn.prepare(&format!(
+            "SELECT id, session_id, role, content, ts_ms,
+                    trust_class, trust_source, trust_lineage
+             FROM messages
+             WHERE id < ?1 AND role IN ('user', 'assistant')
+               AND session_id NOT LIKE 'app:%' {filter}
+               AND (?3 IS NULL OR ((session_id IN (SELECT value FROM json_each(?3))) != ?4))
+             ORDER BY id DESC
+             LIMIT ?2"
+        ))?;
+        let rows = stmt
+            .query_map(
+                params![
+                    before_id,
+                    limit as i64,
+                    self.read_scope(),
+                    self.exclude_sessions
+                ],
+                row_to_message,
+            )?
+            .collect::<Result<Vec<_>, _>>()?;
+        Ok(rows)
     }
 
     pub fn count_total(&self) -> Result<i64, MemoryError> {
@@ -1690,6 +1749,17 @@ pub(crate) fn fts5_escape(query: &str) -> String {
         out.push('"');
     }
     out
+}
+
+fn is_cjk(ch: char) -> bool {
+    matches!(
+        ch,
+        '\u{3040}'..='\u{30FF}'
+            | '\u{3400}'..='\u{4DBF}'
+            | '\u{4E00}'..='\u{9FFF}'
+            | '\u{AC00}'..='\u{D7AF}'
+            | '\u{F900}'..='\u{FAFF}'
+    )
 }
 
 /// Render a Message's content blocks as a single searchable text payload.

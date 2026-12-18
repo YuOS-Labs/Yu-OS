@@ -2890,12 +2890,14 @@ async fn ask_inner_scoped(request: LifecycleRequest<'_>) -> Result<AskResult, Ag
                     }
                 }
             }
-            // Fire-and-forget memory curation. The curator itself
-            // short-circuits when no new messages exist since the
-            // last pass, so calling on every final-answer turn is
-            // cheap. Only fires when [agent] auxiliary_* is set.
+            // Fire-and-forget memory upkeep: curate this session (and
+            // backfill never-curated ones), then embed history the
+            // semantic index is still missing. Both are time-bounded.
             if let Some(c) = &auto_curator {
                 c.spawn_curate(session_id.clone());
+            }
+            if let (Some(ix), Some((db, _))) = (&semantic_indexer, recorder) {
+                ix.spawn_backfill(db.clone());
             }
             return Ok(AskResult {
                 answer,

@@ -347,6 +347,9 @@ A worker or extension host that panics, is killed, exits unexpectedly, stops
 heartbeating, sends a frame outside its grant, or speaks a different protocol
 version only ends its own task. An invalid or unacknowledged Host lease renewal
 does the same. The supervisor terminates both process trees and reaps them.
+After a reported result, yuosd publishes the task outcome first and then gives
+the worker `POST_RESULT_DRAIN` (plus a margin) to finish background memory
+curation and semantic indexing before reaping its process group.
 Extension execution starts only after a delegated cgroup-v2
 CPU/memory/pids subtree, finite limits, pre-exec host membership, and working
 `cgroup.kill` have all been verified. A mandatory private mount namespace

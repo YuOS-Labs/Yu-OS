@@ -199,6 +199,9 @@ fn run() -> Result<(), String> {
         outcome: Box::new(outcome),
     });
     io.finish();
+    runtime.block_on(crate::agent::runtime::background::drain(
+        protocol::POST_RESULT_DRAIN,
+    ));
     Ok(())
 }
 

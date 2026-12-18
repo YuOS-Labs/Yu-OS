@@ -37,6 +37,11 @@ pub const CHANNEL_FD: i32 = 3;
 /// channel rather than guessing at fd 3.
 pub const CHANNEL_FD_ENV: &str = "YUOS_AGENTD_CHANNEL_FD";
 
+/// How long a worker may keep running after its result frame to finish
+/// memory curation and semantic indexing. yuosd publishes the result first
+/// and reaps the worker once it exits or this window (plus a margin) ends.
+pub const POST_RESULT_DRAIN: std::time::Duration = std::time::Duration::from_secs(90);
+
 /// Hard cap on a single frame. Streaming deltas and final answers are
 /// far below this; anything larger is treated as a protocol fault and
 /// closes the channel.

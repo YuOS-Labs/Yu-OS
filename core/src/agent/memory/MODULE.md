@@ -18,8 +18,14 @@ results, and curates durable notes from completed work.
   sources and queries are relevant.
 - Curate durable facts and cumulative per-session summaries with crash-safe run
   bracketing, excluding injected/compacted data.
-- Store global session summaries in searchable `SESSIONS.md` only for
-  non-Workspace conversations; Workspace memory stays within its own boundary.
+- Store global session summaries in searchable `SESSIONS.md`, grouped under
+  local-date headings, only for non-Workspace conversations; Workspace memory
+  stays within its own boundary.
+- Backfill never-curated sessions and unembedded messages in time-bounded
+  passes after each final answer; the agentd worker drains these after its
+  result frame and yuosd reaps it only afterwards.
+- Search CJK queries by substring: the FTS5 `unicode61` tokenizer keeps an
+  unspaced CJK run as one token.
 - Redact sensitive model-visible memory where required.
 - Preserve schema, transaction, and recovery behavior.
 - Reset owner-learned notes, App memory and derived semantic rows only through

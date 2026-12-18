@@ -97,10 +97,10 @@
     }
 
     #[test]
-    fn session_summary_upsert_preserves_other_sessions_and_is_searchable() {
+    fn session_summary_upsert_groups_by_date_and_is_searchable() {
         let directory = tempfile::tempdir().unwrap();
         let notes = NotesStore::at(directory.path());
-        let stats = |session_id: &str, title: &str| {
+        let stats = |session_id: &str, title: &str, newest: i64| {
             crate::agent::memory::sqlite_fts::SessionStats {
                 session_id: session_id.to_string(),
                 title: Some(title.to_string()),
@@ -109,43 +109,47 @@
                 messages_last_7d: 2,
                 messages_last_30d: 2,
                 by_role: vec![("user".to_string(), 1), ("assistant".to_string(), 1)],
-                oldest_ts_ms: Some(1_797_000_000_000),
-                newest_ts_ms: Some(1_797_000_060_000),
+                oldest_ts_ms: Some(newest - 60_000),
+                newest_ts_ms: Some(newest),
             }
         };
+        let day = 86_400_000;
+        let newer = 1_797_000_060_000;
 
         update_session_summary(
             &notes,
             "session-a",
-            &stats("session-a", "Build fix"),
-            Some("/repo"),
+            &stats("session-a", "Build fix", newer),
             "Fixed a broken workspace build.",
         )
         .unwrap();
         update_session_summary(
             &notes,
             "session-b",
-            &stats("session-b", "Other work"),
-            None,
+            &stats("session-b", "Other work", newer - 2 * day),
             "Reviewed the release plan.",
         )
         .unwrap();
         update_session_summary(
             &notes,
             "session-a",
-            &stats("session-a", "Build fix"),
-            Some("/repo"),
+            &stats("session-a", "Build fix", newer),
             "Fixed the workspace build and verified the package.",
         )
         .unwrap();
 
         let content = notes.read(SESSION_SUMMARIES_FILE).unwrap().unwrap();
         assert_eq!(content.matches("yuos-session-summary:").count(), 4);
+        assert_eq!(content.matches("\n## ").count(), 2);
         assert!(content.contains("Reviewed the release plan."));
         assert!(content.contains("Fixed the workspace build and verified the package."));
         assert!(!content.contains("Fixed a broken workspace build."));
         assert!(
-            content.find("## Build fix").unwrap() < content.find("## Other work").unwrap()
+            content.find("### Build fix").unwrap() < content.find("### Other work").unwrap()
+        );
+        assert_eq!(
+            prior_session_summary(&notes, "session-b").unwrap().as_deref(),
+            Some("Reviewed the release plan.")
         );
         assert_eq!(
             notes
