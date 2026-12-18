@@ -21,9 +21,10 @@ Yu OS uses four complementary memory stores:
 Prompt assembly no longer injects an unbounded prefix of the two Markdown
 files. It selects a bounded note projection while preserving the complete
 files on disk. For non-Workspace conversations, the curator automatically
-updates `SESSIONS.md` with searchable summaries grouped by local date, while
-continuing to put durable facts in `MEMORY.md`. It also performs exact duplicate and correction
-handling before writing facts.
+updates searchable monthly `SESSIONS-YYYY-MM.md` notes with summaries grouped
+by local date, while continuing to put durable facts in `MEMORY.md`. All-notes
+search checks newer session-summary months first. It also performs exact
+duplicate and correction handling before writing facts.
 
 SQLite memory already exposes explicit count/purge operations. What is still
 missing is automated retention policy and fuzzy duplicate handling. Supported

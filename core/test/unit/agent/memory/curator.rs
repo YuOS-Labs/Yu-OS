@@ -113,20 +113,29 @@
                 newest_ts_ms: Some(newest),
             }
         };
-        let day = 86_400_000;
-        let newer = 1_797_000_060_000;
+        let timestamp = |month| {
+            chrono::NaiveDate::from_ymd_opt(2026, month, 15)
+                .unwrap()
+                .and_hms_opt(12, 0, 0)
+                .unwrap()
+                .and_utc()
+                .timestamp_millis()
+        };
+        let older = timestamp(3);
+        let initial = timestamp(4);
+        let newer = timestamp(5);
 
         update_session_summary(
             &notes,
             "session-a",
-            &stats("session-a", "Build fix", newer),
+            &stats("session-a", "Build fix", initial),
             "Fixed a broken workspace build.",
         )
         .unwrap();
         update_session_summary(
             &notes,
             "session-b",
-            &stats("session-b", "Other work", newer - 2 * day),
+            &stats("session-b", "Other work", older),
             "Reviewed the release plan.",
         )
         .unwrap();
@@ -138,22 +147,34 @@
         )
         .unwrap();
 
-        let content = notes.read(SESSION_SUMMARIES_FILE).unwrap().unwrap();
-        assert_eq!(content.matches("yuos-session-summary:").count(), 4);
-        assert_eq!(content.matches("\n## ").count(), 2);
-        assert!(content.contains("Reviewed the release plan."));
-        assert!(content.contains("Fixed the workspace build and verified the package."));
-        assert!(!content.contains("Fixed a broken workspace build."));
-        assert!(
-            content.find("### Build fix").unwrap() < content.find("### Other work").unwrap()
-        );
+        let older_file = session_summary_file(older);
+        let initial_file = session_summary_file(initial);
+        let newer_file = session_summary_file(newer);
+        let older_content = notes.read(&older_file).unwrap().unwrap();
+        let initial_content = notes.read(&initial_file).unwrap().unwrap();
+        let newer_content = notes.read(&newer_file).unwrap().unwrap();
+        assert!(older_content.contains("Reviewed the release plan."));
+        assert!(!initial_content.contains("session-a"));
+        assert!(!initial_content.contains("Fixed a broken workspace build."));
+        assert!(newer_content.contains("Fixed the workspace build and verified the package."));
+        assert!(!newer_content.contains("Fixed a broken workspace build."));
+        assert_eq!(newer_content.matches("yuos-session-summary:").count(), 2);
         assert_eq!(
             prior_session_summary(&notes, "session-b").unwrap().as_deref(),
             Some("Reviewed the release plan.")
         );
         assert_eq!(
             notes
-                .search("verified the package", Some(SESSION_SUMMARIES_FILE), 5)
+                .search("verified the package", None, 5)
+                .unwrap()
+                .searched_names
+                .first()
+                .map(String::as_str),
+            Some(newer_file.as_str())
+        );
+        assert_eq!(
+            notes
+                .search("verified the package", Some(&newer_file), 5)
                 .unwrap()
                 .hits
                 .len(),
@@ -726,7 +747,13 @@ other content
         assert!(mem.contains("source_session:sess-1"));
         assert!(mem.contains("source_message:3"));
         assert!(mem.contains("ttl=30d"));
-        let sessions = notes.read(SESSION_SUMMARIES_FILE).unwrap().unwrap();
+        let session_file = notes
+            .list()
+            .unwrap()
+            .into_iter()
+            .find(|name| is_monthly_session_summary_file(name))
+            .unwrap();
+        let sessions = notes.read(&session_file).unwrap().unwrap();
         assert!(sessions.contains("Session ID: `sess-1`"));
         assert!(sessions.contains("The user prefers Rust and runs Windows 11."));
 

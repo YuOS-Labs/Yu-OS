@@ -18,9 +18,11 @@ results, and curates durable notes from completed work.
   sources and queries are relevant.
 - Curate durable facts and cumulative per-session summaries with crash-safe run
   bracketing, excluding injected/compacted data.
-- Store global session summaries in searchable `SESSIONS.md`, grouped under
-  local-date headings, only for non-Workspace conversations; Workspace memory
-  stays within its own boundary.
+- Store global session summaries in searchable monthly
+  `SESSIONS-YYYY-MM.md` notes, grouped under local-date headings, only for
+  non-Workspace conversations; Workspace memory stays within its own boundary.
+  All-notes searches visit the newest monthly note first; legacy `SESSIONS.md`
+  remains readable and is cleaned up when one of its sessions is updated.
 - The agentd worker drains curation and indexing after its result frame;
   yuosd reaps it only afterwards.
 - Search CJK queries by substring: the FTS5 `unicode61` tokenizer keeps an

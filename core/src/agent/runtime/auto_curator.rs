@@ -146,7 +146,8 @@ impl AutoCurator {
     /// Fire-and-forget curation pass over `session_id`. The curator
     /// reads recent messages from the DB, asks the auxiliary LLM to
     /// extract durable facts and a cumulative session summary, then
-    /// writes accepted results to `MEMORY.md` and `SESSIONS.md`.
+    /// writes accepted results to `MEMORY.md` and monthly
+    /// `SESSIONS-YYYY-MM.md` notes.
     ///
     /// Spawned via [`runtime::background::spawn`] so a
     /// `runtime::background::drain` call (used by the one-shot

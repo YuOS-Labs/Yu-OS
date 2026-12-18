@@ -1,5 +1,5 @@
 //! Memory curator — extract durable user facts for `MEMORY.md` and maintain
-//! searchable session summaries in `SESSIONS.md`.
+//! searchable monthly session summaries in `SESSIONS-YYYY-MM.md`.
 //!
 //! ## Design
 //!
@@ -73,7 +73,8 @@ use sha2::{Digest, Sha256};
 
 use crate::agent::llm::auxiliary::AuxiliaryClient;
 use crate::agent::memory::notes::{
-    current_structured_values, NotesStore, MEMORY_FILE, SESSION_SUMMARIES_FILE,
+    current_structured_values, is_monthly_session_summary_file, NotesStore, MEMORY_FILE,
+    sort_session_summary_notes, MONTHLY_SESSION_SUMMARIES_PREFIX, SESSION_SUMMARIES_FILE,
 };
 use crate::agent::memory::ontology::{self, FactLifetime};
 use crate::agent::memory::sqlite_fts::{MemoryDb, MessageRow};
@@ -220,7 +221,7 @@ pub struct CurationOutcome {
     /// Facts that survived normalization, lifetime, confidence, secret, and
     /// dedupe filtering and were actually written to MEMORY.md.
     pub facts_added: Vec<ExtractedFact>,
-    /// True when the cumulative session summary was written to `SESSIONS.md`.
+    /// True when the cumulative session summary was written to its monthly note.
     pub session_summary_updated: bool,
     /// True when the run was skipped because no new messages arrived
     /// since the last curation pass.
@@ -646,8 +647,8 @@ fn session_summary_digest(session_id: &str) -> String {
     hex::encode(Sha256::digest(session_id.as_bytes()))
 }
 
-/// Parse the curator-owned entries of `SESSIONS.md`. Each entry is fenced
-/// by `<!-- yuos-session-summary:<digest>:start:<last_ts_ms> -->` and
+/// Parse the curator-owned entries of a session-summary note. Each entry is
+/// fenced by `<!-- yuos-session-summary:<digest>:start:<last_ts_ms> -->` and
 /// `<!-- yuos-session-summary:<digest>:end -->`.
 fn session_summary_entries(content: &str) -> Vec<SessionSummaryEntry> {
     let mut entries = Vec::new();
@@ -702,23 +703,29 @@ fn prior_session_summary(
     notes: &NotesStore,
     session_id: &str,
 ) -> Result<Option<String>, CurationError> {
-    let Some(content) = notes
-        .read(SESSION_SUMMARIES_FILE)
-        .map_err(CurationError::Notes)?
-    else {
-        return Ok(None);
-    };
     let digest = session_summary_digest(session_id);
-    Ok(session_summary_entries(&content)
-        .into_iter()
-        .find(|entry| entry.digest == digest)
-        .and_then(|entry| {
-            entry
-                .block
-                .lines()
-                .find_map(|line| line.strip_prefix("- Summary: "))
-                .map(str::to_string)
-        }))
+    let mut names = notes.list().map_err(CurationError::Notes)?;
+    names.retain(|name| name == SESSION_SUMMARIES_FILE || is_monthly_session_summary_file(name));
+    sort_session_summary_notes(&mut names);
+    for name in names {
+        let Some(content) = notes.read(&name).map_err(CurationError::Notes)? else {
+            continue;
+        };
+        if let Some(summary) = session_summary_entries(&content)
+            .into_iter()
+            .find(|entry| entry.digest == digest)
+            .and_then(|entry| {
+                entry
+                    .block
+                    .lines()
+                    .find_map(|line| line.strip_prefix("- Summary: "))
+                    .map(str::to_string)
+            })
+        {
+            return Ok(Some(summary));
+        }
+    }
+    Ok(None)
 }
 
 fn safe_note_field(value: &str, max_chars: usize) -> String {
@@ -737,6 +744,17 @@ fn local_time(ts_ms: Option<i64>) -> Option<chrono::DateTime<chrono::Local>> {
         .filter(|ts| *ts > 0)
         .and_then(chrono::DateTime::<chrono::Utc>::from_timestamp_millis)
         .map(|time| time.with_timezone(&chrono::Local))
+}
+
+fn session_summary_file(ts_ms: i64) -> String {
+    let month = chrono::DateTime::<chrono::Utc>::from_timestamp_millis(ts_ms)
+        .map(|time| {
+            time.with_timezone(&chrono::Local)
+                .format("%Y-%m")
+                .to_string()
+        })
+        .unwrap_or_else(|| "1970-01".to_string());
+    format!("{MONTHLY_SESSION_SUMMARIES_PREFIX}{month}.md")
 }
 
 /// Local wall-clock span of a session, e.g. `2026-12-17 21:05 – 23:41 (-08:00)`.
@@ -793,8 +811,9 @@ fn update_session_summary(
         session_time_range(stats.oldest_ts_ms, stats.newest_ts_ms),
     );
 
+    let target_file = session_summary_file(last_ts_ms);
     notes
-        .update(SESSION_SUMMARIES_FILE, |current| {
+        .update(&target_file, |current| {
             let mut entries: Vec<_> = session_summary_entries(&current.unwrap_or_default())
                 .into_iter()
                 .filter(|entry| entry.digest != digest)
@@ -806,7 +825,29 @@ fn update_session_summary(
             });
             render_session_summaries(entries)
         })
-        .map_err(CurationError::Notes)
+        .map_err(CurationError::Notes)?;
+
+    for name in notes.list().map_err(CurationError::Notes)? {
+        if name == target_file
+            || (name != SESSION_SUMMARIES_FILE && !is_monthly_session_summary_file(&name))
+        {
+            continue;
+        }
+        notes
+            .update(&name, |current| {
+                let content = current.unwrap_or_default();
+                let mut entries = session_summary_entries(&content);
+                let original_len = entries.len();
+                entries.retain(|entry| entry.digest != digest);
+                if entries.len() == original_len {
+                    content
+                } else {
+                    render_session_summaries(entries)
+                }
+            })
+            .map_err(CurationError::Notes)?;
+    }
+    Ok(())
 }
 
 // =====================================================================

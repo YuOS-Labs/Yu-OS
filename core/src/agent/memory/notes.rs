@@ -24,10 +24,48 @@ use super::ontology::{self, FactLifetime};
 pub const MEMORY_FILE: &str = "MEMORY.md";
 /// Canonical file name for user preferences / persona.
 pub const USER_FILE: &str = "USER.md";
-/// Automatically maintained summaries of completed Agent conversations.
+/// Legacy note name for summaries written before the monthly split.
 pub const SESSION_SUMMARIES_FILE: &str = "SESSIONS.md";
+/// Prefix for monthly session-summary notes.
+pub const MONTHLY_SESSION_SUMMARIES_PREFIX: &str = "SESSIONS-";
 
 const ALL_KNOWN: &[&str] = &[MEMORY_FILE, USER_FILE];
+
+pub(crate) fn is_monthly_session_summary_file(name: &str) -> bool {
+    monthly_session_summary_month(name).is_some()
+}
+
+pub(crate) fn sort_session_summary_notes(names: &mut [String]) {
+    names.sort_by(|left, right| {
+        match (
+            monthly_session_summary_month(left),
+            monthly_session_summary_month(right),
+        ) {
+            (Some(left_month), Some(right_month)) => right_month.cmp(left_month),
+            (Some(_), None) => std::cmp::Ordering::Less,
+            (None, Some(_)) => std::cmp::Ordering::Greater,
+            (None, None) => left.cmp(right),
+        }
+    });
+}
+
+fn monthly_session_summary_month(name: &str) -> Option<&str> {
+    let month = name
+        .strip_prefix(MONTHLY_SESSION_SUMMARIES_PREFIX)?
+        .strip_suffix(".md")?;
+    let bytes = month.as_bytes();
+    if bytes.len() != 7
+        || bytes[4] != b'-'
+        || !bytes[..4].iter().all(u8::is_ascii_digit)
+        || !bytes[5..].iter().all(u8::is_ascii_digit)
+        || month[5..]
+            .parse::<u8>()
+            .map_or(true, |value| !(1..=12).contains(&value))
+    {
+        return None;
+    }
+    Some(month)
+}
 
 /// Character cap for the legacy whole-note preview helpers. Runtime packets
 /// instead use token budgets and explicit profile entries. `NotesStore::read`
@@ -213,7 +251,9 @@ impl NotesStore {
             validate_name(name)?;
             vec![name.to_string()]
         } else {
-            self.list()?
+            let mut names = self.list()?;
+            sort_session_summary_notes(&mut names);
+            names
         };
         let pattern = regex::RegexBuilder::new(&regex::escape(query))
             .case_insensitive(true)
