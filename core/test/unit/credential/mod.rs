@@ -272,7 +272,7 @@ fn ttl_expired_credential() {
         stored_by: None,
         expires_at: Some("2020-01-01T00:00:01Z".into()), // already past
         refresh_cmd: None,
-        key_source: Some("secret-service".into()),
+        key_source: Some("file".into()),
         kind: None,
         origin: None,
         username: None,
@@ -481,7 +481,7 @@ fn load_auto_refresh_on_expiry() {
         // Use a yu command with nonexistent subcommand that will exit non-zero.
         // An unknown subcommand fails in the compiled CLI.
         refresh_cmd: Some("yu nonexistent-subcommand-xyz".into()),
-        key_source: Some("secret-service".into()),
+        key_source: Some("file".into()),
         kind: None,
         origin: None,
         username: None,
@@ -650,16 +650,6 @@ fn credential_error_debug_and_external_display_redact_token_like_values() {
     assert!(!error.to_string().contains(SECRET));
     assert!(!format!("{error:?}").contains(SECRET));
     assert!(error.to_string().contains("***"));
-}
-
-#[cfg(target_os = "linux")]
-#[test]
-fn keyring_failure_is_typed_and_preserves_its_source() {
-    let error = inject_keyring_failure();
-
-    assert_eq!(error.kind(), CredentialErrorKind::Unavailable);
-    assert_eq!(error.operation(), "keyring.read");
-    assert!(std::error::Error::source(&error).is_some());
 }
 
 #[test]

@@ -17,12 +17,10 @@ mod cli;
 mod crypto;
 mod domain;
 mod error;
-mod keyring;
 mod lifecycle;
 mod master_key;
 mod oauth;
 mod oauth_login;
-mod secret_service;
 mod store;
 
 use authorization::{
@@ -40,8 +38,6 @@ use domain::{
 };
 pub use error::CredentialResult;
 pub use error::{CredentialError, CredentialErrorKind};
-#[cfg(all(test, target_os = "linux"))]
-use keyring::inject_keyring_failure;
 use lifecycle::{load_bundle, load_credential};
 use master_key::generate_nonce;
 use oauth::{
@@ -67,6 +63,14 @@ pub use store::{
     load_optional_for_scheduler, load_optional_for_scheduler_typed, rollback_delete,
     rollback_delete_typed, rollback_restore, rollback_restore_typed, try_load, try_load_typed,
 };
+
+/// Create the owner's credential master key if needed, so interactive flows
+/// fail before the user authorizes anything.
+pub fn ensure_master_key() -> Result<(), String> {
+    master_key::load_or_create()
+        .map(|_| ())
+        .map_err(|error| error.to_string())
+}
 
 pub(crate) struct AgentOauthAuthorization {
     _private: (),

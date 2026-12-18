@@ -1,5 +1,76 @@
 use super::*;
 
+/// `key_source` of records encrypted under the per-user master key file.
+pub(super) const KEY_SOURCE: &str = "file";
+/// Hex-encoded 32-byte master key stored beside the namespace directories.
+pub(super) const KEY_FILE: &str = "master.key";
+
+/// Load the owner's credential master key.
+pub(super) fn load() -> CredentialResult<[u8; 32]> {
+    let path = store::credentials_dir().join(KEY_FILE);
+    read(&path)?.ok_or_else(|| {
+        CredentialError::unavailable(
+            "master_key.read",
+            format!(
+                "credential master key {} is missing; store the credential again",
+                path.display()
+            ),
+        )
+    })
+}
+
+/// Load the owner's credential master key, creating it on first use. The
+/// write lock makes concurrent first stores converge on one key.
+pub(super) fn load_or_create() -> CredentialResult<[u8; 32]> {
+    let path = store::credentials_dir().join(KEY_FILE);
+    if let Some(key) = read(&path)? {
+        return Ok(key);
+    }
+    store::with_write_lock(&path, || {
+        if let Some(key) = read(&path)? {
+            return Ok(key);
+        }
+        let mut key = [0u8; 32];
+        os_random_bytes(&mut key).map_err(|error| {
+            CredentialError::io(
+                "master_key.random",
+                "OS CSPRNG failed while creating credential master key",
+                error,
+            )
+        })?;
+        store::write_credential_atomic_unlocked_typed(&path, &hex::encode(key))?;
+        Ok(key)
+    })
+}
+
+fn read(path: &Path) -> CredentialResult<Option<[u8; 32]>> {
+    match fs::read_to_string(path) {
+        Ok(text) => decode(&text).map(Some),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(None),
+        Err(source) => Err(CredentialError::io_at(
+            "master_key.read",
+            "failed to read credential master key",
+            path,
+            source,
+        )),
+    }
+}
+
+pub(super) fn decode(text: &str) -> CredentialResult<[u8; 32]> {
+    let bytes = hex::decode(text.trim()).map_err(|_| {
+        CredentialError::corrupt("master_key.decode", "credential master key is not valid hex")
+    })?;
+    bytes.try_into().map_err(|bytes: Vec<u8>| {
+        CredentialError::corrupt(
+            "master_key.decode",
+            format!(
+                "credential master key has invalid length {} (expected 32)",
+                bytes.len()
+            ),
+        )
+    })
+}
+
 /// Fill `buf` with cryptographically secure random bytes from the OS CSPRNG.
 /// Returns the underlying syscall error on failure.
 ///

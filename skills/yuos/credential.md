@@ -12,11 +12,11 @@ yu credential list --namespace tenant-42
 yu credential revoke OPENAI_KEY
 ```
 
-## Website Logins & Desktop Keyring
+## Website Logins & Master Key
 
-Every credential is encrypted with a
-32-byte random master key stored in the PAM-unlocked `org.freedesktop.secrets`
-keyring (`gnome-keyring`). Website logins are stored in the `logins` namespace
+Every credential is encrypted with a 32-byte random master key stored in
+`~/.local/share/yuos/credentials/master.key` (`0600`). It works the same with
+or without a desktop. Website logins are stored in the `logins` namespace
 with optional metadata and default to `agent_access=deny`:
 
 ```bash

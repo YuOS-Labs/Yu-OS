@@ -15,7 +15,6 @@ use crate::state::AppState;
 
 mod activities;
 mod chat;
-mod credential;
 mod models;
 mod memory;
 mod nearby;
@@ -41,7 +40,6 @@ pub fn api() -> Router<AppState> {
         .route("/workspaces/:id/read",post(workspaces::read))
         .route("/workspaces/index-source",post(workspaces::index_source))
         .route("/system/:command", post(system::call))
-        .route("/credential/load", post(credential::load))
         .route("/memory/inspect", post(memory::inspect))
         .route("/memory/read", post(memory::read))
         .route("/memory/update", post(memory::update))

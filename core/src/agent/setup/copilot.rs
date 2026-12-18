@@ -82,6 +82,8 @@ fn copilot_terminal_login(e: &mut impl Write) -> Result<OAuthTerminalLogin, Stri
         }
     }
 
+    crate::credential::ensure_master_key()
+        .map_err(|err| format!("credential store unavailable: {err}"))?;
     let dc = block_on(llm::providers::copilot_auth::start_device_flow())?
         .map_err(|err| format!("oauth-start: {err}"))?;
     let mut interval = dc.interval.max(MIN_OAUTH_POLL_SECS);
@@ -111,11 +113,19 @@ fn copilot_terminal_login(e: &mut impl Write) -> Result<OAuthTerminalLogin, Stri
         }
         std::thread::sleep(Duration::from_secs(interval).min(remaining));
 
-        let outcome = block_on(llm::providers::copilot_auth::poll_device_flow(
+        use llm::providers::copilot_auth::{CopilotAuthError, PollOutcome};
+        let outcome = match block_on(llm::providers::copilot_auth::poll_device_flow(
             &dc.device_code,
-        ))?
-        .map_err(|err| format!("oauth-poll: {err}"))?;
-        use llm::providers::copilot_auth::PollOutcome;
+        ))? {
+            Ok(outcome) => outcome,
+            Err(CopilotAuthError::Network(err)) => {
+                let _ = writeln!(e);
+                let _ = writeln!(e, "GitHub request failed ({err}); retrying.");
+                let _ = e.flush();
+                continue;
+            }
+            Err(err) => return Err(format!("oauth-poll: {err}")),
+        };
         match outcome {
             PollOutcome::Pending => {
                 let _ = write!(e, ".");
@@ -142,14 +152,8 @@ fn copilot_terminal_login(e: &mut impl Write) -> Result<OAuthTerminalLogin, Stri
             }
             PollOutcome::Authorized { github_token, .. } => {
                 let _ = writeln!(e);
-                store_credential(COPILOT_GITHUB_TOKEN_CREDENTIAL, &github_token).map_err(
-                    |err| {
-                        format!(
-                        "oauth-poll: stored token rejected by credential store: {err}\n\
-                         hint: rerun as a user with write access to the agent credential namespace."
-                    )
-                    },
-                )?;
+                store_credential(COPILOT_GITHUB_TOKEN_CREDENTIAL, &github_token)
+                    .map_err(|err| format!("oauth-poll: failed to store GitHub token: {err}"))?;
                 let _ = writeln!(
                     e,
                     "✓ GitHub sign-in complete; credential stored as `{}`",
@@ -308,6 +312,8 @@ pub(super) fn oauth_start_cmd(provider: Option<&str>) -> Result<Value, String> {
     if provider != "copilot" {
         return Err(format!("oauth-start: unsupported provider `{provider}`"));
     }
+    crate::credential::ensure_master_key()
+        .map_err(|e| format!("credential store unavailable: {e}"))?;
     let dc = block_on(llm::providers::copilot_auth::start_device_flow())?
         .map_err(|e| format!("oauth-start: {e}"))?;
     Ok(json!({
@@ -359,12 +365,7 @@ pub(super) fn oauth_poll_cmd(
                 &github_token,
                 desktop_setup,
             )
-            .map_err(|e| {
-                format!(
-                    "oauth-poll: stored token rejected by credential store: {e}\n\
-                     hint: rerun as a user with write access to the agent credential namespace."
-                )
-            })?;
+            .map_err(|e| format!("oauth-poll: failed to store GitHub token: {e}"))?;
             Ok(json!({
                 "status": "ok",
                 "provider": provider,

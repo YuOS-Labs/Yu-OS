@@ -203,8 +203,8 @@ pub(super) struct StoredCredential {
     /// The command should output a new value to stdout.
     #[serde(default)]
     pub(super) refresh_cmd: Option<String>,
-    /// Key backend used to encrypt `value_b64` (`"secret-service"` for PAM-unlocked
-    /// desktop keyring; `None` for legacy machine-id / root-key records).
+    /// Key backend used to encrypt `value_b64` (`"file"` for the per-user
+    /// master key file; other values are retired and must be stored again).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(super) key_source: Option<String>,
     /// Optional record kind (e.g. `"login"` for website/app passwords).

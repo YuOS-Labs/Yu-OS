@@ -264,7 +264,7 @@ where
 
 /// Run `f` while holding an exclusive `flock(2)` on the per-credential
 /// atomic-write sentinel (`<path>.lock`).
-fn with_write_lock<F, T>(path: &Path, f: F) -> CredentialResult<T>
+pub(super) fn with_write_lock<F, T>(path: &Path, f: F) -> CredentialResult<T>
 where
     F: FnOnce() -> CredentialResult<T>,
 {
@@ -385,7 +385,10 @@ fn remove_credential_atomic(path: &Path) -> CredentialResult<bool> {
 /// Inner of [`write_credential_atomic`] — does the tmp+rename+fsync dance but
 /// does NOT acquire the per-credential write lock. Caller is responsible for
 /// synchronization.
-fn write_credential_atomic_unlocked_typed(path: &Path, data: &str) -> CredentialResult<()> {
+pub(super) fn write_credential_atomic_unlocked_typed(
+    path: &Path,
+    data: &str,
+) -> CredentialResult<()> {
     use std::fs::OpenOptions;
     use std::io::Write;
 
@@ -491,7 +494,7 @@ pub(super) fn store_credential_record(
         )
     })?;
 
-    // Encrypt with AES-256-GCM (Secret Service master key when unlocked)
+    // Encrypt with AES-256-GCM under the owner's master key
     let (value_b64, nonce_b64, key_source) = encrypt_value_with_source(value.as_bytes())?;
 
     let session = crate::proc::current_session_id();
@@ -858,7 +861,7 @@ pub(super) fn read_credential_value(
         ));
     }
 
-    // Root yuosd acting for an owner (App AI gate) cannot reach their desktop keyring.
+    // Root yuosd acting for an owner (App AI gate) decrypts with the owner's key file.
     if let Some(owner_uid) = crate::paths::current_owner_uid_override()
         .filter(|_| unsafe { libc::geteuid() } == 0)
     {
@@ -998,67 +1001,30 @@ pub fn load_for_scheduler_typed(
     decrypt_as_owner(&credential, &home, owner_uid)
 }
 
-/// Root daemons cannot reach the owner's desktop keyring, so decryption goes
-/// through the owner's `yuos-agent-bridge` running in their login session.
+/// Root daemons decrypt with the owner's master key file, read under the same
+/// ownership, symlink and home-containment checks as scheduled records.
 #[cfg(all(target_os = "linux", not(test)))]
 fn decrypt_as_owner(
     credential: &StoredCredential,
-    _home: &Path,
+    home: &Path,
     owner_uid: u32,
 ) -> CredentialResult<String> {
-    use std::io::{Read, Write};
-
-    if unsafe { libc::geteuid() } != 0 {
-        return decrypt_utf8(credential);
-    }
-    let unavailable = || {
-        CredentialError::unavailable(
+    let home = home.canonicalize().map_err(|source| {
+        CredentialError::io_at(
             "credential.load_scheduler",
-            "owner desktop session is not available; sign in to unlock credentials",
+            "failed to canonicalize owner home",
+            home,
+            source,
         )
-    };
-    let endpoint: Value = std::fs::read(format!(
-        "/run/user/{owner_uid}/yuos-agent-bridge/endpoint.json"
-    ))
-    .ok()
-    .and_then(|bytes| serde_json::from_slice(&bytes).ok())
-    .ok_or_else(unavailable)?;
-    let port = endpoint["port"].as_u64().ok_or_else(unavailable)?;
-    let token = endpoint["token"].as_str().ok_or_else(unavailable)?;
-    let version = endpoint["protocol_version"].as_u64().ok_or_else(unavailable)?;
-    let body = serde_json::json!({
-        "namespace": credential.namespace,
-        "name": credential.name,
-    })
-    .to_string();
-    let request = format!(
-        "POST /api/credential/load HTTP/1.1\r\nHost: 127.0.0.1\r\nAuthorization: Bearer {token}\r\nx-yuos-agent-protocol-version: {version}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
-        body.len()
-    );
-    let mut stream =
-        std::net::TcpStream::connect(("127.0.0.1", port as u16)).map_err(|_| unavailable())?;
-    stream
-        .set_read_timeout(Some(std::time::Duration::from_secs(30)))
-        .map_err(|_| unavailable())?;
-    stream.write_all(request.as_bytes()).map_err(|_| unavailable())?;
-    let mut response = String::new();
-    stream.read_to_string(&mut response).map_err(|_| unavailable())?;
-    let (head, payload) = response.split_once("\r\n\r\n").ok_or_else(unavailable)?;
-    if !head.starts_with("HTTP/1.1 200") {
-        return Err(CredentialError::unavailable(
-            "credential.load_scheduler",
-            "owner desktop keyring is locked or unavailable; sign in to unlock credentials",
-        ));
-    }
-    serde_json::from_str::<Value>(payload)
-        .ok()
-        .and_then(|value| value.get("value")?.as_str().map(str::to_owned))
-        .ok_or_else(|| {
-            CredentialError::corrupt(
-                "credential.load_scheduler",
-                "owner session returned no credential value",
-            )
-        })
+    })?;
+    let path = home
+        .join(".local")
+        .join("share")
+        .join("yuos")
+        .join("credentials")
+        .join(master_key::KEY_FILE);
+    let key = read_owner_credential(&path, &home, owner_uid)?;
+    utf8(crypto::decrypt_value_with(credential, || master_key::decode(&key))?)
 }
 
 #[cfg(any(not(target_os = "linux"), test))]
@@ -1067,11 +1033,11 @@ fn decrypt_as_owner(
     _home: &Path,
     _owner_uid: u32,
 ) -> CredentialResult<String> {
-    decrypt_utf8(credential)
+    utf8(decrypt_value(credential)?)
 }
 
-fn decrypt_utf8(credential: &StoredCredential) -> CredentialResult<String> {
-    String::from_utf8(decrypt_value(credential)?).map_err(|source| {
+fn utf8(bytes: Vec<u8>) -> CredentialResult<String> {
+    String::from_utf8(bytes).map_err(|source| {
         CredentialError::with_source(
             CredentialErrorKind::Corrupt,
             "credential.load_scheduler",

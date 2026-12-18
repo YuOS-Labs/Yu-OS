@@ -622,18 +622,18 @@ pub(super) fn from_b64(s: &str) -> CredentialResult<Vec<u8>> {
     })
 }
 
-/// Encrypt a plaintext value with AES-256-GCM under the desktop keyring
-/// master key. Returns `(value_b64, nonce_b64, key_source)`.
+/// Encrypt a plaintext value with AES-256-GCM under the owner's master key.
+/// Returns `(value_b64, nonce_b64, key_source)`.
 pub(super) fn encrypt_value_with_source(
     plaintext: &[u8],
 ) -> CredentialResult<(String, String, Option<String>)> {
-    let key = keyring_key(true)?.ok_or_else(keyring_unavailable)?;
+    let key = owner_master_key(true)?;
     let nonce = generate_nonce()?;
     let ct_and_tag = aes_gcm::encrypt(&key, &nonce, plaintext);
     Ok((
         to_b64(&ct_and_tag),
         to_b64(&nonce),
-        Some(secret_service::KEY_SOURCE_SECRET_SERVICE.to_string()),
+        Some(master_key::KEY_SOURCE.to_string()),
     ))
 }
 
@@ -644,32 +644,33 @@ pub(super) fn encrypt_value(plaintext: &[u8]) -> CredentialResult<(String, Strin
 }
 
 #[cfg(not(test))]
-fn keyring_key(create: bool) -> CredentialResult<Option<[u8; 32]>> {
+fn owner_master_key(create: bool) -> CredentialResult<[u8; 32]> {
     if create {
-        secret_service::load_or_create_master_key()
+        master_key::load_or_create()
     } else {
-        secret_service::load_master_key()
+        master_key::load()
     }
 }
 
 #[cfg(test)]
-fn keyring_key(_create: bool) -> CredentialResult<Option<[u8; 32]>> {
-    Ok(Some([7u8; 32]))
+fn owner_master_key(_create: bool) -> CredentialResult<[u8; 32]> {
+    Ok([7u8; 32])
 }
 
-fn keyring_unavailable() -> CredentialError {
-    CredentialError::unavailable(
-        "credential.keyring",
-        "desktop keyring is locked or unavailable; sign in to unlock credentials",
-    )
-}
-
-/// Decrypt a stored credential with the desktop keyring master key.
+/// Decrypt a stored credential with the owner's master key.
 pub(super) fn decrypt_value(cred: &StoredCredential) -> CredentialResult<Vec<u8>> {
-    if cred.key_source.as_deref() != Some(secret_service::KEY_SOURCE_SECRET_SERVICE) {
+    decrypt_value_with(cred, || owner_master_key(false))
+}
+
+/// Decrypt a stored credential with the master key supplied by `key`.
+pub(super) fn decrypt_value_with(
+    cred: &StoredCredential,
+    key: impl FnOnce() -> CredentialResult<[u8; 32]>,
+) -> CredentialResult<Vec<u8>> {
+    if cred.key_source.as_deref() != Some(master_key::KEY_SOURCE) {
         return Err(CredentialError::corrupt(
             "credential.decrypt",
-            "credential is not protected by the desktop keyring; store it again",
+            "credential was encrypted by a retired key source; store it again",
         ));
     }
     let raw = from_b64(&cred.value_b64).map_err(|error| {
@@ -683,7 +684,7 @@ pub(super) fn decrypt_value(cred: &StoredCredential) -> CredentialResult<Vec<u8>
             "invalid nonce length (expected 12 bytes)",
         )
     })?;
-    let key = keyring_key(false)?.ok_or_else(keyring_unavailable)?;
+    let key = key()?;
     aes_gcm::decrypt(&key, &nonce, &raw)
         .map_err(|message| CredentialError::corrupt("credential.decrypt", message))
 }
