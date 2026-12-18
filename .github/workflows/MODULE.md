@@ -74,6 +74,9 @@ dispatched and reusable test/publication pipelines.
 and one App-main snapshot for the whole run. It calls `test.yml` with that
 snapshot before building the packages. Desktop builds the Shell from OS source
 inside its rootfs build and checks the resulting signed tree inventory.
+The pinned Qt build has its own Release cache, keyed by `qt.lock.json` and
+`build-qt.py`, so Cargo or staging changes reuse it; the Qt builder keeps only
+the installed prefix and sources.
 Its package jobs use native GitHub-hosted
 amd64/arm64 runners and remove only
 unused Android, .NET and GHC toolchains from those disposable machines before

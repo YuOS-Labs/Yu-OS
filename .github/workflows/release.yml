@@ -216,11 +216,22 @@ jobs:
           YUOS_APT_SIGNING_PRIVATE_KEY: ${{ secrets.YUOS_APT_SIGNING_PRIVATE_KEY }}
         run: bash scripts/ci/import-signing-key.sh
 
+      - name: Restore Desktop Qt cache
+        id: qt-cache
+        uses: actions/cache/restore@v4
+        with:
+          path: build/desktop-cache/${{ matrix.arch }}/work-cache/system-desktop-qt
+          key: desktop-qt-${{ matrix.arch }}-${{ hashFiles('desktop/desktop-shell/native/qt.lock.json', 'desktop/desktop-shell/native/build-qt.py') }}
+          restore-keys: |
+            desktop-qt-${{ matrix.arch }}-
+
       - name: Restore Desktop toolchain, dependencies and cargo cache
         id: desktop-cache
         uses: actions/cache/restore@v4
         with:
-          path: build/desktop-cache/${{ matrix.arch }}
+          path: |
+            build/desktop-cache/${{ matrix.arch }}/work-cache/*
+            !build/desktop-cache/${{ matrix.arch }}/work-cache/system-desktop-qt
           key: desktop-cache-${{ matrix.arch }}-${{ hashFiles('desktop/hyprland-yuos/toolchain.lock.json', 'desktop/hyprland-yuos/dependencies.lock.json', 'desktop/hyprland-yuos/stage-desktop.sh', 'Cargo.lock') }}
           restore-keys: |
             desktop-cache-${{ matrix.arch }}-
@@ -234,14 +245,24 @@ jobs:
             ./rootfs/build.sh --features base,desktop
 
       - name: Save Desktop toolchain, dependencies and cargo cache
-        if: always() && steps.desktop-cache.outputs.cache-hit != 'true'
+        if: always() && (steps.desktop-cache.outputs.cache-hit != 'true' || steps.qt-cache.outputs.cache-hit != 'true')
         run: sudo chown -R "$(id -u):$(id -g)" build/desktop-cache || true
+
+      - name: Upload Desktop Qt cache
+        # Only a completed Qt build writes yuos-qt-source.
+        if: always() && steps.qt-cache.outputs.cache-hit != 'true' && hashFiles(format('build/desktop-cache/{0}/work-cache/system-desktop-qt/qt-*/prefix/yuos-qt-source', matrix.arch)) != ''
+        uses: actions/cache/save@v4
+        with:
+          path: build/desktop-cache/${{ matrix.arch }}/work-cache/system-desktop-qt
+          key: ${{ steps.qt-cache.outputs.cache-primary-key }}
 
       - name: Upload Desktop cache
         if: always() && steps.desktop-cache.outputs.cache-hit != 'true'
         uses: actions/cache/save@v4
         with:
-          path: build/desktop-cache/${{ matrix.arch }}
+          path: |
+            build/desktop-cache/${{ matrix.arch }}/work-cache/*
+            !build/desktop-cache/${{ matrix.arch }}/work-cache/system-desktop-qt
           key: ${{ steps.desktop-cache.outputs.cache-primary-key }}
 
       - name: Verify Desktop ownership, App APT inputs and signed release manifests

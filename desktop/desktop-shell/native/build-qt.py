@@ -66,6 +66,9 @@ def build(cache, jobs):
     configuration = json.dumps([base_options, options, module_options]).encode()
     digest = hashlib.sha256(LOCK.read_bytes() + configuration).hexdigest()[:16]
     work = (cache / f"qt-{version}-{digest}").resolve()
+    for stale in cache.glob("qt-*"):
+        if stale.resolve() != work:
+            shutil.rmtree(stale)
     downloads = cache / "downloads"
     downloads.mkdir(parents=True, exist_ok=True)
     (work / "src").mkdir(parents=True, exist_ok=True)
@@ -132,7 +135,11 @@ def build(cache, jobs):
                 *options, *module_options.get(module, ()), cwd=output)
         run("cmake", "--build", output, "--parallel", str(jobs))
         run("cmake", "--install", output)
+        # The installed prefix is self-contained; keep only the completion marker.
+        shutil.rmtree(output)
+        output.mkdir()
         complete.touch()
+    shutil.rmtree(downloads, ignore_errors=True)
     (prefix / "yuos-qt-source").write_text(str(work / "src") + "\n")
     return prefix
 

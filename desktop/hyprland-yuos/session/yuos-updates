@@ -77,7 +77,7 @@ def ours():
 
 
 def policy():
-    return read(POLICY, {"automatic_updates": True, "automatic_restart": False})
+    return read(POLICY, {"automatic_updates": False, "automatic_restart": False})
 
 
 def jobs_busy(*jobs):
