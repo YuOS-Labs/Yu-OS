@@ -31,7 +31,7 @@ const BITRATE: u32 = 40_000_000;
 /// Changes up to this many pixels go out losslessly as Planar bitmaps, which
 /// skips the H.264 encode and decode; larger ones as H.264.
 const PLANAR_MAX_AREA: usize = 256 * 128;
-const QP: (u8, u8) = (16, 30);
+const QP: (u8, u8) = (10, 22);
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum State {
