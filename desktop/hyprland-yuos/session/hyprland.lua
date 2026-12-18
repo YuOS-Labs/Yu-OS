@@ -415,9 +415,10 @@ if yuos_long_right_press_action() ~= "off" then
     end)
 end
 local desktop_lock = "/usr/bin/python3 /usr/lib/yuos/system-desktop/resources/usr/share/yuos-desktop-shell/utils/scripts/desktop_lock.py"
+local login1 = "busctl call --system org.freedesktop.login1 /org/freedesktop/login1 org.freedesktop.login1.Manager"
 local yuos_power_commands = {
-    suspend = "systemctl suspend-then-hibernate || systemctl suspend",
-    hibernate = "systemctl hibernate",
+    suspend = login1 .. " SuspendThenHibernate b false || " .. login1 .. " Suspend b false",
+    hibernate = login1 .. " Hibernate b false",
     poweroff = "systemctl poweroff",
 }
 local function yuos_read(cmd)

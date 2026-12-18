@@ -179,6 +179,10 @@ The Root supervisor admits the locker through its private Wayland descriptor.
 The compositor requires that role for the session-lock protocol and does not
 provide an owner Lua recovery unlock. PAM alone releases a live lock;
 supervisor retirement recovers a dead locker without exposing the old desktop.
+The Root supervisor holds a logind sleep delay inhibitor and locks the display
+on `PrepareForSleep` before releasing it. Desktop sleep requests use logind's
+Manager methods rather than starting systemd sleep targets directly, so the
+inhibitor participates in the suspend sequence.
 The installed [`hyprland.lua`](session/hyprland.lua) at
 `/etc/xdg/hypr/hyprland.lua` selects the detected output's preferred mode and
 computes scale automatically for a new owner. Existing owner configuration

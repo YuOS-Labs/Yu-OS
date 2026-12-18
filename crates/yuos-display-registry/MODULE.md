@@ -123,9 +123,11 @@ even after emergency containment succeeds. An interrupted `--exec` child is
 not a successful session command. Existing disclosed bytes cannot be recalled.
 The Root supervisor logs the first running-session failure to syslog before
 cleanup, so it remains visible if greetd clears the graphical console.
-Its control packets have a bounded I/O budget separate from the 10 ms poll
-cadence, never beyond the existing display lease. Brief scheduling delays
-do not shorten the lease; expired or unresponsive peers still fail closed.
+Its control packets have a bounded I/O budget that never extends the existing
+display lease. The running supervisor multiplexes control sockets, child
+pidfds, native-lock readiness and logind sleep events with `poll(2)` instead
+of periodically waking. Brief scheduling delays do not shorten the lease;
+expired or unresponsive peers still fail closed.
 Ordinary login-leaf background processes remain logind-owned; they are not
 killed or moved by UID inference.
 

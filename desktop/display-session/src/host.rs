@@ -7,16 +7,19 @@ use std::time::{Duration, Instant};
 
 use yuos_display_control::identity::pidfd_exited;
 use yuos_display_control::wire::{
-    AuthorityCommand, AuthorityReply, COMPOSITOR, CompositorCommand, CompositorReply, GuiRefusal,
-    HOST_RETIRE_TIMEOUT, LEASE_BOUND_MS, LEASE_MS, LaunchTarget, MENU_LAUNCH_DIGEST,
-    MENU_LAUNCH_PUBLISHER, PamCommand, PamReply, SESSION_DIRECTORY, SessionEvent, SessionRequest,
-    monotonic_ms,
+    monotonic_ms, AuthorityCommand, AuthorityReply, CompositorCommand, CompositorReply, GuiRefusal,
+    LaunchTarget, PamCommand, PamReply, SessionEvent, SessionRequest, COMPOSITOR,
+    HOST_RETIRE_TIMEOUT, LEASE_BOUND_MS, LEASE_MS, MENU_LAUNCH_DIGEST, MENU_LAUNCH_PUBLISHER,
+    SESSION_DIRECTORY,
 };
-use yuos_display_control::{Connection, Epoch, Error, KernelLogin, Listener, ProcessIdentity};
+use yuos_display_control::{
+    Connection, Epoch, Error, InstanceId, KernelLogin, Listener, ProcessIdentity,
+};
 use yuos_display_registry::containment::{self, Containment};
-use yuos_display_registry::{DESKTOP_NAMES, OWNER_MENU_YU_ARG0, SHELL_APP, registry::parent_pid};
+use yuos_display_registry::{registry::parent_pid, DESKTOP_NAMES, OWNER_MENU_YU_ARG0, SHELL_APP};
 
-use super::locker::{LOCK_START_MS, Locker, Status as LockStatus};
+use super::locker::{Locker, Status as LockStatus, LOCK_START_MS};
+use super::sleep::SleepWatcher;
 
 const STARTUP: Duration = Duration::from_secs(20);
 const STOP: Duration = Duration::from_secs(5);
@@ -179,11 +182,36 @@ struct Supervisor {
     display: String,
     listener: Option<Listener>,
     subscribers: Vec<Subscriber>,
-    launchers: Vec<(Option<String>, Child)>,
+    launchers: Vec<(Option<String>, ChildProcess)>,
     shell_started: bool,
-    shell: Option<(ProcessIdentity, Child)>,
+    shell: Option<(ProcessIdentity, ChildProcess)>,
     locker: Option<Locker>,
+    locker_request: Option<InstanceId>,
+    sleep: SleepWatcher,
+    sleep_pending: bool,
     last_reconnect: Option<Instant>,
+}
+
+struct ChildProcess {
+    child: Child,
+    pidfd: OwnedFd,
+}
+
+fn track_child(child: Child) -> Result<ChildProcess, Error> {
+    let pidfd = match ProcessIdentity::child(&child).and_then(|identity| identity.pidfd()) {
+        Ok(pidfd) => pidfd,
+        Err(error) => {
+            let mut child = child;
+            if let Err(kill_error) = child.kill() {
+                eprintln!("failed to stop untracked desktop child: {kill_error}");
+            }
+            if let Err(wait_error) = child.wait() {
+                eprintln!("failed to reap untracked desktop child: {wait_error}");
+            }
+            return Err(error);
+        }
+    };
+    Ok(ChildProcess { child, pidfd })
 }
 
 struct Subscriber {
@@ -232,6 +260,7 @@ impl Supervisor {
             }
         };
         let compositor_pidfd = identity.pidfd()?;
+        let sleep = SleepWatcher::start()?;
         let mut supervisor = Self {
             controllers,
             containment,
@@ -246,6 +275,9 @@ impl Supervisor {
             shell_started: false,
             shell: None,
             locker: None,
+            locker_request: None,
+            sleep,
+            sleep_pending: false,
             last_reconnect: None,
         };
         supervisor.control.send(
@@ -279,7 +311,7 @@ impl Supervisor {
             if Instant::now() >= deadline {
                 return Err(Error::Timeout);
             }
-            std::thread::sleep(TICK);
+            supervisor.wait_for_activity()?;
         };
         match ready.message {
             CompositorReply::Ready {
@@ -558,7 +590,7 @@ impl Supervisor {
                     process,
                 ) {
                     Ok(child) => {
-                        self.launchers.push((app_id, child));
+                        self.launchers.push((app_id, track_child(child)?));
                         true
                     }
                     Err(error) => {
@@ -582,7 +614,12 @@ impl Supervisor {
     fn reply_authority(&mut self, reply: &AuthorityReply) -> Result<(), Error> {
         if !self.controllers.authority_closed {
             let deadline = self.controllers.live_io_deadline()?;
-            if self.controllers.authority.send(reply, &[], deadline).is_err() {
+            if self
+                .controllers
+                .authority
+                .send(reply, &[], deadline)
+                .is_err()
+            {
                 self.controllers.authority_closed = true;
             }
         }
@@ -609,6 +646,7 @@ impl Supervisor {
             ) {
                 Ok((locker, compositor_fd)) => {
                     self.locker = Some(locker);
+                    self.locker_request = Some(instance);
                     return self.control.send(
                         &CompositorCommand::Locker {
                             epoch,
@@ -681,34 +719,34 @@ impl Supervisor {
     }
 
     fn poll_locker(&mut self) -> Result<(), Error> {
-        let Some(locker) = &mut self.locker else {
+        let Some((instance, status)) = self
+            .locker
+            .as_mut()
+            .map(|locker| -> Result<_, Error> { Ok((locker.instance, locker.poll()?)) })
+            .transpose()?
+        else {
             return Ok(());
         };
-        match locker.poll()? {
+        match status {
             LockStatus::Waiting => {}
             LockStatus::Locked => {
-                if !self.controllers.authority_closed
-                    && self
-                        .controllers
-                        .authority
-                        .send(
-                            &AuthorityReply::Gui {
-                                reply: CompositorReply::Locked {
-                                    epoch: self.controllers.epoch,
-                                    instance: locker.instance,
-                                },
-                            },
-                            &[],
-                            self.controllers.live_io_deadline()?,
-                        )
-                        .is_err()
-                {
-                    self.controllers.authority_closed = true;
+                if self.locker_request.take().is_some() {
+                    self.reply_authority(&AuthorityReply::Gui {
+                        reply: CompositorReply::Locked {
+                            epoch: self.controllers.epoch,
+                            instance,
+                        },
+                    })?;
+                }
+                if self.sleep_pending {
+                    self.sleep.acknowledge()?;
+                    self.sleep_pending = false;
                 }
             }
             LockStatus::Unlocked => {
-                let pending_unlock = locker.take_pending_unlock();
+                let pending_unlock = self.locker.as_mut().and_then(Locker::take_pending_unlock);
                 self.locker.take();
+                self.locker_request = None;
                 if let Some(unlock_instance) = pending_unlock {
                     let _ = Command::new("/usr/bin/loginctl")
                         .args([
@@ -743,13 +781,61 @@ impl Supervisor {
         Ok(())
     }
 
+    fn ensure_sleep_locked(&mut self) -> Result<(), Error> {
+        if !self.sleep_pending {
+            return Ok(());
+        }
+        if self.locker.as_ref().is_some_and(Locker::is_locked) {
+            if self.locker.as_ref().is_some_and(Locker::has_pending_unlock) {
+                return Err(Error::Protocol(
+                    "sleep was requested while the display was unlocking",
+                ));
+            }
+            self.sleep.acknowledge()?;
+            self.sleep_pending = false;
+            return Ok(());
+        }
+        if self.locker.is_some() {
+            return Ok(());
+        }
+
+        let instance = InstanceId::random()?;
+        let lock_window = self
+            .sleep
+            .lock_window()
+            .min(Duration::from_millis(LOCK_START_MS));
+        let expires = monotonic_ms()?.saturating_add(lock_window.as_millis() as u64);
+        let (locker, compositor_fd) = Locker::spawn(
+            instance,
+            expires,
+            self.controllers.login.owner_uid,
+            self.containment.compositor_membership().as_fd(),
+        )?;
+        self.locker = Some(locker);
+        self.locker_request = None;
+        self.control.send(
+            &CompositorCommand::Locker {
+                epoch: self.controllers.epoch,
+                instance,
+                expires_monotonic_ms: expires,
+            },
+            &[compositor_fd.as_fd()],
+            Instant::now() + lock_window,
+        )?;
+        Ok(())
+    }
+
     fn watch(&mut self) -> Result<(), Error> {
         loop {
+            if self.sleep.take_prepare()? {
+                self.sleep_pending = true;
+            }
             if pidfd_exited(self.compositor_pidfd.as_fd())? {
                 return Err(Error::Protocol("compositor exited during the login"));
             }
             self.poll_authority()?;
             self.controllers.assert_live()?;
+            self.ensure_sleep_locked()?;
             for _ in 0..32 {
                 if !self.control.readable()? {
                     break;
@@ -826,7 +912,9 @@ impl Supervisor {
                             return Ok(());
                         }
                         _ => {
-                            return Err(Error::Protocol("unexpected PAM display lifecycle message"));
+                            return Err(Error::Protocol(
+                                "unexpected PAM display lifecycle message",
+                            ));
                         }
                     },
                     Err(Error::Timeout) => {}
@@ -838,7 +926,7 @@ impl Supervisor {
             if let Some(status) = self
                 .shell
                 .as_mut()
-                .map(|(_, child)| child.try_wait())
+                .map(|(_, child)| child.child.try_wait())
                 .transpose()?
                 .flatten()
             {
@@ -852,7 +940,7 @@ impl Supervisor {
                         &self.display,
                         DesktopProcess::Shell,
                     ) {
-                        self.shell = Some((subscriber, child));
+                        self.shell = Some((subscriber, track_child(child)?));
                         continue;
                     }
                 }
@@ -871,14 +959,89 @@ impl Supervisor {
             }
             let mut index = 0;
             while index < self.launchers.len() {
-                if self.launchers[index].1.try_wait()?.is_some() {
-                    self.launchers.swap_remove(index).1.wait()?;
+                if self.launchers[index].1.child.try_wait()?.is_some() {
+                    self.launchers.swap_remove(index).1.child.wait()?;
                 } else {
                     index += 1;
                 }
             }
-            std::thread::sleep(TICK);
+            self.poll_locker()?;
+            self.ensure_sleep_locked()?;
+            self.wait_for_activity()?;
         }
+    }
+
+    fn wait_for_activity(&self) -> Result<(), Error> {
+        let mut descriptors = Vec::new();
+        let mut add = |fd| {
+            descriptors.push(libc::pollfd {
+                fd,
+                events: libc::POLLIN | libc::POLLERR | libc::POLLHUP,
+                revents: 0,
+            });
+        };
+        add(self.controllers.parent_pidfd.as_raw_fd());
+        add(self.controllers.broker_pidfd.as_raw_fd());
+        add(self.controllers.pam.as_fd().as_raw_fd());
+        if !self.controllers.authority_closed {
+            add(self.controllers.authority.as_fd().as_raw_fd());
+        }
+        add(self.control.as_fd().as_raw_fd());
+        add(self.compositor_pidfd.as_raw_fd());
+        add(self.sleep.as_fd().as_raw_fd());
+        if let Some(listener) = &self.listener {
+            add(listener.as_fd().as_raw_fd());
+        }
+        for subscriber in &self.subscribers {
+            add(subscriber.connection.as_fd().as_raw_fd());
+            add(subscriber.pidfd.as_raw_fd());
+        }
+        if let Some((_, shell)) = &self.shell {
+            add(shell.pidfd.as_raw_fd());
+        }
+        for (_, launcher) in &self.launchers {
+            add(launcher.pidfd.as_raw_fd());
+        }
+        if let Some(locker) = &self.locker {
+            add(locker.pidfd().as_raw_fd());
+            if let Some(readiness) = locker.readiness_fd() {
+                add(readiness.as_raw_fd());
+            }
+        }
+        drop(add);
+
+        let mut timeout_ms = None;
+        if self.controllers.authority_closed {
+            let remaining = self
+                .last_reconnect
+                .map(|last| Duration::from_millis(200).saturating_sub(last.elapsed()))
+                .unwrap_or_default()
+                .as_millis() as u64;
+            timeout_ms = Some(remaining);
+        }
+        if let Some(locker) = &self.locker {
+            if !locker.is_locked() {
+                let remaining = locker.remaining_ms()?;
+                timeout_ms = Some(timeout_ms.map_or(remaining, |current| current.min(remaining)));
+            }
+        }
+        let timeout = timeout_ms
+            .map(|millis| i32::try_from(millis).unwrap_or(i32::MAX))
+            .unwrap_or(-1);
+        let result = unsafe {
+            libc::poll(
+                descriptors.as_mut_ptr(),
+                descriptors.len() as libc::nfds_t,
+                timeout,
+            )
+        };
+        if result < 0 {
+            let error = std::io::Error::last_os_error();
+            if error.kind() != std::io::ErrorKind::Interrupted {
+                return Err(error.into());
+            }
+        }
+        Ok(())
     }
 
     fn accept_subscriber(&mut self) -> Result<(), Error> {
@@ -973,7 +1136,9 @@ impl Supervisor {
             &self.display,
             DesktopProcess::Shell,
         ) {
-            Ok(child) => self.shell = Some((subscriber.process.clone(), child)),
+            Ok(child) => {
+                self.shell = Some((subscriber.process.clone(), track_child(child)?));
+            }
             Err(error) => {
                 log_failure(c"system desktop shell launcher refused: %s", &error);
                 subscriber.connection.send(
@@ -1038,10 +1203,10 @@ impl Supervisor {
         }
         self.compositor.wait()?;
         for (_, mut launcher) in self.launchers.drain(..) {
-            launcher.wait()?;
+            launcher.child.wait()?;
         }
         if let Some((_, mut shell)) = self.shell.take() {
-            shell.wait()?;
+            shell.child.wait()?;
         }
         if let Some(locker) = self.locker.take() {
             locker.reap()?;

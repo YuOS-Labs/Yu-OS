@@ -43,7 +43,7 @@ Scope {
     Process {
         id: sleep
 
-        command: ["/bin/sh", "-c", "systemctl suspend-then-hibernate || systemctl suspend"]
+        command: ["/bin/sh", "-c", "busctl call --system org.freedesktop.login1 /org/freedesktop/login1 org.freedesktop.login1.Manager SuspendThenHibernate b false || busctl call --system org.freedesktop.login1 /org/freedesktop/login1 org.freedesktop.login1.Manager Suspend b false"]
     }
 
     Variants {

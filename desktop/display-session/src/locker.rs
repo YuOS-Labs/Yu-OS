@@ -1,15 +1,14 @@
 use std::io::{Read, Write};
-use std::os::fd::{AsRawFd, BorrowedFd};
+use std::os::fd::{AsFd, AsRawFd, BorrowedFd, OwnedFd};
 use std::os::unix::net::UnixStream;
 use std::os::unix::process::CommandExt;
 use std::process::{Child, Command, Stdio};
 
-use yuos_display_control::{Error, InstanceId, wire::monotonic_ms};
+use yuos_display_control::{wire::monotonic_ms, Error, InstanceId, ProcessIdentity};
 use yuos_display_registry::containment;
 
 const EXECUTABLE: &str = "/usr/libexec/yuos-hyprland/yuos-lockscreen";
 pub(super) use yuos_display_registry::LOCK_START_MS;
-const STALL_MS: u64 = 1000;
 
 pub(super) enum Status {
     Waiting,
@@ -20,11 +19,11 @@ pub(super) enum Status {
 pub(super) struct Locker {
     pub instance: InstanceId,
     child: Child,
+    pidfd: OwnedFd,
     readiness: Option<UnixStream>,
     unlock_channel: Option<UnixStream>,
     pending_unlock: Option<InstanceId>,
     expires: u64,
-    polled: u64,
     admitted: bool,
 }
 
@@ -95,35 +94,59 @@ impl Locker {
                 Ok(())
             });
         }
+        let child = command.spawn()?;
+        let pidfd = match ProcessIdentity::child(&child).and_then(|identity| identity.pidfd()) {
+            Ok(pidfd) => pidfd,
+            Err(error) => {
+                let mut child = child;
+                if let Err(kill_error) = child.kill() {
+                    eprintln!("failed to stop untracked native locker: {kill_error}");
+                }
+                if let Err(wait_error) = child.wait() {
+                    eprintln!("failed to reap untracked native locker: {wait_error}");
+                }
+                return Err(error);
+            }
+        };
         Ok((
             Self {
                 instance,
-                child: command.spawn()?,
+                child,
+                pidfd,
                 readiness: Some(readiness),
                 unlock_channel: None,
                 pending_unlock: None,
                 expires,
-                polled: monotonic_ms()?,
                 admitted: false,
             },
             server,
         ))
     }
 
-    // systemd-sleep freezes user.slice while CLOCK_MONOTONIC keeps running, so
-    // time this host spent frozen does not count against the start window.
-    fn now(&mut self) -> Result<u64, Error> {
-        let now = monotonic_ms()?;
-        let stalled = now.saturating_sub(self.polled);
-        if stalled > STALL_MS {
-            self.expires = self.expires.saturating_add(stalled);
-        }
-        self.polled = now;
-        Ok(now)
+    pub fn is_locked(&self) -> bool {
+        self.unlock_channel.is_some()
+    }
+
+    pub fn has_pending_unlock(&self) -> bool {
+        self.pending_unlock.is_some()
+    }
+
+    pub fn pidfd(&self) -> BorrowedFd<'_> {
+        self.pidfd.as_fd()
+    }
+
+    pub fn readiness_fd(&self) -> Option<BorrowedFd<'_>> {
+        self.admitted
+            .then(|| self.readiness.as_ref().map(AsFd::as_fd))
+            .flatten()
+    }
+
+    pub fn remaining_ms(&self) -> Result<u64, Error> {
+        Ok(self.expires.saturating_sub(monotonic_ms()?))
     }
 
     pub fn admit(&mut self) -> Result<(), Error> {
-        if self.admitted || self.now()? >= self.expires {
+        if self.admitted || monotonic_ms()? >= self.expires {
             return Err(Error::Protocol("invalid native locker admission"));
         }
         self.admitted = true;
@@ -158,7 +181,7 @@ impl Locker {
                 ))
             };
         }
-        if self.readiness.is_some() && self.now()? >= self.expires {
+        if self.readiness.is_some() && monotonic_ms()? >= self.expires {
             return Err(Error::Timeout);
         }
         let Some(readiness) = self.readiness.as_mut() else {
