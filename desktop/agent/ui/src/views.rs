@@ -258,6 +258,7 @@ impl App {
                 Page::Chat => "Chat",
                 Page::Inbox => "Inbox",
                 Page::Automations => "Automations",
+                Page::Phone => "Connect phone",
                 Page::Settings => "Settings",
             }
         }
@@ -279,6 +280,8 @@ impl App {
             self.activities.view(self.bridge.endpoint().is_some())
         } else if self.page == Page::Automations {
             self.automations.view()
+        } else if self.page == Page::Phone {
+            self.phone_connect_view()
         } else if self.page != Page::Chat {
             let (provider, model) = self.bridge.models().map_or(("", ""), |m| (m.provider.as_str(), m.model.as_str()));
             self.pages.view(self.page, provider, model, &self.hostname, self.chat_font_size, self.voice_prefs, &self.wake)
@@ -305,6 +308,158 @@ impl App {
             .width(Length::Fill)
             .height(Length::Fill)
             .class(theme::Container::custom(styles::page))
+            .into()
+    }
+
+    fn phone_connect_view(&self) -> Element<'_, Message> {
+        use crate::phone_connect::{Action, State};
+        use crate::pages::title;
+
+        let mut content = Column::new()
+            .spacing(12)
+            .padding(24)
+            .width(Length::Fill);
+        content = content.push(title("Connect phone"));
+
+        match &self.phone_connect {
+            State::Checking => {
+                content = content.push(muted("Checking this computer…", 14.0));
+            }
+            State::Unbound => {
+                content = content
+                    .push(muted(
+                        "Generate a one-time QR code, then scan it from Yu on your phone.",
+                        14.0,
+                    ))
+                    .push(text_button(
+                        Some(icons::WIFI),
+                        "Generate pairing QR",
+                        Btn::Primary,
+                        36.0,
+                        Some(Message::StartPhonePairing(Action::Pair)),
+                    ));
+            }
+            State::Bound {
+                name,
+                phone_count,
+                service,
+            } => {
+                let phone_label = if *phone_count == 1 { "phone" } else { "phones" };
+                content = content
+                    .push(muted(
+                        format!(
+                            "{name} is linked to your Yu account. {phone_count} {phone_label} authorized."
+                        ),
+                        14.0,
+                    ))
+                    .push(if service == "active" {
+                        muted("Cloud connection is active.", 13.0)
+                    } else {
+                        colored(
+                            format!("Cloud connection is not active: {service}"),
+                            13.0,
+                            styles::active().destructive,
+                        )
+                    })
+                    .push(text_button(
+                        Some(icons::WIFI),
+                        "Authorize another phone",
+                        Btn::Primary,
+                        36.0,
+                        Some(Message::StartPhonePairing(Action::AuthorizePhone)),
+                    ));
+            }
+            State::Starting(_) => {
+                content = content
+                    .push(muted("Preparing the one-time pairing code…", 14.0))
+                    .push(text_button(
+                        None,
+                        "Cancel",
+                        Btn::Outline,
+                        32.0,
+                        Some(Message::CancelPhonePairing),
+                    ));
+            }
+            State::WaitingForScan { action, uri }
+            | State::WaitingForPhone { action, uri } => {
+                content = content.push(muted(
+                    match action {
+                        Action::Pair => "Scan this code in Yu on your phone: Computers → Add computer.",
+                        Action::AuthorizePhone => "Scan this code in Yu on the phone you want to authorize.",
+                    },
+                    14.0,
+                ));
+                if let Ok(code) = qrcode::QrCode::new(uri.as_bytes()) {
+                    let qr = code
+                        .render::<qrcode::render::unicode::Dense1x2>()
+                        .quiet_zone(true)
+                        .build();
+                    content = content.push(
+                        container(
+                            text(qr)
+                                .size(8.0)
+                                .font(Font::MONOSPACE)
+                                .wrapping(Wrapping::None)
+                                .class(theme::Text::Color(Color::BLACK)),
+                        )
+                        .padding(12)
+                        .class(theme::Container::custom(styles::qr_surface)),
+                    );
+                } else {
+                    content = content.push(colored(
+                        "Could not render the pairing QR code.",
+                        14.0,
+                        styles::active().destructive,
+                    ));
+                }
+                let waiting_for_phone = matches!(&self.phone_connect, State::WaitingForPhone { .. });
+                content = content.push(muted(
+                    if waiting_for_phone {
+                        "Code claimed. Waiting for the encrypted phone connection…"
+                    } else {
+                        "This code expires in 10 minutes."
+                    },
+                    13.0,
+                ));
+                content = content.push(text_button(
+                    None,
+                    "Cancel",
+                    Btn::Outline,
+                    32.0,
+                    Some(Message::CancelPhonePairing),
+                ));
+            }
+            State::Connected { name } => {
+                content = content
+                    .push(colored(
+                        format!("Phone connected to {name}."),
+                        14.0,
+                        styles::active().primary,
+                    ))
+                    .push(text_button(
+                        Some(icons::WIFI),
+                        "Authorize another phone",
+                        Btn::Primary,
+                        36.0,
+                        Some(Message::StartPhonePairing(Action::AuthorizePhone)),
+                    ));
+            }
+            State::Failed(error) => {
+                content = content
+                    .push(colored(error.clone(), 14.0, styles::active().destructive))
+                    .push(text_button(
+                        Some(icons::REFRESH_CW),
+                        "Refresh status",
+                        Btn::Outline,
+                        32.0,
+                        Some(Message::Navigate(Page::Phone)),
+                    ));
+            }
+        }
+
+        container(scrollable(content).height(Length::Fill))
+            .width(Length::Fill)
+            .height(Length::Fill)
             .into()
     }
 
@@ -3176,6 +3331,7 @@ impl App {
                     ))
                     .push(Self::nav_item(icons::INBOX, "Inbox", page(Page::Inbox), Some(Message::Navigate(Page::Inbox)), 0))
                     .push(Self::nav_item(icons::CLOCK, "Automations", page(Page::Automations), Some(Message::Navigate(Page::Automations)), 0))
+                    .push(Self::nav_item(icons::WIFI, "Connect phone", page(Page::Phone), Some(Message::Navigate(Page::Phone)), 0))
                     .spacing(4),
             );
         }

@@ -15,6 +15,7 @@ session lifetime, not a Yu-desktop prerequisite.
 | Module | Ownership |
 | --- | --- |
 | `src/main.rs` | Application assembly, top-level message routing, subscriptions, startup, bounded image selection, streamed voice reply playback, and the heard prefix of a barged-in reply |
+| `src/phone_connect.rs` | Desktop entry to `yu cloud pair` and `authorize-phone`, live QR capture, cancellation and status presentation; CLI remains the pairing authority |
 | `src/voice_text.rs` | Pipecat-style sentence aggregation of streamed reply text for TTS (sentencex boundaries with one-word lookahead) |
 | `src/turn.rs` | Pipecat turn detection for Live Voice: Silero VAD waits 600 ms before reporting a pause to Smart Turn v3 (3 s silence fallback); models vendored in `resources/turn/` (see its NOTICE), run on the sherpa-onnx engine's ONNX Runtime |
 | `src/activities.rs` | Activity list/detail and shared attention widgets, unsaved metadata/work/object forms, and generation-aware reduction of fetched responses; no lifecycle authority or persistence |

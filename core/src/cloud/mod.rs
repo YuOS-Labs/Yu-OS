@@ -47,7 +47,7 @@ pub fn run(command: &str, args: &[String]) -> Result<Value, String> {
         .map_err(|error| format!("tokio runtime: {error}"))?;
     match command {
         "pair" => runtime.block_on(pair(args)),
-        "authorize-phone" => runtime.block_on(authorize_phone()),
+        "authorize-phone" => runtime.block_on(authorize_phone(args)),
         "status" => status(),
         "unpair" => runtime.block_on(unpair()),
         "run" => {
@@ -63,15 +63,26 @@ pub fn run(command: &str, args: &[String]) -> Result<Value, String> {
 async fn pair(args: &[String]) -> Result<Value, String> {
     let mut server = DEFAULT_SERVER.to_string();
     let mut name = crate::sysinfo::hostname();
+    let mut json_events = false;
     let mut i = 0;
     while i < args.len() {
-        let value = args.get(i + 1).ok_or_else(|| format!("{} needs a value", args[i]))?;
         match args[i].as_str() {
-            "--server" => server = value.trim_end_matches('/').to_string(),
-            "--name" => name = value.clone(),
+            "--json-events" => {
+                json_events = true;
+                i += 1;
+            }
+            "--server" => {
+                let value = args.get(i + 1).ok_or_else(|| format!("{} needs a value", args[i]))?;
+                server = value.trim_end_matches('/').to_string();
+                i += 2;
+            }
+            "--name" => {
+                let value = args.get(i + 1).ok_or_else(|| format!("{} needs a value", args[i]))?;
+                name = value.clone();
+                i += 2;
+            }
             other => return Err(format!("unknown flag for `pair`: {other}")),
         }
-        i += 2;
     }
     if load_config()?.is_some() {
         return Err(
@@ -109,14 +120,19 @@ async fn pair(args: &[String]) -> Result<Value, String> {
         private_key: b64(&keypair.private),
     };
     save_config(&config)?;
-    let result = authorize(&config, &field("pairing_id")?, &secret).await;
+    let result = authorize(&config, &field("pairing_id")?, &secret, json_events).await;
     if matches!(result, Err(ref error) if error.contains("expired")) {
         let _ = std::fs::remove_dir_all(dir());
     }
     result
 }
 
-async fn authorize_phone() -> Result<Value, String> {
+async fn authorize_phone(args: &[String]) -> Result<Value, String> {
+    let json_events = match args {
+        [] => false,
+        [arg] if arg == "--json-events" => true,
+        _ => return Err("usage: yu cloud authorize-phone [--json-events]".into()),
+    };
     let config = load_config()?.ok_or("this computer is not bound; run `yu cloud pair`")?;
     let secret = random_secret()?;
     let created: Value = send(
@@ -127,25 +143,34 @@ async fn authorize_phone() -> Result<Value, String> {
     )
     .await?;
     let pairing_id = created["pairing_id"].as_str().ok_or("server response is missing pairing_id")?;
-    authorize(&config, pairing_id, &secret).await
+    authorize(&config, pairing_id, &secret, json_events).await
 }
 
 /// Shows the QR, waits for the account to claim it, starts the connector and
 /// waits until the phone completes the encrypted handshake.
-async fn authorize(config: &Config, pairing_id: &str, secret: &[u8; 32]) -> Result<Value, String> {
+async fn authorize(
+    config: &Config,
+    pairing_id: &str,
+    secret: &[u8; 32],
+    json_events: bool,
+) -> Result<Value, String> {
     let expires_at = now() + PAIRING_TTL_SECS;
     let encoded = b64(secret);
     update_pending(|pending| {
         pending.push(PendingSecret { secret: encoded.clone(), expires_at });
     })?;
     let uri = format!("yuos://bind?p={pairing_id}&k={}&t={encoded}", config.public_key);
-    let code = qrcode::QrCode::new(uri.as_bytes()).map_err(|error| format!("QR: {error}"))?;
-    eprintln!(
-        "\nScan with the Yu app (Computers → Add computer):\n\n{}\n\n{uri}\n",
-        code.render::<qrcode::render::unicode::Dense1x2>()
-            .quiet_zone(true)
-            .build()
-    );
+    if json_events {
+        println!("{}", json!({ "event": "pairing_qr", "uri": uri }));
+    } else {
+        let code = qrcode::QrCode::new(uri.as_bytes()).map_err(|error| format!("QR: {error}"))?;
+        eprintln!(
+            "\nScan with the Yu app (Computers → Add computer):\n\n{}\n\n{uri}\n",
+            code.render::<qrcode::render::unicode::Dense1x2>()
+                .quiet_zone(true)
+                .build()
+        );
+    }
 
     let client = reqwest::Client::new();
     loop {
@@ -163,7 +188,11 @@ async fn authorize(config: &Config, pairing_id: &str, secret: &[u8; 32]) -> Resu
         }
         tokio::time::sleep(Duration::from_secs(2)).await;
     }
-    eprintln!("Claimed. Waiting for the phone to connect…");
+    if json_events {
+        println!("{}", json!({ "event": "pairing_claimed" }));
+    } else {
+        eprintln!("Claimed. Waiting for the phone to connect…");
+    }
     let service = start_service();
 
     let mut status = "claimed";

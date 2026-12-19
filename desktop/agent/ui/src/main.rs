@@ -38,6 +38,7 @@ mod workspaces;
 mod queue_panel;
 mod overlay;
 mod pages;
+mod phone_connect;
 mod presented;
 mod quick_actions;
 mod recorder;
@@ -148,6 +149,7 @@ pub enum Page {
     Chat,
     Inbox,
     Automations,
+    Phone,
     Settings,
 }
 
@@ -163,6 +165,10 @@ pub enum ClipboardPaste {
 #[derive(Debug, Clone)]
 pub enum Message {
     Navigate(Page),
+    StartPhonePairing(phone_connect::Action),
+    CancelPhonePairing,
+    PhoneStatusFetched(Result<phone_connect::State, String>),
+    PhonePairing(phone_connect::Event),
     Pages(pages::Message),
     Automations(automations::Message),
     RunQuickAction(quick_actions::ActionTarget),
@@ -403,6 +409,8 @@ pub struct App {
     voice_reply_spoken: std::sync::Arc<std::sync::Mutex<Vec<String>>>,
     voice_playback_abort: Option<AbortHandle>,
     page: Page,
+    phone_connect: phone_connect::State,
+    phone_pair_abort: Option<AbortHandle>,
     sidebar_open: bool,
     nav_open: bool,
     sessions_open: bool,
@@ -498,6 +506,8 @@ impl Application for App {
             voice_reply_spoken: Default::default(),
             voice_playback_abort: None,
             page: Page::Chat,
+            phone_connect: phone_connect::State::default(),
+            phone_pair_abort: None,
             sidebar_open: true,
             nav_open: true,
             sessions_open: true,
@@ -620,11 +630,72 @@ impl Application for App {
                 if page == Page::Settings {
                     self.voice_prefs = overlay::load_voice_prefs();
                 }
-                if page == Page::Automations {
+                if page == Page::Phone && self.phone_pair_abort.is_none() {
+                    self.phone_connect = phone_connect::State::Checking;
+                    phone_connect::status_task()
+                } else if page == Page::Phone {
+                    Task::none()
+                } else if page == Page::Automations {
                     self.automations.load(self.bridge.endpoint().cloned())
                 } else {
                     self.pages.load(page, self.bridge.endpoint().cloned())
                 }
+            }
+            Message::StartPhonePairing(action) => {
+                if self.phone_pair_abort.is_some() {
+                    return Task::none();
+                }
+                let (abort, registration) = AbortHandle::new_pair();
+                self.phone_pair_abort = Some(abort);
+                self.phone_connect = phone_connect::State::Starting(action);
+                phone_connect::pair_task(action, registration)
+            }
+            Message::CancelPhonePairing => {
+                if let Some(abort) = self.phone_pair_abort.take() {
+                    abort.abort();
+                }
+                self.phone_connect = phone_connect::State::Checking;
+                phone_connect::status_task()
+            }
+            Message::PhoneStatusFetched(result) => {
+                if self.phone_pair_abort.is_none() {
+                    self.phone_connect = result.unwrap_or_else(phone_connect::State::Failed);
+                }
+                Task::none()
+            }
+            Message::PhonePairing(event) => {
+                if self.phone_pair_abort.is_none()
+                    || self.phone_connect.action() != Some(event.action())
+                {
+                    return Task::none();
+                }
+                match event {
+                    phone_connect::Event::Qr { action, uri } => {
+                        self.phone_connect = phone_connect::State::WaitingForScan { action, uri };
+                    }
+                    phone_connect::Event::Claimed { action } => {
+                        if let phone_connect::State::WaitingForScan {
+                            action: current_action,
+                            uri,
+                        } = &self.phone_connect
+                        {
+                            if *current_action == action {
+                                self.phone_connect = phone_connect::State::WaitingForPhone {
+                                    action,
+                                    uri: uri.clone(),
+                                };
+                            }
+                        }
+                    }
+                    phone_connect::Event::Finished { result, .. } => {
+                        self.phone_pair_abort = None;
+                        self.phone_connect = match result {
+                            Ok(outcome) => phone_connect::State::Connected { name: outcome.name },
+                            Err(error) => phone_connect::State::Failed(error),
+                        };
+                    }
+                }
+                Task::none()
             }
             Message::Pages(message) => self.pages.update(message, self.bridge.endpoint().cloned()),
             Message::Automations(message) => {
@@ -722,6 +793,9 @@ impl Application for App {
             Message::CloseWindow => {
                 self.live_voice.stop();
                 self.cancel_voice_reply();
+                if let Some(abort) = self.phone_pair_abort.take() {
+                    abort.abort();
+                }
                 Task::done(cosmic::Action::Cosmic(cosmic::app::Action::Close))
             }
             Message::HoverSession(index, inside) => {

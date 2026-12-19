@@ -8,7 +8,8 @@ through the yuos-cloud relay, end-to-end encrypted, without running
 
 ## Responsibilities
 
-- `yu cloud pair|authorize-phone|status|unpair|run` (`mod.rs`).
+- `yu cloud pair|authorize-phone|status|unpair|run` (`mod.rs`); pairing can
+  emit JSONL QR and claim events for the desktop Agent (`--json-events`).
 - Owner-only state in `$YUOS_DATA_DIR/cloud/`: `config.json` (server, device
   credentials, static X25519 key), `phones.json` (authorized phone keys) and
   `pending.json` (one-time bind secrets, 10 minutes).

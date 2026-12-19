@@ -7,13 +7,22 @@ computer; the relay only sees account, device and routing metadata.
 
 ## Bind a computer
 
+In the desktop Agent, choose **Connect phone** in the left sidebar and generate
+a pairing QR code. If this computer is already linked, the same page lets you
+authorize another phone.
+
+Without the desktop Agent, run the CLI command:
+
 ```bash
 yu cloud pair                 # default server https://yu-cloud.example
 yu cloud pair --name "Studio" --server https://cloud.example.com
 ```
 
-Sign in to the Yu app, open **Computers → Add computer** and scan the QR. The
-command waits until the account claims the pairing, enables
+The desktop Agent uses `--json-events` internally to receive QR and claim
+events; without that flag, the CLI continues to display a terminal QR code.
+
+Sign in to the Yu mobile app, open **Computers → Add computer** and scan the
+QR. The pairing command waits until the account claims it, enables
 `yuos-cloud.service` for this user, and returns once the phone has completed
 the encrypted handshake. QR codes expire after 10 minutes and work once.
 

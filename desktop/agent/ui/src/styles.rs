@@ -126,6 +126,10 @@ pub(crate) fn card(theme: &Theme) -> container::Style {
     surface(Some(p.card), p.foreground, bordered(p.border, RADIUS + 4.0))
 }
 
+pub(crate) fn qr_surface(_theme: &Theme) -> container::Style {
+    surface(Some(Color::WHITE), Color::BLACK, bordered(rgb(0xd0d7de), 8.0))
+}
+
 /// Tool card: `Card` with `border-muted`.
 pub(crate) fn tool_card(theme: &Theme) -> container::Style {
     let p = palette(theme);

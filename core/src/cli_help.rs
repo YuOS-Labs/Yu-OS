@@ -744,13 +744,24 @@ fn cloud_schemas() -> Vec<CommandSchema> {
             params: vec![
                 Param::flag("--server", "string", false, "Yu cloud server URL"),
                 Param::flag("--name", "string", false, "Computer name shown in the app; default hostname"),
+                Param::flag(
+                    "--json-events",
+                    "boolean",
+                    false,
+                    "Emit machine-readable pairing events for desktop clients",
+                ),
             ],
             example: "yu cloud pair",
         },
         CommandSchema {
             command: "authorize-phone",
             description: "Show a one-time QR that authorizes another phone of the owning account",
-            params: vec![],
+            params: vec![Param::flag(
+                "--json-events",
+                "boolean",
+                false,
+                "Emit machine-readable pairing events for desktop clients",
+            )],
             example: "yu cloud authorize-phone",
         },
         CommandSchema {

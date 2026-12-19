@@ -239,7 +239,7 @@ impl Pages {
                     Task::none()
                 }
             }
-            Page::Chat | Page::Automations => Task::none(),
+            Page::Chat | Page::Automations | Page::Phone => Task::none(),
         }
     }
 
@@ -339,7 +339,7 @@ impl Pages {
         match page {
             Page::Inbox => self.inbox_view(),
             Page::Settings => self.settings_view(provider, model, hostname, chat_font_size, voice_prefs, wake),
-            Page::Chat | Page::Automations => widget::Space::new().into(),
+            Page::Chat | Page::Automations | Page::Phone => widget::Space::new().into(),
         }
     }
 
