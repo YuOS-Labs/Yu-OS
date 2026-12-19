@@ -4,9 +4,9 @@ on:
   workflow_dispatch:
     inputs:
       select:
-        description: "Artifacts to build and publish (core,base[,desktop][,wsl]); wsl needs core and base"
+        description: "Artifacts to build and publish (core[,desktop][,wsl]); Base is always published; wsl needs core"
         required: false
-        default: "core,base,desktop,wsl"
+        default: "core,desktop,wsl"
         type: string
 
 concurrency:
@@ -135,9 +135,9 @@ jobs:
           if-no-files-found: error
           overwrite: true
 
+  # Base owns the release identity (os-release), so every release ships it.
   build-base:
     needs: [prepare]
-    if: contains(inputs.select, 'base')
     runs-on: ubuntu-24.04
     env:
       YUOS_PACKAGE_VERSION: ${{ needs.prepare.outputs.version }}

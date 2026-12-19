@@ -19,7 +19,12 @@ case "$1" in
             dpkg-trigger --no-await update-initramfs
         fi
         ;;
-    remove|upgrade|abort-install|abort-upgrade|disappear|failed-upgrade)
+    remove|abort-install|disappear)
+        for path in /usr/lib/os-release /etc/os-release; do
+            dpkg-divert --package yuos-base --rename --divert "$path.debian" --remove "$path" >/dev/null
+        done
+        ;;
+    upgrade|abort-upgrade|failed-upgrade)
         ;;
     *)
         echo "postrm called with unknown argument '$1'" >&2

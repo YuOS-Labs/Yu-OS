@@ -672,7 +672,14 @@ install -m 644 "$SCRIPT_DIR/yuos-base/triggers" "$BASE_STAGE/DEBIAN/triggers"
 render_control "$SCRIPT_DIR/yuos-base/postinst" "$BASE_STAGE/DEBIAN/postinst"
 chmod 0755 "$BASE_STAGE/DEBIAN/postinst"
 install -m 755 "$SCRIPT_DIR/yuos-base/prerm" "$BASE_STAGE/DEBIAN/prerm"
+install -m 755 "$SCRIPT_DIR/yuos-base/preinst" "$BASE_STAGE/DEBIAN/preinst"
 install -m 755 "$SCRIPT_DIR/yuos-base/postrm" "$BASE_STAGE/DEBIAN/postrm"
+
+OS_VERSION="${VERSION#*:}"
+sed -e "s/__OS_VERSION__/$OS_VERSION/g" -e "s/__OS_VERSION_ID__/${OS_VERSION%%+*}/g" \
+    "$SCRIPT_DIR/yuos-base/os-release" > "$BASE_STAGE/usr/lib/os-release"
+chmod 644 "$BASE_STAGE/usr/lib/os-release"
+ln -s ../usr/lib/os-release "$BASE_STAGE/etc/os-release"
 
 install -m 755 "$PROJECT_DIR/rootfs/overlay/usr/local/bin/yuos-init" \
     "$BASE_STAGE/usr/local/bin/yuos-init"

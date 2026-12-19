@@ -1,0 +1,20 @@
+#!/bin/sh
+# yuos-base preinst -- take over the release identity from base-files.
+
+set -e
+
+case "$1" in
+    install|upgrade)
+        for path in /usr/lib/os-release /etc/os-release; do
+            dpkg-divert --package yuos-base --rename --divert "$path.debian" --add "$path" >/dev/null
+        done
+        ;;
+    abort-upgrade)
+        ;;
+    *)
+        echo "preinst called with unknown argument '$1'" >&2
+        exit 1
+        ;;
+esac
+
+exit 0

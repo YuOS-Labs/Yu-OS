@@ -45,8 +45,6 @@ chroot "$ROOTFS" bash -c '
 echo "  :: injecting version $YUOS_VERSION"
 sed -i "s/YUOS_VERSION=\".*\"/YUOS_VERSION=\"$YUOS_VERSION\"/" "$ROOTFS/etc/yuos/profile.sh"
 sed -i "s/@YUOS_VERSION@/$YUOS_VERSION/g" \
-    "$ROOTFS/etc/os-release" \
-    "$ROOTFS/usr/lib/os-release" \
     "$ROOTFS/etc/issue" \
     "$ROOTFS/etc/issue.net"
 

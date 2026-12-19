@@ -10,9 +10,9 @@ Depends: yuos-core (>= __MIN_CORE__), yuos-abi-__ABI__,
  systemd, systemd-coredump,
  init-system-helpers (>= 1.52), python3
 Description: Yu OS distribution integration layer
- Extends `yuos-core` with the recovery helper, managed OverlayFS
- agent home, boot/service policies, and device-specific Linux workarounds
- used by Yu OS images and installed systems.
+ Extends `yuos-core` with the Yu OS release identity (os-release), the
+ recovery helper, managed OverlayFS agent home, boot/service policies, and
+ device-specific Linux workarounds used by Yu OS images and installed systems.
  .
  This package is not required on Debian or Ubuntu hosts that only want
  the reusable Yu OS core and system Agent. It deliberately owns no runtime,
