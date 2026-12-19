@@ -179,6 +179,14 @@ hl.layer_rule({
     no_anim = true,
 })
 
+-- The Agent voice card resizes its surface while being dragged; an animated
+-- position would shift pointer coordinates mid-drag and spring on release.
+hl.layer_rule({
+    name = "yuos-agent",
+    match = { namespace = "^yuos-agent$" },
+    no_anim = true,
+})
+
 hl.window_rule({
     name = "yuos-all-floating",
     match = { class = "^.*$" },

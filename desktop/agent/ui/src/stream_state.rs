@@ -77,6 +77,11 @@ impl StreamState {
         matches!(&self.phase, StreamPhase::Active(active) if active.pending_stop.is_none())
     }
 
+    /// A tool ran after the visible reply text and the next text has not arrived yet.
+    pub(crate) fn awaiting_text_after_tool(&self) -> bool {
+        matches!(&self.phase, StreamPhase::Active(active) if active.replace_on_next_text)
+    }
+
     pub(crate) fn is_cancelling(&self) -> bool {
         matches!(&self.phase, StreamPhase::Active(active) if active.pending_stop.is_some())
     }

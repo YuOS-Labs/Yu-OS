@@ -173,14 +173,15 @@ pub(crate) fn take_chars(text: &str, count: usize) -> &str {
     }
 }
 
+fn tool_call_active(tc: &ToolCallView) -> bool {
+    tc.in_progress || matches!(tc.phase, Some(ToolPhase::Preparing | ToolPhase::Running))
+}
+
 fn voice_activity_label(tool_calls: &[ToolCallView]) -> &'static str {
     let active = tool_calls
         .iter()
         .rev()
-        .find(|tc| {
-            tc.in_progress
-                || matches!(tc.phase, Some(ToolPhase::Preparing | ToolPhase::Running))
-        })
+        .find(|tc| tool_call_active(tc))
         .or_else(|| tool_calls.last());
     let Some(tc) = active else {
         return "Working on it…";
@@ -596,6 +597,13 @@ impl App {
         let has_tools = !self.voice.is_active()
             && visible_reply.is_empty()
             && msg.is_some_and(|m| !m.tool_calls.is_empty());
+        // Keep the status visible while tools run after part of the reply has been shown.
+        let show_status = !self.voice.is_active()
+            && msg.is_some_and(|m| !m.tool_calls.is_empty())
+            && (visible_reply.is_empty()
+                || (self.stream.is_active()
+                    && (self.stream.awaiting_text_after_tool()
+                        || msg.is_some_and(|m| m.tool_calls.iter().any(tool_call_active)))));
         let is_waiting = (self.voice.is_processing() && !spoken.is_empty())
             || (!self.voice.is_active()
                 && visible_reply.is_empty()
@@ -631,9 +639,7 @@ impl App {
                 (lines * prompt_sz * 1.45).max(22.0)
             };
             let actions_h = if show_actions { 31.0 } else { 0.0 };
-            let status_h = if is_waiting
-                || (!self.voice.is_active() && has_tools && self.stream.is_active())
-            {
+            let status_h = if is_waiting || (show_status && self.stream.is_active()) {
                 28.0
             } else {
                 0.0
@@ -736,7 +742,7 @@ impl App {
                 };
                 card = card.push(scroller_box);
             }
-            if !self.voice.is_active() && has_tools && (visible_reply.is_empty() || self.stream.is_active()) {
+            if show_status {
                 let status = msg
                     .map(|m| voice_activity_label(&m.tool_calls))
                     .unwrap_or("Working on it…");
@@ -1169,7 +1175,12 @@ impl App {
                                 p.dark,
                             ));
                         }
-                        if m.in_progress && !m.tool_calls.is_empty() && content.is_empty() {
+                        if m.in_progress
+                            && !m.tool_calls.is_empty()
+                            && (content.is_empty()
+                                || self.stream.awaiting_text_after_tool()
+                                || m.tool_calls.iter().any(tool_call_active))
+                        {
                             transcript = transcript.push(
                                 Row::new()
                                     .push(agent_mark::thinking_dots())
