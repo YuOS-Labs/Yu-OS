@@ -56,15 +56,16 @@ Wayland dialogs. Managed modal and transient dialogs stay within the reserved
 work area even after client configure requests; oversized floating windows are
 resized when fully-on-screen placement is requested. Override-redirect menus
 retain their client-owned coordinates.
-Ordinary XWayland windows and Wayland windows negotiating XDG or legacy KDE
-decorations receive a compositor title bar with minimize, maximize/restore and
-close controls. Hyprland replies with server-side decoration mode and reports
-real maximize state instead of marking every Wayland window maximized. Popup,
-override-redirect, explicit no-border and fullscreen windows omit the title
-bar. Wayland clients that do not use either decoration protocol retain their
-own frame; the compositor cannot reliably identify title bars drawn inside
-their content. Craft apps use `CRAFT_TITLEBAR=system` so they do not draw a
-second integrated title bar.
+Ordinary XWayland windows, Wayland windows that ask for server-side XDG
+decorations and legacy KDE decoration clients receive a compositor title bar
+with minimize, maximize/restore and close controls. XDG clients that do not ask
+for server-side decorations get client-side mode and keep their own title bar,
+as Yu OS (Craft) apps draw one even with `CRAFT_TITLEBAR=system`. Hyprland
+reports real maximize state instead of marking every Wayland window maximized.
+Popup, override-redirect, explicit no-border and fullscreen windows omit the
+title bar. Wayland clients that do not use either decoration protocol retain
+their own frame; the compositor cannot reliably identify title bars drawn
+inside their content.
 `Desktop.cpp` handles the closed Root list/observe/focus/close operations
 against native stable window IDs. On native window, workspace and output
 events it marks the view as changed, without opening a second socket.

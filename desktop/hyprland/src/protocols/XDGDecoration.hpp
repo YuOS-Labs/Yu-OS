@@ -18,7 +18,7 @@ class CXDGDecoration {
     wl_resource* toplevelResource();
 
   private:
-    void                          setServerSide();
+    void                          setServerSide(bool serverSide);
     zxdgToplevelDecorationV1Mode  xdgDefaultModeCSD();
     zxdgToplevelDecorationV1Mode  xdgModeOnRequestCSD(uint32_t modeRequestedByClient);
     zxdgToplevelDecorationV1Mode  xdgModeOnReleaseCSD();

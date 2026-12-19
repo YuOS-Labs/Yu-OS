@@ -19,34 +19,35 @@ CXDGDecoration::CXDGDecoration(SP<CZxdgToplevelDecorationV1> resource_, wl_resou
         }
 
         auto sendMode = xdgModeOnRequestCSD(mode);
-        LOG(Log::DEBUG, "setMode: {}. Replying with MODE_SERVER_SIDE.", modeString);
-        setServerSide();
+        LOG(Log::DEBUG, "setMode: {}. Replying with {}.", modeString,
+            sendMode == ZXDG_TOPLEVEL_DECORATION_V1_MODE_SERVER_SIDE ? "MODE_SERVER_SIDE" : "MODE_CLIENT_SIDE");
+        setServerSide(sendMode == ZXDG_TOPLEVEL_DECORATION_V1_MODE_SERVER_SIDE);
         m_resource->sendConfigure(sendMode);
         mostRecentlySent      = sendMode;
         mostRecentlyRequested = mode;
     });
 
     m_resource->setUnsetMode([this](CZxdgToplevelDecorationV1*) {
-        LOG(Log::DEBUG, "unsetMode. Sending MODE_SERVER_SIDE.");
+        LOG(Log::DEBUG, "unsetMode. Sending MODE_CLIENT_SIDE.");
         auto sendMode = xdgModeOnReleaseCSD();
-        setServerSide();
+        setServerSide(false);
         m_resource->sendConfigure(sendMode);
         mostRecentlySent      = sendMode;
         mostRecentlyRequested = 0;
     });
 
     auto sendMode = xdgDefaultModeCSD();
-    setServerSide();
     m_resource->sendConfigure(sendMode);
     mostRecentlySent = sendMode;
 }
 
+// Clients that don't ask for server-side decorations draw their own title bar, as Yu OS apps do.
 zxdgToplevelDecorationV1Mode CXDGDecoration::xdgDefaultModeCSD() {
-    return ZXDG_TOPLEVEL_DECORATION_V1_MODE_SERVER_SIDE;
+    return ZXDG_TOPLEVEL_DECORATION_V1_MODE_CLIENT_SIDE;
 }
 
 zxdgToplevelDecorationV1Mode CXDGDecoration::xdgModeOnRequestCSD(uint32_t modeRequestedByClient) {
-    return xdgDefaultModeCSD();
+    return modeRequestedByClient == ZXDG_TOPLEVEL_DECORATION_V1_MODE_SERVER_SIDE ? ZXDG_TOPLEVEL_DECORATION_V1_MODE_SERVER_SIDE : xdgDefaultModeCSD();
 }
 
 zxdgToplevelDecorationV1Mode CXDGDecoration::xdgModeOnReleaseCSD() {
@@ -57,12 +58,12 @@ bool CXDGDecoration::good() {
     return m_resource->resource();
 }
 
-void CXDGDecoration::setServerSide() {
+void CXDGDecoration::setServerSide(bool serverSide) {
     const auto toplevel = m_toplevel.lock();
-    if (!toplevel || toplevel->m_xdgServerSideDecorations)
+    if (!toplevel || toplevel->m_xdgServerSideDecorations == serverSide)
         return;
 
-    toplevel->m_xdgServerSideDecorations = true;
+    toplevel->m_xdgServerSideDecorations = serverSide;
     toplevel->m_events.stateChanged.emit();
 }
 
