@@ -12,7 +12,7 @@ guide is [`docs/remote-desktop.md`](../../docs/remote-desktop.md).
 | --- | --- | --- |
 | `serve` | Root, `yuos-remote-desktop.service` | TLS RDP listener built on IronRDP. Client Info credentials go through PAM `yuos-desktop`; one remote login per account survives disconnects; a reconnect verifies the password again and rebinds |
 | `session` | Root, one per login | The greetd equivalent: PAM auth/account/setcred/open_session with `PAM_RHOST` and `XDG_SEAT`, then `yuos-display-session --desktop` and the bridge as the user. Closing the control socket logs the user out |
-| `bridge` | The user, inside the session | `wlr-screencopy` into two sealed memfds shared with the daemon, pointer capture, virtual pointer and keyboard, Hyprland IPC for output mode, scale and effects, the session's clipboard and its sound |
+| `bridge` | The user, inside the session | `wlr-screencopy` into two sealed memfds shared with the daemon, pointer capture, virtual pointer and keyboard, Hyprland IPC for output mode, scale and effects, the session's clipboard and sound, and the client's microphone |
 | `status`, `enable [--public]`, `disable` | Administrator | Listen address in `/etc/yuos/remote-desktop.conf` (default `127.0.0.1:3389`) and the unit state |
 
 The bridge is admitted as a Login-origin Wayland client: the compositor accepts
@@ -83,6 +83,21 @@ idle output produces no data. The output goes when the client stops playing or
 detaches. IronRDP keeps at most four waves queued, so audio never lags behind a
 slow link.
 
+## Microphone
+
+The client records only while an app in the session records, as with Windows
+(`microphone.rs`). The connection's first `AUDIO_INPUT` channel only finds out
+whether the client can record 48 kHz mono PCM. If it can, the bridge runs
+`pw-play -v` as the session's "Remote Microphone" (`media.class = Audio/Source`,
+priority above the "Remote Audio" monitor, so it is the default input).
+`pw-play` reports when an app starts and stops recording from it. On start the
+daemon opens an `AUDIO_INPUT` channel of its own and asks the client to record
+(20 ms packets); on stop it closes that channel, which ends the recording on
+the client. `pw-play` blocks its loop when it has nothing to read, so while an
+app records the bridge writes 10 ms every 10 ms: client audio once 30 ms of it
+has arrived, silence otherwise, with at most 100 ms waiting. After a recording
+the bridge starts `pw-play` afresh, so nothing left of it starts the next one.
+
 ## Files
 
 | Path | Role |
@@ -93,6 +108,7 @@ slow link.
 | `src/bridge.rs` | In-session capture, pointer and input |
 | `src/clipboard.rs` | Clipboard relay in the daemon and the session's data-control clipboard in the bridge |
 | `src/sound.rs` | Audio formats and Opus encoding in the daemon, the "Remote Audio" output in the bridge |
+| `src/microphone.rs` | On-demand `AUDIO_INPUT` channels in the daemon, the "Remote Microphone" in the bridge |
 | `src/proto.rs` | Daemon/bridge `SOCK_SEQPACKET` messages with `SCM_RIGHTS` buffers |
 | `src/seat.rs` | vkms device and logind seat lifetime |
 | `src/config.rs`, `src/tls.rs` | Administrator commands and the self-signed identity in `/var/lib/yuos/remote-desktop/` |

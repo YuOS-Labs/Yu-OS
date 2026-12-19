@@ -55,6 +55,11 @@ pub enum ToBridge {
     /// Play the session's sound to the client as 16-bit PCM in this layout.
     AudioStart { rate: u32, channels: u32 },
     AudioStop,
+    /// The client can record, as 16-bit PCM in this layout.
+    MicrophoneStart { rate: u32, channels: u32 },
+    MicrophoneStop,
+    /// What the client recorded.
+    MicrophoneData(Vec<u8>),
 }
 
 pub enum ToDaemon {
@@ -68,6 +73,8 @@ pub enum ToDaemon {
     ClipboardPaste(u32),
     /// Interleaved 16-bit PCM the session played.
     Audio(Vec<u8>),
+    /// An app in the session started or stopped recording from the client.
+    Microphone(bool),
 }
 
 #[derive(Debug)]
@@ -97,6 +104,16 @@ impl ToBridge {
     pub fn encode(&self) -> Vec<u8> {
         let mut out = Vec::with_capacity(16);
         match *self {
+            Self::MicrophoneStart { rate, channels } => {
+                out.push(16);
+                put(&mut out, rate);
+                put(&mut out, channels);
+            }
+            Self::MicrophoneStop => out.push(17),
+            Self::MicrophoneData(ref pcm) => {
+                out.push(18);
+                out.extend_from_slice(pcm);
+            }
             Self::ClipboardReset => out.push(9),
             Self::ClipboardAdvertise => out.push(10),
             Self::ClipboardOffer(ref formats) => {
@@ -171,6 +188,9 @@ impl ToBridge {
             13 => Self::ClipboardData { ok: r.u8()? != 0 },
             14 => Self::AudioStart { rate: r.u32()?, channels: r.u32()? },
             15 => Self::AudioStop,
+            16 => Self::MicrophoneStart { rate: r.u32()?, channels: r.u32()? },
+            17 => Self::MicrophoneStop,
+            18 => Self::MicrophoneData(r.bytes(r.0.len())?.to_vec()),
             _ => return Err(invalid()),
         };
         r.end()?;
@@ -203,6 +223,7 @@ impl ToDaemon {
                 out
             }
             Self::Audio(pcm) => [&[6][..], pcm].concat(),
+            Self::Microphone(on) => vec![7, *on as u8],
         }
     }
 
@@ -220,6 +241,7 @@ impl ToDaemon {
                 Ok(Self::Cursor(Cursor { width, height, hot_x, hot_y, pixels: r.0.to_vec() }))
             }
             Some(6) => Ok(Self::Audio(data[1..].to_vec())),
+            Some(7) if data.len() == 2 => Ok(Self::Microphone(data[1] != 0)),
             Some(3..=5) => {
                 let mut r = Reader(&data[1..]);
                 let message = match data[0] {

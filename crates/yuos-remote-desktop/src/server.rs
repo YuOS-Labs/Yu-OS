@@ -26,6 +26,7 @@ use ironrdp_server::{
     RdpServerDisplayUpdates, RdpServerInputHandler, ServerError, ServerErrorExt, ServerEvent, ServerResult,
     TlsIdentityCtx,
 };
+use ironrdp_rdpsnd::pdu::AudioFormat;
 use tokio::io::unix::AsyncFd;
 use tokio::runtime::Handle;
 use tokio::sync::mpsc::UnboundedSender;
@@ -34,7 +35,7 @@ use tokio_rustls::TlsAcceptor;
 use crate::gfx::{self, Pipeline};
 use crate::proto::{self, Cursor, Frame, Rect, ToBridge, ToDaemon};
 use crate::seat::{self, RemoteSeat};
-use crate::{clipboard, config, input, pam, sound, tls};
+use crate::{clipboard, config, input, microphone, pam, sound, tls};
 
 const SELF: &str = "/usr/lib/yuos/bin/yuos-remote-desktop";
 const SIGN_IN_TIMEOUT: Duration = Duration::from_secs(60);
@@ -114,6 +115,7 @@ fn connection(stream: std::net::TcpStream, peer: SocketAddr, tls: TlsAcceptor, s
             .with_gfx_factory(Some(Box::new(gfx::Factory(pipeline))))
             .with_cliprdr_factory(Some(Box::new(clipboard::Factory(bound.clone()))))
             .with_sound_factory(Some(Box::new(sound::Factory(bound.clone()))))
+            .with_rdpeai_factory(Some(Box::new(microphone::Factory(bound.clone()))))
             .build();
         let _ = bound.events.set(server.event_sender().clone());
         match server.run_connection(stream).await {
@@ -365,8 +367,13 @@ impl ConnectionBinder for Binder {
             .ok_or_else(|| ServerError::reason("bind", "the remote session is not running"))?;
         session.link.request(size);
         let _ = self.bound.link.set(session.link.clone());
-        session.link.state.lock().unwrap().events = self.bound.events.get().cloned();
+        {
+            let mut state = session.link.state.lock().unwrap();
+            state.events = self.bound.events.get().cloned();
+            state.microphone = None;
+        }
         session.link.send(ToBridge::ClipboardReset);
+        session.link.send(ToBridge::MicrophoneStop);
         Ok(BoundConnection {
             display: Box::new(RemoteDisplay {
                 link: session.link.clone(),
@@ -439,6 +446,9 @@ struct LinkState {
     /// The session's sound, while a connection (identified by its `Bound`)
     /// plays it.
     audio: Option<(usize, sound::Output)>,
+    /// The format the client records in, once it can, and the recording while
+    /// an app in the session records.
+    microphone: Option<(AudioFormat, Option<Arc<microphone::Recording>>)>,
 }
 
 impl Link {
@@ -459,6 +469,7 @@ impl Link {
                 next_subscriber: 1,
                 events: None,
                 audio: None,
+                microphone: None,
             }),
             changed: tokio::sync::Notify::new(),
         })
@@ -488,6 +499,34 @@ impl Link {
             }
         };
         self.send(message);
+    }
+
+    /// The client of `bound` can record; ignored once a newer connection took
+    /// over.
+    pub fn microphone_available(&self, bound: &Bound, format: AudioFormat) {
+        {
+            let mut state = self.state.lock().unwrap();
+            let current = state.events.as_ref().zip(bound.events.get()).is_some_and(|(a, b)| a.same_channel(b));
+            if !current {
+                return;
+            }
+            state.microphone = Some((format.clone(), None));
+        }
+        self.send(ToBridge::MicrophoneStart { rate: format.n_samples_per_sec, channels: u32::from(format.n_channels) });
+    }
+
+    fn record(self: &Arc<Self>, on: bool) {
+        let mut state = self.state.lock().unwrap();
+        let state = &mut *state;
+        let (Some((format, recording)), Some(events)) = (state.microphone.as_mut(), state.events.as_ref()) else {
+            return;
+        };
+        match (on, recording.take()) {
+            (true, None) => *recording = Some(microphone::Recording::start(self.clone(), events.clone(), format.clone())),
+            (true, current) => *recording = current,
+            (false, Some(current)) => current.stop(events),
+            (false, None) => {}
+        }
     }
 
     pub fn send_with(&self, message: ToBridge, fd: Option<OwnedFd>) {
@@ -539,7 +578,7 @@ impl Link {
         self.send(ToBridge::Detach);
     }
 
-    fn receive(&self, data: &[u8], fd: Option<OwnedFd>) -> Result<()> {
+    fn receive(self: &Arc<Self>, data: &[u8], fd: Option<OwnedFd>) -> Result<()> {
         let mut released = Vec::new();
         match ToDaemon::decode(data)? {
             ToDaemon::Cursor(cursor) => self.state.lock().unwrap().cursor = Some(cursor),
@@ -579,6 +618,7 @@ impl Link {
                     }
                 }
             }
+            ToDaemon::Microphone(on) => self.record(on),
             ToDaemon::Audio(pcm) => {
                 let mut state = self.state.lock().unwrap();
                 let state = &mut *state;

@@ -50,6 +50,13 @@ The desktop's sound plays on the client. While a client plays it, the desktop
 has an output device called "Remote Audio", which is the default. Clients that
 support Opus (Yu Remote) get compressed audio; others get uncompressed PCM.
 
+## Microphone
+
+Apps on the desktop can record from the client's microphone, which appears as
+"Remote Microphone", the default input. The client records only while an app
+is recording, so its microphone indicator shows exactly when the desktop
+listens.
+
 ## Latency
 
 Only changed pixels are sent, and the client draws the pointer locally. Small

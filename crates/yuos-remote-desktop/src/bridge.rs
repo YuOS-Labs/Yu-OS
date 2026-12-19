@@ -4,8 +4,8 @@
 //! wlr-screencopy, captures the pointer image separately (the RDP client draws
 //! the pointer locally, so pointer motion never waits for a frame), injects
 //! input through the virtual pointer and keyboard protocols, sizes the
-//! virtual output through the compositor's IPC, and shares the clipboard and
-//! the session's sound.
+//! virtual output through the compositor's IPC, and shares the clipboard, the
+//! session's sound and the client's microphone.
 
 use std::io::{Read, Write};
 use std::os::fd::{AsFd, AsRawFd, FromRawFd, OwnedFd};
@@ -44,7 +44,7 @@ use wayland_protocols_wlr::virtual_pointer::v1::client::zwlr_virtual_pointer_v1:
 use xkbcommon::xkb;
 
 use crate::proto::{self, Cursor, Frame, Rect, ToBridge, ToDaemon};
-use crate::{clipboard, sound};
+use crate::{clipboard, microphone, sound};
 
 const REFRESH_HZ: u32 = 120;
 const RETRY: Duration = Duration::from_millis(100);
@@ -97,6 +97,7 @@ pub fn run() -> Result<()> {
         capture: Capture::default(),
         clipboard,
         sink: None,
+        source: None,
         running: true,
     };
     queue.roundtrip(&mut state)?;
@@ -116,6 +117,7 @@ pub fn run() -> Result<()> {
             libc::pollfd { fd: guard.connection_fd().as_raw_fd(), events: libc::POLLIN, revents: 0 },
             libc::pollfd { fd: state.daemon.as_raw_fd(), events: libc::POLLIN, revents: 0 },
             libc::pollfd { fd: state.sink.as_ref().map_or(-1, sound::Sink::fd), events: libc::POLLIN, revents: 0 },
+            libc::pollfd { fd: state.source.as_ref().map_or(-1, microphone::Source::fd), events: libc::POLLIN, revents: 0 },
         ];
         let timeout = state.timeout().map_or(-1, |delay| delay.as_millis().min(1000) as i32);
         if unsafe { libc::poll(fds.as_mut_ptr(), fds.len() as libc::nfds_t, timeout) } < 0 {
@@ -139,6 +141,12 @@ pub fn run() -> Result<()> {
         }
         if fds[2].revents != 0 {
             state.play()?;
+        }
+        if fds[3].revents != 0 {
+            state.listen()?;
+        }
+        if let Some(source) = &mut state.source {
+            source.pace();
         }
     }
     Ok(())
@@ -170,6 +178,8 @@ struct State {
     clipboard: Option<clipboard::Session>,
     /// The session's "Remote Audio" output, while the client plays it.
     sink: Option<sound::Sink>,
+    /// The session's "Remote Microphone", while the client can record.
+    source: Option<microphone::Source>,
     running: bool,
 }
 
@@ -198,7 +208,11 @@ struct Pending {
 impl State {
     fn timeout(&self) -> Option<Duration> {
         let now = Instant::now();
-        [self.capture.retry_at, self.cursor.as_ref().and_then(|cursor| cursor.next_at)]
+        [
+            self.capture.retry_at,
+            self.cursor.as_ref().and_then(|cursor| cursor.next_at),
+            self.source.as_ref().and_then(microphone::Source::deadline),
+        ]
             .into_iter()
             .flatten()
             .map(|at| at.saturating_duration_since(now))
@@ -302,6 +316,7 @@ impl State {
                     self.attached = false;
                     self.abort_capture();
                     self.sink = None;
+                    self.source = None;
                 }
                 ToBridge::Ack { buffer } => {
                     if let Some(busy) = self.capture.busy.get_mut(usize::from(buffer)) {
@@ -343,6 +358,18 @@ impl State {
                         .ok();
                 }
                 ToBridge::AudioStop => self.sink = None,
+                ToBridge::MicrophoneStart { rate, channels } => {
+                    self.source = None;
+                    self.source = microphone::Source::open(rate, channels)
+                        .inspect_err(|error| tracing::warn!(error = %format!("{error:#}"), "no remote microphone"))
+                        .ok();
+                }
+                ToBridge::MicrophoneStop => self.source = None,
+                ToBridge::MicrophoneData(pcm) => {
+                    if let Some(source) = &mut self.source {
+                        source.push(&pcm);
+                    }
+                }
                 message @ (ToBridge::ClipboardReset
                 | ToBridge::ClipboardAdvertise
                 | ToBridge::ClipboardOffer(_)
@@ -352,6 +379,24 @@ impl State {
                         clipboard.handle(message, fd);
                     }
                 }
+            }
+        }
+    }
+
+    /// Tell the daemon when an app starts or stops recording from the remote
+    /// microphone.
+    fn listen(&mut self) -> Result<()> {
+        let Some(source) = &mut self.source else { return Ok(()) };
+        match source.changed() {
+            Ok(Some(true)) => self.send(&ToDaemon::Microphone(true), None),
+            Ok(Some(false)) => {
+                self.source = self.source.take().and_then(|source| source.reopen().ok());
+                self.send(&ToDaemon::Microphone(false), None)
+            }
+            Ok(None) => Ok(()),
+            Err(_) => {
+                self.source = None;
+                self.send(&ToDaemon::Microphone(false), None)
             }
         }
     }
