@@ -102,6 +102,7 @@ jobs:
       - name: Build shared Core binaries
         env:
           RUSTFLAGS: "-C link-arg=-fuse-ld=mold"
+          YUOS_CLOUD_SERVER: ${{ secrets.YUOS_CLOUD_SERVER }}
         run: |
           rm -rf target/*-unknown-linux-musl target/release/yu* target/*-unknown-linux-gnu/release/yu*
           source scripts/lib/arch.sh

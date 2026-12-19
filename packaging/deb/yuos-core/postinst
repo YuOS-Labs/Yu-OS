@@ -114,6 +114,13 @@ case "$1" in
                 fi
                 deb-systemd-invoke restart yuosd.service >/dev/null 2>&1 || deb-systemd-invoke start yuosd.service >/dev/null 2>&1 || true
             fi
+            # A computer bound to Yu cloud stays on the relay with nobody signed in:
+            # lingering starts its owner's user services, yuos-cloud included, at boot.
+            getent passwd | while IFS=: read -r uname _ uid _ _ home _; do
+                if [ "$uid" -ge 1000 ] 2>/dev/null && [ -f "$home/.local/share/yuos/cloud/config.json" ]; then
+                    loginctl enable-linger "$uname" >/dev/null 2>&1 || true
+                fi
+            done
             # A live upgrade replaces the binaries under each signed-in session. Restart that
             # session's yuos-core user services and its resident Agent overlays (started by
             # the session outside systemd) so none keeps running the previous version.
@@ -130,7 +137,9 @@ case "$1" in
                         DBUS_SESSION_BUS_ADDRESS="unix:path=$user_rt/bus" "$@"
                 }
                 # shellcheck disable=SC2086
+                as_user systemctl --user daemon-reload >/dev/null 2>&1 || true
                 as_user systemctl --user --no-block try-restart $core_units >/dev/null 2>&1 || true
+                as_user systemctl --user --no-block start yuos-cloud.service >/dev/null 2>&1 || true
                 if pkill -u "$uid" -x -f "$overlay" >/dev/null 2>&1; then
                     for _ in 1 2 3 4 5 6 7 8 9 10; do
                         pgrep -u "$uid" -x -f "$overlay" >/dev/null 2>&1 || break

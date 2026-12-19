@@ -14,9 +14,14 @@ through the yuos-cloud relay, end-to-end encrypted, without running
   not an App's `YUOS_DATA_DIR`): `config.json` (server, device credentials,
   static X25519 key), `phones.json` (authorized phone keys) and
   `pending.json` (one-time bind secrets, 10 minutes).
-- `yuos-cloud.service` is enabled globally and runs `yu cloud run` in every
-  user session. It idles until `config.json` exists, then stays on the relay;
-  the user never starts or configures it.
+- `yuos-cloud.service` is enabled globally and runs `yu cloud run` with every
+  user manager. It idles until `config.json` exists, then stays on the relay;
+  the user never starts or configures it. Pairing enables lingering for the
+  calling uid (logind allows this for oneself without a session or password),
+  so the computer is online from boot with nobody signed in; the `yuos-core`
+  postinst does the same for computers bound before an upgrade.
+- The server URL is built in from `YUOS_CLOUD_SERVER` (a release secret);
+  builds without it need `yu cloud pair --server URL`.
 - Relay connector (`relay.rs`): one outbound WebSocket to
   `/v1/relay/device`, a `Noise_IK_25519_ChaChaPoly_SHA256` responder per phone
   connection, and multiplexed HTTP requests dispatched in-process to the agent

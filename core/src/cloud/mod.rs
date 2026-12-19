@@ -13,7 +13,8 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 
-pub const DEFAULT_SERVER: &str = "https://yu-cloud.example";
+/// Set by release builds; other builds pass `--server`.
+const DEFAULT_SERVER: Option<&str> = option_env!("YUOS_CLOUD_SERVER");
 const SERVICE: &str = "yuos-cloud.service";
 const PAIRING_TTL_SECS: u64 = 600;
 const NOISE_IK: &str = "Noise_IK_25519_ChaChaPoly_SHA256";
@@ -71,7 +72,7 @@ async fn run_connector() -> Result<Value, String> {
 }
 
 async fn pair(args: &[String]) -> Result<Value, String> {
-    let mut server = DEFAULT_SERVER.to_string();
+    let mut server = DEFAULT_SERVER.map(String::from);
     let mut name = crate::sysinfo::hostname();
     let mut json_events = false;
     let mut i = 0;
@@ -83,7 +84,7 @@ async fn pair(args: &[String]) -> Result<Value, String> {
             }
             "--server" => {
                 let value = args.get(i + 1).ok_or_else(|| format!("{} needs a value", args[i]))?;
-                server = value.trim_end_matches('/').to_string();
+                server = Some(value.trim_end_matches('/').to_string());
                 i += 2;
             }
             "--name" => {
@@ -94,6 +95,7 @@ async fn pair(args: &[String]) -> Result<Value, String> {
             other => return Err(format!("unknown flag for `pair`: {other}")),
         }
     }
+    let server = server.ok_or("this build has no Yu cloud server; pass --server URL")?;
     if load_config()?.is_some() {
         return Err(
             "this computer is already bound; use `yu cloud authorize-phone` to add a phone or `yu cloud unpair` first"
@@ -203,9 +205,13 @@ async fn authorize(
     } else {
         eprintln!("Claimed. Waiting for the phone to connect…");
     }
-    // The service runs in every session; this only covers a session that
-    // predates installing it.
-    let service = systemctl(&["start", SERVICE]);
+    // Lingering starts this user's services at boot, so the computer stays
+    // on the relay with nobody signed in.
+    let uid = unsafe { libc::getuid() }.to_string();
+    if let Err(error) = command("loginctl", &["--no-ask-password", "enable-linger", &uid]) {
+        eprintln!("yu cloud: enable-linger: {error}; the computer connects only while you are signed in");
+    }
+    let _ = command("systemctl", &["--user", "start", SERVICE]);
 
     let mut status = "claimed";
     while now() < expires_at {
@@ -219,7 +225,6 @@ async fn authorize(
         "status": status,
         "name": config.name,
         "device_id": config.device_id,
-        "service": service,
     }))
 }
 
@@ -237,7 +242,7 @@ fn status() -> Result<Value, String> {
         "name": config.name,
         "device_id": config.device_id,
         "phones": phones,
-        "service": systemctl(&["is-active", SERVICE]),
+        "service": command("systemctl", &["--user", "is-active", SERVICE]).unwrap_or_else(|error| error),
     }))
 }
 
@@ -258,17 +263,22 @@ async fn unpair() -> Result<Value, String> {
     Ok(json!({ "status": "unbound" }))
 }
 
-fn systemctl(args: &[&str]) -> String {
-    match std::process::Command::new("systemctl").arg("--user").args(args).output() {
-        Ok(out) => {
-            let stdout = String::from_utf8_lossy(&out.stdout).trim().to_string();
-            match (out.status.success(), stdout.is_empty()) {
-                (true, true) => "ok".into(),
-                (false, true) => String::from_utf8_lossy(&out.stderr).trim().to_string(),
-                _ => stdout,
-            }
-        }
-        Err(error) => error.to_string(),
+/// Runs a systemd tool, reaching this user's manager even from a shell
+/// without `XDG_RUNTIME_DIR` (e.g. `su` or SSH without a login session).
+fn command(program: &str, args: &[&str]) -> Result<String, String> {
+    let mut command = std::process::Command::new(program);
+    command.args(args);
+    if std::env::var_os("XDG_RUNTIME_DIR").is_none() {
+        command.env("XDG_RUNTIME_DIR", format!("/run/user/{}", unsafe { libc::getuid() }));
+    }
+    let out = command.output().map_err(|error| format!("{program}: {error}"))?;
+    let stdout = String::from_utf8_lossy(&out.stdout).trim().to_string();
+    if out.status.success() {
+        Ok(stdout)
+    } else if stdout.is_empty() {
+        Err(String::from_utf8_lossy(&out.stderr).trim().to_string())
+    } else {
+        Err(stdout)
     }
 }
 

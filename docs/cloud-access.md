@@ -14,7 +14,7 @@ authorize another phone.
 Without the desktop Agent, run the CLI command:
 
 ```bash
-yu cloud pair                 # default server https://yu-cloud.example
+yu cloud pair                 # release builds connect to the Yu cloud server
 yu cloud pair --name "Studio" --server https://cloud.example.com
 ```
 
@@ -22,9 +22,11 @@ The desktop Agent uses `--json-events` internally to receive QR and claim
 events; without that flag, the CLI continues to display a terminal QR code.
 
 Sign in to the Yu mobile app, open **Computers → Add computer** and scan the
-QR. The computer connects to the relay by itself: `yuos-cloud.service` runs in
-every user session and comes online within seconds of the binding. The
-pairing command returns once the phone has completed the encrypted handshake.
+QR. The computer connects to the relay by itself within seconds of the
+binding, and again at every boot without anyone signing in: pairing lets the
+user linger, so systemd starts `yuos-cloud.service` with the user's services.
+The pairing command returns once the phone has completed the encrypted
+handshake.
 QR codes expire after 10 minutes and work once.
 
 One account can bind any number of computers. Each phone must be authorized on
