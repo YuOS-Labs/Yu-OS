@@ -88,7 +88,25 @@ void IElementRenderer::calculateUVForSurface(CRenderContext& ctx, PHLWINDOW pWin
             }
         }
 
-        if (projSize != Vector2D{} && fixMisalignedFSV1) {
+        // Show only the xdg_surface window geometry of the main surface, so client-drawn shadows
+        // outside it are not rendered inside the window box.
+        bool geometryCrop = false;
+        if (main && pWindow) {
+            const auto GEOM = pWindow->backend().geometry().box;
+            const auto SIZE = pSurface->m_current.size;
+            if (GEOM.x >= 0 && GEOM.y >= 0 && GEOM.w > 0 && GEOM.h > 0 && SIZE.x > 0 && SIZE.y > 0 &&
+                (GEOM.x > 0 || GEOM.y > 0 || GEOM.w < SIZE.x || GEOM.h < SIZE.y)) {
+                const auto SPAN = uvBR - uvTL;
+                const auto TL   = uvTL;
+                uvTL            = TL + SPAN * (GEOM.pos() / SIZE);
+                uvBR            = TL + SPAN * ((GEOM.pos() + GEOM.size()) / SIZE).clamp({}, Vector2D{1, 1});
+                geometryCrop    = true;
+            }
+        }
+
+        if (geometryCrop) {
+            // the window box already matches the geometry
+        } else if (projSize != Vector2D{} && fixMisalignedFSV1) {
             // instead of nearest_neighbor (we will repeat / skip)
             // just cut off / expand surface
             const Vector2D PIXELASUV   = Vector2D{1, 1} / pSurface->m_current.bufferSize;
@@ -123,34 +141,6 @@ void IElementRenderer::calculateUVForSurface(CRenderContext& ctx, PHLWINDOW pWin
                 }
             }
         }
-
-        m_renderData.primarySurfaceUVTopLeft     = uvTL;
-        m_renderData.primarySurfaceUVBottomRight = uvBR;
-
-        if (m_renderData.primarySurfaceUVTopLeft == Vector2D() && m_renderData.primarySurfaceUVBottomRight == Vector2D(1, 1)) {
-            // No special UV mods needed
-            m_renderData.primarySurfaceUVTopLeft     = Vector2D(-1, -1);
-            m_renderData.primarySurfaceUVBottomRight = Vector2D(-1, -1);
-        }
-
-        if (!main || !pWindow)
-            return;
-
-        // FIXME: this doesn't work. We always set MAXIMIZED anyways, so this doesn't need to work, but it's problematic.
-
-        // CBox geom = pWindow->backend().geometry().box;
-
-        // // Adjust UV based on the xdg_surface geometry
-        // if (geom.x != 0 || geom.y != 0 || geom.w != 0 || geom.h != 0) {
-        //     const auto XPERC = geom.x / pSurface->m_current.size.x;
-        //     const auto YPERC = geom.y / pSurface->m_current.size.y;
-        //     const auto WPERC = (geom.x + geom.w ? geom.w : pSurface->m_current.size.x) / pSurface->m_current.size.x;
-        //     const auto HPERC = (geom.y + geom.h ? geom.h : pSurface->m_current.size.y) / pSurface->m_current.size.y;
-
-        //     const auto TOADDTL = Vector2D(XPERC * (uvBR.x - uvTL.x), YPERC * (uvBR.y - uvTL.y));
-        //     uvBR               = uvBR - Vector2D((1.0 - WPERC) * (uvBR.x - uvTL.x), (1.0 - HPERC) * (uvBR.y - uvTL.y));
-        //     uvTL               = uvTL + TOADDTL;
-        // }
 
         m_renderData.primarySurfaceUVTopLeft     = uvTL;
         m_renderData.primarySurfaceUVBottomRight = uvBR;

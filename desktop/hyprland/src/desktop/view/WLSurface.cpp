@@ -56,7 +56,7 @@ bool CWLSurface::small() const {
     const auto REPORTED_SIZE = O->backend().reportedSize();
     if (!O->backend().isX11()) {
         const auto GEOM = O->backend().geometry().box;
-        if (GEOM.x < 0 || GEOM.y < 0)
+        if (GEOM.x != 0 || GEOM.y != 0)
             return false;
     }
 
@@ -116,14 +116,13 @@ CRegion CWLSurface::computeDamage(const std::optional<CBox>& box) const {
     // Convert buffer damage to logical coordinates
     damage.scale(SURFSIZE / SCALEDSRCSIZE);
 
-    // Shift damage for Wayland windows whose xdg_surface geometry starts at negative coordinates
-    // (e.g. CSD subsurfaces above/left of the main surface), or center genuinely small surfaces.
+    // Shift damage so the xdg_surface geometry origin is at the window position, or center genuinely small surfaces.
     if (m_view && m_view->type() == VIEW_TYPE_WINDOW && !m_fillIgnoreSmall) {
         const auto WINDOW = dynamicPointerCast<CWindow>(m_view.lock());
         if (WINDOW) {
             const auto GEOM = WINDOW->backend().isX11() ? CBox{} : WINDOW->backend().geometry().box;
-            if (GEOM.x < 0 || GEOM.y < 0)
-                damage.translate({-std::min(0.0, GEOM.x), -std::min(0.0, GEOM.y)});
+            if (GEOM.x != 0 || GEOM.y != 0)
+                damage.translate(-GEOM.pos());
             else if (small()) {
                 const auto REP = WINDOW->backend().reportedSize();
                 damage.translate(((REP - SURFSIZE) / 2.0).clamp({}, {INFINITY, INFINITY}));

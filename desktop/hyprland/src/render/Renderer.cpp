@@ -782,22 +782,24 @@ void IHyprRenderer::renderWindow(CRenderContext& ctx, PHLWINDOW pWindow, PHLMONI
             renderdata.blur = false;
         }
 
-        const auto     WIN_GEOM = pWindow->backend().isX11() ? CBox{} : pWindow->backend().geometry().box;
-        const Vector2D NEG_GEOM = {std::min(0.0, WIN_GEOM.x), std::min(0.0, WIN_GEOM.y)};
+        // The xdg_surface window geometry starts at the window position. A positive offset (client-drawn
+        // shadows) is cropped from the main surface in calculateUVForSurface; a negative one shifts it.
+        const auto WIN_GEOM  = pWindow->backend().isX11() ? CBox{} : pWindow->backend().geometry().box;
+        const bool MAIN_CROP = WIN_GEOM.x >= 0 && WIN_GEOM.y >= 0;
 
         renderdata.surfaceCounter = 0;
         pWindow->wlSurface()->resource()->breadthfirst(
-            [&ctx, &renderdata, &pWindow, NEG_GEOM](SP<CWLSurfaceResource> s, const Vector2D& offset, void* data) {
+            [&ctx, &renderdata, &pWindow, WIN_GEOM, MAIN_CROP](SP<CWLSurfaceResource> s, const Vector2D& offset, void* data) {
                 if (!s->m_current.texture)
                     return;
 
                 if (s->m_current.size.x < 1 || s->m_current.size.y < 1)
                     return;
 
-                renderdata.localPos    = offset - NEG_GEOM;
+                renderdata.mainSurface = s == pWindow->wlSurface()->resource();
+                renderdata.localPos    = renderdata.mainSurface && MAIN_CROP ? Vector2D{} : offset - WIN_GEOM.pos();
                 renderdata.texture     = s->m_current.texture;
                 renderdata.surface     = s;
-                renderdata.mainSurface = s == pWindow->wlSurface()->resource();
                 addPassElement(ctx, makeUnique<CSurfacePassElement>(renderdata));
                 renderdata.surfaceCounter++;
             },

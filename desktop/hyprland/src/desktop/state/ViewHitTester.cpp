@@ -282,9 +282,8 @@ SP<CWLSurfaceResource> CViewHitTester::windowSurfaceAt(const Vector2D& pos, PHLW
         return PPOPUP->wlSurface()->resource();
     }
 
-    const auto     GEOM     = window->backend().geometry().box;
-    const Vector2D NEG_GEOM = {std::min(0.0, GEOM.x), std::min(0.0, GEOM.y)};
-    const Vector2D OFFSET   = NEG_GEOM != Vector2D{} ? NEG_GEOM : -window->wlSurface()->correctSmallVec();
+    const Vector2D GEOM_POS = window->backend().isX11() ? Vector2D{} : window->backend().geometry().box.pos();
+    const Vector2D OFFSET   = GEOM_POS != Vector2D{} ? GEOM_POS : -window->wlSurface()->correctSmallVec();
 
     auto [surf, local] = window->wlSurface()->resource()->at(pos - window->position(Desktop::View::IGeometric::GEOMETRIC_GOAL) + OFFSET, true);
     if (surf) {

@@ -328,7 +328,7 @@ Vector2D CSubsurface::coordsGlobal() const {
 
     if (!m_windowParent.expired()) {
         const auto GEOM = m_windowParent->backend().isX11() ? CBox{} : m_windowParent->backend().geometry().box;
-        coords += m_windowParent->position(Desktop::View::IGeometric::GEOMETRIC_CURRENT) - Vector2D{std::min(0.0, GEOM.x), std::min(0.0, GEOM.y)};
+        coords += m_windowParent->position(Desktop::View::IGeometric::GEOMETRIC_CURRENT) - GEOM.pos();
     } else if (m_popupParent)
         coords += m_popupParent->coordsGlobal();
     else if (!m_layerSurfaceParent.expired())
