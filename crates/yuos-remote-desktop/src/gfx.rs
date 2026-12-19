@@ -25,8 +25,12 @@ use crate::proto::Rect;
 /// How long a client that offers the graphics pipeline gets to finish
 /// negotiating it before frames go out as bitmaps.
 pub const NEGOTIATION: Duration = Duration::from_secs(2);
-/// Unacknowledged frames on the wire; more would only queue behind a slow link.
-const IN_FLIGHT: u32 = 2;
+/// Unacknowledged frames on the wire: about a round trip's worth at 60 frames
+/// a second, so a long link still shows every frame, but the fewest once
+/// acknowledgements come back well behind the round trip, as frames then
+/// only queue behind a slow link.
+const IN_FLIGHT: (u32, u32) = (2, 8);
+const FRAME_MS: f32 = 1000.0 / 60.0;
 const BITRATE: u32 = 40_000_000;
 /// Changes up to this many pixels go out losslessly as Planar bitmaps, which
 /// skips the H.264 encode and decode; larger ones as H.264.
@@ -144,7 +148,13 @@ impl Output {
 
     /// Whether the client has room for another frame.
     pub fn accepts_frame(&self) -> bool {
-        !self.handle.lock().unwrap().should_backpressure()
+        let mut server = self.handle.lock().unwrap();
+        let window = match server.qoe_snapshot() {
+            Some(qoe) if qoe.avg_rtt_ms < qoe.min_rtt_ms * 2.0 + 10.0 => (qoe.min_rtt_ms / FRAME_MS).ceil() as u32 + 1,
+            _ => IN_FLIGHT.0,
+        };
+        server.set_max_frames_in_flight(window.clamp(IN_FLIGHT.0, IN_FLIGHT.1));
+        !server.should_backpressure()
     }
 
     /// Encode and send `image`, of which only `damage` changed since the last
@@ -162,7 +172,6 @@ impl Output {
             }
             let id = server.create_surface(width, height).context("create the graphics surface")?;
             server.map_surface_to_output(id, 0, 0);
-            server.set_max_frames_in_flight(IN_FLIGHT);
             self.surface = Some((id, width, height));
             self.encoder = Some(encoder()?);
             self.planes = Some(Planes::new(usize::from(width), usize::from(height)));

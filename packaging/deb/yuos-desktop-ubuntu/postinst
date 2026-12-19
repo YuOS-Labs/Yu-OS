@@ -38,6 +38,9 @@ case "$1" in
             [ -e /etc/yuos/first-run ] || install -Dm0644 /dev/null /etc/yuos/first-run
             systemd-sysusers || true
             systemd-tmpfiles --create || true
+            if [ -x /usr/lib/systemd/systemd-sysctl ]; then
+                /usr/lib/systemd/systemd-sysctl /usr/lib/sysctl.d/60-yuos-desktop-responsiveness.conf >/dev/null 2>&1 || true
+            fi
             if [ -d /run/systemd/system ]; then
                 systemctl daemon-reload >/dev/null 2>&1 || true
                 systemctl start yuos-desktop-enroll-users.path >/dev/null 2>&1 || true

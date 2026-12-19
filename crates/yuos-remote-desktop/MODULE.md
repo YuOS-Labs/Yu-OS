@@ -41,7 +41,10 @@ and `NODEVICE_SELECT=1`.
   rectangles into its I420 copy of the screen and sends only pixels that
   changed. The compositor also damages the area under the pointer, which the
   client draws itself, so those frames cost nothing.
-- At most two graphics frames wait for the client's acknowledgement.
+- Frames in flight: about a round trip's worth at 60 frames a second (2 to 8,
+  from the frame acknowledgements' round-trip time), so a long link still gets
+  every frame. Once acknowledgements fall well behind the round trip, frames
+  are queueing, and only two wait for acknowledgement.
 - No queues: the daemon keeps the latest frame and merged damage. The encoder
   pulls whatever is newest, so a slow client skips frames instead of falling
   behind. With two buffers, one capture always waits for the next damage while
@@ -51,7 +54,9 @@ and `NODEVICE_SELECT=1`.
   `ext-image-copy-capture` and the daemon sends it as an RDP pointer.
 - The bridge sets the output to the client size at 120 Hz and turns off
   Hyprland animations, blur and shadows.
-- `TCP_NODELAY` is set on every connection.
+- `TCP_NODELAY` is set on every connection. The desktop's sysctl
+  (`60-yuos-desktop-responsiveness.conf`) uses BBR and keeps the congestion
+  window between frames, which matters over SSH tunnels on long, lossy paths.
 
 ## Files
 

@@ -43,8 +43,10 @@ all remote users.
 Only changed pixels are sent, and the client draws the pointer locally. Small
 changes such as typing go out losslessly; larger ones such as scrolling or a
 new page go out as H.264. Frames never queue: if the network is slower than the
-screen, the client gets the newest frame instead of a backlog. The remote
-desktop runs at 120 Hz without animations, blur or shadows.
+screen, the client gets the newest frame instead of a backlog. On a long link,
+enough frames stay in flight for the full frame rate. The remote desktop runs
+at 120 Hz without animations, blur or shadows, and the system uses BBR so a
+lossy network (VPN, Wi-Fi) does not throttle frames.
 
 H.264 needs a client that supports it. Windows Remote Desktop Connection and
 Windows App do. Ubuntu's FreeRDP package is built without H.264, so it falls
