@@ -10,6 +10,7 @@ mod proto;
 mod seat;
 mod server;
 mod session;
+mod sound;
 mod tls;
 
 fn main() {

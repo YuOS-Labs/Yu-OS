@@ -34,7 +34,7 @@ use tokio_rustls::TlsAcceptor;
 use crate::gfx::{self, Pipeline};
 use crate::proto::{self, Cursor, Frame, Rect, ToBridge, ToDaemon};
 use crate::seat::{self, RemoteSeat};
-use crate::{clipboard, config, input, pam, tls};
+use crate::{clipboard, config, input, pam, sound, tls};
 
 const SELF: &str = "/usr/lib/yuos/bin/yuos-remote-desktop";
 const SIGN_IN_TIMEOUT: Duration = Duration::from_secs(60);
@@ -113,6 +113,7 @@ fn connection(stream: std::net::TcpStream, peer: SocketAddr, tls: TlsAcceptor, s
             .with_honor_client_desktop_size(Some(MAX_SIZE))
             .with_gfx_factory(Some(Box::new(gfx::Factory(pipeline))))
             .with_cliprdr_factory(Some(Box::new(clipboard::Factory(bound.clone()))))
+            .with_sound_factory(Some(Box::new(sound::Factory(bound.clone()))))
             .build();
         let _ = bound.events.set(server.event_sender().clone());
         match server.run_connection(stream).await {
@@ -435,6 +436,9 @@ struct LinkState {
     next_subscriber: u64,
     /// The newest bound connection's server, for what the bridge sends it.
     events: Option<UnboundedSender<ServerEvent>>,
+    /// The session's sound, while a connection (identified by its `Bound`)
+    /// plays it.
+    audio: Option<(usize, sound::Output)>,
 }
 
 impl Link {
@@ -454,6 +458,7 @@ impl Link {
                 subscriber: 0,
                 next_subscriber: 1,
                 events: None,
+                audio: None,
             }),
             changed: tokio::sync::Notify::new(),
         })
@@ -461,6 +466,28 @@ impl Link {
 
     fn send(&self, message: ToBridge) {
         self.send_with(message, None);
+    }
+
+    /// Start or stop playing the session's sound to `owner`'s client. A
+    /// connection that was replaced cannot stop its successor's sound.
+    pub fn set_audio(&self, owner: &Arc<Bound>, audio: Option<sound::Output>) {
+        let owner = Arc::as_ptr(owner) as usize;
+        let message = {
+            let mut state = self.state.lock().unwrap();
+            match audio {
+                Some(output) => {
+                    let message = ToBridge::AudioStart { rate: output.rate, channels: output.channels };
+                    state.audio = Some((owner, output));
+                    message
+                }
+                None if state.audio.as_ref().is_some_and(|(current, _)| *current == owner) => {
+                    state.audio = None;
+                    ToBridge::AudioStop
+                }
+                None => return,
+            }
+        };
+        self.send(message);
     }
 
     pub fn send_with(&self, message: ToBridge, fd: Option<OwnedFd>) {
@@ -549,6 +576,15 @@ impl Link {
                     }
                     if let Some(older) = state.latest.replace(frame) {
                         released.push(older.buffer);
+                    }
+                }
+            }
+            ToDaemon::Audio(pcm) => {
+                let mut state = self.state.lock().unwrap();
+                let state = &mut *state;
+                if let (Some((_, output)), Some(events)) = (state.audio.as_mut(), state.events.as_ref()) {
+                    for wave in output.push(&pcm) {
+                        let _ = events.send(ServerEvent::Rdpsnd(wave));
                     }
                 }
             }

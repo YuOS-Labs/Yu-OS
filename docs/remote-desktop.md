@@ -44,6 +44,12 @@ Text and images copied on either side can be pasted on the other. When a
 client connects, the desktop takes over the client's clipboard; after that,
 every copy on either side replaces the other's clipboard.
 
+## Sound
+
+The desktop's sound plays on the client. While a client plays it, the desktop
+has an output device called "Remote Audio", which is the default. Clients that
+support Opus (Yu Remote) get compressed audio; others get uncompressed PCM.
+
 ## Latency
 
 Only changed pixels are sent, and the client draws the pointer locally. Small

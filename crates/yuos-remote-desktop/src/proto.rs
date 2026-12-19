@@ -52,6 +52,9 @@ pub enum ToBridge {
     ClipboardRender(u32),
     /// The client's data for a paste in the session, in the attached memfd.
     ClipboardData { ok: bool },
+    /// Play the session's sound to the client as 16-bit PCM in this layout.
+    AudioStart { rate: u32, channels: u32 },
+    AudioStop,
 }
 
 pub enum ToDaemon {
@@ -63,6 +66,8 @@ pub enum ToDaemon {
     ClipboardData { ok: bool },
     /// The session pastes the client's clipboard in this format.
     ClipboardPaste(u32),
+    /// Interleaved 16-bit PCM the session played.
+    Audio(Vec<u8>),
 }
 
 #[derive(Debug)]
@@ -106,6 +111,12 @@ impl ToBridge {
                 out.push(13);
                 out.push(ok as u8);
             }
+            Self::AudioStart { rate, channels } => {
+                out.push(14);
+                put(&mut out, rate);
+                put(&mut out, channels);
+            }
+            Self::AudioStop => out.push(15),
             Self::Attach { width, height, scale } => {
                 out.push(1);
                 put(&mut out, width);
@@ -158,6 +169,8 @@ impl ToBridge {
             11 => Self::ClipboardOffer(r.formats()?),
             12 => Self::ClipboardRender(r.u32()?),
             13 => Self::ClipboardData { ok: r.u8()? != 0 },
+            14 => Self::AudioStart { rate: r.u32()?, channels: r.u32()? },
+            15 => Self::AudioStop,
             _ => return Err(invalid()),
         };
         r.end()?;
@@ -189,6 +202,7 @@ impl ToDaemon {
                 put(&mut out, *format);
                 out
             }
+            Self::Audio(pcm) => [&[6][..], pcm].concat(),
         }
     }
 
@@ -205,6 +219,7 @@ impl ToDaemon {
                 }
                 Ok(Self::Cursor(Cursor { width, height, hot_x, hot_y, pixels: r.0.to_vec() }))
             }
+            Some(6) => Ok(Self::Audio(data[1..].to_vec())),
             Some(3..=5) => {
                 let mut r = Reader(&data[1..]);
                 let message = match data[0] {

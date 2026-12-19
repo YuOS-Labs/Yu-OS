@@ -4,7 +4,8 @@
 //! wlr-screencopy, captures the pointer image separately (the RDP client draws
 //! the pointer locally, so pointer motion never waits for a frame), injects
 //! input through the virtual pointer and keyboard protocols, sizes the
-//! virtual output through the compositor's IPC, and shares the clipboard.
+//! virtual output through the compositor's IPC, and shares the clipboard and
+//! the session's sound.
 
 use std::io::{Read, Write};
 use std::os::fd::{AsFd, AsRawFd, FromRawFd, OwnedFd};
@@ -42,8 +43,8 @@ use wayland_protocols_wlr::virtual_pointer::v1::client::zwlr_virtual_pointer_man
 use wayland_protocols_wlr::virtual_pointer::v1::client::zwlr_virtual_pointer_v1::ZwlrVirtualPointerV1;
 use xkbcommon::xkb;
 
-use crate::clipboard;
 use crate::proto::{self, Cursor, Frame, Rect, ToBridge, ToDaemon};
+use crate::{clipboard, sound};
 
 const REFRESH_HZ: u32 = 120;
 const RETRY: Duration = Duration::from_millis(100);
@@ -95,6 +96,7 @@ pub fn run() -> Result<()> {
         tuned: false,
         capture: Capture::default(),
         clipboard,
+        sink: None,
         running: true,
     };
     queue.roundtrip(&mut state)?;
@@ -113,9 +115,10 @@ pub fn run() -> Result<()> {
         let mut fds = [
             libc::pollfd { fd: guard.connection_fd().as_raw_fd(), events: libc::POLLIN, revents: 0 },
             libc::pollfd { fd: state.daemon.as_raw_fd(), events: libc::POLLIN, revents: 0 },
+            libc::pollfd { fd: state.sink.as_ref().map_or(-1, sound::Sink::fd), events: libc::POLLIN, revents: 0 },
         ];
         let timeout = state.timeout().map_or(-1, |delay| delay.as_millis().min(1000) as i32);
-        if unsafe { libc::poll(fds.as_mut_ptr(), 2, timeout) } < 0 {
+        if unsafe { libc::poll(fds.as_mut_ptr(), fds.len() as libc::nfds_t, timeout) } < 0 {
             let error = std::io::Error::last_os_error();
             if error.kind() != std::io::ErrorKind::Interrupted {
                 return Err(error.into());
@@ -133,6 +136,9 @@ pub fn run() -> Result<()> {
         queue.dispatch_pending(&mut state)?;
         if fds[1].revents != 0 {
             state.daemon_messages()?;
+        }
+        if fds[2].revents != 0 {
+            state.play()?;
         }
     }
     Ok(())
@@ -162,6 +168,8 @@ struct State {
     tuned: bool,
     capture: Capture,
     clipboard: Option<clipboard::Session>,
+    /// The session's "Remote Audio" output, while the client plays it.
+    sink: Option<sound::Sink>,
     running: bool,
 }
 
@@ -293,6 +301,7 @@ impl State {
                 ToBridge::Detach => {
                     self.attached = false;
                     self.abort_capture();
+                    self.sink = None;
                 }
                 ToBridge::Ack { buffer } => {
                     if let Some(busy) = self.capture.busy.get_mut(usize::from(buffer)) {
@@ -327,6 +336,13 @@ impl State {
                     }
                     self.pointer.frame();
                 }
+                ToBridge::AudioStart { rate, channels } => {
+                    self.sink = None;
+                    self.sink = sound::Sink::open(rate, channels)
+                        .inspect_err(|error| tracing::warn!(error = %format!("{error:#}"), "no remote audio output"))
+                        .ok();
+                }
+                ToBridge::AudioStop => self.sink = None,
                 message @ (ToBridge::ClipboardReset
                 | ToBridge::ClipboardAdvertise
                 | ToBridge::ClipboardOffer(_)
@@ -336,6 +352,18 @@ impl State {
                         clipboard.handle(message, fd);
                     }
                 }
+            }
+        }
+    }
+
+    /// Pass on what apps played into the remote audio output.
+    fn play(&mut self) -> Result<()> {
+        match self.sink.as_mut().and_then(sound::Sink::read) {
+            Some(pcm) if pcm.is_empty() => Ok(()),
+            Some(pcm) => self.send(&ToDaemon::Audio(pcm), None),
+            None => {
+                self.sink = None;
+                Ok(())
             }
         }
     }

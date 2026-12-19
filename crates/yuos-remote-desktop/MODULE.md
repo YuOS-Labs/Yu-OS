@@ -12,7 +12,7 @@ guide is [`docs/remote-desktop.md`](../../docs/remote-desktop.md).
 | --- | --- | --- |
 | `serve` | Root, `yuos-remote-desktop.service` | TLS RDP listener built on IronRDP. Client Info credentials go through PAM `yuos-desktop`; one remote login per account survives disconnects; a reconnect verifies the password again and rebinds |
 | `session` | Root, one per login | The greetd equivalent: PAM auth/account/setcred/open_session with `PAM_RHOST` and `XDG_SEAT`, then `yuos-display-session --desktop` and the bridge as the user. Closing the control socket logs the user out |
-| `bridge` | The user, inside the session | `wlr-screencopy` into two sealed memfds shared with the daemon, pointer capture, virtual pointer and keyboard, Hyprland IPC for output mode, scale and effects, and the session's clipboard |
+| `bridge` | The user, inside the session | `wlr-screencopy` into two sealed memfds shared with the daemon, pointer capture, virtual pointer and keyboard, Hyprland IPC for output mode, scale and effects, the session's clipboard and its sound |
 | `status`, `enable [--public]`, `disable` | Administrator | Listen address in `/etc/yuos/remote-desktop.conf` (default `127.0.0.1:3389`) and the unit state |
 
 The bridge is admitted as a Login-origin Wayland client: the compositor accepts
@@ -70,6 +70,19 @@ at most 100 MiB. A connection starts with the client's clipboard, as with
 Windows: the session's copies go to the client after the client's first format
 list.
 
+## Sound
+
+The daemon offers the client's `RDPSND` channel Opus at 48 kHz stereo
+(128 kbit/s, 20 ms frames), then 16-bit PCM at 48 and 44.1 kHz, and takes the
+first the client accepts (`sound.rs`). While the channel plays, the bridge runs
+`pw-record` with `media.class = Audio/Sink`: its capture stream is the session's
+"Remote Audio" output, which WirePlumber makes the default through its
+priority. The bridge passes the PCM that apps play into it to the daemon, which
+encodes whole frames and sends them as waves; silent frames are skipped, and an
+idle output produces no data. The output goes when the client stops playing or
+detaches. IronRDP keeps at most four waves queued, so audio never lags behind a
+slow link.
+
 ## Files
 
 | Path | Role |
@@ -79,12 +92,14 @@ list.
 | `src/session.rs`, `src/pam.rs` | Root login worker and libpam FFI |
 | `src/bridge.rs` | In-session capture, pointer and input |
 | `src/clipboard.rs` | Clipboard relay in the daemon and the session's data-control clipboard in the bridge |
+| `src/sound.rs` | Audio formats and Opus encoding in the daemon, the "Remote Audio" output in the bridge |
 | `src/proto.rs` | Daemon/bridge `SOCK_SEQPACKET` messages with `SCM_RIGHTS` buffers |
 | `src/seat.rs` | vkms device and logind seat lifetime |
 | `src/config.rs`, `src/tls.rs` | Administrator commands and the self-signed identity in `/var/lib/yuos/remote-desktop/` |
 | `../../desktop/hyprland-yuos/session/yuos-remote-desktop.service`, `72-yuos-remote-seat.rules`, `yuos-remote-desktop-vkms.conf` | Unit, seat rule and `vkms create_default_dev=0` |
 
 Build with `cargo build --release -p yuos-remote-desktop --locked`; it needs the
-GNU PAM development files and `nasm` (OpenH264 assembly). `yuos-desktop` installs the binary as
+GNU PAM development files, `nasm` (OpenH264 assembly) and `cmake` (the bundled
+libopus). `yuos-desktop` installs the binary as
 `/usr/lib/yuos/bin/yuos-remote-desktop`, with a symlink at
 `/usr/local/bin/yuos-remote-desktop`.
