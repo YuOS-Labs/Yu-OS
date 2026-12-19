@@ -96,6 +96,9 @@ resources, including the Browser's blue compass. These overrides do not
 change the installed App icons. The Shell uses Adwaita for themed icons,
 including the generic executable icon, with application artwork available
 through the hicolor fallback.
+Website shortcuts that a Chromium-family browser saves with its logo badge get
+the website's own icon: the Shell downloads the largest icon the site publishes
+and points the shortcut's `Icon=` at it.
 Qt loads artwork for the output's pixel ratio and the largest hover scale
 without cropping or changing the click or scroll geometry. The Agent button
 follows the same hover magnification as App icons and redraws its pixel avatar

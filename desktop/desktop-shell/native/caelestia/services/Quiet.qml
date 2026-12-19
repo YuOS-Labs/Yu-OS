@@ -340,14 +340,27 @@ Singleton {
 
     onDockWindowsChanged: Qt.callLater(refreshRuntimeIcons)
     onDockRowsChanged: Qt.callLater(syncDock)
+    onByDesktopIdChanged: Qt.callLater(refreshWebShortcutIcons)
     Component.onCompleted: {
         Qt.callLater(syncDock);
         Qt.callLater(refreshRuntimeIcons);
+        Qt.callLater(refreshWebShortcutIcons);
     }
 
     function refreshRuntimeIcons(): void {
         if (!runtimeIconsProc.running)
             runtimeIconsProc.running = true;
+    }
+
+    function refreshWebShortcutIcons(): void {
+        if (!webShortcutIconsProc.running)
+            webShortcutIconsProc.running = true;
+    }
+
+    Process {
+        id: webShortcutIconsProc
+
+        command: ["/usr/bin/python3", Quickshell.shellPath("utils/scripts/web_shortcut_icons.py")]
     }
 
     Process {
