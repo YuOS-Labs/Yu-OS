@@ -50,13 +50,23 @@ pub fn run(command: &str, args: &[String]) -> Result<Value, String> {
         "authorize-phone" => runtime.block_on(authorize_phone(args)),
         "status" => status(),
         "unpair" => runtime.block_on(unpair()),
-        "run" => {
-            let config = load_config()?.ok_or("this computer is not bound; run `yu cloud pair`")?;
-            runtime.block_on(relay::run(config))
-        }
+        "run" => runtime.block_on(run_connector()),
         other => Err(format!(
             "unknown cloud command: {other} (pair, authorize-phone, status, unpair, run)"
         )),
+    }
+}
+
+/// The per-user service: idle while this computer is unbound, then keeps it
+/// on the relay. Binding is picked up within seconds.
+async fn run_connector() -> Result<Value, String> {
+    loop {
+        match load_config()? {
+            Some(config) => {
+                relay::run(config).await?;
+            }
+            None => tokio::time::sleep(Duration::from_secs(2)).await,
+        }
     }
 }
 
@@ -193,7 +203,9 @@ async fn authorize(
     } else {
         eprintln!("Claimed. Waiting for the phone to connect…");
     }
-    let service = start_service();
+    // The service runs in every session; this only covers a session that
+    // predates installing it.
+    let service = systemctl(&["start", SERVICE]);
 
     let mut status = "claimed";
     while now() < expires_at {
@@ -242,17 +254,8 @@ async fn unpair() -> Result<Value, String> {
     if !response.status().is_success() && response.status() != reqwest::StatusCode::UNAUTHORIZED {
         return Err(format!("server refused unbind: {}", response.status()));
     }
-    systemctl(&["disable", "--now", SERVICE]);
     std::fs::remove_dir_all(dir()).map_err(|error| format!("remove {}: {error}", dir().display()))?;
     Ok(json!({ "status": "unbound" }))
-}
-
-fn start_service() -> String {
-    let state = systemctl(&["enable", "--now", SERVICE]);
-    if state != "ok" {
-        eprintln!("Could not start {SERVICE} ({state}); run `yu cloud run` instead.");
-    }
-    state
 }
 
 fn systemctl(args: &[&str]) -> String {
@@ -309,8 +312,10 @@ fn update_pending(change: impl FnOnce(&mut Vec<PendingSecret>)) -> Result<(), St
     })
 }
 
+/// Per-user, independent of an App's `YUOS_DATA_DIR`, so the CLI started from
+/// any context and the user service share one binding.
 fn dir() -> PathBuf {
-    crate::paths::data_dir().join("cloud")
+    crate::paths::user_data_dir().join("cloud")
 }
 
 fn load_config() -> Result<Option<Config>, String> {

@@ -1,7 +1,6 @@
 [Unit]
 Description=YuOS: encrypted phone access through the Yu cloud relay
-After=network-online.target
-ConditionPathExists=%h/.local/share/yuos/cloud/config.json
+ConditionFileIsExecutable=/usr/local/bin/yu
 StartLimitIntervalSec=300
 StartLimitBurst=5
 

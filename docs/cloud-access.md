@@ -22,9 +22,10 @@ The desktop Agent uses `--json-events` internally to receive QR and claim
 events; without that flag, the CLI continues to display a terminal QR code.
 
 Sign in to the Yu mobile app, open **Computers → Add computer** and scan the
-QR. The pairing command waits until the account claims it, enables
-`yuos-cloud.service` for this user, and returns once the phone has completed
-the encrypted handshake. QR codes expire after 10 minutes and work once.
+QR. The computer connects to the relay by itself: `yuos-cloud.service` runs in
+every user session and comes online within seconds of the binding. The
+pairing command returns once the phone has completed the encrypted handshake.
+QR codes expire after 10 minutes and work once.
 
 One account can bind any number of computers. Each phone must be authorized on
 each computer:
@@ -37,12 +38,12 @@ yu cloud authorize-phone      # QR for another phone of the same account
 
 ```bash
 yu cloud status               # server, device id, phone fingerprints, service state
-yu cloud unpair               # unbind, stop the service, forget phones
+yu cloud unpair               # unbind and forget phones
 journalctl --user -u yuos-cloud.service
 ```
 
 Removing the computer in the app has the same effect: the connector receives
-401, deletes `$YUOS_DATA_DIR/cloud/` and stops.
+401, deletes `~/.local/share/yuos/cloud/` and goes idle.
 
 ## Network
 

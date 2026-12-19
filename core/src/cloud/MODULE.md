@@ -10,9 +10,13 @@ through the yuos-cloud relay, end-to-end encrypted, without running
 
 - `yu cloud pair|authorize-phone|status|unpair|run` (`mod.rs`); pairing can
   emit JSONL QR and claim events for the desktop Agent (`--json-events`).
-- Owner-only state in `$YUOS_DATA_DIR/cloud/`: `config.json` (server, device
-  credentials, static X25519 key), `phones.json` (authorized phone keys) and
+- Owner-only state in `~/.local/share/yuos/cloud/` (the user data directory,
+  not an App's `YUOS_DATA_DIR`): `config.json` (server, device credentials,
+  static X25519 key), `phones.json` (authorized phone keys) and
   `pending.json` (one-time bind secrets, 10 minutes).
+- `yuos-cloud.service` is enabled globally and runs `yu cloud run` in every
+  user session. It idles until `config.json` exists, then stays on the relay;
+  the user never starts or configures it.
 - Relay connector (`relay.rs`): one outbound WebSocket to
   `/v1/relay/device`, a `Noise_IK_25519_ChaChaPoly_SHA256` responder per phone
   connection, and multiplexed HTTP requests dispatched in-process to the agent
@@ -33,7 +37,8 @@ through the yuos-cloud relay, end-to-end encrypted, without running
   Router state with origin `https://yu-cloud`.
 - The server never sees the bind secret, request content or notification
   content. A 401 from the relay means the computer was unbound: the connector
-  deletes its state and exits successfully, so systemd does not restart it.
+  deletes its state and goes idle until the computer is bound again. A 403
+  means the pairing is not claimed yet; the connector polls every 2 seconds.
 
 ## Wire format
 

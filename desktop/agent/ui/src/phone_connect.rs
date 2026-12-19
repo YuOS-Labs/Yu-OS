@@ -195,12 +195,6 @@ pub(crate) fn pair_task(action: Action, registration: AbortRegistration) -> Task
                 if status != "authorized" {
                     return Err("The QR code was claimed, but the phone did not finish connecting before it expired.".into());
                 }
-                let service = response["service"].as_str().unwrap_or("unknown");
-                if service != "ok" {
-                    return Err(format!(
-                        "The phone was authorized, but the cloud connector could not start ({service}). Run `yu cloud run` to connect."
-                    ));
-                }
                 Ok(Outcome {
                     name: response["name"].as_str().unwrap_or_default().to_string(),
                 })

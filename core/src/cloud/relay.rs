@@ -46,6 +46,7 @@ pub(super) struct Ctx {
 
 enum End {
     Retry(String),
+    Unclaimed,
     Revoked,
 }
 
@@ -59,15 +60,23 @@ pub(super) async fn run(config: Config) -> Result<Value, String> {
     let router = server::build_app(state::AppState::new_with_locality(agent, owner_uid, false));
     let private_key = unb64(&config.private_key).ok_or("cloud config has an invalid private key")?;
     let ctx = Arc::new(Ctx { config, router, owner_uid, private_key });
-    tokio::spawn(super::push::run(ctx.clone()));
+    let push = tokio::spawn(super::push::run(ctx.clone()));
 
     let mut backoff = 1;
-    loop {
+    let result = loop {
         match session(&ctx, &mut backoff).await {
             End::Revoked => {
                 eprintln!("yu cloud: this computer was unbound from its account; run `yu cloud pair` to bind it again");
                 let _ = std::fs::remove_dir_all(super::dir());
-                return Ok(json!({ "status": "unbound" }));
+                break Ok(json!({ "status": "unbound" }));
+            }
+            // The pairing waits for the account to scan, and the phone connects
+            // right after the claim, so poll briefly instead of backing off.
+            End::Unclaimed => {
+                if matches!(super::load_config(), Ok(None)) {
+                    break Ok(json!({ "status": "unbound" }));
+                }
+                tokio::time::sleep(Duration::from_secs(2)).await;
             }
             End::Retry(reason) => {
                 eprintln!("yu cloud: relay disconnected ({reason}); retrying in {backoff}s");
@@ -75,7 +84,9 @@ pub(super) async fn run(config: Config) -> Result<Value, String> {
                 backoff = (backoff * 2).min(30);
             }
         }
-    }
+    };
+    push.abort();
+    result
 }
 
 async fn session(ctx: &Arc<Ctx>, backoff: &mut u64) -> End {
@@ -94,6 +105,7 @@ async fn session(ctx: &Arc<Ctx>, backoff: &mut u64) -> End {
     let socket = match tokio_tungstenite::connect_async(request).await {
         Ok((socket, _)) => socket,
         Err(WsError::Http(response)) if response.status() == 401 => return End::Revoked,
+        Err(WsError::Http(response)) if response.status() == 403 => return End::Unclaimed,
         Err(error) => return End::Retry(error.to_string()),
     };
     *backoff = 1;
