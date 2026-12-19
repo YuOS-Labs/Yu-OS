@@ -255,7 +255,9 @@ impl PreferenceStore for OwnerFiles {
         }
         if matches!(namespace, Namespace::ThemeMode) && self.home.starts_with("/home/") {
             if let Some(entry) = entries.iter().find(|entry| entry.key == "is_dark") {
-                self.sync_theme_mode(entry.value.trim() == "true");
+                let is_dark = entry.value.trim() == "true";
+                self.sync_theme_mode(is_dark);
+                self.sync_compositor_theme(is_dark);
             }
         }
         if matches!(namespace, Namespace::Panel | Namespace::Dock)
@@ -454,6 +456,31 @@ impl OwnerFiles {
             let _ = std::fs::create_dir_all(parent);
             let _ = std::fs::write(&hypr_path, content);
         }
+        self.reload_compositor();
+    }
+
+    fn sync_compositor_theme(&self, is_dark: bool) {
+        const MARKER: &str = "-- yuos-titlebar-theme";
+        let hypr_path = self.home.join(".config/hypr/hyprland.lua");
+        let existing = std::fs::read_to_string(&hypr_path).unwrap_or_else(|_| {
+            "if not _G.__yuos_etc_hyprland_loading then\n    _G.__yuos_user_hyprland_loading = true\n    dofile(\"/etc/xdg/hypr/hyprland.lua\")\n    _G.__yuos_user_hyprland_loading = false\nend\n".to_string()
+        });
+        let mut lines: Vec<String> = existing
+            .lines()
+            .filter(|line| !line.trim_end().ends_with(MARKER))
+            .map(str::to_string)
+            .collect();
+        lines.push(format!(
+            "hl.config({{ decoration = {{ titlebar_dark = {is_dark} }} }}) {MARKER}"
+        ));
+        if let Some(parent) = hypr_path.parent() {
+            let _ = std::fs::create_dir_all(parent);
+            let _ = std::fs::write(&hypr_path, lines.join("\n") + "\n");
+        }
+        self.reload_compositor();
+    }
+
+    fn reload_compositor(&self) {
         #[cfg(target_os = "linux")]
         {
             use std::os::unix::net::UnixStream;

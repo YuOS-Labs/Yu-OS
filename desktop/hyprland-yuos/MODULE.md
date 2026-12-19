@@ -56,16 +56,18 @@ Wayland dialogs. Managed modal and transient dialogs stay within the reserved
 work area even after client configure requests; oversized floating windows are
 resized when fully-on-screen placement is requested. Override-redirect menus
 retain their client-owned coordinates.
-Ordinary XWayland windows, Wayland windows that ask for server-side XDG
-decorations and legacy KDE decoration clients receive a compositor title bar
-with minimize, maximize/restore and close controls. XDG clients that do not ask
-for server-side decorations get client-side mode and keep their own title bar,
-as Yu OS (Craft) apps draw one even with `CRAFT_TITLEBAR=system`. Hyprland
-reports real maximize state instead of marking every Wayland window maximized.
-Popup, override-redirect, explicit no-border and fullscreen windows omit the
-title bar. Wayland clients that do not use either decoration protocol retain
-their own frame; the compositor cannot reliably identify title bars drawn
-inside their content.
+Ordinary XWayland windows and Wayland windows that ask for server-side XDG
+decorations receive a compositor title bar with minimize, maximize/restore and
+close controls. XDG clients that do not ask for server-side decorations get
+client-side mode and keep their own title bar, as Yu OS (Craft) apps draw one
+even with `CRAFT_TITLEBAR=system`. Legacy KDE decoration clients get the
+compositor title bar unless they request client-side or no decorations.
+Hyprland reports real maximize state instead of marking every Wayland window
+maximized. Popup, override-redirect, explicit no-border and fullscreen windows
+omit the title bar. Wayland clients that do not use either decoration protocol
+retain their own frame. The title bar follows the system light/dark theme
+through `decoration:titlebar_dark`, which yuosd writes into the user
+`hyprland.lua` when the theme changes.
 `Desktop.cpp` handles the closed Root list/observe/focus/close operations
 against native stable window IDs. On native window, workspace and output
 events it marks the view as changed, without opening a second socket.

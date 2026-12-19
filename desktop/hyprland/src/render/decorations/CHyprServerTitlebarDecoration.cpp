@@ -54,7 +54,9 @@ void CHyprServerTitlebarDecoration::draw(CRenderContext& ctx, PHLMONITOR monitor
         return;
 
     const bool active = Desktop::focusState()->isWindowActive(window);
-    CHyprColor background = active ? CHyprColor(0xFF252932) : CHyprColor(0xFF30343D);
+    static auto DARK  = CConfigValue<Config::BOOL>("decoration:titlebar_dark");
+    const bool  dark  = *DARK;
+    CHyprColor background = dark ? (active ? CHyprColor(0xFF252932) : CHyprColor(0xFF30343D)) : (active ? CHyprColor(0xFFF3F4F6) : CHyprColor(0xFFE9EBEE));
     background.a *= alpha;
 
     CRectPassElement::SRectData backgroundData;
@@ -74,13 +76,13 @@ void CHyprServerTitlebarDecoration::draw(CRenderContext& ctx, PHLMONITOR monitor
     const double separatorHeight = std::max(1.0, sc<double>(monitor->m_scale));
     CRectPassElement::SRectData separator;
     separator.box                   = {box.x, box.y + box.h - separatorHeight, box.w, separatorHeight};
-    separator.color                 = CHyprColor(0x40000000);
+    separator.color                 = dark ? CHyprColor(0x40000000) : CHyprColor(0x1F000000);
     separator.color.a *= alpha;
     separator.workspacePresentation = presentation;
     g_pHyprRenderer->addPassElement(ctx, makeUnique<CRectPassElement>(separator));
 
     const double titleWidth = std::max(1.0, m_assignedBox.w - BUTTON_WIDTH * m_buttonTextures.size() - 24.0);
-    refreshTextures(monitor->m_scale, titleWidth);
+    refreshTextures(monitor->m_scale, titleWidth, dark);
 
     if (m_titleTexture && m_titleTexture->ok()) {
         CTexPassElement::SRenderData title;
@@ -163,30 +165,32 @@ CBox CHyprServerTitlebarDecoration::assignedBoxGlobal(const SWindowRenderPresent
     return box;
 }
 
-void CHyprServerTitlebarDecoration::refreshTextures(double scale, double titleWidth) {
+void CHyprServerTitlebarDecoration::refreshTextures(double scale, double titleWidth, bool dark) {
     const auto window = m_window.lock();
     if (!window)
         return;
 
     const auto& title = window->metadata().title();
-    if (m_cachedTitle == title && m_cachedScale == scale && m_cachedTitleWidth == titleWidth)
+    if (m_cachedTitle == title && m_cachedScale == scale && m_cachedTitleWidth == titleWidth && m_cachedDark == dark)
         return;
 
     static auto FALLBACK_FONT = CConfigValue<std::string>("misc:font_family");
     const auto fontSize       = std::max(1, sc<int>(13.0 * scale));
     const auto maxWidth       = std::max(1, sc<int>(titleWidth * scale));
     const auto buttonWidth    = std::max(1, sc<int>(BUTTON_WIDTH * scale));
+    const auto foreground     = dark ? CHyprColor(0xFFFFFFFF) : CHyprColor(0xFF1F2328);
 
-    m_titleTexture = g_pHyprRenderer->renderText(title, CHyprColor(0xFFFFFFFF), fontSize, false, *FALLBACK_FONT, maxWidth, 400);
+    m_titleTexture = g_pHyprRenderer->renderText(title, foreground, fontSize, false, *FALLBACK_FONT, maxWidth, 400);
     m_buttonTextures = {
-        g_pHyprRenderer->renderText("-", CHyprColor(0xFFFFFFFF), fontSize, false, *FALLBACK_FONT, buttonWidth, 400),
-        g_pHyprRenderer->renderText("□", CHyprColor(0xFFFFFFFF), fontSize, false, *FALLBACK_FONT, buttonWidth, 400),
-        g_pHyprRenderer->renderText("×", CHyprColor(0xFFFFFFFF), fontSize, false, *FALLBACK_FONT, buttonWidth, 400),
+        g_pHyprRenderer->renderText("-", foreground, fontSize, false, *FALLBACK_FONT, buttonWidth, 400),
+        g_pHyprRenderer->renderText("□", foreground, fontSize, false, *FALLBACK_FONT, buttonWidth, 400),
+        g_pHyprRenderer->renderText("×", foreground, fontSize, false, *FALLBACK_FONT, buttonWidth, 400),
     };
 
     m_cachedTitle     = title;
     m_cachedScale     = scale;
     m_cachedTitleWidth = titleWidth;
+    m_cachedDark      = dark;
 }
 
 bool CHyprServerTitlebarDecoration::onButton(const Vector2D& coordinates, const IPointer::SButtonEvent& event) {

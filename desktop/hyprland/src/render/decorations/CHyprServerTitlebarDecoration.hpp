@@ -27,7 +27,7 @@ class CHyprServerTitlebarDecoration : public IHyprWindowDecoration {
 
   private:
     CBox             assignedBoxGlobal(const Render::SWindowRenderPresentation& presentation) const;
-    void             refreshTextures(double scale, double titleWidth);
+    void             refreshTextures(double scale, double titleWidth, bool dark);
     bool             onButton(const Vector2D& coordinates, const IPointer::SButtonEvent& event);
 
     PHLWINDOWREF                  m_window;
@@ -35,6 +35,7 @@ class CHyprServerTitlebarDecoration : public IHyprWindowDecoration {
     std::string                   m_cachedTitle;
     double                        m_cachedScale      = 0;
     double                        m_cachedTitleWidth = 0;
+    bool                          m_cachedDark       = false;
     SP<Render::ITexture> m_titleTexture;
     std::array<SP<Render::ITexture>, 3> m_buttonTextures;
 };

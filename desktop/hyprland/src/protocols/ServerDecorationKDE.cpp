@@ -35,8 +35,8 @@ uint32_t CServerDecorationKDE::kdeDefaultModeCSD() {
 }
 
 uint32_t CServerDecorationKDE::kdeModeOnRequestCSD(uint32_t modeRequestedByClient) {
-    if (modeRequestedByClient == ORG_KDE_KWIN_SERVER_DECORATION_MODE_NONE)
-        return ORG_KDE_KWIN_SERVER_DECORATION_MODE_NONE;
+    if (modeRequestedByClient == ORG_KDE_KWIN_SERVER_DECORATION_MODE_NONE || modeRequestedByClient == ORG_KDE_KWIN_SERVER_DECORATION_MODE_CLIENT)
+        return modeRequestedByClient;
     return kdeDefaultModeCSD();
 }
 
