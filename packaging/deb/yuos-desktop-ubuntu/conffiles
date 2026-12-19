@@ -3,7 +3,6 @@
 /etc/xdg/fcitx5/profile
 /etc/xdg/fcitx5/conf/classicui.conf
 /etc/xdg/fcitx5/conf/pinyin.conf
-/etc/xdg/hypr/hyprland.lua
 /etc/pam.d/yuos-desktop
 /etc/pam.d/yuos-desktop-lock
 /etc/greetd/yuos-desktop.toml
