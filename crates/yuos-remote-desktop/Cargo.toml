@@ -24,6 +24,7 @@ ironrdp-egfx = "0.6"
 ironrdp-graphics = "0.12"
 ironrdp-pdu = "0.12"
 ironrdp-rdpeai = "0.4"
+ironrdp-rdpel = "0.0.4"
 ironrdp-rdpsnd = "0.12"
 ironrdp-svc = "0.11"
 ironrdp-server = { version = "0.15", default-features = false, features = ["helper", "rustls-ring", "rayon", "egfx"] }

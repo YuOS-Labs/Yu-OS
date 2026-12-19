@@ -5,6 +5,7 @@ mod clipboard;
 mod config;
 mod gfx;
 mod input;
+mod location;
 mod microphone;
 mod pam;
 mod proto;

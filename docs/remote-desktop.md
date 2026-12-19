@@ -57,6 +57,14 @@ Apps on the desktop can record from the client's microphone, which appears as
 is recording, so its microphone indicator shows exactly when the desktop
 listens.
 
+## Location
+
+When the client shares its location (Yu Remote on Windows, with location
+allowed in Windows' privacy settings), GeoClue reports it on the desktop, so
+the time zone, weather and the agent follow where you are rather than where
+the machine is. It is written to `/etc/geolocation` while the client is
+connected; an existing `/etc/geolocation` of your own is left alone.
+
 ## Latency
 
 Only changed pixels are sent, and the client draws the pointer locally. Small

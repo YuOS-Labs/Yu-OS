@@ -10,7 +10,7 @@ guide is [`docs/remote-desktop.md`](../../docs/remote-desktop.md).
 
 | Command | Runs as | Role |
 | --- | --- | --- |
-| `serve` | Root, `yuos-remote-desktop.service` | TLS RDP listener built on IronRDP. Client Info credentials go through PAM `yuos-desktop`; one remote login per account survives disconnects; a reconnect verifies the password again and rebinds |
+| `serve` | Root, `yuos-remote-desktop.service` | TLS RDP listener built on IronRDP. Client Info credentials go through PAM `yuos-desktop`; one remote login per account survives disconnects; a reconnect verifies the password again and rebinds. It also passes the client's location to GeoClue |
 | `session` | Root, one per login | The greetd equivalent: PAM auth/account/setcred/open_session with `PAM_RHOST` and `XDG_SEAT`, then `yuos-display-session --desktop` and the bridge as the user. Closing the control socket logs the user out |
 | `bridge` | The user, inside the session | `wlr-screencopy` into two sealed memfds shared with the daemon, pointer capture, virtual pointer and keyboard, Hyprland IPC for output mode, scale and effects, the session's clipboard and sound, and the client's microphone |
 | `status`, `enable [--public]`, `disable` | Administrator | Listen address in `/etc/yuos/remote-desktop.conf` (default `127.0.0.1:3389`) and the unit state |
@@ -98,6 +98,15 @@ app records the bridge writes 10 ms every 10 ms: client audio once 30 ms of it
 has arrived, silence otherwise, with at most 100 ms waiting. After a recording
 the bridge starts `pw-play` afresh, so nothing left of it starts the next one.
 
+## Location
+
+The daemon serves the client's `Microsoft::Windows::RDS::Location` channel
+(`location.rs`, `ironrdp-rdpel`) and writes each fix to `/etc/geolocation`,
+GeoClue's static source, so GeoClue's clients (time zone, weather, the agent)
+get the client's location instead of the machine's. The file starts with a
+marker line; the daemon replaces only its own file or none, and removes it
+when the channel closes.
+
 ## Files
 
 | Path | Role |
@@ -109,6 +118,7 @@ the bridge starts `pw-play` afresh, so nothing left of it starts the next one.
 | `src/clipboard.rs` | Clipboard relay in the daemon and the session's data-control clipboard in the bridge |
 | `src/sound.rs` | Audio formats and Opus encoding in the daemon, the "Remote Audio" output in the bridge |
 | `src/microphone.rs` | On-demand `AUDIO_INPUT` channels in the daemon, the "Remote Microphone" in the bridge |
+| `src/location.rs` | Client location to GeoClue's static source |
 | `src/proto.rs` | Daemon/bridge `SOCK_SEQPACKET` messages with `SCM_RIGHTS` buffers |
 | `src/seat.rs` | vkms device and logind seat lifetime |
 | `src/config.rs`, `src/tls.rs` | Administrator commands and the self-signed identity in `/var/lib/yuos/remote-desktop/` |

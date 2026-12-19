@@ -35,7 +35,7 @@ use tokio_rustls::TlsAcceptor;
 use crate::gfx::{self, Pipeline};
 use crate::proto::{self, Cursor, Frame, Rect, ToBridge, ToDaemon};
 use crate::seat::{self, RemoteSeat};
-use crate::{clipboard, config, input, microphone, pam, sound, tls};
+use crate::{clipboard, config, input, location, microphone, pam, sound, tls};
 
 const SELF: &str = "/usr/lib/yuos/bin/yuos-remote-desktop";
 const SIGN_IN_TIMEOUT: Duration = Duration::from_secs(60);
@@ -116,6 +116,7 @@ fn connection(stream: std::net::TcpStream, peer: SocketAddr, tls: TlsAcceptor, s
             .with_cliprdr_factory(Some(Box::new(clipboard::Factory(bound.clone()))))
             .with_sound_factory(Some(Box::new(sound::Factory(bound.clone()))))
             .with_rdpeai_factory(Some(Box::new(microphone::Factory(bound.clone()))))
+            .with_dynamic_channel_factory(Box::new(location::Factory))
             .build();
         let _ = bound.events.set(server.event_sender().clone());
         match server.run_connection(stream).await {

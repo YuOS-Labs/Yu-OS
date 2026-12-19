@@ -2377,6 +2377,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "ironrdp-rdpel"
+version = "0.0.4"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "43450fb3b3c8ee512d986d86ec2d7e010279b3e6498aa4fd7728b1c7a9fb2a19"
+dependencies = [
+ "ironrdp-core",
+ "ironrdp-dvc",
+ "ironrdp-pdu",
+ "ironrdp-svc",
+ "tracing",
+]
+
+[[package]]
 name = "ironrdp-rdpemt"
 version = "0.1.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -6318,6 +6331,7 @@ dependencies = [
  "ironrdp-graphics",
  "ironrdp-pdu",
  "ironrdp-rdpeai",
+ "ironrdp-rdpel",
  "ironrdp-rdpsnd",
  "ironrdp-server",
  "ironrdp-svc",
