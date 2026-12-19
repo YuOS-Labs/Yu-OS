@@ -380,7 +380,10 @@ const PRIMITIVES: &[PrimitiveSpec] = &[
                       meeting alert), ALWAYS use direct OS notifications: \
                       `add <id> --title \"...\" --schedule \"MIN HOUR DOM MON DOW\" --notify \"<text>\" [--once]`. \
                       Use `--prompt \"<instruction>\"` only for multi-step AI tasks, or `--command \"...\"` \
-                      for shell jobs. Subcommands: add, list, status, enable, disable, run, logs, remove.",
+                      for shell jobs. Prompt runs continue in the conversation that created the job. \
+                      Work that only matters for a while (today's task, watching a build) must end: \
+                      pass `--until <YYYY-MM-DD|RFC3339>`, and once the watched outcome is reached, \
+                      `remove` the job. Subcommands: add, list, status, enable, disable, run, logs, remove.",
         primitive: crate::cron::run,
         commands: &[
             "add", "remove", "list", "status", "enable", "disable", "logs", "run", "tick",

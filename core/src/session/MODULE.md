@@ -55,7 +55,9 @@ Generic detached child processes receive a derived `child-process` source with
 
 The same trusted origin selects consent context: ambient system-Agent tasks are
 attended, while cron/trigger delegations are unattended and cannot open a new
-approval prompt at execution time.
+approval prompt at execution time. A scheduled prompt created from a
+conversation runs in that conversation, so it is attended like the rest of it;
+otherwise every run of the job reuses one cron delegation session.
 
 ## Tests
 

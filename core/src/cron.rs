@@ -222,9 +222,31 @@ struct CronJob {
     caps: Option<CapSet>,
     #[serde(default)]
     role: Option<Role>,
+    /// Conversation every prompt run continues in: the one that created the
+    /// job, or the job's own session created by its first run.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    session_id: Option<String>,
+    /// The job stops after this instant (RFC 3339, UTC).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    until: Option<String>,
 }
 
 impl CronJob {
+    fn until_time(&self) -> Option<chrono::DateTime<chrono::Utc>> {
+        let until = chrono::DateTime::parse_from_rfc3339(self.until.as_deref()?).ok()?;
+        Some(until.with_timezone(&chrono::Utc))
+    }
+
+    fn ended(&self, now: chrono::DateTime<chrono::Utc>) -> bool {
+        self.until_time().is_some_and(|until| now > until)
+    }
+
+    fn next_run(&self) -> Option<String> {
+        next_run_time_local(&self.schedule)
+            .filter(|next| self.until_time().is_none_or(|until| *next <= until))
+            .map(|next| format_time(&next))
+    }
+
     fn is_agent_prompt(&self) -> bool {
         self.prompt
             .as_deref()
@@ -495,6 +517,7 @@ fn next_run_time_local(schedule: &str) -> Option<chrono::DateTime<chrono::Utc>> 
 fn upcoming_runs_local(
     schedule: &str,
     one_shot: bool,
+    until: Option<chrono::DateTime<chrono::Utc>>,
     days: i64,
     max_items: usize,
 ) -> Vec<String> {
@@ -512,9 +535,12 @@ fn upcoming_runs_local(
     else {
         return Vec::new();
     };
-    let Some(end) = now.checked_add_signed(Duration::days(days)) else {
+    let Some(mut end) = now.checked_add_signed(Duration::days(days)) else {
         return Vec::new();
     };
+    if let Some(until) = until {
+        end = end.min(until.with_timezone(&chrono::Local));
+    }
     let mut out = Vec::new();
     while cursor <= end && out.len() < max_items {
         if cron_matches(schedule, &cursor) {
@@ -530,6 +556,23 @@ fn upcoming_runs_local(
 
 fn format_time(dt: &chrono::DateTime<chrono::Utc>) -> String {
     dt.format("%Y-%m-%dT%H:%M:%SZ").to_string()
+}
+
+/// `--until`: an RFC 3339 instant, or `YYYY-MM-DD` for the end of that
+/// local day.
+fn parse_until(raw: &str) -> Result<chrono::DateTime<chrono::Utc>, String> {
+    let raw = raw.trim();
+    if let Ok(instant) = chrono::DateTime::parse_from_rfc3339(raw) {
+        return Ok(instant.with_timezone(&chrono::Utc));
+    }
+    chrono::NaiveDate::parse_from_str(raw, "%Y-%m-%d")
+        .ok()
+        .and_then(|day| day.and_hms_opt(23, 59, 59))
+        .and_then(|end| end.and_local_timezone(chrono::Local).latest())
+        .map(|end| end.with_timezone(&chrono::Utc))
+        .ok_or_else(|| {
+            "--until must be YYYY-MM-DD (end of that local day) or an RFC 3339 time".to_string()
+        })
 }
 
 // ---------------------------------------------------------------------------
@@ -707,25 +750,46 @@ fn execute_prompt_job(
         false,
         true,
     );
-    let session_title = format!("Automation: {}", job.display_title());
-    let session = match crate::session::create(session_title) {
-        Ok(session) => session,
-        Err(error) => return failed_run(started_at, start, &format!("create session: {error}")),
+    let store = match crate::agent::service::Store::open_default() {
+        Ok(store) => store,
+        Err(error) => return failed_run(started_at, start, &format!("open agent job store: {error}")),
     };
-    if let Err(error) = crate::session::update_meta(&session, |meta| {
-        meta.creator_runtime = Some("cron".to_string());
-        meta.role = Some(Role::AgentHost);
-        meta.credential_tier = Some(tier);
-        meta.owner_uid = Some(owner_uid);
-        meta.client = client;
-        meta.origin = Some(crate::session::SessionOrigin::TriggerDelegation);
-    }) {
-        let _ = crate::session::end(&session, crate::session::Status::Failed);
-        return failed_run(started_at, start, &format!("configure session: {error}"));
-    }
-    if let Err(error) = crate::session::set_caps(&session, &caps) {
-        let _ = crate::session::end(&session, crate::session::Status::Failed);
-        return failed_run(started_at, start, &format!("set session caps: {error}"));
+    let session = match job
+        .session_id
+        .as_deref()
+        .and_then(|id| reusable_session(id, owner_uid))
+    {
+        Some(session) => session,
+        None => {
+            let session = match create_automation_session(job, owner_uid, tier, client, &caps) {
+                Ok(session) => session,
+                Err(error) => return failed_run(started_at, start, &error),
+            };
+            let id = session.as_str().to_string();
+            if let Err(error) = update_job(&job.id, |mut current| {
+                current.session_id = Some(id);
+                Ok(current)
+            }) {
+                tracing::warn!(job_id = %job.id, %error, "cron: could not record the automation session");
+            }
+            session
+        }
+    };
+    if job.overlap_policy == OverlapPolicy::Skip {
+        match previous_run_active(&store, session.as_str(), prompt) {
+            Ok(false) => {}
+            Ok(true) => {
+                return prompt_run(
+                    started_at,
+                    start,
+                    "skipped",
+                    format!("Previous run is still active (session {})", session.as_str()),
+                )
+            }
+            Err(error) => {
+                return failed_run(started_at, start, &format!("read agent job store: {error}"))
+            }
+        }
     }
     let pending = crate::agent::service::Job::new_pending_with_client(
         prompt.to_string(),
@@ -737,38 +801,97 @@ fn execute_prompt_job(
         Some(owner_home.to_string_lossy().into_owned()),
         client,
     );
-    let store = match crate::agent::service::Store::open_default() {
-        Ok(store) => store,
-        Err(error) => {
-            let _ = crate::session::end(&session, crate::session::Status::Failed);
-            return failed_run(started_at, start, &format!("open agent job store: {error}"));
-        }
-    };
     let submitted = match store.publish(pending) {
         Ok(submitted) => submitted,
-        Err(error) => {
-            let _ = crate::session::end(&session, crate::session::Status::Failed);
-            return failed_run(started_at, start, &format!("enqueue agent task: {error}"));
-        }
+        Err(error) => return failed_run(started_at, start, &format!("enqueue agent task: {error}")),
     };
+    prompt_run(
+        started_at,
+        start,
+        "success",
+        format!("Queued agent task {} (session {})", submitted.id, session.as_str()),
+    )
+}
+
+fn prompt_run(
+    started_at: &str,
+    start: &chrono::DateTime<chrono::Utc>,
+    status: &str,
+    output: String,
+) -> CronRunResult {
     let end = chrono::Utc::now();
-    let duration = (end - *start).num_milliseconds().max(0) as u64;
     CronRunResult {
         started_at: started_at.to_string(),
         finished_at: Some(format_time(&end)),
         exit_code: Some(0),
-        status: "success".to_string(),
-        stdout_tail: Some(format!(
-            "Queued agent task {} (session {})",
-            submitted.id,
-            session.as_str()
-        )),
+        status: status.to_string(),
+        stdout_tail: Some(output),
         stderr_tail: None,
-        duration_ms: Some(duration),
+        duration_ms: Some(end.signed_duration_since(*start).num_milliseconds().max(0) as u64),
         run_id: None,
         pid: None,
         pid_start_time_ticks: None,
     }
+}
+
+/// The job's conversation when it still belongs to the owner: a visible
+/// conversation, or the session a previous run created for the job.
+fn reusable_session(id: &str, owner_uid: u32) -> Option<crate::session::SessionId> {
+    let session = id.parse::<crate::session::SessionId>().ok()?;
+    if crate::yuosd::conversations::is_live_conversation(&session, owner_uid) {
+        return Some(session);
+    }
+    let meta = crate::session::get_meta(&session).ok()?;
+    (meta.owner_uid == Some(owner_uid) && meta.creator_runtime.as_deref() == Some("cron"))
+        .then_some(session)
+}
+
+fn create_automation_session(
+    job: &CronJob,
+    owner_uid: u32,
+    tier: u8,
+    client: crate::session::SessionClient,
+    caps: &CapSet,
+) -> Result<crate::session::SessionId, String> {
+    let session = crate::session::create(format!("Automation: {}", job.display_title()))
+        .map_err(|error| format!("create session: {error}"))?;
+    let configured = crate::session::update_meta(&session, |meta| {
+        meta.creator_runtime = Some("cron".to_string());
+        meta.role = Some(Role::AgentHost);
+        meta.credential_tier = Some(tier);
+        meta.owner_uid = Some(owner_uid);
+        meta.client = client;
+        meta.origin = Some(crate::session::SessionOrigin::TriggerDelegation);
+    })
+    .map_err(|error| format!("configure session: {error}"))
+    .and_then(|()| {
+        crate::session::set_caps(&session, caps).map_err(|error| format!("set session caps: {error}"))
+    });
+    if let Err(error) = configured {
+        let _ = crate::session::end(&session, crate::session::Status::Failed);
+        return Err(error);
+    }
+    Ok(session)
+}
+
+/// Whether an earlier run of this prompt is still queued or working in the
+/// session, so a fast schedule does not stack runs behind a slow one.
+fn previous_run_active(
+    store: &crate::agent::service::Store,
+    session: &str,
+    prompt: &str,
+) -> std::io::Result<bool> {
+    use crate::agent::service::JobStatus;
+    for status in [JobStatus::Pending, JobStatus::Running, JobStatus::WaitingApproval] {
+        if store.list_bucket(status, None)?.iter().any(|active| {
+            active.session_id.as_deref() == Some(session)
+                && active.client.source == crate::session::SessionSource::ScheduledTrigger
+                && active.prompt == prompt
+        }) {
+            return Ok(true);
+        }
+    }
+    Ok(false)
 }
 
 fn execute_notify_job(
@@ -1707,6 +1830,14 @@ pub fn run(command: &str, args: &[String]) -> Result<Value, String> {
         argv.push("cron".to_string());
         argv.push(command.to_string());
         argv.extend(args.iter().cloned());
+        // Bind a new job to the conversation this task belongs to; `yuosd`
+        // keeps it only when it is one of the owner's conversations.
+        if command == "add" && !args.iter().any(|arg| arg == "--conversation") {
+            if let Some(session) = crate::proc::current_session_id() {
+                argv.push("--conversation".to_string());
+                argv.push(session);
+            }
+        }
         let env = std::collections::BTreeMap::new();
         let value = crate::sandbox::exec_via_host_hook(&argv, "/", 30, false, false, &env)?;
         let stdout = value.get("stdout").and_then(Value::as_str).unwrap_or("");
@@ -1748,7 +1879,8 @@ fn cmd_add(args: &[String]) -> Result<Value, String> {
 
     let id = args.first().ok_or(
         "usage: yu cron add <id> --schedule \"EXPR\" (--prompt \"PROMPT\" | --command \"CMD\") \
-         [--title TEXT] [--description TEXT] [--once] [--tier N] [--scope PATH] \
+         [--title TEXT] [--description TEXT] [--once] [--until YYYY-MM-DD|RFC3339] \
+         [--conversation SESSION] [--tier N] [--scope PATH] \
          [--credentials k1,k2] [--overlap skip|queue|kill|allow] [--timeout SECS]",
     )?;
     validate_id(id)?;
@@ -1765,6 +1897,8 @@ fn cmd_add(args: &[String]) -> Result<Value, String> {
     let mut credentials: Vec<String> = Vec::new();
     let mut overlap_policy = OverlapPolicy::Skip;
     let mut timeout_secs: Option<u64> = None;
+    let mut conversation: Option<String> = None;
+    let mut until: Option<chrono::DateTime<chrono::Utc>> = None;
 
     let mut i = 1; // skip the id arg
     while i < args.len() {
@@ -1802,6 +1936,14 @@ fn cmd_add(args: &[String]) -> Result<Value, String> {
             "--once" => {
                 one_shot = true;
                 i += 1;
+            }
+            "--until" if i + 1 < args.len() => {
+                until = Some(parse_until(&args[i + 1])?);
+                i += 2;
+            }
+            "--conversation" if i + 1 < args.len() => {
+                conversation = Some(args[i + 1].clone());
+                i += 2;
             }
             "--tier" if i + 1 < args.len() => {
                 let t = args[i + 1]
@@ -1876,8 +2018,16 @@ fn cmd_add(args: &[String]) -> Result<Value, String> {
     }
 
     let now = chrono::Utc::now();
-    let next = next_run_time_local(&schedule);
+    if until.is_some_and(|until| until <= now) {
+        return Err("--until is already in the past".to_string());
+    }
     let owner = current_owner()?;
+    // Prompt runs continue in the conversation that asked for the job.
+    let session_id = conversation
+        .filter(|_| prompt.is_some())
+        .and_then(|id| id.parse::<crate::session::SessionId>().ok())
+        .filter(|id| crate::yuosd::conversations::is_live_conversation(id, owner.uid))
+        .map(|id| id.as_str().to_string());
     if notify.is_some() {
         if !owner.caps.covers(&Cap::new(Verb::UI_NOTIFY, Scope::Wild)) {
             return Err("reminder owner lacks ui.notify:* for notifications".to_string());
@@ -1905,7 +2055,7 @@ fn cmd_add(args: &[String]) -> Result<Value, String> {
         return Err("cron credentials require a trusted owner tier".to_string());
     }
 
-    let job = CronJob {
+    let mut job = CronJob {
         id: id.clone(),
         title,
         schedule: schedule.clone(),
@@ -1922,12 +2072,15 @@ fn cmd_add(args: &[String]) -> Result<Value, String> {
         timeout_secs,
         created_at: format_time(&now),
         last_run: None,
-        next_run: next.map(|t| format_time(&t)),
+        next_run: None,
         owner_uid: Some(owner.uid),
         owner_home: Some(owner.home),
         caps: Some(owner.caps),
         role: owner.role,
+        session_id,
+        until: until.map(|until| format_time(&until)),
     };
+    job.next_run = job.next_run();
 
     create_job(&job)?;
 
@@ -1937,6 +2090,8 @@ fn cmd_add(args: &[String]) -> Result<Value, String> {
         "schedule": job.schedule,
         "one_shot": job.one_shot,
         "next_run": job.next_run,
+        "until": job.until,
+        "conversation": job.session_id,
     }))
 }
 
@@ -1979,12 +2134,12 @@ fn cmd_list(_args: &[String]) -> Result<Value, String> {
         .iter()
         .map(|j| {
             let next_run = if j.enabled {
-                next_run_time_local(&j.schedule).map(|t| format_time(&t))
+                j.next_run()
             } else {
                 None
             };
             let upcoming = if j.enabled {
-                upcoming_runs_local(&j.schedule, j.one_shot, 7, 28)
+                upcoming_runs_local(&j.schedule, j.one_shot, j.until_time(), 7, 28)
             } else {
                 Vec::new()
             };
@@ -2001,6 +2156,8 @@ fn cmd_list(_args: &[String]) -> Result<Value, String> {
                 "created_at": j.created_at,
                 "next_run": next_run,
                 "upcoming": upcoming,
+                "until": j.until,
+                "conversation": j.session_id,
             });
             if let Some(ref lr) = j.last_run {
                 entry["last_run"] = json!({
@@ -2072,7 +2229,7 @@ fn cmd_enable(args: &[String]) -> Result<Value, String> {
         job.caps = Some(owner.caps);
         job.role = owner.role;
         job.enabled = true;
-        job.next_run = next_run_time_local(&job.schedule).map(|t| format_time(&t));
+        job.next_run = job.next_run();
         Ok(job)
     })?;
 
@@ -2258,7 +2415,7 @@ fn cmd_run(args: &[String]) -> Result<Value, String> {
         }
         job.last_run = Some(result_for_close);
         job.next_run = if job.enabled {
-            next_run_time_local(&job.schedule).map(|t| format_time(&t))
+            job.next_run()
         } else {
             None
         };
@@ -2309,6 +2466,16 @@ fn cmd_tick(_args: &[String]) -> Result<Value, String> {
 
     for job in jobs {
         if !job.enabled {
+            continue;
+        }
+        if job.ended(now) {
+            if let Err(error) = update_job(&job.id, |mut current| {
+                current.enabled = false;
+                current.next_run = None;
+                Ok(current)
+            }) {
+                tracing::warn!(job_id = %job.id, %error, "cron: could not stop an ended job");
+            }
             continue;
         }
         if !cron_matches(&job.schedule, &tick_time) {
@@ -2504,7 +2671,7 @@ fn cmd_tick(_args: &[String]) -> Result<Value, String> {
                 j.enabled = false;
                 j.next_run = None;
             } else {
-                j.next_run = next_run_time_local(&j.schedule).map(|t| format_time(&t));
+                j.next_run = j.next_run();
             }
             Ok(j)
         }) {
@@ -2561,6 +2728,10 @@ fn publish_cron_result(job: &CronJob, result: &CronRunResult) {
     // Direct reminders publish their own notification immediately, and prompt
     // automations enqueue an Agent task whose completion notification carries
     // the actual answer; skip emitting a duplicate generic completion toast.
+    // A prompt run skipped because the previous one is still working is quiet.
+    if result.status == "skipped" {
+        return;
+    }
     if result.status == "success"
         && (job.notify.as_deref().is_some_and(|m| !m.trim().is_empty())
             || job.prompt.as_deref().is_some_and(|p| !p.trim().is_empty()))

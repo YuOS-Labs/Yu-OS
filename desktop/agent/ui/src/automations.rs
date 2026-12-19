@@ -113,6 +113,7 @@ struct Automation {
     one_shot: bool,
     enabled: bool,
     next_run: Option<String>,
+    until: Option<chrono::DateTime<Local>>,
     last_status: Option<String>,
     last_finished: Option<String>,
     last_output: Option<String>,
@@ -160,6 +161,11 @@ impl Automation {
             .get("next_run")
             .and_then(Value::as_str)
             .map(ToOwned::to_owned);
+        let until = v
+            .get("until")
+            .and_then(Value::as_str)
+            .and_then(|raw| chrono::DateTime::parse_from_rfc3339(raw).ok())
+            .map(|until| until.with_timezone(&Local));
         let last_run = v.get("last_run");
         let last_status = last_run
             .and_then(|lr| lr.get("status"))
@@ -189,6 +195,7 @@ impl Automation {
             one_shot,
             enabled,
             next_run,
+            until,
             last_status,
             last_finished,
             last_output,
@@ -252,7 +259,15 @@ impl Automation {
             }
             return Vec::new();
         }
-        let times = cron_times_on_date(&self.schedule, date);
+        let mut times = cron_times_on_date(&self.schedule, date);
+        if let Some(until) = self.until {
+            if date > until.date_naive() {
+                return Vec::new();
+            }
+            if date == until.date_naive() {
+                times.retain(|&(h, m)| h * 60 + m <= until.hour() * 60 + until.minute());
+            }
+        }
         if times.is_empty() {
             return Vec::new();
         }

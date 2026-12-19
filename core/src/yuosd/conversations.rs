@@ -449,6 +449,12 @@ fn is_delegated(meta: &session::SessionMeta) -> bool {
     meta.client.source == SessionSource::DelegatedAgent
 }
 
+/// Whether `id` is one of the owner's conversations that is not soft-deleted.
+pub(crate) fn is_live_conversation(id: &SessionId, owner_uid: u32) -> bool {
+    session::get_meta(id).is_ok_and(|meta| is_conversation(&meta, owner_uid))
+        && read_presentation(id).is_ok_and(|presentation| !presentation.deleted)
+}
+
 fn is_conversation(meta: &session::SessionMeta, owner_uid: u32) -> bool {
     meta.owner_uid == Some(owner_uid)
         && meta.creator_runtime.as_deref() == Some("yuosd")

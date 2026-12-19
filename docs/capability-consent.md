@@ -16,7 +16,8 @@ may run.
      verb, scope, catalog risk, owner, session, task, worker pid/start time,
      lease nonce/deadline, request generation, and consent context;
    - an **unattended** cron/trigger session fails closed and must receive the
-     exact authority when the automation is created.
+     exact authority when the automation is created. A scheduled prompt
+     created from a conversation runs inside that attended conversation.
 5. An approval creates a time-bounded, use-bounded, generation-bound consent
    record. Critical Agent requests are one-shot; high-risk Agent requests may
    be one-shot or session-limited, but not `forever`.
