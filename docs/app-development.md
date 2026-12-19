@@ -247,11 +247,13 @@ and currently receive `not_authorized`. See
 ### Local Calendar invitation writes
 
 The local invitation API is separate from Calendar reading, generic App
-automation, and provider RSVP. The vendor-signed Email App adds
-`"calendar-invitations"` to `permissions` (not `"calendar"` or `"apps"`).
-Only its `email.invite_respond` MCP tool may call this API. The OS routes
-that declared tool through the private App Service Host, not the native
-`host-email` shortcut. Remove `calendar/calendar.import_invite` from Email's
+automation, and provider RSVP. Any signed App (for example an email client)
+adds `"calendar-invitations"` to `permissions` (not `"calendar"` or `"apps"`)
+and declares one MCP tool named `<prefix>.invite_respond` (Yu Mail uses
+`email.invite_respond`). Only that tool may call this API; the App's name or
+publisher grants nothing. The OS routes that declared tool through the private
+App Service Host, not a native host shortcut, and the owner grants the
+permission per App. Do not list `calendar/calendar.import_invite` in
 `app_calls`; the generic route cannot invoke it. Calendar's existing signed
 `calendar.import_invite` provider and `app_access` declarations are unchanged.
 
@@ -272,16 +274,16 @@ result = calendar.apply_invitation(
 Resolve the original message and its calendar attachment from the selected
 Email mailbox on both calls. The request accepts one non-recurring
 iCalendar 2.0 invitation (up to 64 KiB), with UTC start/end for a `REQUEST`,
-or a `CANCEL` for a previously imported invitation. Email supplies the actual
+or a `CANCEL` for a previously imported invitation. The App supplies the actual
 mailbox and organizer; the broker checks them against the invitation but does
 not authenticate the email sender. Neither the App nor the model may decide
 the approval.
 
-- Before the owner has granted `calendar-invitations` to Email, the first call
+- Before the owner has granted `calendar-invitations` to the App, the first call
   submits a macOS TCC-style permission prompt (**Don't Allow** / **Allow**) and
   returns `{"status":"approval_required","approval_id":"ap-…"}` without writing.
 - Once the owner clicks **Allow** (or enables **Calendar Invitation Changes**
-  for Email in Settings › Privacy & Security), the choice is persisted per
+  for the App in Settings › Privacy & Security), the choice is persisted per
   owner and subsequent calls apply directly in a single call without prompting
   again. Clicking **Don't Allow** or toggling the permission off in Settings
   revokes access.

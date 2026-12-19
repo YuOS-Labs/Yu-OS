@@ -15,8 +15,9 @@ use super::protocol::BrokerError;
 use super::state::DaemonState;
 use super::wire::requests::{CalendarInvitation, InvitationResponse};
 
-pub(super) const SOURCE_APP: &str = "yuos-mail";
-pub(super) const SOURCE_TOOL: &str = "email.invite_respond";
+/// Interface verb any App declaring `calendar-invitations` may expose as
+/// `<prefix>.invite_respond` to submit invitations.
+const SOURCE_VERB: &str = "invite_respond";
 const PROVIDER_APP: &str = "calendar";
 pub(super) const PROVIDER_TOOL: &str = "calendar.import_invite";
 static REVIEW_SUBMISSION: Mutex<()> = Mutex::new(());
@@ -26,14 +27,26 @@ pub(super) fn permission() -> Cap {
 }
 
 pub(crate) fn uses_protected_host(manifest: &Manifest, tool: &str) -> bool {
-    is_source(Some(&manifest.id), Some(tool))
+    is_source(Some(tool))
         && manifest
             .permissions
             .contains(&AppPermission::CalendarInvitations)
 }
 
-pub(super) fn is_source(app: Option<&str>, tool: Option<&str>) -> bool {
-    app == Some(SOURCE_APP) && tool == Some(SOURCE_TOOL)
+/// The App's declared invitation tool, when it is an invitation source.
+pub(super) fn source_tool(manifest: &Manifest) -> Option<&str> {
+    manifest
+        .mcp
+        .as_ref()?
+        .tools
+        .iter()
+        .map(|tool| tool.name.as_str())
+        .find(|tool| uses_protected_host(manifest, tool))
+}
+
+pub(super) fn is_source(tool: Option<&str>) -> bool {
+    tool.and_then(|tool| tool.rsplit_once('.'))
+        .is_some_and(|(_, verb)| verb == SOURCE_VERB)
 }
 
 pub(super) fn is_provider(app: &str, tool: &str) -> bool {
@@ -63,13 +76,14 @@ pub(super) async fn apply(
     params: Value,
 ) -> Result<Value, BrokerError> {
     let owner = authority.owner_uid();
-    if owner == 0
-        || authority.issuer() != Issuer::AppGateway
-        || authority.app_id() != Some(SOURCE_APP)
-        || authority.app_tool() != Some(SOURCE_TOOL)
-    {
+    let (Some(source_app), Some(source_tool)) = (authority.app_id(), authority.app_tool()) else {
         return Err(BrokerError::authorization(
-            "Calendar invitations require the bound Email invitation tool",
+            "Calendar invitations require a bound App invitation tool",
+        ));
+    };
+    if owner == 0 || authority.issuer() != Issuer::AppGateway || !is_source(Some(source_tool)) {
+        return Err(BrokerError::authorization(
+            "Calendar invitations require a bound App invitation tool",
         ));
     }
     let host = client
@@ -82,7 +96,7 @@ pub(super) async fn apply(
         })
         .ok_or_else(|| {
             BrokerError::authorization(
-                "Calendar invitations require the private Email App service host",
+                "Calendar invitations require the private App service host",
             )
         })?;
     let cap = permission();
@@ -104,28 +118,27 @@ pub(super) async fn apply(
         }
     }
 
-    let _source_admission = super::app_mutation::admit_for_owner(SOURCE_APP, owner)
+    let _source_admission = super::app_mutation::admit_for_owner(source_app, owner)
         .map_err(BrokerError::unavailable)?;
     let session = authority.session()?;
-    if session.app_id.as_deref() != Some(SOURCE_APP)
+    if session.app_id.as_deref() != Some(source_app)
         || session.group.as_deref() != Some("app-mcp")
         || session.pending_bind
         || session.ended_at.is_some()
     {
         return Err(BrokerError::authorization(
-            "The Email MCP session is not running",
+            "The App MCP session is not running",
         ));
     }
-    let (source, _) = installed_app_for_session(owner, &session.session_id, SOURCE_APP)
+    let (source, _) = installed_app_for_session(owner, &session.session_id, source_app)
         .map_err(BrokerError::authorization)?;
-    if !uses_protected_host(&source.manifest, SOURCE_TOOL) {
+    if !uses_protected_host(&source.manifest, source_tool) {
         return Err(BrokerError::authorization(
-            "Email has not declared the calendar-invitations permission",
+            "The App has not declared the calendar-invitations permission",
         ));
     }
     let trust = crate::provenance::trust_store();
     let source_package = source.require_verified()?;
-    verify_vendor_app(source_package, &trust).map_err(BrokerError::authorization)?;
     runtime::assert_live_instance(owner, &session.session_id, &trust)
         .map_err(BrokerError::authorization)?;
     let process = runtime::instance_for(owner, &session.session_id)
@@ -133,7 +146,7 @@ pub(super) async fn apply(
         .filter(|instance| instance.class == InstanceClass::App)
         .and_then(|instance| instance.process)
         .ok_or_else(|| {
-            BrokerError::authorization("The Email process is not bound to its package")
+            BrokerError::authorization("The App process is not bound to its package")
         })?;
     if process.uid != owner
         || super::app_sessions::process_uid(process.pid) != client.execution_uid
@@ -145,12 +158,12 @@ pub(super) async fn apply(
         || process.start_time_ticks != crate::proc::read_start_time_ticks_pub(process.pid)
     {
         return Err(BrokerError::authorization(
-            "The bound Email process has changed",
+            "The bound App process has changed",
         ));
     }
 
     let caps = CapSet::from_caps([cap.clone()]);
-    crate::approvals::app_policy::require(owner, SOURCE_APP, &caps)
+    crate::approvals::app_policy::require(owner, source_app, &caps)
         .map_err(BrokerError::authorization)?;
     let home = client.require_home_dir()?;
     if crate::approvals::app_policy::InstalledPolicy::from_app(owner, &source, &home)
@@ -158,7 +171,7 @@ pub(super) async fn apply(
         .denies(&cap)
     {
         return Err(BrokerError::authorization(
-            "Calendar invitation changes are disabled for Email",
+            "Calendar invitation changes are disabled for this App",
         ));
     }
     let target = installed_app(PROVIDER_APP).map_err(BrokerError::unavailable)?;
@@ -168,13 +181,13 @@ pub(super) async fn apply(
     let review_session = format!("{CALENDAR_INVITATION_APPROVAL}{digest}");
     let prompt_session = crate::approvals::app_policy::coarse_prompt_session(
         owner,
-        SOURCE_APP,
+        source_app,
         AppPermission::CalendarInvitations,
     );
 
     use crate::approvals::app_policy::{self, CoarsePermissionState};
     let mut state_now =
-        app_policy::effective_coarse_state(owner, SOURCE_APP, AppPermission::CalendarInvitations)
+        app_policy::effective_coarse_state(owner, source_app, AppPermission::CalendarInvitations)
             .map_err(BrokerError::authorization)?;
     if state_now == CoarsePermissionState::AskOnFirstUse
         && approvals::has_approved_grant_for_owner(&prompt_session, &cap, Some(owner))
@@ -188,7 +201,7 @@ pub(super) async fn apply(
         );
         let _ = app_policy::set_coarse_permission(
             owner,
-            SOURCE_APP,
+            source_app,
             AppPermission::CalendarInvitations,
             true,
         );
@@ -198,7 +211,7 @@ pub(super) async fn apply(
     let approval_ref = match state_now {
         CoarsePermissionState::Revoked | CoarsePermissionState::SettingsOnlyDisabled => {
             return Err(BrokerError::authorization(
-                "Calendar invitation changes are disabled for Email. Enable it in Settings › Privacy & Security.",
+                "Calendar invitation changes are disabled for this App. Enable it in Settings › Privacy & Security.",
             ));
         }
         CoarsePermissionState::Granted => {
@@ -232,7 +245,7 @@ pub(super) async fn apply(
                 .map_err(BrokerError::authorization)?
                 .ok_or_else(|| {
                     BrokerError::authorization(
-                        "Calendar invitation permission was not granted for Email",
+                        "Calendar invitation permission was not granted for this App",
                     )
                 })?;
                 evidence.reference
@@ -254,7 +267,7 @@ pub(super) async fn apply(
                         cap.scope,
                         &prompt_session,
                         "Add and update calendar invitations without reading existing events or sending replies.",
-                        Some("Email · Calendar".into()),
+                        Some(format!("{source_app} · Calendar")),
                         Some(owner),
                     )
                     .map_err(BrokerError::unavailable)?,
@@ -271,8 +284,8 @@ pub(super) async fn apply(
         "calendar.invitation_admitted",
         json!({
             "owner_uid": owner,
-            "app_id": SOURCE_APP,
-            "tool": SOURCE_TOOL,
+            "app_id": source_app,
+            "tool": source_tool,
             "target_app": PROVIDER_APP,
             "target_tool": PROVIDER_TOOL,
             "approval_id": request.approval_id,

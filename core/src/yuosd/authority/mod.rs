@@ -488,10 +488,7 @@ async fn finish(
     client: &ClientIdentity,
 ) -> Result<Option<Decision>, Fault> {
     let protected_invitation = view.issuer == Issuer::AppGateway
-        && super::calendar_invitations::is_source(
-            view.subject.app_id.as_deref(),
-            view.subject.app_tool.as_deref(),
-        );
+        && super::calendar_invitations::is_source(view.subject.app_tool.as_deref());
     let official = !protected_invitation
         && (is_official_caller(client)
             || view.issuer == Issuer::TrustedSession

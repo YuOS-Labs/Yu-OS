@@ -61,7 +61,7 @@ fn calendar_invitation_review_digest_changes_with_the_selected_payload_and_packa
         developer_path: None,
         system_desktop: None,
     };
-    let email = package(SOURCE_APP);
+    let email = package("yuos-mail");
     let mut calendar = package(PROVIDER_APP);
     let accepted = request(INVITATION, Some("accept"));
     let digest = operation_digest(&email, &calendar, &accepted).unwrap();
@@ -182,12 +182,12 @@ fn calendar_invitation_tcc_permission_persists_allow_and_honors_revocation() {
     let owner = 1000;
     let perm = AppPermission::CalendarInvitations;
     assert_eq!(
-        app_policy::effective_coarse_state(owner, SOURCE_APP, perm).unwrap(),
+        app_policy::effective_coarse_state(owner, "yuos-mail", perm).unwrap(),
         CoarsePermissionState::AskOnFirstUse
     );
 
     let cap = permission();
-    let prompt_session = app_policy::coarse_prompt_session(owner, SOURCE_APP, perm);
+    let prompt_session = app_policy::coarse_prompt_session(owner, "yuos-mail", perm);
     let id = approvals::submit_owned(
         cap.verb,
         cap.scope.clone(),
@@ -202,13 +202,13 @@ fn calendar_invitation_tcc_permission_persists_allow_and_honors_revocation() {
 
     approvals::approve_for_owner(&id, GrantDuration::Forever, None, None, Some(owner)).unwrap();
     assert_eq!(
-        app_policy::effective_coarse_state(owner, SOURCE_APP, perm).unwrap(),
+        app_policy::effective_coarse_state(owner, "yuos-mail", perm).unwrap(),
         CoarsePermissionState::Granted
     );
 
-    app_policy::set_coarse_permission(owner, SOURCE_APP, perm, false).unwrap();
+    app_policy::set_coarse_permission(owner, "yuos-mail", perm, false).unwrap();
     assert_eq!(
-        app_policy::effective_coarse_state(owner, SOURCE_APP, perm).unwrap(),
+        app_policy::effective_coarse_state(owner, "yuos-mail", perm).unwrap(),
         CoarsePermissionState::Revoked
     );
 }

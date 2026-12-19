@@ -547,10 +547,7 @@ pub async fn register(params: Value, client: &ClientIdentity) -> Result<Value, B
         super::system_review::require_app_review(uid, &app, &delegation.requester)?;
     }
     let protected_invitation_host = kind == LaunchKind::Mcp
-        && calendar_invitations::uses_protected_host(
-            &app.manifest,
-            calendar_invitations::SOURCE_TOOL,
-        );
+        && calendar_invitations::source_tool(&app.manifest).is_some();
     let caps = if protected_invitation_host {
         CapSet::new()
     } else {
@@ -1048,11 +1045,9 @@ fn finalize_prepared_app_service_call(
             McpPrincipalKind::SystemAgent | McpPrincipalKind::Cli
         ) {
             return Err(BrokerError::authorization(
-                "Only the owner CLI or System Agent may invoke Email's protected invitation tool",
+                "Only the owner CLI or System Agent may invoke a protected invitation tool",
             ));
         }
-        verify_vendor_app(verified, &crate::provenance::trust_store())
-            .map_err(BrokerError::authorization)?;
     }
     let ceiling = verified.ceiling();
     if !ceiling.allows_mcp_attach() {
@@ -1559,7 +1554,7 @@ pub(crate) async fn prepare_app_to_app_call(
     Ok(prepared)
 }
 
-/// Prepare the one installed Calendar provider for an already checked Email
+/// Prepare the one installed Calendar provider for an already checked App
 /// invocation. No target, context, arguments other than invitation data, or
 /// inherited capability set is selected by the requesting process.
 pub(super) fn prepare_calendar_invitation(
@@ -1572,7 +1567,10 @@ pub(super) fn prepare_calendar_invitation(
     };
 
     let uid = source.owner_uid();
-    let caller_id = calendar_invitations::SOURCE_APP.to_string();
+    let caller_id = source
+        .app_id()
+        .ok_or_else(|| BrokerError::authorization("Calendar invitations require a bound App"))?
+        .to_string();
     let session = source.session()?;
     let home = crate::paths::verified_home_for_uid(uid).map_err(BrokerError::execution)?;
     let delegation = Delegation {
