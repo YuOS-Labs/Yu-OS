@@ -13,7 +13,7 @@ use std::os::fd::{AsRawFd, OwnedFd};
 use std::os::unix::process::CommandExt;
 use std::process::{Child, Command, Stdio};
 use std::sync::atomic::{AtomicU32, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
 use anyhow::{anyhow, Context, Result};
@@ -23,17 +23,18 @@ use ironrdp_server::{
     BitmapUpdate, BoundConnection, ConnectionBinder, ConnectionHandler, ConnectionInfo, ConnectionPolicy, CredentialDecision,
     CredentialValidationError, CredentialValidator, Credentials, DesktopSize, DisplayContext,
     DisplayUpdate, KeyboardEvent, MouseEvent, PixelFormat, RdpServer, RdpServerDisplay,
-    RdpServerDisplayUpdates, RdpServerInputHandler, ServerError, ServerErrorExt, ServerResult,
+    RdpServerDisplayUpdates, RdpServerInputHandler, ServerError, ServerErrorExt, ServerEvent, ServerResult,
     TlsIdentityCtx,
 };
 use tokio::io::unix::AsyncFd;
 use tokio::runtime::Handle;
+use tokio::sync::mpsc::UnboundedSender;
 use tokio_rustls::TlsAcceptor;
 
 use crate::gfx::{self, Pipeline};
 use crate::proto::{self, Cursor, Frame, Rect, ToBridge, ToDaemon};
 use crate::seat::{self, RemoteSeat};
-use crate::{config, input, pam, tls};
+use crate::{clipboard, config, input, pam, tls};
 
 const SELF: &str = "/usr/lib/yuos/bin/yuos-remote-desktop";
 const SIGN_IN_TIMEOUT: Duration = Duration::from_secs(60);
@@ -97,19 +98,23 @@ fn connection(stream: std::net::TcpStream, peer: SocketAddr, tls: TlsAcceptor, s
         };
         let pipeline = Pipeline::new();
         let scale = Arc::new(AtomicU32::new(100));
+        let bound = Arc::new(Bound::default());
+        let binder = Binder { sessions: sessions.clone(), pipeline: pipeline.clone(), scale: scale.clone(), bound: bound.clone() };
         let mut server = RdpServer::builder()
             .with_addr(peer)
             .with_tls(tls)
             .with_input_handler(NoInput)
             .with_display_handler(Pending)
-            .with_credential_validator(Some(Arc::new(Validator { sessions: sessions.clone(), peer, main })))
-            .with_connection_binder(Some(Arc::new(Binder { sessions, pipeline: pipeline.clone(), scale: scale.clone() })))
+            .with_credential_validator(Some(Arc::new(Validator { sessions, peer, main })))
+            .with_connection_binder(Some(Arc::new(binder)))
             .with_connection_handler(Some(Box::new(Scale(scale))))
             .with_connection_policy(ConnectionPolicy::Reject)
             // Start at the client's size instead of resizing after activation.
             .with_honor_client_desktop_size(Some(MAX_SIZE))
             .with_gfx_factory(Some(Box::new(gfx::Factory(pipeline))))
+            .with_cliprdr_factory(Some(Box::new(clipboard::Factory(bound.clone()))))
             .build();
+        let _ = bound.events.set(server.event_sender().clone());
         match server.run_connection(stream).await {
             Ok(()) => tracing::info!(%peer, "remote desktop client disconnected"),
             Err(error) => tracing::info!(%peer, %error, "remote desktop connection ended"),
@@ -325,6 +330,15 @@ struct Binder {
     sessions: Arc<Sessions>,
     pipeline: Arc<Pipeline>,
     scale: Arc<AtomicU32>,
+    bound: Arc<Bound>,
+}
+
+/// What a connection's channels share with the session the binder attaches
+/// it to: the session's bridge, and the connection's server event queue.
+#[derive(Default)]
+pub struct Bound {
+    pub link: OnceLock<Arc<Link>>,
+    pub events: OnceLock<UnboundedSender<ServerEvent>>,
 }
 
 /// The client's desktop scale factor, from its connection request.
@@ -349,6 +363,9 @@ impl ConnectionBinder for Binder {
             .and_then(|name| self.sessions.get(&name))
             .ok_or_else(|| ServerError::reason("bind", "the remote session is not running"))?;
         session.link.request(size);
+        let _ = self.bound.link.set(session.link.clone());
+        session.link.state.lock().unwrap().events = self.bound.events.get().cloned();
+        session.link.send(ToBridge::ClipboardReset);
         Ok(BoundConnection {
             display: Box::new(RemoteDisplay {
                 link: session.link.clone(),
@@ -394,7 +411,7 @@ impl RdpServerInputHandler for NoInput {
 /// buffers; the daemon holds only the newest unsent frame plus the union of
 /// damage since the encoder last pulled, so a slow link drops stale frames
 /// instead of queueing them.
-struct Link {
+pub struct Link {
     fd: AsyncFd<OwnedFd>,
     state: Mutex<LinkState>,
     changed: tokio::sync::Notify,
@@ -416,6 +433,8 @@ struct LinkState {
     /// The connection currently pulling updates; 0 when none is attached.
     subscriber: u64,
     next_subscriber: u64,
+    /// The newest bound connection's server, for what the bridge sends it.
+    events: Option<UnboundedSender<ServerEvent>>,
 }
 
 impl Link {
@@ -434,13 +453,18 @@ impl Link {
                 cursor: None,
                 subscriber: 0,
                 next_subscriber: 1,
+                events: None,
             }),
             changed: tokio::sync::Notify::new(),
         })
     }
 
     fn send(&self, message: ToBridge) {
-        if let Err(error) = proto::send(self.fd.as_raw_fd(), &message.encode(), None) {
+        self.send_with(message, None);
+    }
+
+    pub fn send_with(&self, message: ToBridge, fd: Option<OwnedFd>) {
+        if let Err(error) = proto::send(self.fd.as_raw_fd(), &message.encode(), fd.as_ref().map(|fd| fd.as_raw_fd())) {
             tracing::debug!(%error, "bridge message dropped");
         }
     }
@@ -525,6 +549,13 @@ impl Link {
                     }
                     if let Some(older) = state.latest.replace(frame) {
                         released.push(older.buffer);
+                    }
+                }
+            }
+            message => {
+                if let Some(message) = clipboard::from_bridge(message, fd) {
+                    if let Some(events) = &self.state.lock().unwrap().events {
+                        let _ = events.send(ServerEvent::Clipboard(message));
                     }
                 }
             }

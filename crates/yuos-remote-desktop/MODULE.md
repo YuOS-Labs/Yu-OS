@@ -12,7 +12,7 @@ guide is [`docs/remote-desktop.md`](../../docs/remote-desktop.md).
 | --- | --- | --- |
 | `serve` | Root, `yuos-remote-desktop.service` | TLS RDP listener built on IronRDP. Client Info credentials go through PAM `yuos-desktop`; one remote login per account survives disconnects; a reconnect verifies the password again and rebinds |
 | `session` | Root, one per login | The greetd equivalent: PAM auth/account/setcred/open_session with `PAM_RHOST` and `XDG_SEAT`, then `yuos-display-session --desktop` and the bridge as the user. Closing the control socket logs the user out |
-| `bridge` | The user, inside the session | `wlr-screencopy` into two sealed memfds shared with the daemon, pointer capture, virtual pointer and keyboard, and Hyprland IPC for output mode, scale and effects |
+| `bridge` | The user, inside the session | `wlr-screencopy` into two sealed memfds shared with the daemon, pointer capture, virtual pointer and keyboard, Hyprland IPC for output mode, scale and effects, and the session's clipboard |
 | `status`, `enable [--public]`, `disable` | Administrator | Listen address in `/etc/yuos/remote-desktop.conf` (default `127.0.0.1:3389`) and the unit state |
 
 The bridge is admitted as a Login-origin Wayland client: the compositor accepts
@@ -58,6 +58,18 @@ and `NODEVICE_SELECT=1`.
   (`60-yuos-desktop-responsiveness.conf`) uses BBR and keeps the congestion
   window between frames, which matters over SSH tunnels on long, lossy paths.
 
+## Clipboard
+
+The client's `CLIPRDR` channel ends in the daemon, whose backend relays the
+channel's callbacks to the bridge (`clipboard.rs`). The bridge runs IronRDP's
+data-control backend (`ironrdp-cliprdr-native`) on a Wayland connection of its
+own. Text (`CF_UNICODETEXT`) and images (`CF_DIB`/`CF_DIBV5`, PNG in the
+session) go both ways and are rendered only when something pastes. Contents
+travel in memfds next to the messages; the daemon reads only regular files of
+at most 100 MiB. A connection starts with the client's clipboard, as with
+Windows: the session's copies go to the client after the client's first format
+list.
+
 ## Files
 
 | Path | Role |
@@ -66,6 +78,7 @@ and `NODEVICE_SELECT=1`.
 | `src/gfx.rs` | Graphics pipeline: capability check, Planar/H.264 choice, YUV copy and OpenH264 encoder |
 | `src/session.rs`, `src/pam.rs` | Root login worker and libpam FFI |
 | `src/bridge.rs` | In-session capture, pointer and input |
+| `src/clipboard.rs` | Clipboard relay in the daemon and the session's data-control clipboard in the bridge |
 | `src/proto.rs` | Daemon/bridge `SOCK_SEQPACKET` messages with `SCM_RIGHTS` buffers |
 | `src/seat.rs` | vkms device and logind seat lifetime |
 | `src/config.rs`, `src/tls.rs` | Administrator commands and the self-signed identity in `/var/lib/yuos/remote-desktop/` |

@@ -3,8 +3,8 @@
 //! login client. It captures the output into two sealed memfd buffers with
 //! wlr-screencopy, captures the pointer image separately (the RDP client draws
 //! the pointer locally, so pointer motion never waits for a frame), injects
-//! input through the virtual pointer and keyboard protocols, and sizes the
-//! virtual output through the compositor's IPC.
+//! input through the virtual pointer and keyboard protocols, sizes the
+//! virtual output through the compositor's IPC, and shares the clipboard.
 
 use std::io::{Read, Write};
 use std::os::fd::{AsFd, AsRawFd, FromRawFd, OwnedFd};
@@ -42,6 +42,7 @@ use wayland_protocols_wlr::virtual_pointer::v1::client::zwlr_virtual_pointer_man
 use wayland_protocols_wlr::virtual_pointer::v1::client::zwlr_virtual_pointer_v1::ZwlrVirtualPointerV1;
 use xkbcommon::xkb;
 
+use crate::clipboard;
 use crate::proto::{self, Cursor, Frame, Rect, ToBridge, ToDaemon};
 
 const REFRESH_HZ: u32 = 120;
@@ -65,6 +66,9 @@ pub fn run() -> Result<()> {
     let sources: ExtOutputImageCaptureSourceManagerV1 = globals.bind(&qh, 1..=1, ())?;
     let copies: ExtImageCopyCaptureManagerV1 = globals.bind(&qh, 1..=1, ())?;
 
+    let clipboard = clipboard::Session::open(&daemon)
+        .inspect_err(|error| tracing::warn!(error = %format!("{error:#}"), "the clipboard is not shared"))
+        .ok();
     let pointer = pointers.create_virtual_pointer(Some(&seat), &qh, ());
     let keyboard = keyboards.create_virtual_keyboard(&seat, &qh, ());
     let keymap = Keymap::load()?;
@@ -90,6 +94,7 @@ pub fn run() -> Result<()> {
         attached: false,
         tuned: false,
         capture: Capture::default(),
+        clipboard,
         running: true,
     };
     queue.roundtrip(&mut state)?;
@@ -156,6 +161,7 @@ struct State {
     attached: bool,
     tuned: bool,
     capture: Capture,
+    clipboard: Option<clipboard::Session>,
     running: bool,
 }
 
@@ -251,7 +257,7 @@ impl State {
 
     fn daemon_messages(&mut self) -> Result<()> {
         loop {
-            let (data, _) = match proto::recv(self.daemon.as_raw_fd(), libc::MSG_DONTWAIT) {
+            let (data, fd) = match proto::recv(self.daemon.as_raw_fd(), libc::MSG_DONTWAIT) {
                 Ok(Some(message)) => message,
                 Ok(None) => {
                     self.running = false;
@@ -320,6 +326,15 @@ impl State {
                         self.pointer.axis(now_ms(), axis, value);
                     }
                     self.pointer.frame();
+                }
+                message @ (ToBridge::ClipboardReset
+                | ToBridge::ClipboardAdvertise
+                | ToBridge::ClipboardOffer(_)
+                | ToBridge::ClipboardRender(_)
+                | ToBridge::ClipboardData { .. }) => {
+                    if let Some(clipboard) = &mut self.clipboard {
+                        clipboard.handle(message, fd);
+                    }
                 }
             }
         }

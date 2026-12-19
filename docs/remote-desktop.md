@@ -38,6 +38,12 @@ desktop starts at the client's window size and display scale (for example
 Each account has at most one remote desktop. Restarting the service signs out
 all remote users.
 
+## Clipboard
+
+Text and images copied on either side can be pasted on the other. When a
+client connects, the desktop takes over the client's clipboard; after that,
+every copy on either side replaces the other's clipboard.
+
 ## Latency
 
 Only changed pixels are sent, and the client draws the pointer locally. Small

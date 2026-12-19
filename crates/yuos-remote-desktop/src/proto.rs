@@ -2,12 +2,18 @@
 //! `SOCK_SEQPACKET` socketpair. Frames travel through one shared memfd; a
 //! message carries the descriptor only when the bridge (re)allocates it.
 
-use std::io;
+use std::io::{self, Write};
 use std::os::fd::{FromRawFd, OwnedFd, RawFd};
+use std::os::unix::fs::FileExt;
+
+use ironrdp_cliprdr::pdu::{ClipboardFormat, ClipboardFormatId, ClipboardFormatName};
 
 pub const MAX_MESSAGE: usize = 80 * 1024;
 pub const MAX_DAMAGE: usize = 64;
 pub const MAX_CURSOR: u32 = 128;
+/// Clipboard contents travel in a memfd next to the message.
+pub const MAX_BLOB: usize = 100 * 1024 * 1024;
+const MAX_FORMATS: usize = 256;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Rect {
@@ -36,11 +42,27 @@ pub enum ToBridge {
     Button { code: u32, pressed: bool },
     /// Wheel rotation in 1/120 notches; positive scrolls down or right.
     Axis { horizontal: bool, value120: i32 },
+    /// A new connection's clipboard channel starts.
+    ClipboardReset,
+    /// The session's clipboard changes go to the client from now on.
+    ClipboardAdvertise,
+    /// The client's clipboard changed; it holds these formats.
+    ClipboardOffer(Vec<ClipboardFormat>),
+    /// The client pastes the session's clipboard in this format.
+    ClipboardRender(u32),
+    /// The client's data for a paste in the session, in the attached memfd.
+    ClipboardData { ok: bool },
 }
 
 pub enum ToDaemon {
     Frame(Frame),
     Cursor(Cursor),
+    /// The session's clipboard changed; it holds these formats.
+    ClipboardOffer(Vec<ClipboardFormat>),
+    /// The session's data for a paste on the client, in the attached memfd.
+    ClipboardData { ok: bool },
+    /// The session pastes the client's clipboard in this format.
+    ClipboardPaste(u32),
 }
 
 #[derive(Debug)]
@@ -70,6 +92,20 @@ impl ToBridge {
     pub fn encode(&self) -> Vec<u8> {
         let mut out = Vec::with_capacity(16);
         match *self {
+            Self::ClipboardReset => out.push(9),
+            Self::ClipboardAdvertise => out.push(10),
+            Self::ClipboardOffer(ref formats) => {
+                out.push(11);
+                put_formats(&mut out, formats);
+            }
+            Self::ClipboardRender(format) => {
+                out.push(12);
+                put(&mut out, format);
+            }
+            Self::ClipboardData { ok } => {
+                out.push(13);
+                out.push(ok as u8);
+            }
             Self::Attach { width, height, scale } => {
                 out.push(1);
                 put(&mut out, width);
@@ -117,6 +153,11 @@ impl ToBridge {
             6 => Self::Motion { x: r.u32()?, y: r.u32()? },
             7 => Self::Button { code: r.u32()?, pressed: r.u8()? != 0 },
             8 => Self::Axis { horizontal: r.u8()? != 0, value120: r.u32()? as i32 },
+            9 => Self::ClipboardReset,
+            10 => Self::ClipboardAdvertise,
+            11 => Self::ClipboardOffer(r.formats()?),
+            12 => Self::ClipboardRender(r.u32()?),
+            13 => Self::ClipboardData { ok: r.u8()? != 0 },
             _ => return Err(invalid()),
         };
         r.end()?;
@@ -137,6 +178,17 @@ impl ToDaemon {
                 out.extend_from_slice(&cursor.pixels);
                 out
             }
+            Self::ClipboardOffer(formats) => {
+                let mut out = vec![3];
+                put_formats(&mut out, formats);
+                out
+            }
+            Self::ClipboardData { ok } => vec![4, *ok as u8],
+            Self::ClipboardPaste(format) => {
+                let mut out = vec![5];
+                put(&mut out, *format);
+                out
+            }
         }
     }
 
@@ -152,6 +204,16 @@ impl ToDaemon {
                     return Err(invalid());
                 }
                 Ok(Self::Cursor(Cursor { width, height, hot_x, hot_y, pixels: r.0.to_vec() }))
+            }
+            Some(3..=5) => {
+                let mut r = Reader(&data[1..]);
+                let message = match data[0] {
+                    3 => Self::ClipboardOffer(r.formats()?),
+                    4 => Self::ClipboardData { ok: r.u8()? != 0 },
+                    _ => Self::ClipboardPaste(r.u32()?),
+                };
+                r.end()?;
+                Ok(message)
             }
             _ => Err(invalid()),
         }
@@ -212,6 +274,44 @@ fn put(out: &mut Vec<u8>, value: u32) {
     out.extend_from_slice(&value.to_le_bytes());
 }
 
+/// Formats with names longer than a byte can count are left out; none that
+/// text or images use has one.
+fn put_formats(out: &mut Vec<u8>, formats: &[ClipboardFormat]) {
+    let name = |format: &ClipboardFormat| format.name().map_or("", |name| name.value()).to_owned();
+    let formats: Vec<_> = formats.iter().filter(|format| name(format).len() <= 255).take(MAX_FORMATS).collect();
+    put(out, formats.len() as u32);
+    for format in formats {
+        let name = name(format);
+        put(out, format.id().value());
+        out.push(name.len() as u8);
+        out.extend_from_slice(name.as_bytes());
+    }
+}
+
+/// Clipboard contents in a memfd.
+pub fn blob(data: &[u8]) -> io::Result<OwnedFd> {
+    let fd = unsafe { libc::memfd_create(c"yuos-remote-clipboard".as_ptr(), libc::MFD_CLOEXEC) };
+    if fd < 0 {
+        return Err(io::Error::last_os_error());
+    }
+    let mut file = std::fs::File::from(unsafe { OwnedFd::from_raw_fd(fd) });
+    file.write_all(data)?;
+    Ok(file.into())
+}
+
+/// The contents of a peer's memfd. Only a regular file within the limit is
+/// read, so a peer can neither block the reader nor exhaust its memory.
+pub fn read_blob(fd: OwnedFd) -> io::Result<Vec<u8>> {
+    let file = std::fs::File::from(fd);
+    let metadata = file.metadata()?;
+    if !metadata.is_file() || metadata.len() > MAX_BLOB as u64 {
+        return Err(invalid());
+    }
+    let mut data = vec![0; metadata.len() as usize];
+    file.read_exact_at(&mut data, 0)?;
+    Ok(data)
+}
+
 struct Reader<'a>(&'a [u8]);
 
 impl Reader<'_> {
@@ -228,6 +328,30 @@ impl Reader<'_> {
         let (head, rest) = self.0.split_at(4);
         self.0 = rest;
         Ok(u32::from_le_bytes(head.try_into().unwrap()))
+    }
+
+    fn bytes(&mut self, count: usize) -> io::Result<&[u8]> {
+        if self.0.len() < count {
+            return Err(invalid());
+        }
+        let (head, rest) = self.0.split_at(count);
+        self.0 = rest;
+        Ok(head)
+    }
+
+    fn formats(&mut self) -> io::Result<Vec<ClipboardFormat>> {
+        let count = self.u32()? as usize;
+        if count > MAX_FORMATS {
+            return Err(invalid());
+        }
+        let mut formats = Vec::with_capacity(count);
+        for _ in 0..count {
+            let format = ClipboardFormat::new(ClipboardFormatId::new(self.u32()?));
+            let length = usize::from(self.u8()?);
+            let name = std::str::from_utf8(self.bytes(length)?).map_err(|_| invalid())?;
+            formats.push(if name.is_empty() { format } else { format.with_name(ClipboardFormatName::new(name.to_owned())) });
+        }
+        Ok(formats)
     }
 
     fn end(&self) -> io::Result<()> {
