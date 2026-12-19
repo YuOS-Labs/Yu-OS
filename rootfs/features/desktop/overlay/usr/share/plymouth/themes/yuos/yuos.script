@@ -14,3 +14,29 @@ mark.image = Image("watermark.png").Scale(size, size);
 mark.sprite = Sprite(mark.image);
 mark.sprite.SetX(Window.GetX() + (Window.GetWidth() - size) / 2);
 mark.sprite.SetY(Window.GetY() + (Window.GetHeight() - size) / 2);
+
+# Updates installed at boot (pk-offline-update) report their progress here.
+# The visible mark spans x 32-480 and ends at y 465 of the 512px image.
+bar.width = Math.Int(size * 448 / 512);
+bar.height = Math.Int(size / 64);
+if (bar.height < 4)
+    bar.height = 4;
+bar.x = Window.GetX() + (Window.GetWidth() - bar.width) / 2;
+bar.y = mark.sprite.GetY() + Math.Int(size * 465 / 512) + Math.Int(size / 8);
+
+track.sprite = Sprite(Image("progress-track.png").Scale(bar.width, bar.height));
+track.sprite.SetPosition(bar.x, bar.y, 1);
+track.sprite.SetOpacity(0);
+fill.image = Image("progress-fill.png");
+fill.sprite = Sprite();
+fill.sprite.SetPosition(bar.x, bar.y, 2);
+
+fun system_update_callback(progress) {
+    track.sprite.SetOpacity(1);
+    width = Math.Int(bar.width * progress / 100);
+    if (width < 1)
+        width = 1;
+    fill.sprite.SetImage(fill.image.Scale(width, bar.height));
+}
+
+Plymouth.SetSystemUpdateFunction(system_update_callback);
