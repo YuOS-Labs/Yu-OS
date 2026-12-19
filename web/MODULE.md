@@ -11,10 +11,11 @@ root beside the signed APT repository.
 | --- | --- |
 | `index.html` | Marketing page |
 | `install/index.html`, `install/install.js` | Public `/install/` guide based on the [README Quick Start](../README.md#quick-start), with copyable commands |
+| `account/index.html`, `account/account.js` | `/account/`: create or sign in to a Yu account, list and remove its computers, sign out, delete the account (yuos-cloud API) |
 | `style.css` | Page styles |
 | `app.js` | Yu Agent captions rotate automatically until a dot is selected |
 | `fonts/` | Self-hosted Barlow Condensed and Space Grotesk with their SIL Open Font License texts |
-| `stage.sh` | Copies the page, its fonts and `../assets/brand/` into one Pages input, stamping `@@GIT_SHA@@` so each release fetches fresh CSS and JavaScript |
+| `stage.sh` | Copies the page, its fonts and `../assets/brand/` into one Pages input, stamping `@@GIT_SHA@@` so each release fetches fresh CSS and JavaScript, and `@@CLOUD_SERVER@@` from `YUOS_CLOUD_SERVER` (a repository secret; the address stays out of the tree) |
 | `gen-og.py` | Generates `../assets/brand/og.png` |
 | [`../.github/workflows/publish-website.yml`](../.github/workflows/publish-website.yml) | Publishes the static site without building OS packages |
 
@@ -43,7 +44,7 @@ From the repository root:
 
 ```bash
 bash -n web/stage.sh
-bash web/stage.sh build/web-dist
+YUOS_CLOUD_SERVER=https://<yu-cloud-host> bash web/stage.sh build/web-dist
 python3 -m http.server --directory build/web-dist 8000
 ```
 
