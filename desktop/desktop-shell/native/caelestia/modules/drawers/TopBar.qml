@@ -48,9 +48,10 @@ StyledWindow {
     readonly property int cardRadius: floating ? Math.max(8, dockRadius - padCross - 1) : Tokens.rounding.small
     readonly property int btnSize: Math.max(28, barThickness - padCross * 2)
     readonly property int statusBtnPad: 4
+    readonly property int minimumTextSize: 11
     readonly property int statusIconBtnWidth: 16 + statusBtnPad * 2
     readonly property int statusSpacing: 0
-    readonly property int iconPx: Math.min(Quiet.barIconPx, Math.max(20, Math.round(barThickness * 0.635)))
+    readonly property int iconPx: Math.min(Quiet.barIconPx, Math.max(20, 2 * Math.round(barThickness * 0.635 / 2)))
     readonly property int itemLength: Math.max(34, iconPx + 10)
     readonly property int itemWidth: isVertical ? btnSize : itemLength
     readonly property int itemHeight: isVertical ? itemLength : btnSize
@@ -109,6 +110,9 @@ StyledWindow {
     property int magBestIndex: -1
     property real magBestScale: 1.0
     property real magBestCenterX: 0
+    property real agentMagScale: 1.0
+    readonly property real agentMagLift: ((Quiet.barPosition === "bottom" || Quiet.barPosition === "right") ? -1.0 : 1.0)
+        * magLiftPx * Math.max(0, agentMagScale - 1.0) / (magPeak - 1.0)
     property real glintAlpha: 0
     property real glintX: 0
     property real glintVel: 0
@@ -195,6 +199,7 @@ StyledWindow {
         magLifts = [];
         magBestIndex = -1;
         magBestScale = 1.0;
+        agentMagScale = 1.0;
         glintAlpha = 0;
         glintVel = 0;
         magnifying = false;
@@ -249,6 +254,20 @@ StyledWindow {
             root.glassHoverCross += (gyTarget - root.glassHoverCross) * k;
             if (Math.abs(gyTarget - root.glassHoverCross) > 0.003)
                 moving = true;
+
+            // The Agent button uses the same magnification profile as the App icons.
+            const agentButton = root.isVertical ? verticalAgentButton : horizontalAgentButton;
+            const agentCenter = root.isVertical
+                ? verticalLeading.y + agentButton.y + agentButton.height * 0.5
+                : leading.x + agentButton.x + agentButton.width * 0.5;
+            const agentTarget = inside && Quiet.barMagnify && Quiet.barShowAgent
+                ? root.magProfileAt((axisTarget - agentCenter) / Math.max(1, step))
+                : 1.0;
+            root.agentMagScale += (agentTarget - root.agentMagScale) * k;
+            if (Math.abs(agentTarget - root.agentMagScale) > 0.002)
+                moving = true;
+            if (Math.abs(root.agentMagScale - 1.0) > 0.002)
+                settled = false;
 
             // Strictly local magnification: hovered icon + immediate neighbours only (dist < 2).
             // Icons >= 2 slots away stay fixed at scale 1.0 and shift 0 px.
@@ -969,11 +988,14 @@ StyledWindow {
                     spacing: root.itemSpacing + 2
 
                     QuietButton {
+                        id: verticalAgentButton
                         visible: Quiet.barShowAgent
                         barTone: true
+                        suppressHoverBg: root.floating && Quiet.barMagnify
                         cornerRadius: root.cardRadius
                         width: root.btnSize
                         height: root.btnSize
+                        z: root.agentMagScale > 1.02 ? 1 : 0
                         anchors.horizontalCenter: parent.horizontalCenter
                         Accessible.name: Tr.tr("Yu Agent")
                         onClicked: {
@@ -987,6 +1009,8 @@ StyledWindow {
                                 anchors.fill: parent
                                 btnSize: root.btnSize
                                 logoScale: root.logoScale
+                                magScale: root.agentMagScale
+                                transform: Translate { x: root.agentMagLift }
                             }
                         }
                     }
@@ -1124,7 +1148,7 @@ StyledWindow {
                                     anchors.centerIn: parent
                                     text: String(Notifs.notClosed.length)
                                     color: "#ffffff"
-                                    font.pixelSize: Math.round(9 * GlobalConfig.appearance.font.scale)
+                                    font.pixelSize: Math.max(root.minimumTextSize, Math.round(9 * GlobalConfig.appearance.font.scale))
                                     font.weight: Font.Bold
                                 }
                             }
@@ -1197,7 +1221,7 @@ StyledWindow {
                                     anchors.horizontalCenter: parent.horizontalCenter
                                     text: Time.format(Quiet.barShowSeconds ? "hh:mm:ss" : "hh:mm")
                                     color: Quiet.barInk
-                                    font.pixelSize: Quiet.barShowSeconds ? 9 : 10
+                                    font.pixelSize: Math.max(root.minimumTextSize, Quiet.barShowSeconds ? 9 : 10)
                                     font.weight: Font.Medium
                                     lineHeight: 1.0
                                     textFormat: Text.PlainText
@@ -1207,7 +1231,7 @@ StyledWindow {
                                     anchors.horizontalCenter: parent.horizontalCenter
                                     text: Time.format("M/d")
                                     color: Quiet.barInk
-                                    font.pixelSize: Math.round(10 * GlobalConfig.appearance.font.scale)
+                                    font.pixelSize: Math.max(root.minimumTextSize, Math.round(10 * GlobalConfig.appearance.font.scale))
                                     font.weight: Font.Medium
                                     lineHeight: 1.0
                                     textFormat: Text.PlainText
@@ -1255,11 +1279,14 @@ StyledWindow {
                     spacing: root.itemSpacing + 2
 
                     QuietButton {
+                        id: horizontalAgentButton
                         visible: Quiet.barShowAgent
                         barTone: true
+                        suppressHoverBg: root.floating && Quiet.barMagnify
                         cornerRadius: root.cardRadius
                         width: root.btnSize
                         height: root.btnSize
+                        z: root.agentMagScale > 1.02 ? 1 : 0
                         anchors.verticalCenter: parent.verticalCenter
                         objectName: "taskbarLogo"
                         Accessible.name: Tr.tr("Yu Agent")
@@ -1274,6 +1301,8 @@ StyledWindow {
                                 anchors.fill: parent
                                 btnSize: root.btnSize
                                 logoScale: root.logoScale
+                                magScale: root.agentMagScale
+                                transform: Translate { y: root.agentMagLift }
                             }
                         }
                     }
@@ -1492,7 +1521,7 @@ StyledWindow {
                                         anchors.centerIn: parent
                                         text: String(Notifs.notClosed.length)
                                         color: "#ffffff"
-                                        font.pixelSize: Math.round(10 * GlobalConfig.appearance.font.scale)
+                                        font.pixelSize: Math.max(root.minimumTextSize, Math.round(10 * GlobalConfig.appearance.font.scale))
                                         font.weight: Font.Bold
                                     }
                                 }
@@ -1641,7 +1670,7 @@ StyledWindow {
                                         ? `${Math.round(UPower.displayDevice.percentage * 100)}%` : ""
                                     visible: text.length > 0
                                     color: Quiet.barInk
-                                    font.pixelSize: Math.round(11 * GlobalConfig.appearance.font.scale)
+                                    font.pixelSize: Math.max(root.minimumTextSize, Math.round(11 * GlobalConfig.appearance.font.scale))
                                     font.weight: Font.Medium
                                 }
                             }
@@ -1679,9 +1708,9 @@ StyledWindow {
                                     horizontalAlignment: Quiet.barShowDate ? Text.AlignRight : Text.AlignHCenter
                                     text: Time.format(Quiet.barShowSeconds ? "hh:mm:ss" : "hh:mm")
                                     color: Quiet.barInk
-                                    font.pixelSize: Quiet.barShowDate
+                                    font.pixelSize: Math.max(root.minimumTextSize, Quiet.barShowDate
                                         ? (root.barThickness <= 38 ? 10 : (root.barThickness >= 50 ? 12 : 11))
-                                        : (root.barThickness >= 50 ? 13 : 12)
+                                        : (root.barThickness >= 50 ? 13 : 12))
                                     font.weight: Font.Medium
                                     lineHeight: 1.0
                                     textFormat: Text.PlainText
@@ -1693,7 +1722,7 @@ StyledWindow {
                                     horizontalAlignment: Text.AlignRight
                                     text: Time.format("yyyy/M/d")
                                     color: Quiet.barInk
-                                    font.pixelSize: root.barThickness <= 38 ? 10 : (root.barThickness >= 50 ? 12 : 11)
+                                    font.pixelSize: Math.max(root.minimumTextSize, root.barThickness <= 38 ? 10 : (root.barThickness >= 50 ? 12 : 11))
                                     font.weight: Font.Medium
                                     lineHeight: 1.0
                                     textFormat: Text.PlainText

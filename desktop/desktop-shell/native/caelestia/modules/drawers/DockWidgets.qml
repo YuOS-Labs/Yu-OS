@@ -25,6 +25,7 @@ Item {
 
     readonly property bool isLight: Quiet.barPalette.light
     readonly property real fontScale: GlobalConfig.appearance.font.scale
+    readonly property int minimumTextSize: 11
     readonly property int tileGap: 5
     readonly property var widgetList: Quiet.barDockWidgets ? Quiet.activeDockWidgets : []
     readonly property bool showMemoryMode: Quiet.dockSysMetric === "ram"
@@ -116,7 +117,7 @@ Item {
 
                     TextMetrics {
                         id: appPrimaryMetrics
-                        font.pixelSize: Math.round(10.5 * root.fontScale)
+                        font.pixelSize: Math.max(root.minimumTextSize, Math.round(10.5 * root.fontScale))
                         font.weight: Font.DemiBold
                         text: tileWrap.appSummary?.primary ?? ""
                     }
@@ -208,7 +209,7 @@ Item {
                                     anchors.horizontalCenter: parent.horizontalCenter
                                     text: Qt.formatDate(Time.date, "ddd d")
                                     color: Quiet.barDim
-                                    font.pixelSize: Math.round(8.5 * root.fontScale)
+                                    font.pixelSize: Math.max(root.minimumTextSize, Math.round(8.5 * root.fontScale))
                                     font.weight: Font.Medium
                                     textFormat: Text.PlainText
                                 }
@@ -361,7 +362,7 @@ Item {
                                     anchors.verticalCenter: parent.verticalCenter
                                     text: root.showMemoryMode ? "RAM" : "CPU"
                                     color: Quiet.barDim
-                                    font.pixelSize: Math.round(9.5 * root.fontScale)
+                                    font.pixelSize: Math.max(root.minimumTextSize, Math.round(9.5 * root.fontScale))
                                     font.weight: Font.DemiBold
                                     textFormat: Text.PlainText
                                 }
@@ -371,7 +372,7 @@ Item {
                                     anchors.verticalCenter: parent.verticalCenter
                                     text: `${Math.round((root.showMemoryMode ? Memory.percentage : Cpu.percentage) * 100)}%`
                                     color: Quiet.barInk
-                                    font.pixelSize: Math.round(10.5 * root.fontScale)
+                                    font.pixelSize: Math.max(root.minimumTextSize, Math.round(10.5 * root.fontScale))
                                     font.weight: Font.Bold
                                     textFormat: Text.PlainText
                                 }
@@ -445,7 +446,7 @@ Item {
                                     anchors.verticalCenter: parent.verticalCenter
                                     text: `↓${WidgetHub.formatRate(NetworkUsage.downloadSpeed)}`
                                     color: root.isLight ? "#0284c7" : "#38bdf8"
-                                    font.pixelSize: Math.round(9.5 * root.fontScale)
+                                    font.pixelSize: Math.max(root.minimumTextSize, Math.round(9.5 * root.fontScale))
                                     font.weight: Font.Bold
                                     textFormat: Text.PlainText
                                 }
@@ -455,7 +456,7 @@ Item {
                                     anchors.verticalCenter: parent.verticalCenter
                                     text: `↑${WidgetHub.formatRate(NetworkUsage.uploadSpeed)}`
                                     color: root.isLight ? "#4f46e5" : "#818cf8"
-                                    font.pixelSize: Math.round(9.5 * root.fontScale)
+                                    font.pixelSize: Math.max(root.minimumTextSize, Math.round(9.5 * root.fontScale))
                                     font.weight: Font.DemiBold
                                     textFormat: Text.PlainText
                                 }
@@ -514,7 +515,7 @@ Item {
                                     anchors.verticalCenter: parent.verticalCenter
                                     text: dotTile.pstat?.label ?? ""
                                     color: Quiet.barDim
-                                    font.pixelSize: Math.round(9 * root.fontScale)
+                                    font.pixelSize: Math.max(root.minimumTextSize, Math.round(9 * root.fontScale))
                                     font.weight: Font.Medium
                                     textFormat: Text.PlainText
                                 }
@@ -524,7 +525,7 @@ Item {
                                     anchors.verticalCenter: parent.verticalCenter
                                     text: `${dotTile.pstat?.percent ?? 0}%`
                                     color: Quiet.barInk
-                                    font.pixelSize: Math.round(9 * root.fontScale)
+                                    font.pixelSize: Math.max(root.minimumTextSize, Math.round(9 * root.fontScale))
                                     font.weight: Font.Bold
                                     textFormat: Text.PlainText
                                 }
@@ -616,7 +617,7 @@ Item {
                                             width: parent.width
                                             text: Players.active?.trackTitle || Tr.tr("Media")
                                             color: Quiet.barInk
-                                            font.pixelSize: Math.round(10.5 * root.fontScale)
+                                            font.pixelSize: Math.max(root.minimumTextSize, Math.round(10.5 * root.fontScale))
                                             font.weight: Font.DemiBold
                                             elide: Text.ElideRight
                                             maximumLineCount: 1
@@ -628,7 +629,7 @@ Item {
                                             visible: text.length > 0
                                             text: Players.active?.trackArtist || Players.active?.identity || ""
                                             color: Quiet.barDim
-                                            font.pixelSize: Math.round(8.8 * root.fontScale)
+                                            font.pixelSize: Math.max(root.minimumTextSize, Math.round(8.8 * root.fontScale))
                                             elide: Text.ElideRight
                                             maximumLineCount: 1
                                             textFormat: Text.PlainText
@@ -938,7 +939,7 @@ Item {
                                         width: parent.width
                                         text: tileWrap.appSummary?.primary ?? ""
                                         color: Quiet.barInk
-                                        font.pixelSize: Math.round(10.5 * root.fontScale)
+                                        font.pixelSize: Math.max(root.minimumTextSize, Math.round(10.5 * root.fontScale))
                                         font.weight: Font.DemiBold
                                         elide: Text.ElideRight
                                         maximumLineCount: 1
@@ -950,7 +951,7 @@ Item {
                                         visible: text.length > 0
                                         text: tileWrap.appSummary?.secondary ?? ""
                                         color: Quiet.barDim
-                                        font.pixelSize: Math.round(8.6 * root.fontScale)
+                                        font.pixelSize: Math.max(root.minimumTextSize, Math.round(8.6 * root.fontScale))
                                         elide: Text.ElideRight
                                         maximumLineCount: 1
                                         textFormat: Text.PlainText

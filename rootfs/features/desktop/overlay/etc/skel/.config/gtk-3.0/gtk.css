@@ -1,0 +1,40 @@
+@define-color yuos_surface #f7f8fa;
+@define-color yuos_surface_alt #eef1f5;
+@define-color yuos_text #19202b;
+@define-color yuos_border #dde2e8;
+@define-color yuos_accent #005cfe;
+
+window,
+.background {
+  background-color: @yuos_surface;
+  color: @yuos_text;
+}
+
+headerbar,
+.titlebar {
+  background-color: @yuos_surface;
+  color: @yuos_text;
+  border-bottom: 1px solid @yuos_border;
+  box-shadow: none;
+}
+
+button {
+  color: @yuos_text;
+  background-color: @yuos_surface_alt;
+  border-color: @yuos_border;
+  box-shadow: none;
+}
+
+button:hover {
+  background-color: #e2e7ee;
+}
+
+button:active,
+button:checked {
+  background-color: #d5dce5;
+}
+
+selection {
+  background-color: @yuos_accent;
+  color: #ffffff;
+}

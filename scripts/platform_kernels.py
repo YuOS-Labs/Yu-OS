@@ -212,10 +212,10 @@ def kernel_package(profile, source, provenance, work, out, *, board_tools=False)
     elif tree is not None:
         build_arm_kernel(release, tree, source, work, stage, board_tools=board_tools,
                          patches=profile.get("kernel_patches", ()))
-        for name in profile.get("kernel_patches", ()):
-            provenance[Path(name).stem] = {
-                "sha256": digest(ROOT / "packaging" / name),
-                "source": f"https://github.com/YuOS-Labs/Yu-OS/blob/main/packaging/{name}",
+        for patch_name in profile.get("kernel_patches", ()):
+            provenance[Path(patch_name).stem] = {
+                "sha256": digest(ROOT / "packaging" / patch_name),
+                "source": f"https://github.com/YuOS-Labs/Yu-OS/blob/main/packaging/{patch_name}",
             }
         if board_tools:
             patch = ROOT / "packaging/surface-romulus-camss.patch"

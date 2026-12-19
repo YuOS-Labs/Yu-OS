@@ -24,6 +24,34 @@ YU = "/usr/local/bin/yu"
 FIRST_RUN = Path("/etc/yuos/first-run")
 
 
+
+def outside_networkmanager(state):
+    """Ubuntu servers and cloud images bring the network up with netplan,
+    systemd-networkd or ifupdown, which NetworkManager does not report. A
+    default route on an interface that is up means the computer is connected."""
+    if state not in ("offline", "unavailable"):
+        return state
+    routes = []
+    try:
+        with open("/proc/net/route") as table:
+            routes += [line.split()[0] for line in table.readlines()[1:]
+                       if line.split()[1:2] == ["00000000"] and int(line.split()[3], 16) & 1]
+    except (OSError, ValueError, IndexError):
+        pass
+    try:
+        with open("/proc/net/ipv6_route") as table:
+            routes += [line.split()[9] for line in table
+                       if line.split()[:2] == ["0" * 32, "00"] and line.split()[9] != "lo"]
+    except (OSError, IndexError):
+        pass
+    for interface in routes:
+        try:
+            if Path(f"/sys/class/net/{interface}/operstate").read_text().strip() in ("up", "unknown"):
+                return "wired"
+        except OSError:
+            continue
+    return state
+
 def manages_updates(local):
     return local or (not COMPLETED.is_file() and grp.getgrnam("sudo").gr_gid in os.getgroups())
 
@@ -77,7 +105,7 @@ def backend(completed, staging, local):
         def network_timeout(self):
             self.nm_watchdog = 0
             if self.nm is None:
-                send(networkState="unavailable")
+                send(networkState=outside_networkmanager("unavailable"))
             return GLib.SOURCE_REMOVE
 
         def stop(self):
@@ -187,7 +215,7 @@ def backend(completed, staging, local):
             try:
                 self.nm = NM.Client.new_finish(result)
             except GLib.Error:
-                send(networkState="unavailable")
+                send(networkState=outside_networkmanager("unavailable"))
                 return
             self.nm.connect("notify::nm-running", lambda *_: self.update_connectivity())
             self.nm.connect("notify::connectivity", lambda *_: self.update_connectivity())
@@ -209,7 +237,7 @@ def backend(completed, staging, local):
                 for connection in self.nm.get_active_connections()
             ):
                 state = "wired"
-            send(networkState=state)
+            send(networkState=outside_networkmanager(state))
             self.updates.connectivity(state == "online")
 
         def wifi_devices(self):

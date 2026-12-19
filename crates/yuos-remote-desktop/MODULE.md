@@ -12,7 +12,7 @@ guide is [`docs/remote-desktop.md`](../../docs/remote-desktop.md).
 | --- | --- | --- |
 | `serve` | Root, `yuos-remote-desktop.service` | TLS RDP listener built on IronRDP. Client Info credentials go through PAM `yuos-desktop`; one remote login per account survives disconnects; a reconnect verifies the password again and rebinds |
 | `session` | Root, one per login | The greetd equivalent: PAM auth/account/setcred/open_session with `PAM_RHOST` and `XDG_SEAT`, then `yuos-display-session --desktop` and the bridge as the user. Closing the control socket logs the user out |
-| `bridge` | The user, inside the session | `wlr-screencopy` into two sealed memfds shared with the daemon, pointer capture, virtual pointer and keyboard, and Hyprland IPC for output mode and effects |
+| `bridge` | The user, inside the session | `wlr-screencopy` into two sealed memfds shared with the daemon, pointer capture, virtual pointer and keyboard, and Hyprland IPC for output mode, scale and effects |
 | `status`, `enable [--public]`, `disable` | Administrator | Listen address in `/etc/yuos/remote-desktop.conf` (default `127.0.0.1:3389`) and the unit state |
 
 The bridge is admitted as a Login-origin Wayland client: the compositor accepts

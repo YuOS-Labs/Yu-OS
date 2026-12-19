@@ -485,7 +485,7 @@ Item {
                                 anchors.centerIn: parent
                                 text: Quiet.dockSysMetric === "ram" ? "RAM" : "CPU"
                                 color: Quiet.ink
-                                font.pixelSize: 10
+                                font.pixelSize: 11
                                 font.weight: Font.DemiBold
                             }
 
@@ -599,7 +599,7 @@ Item {
                                             anchors.horizontalCenter: parent.horizontalCenter
                                             text: deskFcCol.index === 0 ? Tr.tr("Today") : Qt.formatDate(new Date(deskFcCol.modelData.date), "ddd")
                                             color: Quiet.dim
-                                            font.pixelSize: 10
+                                            font.pixelSize: 11
                                             font.weight: Font.Medium
                                         }
 
@@ -615,7 +615,7 @@ Item {
                                             anchors.horizontalCenter: parent.horizontalCenter
                                             text: WidgetHub.formatTempValue(deskFcCol.modelData.minTempC, false)
                                             color: Quiet.dim
-                                            font.pixelSize: 10
+                                            font.pixelSize: 11
                                         }
                                     }
                                 }
@@ -760,7 +760,7 @@ Item {
                                         anchors.centerIn: parent
                                         text: modelData.label
                                         color: Quiet.dockProgressMode === modelData.key ? "#ffffff" : Quiet.ink
-                                        font.pixelSize: 10
+                                        font.pixelSize: 11
                                         font.weight: Font.DemiBold
                                     }
 
@@ -1100,7 +1100,7 @@ Item {
                     anchors.centerIn: parent
                     text: widgetCard.size
                     color: Quiet.ink
-                    font.pixelSize: 10
+                    font.pixelSize: 11
                     font.weight: Font.Medium
                     textFormat: Text.PlainText
                 }
@@ -1947,7 +1947,7 @@ Item {
                                                                     anchors.centerIn: parent
                                                                     text: mediaBtn.modelData
                                                                     color: Quiet.ink
-                                                                    font.pixelSize: 10
+                                                                    font.pixelSize: 11
                                                                     textFormat: Text.PlainText
                                                                 }
                                                             }
@@ -1979,7 +1979,7 @@ Item {
                                                                     anchors.rightMargin: 6
                                                                     text: root.localizedText(actionChip.modelData.label, actionChip.modelData.id)
                                                                     color: Quiet.ink
-                                                                    font.pixelSize: 10
+                                                                    font.pixelSize: 11
                                                                     elide: Text.ElideRight
                                                                     horizontalAlignment: Text.AlignHCenter
                                                                     verticalAlignment: Text.AlignVCenter
@@ -2067,7 +2067,7 @@ Item {
                                                         anchors.centerIn: parent
                                                         text: sizePill.modelData === "large" ? "L" : (sizePill.modelData === "medium" ? "M" : "S")
                                                         color: sizePill.active ? (Quiet.light ? "#ffffff" : "#11141c") : Quiet.dim
-                                                        font.pixelSize: 10
+                                                        font.pixelSize: 11
                                                         font.weight: Font.DemiBold
                                                         textFormat: Text.PlainText
                                                     }
@@ -2093,7 +2093,7 @@ Item {
                                                     anchors.centerIn: parent
                                                     text: previewTile.onDesktop ? Tr.tr("✓ Desktop") : Tr.tr("+ Desktop")
                                                     color: previewTile.onDesktop ? Quiet.accent : Quiet.ink
-                                                    font.pixelSize: 10
+                                                    font.pixelSize: 11
                                                     font.weight: Font.DemiBold
                                                     textFormat: Text.PlainText
                                                 }
@@ -2118,7 +2118,7 @@ Item {
                                                     anchors.centerIn: parent
                                                     text: previewTile.inDock ? Tr.tr("✓ Dock") : Tr.tr("+ Dock")
                                                     color: previewTile.inDock ? Quiet.accent : Quiet.ink
-                                                    font.pixelSize: 10
+                                                    font.pixelSize: 11
                                                     font.weight: Font.DemiBold
                                                     textFormat: Text.PlainText
                                                 }

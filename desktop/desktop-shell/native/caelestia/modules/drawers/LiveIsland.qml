@@ -52,7 +52,7 @@ Item {
 
     TextMetrics {
         id: subtitleMetrics
-        font.pixelSize: Math.round(10.5 * GlobalConfig.appearance.font.scale)
+        font.pixelSize: Math.max(11, Math.round(10.5 * GlobalConfig.appearance.font.scale))
         text: root.eventSubtitle
     }
 
@@ -354,7 +354,7 @@ Item {
                         width: parent.width
                         text: root.eventSubtitle
                         color: Quiet.barDim
-                        font.pixelSize: Math.round(10.5 * GlobalConfig.appearance.font.scale)
+                        font.pixelSize: Math.max(11, Math.round(10.5 * GlobalConfig.appearance.font.scale))
                         elide: Text.ElideRight
                         textFormat: Text.PlainText
                     }

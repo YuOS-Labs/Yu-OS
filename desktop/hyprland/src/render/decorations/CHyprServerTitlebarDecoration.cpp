@@ -5,6 +5,8 @@
 #include "../../config/shared/actions/ConfigActions.hpp"
 #include "../../desktop/state/FocusState.hpp"
 #include "../../desktop/view/window/Window.hpp"
+#include "../../desktop/view/window/WindowPresentation.hpp"
+#include "../../layout/LayoutManager.hpp"
 #include "../../layout/supplementary/DragController.hpp"
 #include "../../managers/fullscreen/FullscreenController.hpp"
 #include "../Renderer.hpp"
@@ -32,7 +34,7 @@ SDecorationPositioningInfo CHyprServerTitlebarDecoration::getPositioningInfo() {
 
     const auto window = m_window.lock();
     if (window && !Fullscreen::controller()->isPresentedFullscreen(window, Fullscreen::FSMODE_FULLSCREEN))
-        info.desiredExtents = {{0, TITLEBAR_HEIGHT}, {0, 0}};
+        info.desiredExtents = {Vector2D{0.0, TITLEBAR_HEIGHT}, Vector2D{0.0, 0.0}};
 
     return info;
 }

@@ -752,7 +752,7 @@ StyledWindow {
                         Layout.rightMargin: 6
                         text: `${Quiet.nearbySession?.message || ""}`
                         color: Quiet.dim
-                        font.pixelSize: Math.round(10.5 * GlobalConfig.appearance.font.scale)
+                        font.pixelSize: Math.max(11, Math.round(10.5 * GlobalConfig.appearance.font.scale))
                         wrapMode: Text.Wrap
                         textFormat: Text.PlainText
                     }
@@ -789,7 +789,7 @@ StyledWindow {
                                     Layout.fillWidth: true
                                     text: (offerCard.modelData?.files || []).map(f => f.name).join(", ")
                                     color: Quiet.dim
-                                    font.pixelSize: Math.round(10.5 * GlobalConfig.appearance.font.scale)
+                                    font.pixelSize: Math.max(11, Math.round(10.5 * GlobalConfig.appearance.font.scale))
                                     elide: Text.ElideRight
                                     textFormat: Text.PlainText
                                 }
@@ -841,7 +841,7 @@ StyledWindow {
                             rightPadding: 8
                             enabled: !Quiet.nearbyBusy && Quiet.nearbyReady && !(Quiet.nearbySession?.discovering ?? false)
                             text: (Quiet.nearbySession?.discovering ?? false) ? Tr.tr("Scanning…") : Tr.tr("Scan")
-                            font.pixelSize: Math.round(10.5 * GlobalConfig.appearance.font.scale)
+                            font.pixelSize: Math.max(11, Math.round(10.5 * GlobalConfig.appearance.font.scale))
                             onClicked: Quiet.scanNearby()
                         }
                     }
@@ -903,7 +903,7 @@ StyledWindow {
                             rightPadding: 8
                             enabled: !Quiet.nearbyBusy
                             text: Tr.tr("Add")
-                            font.pixelSize: Math.round(10.5 * GlobalConfig.appearance.font.scale)
+                            font.pixelSize: Math.max(11, Math.round(10.5 * GlobalConfig.appearance.font.scale))
                             onClicked: Quiet.pickNearbyFiles()
                         }
                     }
@@ -961,7 +961,7 @@ StyledWindow {
                                 Layout.fillWidth: true
                                 text: `${txRow.modelData?.peer || ""} · ${txRow.modelData?.phase || ""}`
                                 color: Quiet.dim
-                                font.pixelSize: Math.round(10.5 * GlobalConfig.appearance.font.scale)
+                                font.pixelSize: Math.max(11, Math.round(10.5 * GlobalConfig.appearance.font.scale))
                                 elide: Text.ElideRight
                                 textFormat: Text.PlainText
                             }
@@ -973,7 +973,7 @@ StyledWindow {
                                 leftPadding: 6
                                 rightPadding: 6
                                 text: Tr.tr("Cancel")
-                                font.pixelSize: Math.round(10 * GlobalConfig.appearance.font.scale)
+                                font.pixelSize: Math.max(11, Math.round(10 * GlobalConfig.appearance.font.scale))
                                 onClicked: Quiet.cancelNearby(`${txRow.modelData.id}`)
                             }
                         }
@@ -1175,7 +1175,7 @@ StyledWindow {
                                                     anchors.horizontalCenter: parent.horizontalCenter
                                                     text: Qt.formatDate(Time.date, "ddd d")
                                                     color: Quiet.dim
-                                                    font.pixelSize: 8
+                                                    font.pixelSize: 11
                                                 }
                                             }
 
@@ -1210,7 +1210,7 @@ StyledWindow {
                                                         text: appPreviewRow.sample?.items?.[0]?.title
                                                             || WidgetHub.headlineFor(pickerCard.modelData.label, appPreviewRow.sample, pickerCard.modelData.label)
                                                         color: Quiet.ink
-                                                        font.pixelSize: 10
+                                                        font.pixelSize: 11
                                                         font.weight: Font.DemiBold
                                                         elide: Text.ElideRight
                                                     }
@@ -1219,7 +1219,7 @@ StyledWindow {
                                                         width: parent.width
                                                         text: appPreviewRow.sample?.detail || pickerCard.modelData.appName
                                                         color: Quiet.dim
-                                                        font.pixelSize: 8
+                                                        font.pixelSize: 11
                                                         elide: Text.ElideRight
                                                     }
                                                 }
@@ -1264,7 +1264,7 @@ StyledWindow {
                                                     y: 3
                                                     text: Quiet.dockSysMetric === "ram" ? "RAM" : "CPU"
                                                     color: Quiet.dim
-                                                    font.pixelSize: 9
+                                                    font.pixelSize: 11
                                                     font.weight: Font.DemiBold
                                                 }
                                                 Text {
@@ -1273,7 +1273,7 @@ StyledWindow {
                                                     y: 3
                                                     text: Quiet.dockSysMetric === "ram" ? "42%" : "18%"
                                                     color: Quiet.ink
-                                                    font.pixelSize: 10
+                                                    font.pixelSize: 11
                                                     font.weight: Font.Bold
                                                 }
                                                 Shape {
@@ -1304,7 +1304,7 @@ StyledWindow {
                                                     y: 3
                                                     text: "↓4.2M"
                                                     color: dockWidgetsLayout.isLight ? "#0284c7" : "#38bdf8"
-                                                    font.pixelSize: 9
+                                                    font.pixelSize: 11
                                                     font.weight: Font.Bold
                                                 }
                                                 Text {
@@ -1313,7 +1313,7 @@ StyledWindow {
                                                     y: 3
                                                     text: "↑820K"
                                                     color: dockWidgetsLayout.isLight ? "#4f46e5" : "#818cf8"
-                                                    font.pixelSize: 9
+                                                    font.pixelSize: 11
                                                     font.weight: Font.DemiBold
                                                 }
                                                 Shape {
@@ -1388,7 +1388,7 @@ StyledWindow {
                                                         ? Qt.formatDate(Time.date, "MMM")
                                                         : (Quiet.dockProgressMode === "day" ? Tr.tr("Day") : String(Time.date.getFullYear()))
                                                     color: Quiet.dim
-                                                    font.pixelSize: 9
+                                                    font.pixelSize: 11
                                                     font.weight: Font.Medium
                                                 }
                                                 Text {
@@ -1398,7 +1398,7 @@ StyledWindow {
                                                     anchors.bottomMargin: 3
                                                     text: `${Math.round(dotPreviewTile.frac * 100)}%`
                                                     color: Quiet.ink
-                                                    font.pixelSize: 9
+                                                    font.pixelSize: 11
                                                     font.weight: Font.Bold
                                                 }
                                             }
@@ -1442,7 +1442,7 @@ StyledWindow {
                                                             width: parent.width
                                                             text: Players.active?.trackTitle || Tr.tr("Song Title")
                                                             color: Quiet.ink
-                                                            font.pixelSize: 10
+                                                            font.pixelSize: 11
                                                             font.weight: Font.DemiBold
                                                             elide: Text.ElideRight
                                                         }
@@ -1450,7 +1450,7 @@ StyledWindow {
                                                             width: parent.width
                                                             text: Players.active?.trackArtist || Tr.tr("Artist")
                                                             color: Quiet.dim
-                                                            font.pixelSize: 8
+                                                            font.pixelSize: 11
                                                             elide: Text.ElideRight
                                                         }
                                                     }
@@ -1662,7 +1662,7 @@ StyledWindow {
                                             contentItem: Text {
                                                 text: pickerCard.onDesktop ? Tr.tr("✓ Desktop") : Tr.tr("+ Desktop")
                                                 color: pickerCard.onDesktop ? Quiet.accent : Quiet.dim
-                                                font.pixelSize: Math.round(10.2 * dockWidgetsLayout.fScale)
+                                                font.pixelSize: Math.max(11, Math.round(10.2 * dockWidgetsLayout.fScale))
                                                 font.weight: Font.DemiBold
                                                 horizontalAlignment: Text.AlignHCenter
                                                 verticalAlignment: Text.AlignVCenter
@@ -1685,7 +1685,7 @@ StyledWindow {
                                                 color: pickerCard.added
                                                     ? (dockWidgetsLayout.isLight ? "#ff3b30" : "#ff453a")
                                                     : Quiet.accent
-                                                font.pixelSize: Math.round(10.2 * dockWidgetsLayout.fScale)
+                                                font.pixelSize: Math.max(11, Math.round(10.2 * dockWidgetsLayout.fScale))
                                                 font.weight: Font.DemiBold
                                                 horizontalAlignment: Text.AlignHCenter
                                                 verticalAlignment: Text.AlignVCenter
@@ -1931,7 +1931,7 @@ StyledWindow {
                                     ? `${Tr.tr("Feels")} ${WidgetHub.formatTempValue(Weather.cc.feelsLikeC, false)} · ${Weather.humidity}% · ${Math.round(Weather.windSpeed)} km/h`
                                     : ""
                                 color: Quiet.dim
-                                font.pixelSize: Math.round(10.5 * weatherPopup.fScale)
+                                font.pixelSize: Math.max(11, Math.round(10.5 * weatherPopup.fScale))
                             }
                         }
                     }
@@ -2514,14 +2514,14 @@ StyledWindow {
                                                 ? mediaCard.seekFraction * mediaCard.trackLength
                                                 : (mediaCard.player?.position ?? 0))
                                             color: Quiet.dim
-                                            font.pixelSize: Math.round(10 * GlobalConfig.appearance.font.scale)
+                                            font.pixelSize: Math.max(11, Math.round(10 * GlobalConfig.appearance.font.scale))
                                             textFormat: Text.PlainText
                                         }
                                         Item { Layout.fillWidth: true }
                                         Text {
                                             text: root.formatMediaTime(mediaCard.trackLength)
                                             color: Quiet.dim
-                                            font.pixelSize: Math.round(10 * GlobalConfig.appearance.font.scale)
+                                            font.pixelSize: Math.max(11, Math.round(10 * GlobalConfig.appearance.font.scale))
                                             textFormat: Text.PlainText
                                         }
                                     }
@@ -2942,7 +2942,7 @@ StyledWindow {
                                         anchors.centerIn: parent
                                         text: powerRow.modelData.badge
                                         color: Quiet.dim
-                                        font.pixelSize: Math.round(10 * GlobalConfig.appearance.font.scale)
+                                        font.pixelSize: Math.max(11, Math.round(10 * GlobalConfig.appearance.font.scale))
                                         font.weight: Font.Medium
                                     }
                                 }
