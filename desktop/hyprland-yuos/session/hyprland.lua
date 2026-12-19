@@ -26,18 +26,18 @@ hl.config({
         extend_border_grab_area = 16,
         hover_icon_on_border = true,
         col = {
-            active_border = "rgba(005cfe90)",
-            inactive_border = "rgba(6b728048)",
+            active_border = "rgba(00000018)",
+            inactive_border = "rgba(00000010)",
         },
     },
     decoration = {
         rounding = 14,
         shadow = {
             enabled = hw_gpu,
-            range = 24,
+            range = 18,
             render_power = 3,
-            color = "rgba(00000040)",
-            color_inactive = "rgba(00000028)",
+            color = "rgba(00000022)",
+            color_inactive = "rgba(00000012)",
         },
         blur = {
             enabled = hw_gpu,
