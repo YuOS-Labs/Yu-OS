@@ -923,7 +923,7 @@ local function yuos_genie_snapshot(win)
     return key, rec
 end
 
-hl.on("window.open_late", function(win)
+hl.on("window.open", function(win)
     pcall(yuos_genie_snapshot, win)
 end)
 
