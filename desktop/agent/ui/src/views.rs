@@ -1096,11 +1096,23 @@ impl App {
             .align_y(Alignment::Center)
             .class(theme::Container::custom(styles::skydive_pill(active_ring)));
 
+        // With an avatar chosen, the avatar alone stands in for the capsule: no
+        // background or border, it listens, thinks and speaks with the conversation.
+        let head: Element<'_, Message> = match self.voice_prefs.avatar.and_then(crate::avatar::find) {
+            Some(avatar) => widget::mouse_area(crate::avatar::view(
+                avatar,
+                self.voice_phase().0,
+                crate::avatar::LIVE_SIZE,
+            ))
+            .on_press(Message::ToggleLiveVoice)
+            .into(),
+            None => pill.into(),
+        };
         let mut column = Column::new()
             .align_x(Alignment::Center)
             .spacing(8)
             .width(Length::Fill)
-            .push(pill);
+            .push(head);
 
         if sheet_visible {
             let sheet_w = hud_size.width.max(380.0);
@@ -1314,25 +1326,7 @@ impl App {
             column = column.push(cosmic::iced::widget::stack![sheet_box, resize_grip]);
         }
 
-        // The chosen avatar is the one you talk to: it floats beside the capsule
-        // on its own, with no background or border.
-        let body: Element<'_, Message> = match self.voice_prefs.avatar.and_then(crate::avatar::find) {
-            Some(avatar) => Row::new()
-                .spacing(crate::avatar::LIVE_GAP)
-                .width(Length::Fill)
-                .push(
-                    widget::mouse_area(crate::avatar::view(
-                        avatar,
-                        self.voice_phase().0,
-                        crate::avatar::LIVE_SIZE,
-                    ))
-                    .on_press(Message::ToggleLiveVoice),
-                )
-                .push(column)
-                .into(),
-            None => column.into(),
-        };
-        let interactive = widget::mouse_area(body)
+        let interactive = widget::mouse_area(column)
             .on_enter(Message::VoiceHudHover(true))
             .on_exit(Message::VoiceHudHover(false));
 

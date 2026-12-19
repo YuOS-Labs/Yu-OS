@@ -33,9 +33,8 @@ impl Phase {
     }
 }
 
-/// The avatar beside the Live Voice capsule, and its gap to the capsule.
+/// The avatar that stands in for the Live Voice capsule.
 pub(crate) const LIVE_SIZE: f32 = 48.0;
-pub(crate) const LIVE_GAP: f32 = 8.0;
 
 static EPOCH: LazyLock<Instant> = LazyLock::new(Instant::now);
 static SCALE: LazyLock<AtomicU32> =
