@@ -110,6 +110,9 @@ StyledWindow {
     property int magBestIndex: -1
     property real magBestScale: 1.0
     property real magBestCenterX: 0
+    property real agentMagScale: 1.0
+    readonly property real agentMagLift: ((Quiet.barPosition === "bottom" || Quiet.barPosition === "right") ? -1.0 : 1.0)
+        * magLiftPx * Math.max(0, agentMagScale - 1.0) / (magPeak - 1.0)
     property real glintAlpha: 0
     property real glintX: 0
     property real glintVel: 0
@@ -196,6 +199,7 @@ StyledWindow {
         magLifts = [];
         magBestIndex = -1;
         magBestScale = 1.0;
+        agentMagScale = 1.0;
         glintAlpha = 0;
         glintVel = 0;
         magnifying = false;
@@ -250,6 +254,20 @@ StyledWindow {
             root.glassHoverCross += (gyTarget - root.glassHoverCross) * k;
             if (Math.abs(gyTarget - root.glassHoverCross) > 0.003)
                 moving = true;
+
+            // The Agent button uses the same magnification profile as the App icons.
+            const agentButton = root.isVertical ? verticalAgentButton : horizontalAgentButton;
+            const agentCenter = root.isVertical
+                ? verticalLeading.y + agentButton.y + agentButton.height * 0.5
+                : leading.x + agentButton.x + agentButton.width * 0.5;
+            const agentTarget = inside && Quiet.barMagnify && Quiet.barShowAgent
+                ? root.magProfileAt((axisTarget - agentCenter) / Math.max(1, step))
+                : 1.0;
+            root.agentMagScale += (agentTarget - root.agentMagScale) * k;
+            if (Math.abs(agentTarget - root.agentMagScale) > 0.002)
+                moving = true;
+            if (Math.abs(root.agentMagScale - 1.0) > 0.002)
+                settled = false;
 
             // Strictly local magnification: hovered icon + immediate neighbours only (dist < 2).
             // Icons >= 2 slots away stay fixed at scale 1.0 and shift 0 px.
@@ -970,11 +988,14 @@ StyledWindow {
                     spacing: root.itemSpacing + 2
 
                     QuietButton {
+                        id: verticalAgentButton
                         visible: Quiet.barShowAgent
                         barTone: true
+                        suppressHoverBg: root.floating && Quiet.barMagnify
                         cornerRadius: root.cardRadius
                         width: root.btnSize
                         height: root.btnSize
+                        z: root.agentMagScale > 1.02 ? 1 : 0
                         anchors.horizontalCenter: parent.horizontalCenter
                         Accessible.name: Tr.tr("Yu Agent")
                         onClicked: {
@@ -988,6 +1009,8 @@ StyledWindow {
                                 anchors.fill: parent
                                 btnSize: root.btnSize
                                 logoScale: root.logoScale
+                                magScale: root.agentMagScale
+                                transform: Translate { x: root.agentMagLift }
                             }
                         }
                     }
@@ -1256,11 +1279,14 @@ StyledWindow {
                     spacing: root.itemSpacing + 2
 
                     QuietButton {
+                        id: horizontalAgentButton
                         visible: Quiet.barShowAgent
                         barTone: true
+                        suppressHoverBg: root.floating && Quiet.barMagnify
                         cornerRadius: root.cardRadius
                         width: root.btnSize
                         height: root.btnSize
+                        z: root.agentMagScale > 1.02 ? 1 : 0
                         anchors.verticalCenter: parent.verticalCenter
                         objectName: "taskbarLogo"
                         Accessible.name: Tr.tr("Yu Agent")
@@ -1275,6 +1301,8 @@ StyledWindow {
                                 anchors.fill: parent
                                 btnSize: root.btnSize
                                 logoScale: root.logoScale
+                                magScale: root.agentMagScale
+                                transform: Translate { y: root.agentMagLift }
                             }
                         }
                     }

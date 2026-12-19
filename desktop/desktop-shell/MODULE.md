@@ -97,9 +97,11 @@ change the installed App icons. The Shell uses Adwaita for themed icons,
 including the generic executable icon, with application artwork available
 through the hicolor fallback.
 Qt loads artwork for the output's pixel ratio and the largest hover scale
-without cropping or changing the click or scroll geometry. Hover labels are
-single-line, click-through and sit below the bar. The Shell renders text with
-the platform's native glyph rasterizer rather than Qt's distance-field text.
+without cropping or changing the click or scroll geometry. The Agent button
+follows the same hover magnification as App icons and redraws its pixel avatar
+at the enlarged size. Hover labels are single-line, click-through and sit
+below the bar. The Shell renders text with the platform's native glyph
+rasterizer rather than Qt's distance-field text.
 
 The Dock updates its model by desktop ID without resetting unchanged rows.
 A muted dot shows a running App; only a window reported as focused on that

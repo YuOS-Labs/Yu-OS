@@ -9,6 +9,7 @@ Item {
 
     required property int btnSize
     required property real logoScale
+    property real magScale: 1.0
 
     readonly property string phase: Quiet.agentVoicePhase
     readonly property bool active: phase !== "idle"
@@ -99,7 +100,7 @@ Item {
 
     AgentAvatar {
         anchors.centerIn: parent
-        width: Math.round(mark.btnSize * 0.86)
+        width: Math.round(mark.btnSize * 0.86 * mark.magScale)
         height: width
         visible: !!sprite
         sprite: Quiet.agentAvatar
@@ -123,7 +124,7 @@ Item {
         anchors.centerIn: parent
         width: 24
         height: 24
-        scale: mark.logoScale
+        scale: mark.logoScale * mark.magScale
         visible: !Quiet.agentAvatar
 
         Shape {
