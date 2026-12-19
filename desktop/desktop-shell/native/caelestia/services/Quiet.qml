@@ -283,6 +283,10 @@ Singleton {
     readonly property var byStartupClass: new Map(DesktopEntries.applications.values
         .filter(entry => entry.startupClass)
         .map(entry => [entry.startupClass.toLowerCase(), entry]))
+    // A pinned App stays out of the dock until it is installed.
+    readonly property var installedDockIds: new Set(DesktopEntries.applications.values
+        .map(entry => dockId(entry.id))
+        .filter(id => id))
 
     readonly property ListModel dock: ListModel {}
     property var runtimeIcons: ({})
@@ -313,7 +317,8 @@ Singleton {
         const rows = new Map();
         for (const id of new Set([...pins, ...dockWindows.keys()])) {
             const tl = dockWindows.get(id);
-            if (pins.includes(id) || tl) {
+            const installed = id === DesktopMenu.launchpad || installedDockIds.has(id) || !!desktopEntry(id);
+            if ((pins.includes(id) && installed) || tl) {
                 rows.set(id, {
                     desktopId: id,
                     appRunning: !!tl,
