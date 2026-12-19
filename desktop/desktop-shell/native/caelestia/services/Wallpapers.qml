@@ -234,10 +234,19 @@ Searcher {
         }
         onLoadFailed: {
             root.pathChangedByWatch = false;
-            root.setWallpaper(root.systemWallpaper);
+            root.actualCurrent = root.systemWallpaper;
+            // Nothing is saved yet on a new account, not even the directory, so
+            // the watch sees nothing. Saving the default creates both, and Settings
+            // then changes a file the watch can follow.
+            Qt.callLater(() => setText(root.systemWallpaper));
             root.previewColourLock = false;
         }
-        onSaveFailed: error => console.warn("Could not migrate the bundled default wallpaper:", error)
+        // A watch only starts on a file or directory that exists.
+        onSaved: {
+            watchChanges = false;
+            watchChanges = true;
+        }
+        onSaveFailed: error => console.warn("Could not save the wallpaper path:", error)
     }
 
     FileSystemModel {
