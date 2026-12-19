@@ -43,6 +43,7 @@ class CTexPassElement : public IPassElement {
         bool                              useProvidedDamage = false;
         int                               round             = 0;
         float                             roundingPower     = 2.0f;
+        int                               roundTopExtent    = 0;
         CBox                              clipBox;
         bool                              blur           = false;
         bool                              forceBlurBlend = false;

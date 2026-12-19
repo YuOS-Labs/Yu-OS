@@ -3,6 +3,7 @@
 #include "IHyprWindowDecoration.hpp"
 #include "../Texture.hpp"
 #include "../../devices/IPointer.hpp"
+#include "../../helpers/signal/Signal.hpp"
 #include <array>
 #include <string>
 
@@ -12,6 +13,8 @@ namespace Desktop::View {
 
 class CHyprServerTitlebarDecoration : public IHyprWindowDecoration {
   public:
+    static constexpr double HEIGHT = 32.0;
+
     CHyprServerTitlebarDecoration(PHLWINDOW window);
 
     SDecorationPositioningInfo getPositioningInfo() override;
@@ -27,8 +30,9 @@ class CHyprServerTitlebarDecoration : public IHyprWindowDecoration {
 
   private:
     CBox             assignedBoxGlobal(const Render::SWindowRenderPresentation& presentation) const;
-    void             refreshTextures(double scale, double titleWidth, bool dark);
+    void             refreshTextures(double scale, double titleWidth, bool dark, bool maximized);
     bool             onButton(const Vector2D& coordinates, const IPointer::SButtonEvent& event);
+    int              buttonAt(const Vector2D& coordinates) const;
 
     PHLWINDOWREF                  m_window;
     CBox                          m_assignedBox;
@@ -36,6 +40,10 @@ class CHyprServerTitlebarDecoration : public IHyprWindowDecoration {
     double                        m_cachedScale      = 0;
     double                        m_cachedTitleWidth = 0;
     bool                          m_cachedDark       = false;
-    SP<Render::ITexture> m_titleTexture;
+    bool                          m_cachedMaximized  = false;
+    int                           m_hoveredButton    = -1;
+    CHyprSignalListener           m_mouseMove;
+    SP<Render::ITexture>          m_titleTexture;
     std::array<SP<Render::ITexture>, 3> m_buttonTextures;
+    SP<Render::ITexture>          m_closeHoverTexture;
 };

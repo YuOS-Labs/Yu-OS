@@ -158,6 +158,7 @@ namespace Render::GL {
             float                  a                = 1.F;
             int                    round            = 0;
             float                  roundingPower    = 2.F;
+            int                    roundTopExtent   = 0;
             bool                   blurProportional = false;
             bool                   discardActive    = false;
             bool                   allowCustomUV    = false;

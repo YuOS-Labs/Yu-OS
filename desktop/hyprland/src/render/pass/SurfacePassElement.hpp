@@ -26,6 +26,7 @@ class CSurfacePassElement : public IPassElement {
         int                    rounding      = 0;
         bool                   dontRound     = true;
         float                  roundingPower = 2.0F;
+        int                    roundTopExtent = 0; // extends the rounding box upward past the surface (server title bar)
         bool                   decorate      = false;
         float                  alpha = 1.F, fadeAlpha = 1.F;
         bool                   blur                  = false;

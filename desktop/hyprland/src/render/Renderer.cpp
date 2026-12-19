@@ -1,4 +1,5 @@
 #include "Renderer.hpp"
+#include "decorations/CHyprServerTitlebarDecoration.hpp"
 #include "SurfaceDamage.hpp"
 #include "../Compositor.hpp"
 #include "../helpers/math/Math.hpp"
@@ -683,6 +684,9 @@ void IHyprRenderer::renderWindow(CRenderContext& ctx, PHLWINDOW pWindow, PHLMONI
     renderdata.decorate  = decorate && !pWindow->backend().traits().suggestsNoBorder && !Fullscreen::controller()->isPresentedFullscreen(pWindow, Fullscreen::FSMODE_FULLSCREEN);
     renderdata.rounding  = standalone || renderdata.dontRound ? 0 : pWindow->presentation().rounding() * pMonitor->m_scale;
     renderdata.roundingPower = standalone || renderdata.dontRound ? 2.0f : pWindow->presentation().roundingPower();
+    renderdata.roundTopExtent = renderdata.decorate && renderdata.rounding > 0 && pWindow->presentation().decoration(DECORATION_SERVER_TITLEBAR) ?
+        sc<int>(std::round(CHyprServerTitlebarDecoration::HEIGHT * pMonitor->m_scale)) :
+        0;
     renderdata.blur          = !standalone && !ctx.m_renderingSnapshot && pWindow->shouldBlur(presentation);
     renderdata.pWindow       = pWindow;
 

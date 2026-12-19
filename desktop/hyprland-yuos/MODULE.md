@@ -67,7 +67,11 @@ maximized. Popup, override-redirect, explicit no-border and fullscreen windows
 omit the title bar. Wayland clients that do not use either decoration protocol
 retain their own frame. The title bar follows the system light/dark theme
 through `decoration:titlebar_dark`, which yuosd writes into the user
-`hyprland.lua` when the theme changes.
+`hyprland.lua` when the theme changes. The title bar and the client surface
+share one rounded outline: the surface's rounding box extends up through the
+title bar, so only the outer corners are rounded and the seam is square.
+Caption buttons follow Windows 11 metrics (46x32 buttons, 10px vector glyphs,
+hover fill, red close hover, restore glyph while maximized).
 `Desktop.cpp` handles the closed Root list/observe/focus/close operations
 against native stable window IDs. On native window, workspace and output
 events it marks the view as changed, without opening a second socket.

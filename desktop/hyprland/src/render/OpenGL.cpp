@@ -1580,8 +1580,8 @@ WP<CShader> CHyprOpenGLImpl::renderToFBInternal(CRenderContext& ctx, SP<ITexture
         shader->setUniformInt(SHADER_DISCARD_ALPHA, 0);
     }
 
-    const auto TOPLEFT  = newBox.pos();
-    const auto FULLSIZE = newBox.size();
+    const auto TOPLEFT  = newBox.pos() - Vector2D{0.0, sc<double>(data.roundTopExtent)};
+    const auto FULLSIZE = newBox.size() + Vector2D{0.0, sc<double>(data.roundTopExtent)};
     // Rounded corners
     shader->setUniformFloat2(SHADER_TOP_LEFT, TOPLEFT.x, TOPLEFT.y);
     shader->setUniformFloat2(SHADER_FULL_SIZE, FULLSIZE.x, FULLSIZE.y);
@@ -1907,6 +1907,7 @@ void CHyprOpenGLImpl::renderTextureWithBlurInternal(CRenderContext& ctx, SP<ITex
                               .a                           = data.a,
                               .round                       = data.round,
                               .roundingPower               = data.roundingPower,
+                              .roundTopExtent              = data.roundTopExtent,
                               .discardActive               = true,
                               .allowCustomUV               = true,
                               .wrapX                       = data.wrapX,
@@ -1956,6 +1957,7 @@ void CHyprOpenGLImpl::renderTextureWithBlurInternal(CRenderContext& ctx, SP<ITex
                                   .a              = (*PBLURIGNOREOPACITY ? data.blurA : data.a * data.blurA) * data.overallA,
                                   .round          = data.round,
                                   .roundingPower  = data.roundingPower,
+                                  .roundTopExtent = data.roundTopExtent,
                                   .discardActive  = false,
                                   .allowCustomUV  = true,
                                   .noAA           = false,
@@ -1986,6 +1988,7 @@ void CHyprOpenGLImpl::renderTextureWithBlurInternal(CRenderContext& ctx, SP<ITex
                               .a                = data.a * data.overallA,
                               .round            = data.round,
                               .roundingPower    = data.roundingPower,
+                              .roundTopExtent   = data.roundTopExtent,
                               .blurProportional = *PPROPORTIONAL,
                               .discardActive    = SHADERBLEND && NEEDS_STENCIL,
                               .allowCustomUV    = true,
