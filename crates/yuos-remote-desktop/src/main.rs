@@ -1,6 +1,7 @@
 //! Remote (RDP) sign-in to the protected Yu OS desktop.
 
 mod bridge;
+mod camera;
 mod clipboard;
 mod config;
 mod gfx;

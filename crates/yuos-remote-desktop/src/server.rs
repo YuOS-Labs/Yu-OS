@@ -35,7 +35,7 @@ use tokio_rustls::TlsAcceptor;
 use crate::gfx::{self, Pipeline};
 use crate::proto::{self, Cursor, Frame, Rect, ToBridge, ToDaemon};
 use crate::seat::{self, RemoteSeat};
-use crate::{clipboard, config, input, location, microphone, pam, sound, tls};
+use crate::{camera, clipboard, config, input, location, microphone, pam, sound, tls};
 
 const SELF: &str = "/usr/lib/yuos/bin/yuos-remote-desktop";
 const SIGN_IN_TIMEOUT: Duration = Duration::from_secs(60);
@@ -117,6 +117,7 @@ fn connection(stream: std::net::TcpStream, peer: SocketAddr, tls: TlsAcceptor, s
             .with_sound_factory(Some(Box::new(sound::Factory(bound.clone()))))
             .with_rdpeai_factory(Some(Box::new(microphone::Factory(bound.clone()))))
             .with_dynamic_channel_factory(Box::new(location::Factory))
+            .with_dynamic_channel_factory(Box::new(camera::Factory(bound.clone())))
             .build();
         let _ = bound.events.set(server.event_sender().clone());
         match server.run_connection(stream).await {
@@ -372,9 +373,11 @@ impl ConnectionBinder for Binder {
             let mut state = session.link.state.lock().unwrap();
             state.events = self.bound.events.get().cloned();
             state.microphone = None;
+            state.camera = None;
         }
         session.link.send(ToBridge::ClipboardReset);
         session.link.send(ToBridge::MicrophoneStop);
+        session.link.send(ToBridge::CameraStop);
         Ok(BoundConnection {
             display: Box::new(RemoteDisplay {
                 link: session.link.clone(),
@@ -450,6 +453,15 @@ struct LinkState {
     /// The format the client records in, once it can, and the recording while
     /// an app in the session records.
     microphone: Option<(AudioFormat, Option<Arc<microphone::Recording>>)>,
+    /// The client's camera, once it announced one.
+    camera: Option<camera::Camera>,
+}
+
+impl LinkState {
+    /// Whether `bound` is the newest connection.
+    fn current(&self, bound: &Bound) -> bool {
+        self.events.as_ref().zip(bound.events.get()).is_some_and(|(a, b)| a.same_channel(b))
+    }
 }
 
 impl Link {
@@ -471,6 +483,7 @@ impl Link {
                 events: None,
                 audio: None,
                 microphone: None,
+                camera: None,
             }),
             changed: tokio::sync::Notify::new(),
         })
@@ -507,8 +520,7 @@ impl Link {
     pub fn microphone_available(&self, bound: &Bound, format: AudioFormat) {
         {
             let mut state = self.state.lock().unwrap();
-            let current = state.events.as_ref().zip(bound.events.get()).is_some_and(|(a, b)| a.same_channel(b));
-            if !current {
+            if !state.current(bound) {
                 return;
             }
             state.microphone = Some((format.clone(), None));
@@ -527,6 +539,58 @@ impl Link {
             (true, current) => *recording = current,
             (false, Some(current)) => current.stop(events),
             (false, None) => {}
+        }
+    }
+
+    /// The client of `bound` announced a camera; the session uses the first.
+    pub fn camera_added(&self, bound: &Bound, camera: camera::Camera) {
+        {
+            let mut state = self.state.lock().unwrap();
+            if !state.current(bound) || state.camera.is_some() {
+                return;
+            }
+            state.camera = Some(camera);
+        }
+        self.send(ToBridge::CameraStart);
+    }
+
+    pub fn camera_removed(&self, channel_name: &str) {
+        {
+            let mut state = self.state.lock().unwrap();
+            let state = &mut *state;
+            if !state.camera.as_ref().is_some_and(|camera| camera.device.channel_name == channel_name) {
+                return;
+            }
+            let capture = state.camera.take().and_then(|camera| camera.capture);
+            if let (Some(capture), Some(events)) = (capture, state.events.as_ref()) {
+                capture.stop(events);
+            }
+        }
+        self.send(ToBridge::CameraStop);
+    }
+
+    fn capture(self: &Arc<Self>, on: bool) {
+        let mut state = self.state.lock().unwrap();
+        let state = &mut *state;
+        let (Some(camera), Some(events)) = (state.camera.as_mut(), state.events.as_ref()) else {
+            return;
+        };
+        match (on, camera.capture.take()) {
+            (true, None) => {
+                let capture = camera::Capture::start(self.clone(), events.clone(), camera);
+                camera.capture = Some(capture);
+            }
+            (true, current) => camera.capture = current,
+            (false, Some(current)) => current.stop(events),
+            (false, None) => {}
+        }
+    }
+
+    pub fn camera_frame(&self, media_type: &ironrdp_rdpecam::pdu::MediaType, data: &[u8]) {
+        if let Ok(blob) = proto::blob(data) {
+            let message =
+                ToBridge::CameraFrame { format: media_type.format as u8, width: media_type.width, height: media_type.height };
+            self.send_with(message, Some(blob));
         }
     }
 
@@ -620,6 +684,7 @@ impl Link {
                 }
             }
             ToDaemon::Microphone(on) => self.record(on),
+            ToDaemon::Camera(on) => self.capture(on),
             ToDaemon::Audio(pcm) => {
                 let mut state = self.state.lock().unwrap();
                 let state = &mut *state;

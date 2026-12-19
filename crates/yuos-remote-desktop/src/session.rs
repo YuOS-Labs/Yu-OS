@@ -15,7 +15,7 @@ use std::process::{Child, Command};
 use anyhow::{anyhow, Context, Result};
 
 use crate::pam::{Pam, PAM_DELETE_CRED, PAM_ESTABLISH_CRED, PAM_RHOST};
-use crate::proto;
+use crate::{camera, proto};
 
 const DISPLAY_SESSION: &str = "/usr/local/bin/yuos-display-session";
 const SELF: &str = "/usr/lib/yuos/bin/yuos-remote-desktop";
@@ -107,9 +107,13 @@ fn serve(pam: &mut Pam, account: &Account, seat: &str, control: &OwnedFd) -> Res
         ("NODEVICE_SELECT".to_owned(), "1".to_owned()),
     ]);
     let mut desktop = spawn(account, &environment, &[DISPLAY_SESSION, "--desktop"], None)?;
+    // The bridge writes the session's camera device, for the client's camera.
+    let camera = camera::Device::create(account.uid, account.gid);
+    let mut bridge_environment = environment.clone();
+    bridge_environment.extend(camera.as_ref().map(|camera| ("YUOS_REMOTE_CAMERA".to_owned(), camera.path())));
     let mut bridge = spawn(
         account,
-        &environment,
+        &bridge_environment,
         &[DISPLAY_SESSION, "--exec", SELF, "bridge"],
         Some(bridge_end.as_raw_fd()),
     )?;
@@ -118,6 +122,7 @@ fn serve(pam: &mut Pam, account: &Account, seat: &str, control: &OwnedFd) -> Res
     let ended = wait(&mut desktop, control);
     stop(&mut bridge);
     stop(&mut desktop);
+    drop(camera);
     ended
 }
 

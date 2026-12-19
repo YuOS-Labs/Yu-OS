@@ -11,8 +11,8 @@ guide is [`docs/remote-desktop.md`](../../docs/remote-desktop.md).
 | Command | Runs as | Role |
 | --- | --- | --- |
 | `serve` | Root, `yuos-remote-desktop.service` | TLS RDP listener built on IronRDP. Client Info credentials go through PAM `yuos-desktop`; one remote login per account survives disconnects; a reconnect verifies the password again and rebinds. It also passes the client's location to GeoClue |
-| `session` | Root, one per login | The greetd equivalent: PAM auth/account/setcred/open_session with `PAM_RHOST` and `XDG_SEAT`, then `yuos-display-session --desktop` and the bridge as the user. Closing the control socket logs the user out |
-| `bridge` | The user, inside the session | `wlr-screencopy` into two sealed memfds shared with the daemon, pointer capture, virtual pointer and keyboard, Hyprland IPC for output mode, scale and effects, the session's clipboard and sound, and the client's microphone |
+| `session` | Root, one per login | The greetd equivalent: PAM auth/account/setcred/open_session with `PAM_RHOST` and `XDG_SEAT`, then `yuos-display-session --desktop` and the bridge as the user, plus the session's camera device. Closing the control socket logs the user out |
+| `bridge` | The user, inside the session | `wlr-screencopy` into two sealed memfds shared with the daemon, pointer capture, virtual pointer and keyboard, Hyprland IPC for output mode, scale and effects, the session's clipboard and sound, and the client's microphone and camera |
 | `status`, `enable [--public]`, `disable` | Administrator | Listen address in `/etc/yuos/remote-desktop.conf` (default `127.0.0.1:3389`) and the unit state |
 
 The bridge is admitted as a Login-origin Wayland client: the compositor accepts
@@ -98,6 +98,25 @@ app records the bridge writes 10 ms every 10 ms: client audio once 30 ms of it
 has arrived, silence otherwise, with at most 100 ms waiting. After a recording
 the bridge starts `pw-play` afresh, so nothing left of it starts the next one.
 
+## Camera
+
+The client's camera runs only while an app captures, as with Windows
+(`camera.rs`). The login worker gives each remote session a v4l2loopback
+device, "Remote Camera" (`modprobe v4l2loopback devices=0`, then
+`V4L2LOOPBACK_CTL_ADD`), owned by the user and removed at logout; without the
+module the session has no camera. The daemon serves the client's
+`RDCamera_Device_Enumerator` channel. When the client announces a camera, the
+bridge becomes the device's writer: it sets 1280x720 I420 and writes a black
+picture, so apps list the device (v4l2loopback's exclusive capabilities). It
+subscribes to v4l2loopback's client-usage event. When an app starts capturing,
+the daemon opens the camera's own channel (`DeviceServer`, up to 1080p, H.264
+allowed, eight pictures requested ahead), and the pictures reach the bridge in
+memfds. The bridge decodes them in the user's process (OpenH264, `zune-jpeg`
+for MJPEG, or raw YUY2, NV12 and I420) and fits them into the device's picture
+with black bars. When the last app stops, the daemon closes the channel and
+the client's camera turns off. `yuos-desktop-ubuntu` recommends
+`v4l2loopback-dkms`.
+
 ## Location
 
 The daemon serves the client's `Microsoft::Windows::RDS::Location` channel
@@ -119,6 +138,7 @@ when the channel closes.
 | `src/sound.rs` | Audio formats and Opus encoding in the daemon, the "Remote Audio" output in the bridge |
 | `src/microphone.rs` | On-demand `AUDIO_INPUT` channels in the daemon, the "Remote Microphone" in the bridge |
 | `src/location.rs` | Client location to GeoClue's static source |
+| `src/camera.rs` | v4l2loopback device, on-demand camera channels, and the bridge's decoding writer |
 | `src/proto.rs` | Daemon/bridge `SOCK_SEQPACKET` messages with `SCM_RIGHTS` buffers |
 | `src/seat.rs` | vkms device and logind seat lifetime |
 | `src/config.rs`, `src/tls.rs` | Administrator commands and the self-signed identity in `/var/lib/yuos/remote-desktop/` |

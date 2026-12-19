@@ -57,6 +57,13 @@ Apps on the desktop can record from the client's microphone, which appears as
 is recording, so its microphone indicator shows exactly when the desktop
 listens.
 
+## Camera
+
+Apps on the desktop can use the client's camera, which appears as "Remote
+Camera" (Yu Remote on Windows). The client's camera turns on only while an app
+captures. The camera needs the v4l2loopback module, which `yuos-desktop-ubuntu`
+installs as `v4l2loopback-dkms`.
+
 ## Location
 
 When the client shares its location (Yu Remote on Windows, with location

@@ -23,6 +23,7 @@ ironrdp-dvc = "0.11"
 ironrdp-egfx = "0.6"
 ironrdp-graphics = "0.12"
 ironrdp-pdu = "0.12"
+ironrdp-rdpecam = "0.3"
 ironrdp-rdpeai = "0.4"
 ironrdp-rdpel = "0.0.4"
 ironrdp-rdpsnd = "0.12"
@@ -43,3 +44,4 @@ wayland-protocols = { version = "0.32", features = ["client", "staging"] }
 wayland-protocols-misc = { version = "0.3", features = ["client"] }
 wayland-protocols-wlr = { version = "0.3", features = ["client"] }
 xkbcommon = { version = "0.8", default-features = false }
+zune-jpeg = "0.5"

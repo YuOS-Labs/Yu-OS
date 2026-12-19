@@ -5,7 +5,7 @@
 //! the pointer locally, so pointer motion never waits for a frame), injects
 //! input through the virtual pointer and keyboard protocols, sizes the
 //! virtual output through the compositor's IPC, and shares the clipboard, the
-//! session's sound and the client's microphone.
+//! session's sound and the client's microphone and camera.
 
 use std::io::{Read, Write};
 use std::os::fd::{AsFd, AsRawFd, FromRawFd, OwnedFd};
@@ -44,7 +44,7 @@ use wayland_protocols_wlr::virtual_pointer::v1::client::zwlr_virtual_pointer_v1:
 use xkbcommon::xkb;
 
 use crate::proto::{self, Cursor, Frame, Rect, ToBridge, ToDaemon};
-use crate::{clipboard, microphone, sound};
+use crate::{camera, clipboard, microphone, sound};
 
 const REFRESH_HZ: u32 = 120;
 const RETRY: Duration = Duration::from_millis(100);
@@ -98,6 +98,8 @@ pub fn run() -> Result<()> {
         clipboard,
         sink: None,
         source: None,
+        camera_device: std::env::var("YUOS_REMOTE_CAMERA").ok(),
+        camera: None,
         running: true,
     };
     queue.roundtrip(&mut state)?;
@@ -118,6 +120,7 @@ pub fn run() -> Result<()> {
             libc::pollfd { fd: state.daemon.as_raw_fd(), events: libc::POLLIN, revents: 0 },
             libc::pollfd { fd: state.sink.as_ref().map_or(-1, sound::Sink::fd), events: libc::POLLIN, revents: 0 },
             libc::pollfd { fd: state.source.as_ref().map_or(-1, microphone::Source::fd), events: libc::POLLIN, revents: 0 },
+            libc::pollfd { fd: state.camera.as_ref().map_or(-1, camera::Writer::fd), events: libc::POLLPRI, revents: 0 },
         ];
         let timeout = state.timeout().map_or(-1, |delay| delay.as_millis().min(1000) as i32);
         if unsafe { libc::poll(fds.as_mut_ptr(), fds.len() as libc::nfds_t, timeout) } < 0 {
@@ -144,6 +147,9 @@ pub fn run() -> Result<()> {
         }
         if fds[3].revents != 0 {
             state.listen()?;
+        }
+        if fds[4].revents != 0 {
+            state.watch()?;
         }
         if let Some(source) = &mut state.source {
             source.pace();
@@ -180,6 +186,10 @@ struct State {
     sink: Option<sound::Sink>,
     /// The session's "Remote Microphone", while the client can record.
     source: Option<microphone::Source>,
+    /// The session's camera device, from the login worker.
+    camera_device: Option<String>,
+    /// Its writer, while the client has a camera.
+    camera: Option<camera::Writer>,
     running: bool,
 }
 
@@ -317,6 +327,7 @@ impl State {
                     self.abort_capture();
                     self.sink = None;
                     self.source = None;
+                    self.camera = None;
                 }
                 ToBridge::Ack { buffer } => {
                     if let Some(busy) = self.capture.busy.get_mut(usize::from(buffer)) {
@@ -365,6 +376,20 @@ impl State {
                         .ok();
                 }
                 ToBridge::MicrophoneStop => self.source = None,
+                ToBridge::CameraStart => {
+                    self.camera = None;
+                    self.camera = self.camera_device.as_deref().and_then(|device| {
+                        camera::Writer::open(device)
+                            .inspect_err(|error| tracing::warn!(error = %format!("{error:#}"), "no remote camera"))
+                            .ok()
+                    });
+                }
+                ToBridge::CameraStop => self.camera = None,
+                ToBridge::CameraFrame { format, width, height } => {
+                    if let (Some(camera), Some(Ok(data))) = (&mut self.camera, fd.map(proto::read_blob)) {
+                        camera.frame(format, width, height, &data);
+                    }
+                }
                 ToBridge::MicrophoneData(pcm) => {
                     if let Some(source) = &mut self.source {
                         source.push(&pcm);
@@ -398,6 +423,14 @@ impl State {
                 self.source = None;
                 self.send(&ToDaemon::Microphone(false), None)
             }
+        }
+    }
+
+    /// Tell the daemon when an app starts or stops capturing from the camera.
+    fn watch(&mut self) -> Result<()> {
+        match self.camera.as_mut().and_then(camera::Writer::changed) {
+            Some(on) => self.send(&ToDaemon::Camera(on), None),
+            None => Ok(()),
         }
     }
 

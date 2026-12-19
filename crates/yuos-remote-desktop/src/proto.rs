@@ -60,6 +60,12 @@ pub enum ToBridge {
     MicrophoneStop,
     /// What the client recorded.
     MicrophoneData(Vec<u8>),
+    /// The client has a camera.
+    CameraStart,
+    CameraStop,
+    /// A picture from the client's camera, in the attached memfd; `format` is
+    /// an MS-RDPECAM media format.
+    CameraFrame { format: u8, width: u32, height: u32 },
 }
 
 pub enum ToDaemon {
@@ -75,6 +81,9 @@ pub enum ToDaemon {
     Audio(Vec<u8>),
     /// An app in the session started or stopped recording from the client.
     Microphone(bool),
+    /// An app in the session started or stopped capturing from the client's
+    /// camera.
+    Camera(bool),
 }
 
 #[derive(Debug)]
@@ -110,6 +119,14 @@ impl ToBridge {
                 put(&mut out, channels);
             }
             Self::MicrophoneStop => out.push(17),
+            Self::CameraStart => out.push(19),
+            Self::CameraStop => out.push(20),
+            Self::CameraFrame { format, width, height } => {
+                out.push(21);
+                out.push(format);
+                put(&mut out, width);
+                put(&mut out, height);
+            }
             Self::MicrophoneData(ref pcm) => {
                 out.push(18);
                 out.extend_from_slice(pcm);
@@ -191,6 +208,9 @@ impl ToBridge {
             16 => Self::MicrophoneStart { rate: r.u32()?, channels: r.u32()? },
             17 => Self::MicrophoneStop,
             18 => Self::MicrophoneData(r.bytes(r.0.len())?.to_vec()),
+            19 => Self::CameraStart,
+            20 => Self::CameraStop,
+            21 => Self::CameraFrame { format: r.u8()?, width: r.u32()?, height: r.u32()? },
             _ => return Err(invalid()),
         };
         r.end()?;
@@ -224,6 +244,7 @@ impl ToDaemon {
             }
             Self::Audio(pcm) => [&[6][..], pcm].concat(),
             Self::Microphone(on) => vec![7, *on as u8],
+            Self::Camera(on) => vec![8, *on as u8],
         }
     }
 
@@ -242,6 +263,7 @@ impl ToDaemon {
             }
             Some(6) => Ok(Self::Audio(data[1..].to_vec())),
             Some(7) if data.len() == 2 => Ok(Self::Microphone(data[1] != 0)),
+            Some(8) if data.len() == 2 => Ok(Self::Camera(data[1] != 0)),
             Some(3..=5) => {
                 let mut r = Reader(&data[1..]);
                 let message = match data[0] {
