@@ -623,10 +623,19 @@ async fn read_frames(link: Arc<Link>) {
     }
 }
 
-/// RDP pointer bitmaps are bottom-up.
+/// RDP pointer bitmaps are bottom-up with straight alpha; the compositor's
+/// are top-down and premultiplied.
 fn pointer(cursor: Cursor) -> DisplayUpdate {
     let row = cursor.width as usize * 4;
-    let data = cursor.pixels.chunks_exact(row).rev().flatten().copied().collect();
+    let mut data: Vec<u8> = cursor.pixels.chunks_exact(row).rev().flatten().copied().collect();
+    for pixel in data.chunks_exact_mut(4) {
+        let alpha = u16::from(pixel[3]);
+        if alpha != 0 && alpha != 255 {
+            for channel in &mut pixel[..3] {
+                *channel = ((u16::from(*channel) * 255 + alpha / 2) / alpha).min(255) as u8;
+            }
+        }
+    }
     DisplayUpdate::RGBAPointer(ironrdp_server::RGBAPointer {
         cache_index: 0,
         width: cursor.width as u16,

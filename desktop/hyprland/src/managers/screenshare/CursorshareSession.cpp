@@ -47,11 +47,14 @@ void CCursorshareSession::calculateConstraints() {
     m_constraintsChanged    = true;
 
     // cursor is hidden, keep the previous constraints and render 0 alpha
-    if (!cursorImage.pBuffer)
+    if ((!cursorImage.pBuffer && !cursorImage.surface) || cursorImage.size == Vector2D(0, 0))
         return;
 
-    // TODO: should cursor share have a format bit flip for RGBA?
-    if (auto attrs = cursorImage.pBuffer->shm(); attrs.success) {
+    if (!cursorImage.pBuffer) {
+        // a client cursor surface is drawn from its texture
+        m_format = DRM_FORMAT_ARGB8888;
+    } else if (auto attrs = cursorImage.pBuffer->shm(); attrs.success) {
+        // TODO: should cursor share have a format bit flip for RGBA?
         m_format = attrs.format;
     } else {
         // we only have shm cursors
@@ -113,29 +116,33 @@ eScreenshareError CCursorshareSession::share(PHLMONITOR monitor, SP<IHLBuffer> b
 }
 
 void CCursorshareSession::render(Render::CRenderContext& ctx) {
-    const auto  PERM = g_pDynamicPermissionManager->clientPermissionMode(m_client, PERMISSION_TYPE_CURSOR_POS);
+    const auto PERM = g_pDynamicPermissionManager->clientPermissionMode(m_client, PERMISSION_TYPE_CURSOR_POS);
 
-    const auto& cursorImage = Pointer::mgr()->currentCursorImage();
+    // A cursor is either a theme buffer or a client surface, never both.
+    const auto TEXTURE = Pointer::mgr()->getCurrentCursorTexture();
 
     // TODO: implement a monitor independent render mode to buffer that does this in CHyprRenderer::begin() or something like that
     ctx.m_data.transformDamage = false;
     g_pHyprRenderer->setViewport(0, 0, m_bufferSize.x, m_bufferSize.y);
+    // project onto the cursor-sized buffer, as for hardware cursors, not onto the monitor
+    ctx.m_data.fbSize = m_bufferSize;
+    g_pHyprRenderer->setProjectionType(ctx, Render::RPT_FB);
 
     bool overlaps = Pointer::mgr()->getCursorBoxGlobal().overlaps(m_pendingFrame.sourceBoxCallback());
     g_pHyprRenderer->startRenderPass(ctx);
     if (PERM != PERMISSION_RULE_ALLOW_MODE_ALLOW || !overlaps) {
         // render black when not allowed
         g_pHyprRenderer->draw(ctx, CClearPassElement::SClearData{Colors::BLACK});
-    } else if (!cursorImage.pBuffer || !cursorImage.surface || !cursorImage.bufferTex) {
-        // render clear when cursor is probably hidden
-        g_pHyprRenderer->draw(ctx, CClearPassElement::SClearData{{0, 0, 0, 0}});
     } else {
-        // render cursor
-        g_pHyprRenderer->draw(ctx,
-                              CTexPassElement::SRenderData{
-                                  .tex = cursorImage.bufferTex,
-                                  .box = {{}, cursorImage.bufferTex->m_size},
-                              });
+        // clear, which is all a hidden cursor leaves, then the cursor over it
+        g_pHyprRenderer->draw(ctx, CClearPassElement::SClearData{{0, 0, 0, 0}});
+        if (TEXTURE)
+            g_pHyprRenderer->draw(ctx,
+                                  CTexPassElement::SRenderData{
+                                      .tex = TEXTURE,
+                                      .box = {{}, TEXTURE->m_size},
+                                  },
+                                  ctx.m_data.damage);
     }
 
     ctx.m_data.blockScreenShader = true;

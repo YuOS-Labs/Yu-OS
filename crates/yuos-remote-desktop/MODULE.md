@@ -47,7 +47,8 @@ and `NODEVICE_SELECT=1`.
   behind. With two buffers, one capture always waits for the next damage while
   the daemon holds the latest frame.
 - Client-drawn pointer: vkms has a cursor plane, so moving the pointer costs no
-  frame. The pointer image goes to the client as an RDP pointer.
+  frame. The bridge captures the pointer image through the cursor session of
+  `ext-image-copy-capture` and the daemon sends it as an RDP pointer.
 - The bridge sets the output to the client size at 120 Hz and turns off
   Hyprland animations, blur and shadows.
 - `TCP_NODELAY` is set on every connection.
