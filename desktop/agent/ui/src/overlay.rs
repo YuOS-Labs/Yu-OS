@@ -874,8 +874,8 @@ pub(crate) struct OverlayState {
     hud_font_size: f32,
     voice_margin: IcedMargin,
     live_sheet_expanded: bool,
-    /// Width the Live Voice avatar takes beside the capsule; 0 without one.
-    persona_width: u32,
+    /// Live Voice shows the chosen avatar instead of the capsule.
+    persona: bool,
 }
 
 impl OverlayState {
@@ -896,7 +896,7 @@ impl OverlayState {
             hud_font_size: load_voice_hud_font_size(),
             voice_margin: IcedMargin::default(),
             live_sheet_expanded: false,
-            persona_width: 0,
+            persona: false,
         }
     }
 
@@ -930,7 +930,7 @@ impl OverlayState {
         if self.kind == Some(OverlayKind::LiveVoice) {
             let avail_w = (usable_w - 24).max(436);
             let avail_h = (usable_h - self.voice_margin.top - 24).max(280);
-            let max_w = ((avail_w - 56 - self.persona_width as i32) as f32).clamp(380.0, MAX_HUD_WIDTH);
+            let max_w = ((avail_w - 56) as f32).clamp(380.0, MAX_HUD_WIDTH);
             let max_h = ((avail_h - 120) as f32).max(MIN_HUD_HEIGHT);
             (max_w, max_h)
         } else {
@@ -978,13 +978,18 @@ impl OverlayState {
 
     fn live_voice_dimensions(&self, size: VoiceHudSize, expanded: bool) -> (u32, u32) {
         if !expanded {
-            return (448 + self.persona_width, 98);
+            return if self.persona {
+                let size = crate::avatar::LIVE_SIZE as u32;
+                (size + 56, size + 48)
+            } else {
+                (448, 98)
+            };
         }
         let (usable_w, usable_h) = screen_workarea(self.panel_anchor);
         let max_w = (usable_w - 24).max(400) as u32;
         let max_h = (usable_h - self.voice_margin.top - 12).max(240) as u32;
         let sheet_w = size.width.max(380.0).round() as u32;
-        let w = (sheet_w + 56 + self.persona_width).min(max_w);
+        let w = (sheet_w + 56).min(max_w);
         let h = (size.height.round() as u32 + 120).min(max_h);
         (w, h)
     }
@@ -1175,11 +1180,7 @@ impl OverlayState {
         if matches!(kind, OverlayKind::Voice | OverlayKind::LiveVoice) {
             self.hud_size = load_voice_hud_size();
             self.hud_font_size = load_voice_hud_font_size();
-            self.persona_width = if kind == OverlayKind::LiveVoice && load_voice_prefs().avatar.is_some() {
-                (crate::avatar::LIVE_SIZE + crate::avatar::LIVE_GAP) as u32
-            } else {
-                0
-            };
+            self.persona = kind == OverlayKind::LiveVoice && load_voice_prefs().avatar.is_some();
             crate::avatar::set_scale(monitor_scale());
         }
         let (mut width, mut height, anchor, margin) = if kind == OverlayKind::LiveVoice {
