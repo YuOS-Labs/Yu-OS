@@ -48,9 +48,10 @@ StyledWindow {
     readonly property int cardRadius: floating ? Math.max(8, dockRadius - padCross - 1) : Tokens.rounding.small
     readonly property int btnSize: Math.max(28, barThickness - padCross * 2)
     readonly property int statusBtnPad: 4
+    readonly property int minimumTextSize: 11
     readonly property int statusIconBtnWidth: 16 + statusBtnPad * 2
     readonly property int statusSpacing: 0
-    readonly property int iconPx: Math.min(Quiet.barIconPx, Math.max(20, Math.round(barThickness * 0.635)))
+    readonly property int iconPx: Math.min(Quiet.barIconPx, Math.max(20, 2 * Math.round(barThickness * 0.635 / 2)))
     readonly property int itemLength: Math.max(34, iconPx + 10)
     readonly property int itemWidth: isVertical ? btnSize : itemLength
     readonly property int itemHeight: isVertical ? itemLength : btnSize
@@ -1124,7 +1125,7 @@ StyledWindow {
                                     anchors.centerIn: parent
                                     text: String(Notifs.notClosed.length)
                                     color: "#ffffff"
-                                    font.pixelSize: Math.round(9 * GlobalConfig.appearance.font.scale)
+                                    font.pixelSize: Math.max(root.minimumTextSize, Math.round(9 * GlobalConfig.appearance.font.scale))
                                     font.weight: Font.Bold
                                 }
                             }
@@ -1197,7 +1198,7 @@ StyledWindow {
                                     anchors.horizontalCenter: parent.horizontalCenter
                                     text: Time.format(Quiet.barShowSeconds ? "hh:mm:ss" : "hh:mm")
                                     color: Quiet.barInk
-                                    font.pixelSize: Quiet.barShowSeconds ? 9 : 10
+                                    font.pixelSize: Math.max(root.minimumTextSize, Quiet.barShowSeconds ? 9 : 10)
                                     font.weight: Font.Medium
                                     lineHeight: 1.0
                                     textFormat: Text.PlainText
@@ -1207,7 +1208,7 @@ StyledWindow {
                                     anchors.horizontalCenter: parent.horizontalCenter
                                     text: Time.format("M/d")
                                     color: Quiet.barInk
-                                    font.pixelSize: Math.round(10 * GlobalConfig.appearance.font.scale)
+                                    font.pixelSize: Math.max(root.minimumTextSize, Math.round(10 * GlobalConfig.appearance.font.scale))
                                     font.weight: Font.Medium
                                     lineHeight: 1.0
                                     textFormat: Text.PlainText
@@ -1492,7 +1493,7 @@ StyledWindow {
                                         anchors.centerIn: parent
                                         text: String(Notifs.notClosed.length)
                                         color: "#ffffff"
-                                        font.pixelSize: Math.round(10 * GlobalConfig.appearance.font.scale)
+                                        font.pixelSize: Math.max(root.minimumTextSize, Math.round(10 * GlobalConfig.appearance.font.scale))
                                         font.weight: Font.Bold
                                     }
                                 }
@@ -1641,7 +1642,7 @@ StyledWindow {
                                         ? `${Math.round(UPower.displayDevice.percentage * 100)}%` : ""
                                     visible: text.length > 0
                                     color: Quiet.barInk
-                                    font.pixelSize: Math.round(11 * GlobalConfig.appearance.font.scale)
+                                    font.pixelSize: Math.max(root.minimumTextSize, Math.round(11 * GlobalConfig.appearance.font.scale))
                                     font.weight: Font.Medium
                                 }
                             }
@@ -1679,9 +1680,9 @@ StyledWindow {
                                     horizontalAlignment: Quiet.barShowDate ? Text.AlignRight : Text.AlignHCenter
                                     text: Time.format(Quiet.barShowSeconds ? "hh:mm:ss" : "hh:mm")
                                     color: Quiet.barInk
-                                    font.pixelSize: Quiet.barShowDate
+                                    font.pixelSize: Math.max(root.minimumTextSize, Quiet.barShowDate
                                         ? (root.barThickness <= 38 ? 10 : (root.barThickness >= 50 ? 12 : 11))
-                                        : (root.barThickness >= 50 ? 13 : 12)
+                                        : (root.barThickness >= 50 ? 13 : 12))
                                     font.weight: Font.Medium
                                     lineHeight: 1.0
                                     textFormat: Text.PlainText
@@ -1693,7 +1694,7 @@ StyledWindow {
                                     horizontalAlignment: Text.AlignRight
                                     text: Time.format("yyyy/M/d")
                                     color: Quiet.barInk
-                                    font.pixelSize: root.barThickness <= 38 ? 10 : (root.barThickness >= 50 ? 12 : 11)
+                                    font.pixelSize: Math.max(root.minimumTextSize, root.barThickness <= 38 ? 10 : (root.barThickness >= 50 ? 12 : 11))
                                     font.weight: Font.Medium
                                     lineHeight: 1.0
                                     textFormat: Text.PlainText

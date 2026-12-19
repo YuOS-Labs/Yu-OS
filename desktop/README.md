@@ -11,6 +11,9 @@ and the native Agent interface. The Agent's terminal and Web use do not
 depend on the desktop. Existing Apps keep their identities and shared
 toolkit without requiring the previous shell.
 
+New user accounts start with neutral GTK 3 and GTK 4 styles from `/etc/skel`,
+keeping client-side title bars aligned with the Shell.
+
 `yuos-core` owns the graphical Agent and its runtime libraries. Its XDG
 window is independent of this desktop; cross-desktop runtime acceptance is
 not established. `yuos-desktop` owns the Hyprland supervisor/session client,

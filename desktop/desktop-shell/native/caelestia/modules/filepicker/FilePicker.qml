@@ -1469,7 +1469,7 @@ Scope {
                                                                     anchors.bottomMargin: 6
                                                                     text: (gridTile.modelData.ext || "").toUpperCase().slice(0, 5)
                                                                     color: overlay.textSecondary
-                                                                    font.pixelSize: 9
+                                                                    font.pixelSize: 11
                                                                     font.weight: Font.Bold
                                                                     textFormat: Text.PlainText
                                                                 }
