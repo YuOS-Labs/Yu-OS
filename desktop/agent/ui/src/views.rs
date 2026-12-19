@@ -163,7 +163,7 @@ fn date_bucket(timestamp: Option<i64>) -> usize {
 
 const BUCKETS: [&str; 4] = ["TODAY", "YESTERDAY", "LAST 7 DAYS", "OLDER"];
 
-fn take_chars(text: &str, count: usize) -> &str {
+pub(crate) fn take_chars(text: &str, count: usize) -> &str {
     if count == 0 {
         return "";
     }
@@ -211,36 +211,6 @@ fn voice_activity_label(tool_calls: &[ToolCallView]) -> &'static str {
     } else {
         "Working on it…"
     }
-}
-
-fn format_voice_reply_paragraphs(raw: &str) -> Vec<(String, bool)> {
-    let mut out = Vec::new();
-    for raw_line in raw.lines() {
-        let trimmed = raw_line.trim();
-        if trimmed.is_empty() {
-            continue;
-        }
-        let is_heading = trimmed.starts_with('#');
-        let cleaned = clean_lyric_line(trimmed);
-        if !cleaned.is_empty() {
-            out.push((cleaned, is_heading));
-        }
-    }
-    out
-}
-
-fn clean_lyric_line(line: &str) -> String {
-    let trimmed = line.trim();
-    let trimmed = trimmed.trim_start_matches('#').trim_start();
-    let trimmed = if let Some(rest) = trimmed.strip_prefix("- ").or_else(|| trimmed.strip_prefix("* ")) {
-        format!("· {rest}")
-    } else {
-        trimmed.to_string()
-    };
-    trimmed
-        .replace("**", "")
-        .replace("__", "")
-        .replace('`', "")
 }
 
 impl App {
@@ -751,21 +721,7 @@ impl App {
             }
 
             if !self.voice.is_active() && !visible_reply.is_empty() {
-                let paragraphs = format_voice_reply_paragraphs(visible_reply);
-                let mut body = Column::new()
-                    .spacing((5.0 * font_ratio).round().clamp(4.0, 9.0))
-                    .width(Length::Fill);
-                for (para, is_heading) in paragraphs {
-                    body = body.push(crate::selectable::plain_text(
-                        &para,
-                        reply_sz,
-                        is_heading.then(semibold),
-                        Some(styles::alpha(p.foreground, 0.94)),
-                        Length::Fill,
-                        self.text_selection.clone(),
-                        p.dark,
-                    ));
-                }
+                let body = self.voice_reply_markdown(&self.voice_hud.reply_markdown, reply_sz, font_ratio);
                 let scroller = scrollable(body)
                     .id(VOICE_SCROLL_ID.clone())
                     .width(Length::Fill);
@@ -1096,11 +1052,19 @@ impl App {
             .into()
         };
 
+        // The chosen avatar is the one you talk to, so it leads the capsule.
+        let persona = self.voice_prefs.avatar.and_then(crate::avatar::find);
         let mut pill_row = Row::new()
             .spacing(4)
             .align_y(Alignment::Center)
-            .width(Length::Fill)
-            .push(left_slot);
+            .width(Length::Fill);
+        if let Some(avatar) = persona {
+            pill_row = pill_row.push(
+                widget::mouse_area(crate::avatar::view(avatar, self.voice_phase().0, 36.0))
+                    .on_press(Message::ToggleLiveVoice),
+            );
+        }
+        pill_row = pill_row.push(left_slot);
 
         if has_content && !sheet_visible && self.voice_hud.hovered {
             pill_row = pill_row.push(
@@ -1136,7 +1100,7 @@ impl App {
         let pill = container(pill_row)
             .width(Length::Fixed(pill_w))
             .height(Length::Fixed(46.0))
-            .padding([0, 7, 0, 18])
+            .padding([0, 7, 0, if persona.is_some() { 6 } else { 18 }])
             .align_y(Alignment::Center)
             .class(theme::Container::custom(styles::skydive_pill(active_ring)));
 
@@ -1188,23 +1152,18 @@ impl App {
                     }
                     ChatRole::Assistant => {
                         let content = m.content.trim();
-                        if !content.is_empty() {
-                            let paragraphs = format_voice_reply_paragraphs(content);
-                            let mut reply_col = Column::new()
-                                .spacing((5.0 * font_ratio).round().clamp(4.0, 9.0))
-                                .width(Length::Fill);
-                            for (para, is_heading) in paragraphs {
-                                reply_col = reply_col.push(crate::selectable::plain_text(
-                                    &para,
-                                    reply_sz,
-                                    is_heading.then(semibold),
-                                    Some(styles::alpha(p.foreground, 0.94)),
-                                    Length::Fill,
-                                    self.text_selection.clone(),
-                                    p.dark,
-                                ));
-                            }
-                            transcript = transcript.push(reply_col);
+                        if let Some(items) = m.parsed_markdown.as_ref() {
+                            transcript = transcript.push(self.voice_reply_markdown(items, reply_sz, font_ratio));
+                        } else if !content.is_empty() {
+                            transcript = transcript.push(crate::selectable::plain_text(
+                                content,
+                                reply_sz,
+                                None,
+                                None,
+                                Length::Fill,
+                                self.text_selection.clone(),
+                                p.dark,
+                            ));
                         }
                         if m.in_progress && !m.tool_calls.is_empty() && content.is_empty() {
                             transcript = transcript.push(
@@ -1492,6 +1451,23 @@ impl App {
             .height(Length::Fill)
             .align_y(Alignment::Start)
             .into()
+    }
+
+    /// A voice reply as Markdown, with clickable links, at the voice card's text size.
+    fn voice_reply_markdown<'a>(
+        &self,
+        items: &'a [widget::markdown::Item],
+        size: f32,
+        font_ratio: f32,
+    ) -> Element<'a, Message> {
+        let dark = Self::is_dark();
+        let mut settings = Self::markdown_settings(size, dark);
+        settings.spacing = (6.0 * font_ratio).round().clamp(4.0, 10.0).into();
+        let viewer = crate::selectable::SelectableMarkdownViewer {
+            selection: self.text_selection.clone(),
+            dark,
+        };
+        widget::markdown::view_with(items, settings, &viewer)
     }
 
     fn markdown_settings(body_size: f32, dark: bool) -> widget::markdown::Settings {

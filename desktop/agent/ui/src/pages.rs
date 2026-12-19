@@ -705,7 +705,7 @@ impl Pages {
             let mut row = Row::new().spacing(6).width(Length::Fill);
             for a in crate::avatar::all().iter().filter(|a| a.category == category) {
                 row = row.push(avatar_tile(
-                    crate::avatar::view(a, 36.0),
+                    crate::avatar::view(a, crate::avatar::Phase::Idle, 36.0),
                     Some(a.id.as_str()),
                 ));
             }

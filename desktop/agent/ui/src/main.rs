@@ -109,6 +109,9 @@ pub(crate) struct VoiceHudState {
     pub(crate) resizing: bool,
     pub(crate) pinned_height: bool,
     pub(crate) pre_resize_size: Option<overlay::VoiceHudSize>,
+    /// The revealed part of the reply and its parsed Markdown.
+    reply_shown: String,
+    pub(crate) reply_markdown: Vec<widget::markdown::Item>,
 }
 
 impl VoiceHudState {
@@ -116,6 +119,8 @@ impl VoiceHudState {
         self.prompt = None;
         self.min_message_index = 0;
         self.revealed_chars = 0;
+        self.reply_shown.clear();
+        self.reply_markdown.clear();
         self.finished_at = None;
         self.copied_at = None;
         self.hovered = false;
@@ -128,6 +133,8 @@ impl VoiceHudState {
         self.prompt = Some(prompt);
         self.min_message_index = min_message_index;
         self.revealed_chars = 0;
+        self.reply_shown.clear();
+        self.reply_markdown.clear();
         self.finished_at = None;
         self.copied_at = None;
         self.pinned_height = false;
@@ -2848,52 +2855,58 @@ impl App {
         if !self.flags.overlay || self.voice.is_dictation() {
             return;
         }
-        if !self.overlay.is_panel_docked() {
-            self.overlay.report_panel_voice("idle", 0.0);
-            return;
-        }
-        let (phase, peak) = if let Some(metrics) = self.voice.metrics() {
-            ("listening", metrics.peak)
+        let (phase, peak) = if self.overlay.is_panel_docked() {
+            self.voice_phase()
+        } else {
+            (avatar::Phase::Idle, 0.0)
+        };
+        self.overlay.report_panel_voice(phase.as_str(), peak);
+    }
+
+    /// What the Agent is doing in the current voice conversation, with the input level.
+    pub(crate) fn voice_phase(&self) -> (avatar::Phase, f32) {
+        use avatar::Phase;
+        if let Some(metrics) = self.voice.metrics() {
+            (Phase::Listening, metrics.peak)
         } else if self.voice.is_processing() {
-            ("thinking", 0.0)
+            (Phase::Thinking, 0.0)
         } else if self.live_voice.is_listening() {
-            ("listening", self.live_voice.peak())
+            (Phase::Listening, self.live_voice.peak())
         } else if self.live_voice.is_transcribing() {
-            ("thinking", 0.0)
+            (Phase::Thinking, 0.0)
         } else if self.live_voice.is_waiting_reply() {
             if self.voice_reply_generation.is_some() {
-                ("speaking", 0.0)
+                (Phase::Speaking, 0.0)
             } else if self.stream.is_active() {
                 let (full_reply, _) = self.voice_hud_reply();
                 if full_reply.is_empty() {
-                    ("thinking", 0.0)
+                    (Phase::Thinking, 0.0)
                 } else {
-                    ("speaking", 0.0)
+                    (Phase::Speaking, 0.0)
                 }
             } else {
-                ("listening", 0.0)
+                (Phase::Listening, 0.0)
             }
         } else if self.live_voice.is_paused() {
-            ("idle", 0.0)
+            (Phase::Idle, 0.0)
         } else if self.overlay.is_voice_hud() {
             let (full_reply, _) = self.voice_hud_reply();
             let full_chars = full_reply.chars().count();
             let shown_chars = self.voice_hud.revealed_chars.min(full_chars);
             if self.stream.is_active() {
                 if shown_chars == 0 {
-                    ("thinking", 0.0)
+                    (Phase::Thinking, 0.0)
                 } else {
-                    ("speaking", 0.0)
+                    (Phase::Speaking, 0.0)
                 }
             } else if shown_chars < full_chars {
-                ("speaking", 0.0)
+                (Phase::Speaking, 0.0)
             } else {
-                ("idle", 0.0)
+                (Phase::Idle, 0.0)
             }
         } else {
-            ("idle", 0.0)
-        };
-        self.overlay.report_panel_voice(phase, peak);
+            (Phase::Idle, 0.0)
+        }
     }
 
     pub(crate) fn voice_hud_session_id(&self) -> Option<String> {
@@ -3086,6 +3099,16 @@ impl App {
         }
     }
 
+    fn sync_voice_hud_markdown(&mut self) {
+        let (full_reply, _) = self.voice_hud_reply();
+        let shown = views::take_chars(full_reply, self.voice_hud.revealed_chars);
+        if shown != self.voice_hud.reply_shown {
+            let shown = shown.to_string();
+            self.voice_hud.reply_markdown = widget::markdown::parse(&shown).collect();
+            self.voice_hud.reply_shown = shown;
+        }
+    }
+
     fn voice_hud_tick(&mut self) -> Task<Message> {
         if !self.overlay.is_voice_hud() || self.voice.is_active() {
             return Task::none();
@@ -3103,8 +3126,10 @@ impl App {
             let step = (remaining / 8).clamp(1, 6);
             self.voice_hud.revealed_chars = (self.voice_hud.revealed_chars + step).min(total_chars);
             self.voice_hud.finished_at = None;
+            self.sync_voice_hud_markdown();
             return operation::snap_to_end(VOICE_SCROLL_ID.clone());
         }
+        self.sync_voice_hud_markdown();
         if self.live_voice.is_active() {
             self.voice_hud.finished_at = None;
             return Task::none();
@@ -3869,6 +3894,7 @@ impl App {
     }
 
     fn start_live_voice(&mut self) -> Task<Message> {
+        self.voice_prefs = overlay::load_voice_prefs();
         let cancel_ptt = if self.voice.is_active() {
             self.cancel_voice()
         } else {

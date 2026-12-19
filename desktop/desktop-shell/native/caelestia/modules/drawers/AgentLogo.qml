@@ -100,7 +100,7 @@ Item {
 
     AgentAvatar {
         anchors.centerIn: parent
-        width: Math.round(mark.btnSize * 0.86 * mark.magScale)
+        width: mark.btnSize * mark.magScale
         height: width
         visible: !!sprite
         sprite: Quiet.agentAvatar

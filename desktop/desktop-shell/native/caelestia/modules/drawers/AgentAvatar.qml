@@ -1,9 +1,12 @@
 pragma ComponentBehavior: Bound
 
 import QtQuick
+import Quickshell
 
 // Pixel avatar for the Yu Agent. Sprites come from assets/agent-avatars.json;
 // the same frame rules are implemented by the native Agent UI (avatar.rs).
+// Each cell is a whole number of physical pixels so the art stays crisp at
+// fractional scales; the grid is centred inside the item.
 Canvas {
     id: avatar
 
@@ -15,8 +18,11 @@ Canvas {
 
     property var layers: ({ body: [], eyes: [], mouth: [], mouthOpen: [], parts: [] })
     property real t: 0
+    readonly property real dpr: (QsWindow.window as QsWindow)?.devicePixelRatio ?? 1
 
     antialiasing: false
+    smooth: false
+    onDprChanged: requestPaint()
     onSpriteChanged: build()
     onTChanged: requestPaint()
     onWidthChanged: requestPaint()
@@ -125,17 +131,18 @@ Canvas {
         ctx.reset();
         if (!sprite || width <= 0 || height <= 0)
             return;
-        const cell = Math.min(width, height) / 18;
-        const ox = (width - cell * 18) / 2 + cell;
-        const oy = (height - cell * 18) / 2 + cell;
+        // Physical pixels per cell; the outline ring makes the grid 18 cells.
+        const px = Math.max(1, Math.floor(Math.min(width, height) * dpr / 18));
+        const ox = Math.round((width * dpr - px * 18) / 2) + px;
+        const oy = Math.round((height * dpr - px * 18) / 2) + px;
         const talking = phase === "speaking";
         const open = talking && frac(t / 0.44) >= 0.5;
         const dy = talking ? (open ? -0.3 : 0) : (frac(t / 1.6) >= 0.5 ? 0.2 : 0);
         const fill = (x, y, w, h, color) => {
-            const x0 = Math.round(ox + x * cell), y0 = Math.round(oy + y * cell);
-            const x1 = Math.round(ox + (x + w) * cell), y1 = Math.round(oy + (y + h) * cell);
+            const x0 = ox + Math.round(x * px), y0 = oy + Math.round(y * px);
+            const x1 = ox + Math.round((x + w) * px), y1 = oy + Math.round((y + h) * px);
             ctx.fillStyle = color;
-            ctx.fillRect(x0, y0, Math.max(1, x1 - x0), Math.max(1, y1 - y0));
+            ctx.fillRect(x0 / dpr, y0 / dpr, Math.max(1, x1 - x0) / dpr, Math.max(1, y1 - y0) / dpr);
         };
         const draw = (cells, ddx, ddy) => {
             for (const c of cells)

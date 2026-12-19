@@ -1,6 +1,5 @@
-//! Pixel avatar previews for the Agent settings. Sprites are shared with the
-//! desktop shell's `AgentAvatar.qml`, which animates the chosen one on the panel;
-//! these previews use the same idle frame rules.
+//! Pixel avatars that can replace the Yu mark. Sprites are shared with the
+//! desktop shell's `AgentAvatar.qml`; both render the same frame rules.
 
 use std::collections::HashMap;
 use std::sync::LazyLock;
@@ -12,12 +11,35 @@ use cosmic::{Element, Renderer, Theme};
 use serde::Deserialize;
 
 
+/// What the Agent is doing in a voice conversation; drives the avatar's motion
+/// here and, through `as_str`, on the panel.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Phase {
+    Idle,
+    Listening,
+    Thinking,
+    Speaking,
+}
+
+impl Phase {
+    pub(crate) fn as_str(self) -> &'static str {
+        match self {
+            Phase::Idle => "idle",
+            Phase::Listening => "listening",
+            Phase::Thinking => "thinking",
+            Phase::Speaking => "speaking",
+        }
+    }
+}
+
 static EPOCH: LazyLock<Instant> = LazyLock::new(Instant::now);
 const FRAME_INTERVAL: Duration = Duration::from_millis(55);
 
 #[derive(Deserialize)]
 struct Catalog {
     outline: String,
+    #[serde(rename = "mouthOpen")]
+    mouth_open: String,
     avatars: Vec<Sprite>,
 }
 
@@ -40,6 +62,7 @@ type Cell = (i32, i32, Color);
 struct Part {
     sideways: bool,
     left: bool,
+    alternate: bool,
     idle: Option<(f32, f32, f32)>,
     cells: Vec<Cell>,
 }
@@ -50,6 +73,7 @@ pub(crate) struct Avatar {
     body: Vec<Cell>,
     eyes: Vec<Cell>,
     mouth: Vec<Cell>,
+    mouth_open: Vec<Cell>,
     parts: Vec<Part>,
 }
 
@@ -59,10 +83,11 @@ static AVATARS: LazyLock<Vec<Avatar>> = LazyLock::new(|| {
     ))
     .expect("agent-avatars.json is valid");
     let outline = hex(&catalog.outline);
+    let open = hex(&catalog.mouth_open);
     catalog
         .avatars
         .into_iter()
-        .map(|sprite| build(sprite, outline))
+        .map(|sprite| build(sprite, outline, open))
         .collect()
 });
 
@@ -71,7 +96,7 @@ fn hex(value: &str) -> Color {
     Color::from_rgb8((v >> 16) as u8, (v >> 8) as u8, v as u8)
 }
 
-fn build(sprite: Sprite, outline: Color) -> Avatar {
+fn build(sprite: Sprite, outline: Color, open_color: Color) -> Avatar {
     let rows: Vec<Vec<char>> = sprite.rows.iter().map(|r| r.chars().collect()).collect();
     let at = |x: i32, y: i32| -> Option<char> {
         let c = *rows.get(usize::try_from(y).ok()?)?.get(usize::try_from(x).ok()?)?;
@@ -92,6 +117,7 @@ fn build(sprite: Sprite, outline: Color) -> Avatar {
     let mut body_line = Vec::new();
     let mut eyes = Vec::new();
     let mut mouth = Vec::new();
+    let mut mouth_open = Vec::new();
     let mut groups: Vec<((String, bool), Vec<Cell>, Vec<Cell>)> = Vec::new();
     let mut add = |key: &(String, bool), line: bool, cell: Cell| {
         let index = match groups.iter().position(|(k, _, _)| k == key) {
@@ -115,7 +141,13 @@ fn build(sprite: Sprite, outline: Color) -> Avatar {
                 let g = group(x, y);
                 match (c, &g) {
                     ('e', _) => eyes.push((x, y, color)),
-                    ('m', _) => mouth.push((x, y, color)),
+                    ('m', _) => {
+                        mouth.push((x, y, color));
+                        mouth_open.push((x, y, open_color));
+                        if at(x, y + 1).is_some_and(|below| below != 'm') {
+                            mouth_open.push((x, y + 1, open_color));
+                        }
+                    }
                     (_, Some(key)) => add(key, false, (x, y, color)),
                     (_, None) => body.push((x, y, color)),
                 }
@@ -153,6 +185,7 @@ fn build(sprite: Sprite, outline: Color) -> Avatar {
             Part {
                 sideways: matches!(m, "petal" | "wiggle" | "swing" | "swivel"),
                 left,
+                alternate: m == "tail" || (!left && matches!(m, "ear" | "leaf" | "wiggle" | "swing")),
                 idle,
                 cells: line.into_iter().chain(fill).collect(),
             }
@@ -165,6 +198,7 @@ fn build(sprite: Sprite, outline: Color) -> Avatar {
         body: body_line,
         eyes,
         mouth,
+        mouth_open,
         parts,
     }
 }
@@ -183,6 +217,7 @@ fn frac(v: f32) -> f32 {
 
 struct AvatarCanvas {
     avatar: &'static Avatar,
+    phase: Phase,
 }
 
 impl<Message> canvas::Program<Message, Theme, Renderer> for AvatarCanvas {
@@ -217,7 +252,16 @@ impl<Message> canvas::Program<Message, Theme, Renderer> for AvatarCanvas {
         let cell = bounds.width.min(bounds.height) / 18.0;
         let ox = (bounds.width - cell * 18.0) / 2.0 + cell;
         let oy = (bounds.height - cell * 18.0) / 2.0 + cell;
-        let dy = if frac(t / 1.6) >= 0.5 { 0.2 } else { 0.0 };
+        let speaking = self.phase == Phase::Speaking;
+        let listening = self.phase == Phase::Listening;
+        let open = speaking && frac(t / 0.44) >= 0.5;
+        let dy = if speaking {
+            if open { -0.3 } else { 0.0 }
+        } else if frac(t / 1.6) >= 0.5 {
+            0.2
+        } else {
+            0.0
+        };
 
         let mut fill = |x: f32, y: f32, w: f32, h: f32, color: Color| {
             let x0 = (ox + x * cell).round();
@@ -248,12 +292,18 @@ impl<Message> canvas::Program<Message, Theme, Renderer> for AvatarCanvas {
             draw(&a.eyes, 0.0, dy, &mut fill);
         }
 
-        draw(&a.mouth, 0.0, dy, &mut fill);
+        draw(if open { &a.mouth_open } else { &a.mouth }, 0.0, dy, &mut fill);
 
         for part in &a.parts {
-            let on = part
-                .idle
-                .is_some_and(|(period, start, lead)| frac((t + lead) / period) >= start);
+            let on = if speaking || listening {
+                let cycle = if speaking { 0.44 } else { 0.8 };
+                let lead = if part.alternate { cycle / 2.0 } else { 0.0 };
+                frac((t + lead) / cycle) >= 0.5
+            } else if let Some((period, start, lead)) = part.idle {
+                frac((t + lead) / period) >= start
+            } else {
+                false
+            };
             let (px, py) = match (on, part.sideways) {
                 (false, _) => (0.0, 0.0),
                 (true, true) => (if part.left { -1.0 } else { 1.0 }, 0.0),
@@ -266,8 +316,12 @@ impl<Message> canvas::Program<Message, Theme, Renderer> for AvatarCanvas {
     }
 }
 
-pub(crate) fn view<'a, Message: 'a>(avatar: &'static Avatar, size: f32) -> Element<'a, Message> {
-    Canvas::new(AvatarCanvas { avatar })
+pub(crate) fn view<'a, Message: 'a>(
+    avatar: &'static Avatar,
+    phase: Phase,
+    size: f32,
+) -> Element<'a, Message> {
+    Canvas::new(AvatarCanvas { avatar, phase })
         .width(Length::Fixed(size))
         .height(Length::Fixed(size))
         .into()
