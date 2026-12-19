@@ -275,6 +275,11 @@ if [ "$1" = "configure" ]; then
         if ! pgrep -x yuos-gui-runner >/dev/null 2>&1; then
             pkill -KILL -f '^/usr/lib/yuos/system-desktop/bin/yuos-desktop-shell( |$)' >/dev/null 2>&1 || true
         fi
+        # The running display host and session keep the previous build until a restart.
+        if [ -n "$2" ] && [ -d /run/systemd/system ]; then
+            touch /run/reboot-required
+            ensure_line /run/reboot-required.pkgs yuos-desktop
+        fi
     fi
 fi
 

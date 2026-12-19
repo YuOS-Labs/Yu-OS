@@ -59,6 +59,12 @@ case "$1" in
             if ! pgrep -x yuos-gui-runner >/dev/null 2>&1; then
                 pkill -KILL -f '^/usr/lib/yuos/system-desktop/bin/yuos-desktop-shell( |$)' >/dev/null 2>&1 || true
             fi
+            # The running display host and session keep the previous build until a restart.
+            if [ -n "$2" ] && [ -d /run/systemd/system ]; then
+                touch /run/reboot-required
+                grep -qxF "$THIS_PACKAGE" /run/reboot-required.pkgs 2>/dev/null \
+                    || echo "$THIS_PACKAGE" >> /run/reboot-required.pkgs
+            fi
         fi
         ;;
     abort-upgrade|abort-remove|abort-deconfigure)

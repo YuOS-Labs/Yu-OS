@@ -44,6 +44,7 @@ FINISH_PHASES = {"current", "installed", "offline", "failed", "restart-failed"}
 JOBS = ("yuos-update-check.service", "yuos-update-prepare.service",
         "yuos-update-automatic.service", "yuos-update-offline.service", SETUP_UNIT)
 VERSION = re.compile(r"[0-9][a-zA-Z0-9.+:~\-]*")
+PERCENT = re.compile(r"[0-9]+(\.[0-9]+)?")
 
 
 def run(*command, capture=False, timeout=120):
@@ -414,6 +415,24 @@ def automatic_restart(settings):
         print(f"Automatic restart deferred: {error}", file=sys.stderr)
 
 
+def install_with_progress(command, environment):
+    """Run APT before sign-in, showing its progress on the boot screen."""
+    status_read, status_write = os.pipe()
+    process = subprocess.Popen([command[0], "-o", f"APT::Status-Fd={status_write}", *command[1:]],
+                               stdin=subprocess.DEVNULL, env=environment, pass_fds=(status_write,))
+    os.close(status_write)
+    with os.fdopen(status_read) as status:
+        for line in status:
+            # pmstatus:<package[:arch]>:<percent>:<message>
+            fields = line.split(":")
+            percent = next((field for field in fields[2:] if PERCENT.fullmatch(field)), None)
+            if fields[0] == "pmstatus" and percent:
+                subprocess.run(["/usr/bin/plymouth", "system-update", f"--progress={int(float(percent))}"],
+                               stdin=subprocess.DEVNULL, env=ENV, timeout=5, check=False)
+    if process.wait(timeout=1800):
+        raise subprocess.CalledProcessError(process.returncode, command)
+
+
 def offline(state, options):
     if state.get("phase") != "ready":
         raise ValueError("The prepared update has no confirmed download")
@@ -431,11 +450,9 @@ def offline(state, options):
             debs.append(str(archive_path))
         state["phase"] = "installing"
         write(STATE, state)
-        subprocess.run(
+        install_with_progress(
             ["/usr/bin/apt-get", *options, "--no-download", "-y", "--allow-downgrades",
-             "-o", "Dpkg::Options::=--force-confold", "install", *debs],
-            stdin=subprocess.DEVNULL, env=environment, timeout=1800, check=True,
-        )
+             "-o", "Dpkg::Options::=--force-confold", "install", *debs], environment)
         after = installed()
         if any(after.get(name) != (version, False) for name, version in expected.items()):
             raise ValueError("APT did not confirm the rolled-back package versions")
@@ -453,11 +470,9 @@ def offline(state, options):
     if state.get("setup_update"):
         state["setup_mutating"] = True
     write(STATE, state)
-    subprocess.run(
+    install_with_progress(
         ["/usr/bin/apt-get", *options, "--no-download", "-y",
-         "-o", "Dpkg::Options::=--force-confold", *args],
-        stdin=subprocess.DEVNULL, env=environment, timeout=1800, check=True,
-    )
+         "-o", "Dpkg::Options::=--force-confold", *args], environment)
     after = installed()
     if any(after.get(name) != (version, False) for name, version in expected.items()):
         raise ValueError("APT did not confirm the intended installed versions")
