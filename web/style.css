@@ -218,33 +218,6 @@ button:focus-visible { outline: 2px solid var(--blue); outline-offset: 4px; }
 .build-options details[open] { padding-bottom: 19px; }
 .build-options .command + p, .build-options p + p { margin-top: 14px; }
 
-[hidden] { display: none !important; }
-.head-link { margin-inline-start: auto; font-size: 15px; font-weight: 650; text-underline-offset: 4px; }
-button.button { font-family: var(--body); cursor: pointer; }
-button.button:disabled { opacity: .55; cursor: default; }
-.link-button { padding: 0; border: 0; background: none; color: var(--ink); font: inherit; text-decoration: underline; text-underline-offset: 4px; cursor: pointer; }
-.link-button:disabled { opacity: .55; cursor: default; }
-.danger { color: #b3261e; }
-.account-form { display: grid; gap: 16px; max-width: 440px; }
-.account-form label { display: grid; gap: 6px; font-size: 14px; font-weight: 650; }
-.account-form input { min-height: 46px; padding: 9px 12px; border: 1px solid #a9a69d; border-radius: 0; background: #fff; color: var(--ink); font: 16px var(--body); }
-.account-form input:focus { outline: 2px solid var(--blue); outline-offset: -1px; }
-.account-form .button { justify-self: start; }
-.install-section .account-hint { margin-top: -8px; font-size: 14px; }
-.install-section .account-error { color: #b3261e; font-size: 14px; }
-.account-error:empty { display: none; }
-.device-list { list-style: none; margin: 0; padding: 0; }
-.device-list li { display: flex; align-items: center; gap: 10px 22px; padding: 16px 0; border-top: 1px solid var(--rule); }
-.device-list li:last-child { border-bottom: 1px solid var(--rule); }
-.device-name { flex: 1; min-width: 0; overflow-wrap: anywhere; font: 700 clamp(24px, 2.6vw, 34px)/1.05 var(--display); letter-spacing: -.02em; }
-.device-state { display: inline-flex; align-items: center; gap: 8px; color: var(--soft); font-size: 14px; }
-.device-state::before { content: ""; width: 9px; height: 9px; border-radius: 50%; background: #a9a69d; }
-.device-state.online::before { background: var(--blue); }
-.device-list + p, .device-list + p + p { margin-top: 14px; }
-.account-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 16px 24px; }
-.account-actions p { flex-basis: 100%; }
-#account-email { color: var(--ink); font-size: clamp(18px, 1.6vw, 22px); overflow-wrap: anywhere; }
-
 @media (max-width: 680px) {
   .install-intro { max-width: 100%; }
   .install-art { top: -24px; right: -22px; bottom: auto; width: min(55vw, 290px); }
