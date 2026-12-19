@@ -44,13 +44,12 @@ belongs to the HTTP client group, with brokered transport and authority still OS
 `summarize` belongs to AI Helpers as a client, not a provider or business product.
 No App production or helper source remains under OS `apps/`; `yuos-core` owns
 the OS SDK/runtime under `/usr/lib/yuos/python`.
-Source ownership does not complete M2, backend/state consolidation, identity
+Source ownership alone does not establish backend/state consolidation, identity
 and consent cutovers, or visual/installed-image acceptance.
 
 | Source migration | Status |
 | --- | --- |
-| Mail native source, `mail-ai`, extension UI and product tests/build | Moved to `yuos-app/products/mail`; installed identity, paths and authority preserved |
-| `email` | Source remains in `yuos-app/products/mail/apps/email`; Thunderbird mailbox cutover preserves identity, declares separate account-scoped mail grants and leaves old provider state untouched |
+| Yu Mail (`yuos-mail`) | `yuos-app/products/mail` owns the mailbox engine, desktop and Web UI, and `email.*` MCP tools. |
 | `gateway-email` | Explicitly retired from App source and active OS selection; no fallback, credential deletion or installed-data migration |
 | `calendar` | Moved to `yuos-app/products/calendar/apps/calendar`; event storage and provider authority unchanged |
 | `fs` | Moved to `yuos-app/products/files/apps/fs`; all fourteen MCP tools and snapshot authority preserved |
@@ -167,7 +166,7 @@ groups, not a proposal to merge App identities by source group.
 
 | Target | Starting App IDs | Implementation disposition |
 | --- | --- | --- |
-| Mail | `email`, `mail-ai` | One Thunderbird mailbox/account and sending implementation; UI, MCP and AI assistance belong to the product; legacy SMTP gateway retired. |
+| Mail | `yuos-mail` | Yu Mail owns mailbox accounts, sync, sending, UI, MCP tools and AI assistance. |
 | Calendar | `calendar` | Calendar owns event identity, sync and reminder rules. |
 | Files | `yuos-files`, `fs`, `docs` | Files owns the file-management experience; filesystem and file indexing become reusable services, not required App-to-App dependencies. |
 | Editor | `yuos-edit` | UI and MCP share editing behavior and controlled filesystem/AI services. |
@@ -247,42 +246,15 @@ Do not copy every library into the tree merely for visual uniformity. Engines
 that need no local modification can remain dependencies. External services and
 closed-source products retain their documented integration boundaries.
 
-The complete Thunderbird source is vendored in `yuos-app/products/mail/comm`.
-Installed images still use distribution-provided Thunderbird with the extension
-and native host until the native fork is built, packaged and accepted. Source
-ownership alone does not complete that product cutover.
-
 ## Sequenced implementation
 
 | Step | Status | Scope and exit condition |
 | --- | --- | --- |
 | P0 | Published | Publish this ownership map and link it from maintained navigation. |
-| M1 | Implemented | All six UI/MCP AI operations call shared typed functions without argv translation. The canonical App, native launcher and versioned XPI ship together; both transports reject malformed input before effects. Native grants derive from the MCP contract and stay limited to AI/own-memory authority. |
-| M2 | Source-first | Define account, folder, message, thread and draft operations inside the imported Mail product. The external-extension reference-layer experiment is not the product architecture. Prove UI and headless callers address the same account/object with explicit provider selection and per-operation grants. |
-| M3 | In progress | Complete Thunderbird 153.2.0esr source imported at `yuos-app/products/mail/comm/`, with immutable source/platform pins and provenance. Source build, package output, branding, security updates and packaged-product execution remain to be completed. Do not ship a second independent Agent mailbox client. |
-| M4 | Planned | Complete shared-product integration and cut over retained `email` and `mail-ai` identities atomically with manifests, discovery, launchers, extension identity, skills, packages, consent and data handling. The independent `gateway-email` source is already retired, not merged or aliased. |
 | D1 | Planned | Converge Files/Editor/Launcher/Terminal/Store/Browser UI and Agent paths on their owning services; remove the remaining desktop App calls. Preserve browser mode isolation. |
 | S1 | Planned | Remove system forwarding Apps as their service contracts and UI/tool consumers are wired. Consolidate notifications using the existing durable service; retain audit/event separation. |
 | C1 | Planned | Introduce the connector lifecycle and migrate channels/delivery/home integration with signed packages, explicit sender ownership and deterministic delivery policy. |
 | F1 | Planned | Remove unused operation-to-argv bridges and obsolete identities, assets, manifests and package entries. Update the actual architecture/catalog and retire completed plan entries. |
-
-M1 deliberately keeps the current `mail-ai` identity until the M4 identity and
-data cutover can be complete. It is a preparatory shared-code slice, not an
-alias, a claim of unified mailbox state, or the final product organization.
-No new standalone "Agent email" product is introduced during that interval.
-
-M1 includes framed native/MCP execution, UI request-builder contract coverage,
-native-launch argument and capability regressions, a real XPI build, and
-rootfs package-preservation fixtures. A live Thunderbird session and a full
-installed-system package upgrade have not been exercised; source/UI integration
-and installed-product acceptance remain necessary before completing Mail.
-
-Source import and native build now precede further M2 interface work, following
-the source-first product decision. Implement against the actual engine in
-[`yuos-app/products/mail`](https://github.com/YuOS-Labs/yuos-app/tree/main/products/mail),
-not an expanding external wrapper.
-Do not design a second mailbox engine first and merely attach the upstream UI
-afterward.
 
 ## Acceptance and publication
 

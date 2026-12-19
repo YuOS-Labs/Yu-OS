@@ -42,10 +42,10 @@ virtual packages.
 `yuos-core` recommends only `yuos-apps-agent`; native
 packages can be selected independently on Ubuntu/WSL without the full OS
 Desktop. `apt install yuos-desktop` installs all Yu OS Apps, including the
-headless set and the individually packaged graphical Apps and Thunderbird
-integration. It replaces the separately named Shell package and removes the
-obsolete `yuos-apps-desktop` metapackage if present. Configure both signed
-channels for the normal transaction. Desktop releases build the OS Shell and
+headless set and the individually packaged graphical Apps. It replaces the
+separately named Shell package and removes the obsolete `yuos-apps-desktop`
+metapackage if present. Configure both signed channels for the normal
+transaction. Desktop releases build the OS Shell and
 bind its complete tree inventory to the signed release, while separately
 verifying the signed App APT closure before package assembly.
 
@@ -220,12 +220,9 @@ for example `1:0.1.0+r20261121.01`. The next dispatch on the same day uses
 epoch, dated releases sort after the old `+git` packages and upgrade normally
 through APT. See [release numbering](../packaging/README.md#independent-publication).
 
-Mail product source now lives in the separate `YuOS-Labs/yuos-app`
-repository. OS package builds consume the exact revision recorded in
-[their resolved App-main build snapshot](../packaging/README.md), keeping the Python
-implementation and XPI together. This is a source-ownership change, not a
-second installed updater: APT still upgrades the signed package, App identity
-and data paths are unchanged, and runtime discovery never downloads from Git.
+Yu Mail source lives in `YuOS-Labs/yuos-app`. OS package builds consume the
+exact revision recorded in [their resolved App-main build snapshot](../packaging/README.md).
+APT upgrades the signed App packages; runtime discovery never downloads from Git.
 The legacy `gateway-email` source and its active build selection are retired.
 No new selected payload includes `/usr/lib/yuos/apps/gateway/email`; old
 credentials and installed user data are not deleted or migrated by this source
@@ -1039,14 +1036,6 @@ page requires the matching OS runtime; an older runtime does not write a
 fallback setting.
 
 ## App isolation and desktop defaults
-
-Update Yu OS runtime and desktop together and use the matching signed
-`yuos-app-mail` and `yuos-app-mail-desktop` packages. Restart Thunderbird so
-the bundled extension and Native Messaging host reconnect with Mail protocol
-v2. An incompatible combination refuses Mail automation instead of reopening
-the old generic mailbox route. Thunderbird login, account/profile data and
-native mail UI are not migrated. The independent AI-only bridge does not gain
-mailbox access.
 
 Apps no longer get a grant to call other Apps. The built-in System Agent
 can call enabled tools in the target App's MCP service. Calendar's own panel

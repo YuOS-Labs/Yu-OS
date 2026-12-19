@@ -40,7 +40,7 @@ packaging/
 |---|---|---|---|
 | `yuos-core` | Unified Yu OS core and official Yu Agent: `yu` with the Yu OS-owned TUI, `yuosd`, `yuos-agentd`, `yuos-extension-host`, semantic and nearby binaries, SDK/runtime, skills, approval/audit/session services, App host and isolation, trust roots, system/user units, App/Helium channel configuration, and the graphical Agent (Agent UI, bridge, Ask launcher, browser chat host and XDG autostart/launcher entries); no App payloads | `amd64`, `arm64` | Debian/Ubuntu core runtime libraries, `systemd`, `pkexec`, and scanned native/display libraries for the graphical Agent; recommends `yuos-apps-agent` (no browser/Chromium GUI library hard-deps) |
 | `yuos-base` | `yuos-init`, managed agent-home setup, Yu OS boot/service policy, and model-specific udev/libinput rules | `all` | `yuos-core` |
-| `yuos-desktop` | Protected Hyprland, Root PAM/display activation, `yuos-file-manager`, lockscreen, graphical login, system services, and the OS-owned Desktop Shell (Quickshell, Caelestia and private Qt) | `amd64`, `arm64` | `yuos-core`, `yuos-base`, every individual graphical Yu OS App package and the Thunderbird integration |
+| `yuos-desktop` | Protected Hyprland, Root PAM/display activation, `yuos-file-manager`, lockscreen, graphical login, system services, and the OS-owned Desktop Shell (Quickshell, Caelestia and private Qt) | `amd64`, `arm64` | `yuos-core`, `yuos-base`, and every individual graphical Yu OS App package |
 | `yuos-desktop-ubuntu` | The `yuos-desktop` payload for an existing Ubuntu 26.04 system, without Yu OS boot, update, power-off, font, MIME or global polkit policy; bundles the Debian-only shared libraries it needs, and offers the Yu greetd login as an optional display manager | `amd64`, `arm64` | `yuos-core`, Ubuntu packages and every graphical Yu OS App package; conflicts with `yuos-desktop` |
 
 Images install `yuos-core` and `yuos-base` together, including desktop images.
@@ -71,8 +71,8 @@ installed paths, data and grants are unchanged. No updater, identity migration
 or new privilege is introduced.
 
 The separately signed App channel owns product/capability packages, native
-ELFs/resources, Browser assets, Mail's XPI and named Python
-libraries. App packages depend directly on real package names (`yuos-core`,
+ELFs/resources, Browser assets and named Python libraries. App packages
+depend directly on real package names (`yuos-core`,
 `yuos-app-files`, etc.) without intermediate virtual
 `Provides:`. `yuos-core` retains `yuos_sdk`, toolkit/system services and Root
 helpers.
@@ -92,9 +92,8 @@ of the fixed tree, including file content, modes and directories. Root requires
 the exact installed Desktop release, authorized signer, private security floor
 and a fresh tree match before admitting the fixed supervisor launch through the
 common GUI Host. Ordinary Apps retain their separate signed App identity and
-permission checks. The 61 retained App identities and Mail's Thunderbird
-integration are separately owned packages
-required by Desktop, not an installed `yuos-apps-desktop` metapackage.
+permission checks. Desktop depends on the separately owned App packages for the
+retained identities, not on an installed `yuos-apps-desktop` metapackage.
 The historical immutable metapackage remains in the App archive for retention.
 
 Bootstrap publishes the approved SDK and independent App APT packages first,

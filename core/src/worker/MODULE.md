@@ -196,14 +196,9 @@ not independent cryptographic Host attestation. These fixtures do not replace
 native GUI/panel acceptance or coordinate independent CLI/rollback/APT paths.
 
 `yu app stdio <id> <operation> [args...]` uses `bridge::run_app_stdio`.
-The Mail compatibility executable retains its protected launcher/interpreter/
-Thunderbird-parent checks but runs its App child through this same worker.
-The OS-owned mailbox multiplexer remains outside App code and accepts only
-root-peer mailbox requests; App stdout can return only correlated AI replies.
-The held verified
-package's ordinary operation must declare `stdin: true`; its primary entry
-must be a declared signed regular file, package-relative and executable for a
-binary runtime. Only its own resolved operation needs enter the existing
+The held verified package's ordinary operation must declare `stdin: true`;
+its primary entry must be a declared signed regular file, package-relative and
+executable for a binary runtime. Only its own resolved operation needs enter the existing
 review, deny and grant chain. No native identifier or publisher category can
 admit an absolute entry through this path.
 
@@ -430,10 +425,8 @@ lookup results, refuse mixed public/private answers, and stall a real local
 DNS exchange. Retirement must finish within one second with the resolver reaped;
 an independent shorter query deadline must also terminate its process.
 
-Bundled consumers use the `calendar`, `search` and
-`email` HTTP paths, and both SMTP senders (`email` and `gateway-email`) via
-OS `yuos_runtime.smtp`. Each uses the broker
-inside a sandbox and its ordinary pinned dial outside one.
+Bundled consumers include `calendar` and `search` over HTTP and `yuos-mail`
+over IMAP/SMTP. Sandboxed connections use the network broker.
 `netdiag` never receives a network transport. Its MCP worker submits a
 closed diagnostic request through the per-launch relay; `yuosd` reads the
 host interface and route view, resolves the exact authorized target, and

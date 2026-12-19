@@ -35,8 +35,10 @@ yu credential store GOOGLE_SEARCH_ENGINE_ID "a1b2c3..." --tier 1
 
 ## Email
 
-Read, search, draft and send through the owner's existing Thunderbird accounts.
-Discover accounts first and explicitly select the returned account ID:
+[Yu Mail](https://github.com/YuOS-Labs/yuos-app/tree/main/products/mail) supports
+local mailboxes and configured IMAP/SMTP accounts. Its App ID is `yuos-mail`;
+Agent tools use `email.*`. Discover accounts first and explicitly select the
+returned account ID:
 
 ```bash
 yu app yuos-mail accounts
@@ -48,30 +50,14 @@ yu app yuos-mail draft_save --account SENDER_ACCOUNT_ID \
   --to user@example.com --subject "Report" --body "Review the report"
 ```
 
-There is no Gmail/Outlook API, SMTP or credential-detection fallback. The OS
-starts the owner's Thunderbird through the user-session service manager when
-needed; no Agent UI or model request is required. Unavailable session/backend
-services fail explicitly. The installed Mail App uses its own Thunderbird
-backend through a private, verified Host. No mailbox permission is available
-to other Apps.
-
-Message and draft results carry `thunderbird-message` / `thunderbird-draft`
-references. Copy returned IDs: they include profile/account/folder/RFC
-Message-ID, not Thunderbird's numeric IDs that change on restart.
-`native_message` / `native_draft` resolve them within the selected account.
-Historical Gmail/Outlook objects are not remapped to native messages.
-
 `attachment_download` requires an explicit mailbox account/message/MIME-part ID and a
 canonical new output path with an existing parent and exact `fs.write`.
 Provider filenames never select destinations; downloads are bounded and non-overwriting.
-`draft_save` persists a native draft without sending. Replacing requires its
-explicit `source-account`. `native_draft --id ...` returns a complete review,
-including Bcc and attachment byte fingerprints. `draft_send` requires the
-draft's mailbox `account`, an explicit `sender-account`, its current `review`
-and `confirm=true`. These accounts can differ for Local Folders within the
-same Thunderbird profile. It sends the captured reviewed contents and removes only
-an unchanged source draft; it does not prove recipient delivery.
-`email.draft` is still an AI text helper only.
+`draft_save` saves a draft without sending; replacing a draft requires its
+source account. `draft_send` requires the draft account, an explicit sender
+account, the current `native_draft` review fingerprint, and confirmation.
+A submission result does not prove recipient delivery. `email.draft` only
+generates draft text.
 
 Keep one UUID `request-id` for each reviewed `send`, `draft_save` or `draft_send`
 action, retain it in the Activity handoff, and retry only the same arguments.

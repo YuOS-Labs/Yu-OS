@@ -128,8 +128,6 @@ service, never a fallback to Python dispatch.
 The new package-local stdio admission coexists with the existing absolute-entry
 native MCP planner and its nine fixed rows until App-owned native payloads are
 available. It never consults those rows or acquires a native exemption.
-The legacy native-host API, authority routes and Mail compatibility executable
-remain unchanged until their paired App/package cutover is consumable.
 
 `yuos-file-manager` owns only the standard `org.freedesktop.FileManager1`
 desktop transport. It authenticates every method sender with the bus daemon's

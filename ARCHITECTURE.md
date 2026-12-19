@@ -489,9 +489,9 @@ installed-native acceptance; publication gates and platform pins are unchanged.
 
 Products migrate individually from this repository to
 [`YuOS-Labs/yuos-app`](https://github.com/YuOS-Labs/yuos-app).
-Mail's native source and `email` implementation
-have moved; the legacy `gateway-email` App is explicitly retired without
-credential or installed-data deletion.
+That repository owns Yu Mail (`yuos-mail`) and its `email.*` MCP tools. The
+legacy `gateway-email` App is retired without credential or installed-data
+deletion.
 Calendar's event/provider operations and complete native panel presentation,
 direct `fs` MCP implementation and
 Recoll-backed `docs` tools, explicit-provider Browser `search` and headless

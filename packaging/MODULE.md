@@ -91,8 +91,8 @@ equal or newer authenticated candidates.
 
 The coordinated first transfer is strictly below `1:0.2.1`; runtime ABI stays
 1. Official App APT packages depend directly on `yuos-core`.
-`yuos-core` recommends `yuos-apps-agent`. Desktop requires that headless set, the
-independently owned graphical App packages and Mail's Thunderbird integration.
+`yuos-core` recommends `yuos-apps-agent`. Desktop requires that headless set and
+the independently owned graphical App packages.
 No Core → App hard dependency prevents publishing independent App APT
 packages before the new `yuos-core`. SDK/runtime Python and Root authority stay
 OS-owned; `_shared`, `gateway`, `canonical_argv` and `yuos_files` do not.
@@ -152,9 +152,6 @@ Migrated products live in `YuOS-Labs/yuos-app`, not a second local App
 implementation. `apps.lock.json` tracks their `main` branch. Builds resolve one commit and
 record it in their package's `usr/share/doc/<package>/app-sources.json`;
 subsequent staging reuses that snapshot rather than moving with the branch.
-Product-owned
-staging builds the Mail XPI and Python payload; OS packaging retains the native
-authority launcher and distributes these together in `yuos-core`.
 External desktop Apps are excluded from Agent staging. The desktop dependency
 selection no longer includes Widget Rail.
 The complete standalone Launcher source/resources are composed from that pin
