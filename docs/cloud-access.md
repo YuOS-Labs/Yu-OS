@@ -5,6 +5,14 @@ Requests and notifications are end-to-end encrypted between the phone and the
 computer; the relay only sees account, device and routing metadata.
 `yu agent serve` is not required and no inbound port is opened.
 
+## Account verification and recovery
+
+New accounts receive a 6-digit email code before they can sign in. Codes expire
+after 10 minutes, allow five attempts and can be resent after 60 seconds.
+Forgot-password requests return the same response whether or not an account
+exists. Resetting a password revokes existing sessions but keeps the account's
+computer bindings; existing accounts remain verified.
+
 ## Bind a computer
 
 In the desktop Agent, choose **Connect phone** in the left sidebar and generate
