@@ -1052,19 +1052,11 @@ impl App {
             .into()
         };
 
-        // The chosen avatar is the one you talk to, so it leads the capsule.
-        let persona = self.voice_prefs.avatar.and_then(crate::avatar::find);
         let mut pill_row = Row::new()
             .spacing(4)
             .align_y(Alignment::Center)
-            .width(Length::Fill);
-        if let Some(avatar) = persona {
-            pill_row = pill_row.push(
-                widget::mouse_area(crate::avatar::view(avatar, self.voice_phase().0, 36.0))
-                    .on_press(Message::ToggleLiveVoice),
-            );
-        }
-        pill_row = pill_row.push(left_slot);
+            .width(Length::Fill)
+            .push(left_slot);
 
         if has_content && !sheet_visible && self.voice_hud.hovered {
             pill_row = pill_row.push(
@@ -1100,7 +1092,7 @@ impl App {
         let pill = container(pill_row)
             .width(Length::Fixed(pill_w))
             .height(Length::Fixed(46.0))
-            .padding([0, 7, 0, if persona.is_some() { 6 } else { 18 }])
+            .padding([0, 7, 0, 18])
             .align_y(Alignment::Center)
             .class(theme::Container::custom(styles::skydive_pill(active_ring)));
 
@@ -1322,7 +1314,25 @@ impl App {
             column = column.push(cosmic::iced::widget::stack![sheet_box, resize_grip]);
         }
 
-        let interactive = widget::mouse_area(column)
+        // The chosen avatar is the one you talk to: it floats beside the capsule
+        // on its own, with no background or border.
+        let body: Element<'_, Message> = match self.voice_prefs.avatar.and_then(crate::avatar::find) {
+            Some(avatar) => Row::new()
+                .spacing(crate::avatar::LIVE_GAP)
+                .width(Length::Fill)
+                .push(
+                    widget::mouse_area(crate::avatar::view(
+                        avatar,
+                        self.voice_phase().0,
+                        crate::avatar::LIVE_SIZE,
+                    ))
+                    .on_press(Message::ToggleLiveVoice),
+                )
+                .push(column)
+                .into(),
+            None => column.into(),
+        };
+        let interactive = widget::mouse_area(body)
             .on_enter(Message::VoiceHudHover(true))
             .on_exit(Message::VoiceHudHover(false));
 

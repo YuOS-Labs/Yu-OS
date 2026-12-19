@@ -636,6 +636,7 @@ impl Application for App {
                 self.page = page;
                 if page == Page::Settings {
                     self.voice_prefs = overlay::load_voice_prefs();
+                    avatar::set_scale(overlay::monitor_scale());
                 }
                 if page == Page::Phone && self.phone_pair_abort.is_none() {
                     self.phone_connect = phone_connect::State::Checking;

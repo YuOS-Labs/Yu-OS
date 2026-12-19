@@ -3,6 +3,7 @@
 
 use std::collections::HashMap;
 use std::sync::LazyLock;
+use std::sync::atomic::{AtomicU32, Ordering};
 use std::time::{Duration, Instant};
 
 use cosmic::iced::widget::canvas::{self, Canvas, Event, Frame, Geometry, Path};
@@ -32,7 +33,18 @@ impl Phase {
     }
 }
 
+/// The avatar beside the Live Voice capsule, and its gap to the capsule.
+pub(crate) const LIVE_SIZE: f32 = 48.0;
+pub(crate) const LIVE_GAP: f32 = 8.0;
+
 static EPOCH: LazyLock<Instant> = LazyLock::new(Instant::now);
+static SCALE: LazyLock<AtomicU32> =
+    LazyLock::new(|| AtomicU32::new(crate::overlay::monitor_scale().to_bits()));
+
+/// Device pixels per logical pixel, so each cell covers whole device pixels.
+pub(crate) fn set_scale(scale: f32) {
+    SCALE.store(scale.max(1.0).to_bits(), Ordering::Relaxed);
+}
 const FRAME_INTERVAL: Duration = Duration::from_millis(55);
 
 #[derive(Deserialize)]
@@ -249,9 +261,12 @@ impl<Message> canvas::Program<Message, Theme, Renderer> for AvatarCanvas {
         let mut frame = Frame::new(renderer, bounds.size());
         let a = self.avatar;
         let t = EPOCH.elapsed().as_secs_f32();
-        let cell = bounds.width.min(bounds.height) / 18.0;
-        let ox = (bounds.width - cell * 18.0) / 2.0 + cell;
-        let oy = (bounds.height - cell * 18.0) / 2.0 + cell;
+        // Work in device pixels: whole pixels per cell, with the grid (18 cells
+        // including the outline ring) centred and snapped to the device grid.
+        let s = f32::from_bits(SCALE.load(Ordering::Relaxed));
+        let px = (bounds.width.min(bounds.height) * s / 18.0).floor().max(1.0);
+        let ox = ((bounds.x + bounds.width / 2.0) * s - px * 9.0).round() + px;
+        let oy = ((bounds.y + bounds.height / 2.0) * s - px * 9.0).round() + px;
         let speaking = self.phase == Phase::Speaking;
         let listening = self.phase == Phase::Listening;
         let open = speaking && frac(t / 0.44) >= 0.5;
@@ -264,12 +279,15 @@ impl<Message> canvas::Program<Message, Theme, Renderer> for AvatarCanvas {
         };
 
         let mut fill = |x: f32, y: f32, w: f32, h: f32, color: Color| {
-            let x0 = (ox + x * cell).round();
-            let y0 = (oy + y * cell).round();
-            let x1 = (ox + (x + w) * cell).round();
-            let y1 = (oy + (y + h) * cell).round();
+            let x0 = ox + (x * px).round();
+            let y0 = oy + (y * px).round();
+            let x1 = ox + ((x + w) * px).round();
+            let y1 = oy + ((y + h) * px).round();
             frame.fill(
-                &Path::rectangle(Point::new(x0, y0), Size::new((x1 - x0).max(1.0), (y1 - y0).max(1.0))),
+                &Path::rectangle(
+                    Point::new(x0 / s - bounds.x, y0 / s - bounds.y),
+                    Size::new((x1 - x0).max(1.0) / s, (y1 - y0).max(1.0) / s),
+                ),
                 color,
             );
         };
