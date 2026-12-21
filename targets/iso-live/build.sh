@@ -140,6 +140,7 @@ grub-mkrescue \
     --output="$OUTPUT" \
     --product-name="Yu OS Live" \
     "$ISO_BUILD" \
+    -iso-level 3 \
     -- \
     -volid "YUOS_LIVE"
 

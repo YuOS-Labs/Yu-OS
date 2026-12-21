@@ -167,6 +167,7 @@ grub-mkrescue \
     --output="$OUTPUT" \
     --product-name="Yu OS Installer" \
     "$ISO_BUILD" \
+    -iso-level 3 \
     -- \
     -volid "YUOS_INST"
 
