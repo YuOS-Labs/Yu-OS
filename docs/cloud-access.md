@@ -77,6 +77,28 @@ files in your home folder can be downloaded; hidden folders and credential
 files are refused. Both directions resume after a dropped connection from the
 last confirmed offset; the relay never stores file content.
 
+## Approvals
+
+A phone can approve Yu Agent requests without the computer password. It holds a
+P-256 key that its hardware uses only after Face ID, a fingerprint or, on a
+phone without either, the screen lock passcode. Turning this on shows a dialog
+on the computer; the owner compares the code on both screens and confirms once
+with the computer password. The computer stores only the public key, under
+`/var/lib/yuos/phone-approvals`, where the Agent cannot write.
+
+For each approval, yuosd issues a one-use statement with the exact request,
+valid for 60 seconds. The phone checks it against what it shows, then signs it.
+
+| | Biometric | Passcode only |
+| --- | --- | --- |
+| Deny | yes | yes |
+| Allow once | yes | yes |
+| Allow for this session | yes | no |
+
+Permanent grants, administrator requests and App reviews stay on the computer.
+`yu cloud remove-approval <id>` or **Connect phone** removes a phone at once;
+`yu cloud unpair` removes all of them.
+
 ## Notifications
 
 Unread notifications with the `immediate` delivery policy are sealed to each

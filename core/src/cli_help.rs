@@ -766,9 +766,15 @@ fn cloud_schemas() -> Vec<CommandSchema> {
         },
         CommandSchema {
             command: "status",
-            description: "Show the binding, authorized phone fingerprints and connector service state",
+            description: "Show the binding, authorized phone fingerprints, phones that may approve and connector service state",
             params: vec![],
             example: "yu cloud status",
+        },
+        CommandSchema {
+            command: "remove-approval",
+            description: "Stop a phone from approving requests on this computer",
+            params: vec![Param::positional("id", "string", true, "Phone id from `yu cloud status`")],
+            example: "yu cloud remove-approval ph-0123456789abcdef0123456789abcdef",
         },
         CommandSchema {
             command: "unpair",

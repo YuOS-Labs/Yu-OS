@@ -245,6 +245,7 @@ impl Controller {
                     .map(|detail| detail.value.clone())
                     .unwrap_or_else(|| "All listed Apps across all owners, including the caller when present; unsaved work may be lost.".into()),
             ),
+            ReviewAction::ConfirmPhone => return Err("Confirm a phone in the OS dialog.".into()),
             ReviewAction::Cancel => {
                 return Err("Cancellation does not need OS authentication.".into())
             }

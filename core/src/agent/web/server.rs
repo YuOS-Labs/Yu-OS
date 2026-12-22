@@ -180,6 +180,22 @@ pub fn build_app(state: AppState) -> Router {
         .route("/api/tasks/{id}/resume", post(routes::tasks::resume))
         .route("/api/approvals/pending", get(routes::approvals::pending))
         .route(
+            "/api/phone-approvals",
+            get(routes::phone_approvals::list).post(routes::phone_approvals::enroll),
+        )
+        .route(
+            "/api/phone-approvals/challenge",
+            post(routes::phone_approvals::challenge),
+        )
+        .route(
+            "/api/phone-approvals/sign",
+            post(routes::phone_approvals::sign),
+        )
+        .route(
+            "/api/phone-approvals/{id}",
+            axum::routing::delete(routes::phone_approvals::remove),
+        )
+        .route(
             "/api/approvals/reviews",
             get(routes::approvals::pending_reviews),
         )

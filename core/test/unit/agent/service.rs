@@ -181,7 +181,7 @@ fn legacy_jobs_have_no_requested_model_override() {
 }
 
 #[test]
-fn activity_task_notifications_group_every_phase_without_interrupting() {
+fn activity_task_notifications_group_results_but_not_approvals() {
     let mut first = pending_with_model(None);
     first.owner_uid = Some(7);
     first.activity_id = Some("00000000-0000-4000-8000-000000000001".into());
@@ -198,11 +198,14 @@ fn activity_task_notifications_group_every_phase_without_interrupting() {
     let (_, completed) = task_notification_draft(&second, "completed").unwrap();
 
     assert_eq!(
-        waiting.dedupe_key.as_deref(),
+        completed.dedupe_key.as_deref(),
         Some("activity:00000000-0000-4000-8000-000000000001:tasks")
     );
-    assert_eq!(completed.dedupe_key, waiting.dedupe_key);
     assert_eq!(
+        waiting.dedupe_key,
+        Some(format!("task:{}:waiting", second.id))
+    );
+    assert_ne!(
         waiting.delivery_policy,
         crate::notifications::DeliveryPolicy::Activity
     );

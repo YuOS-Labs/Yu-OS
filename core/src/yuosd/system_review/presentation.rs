@@ -1,7 +1,10 @@
 //! Projection into the one OS terminal/desktop review contract.
 
 use crate::approvals::{
-    self, presentation::LegacyReview, system_review::{permission_choices, ReviewRecord}, GrantDuration,
+    self,
+    presentation::LegacyReview,
+    system_review::{permission_choices, ReviewRecord},
+    GrantDuration,
 };
 use crate::caps::{catalog, Risk, Verb};
 use crate::provenance::runtime::PackageRef;
@@ -20,7 +23,10 @@ fn risk(value: Risk) -> ReviewRisk {
     }
 }
 
-fn stamped(owner: u32, mut review: SystemReview) -> Result<SystemReview, String> {
+pub(in crate::yuosd) fn stamped(
+    owner: u32,
+    mut review: SystemReview,
+) -> Result<SystemReview, String> {
     review.validate().map_err(|error| error.to_string())?;
     let bytes = serde_json::to_vec(&review)
         .map_err(|error| format!("encode system review projection: {error}"))?;
@@ -35,9 +41,15 @@ pub(super) fn app(record: &ReviewRecord) -> Result<SystemReview, String> {
     let disclosure = record.resolved_permissions()?;
     let previous = permission_choices(record.owner_uid, &record.package)?;
     use crate::provenance::TrustTier;
-    let tier = [TrustTier::Vendor, TrustTier::System, TrustTier::User, TrustTier::Developer]
-        .into_iter().find(|tier| tier.as_str() == record.package.tier)
-        .ok_or("unknown App review trust tier")?;
+    let tier = [
+        TrustTier::Vendor,
+        TrustTier::System,
+        TrustTier::User,
+        TrustTier::Developer,
+    ]
+    .into_iter()
+    .find(|tier| tier.as_str() == record.package.tier)
+    .ok_or("unknown App review trust tier")?;
     let ceiling = crate::provenance::Ceiling::for_package(tier, false, &record.package.id);
     let status = match record.effective_state()? {
         ReviewState::Pending => ReviewStatus::Pending,
@@ -178,8 +190,12 @@ pub(super) fn app(record: &ReviewRecord) -> Result<SystemReview, String> {
     }
     for gui in &disclosure.gui_entries {
         disclosures.push(ReviewDetail {
-            label: format!("GUI {}: execution target", gui.name.as_deref().unwrap_or("(default)")),
-            value: serde_json::to_string(gui).map_err(|error| format!("encode displayed GUI entry: {error}"))?,
+            label: format!(
+                "GUI {}: execution target",
+                gui.name.as_deref().unwrap_or("(default)")
+            ),
+            value: serde_json::to_string(gui)
+                .map_err(|error| format!("encode displayed GUI entry: {error}"))?,
         });
     }
     let actions = if status == ReviewStatus::Pending {
@@ -374,7 +390,8 @@ pub(super) fn legacy(owner: u32, review: LegacyReview) -> Result<SystemReview, S
         request.operation_digest.as_deref(),
     );
     let calendar_invitation = approvals::is_calendar_invitation_approval(&request);
-    let desktop_visual = approvals::is_desktop_visual_approval(&capability, request.operation_digest.as_deref());
+    let desktop_visual =
+        approvals::is_desktop_visual_approval(&capability, request.operation_digest.as_deref());
     let agent = request.context == Some(crate::caps::ConsentContext::Attended)
         && request.execution.is_some()
         && request.operation_digest.is_none()
@@ -455,26 +472,34 @@ pub(super) fn legacy(owner: u32, review: LegacyReview) -> Result<SystemReview, S
             value: "Yu Agent keeps this permission until you sign out of this desktop.".into(),
         }]
     } else {
-        [("Once", GrantDuration::Once), ("Session", GrantDuration::Session), ("Reusable", GrantDuration::Forever)]
-            .into_iter().map(|(label, duration)| {
-                let (seconds, uses) = duration.limits();
-                let period = if seconds % 86400 == 0 {
-                    format!("{} days", seconds / 86400)
-                } else if seconds % 3600 == 0 {
-                    format!("{} hours", seconds / 3600)
-                } else {
-                    format!("{seconds} seconds")
-                };
-                let uses = if uses == 1 {
-                    "One use".into()
-                } else {
-                    format!("Up to {uses} uses")
-                };
-                ReviewDetail {
-                    label: format!("{label} grant ceiling"),
-                    value: format!("{uses} within {period}. You can end this permission earlier by revoking it."),
-                }
-            }).collect()
+        [
+            ("Once", GrantDuration::Once),
+            ("Session", GrantDuration::Session),
+            ("Reusable", GrantDuration::Forever),
+        ]
+        .into_iter()
+        .map(|(label, duration)| {
+            let (seconds, uses) = duration.limits();
+            let period = if seconds % 86400 == 0 {
+                format!("{} days", seconds / 86400)
+            } else if seconds % 3600 == 0 {
+                format!("{} hours", seconds / 3600)
+            } else {
+                format!("{seconds} seconds")
+            };
+            let uses = if uses == 1 {
+                "One use".into()
+            } else {
+                format!("Up to {uses} uses")
+            };
+            ReviewDetail {
+                label: format!("{label} grant ceiling"),
+                value: format!(
+                    "{uses} within {period}. You can end this permission earlier by revoking it."
+                ),
+            }
+        })
+        .collect()
     };
     if administrator {
         context.push(ReviewDetail {
@@ -550,10 +575,13 @@ pub(super) fn legacy(owner: u32, review: LegacyReview) -> Result<SystemReview, S
     )
 }
 
-pub(super) fn get(owner: u32, id: &str) -> Result<SystemReview, String> {
+pub(in crate::yuosd) fn get(owner: u32, id: &str) -> Result<SystemReview, String> {
     #[cfg(target_os = "linux")]
     if id.starts_with("pg-") {
         return super::super::package_transactions::stop_review::get_view(owner, id);
+    }
+    if id.starts_with("ph-") {
+        return super::super::phone_approvals::get_view(owner, id);
     }
     if id.starts_with("rv-") {
         app(&crate::approvals::system_review::get(owner, id)?)
@@ -573,6 +601,7 @@ pub(super) fn pending(owner: u32, limit: usize) -> Result<PendingReviews, String
     }
     #[cfg(target_os = "linux")]
     records.extend(super::super::package_transactions::stop_review::pending_views(owner)?);
+    records.extend(super::super::phone_approvals::pending_view(owner)?);
     records.sort_by_key(|(at, review)| (*at, review.id.clone()));
     let pending = PendingReviews {
         reviews: records

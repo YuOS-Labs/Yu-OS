@@ -2017,9 +2017,7 @@ impl Store {
                 );
             }
             crate::yuosd::audit::record_task_event("yuosd.task.waiting-approval", &job);
-            if job.activity_id.is_some() {
-                self.notify(&job, "waiting");
-            }
+            self.notify(&job, "waiting");
         } else {
             finish_durable_session(&job)?;
             if revoke_after_pending_cleanup {
@@ -3295,9 +3293,9 @@ fn task_notification_draft(
             "A background Agent task failed. Open the Agent to inspect the result.".to_string(),
         ),
     };
-    let dedupe_key = job
-        .activity_id
-        .as_deref()
+    // An approval request needs its own notification: a digest could hide it.
+    let activity_id = job.activity_id.as_deref().filter(|_| phase != "waiting");
+    let dedupe_key = activity_id
         .map(|id| format!("activity:{id}:tasks"))
         .unwrap_or_else(|| format!("task:{}:{phase}", job.id));
     let mut draft =
@@ -3311,7 +3309,7 @@ fn task_notification_draft(
             transient: false,
         });
     }
-    if job.activity_id.is_some() {
+    if activity_id.is_some() {
         draft = draft.activity();
     }
     draft.task_id = Some(job.id.clone());

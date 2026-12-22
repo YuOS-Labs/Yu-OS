@@ -13,7 +13,7 @@ use crate::provenance::{PackageKind, TrustStore, VerifiedPackage, VerifyOptions}
 use super::client_identity::ClientIdentity;
 use super::protocol::BrokerError;
 
-mod presentation;
+pub(super) mod presentation;
 
 fn invalid_input(message: impl Into<String>) -> BrokerError {
     BrokerError::execution(message).classified("invalid_system_review_request")
@@ -160,7 +160,7 @@ pub async fn show(params: Value, client: &ClientIdentity) -> Result<Value, Broke
 const HELPER_REQUIRED: &str = "system review decisions require the privileged OS approval helper";
 
 /// A pending Yu Agent capability request owned by `owner`.
-fn agent_request(owner: u32, id: &str) -> Option<approvals::Request> {
+pub(super) fn agent_request(owner: u32, id: &str) -> Option<approvals::Request> {
     match approvals::presentation::legacy_get(owner, id).ok()? {
         approvals::presentation::LegacyReview::Pending(request)
             if is_agent_request(&request) =>
@@ -274,7 +274,7 @@ fn decide_app_permissions(
     presentation::app(&store::decide_with_permissions(owner, id, approve, verified.as_ref(), choices)?)
 }
 
-fn apply_decision(
+pub(super) fn apply_decision(
     owner: u32,
     decision: &ReviewDecision,
     administrator: bool,
@@ -284,6 +284,10 @@ fn apply_decision(
     decision
         .validate_for(&current)
         .map_err(|error| error.to_string())?;
+    #[cfg(target_os = "linux")]
+    if decision.id.starts_with("ph-") {
+        return super::phone_approvals::decide(owner, decision);
+    }
     #[cfg(target_os = "linux")]
     if decision.id.starts_with("pg-") {
         return super::package_transactions::stop_review::decide(owner, decision);

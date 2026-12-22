@@ -1599,6 +1599,56 @@ routes! {
         audit: &[("id", FieldRule::Token), ("review", FieldRule::Size)],
         run: |c| super::system_review::cancel(c.params, c.client).await,
     }
+    PhoneApprovalList {
+        name: "phone_approval.list",
+        access: Access::User,
+        kind: Kind::Query,
+        budget: Budget::query(),
+        authority: peer(Audience::Permission),
+        body: body::NoBody,
+        audit: &[],
+        run: |c| super::phone_approvals::list(c.params, c.client).await,
+    }
+    PhoneApprovalEnroll {
+        name: "phone_approval.enroll",
+        access: Access::User,
+        kind: Kind::Mutation,
+        budget: Budget::mutation(),
+        authority: peer(Audience::Permission),
+        body: body::PhoneApprovalEnroll,
+        audit: &[("name", FieldRule::Size), ("public_key", FieldRule::Size), ("method", FieldRule::Token)],
+        run: |c| super::phone_approvals::enroll(c.params, c.client).await,
+    }
+    PhoneApprovalRemove {
+        name: "phone_approval.remove",
+        access: Access::User,
+        kind: Kind::Mutation,
+        budget: Budget::mutation(),
+        authority: peer(Audience::Permission),
+        body: body::SystemReviewId,
+        audit: &[("id", FieldRule::Token)],
+        run: |c| super::phone_approvals::remove(c.params, c.client).await,
+    }
+    PhoneApprovalChallenge {
+        name: "phone_approval.challenge",
+        access: Access::User,
+        kind: Kind::Mutation,
+        budget: Budget::mutation(),
+        authority: peer(Audience::Permission),
+        body: body::PhoneApprovalChallenge,
+        audit: &[("id", FieldRule::Token), ("revision", FieldRule::Count), ("choice", FieldRule::Token), ("phone", FieldRule::Token)],
+        run: |c| super::phone_approvals::challenge(c.params, c.client).await,
+    }
+    PhoneApprovalSign {
+        name: "phone_approval.sign",
+        access: Access::User,
+        kind: Kind::Mutation,
+        budget: Budget::mutation(),
+        authority: peer(Audience::Permission),
+        body: body::PhoneApprovalSign,
+        audit: &[("challenge", FieldRule::Token), ("signature", FieldRule::Size)],
+        run: |c| super::phone_approvals::sign(c.params, c.client).await,
+    }
     PermissionPending {
         name: "permission.pending",
         access: Access::User,

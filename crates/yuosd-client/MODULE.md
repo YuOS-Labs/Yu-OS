@@ -87,6 +87,9 @@ available from the terminal and under **Request details** on the desktop.
 App subject or permission selections. It confirms only the shown exact
 transaction's all-App stop; Critical package authority, App delivery consent
 and completed package effects remain separate.
+`phone_approval` uses the separate `confirm_phone` action, also without
+permission selections. It lets one phone approve later requests; its context
+carries the code the phone must also show.
 
 | Surface | Request | Response |
 | --- | --- | --- |

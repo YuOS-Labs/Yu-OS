@@ -9,6 +9,7 @@ pub mod memory;
 pub mod meta;
 pub mod nearby;
 pub mod notifications;
+pub mod phone_approvals;
 pub mod sessions;
 pub mod setup;
 pub mod sysinfo;

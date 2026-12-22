@@ -13,6 +13,8 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 
+use crate::yuosd::routes::Command;
+
 /// Set by release builds; other builds pass `--server`.
 const DEFAULT_SERVER: Option<&str> = option_env!("YUOS_CLOUD_SERVER");
 const SERVICE: &str = "yuos-cloud.service";
@@ -49,11 +51,12 @@ pub fn run(command: &str, args: &[String]) -> Result<Value, String> {
     match command {
         "pair" => runtime.block_on(pair(args)),
         "authorize-phone" => runtime.block_on(authorize_phone(args)),
-        "status" => status(),
+        "status" => runtime.block_on(status()),
+        "remove-approval" => runtime.block_on(remove_approval(args)),
         "unpair" => runtime.block_on(unpair()),
         "run" => runtime.block_on(run_connector()),
         other => Err(format!(
-            "unknown cloud command: {other} (pair, authorize-phone, status, unpair, run)"
+            "unknown cloud command: {other} (pair, authorize-phone, status, remove-approval, unpair, run)"
         )),
     }
 }
@@ -228,9 +231,23 @@ async fn authorize(
     }))
 }
 
-fn status() -> Result<Value, String> {
+/// Phones allowed to approve requests; they need no cloud binding.
+async fn approvals() -> Result<Value, String> {
+    let list = push::rpc(Command::PhoneApprovalList, json!({})).await?;
+    Ok(list["phones"].clone())
+}
+
+async fn remove_approval(args: &[String]) -> Result<Value, String> {
+    let [id] = args else {
+        return Err("usage: yu cloud remove-approval <id>".into());
+    };
+    push::rpc(Command::PhoneApprovalRemove, json!({ "id": id })).await
+}
+
+async fn status() -> Result<Value, String> {
+    let approvals = approvals().await.unwrap_or_else(|_| json!([]));
     let Some(config) = load_config()? else {
-        return Ok(json!({ "bound": false }));
+        return Ok(json!({ "bound": false, "approvals": approvals }));
     };
     let phones: Vec<String> = load_phones()?
         .iter()
@@ -242,6 +259,7 @@ fn status() -> Result<Value, String> {
         "name": config.name,
         "device_id": config.device_id,
         "phones": phones,
+        "approvals": approvals,
         "service": command("systemctl", &["--user", "is-active", SERVICE]).unwrap_or_else(|error| error),
     }))
 }
@@ -258,6 +276,9 @@ async fn unpair() -> Result<Value, String> {
         .map_err(|error| format!("reach {}: {error}", config.server))?;
     if !response.status().is_success() && response.status() != reqwest::StatusCode::UNAUTHORIZED {
         return Err(format!("server refused unbind: {}", response.status()));
+    }
+    for phone in approvals().await?.as_array().into_iter().flatten() {
+        push::rpc(Command::PhoneApprovalRemove, json!({ "id": phone["id"] })).await?;
     }
     std::fs::remove_dir_all(dir()).map_err(|error| format!("remove {}: {error}", dir().display()))?;
     Ok(json!({ "status": "unbound" }))

@@ -49,6 +49,7 @@ pub(super) async fn run(ctx: Arc<Ctx>) {
             .flat_map(|n| {
                 let plain = json!({
                     "id": n["id"],
+                    "kind": n["kind"],
                     "title": truncate(n["title"].as_str().unwrap_or_default(), 200),
                     "body": truncate(n["body"].as_str().unwrap_or_default(), 1500),
                 })
@@ -94,7 +95,7 @@ fn truncate(text: &str, max: usize) -> &str {
     &text[..end]
 }
 
-async fn rpc(command: Command, params: Value) -> Result<Value, String> {
+pub(super) async fn rpc(command: Command, params: Value) -> Result<Value, String> {
     let response = crate::yuosd::client::request(
         crate::yuosd::config::socket_path(),
         Request::build(command, params),

@@ -135,6 +135,7 @@ fn app_confirmation_action(kind: ReviewKind) -> Result<ReviewAction, ApiError> {
         ReviewKind::PackageImpact => Err(failure(
             "Use top-level OS Approvals for the separate all-App stop confirmation",
         )),
+        ReviewKind::PhoneApproval => Err(failure("Confirm a phone in the OS dialog")),
         ReviewKind::Capability => Err(failure("App confirmation cannot grant a capability")),
     }
 }

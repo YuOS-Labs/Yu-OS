@@ -53,6 +53,7 @@ pub enum ReviewKind {
     Capability,
     Update,
     PackageImpact,
+    PhoneApproval,
 }
 
 #[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq, Eq)]
@@ -150,6 +151,7 @@ pub enum ReviewAction {
     ConfirmActivation,
     ConfirmUpdate,
     ConfirmGlobalAppStop,
+    ConfirmPhone,
     ApplyChoices,
 }
 
@@ -361,6 +363,7 @@ impl SystemReview {
                 ReviewAction::ConfirmActivation => self.kind == ReviewKind::Activation,
                 ReviewAction::ConfirmUpdate => self.kind == ReviewKind::Update,
                 ReviewAction::ConfirmGlobalAppStop => self.kind == ReviewKind::PackageImpact,
+                ReviewAction::ConfirmPhone => self.kind == ReviewKind::PhoneApproval,
                 ReviewAction::Cancel | ReviewAction::ApplyChoices => true,
             };
             if !correct_kind {
@@ -485,6 +488,7 @@ pub enum ReviewText {
     Capability,
     Update,
     PackageImpact,
+    PhoneApproval,
     Pending,
     Confirmed,
     Consumed,
@@ -498,6 +502,7 @@ pub enum ReviewText {
     ConfirmActivation,
     ConfirmUpdate,
     ConfirmGlobalAppStop,
+    ConfirmPhone,
     ApplyChoices,
     Deny,
     Restore,
@@ -512,6 +517,7 @@ pub enum ReviewText {
     Critical,
     NoGrantNotice,
     GlobalStopNotice,
+    PhoneNotice,
     CapabilityNotice,
     AdministratorNotice,
     DigestNotice,
@@ -565,6 +571,7 @@ impl ReviewText {
             Self::Capability => ("review-kind-capability", "Permission choices"),
             Self::Update => ("review-kind-update", "Update confirmation"),
             Self::PackageImpact => ("review-kind-package-impact", "All-App stop confirmation"),
+            Self::PhoneApproval => ("review-kind-phone-approval", "Phone approval confirmation"),
             Self::Pending => ("review-pending", "Pending review"),
             Self::Confirmed => ("review-confirmed", "Confirmation recorded"),
             Self::Consumed => ("review-consumed", "Confirmation used; operation outcome is separate"),
@@ -578,6 +585,7 @@ impl ReviewText {
             Self::ConfirmActivation => ("review-confirm-activation", "Confirm activation"),
             Self::ConfirmUpdate => ("review-confirm-update", "Confirm update"),
             Self::ConfirmGlobalAppStop => ("review-confirm-global-app-stop", "Stop all Apps for this transaction"),
+            Self::ConfirmPhone => ("review-confirm-phone", "Allow this phone to approve"),
             Self::ApplyChoices => ("review-apply-choices", "Apply selected permission choices"),
             Self::Deny => ("review-choice-deny", "Deny"),
             Self::Restore => ("review-choice-restore", "Restore App policy"),
@@ -591,6 +599,7 @@ impl ReviewText {
             Self::High => ("review-risk-high", "High risk"),
             Self::Critical => ("review-risk-critical", "Critical risk"),
             Self::NoGrantNotice => ("review-no-grant-notice", "This confirmation does not grant capabilities or AI consent."),
+            Self::PhoneNotice => ("review-phone-notice", "This phone will be able to approve Yu Agent requests for this account. Continue only if the code matches the one on your phone."),
             Self::GlobalStopNotice => ("review-global-stop-notice", "Permits only the shown all-App stop. Critical package authority and App delivery confirmations remain separate; this is not package success."),
             Self::CapabilityNotice => ("review-capability-notice", "Only explicit supported choices are submitted. Unselected permissions are unchanged."),
             Self::AdministratorNotice => ("review-administrator-notice", "A third-party app is asking for a system permission. An administrator must approve it."),
@@ -639,6 +648,7 @@ impl ReviewKind {
             Self::Capability => ReviewText::Capability,
             Self::Update => ReviewText::Update,
             Self::PackageImpact => ReviewText::PackageImpact,
+            Self::PhoneApproval => ReviewText::PhoneApproval,
         }
     }
 }
@@ -691,6 +701,7 @@ impl ReviewAction {
             Self::ConfirmActivation => ReviewText::ConfirmActivation,
             Self::ConfirmUpdate => ReviewText::ConfirmUpdate,
             Self::ConfirmGlobalAppStop => ReviewText::ConfirmGlobalAppStop,
+            Self::ConfirmPhone => ReviewText::ConfirmPhone,
             Self::ApplyChoices => ReviewText::ApplyChoices,
         }
     }
@@ -752,6 +763,7 @@ pub fn format_terminal_with(
         label(match review.kind {
             ReviewKind::Capability => ReviewText::CapabilityNotice,
             ReviewKind::PackageImpact => ReviewText::GlobalStopNotice,
+            ReviewKind::PhoneApproval => ReviewText::PhoneNotice,
             _ => ReviewText::NoGrantNotice,
         })
     ));

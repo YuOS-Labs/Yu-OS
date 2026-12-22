@@ -440,6 +440,25 @@ impl App {
             }
         }
 
+        let idle = self.phone_connect.action().is_none();
+        if idle && !self.phone_approvals.is_empty() {
+            content = content.push(text("Can approve requests").size(14.0).font(medium()));
+            for phone in &self.phone_approvals {
+                content = content.push(
+                    Row::new()
+                        .push(container(text(&phone.name).size(14.0)).width(Length::Fill))
+                        .push(text_button(
+                            None,
+                            "Remove",
+                            Btn::Outline,
+                            32.0,
+                            Some(Message::RemovePhoneApproval(phone.id.clone())),
+                        ))
+                        .align_y(Alignment::Center),
+                );
+            }
+        }
+
         container(scrollable(content).height(Length::Fill))
             .width(Length::Fill)
             .height(Length::Fill)

@@ -666,6 +666,26 @@ impl Registry {
         .then_some(state.epoch)
     }
 
+    /// Kernel sessions in which `owner_uid` has a display.
+    pub fn owner_sessions(&self, owner_uid: u32) -> Vec<u32> {
+        let displays: Vec<_> = match self.displays.lock() {
+            Ok(displays) => displays
+                .iter()
+                .map(|(session, display)| (*session, display.clone()))
+                .collect(),
+            Err(_) => return Vec::new(),
+        };
+        displays
+            .into_iter()
+            .filter(|(_, display)| {
+                display
+                    .lock()
+                    .is_ok_and(|state| state.login.owner_uid == owner_uid)
+            })
+            .map(|(session, _)| session)
+            .collect()
+    }
+
     pub fn for_process(&self, process: &ProcessIdentity) -> Result<Arc<Mutex<Display>>, Error> {
         let login = KernelLogin::of(process)?;
         if process.uid() != login.owner_uid {

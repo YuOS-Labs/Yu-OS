@@ -63,16 +63,28 @@ pub(super) fn authenticated(client: &ClientIdentity) -> bool {
 
 /// Remember a Yu Agent "Allow for Session" choice made from `client`'s login.
 pub(super) fn allow(owner: u32, client: &ClientIdentity, cap: &Cap) {
-    let caps = if is_diagnostic(cap) {
-        diagnostics().to_vec()
-    } else {
-        vec![cap.clone()]
+    update(owner, client, |entry| insert(entry, cap));
+}
+
+/// Remember an "Allow for Session" choice signed by the owner's phone. The
+/// phone belongs to no login, so it covers every login the owner has now.
+pub(super) fn allow_owner(owner: u32, cap: &Cap) {
+    let Ok(registry) = yuos_display_registry::Registry::get() else {
+        return;
     };
-    update(owner, client, |entry| {
-        for cap in caps {
+    for session in registry.owner_sessions(owner) {
+        update_login(Login { owner, session }, |entry| insert(entry, cap));
+    }
+}
+
+fn insert(entry: &mut Entry, cap: &Cap) {
+    if is_diagnostic(cap) {
+        for cap in diagnostics().to_vec() {
             entry.caps.insert(cap);
         }
-    });
+    } else {
+        entry.caps.insert(cap.clone());
+    }
 }
 
 /// Does a live login of `owner` allow its Yu Agent to use `cap`?
@@ -97,9 +109,12 @@ pub(crate) fn covers(owner: u32, cap: &Cap) -> bool {
 }
 
 fn update(owner: u32, client: &ClientIdentity, apply: impl FnOnce(&mut Entry)) {
-    let Some(login) = login(client).filter(|login| login.owner == owner) else {
-        return;
-    };
+    if let Some(login) = login(client).filter(|login| login.owner == owner) {
+        update_login(login, apply);
+    }
+}
+
+fn update_login(login: Login, apply: impl FnOnce(&mut Entry)) {
     let Some(epoch) = current(login) else {
         return;
     };

@@ -175,7 +175,8 @@ pub enum Message {
     Navigate(Page),
     StartPhonePairing(phone_connect::Action),
     CancelPhonePairing,
-    PhoneStatusFetched(Result<phone_connect::State, String>),
+    PhoneStatusFetched(Result<phone_connect::Snapshot, String>),
+    RemovePhoneApproval(String),
     PhonePairing(phone_connect::Event),
     Pages(pages::Message),
     Automations(automations::Message),
@@ -435,6 +436,7 @@ pub struct App {
     voice_playback_abort: Option<AbortHandle>,
     page: Page,
     phone_connect: phone_connect::State,
+    phone_approvals: Vec<phone_connect::Approval>,
     phone_pair_abort: Option<AbortHandle>,
     sidebar_open: bool,
     spaces_open: bool,
@@ -537,6 +539,7 @@ impl Application for App {
             voice_playback_abort: None,
             page: Page::Chat,
             phone_connect: phone_connect::State::default(),
+            phone_approvals: Vec::new(),
             phone_pair_abort: None,
             sidebar_open: true,
             spaces_open: true,
@@ -693,9 +696,16 @@ impl Application for App {
                 self.phone_connect = phone_connect::State::Checking;
                 phone_connect::status_task()
             }
+            Message::RemovePhoneApproval(id) => phone_connect::remove_approval_task(id),
             Message::PhoneStatusFetched(result) => {
                 if self.phone_pair_abort.is_none() {
-                    self.phone_connect = result.unwrap_or_else(phone_connect::State::Failed);
+                    match result {
+                        Ok(snapshot) => {
+                            self.phone_connect = snapshot.state;
+                            self.phone_approvals = snapshot.approvals;
+                        }
+                        Err(error) => self.phone_connect = phone_connect::State::Failed(error),
+                    }
                 }
                 Task::none()
             }

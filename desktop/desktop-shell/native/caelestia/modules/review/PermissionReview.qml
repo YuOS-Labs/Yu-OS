@@ -59,6 +59,8 @@ Scope {
             return Tr.tr("Turn on %1?").arg(appName || Tr.tr("this app"));
         case "package_impact":
             return Tr.tr("Close all apps to continue?");
+        case "phone_approval":
+            return Tr.tr("Let %1 approve requests?").arg(appName || Tr.tr("this phone"));
         default: {
             if (singleDirect) {
                 const p = selectable[0];
@@ -77,6 +79,8 @@ Scope {
     readonly property string message: {
         if (review?.kind === "package_impact")
             return review?.changes?.summary ?? "";
+        if (review?.kind === "phone_approval")
+            return Tr.tr("Allow it only if your phone shows %1").arg((review?.context ?? []).find(d => d.label === "Code")?.value ?? "");
         if (review?.kind === "capability") {
             const reason = (review?.context ?? []).find(d => d.label === "Requested action" || d.label === "Requester-supplied reason");
             if (reason?.value)

@@ -1345,6 +1345,32 @@ pub enum SystemReviewCancel {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
+pub struct PhoneApprovalEnroll {
+    pub name: Text<128>,
+    /// Uncompressed P-256 point, base64url.
+    pub public_key: Text<128>,
+    pub method: Name,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PhoneApprovalChallenge {
+    pub id: Token,
+    pub revision: u64,
+    pub choice: Name,
+    pub phone: Token,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PhoneApprovalSign {
+    pub challenge: Token,
+    /// DER ECDSA signature, base64url.
+    pub signature: Text<256>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct SystemReviewConsume {
     pub id: Token,
     pub source: Text<PATH_BYTES>,

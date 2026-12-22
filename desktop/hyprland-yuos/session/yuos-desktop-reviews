@@ -21,7 +21,7 @@ YU = "/usr/local/bin/yu"
 APPROVAL_HELPER = "/usr/local/bin/yuos-approval-helper"
 # A third-party App's system permission: polkit asks for an administrator.
 ADMIN_APPROVAL_HELPER = "/usr/local/bin/yuos-admin-approval-helper"
-REVIEW_ID = re.compile(r"(?:rv-[a-f0-9]{32}|ap-[a-f0-9]{12}|pg-[a-f0-9]{32})")
+REVIEW_ID = re.compile(r"(?:rv-[a-f0-9]{32}|ap-[a-f0-9]{12}|pg-[a-f0-9]{32}|ph-[a-f0-9]{32})")
 CONFIRMATIONS = {
     "confirm_activation": (
         "Open {name}?", "Open app",
@@ -38,6 +38,10 @@ CONFIRMATIONS = {
     "confirm_global_app_stop": (
         "Close all apps?", "Close all apps",
         "This system change needs to close apps for every user. Unsaved work may be lost.",
+    ),
+    "confirm_phone": (
+        "Let {name} approve requests?", "Allow phone",
+        "It can then approve Yu Agent requests for you. Allow it only if your phone shows this code.",
     ),
 }
 CHOICES = {
@@ -166,6 +170,8 @@ def copy_for(review, action, permission):
     if permission is None:
         question, _, summary = CONFIRMATIONS[action]
         scope = literal(review["changes"]["summary"]) if review["changes"] else ""
+        if action == "confirm_phone":
+            scope = f"{context['Code']}\n{context['Unlock method']}"
         return question.format(name=name), summary, scope, ""
 
     verb = permission["verb"]

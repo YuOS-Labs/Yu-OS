@@ -81,9 +81,24 @@ pub struct Outcome {
     pub name: String,
 }
 
+/// A phone allowed to approve requests on this computer.
+#[derive(Debug, Clone, Deserialize)]
+pub struct Approval {
+    pub id: String,
+    pub name: String,
+}
+
+#[derive(Debug, Clone)]
+pub struct Snapshot {
+    pub state: State,
+    pub approvals: Vec<Approval>,
+}
+
 #[derive(Deserialize)]
 struct Status {
     bound: bool,
+    #[serde(default)]
+    approvals: Vec<Approval>,
     #[serde(default)]
     name: String,
     #[serde(default)]
@@ -94,6 +109,16 @@ struct Status {
 
 pub(crate) fn status_task() -> Task<Message> {
     Task::perform(read_status(), |result| {
+        cosmic::Action::App(Message::PhoneStatusFetched(result))
+    })
+}
+
+pub(crate) fn remove_approval_task(id: String) -> Task<Message> {
+    let remove = async move {
+        yu_cloud(&["remove-approval", &id]).await?;
+        read_status().await
+    };
+    Task::perform(remove, |result| {
         cosmic::Action::App(Message::PhoneStatusFetched(result))
     })
 }
@@ -210,25 +235,30 @@ pub(crate) fn pair_task(action: Action, registration: AbortRegistration) -> Task
     .map(cosmic::Action::App)
 }
 
-async fn read_status() -> Result<State, String> {
+async fn yu_cloud(args: &[&str]) -> Result<Vec<u8>, String> {
+    let command = args[0];
     let output = tokio::process::Command::new(YU)
-        .args(["cloud", "status"])
+        .arg("cloud")
+        .args(args)
         .stdin(Stdio::null())
         .output()
         .await
-        .map_err(|error| format!("Could not read `yu cloud status`: {error}"))?;
+        .map_err(|error| format!("Could not run `yu cloud {command}`: {error}"))?;
     if !output.status.success() {
         let detail = String::from_utf8_lossy(&output.stderr);
         return Err(if detail.trim().is_empty() {
-            format!("`yu cloud status` exited with {}", output.status)
+            format!("`yu cloud {command}` exited with {}", output.status)
         } else {
             detail.trim().to_string()
         });
     }
+    Ok(output.stdout)
+}
 
-    let status: Status = serde_json::from_slice(&output.stdout)
+async fn read_status() -> Result<Snapshot, String> {
+    let status: Status = serde_json::from_slice(&yu_cloud(&["status"]).await?)
         .map_err(|error| format!("Invalid response from `yu cloud status`: {error}"))?;
-    Ok(if status.bound {
+    let state = if status.bound {
         State::Bound {
             name: status.name,
             phone_count: status.phones.len(),
@@ -236,5 +266,9 @@ async fn read_status() -> Result<State, String> {
         }
     } else {
         State::Unbound
+    };
+    Ok(Snapshot {
+        state,
+        approvals: status.approvals,
     })
 }

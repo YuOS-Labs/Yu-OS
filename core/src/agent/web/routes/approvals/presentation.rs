@@ -32,6 +32,7 @@ struct ApprovalView {
     verb: String,
     details: Vec<yuosd_client::system_review::ReviewDetail>,
     diagnostic: Option<String>,
+    requires_administrator: bool,
 }
 
 #[derive(Debug, Serialize)]
@@ -113,6 +114,7 @@ fn project(review: SystemReview) -> Result<ApprovalView, Failure> {
         verb: permission.verb.clone(),
         details: review.context,
         diagnostic,
+        requires_administrator: review.requires_administrator,
     })
 }
 
@@ -146,7 +148,7 @@ pub async fn pending_reviews() -> Result<Json<Value>, Failure> {
             reviews.push(project(review)?);
         } else if review.kind == ReviewKind::PackageImpact {
             system_reviews.push(project_system(review)?);
-        } else {
+        } else if review.kind != ReviewKind::PhoneApproval {
             review
                 .validate()
                 .map_err(|error| internal(error.to_string()))?;

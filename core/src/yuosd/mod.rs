@@ -61,6 +61,7 @@ pub mod packages;
 #[cfg(target_os = "linux")]
 pub(crate) mod package_transactions;
 pub mod permissions;
+pub mod phone_approvals;
 mod preinstalled;
 pub mod process;
 pub mod protocol;
