@@ -198,7 +198,7 @@ pub async fn restore(params: Value, authority: &Decision) -> Result<Value, Broke
             .map_err(BrokerError::execution)?;
         super::administrator::authorize(
             authority.owner_uid(),
-            super::administrator::Change::System,
+            super::administrator::Change::Service,
         )
         .await
         .map_err(BrokerError::authorization)?;

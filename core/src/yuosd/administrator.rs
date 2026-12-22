@@ -71,25 +71,27 @@ pub(super) fn reusable(owner: u32, client: &ClientIdentity, password: Password) 
 #[derive(Clone, Copy, Debug)]
 pub(super) enum Change {
     Software,
-    /// System services and other people's processes.
-    System,
+    /// Another account's or a system process.
+    Process,
+    /// A system service.
+    Service,
 }
 
 /// Lets `owner` make a change for everyone. A standard account needs an
 /// administrator's password on its desktop. An administrator may already change
-/// software, but like macOS is asked before a system change. A headless install
-/// has no desktop to ask on; its socket group is the decision.
+/// software and stop any process, but is asked before a service changes. A
+/// headless install has no desktop to ask on; its socket group is the decision.
 pub(super) async fn authorize(owner: u32, change: Change) -> Result<(), String> {
     use super::server::desktop_accounts::{enabled, restricted};
     if owner == 0
         || !enabled()
-        || matches!(change, Change::Software) && !restricted(owner)
+        || !matches!(change, Change::Service) && !restricted(owner)
     {
         return Ok(());
     }
     let action = match change {
         Change::Software => "authorize-software",
-        Change::System => "authorize-system",
+        Change::Process | Change::Service => "authorize-system",
     };
     let status = tokio::process::Command::new("/usr/libexec/yuos-system-settings")
         .args([action, &owner.to_string()])

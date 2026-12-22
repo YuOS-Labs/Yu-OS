@@ -266,7 +266,7 @@ pub(crate) async fn signal(
     let target_uid = read_process_uid(pid).ok_or_else(gone)?;
     if target_uid != owner {
         let started = crate::proc::read_start_time_ticks_pub(pid);
-        super::administrator::authorize(owner, super::administrator::Change::System)
+        super::administrator::authorize(owner, super::administrator::Change::Process)
             .await
             .map_err(BrokerError::authorization)?;
         // Another process may have taken this pid while the prompt was open.
