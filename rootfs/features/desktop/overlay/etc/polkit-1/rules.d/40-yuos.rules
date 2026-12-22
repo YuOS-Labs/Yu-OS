@@ -13,8 +13,9 @@
 // for the full spec.
 
 polkit.addRule(function(action, subject) {
-    // Allow active local desktop sessions (sudo or yuos-desktop-users)
-    if (!subject.isInGroup("sudo") && !subject.isInGroup("yuos-desktop-users")) return;
+    // Only administrators in an active local session. Standard accounts and
+    // SSH sessions keep the upstream prompts.
+    if (!subject.isInGroup("sudo")) return;
     if (!subject.local) return;
     if (!subject.active) return;
 

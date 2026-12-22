@@ -1,7 +1,7 @@
 // Yu OS desktop: administrators in the local active session manage the machine
 // without a password prompt, matching the GNOME/Ubuntu desktop experience.
 polkit.addRule(function (action, subject) {
-    if (!subject.local || !subject.active || (!subject.isInGroup("sudo") && !subject.isInGroup("yuos-desktop-users"))) {
+    if (!subject.local || !subject.active || !subject.isInGroup("sudo")) {
         return polkit.Result.NOT_HANDLED;
     }
     var prefixes = [
@@ -26,6 +26,21 @@ polkit.addRule(function (action, subject) {
         if (action.id.indexOf(prefixes[i]) === 0) {
             return polkit.Result.YES;
         }
+    }
+    return polkit.Result.NOT_HANDLED;
+});
+
+// Standard accounts keep the upstream prompts, but may add a Wi-Fi network, and
+// change their own password by entering the current one.
+polkit.addRule(function (action, subject) {
+    if (!subject.local || !subject.active || !subject.isInGroup("yuos-desktop-users")) {
+        return polkit.Result.NOT_HANDLED;
+    }
+    if (action.id === "org.freedesktop.NetworkManager.settings.modify.system") {
+        return polkit.Result.YES;
+    }
+    if (action.id === "org.freedesktop.accounts.change-own-password") {
+        return polkit.Result.AUTH_SELF;
     }
     return polkit.Result.NOT_HANDLED;
 });

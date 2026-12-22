@@ -114,6 +114,10 @@ On Desktop, Yu OS's User Manager gives new users the supplemental
 additional ACL admits the desktop App lifecycle and a closed set of providers;
 normal Root/owner/App checks still apply. Machine settings require the exact
 OS-started Settings instance and a separate administrator decision.
+An administrator's own desktop makes that decision without a prompt; a standard
+account's asks for an administrator's password. Standard accounts still install
+and update Apps, join Wi-Fi networks, change their own password, and sleep,
+restart or shut down on their own.
 Settings Users can create a standard or administrator account with a
 password, or reset the password of a selected local account. The OS keeps
 that input out of the App credential store and process arguments.

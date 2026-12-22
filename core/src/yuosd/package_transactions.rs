@@ -555,6 +555,26 @@ fn owner_record(id: &str, owner: u32) -> Result<Record, BrokerError> {
     Ok(record)
 }
 
+/// Like an app store, every account may install and update Apps. Any other
+/// package change needs an administrator.
+async fn authorize_owner(client: &ClientIdentity, operation: &Operation) -> Result<(), String> {
+    let app = |package: &String| crate::apps::store::app_package_name(package);
+    let only_apps = match operation {
+        Operation::Install { package }
+        | Operation::InstallRelease { package, .. }
+        | Operation::Upgrade { package } => app(package),
+        Operation::InstallPackages { packages } | Operation::UpgradePackages { packages } => {
+            packages.iter().all(app)
+        }
+        Operation::Flatpak { .. } => true,
+        _ => false,
+    };
+    if only_apps {
+        return Ok(());
+    }
+    super::administrator::authorize_software(client.require_uid()?).await
+}
+
 pub(crate) async fn accept(
     state: &DaemonState,
     client: &ClientIdentity,
@@ -562,6 +582,7 @@ pub(crate) async fn accept(
     operation: Operation,
     invocation: Option<&str>,
 ) -> Result<Value, String> {
+    authorize_owner(client, &operation).await?;
     let _accept = ACCEPT.lock().await;
     accept_locked(state, client, authority, operation, invocation, None)
 }
@@ -570,6 +591,7 @@ pub(crate) async fn accept_gui(
     state: &DaemonState, client: &ClientIdentity, authority: &Decision,
     operation: Operation, invocation: &str, flatpak_plan: Option<super::packages::flatpak::Plan>,
 ) -> Result<Value, String> {
+    authorize_owner(client, &operation).await?;
     let _accept = ACCEPT.lock().await;
     accept_locked(state, client, authority, operation, Some(invocation), flatpak_plan)
 }
@@ -580,6 +602,9 @@ pub(crate) fn accept_inverse(
     authority: &Decision,
     operation: Operation,
 ) -> Result<Value, String> {
+    if super::server::desktop_accounts::restricted(client.require_uid()?) {
+        return Err("Rolling back software requires an administrator".into());
+    }
     let _accept = ACCEPT
         .try_lock()
         .map_err(|_| "Root package acceptance is busy; no inverse was dispatched")?;

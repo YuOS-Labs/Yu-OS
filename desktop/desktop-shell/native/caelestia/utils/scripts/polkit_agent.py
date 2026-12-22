@@ -270,7 +270,7 @@ def describe_request(action_id: str, message: str, icon_name: str, details: dict
     else:
         cleaned = "Administrator authentication is required to make changes."
 
-    if any(k in action_id for k in ("packagekit", "flatpak", "apt")):
+    if any(k in action_id for k in ("packagekit", "flatpak", "apt", "yuos.desktop.software")):
         return {"title": "App Store", "subtitle": cleaned, "actionVerb": "Unlock", "iconKind": "store", "iconName": icon_name}
     return {
         "title": "System Settings",

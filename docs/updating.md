@@ -463,10 +463,11 @@ and pids controllers plus a working `cgroup.kill` are available; ordinary
 non-agent `yuosd` primitives remain available. On supported systemd hosts no
 manual migration is required.
 
-Desktop also gives `yuos-desktop-users` a named socket ACL. The additional
-admission is limited to desktop launch, owner consent and desktop provider
-routes, not administrative or headless Agent access. The original socket
-group and its behavior are unchanged on headless installs.
+Desktop also gives `yuos-desktop-users` a named socket ACL, so every local
+account can use the desktop and its own Agent. Outside the `sudo` group,
+changing other accounts, automatic sign-in, system updates, or any software
+other than Apps asks for an administrator's password on that desktop. The
+original socket group and its behavior are unchanged on headless installs.
 An existing agent-home checkpoint stays with its recorded home. Booting
 after a change to the first local account does not mount that checkpoint at
 another user's home.

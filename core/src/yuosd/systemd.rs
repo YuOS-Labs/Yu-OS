@@ -186,6 +186,11 @@ pub async fn restore(params: Value, authority: &Decision) -> Result<Value, Broke
                 "native systemd restore requires root yuosd",
             ));
         }
+        if super::server::desktop_accounts::restricted(authority.owner_uid()) {
+            return Err(BrokerError::authorization(
+                "Changing system services requires an administrator",
+            ));
+        }
         let unit = required_string(&params, "unit")?;
         let active = required_bool(&params, "active")?;
         let enabled = optional_bool(&params, "enabled")?;

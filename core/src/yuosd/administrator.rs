@@ -50,6 +50,31 @@ pub(super) fn reusable(owner: u32, client: &ClientIdentity) -> bool {
     })
 }
 
+/// Lets `owner` change software for everyone. An administrator may already do
+/// so; a standard account needs an administrator's password on its desktop.
+#[cfg(target_os = "linux")]
+pub(super) async fn authorize_software(owner: u32) -> Result<(), String> {
+    if !super::server::desktop_accounts::restricted(owner) {
+        return Ok(());
+    }
+    let status = tokio::process::Command::new("/usr/libexec/yuos-system-settings")
+        .args(["authorize-software", &owner.to_string()])
+        .env_clear()
+        .env("LANG", "C.UTF-8")
+        .env("PATH", "/usr/sbin:/usr/bin")
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .kill_on_drop(true)
+        .status()
+        .await;
+    if status.is_ok_and(|status| status.success()) {
+        Ok(())
+    } else {
+        Err("Changing software for everyone requires an administrator".into())
+    }
+}
+
 fn valid(issued: Instant, now: Instant) -> bool {
     now.duration_since(issued) < WINDOW
 }

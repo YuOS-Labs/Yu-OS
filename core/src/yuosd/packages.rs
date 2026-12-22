@@ -203,6 +203,9 @@ pub async fn control(
             )
             .await;
         }
+        if action != "update-index" {
+            super::administrator::authorize_software(uid).await?;
+        }
         let requested_scope = if is_global_action(&action) {
             Scope::Wild
         } else {

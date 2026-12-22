@@ -14,6 +14,9 @@ enters the Debian dispatch path.
   authenticated peer owner and live session authorize the exact package
   capability. Upgrade-all requires wildcard authority; an install batch
   spends all exact named requirements together, once.
+- A standard account installs and updates Apps (App packages and Flatpaks) on
+  its own. Any other package change first asks for an administrator's password
+  on its desktop; a rollback is refused.
 - A retained `ensure-packages` intent uses that same one exact authorization.
   Its Root-owned preflight separates already-present targets from missing
   targets under the APT plan's installed-state digest. Only missing explicit

@@ -2,7 +2,7 @@
 polkit.addRule(function(action, subject) {
     if (subject.local &&
         subject.active &&
-        (subject.isInGroup("sudo") || subject.isInGroup("yuos-desktop-users") || subject.isInGroup("wheel"))) {
+        (subject.isInGroup("sudo") || subject.isInGroup("wheel"))) {
         if (action.id.indexOf("org.yuos.desktop.") === 0 ||
             action.id.indexOf("com.yuos.Settings.") === 0 ||
             action.id.indexOf("org.freedesktop.systemd1.") === 0 ||
