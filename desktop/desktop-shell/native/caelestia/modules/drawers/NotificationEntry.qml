@@ -45,7 +45,6 @@ MouseArea {
                 implicitHeight: 22
                 padding: 0
                 text: "\u00d7"
-                enabled: root.notif.confirmed && !root.notif.pending
                 onClicked: root.notif.close()
             }
         }

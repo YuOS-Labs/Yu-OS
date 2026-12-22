@@ -18,7 +18,9 @@ Singleton {
     property list<NotifData> list: []
     readonly property list<NotifData> notClosed: list.filter(n => !n.closed)
     readonly property list<NotifData> popups: list.filter(n => n.popup)
-    property list<var> events: []
+    // Not list<var>: its items are live references, so taking the first one and
+    // then shortening the list would send the next one instead.
+    property var events: []
     property var exchange: null
     property bool unavailable: false
     property bool applyingPreferences: false
@@ -40,11 +42,12 @@ Singleton {
         Qt.callLater(pump);
     }
 
+    // The entry goes away at once; the Host is only told about it.
     function feedback(n: NotifData, kind: string, fields: var): void {
-        if (!n.confirmed || n.pending || n.closed || unavailable)
+        if (n.closed)
             return;
-        n.pending = true;
         enqueue(Object.assign({ kind, handle: n.handle, token: n.token }, fields));
+        n.retire();
     }
 
     function preferences(requestId: var, next = false): void {
@@ -70,19 +73,9 @@ Singleton {
     }
 
     function accept(reply: var): void {
-        const sent = exchange.event;
         exchange = null;
-        if (sent && sent.handle) {
-            const entry = list.find(n => n.handle === sent.handle && n.token === sent.token);
-            if (entry && sent.kind === "presented") {
-                entry.confirmed = true;
-                if (entry.ephemeral && !entry.popup)
-                    entry.expire();
-            } else if (entry && sent.kind === "closed") {
-                entry.retire();
-            }
-        }
-
+        if (events.length > 0)
+            Qt.callLater(pump);
         const command = reply.command;
         if (!command)
             return;
@@ -128,17 +121,16 @@ Singleton {
                     activation: "default", icon: null, group_icon: null
                 })
             }, true);
+            if (entry.ephemeral && !popup)
+                entry.expire();
         } else if (command.kind === "close" || command.kind === "dismiss") {
-            if (n) {
-                n.pending = true;
-                n.popup = false;
-            }
+            n?.retire();
             events = events.filter(event => event.handle !== command.handle || event.token !== command.token);
             enqueue({
                 kind: "closed", handle: command.handle, token: command.token,
                 reason: command.kind === "dismiss" ? "dismissed" : "closed"
             }, true);
-        } else if (command.kind === "activate" && n && !n.pending) {
+        } else if (command.kind === "activate" && n) {
             feedback(n, "activated", { action: command.action });
         }
     }
@@ -154,7 +146,10 @@ Singleton {
     }
 
     function clear(): void {
-        [...notClosed].forEach(n => n.close());
+        const entries = [...notClosed];
+        // Empty the list once instead of rebuilding it for every entry.
+        list = [];
+        entries.forEach(n => n.close());
     }
 
     NotificationServer {
@@ -165,7 +160,7 @@ Singleton {
             if (n.transient && !popup)
                 return;
             n.tracked = true;
-            root.list = [notification.createObject(root, { remote: n, confirmed: true, popup }), ...root.list];
+            root.list = [notification.createObject(root, { remote: n, popup }), ...root.list];
             if (popup && !n.hints["suppress-sound"])
                 Sounds.play("notification");
         }

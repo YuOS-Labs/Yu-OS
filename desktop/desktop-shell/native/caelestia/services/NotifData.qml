@@ -14,8 +14,6 @@ QtObject {
     property string token
     property bool popup
     property bool closed
-    property bool confirmed
-    property bool pending
     property bool ephemeral: remote?.transient ?? false
     property var locks: new Set()
     property string summary: remote?.summary ?? ""
@@ -63,7 +61,7 @@ QtObject {
     }
 
     onPopupChanged: {
-        if (!popup && ephemeral && confirmed && !pending && !closed)
+        if (!popup && ephemeral && !closed)
             Qt.callLater(expire);
     }
 
@@ -95,8 +93,8 @@ QtObject {
                 Quiet.activate(remote.desktopEntry);
             remote.dismiss();
         } else {
-            Notifs.feedback(notif, "activated", { action: "default" });
             Notifs.openSource(notif);
+            Notifs.feedback(notif, "activated", { action: "default" });
         }
         popup = false;
     }
@@ -112,11 +110,12 @@ QtObject {
     }
 
     function retire(): void {
-        popup = false;
         closed = true;
-        if (locks.size === 0 && Notifs.list.includes(notif)) {
+        popup = false;
+        if (locks.size > 0)
+            return;
+        if (Notifs.list.includes(notif))
             Notifs.list = Notifs.list.filter(n => n !== notif);
-            destroy();
-        }
+        destroy();
     }
 }
