@@ -73,7 +73,6 @@ pub(crate) const WIFI: &[u8] = include_bytes!("../assets/lucide/wifi.svg");
 pub(crate) const PLAY: &[u8] = include_bytes!("../assets/lucide/play.svg");
 pub(crate) const PAUSE: &[u8] = include_bytes!("../assets/lucide/pause.svg");
 pub(crate) const CLOCK: &[u8] = include_bytes!("../assets/lucide/clock.svg");
-pub(crate) const BOT: &[u8] = include_bytes!("../assets/lucide/bot.svg");
 pub(crate) const USER: &[u8] = include_bytes!("../assets/lucide/user.svg");
 pub(crate) const WINDOW_MINIMIZE: &[u8] = include_bytes!("../assets/lucide/window-minimize-symbolic.svg");
 pub(crate) const WINDOW_MAXIMIZE: &[u8] = include_bytes!("../assets/lucide/window-maximize-symbolic.svg");

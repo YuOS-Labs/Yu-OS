@@ -2154,6 +2154,7 @@ impl Application for App {
                 Task::batch([cancel_temp, self.maybe_fetch_history(index), self.snap_bottom()])
             }
             Message::NewSession => {
+                self.agent_picker_open = false;
                 self.spaces.hide();
                 if self.workspace_create_pending{return Task::none();}
                 self.memory.hide();

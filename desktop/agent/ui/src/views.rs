@@ -1446,7 +1446,12 @@ impl App {
                 .push(lucide(icons::MESSAGE_CIRCLE_DASHED, 28))
                 .push(text("Temporary Chat").size(24.0).font(semibold()));
         } else {
-            column = column.push(text("Ask Yu Agent").size(24.0).font(semibold()));
+            let name = self
+                .sessions
+                .active()
+                .and_then(|session| session.external.as_ref())
+                .map_or("Yu Agent", |external| external.agent_name.as_str());
+            column = column.push(text(format!("Ask {name}")).size(24.0).font(semibold()));
         }
         if !configured {
             column = column.push(muted(
@@ -3134,37 +3139,29 @@ impl App {
         .into()
     }
 
-    /// "New agent chat" with a popup of the external agents the bridge knows.
-    fn agent_picker(&self) -> Element<'_, Message> {
-        let trigger = text_button(
-            Some(icons::BOT),
-            "New agent chat",
-            Btn::Outline,
-            32.0,
-            (!self.stream.is_active()).then_some(Message::ToggleAgentPicker),
-        )
-        .width(Length::Fill);
+    /// "New chat" starts a Yu conversation; its chevron picks Yu or an installed external agent.
+    fn new_chat_button(&self) -> Element<'_, Message> {
+        let idle = !self.stream.is_active();
+        let trigger = Row::new()
+            .push(
+                text_button(Some(icons::PLUS), "New chat", Btn::Primary, 32.0, idle.then_some(Message::NewSession))
+                    .width(Length::Fill),
+            )
+            .push(icon_button(icons::CHEVRON_DOWN, 14, 32.0, Btn::Primary, idle.then_some(Message::ToggleAgentPicker)))
+            .spacing(2);
         if !self.agent_picker_open {
             return trigger.into();
         }
-        let mut menu = Column::new().spacing(2);
-        for agent in &self.external_agents {
-            let mut row = Column::new().push(text(agent.name.clone()).size(13.0).font(medium()));
-            if !agent.available
-                && let Some(hint) = &agent.install_hint
-            {
-                row = row.push(muted(hint.clone(), 10.5));
-            }
-            menu = menu.push(
-                button::custom(row.spacing(2))
-                    .width(Length::Fill)
-                    .padding([6, 8])
-                    .class(styles::btn(Btn::Ghost))
-                    .on_press_maybe(agent.available.then(|| Message::NewExternalAgentSession(agent.id.clone()))),
-            );
-        }
-        if self.external_agents.is_empty() {
-            menu = menu.push(container(muted("Loading…", 12.0)).padding([6, 8]));
+        let item = |label: String, message: Message| {
+            button::custom(text(label).size(13.0).font(medium()))
+                .width(Length::Fill)
+                .padding([6, 8])
+                .class(styles::btn(Btn::Ghost))
+                .on_press(message)
+        };
+        let mut menu = Column::new().spacing(2).push(item("Yu Agent".into(), Message::NewSession));
+        for agent in self.external_agents.iter().filter(|agent| agent.available) {
+            menu = menu.push(item(agent.name.clone(), Message::NewExternalAgentSession(agent.id.clone())));
         }
         widget::popover(trigger)
             .popup(
@@ -3436,20 +3433,7 @@ impl App {
             .align_y(Alignment::Center);
         let header = Column::new()
             .push(container(brand).padding([6, 8]))
-            .push(
-                container(
-                    text_button(
-                        Some(icons::PLUS),
-                        "New chat",
-                        Btn::Primary,
-                        32.0,
-                        (!self.stream.is_active()).then_some(Message::NewSession),
-                    )
-                    .width(Length::Fill),
-                )
-                .padding([0, 8]),
-            )
-            .push(container(self.agent_picker()).padding([0, 8]))
+            .push(container(self.new_chat_button()).padding([0, 8]))
             .spacing(8)
             .padding(8);
 

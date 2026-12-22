@@ -141,10 +141,11 @@ transcript, which reopening replays through `session/load`.
 | `POST …/:id/permission` | Answer a `session/request_permission` |
 | `POST …/:id/model`, `…/:id/mode` | `session/set_model`, `session/set_mode` |
 
-In the UI, *New agent chat* starts a session; it streams text, thoughts, tool
-calls with results, plans (as the docked task list), permission cards, queued
-prompts, mode/model pickers and context usage. Yu can delegate with the
-`external_agent` tool; those sessions nest under the delegating conversation.
+In the UI, the *New chat* chevron lists Yu and the installed agents; picking an
+agent starts a session that streams text, thoughts, tool calls with results,
+plans (as the docked task list), permission cards, queued prompts, mode/model
+pickers and context usage. Yu can delegate with the `external_agent` tool; those
+sessions nest under the delegating conversation.
 
 Native desktop delivery is independent of this bridge. The
 [Root GUI resource](../../core/src/yuosd/gui/MODULE.md#notification-presentation)
