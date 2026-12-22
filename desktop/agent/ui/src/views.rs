@@ -2517,16 +2517,16 @@ impl App {
     /// Orca's question card: the question, then numbered answer tiles. A pick
     /// sends at once; the composer below takes any other answer.
     fn permission_card(permission: &crate::external::PendingPermission) -> Element<'_, Message> {
-        let mut options = Row::new().spacing(8);
+        let mut options: Vec<Element<'_, Message>> = Vec::new();
         for option in &permission.options {
             let kind = if option.kind.starts_with("allow") { Btn::Primary } else { Btn::Outline };
-            options = options.push(text_button(
+            options.push(text_button(
                 None,
                 option.name.clone(),
                 kind,
                 30.0,
                 Some(Message::ExternalPermission(permission.request_id.clone(), Some(option.id.clone()))),
-            ));
+            ).into());
         }
         container(
             Column::new()
@@ -2537,7 +2537,7 @@ impl App {
                         .spacing(8)
                         .align_y(Alignment::Center),
                 )
-                .push(options)
+                .push(widget::flex_row(options).column_spacing(8).row_spacing(8))
                 .spacing(10)
                 .padding(14),
         )

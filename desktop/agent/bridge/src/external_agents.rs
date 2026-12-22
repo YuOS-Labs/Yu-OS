@@ -65,7 +65,7 @@ pub fn agents() -> Vec<AgentSpec> {
             &[],
             "npm install -g @agentclientprotocol/claude-agent-acp",
         ),
-        builtin("codex", "Codex", "codex-acp", &[], "npm install -g @zed-industries/codex-acp"),
+        builtin("codex", "Codex", "codex-acp", &[], "npm install -g @agentclientprotocol/codex-acp"),
         builtin(
             "gemini",
             "Gemini",
@@ -400,6 +400,7 @@ struct LiveState {
     stop_reason: Option<String>,
     error: Option<String>,
     permission_titles: HashMap<String, String>,
+    user_message_id: Option<String>,
 }
 
 /// A session's progress as seen by a delegating agent.
@@ -668,7 +669,16 @@ impl Live {
     fn handle_update(self: &Arc<Self>, manager: &Manager, update: &Value) {
         let text = || content_text(&update["content"]);
         let event = match update["sessionUpdate"].as_str().unwrap_or_default() {
-            "user_message_chunk" => ExternalEvent::UserChunk { text: text() },
+            "user_message_chunk" => {
+                let id = update["messageId"].as_str().map(ToOwned::to_owned);
+                let mut state = self.state.lock().unwrap();
+                if id.is_some() && id != state.user_message_id {
+                    state.user_message_id = id;
+                    ExternalEvent::UserMessage { text: text(), images: 0 }
+                } else {
+                    ExternalEvent::UserChunk { text: text() }
+                }
+            }
             "agent_message_chunk" => ExternalEvent::MessageChunk { text: text() },
             "agent_thought_chunk" => ExternalEvent::ThoughtChunk { text: text() },
             "tool_call" => tool_call_event(update["toolCallId"].as_str().unwrap_or_default(), update),
