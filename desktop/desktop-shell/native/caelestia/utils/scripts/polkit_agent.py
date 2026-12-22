@@ -396,6 +396,7 @@ class AgentDaemon:
                 "invocation": invocation,
                 "cookie": cookie,
                 "users": users,
+                "showUser": len(users) > 1 or default_uid != own_uid,
                 "selectedUid": default_uid,
                 "prompt": "Password",
                 "echo": False,

@@ -22,6 +22,7 @@ nor that bus authorizes a GUI instance.
 | `registry.rs` | Root activation admission, epochs, heartbeat and correlated GUI/desktop exchanges |
 | `../../desktop/display-session/src/host.rs` | Owned compositor process, private control, login subscriptions, system shell startup and display teardown |
 | `../../desktop/display-session/src/locker.rs` | One protected PAM-only native locker, private Wayland descriptor and checked readiness |
+| `../../desktop/display-session/src/session.rs` | The login's logind session: lock requests, whether it is on screen, and its reported lock state |
 | `containment.rs` | Exact Root login/workload cgroups, pre-exec membership and checked cleanup |
 | `creator.rs` | One Root security-context creator per GUI instance, refresh and retirement |
 | `runtime.rs` | Root-created instance sockets; protected backend versus traversable credential-checking fronts |
@@ -85,6 +86,11 @@ Only the dedicated locker role receives the session-lock global; no GUI lease
 or normal login peer does. An abnormal locker exit retires the display, not
 its input guard. A successful child exit must follow the locker's PAM
 authentication and Wayland unlock acknowledgement.
+
+The supervisor also locks on logind's `Lock` signal and whenever its session
+leaves the screen, so nobody can switch back to an open desktop. It reports a
+confirmed lock as logind's `LockedHint`, which user switching waits for. It
+ignores logind's `Unlock`, which any local account may send.
 
 Locale projection currently preserves only the bounded PAM environment.
 There is no AccountsService `Language` or locale1 startup resolver here.

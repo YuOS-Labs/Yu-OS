@@ -10,7 +10,9 @@ import Quickshell.Services.Greetd
 
 ShellRoot {
     id: root
+    // Each account carries its logind session while its desktop is running here.
     property var accounts: []
+    property string selected: ""
     property string notice: ""
     property string prompt: ""
     property bool otherAccount: false
@@ -19,13 +21,64 @@ ShellRoot {
     property bool authenticationRejected: false
     property string submitted: ""
     readonly property bool idle: Greetd.state === GreetdState.Inactive
-    readonly property var selectedAccount: root.otherAccount ? null : root.accounts[accounts.currentIndex]
+    readonly property var selectedAccount: root.otherAccount ? null
+        : root.accounts.find(account => account.username === root.selected) ?? null
     readonly property string username: root.otherAccount ? other.text.trim()
         : root.selectedAccount?.username ?? ""
+    readonly property bool picksPerson: !root.otherAccount
+        && (root.accounts.length > 1 || root.desktopsOpen)
+    readonly property bool asksPassword: root.otherAccount || (root.selectedAccount && !root.selectedAccount.session)
+    readonly property bool desktopsOpen: root.accounts.some(account => account.session)
+
+    function focusEntry(): void {
+        (otherAccount ? other : asksPassword ? password : people).forceActiveFocus();
+    }
+
+    function show(state): void {
+        accounts = state.accounts;
+        if (!idle)
+            return;
+        // A name was chosen elsewhere, or this screen opens again: start fresh.
+        if (state.select !== null || (!otherAccount && !selectedAccount)) {
+            selected = (accounts.find(account => account.username === state.select)
+                        ?? accounts.find(account => !account.session))?.username ?? "";
+            otherAccount = accounts.length === 0;
+            notice = "";
+            password.clear();
+            focusEntry();
+        }
+    }
+
+    function choose(account): void {
+        if (!idle || handover.running)
+            return;
+        authenticationRejected = false;
+        notice = "";
+        password.clear();
+        otherAccount = false;
+        selected = account.username;
+        if (account.session) {
+            handover.command = ["/usr/bin/loginctl", "activate", account.session];
+            handover.running = true;
+        } else {
+            password.forceActiveFocus();
+        }
+    }
+
+    function step(offset: int): void {
+        const index = accounts.findIndex(account => account.username === selected) + offset;
+        if (idle && index >= 0 && index < accounts.length)
+            selected = accounts[index].username;
+    }
 
     function submit(): void {
         if (!signIn.enabled)
             return;
+        const running = accounts.find(account => account.username === username && account.session);
+        if (running && !responding) {
+            choose(running);
+            return;
+        }
         notice = "";
         authenticationRejected = false;
         const answer = password.text;
@@ -57,15 +110,39 @@ ShellRoot {
 
     Process {
         running: true
-        command: ["/usr/libexec/yuos-oobe", "--accounts"]
-        stdout: StdioCollector {
-            onStreamFinished: {
-                root.accounts = JSON.parse(text);
-                accounts.currentIndex = root.accounts.length ? 0 : -1;
-                root.otherAccount = root.accounts.length === 0;
-                (root.otherAccount ? other : password).forceActiveFocus();
-            }
+        command: ["/usr/libexec/yuos-oobe", "--accounts", "--watch"]
+        stdout: SplitParser {
+            onRead: line => root.show(JSON.parse(line))
         }
+    }
+
+    // That desktop is locked and asks for its owner's password itself.
+    Process {
+        id: handover
+        onExited: exitCode => {
+            if (exitCode !== 0)
+                root.fail(qsTr("That desktop couldn't be opened. Try again."));
+            else if (Quickshell.env("YUOS_EXTRA_LOGIN") === "1")
+                Qt.quit();
+        }
+    }
+
+    // logind shuts down when the power button is pressed here. That would end
+    // the desktops left open, so sleep instead while there are any.
+    Process {
+        running: root.desktopsOpen
+        command: ["/usr/bin/systemd-inhibit", "--what=handle-power-key", "--who=Yu OS",
+                  "--why=Desktops are still open", "/usr/bin/sleep", "infinity"]
+    }
+    // The press that wakes the computer arrives here too; it must not send it back to sleep.
+    Process {
+        id: sleep
+        command: ["/bin/sh", "-c", `
+            unit=systemd-suspend.service
+            [ "$(systemctl show -P ActiveState $unit)" != activating ] || exit 0
+            woke=$(systemctl show -P InactiveEnterTimestamp $unit)
+            [ $(($(date +%s) - $(date +%s -d "\${woke:-@0}"))) -lt 5 ] || exec systemctl suspend
+        `]
     }
 
     Connections {
@@ -110,6 +187,12 @@ ShellRoot {
         color: "#f3f5f7"
         onClosing: event => event.accepted = false
 
+        Shortcut {
+            sequence: "Power Off"
+            enabled: root.desktopsOpen
+            onActivated: sleep.running = true
+        }
+
         Image {
             anchors.fill: parent
             source: "file:///usr/share/backgrounds/yuos/yuos-default.jpg"
@@ -151,6 +234,31 @@ ShellRoot {
                 }
             }
 
+            ListView {
+                id: people
+                visible: root.picksPerson
+                anchors.horizontalCenter: parent.horizontalCenter
+                anchors.bottom: access.top
+                anchors.bottomMargin: 8
+                width: Math.min(contentWidth, scene.width - 48)
+                height: 98
+                spacing: 8
+                orientation: ListView.Horizontal
+                boundsBehavior: Flickable.StopAtBounds
+                clip: contentWidth > width
+                activeFocusOnTab: true
+                model: root.accounts
+                currentIndex: root.accounts.findIndex(account => account.username === root.selected)
+                onCurrentIndexChanged: positionViewAtIndex(currentIndex, ListView.Contain)
+                Keys.onLeftPressed: root.step(-1)
+                Keys.onRightPressed: root.step(1)
+                Keys.onDownPressed: root.focusEntry()
+                Keys.onReturnPressed: root.selectedAccount && root.choose(root.selectedAccount)
+                Keys.onEnterPressed: root.selectedAccount && root.choose(root.selectedAccount)
+                Keys.onSpacePressed: root.selectedAccount && root.choose(root.selectedAccount)
+                delegate: Person {}
+            }
+
             ColumnLayout {
                 id: access
                 anchors.horizontalCenter: parent.horizontalCenter
@@ -161,63 +269,23 @@ ShellRoot {
                 spacing: 8
 
                 AccountAvatar {
+                    visible: !root.picksPerson
                     Layout.alignment: Qt.AlignHCenter
                     avatarId: root.selectedAccount?.avatar ?? ""
                 }
                 Caption {
-                    visible: root.otherAccount || root.accounts.length < 2
+                    visible: !root.picksPerson
                     Layout.alignment: Qt.AlignHCenter
                     Layout.fillWidth: true
                     Layout.preferredHeight: 32
                     text: root.otherAccount
                         ? (root.accounts.length ? qsTr("Other account") : qsTr("Sign in"))
-                        : accounts.displayText
+                        : root.selectedAccount?.name ?? ""
                     font.pixelSize: 18
                     font.weight: Font.DemiBold
                     horizontalAlignment: Text.AlignHCenter
                     verticalAlignment: Text.AlignVCenter
                     elide: Text.ElideRight
-                }
-                Controls.ComboBox {
-                    id: accounts
-                    visible: !root.otherAccount && root.accounts.length > 1
-                    enabled: root.idle
-                    Layout.fillWidth: true
-                    implicitHeight: 32
-                    model: root.accounts
-                    textRole: "name"
-                    Accessible.name: qsTr("Account")
-                    palette.window: "#f3f5f7"
-                    palette.base: "#f3f5f7"
-                    palette.text: "#182634"
-                    palette.highlightedText: "white"
-                    palette.highlight: "#28579e"
-                    background: Rectangle {
-                        radius: height / 2
-                        color: accounts.hovered || accounts.down ? "#14182634" : "transparent"
-                        border.color: accounts.activeFocus ? "#28579e" : "transparent"
-                    }
-                    indicator: Caption {
-                        x: accounts.width - width - 14
-                        anchors.verticalCenter: parent.verticalCenter
-                        text: "\u2304"
-                    }
-                    contentItem: Caption {
-                        leftPadding: 26
-                        rightPadding: 26
-                        text: accounts.displayText
-                        font.pixelSize: 18
-                        font.weight: Font.DemiBold
-                        horizontalAlignment: Text.AlignHCenter
-                        verticalAlignment: Text.AlignVCenter
-                        elide: Text.ElideRight
-                    }
-                    onActivated: {
-                        root.authenticationRejected = false;
-                        root.notice = "";
-                        password.clear();
-                        password.forceActiveFocus();
-                    }
                 }
                 LoginField {
                     id: other
@@ -237,17 +305,19 @@ ShellRoot {
                 Item {
                     Layout.fillWidth: true
                     implicitHeight: 44
+                    opacity: root.asksPassword ? 1 : 0
 
                     LoginField {
                         id: password
                         anchors.fill: parent
-                        enabled: root.idle || root.responding
+                        enabled: root.asksPassword && (root.idle || root.responding)
                         rejected: root.authenticationRejected && text === ""
                         rightPadding: signIn.width + 2
                         placeholderText: root.responding && root.echo ? qsTr("Response") : qsTr("Password")
                         echoMode: root.responding && root.echo ? TextInput.Normal : TextInput.Password
                         inputMethodHints: Qt.ImhSensitiveData | Qt.ImhNoPredictiveText
                         onAccepted: root.submit()
+                        Keys.onUpPressed: people.forceActiveFocus()
                     }
                     Controls.Button {
                         id: signIn
@@ -317,10 +387,69 @@ ShellRoot {
                         root.notice = "";
                         password.clear();
                         root.otherAccount = !root.otherAccount;
-                        (root.otherAccount ? other : password).forceActiveFocus();
+                        root.focusEntry();
                     }
                 }
             }
+        }
+    }
+
+    component Person: Controls.AbstractButton {
+        id: person
+        required property var modelData
+        readonly property bool current: root.selected === modelData.username
+        width: 112
+        height: 98
+        focusPolicy: Qt.NoFocus
+        Accessible.name: modelData.session ? qsTr("%1, signed in").arg(modelData.name) : modelData.name
+        onClicked: root.choose(modelData)
+
+        AccountAvatar {
+            id: face
+            anchors.horizontalCenter: parent.horizontalCenter
+            y: 4
+            avatarId: person.modelData.avatar
+
+            Rectangle {
+                anchors.centerIn: parent
+                width: parent.width + 8
+                height: width
+                radius: width / 2
+                color: "transparent"
+                border.width: 2
+                border.color: !person.current ? (person.hovered ? "#66182634" : "transparent")
+                    : people.activeFocus ? "#28579e" : "#99182634"
+            }
+            Rectangle {
+                visible: !!person.modelData.session
+                anchors.right: parent.right
+                anchors.bottom: parent.bottom
+                anchors.margins: -3
+                width: 22
+                height: width
+                radius: width / 2
+                color: "#28579e"
+                border.width: 2
+                border.color: "#f3f5f7"
+
+                SetupIcon {
+                    anchors.centerIn: parent
+                    width: 13
+                    height: width
+                    name: "check"
+                    ink: "white"
+                }
+            }
+        }
+        Caption {
+            anchors.top: face.bottom
+            anchors.topMargin: 8
+            width: parent.width
+            text: person.modelData.name
+            font.pixelSize: 16
+            font.weight: person.current ? Font.DemiBold : Font.Normal
+            horizontalAlignment: Text.AlignHCenter
+            elide: Text.ElideRight
         }
     }
 

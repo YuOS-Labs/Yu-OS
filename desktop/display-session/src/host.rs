@@ -19,6 +19,7 @@ use yuos_display_registry::containment::{self, Containment};
 use yuos_display_registry::{registry::parent_pid, DESKTOP_NAMES, OWNER_MENU_YU_ARG0, SHELL_APP};
 
 use super::locker::{Locker, Status as LockStatus, LOCK_START_MS};
+use super::session::SessionWatcher;
 use super::sleep::{SleepEvent, SleepWatcher};
 
 const STARTUP: Duration = Duration::from_secs(20);
@@ -189,6 +190,7 @@ struct Supervisor {
     shell: Option<(ProcessIdentity, ChildProcess)>,
     locker: Option<Locker>,
     locker_request: Option<InstanceId>,
+    session: Option<SessionWatcher>,
     sleep: Option<SleepWatcher>,
     sleep_state: SleepState,
     last_reconnect: Option<Instant>,
@@ -257,6 +259,7 @@ impl Supervisor {
         }
         controllers.wait_authority(false, deadline)?;
         controllers.assert_live()?;
+        let session = SessionWatcher::start(controllers.login.session_id)?;
         let sleep = SleepWatcher::start()?;
         let (control, child_control) = Connection::pair()?;
         let mut compositor = spawn_compositor(&controllers, &containment, child_control)?;
@@ -285,6 +288,7 @@ impl Supervisor {
             shell: None,
             locker: None,
             locker_request: None,
+            session,
             sleep,
             sleep_state: SleepState::Awake,
             last_reconnect: None,
@@ -705,7 +709,7 @@ impl Supervisor {
                 },
             });
         }
-        if !matches!(self.sleep_state, SleepState::Awake) {
+        if !matches!(self.sleep_state, SleepState::Awake) || !self.on_screen() {
             return self.reply_authority(&AuthorityReply::Gui {
                 reply: CompositorReply::Rejected {
                     epoch,
@@ -741,7 +745,25 @@ impl Supervisor {
         Ok(())
     }
 
+    fn on_screen(&self) -> bool {
+        self.session.as_ref().is_none_or(SessionWatcher::on_screen)
+    }
+
+    /// Whether nothing of the desktop can be seen or used without a password.
+    /// Off screen, an admitted locker covers the display before it can return.
+    fn secured(&self) -> bool {
+        self.locker.as_ref().is_some_and(|locker| {
+            !locker.has_pending_unlock()
+                && (locker.is_locked() || (locker.is_admitted() && !self.on_screen()))
+        })
+    }
+
     fn poll_locker(&mut self) -> Result<(), Error> {
+        if !self.on_screen() {
+            if let Some(locker) = self.locker.as_mut().filter(|locker| locker.is_admitted()) {
+                locker.defer()?;
+            }
+        }
         let Some((instance, status)) = self
             .locker
             .as_mut()
@@ -807,14 +829,18 @@ impl Supervisor {
         if Instant::now() >= deadline {
             return Err(Error::Protocol("native lock did not complete before sleep"));
         }
-        if let Some(locker) = &self.locker {
-            if locker.is_locked() && !locker.has_pending_unlock() {
-                self.sleep.as_mut().ok_or(Error::Identity)?.acknowledge()?;
-                self.sleep_state = SleepState::WaitingForResume;
-            }
+        if self.secured() {
+            self.sleep.as_mut().ok_or(Error::Identity)?.acknowledge()?;
+            self.sleep_state = SleepState::WaitingForResume;
             return Ok(());
         }
+        self.start_lock(deadline)
+    }
 
+    fn start_lock(&mut self, deadline: Instant) -> Result<(), Error> {
+        if self.locker.is_some() {
+            return Ok(());
+        }
         let instance = InstanceId::random()?;
         let lock_window = deadline.saturating_duration_since(Instant::now());
         let expires = monotonic_ms()?.saturating_add(lock_window.as_millis() as u64);
@@ -840,6 +866,14 @@ impl Supervisor {
 
     fn watch(&mut self) -> Result<(), Error> {
         loop {
+            let requested = match &mut self.session {
+                Some(session) => session.take_lock_request()?,
+                None => false,
+            };
+            // A desktop that leaves the screen must not come back unlocked.
+            if requested || !self.on_screen() {
+                self.start_lock(Instant::now() + Duration::from_millis(LOCK_START_MS))?;
+            }
             if let Some(sleep) = &mut self.sleep {
                 while let Some(event) = sleep.take_event()? {
                     self.sleep_state = match event {
@@ -994,6 +1028,10 @@ impl Supervisor {
             }
             self.poll_locker()?;
             self.ensure_sleep_locked()?;
+            let secured = self.secured();
+            if let Some(session) = &mut self.session {
+                session.report_locked(secured);
+            }
             self.wait_for_activity(None)?;
         }
     }
@@ -1010,6 +1048,9 @@ impl Supervisor {
         add(self.controllers.parent_pidfd.as_raw_fd());
         if startup.is_none() {
             add(self.controllers.pam.as_fd().as_raw_fd());
+            if let Some(session) = &self.session {
+                add(session.as_fd().as_raw_fd());
+            }
             if let Some(sleep) = &self.sleep {
                 add(sleep.as_fd().as_raw_fd());
             }
@@ -1055,7 +1096,7 @@ impl Supervisor {
             timeout_ms = Some(remaining);
         }
         if let Some(locker) = &self.locker {
-            if !locker.is_locked() {
+            if !locker.is_locked() && !self.secured() {
                 let remaining = locker.remaining_ms()?;
                 timeout_ms = Some(timeout_ms.map_or(remaining, |current| current.min(remaining)));
             }

@@ -1,0 +1,7 @@
+[Unit]
+Description=Yu OS — switch the screen to another account
+CollectMode=inactive-or-failed
+
+[Service]
+Type=oneshot
+ExecStart=/usr/libexec/yuos-switch-user %i

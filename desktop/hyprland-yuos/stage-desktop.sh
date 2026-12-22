@@ -180,6 +180,11 @@ if [[ -d "$cached_stage" && -s "$cached_deps" \
     install -Dm0755 "$session/yuos-open-browser" "$stage/usr/local/bin/yuos-open-browser"
     install -Dm0644 "$session/helium.desktop" "$stage/usr/local/share/applications/helium.desktop"
     install -Dm0755 "$session/yuos-greeter" "$stage/usr/libexec/yuos-greeter"
+    install -Dm0755 "$session/yuos-switch-user" "$stage/usr/libexec/yuos-switch-user"
+    install -Dm0644 "$session/yuos-switch-user.conf" "$stage/usr/lib/tmpfiles.d/yuos-switch-user.conf"
+    for unit in yuos-switch-user@.service yuos-greetd@.service; do
+        install -Dm0644 "$session/$unit" "$stage/usr/lib/systemd/system/$unit"
+    done
     install -Dm0755 "$session/yuos-desktop-login" "$stage/usr/libexec/yuos-desktop-login"
     install -Dm0755 "$session/yuos-create-local-owner" "$stage/usr/libexec/yuos-create-local-owner"
     install -Dm0755 "$session/yuos-desktop-locales" "$stage/usr/libexec/yuos-desktop-locales"
@@ -208,6 +213,8 @@ if [[ -d "$cached_stage" && -s "$cached_deps" \
         "$stage/usr/share/polkit-1/actions/org.yuos.desktop.settings.policy"
     install -Dm0644 "$session/org.yuos.setup-update.policy" \
         "$stage/usr/share/polkit-1/actions/org.yuos.setup-update.policy"
+    install -Dm0644 "$session/20-yuos-switch-user.rules" \
+        "$stage/usr/share/polkit-1/rules.d/20-yuos-switch-user.rules"
     install -Dm0644 "$session/49-yuos-desktop.rules" \
         "$stage/usr/share/polkit-1/rules.d/49-yuos-desktop.rules"
     install -Dm0644 "$session/yuos-setup-update.rules" \
@@ -332,6 +339,11 @@ install -Dm0644 "$session/yuos-file-portal.service" "$stage/usr/lib/systemd/user
 install -Dm0644 "$session/yuos-desktop.pam" "$stage/etc/pam.d/yuos-desktop"
 install -Dm0644 "$session/desktop-session.env" "$stage/usr/share/yuos/desktop-session.env"
 install -Dm0755 "$session/yuos-greeter" "$stage/usr/libexec/yuos-greeter"
+install -Dm0755 "$session/yuos-switch-user" "$stage/usr/libexec/yuos-switch-user"
+install -Dm0644 "$session/yuos-switch-user.conf" "$stage/usr/lib/tmpfiles.d/yuos-switch-user.conf"
+for unit in yuos-switch-user@.service yuos-greetd@.service; do
+    install -Dm0644 "$session/$unit" "$stage/usr/lib/systemd/system/$unit"
+done
 install -Dm0755 "$session/yuos-desktop-login" "$stage/usr/libexec/yuos-desktop-login"
 for name in yuos-app-launch yuos-anr-dialog yuos-system-settings yuos-updates yuos-setup-update yuos-error-notify yuos-bug-report; do
     install -Dm0755 "$session/$name" "$stage/usr/libexec/$name"
@@ -340,6 +352,8 @@ install -Dm0644 "$session/org.yuos.desktop.settings.policy" \
     "$stage/usr/share/polkit-1/actions/org.yuos.desktop.settings.policy"
 install -Dm0644 "$session/org.yuos.setup-update.policy" \
     "$stage/usr/share/polkit-1/actions/org.yuos.setup-update.policy"
+install -Dm0644 "$session/20-yuos-switch-user.rules" \
+    "$stage/usr/share/polkit-1/rules.d/20-yuos-switch-user.rules"
 install -Dm0644 "$session/49-yuos-desktop.rules" \
     "$stage/usr/share/polkit-1/rules.d/49-yuos-desktop.rules"
 install -Dm0644 "$session/yuos-setup-update.rules" \

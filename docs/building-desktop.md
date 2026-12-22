@@ -100,5 +100,9 @@ lock before it sends sleep to logind. Return to the graphical session after
 resume so it can present
 the lock screen.
 
+Switch user, in the session menu or on the lock screen, gives the screen to
+another account. The current desktop is locked and its apps keep running;
+choosing its owner on the login screen returns to it. Log out closes them.
+
 Use the [coordinated logout/update procedure](updating.md#root-managed-desktop-session-lifetime)
 when replacing the compositor and display authority on an existing system.

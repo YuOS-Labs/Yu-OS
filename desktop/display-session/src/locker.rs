@@ -127,6 +127,17 @@ impl Locker {
         self.unlock_channel.is_some()
     }
 
+    pub fn is_admitted(&self) -> bool {
+        self.admitted
+    }
+
+    /// The compositor presents a lock only while it is on screen, so an
+    /// admitted locker may wait for that without expiring.
+    pub fn defer(&mut self) -> Result<(), Error> {
+        self.expires = monotonic_ms()?.saturating_add(LOCK_START_MS);
+        Ok(())
+    }
+
     pub fn has_pending_unlock(&self) -> bool {
         self.pending_unlock.is_some()
     }

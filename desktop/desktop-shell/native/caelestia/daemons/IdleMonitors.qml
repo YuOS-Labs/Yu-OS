@@ -52,7 +52,7 @@ Scope {
             required property var modelData
 
             enabled: {
-                if (!root.enabled || !(modelData.enabled ?? true))
+                if (!UserSwitch.onScreen || !root.enabled || !(modelData.enabled ?? true))
                     return false;
                 if (modelData.inhibitWhenAudio && root.hasPlayer)
                     return false;

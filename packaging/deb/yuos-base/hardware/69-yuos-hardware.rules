@@ -1,3 +1,6 @@
+# ydotool types for whoever is at the screen, without the input group's view of every key press.
+KERNEL=="uinput", SUBSYSTEM=="misc", TAG+="uaccess", OPTIONS+="static_node=uinput"
+
 # Tag the Framework 16 keyboard for active-seat access before 73-seat-late.rules.
 ACTION=="add|change", SUBSYSTEM=="hidraw", ATTRS{idVendor}=="32ac", ATTRS{idProduct}=="0012", TAG+="uaccess"
 

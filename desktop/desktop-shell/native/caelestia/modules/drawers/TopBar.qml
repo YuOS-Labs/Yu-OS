@@ -1247,7 +1247,7 @@ StyledWindow {
                         height: root.statusIconBtnWidth
                         padding: 0
                         anchors.horizontalCenter: parent.horizontalCenter
-                        highlighted: root.menuPage === "power" || root.menuPage === "logout"
+                        highlighted: ["power", "switch", "logout"].includes(root.menuPage)
                         Accessible.name: Tr.tr("Power menu")
                         onClicked: root.menuRequested("power")
                         contentItem: Item {
@@ -1738,7 +1738,7 @@ StyledWindow {
                         height: root.btnSize
                         padding: 0
                         anchors.verticalCenter: parent.verticalCenter
-                        highlighted: root.menuPage === "power" || root.menuPage === "logout"
+                        highlighted: ["power", "switch", "logout"].includes(root.menuPage)
                         Accessible.name: Tr.tr("Power menu")
                         contentItem: Item {
                             StatusIcon {

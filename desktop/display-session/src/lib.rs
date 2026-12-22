@@ -7,4 +7,6 @@ pub mod host;
 #[cfg(target_os = "linux")]
 mod locker;
 #[cfg(target_os = "linux")]
+mod session;
+#[cfg(target_os = "linux")]
 mod sleep;

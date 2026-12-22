@@ -1,0 +1,71 @@
+#!/usr/bin/python3 -I
+"""Hand the screen to another account, or to the login screen, and keep every session running.
+
+The argument is the account's UID, or 0 for the login screen.
+"""
+
+from pathlib import Path
+import pwd
+import sys
+import time
+
+from gi.repository import Gio, GLib
+
+
+LOGIND = "org.freedesktop.login1"
+SESSION = LOGIND + ".Session"
+CHOICE = Path("/run/yuos-switch-user/account")
+
+
+def call(bus, name, path, interface, method, arguments=None):
+    return bus.call_sync(name, path, interface, method, arguments, None,
+                         Gio.DBusCallFlags.NONE, 5000, None).unpack()
+
+
+def properties(bus, path, interface):
+    return call(bus, LOGIND, path, "org.freedesktop.DBus.Properties", "GetAll",
+                GLib.Variant("(s)", (interface,)))[0]
+
+
+def screen_sessions(bus):
+    seat = properties(bus, "/org/freedesktop/login1/seat/seat0", LOGIND + ".Seat")
+    return {path: row for _, path in seat["Sessions"]
+            if (row := properties(bus, path, SESSION))["State"] != "closing"}
+
+
+def wait_until(check, failure):
+    deadline = time.monotonic() + 10
+    while not check():
+        if time.monotonic() >= deadline:
+            sys.exit(failure)
+        time.sleep(0.05)
+
+
+def main(uid):
+    bus = Gio.bus_get_sync(Gio.BusType.SYSTEM, None)
+    sessions = screen_sessions(bus)
+    desktops = {path: row for path, row in sessions.items() if row["Service"] == "yuos-desktop"}
+    for path, row in desktops.items():
+        if row["Active"]:
+            # An unlocked desktop left behind would belong to whoever switches back.
+            call(bus, LOGIND, path, SESSION, "Lock")
+            wait_until(lambda: properties(bus, path, SESSION)["LockedHint"],
+                       "The desktop did not confirm its lock, so it stays on screen")
+
+    # The login screen selects this account; a running desktop asks for its own password.
+    CHOICE.write_text(pwd.getpwuid(uid).pw_name if uid else "")
+    target = next((path for path, row in desktops.items() if row["User"][0] == uid), None) or next(
+        (path for path, row in sessions.items() if row["Class"] == "greeter"), None)
+    if target:
+        call(bus, LOGIND, target, SESSION, "Activate")
+        return
+    call(bus, "org.freedesktop.systemd1", "/org/freedesktop/systemd1",
+         "org.freedesktop.systemd1.Manager", "StartUnit",
+         GLib.Variant("(ss)", (f"yuos-greetd@{time.monotonic_ns()}.service", "replace")))
+    # Until then, asking again joins this request instead of opening a second login.
+    wait_until(lambda: any(row["Class"] == "greeter" and row["Active"] for row in screen_sessions(bus).values()),
+               "The login screen did not open")
+
+
+if __name__ == "__main__":
+    main(int(sys.argv[1]))

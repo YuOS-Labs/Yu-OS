@@ -102,6 +102,15 @@ Singleton {
         root.active?.stop();
     }
 
+    Connections {
+        target: UserSwitch
+
+        function onOnScreenChanged(): void {
+            if (!UserSwitch.onScreen)
+                root.list.filter(player => player.isPlaying && player.canPause).forEach(player => player.pause());
+        }
+    }
+
     PersistentProperties {
         id: props
 

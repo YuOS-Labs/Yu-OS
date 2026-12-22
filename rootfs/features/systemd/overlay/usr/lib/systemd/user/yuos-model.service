@@ -2,6 +2,8 @@
 Description=Yu OS — Unified Local Model Broker
 After=default.target
 ConditionFileIsExecutable=/usr/local/bin/yu
+# Not for the login screen or other system accounts.
+ConditionUser=!@system
 StartLimitIntervalSec=300
 StartLimitBurst=5
 

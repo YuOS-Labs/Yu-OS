@@ -181,9 +181,18 @@ uses the Host's startup projection in the order of `desktop.optional_needs`
 in the signed manifest. This affects presentation only: Root still checks
 live authorization for every request.
 
-**Log out / switch user** asks the user to save work before confirming logout.
-Confirming exits this shell and returns to the account picker; it does not
-keep a second active desktop. The authenticated OS
+**Switch user** lists the other accounts that can sign in at this screen,
+checks the ones already signed in and offers the login screen. It starts the
+OS's [`yuos-switch-user@.service`](../hyprland-yuos/MODULE.md#switching-users),
+which locks this desktop and leaves it running. The row is hidden without
+another account and on a remote desktop. `services/UserSwitch.qml` also
+follows whether this desktop is on screen: off screen, media pauses and the
+idle actions stop, so it never turns off the display or sleeps the computer
+under someone else.
+
+**Log out** asks the user to save work before confirming. It exits this shell
+with status 10, the only exit after which the display host does not start the
+Shell again. The authenticated OS
 session subscriber observes that exit and lets PAM retire the exact display
 session. The Shell does not need authority to terminate a Linux user.
 

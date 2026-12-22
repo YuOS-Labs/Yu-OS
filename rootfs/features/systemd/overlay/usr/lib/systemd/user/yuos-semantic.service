@@ -3,6 +3,8 @@ Description=YuOS: semantic (embedding) document index daemon
 Documentation=man:yuos-semantic(1)
 After=yuos-recoll-index.service
 ConditionFileIsExecutable=/usr/local/bin/yuos-semantic-daemon
+# Not for the login screen or other system accounts.
+ConditionUser=!@system
 StartLimitIntervalSec=300
 StartLimitBurst=5
 

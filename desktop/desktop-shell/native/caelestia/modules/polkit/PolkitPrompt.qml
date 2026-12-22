@@ -94,6 +94,7 @@ Scope {
             readonly property real fontScale: GlobalConfig.appearance.font.scale
             readonly property string fontFamily: "Inter"
             readonly property var users: root.state?.users ?? []
+            readonly property bool showUser: root.state?.showUser === true
             readonly property int selectedUid: root.state?.selectedUid ?? -1
             readonly property string selectedUserLabel: {
                 const found = users.find(u => u.uid === selectedUid);
@@ -376,7 +377,7 @@ Scope {
                         Rectangle {
                             Layout.fillWidth: true
                             Layout.topMargin: 14
-                            visible: overlay.users.length > 1
+                            visible: overlay.showUser
                             implicitHeight: 30
                             radius: 7.5
                             color: overlay.fieldFill
@@ -399,6 +400,7 @@ Scope {
                                 }
 
                                 Text {
+                                    visible: overlay.users.length > 1
                                     text: "⌄"
                                     color: overlay.dim
                                     font.pixelSize: Math.round(12 * overlay.fontScale)
@@ -414,7 +416,7 @@ Scope {
 
                         Item {
                             Layout.fillWidth: true
-                            Layout.topMargin: overlay.users.length > 1 ? 7 : 15
+                            Layout.topMargin: overlay.showUser ? 7 : 15
                             implicitHeight: 30
 
                             Rectangle {

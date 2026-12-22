@@ -189,6 +189,8 @@ captions. The pinned Swaylock patch adds fractional-scale and viewporter
 surfaces, so the lock screen renders at the display's native pixel size.
 Authentication feedback and Caps Lock status stay on the lock surface;
 passwords never go to the renderer or the desktop Shell.
+Switch user appears under the password field when another account can sign in;
+Tab reaches it.
 The bottom-right power button opens Sleep, Shut down, and Restart on the lock surface.
 F10 opens the same menu; arrows or Tab select an action, Enter requests it,
 and Escape dismisses it. Requests use logind asynchronously with interactive
@@ -228,6 +230,29 @@ signal without polling; after each resume it sleeps again while the lid is
 still closed and the current lid setting is still sleep. Three wakes within 30 seconds of
 each other stop it to avoid a suspend loop. With "do nothing" the internal panel is disabled
 while an external monitor is attached and blanked otherwise.
+
+## Switching users
+
+Several accounts can stay signed in at the screen, each with its own desktop.
+Starting `yuos-switch-user@<uid>.service` hands the screen over: it has logind
+lock the desktop in front, waits until that lock is confirmed, then shows the
+account's running desktop, which asks for its password. An account without one,
+or UID 0, gets the login screen. `20-yuos-switch-user.rules` lets whoever is at
+seat0 start it.
+
+greetd runs one session, so `yuos-greetd@.service` opens every further login on
+the next free virtual terminal and closes it when it is no longer needed. The
+login screen checks the accounts whose desktop is open and returns to that
+desktop when one is chosen; `yuos-oobe --accounts --watch` keeps the list
+current.
+
+Shutting down would lose the work in the other desktops. While any is open,
+restart and shutdown need an administrator, and the power button on the login
+screen sleeps instead.
+
+The seat gives sound and `/dev/uinput` to the desktop on screen and takes them
+back when it leaves. Accounts are therefore not in the `audio` or `input`
+group, which would also let a background desktop read what others type.
 
 ## Required contracts
 

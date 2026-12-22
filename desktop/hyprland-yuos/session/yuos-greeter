@@ -9,4 +9,6 @@ shell=/usr/lib/yuos/system-desktop/bin/yuos-desktop-shell
 if [ -f "$marker" ]; then
     exec /usr/libexec/yuos-oobe --local
 fi
+# A login that yuos-greetd@ opened beside other desktops closes after use.
+grep -qx "vt = $XDG_VTNR" /etc/greetd/yuos-desktop.toml || export YUOS_EXTRA_LOGIN=1
 exec "$shell" --path /usr/share/yuos/oobe/greeter.qml

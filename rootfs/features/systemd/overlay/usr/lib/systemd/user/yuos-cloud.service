@@ -1,6 +1,8 @@
 [Unit]
 Description=YuOS: encrypted phone access through the Yu cloud relay
 ConditionFileIsExecutable=/usr/local/bin/yu
+# Not for the login screen or other system accounts.
+ConditionUser=!@system
 StartLimitIntervalSec=300
 StartLimitBurst=5
 

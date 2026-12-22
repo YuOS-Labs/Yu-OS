@@ -126,6 +126,10 @@ case "$component" in
             usr/lib/yuos/system-desktop/bin/yuos-desktop-shell
             usr/lib/yuos/system-desktop/app.json
             usr/libexec/yuos-greeter
+            usr/libexec/yuos-switch-user
+            usr/lib/systemd/system/yuos-switch-user@.service
+            usr/lib/systemd/system/yuos-greetd@.service
+            usr/share/polkit-1/rules.d/20-yuos-switch-user.rules
             usr/libexec/yuos-app-launch
             usr/libexec/yuos-anr-dialog
             usr/libexec/yuos-memory-guard

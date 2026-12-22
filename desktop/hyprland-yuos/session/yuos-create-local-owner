@@ -354,13 +354,11 @@ def create_owner():
             "yuos-desktop-users",
             "lpadmin",
             "systemd-journal",
-            "audio",
             "video",
             "render",
             "netdev",
             "bluetooth",
             "plugdev",
-            "input",
         ):
             try:
                 grp.getgrnam(group_name)

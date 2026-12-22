@@ -2,6 +2,8 @@
 Description=YuOS: Recoll real-time document indexing (inotify)
 Documentation=man:recollindex(1) man:recoll.conf(5)
 ConditionFileIsExecutable=/usr/bin/recollindex
+# Not for the login screen or other system accounts.
+ConditionUser=!@system
 StartLimitIntervalSec=300
 StartLimitBurst=5
 

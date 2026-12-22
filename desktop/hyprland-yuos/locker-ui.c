@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MIT
+#define _XOPEN_SOURCE 700 // getpwent
 #include <errno.h>
 #include <linux/input-event-codes.h>
 #include <math.h>
@@ -10,6 +11,7 @@
 #include <string.h>
 #include <systemd/sd-bus.h>
 #include <systemd/sd-event.h>
+#include <systemd/sd-login.h>
 #include <sys/timerfd.h>
 #include <time.h>
 #include <unistd.h>
@@ -29,6 +31,7 @@ enum {
 	FIELD_X = (CONTENT_WIDTH - FIELD_WIDTH) / 2,
 	BUTTON_X = FIELD_X + FIELD_WIDTH - FIELD_HEIGHT,
 	POWER_SIZE = 34, POWER_MENU_WIDTH = 184, POWER_ROW_HEIGHT = 40, POWER_ROWS = 3,
+	SWITCH_WIDTH = 112, SWITCH_HEIGHT = 28,
 };
 
 static const char *account = "Screen locked";
@@ -40,9 +43,11 @@ static sd_event *power_events;
 static bool power_open, power_pending;
 static int power_selection = -1;
 static char power_error[256];
+static bool can_switch, switch_focused, switch_hovered, switching;
+static char switch_error[256];
 
 enum target {
-	TARGET_NONE, TARGET_UNLOCK, TARGET_POWER, TARGET_SLEEP, TARGET_SHUTDOWN, TARGET_RESTART,
+	TARGET_NONE, TARGET_UNLOCK, TARGET_SWITCH, TARGET_POWER, TARGET_SLEEP, TARGET_SHUTDOWN, TARGET_RESTART,
 };
 
 static const struct {
@@ -79,8 +84,11 @@ static int power_reply(sd_bus_message *message, void *data, sd_bus_error *error)
 	power_pending = false;
 	const sd_bus_error *failure = sd_bus_message_get_error(message);
 	if (failure) {
+		// For example, someone else's desktop is still open.
+		bool needs_admin = sd_bus_error_has_name(failure, SD_BUS_ERROR_INTERACTIVE_AUTHORIZATION_REQUIRED);
 		snprintf(power_error, sizeof(power_error), "%s",
-				failure->message ? failure->message : failure->name);
+				needs_admin ? "Needs an administrator. Unlock first."
+				: failure->message ? failure->message : failure->name);
 		swaylock_log(LOG_ERROR, "Lock screen power request failed: %s", power_error);
 	} else {
 		power_open = false;
@@ -128,6 +136,63 @@ static void request_power(struct swaylock_state *state, int row) {
 		swaylock_log(LOG_ERROR, "%s", power_error);
 	} else {
 		power_pending = true;
+		power_dispatch(-1, 0, state);
+	}
+	damage_state(state);
+}
+
+// Only the computer's own screen can go to someone else, not a remote session.
+static bool other_accounts_can_sign_in(void) {
+	char *session = NULL, *seat = NULL;
+	bool local = sd_pid_get_session(0, &session) >= 0
+		&& sd_session_get_seat(session, &seat) >= 0 && strcmp(seat, "seat0") == 0;
+	free(seat);
+	free(session);
+	int accounts = 0;
+	const struct passwd *row;
+	setpwent();
+	while (local && accounts < 2 && (row = getpwent())) {
+		const char *shell = strrchr(row->pw_shell, '/');
+		accounts += row->pw_uid >= 1000 && row->pw_uid < 60000 && shell
+			&& strcmp(shell, "/nologin") != 0 && strcmp(shell, "/false") != 0;
+	}
+	endpwent();
+	return accounts > 1;
+}
+
+static void switch_done(void *data) {
+	switching = false;
+	damage_state(data);
+}
+
+static int switch_reply(sd_bus_message *message, void *data, sd_bus_error *error) {
+	const sd_bus_error *failure = sd_bus_message_get_error(message);
+	if (failure) {
+		switching = false;
+		snprintf(switch_error, sizeof(switch_error), "%s",
+				failure->message ? failure->message : failure->name);
+		swaylock_log(LOG_ERROR, "Switching the user failed: %s", switch_error);
+		damage_state(data);
+	}
+	return 0;
+}
+
+// The login screen takes over the display; this desktop stays locked behind it.
+static void request_switch(struct swaylock_state *state) {
+	if (switching) {
+		return;
+	}
+	switch_error[0] = '\0';
+	int result = power_bus ? sd_bus_call_method_async(power_bus, NULL,
+			"org.freedesktop.systemd1", "/org/freedesktop/systemd1",
+			"org.freedesktop.systemd1.Manager", "StartUnit", switch_reply, state,
+			"ss", "yuos-switch-user@0.service", "replace") : -ENOTCONN;
+	if (result < 0) {
+		snprintf(switch_error, sizeof(switch_error), "%s", strerror(-result));
+		swaylock_log(LOG_ERROR, "Switching the user failed: %s", switch_error);
+	} else {
+		switching = true;
+		loop_add_timer(state->eventloop, 5000, switch_done, state);
 		power_dispatch(-1, 0, state);
 	}
 	damage_state(state);
@@ -252,6 +317,7 @@ void yuos_lock_style_start(struct swaylock_state *state) {
 		size_t length = name ? strcspn(name, ",") : 0;
 		account = length ? g_utf8_make_valid(name, length) : g_utf8_make_valid(owner->pw_name, -1);
 	}
+	can_switch = other_accounts_can_sign_in();
 
 	// A wall-clock deadline also advances while the machine is suspended.
 	int fd = timerfd_create(CLOCK_REALTIME, TFD_CLOEXEC | TFD_NONBLOCK);
@@ -355,10 +421,23 @@ static void paint_avatar(cairo_t *cr, double y) {
 	}
 }
 
-static void paint_form(cairo_t *cr, const struct layout *box, enum auth_state auth,
-		size_t characters, bool caps_lock, bool light_background) {
-	bool checking = auth == AUTH_STATE_VALIDATING;
-	bool rejected = auth == AUTH_STATE_INVALID && !characters;
+static const char *form_hint(const struct swaylock_state *state) {
+	return state->auth_state == AUTH_STATE_VALIDATING ? "Checking password..."
+		: state->auth_state == AUTH_STATE_INVALID && !state->password.characters
+			? "Password not accepted. Try again."
+		: switch_error[0] ? switch_error
+		: state->xkb.caps_lock ? "Caps Lock is on." : NULL;
+}
+
+static double switch_line(const struct layout *box, const char *hint) {
+	return box->field_y + FIELD_HEIGHT + 17 + (hint ? 25 : 0);
+}
+
+static void paint_form(cairo_t *cr, const struct layout *box, const struct swaylock_state *state,
+		bool light_background) {
+	size_t characters = state->password.characters;
+	bool checking = state->auth_state == AUTH_STATE_VALIDATING;
+	bool rejected = state->auth_state == AUTH_STATE_INVALID && !characters;
 	bool enabled = !checking && characters > 0;
 	double y = box->field_y, mid = y + FIELD_HEIGHT / 2.0;
 	uint32_t border = rejected ? 0xffc4c0ff : 0xffffffb3;
@@ -406,14 +485,23 @@ static void paint_form(cairo_t *cr, const struct layout *box, enum auth_state au
 	cairo_set_line_cap(cr, CAIRO_LINE_CAP_ROUND);
 	cairo_stroke(cr);
 
-	const char *hint = checking ? "Checking password..."
-		: rejected ? "Password not accepted. Try again."
-		: caps_lock ? "Caps Lock is on." : NULL;
+	const char *hint = form_hint(state);
+	uint32_t quiet = light_background ? 0x3e5366ff : 0xd7e3efff;
 	if (hint) {
-		uint32_t ink = light_background ? (rejected ? 0x962620ff : 0x3e5366ff)
-			: (rejected ? border : 0xd7e3efff);
+		bool failed = rejected || hint == switch_error;
 		text(cr, hint, FIELD_X, y + FIELD_HEIGHT + 16, FIELD_WIDTH, 14,
-				ink, false, PANGO_ALIGN_CENTER);
+				!failed ? quiet : light_background ? 0x962620ff : 0xffc4c0ff, false, PANGO_ALIGN_CENTER);
+	}
+	if (can_switch) {
+		double line = switch_line(box, hint);
+		if (switch_focused || switch_hovered) {
+			rounded(cr, (CONTENT_WIDTH - SWITCH_WIDTH) / 2.0, line - SWITCH_HEIGHT / 2.0,
+					SWITCH_WIDTH, SWITCH_HEIGHT, SWITCH_HEIGHT / 2.0);
+			cairo_set_source_u32(cr, light_background ? 0x18263424 : 0xffffff2e);
+			cairo_fill(cr);
+		}
+		text(cr, switching ? "Switching..." : "Switch user", FIELD_X, line, FIELD_WIDTH, 14,
+				quiet, false, PANGO_ALIGN_CENTER);
 	}
 }
 
@@ -491,6 +579,23 @@ static void paint_power(cairo_t *cr, const struct layout *box) {
 	}
 }
 
+static bool switch_key(struct swaylock_state *state, xkb_keysym_t keysym) {
+	if (can_switch && keysym == XKB_KEY_Tab) {
+		switch_focused = !switch_focused;
+	} else if (!switch_focused) {
+		return false;
+	} else {
+		switch_focused = false;
+		if (keysym != XKB_KEY_Return && keysym != XKB_KEY_KP_Enter) {
+			damage_state(state);
+			return false;
+		}
+		request_switch(state);
+	}
+	damage_state(state);
+	return true;
+}
+
 bool yuos_lock_handle_key(struct swaylock_state *state, xkb_keysym_t keysym) {
 	if (!state->locked || state->auth_state == AUTH_STATE_VALIDATING) {
 		return false;
@@ -500,7 +605,7 @@ bool yuos_lock_handle_key(struct swaylock_state *state, xkb_keysym_t keysym) {
 		power_selection = -1;
 		power_error[0] = '\0';
 	} else if (!power_open) {
-		return false;
+		return switch_key(state, keysym);
 	} else if (keysym == XKB_KEY_Escape) {
 		power_open = false;
 	} else if (keysym == XKB_KEY_Up || keysym == XKB_KEY_Down || keysym == XKB_KEY_Tab) {
@@ -551,8 +656,7 @@ static bool render_form(struct swaylock_surface *surface, bool light_background)
 	cairo_save(cr);
 	cairo_translate(cr, (box.width / box.zoom - CONTENT_WIDTH) / 2, 0);
 	paint_clock(cr, &box, light_background ? 0x182634ff : 0xf4f8ffff);
-	paint_form(cr, &box, state->auth_state, state->password.characters,
-			state->xkb.caps_lock, light_background);
+	paint_form(cr, &box, state, light_background);
 	cairo_restore(cr);
 	paint_power(cr, &box);
 
@@ -662,7 +766,8 @@ void yuos_lock_pointer_leave(void *data, struct wl_pointer *pointer,
 	struct swaylock_seat *seat = data;
 	seat->pointer_focus = NULL;
 	seat->pressed_button = TARGET_NONE;
-	if (power_open && power_selection >= 0) {
+	if (switch_hovered || (power_open && power_selection >= 0)) {
+		switch_hovered = false;
 		power_selection = -1;
 		damage_state(seat->state);
 	}
@@ -673,8 +778,12 @@ void yuos_lock_pointer_motion(void *data, struct wl_pointer *pointer,
 	struct swaylock_seat *seat = data;
 	seat->pointer_x = wl_fixed_to_double(x);
 	seat->pointer_y = wl_fixed_to_double(y);
+	enum target target = pointer_target(seat);
+	if (switch_hovered != (target == TARGET_SWITCH)) {
+		switch_hovered = !switch_hovered;
+		damage_state(seat->state);
+	}
 	if (power_open) {
-		enum target target = pointer_target(seat);
 		int selection = target >= TARGET_SLEEP ? (int)target - TARGET_SLEEP : -1;
 		if (selection != power_selection) {
 			power_selection = selection;
@@ -705,6 +814,10 @@ static enum target pointer_target(const struct swaylock_seat *seat) {
 			return power_rows[(int)((y - menu_y - 6) / POWER_ROW_HEIGHT)].target;
 		}
 		x -= (box.width / box.zoom - CONTENT_WIDTH) / 2;
+		if (can_switch && fabs(x - CONTENT_WIDTH / 2.0) < SWITCH_WIDTH / 2.0
+				&& fabs(y - switch_line(&box, form_hint(seat->state))) < SWITCH_HEIGHT / 2.0) {
+			return TARGET_SWITCH;
+		}
 		return x >= BUTTON_X && x < FIELD_X + FIELD_WIDTH
 			&& y >= box.field_y && y < box.field_y + FIELD_HEIGHT
 			? TARGET_UNLOCK : TARGET_NONE;
@@ -733,6 +846,9 @@ void yuos_lock_pointer_button(void *data, struct wl_pointer *pointer,
 		if (target == TARGET_UNLOCK && can_submit(seat->state)) {
 			power_open = false;
 			swaylock_handle_key(seat->state, XKB_KEY_Return, 0);
+		} else if (target == TARGET_SWITCH) {
+			power_open = false;
+			request_switch(seat->state);
 		} else if (target == TARGET_POWER) {
 			power_open = !power_open;
 			power_selection = -1;

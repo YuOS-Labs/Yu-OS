@@ -130,6 +130,8 @@ StyledWindow {
                 Weather.reload();
             } else if (page === "dockwidgets") {
                 WidgetHub.reloadCatalog();
+            } else if (page === "power") {
+                UserSwitch.refresh();
             }
         }
         WidgetHub.previewActive = opened && (page === "dockwidgets" || page === "sysstats");
@@ -2898,20 +2900,21 @@ StyledWindow {
                             {label: Tr.tr("Lock"), badge: "Super+L", action: "lock"},
                             {label: Tr.tr("Sleep"), badge: "S", action: "suspend"},
                             {label: Tr.tr("Restart"), badge: "R", action: "reboot"},
-                            {label: Tr.tr("Log out / switch user"), badge: "E", action: "logout"},
+                            {label: Tr.tr("Switch user"), badge: "", action: "switch"},
+                            {label: Tr.tr("Log out"), badge: "E", action: "logout"},
                             {label: Tr.tr("Shut down"), badge: "P", action: "poweroff"}
-                        ]
+                        ].filter(row => row.action !== "switch" || UserSwitch.others.length > 0)
                         delegate: QuietButton {
                             id: powerRow
                             required property var modelData
                             Layout.fillWidth: true
-                            enabled: modelData.action === "lock" || modelData.action === "logout" || !Power.busy
+                            enabled: ["lock", "switch", "logout"].includes(modelData.action) || !Power.busy
                             onClicked: {
                                 if (modelData.action === "lock") {
                                     root.page = "";
                                     ScreenLock.request();
-                                } else if (modelData.action === "logout") {
-                                    root.page = "logout";
+                                } else if (modelData.action === "switch" || modelData.action === "logout") {
+                                    root.page = modelData.action;
                                 } else {
                                     root.page = "";
                                     Power.request(modelData.action);
@@ -2927,6 +2930,7 @@ StyledWindow {
                                     textFormat: Text.PlainText
                                 }
                                 Rectangle {
+                                    visible: powerRow.modelData.badge !== ""
                                     implicitWidth: shortcutLabel.implicitWidth + 10
                                     implicitHeight: 20
                                     radius: 5
@@ -2943,6 +2947,75 @@ StyledWindow {
                                     }
                                 }
                             }
+                        }
+                    }
+                }
+
+                ColumnLayout {
+                    visible: root.displayedPage === "switch"
+                    Layout.fillWidth: true
+                    spacing: 4
+
+                    Repeater {
+                        model: UserSwitch.others
+                        delegate: QuietButton {
+                            id: person
+                            required property var modelData
+                            Layout.fillWidth: true
+                            Accessible.name: modelData.session ? Tr.tr("%1, signed in").arg(modelData.name) : modelData.name
+                            onClicked: {
+                                root.page = "";
+                                UserSwitch.switchTo(modelData.uid);
+                            }
+                            contentItem: RowLayout {
+                                spacing: 10
+                                Rectangle {
+                                    implicitWidth: 30
+                                    implicitHeight: 30
+                                    radius: width / 2
+                                    color: "#e7edf4"
+                                    Image {
+                                        anchors.centerIn: parent
+                                        width: person.modelData.avatar ? parent.width : 18
+                                        height: width
+                                        source: person.modelData.avatar
+                                            ? `file:///usr/share/yuos/avatars/${person.modelData.avatar}.png`
+                                            : Quickshell.iconPath("yuos")
+                                        sourceSize: Qt.size(64, 64)
+                                        fillMode: Image.PreserveAspectFit
+                                    }
+                                }
+                                Text {
+                                    Layout.fillWidth: true
+                                    text: person.modelData.name
+                                    color: Quiet.ink
+                                    font.pixelSize: Math.round(13 * GlobalConfig.appearance.font.scale)
+                                    textFormat: Text.PlainText
+                                    elide: Text.ElideRight
+                                }
+                                Text {
+                                    visible: !!person.modelData.session
+                                    text: "✓"
+                                    color: Quiet.ink
+                                    font.pixelSize: Math.round(13 * GlobalConfig.appearance.font.scale)
+                                }
+                            }
+                        }
+                    }
+                    QuietButton {
+                        Layout.fillWidth: true
+                        text: Tr.tr("Login screen")
+                        onClicked: {
+                            root.page = "";
+                            UserSwitch.switchTo(0);
+                        }
+                        contentItem: Text {
+                            leftPadding: 40
+                            text: parent.text
+                            color: Quiet.ink
+                            font.pixelSize: Math.round(13 * GlobalConfig.appearance.font.scale)
+                            textFormat: Text.PlainText
+                            verticalAlignment: Text.AlignVCenter
                         }
                     }
                 }

@@ -1,0 +1,16 @@
+# Started by yuos-switch-user: greetd runs one session, so each further desktop
+# on this screen gets its own login on the next free virtual terminal.
+[Unit]
+Description=Yu OS — login beside the desktops already signed in
+After=greetd.service
+CollectMode=inactive-or-failed
+
+[Service]
+ExecStart=/usr/sbin/greetd --config /etc/greetd/yuos-desktop.toml --vt next
+IgnoreSIGPIPE=no
+SendSIGHUP=yes
+TimeoutStopSec=30s
+KeyringMode=shared
+# greetd reports the login screen's exit as an error. This one exits by design
+# once it has handed the screen to a desktop that was already signed in.
+SuccessExitStatus=1
