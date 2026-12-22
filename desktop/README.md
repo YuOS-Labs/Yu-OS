@@ -12,7 +12,10 @@ depend on the desktop. Existing Apps keep their identities and shared
 toolkit without requiring the previous shell.
 
 New user accounts start with neutral GTK 3 and GTK 4 styles from `/etc/skel`,
-keeping client-side title bars aligned with the Shell.
+keeping client-side title bars aligned with the Shell. They also start with an
+unencrypted default keyring, so Apps never ask for a keyring password after
+automatic or fingerprint sign-in, or after an administrator password reset.
+The Ubuntu package leaves new accounts' keyrings to the host.
 
 `yuos-core` owns the graphical Agent and its runtime libraries. Its XDG
 window is independent of this desktop; cross-desktop runtime acceptance is

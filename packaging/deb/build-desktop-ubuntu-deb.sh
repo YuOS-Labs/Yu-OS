@@ -38,10 +38,11 @@ cp -a -- "$DEBIAN_STAGE" "$stage"
 trap 'rm -rf -- "$stage"' EXIT
 rm -rf -- "$stage/DEBIAN"
 
-# Ubuntu owns boot, updates, power-off, fonts, MIME defaults and global policy.
-# The Yu OS session needs the Yu OS login's display host, so other display
-# managers must not list it.
+# Ubuntu owns boot, updates, power-off, fonts, MIME defaults, new accounts'
+# keyrings and global policy. The Yu OS session needs the Yu OS login's display
+# host, so other display managers must not list it.
 rm -rf -- \
+    "$stage/etc/skel/.local" \
     "$stage/etc/default/grub.d/60-yuos-desktop-recovery.cfg" \
     "$stage/etc/systemd/zram-generator.conf" \
     "$stage/etc/apt/apt.conf.d/20auto-upgrades" \

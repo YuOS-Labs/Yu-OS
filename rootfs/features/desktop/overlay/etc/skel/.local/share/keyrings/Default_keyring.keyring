@@ -1,0 +1,4 @@
+# Unencrypted, so apps never ask for a keyring password after automatic or
+# fingerprint sign-in, or after an administrator resets the login password.
+[keyring]
+display-name=Default keyring
