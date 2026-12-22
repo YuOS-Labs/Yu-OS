@@ -341,7 +341,7 @@ def nvidia_package(profile, source, provenance, work, out, kernel_version):
     options.write_text(f"options nvidia NVreg_EnableS0ixPowerManagement=1\noptions nvidia_drm modeset=1 fbdev=1\n{softdep}\n",
                        encoding="utf-8")
     package(
-        stage, out, "yuos-nvidia-platform", version + "+yuos4", profile["arch"],
+        stage, out, "yuos-nvidia-platform", version + "+yuos5", profile["arch"],
         f"linux-image-{release.lower()} (= {kernel_version}), libglvnd0, libegl1, libgl1, libgbm1, libx11-6, libxext6, libvulkan1, "
         "libnvidia-egl-gbm1, libnvidia-egl-wayland1",
         "Matched NVIDIA platform kernel modules and driver libraries", provenance,
