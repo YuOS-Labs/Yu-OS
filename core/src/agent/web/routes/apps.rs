@@ -326,6 +326,9 @@ pub async fn resource(
                 (header::CONTENT_SECURITY_POLICY, APP_CSP),
                 (header::REFERRER_POLICY, "no-referrer"),
                 (header::X_CONTENT_TYPE_OPTIONS, "nosniff"),
+                // The sandboxed frame has an opaque origin, so its own module
+                // scripts and fonts are cross-origin requests.
+                (header::ACCESS_CONTROL_ALLOW_ORIGIN, "*"),
             ],
             bytes,
         )

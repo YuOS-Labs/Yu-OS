@@ -96,6 +96,8 @@ web UI.
   sandbox without same-origin access. View-bound nonces relay only the owning
   App's declared MCP tools through the existing CLI App-service path, including
   an exact package binding. App frames receive no Agent Web token or task API.
+  Only these `/app-ui/` resources may be read from another origin; `/api`
+  sends no CORS headers, so another website cannot call it even with a token.
 - Keep Copilot authorization and model configuration as separate visible
   stages. Only pending/slow-down responses continue polling; failures remain
   visible after refresh, and cancellation prevents late configuration writes.

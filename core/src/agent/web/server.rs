@@ -4,7 +4,6 @@ use axum::extract::DefaultBodyLimit;
 use axum::middleware;
 use axum::routing::{get, post};
 use axum::Router;
-use tower_http::cors::{Any, CorsLayer};
 
 use crate::agent::web::assets;
 use crate::agent::web::auth::require_token;
@@ -15,11 +14,6 @@ const CONTINUITY_IMPORT_MAX_HTTP_BYTES: usize = 256 * 1024;
 const CHAT_MAX_HTTP_BYTES: usize = crate::agent::attachments::MAX_SUBMIT_BYTES;
 
 pub fn build_app(state: AppState) -> Router {
-    let cors = CorsLayer::new()
-        .allow_methods(Any)
-        .allow_headers(Any)
-        .allow_origin(Any);
-
     Router::new()
         // Static shell.
         .route("/", get(assets::index))
@@ -307,6 +301,5 @@ pub fn build_app(state: AppState) -> Router {
         .route("/api/setup/oauth/start", post(routes::setup::oauth_start))
         .route("/api/setup/oauth/poll", post(routes::setup::oauth_poll))
         .layer(middleware::from_fn_with_state(state.clone(), require_token))
-        .layer(cors)
         .with_state(state)
 }
