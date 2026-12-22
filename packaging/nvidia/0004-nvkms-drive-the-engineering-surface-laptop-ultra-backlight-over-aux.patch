@@ -1,13 +1,173 @@
-nvkms: drive the engineering Surface Laptop Ultra backlight over AUX
+nvkms: drive the engineering Surface Laptop Ultra backlight
 
 Engineering Surface Laptop Ultra units (GPU 10de:2e03, subsystem
-10de:0000) carry engineering GPU, VBIOS and TCON firmware whose backlight
+10de:0000) carry engineering GPU and VBIOS firmware whose backlight
 control chain does not match the production driver's, so the panel shows
 an image with its backlight off at any brightness RM sets. On these units,
 bypass RM and drive the TCON over AUX: DPCD backlight mode, target
 luminance and brightness, then the backlight enable bit, again after every
 modeset that powers the panel up.
+
+The TCON (MSHW0380) needs more than that. It starts in a dimming mode that
+works through lookup tables these units lack, and gives the mini-LEDs a duty
+of 0. Its normal mode needs no tables, but passes a single frame of duties to
+the LEDs' FPGA, when it is selected; the brightness set over AUX never gets
+there. Over the TCON's I2C bus, turn local dimming off, use the TCON's power
+limit as the brightness and select that mode again to pass it on. The limit is
+relative to the target luminance, so keep that at its maximum. Measured LED
+power: 1 W at 0 %, 10.7 W at 60 %, 16.6 W at 100 %.
 ---
+diff --git a/kernel-open/nvidia-modeset/nvidia-modeset-linux.c b/kernel-open/nvidia-modeset/nvidia-modeset-linux.c
+index 62986c4..a079dc6 100644
+--- a/kernel-open/nvidia-modeset/nvidia-modeset-linux.c
++++ b/kernel-open/nvidia-modeset/nvidia-modeset-linux.c
+@@ -37,6 +37,9 @@
+ #include <linux/freezer.h>
+ #include <linux/poll.h>
+ #include <linux/cdev.h>
++#include <linux/acpi.h>
++#include <linux/i2c.h>
++#include <linux/workqueue.h>
+ 
+ #include <acpi/video.h>
+ 
+@@ -1427,6 +1430,111 @@ void nvkms_unregister_backlight(struct nvkms_backlight_device *nvkms_bd)
+ #endif /* IS_ENABLED(CONFIG_BACKLIGHT_CLASS_DEVICE) */
+ }
+ 
++/*************************************************************************
++ * Mini-LED backlight of engineering Surface Laptop Ultra units
++ *
++ * The panel's TCON computes the duty of every LED zone and sends it to an
++ * FPGA. It starts in a mode that dims through lookup tables, which these units
++ * lack, so the duty is 0. Its normal mode needs no tables, but there it sends
++ * the FPGA a single frame, when the mode is selected: neither the picture nor
++ * a brightness set over AUX reaches the LEDs. So turn local dimming off, take
++ * the TCON's power limit as the brightness, and select the mode again to send
++ * the result.
++ *************************************************************************/
++
++#define NVKMS_TCON_STATE            0x60
++#define NVKMS_TCON_COMMAND          0x62
++#define NVKMS_TCON_READY            2
++
++static void nvkms_tcon_work(struct work_struct *work);
++static DECLARE_DELAYED_WORK(nvkms_tcon_dwork, nvkms_tcon_work);
++static NvU32 nvkms_tcon_brightness;
++static int nvkms_tcon_tries;
++
++static NvBool nvkms_tcon_send(struct i2c_adapter *adapter, u8 *command, int size)
++{
++    u8 query[] = { 0x00, 0xf2 }, state = 0;
++    struct i2c_msg status[] = {
++        { .addr = NVKMS_TCON_STATE, .len = sizeof(query), .buf = query },
++        { .addr = NVKMS_TCON_STATE, .flags = I2C_M_RD, .len = 1, .buf = &state },
++    };
++    struct i2c_msg msg = {
++        .addr = NVKMS_TCON_COMMAND, .len = size, .buf = command
++    };
++    int i;
++
++    for (i = 0; i < 50; i++) {
++        if (i2c_transfer(adapter, status, 2) == 2 && state == NVKMS_TCON_READY) {
++            return i2c_transfer(adapter, &msg, 1) == 1;
++        }
++        msleep(20);
++    }
++
++    return NV_FALSE;
++}
++
++static void nvkms_tcon_work(struct work_struct *work)
++{
++    NvU32 brightness = READ_ONCE(nvkms_tcon_brightness);
++    /* The duty is proportional to the limit: 5 % of its maximum at 160, 88 % at 2800. */
++    u16 limit = brightness < 100 ? 160 + brightness * 30 : 4095;
++    u8 hi = limit >> 8, lo = limit & 0xff;
++    struct { u8 size, command[6]; } setup[] = {
++        { 3, { 0xff, 0xf8, 0 } },               /* local dimming off */
++        { 4, { 0xff, 0x5e, 0, 50 } },           /* reach a new limit in 50 ms */
++        { 4, { 0xff, 0xfa, 0, 1 } },            /* limit SDR */
++        { 4, { 0xff, 0xfa, 1, 1 } },            /* limit HDR */
++        { 6, { 0xff, 0x9c, hi, lo, hi, lo } },  /* the limits */
++    };
++    u8 normal_mode[] = { 0xff, 0xf7, 0 };
++    struct i2c_adapter *adapter = NULL;
++    acpi_handle bus;
++    NvBool ok = NV_TRUE;
++    int i;
++
++    if (ACPI_SUCCESS(acpi_get_handle(NULL, "\\_SB.I2C2", &bus))) {
++        adapter = i2c_acpi_find_adapter_by_handle(bus);
++    }
++
++    if (adapter == NULL) {
++        /* The bus's driver may load after this one. */
++        if (nvkms_tcon_tries-- > 0) {
++            queue_delayed_work(system_freezable_wq, &nvkms_tcon_dwork, HZ / 5);
++        }
++        return;
++    }
++
++    for (i = 0; ok && i < ARRAY_SIZE(setup); i++) {
++        ok = nvkms_tcon_send(adapter, setup[i].command, setup[i].size);
++    }
++
++    /* Follow the limit to its new value, unless the next one is waiting. */
++    for (i = 0; ok && i < 8 && !delayed_work_pending(&nvkms_tcon_dwork); i++) {
++        ok = nvkms_tcon_send(adapter, normal_mode, sizeof(normal_mode));
++        msleep(40);
++    }
++
++    put_device(&adapter->dev);
++
++    if (!ok) {
++        printk(KERN_WARNING NVKMS_LOG_PREFIX
++               "The panel's TCON takes no commands; its brightness is not set.\n");
++    }
++}
++
++NvBool nvkms_set_tcon_brightness(NvU32 brightness)
++{
++    if (!acpi_dev_present("MSHW0380", NULL, -1)) {
++        return NV_FALSE;
++    }
++
++    WRITE_ONCE(nvkms_tcon_brightness, brightness);
++    nvkms_tcon_tries = 150;
++    mod_delayed_work(system_freezable_wq, &nvkms_tcon_dwork, 0);
++
++    return NV_TRUE;
++}
++
+ /*************************************************************************
+  * Common to both user-space and kapi NVKMS interfaces
+  *************************************************************************/
+@@ -2234,6 +2342,8 @@ static void __exit nvkms_exit(void)
+     nvKmsModuleUnload();
+     up(&nvkms_lock);
+ 
++    cancel_delayed_work_sync(&nvkms_tcon_dwork);
++
+     /*
+      * At this point, any pending tasks should be marked canceled, but
+      * we still need to drain them, so that nvkms_kthread_q_callback() doesn't
+diff --git a/kernel-open/nvidia-modeset/nvidia-modeset-os-interface.h b/kernel-open/nvidia-modeset/nvidia-modeset-os-interface.h
+index dc33314..fa6658b 100644
+--- a/kernel-open/nvidia-modeset/nvidia-modeset-os-interface.h
++++ b/kernel-open/nvidia-modeset/nvidia-modeset-os-interface.h
+@@ -392,5 +392,11 @@ nvkms_register_backlight(NvU32 gpu_id, NvU32 display_id, void *drv_priv,
+ 
+ void nvkms_unregister_backlight(struct nvkms_backlight_device *nvkms_bd);
+ 
++/*!
++ * Set the brightness, in percent, of an engineering Surface Laptop Ultra's
++ * panel over its TCON's I2C bus. Returns NV_FALSE on other systems.
++ */
++NvBool nvkms_set_tcon_brightness(NvU32 brightness);
++
+ #endif /* _NVIDIA_MODESET_OS_INTERFACE_H_ */
+ 
 diff --git a/src/nvidia-modeset/include/nvkms-private.h b/src/nvidia-modeset/include/nvkms-private.h
 index b28257e..f466ee0 100644
 --- a/src/nvidia-modeset/include/nvkms-private.h
@@ -36,6 +196,22 @@ index bf4f386..1be8a8a 100644
      } auxBacklight;
  
      /*
+diff --git a/src/nvidia-modeset/os-interface/include/nvidia-modeset-os-interface.h b/src/nvidia-modeset/os-interface/include/nvidia-modeset-os-interface.h
+index dc33314..fa6658b 100644
+--- a/src/nvidia-modeset/os-interface/include/nvidia-modeset-os-interface.h
++++ b/src/nvidia-modeset/os-interface/include/nvidia-modeset-os-interface.h
+@@ -392,5 +392,11 @@ nvkms_register_backlight(NvU32 gpu_id, NvU32 display_id, void *drv_priv,
+ 
+ void nvkms_unregister_backlight(struct nvkms_backlight_device *nvkms_bd);
+ 
++/*!
++ * Set the brightness, in percent, of an engineering Surface Laptop Ultra's
++ * panel over its TCON's I2C bus. Returns NV_FALSE on other systems.
++ */
++NvBool nvkms_set_tcon_brightness(NvU32 brightness);
++
+ #endif /* _NVIDIA_MODESET_OS_INTERFACE_H_ */
+ 
 diff --git a/src/nvidia-modeset/src/nvkms-rm.c b/src/nvidia-modeset/src/nvkms-rm.c
 index a8eaeb4..764576a 100644
 --- a/src/nvidia-modeset/src/nvkms-rm.c
@@ -53,7 +229,7 @@ index a8eaeb4..764576a 100644
          params.brightnessType = NV0073_CTRL_SPECIFIC_BACKLIGHT_BRIGHTNESS_TYPE_PERCENT100;
  
 diff --git a/src/nvidia-modeset/src/nvkms.c b/src/nvidia-modeset/src/nvkms.c
-index 2af449d..a6ce5f2 100644
+index 2af449d..297e95c 100644
 --- a/src/nvidia-modeset/src/nvkms.c
 +++ b/src/nvidia-modeset/src/nvkms.c
 @@ -50,6 +50,7 @@
@@ -116,7 +292,7 @@ index 2af449d..a6ce5f2 100644
          return NULL;
      }
  
-@@ -7312,6 +7326,108 @@ static NvBool SetLuminanceBacklight(NVDispEvoRec *pDispEvo,
+@@ -7312,6 +7326,113 @@ static NvBool SetLuminanceBacklight(NVDispEvoRec *pDispEvo,
      return ok;
  }
  
@@ -154,6 +330,11 @@ index 2af449d..a6ce5f2 100644
 +{
 +    NvU8 rev = 0, cap2 = 0, gcap2 = 0, control = 0;
 +    NvU32 level;
++
++    if (nvkms_set_tcon_brightness(brightness)) {
++        /* What it sets there is relative to the luminance set here. */
++        brightness = 100;
++    }
 +
 +    if (!nvReadDPCDReg(pConnectorEvo, NV_EDP_DPCD_REV, &rev) ||
 +        !nvReadDPCDReg(pConnectorEvo, NV_EDP_BACKLIGHT_ADJUSTMENT_CAP, &cap2) ||
@@ -225,7 +406,7 @@ index 2af449d..a6ce5f2 100644
  /*
   * The panel forgets a brightness set over AUX when it is powered off; set it
   * again once a modeset has brought the panel back up.
-@@ -7328,6 +7444,15 @@ void nvKmsRestoreBacklightOverAux(NVDispEvoRec *pDispEvo,
+@@ -7328,6 +7449,15 @@ void nvKmsRestoreBacklightOverAux(NVDispEvoRec *pDispEvo,
          return;
      }
  
@@ -241,7 +422,7 @@ index 2af449d..a6ce5f2 100644
      pPanel = GetLuminanceBacklightConnector(pDispEvo,
                                              pDispEvo->auxBacklight.displayId,
                                              &cap2);
-@@ -7345,6 +7470,11 @@ NvBool nvKmsGetBacklight(NvU32 display_id, void *drv_priv, NvU32 *brightness)
+@@ -7345,6 +7475,11 @@ NvBool nvKmsGetBacklight(NvU32 display_id, void *drv_priv, NvU32 *brightness)
      NVConnectorEvoPtr pConnectorEvo;
      NvU8 cap2 = 0;
  
@@ -253,7 +434,7 @@ index 2af449d..a6ce5f2 100644
      params.displayId = display_id;
      params.brightnessType = NV0073_CTRL_SPECIFIC_BACKLIGHT_BRIGHTNESS_TYPE_PERCENT100;
  
-@@ -7374,6 +7504,11 @@ NvBool nvKmsSetBacklight(NvU32 display_id, void *drv_priv, NvU32 brightness)
+@@ -7374,6 +7509,11 @@ NvBool nvKmsSetBacklight(NvU32 display_id, void *drv_priv, NvU32 brightness)
      NVDevEvoRec *pDevEvo = pDispEvo->pDevEvo;
      NvBool luminance;
  
@@ -265,7 +446,7 @@ index 2af449d..a6ce5f2 100644
      params.displayId  = display_id;
      params.brightness = brightness;
      params.brightnessType = NV0073_CTRL_SPECIFIC_BACKLIGHT_BRIGHTNESS_TYPE_PERCENT100;
-@@ -7420,6 +7555,22 @@ NvBool nvKmsRegisterLuminanceBacklight(NVDispEvoRec *pDispEvo,
+@@ -7420,6 +7560,22 @@ NvBool nvKmsRegisterLuminanceBacklight(NVDispEvoRec *pDispEvo,
      return TRUE;
  }
  

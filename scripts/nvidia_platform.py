@@ -82,6 +82,10 @@ def stage_nvidia_userspace(archive, version, work, stage):
                 (libdir / soname).symlink_to(name)
             if base != soname:
                 (libdir / base).symlink_to(soname)
+    # Without this backend, libgbm falls back to dumb buffers, which the driver's EGL cannot import.
+    backend = libdir / "aarch64-linux-gnu/gbm/nvidia-drm_gbm.so"
+    backend.parent.mkdir(parents=True)
+    backend.symlink_to("../../libnvidia-allocator.so.1")
 
     firmware = stage / f"usr/lib/firmware/nvidia/{version}"
     for blob in sorted((driver / "firmware").glob("*.bin")):

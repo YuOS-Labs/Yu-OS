@@ -2,26 +2,19 @@ soundwire/pinctrl: bring up the Surface Laptop Ultra (NVIDIA N1x) audio
 
 Its SoundWire link 0 pads (GPIO66, GPIO67) come up at 2 mA while its ACPI
 tables ask for 8 mA, so the bus never syncs cleanly with its codecs; set
-them to 8 mA on Microsoft machines. Add its codec layout to the MediaTek
-SoundWire machine table: two RT1320 speaker amplifiers, the first also
-carrying the internal microphone array, and an RT721 for the jack.
+them to 8 mA on machines with its embedded controller (MSHW0733), as
+engineering samples have other DMI strings. Add its codec layout to the
+MediaTek SoundWire machine table: two RT1320 speaker amplifiers, the first
+also carrying the internal microphone array, and an RT721 for the jack.
 
 Based on Teo Casares' Surface Laptop Ultra work:
 https://gist.github.com/teo-casares/8b64949638e1952602a7f435bb34d5b8
 ---
 diff --git a/drivers/pinctrl/mediatek/pinctrl-mt8901.c b/drivers/pinctrl/mediatek/pinctrl-mt8901.c
-index 4c3cca4e7..b6f4b407e 100644
+index 4c3cca4..09565c2 100644
 --- a/drivers/pinctrl/mediatek/pinctrl-mt8901.c
 +++ b/drivers/pinctrl/mediatek/pinctrl-mt8901.c
-@@ -6,6 +6,7 @@
- 
- #include <linux/module.h>
- #include <linux/acpi.h>
-+#include <linux/dmi.h>
- #include "pinctrl-mtk-mt8901.h"
- #include "pinctrl-paris.h"
- 
-@@ -1439,6 +1440,37 @@ static const struct mtk_pin_soc mt8901_data = {
+@@ -1439,6 +1439,38 @@ static const struct mtk_pin_soc mt8901_data = {
  	.num_eint_event_unmask = ARRAY_SIZE(mt8901_eint_event_unmask),
  };
  
@@ -36,7 +29,8 @@ index 4c3cca4e7..b6f4b407e 100644
 +	static const unsigned int pins[] = { 66, 67 };
 +	int i, err;
 +
-+	if (!dmi_match(DMI_SYS_VENDOR, "Microsoft Corporation"))
++	/* Its embedded controller: engineering samples have other DMI strings. */
++	if (!acpi_dev_present("MSHW0733", NULL, -1))
 +		return;
 +
 +	for (i = 0; i < ARRAY_SIZE(pins); i++) {
@@ -69,7 +63,7 @@ index 4c3cca4e7..b6f4b407e 100644
  
  static int __init mt8901_pinctrl_init(void)
 diff --git a/drivers/soundwire/mediatek/mtk-sdw-mach.c b/drivers/soundwire/mediatek/mtk-sdw-mach.c
-index 32b1a59e3..a9e9f28f9 100644
+index 32b1a59..a9e9f28 100644
 --- a/drivers/soundwire/mediatek/mtk-sdw-mach.c
 +++ b/drivers/soundwire/mediatek/mtk-sdw-mach.c
 @@ -417,7 +417,76 @@ static const struct snd_soc_acpi_link_adr mtk_sdw_cs42l43_cs35l56x4_l1[] = {

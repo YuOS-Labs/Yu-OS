@@ -235,7 +235,7 @@ def kernel_package(profile, source, provenance, work, out, *, board_tools=False)
             thinkpad_camera_trees(boards, work, provenance)
             version += "+yuos3"
         elif "kernel_patches" in profile:
-            version += "+yuos2"
+            version += "+yuos3"
         else:
             version += "+yuos1"
         write_qualcomm_boards(boards)
@@ -339,7 +339,7 @@ def nvidia_package(profile, source, provenance, work, out, kernel_version):
     softdep = "softdep nvidia pre: n1x_carveout_memmap post: nvidia_drm" if carveout else "softdep nvidia post: nvidia_drm"
     options.write_text(f"options nvidia_drm modeset=1 fbdev=1\n{softdep}\n", encoding="utf-8")
     package(
-        stage, out, "yuos-nvidia-platform", version + "+yuos3", profile["arch"],
+        stage, out, "yuos-nvidia-platform", version + "+yuos4", profile["arch"],
         f"linux-image-{release.lower()} (= {kernel_version}), libglvnd0, libegl1, libgl1, libgbm1, libx11-6, libxext6, libvulkan1, "
         "libnvidia-egl-gbm1, libnvidia-egl-wayland1",
         "Matched NVIDIA platform kernel modules and driver libraries", provenance,
