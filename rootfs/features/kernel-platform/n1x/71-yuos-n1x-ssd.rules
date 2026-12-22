@@ -1,0 +1,3 @@
+# An engineering Surface Laptop Ultra (NVIDIA N1x) sometimes loses the PCIe link of its SSD while that powers up, and the
+# wake hangs. Keep the SSD powered in sleep.
+ACTION=="add", SUBSYSTEM=="pci", ATTR{[dmi/id]sys_vendor}=="OEMQAJ", ATTR{class}=="0x010802", ATTR{d3cold_allowed}="0"
