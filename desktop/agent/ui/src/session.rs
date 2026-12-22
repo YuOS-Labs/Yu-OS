@@ -192,6 +192,8 @@ pub(crate) struct LocalSession {
     pub(crate) legacy: bool,
     pub(crate) running: bool,
     pub(crate) temporary: bool,
+    pub(crate) external_agent: bool,
+    pub(crate) external_agent_session_id: Option<String>,
 }
 
 impl LocalSession {
@@ -214,6 +216,8 @@ impl LocalSession {
             legacy: false,
             running: false,
             temporary: false,
+            external_agent: false,
+            external_agent_session_id: None,
         }
     }
 
@@ -221,6 +225,15 @@ impl LocalSession {
         Self {
             temporary: true,
             manageable: false,
+            ..Self::new()
+        }
+    }
+
+    fn new_external_agent() -> Self {
+        Self {
+            title: "Copilot".to_string(),
+            manageable: false,
+            external_agent: true,
             ..Self::new()
         }
     }
@@ -244,6 +257,8 @@ impl LocalSession {
             legacy: summary.legacy,
             running: summary.running,
             temporary: false,
+            external_agent: false,
+            external_agent_session_id: None,
         }
     }
 
@@ -383,6 +398,11 @@ impl SessionState {
 
     pub(crate) fn new_session(&mut self) {
         self.sessions.push(LocalSession::new());
+        self.active = self.sessions.len() - 1;
+    }
+
+    pub(crate) fn new_external_agent_session(&mut self) {
+        self.sessions.push(LocalSession::new_external_agent());
         self.active = self.sessions.len() - 1;
     }
 

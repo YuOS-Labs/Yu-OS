@@ -130,6 +130,28 @@ pub(crate) fn fetch_models_task(endpoint: BridgeEndpoint) -> Task<Message> {
     )
 }
 
+pub(crate) fn copilot_prompt_task(
+    endpoint: BridgeEndpoint,
+    session_index: usize,
+    prompt: String,
+    session_id: Option<String>,
+    cwd: String,
+) -> Task<Message> {
+    Task::perform(
+        async move {
+            crate::bridge::copilot_prompt(endpoint, prompt, session_id, cwd)
+                .await
+                .map_err(|error| format!("{error:#}"))
+        },
+        move |result| {
+            cosmic::Action::App(Message::CopilotPromptFinished {
+                session_index,
+                result,
+            })
+        },
+    )
+}
+
 pub(crate) fn fetch_sessions_task(endpoint: BridgeEndpoint, archived: bool) -> Task<Message> {
     Task::perform(
         async move {

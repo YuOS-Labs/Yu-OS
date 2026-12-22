@@ -15,6 +15,7 @@ use crate::state::AppState;
 
 mod activities;
 mod chat;
+mod copilot;
 mod models;
 mod memory;
 mod nearby;
@@ -32,6 +33,7 @@ const CHAT_MAX_HTTP_BYTES: usize = yuos_agent_protocol::MAX_CHAT_REQUEST_BYTES;
 pub fn api() -> Router<AppState> {
     Router::new()
         .route("/health", get(|| async { "ok" }))
+        .route("/external-agents/copilot/prompt", post(copilot::prompt))
         .route("/nearby",get(nearby::status))
         .route("/nearby/control",post(nearby::control))
         .route("/workspaces",get(workspaces::list))

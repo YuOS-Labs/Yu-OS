@@ -35,6 +35,7 @@ desktop/agent/
 │       ├── state.rs        # port discovery + shared yuosd client
 │       └── routes/
 │           ├── chat.rs     # POST /api/chat   (SSE stream)
+│       ├── copilot.rs  # POST /api/external-agents/copilot/prompt (ACP)
 │           ├── activities.rs # shared Activity service + durable work admission
 │           ├── sessions.rs # canonical list/get/update/fork/history + legacy read-only projection
 │           ├── models.rs   # GET /api/models
@@ -105,6 +106,14 @@ are not verified effects, and goal completion remains explicit.
            │  task + notification RPC │
            └──────────────────────────┘
 ```
+
+           The bridge also exposes a bearer-authenticated Copilot ACP route. It launches
+           the user's `copilot --acp` process for each turn and asks Copilot to load the
+           provider-owned session ID before continuing. ACP tool permission requests are
+           cancelled; this chat does not yet provide an interactive permission decision.
+           The UI currently retains external session IDs only for the lifetime of the
+           window, so reopening provider-owned sessions from the sidebar is not yet
+           implemented.
 
 Native desktop delivery is independent of this bridge. The
 [Root GUI resource](../../core/src/yuosd/gui/MODULE.md#notification-presentation)

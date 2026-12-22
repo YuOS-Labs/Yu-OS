@@ -2647,7 +2647,8 @@ impl App {
         } else {
             fl!("ask-anything")
         };
-        let can_submit = !self.voice.is_active() && self.active_history_ready();
+        let copilot_busy = self.copilot_request_pending == Some(self.sessions.active_index());
+        let can_submit = !self.voice.is_active() && !copilot_busy && self.active_history_ready();
         let voice_active = self.voice.is_active();
         let has_text = !self.input.text().trim().is_empty();
 
@@ -3061,6 +3062,7 @@ impl App {
     ) -> Element<'a, Message> {
         let active = !self.page_open() && index == self.sessions.active_index();
         let working = session.running
+            || self.copilot_request_pending == Some(index)
             || ((self.stream.is_active() || self.stream.is_cancelling())
                 && self.stream.session_index() == Some(index));
         let indicator: Element<'_, Message> = if working {
@@ -3285,6 +3287,20 @@ impl App {
                 )
                 .padding([0, 8]),
             )
+            .push(
+                container(
+                    text_button(
+                        None,
+                        "Copilot chat",
+                        Btn::Outline,
+                        32.0,
+                        (!self.stream.is_active() && self.copilot_request_pending.is_none())
+                            .then_some(Message::NewExternalAgentSession),
+                    )
+                    .width(Length::Fill),
+                )
+                .padding([0, 8]),
+            )
             .spacing(8)
             .padding(8);
 
@@ -3336,7 +3352,9 @@ impl App {
             .filter(|(_, session)| {
                 !session.temporary
                     && !session.archived
-                    && (session.remote_id.is_some() || !session.messages.is_empty())
+                    && (session.remote_id.is_some()
+                        || !session.messages.is_empty()
+                        || session.external_agent)
             })
             .collect::<Vec<_>>();
         let total = visible.len();

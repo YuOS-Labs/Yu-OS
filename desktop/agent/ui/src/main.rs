@@ -197,6 +197,11 @@ pub enum Message {
     OpenAgent(String),
     NewWorkspaceConversation(Option<String>),
     WorkspaceConversationCreated { generation:u64, session_index:usize, result:Result<SessionSummary,String> },
+    NewExternalAgentSession,
+    CopilotPromptFinished {
+        session_index: usize,
+        result: Result<bridge::CopilotPromptResponse, String>,
+    },
     Queue(queue_panel::Message),
     QueueTick,
     QueueSubmit,
@@ -376,6 +381,7 @@ pub struct App {
     spaces: workspaces::Workspaces,
     workspace_create_pending:bool,
     workspace_create_generation:u64,
+    copilot_request_pending: Option<usize>,
     queue: queue_panel::QueuePanel,
     sessions: SessionState,
     stream: StreamState,
@@ -474,6 +480,7 @@ impl Application for App {
             spaces: workspaces::Workspaces::default(),
             workspace_create_pending:false,
             workspace_create_generation:0,
+            copilot_request_pending: None,
             queue: queue_panel::QueuePanel::default(),
             sessions: SessionState::default(),
             stream: StreamState::default(),
@@ -611,6 +618,7 @@ impl Application for App {
             Message::SelectSession(_)
                 | Message::OpenArchivedSession(_)
                 | Message::NewSession
+                | Message::NewExternalAgentSession
                 | Message::ToggleTemporaryChat
                 | Message::NewWorkspaceConversation(_)
                 | Message::Activities(activities::Message::Show)
@@ -786,6 +794,85 @@ impl Application for App {
                 Task::none()
             }
             Message::OpenAgent(id) => self.select_and_load_remote_session(id),
+            Message::NewExternalAgentSession => {
+                if self.flags.overlay
+                    || self.copilot_request_pending.is_some()
+                    || self.queue_pending
+                    || self.stream.is_cancelling()
+                {
+                    return Task::none();
+                }
+                let mut cancel_temp = Task::none();
+                if self.sessions.is_active_temporary() {
+                    if self.stream.is_active() {
+                        cancel_temp = self.stop_stream();
+                    }
+                    self.sessions.discard_temporary();
+                } else if self.stream.is_active() {
+                    if self.stream.task_id().is_none()
+                        || self
+                            .active_session()
+                            .and_then(|session| session.remote_id.as_deref())
+                            .is_none()
+                        || self.queue_pending
+                    {
+                        return Task::none();
+                    }
+                    if let Some(previous) = self.stream.detach(&mut self.sessions) {
+                        if let Some(prev) = self.sessions.get_mut(previous) {
+                            prev.running = true;
+                        }
+                        self.sessions.invalidate_history(previous);
+                    }
+                }
+                self.spaces.hide();
+                self.activities.hide();
+                self.memory.hide();
+                self.sessions.new_external_agent_session();
+                self.input = text_editor::Content::new();
+                self.clear_attachments();
+                self.renaming_session = None;
+                self.queued_followups = 0;
+                self.queue_tail_task_id = None;
+                self.pending_followups.clear();
+                self.in_flight_followup = None;
+                self.error = None;
+                Task::batch([cancel_temp, focus_editor(), self.snap_bottom()])
+            }
+            Message::CopilotPromptFinished {
+                session_index,
+                result,
+            } => {
+                if self.copilot_request_pending != Some(session_index) {
+                    return Task::none();
+                }
+                self.copilot_request_pending = None;
+                match result {
+                    Ok(response) => {
+                        if let Some(session) = self.sessions.get_mut(session_index) {
+                            session.external_agent_session_id = Some(response.session_id);
+                            let mut message = session::ChatMessage::assistant_streaming();
+                            message.content = response.text;
+                            message.in_progress = false;
+                            if response.permission_cancelled {
+                                message.warnings.push(
+                                    "Copilot requested tool permission; the request was denied because approval is not available in this chat yet."
+                                        .to_string(),
+                                );
+                            }
+                            message.refresh_markdown();
+                            session.messages.push(message);
+                            session.message_count = session.messages.len() as i64;
+                        }
+                        self.error = None;
+                        self.snap_bottom()
+                    }
+                    Err(error) => {
+                        self.error = Some(error);
+                        Task::none()
+                    }
+                }
+            }
             Message::DragWindow => match self.core.main_window_id() {
                 Some(id) => cosmic::command::drag(id),
                 None => Task::none(),
@@ -3402,10 +3489,17 @@ impl App {
     }
 
     fn submit(&mut self, voice_reply: bool) -> Task<Message> {
+        if self
+            .active_session()
+            .is_some_and(|session| session.external_agent)
+        {
+            return self.submit_external_agent();
+        }
         let mut prompt = self.input.text().trim().to_string();
         if prompt.is_empty() && self.attachments.is_empty() && self.attached_paths.is_empty() {
             return Task::none();
         }
+
         let attached_paths = self.take_attached_paths();
         if !attached_paths.is_empty() {
             prompt = dnd::format_prompt_with_paths(prompt, &attached_paths);
@@ -3433,6 +3527,59 @@ impl App {
         let attachments = self.take_attachments();
         self.input = text_editor::Content::new();
         self.start_new_stream(prompt, attachments, voice_reply)
+    }
+
+    fn submit_external_agent(&mut self) -> Task<Message> {
+        if self.copilot_request_pending.is_some() {
+            return Task::none();
+        }
+        if !self.attachments.is_empty() || !self.attached_paths.is_empty() {
+            self.error = Some(
+                "Copilot chat does not support attachments yet. Remove them to continue."
+                    .to_string(),
+            );
+            return Task::none();
+        }
+        let prompt = self.input.text().trim().to_string();
+        if prompt.is_empty() {
+            return Task::none();
+        }
+        let Some(endpoint) = self.bridge.endpoint().cloned() else {
+            self.error = Some(fl!("bridge-offline"));
+            if self.bridge.begin_connect() {
+                return effects::connect_bridge();
+            }
+            return Task::none();
+        };
+        let cwd = match std::env::current_dir() {
+            Ok(path) => path.to_string_lossy().into_owned(),
+            Err(error) => {
+                self.error = Some(format!(
+                    "Could not determine the working directory: {error}"
+                ));
+                return Task::none();
+            }
+        };
+        let session_index = self.sessions.active_index();
+        let session_id = self
+            .active_session()
+            .and_then(|session| session.external_agent_session_id.clone());
+        if let Some(session) = self.sessions.get_mut(session_index) {
+            session
+                .messages
+                .push(session::ChatMessage::user(prompt.clone()));
+            if session.title == "Copilot" {
+                session.title = format!(
+                    "Copilot - {}",
+                    prompt.chars().take(48).collect::<String>()
+                );
+            }
+            session.message_count = session.messages.len() as i64;
+        }
+        self.copilot_request_pending = Some(session_index);
+        self.input = text_editor::Content::new();
+        self.error = None;
+        effects::copilot_prompt_task(endpoint, session_index, prompt, session_id, cwd)
     }
 
     fn start_new_stream(
