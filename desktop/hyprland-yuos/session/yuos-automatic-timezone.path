@@ -1,0 +1,5 @@
+[Unit]
+Description=Watch for the location that a remote desktop client shares
+
+[Path]
+PathChanged=/etc/geolocation

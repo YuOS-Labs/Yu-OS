@@ -17,8 +17,10 @@ LOGIN = "/usr/libexec/yuos-desktop-login"
 UPDATES = "/usr/libexec/yuos-updates"
 SERVICE = "org.freedesktop.login1"
 ACCOUNT_ACTIONS = {"create-user", "set-user-password"}
-# yuosd asks for these before a standard account's change for everyone.
+# yuosd asks for these before a change for everyone.
 YUOSD_ACTIONS = {"authorize-software": "software", "authorize-system": "system"}
+TIMEZONE_ACTIONS = {"enable-automatic-timezone", "disable-automatic-timezone"}
+AUTOMATIC_TIMEZONE = Path("/etc/yuos/automatic-timezone")
 
 
 def run(*command):
@@ -39,14 +41,19 @@ def properties(bus, path, interface):
                 GLib.Variant("(s)", (interface,)))[0]
 
 
-def active_session(bus, uid):
-    seat = properties(bus, "/org/freedesktop/login1/seat/seat0", SERVICE + ".Seat")
-    session, path = seat["ActiveSession"]
-    info = properties(bus, path, SERVICE + ".Session")
-    if (info["User"][0] != uid or not info["Active"] or info["Remote"]
-            or info["Service"] != "yuos-desktop" or info["LockedHint"]):
-        raise PermissionError("An active, unlocked local desktop is required")
-    return session
+def active_session(bus, uid, remote=False):
+    if remote:
+        user = call(bus, SERVICE, "/org/freedesktop/login1", SERVICE + ".Manager", "GetUser",
+                    GLib.Variant("(u)", (uid,)))[0]
+        sessions = properties(bus, user, SERVICE + ".User")["Sessions"]
+    else:
+        sessions = [properties(bus, "/org/freedesktop/login1/seat/seat0", SERVICE + ".Seat")["ActiveSession"]]
+    for session, path in sessions:
+        info = properties(bus, path, SERVICE + ".Session")
+        if (info["User"][0] == uid and info["Active"] and info["Service"] == "yuos-desktop"
+                and not info["LockedHint"] and (remote or not info["Remote"])):
+            return session
+    raise PermissionError("An active, unlocked local desktop is required")
 
 
 def authorize(uid, session, action):
@@ -168,17 +175,19 @@ def main(action, uid):
     if action == "status":
         status(uid)
         return
-    if action not in {*jobs, *update_actions, *ACCOUNT_ACTIONS, *YUOSD_ACTIONS, "restart-for-updates",
-                       "enable-automatic-login", "disable-automatic-login"}:
+    if action not in {*jobs, *update_actions, *ACCOUNT_ACTIONS, *YUOSD_ACTIONS, *TIMEZONE_ACTIONS,
+                       "restart-for-updates", "enable-automatic-login", "disable-automatic-login"}:
         raise ValueError("Invalid system settings action")
     account = account_request(action) if action in ACCOUNT_ACTIONS else None
     bus = Gio.bus_get_sync(Gio.BusType.SYSTEM, None)
-    session = active_session(bus, uid)
-    if action != "check-updates":
+    # These also work in a remote desktop, which shows its own prompt.
+    remote = action in YUOSD_ACTIONS or action in TIMEZONE_ACTIONS
+    session = active_session(bus, uid, remote)
+    if action != "check-updates" and action not in TIMEZONE_ACTIONS:
         policy = (YUOSD_ACTIONS[action] if action in YUOSD_ACTIONS else "accounts" if account is not None else
                   "automatic-login" if action.endswith("-automatic-login") else "system-updates")
         authorize(uid, session, policy)
-        if active_session(bus, uid) != session:
+        if active_session(bus, uid, remote) != session:
             raise PermissionError("The desktop session changed")
     if action in YUOSD_ACTIONS:
         return
@@ -196,6 +205,11 @@ def main(action, uid):
         run(LOGIN, "enable", str(uid))
     elif action == "disable-automatic-login":
         run(LOGIN, "disable")
+    elif action == "enable-automatic-timezone":
+        AUTOMATIC_TIMEZONE.touch()
+        run("/usr/bin/systemctl", "start", "--no-block", "yuos-automatic-timezone.service")
+    elif action == "disable-automatic-timezone":
+        AUTOMATIC_TIMEZONE.unlink(missing_ok=True)
     status(uid, queued=action in jobs)
 
 

@@ -1,0 +1,10 @@
+[Unit]
+Description=Yu OS location access
+PartOf=yuos-desktop-session.target
+
+[Service]
+# GeoClue holds every request until the account has an agent to answer for it.
+ExecStart=/usr/libexec/geoclue-2.0/demos/agent
+Slice=session.slice
+Restart=on-failure
+RestartSec=1

@@ -98,6 +98,8 @@ pub enum SystemSettingsAction {
     Status,
     EnableAutomaticLogin,
     DisableAutomaticLogin,
+    EnableAutomaticTimezone,
+    DisableAutomaticTimezone,
     CheckUpdates,
     PrepareUpdates,
     CancelUpdates,

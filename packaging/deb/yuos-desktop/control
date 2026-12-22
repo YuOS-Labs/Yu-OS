@@ -34,7 +34,7 @@ Depends: yuos-core (>= __MIN_CORE__), yuos-base (>= __MIN_BASE__), yuos-abi-__AB
  exfatprogs, gvfs, gvfs-backends, gvfs-fuse, usbmuxd, fwupd, avahi-daemon, libnss-mdns,
  cups, cups-browsed, cups-filters, printer-driver-all, system-config-printer,
  cups-pk-helper, simple-scan, sane-airscan, ipp-usb, sane-utils,
- __THERMALD_DEP__unattended-upgrades, geoclue-2.0, fprintd, libpam-fprintd,
+ __THERMALD_DEP__unattended-upgrades, geoclue-2.0, gir1.2-geoclue-2.0, libkf6i18nlocaledata6, fprintd, libpam-fprintd,
  helium-bin (>= 0.22.1.1-1), eog, file-roller, gnome-calculator,
  gnome-system-monitor, gnome-disk-utility, sound-theme-freedesktop,
  deja-dup, gnome-logs, baobab, seahorse, gnome-font-viewer,

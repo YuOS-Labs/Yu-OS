@@ -488,6 +488,18 @@ done
 
 fi
 
+session="$project/desktop/hyprland-yuos/session"
+install -Dm0644 "$session/yuos-location-agent.service" "$stage/usr/lib/systemd/user/yuos-location-agent.service"
+install -Dm0755 "$session/yuos-automatic-timezone" "$stage/usr/libexec/yuos-automatic-timezone"
+# NetworkManager runs scripts linked from no-wait.d at once, not after the others.
+dispatcher="$stage/usr/lib/NetworkManager/dispatcher.d"
+install -Dm0755 "$session/70-yuos-automatic-timezone" "$dispatcher/no-wait.d/70-yuos-automatic-timezone"
+ln -sf no-wait.d/70-yuos-automatic-timezone "$dispatcher/70-yuos-automatic-timezone"
+for unit in yuos-automatic-timezone.service yuos-automatic-timezone.path; do
+    install -Dm0644 "$session/$unit" "$stage/usr/lib/systemd/system/$unit"
+done
+ln -sf ../yuos-automatic-timezone.path "$stage/usr/lib/systemd/system/multi-user.target.wants/"
+
 # Query the target distro's shlibs database, not that of the image builder.
 cd "$work"
 mkdir -p debian

@@ -162,6 +162,10 @@ case "$component" in
             usr/lib/systemd/user/mpris-proxy.service.d/10-yuos-shutdown.conf
             usr/lib/systemd/user/yuos-input-method.service
             usr/lib/NetworkManager/dispatcher.d/70-yuos-driver-setup
+            usr/lib/NetworkManager/dispatcher.d/no-wait.d/70-yuos-automatic-timezone
+            usr/lib/systemd/system/yuos-automatic-timezone.service
+            usr/lib/systemd/user/yuos-location-agent.service
+            usr/libexec/yuos-automatic-timezone
             usr/share/yuos/flatpak/flathub.flatpakrepo
             usr/share/yuos/oobe/greeter.qml
             usr/share/yuos/oobe/shell.qml

@@ -350,11 +350,13 @@ ${THERMALD_PKG}
 unattended-upgrades
 
 # --- Location service (auto-timezone, weather, …) ---
-# geoclue is the D-Bus location broker. systemd-timedated reads
-# from it to set the system timezone automatically; cosmic-applet-
-# time and a future weather widget consume the same source. Always
-# user-permission-gated; nothing leaks coords without consent.
+# geoclue is the D-Bus location broker. It looks nearby Wi-Fi networks
+# up at beaconDB, and asks before a Flatpak app learns the location.
+# yuos-automatic-timezone reads it and looks the time zone up offline
+# in the KDE locale data.
 geoclue-2.0
+gir1.2-geoclue-2.0
+libkf6i18nlocaledata6
 
 # --- Fingerprint authentication (laptops) ---
 # fprintd is the system fingerprint daemon; libpam-fprintd is the

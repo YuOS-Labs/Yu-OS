@@ -115,15 +115,25 @@ additional ACL admits the desktop App lifecycle and a closed set of providers;
 normal Root/owner/App checks still apply. Machine settings require the exact
 OS-started Settings instance and a separate administrator decision.
 An administrator's own desktop makes everyday changes without a prompt:
-networks, date and language, updates, software, printers and mounting disks.
+networks, language, updates, software, printers and mounting disks.
 Accounts, automatic login, system services, software sources, packages from
 outside them and erasing internal disks ask even an administrator; a standard
 account's desktop asks for an administrator's password for all of these.
 [`49-yuos-desktop.rules`](session/49-yuos-desktop.rules) is the only file that
 removes such prompts, and actions it does not list keep their upstream default.
 Standard accounts still install
-and update Apps, join Wi-Fi networks, change their own password by entering the
-current one, and sleep, restart or shut down on their own.
+and update Apps, join Wi-Fi networks, set the date, time and time zone, change
+their own password by entering the current one, and sleep, restart or shut down
+on their own.
+Settings → Date & time can set the time zone from the computer's location. The
+switch is the file `/etc/yuos/automatic-timezone`.
+[`yuos-automatic-timezone`](session/yuos-automatic-timezone) then runs when the
+switch turns on, when a network connects, and when a remote desktop client shares
+its location. GeoClue finds the place from nearby Wi-Fi networks through
+beaconDB, or from the Internet address unless a VPN moves it elsewhere; the KDE
+locale data gives the zone offline. Near a border the zone stays as it is.
+GeoClue holds every request until the account has an agent, so each desktop
+starts GeoClue's own in `yuos-location-agent.service`.
 Settings Users can create a standard or administrator account with a
 password, or reset the password of a selected local account. The OS keeps
 that input out of the App credential store and process arguments.

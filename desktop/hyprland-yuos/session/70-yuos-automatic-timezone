@@ -1,0 +1,5 @@
+#!/bin/sh
+# Another network can mean another place.
+case "$2" in
+    up|connectivity-change) /usr/bin/systemctl --no-block start yuos-automatic-timezone.service ;;
+esac

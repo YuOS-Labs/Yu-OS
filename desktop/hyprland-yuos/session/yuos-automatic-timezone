@@ -1,0 +1,99 @@
+#!/usr/bin/python3 -I
+"""Set the time zone from the computer's location."""
+
+import ctypes
+import json
+from pathlib import Path
+import subprocess
+
+import gi
+
+gi.require_version("Geoclue", "2.0")
+from gi.repository import Geoclue, Gio, GLib
+
+
+CITY = Geoclue.AccuracyLevel.CITY
+AGENT = """
+<node>
+  <interface name="org.freedesktop.GeoClue2.Agent">
+    <method name="AuthorizeApp">
+      <arg type="s" direction="in"/>
+      <arg type="u" direction="in"/>
+      <arg type="b" direction="out"/>
+      <arg type="u" direction="out"/>
+    </method>
+    <property name="MaxAccuracyLevel" type="u" access="read"/>
+  </interface>
+</node>
+"""
+# Names that tzdata has since replaced.
+RENAMED = {
+    "Asia/Choibalsan": "Asia/Ulaanbaatar",
+    "Europe/Kiev": "Europe/Kyiv",
+    "Europe/Uzhgorod": "Europe/Kyiv",
+    "Europe/Zaporozhye": "Europe/Kyiv",
+    "Pacific/Enderbury": "Pacific/Kanton",
+}
+
+
+def answer_for_root(bus):
+    """GeoClue holds requests until the account has an agent. Root's is this one."""
+    bus.register_object(
+        "/org/freedesktop/GeoClue2/Agent", Gio.DBusNodeInfo.new_for_xml(AGENT).interfaces[0],
+        lambda *call: call[-1].return_value(GLib.Variant("(bu)", (True, CITY))),
+        lambda *_: GLib.Variant("u", CITY), None)
+    bus.call("org.freedesktop.GeoClue2", "/org/freedesktop/GeoClue2/Manager",
+             "org.freedesktop.GeoClue2.Manager", "AddAgent",
+             GLib.Variant("(s)", ("geoclue-demo-agent",)), None, Gio.DBusCallFlags.NONE, -1, None, None)
+
+
+def locate():
+    loop = GLib.MainLoop()
+    clients = []
+    wifi = any(Path("/sys/class/net").glob("*/phy80211"))
+
+    def update(client, _property=None):
+        # The first answer can come from the address, before nearby networks are scanned.
+        if not wifi or "GeoIP" not in client.props.location.props.description:
+            loop.quit()
+
+    def ready(_source, result):
+        client = Geoclue.Simple.new_finish(result)
+        clients.append(client)
+        client.connect("notify::location", update)
+        update(client)
+
+    Geoclue.Simple.new("org.yuos.TimeZone", CITY, None, ready)
+    GLib.timeout_add_seconds(20, loop.quit)
+    loop.run()
+    return clients[0].props.location if clients else None
+
+
+def from_address(location):
+    """Whether the Internet address gave the location, for lack of a known network nearby."""
+    return any(word in location.props.description for word in ("GeoIP", "fallback"))
+
+
+def behind_vpn():
+    """A VPN moves the Internet address elsewhere."""
+    route = json.loads(subprocess.run(
+        ("/usr/bin/ip", "-j", "route", "get", "1.1.1.1"), stdout=subprocess.PIPE, check=True).stdout)[0]
+    # ARPHRD_NONE: tunnels carry packets without a link layer.
+    return Path("/sys/class/net", route["dev"], "type").read_text().strip() == "65534"
+
+
+def zone_at(latitude, longitude):
+    """The IANA name, or None near a border where it could be either side."""
+    find = ctypes.CDLL("libKF6I18nLocaleData.so.6")._ZN9KTimeZone12fromLocationEff
+    find.argtypes, find.restype = (ctypes.c_float, ctypes.c_float), ctypes.c_char_p
+    zone = (find(latitude, longitude) or b"").decode()
+    return RENAMED.get(zone, zone) or None
+
+
+bus = Gio.bus_get_sync(Gio.BusType.SYSTEM, None)
+answer_for_root(bus)
+location = locate()
+if location and not (from_address(location) and behind_vpn()):
+    zone = zone_at(location.props.latitude, location.props.longitude)
+    if zone:
+        subprocess.run(("/usr/bin/timedatectl", "set-timezone", zone), check=True)

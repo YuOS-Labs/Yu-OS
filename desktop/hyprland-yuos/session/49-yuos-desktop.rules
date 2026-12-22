@@ -25,13 +25,14 @@ polkit.addRule(function (action, subject) {
     return polkit.Result.NOT_HANDLED;
 });
 
-// Everyone at the screen: add a Wi-Fi network, and change their own password
-// by entering the current one.
+// Everyone at the screen: add a Wi-Fi network, set the date, time and time zone,
+// and change their own password by entering the current one.
 polkit.addRule(function (action, subject) {
     if (!subject.local || !subject.active || !subject.isInGroup("yuos-desktop-users")) {
         return polkit.Result.NOT_HANDLED;
     }
-    if (action.id === "org.freedesktop.NetworkManager.settings.modify.system") {
+    if (action.id === "org.freedesktop.NetworkManager.settings.modify.system" ||
+        action.id.indexOf("org.freedesktop.timedate1.") === 0) {
         return polkit.Result.YES;
     }
     if (action.id === "org.freedesktop.accounts.change-own-password") {
