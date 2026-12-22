@@ -32,8 +32,9 @@ login. On a fresh local desktop VM, the wizard creates the account before this
 PAM login and submits the just-entered password to greetd once. Installer
 profiles with an account already provisioned can run post-login setup first.
 The installed PAM session client then requests one fixed system shell launch.
-The Root supervisor starts the launcher as the account and reports its exit
-back to the client for normal logout. The [GUI Host](../../core/src/yuosd/gui/MODULE.md)
+The Root supervisor starts the launcher as the account and starts it again
+after any exit but status 10, the user's choice to log out, which it reports
+back to the client. The [GUI Host](../../core/src/yuosd/gui/MODULE.md)
 retains signature, capability and lifetime checks. The presenter independently
 reads broker reviews for other actions. Confirmation uses polkit; denial
 uses the owner-only cancellation route at the displayed revision.

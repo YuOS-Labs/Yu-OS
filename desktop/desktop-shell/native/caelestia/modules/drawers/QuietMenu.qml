@@ -2965,7 +2965,8 @@ StyledWindow {
                         }
                         QuietButton {
                             text: Tr.tr("Log out")
-                            onClicked: Qt.quit()
+                            // SHELL_LOGGED_OUT in the display host, which restarts the Shell after any other exit.
+                            onClicked: Qt.exit(10)
                         }
                     }
                 }

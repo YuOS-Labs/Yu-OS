@@ -27,6 +27,8 @@ const TICK: Duration = Duration::from_millis(10);
 const CONTROL_IO: Duration = Duration::from_secs(2);
 const MAX_SUBSCRIBERS: usize = 32;
 const MAX_APP_LAUNCHERS: usize = 16;
+/// The Shell's exit status for "Log out"; after any other exit it starts again.
+const SHELL_LOGGED_OUT: i32 = 10;
 
 struct Controllers {
     parent: ProcessIdentity,
@@ -953,7 +955,9 @@ impl Supervisor {
                 .flatten()
             {
                 let (subscriber, _) = self.shell.take().ok_or(Error::Identity)?;
-                if !pidfd_exited(self.compositor_pidfd.as_fd())?
+                let logged_out = status.code() == Some(SHELL_LOGGED_OUT);
+                if !logged_out
+                    && !pidfd_exited(self.compositor_pidfd.as_fd())?
                     && self.controllers.assert_live().is_ok()
                 {
                     if let Ok(child) = spawn_desktop_process(
@@ -966,7 +970,8 @@ impl Supervisor {
                         continue;
                     }
                 }
-                if !status.success() {
+                let finished = logged_out || status.success();
+                if !finished {
                     if let Ok(reason) = std::ffi::CString::new(status.to_string()) {
                         unsafe {
                             libc::syslog(
@@ -977,7 +982,7 @@ impl Supervisor {
                         }
                     }
                 }
-                self.shell_result(&subscriber, status.success());
+                self.shell_result(&subscriber, finished);
             }
             let mut index = 0;
             while index < self.launchers.len() {
