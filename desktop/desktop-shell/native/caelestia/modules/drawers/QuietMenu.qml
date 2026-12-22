@@ -2681,64 +2681,32 @@ StyledWindow {
                             border.width: 1
                             border.color: Quiet.line
 
-                            ColumnLayout {
+                            QuietNotification {
                                 id: notifCol
                                 anchors.fill: parent
                                 anchors.margins: 10
-                                spacing: 4
+                                appName: notification.modelData.appName
+                                summary: notification.modelData.summary
+                                body: notification.modelData.body
 
-                                RowLayout {
-                                    Layout.fillWidth: true
-                                    spacing: 4
-                                    Text {
-                                        Layout.fillWidth: true
-                                        text: notification.modelData.appName || Tr.tr("Notification")
-                                        color: Quiet.dim
-                                        font.pixelSize: Math.round(11 * GlobalConfig.appearance.font.scale)
-                                        font.weight: Font.DemiBold
-                                        elide: Text.ElideRight
-                                        textFormat: Text.PlainText
-                                    }
-                                    QuietButton {
-                                        visible: Notifs.isError(notification.modelData)
-                                        implicitWidth: 20
-                                        implicitHeight: 20
-                                        padding: 0
-                                        text: "!"
-                                        onClicked: {
-                                            root.page = "";
-                                            Notifs.reportIssue(notification.modelData.summary, notification.modelData.body);
-                                        }
-                                    }
-                                    QuietButton {
-                                        implicitWidth: 22
-                                        implicitHeight: 22
-                                        padding: 0
-                                        text: "\u00d7"
-                                        enabled: notification.modelData.confirmed && !notification.modelData.pending
-                                        onClicked: notification.modelData.close()
+                                QuietButton {
+                                    visible: Notifs.isError(notification.modelData)
+                                    implicitWidth: 20
+                                    implicitHeight: 20
+                                    padding: 0
+                                    text: "!"
+                                    onClicked: {
+                                        root.page = "";
+                                        Notifs.reportIssue(notification.modelData.summary, notification.modelData.body);
                                     }
                                 }
-                                Text {
-                                    Layout.fillWidth: true
-                                    visible: text.length > 0
-                                    text: notification.modelData.summary
-                                    color: Quiet.ink
-                                    font.pixelSize: Math.round(13 * GlobalConfig.appearance.font.scale)
-                                    font.weight: Font.DemiBold
-                                    elide: Text.ElideRight
-                                    textFormat: Text.PlainText
-                                }
-                                Text {
-                                    Layout.fillWidth: true
-                                    visible: text.length > 0
-                                    text: notification.modelData.body
-                                    color: Quiet.dim
-                                    font.pixelSize: Math.round(12 * GlobalConfig.appearance.font.scale)
-                                    wrapMode: Text.WordWrap
-                                    maximumLineCount: 3
-                                    elide: Text.ElideRight
-                                    textFormat: Text.PlainText
+                                QuietButton {
+                                    implicitWidth: 22
+                                    implicitHeight: 22
+                                    padding: 0
+                                    text: "\u00d7"
+                                    enabled: notification.modelData.confirmed && !notification.modelData.pending
+                                    onClicked: notification.modelData.close()
                                 }
                             }
                         }

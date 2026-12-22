@@ -36,6 +36,12 @@ Variants {
             bar: top
         }
 
+        UpdatePrompt {
+            screen: scope.modelData
+            bar: top
+            menu: menu
+        }
+
         ContentWindow {
             id: content
 
