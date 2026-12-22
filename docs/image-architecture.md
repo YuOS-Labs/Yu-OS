@@ -209,6 +209,7 @@ The kernel also brings up the rest of the Surface Laptop Ultra:
 - **Engineering units.** They have other DMI strings, so drivers know the machine by its embedded controller, `MSHW0733`.
 - **Audio.** SoundWire link 0 pads are raised from 2 mA to the 8 mA the ACPI tables ask for, and the MediaTek machine table matches its two RT1320 amplifiers and RT721 jack codec. The UCM profile, selected by the RT721 on link 0, caps the amplifiers at -9 dB because Linux runs no speaker protection, and fixes the microphone's hardware gain at +9 dB. `rt721-sdca` comes from Linux v7.4-rc1, whose jack detection notices headphones being plugged in.
 - **Touchpad.** The ELAN `04F3:3358` pad is a pressure pad with Windows 8 palm rejection. The installer and login screen use Debian's libinput, which does not know pressure pads; `99-yuos-n1x.quirks` gives it the thresholds.
+- **Wi-Fi.** `mt7925` starts TX block-ack sessions at the hardware's sequence number; from the wrong one, uploads stall until the numbers wrap. The ACPI SAR table of engineering firmware caps 5 GHz at 7 dBm, so uploads there are slow away from the access point.
 - **Keyboard.** `hid-microsoft` exposes its backlight as `surface::kbd_backlight` and raises its repeat delay to 500 ms, as does Hyprland, because key releases can arrive late.
 - **Power button.** `surface_laptop_ultra_button` takes only the power GPIO of `MSHW0040`; `soc_button_array` skips the machine because its two volume GPIOs float.
 

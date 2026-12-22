@@ -1,0 +1,119 @@
+wifi: mt76: mt7925: start TX BA sessions at the hardware's sequence number
+
+The hardware numbers the data frames, so the starting sequence number that
+mac80211 puts into an ADDBA request is meaningless, and the hardware, which
+is to replace it, puts in one near 0 instead of the TID's current one. The
+first session of an association is fine. When a later one starts while the
+TID is in the upper half of the sequence space, the peer takes every frame
+for an old one: it acknowledges and drops them, and uploads on that TID
+stall until the numbers wrap around. Some access points also tear the
+session down over and over.
+
+Learn the TID's sequence number from the TX status of the frames sent before
+the session and start there. mt7996 had the same problem and has the
+hardware insert the number through a MAC TXP, which has no effect here.
+
+Tested on a Surface Laptop Ultra against a TP-Link access point by
+restarting the session while uploading: before, no data in the upper half
+of the sequence space; after, 24 of 24 restarts anywhere in it.
+---
+diff --git a/drivers/net/wireless/mediatek/mt76/mt7925/mac.c b/drivers/net/wireless/mediatek/mt76/mt7925/mac.c
+index 3b82c9d..ffcf606 100644
+--- a/drivers/net/wireless/mediatek/mt76/mt7925/mac.c
++++ b/drivers/net/wireless/mediatek/mt76/mt7925/mac.c
+@@ -678,7 +678,6 @@ mt7925_mac_write_txwi_80211(struct mt76_dev *dev, __le32 *txwi,
+ 			    struct ieee80211_key_conf *key)
+ {
+ 	struct ieee80211_hdr *hdr = (struct ieee80211_hdr *)skb->data;
+-	struct ieee80211_mgmt *mgmt = (struct ieee80211_mgmt *)skb->data;
+ 	struct ieee80211_tx_info *info = IEEE80211_SKB_CB(skb);
+ 	bool multicast = is_multicast_ether_addr(hdr->addr1);
+ 	u8 tid = skb->priority & IEEE80211_QOS_CTL_TID_MASK;
+@@ -686,12 +685,10 @@ mt7925_mac_write_txwi_80211(struct mt76_dev *dev, __le32 *txwi,
+ 	u8 fc_type, fc_stype;
+ 	u32 val;
+ 
+-	if (ieee80211_is_action(fc) &&
+-	    skb->len >= IEEE80211_MIN_ACTION_SIZE(action_code) &&
+-	    mgmt->u.action.category == WLAN_CATEGORY_BACK &&
+-	    mgmt->u.action.action_code == WLAN_ACTION_ADDBA_REQ)
+-		tid = MT_TX_ADDBA;
+-	else if (ieee80211_is_mgmt(hdr->frame_control))
++	/* Not MT_TX_ADDBA for ADDBA requests: it makes the hardware replace the
++	 * starting sequence number, but not with the one it is at.
++	 */
++	if (ieee80211_is_mgmt(hdr->frame_control))
+ 		tid = MT_TX_NORMAL;
+ 
+ 	val = FIELD_PREP(MT_TXD1_HDR_FORMAT, MT_HDR_FORMAT_802_11) |
+@@ -930,6 +927,7 @@ mt7925_mac_add_txs_skb(struct mt792x_dev *dev, struct mt76_wcid *wcid,
+ 	struct mt76_dev *mdev = &dev->mt76;
+ 	struct mt76_phy *mphy;
+ 	struct ieee80211_tx_info *info;
++	struct ieee80211_sta *sta;
+ 	struct sk_buff_head list;
+ 	struct rate_info rate = {};
+ 	struct sk_buff *skb;
+@@ -943,6 +941,16 @@ mt7925_mac_add_txs_skb(struct mt792x_dev *dev, struct mt76_wcid *wcid,
+ 
+ 	txs = le32_to_cpu(txs_data[0]);
+ 	info = IEEE80211_SKB_CB(skb);
++
++	sta = wcid_to_sta(wcid);
++	if (sta && (info->flags & IEEE80211_TX_CTL_HW_80211_ENCAP ||
++		    ieee80211_is_data_qos(((struct ieee80211_hdr *)skb->data)->frame_control))) {
++		struct mt792x_sta *msta = (struct mt792x_sta *)sta->drv_priv;
++
++		msta->tx_sn[skb->priority & IEEE80211_QOS_CTL_TID_MASK] =
++			le32_get_bits(txs_data[1], MT_TXS1_SEQNO);
++	}
++
+ 	if (!(txs & MT_TXS0_ACK_ERROR_MASK))
+ 		info->flags |= IEEE80211_TX_STAT_ACK;
+ 
+diff --git a/drivers/net/wireless/mediatek/mt76/mt7925/main.c b/drivers/net/wireless/mediatek/mt76/mt7925/main.c
+index 549f9c0..fa68288 100644
+--- a/drivers/net/wireless/mediatek/mt76/mt7925/main.c
++++ b/drivers/net/wireless/mediatek/mt76/mt7925/main.c
+@@ -1500,6 +1500,11 @@ mt7925_ampdu_action(struct ieee80211_hw *hw, struct ieee80211_vif *vif,
+ 		break;
+ 	case IEEE80211_AMPDU_TX_START:
+ 		set_bit(tid, &msta->deflink.wcid.ampdu_state);
++		/* The hardware numbers the data frames; mac80211 has no idea where
++		 * it is. With a start more than half the sequence space off, the
++		 * peer drops everything as old.
++		 */
++		params->ssn = (msta->tx_sn[tid] + 1) & IEEE80211_MAX_SN;
+ 		ret = IEEE80211_AMPDU_TX_START_IMMEDIATE;
+ 		break;
+ 	case IEEE80211_AMPDU_TX_STOP_CONT:
+diff --git a/drivers/net/wireless/mediatek/mt76/mt7925/pci_mac.c b/drivers/net/wireless/mediatek/mt76/mt7925/pci_mac.c
+index 8477d21..710a195 100644
+--- a/drivers/net/wireless/mediatek/mt76/mt7925/pci_mac.c
++++ b/drivers/net/wireless/mediatek/mt76/mt7925/pci_mac.c
+@@ -34,8 +34,11 @@ int mt7925e_tx_prepare_skb(struct mt76_dev *mdev, void *txwi_ptr,
+ 
+ 	if (sta) {
+ 		struct mt792x_sta *msta = (struct mt792x_sta *)sta->drv_priv;
++		u8 tid = tx_info->skb->priority & IEEE80211_QOS_CTL_TID_MASK;
+ 
+-		if (time_after(jiffies, msta->deflink.last_txs + HZ / 4)) {
++		/* Frames before a BA session tell the sequence number to start it at. */
++		if (time_after(jiffies, msta->deflink.last_txs + HZ / 4) ||
++		    !test_bit(tid, &msta->deflink.wcid.ampdu_state)) {
+ 			info->flags |= IEEE80211_TX_CTL_REQ_TX_STATUS;
+ 			msta->deflink.last_txs = jiffies;
+ 		}
+diff --git a/drivers/net/wireless/mediatek/mt76/mt792x.h b/drivers/net/wireless/mediatek/mt76/mt792x.h
+index 9efc251..1b36f7e 100644
+--- a/drivers/net/wireless/mediatek/mt76/mt792x.h
++++ b/drivers/net/wireless/mediatek/mt76/mt792x.h
+@@ -148,6 +148,8 @@ struct mt792x_sta {
+ 
+ 	/* NAN peer schedule */
+ 	struct mt792x_sta_nan_sched nan_sched;
++
++	u16 tx_sn[IEEE80211_NUM_TIDS]; /* last sequence number sent, by TID */
+ };
+ 
+ DECLARE_EWMA(rssi, 10, 8);
