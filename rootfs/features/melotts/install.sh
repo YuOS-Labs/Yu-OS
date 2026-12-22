@@ -50,7 +50,9 @@ if [ -e /etc/resolv.conf ]; then
 fi
 
 echo "  :: installing melotts-zh-en and sherpa-onnx"
-chroot "$ROOTFS" /usr/bin/env YUOS_DATA_DIR=/var/lib/yuos /usr/local/bin/yu model download melotts-zh-en
+# Model downloads go to the user store, which would be root's home here.
+chroot "$ROOTFS" /usr/bin/env YUOS_DATA_DIR=/var/lib/yuos YUOS_USER_DATA_DIR=/var/lib/yuos \
+    /usr/local/bin/yu model download melotts-zh-en
 
 cleanup_mounts
 trap - EXIT

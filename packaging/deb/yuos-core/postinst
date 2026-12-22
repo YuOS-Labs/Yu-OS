@@ -44,6 +44,14 @@ case "$1" in
             systemd-sysusers --root="$DPKG_ROOT"
         fi
         install -d -m 0700 "$DPKG_ROOT/var/lib/yuos" "$DPKG_ROOT/var/log/yuos"
+        # Desktop images used to leave their bundled speech models in root's home.
+        for model in "$DPKG_ROOT"/root/.local/share/yuos/models/*; do
+            system_model="$DPKG_ROOT/var/lib/yuos/models/${model##*/}"
+            if [ -d "$model" ] && [ ! -e "$system_model" ]; then
+                install -d -m 0755 "$DPKG_ROOT/var/lib/yuos/models"
+                mv "$model" "$system_model"
+            fi
+        done
         # Session event journal: the ordered, signed record of session
         # lifecycle and privileged mutations, plus the MAC keys that
         # sign it. Created root-owned and 0700 here so the first daemon

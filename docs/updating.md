@@ -1122,6 +1122,13 @@ another version, sign in on a console instead.
 If the driver source cannot be reached, Yu OS updates continue without it.
 Rolling Yu OS back leaves the kernel and drivers as they are.
 
+### Local AI models and engine
+
+Desktop images bundle the `qwen3-asr-1.7b` and `melotts-zh-en` speech models.
+Earlier images left them in root's home, where no account could use them.
+Upgrading `yuos-core` moves them to `/var/lib/yuos/models` and keeps any model
+that is already there.
+
 ### Recovering without the desktop
 
 If sign-in or the desktop no longer starts, try **Ctrl+Alt+F3** for a

@@ -50,7 +50,9 @@ if [ -e /etc/resolv.conf ]; then
 fi
 
 echo "  :: installing qwen3-asr-1.7b and llama-cpp"
-chroot "$ROOTFS" /usr/bin/env YUOS_DATA_DIR=/var/lib/yuos /usr/local/bin/yu model download qwen3-asr-1.7b
+# Model downloads go to the user store, which would be root's home here.
+chroot "$ROOTFS" /usr/bin/env YUOS_DATA_DIR=/var/lib/yuos YUOS_USER_DATA_DIR=/var/lib/yuos \
+    /usr/local/bin/yu model download qwen3-asr-1.7b
 
 cleanup_mounts
 trap - EXIT
