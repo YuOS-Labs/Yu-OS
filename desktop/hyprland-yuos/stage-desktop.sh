@@ -91,7 +91,9 @@ if [[ -d "$cached_stage" && -s "$cached_deps" \
     echo "  :: reusing cached desktop binaries and refreshing session overlay ($desktop_input_hash)"
     cp -a "$cached_stage/." "$stage/"
     (umask 022; cp -a --no-preserve=mode,ownership "$project/rootfs/features/desktop/overlay/." "$stage/")
-    rm -rf "$stage/usr/lib/yuos/release-security"
+    # An older cache still has these.
+    rm -rf "$stage/usr/lib/yuos/release-security" "$stage/etc/polkit-1" \
+        "$stage/usr/share/polkit-1/rules.d/yuos-settings.rules"
     export CARGO_HOME="$cache_root/cargo-home"
     export RUSTUP_HOME="$cache_root/rustup"
     export PATH="$CARGO_HOME/bin:/root/.cargo/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
