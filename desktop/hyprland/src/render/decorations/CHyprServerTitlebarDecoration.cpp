@@ -2,7 +2,6 @@
 
 #include "../../Compositor.hpp"
 #include "../../config/ConfigValue.hpp"
-#include "../../config/shared/actions/ConfigActions.hpp"
 #include "../../desktop/state/FocusState.hpp"
 #include "../../desktop/view/window/Window.hpp"
 #include "../../desktop/view/window/WindowPresentation.hpp"
@@ -313,7 +312,7 @@ bool CHyprServerTitlebarDecoration::onButton(const Vector2D& coordinates, const 
         case 1:
             Fullscreen::controller()->setFullscreenMode(window, std::nullopt, isMaximized(window) ? Fullscreen::FSMODE_NONE : Fullscreen::FSMODE_MAXIMIZED);
             return true;
-        case 0: Config::Actions::moveToWorkspace("special:minimized", true, window); return true;
+        case 0: Event::bus()->m_events.window.minimize.emit(window, true); return true;
         default: break;
     }
 

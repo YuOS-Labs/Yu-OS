@@ -2098,7 +2098,7 @@ StyledWindow {
                     if (app.bar.genieOverlay && app.bar.genieOverlay.restoreDesktopApp(app.desktopId, iconR)) {
                         // Restoring from special:minimized with Genie funnel first, then mapping window on landing
                     } else if (app.isActive && app.bar.genieOverlay
-                        && app.bar.genieOverlay.minimizeDesktopApp(app.desktopId, iconR)) {
+                        && app.bar.genieOverlay.minimizeDesktopApp(app.desktopId)) {
                         // Minimized into this Dock icon with Genie animation
                     } else {
                         if (!app.isRunning && app.desktopId !== DesktopMenu.launchpad)

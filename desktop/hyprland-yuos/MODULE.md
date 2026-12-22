@@ -218,6 +218,12 @@ workspace slides. Only the `caelestia-yuos-top-menu` layer skips compositor
 animation because the Shell's QML already animates it. The config
 supplies native window/workspace bindings without launching a second panel,
 wallpaper process or terminal.
+Minimizing is a request: clients, the compositor title bar and the Dock raise
+`window.minimize`, and the config asks the Shell's Genie overlay to animate it.
+The window stays on screen until the overlay shows its snapshot in the same
+place and calls `yuos_genie_covered`; only then does it move to
+`special:minimized`. The config minimizes it directly when Genie is off, or
+after one second if the Shell does not answer.
 Pressing left Ctrl + left Alt once starts cursor dictation through the Agent
 UI's shared recorder/STT transport; pressing the chord again stops it. Each
 completed transcript chunk is inserted immediately, with only the unprocessed

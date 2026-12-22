@@ -845,7 +845,7 @@ void CWindow::activate(bool force) {
 
 void CWindow::onUpdateState(const SBackendStateRequest& request) {
     if (request.minimized.value_or(false) && m_isMapped) {
-        Config::Actions::moveToWorkspace("special:minimized", true, m_self.lock());
+        Event::bus()->m_events.window.minimize.emit(m_self.lock(), true);
         return;
     }
 

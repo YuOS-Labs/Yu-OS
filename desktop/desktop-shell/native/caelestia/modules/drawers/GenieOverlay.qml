@@ -52,7 +52,9 @@ StyledWindow {
     property var captureToplevel: null
     property string activeKey: ""
     property string activeDesktopId: ""
-    property string pendingMoveHyprId: ""
+    // Window still on screen until this overlay covers it with its snapshot.
+    property string pendingMinimizeKey: ""
+    property int coverSwaps: 0
     property string pendingRestoreHyprId: ""
     property var pendingRestoreToplevel: null
     property bool restoreCommitted: false
@@ -172,7 +174,7 @@ StyledWindow {
         return null;
     }
 
-    function beginAnim(isRestore: bool, winRect: var, iconRect: var, tl: var, moveHyprId: string, restoreHyprId: string, cachedEntry: var): void {
+    function beginAnim(isRestore: bool, key: string, desktopId: string, winRect: var, iconRect: var, tl: var, restoreHyprId: string, cachedEntry: var): void {
         if (!Quiet.barGenie || !screen)
             return;
         if (!cachedEntry && !tl)
@@ -187,6 +189,9 @@ StyledWindow {
         if (wCx < monX - 40 || wCx > monX + monW + 40 || wCy < monY - 40 || wCy > monY + monH + 40)
             return;
 
+        stopAnim();
+        activeKey = key;
+        activeDesktopId = desktopId;
         winL = winRect.x - monX;
         winT = winRect.y - monY;
         winR = winL + Math.max(40, winRect.width);
@@ -210,7 +215,8 @@ StyledWindow {
         fadingOut = false;
         restoreCommitted = false;
         overlayOpacity = isRestore ? 0.0 : 1.0;
-        pendingMoveHyprId = moveHyprId || "";
+        pendingMinimizeKey = isRestore ? "" : key;
+        coverSwaps = 0;
         pendingRestoreHyprId = restoreHyprId || "";
         pendingRestoreToplevel = isRestore ? tl : null;
         updateFunnelShape(isRestore ? 1.0 : 0.0);
@@ -231,9 +237,6 @@ StyledWindow {
         captureToplevel = tl;
         waitingForSnap = true;
         snapTimeout.restart();
-        // Trigger a fresh frame capture if ScreencopyView is already bound to the same toplevel
-        if (snapView.hasContent)
-            Qt.callLater(finishSnapAndRun);
     }
 
     function commitPendingRestore(): void {
@@ -259,6 +262,14 @@ StyledWindow {
         }
     }
 
+    // Lets the compositor hide the window that has been waiting for this overlay.
+    function commitMinimize(): void {
+        if (!pendingMinimizeKey)
+            return;
+        hyprCommand.send(`eval _G.yuos_genie_covered("${pendingMinimizeKey}")`);
+        pendingMinimizeKey = "";
+    }
+
     function finishSnapAndRun(): void {
         if (!waitingForSnap)
             return;
@@ -276,12 +287,8 @@ StyledWindow {
             const rectCopy = { x: winL + monX, y: winT + monY, width: winR - winL, height: winB - winT };
             snapView.grabToImage(res => root.storeCachedSnap(k, dId, rectCopy, res));
         }
-        if (pendingMoveHyprId) {
-            const idToMove = pendingMoveHyprId;
-            pendingMoveHyprId = "";
-            Hypr.act("move-window", idToMove, "special:minimized");
-        }
-        genieAnim.running = true;
+        if (!pendingMinimizeKey)
+            genieAnim.running = true;
     }
 
     function stopAnim(): void {
@@ -295,11 +302,7 @@ StyledWindow {
         captureToplevel = null;
         usingCachedTexture = false;
         activeCachedResult = null;
-        if (pendingMoveHyprId) {
-            const idToMove = pendingMoveHyprId;
-            pendingMoveHyprId = "";
-            Hypr.act("move-window", idToMove, "special:minimized");
-        }
+        commitMinimize();
         if (restoring && !restoreCommitted)
             commitPendingRestore();
     }
@@ -313,8 +316,9 @@ StyledWindow {
             || sel.startsWith("special:minimized") || nm.startsWith("special:minimized");
     }
 
-    // Called from TopBar when user clicks an already-focused single-window Dock icon
-    function minimizeDesktopApp(desktopId: string, iconRect: var): bool {
+    // Called from TopBar when user clicks an already-focused single-window Dock icon.
+    // The compositor answers with the same yuos-genie:min event as the window's own minimize button.
+    function minimizeDesktopApp(desktopId: string): bool {
         if (!Quiet.barGenie)
             return false;
         const hyprList = Hypr.toplevels?.values ?? [];
@@ -350,16 +354,7 @@ StyledWindow {
         const tl = findToplevel(hw.lastIpcObject?.class ?? desktopId, hw.title ?? "");
         if (!tl)
             return false;
-        const at = hw.lastIpcObject?.at ?? [120, 80];
-        const sz = hw.lastIpcObject?.size ?? [800, 600];
-        const winRect = { x: at[0], y: at[1], width: sz[0], height: sz[1] };
-        const key = `${hw.identifier || norm}`;
-        activeKey = key;
-        activeDesktopId = norm;
-        const nextTrack = Object.assign({}, minimizedTrack);
-        nextTrack[norm] = { key: key, cls: hw.lastIpcObject?.class ?? desktopId, title: hw.title ?? "", winRect: winRect };
-        minimizedTrack = nextTrack;
-        beginAnim(false, winRect, iconRect, tl, hw.identifier || "", "", null);
+        tl.minimized = true;
         return true;
     }
 
@@ -382,7 +377,8 @@ StyledWindow {
         const cls = minWin ? (minWin.lastIpcObject?.class ?? desktopId) : (tracked.cls || desktopId);
         const title = minWin ? (minWin.title ?? "") : (tracked.title || "");
         const tl = findToplevel(cls, title);
-        const key = `${minWin?.identifier || tracked?.key || norm}`;
+        // Desktop identifiers end in the decimal form of the stable window ID the snapshots are kept under.
+        const key = minWin ? Number(minWin.identifier.split(":").pop()).toString(16) : tracked.key;
         const cached = findCachedSnap(key, norm);
         if (!cached && !tl)
             return false;
@@ -394,9 +390,7 @@ StyledWindow {
         const winRect = (cached && cached.winRect && cached.winRect.width > 20 && cached.winRect.height > 20)
             ? cached.winRect
             : fallbackRect;
-        activeKey = key;
-        activeDesktopId = norm;
-        beginAnim(true, winRect, iconRect, tl, "", minWin?.identifier || "", cached);
+        beginAnim(true, key, norm, winRect, iconRect, tl, minWin?.identifier || "", cached);
         return true;
     }
 
@@ -435,17 +429,10 @@ StyledWindow {
         nextTrack[desktopId] = { key: addr, cls: cls, title: title, winRect: winRect };
         minimizedTrack = nextTrack;
 
-        // Avoid double-triggering when we just initiated the minimize from Dock click
-        if (active && !restoring && activeKey === addr)
-            return;
-
-        const tl = findToplevel(cls, title);
-        if (!tl)
-            return;
-        const iconRect = topBar.iconRectFor(desktopId);
-        activeKey = addr;
-        activeDesktopId = desktopId;
-        beginAnim(false, winRect, iconRect, tl, "", "", null);
+        const focused = ToplevelManager.activeToplevel;
+        const tl = focused?.appId === cls && focused.title === title ? focused : findToplevel(cls, title);
+        if (tl)
+            beginAnim(false, addr, desktopId, winRect, topBar.iconRectFor(desktopId), tl, "", null);
     }
 
     // Discover Hyprland .socket2.sock path once on startup (same pattern as MissionControl.qml)
@@ -471,9 +458,48 @@ StyledWindow {
         }
     }
 
+    Socket {
+        id: hyprCommand
+
+        property string command: ""
+
+        function send(text: string): void {
+            command = text;
+            connected = true;
+        }
+
+        path: root.hyprSock2Path.replace(".socket2.sock", ".socket.sock")
+        parser: SplitParser {
+            splitMarker: ""
+        }
+        onConnectedChanged: {
+            if (connected) {
+                write(command);
+                flush();
+            }
+        }
+    }
+
+    // Starts the pour once the snapshot is on screen over the real window. FrameAnimation cannot tell: with
+    // several Shell windows open it ticks on a timer, not on this window's frames.
+    Connections {
+        target: funnelFx.Window.window
+        enabled: root.active && root.pendingMinimizeKey !== ""
+
+        function onFrameSwapped(): void {
+            // Each swap waits for the frame before it to be shown, and the first may predate the snapshot.
+            if (++root.coverSwaps < 3) {
+                funnelFx.update();
+                return;
+            }
+            root.commitMinimize();
+            genieAnim.running = true;
+        }
+    }
+
     Timer {
         id: snapTimeout
-        interval: 260
+        interval: 600
         onTriggered: {
             if (root.waitingForSnap) {
                 if (snapView.hasContent)
@@ -579,7 +605,6 @@ StyledWindow {
         hideSource: false
         mipmap: true
         smooth: true
-        textureSize: Qt.size(Math.max(1, Math.min(1280, snapView.width)), Math.max(1, Math.min(1024, snapView.height)))
     }
 
     Image {
