@@ -1984,8 +1984,7 @@ try {
   assert.ok(!navigationButtons.includes("Tasks"), "Tasks is contextual rather than primary navigation");
   const chatSubmissionsBeforeNavigation = requests.filter((request) => request.path === "/api/chat").length;
   await clickText("New chat");
-  await wait("location.hash.startsWith('#/chat/ses_browser_') && !!document.querySelector('textarea')", "New chat opens its created conversation");
-  assert.ok(conversations.has((await evaluate("location.hash")).slice("#/chat/".length)));
+  await wait("location.hash === '#/' && !!document.querySelector('textarea')", "New chat opens an empty composer");
   assert.equal(requests.filter((request) => request.path === "/api/chat").length, chatSubmissionsBeforeNavigation,
     "opening New chat does not submit Agent work");
   await clickText("Activities");

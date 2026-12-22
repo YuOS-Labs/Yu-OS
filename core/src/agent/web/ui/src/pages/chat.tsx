@@ -18,10 +18,14 @@ import {
   AlertTriangle,
   ArrowUp,
   Brain,
+  Check,
+  ChevronDown,
+  Folder,
   Gauge,
   ListPlus,
   Loader2,
   Paperclip,
+  Plus,
   Square,
   Wrench,
   X,
@@ -56,10 +60,20 @@ import {
 import { renderSafeMarkdown } from "@/lib/safe-markdown";
 import { notificationViewer, useConversationView } from "@/lib/conversation-view";
 import { useRoute, navigate } from "@/lib/router";
+import { sessionsChanged, useSpaces } from "@/lib/spaces";
 import { cn } from "@/lib/utils";
+import { workspaceApi } from "@/lib/workspaces";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
 import { Textarea } from "@/components/ui/textarea";
+import { WorkspaceDetails } from "@/pages/workspace";
 
 type Msg = ChatMessage;
 
@@ -78,6 +92,11 @@ function uid() {
 export function ChatPage({ meta }: { meta: any }) {
   const route = useRoute();
   const sessionFromRoute = route.startsWith("/chat/") ? route.slice("/chat/".length) : "";
+  const workspaceFromRoute = route.startsWith("/workspaces/") ? route.slice("/workspaces/".length) : "";
+  const { workspaces } = useSpaces();
+  const home = workspaces?.find((workspace) => workspace.id === workspaceFromRoute);
+  const [picked, setPicked] = useState<string | null>(null);
+  const workspace = home?.id ?? picked;
   const [sessionId, setSessionId] = useState<string>(sessionFromRoute);
   const [messages, setMessages] = useState<Msg[]>([]);
   const [input, setInput] = useState("");
@@ -156,6 +175,7 @@ export function ChatPage({ meta }: { meta: any }) {
 
   useEffect(() => {
     setSessionId(sessionFromRoute);
+    setPicked(null);
     setBlockedByTask(null);
     if (skipReloadFor.current === sessionFromRoute && sessionFromRoute) {
       skipReloadFor.current = "";
@@ -326,7 +346,7 @@ export function ChatPage({ meta }: { meta: any }) {
         taskIdRef.current = "";
       }
     };
-  }, [sessionFromRoute, restoreVersion, replayTask, recoveringNotice, finishStream]);
+  }, [sessionFromRoute, workspaceFromRoute, restoreVersion, replayTask, recoveringNotice, finishStream]);
 
   useEffect(() => {
     const el = scrollRef.current;
@@ -438,12 +458,29 @@ export function ChatPage({ meta }: { meta: any }) {
     abortRef.current = ac;
     let jobEnded = false;
 
+    const showSession = (id: string) => {
+      setSessionId(id);
+      // Reflect the new session in the URL so navigating away and back
+      // (or hitting refresh) lands on the same chat.
+      if (window.location.hash !== `#/chat/${id}`) {
+        skipReloadFor.current = id;
+        navigate(`/chat/${id}`);
+      }
+      sessionsChanged();
+    };
+
     try {
+      let session = sessionId;
+      if (!session && workspace) {
+        session = await workspaceApi.conversation(workspace);
+        ac.signal.throwIfAborted();
+        showSession(session);
+      }
       jobEnded = await streamDurableTask({
         path: "/api/chat",
         body: {
           prompt: text,
-          session_id: sessionId || undefined,
+          session_id: session || undefined,
           notification_viewer: notificationViewer(),
           ...(submittedAttachments.length
             ? {
@@ -478,20 +515,7 @@ export function ChatPage({ meta }: { meta: any }) {
             if (!last || last.role !== "assistant") return m;
             applyFrame(last, event, data);
             if ((event === "session" || event === "done") && data?.session_id) {
-              const sid = String(data.session_id);
-              setSessionId(sid);
-              // Reflect the new session in the URL so navigating away
-              // and back (or hitting refresh) lands on the same chat.
-              // Without this, the route stays at `/chat` and the next
-              // mount restarts from scratch — losing all the messages
-              // that just streamed in.
-              if (route !== `/chat/${sid}`) {
-                skipReloadFor.current = sid;
-                navigate(`/chat/${sid}`);
-              }
-              // Tell the sidebar to refresh its session list so the
-              // brand-new chat shows up immediately.
-              window.dispatchEvent(new CustomEvent("yuos:sessions-changed"));
+              showSession(String(data.session_id));
             }
             return copy;
           });
@@ -524,7 +548,7 @@ export function ChatPage({ meta }: { meta: any }) {
     restoring,
     blockedByTask,
     sessionId,
-    route,
+    workspace,
     cancelTask,
     replayTask,
     recoveringNotice,
@@ -596,6 +620,170 @@ export function ChatPage({ meta }: { meta: any }) {
     if (taskId) void cancelTask(taskId, controller);
   }, [cancelTask]);
 
+  const composer = (
+    <>
+      {busy && (messages[messages.length - 1]?.taskId || taskIdRef.current) && (
+        <div className="mb-3 max-h-72 overflow-y-auto">
+          <ApprovalViews compact taskId={messages[messages.length - 1]?.taskId || taskIdRef.current} />
+        </div>
+      )}
+      {attachments.length > 0 && (
+        <div className="mb-2 flex flex-wrap gap-2" aria-label="Attached images">
+          {attachments.map((attachment) => (
+            <div
+              key={attachment.id}
+              className="group relative overflow-hidden rounded-md border bg-muted"
+            >
+              <img
+                src={attachment.dataUrl}
+                alt={attachment.name}
+                className="h-16 w-16 object-cover"
+              />
+              <button
+                type="button"
+                aria-label={`Remove ${attachment.name}`}
+                className="absolute right-0.5 top-0.5 rounded bg-background/90 p-0.5 opacity-0 shadow group-hover:opacity-100 focus:opacity-100"
+                onClick={() =>
+                  setAttachments((current) =>
+                    current.filter((candidate) => candidate.id !== attachment.id),
+                  )
+                }
+              >
+                <X className="h-3 w-3" />
+              </button>
+              <span className="block max-w-16 truncate px-1 py-0.5 text-[9px]">
+                {formatAttachmentBytes(attachment.bytes)}
+              </span>
+            </div>
+          ))}
+        </div>
+      )}
+      <div
+        className="flex items-end gap-2"
+        onDragOver={(event) => event.preventDefault()}
+        onDrop={(event) => {
+          event.preventDefault();
+          void addAttachments(Array.from(event.dataTransfer.files));
+        }}
+      >
+        <input
+          ref={fileInputRef}
+          type="file"
+          accept="image/png,image/jpeg,image/gif,image/webp"
+          multiple
+          className="hidden"
+          aria-label="Attach images"
+          onChange={(event) => {
+            void addAttachments(Array.from(event.target.files || []));
+            event.target.value = "";
+          }}
+        />
+        <Button
+          size="icon"
+          variant="ghost"
+          onClick={() => fileInputRef.current?.click()}
+          disabled={restoring || queueing || readingAttachments}
+          title="Attach up to 4 original images, 20 MiB total"
+        >
+          <Paperclip className="h-4 w-4" />
+        </Button>
+        <Textarea
+          value={input}
+          onChange={(e) => setInput(e.target.value)}
+          onPaste={(event) => {
+            const files = Array.from(event.clipboardData.files);
+            if (files.length > 0) void addAttachments(files);
+          }}
+          onKeyDown={(e) => {
+            if (e.nativeEvent.isComposing || e.nativeEvent.keyCode === 229) return;
+            if (e.key === "Enter" && !e.shiftKey) {
+              e.preventDefault();
+              if (busy) void queueFollowUp();
+              else void send();
+            }
+          }}
+          aria-label="Message"
+          placeholder={home && `New chat in ${home.name}`}
+          className="min-h-[44px] resize-none"
+          rows={1}
+        />
+        {busy ? (
+          <>
+            {input.trim() && taskIdRef.current && (
+              <Button
+                size="icon"
+                variant="secondary"
+                onClick={() => void queueFollowUp()}
+                disabled={queueing || stopping || readingAttachments}
+                title="Queue follow-up"
+              >
+                {queueing ? (
+                  <Loader2 className="h-4 w-4 animate-spin" />
+                ) : (
+                  <ListPlus className="h-4 w-4" />
+                )}
+              </Button>
+            )}
+            <Button
+              size="icon"
+              variant="destructive"
+              onClick={stop}
+              disabled={stopping}
+              title={stopping ? "Stopping current task" : "Stop current task (keeps queued follow-ups)"}
+              aria-label={stopping ? "Stopping current task" : "Stop current task"}
+            >
+              {stopping ? <Loader2 className="h-4 w-4 animate-spin" /> : <Square className="h-4 w-4" />}
+            </Button>
+          </>
+        ) : (
+          <Button
+            size="icon"
+            onClick={send}
+            disabled={!input.trim() || queueing || restoring || blockedByTask !== null || readingAttachments}
+            title={
+              restoring
+                ? "Restoring conversation"
+                : blockedByTask
+                  ? "An active task must be monitored from Tasks"
+                  : "Send"
+            }
+          >
+            <ArrowUp className="h-4 w-4" />
+          </Button>
+        )}
+      </div>
+      {readingAttachments && (
+        <p className="mt-2 text-[11px] text-muted-foreground">
+          Reading original images...
+        </p>
+      )}
+      {attachmentError && (
+        <p role="alert" className="mt-2 text-xs text-destructive">
+          {attachmentError}
+        </p>
+      )}
+      {busy && (messages[messages.length - 1]?.taskId || taskIdRef.current) && (
+        <FollowUpQueuePanel key={messages[messages.length - 1]?.taskId || taskIdRef.current} taskId={messages[messages.length - 1]?.taskId || taskIdRef.current} version={queuedCount} />
+      )}
+    </>
+  );
+
+  if (workspaceFromRoute && !workspaces) return null;
+  if (home && messages.length === 0) {
+    return (
+      <div className="h-full overflow-y-auto px-4">
+        <div className="mx-auto grid max-w-3xl gap-8 py-12">
+          <h1 className="flex min-w-0 items-center gap-3 text-2xl font-semibold tracking-tight">
+            <Folder className="h-6 w-6 shrink-0 text-muted-foreground" />
+            <span className="truncate">{home.name}</span>
+          </h1>
+          <div>{composer}</div>
+          <WorkspaceDetails key={home.id} workspace={home} />
+        </div>
+      </div>
+    );
+  }
+
   return (
     <div className="flex h-full min-h-0 flex-col">
       {reconnecting && (
@@ -623,148 +811,8 @@ export function ChatPage({ meta }: { meta: any }) {
       </div>
       <div className="border-t bg-background/80 px-4 py-3 backdrop-blur">
         <div className="mx-auto max-w-3xl">
-          {busy && (messages[messages.length - 1]?.taskId || taskIdRef.current) && (
-            <div className="mb-3 max-h-72 overflow-y-auto">
-              <ApprovalViews compact taskId={messages[messages.length - 1]?.taskId || taskIdRef.current} />
-            </div>
-          )}
-          {attachments.length > 0 && (
-            <div className="mb-2 flex flex-wrap gap-2" aria-label="Attached images">
-              {attachments.map((attachment) => (
-                <div
-                  key={attachment.id}
-                  className="group relative overflow-hidden rounded-md border bg-muted"
-                >
-                  <img
-                    src={attachment.dataUrl}
-                    alt={attachment.name}
-                    className="h-16 w-16 object-cover"
-                  />
-                  <button
-                    type="button"
-                    aria-label={`Remove ${attachment.name}`}
-                    className="absolute right-0.5 top-0.5 rounded bg-background/90 p-0.5 opacity-0 shadow group-hover:opacity-100 focus:opacity-100"
-                    onClick={() =>
-                      setAttachments((current) =>
-                        current.filter((candidate) => candidate.id !== attachment.id),
-                      )
-                    }
-                  >
-                    <X className="h-3 w-3" />
-                  </button>
-                  <span className="block max-w-16 truncate px-1 py-0.5 text-[9px]">
-                    {formatAttachmentBytes(attachment.bytes)}
-                  </span>
-                </div>
-              ))}
-            </div>
-          )}
-          <div
-            className="flex items-end gap-2"
-            onDragOver={(event) => event.preventDefault()}
-            onDrop={(event) => {
-              event.preventDefault();
-              void addAttachments(Array.from(event.dataTransfer.files));
-            }}
-          >
-            <input
-              ref={fileInputRef}
-              type="file"
-              accept="image/png,image/jpeg,image/gif,image/webp"
-              multiple
-              className="hidden"
-              aria-label="Attach images"
-              onChange={(event) => {
-                void addAttachments(Array.from(event.target.files || []));
-                event.target.value = "";
-              }}
-            />
-            <Button
-              size="icon"
-              variant="ghost"
-              onClick={() => fileInputRef.current?.click()}
-              disabled={restoring || queueing || readingAttachments}
-              title="Attach up to 4 original images, 20 MiB total"
-            >
-              <Paperclip className="h-4 w-4" />
-            </Button>
-            <Textarea
-              value={input}
-              onChange={(e) => setInput(e.target.value)}
-              onPaste={(event) => {
-                const files = Array.from(event.clipboardData.files);
-                if (files.length > 0) void addAttachments(files);
-              }}
-              onKeyDown={(e) => {
-                if (e.nativeEvent.isComposing || e.nativeEvent.keyCode === 229) return;
-                if (e.key === "Enter" && !e.shiftKey) {
-                  e.preventDefault();
-                  if (busy) void queueFollowUp();
-                  else void send();
-                }
-              }}
-              aria-label="Message"
-              className="min-h-[44px] resize-none"
-              rows={1}
-            />
-            {busy ? (
-              <>
-                {input.trim() && taskIdRef.current && (
-                  <Button
-                    size="icon"
-                    variant="secondary"
-                    onClick={() => void queueFollowUp()}
-                    disabled={queueing || stopping || readingAttachments}
-                    title="Queue follow-up"
-                  >
-                    {queueing ? (
-                      <Loader2 className="h-4 w-4 animate-spin" />
-                    ) : (
-                      <ListPlus className="h-4 w-4" />
-                    )}
-                  </Button>
-                )}
-                <Button
-                  size="icon"
-                  variant="destructive"
-                  onClick={stop}
-                  disabled={stopping}
-                  title={stopping ? "Stopping current task" : "Stop current task (keeps queued follow-ups)"}
-                  aria-label={stopping ? "Stopping current task" : "Stop current task"}
-                >
-                  {stopping ? <Loader2 className="h-4 w-4 animate-spin" /> : <Square className="h-4 w-4" />}
-                </Button>
-              </>
-            ) : (
-              <Button
-                size="icon"
-                onClick={send}
-                disabled={!input.trim() || queueing || restoring || blockedByTask !== null || readingAttachments}
-                title={
-                  restoring
-                    ? "Restoring conversation"
-                    : blockedByTask
-                      ? "An active task must be monitored from Tasks"
-                      : "Send"
-                }
-              >
-                <ArrowUp className="h-4 w-4" />
-              </Button>
-            )}
-          </div>
-          {readingAttachments && (
-            <p className="mt-2 text-[11px] text-muted-foreground">
-              Reading original images...
-            </p>
-          )}
-          {attachmentError && (
-            <p role="alert" className="mt-2 text-xs text-destructive">
-              {attachmentError}
-            </p>
-          )}
-          {busy && (messages[messages.length - 1]?.taskId || taskIdRef.current) && (
-            <FollowUpQueuePanel key={messages[messages.length - 1]?.taskId || taskIdRef.current} taskId={messages[messages.length - 1]?.taskId || taskIdRef.current} version={queuedCount} />
-          )}
+          {!sessionId && messages.length === 0 && <WorkspacePicker picked={picked} onPick={setPicked} />}
+          {composer}
         </div>
       </div>
     </div>
@@ -941,6 +989,41 @@ function formatBytes(bytes: number): string {
   if (bytes < 1_024) return `${bytes} B`;
   if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KiB`;
   return `${(bytes / (1024 * 1024)).toFixed(1)} MiB`;
+}
+
+function WorkspacePicker({ picked, onPick }: { picked: string | null; onPick: (id: string | null) => void }) {
+  const { workspaces, open } = useSpaces();
+  const name = workspaces?.find((workspace) => workspace.id === picked)?.name;
+  return (
+    <DropdownMenu>
+      <DropdownMenuTrigger asChild>
+        <Button variant="ghost" size="sm" className="mb-2 max-w-full gap-2 text-muted-foreground">
+          <Folder className="h-4 w-4" />
+          <span className="truncate">{name ?? "No workspace"}</span>
+          <ChevronDown className="h-3.5 w-3.5" />
+        </Button>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="start" className="min-w-52">
+        <DropdownMenuItem onSelect={() => onPick(null)}>
+          No workspace
+          {!name && <Check className="ml-auto h-4 w-4" />}
+        </DropdownMenuItem>
+        <DropdownMenuSeparator />
+        {workspaces?.map((workspace) => (
+          <DropdownMenuItem key={workspace.id} onSelect={() => onPick(workspace.id)}>
+            <Folder className="h-4 w-4" />
+            {workspace.name}
+            {workspace.id === picked && <Check className="ml-auto h-4 w-4" />}
+          </DropdownMenuItem>
+        ))}
+        {!!workspaces?.length && <DropdownMenuSeparator />}
+        <DropdownMenuItem onSelect={() => open({ kind: "create", onCreated: onPick })}>
+          <Plus className="h-4 w-4" />
+          New workspace
+        </DropdownMenuItem>
+      </DropdownMenuContent>
+    </DropdownMenu>
+  );
 }
 
 function EmptyState({ meta }: { meta: any }) {

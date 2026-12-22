@@ -8,6 +8,7 @@
  *   #/                       → chat (default)
  *   #/chat                   → chat
  *   #/chat/:id               → existing session
+ *   #/workspaces/:id         → Workspace: new chat in it, chats, files, memory, instructions
  *   #/activities             → shared Activity list
  *   #/activities/new         → create an Activity
  *   #/activities/:id         → Activity goal, work, and explicit state controls

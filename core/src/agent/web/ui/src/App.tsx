@@ -14,6 +14,7 @@ import { Separator } from "@/components/ui/separator";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { NotificationProvider, useNotifications } from "@/lib/notifications";
 import { navigate, useRoute } from "@/lib/router";
+import { sessionTitle, SpacesProvider, useSpaces } from "@/lib/spaces";
 
 import { ChatPage } from "@/pages/chat";
 import { ActivitiesPage } from "@/pages/activities";
@@ -28,7 +29,6 @@ import { NearbyPage } from "@/pages/nearby";
 import { AppStorePage } from "@/pages/app-store";
 import { AppsPage } from "@/pages/apps";
 import { AppPage } from "@/pages/app";
-import { WorkspacesPage } from "@/pages/workspaces";
 
 export default function App() {
   const [meta, setMeta] = useState<any>(null);
@@ -37,15 +37,17 @@ export default function App() {
     <TooltipProvider delayDuration={250}>
       <TokenGate onMeta={setMeta}>
         <NotificationProvider>
-          <SidebarProvider>
-            <YuSidebar meta={meta} />
-            <SidebarInset>
-              <Header />
-              <main className="flex-1 overflow-hidden">
-                <Router meta={meta} />
-              </main>
-            </SidebarInset>
-          </SidebarProvider>
+          <SpacesProvider>
+            <SidebarProvider>
+              <YuSidebar meta={meta} />
+              <SidebarInset>
+                <Header />
+                <main className="flex-1 overflow-hidden">
+                  <Router meta={meta} />
+                </main>
+              </SidebarInset>
+            </SidebarProvider>
+          </SpacesProvider>
         </NotificationProvider>
       </TokenGate>
     </TooltipProvider>
@@ -55,12 +57,26 @@ export default function App() {
 function Header() {
   const route = useRoute();
   const { unreadCount } = useNotifications();
-  const title = routeTitle(route);
+  const { workspaces, sessions } = useSpaces();
+  const chat = sessions.find((session) => route === `/chat/${session.id}`);
+  const workspace = workspaces?.find((candidate) => candidate.id === chat?.workspace_id);
   return (
     <header className="flex h-12 shrink-0 items-center gap-2 border-b px-3">
       <SidebarTrigger />
       <Separator orientation="vertical" className="mx-1 h-5" />
-      <h1 className="text-sm font-medium">{title}</h1>
+      {workspace && (
+        <>
+          <button
+            type="button"
+            className="max-w-48 truncate text-sm text-muted-foreground hover:text-foreground"
+            onClick={() => navigate(`/workspaces/${workspace.id}`)}
+          >
+            {workspace.name}
+          </button>
+          <span className="text-sm text-muted-foreground">/</span>
+        </>
+      )}
+      <h1 className="min-w-0 truncate text-sm font-medium">{chat ? sessionTitle(chat) : routeTitle(route)}</h1>
       <button
         type="button"
         className="relative ml-auto rounded-md p-2 hover:bg-muted"
@@ -81,7 +97,7 @@ function Header() {
 function routeTitle(route: string): string {
   if (route.startsWith("/app-store")) return "Yu OS Store";
   if (route.startsWith("/apps")) return "Apps";
-  if (route.startsWith("/workspaces")) return "Workspaces";
+  if (route.startsWith("/workspaces/")) return "";
   if (route.startsWith("/nearby")) return "Nearby Sharing";
   if (route.startsWith("/activities")) return "Activities";
   if (route.startsWith("/tasks")) return "Tasks";
@@ -100,7 +116,6 @@ function Router({ meta }: { meta: any }) {
   if (route.startsWith("/app-store")) return <AppStorePage />;
   if (route.startsWith("/apps/")) return <AppPage />;
   if (route === "/apps") return <AppsPage />;
-  if (route.startsWith("/workspaces")) return <WorkspacesPage />;
   if (route.startsWith("/nearby")) return <NearbyPage />;
   if (route.startsWith("/activities")) return <ActivitiesPage />;
   if (route.startsWith("/tasks")) return <TasksPage />;

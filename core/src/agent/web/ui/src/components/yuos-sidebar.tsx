@@ -1,12 +1,11 @@
 /**
  * yu's primary navigation rail. Same structure as open-agents'
  * `inbox-sidebar.tsx`: SidebarHeader (brand + "New chat") +
- * SidebarContent (nav group, then date-grouped sessions group) +
- * SidebarFooter (status pill). The visual language is verbatim — we
+ * SidebarContent (nav group, Workspaces with their chats, then the chats
+ * without a Workspace grouped by date) + SidebarFooter (status pill). The visual language is verbatim — we
  * keep the same shadcn Sidebar primitive and class names; only the
  * concepts being displayed are remapped to yu (no repos / branches /
- * GitHub OAuth — instead chat / tasks / approvals / inbox / settings,
- * plus a date-grouped session list from `/api/sessions`).
+ * GitHub OAuth — instead chat / tasks / approvals / inbox / settings).
  */
 
 import {
@@ -15,9 +14,9 @@ import {
   Archive,
   ArchiveRestore,
   ChevronDown,
+  Folder,
   GitFork,
   Inbox,
-  LayoutGrid,
   MessageSquare,
   MoreHorizontal,
   Moon,
@@ -30,13 +29,23 @@ import {
   Target,
   ShoppingBag,
   Package,
+  Trash2,
+  X,
 } from "lucide-react";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState, type ReactNode } from "react";
 
 import { api } from "@/lib/api";
-import { workspaceApi } from "@/lib/workspaces";
 import { useNotifications } from "@/lib/notifications";
 import { isActive, navigate, useRoute } from "@/lib/router";
+import {
+  fetchSessions,
+  parseTs,
+  sessionsChanged,
+  sessionTime,
+  sessionTitle,
+  useSpaces,
+  type Session,
+} from "@/lib/spaces";
 import { setTheme, useTheme, type Theme } from "@/lib/theme";
 import { cn } from "@/lib/utils";
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
@@ -81,7 +90,6 @@ const NAV_ITEMS: Array<{
   { key: "apps", label: "Apps", icon: Package, href: "/apps" },
   { key: "app-store", label: "Yu OS Store", icon: ShoppingBag, href: "/app-store" },
   { key: "activities", label: "Activities", icon: Target, href: "/activities" },
-  { key: "workspaces", label: "Workspaces", icon: LayoutGrid, href: "/workspaces" },
   { key: "approvals", label: "Approvals", icon: ShieldCheck, href: "/approvals" },
   { key: "memory", label: "Memory", icon: Brain, href: "/memory" },
   { key: "nearby", label: "Nearby Sharing", icon: Archive, href: "/nearby" },
@@ -90,94 +98,63 @@ const NAV_ITEMS: Array<{
   { key: "settings", label: "Settings", icon: Settings, href: "/settings" },
 ];
 
-type Session = {
-  id: string;
-  presentation_id?: string;
-  title?: string | null;
-  preview?: string | null;
-  updated_at?: number | string;
-  created_at?: number | string;
-  message_count?: number;
-  archived?: boolean;
-  parent_id?: string;
-  manageable?: boolean;
-  legacy?: boolean;
-  workspace_id?: string | null;
-};
-
-type SessionList = {
-  sessions?: Session[];
-  truncated?: boolean;
-};
-
 export function YuSidebar({ meta }: { meta: any }) {
   const current = useRoute();
   const { unreadCount } = useNotifications();
-  const [sessions, setSessions] = useState<Session[]>([]);
+  const spaces = useSpaces();
+  const [archived, setArchived] = useState<Session[]>([]);
   const [navOpen, setNavOpen] = useState(true);
-  const [sessionsOpen, setSessionsOpen] = useState(true);
+  const [spacesOpen, setSpacesOpen] = useState(true);
+  const [toggledSpaces, setToggledSpaces] = useState<Record<string, boolean>>({});
+  const [chatsOpen, setChatsOpen] = useState(true);
+  const [searchOpen, setSearchOpen] = useState(false);
+  const [search, setSearch] = useState("");
   const [showArchived, setShowArchived] = useState(false);
-  const [sessionSearch, setSessionSearch] = useState("");
-  const [sessionsTruncated, setSessionsTruncated] = useState(false);
   const [sessionError, setSessionError] = useState<string | null>(null);
   const [busySession, setBusySession] = useState<string | null>(null);
   const [renameSession, setRenameSession] = useState<Session | null>(null);
   const [renameTitle, setRenameTitle] = useState("");
 
-  const fetchSessions = useCallback(async (archived: boolean) => {
-    const suffix = archived ? "?archived=true" : "";
-    const response = await api.get<SessionList | Session[]>(
-      `/api/sessions${suffix}`,
-    );
-    return {
-      sessions: Array.isArray(response) ? response : response?.sessions || [],
-      truncated: Array.isArray(response) ? false : response?.truncated === true,
-    };
-  }, []);
-
   useEffect(() => {
+    if (!showArchived) return;
     let cancelled = false;
-    const refresh = () => {
-      void fetchSessions(showArchived)
-        .then((result) => {
-          if (cancelled) return;
-          setSessions(result.sessions);
-          setSessionsTruncated(result.truncated);
-          setSessionError(null);
-        })
-        .catch((error: any) => {
-          if (!cancelled) {
-            setSessionError(error?.message || "Failed to load conversations");
-          }
-        });
-    };
+    const refresh = () =>
+      void fetchSessions(true).then(
+        (list) => !cancelled && setArchived(list.sessions),
+        (error) => !cancelled && setSessionError(error?.message || "Failed to load conversations"),
+      );
     refresh();
-    // The chat page dispatches `yuos:sessions-changed` after the server
-    // creates a fresh session id mid-stream, so the new chat appears in
-    // the sidebar immediately rather than only after the next reload.
-    const onChange = () => refresh();
-    window.addEventListener("yuos:sessions-changed", onChange);
+    window.addEventListener("yuos:sessions-changed", refresh);
     return () => {
       cancelled = true;
-      window.removeEventListener("yuos:sessions-changed", onChange);
+      window.removeEventListener("yuos:sessions-changed", refresh);
     };
-  }, [fetchSessions, showArchived]);
+  }, [showArchived]);
 
-  const filteredSessions = useMemo(() => {
-    const query = sessionSearch.trim().toLowerCase();
-    if (!query) return sessions;
-    return sessions.filter((session) =>
-      `${session.title || ""} ${session.id}`.toLowerCase().includes(query),
-    );
-  }, [sessionSearch, sessions]);
-  const grouped = useMemo(() => {
-    const sorted = filteredSessions.slice().sort(
-      (left, right) =>
-        (parseTs(right.updated_at ?? right.created_at) || 0) -
-        (parseTs(left.updated_at ?? left.created_at) || 0),
-    );
-    return groupByDate(sorted);
-  }, [filteredSessions]);
+  const workspaces = spaces.workspaces ?? [];
+  const query = search.trim().toLowerCase();
+  const { chatsIn, grouped } = useMemo(() => {
+    const known = new Set((spaces.workspaces ?? []).map((workspace) => workspace.id));
+    const chatsIn = new Map<string, Session[]>();
+    const loose: Session[] = [];
+    for (const session of byRecency(spaces.sessions)) {
+      if (session.workspace_id && known.has(session.workspace_id)) {
+        chatsIn.set(session.workspace_id, [...(chatsIn.get(session.workspace_id) ?? []), session]);
+      } else {
+        loose.push(session);
+      }
+    }
+    let listed = loose;
+    if (showArchived || query) {
+      listed = byRecency(showArchived ? archived : spaces.sessions).filter((session) =>
+        `${sessionTitle(session)} ${session.id}`.toLowerCase().includes(query),
+      );
+    }
+    return { chatsIn, grouped: groupByDate(listed) };
+  }, [spaces.workspaces, spaces.sessions, archived, showArchived, query]);
+  const activeSpace = current.startsWith("/workspaces/")
+    ? current.slice("/workspaces/".length)
+    : spaces.sessions.find((session) => current === `/chat/${session.id}`)?.workspace_id;
 
   async function updateSession(
     session: Session,
@@ -186,24 +163,12 @@ export function YuSidebar({ meta }: { meta: any }) {
     setBusySession(session.id);
     setSessionError(null);
     try {
-      const response = await api.post<{ session: Session }>(
-        `/api/sessions/${encodeURIComponent(session.id)}`,
-        changes,
-      );
-      const updated = response.session;
-      setSessions((current) => {
-        if (!!updated.archived !== showArchived) {
-          return current.filter((candidate) => candidate.id !== updated.id);
-        }
-        return current.map((candidate) =>
-          candidate.id === updated.id ? updated : candidate,
-        );
-      });
-      window.dispatchEvent(new CustomEvent("yuos:sessions-changed"));
-      return updated;
+      await api.post(`/api/sessions/${encodeURIComponent(session.id)}`, changes);
+      sessionsChanged();
+      return true;
     } catch (error: any) {
       setSessionError(error?.message || "Failed to update conversation");
-      return null;
+      return false;
     } finally {
       setBusySession(null);
     }
@@ -217,7 +182,7 @@ export function YuSidebar({ meta }: { meta: any }) {
         `/api/sessions/${encodeURIComponent(session.id)}/fork`,
       );
       setShowArchived(false);
-      window.dispatchEvent(new CustomEvent("yuos:sessions-changed"));
+      sessionsChanged();
       navigate(`/chat/${response.session.id}`);
     } catch (error: any) {
       setSessionError(error?.message || "Failed to fork conversation");
@@ -230,19 +195,55 @@ export function YuSidebar({ meta }: { meta: any }) {
     if (!renameSession) return;
     const title = renameTitle.trim();
     if (!title) return;
-    const updated = await updateSession(renameSession, { title });
-    if (updated) setRenameSession(null);
+    if (await updateSession(renameSession, { title })) setRenameSession(null);
   }
-  async function newChat() {
-    if (busySession) return;
-    setBusySession("new");
-    try {
-      const id = await workspaceApi.conversation(null);
-      window.dispatchEvent(new CustomEvent("yuos:sessions-changed"));
-      navigate(`/chat/${id}`);
-    } catch (cause) { setSessionError(`${cause instanceof Error ? cause.message : "Conversation creation failed"}. Creation is not replayed automatically.`); }
-    finally { setBusySession(null); }
-  }
+
+  const chatRow = (session: Session) => (
+    <SidebarMenuItem key={session.id} className="group/session flex items-center">
+      <SidebarMenuButton
+        isActive={current === `/chat/${session.id}`}
+        onClick={() => navigate(`/chat/${session.id}`)}
+        className="h-auto min-w-0 flex-1 py-1.5"
+        tooltip={sessionTitle(session)}
+      >
+        <span className="min-w-0 flex-1 truncate text-xs">{sessionTitle(session)}</span>
+        {session.legacy && (
+          <span
+            className="text-[9px] uppercase tracking-wide text-muted-foreground"
+            title="Previous conversation (read-only)"
+          >
+            read only
+          </span>
+        )}
+      </SidebarMenuButton>
+      {session.manageable !== false && (
+        <RowMenu label={`Manage conversation: ${sessionTitle(session)}`} group="session">
+          <DropdownMenuItem
+            onSelect={() => {
+              setRenameSession(session);
+              setRenameTitle(session.title || "");
+            }}
+          >
+            <Pencil className="mr-2 h-3.5 w-3.5" />
+            Rename
+          </DropdownMenuItem>
+          <DropdownMenuItem onSelect={() => void forkSession(session)}>
+            <GitFork className="mr-2 h-3.5 w-3.5" />
+            Fork conversation
+          </DropdownMenuItem>
+          <DropdownMenuSeparator />
+          <DropdownMenuItem onSelect={() => void updateSession(session, { archived: !session.archived })}>
+            {session.archived ? (
+              <ArchiveRestore className="mr-2 h-3.5 w-3.5" />
+            ) : (
+              <Archive className="mr-2 h-3.5 w-3.5" />
+            )}
+            {session.archived ? "Restore to active" : "Archive"}
+          </DropdownMenuItem>
+        </RowMenu>
+      )}
+    </SidebarMenuItem>
+  );
 
   return (
     <Sidebar collapsible="offcanvas" className="border-r">
@@ -263,8 +264,7 @@ export function YuSidebar({ meta }: { meta: any }) {
           variant="default"
           size="sm"
           className="mx-2 h-8 justify-start gap-2 text-xs font-medium"
-          disabled={busySession !== null}
-          onClick={() => void newChat()}
+          onClick={() => navigate("/")}
         >
           <Plus className="h-3.5 w-3.5" />
           New chat
@@ -313,145 +313,133 @@ export function YuSidebar({ meta }: { meta: any }) {
         </SidebarGroup>
 
         <SidebarGroup>
-          <button
-            type="button"
-            onClick={() => setSessionsOpen((v) => !v)}
-            className="flex w-full items-center gap-1.5 px-2 text-xs text-sidebar-foreground/70 hover:text-sidebar-foreground"
-          >
-            <ChevronDown
-              className={cn("h-3.5 w-3.5 transition-transform", sessionsOpen ? "" : "-rotate-90")}
-            />
-            <SidebarGroupLabel className="px-0">
-              Sessions{sessions.length ? ` (${sessions.length})` : ""}
-            </SidebarGroupLabel>
-          </button>
-          {sessionsOpen && (
+          <SectionHeader
+            label="Workspaces"
+            open={spacesOpen}
+            onToggle={() => setSpacesOpen((open) => !open)}
+            action="New workspace"
+            icon={Plus}
+            onAction={() =>
+              spaces.open({ kind: "create", onCreated: (id) => navigate(`/workspaces/${id}`) })
+            }
+          />
+          {spacesOpen && (
             <SidebarGroupContent>
-              <div className="grid gap-2 px-2 pb-2">
-                <div className="relative">
-                  <Search className="pointer-events-none absolute left-2.5 top-2.5 h-3.5 w-3.5 text-muted-foreground" />
-                  <Input
-                    aria-label="Search conversations"
-                    value={sessionSearch}
-                    onChange={(event) => setSessionSearch(event.target.value)}
-                    placeholder="Search conversations"
-                    className="h-8 pl-8 text-xs"
-                  />
-                </div>
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  className="h-7 justify-start gap-2 px-2 text-xs"
-                  onClick={() => {
-                    setShowArchived((value) => !value);
-                    setSessionSearch("");
-                  }}
-                >
-                  {showArchived ? (
-                    <ArchiveRestore className="h-3.5 w-3.5" />
-                  ) : (
-                    <Archive className="h-3.5 w-3.5" />
-                  )}
-                  {showArchived ? "Active conversations" : "Archived conversations"}
-                </Button>
-                {sessionError && (
-                  <p role="alert" className="text-xs text-destructive">
-                    {sessionError}
-                  </p>
-                )}
-                {sessionsTruncated && (
-                  <p className="text-[11px] text-muted-foreground">
-                    Showing the newest 1,000 conversations.
-                  </p>
-                )}
-              </div>
-              {grouped.length === 0 ? (
-                <p className="px-3 py-2 text-[11px] text-muted-foreground">
-                  {sessionSearch.trim()
-                    ? "No matching conversations."
-                    : showArchived
-                      ? "No archived conversations."
-                      : "No conversations yet — start a chat."}
-                </p>
-              ) : (
-                grouped.map(([label, list]) => (
-                  <div key={label} className="mb-2">
-                    <div className="px-3 pb-1 pt-2 text-[10px] font-medium uppercase tracking-wider text-muted-foreground/70">
-                      {label}
-                    </div>
-                    <SidebarMenu>
-                      {list.map((s) => (
-                        <SidebarMenuItem
-                          key={s.id}
-                          className="group/session flex items-center"
+              <SidebarMenu>
+                {workspaces.map((workspace) => {
+                  const chats = chatsIn.get(workspace.id) ?? [];
+                  const open = toggledSpaces[workspace.id] ?? activeSpace === workspace.id;
+                  return (
+                    <li key={workspace.id}>
+                      <div className="group/space flex items-center">
+                        <button
+                          type="button"
+                          aria-label={`${open ? "Collapse" : "Expand"} ${workspace.name}`}
+                          aria-expanded={open}
+                          className="rounded p-1 text-muted-foreground hover:bg-sidebar-accent"
+                          onClick={() => setToggledSpaces((toggled) => ({ ...toggled, [workspace.id]: !open }))}
                         >
-                          <SidebarMenuButton
-                            isActive={current === `/chat/${s.id}`}
-                            onClick={() => navigate(`/chat/${s.id}`)}
-                            className="h-auto min-w-0 flex-1 py-1.5"
-                            tooltip={s.title || s.id}
-                          >
-                            <span className="min-w-0 flex-1 truncate text-xs">
-                              {s.title || s.preview || s.id.slice(0, 8)}
-                            </span>
-                            {s.legacy && (
-                              <span
-                                className="text-[9px] uppercase tracking-wide text-muted-foreground"
-                                title="Previous conversation (read-only)"
-                              >
-                                read only
-                              </span>
-                            )}
-                          </SidebarMenuButton>
-                          {s.manageable !== false && (
-                            <DropdownMenu>
-                              <DropdownMenuTrigger asChild>
-                                <button
-                                  type="button"
-                                  aria-label={`Manage conversation: ${s.title}`}
-                                  className="mr-1 rounded p-1 text-muted-foreground opacity-0 hover:bg-sidebar-accent hover:text-sidebar-accent-foreground focus:opacity-100 group-hover/session:opacity-100"
-                                >
-                                  <MoreHorizontal className="h-3.5 w-3.5" />
-                                </button>
-                              </DropdownMenuTrigger>
-                              <DropdownMenuContent side="right" align="start">
-                                <DropdownMenuItem
-                                  onSelect={() => {
-                                    setRenameSession(s);
-                                    setRenameTitle(s.title || "");
-                                  }}
-                                >
-                                  <Pencil className="mr-2 h-3.5 w-3.5" />
-                                  Rename
-                                </DropdownMenuItem>
-                                <DropdownMenuItem onSelect={() => void forkSession(s)}>
-                                  <GitFork className="mr-2 h-3.5 w-3.5" />
-                                  Fork conversation
-                                </DropdownMenuItem>
-                                <DropdownMenuSeparator />
-                                <DropdownMenuItem
-                                  onSelect={() =>
-                                    void updateSession(s, {
-                                      archived: !showArchived,
-                                    })
-                                  }
-                                >
-                                  {showArchived ? (
-                                    <ArchiveRestore className="mr-2 h-3.5 w-3.5" />
-                                  ) : (
-                                    <Archive className="mr-2 h-3.5 w-3.5" />
-                                  )}
-                                  {showArchived ? "Restore to active" : "Archive"}
-                                </DropdownMenuItem>
-                              </DropdownMenuContent>
-                            </DropdownMenu>
-                          )}
-                        </SidebarMenuItem>
-                      ))}
-                    </SidebarMenu>
-                  </div>
-                ))
+                          <ChevronDown
+                            className={cn("h-3.5 w-3.5 transition-transform", open ? "" : "-rotate-90")}
+                          />
+                        </button>
+                        <SidebarMenuButton
+                          isActive={current === `/workspaces/${workspace.id}`}
+                          onClick={() => {
+                            setToggledSpaces((toggled) => ({ ...toggled, [workspace.id]: true }));
+                            navigate(`/workspaces/${workspace.id}`);
+                          }}
+                          className="min-w-0 flex-1 pl-1.5"
+                        >
+                          <Folder className="h-4 w-4" />
+                          <span>{workspace.name}</span>
+                        </SidebarMenuButton>
+                        <RowMenu label={`Manage workspace: ${workspace.name}`} group="space">
+                          <DropdownMenuItem onSelect={() => spaces.open({ kind: "rename", workspace })}>
+                            <Pencil className="mr-2 h-3.5 w-3.5" />
+                            Rename
+                          </DropdownMenuItem>
+                          <DropdownMenuItem onSelect={() => spaces.open({ kind: "delete", workspace })}>
+                            <Trash2 className="mr-2 h-3.5 w-3.5" />
+                            Delete
+                          </DropdownMenuItem>
+                        </RowMenu>
+                      </div>
+                      {open && chats.length > 0 && (
+                        <SidebarMenu className="ml-2.5 w-auto border-l pl-3">{chats.map(chatRow)}</SidebarMenu>
+                      )}
+                    </li>
+                  );
+                })}
+              </SidebarMenu>
+            </SidebarGroupContent>
+          )}
+        </SidebarGroup>
+
+        <SidebarGroup>
+          <SectionHeader
+            label="Chats"
+            open={chatsOpen}
+            onToggle={() => setChatsOpen((open) => !open)}
+            action={searchOpen ? "Close search" : "Search conversations"}
+            icon={searchOpen ? X : Search}
+            onAction={() => {
+              setSearchOpen(!searchOpen);
+              setChatsOpen(true);
+              setSearch("");
+            }}
+          />
+          {chatsOpen && (
+            <SidebarGroupContent>
+              {searchOpen && (
+                <Input
+                  aria-label="Search conversations"
+                  value={search}
+                  onChange={(event) => setSearch(event.target.value)}
+                  placeholder="Search conversations"
+                  className="mx-2 mb-2 h-8 w-auto text-xs"
+                  autoFocus
+                />
               )}
+              {(sessionError || spaces.error) && (
+                <p role="alert" className="px-2 pb-2 text-xs text-destructive">
+                  {sessionError || spaces.error}
+                </p>
+              )}
+              {grouped.length === 0 && (query || showArchived) && (
+                <p className="px-2 py-2 text-[11px] text-muted-foreground">
+                  {query ? "No matching conversations." : "No archived conversations."}
+                </p>
+              )}
+              {grouped.map(([label, list]) => (
+                <div key={label} className="mb-2">
+                  <div className="px-2 pb-1 pt-2 text-[10px] font-medium uppercase tracking-wider text-muted-foreground/70">
+                    {label}
+                  </div>
+                  <SidebarMenu>{list.map(chatRow)}</SidebarMenu>
+                </div>
+              ))}
+              {spaces.truncated && !showArchived && (
+                <p className="px-2 pb-2 text-[11px] text-muted-foreground">
+                  Showing the newest 1,000 conversations.
+                </p>
+              )}
+              <Button
+                variant="ghost"
+                size="sm"
+                className="h-7 w-full justify-start gap-2 px-2 text-xs text-muted-foreground"
+                onClick={() => {
+                  setShowArchived((value) => !value);
+                  setSearch("");
+                }}
+              >
+                {showArchived ? (
+                  <ArchiveRestore className="h-3.5 w-3.5" />
+                ) : (
+                  <Archive className="h-3.5 w-3.5" />
+                )}
+                {showArchived ? "Active conversations" : "Archived conversations"}
+              </Button>
             </SidebarGroupContent>
           )}
         </SidebarGroup>
@@ -502,6 +490,75 @@ export function YuSidebar({ meta }: { meta: any }) {
         </DialogContent>
       </Dialog>
     </Sidebar>
+  );
+}
+
+function SectionHeader({
+  label,
+  open,
+  onToggle,
+  action,
+  icon: Icon,
+  onAction,
+}: {
+  label: string;
+  open: boolean;
+  onToggle: () => void;
+  action: string;
+  icon: typeof Plus;
+  onAction: () => void;
+}) {
+  return (
+    <div className="flex items-center pr-1">
+      <button
+        type="button"
+        aria-expanded={open}
+        onClick={onToggle}
+        className="flex flex-1 items-center gap-1.5 px-2 text-xs text-sidebar-foreground/70 hover:text-sidebar-foreground"
+      >
+        <ChevronDown className={cn("h-3.5 w-3.5 transition-transform", open ? "" : "-rotate-90")} />
+        <SidebarGroupLabel className="px-0">{label}</SidebarGroupLabel>
+      </button>
+      <button
+        type="button"
+        aria-label={action}
+        title={action}
+        onClick={onAction}
+        className="rounded p-1 text-muted-foreground hover:bg-sidebar-accent hover:text-sidebar-accent-foreground"
+      >
+        <Icon className="h-3.5 w-3.5" />
+      </button>
+    </div>
+  );
+}
+
+function RowMenu({
+  label,
+  group,
+  children,
+}: {
+  label: string;
+  group: "session" | "space";
+  children: ReactNode;
+}) {
+  return (
+    <DropdownMenu>
+      <DropdownMenuTrigger asChild>
+        <button
+          type="button"
+          aria-label={label}
+          className={cn(
+            "mr-1 rounded p-1 text-muted-foreground opacity-0 hover:bg-sidebar-accent hover:text-sidebar-accent-foreground focus:opacity-100",
+            group === "session" ? "group-hover/session:opacity-100" : "group-hover/space:opacity-100",
+          )}
+        >
+          <MoreHorizontal className="h-3.5 w-3.5" />
+        </button>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent side="right" align="start">
+        {children}
+      </DropdownMenuContent>
+    </DropdownMenu>
   );
 }
 
@@ -628,6 +685,10 @@ function SidebarFooterUser({ meta }: { meta: any }) {
   );
 }
 
+function byRecency(sessions: Session[]): Session[] {
+  return sessions.slice().sort((left, right) => sessionTime(right) - sessionTime(left));
+}
+
 function groupByDate(sessions: Session[]): Array<[string, Session[]]> {
   const now = new Date();
   const today = startOfDay(now);
@@ -666,13 +727,4 @@ function startOfDay(d: Date) {
   const c = new Date(d);
   c.setHours(0, 0, 0, 0);
   return c;
-}
-
-function parseTs(v: number | string | undefined): number | null {
-  if (v == null) return null;
-  if (typeof v === "number") return v < 1e12 ? v * 1000 : v;
-  const n = Number(v);
-  if (!isNaN(n)) return n < 1e12 ? n * 1000 : n;
-  const t = Date.parse(v);
-  return isNaN(t) ? null : t;
 }

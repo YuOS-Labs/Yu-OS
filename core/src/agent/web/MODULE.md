@@ -106,7 +106,8 @@ web UI.
 | --- | --- |
 | `routes/` | HTTP and SSE endpoint handlers |
 | `routes/transfers.rs` | Phone file transfers: resumable chunked uploads into `~/Downloads` and ranged downloads of visible home files (no hidden component, no credential file) |
-| `routes/workspaces.rs`, `ui/src/lib/workspaces.ts`, `ui/src/pages/workspaces.tsx` | Shared owner Workspace CRUD, source/search/index and temporary-read controls with strict bounded decoding and decimal-string revisions |
+| `routes/workspaces.rs`, `ui/src/lib/workspaces.ts` | Shared owner Workspace operations with strict bounded decoding and decimal-string revisions |
+| `ui/src/lib/spaces.tsx`, `ui/src/pages/workspace.tsx` | Workspaces and conversations shared by the sidebar, header and composer, their create/rename/delete dialogs, and a Workspace's chats, files, memory and instructions |
 | `routes/memory.rs`, `ui/src/pages/memory.tsx` | Same-owner memory inspection, checked learned-note editing and explicit forgetting through the shared broker |
 | `routes/approvals/presentation.rs`, `ui/src/components/chat-approvals.tsx` | Shared readable capability-review projection, same-task discovery, exact displayed-revision decisions and helper delegation |
 | `routes/approvals/{presentation,authorization}.rs` | Separate Root package-impact projection, revision-only authorization start and non-grant cancellation; never an App-install confirmation |
@@ -116,7 +117,7 @@ web UI.
 | `routes/activities.rs` | Activity and object-reference HTTP adapters using the broker's bounded request DTOs and existing authenticated transport |
 | `routes/activities/work.rs`, `ui/src/components/activity-auto-work.tsx` | Shared automatic-work controls and bounded reported handoffs, without local scheduling or permission authority |
 | `ui/` | TypeScript/React source and generated distribution assets |
-| `ui/src/components/yuos-sidebar.tsx` | New chat and conversation history alongside OS navigation, without duplicate Chat or primary Tasks entries |
+| `ui/src/components/yuos-sidebar.tsx` | New chat, Workspaces with their conversations, and the conversations without a Workspace alongside OS navigation, without duplicate Chat or primary Tasks entries |
 | `ui/src/components/yu-agent-mark.tsx` | Yu Agent speaking mark shown while a reply streams; the same bar animation as the terminal and native clients |
 | `ui/src/pages/tasks.tsx` | Contextual global execution inspection and stop/retry controls through existing Chat/Activity links and `/tasks`; not a primary sidebar entry |
 | `ui/src/pages/notifications.tsx`, `ui/src/components/notification-settings.tsx` | Notification-first bounded Inbox, compact browser controls and grouped delivery-settings dialog; original permission and preference contracts remain unchanged |
@@ -266,8 +267,8 @@ time and OS evidence; result previews and errors stay inert text. See
 
 ## Tests
 
-The Workspace page and new-conversation picker use only `workspace.*` and
-canonical conversation broker routes. Selection and drafts are presentation
+The Workspace page and new-conversation picker use only `workspace.*`, canonical
+conversation and memory broker routes. Selection and drafts are presentation
 state, not sharing or lifecycle authority. Mutations retain exact displayed
 revisions, abortable reads reject stale generations, and failures never replay
 writes. Workspace management remains available before model setup. See

@@ -1,4 +1,3 @@
-import { useSyncExternalStore } from "react";
 import { api } from "@/lib/api";
 import { record } from "@/lib/api-shapes";
 
@@ -32,16 +31,6 @@ export type WorkspaceAction =
   | { action: "read_link"; id: string; expected_revision: string; source_workspace_id: string; target: ReadTarget;
       note_ids: string[]; sources: SelectedSource[]; expires_at: string }
   | { action: "revoke_link"; id: string; expected_revision: string; link_id: string };
-export type SourcePage = { path: string; source_workspace_id: string; imported: boolean; source: string; revision: string;
-  content: string; offset: number; next_offset: number | null; total_chars: number; source_complete: boolean };
-export type NotePreview = { note: Note; imported: boolean; source_workspace_id: string; evidence: string };
-export type SearchHit = { path: string; key: string; revision: string; snippet: string; score: number; model: string;
-  indexed_at_ms: number; source_workspace_id: string; imported: boolean; source: string; read: { command: "source"; path: string; revision: string; offset: number } };
-export type SearchResult = { query: string; hits: SearchHit[]; limit: number; model: string; score_kind: string;
-  scope: string; coverage: string; source_errors: string };
-export type IndexStatus = { schema: 1; embedding: { configured: boolean; model: string; dim?: number; detail?: string | null };
-  corpus: { indexed_sources: number; indexed_chunks: number; state: string; freshness?: string };
-  index_source_registration: string; store: string; formats: string };
 
 function invalid(): never { throw new Error("Invalid Workspace response. Refresh before changing context or sharing."); }
 function obj(value: unknown, required: string[], optional: string[] = []): Record<string, unknown> {
@@ -63,12 +52,8 @@ function revision(value: unknown): string {
   if (typeof value !== "string" || !/^[1-9][0-9]{0,18}$/.test(value) || BigInt(value) > 9223372036854775807n) invalid();
   return value;
 }
-function digest(value: unknown): string { const result = text(value, 64, false); if (!/^[a-f0-9]{64}$/.test(result)) invalid(); return result; }
 function time(value: unknown): string { const result = text(value, 64, false); if (!Number.isFinite(Date.parse(result))) invalid(); return result; }
 function bool(value: unknown): boolean { if (typeof value !== "boolean") invalid(); return value; }
-function number(value: unknown, max = Number.MAX_SAFE_INTEGER): number {
-  if (typeof value !== "number" || !Number.isSafeInteger(value) || value < 0 || value > max) invalid(); return value;
-}
 function choice<const T extends readonly string[]>(value: unknown, choices: T): T[number] {
   const selected = choices.find((choice) => choice === value); if (selected === undefined) invalid(); return selected;
 }
@@ -151,53 +136,6 @@ export function readWorkspaceList(value: unknown): Workspace[] {
   const row = obj(value, ["schema", "workspaces"]); if (row.schema !== 1) invalid();
   return unique(list(row.workspaces, 64, readWorkspace));
 }
-export function readSource(value: unknown): SourcePage {
-  const row = obj(value, ["path", "source_workspace_id", "imported", "source", "revision", "content", "offset", "next_offset", "total_chars", "source_complete"]);
-  const result: SourcePage = { path: path(row.path), source_workspace_id: workspaceId(row.source_workspace_id), imported: bool(row.imported),
-    source: text(row.source, 128, false), revision: digest(row.revision), content: text(row.content, 65536),
-    offset: number(row.offset, 50 * 1024 * 1024), next_offset: row.next_offset === null ? null : number(row.next_offset, 50 * 1024 * 1024),
-    total_chars: number(row.total_chars, 50 * 1024 * 1024), source_complete: bool(row.source_complete) };
-  if (result.offset > result.total_chars || result.next_offset !== null && (result.next_offset <= result.offset || result.next_offset >= result.total_chars)
-    || result.source_complete && (result.offset !== 0 || result.next_offset !== null)) invalid();
-  return result;
-}
-
-export function readNotePreview(value: unknown): NotePreview {
-  const row = obj(value, ["note", "imported", "source_workspace_id", "evidence"]);
-  const result = { note: readNote(row.note), imported: bool(row.imported),
-    source_workspace_id: workspaceId(row.source_workspace_id), evidence: text(row.evidence, 128, false) };
-  if (result.note.workspace_id !== result.source_workspace_id
-    || result.evidence !== "owner_note_or_caller_report_not_current_fact") invalid();
-  return result;
-}
-export function readSearch(value: unknown): SearchResult {
-  const row = obj(value, ["query", "hits", "limit", "model", "score_kind", "scope", "coverage", "source_errors"]);
-  const hits = list(row.hits, 50, (value) => {
-    const hit = obj(value, ["path", "key", "revision", "snippet", "score", "model", "indexed_at_ms", "source_workspace_id", "imported", "source", "read"]);
-    const read = obj(hit.read, ["command", "path", "revision", "offset"]);
-    if (typeof hit.score !== "number" || !Number.isFinite(hit.score) || read.command !== "source") invalid();
-    const result: SearchHit = { path: path(hit.path), key: text(hit.key, 128, false), revision: digest(hit.revision),
-      snippet: text(hit.snippet, 2048), score: hit.score, model: text(hit.model, 128, false), indexed_at_ms: number(hit.indexed_at_ms),
-      source_workspace_id: workspaceId(hit.source_workspace_id), imported: bool(hit.imported), source: text(hit.source, 128, false),
-      read: { command: "source", path: path(read.path), revision: digest(read.revision), offset: number(read.offset) } };
-    if (result.model !== "Qwen3-Embedding-0.6B" || result.read.path !== result.path || result.read.revision !== result.revision
-      || !result.key.startsWith(`sha256:${result.revision}:`)) invalid();
-    return result;
-  });
-  return { query: text(row.query, 2048, false), hits, limit: number(row.limit, 50), model: text(row.model, 128, false),
-    score_kind: text(row.score_kind, 128), scope: text(row.scope, 128), coverage: text(row.coverage), source_errors: text(row.source_errors) };
-}
-export function readIndex(value: unknown): IndexStatus {
-  const row = obj(value, ["schema", "embedding", "corpus", "index_source_registration", "store", "formats"]); if (row.schema !== 1) invalid();
-  const embedding = obj(row.embedding, ["configured", "model"], ["dim", "detail"]);
-  const corpus = obj(row.corpus, ["indexed_sources", "indexed_chunks", "state"], ["freshness"]);
-  return { schema: 1, embedding: { configured: bool(embedding.configured), model: text(embedding.model, 128),
-    ...(embedding.dim === undefined ? {} : { dim: number(embedding.dim, 1024) }),
-    ...(embedding.detail === undefined ? {} : { detail: embedding.detail === null ? null : text(embedding.detail) }) },
-    corpus: { indexed_sources: number(corpus.indexed_sources), indexed_chunks: number(corpus.indexed_chunks), state: text(corpus.state, 128),
-      ...(corpus.freshness === undefined ? {} : { freshness: text(corpus.freshness) }) },
-    index_source_registration: text(row.index_source_registration), store: text(row.store), formats: text(row.formats) };
-}
 
 export const workspaceApi = {
   list: async (signal?: AbortSignal) => readWorkspaceList(await api.get<unknown>("/api/workspaces", { signal })),
@@ -211,42 +149,22 @@ export const workspaceApi = {
     if (action.action === "create" && view.workspace.revision !== "1") invalid();
     return view;
   },
-  search: async (id: string, query: string, signal?: AbortSignal) => readSearch(await api.post<unknown>(`/api/workspaces/${workspaceId(id)}/read`, { command: "search", query, limit: 10 }, { signal })),
-  source: async (id: string, source: string, offset = 0, revision?: string, signal?: AbortSignal) =>
-    readSource(await api.post<unknown>(`/api/workspaces/${workspaceId(id)}/read`, { command: "source", path: source, offset, max_chars: 4096, ...(revision ? { revision } : {}) }, { signal })),
-  previewSource: async (id: string, link: ReadLink, source: string, offset = 0, revision?: string, signal?: AbortSignal) => {
-    const result = readSource(await api.post<unknown>(`/api/workspaces/${workspaceId(id)}/read`, {
-      request: { command: "source", path: source, link_id: workspaceId(link.id), offset, max_chars: 4096, ...(revision ? { revision } : {}) },
-      target: link.target,
-    }, { signal }));
-    if (result.path !== source || result.offset !== offset || result.source_workspace_id !== link.source_workspace_id
-      || !result.imported || revision !== undefined && result.revision !== revision) invalid();
-    return result;
-  },
-  previewNote: async (id: string, link: ReadLink, noteId: string, signal?: AbortSignal) => {
-    const result = readNotePreview(await api.post<unknown>(`/api/workspaces/${workspaceId(id)}/read`, {
-      request: { command: "note", note_id: workspaceId(noteId), link_id: workspaceId(link.id) }, target: link.target,
-    }, { signal }));
-    if (result.note.id !== noteId || result.source_workspace_id !== link.source_workspace_id || !result.imported) invalid();
-    return result;
-  },
-  index: async (id: string, signal?: AbortSignal) => readIndex(await api.post<unknown>(`/api/workspaces/${workspaceId(id)}/read`, { command: "index" }, { signal })),
-  indexSource: async (id: string, revision: string, tag: string) => {
-    const row = obj(await api.post<unknown>(`/api/workspaces/${workspaceId(id)}/index-source`, { expected_revision: revision, tag_id: workspaceId(tag) }),
-      ["configuration_saved", "directory", "coverage", "indexing"]);
-    if (row.configuration_saved !== true) invalid(); return { directory: path(row.directory), coverage: text(row.coverage), indexing: text(row.indexing) };
-  },
-  conversation: async (workspace: string | null) => {
-    const response = obj(await api.post<unknown>("/api/sessions", workspace ? { workspace_id: workspaceId(workspace) } : {}), ["session"]);
+  conversation: async (workspace: string) => {
+    const response = obj(await api.post<unknown>("/api/sessions", { workspace_id: workspaceId(workspace) }), ["session"]);
     if (!record(response.session) || typeof response.session.id !== "string" || !/^ses_[A-Za-z0-9_-]+$/.test(response.session.id)
-      || (response.session.workspace_id ?? null) !== workspace) invalid();
+      || response.session.workspace_id !== workspace) invalid();
     return response.session.id;
   },
 };
 
-let selected: string | null = null;
-const listeners = new Set<() => void>();
-export function selectWorkspace(id: string | null) { selected = id === null ? null : workspaceId(id); listeners.forEach((listener) => listener()); }
-export function useWorkspaceSelection(): string | null {
-  return useSyncExternalStore((listener) => { listeners.add(listener); return () => listeners.delete(listener); }, () => selected, () => null);
+export type LearnedFact = { line: number; text: string; date: string };
+/** Facts Yu learned in a Workspace, one per line of its memory note. */
+export function learnedNote(id: string) { return { kind: "note", name: `WORKSPACE-${id}.md` } as const; }
+export function learnedFacts(note: string): LearnedFact[] {
+  return note.split("\n").flatMap((raw, line) => {
+    const entry = raw.trim();
+    if (!entry || entry.startsWith("#")) return [];
+    const [text, metadata = ""] = entry.replace(/^- /, "").replace(/^\[[^\]]*\] /, "").split(" _(");
+    return [{ line, text, date: metadata.match(/^(?:observed_at=)?(\d[\d-]{9})/)?.[1] ?? "" }];
+  });
 }
