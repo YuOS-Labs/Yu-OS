@@ -204,6 +204,15 @@ impl Operation {
         )]
     }
 
+    /// Uninstalls Apps and nothing else.
+    fn removes_apps(&self) -> bool {
+        matches!(
+            self,
+            Self::Remove { .. } | Self::RemovePackages { .. } | Self::Purge { .. }
+                | Self::PurgePackages { .. }
+        ) && self.packages().into_iter().all(crate::apps::store::app_package_name)
+    }
+
     fn packages(&self) -> Vec<&str> {
         match self {
             Self::InstallPackages { packages } | Self::EnsurePackages { packages } | Self::RemovePackages { packages }

@@ -17,6 +17,8 @@ enters the Debian dispatch path.
 - A standard account installs and updates Apps (App packages and Flatpaks) on
   its own. Any other package change, including a rollback, first asks for an
   administrator's password on its desktop.
+- Removing an App never removes anything else: one that another installed
+  package needs, such as the desktop, stays.
 - A retained `ensure-packages` intent uses that same one exact authorization.
   Its Root-owned preflight separates already-present targets from missing
   targets under the APT plan's installed-state digest. Only missing explicit

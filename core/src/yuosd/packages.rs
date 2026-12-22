@@ -686,6 +686,10 @@ fn select_package_status(
         if fields.len() != 3 {
             return Err("The concrete installed package state is malformed".into());
         }
+        // Another package still names this one; it has no version or architecture.
+        if fields[0].ends_with(" ok not-installed") {
+            continue;
+        }
         validate_package_name(&format!("fixture:{}", fields[2]))?;
         if fields[2] == preferred || fields[2] == "all" {
             if selected.is_some() {

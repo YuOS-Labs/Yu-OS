@@ -448,6 +448,16 @@ pub(super) async fn prepare(
             }
         }
     }
+    if operation.removes_apps() {
+        let requested = operation.packages();
+        let other = |action: &&Action| {
+            action.version.is_none() && !requested.contains(&action.package.as_str())
+        };
+        // Such as the desktop, which would otherwise go with it.
+        if let Some(dependent) = actions.iter().find(other) {
+            return Err(format!("{} needs this App", dependent.package));
+        }
+    }
     let controller = std::env::current_exe()
         .map_err(|error| format!("The active package controller cannot be identified: {error}"))?;
     let controller_packages = crate::yuosd::packages::query_package_owners(&controller).await?;
