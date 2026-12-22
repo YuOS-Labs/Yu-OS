@@ -2,7 +2,6 @@ pragma ComponentBehavior: Bound
 
 import QtQuick
 import Quickshell
-import Quickshell.Hyprland
 import Quickshell.Io
 import Quickshell.Wayland
 import Quickshell.Services.UPower
@@ -24,9 +23,9 @@ Scope {
         if (action === "lock")
             ScreenLock.request();
         else if (action === "dpms off")
-            Hyprland.dispatch('hl.dsp.dpms({ action = "off" })');
+            Quickshell.execDetached(["/usr/bin/hyprctl", "dispatch", 'hl.dsp.dpms({ action = "off" })']);
         else if (action === "dpms on")
-            Hyprland.dispatch('hl.dsp.dpms({ action = "on" })');
+            Quickshell.execDetached(["/usr/bin/hyprctl", "dispatch", 'hl.dsp.dpms({ action = "on" })']);
         else if (action === "suspend-ac" || action === "suspend-battery")
             sleep.running = true;
     }
