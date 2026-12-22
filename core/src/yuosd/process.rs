@@ -223,7 +223,14 @@ pub(crate) async fn snapshot(
         .map_err(BrokerError::authorization)?;
 
     let detail_pid = request.detail_pid;
-    let response = tokio::task::spawn_blocking(move || collect_snapshot(owner, detail_pid))
+    // The whole machine is for official tools such as Activity Monitor. Any
+    // other App sees the processes its own sandbox already shows it.
+    let app_root = if authority.is_official() {
+        None
+    } else {
+        Some(authority.session().map_err(BrokerError::authorization)?.pid)
+    };
+    let response = tokio::task::spawn_blocking(move || collect_snapshot(owner, detail_pid, app_root))
         .await
         .map_err(|e| BrokerError::execution(format!("process sampler failed: {e}")))?;
     serde_json::to_value(response).map_err(|e| BrokerError::execution(e.to_string()))
@@ -280,7 +287,7 @@ pub(crate) async fn signal(
     }))
 }
 
-fn collect_snapshot(owner: u32, detail_pid: Option<u32>) -> SnapshotResponse {
+fn collect_snapshot(owner: u32, detail_pid: Option<u32>, app_root: Option<u32>) -> SnapshotResponse {
     let now = Instant::now();
     let page_size = unsafe { libc::sysconf(libc::_SC_PAGESIZE) }.max(4096) as u64;
     let clk_tck = unsafe { libc::sysconf(libc::_SC_CLK_TCK) }.max(1) as f64;
@@ -384,10 +391,13 @@ fn collect_snapshot(owner: u32, detail_pid: Option<u32>) -> SnapshotResponse {
 
     apply_window_app_groups(&mut processes, &proc_scopes, &hypr_windows);
 
-    let detail = detail_pid.and_then(|pid| read_process_detail(pid, &uid_names, &gid_names, &processes));
-
     let cores = per_core_pct.len().max(1) as u32;
     let total_processes = processes.len() as u32;
+    if let Some(root) = app_root {
+        keep_process_tree(&mut processes, root);
+    }
+    let detail = detail_pid
+        .and_then(|pid| read_process_detail(pid, owner, &uid_names, &gid_names, &processes));
 
     SnapshotResponse {
         cpu: CpuSummary {
@@ -734,8 +744,21 @@ fn apply_window_app_groups(
     }
 }
 
+/// Keep `root` and the processes it started. Every process descends from 0 and
+/// 1, so a session that has no process of its own yet keeps nothing.
+fn keep_process_tree(processes: &mut Vec<ProcessEntry>, root: u32) {
+    let parents: HashMap<u32, u32> = processes.iter().map(|p| (p.pid, p.ppid)).collect();
+    processes.retain(|process| {
+        root > 1
+            && std::iter::successors(Some(process.pid), |pid| parents.get(pid).copied())
+                .take(parents.len())
+                .any(|pid| pid == root)
+    });
+}
+
 fn read_process_detail(
     pid: u32,
+    owner: u32,
     uid_names: &HashMap<u32, String>,
     gid_names: &HashMap<u32, String>,
     processes: &[ProcessEntry],
@@ -747,12 +770,16 @@ fn read_process_detail(
         .map(|p| p.name.clone())
         .unwrap_or_else(|| if entry.ppid == 0 { "kernel".into() } else { entry.ppid.to_string() });
 
-    let exe = fs::read_link(format!("/proc/{pid}/exe"))
-        .map(|p| p.to_string_lossy().into_owned())
-        .unwrap_or_default();
-    let cwd = fs::read_link(format!("/proc/{pid}/cwd"))
-        .map(|p| p.to_string_lossy().into_owned())
-        .unwrap_or_default();
+    // The kernel shows a standard account these paths only for its own processes.
+    let private = entry.uid != owner && super::server::desktop_accounts::restricted(owner);
+    let link = |name: &str| {
+        (!private)
+            .then(|| fs::read_link(format!("/proc/{pid}/{name}")).ok())
+            .flatten()
+            .map(|path| path.to_string_lossy().into_owned())
+            .unwrap_or_default()
+    };
+    let (exe, cwd) = (link("exe"), link("cwd"));
     let oom_score = fs::read_to_string(format!("/proc/{pid}/oom_score"))
         .ok()
         .and_then(|s| s.trim().parse().ok())
@@ -776,7 +803,7 @@ fn read_process_detail(
     }
 
     let mut open_files = Vec::new();
-    if let Ok(dir) = fs::read_dir(format!("/proc/{pid}/fd")) {
+    if let (false, Ok(dir)) = (private, fs::read_dir(format!("/proc/{pid}/fd"))) {
         for fd in dir.flatten().take(128) {
             if let Ok(target) = fs::read_link(fd.path()) {
                 open_files.push(target.to_string_lossy().into_owned());
