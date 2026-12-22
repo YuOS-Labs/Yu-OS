@@ -3,7 +3,8 @@
 The Yu app reaches a computer from any network through the yuos-cloud relay.
 Requests and notifications are end-to-end encrypted between the phone and the
 computer; the relay only sees account, device and routing metadata.
-`yu agent serve` is not required and no inbound port is opened.
+`yu agent serve` is not required. On the same Wi-Fi the phone connects to the
+computer directly, with the same encryption.
 
 ## Account verification and recovery
 
@@ -59,6 +60,22 @@ Removing the computer in the app has the same effect: the connector receives
 
 The computer needs outbound HTTPS/WebSocket access to the server. The
 connector reconnects with exponential backoff up to 30 seconds.
+
+It also listens on TCP 47913 for phones on the local network (private and
+link-local IPv4 addresses only). The phone learns the computer's address in the
+encrypted handshake, tries it in the background, prefers it while it works and
+falls back to the relay otherwise. Nothing else changes: the phone still needs
+to be authorized on the computer.
+
+## Files
+
+Files picked in the app are uploaded in chunks to `~/Downloads` (a fresh name
+never overwrites a file) and sent to the Agent as links to their paths, so it
+can move them where you ask. When you ask the Agent for a file, it replies with
+a link to the file's absolute path and the app downloads it. Only visible
+files in your home folder can be downloaded; hidden folders and credential
+files are refused. Both directions resume after a dropped connection from the
+last confirmed offset; the relay never stores file content.
 
 ## Notifications
 

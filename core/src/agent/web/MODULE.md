@@ -105,6 +105,7 @@ web UI.
 | Path | Role |
 | --- | --- |
 | `routes/` | HTTP and SSE endpoint handlers |
+| `routes/transfers.rs` | Phone file transfers: resumable chunked uploads into `~/Downloads` and ranged downloads of visible home files (no hidden component, no credential file) |
 | `routes/workspaces.rs`, `ui/src/lib/workspaces.ts`, `ui/src/pages/workspaces.tsx` | Shared owner Workspace CRUD, source/search/index and temporary-read controls with strict bounded decoding and decimal-string revisions |
 | `routes/memory.rs`, `ui/src/pages/memory.tsx` | Same-owner memory inspection, checked learned-note editing and explicit forgetting through the shared broker |
 | `routes/approvals/presentation.rs`, `ui/src/components/chat-approvals.tsx` | Shared readable capability-review projection, same-task discovery, exact displayed-revision decisions and helper delegation |

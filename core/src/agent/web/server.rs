@@ -34,6 +34,15 @@ pub fn build_app(state: AppState) -> Router {
         // JSON API.
         .route("/api/auth/token", post(routes::auth::token))
         .route("/api/meta", get(routes::meta::handler))
+        .route("/api/transfers/uploads", post(routes::transfers::create_upload))
+        .route(
+            "/api/transfers/uploads/{id}",
+            get(routes::transfers::upload_status)
+                .put(routes::transfers::put_chunk)
+                .layer(DefaultBodyLimit::max(routes::transfers::MAX_CHUNK)),
+        )
+        .route("/api/transfers/file", get(routes::transfers::file_read))
+        .route("/api/transfers/file/stat", get(routes::transfers::file_stat))
         .route("/api/app-store", get(routes::apps::catalog))
         .route("/api/apps", get(routes::apps::installed))
         .route("/api/app-installs", get(routes::apps::requests))

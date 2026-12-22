@@ -226,7 +226,7 @@ pub fn is_routed_job() -> bool {
 ///
 /// Used internally by [`user_config_dir`] and [`user_data_dir`] so
 /// every per-user resolver picks up the override automatically.
-fn effective_home() -> OsString {
+pub(crate) fn effective_home() -> OsString {
     if let Some(home) = current_home_override() {
         return home.into_os_string();
     }

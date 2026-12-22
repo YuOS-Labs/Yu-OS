@@ -2,8 +2,9 @@
 //! in-process dispatch of decrypted requests to the agent web Router.
 
 use std::collections::HashMap;
+use std::net::{IpAddr, Ipv4Addr};
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use axum::body::Body;
 use axum::http::Request;
@@ -12,6 +13,8 @@ use serde::Deserialize;
 use serde_json::{json, Value};
 use tokio::sync::{mpsc, Mutex};
 use tokio_tungstenite::tungstenite::client::IntoClientRequest;
+use tokio_tungstenite::tungstenite::protocol::frame::coding::CloseCode;
+use tokio_tungstenite::tungstenite::protocol::CloseFrame;
 use tokio_tungstenite::tungstenite::{Error as WsError, Message};
 
 use super::{b64, noise_params, unb64, Config, NOISE_IK};
@@ -32,6 +35,8 @@ const CANCEL: u8 = 7;
 const MAX_PLAINTEXT: usize = 60 * 1024;
 const MAX_REQUEST_BODY: usize = 64 * 1024 * 1024;
 const CLOUD_HOST: &str = "yu-cloud";
+/// Phones on the same network connect here directly, with the same Noise channel.
+const LAN_PORT: u16 = 47913;
 const DROPPED_HEADERS: &[&str] = &[
     "authorization", "cookie", "host", "origin", "content-length", "connection", "keep-alive",
     "proxy-authorization", "proxy-connection", "te", "trailer", "transfer-encoding", "upgrade",
@@ -42,6 +47,7 @@ pub(super) struct Ctx {
     router: axum::Router,
     owner_uid: u32,
     private_key: Vec<u8>,
+    lan_port: Option<u16>,
 }
 
 enum End {
@@ -59,8 +65,14 @@ pub(super) async fn run(config: Config) -> Result<Value, String> {
     let agent = crate::config::current_snapshot().agent.clone();
     let router = server::build_app(state::AppState::new_with_locality(agent, owner_uid, false));
     let private_key = unb64(&config.private_key).ok_or("cloud config has an invalid private key")?;
-    let ctx = Arc::new(Ctx { config, router, owner_uid, private_key });
+    let lan = tokio::net::TcpListener::bind((Ipv4Addr::UNSPECIFIED, LAN_PORT)).await;
+    if let Err(error) = &lan {
+        eprintln!("yu cloud: direct Wi-Fi access is unavailable ({error})");
+    }
+    let lan_port = lan.as_ref().ok().map(|_| LAN_PORT);
+    let ctx = Arc::new(Ctx { config, router, owner_uid, private_key, lan_port });
     let push = tokio::spawn(super::push::run(ctx.clone()));
+    let lan = lan.ok().map(|listener| tokio::spawn(serve_lan(ctx.clone(), listener)));
 
     let mut backoff = 1;
     let result = loop {
@@ -86,6 +98,9 @@ pub(super) async fn run(config: Config) -> Result<Value, String> {
         }
     };
     push.abort();
+    if let Some(lan) = lan {
+        lan.abort();
+    }
     result
 }
 
@@ -139,7 +154,7 @@ async fn session(ctx: &Arc<Ctx>, backoff: &mut u64) -> End {
             OPEN => {
                 let (tx, rx) = mpsc::channel(64);
                 phones.insert(channel, tx);
-                tokio::spawn(phone(ctx.clone(), channel, rx, out.clone()));
+                tokio::spawn(phone(ctx.clone(), Some(channel), rx, out.clone()));
             }
             DATA => {
                 if let Some(tx) = phones.get(&channel) {
@@ -166,8 +181,98 @@ fn frame(channel: u32, kind: u8, payload: &[u8]) -> Message {
     Message::Binary(data.into())
 }
 
+/// A relay channel carries the channel header; a LAN socket is the channel
+/// itself, and closes with the code the relay uses for a computer's reason.
+fn wrap(channel: Option<u32>, kind: u8, payload: &[u8]) -> Message {
+    match channel {
+        Some(channel) => frame(channel, kind, payload),
+        None if kind == DATA => Message::Binary(payload.to_vec().into()),
+        None => Message::Close(Some(CloseFrame {
+            code: CloseCode::from(4403),
+            reason: String::from_utf8_lossy(payload).into_owned().into(),
+        })),
+    }
+}
+
+/// Accepts phones on the local network; anything else is dropped unanswered.
+async fn serve_lan(ctx: Arc<Ctx>, listener: tokio::net::TcpListener) {
+    loop {
+        let (stream, peer) = match listener.accept().await {
+            Ok(accepted) => accepted,
+            Err(_) => {
+                tokio::time::sleep(Duration::from_secs(1)).await;
+                continue;
+            }
+        };
+        if !matches!(peer.ip(), IpAddr::V4(ip) if ip.is_private() || ip.is_link_local()) {
+            continue;
+        }
+        let ctx = ctx.clone();
+        tokio::spawn(async move {
+            if let Ok(socket) = tokio_tungstenite::accept_async(stream).await {
+                lan_phone(ctx, socket).await;
+            }
+        });
+    }
+}
+
+async fn lan_phone(ctx: Arc<Ctx>, socket: tokio_tungstenite::WebSocketStream<tokio::net::TcpStream>) {
+    let (mut sink, mut stream) = socket.split();
+    let (out, mut outgoing) = mpsc::channel::<Message>(64);
+    let (tx, rx) = mpsc::channel::<Vec<u8>>(64);
+    let writer = tokio::spawn(async move {
+        while let Some(message) = outgoing.recv().await {
+            let close = matches!(message, Message::Close(_));
+            if sink.send(message).await.is_err() || close {
+                break;
+            }
+        }
+    });
+    let pinger = out.clone();
+    let reader = tokio::spawn(async move {
+        let mut ping = tokio::time::interval(Duration::from_secs(25));
+        let mut heard = Instant::now();
+        loop {
+            tokio::select! {
+                _ = ping.tick() => {
+                    if heard.elapsed() > Duration::from_secs(70)
+                        || pinger.send(Message::Ping(Default::default())).await.is_err()
+                    {
+                        break;
+                    }
+                }
+                message = stream.next() => match message {
+                    Some(Ok(Message::Binary(data))) => {
+                        heard = Instant::now();
+                        if tx.send(data.to_vec()).await.is_err() {
+                            break;
+                        }
+                    }
+                    Some(Ok(Message::Close(_))) | Some(Err(_)) | None => break,
+                    Some(Ok(_)) => heard = Instant::now(),
+                },
+            }
+        }
+    });
+    phone(ctx, None, rx, out).await;
+    reader.abort();
+    let _ = writer.await;
+}
+
+/// This computer's address on the local network, if it has one.
+fn lan_address(ctx: &Ctx) -> Option<String> {
+    let port = ctx.lan_port?;
+    let socket = std::net::UdpSocket::bind((Ipv4Addr::UNSPECIFIED, 0)).ok()?;
+    // Connecting a UDP socket only selects the route; nothing is sent.
+    socket.connect((Ipv4Addr::new(192, 0, 2, 1), 9)).ok()?;
+    match socket.local_addr().ok()?.ip() {
+        IpAddr::V4(ip) if ip.is_private() || ip.is_link_local() => Some(format!("{ip}:{port}")),
+        _ => None,
+    }
+}
+
 struct Link {
-    channel: u32,
+    channel: Option<u32>,
     out: mpsc::Sender<Message>,
     noise: Mutex<snow::TransportState>,
     /// One owner token per phone connection: Web App views are bound to the
@@ -214,7 +319,7 @@ impl Link {
             return false;
         };
         buffer.truncate(len);
-        self.out.send(frame(self.channel, DATA, &buffer)).await.is_ok()
+        self.out.send(wrap(self.channel, DATA, &buffer)).await.is_ok()
     }
 }
 
@@ -230,7 +335,7 @@ struct Head {
 /// One phone connection: handshake, then multiplexed requests.
 async fn phone(
     ctx: Arc<Ctx>,
-    channel: u32,
+    channel: Option<u32>,
     mut incoming: mpsc::Receiver<Vec<u8>>,
     out: mpsc::Sender<Message>,
 ) {
@@ -238,11 +343,11 @@ async fn phone(
     let (transport, reply) = match handshake(&ctx, &first) {
         Ok(result) => result,
         Err(reason) => {
-            let _ = out.send(frame(channel, CLOSE, reason.as_bytes())).await;
+            let _ = out.send(wrap(channel, CLOSE, reason.as_bytes())).await;
             return;
         }
     };
-    if out.send(frame(channel, DATA, &reply)).await.is_err() {
+    if out.send(wrap(channel, DATA, &reply)).await.is_err() {
         return;
     }
     let link = Arc::new(Link { channel, out, noise: Mutex::new(transport), token: std::sync::Mutex::new(None) });
@@ -292,7 +397,7 @@ async fn phone(
     for task in running.values() {
         task.abort();
     }
-    let _ = link.out.send(frame(channel, CLOSE, &[])).await;
+    let _ = link.out.send(wrap(channel, CLOSE, &[])).await;
 }
 
 fn handshake(ctx: &Ctx, message: &[u8]) -> Result<(snow::TransportState, Vec<u8>), &'static str> {
@@ -307,7 +412,11 @@ fn handshake(ctx: &Ctx, message: &[u8]) -> Result<(snow::TransportState, Vec<u8>
     if !super::authorize_phone_key(&phone, &buffer[..len]).map_err(|_| failed)? {
         return Err("phone_authorization_required");
     }
-    let len = noise.write_message(&[], &mut buffer).map_err(|_| failed)?;
+    // The reply tells the phone where to reach this computer directly.
+    let hint = lan_address(ctx).map(|address| json!({ "lan": [address] }).to_string());
+    let len = noise
+        .write_message(hint.as_deref().unwrap_or_default().as_bytes(), &mut buffer)
+        .map_err(|_| failed)?;
     let transport = noise.into_transport_mode().map_err(|_| failed)?;
     Ok((transport, buffer[..len].to_vec()))
 }

@@ -4,7 +4,7 @@
 
 `core/src/cloud/` lets the owner's phones reach this computer from any network
 through the yuos-cloud relay, end-to-end encrypted, without running
-`yu agent serve` or opening an inbound port.
+`yu agent serve`. On the same network the phone connects directly instead.
 
 ## Responsibilities
 
@@ -26,6 +26,11 @@ through the yuos-cloud relay, end-to-end encrypted, without running
   `/v1/relay/device`, a `Noise_IK_25519_ChaChaPoly_SHA256` responder per phone
   connection, and multiplexed HTTP requests dispatched in-process to the agent
   web Router.
+- Direct Wi-Fi (`relay.rs`): a WebSocket listener on TCP 47913 that accepts
+  only private and link-local IPv4 peers and runs the same Noise responder and
+  dispatch, one connection per socket without the channel header. The
+  handshake reply payload is `{"lan":["ip:47913"]}` (the default-route private
+  address), so a phone learns where to connect over the encrypted channel.
 - Push (`push.rs`): follows owner notifications through yuosd and posts each
   unread `immediate` notification to `/v1/push`, sealed to every authorized
   phone as `0x01 || Noise_N_25519_ChaChaPoly_SHA256` message.
@@ -53,4 +58,6 @@ Inside the Noise transport each message is `kind (u8) || payload` and at most
 60 KiB: `REQ_HEAD` JSON `{id, method, path, headers}`, `REQ_BODY`/`REQ_END`/
 `CANCEL` `u32 id || bytes`, `RES_HEAD` JSON `{id, status, headers}`,
 `RES_BODY`/`RES_END` `u32 id || bytes`. See
-`docs/cloud-access.md` for operations.
+`docs/cloud-access.md` for operations. File transfers are ordinary chunked
+requests (`/api/transfers/*`), so the relay stays a stateless forwarder and a
+transfer resumes from the last confirmed offset after any reconnect.

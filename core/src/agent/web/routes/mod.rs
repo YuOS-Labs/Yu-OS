@@ -13,4 +13,5 @@ pub mod sessions;
 pub mod setup;
 pub mod sysinfo;
 pub mod tasks;
+pub mod transfers;
 pub mod workspaces;
