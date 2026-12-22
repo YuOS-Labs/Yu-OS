@@ -98,6 +98,9 @@ web UI.
   an exact package binding. App frames receive no Agent Web token or task API.
   Only these `/app-ui/` resources may be read from another origin; `/api`
   sends no CORS headers, so another website cannot call it even with a token.
+- Show remote images in replies as links. Drawing one would send whatever the
+  reply put in its address to that server without a click; the page policy
+  allows only bundled and inline images.
 - Keep Copilot authorization and model configuration as separate visible
   stages. Only pending/slow-down responses continue polling; failures remain
   visible after refresh, and cancellation prevents late configuration writes.

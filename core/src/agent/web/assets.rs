@@ -27,7 +27,7 @@ const CONTENT_SECURITY_POLICY: &str = concat!(
     "form-action 'none'; ",
     "frame-ancestors 'none'; ",
     "frame-src 'self'; ",
-    "img-src 'self' data: https:; ",
+    "img-src 'self' data:; ",
     "manifest-src 'self'; ",
     "object-src 'none'; ",
     "script-src 'self' 'sha256-5wfmBx+HiwWmDbIvSXXWTSaiQ1RkFHYUL9fYrltdRTA='; ",
