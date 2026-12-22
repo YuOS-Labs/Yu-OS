@@ -155,6 +155,8 @@ wpasupplicant
 # --- Bluetooth ---
 bluez
 bluez-tools
+# PipeWire's Bluetooth audio: without it headsets pair but never play.
+libspa-0.2-bluetooth
 libbluetooth-dev
 rfkill
 
