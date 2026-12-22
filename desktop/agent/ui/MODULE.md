@@ -35,8 +35,8 @@ session lifetime, not a Yu-desktop prerequisite.
 | `src/wake/` | "Hey <name>" voice wake: the first Settings enrollment recording teaches the name's pronunciation from speech, all five wake phrases produce CAM++ speaker embeddings in owner-only `~/.config/yuos/agent-wake.json`, and the resident overlay's always-on listener spots the learned phrase with sherpa-onnx zh-en KWS, verifies the owner (mean cosine ≥ 0.45) and opens Live Voice; models vendored in `resources/wake/` (see its NOTICE), run through the sherpa-onnx engine's C API |
 | `src/dictation.rs` | Unicode cursor insertion through the desktop clipboard and `ydotool` paste chord; no Agent submission |
 | `src/memory_center.rs` | Generation-safe fetched memory sources, checked note drafts and explicit learned-entry forgetting; no local memory store or authority |
-| `src/workspace_share.rs` | Validates and encodes the App-to-Workspace-center path hand-off (`workspace_share` Ask Yu intent and the private `workspace-share` control line); suggestions only pre-fill the sharing form, with no authority, broker call or persistence |
-| `src/workspaces.rs`, `src/bridge/workspaces.rs` | Fluent semantic Workspace center, exact context/sharing revisions, local file/folder selection and scoped source/search/index presentation over shared DTOs |
+| `src/workspace_share.rs` | Validates and encodes the App-to-Workspaces-page path hand-off (`workspace_share` Ask Yu intent and the private `workspace-share` control line); suggestions only pre-fill the sharing form, with no authority, broker call or persistence |
+| `src/workspaces.rs`, `src/bridge/workspaces.rs` | Workspace records for the sidebar, the Workspace page (chats, files, memory, instructions) and its create/rename/delete dialogs, with exact revisions over shared DTOs |
 | `src/presented.rs` | Replays `yu_clarify` question cards and `yu_todo` task lists from transcript tool inputs: the pending question, its answering prompt, the docked list and per-message task changes; no tool execution or persistence |
 | `src/queue_panel.rs` | Fetched per-Job follow-up cards with steer, edit, reorder, delete and Send all actions, individual cancellation and exact selected-list confirmation; no local queue or cancellation authority |
 | `src/overlay.rs` | Deferred context submission, file-picker focus, and layer-surface lifecycle; activation type is owned by `yuos-runtime` |
@@ -93,6 +93,11 @@ stream. Job results cannot change goal state locally; explicit completion
 requires the user's confirmation note. Pending approvals link to associated
 sessions and remain decisions for the existing Approval Gate. Resource
 references are displayed as inert text, and boundaries grant no capabilities.
+
+The sidebar lists Workspaces as folders of their conversations, then Chats, the
+conversations without an active Workspace; both sections collapse. A Workspace
+page's composer starts a new chat in it, and an unsent chat can still pick
+another Workspace. Deleting a Workspace archives it and its conversations.
 
 The session sidebar consumes canonical conversation summaries through the
 bridge and offers search plus broker-backed rename, archive/restore and fork

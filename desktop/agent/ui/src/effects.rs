@@ -102,21 +102,59 @@ async fn synthesize_speech(text: &str, path: &std::path::Path) -> Result<(), Str
     Ok(())
 }
 
-pub(crate) fn workspace_task(endpoint:BridgeEndpoint,request:crate::workspaces::Request)->Task<Message>{
-    let generation=request.generation;
-    Task::perform(async move{
-        use crate::workspaces::{Action,Response};
-        let result=match request.action{
-            Action::List=>crate::bridge::workspaces::list(endpoint).await.map(Response::List),
-            Action::Get(id)=>crate::bridge::workspaces::get(endpoint,&id).await.map(Response::View),
-            Action::Origin(id)=>crate::bridge::workspaces::get(endpoint,&id).await.map(Response::Origin),
-            Action::Control(action)=>crate::bridge::workspaces::control(endpoint,action).await.map(Response::View),
-            Action::Read(id,request)=>crate::bridge::workspaces::read(endpoint,&id,request).await.map(Response::Read),
-            Action::Preview(id,request,target)=>crate::bridge::workspaces::preview(endpoint,&id,request,target).await.map(Response::Read),
-            Action::Index(request)=>crate::bridge::workspaces::index_source(endpoint,request).await.map(Response::Index),
-        };
-        result.map(Box::new).map_err(|error|format!("{error:#}"))
-    },move|result|cosmic::Action::App(Message::Workspaces(crate::workspaces::Message::Fetched(generation,result))))
+pub(crate) fn workspace_list_task(endpoint: BridgeEndpoint) -> Task<Message> {
+    Task::perform(
+        async move {
+            crate::bridge::workspaces::list(endpoint)
+                .await
+                .map_err(|error| format!("{error:#}"))
+        },
+        |result| {
+            cosmic::Action::App(Message::Workspaces(crate::workspaces::Message::Listed(result)))
+        },
+    )
+}
+
+pub(crate) fn workspace_task(
+    endpoint: BridgeEndpoint,
+    request: crate::workspaces::Request,
+) -> Task<Message> {
+    use crate::bridge::{memory_request, workspaces};
+    use crate::workspaces::{Action, Response, learned_note};
+    use yuos_agent_protocol::{MemoryReadRequest, MemoryReference};
+
+    let generation = request.generation;
+    Task::perform(
+        async move {
+            let result = match request.action {
+                Action::Get(id) => {
+                    let reference = MemoryReference::Note {
+                        name: learned_note(&id),
+                    };
+                    // The note exists only once the Agent has learned something here.
+                    let learned =
+                        memory_request(endpoint.clone(), "read", MemoryReadRequest { reference })
+                            .await
+                            .ok();
+                    workspaces::get(endpoint, &id)
+                        .await
+                        .map(|view| Response::Opened(view, learned))
+                }
+                Action::Control(action) => {
+                    workspaces::control(endpoint, action).await.map(Response::View)
+                }
+                Action::Learned(update) => {
+                    memory_request(endpoint, "update", update).await.map(Response::Learned)
+                }
+            };
+            result.map(Box::new).map_err(|error| format!("{error:#}"))
+        },
+        move |result| {
+            cosmic::Action::App(Message::Workspaces(crate::workspaces::Message::Fetched(
+                generation, result,
+            )))
+        },
+    )
 }
 
 pub(crate) fn fetch_models_task(endpoint: BridgeEndpoint) -> Task<Message> {

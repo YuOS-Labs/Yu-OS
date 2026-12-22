@@ -825,12 +825,6 @@ pub(crate) fn slider() -> theme::iced::Slider {
     }
 }
 
-pub(crate) fn session_idle_dot(theme: &Theme) -> container::Style {
-    let p = palette(theme);
-    let color = if p.dark { rgb(0x30363d) } else { rgb(0xd0d7de) };
-    surface(Some(color), color, Border { radius: 999.0.into(), ..Border::default() })
-}
-
 pub(crate) fn btn(kind: Btn) -> theme::Button {
     theme::Button::Custom {
         active: Box::new(move |_, t| button_style(kind, t, false, false)),

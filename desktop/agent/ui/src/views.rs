@@ -21,7 +21,7 @@ use crate::{
 };
 
 const SIDEBAR_WIDTH: f32 = 256.0;
-const CONTENT_WIDTH: f32 = 768.0;
+pub(crate) const CONTENT_WIDTH: f32 = 768.0;
 
 fn format_latency(milliseconds: u64) -> String {
     if milliseconds < 1_000 {
@@ -215,9 +215,9 @@ fn voice_activity_label(tool_calls: &[ToolCallView]) -> &'static str {
 }
 
 impl App {
-    fn route_title(&self) -> &'static str {
+    fn route_title(&self) -> &str {
         if self.spaces.is_visible() {
-            "Workspaces"
+            self.spaces.home().map_or("Workspaces", |workspace| &workspace.name)
         } else if self.activities.is_visible() {
             "Activities"
         } else if self.memory.is_visible() {
@@ -243,8 +243,11 @@ impl App {
     }
 
     pub(super) fn view_standalone(&self) -> Element<'_, Message> {
-        let main: Element<'_, Message> = if self.spaces.is_visible() {
-            self.spaces.view()
+        let main: Element<'_, Message> = if let Some(workspace) = self.spaces.home() {
+            self.spaces
+                .home_view(workspace, self.input_card(false), self.workspace_chats(&workspace.id))
+        } else if self.spaces.is_visible() {
+            self.spaces.list_view()
         } else if self.memory.is_visible() {
             self.memory.view()
         } else if self.activities.is_visible() {
@@ -267,19 +270,28 @@ impl App {
         if self.sidebar_open {
             body = body
                 .push(
-                    container(self.sidebar_view())
-                        .width(Length::Fixed(SIDEBAR_WIDTH))
-                        .height(Length::Fill)
-                        .class(theme::Container::custom(styles::sidebar)),
+                    // Rows inside the scrollable miss their own exit when the pointer jumps out.
+                    widget::mouse_area(
+                        container(self.sidebar_view())
+                            .width(Length::Fixed(SIDEBAR_WIDTH))
+                            .height(Length::Fill)
+                            .class(theme::Container::custom(styles::sidebar)),
+                    )
+                    .on_exit(Message::LeaveSidebar),
                 )
                 .push(vrule());
         }
         body = body.push(container(main).width(Length::Fill).height(Length::Fill));
-        container(body)
-            .width(Length::Fill)
-            .height(Length::Fill)
-            .class(theme::Container::custom(styles::page))
-            .into()
+        let mut root = widget::popover(
+            container(body)
+                .width(Length::Fill)
+                .height(Length::Fill)
+                .class(theme::Container::custom(styles::page)),
+        );
+        if let Some(dialog) = self.spaces.dialog_view() {
+            root = root.popup(dialog).modal(true);
+        }
+        root.into()
     }
 
     fn phone_connect_view(&self) -> Element<'_, Message> {
@@ -434,6 +446,28 @@ impl App {
             .into()
     }
 
+    fn header_title(&self) -> Element<'_, Message> {
+        let chat = self.active_session().filter(|_| !self.page_open());
+        let workspace = chat
+            .and_then(|session| session.workspace_id.as_deref())
+            .and_then(|id| self.spaces.get(id));
+        let (Some(chat), Some(workspace)) = (chat, workspace) else {
+            return text(self.route_title()).size(14.0).font(medium()).into();
+        };
+        Row::new()
+            .push(
+                button::custom(text(&workspace.name).size(14.0))
+                    .padding(0)
+                    .class(styles::btn(Btn::Subtle))
+                    .on_press(Message::Workspaces(crate::workspaces::Message::Select(workspace.id.clone()))),
+            )
+            .push(muted("/", 14.0))
+            .push(text(chat.display_title()).size(14.0).font(medium()).wrapping(Wrapping::None))
+            .spacing(8)
+            .align_y(Alignment::Center)
+            .into()
+    }
+
     fn header_bar(&self) -> Element<'_, Message> {
         let temp_active = !self.page_open()
             && self.page == Page::Chat
@@ -448,7 +482,7 @@ impl App {
         let row = Row::new()
             .push(icon_button(icons::MENU, 16, 28.0, Btn::Ghost, Some(Message::ToggleSidebar)))
             .push(container(vrule()).padding([0, 4]).height(Length::Fill))
-            .push(text(self.route_title()).size(14.0).font(medium()))
+            .push(self.header_title())
             .push(
                 widget::mouse_area(widget::Space::new().width(Length::Fill).height(Length::Fill))
                     .on_press(Message::DragWindow),
@@ -2656,10 +2690,13 @@ impl App {
     }
 
     fn input_card(&self, compact: bool) -> Element<'_, Message> {
-        let streaming = self.stream.is_active();
-        let cancelling = self.stream.is_cancelling();
+        // On a Workspace page the composer starts a new chat, whatever the open one is doing.
+        let home = self.spaces.home();
+        let session = self.active_session().filter(|_| home.is_none());
+        let streaming = home.is_none() && self.stream.is_active();
+        let cancelling = home.is_none() && self.stream.is_cancelling();
         let question = (!streaming && !cancelling)
-            .then(|| self.active_session())
+            .then_some(session)
             .flatten()
             .and_then(|session| presented::pending_question(&session.messages));
         let answer_keys = question
@@ -2679,12 +2716,14 @@ impl App {
             }
         } else if streaming {
             "Send a follow-up…".to_string()
+        } else if let Some(workspace) = home {
+            format!("New chat in {}", workspace.name)
         } else {
             fl!("ask-anything")
         };
-        let external = self.active_session().and_then(|session| session.external.as_ref());
-        let external_running = external.is_some() && self.active_session().is_some_and(|session| session.running);
-        let can_submit = !self.voice.is_active() && self.active_history_ready();
+        let external = session.and_then(|session| session.external.as_ref());
+        let external_running = external.is_some() && session.is_some_and(|session| session.running);
+        let can_submit = !self.voice.is_active() && (home.is_some() || self.active_history_ready());
         let voice_active = self.voice.is_active();
         let has_text = !self.input.text().trim().is_empty();
 
@@ -2772,6 +2811,7 @@ impl App {
 
         let mut toolbar = Row::new()
             .push(attach)
+            .push_maybe(session.filter(|_| !compact).and_then(|session| self.workspace_chip(session)))
             .spacing(8)
             .align_y(Alignment::Center);
 
@@ -3025,13 +3065,10 @@ impl App {
             }));
 
         let mut content = Column::new().spacing(8).max_width(CONTENT_WIDTH);
-        if let Some(list) = self
-            .active_session()
-            .and_then(|session| presented::docked(&session.messages))
-        {
+        if let Some(list) = session.and_then(|session| presented::docked(&session.messages)) {
             content = content.push(self.task_dock(list));
         }
-        let local_pending = self.local_pending_prompts();
+        let local_pending = if home.is_none() { self.local_pending_prompts() } else { Vec::new() };
         if streaming || cancelling || !local_pending.is_empty() {
             if let Some(tray) = self.queue.view_with_local(&local_pending, self.queue_pending) {
                 content = content.push(tray);
@@ -3089,6 +3126,178 @@ impl App {
             .into()
     }
 
+    /// Picks the Workspace of a new chat; a chat stays where it started.
+    fn workspace_chip<'a>(&'a self, session: &'a LocalSession) -> Option<Element<'a, Message>> {
+        const MENU: &str = "workspace";
+        let fresh = session.remote_id.is_none()
+            && session.provisional_remote_id.is_none()
+            && session.messages.is_empty()
+            && !session.temporary
+            && session.external.is_none();
+        if !fresh {
+            return None;
+        }
+        let current = session.workspace_id.as_deref();
+        let open = self.external_menu == Some(MENU);
+        let trigger = button::custom(
+            container(
+                Row::new()
+                    .push(lucide(icons::FOLDER, 14))
+                    .push(
+                        text(current.and_then(|id| self.spaces.get(id)).map_or("No workspace", |workspace| &workspace.name))
+                            .size(13.0),
+                    )
+                    .push(lucide(icons::CHEVRON_DOWN, 12))
+                    .spacing(6)
+                    .align_y(Alignment::Center),
+            )
+            .center_y(Length::Fill),
+        )
+        .height(Length::Fixed(30.0))
+        .padding([0, 8])
+        .class(styles::btn(Btn::Subtle))
+        .on_press(Message::ExternalMenu((!open).then_some(MENU)));
+        if !open {
+            return Some(trigger.into());
+        }
+        let item = |icon: Option<&'static [u8]>, label: &'a str, checked: bool, message: Message| {
+            button::custom(
+                container(
+                    Row::new()
+                        .push_maybe(icon.map(|icon| lucide(icon, 14)))
+                        .push(text(label).size(14.0).width(Length::Fill))
+                        .push_maybe(checked.then(|| lucide(icons::CHECK, 14)))
+                        .spacing(8)
+                        .align_y(Alignment::Center),
+                )
+                .center_y(Length::Fill),
+            )
+            .width(Length::Fill)
+            .height(Length::Fixed(32.0))
+            .padding([0, 8])
+            .class(styles::btn(Btn::Ghost))
+            .on_press(message)
+        };
+        let mut menu = Column::new()
+            .push(item(None, "No workspace", current.is_none(), Message::SetChatWorkspace(None)))
+            .push(container(hrule()).padding([4, 0]));
+        for workspace in self.spaces.records() {
+            menu = menu.push(item(
+                Some(icons::FOLDER),
+                &workspace.name,
+                current == Some(&workspace.id),
+                Message::SetChatWorkspace(Some(workspace.id.clone())),
+            ));
+        }
+        if !self.spaces.records().is_empty() {
+            menu = menu.push(container(hrule()).padding([4, 0]));
+        }
+        menu = menu.push(item(Some(icons::PLUS), "New workspace", false, Self::create_workspace()));
+        Some(
+            widget::popover(trigger)
+                .popup(
+                    container(scrollable(menu).height(Length::Shrink))
+                        .max_height(320.0)
+                        .width(Length::Fixed(240.0))
+                        .padding(4)
+                        .class(theme::Container::custom(styles::card)),
+                )
+                // A point flips the menu above the composer, which sits at the window's edge.
+                .position(widget::popover::Position::Point(cosmic::iced::Point::new(0.0, -4.0)))
+                .on_close(Message::ExternalMenu(None))
+                .into(),
+        )
+    }
+
+    fn create_workspace() -> Message {
+        Message::Workspaces(crate::workspaces::Message::Open(crate::workspaces::Dialog::Create {
+            name: String::new(),
+            folder: None,
+        }))
+    }
+
+    /// The Workspace page's list of its chats.
+    fn workspace_chats(&self, workspace: &str) -> Element<'_, Message> {
+        let mut rows = Column::new();
+        for (position, (index, session)) in self
+            .listed_chats()
+            .1
+            .remove(&Some(workspace))
+            .unwrap_or_default()
+            .into_iter()
+            .enumerate()
+        {
+            if position > 0 {
+                rows = rows.push(hrule());
+            }
+            rows = rows.push(
+                button::custom(
+                    container(
+                        Row::new()
+                            .push(
+                                text(session.display_title())
+                                    .size(14.0)
+                                    .wrapping(Wrapping::None)
+                                    .ellipsize(Ellipsize::End(EllipsizeHeightLimit::Lines(1)))
+                                    .width(Length::Fill),
+                            )
+                            .push(muted(session.relative_label(), 12.0))
+                            .spacing(12)
+                            .align_y(Alignment::Center),
+                    )
+                    .center_y(Length::Fill),
+                )
+                .width(Length::Fill)
+                .height(Length::Fixed(44.0))
+                .padding([0, 8])
+                .class(styles::btn(Btn::Ghost))
+                .on_press(Message::SelectSession(index)),
+            );
+        }
+        rows.into()
+    }
+
+    fn visible_chats(&self) -> impl Iterator<Item = (usize, &LocalSession)> {
+        self.sessions.iter().enumerate().filter(|(_, session)| {
+            !session.temporary
+                && !session.archived
+                && (session.remote_id.is_some()
+                    || !session.messages.is_empty()
+                    || session.external.is_some())
+        })
+    }
+
+    /// Listed chats, newest first: child conversations by their visible parent,
+    /// the others by Workspace, with `None` for the Chats section.
+    #[allow(clippy::type_complexity)]
+    fn listed_chats(
+        &self,
+    ) -> (
+        HashMap<&str, Vec<(usize, &LocalSession)>>,
+        HashMap<Option<&str>, Vec<(usize, &LocalSession)>>,
+    ) {
+        let parents = self
+            .visible_chats()
+            .filter_map(|(_, session)| session.remote_id.as_deref())
+            .collect::<HashSet<_>>();
+        let mut children: HashMap<&str, Vec<(usize, &LocalSession)>> = HashMap::new();
+        let mut places: HashMap<Option<&str>, Vec<(usize, &LocalSession)>> = HashMap::new();
+        for (index, session) in self.visible_chats() {
+            let parent = session.parent_id.as_deref().filter(|parent| parents.contains(parent));
+            let place = session.workspace_id.as_deref().filter(|id| self.spaces.get(id).is_some());
+            match parent {
+                Some(parent) => children.entry(parent).or_default().push((index, session)),
+                None => places.entry(place).or_default().push((index, session)),
+            }
+        }
+        for list in children.values_mut().chain(places.values_mut()) {
+            list.sort_by(|(idx_a, a), (idx_b, b)| {
+                b.last_ts_ms.cmp(&a.last_ts_ms).then_with(|| idx_b.cmp(idx_a))
+            });
+        }
+        (children, places)
+    }
+
     fn nav_item(
         icon: &'static [u8],
         label: &'static str,
@@ -3120,13 +3329,55 @@ impl App {
             .into()
     }
 
-    fn group_toggle(label: String, open: bool, on_press: Message) -> Element<'static, Message> {
+    /// A collapsible sidebar section with one action on its right.
+    fn section_header(
+        label: &'static str,
+        open: bool,
+        toggle: Message,
+        icon: &'static [u8],
+        action: Message,
+    ) -> Element<'static, Message> {
+        Row::new()
+            .push(
+                button::custom(
+                    container(
+                        Row::new()
+                            .push(text(label).size(12.0).font(medium()))
+                            .push(lucide(if open { icons::CHEVRON_DOWN } else { icons::CHEVRON_RIGHT }, 12))
+                            .spacing(4)
+                            .align_y(Alignment::Center),
+                    )
+                    .center_y(Length::Fill),
+                )
+                .width(Length::Fill)
+                .height(Length::Fixed(32.0))
+                .padding([0, 8])
+                .class(styles::btn(Btn::Subtle))
+                .on_press(toggle),
+            )
+            .push(icon_button(icon, 14, 28.0, Btn::Ghost, Some(action)))
+            .align_y(Alignment::Center)
+            .into()
+    }
+
+    /// Rows hanging off the row above them.
+    fn nested<'a>(rows: Column<'a, Message, cosmic::Theme>) -> Element<'a, Message> {
+        Row::new()
+            .push(widget::Space::new().width(Length::Fixed(15.0)))
+            .push(vrule())
+            .push(rows.spacing(4))
+            .spacing(4)
+            .height(Length::Shrink)
+            .into()
+    }
+
+    fn menu_item(icon: &'static [u8], label: &'static str, message: Message) -> Element<'static, Message> {
         button::custom(
             container(
                 Row::new()
-                    .push(lucide(if open { icons::CHEVRON_DOWN } else { icons::CHEVRON_RIGHT }, 14))
-                    .push(text(label).size(12.0).font(medium()))
-                    .spacing(6)
+                    .push(lucide(icon, 14))
+                    .push(text(label).size(14.0))
+                    .spacing(8)
                     .align_y(Alignment::Center),
             )
             .center_y(Length::Fill),
@@ -3134,9 +3385,80 @@ impl App {
         .width(Length::Fill)
         .height(Length::Fixed(32.0))
         .padding([0, 8])
-        .class(styles::btn(Btn::Subtle))
-        .on_press(on_press)
+        .class(styles::btn(Btn::Ghost))
+        .on_press(message)
         .into()
+    }
+
+    fn workspace_row<'a>(
+        &'a self,
+        workspace: &'a yuos_agent_protocol::workspaces::Workspace,
+        open: bool,
+    ) -> Element<'a, Message> {
+        use crate::workspaces::{Dialog, Message as Spaces};
+
+        let id = &workspace.id;
+        let active = self.spaces.home().is_some_and(|home| &home.id == id);
+        let chevron = button::custom(lucide(if open { icons::CHEVRON_DOWN } else { icons::CHEVRON_RIGHT }, 14))
+            .padding(1)
+            .class(styles::btn(Btn::Ghost))
+            .on_press(Message::ToggleSpace(id.clone()));
+        let label = button::custom(
+            container(
+                Row::new()
+                    .push(chevron)
+                    .push(lucide(icons::FOLDER, 16))
+                    .push(
+                        text(&workspace.name)
+                            .size(14.0)
+                            .font(if active { medium() } else { cosmic::font::default() })
+                            .wrapping(Wrapping::None)
+                            .ellipsize(Ellipsize::End(EllipsizeHeightLimit::Lines(1)))
+                            .width(Length::Fill),
+                    )
+                    .spacing(8)
+                    .align_y(Alignment::Center),
+            )
+            .center_y(Length::Fill),
+        )
+        .width(Length::Fill)
+        .height(Length::Fixed(32.0))
+        .padding([0, 8])
+        .class(styles::btn(Btn::Nav { active }))
+        .on_press(Message::Workspaces(Spaces::Select(id.clone())));
+        let menu_open = self.space_menu.as_ref() == Some(id);
+        let mut row = Row::new().push(label).spacing(2).align_y(Alignment::Center);
+        if menu_open || self.hovered_space.as_ref() == Some(id) {
+            row = row
+                .push(icon_button(icons::ELLIPSIS, 14, 22.0, Btn::Ghost, Some(Message::SpaceMenu(Some(id.clone())))))
+                .push(icon_button(icons::PLUS, 14, 22.0, Btn::Ghost, Some(Message::NewChatIn(id.clone()))));
+        }
+        // Always a popover: swapping the row's root would lose its exit event.
+        let row = widget::popover(
+            widget::mouse_area(row)
+                .on_enter(Message::HoverSpace(id.clone(), true))
+                .on_exit(Message::HoverSpace(id.clone(), false)),
+        );
+        if !menu_open {
+            return row.into();
+        }
+        let rename = Dialog::Rename { id: id.clone(), name: workspace.name.clone() };
+        let menu = container(
+            Column::new()
+                .push(Self::menu_item(icons::PENCIL, "Rename", Message::Workspaces(Spaces::Open(rename))))
+                .push(Self::menu_item(
+                    icons::TRASH_2,
+                    "Delete",
+                    Message::Workspaces(Spaces::Open(Dialog::Delete { id: id.clone() })),
+                ))
+                .width(Length::Fixed(192.0)),
+        )
+        .padding(4)
+        .class(theme::Container::custom(styles::card));
+        row.popup(menu)
+            .position(widget::popover::Position::Bottom)
+            .on_close(Message::SpaceMenu(None))
+            .into()
     }
 
     /// "New chat" starts a Yu conversation; its chevron picks Yu or an installed external agent.
@@ -3193,21 +3515,10 @@ impl App {
         let Some(kids) = kids.filter(|_| open) else {
             return row;
         };
-        let nested = kids.iter().fold(Column::new().spacing(4), |column, (child_index, child)| {
+        let nested = kids.iter().fold(Column::new(), |column, (child_index, child)| {
             column.push(self.session_tree(child, *child_index, children))
         });
-        Column::new()
-            .push(row)
-            .push(
-                Row::new()
-                    .push(widget::Space::new().width(Length::Fixed(15.0)))
-                    .push(vrule())
-                    .push(nested)
-                    .spacing(4)
-                    .height(Length::Shrink),
-            )
-            .spacing(4)
-            .into()
+        Column::new().push(row).push(Self::nested(nested)).spacing(4).into()
     }
 
     /// `branch` is `Some(expanded)` when the conversation has child conversations.
@@ -3217,35 +3528,47 @@ impl App {
         index: usize,
         branch: Option<bool>,
     ) -> Element<'a, Message> {
+        if self.renaming_session == Some(index) {
+            let ready = !self.rename_session_title.trim().is_empty();
+            return Row::new()
+                .push(
+                    widget::text_input("Conversation title", &self.rename_session_title)
+                        .size(12.5)
+                        .padding([5, 8])
+                        .style(styles::input())
+                        .on_input(Message::RenameSessionChanged)
+                        .on_submit(|_| Message::SaveRenamedSession),
+                )
+                .push(icon_button(icons::CHECK, 14, 26.0, Btn::Ghost, ready.then_some(Message::SaveRenamedSession)))
+                .push(icon_button(icons::X, 14, 26.0, Btn::Ghost, Some(Message::CancelRenameSession)))
+                .align_y(Alignment::Center)
+                .into();
+        }
         let active = !self.page_open() && index == self.sessions.active_index();
         let working = session.running
             || ((self.stream.is_active() || self.stream.is_cancelling())
                 && self.stream.session_index() == Some(index));
-        let indicator: Element<'_, Message> = if working {
-            agent_mark::braille_spinner(14.0)
+        let indicator: Option<Element<'_, Message>> = if working {
+            Some(agent_mark::braille_spinner(14.0))
         } else if let (Some(open), Some(id)) = (branch, session.remote_id.as_ref()) {
-            button::custom(lucide(if open { icons::CHEVRON_DOWN } else { icons::CHEVRON_RIGHT }, 14))
-                .padding(0)
-                .class(styles::btn(Btn::Ghost))
-                .on_press(Message::ToggleSessionChildren(id.clone()))
-                .into()
-        } else {
-            container(
-                widget::Space::new()
-                    .width(Length::Fixed(6.0))
-                    .height(Length::Fixed(6.0)),
+            Some(
+                button::custom(lucide(if open { icons::CHEVRON_DOWN } else { icons::CHEVRON_RIGHT }, 14))
+                    .padding(0)
+                    .class(styles::btn(Btn::Ghost))
+                    .on_press(Message::ToggleSessionChildren(id.clone()))
+                    .into(),
             )
-            .class(theme::Container::custom(styles::session_idle_dot))
-            .into()
+        } else {
+            None
         };
         let mut label = Row::new()
-            .push(
+            .push_maybe(indicator.map(|indicator| {
                 container(indicator)
                     .width(Length::Fixed(16.0))
                     .height(Length::Fixed(16.0))
                     .center_x(Length::Fixed(16.0))
-                    .center_y(Length::Fixed(16.0)),
-            )
+                    .center_y(Length::Fixed(16.0))
+            }))
             .push(
                 container(
                     text(session.display_title())
@@ -3286,43 +3609,25 @@ impl App {
             .spacing(4)
             .padding([0, 4, 0, 0])
             .align_y(Alignment::Center);
-        let row: Element<'_, Message> = widget::mouse_area(row)
-            .on_enter(Message::HoverSession(index, true))
-            .on_exit(Message::HoverSession(index, false))
-            .into();
+        let row = widget::popover(
+            widget::mouse_area(row)
+                .on_enter(Message::HoverSession(index, true))
+                .on_exit(Message::HoverSession(index, false)),
+        );
         if !menu_open {
-            return row;
+            return row.into();
         }
-        let item = |icon: &'static [u8], label: &'static str, message: Message| -> Element<'static, Message> {
-            button::custom(
-                container(
-                    Row::new()
-                        .push(lucide(icon, 14))
-                        .push(text(label).size(14.0))
-                        .spacing(8)
-                        .align_y(Alignment::Center),
-                )
-                .center_y(Length::Fill),
-            )
-            .width(Length::Fill)
-            .height(Length::Fixed(32.0))
-            .padding([0, 8])
-            .class(styles::btn(Btn::Ghost))
-            .on_press(message)
-            .into()
-        };
         let menu = container(
             Column::new()
-                .push(item(icons::PENCIL, "Rename", Message::BeginRenameSession(index)))
-                .push_maybe(session.external.is_none().then(|| item(icons::GIT_FORK, "Fork conversation", Message::ForkSession(index))))
+                .push(Self::menu_item(icons::PENCIL, "Rename", Message::BeginRenameSession(index)))
+                .push_maybe(session.external.is_none().then(|| Self::menu_item(icons::GIT_FORK, "Fork conversation", Message::ForkSession(index))))
                 .push(container(hrule()).padding([4, 0]))
-                .push(item(icons::ARCHIVE, "Archive", Message::ArchiveSession(index)))
+                .push(Self::menu_item(icons::ARCHIVE, "Archive", Message::ArchiveSession(index)))
                 .width(Length::Fixed(192.0)),
         )
         .padding(4)
         .class(theme::Container::custom(styles::card));
-        widget::popover(row)
-            .popup(menu)
+        row.popup(menu)
             .position(widget::popover::Position::Bottom)
             .on_close(Message::SessionMenu(None))
             .into()
@@ -3332,7 +3637,6 @@ impl App {
     /// search: Most relevant (title, then matching message count) or Newest.
     fn search_results<'a>(
         &'a self,
-        visible: &[(usize, &'a LocalSession)],
         query: &str,
     ) -> Element<'a, Message> {
         let p = styles::active();
@@ -3341,9 +3645,9 @@ impl App {
             .iter()
             .map(|hit| (hit.id.as_str(), hit))
             .collect::<HashMap<_, _>>();
-        let mut results = visible
-            .iter()
-            .filter_map(|&(index, session)| {
+        let mut results = self
+            .visible_chats()
+            .filter_map(|(index, session)| {
                 let id = session.remote_id.as_deref().unwrap_or_default();
                 let hit = hits.get(id).copied();
                 let titled = format!("{} {id}", session.display_title().to_lowercase()).contains(query);
@@ -3437,161 +3741,98 @@ impl App {
             .spacing(8)
             .padding(8);
 
-        let chat = !self.page_open();
-        let mut nav = Column::new().push(Self::group_toggle(
-            "Navigation".into(),
-            self.nav_open,
-            Message::ToggleNavSection,
+        let page = |target: Page| self.page == target && !self.activities.is_visible()
+            && !self.spaces.is_visible() && !self.memory.is_visible();
+        let nav = Column::new()
+            .push(Self::nav_item(
+                icons::TARGET,
+                "Activities",
+                self.activities.is_visible(),
+                idle.then_some(Message::Activities(crate::activities::Message::Show)),
+                0,
+            ))
+            .push(Self::nav_item(
+                icons::BRAIN,
+                "Memory",
+                self.memory.is_visible(),
+                Some(Message::Memory(crate::memory_center::Message::Show)),
+                0,
+            ))
+            .push(Self::nav_item(icons::INBOX, "Inbox", page(Page::Inbox), Some(Message::Navigate(Page::Inbox)), 0))
+            .push(Self::nav_item(icons::CLOCK, "Automations", page(Page::Automations), Some(Message::Navigate(Page::Automations)), 0))
+            .push(Self::nav_item(icons::WIFI, "Connect phone", page(Page::Phone), Some(Message::Navigate(Page::Phone)), 0));
+
+        let (children, mut places) = self.listed_chats();
+        let mut spaces = Column::new().push(Self::section_header(
+            "Workspaces",
+            self.spaces_open,
+            Message::ToggleSpacesSection,
+            icons::PLUS,
+            Self::create_workspace(),
         ));
-        if self.nav_open {
-            let page = |target: Page| self.page == target && !self.activities.is_visible()
-                && !self.spaces.is_visible() && !self.memory.is_visible();
-            nav = nav.push(
-                Column::new()
-                    .push(Self::nav_item(
-                        icons::TARGET,
-                        "Activities",
-                        self.activities.is_visible(),
-                        idle.then_some(Message::Activities(crate::activities::Message::Show)),
-                        0,
-                    ))
-                    .push(Self::nav_item(
-                        icons::MESSAGE_SQUARE,
-                        "Workspaces",
-                        self.spaces.is_visible(),
-                        Some(Message::Workspaces(crate::workspaces::Message::Show)),
-                        0,
-                    ))
-                    .push(Self::nav_item(
-                        icons::BRAIN,
-                        "Memory",
-                        self.memory.is_visible(),
-                        Some(Message::Memory(crate::memory_center::Message::Show)),
-                        0,
-                    ))
-                    .push(Self::nav_item(icons::INBOX, "Inbox", page(Page::Inbox), Some(Message::Navigate(Page::Inbox)), 0))
-                    .push(Self::nav_item(icons::CLOCK, "Automations", page(Page::Automations), Some(Message::Navigate(Page::Automations)), 0))
-                    .push(Self::nav_item(icons::WIFI, "Connect phone", page(Page::Phone), Some(Message::Navigate(Page::Phone)), 0))
-                    .spacing(4),
-            );
+        if self.spaces_open {
+            for workspace in self.spaces.records() {
+                let open = self.expanded_spaces.contains(&workspace.id);
+                spaces = spaces.push(self.workspace_row(workspace, open));
+                let chats = places.remove(&Some(&workspace.id)).unwrap_or_default();
+                if open && !chats.is_empty() {
+                    let rows = chats.into_iter().fold(Column::new(), |rows, (index, session)| {
+                        rows.push(self.session_tree(session, index, &children))
+                    });
+                    spaces = spaces.push(container(Self::nested(rows)).padding([2, 0]));
+                }
+            }
         }
-        let _ = chat;
 
         let query = self.session_filter.trim().to_lowercase();
-        let visible = self
-            .sessions
-            .iter()
-            .enumerate()
-            .filter(|(_, session)| {
-                !session.temporary
-                    && !session.archived
-                    && (session.remote_id.is_some()
-                        || !session.messages.is_empty()
-                        || session.external.is_some())
-            })
-            .collect::<Vec<_>>();
-        let total = visible.len();
-        let mut sessions = Column::new().push(Self::group_toggle(
-            if total > 0 { format!("Sessions ({total})") } else { "Sessions".into() },
+        let mut sessions = Column::new().push(Self::section_header(
+            "Chats",
             self.sessions_open,
             Message::ToggleSessionsSection,
+            if self.session_search_open { icons::X } else { icons::SEARCH },
+            Message::ToggleSessionSearch,
         ));
         if self.sessions_open {
-            let search = widget::text_input("Search conversations", &self.session_filter)
-                .id(SESSION_SEARCH_ID.clone())
-                .leading_icon(lucide(icons::SEARCH, 14).into())
-                .size(14.0)
-                .padding([6, 8])
-                .style(styles::input())
-                .on_input(Message::SessionFilterChanged);
-            let mut tools = Column::new().push(search).spacing(8);
+            if self.session_search_open {
+                let search = widget::text_input("Search conversations", &self.session_filter)
+                    .id(SESSION_SEARCH_ID.clone())
+                    .size(14.0)
+                    .padding([6, 8])
+                    .style(styles::input())
+                    .on_input(Message::SessionFilterChanged);
+                sessions = sessions.push(container(search).padding([0, 8, 8, 8]));
+            }
             if let Some(error) = self.sessions.error() {
-                tools = tools.push(colored(error, 12.0, p.destructive));
+                sessions = sessions.push(container(colored(error, 12.0, p.destructive)).padding([0, 8, 8, 8]));
             }
-            if self.renaming_session.is_some() {
-                tools = tools.push(
-                    Column::new()
-                        .push(
-                            widget::text_input("Conversation title", &self.rename_session_title)
-                                .size(12.0)
-                                .padding([7, 8])
-                                .style(styles::input())
-                                .on_input(Message::RenameSessionChanged)
-                                .on_submit(|_| Message::SaveRenamedSession),
-                        )
-                        .push(
-                            Row::new()
-                                .push(widget::space::horizontal())
-                                .push(text_button(None, "Cancel", Btn::Outline, 28.0, Some(Message::CancelRenameSession)))
-                                .push(text_button(
-                                    None,
-                                    "Save",
-                                    Btn::Primary,
-                                    28.0,
-                                    (!self.rename_session_title.trim().is_empty())
-                                        .then_some(Message::SaveRenamedSession),
-                                ))
-                                .spacing(8),
-                        )
-                        .spacing(8),
-                );
-            }
-            sessions = sessions.push(container(tools).padding([0, 8, 8, 8]));
             if !query.is_empty() {
-                sessions = sessions.push(self.search_results(&visible, &query));
+                sessions = sessions.push(self.search_results(&query));
             } else {
-            // Child conversations nest under a visible parent.
-            let visible_ids = visible
-                .iter()
-                .filter_map(|&(_, session)| session.remote_id.as_deref())
-                .collect::<HashSet<_>>();
-            let mut children: HashMap<&str, Vec<(usize, &LocalSession)>> = HashMap::new();
-            let mut buckets: [Vec<(usize, &LocalSession)>; 4] = Default::default();
-            for (index, session) in visible {
-                if let Some(parent) = session
-                    .parent_id
-                    .as_deref()
-                    .filter(|parent| visible_ids.contains(parent))
-                {
-                    children.entry(parent).or_default().push((index, session));
-                    continue;
+                let mut buckets: [Vec<(usize, &LocalSession)>; 4] = Default::default();
+                for (index, session) in places.remove(&None).unwrap_or_default() {
+                    buckets[date_bucket(session.last_ts_ms)].push((index, session));
                 }
-                buckets[date_bucket(session.last_ts_ms)].push((index, session));
-            }
-            for list in buckets.iter_mut().chain(children.values_mut()) {
-                list.sort_by(|(idx_a, a), (idx_b, b)| {
-                    b.last_ts_ms
-                        .cmp(&a.last_ts_ms)
-                        .then_with(|| idx_b.cmp(idx_a))
-                });
-            }
-            if buckets.iter().all(Vec::is_empty) {
-                sessions = sessions.push(
-                    container(muted("No conversations yet — start a chat.", 11.0)).padding([8, 12]),
-                );
-            }
-            for (label, list) in BUCKETS.iter().zip(buckets.iter()) {
-                if list.is_empty() {
-                    continue;
+                for (label, list) in BUCKETS.iter().zip(buckets) {
+                    if list.is_empty() {
+                        continue;
+                    }
+                    let mut rows = Column::new().spacing(4);
+                    for (index, session) in list {
+                        rows = rows.push(self.session_tree(session, index, &children));
+                    }
+                    let label = colored(*label, 10.0, styles::alpha(p.muted_foreground, 0.7)).font(medium());
+                    let group = Column::new().push(container(label).padding([8, 8, 4, 8])).push(rows);
+                    sessions = sessions.push(container(group).padding([0, 0, 8, 0]));
                 }
-                let mut group = Column::new().push(
-                    container(colored(*label, 10.0, styles::alpha(p.muted_foreground, 0.7)).font(medium()))
-                        .padding([8, 12, 4, 12]),
-                );
-                let mut rows = Column::new().spacing(4);
-                for (index, session) in list {
-                    rows = rows.push(self.session_tree(session, *index, &children));
-                }
-                group = group.push(rows);
-                sessions = sessions.push(container(group).padding([0, 0, 8, 0]));
-            }
             }
         }
         let content = scrollable(
             Column::new()
-                .push(container(nav).padding(8))
-                .push(container(sessions).padding(8))
-                .spacing(8),
+                .push(nav)
+                .push(spaces)
+                .push(sessions)
+                .padding([0, 8, 8, 8])
+                .spacing(16),
         )
         .direction(cosmic::iced::widget::scrollable::Direction::Vertical(
             cosmic::iced::widget::scrollable::Scrollbar::new().width(0).scroller_width(0),

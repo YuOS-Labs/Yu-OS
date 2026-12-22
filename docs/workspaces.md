@@ -197,8 +197,8 @@ same-account programs, unmanaged App internals or manual terminal edits.
 
 ## Sharing from an App
 
-A desktop App can offer files or folders to the native Agent's Workspace
-center, for example from a file manager's context menu. The App uses the
+A desktop App can offer files or folders to the native Agent's Workspaces
+page, for example from a file manager's context menu. The App uses the
 existing Ask Yu hand-off and sends a typed context instead of a chat prompt:
 
 ```json
@@ -210,13 +210,13 @@ existing Ask Yu hand-off and sends a typed context instead of a chat prompt:
 Any desktop App in Rust, Python, Node or Go can invoke this via the unified
 SDK `workspaces.offer` helper. A request that names this intent but has no
 usable items is refused; it is never shown as chat text. The transient hand-off
-process opens the Agent window on the Workspace center, or starts it, and exits.
+process opens the Agent window on the Workspaces page, or starts it, and exits.
 
 The paths are suggestions, not authority. They only pre-fill the sharing form;
 the owner still selects a Workspace and presses Add for each path at the
 displayed revision. The broker verifies every path exactly as for
 `yu workspace tag`, and the App receives no Workspace list, revision or result.
-Closing the center drops any suggestion that was not added. This path creates
+Closing the page drops any suggestion that was not added. This path creates
 no new App permission, broker route or capability.
 
 ## Agent management

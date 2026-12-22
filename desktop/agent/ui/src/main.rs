@@ -183,8 +183,15 @@ pub enum Message {
     ToggleTheme,
     ToggleTemporaryChat,
     ToggleSidebar,
-    ToggleNavSection,
+    ToggleSpacesSection,
     ToggleSessionsSection,
+    ToggleSessionSearch,
+    ToggleSpace(String),
+    HoverSpace(String, bool),
+    LeaveSidebar,
+    SpaceMenu(Option<String>),
+    NewChatIn(String),
+    SetChatWorkspace(Option<String>),
     ToggleSessionChildren(String),
     DragWindow,
     SessionMenu(Option<usize>),
@@ -196,8 +203,6 @@ pub enum Message {
     Memory(memory_center::Message),
     Workspaces(workspaces::Message),
     OpenAgent(String),
-    NewWorkspaceConversation(Option<String>),
-    WorkspaceConversationCreated { generation:u64, session_index:usize, result:Result<SessionSummary,String> },
     ToggleAgentPicker,
     ExternalMenu(Option<&'static str>),
     NewExternalAgentSession(String),
@@ -386,8 +391,6 @@ pub struct App {
     memory: memory_center::MemoryCenter,
     pages: pages::Pages,
     spaces: workspaces::Workspaces,
-    workspace_create_pending:bool,
-    workspace_create_generation:u64,
     external_agents: Vec<yuos_agent_protocol::ExternalAgentInfo>,
     agent_picker_open: bool,
     external_menu: Option<&'static str>,
@@ -434,8 +437,12 @@ pub struct App {
     phone_connect: phone_connect::State,
     phone_pair_abort: Option<AbortHandle>,
     sidebar_open: bool,
-    nav_open: bool,
+    spaces_open: bool,
+    expanded_spaces: HashSet<String>,
+    hovered_space: Option<String>,
+    space_menu: Option<String>,
     sessions_open: bool,
+    session_search_open: bool,
     collapsed_sessions: HashSet<String>,
     session_menu: Option<usize>,
     hovered_session: Option<usize>,
@@ -487,8 +494,6 @@ impl Application for App {
             memory: memory_center::MemoryCenter::default(),
             pages: pages::Pages::default(),
             spaces: workspaces::Workspaces::default(),
-            workspace_create_pending:false,
-            workspace_create_generation:0,
             external_agents: Vec::new(),
             agent_picker_open: false,
             external_menu: None,
@@ -534,8 +539,12 @@ impl Application for App {
             phone_connect: phone_connect::State::default(),
             phone_pair_abort: None,
             sidebar_open: true,
-            nav_open: true,
+            spaces_open: true,
+            expanded_spaces: HashSet::new(),
+            hovered_space: None,
+            space_menu: None,
             sessions_open: true,
+            session_search_open: false,
             collapsed_sessions: HashSet::new(),
             session_menu: None,
             hovered_session: None,
@@ -631,10 +640,10 @@ impl Application for App {
                 | Message::NewSession
                 | Message::NewExternalAgentSession(_)
                 | Message::ToggleTemporaryChat
-                | Message::NewWorkspaceConversation(_)
+                | Message::NewChatIn(_)
                 | Message::Activities(activities::Message::Show)
                 | Message::Memory(memory_center::Message::Show)
-                | Message::Workspaces(workspaces::Message::Show)
+                | Message::Workspaces(workspaces::Message::Show | workspaces::Message::Select(_))
         ) {
             self.page = Page::Chat;
             self.session_menu = None;
@@ -790,13 +799,60 @@ impl Application for App {
                 self.sidebar_open = !self.sidebar_open;
                 Task::none()
             }
-            Message::ToggleNavSection => {
-                self.nav_open = !self.nav_open;
+            Message::ToggleSpacesSection => {
+                self.spaces_open = !self.spaces_open;
                 Task::none()
+            }
+            Message::ToggleSpace(id) => {
+                if !self.expanded_spaces.remove(&id) {
+                    self.expanded_spaces.insert(id);
+                }
+                Task::none()
+            }
+            Message::LeaveSidebar => {
+                self.hovered_session = None;
+                self.hovered_space = None;
+                Task::none()
+            }
+            Message::HoverSpace(id, inside) => {
+                if inside {
+                    self.hovered_space = Some(id);
+                } else if self.hovered_space.as_ref() == Some(&id) {
+                    self.hovered_space = None;
+                }
+                Task::none()
+            }
+            Message::SpaceMenu(id) => {
+                self.space_menu = if self.space_menu == id { None } else { id };
+                Task::none()
+            }
+            Message::NewChatIn(workspace) => {
+                self.expanded_spaces.insert(workspace.clone());
+                self.new_chat(Some(workspace))
+            }
+            Message::SetChatWorkspace(workspace) => {
+                self.external_menu = None;
+                if let Some(id) = &workspace {
+                    self.expanded_spaces.insert(id.clone());
+                }
+                if let Some(session) = self.sessions.active_mut() {
+                    session.workspace_id = workspace;
+                }
+                focus_editor()
             }
             Message::ToggleSessionsSection => {
                 self.sessions_open = !self.sessions_open;
                 Task::none()
+            }
+            Message::ToggleSessionSearch => {
+                self.session_search_open = !self.session_search_open;
+                self.session_filter.clear();
+                self.session_hits.clear();
+                if !self.session_search_open {
+                    return Task::none();
+                }
+                self.sessions_open = true;
+                operation::focus(SESSION_SEARCH_ID.clone())
             }
             Message::ToggleSessionChildren(id) => {
                 if !self.collapsed_sessions.remove(&id) {
@@ -925,48 +981,7 @@ impl Application for App {
                 self.session_menu = if self.session_menu == index { None } else { index };
                 Task::none()
             }
-            Message::Workspaces(message)=>{
-                if self.flags.overlay{return Task::none();}
-                if matches!(message,workspaces::Message::Show){self.activities.hide();self.memory.hide();}
-                if let workspaces::Message::PickTag(folder)=message{return self.spaces.pick(folder);}
-                let endpoint=self.bridge.endpoint().cloned();
-                match (self.spaces.update(message,endpoint.is_some()),endpoint){
-                    (Some(request),Some(endpoint))=>effects::workspace_task(endpoint,request),
-                    _=>Task::none(),
-                }
-            }
-            Message::NewWorkspaceConversation(workspace)=>{
-                if self.flags.overlay || self.workspace_create_pending || self.queue_pending || self.stream.is_cancelling(){return Task::none();}
-                if self.stream.is_active(){
-                    if self.stream.task_id().is_none(){return Task::none();}
-                    if let Some(previous)=self.stream.detach(&mut self.sessions){self.sessions.invalidate_history(previous);}
-                }
-                let Some(endpoint)=self.bridge.endpoint().cloned()else{self.error=Some(fl!("bridge-offline"));return Task::none();};
-                self.workspace_create_pending=true;
-                self.workspace_create_generation=self.workspace_create_generation.wrapping_add(1);
-                let generation=self.workspace_create_generation;
-                let session_index=self.sessions.active_index();
-                Task::perform(async move{bridge::workspaces::conversation(endpoint,workspace).await.map_err(|error|format!("{error:#}"))},
-                    move|result|cosmic::Action::App(Message::WorkspaceConversationCreated{generation,session_index,result}))
-            }
-            Message::WorkspaceConversationCreated{generation,session_index,result}=>{
-                if generation!=self.workspace_create_generation{return Task::none();}
-                self.workspace_create_pending=false;
-                match result{
-                    Ok(summary)=>{
-                        self.spaces.select_for_chat(summary.workspace_id.clone());
-                        let select=self.sessions.active_index()==session_index;
-                        let index=self.sessions.apply_remote_summary(summary,select);
-                        if let Some(session)=self.sessions.get_mut(index){session.history=HistoryState::Loaded;}
-                        if select{
-                            self.spaces.hide();self.activities.hide();self.memory.hide();
-                            self.input=text_editor::Content::new();self.clear_attachments();self.error=None;
-                        }
-                        focus_editor()
-                    }
-                    Err(error)=>{self.error=Some(format!("{error}\n{}",fl!("spaces-no-replay")));Task::none()}
-                }
-            }
+            Message::Workspaces(message) => self.update_workspaces(message),
             Message::Queue(message) => {
                 let is_loaded = matches!(message, queue_panel::Message::Loaded(..));
                 let task = self.queue.update(message, self.bridge.endpoint().cloned());
@@ -1562,6 +1577,9 @@ impl Application for App {
             }
             Message::EscapePressed => {
                 if !self.flags.overlay {
+                    if self.spaces.dialog_open() {
+                        return self.update_workspaces(workspaces::Message::Dismiss);
+                    }
                     return Task::none();
                 }
                 if self.live_voice.is_active() {
@@ -1590,7 +1608,12 @@ impl Application for App {
                 };
                 Task::batch([action, self.close_overlay()])
             }
-            Message::FocusSessionSearch => operation::focus(SESSION_SEARCH_ID.clone()),
+            Message::FocusSessionSearch => {
+                self.sidebar_open = true;
+                self.sessions_open = true;
+                self.session_search_open = true;
+                operation::focus(SESSION_SEARCH_ID.clone())
+            }
             Message::LinkClicked(uri) => {
                 if let Err(error) = open_uri(&uri) {
                     warn!("failed to open link {uri}: {error}");
@@ -2153,49 +2176,7 @@ impl Application for App {
                 self.error = None;
                 Task::batch([cancel_temp, self.maybe_fetch_history(index), self.snap_bottom()])
             }
-            Message::NewSession => {
-                self.agent_picker_open = false;
-                self.spaces.hide();
-                if self.workspace_create_pending{return Task::none();}
-                self.memory.hide();
-                if self.stream.is_cancelling() || self.queue_pending {
-                    return Task::none();
-                }
-                let mut cancel_temp = Task::none();
-                if self.sessions.is_active_temporary() {
-                    if self.stream.is_active() {
-                        cancel_temp = self.stop_stream();
-                    }
-                    self.sessions.discard_temporary();
-                } else if self.stream.is_active() {
-                    if self.stream.task_id().is_none()
-                        || self
-                            .active_session()
-                            .and_then(|session| session.remote_id.as_deref())
-                            .is_none()
-                        || self.queue_pending
-                    {
-                        return Task::none();
-                    }
-                    if let Some(previous) = self.stream.detach(&mut self.sessions) {
-                        if let Some(prev) = self.sessions.get_mut(previous) {
-                            prev.running = true;
-                        }
-                        self.sessions.invalidate_history(previous);
-                    }
-                }
-                self.activities.hide();
-                self.sessions.new_session();
-                self.input = text_editor::Content::new();
-                self.clear_attachments();
-                self.renaming_session = None;
-                self.queued_followups = 0;
-                self.queue_tail_task_id = None;
-                self.pending_followups.clear();
-                self.in_flight_followup = None;
-                self.error = None;
-                Task::batch([cancel_temp, focus_editor(), self.snap_bottom()])
-            }
+            Message::NewSession => self.new_chat(None),
             Message::SessionFilterChanged(value) => {
                 self.session_filter = value;
                 let query = self.session_filter.trim().to_string();
@@ -2253,6 +2234,7 @@ impl Application for App {
                 };
                 self.rename_session_title = session.display_title();
                 self.renaming_session = Some(index);
+                self.hovered_session = None;
                 Task::none()
             }
             Message::RenameSessionChanged(value) => {
@@ -2494,6 +2476,7 @@ impl Application for App {
                 };
                 Task::batch([
                     effects::external_sessions_task(endpoint.clone()),
+                    effects::workspace_list_task(endpoint.clone()),
                     effects::fetch_sessions_task(endpoint, false),
                 ])
             }
@@ -2623,8 +2606,10 @@ impl Application for App {
                 if self.memory.is_visible() {
                     tasks.push(self.memory.update(memory_center::Message::Refresh, Some(endpoint.clone())));
                 }
-                if self.spaces.is_visible(){
-                    if let Some(request)=self.spaces.update(workspaces::Message::Refresh,true){tasks.push(effects::workspace_task(endpoint.clone(),request));}
+                if self.spaces.is_visible()
+                    && let Some(request) = self.spaces.update(workspaces::Message::Refresh, true)
+                {
+                    tasks.push(effects::workspace_task(endpoint.clone(), request));
                 }
                 if self.flags.overlay && self.voice.is_recording() {
                     let ep = endpoint.clone();
@@ -2638,6 +2623,7 @@ impl Application for App {
                 if !self.flags.overlay {
                     tasks.push(effects::external_sessions_task(endpoint.clone()));
                     tasks.push(effects::external_agents_task(endpoint.clone()));
+                    tasks.push(effects::workspace_list_task(endpoint.clone()));
                     tasks.push(effects::fetch_sessions_task(endpoint, false));
                     if self.activities.is_visible() {
                         tasks.push(self.update_activities(activities::Message::Refresh));
@@ -2812,6 +2798,10 @@ impl Application for App {
             }));
         } else {
             subscriptions.push(event::listen_with(|event, status, _| match event {
+                cosmic::iced::Event::Keyboard(cosmic::iced::keyboard::Event::KeyPressed {
+                    key: Key::Named(Named::Escape),
+                    ..
+                }) => Some(Message::EscapePressed),
                 cosmic::iced::Event::Keyboard(cosmic::iced::keyboard::Event::KeyPressed {
                     key: Key::Character(key),
                     modifiers,
@@ -3545,7 +3535,135 @@ impl App {
         Some((id, self.bridge.endpoint().cloned()?))
     }
 
+    fn update_workspaces(&mut self, message: workspaces::Message) -> Task<Message> {
+        use workspaces::{Dialog, Message as Spaces};
+
+        if self.flags.overlay {
+            return Task::none();
+        }
+        if let Spaces::PickTag(folder) = message {
+            return self.spaces.pick(folder);
+        }
+        let focus = if matches!(message, Spaces::Open(_)) {
+            self.external_menu = None;
+            self.space_menu = None;
+            matches!(message, Spaces::Open(Dialog::Create { .. } | Dialog::Rename { .. }))
+        } else {
+            false
+        };
+        let home = self.spaces.home().map(|workspace| workspace.id.clone());
+        let endpoint = self.bridge.endpoint().cloned();
+        let mut tasks = Vec::new();
+        if let (Some(request), Some(endpoint)) =
+            (self.spaces.update(message, endpoint.is_some()), &endpoint)
+        {
+            tasks.push(effects::workspace_task(endpoint.clone(), request));
+        }
+        if focus {
+            tasks.push(operation::focus(workspaces::DIALOG_NAME_ID.clone()));
+        }
+        if self.spaces.is_visible() {
+            self.activities.hide();
+            self.memory.hide();
+            self.page = Page::Chat;
+            let opened = self.spaces.home().map(|workspace| workspace.id.clone());
+            if opened != home {
+                self.expanded_spaces.extend(opened);
+            }
+        }
+        if let (Some(workspace), Some(endpoint)) = (self.spaces.take_archived(), endpoint) {
+            for index in 0..self.sessions.iter().count() {
+                let Some(session) = self
+                    .sessions
+                    .get_mut(index)
+                    .filter(|session| session.workspace_id.as_ref() == Some(&workspace))
+                else {
+                    continue;
+                };
+                match &session.remote_id {
+                    Some(id) if !session.archived => tasks.push(effects::update_session_task(
+                        endpoint.clone(),
+                        id.clone(),
+                        SessionUpdateRequest {
+                            title: None,
+                            archived: Some(true),
+                        },
+                    )),
+                    Some(_) => {}
+                    None => session.workspace_id = None,
+                }
+            }
+        }
+        Task::batch(tasks)
+    }
+
+    /// Leaves the current chat, which keeps running, for an empty one. `None`
+    /// when the current chat cannot be left yet.
+    fn begin_chat(&mut self, workspace: Option<String>) -> Option<Task<Message>> {
+        self.agent_picker_open = false;
+        self.spaces.hide();
+        self.memory.hide();
+        if self.stream.is_cancelling() || self.queue_pending {
+            return None;
+        }
+        let mut cancel_temp = Task::none();
+        if self.sessions.is_active_temporary() {
+            if self.stream.is_active() {
+                cancel_temp = self.stop_stream();
+            }
+            self.sessions.discard_temporary();
+        } else if self.stream.is_active() {
+            if self.stream.task_id().is_none()
+                || self
+                    .active_session()
+                    .and_then(|session| session.remote_id.as_deref())
+                    .is_none()
+            {
+                return None;
+            }
+            if let Some(previous) = self.stream.detach(&mut self.sessions) {
+                if let Some(prev) = self.sessions.get_mut(previous) {
+                    prev.running = true;
+                }
+                self.sessions.invalidate_history(previous);
+            }
+        }
+        self.activities.hide();
+        self.sessions.new_session();
+        if let Some(session) = self.sessions.active_mut() {
+            session.workspace_id = workspace;
+        }
+        self.renaming_session = None;
+        self.queued_followups = 0;
+        self.queue_tail_task_id = None;
+        self.pending_followups.clear();
+        self.in_flight_followup = None;
+        self.error = None;
+        Some(cancel_temp)
+    }
+
+    fn new_chat(&mut self, workspace: Option<String>) -> Task<Message> {
+        let Some(leave) = self.begin_chat(workspace) else {
+            return Task::none();
+        };
+        self.input = text_editor::Content::new();
+        self.clear_attachments();
+        Task::batch([leave, focus_editor(), self.snap_bottom()])
+    }
+
     fn submit(&mut self, voice_reply: bool) -> Task<Message> {
+        if let Some(workspace) = self.spaces.home().map(|workspace| workspace.id.clone()) {
+            if self.input.text().trim().is_empty()
+                && self.attachments.is_empty()
+                && self.attached_paths.is_empty()
+            {
+                return Task::none();
+            }
+            let Some(leave) = self.begin_chat(Some(workspace)) else {
+                return Task::none();
+            };
+            return Task::batch([leave, self.submit(voice_reply)]);
+        }
         if self
             .active_session()
             .is_some_and(|session| session.external.is_some())

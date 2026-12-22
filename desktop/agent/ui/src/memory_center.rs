@@ -452,14 +452,15 @@ impl MemoryCenter {
                 .recorded_at_ms
                 .map(crate::pages::locale)
                 .unwrap_or_default();
-            let preview = single_line_preview(&entry.content, 110);
+            let (name, body) = titled(entry);
+            let preview = single_line_preview(body.trim_start(), 110);
             let row = Column::new()
                 .spacing(3)
                 .push(
                     Row::new()
                         .spacing(8)
                         .align_y(Alignment::Center)
-                        .push(text(&entry.source).size(13.5).font(medium()).width(Length::Fill))
+                        .push(text(name).size(13.5).font(medium()).width(Length::Fill))
                         .push(muted(time, 11.5)),
                 )
                 .push(muted(preview, 12.5));
@@ -563,11 +564,11 @@ impl MemoryCenter {
                         Row::new()
                             .spacing(8)
                             .align_y(Alignment::Center)
-                            .push(text(&entry.source).size(15.0).font(semibold()).width(Length::Fill))
+                            .push(text(titled(entry).0).size(15.0).font(semibold()).width(Length::Fill))
                             .push(actions),
                     )
                     .push(hrule())
-                    .push(text(&entry.content).size(13.5));
+                    .push(text(titled(entry).1.trim_start()).size(13.5));
 
                 if self.confirm {
                     card = card.push(hrule()).push(
@@ -606,6 +607,17 @@ impl MemoryCenter {
         .height(Length::Fill)
         .into()
     }
+}
+
+/// The name and text to show for an entry. The note of a Workspace carries the
+/// Workspace's name in its first line; its file name is only an ID.
+fn titled(entry: &MemoryEntry) -> (&str, &str) {
+    entry
+        .content
+        .strip_prefix("# Workspace: ")
+        .filter(|_| entry.source.contains("WORKSPACE-"))
+        .and_then(|content| content.split_once('\n'))
+        .unwrap_or((&entry.source, &entry.content))
 }
 
 fn single_line_preview(s: &str, max: usize) -> String {
