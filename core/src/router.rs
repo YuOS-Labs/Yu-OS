@@ -271,7 +271,7 @@ fn scheduler_approval_requests(error: &SchedulerCallError) -> Vec<String> {
 }
 
 /// Longest a scheduler command holds its place while the user decides.
-const SCHEDULER_APPROVAL_WAIT: std::time::Duration = std::time::Duration::from_secs(120);
+pub(crate) const SCHEDULER_APPROVAL_WAIT: std::time::Duration = std::time::Duration::from_secs(120);
 const SCHEDULER_APPROVAL_POLL: std::time::Duration = std::time::Duration::from_millis(500);
 
 /// Block until every listed request is decided. The wait is bounded,
@@ -744,7 +744,7 @@ fn dispatch_with_stdin_impl(
             return Err("select the channel only in argv".into());
         }
         request.insert("platform".into(), json!(args[2]));
-        let value = request_wire_yuosd(Command::ChannelConfigure, Value::Object(request))?;
+        let value = request_with_scheduler_consent(Command::ChannelConfigure, Value::Object(request))?;
         return Ok(Some(value.to_string()));
     }
 

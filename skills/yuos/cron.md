@@ -24,6 +24,10 @@ yu cron remove health-check
 yu cron run health-check         # manual trigger
 ```
 
+A job with `--credentials` uses a saved password or key while nobody is present, so
+the owner approves each one when the job is created. The command waits up to two
+minutes for that decision; other jobs need no approval.
+
 Overlap policies: `skip` (default — skip if previous still running), `queue`, `kill`, `allow`.
 
 An external scheduler calls `yu cron tick` every minute to process due jobs.

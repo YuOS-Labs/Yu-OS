@@ -16,10 +16,12 @@
 //! it registered itself in the root-owned routed registry, and derives
 //! every capability from that session alone.
 //!
-//! A peer with no registered session holds nothing it can delegate.
-//! Creating a job, re-arming one, or executing one now needs a one-shot
-//! grant approved through the privileged approval helper and bound to
-//! that exact peer identity, verb and scope. Listing, inspecting or
+//! A signed-in account creates, re-arms and runs ordinary jobs without
+//! being asked. A job that uses a saved password or key does so later with
+//! nobody present, so each one needs a one-shot grant approved through the
+//! privileged approval helper and bound to that exact peer identity, verb
+//! and scope. Any other peer with no registered session holds nothing it can
+//! delegate and needs such a grant for everything. Listing, inspecting or
 //! retiring rows the authenticated owner already owns neither creates
 //! nor widens authority, so those are answered with the single
 //! capability the subsystem's own gate requires and nothing else.
@@ -245,10 +247,15 @@ impl SchedulerCommand {
         matches!(self.command.as_str(), "add" | "enable")
     }
 
+    /// What the owner's review says is asking.
     fn label(&self) -> String {
+        let kind = match self.subsystem {
+            Subsystem::Cron => "Scheduled task",
+            Subsystem::Triggers => "Trigger",
+        };
         match &self.target {
-            Some(target) => format!("yu {} {} {target}", self.subsystem.as_str(), self.command),
-            None => format!("yu {} {}", self.subsystem.as_str(), self.command),
+            Some(target) => format!("{kind} “{target}”"),
+            None => kind.to_string(),
         }
     }
 }
@@ -609,11 +616,7 @@ async fn authorize_owner_effect(
     let home=super::system_caps::verified_owner_home(uid)?;
     let mut caller=authenticate_caller(client,uid,&home).await?;
     caller.grant_session=owner_effect_grant_identity(namespace,&caller.grant_session,&caller.requester,operation);
-    let missing: Vec<Cap> = if (1000..60_000).contains(&uid) {
-        Vec::new()
-    } else {
-        required.iter().filter(|cap| !caller.delegable.covers(cap)).cloned().collect()
-    };
+    let missing = undecided(uid, &caller.delegable, required);
     if !missing.is_empty() {
         match crate::approvals::consume_grant_set_once_for_owner(&caller.grant_session,&missing,Some(uid)) {
             Ok(true)=>{}
@@ -646,6 +649,21 @@ fn authorize_command(
     authorize(request, authority)
 }
 
+/// The capabilities in `required` that still need the owner's decision.
+///
+/// A signed-in account schedules ordinary work, shares files nearby and
+/// connects a channel without being asked. A saved password or key is used
+/// later with nobody present, so the owner approves each one, whoever asks.
+fn undecided(uid: u32, delegable: &CapSet, required: &[Cap]) -> Vec<Cap> {
+    let signed_in = (1000..60_000).contains(&uid);
+    required
+        .iter()
+        .filter(|cap| uid != 0 && !delegable.covers(cap))
+        .filter(|cap| !signed_in || cap.verb == Verb::SECRET_READ)
+        .cloned()
+        .collect()
+}
+
 /// Settle one scheduler operation against the peer's authority.
 ///
 /// Owner-scoped work is answered with the exact capability its gate
@@ -662,15 +680,7 @@ fn authorize(
     caps.extend(request.owned_caps());
 
     let delegated = request.delegated_caps();
-    let missing: Vec<Cap> = if authority.uid == 0 || (1000..60_000).contains(&authority.uid) {
-        Vec::new()
-    } else {
-        delegated
-            .iter()
-            .filter(|cap| !authority.delegable.covers(cap))
-            .cloned()
-            .collect()
-    };
+    let missing = undecided(authority.uid, &authority.delegable, &delegated);
     if !missing.is_empty() {
         match crate::approvals::consume_grant_set_once_for_owner(
             &authority.grant_session,
@@ -729,18 +739,20 @@ fn request_approvals(
                 && pending.verb == cap.verb.as_str()
                 && pending.scope == cap.scope
         });
+        let reason = match &cap.scope {
+            Scope::Name(name) if cap.verb == Verb::SECRET_READ => format!(
+                "{label} will use your saved “{}” each time it runs, also when you are away.",
+                name.trim_start_matches("default/")
+            ),
+            scope => format!("{label} requires {}:{scope}", cap.verb.as_str()),
+        };
         let submitted = match existing {
             Some(pending) => Ok(pending.id.clone()),
             None => crate::approvals::submit_owned(
                 cap.verb,
                 cap.scope.clone(),
                 authority.grant_session.clone(),
-                format!(
-                    "{} requires {}:{}",
-                    label,
-                    cap.verb.as_str(),
-                    cap.scope
-                ),
+                reason,
                 Some(authority.requester.clone()),
                 Some(authority.uid),
             ),

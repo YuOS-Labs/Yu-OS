@@ -1839,7 +1839,9 @@ pub fn run(command: &str, args: &[String]) -> Result<Value, String> {
             }
         }
         let env = std::collections::BTreeMap::new();
-        let value = crate::sandbox::exec_via_host_hook(&argv, "/", 30, false, false, &env)?;
+        // The owner may first have to approve the saved credentials of a job.
+        let timeout = crate::router::SCHEDULER_APPROVAL_WAIT.as_secs() + 30;
+        let value = crate::sandbox::exec_via_host_hook(&argv, "/", timeout, false, false, &env)?;
         let stdout = value.get("stdout").and_then(Value::as_str).unwrap_or("");
         let stderr = value.get("stderr").and_then(Value::as_str).unwrap_or("");
         let exit_code = value.get("exit_code").and_then(Value::as_i64).unwrap_or(-1);
@@ -2225,8 +2227,13 @@ fn cmd_enable(args: &[String]) -> Result<Value, String> {
         if !job.credentials.is_empty() && job.tier.is_none() {
             return Err("cron credentials require a trusted owner tier".to_string());
         }
+        // A job never changes after it is created, so the owner's approval of
+        // its saved credentials still holds.
+        let mut caps = owner.caps;
+        let approved = job.caps.iter().flat_map(|caps| caps.iter());
+        caps.extend(approved.filter(|cap| cap.verb == Verb::SECRET_READ).cloned());
         job.owner_home = Some(owner.home);
-        job.caps = Some(owner.caps);
+        job.caps = Some(caps);
         job.role = owner.role;
         job.enabled = true;
         job.next_run = job.next_run();

@@ -362,7 +362,7 @@ pub async fn configure(params: Value, client: &ClientIdentity) -> Result<Value, 
     );
     let operation = crate::crypto::sha256_hex(params.to_string().as_bytes());
     let label = format!(
-        "Configure persistent {} ingress: account {}, channel {}, sender {}, Activity trigger {}",
+        "The {} channel (account {}, channel {}, sender {}, Activity trigger {})",
         platform.name(),
         profile.account_id,
         profile.channel_id,

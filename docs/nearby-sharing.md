@@ -35,8 +35,9 @@ client is not a reason to acquire a second radio or silently stop existing work.
 
 ## Consent and lifecycle
 
-Starting the radio and sending files cross existing protected capability
-approval. An open window does not authorize arbitrary file reads or sending to
+A signed-in account turns AirDrop on and sends files without an approval; the
+person chose the window, the files and the receiver. An open window does not
+authorize arbitrary file reads or sending to
 another peer. Stop and decline grant nothing. Receive permission opens only a
 bounded dedicated inbox, with a separate exact offer decision. A sender's name,
 file name, certificate and payload are untrusted; Everyone-mode TLS encrypts

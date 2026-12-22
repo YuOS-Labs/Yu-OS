@@ -932,9 +932,13 @@ validates the subsystem, command, arguments and job/rule id first, then resolves
 the caller from the peer and the routed registry — never from a terminal,
 `NoNewPrivs`, or anything the request carries — and refuses App sessions
 outright. Owner-scoped reads and retirements get only the capability their gate
-requires. Creating, re-arming or running a job delegates authority beyond the
-call, so it needs capabilities the peer holds or one-shot grants approved by the
-privileged helper for that exact peer, verb and scope. What a job stores is
+requires. A signed-in account creates, re-arms and runs ordinary jobs, and turns
+on or uses AirDrop (Nearby), without being asked. A job or channel that uses a
+saved password or key does so later with nobody present, so each credential
+needs a one-shot grant approved by the privileged helper for that exact peer and
+name; `yu` waits for the decision and continues. Re-enabling a job keeps the
+approval, because a job never changes after it is created. Any other peer needs
+such a grant for everything it delegates. What a job stores is
 bounded by the same home-scoped ceiling its executor applies.
 
 Activity-linked triggers add an owner/lifecycle/finite-limit preflight before
