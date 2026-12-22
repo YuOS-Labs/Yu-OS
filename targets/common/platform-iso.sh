@@ -70,23 +70,59 @@ finalize_iso_platform() {
         sed -i "s|boot=live components|boot=live components $boot_args|" "$ISO_BUILD/boot/grub/grub.cfg"
     fi
     if [[ ${YUOS_PLATFORM:-} == aarch64-n1x ]]; then
-        # Draw GRUB in graphics mode, as Omarchy's ISO does on N1x laptops, and boot verbosely:
-        # with deferred console takeover the screen keeps the firmware logo until a driver draws.
-        sed -i -e 's/^insmod all_video$/insmod all_video\nif loadfont unicode; then\n    set gfxmode=auto\n    terminal_output gfxterm\nfi/' \
-            -e 's/ quiet splash//' "$ISO_BUILD/boot/grub/grub.cfg"
+        # Boot verbosely: with deferred console takeover the screen keeps the firmware logo until a driver draws.
         source "$PROJECT_DIR/rootfs/features/kernel-platform/n1x/n1x-boot.sh"
         local label="Yu OS Live"
         [[ ${1:-live} != installer ]] || label="Install Yu OS"
-        cat >>"$ISO_BUILD/boot/grub/grub.cfg" <<EOF
-
-menuentry "$label (N1x firmware framebuffer)" {
-    linux /live/vmlinuz boot=live components $boot_args $yuos_n1x_no_gpu
-    initrd /live/initrd.img
-}
-EOF
+        N1X_MENU="$label|$boot_args
+$label (debug)|$boot_args debug
+$label (N1x firmware framebuffer)|$boot_args $yuos_n1x_no_gpu"
+        [[ ${1:-live} != installer ]] || N1X_MENU+=$'\n'"Try Yu OS Live (skip installer)|$boot_args systemd.unit=multi-user.target"
     fi
     if [[ ${YUOS_PLATFORM:-} == aarch64-apple ]]; then
         install -d "$ISO_BUILD/asahi"
         cp -a "$ROOTFS/usr/lib/yuos/asahi/." "$ISO_BUILD/asahi/"
     fi
+}
+
+# Write $ISO_BUILD to a bootable ISO.
+write_iso() {
+    local output=$1 product=$2 volume=$3
+    if [[ ${YUOS_PLATFORM:-} == aarch64-n1x ]]; then
+        write_n1x_iso "$output" "$volume"
+        return
+    fi
+    echo ":: building $ARCH ISO via grub-mkrescue"
+    grub-mkrescue --output="$output" --product-name="$product" "$ISO_BUILD" -iso-level 3 -- -volid "$volume"
+}
+
+# The Surface Laptop Ultra's firmware enforces memory protection that GRUB 2.12 faults on before it draws
+# anything, so N1x media start with systemd-boot. It reads FAT alone, so the kernel and initramfs move into
+# its partition; live-boot looks for the squashfs on the ISO file system as before.
+write_n1x_iso() {
+    local output=$1 volume=$2 boot="$ISO_BUILD.boot" image="$ISO_BUILD.esp" number=1 title args
+    echo ":: building $ARCH ISO with systemd-boot"
+    rm -rf "$boot" "$image"
+    install -D "$ROOTFS/usr/lib/systemd/boot/efi/systemd-bootaa64.efi" "$boot/EFI/BOOT/BOOTAA64.EFI"
+    install -d "$boot/loader/entries" "$boot/yuos"
+    mv "$ISO_BUILD"/live/{vmlinuz,initrd.img} "$boot/yuos/"
+    rm -r "$ISO_BUILD/boot"
+    printf 'timeout 10\ndefault 1.conf\n' >"$boot/loader/loader.conf"
+    while IFS='|' read -r title args; do
+        cat >"$boot/loader/entries/$number.conf" <<EOF
+title $title
+sort-key $number
+linux /yuos/vmlinuz
+initrd /yuos/initrd.img
+options boot=live components $args
+EOF
+        number=$((number + 1))
+    done <<<"$N1X_MENU"
+    truncate -s "$(($(du -sm "$boot" | cut -f1) + 16))M" "$image"
+    mformat -i "$image" -F -v YUOS_BOOT ::
+    mcopy -s -i "$image" "$boot"/* ::
+    xorriso -as mkisofs -iso-level 3 -V "$volume" -o "$output" \
+        -append_partition 2 0xef "$image" -appended_part_as_gpt \
+        -e --interval:appended_partition_2:all:: -no-emul-boot "$ISO_BUILD"
+    rm -rf "$boot" "$image"
 }

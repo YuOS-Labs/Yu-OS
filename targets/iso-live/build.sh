@@ -135,14 +135,7 @@ done
 #    hybrid BIOS+UEFI image when both /usr/lib/grub/{i386-pc,x86_64-efi}
 #    are present; on arm64 only the UEFI path exists, so the ISO boots
 #    via UEFI only.
-echo ":: building $ARCH ISO via grub-mkrescue"
-grub-mkrescue \
-    --output="$OUTPUT" \
-    --product-name="Yu OS Live" \
-    "$ISO_BUILD" \
-    -iso-level 3 \
-    -- \
-    -volid "YUOS_LIVE"
+write_iso "$OUTPUT" "Yu OS Live" YUOS_LIVE
 
 SIZE=$(du -h "$OUTPUT" | cut -f1)
 echo ":: done — $OUTPUT ($SIZE)"

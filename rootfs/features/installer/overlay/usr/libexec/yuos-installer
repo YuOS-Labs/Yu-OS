@@ -17,6 +17,10 @@ SHELL = "/usr/lib/yuos/system-desktop/bin/yuos-desktop-shell"
 QML_PATH = "/usr/share/yuos/oobe/installer.qml"
 SQUASHFS = Path("/run/live/medium/live/filesystem.squashfs")
 TARGET = Path("/tmp/yuos-install-target")
+# The Surface Laptop Ultra (NVIDIA N1x), known by its embedded controller, enforces memory protection that
+# GRUB 2.12 faults on before it draws anything. Its kernels start from the ESP, through systemd-boot.
+SYSTEMD_BOOT = Path("/sys/bus/acpi/devices/MSHW0733:00").exists()
+ESP_MIB = 2048 if SYSTEMD_BOOT else 512
 
 
 def send(**payload):
@@ -248,6 +252,28 @@ def unmount_tree(path: Path):
     run_cmd(["umount", "-R", str(path)], check=False)
 
 
+def install_systemd_boot(root_uuid: str):
+    """Start the target's kernels with systemd-boot, with the arguments its GRUB configuration has for them."""
+    args = run_cmd([
+        "chroot", str(TARGET), "sh", "-c",
+        'for f in /etc/default/grub /etc/default/grub.d/*.cfg; do [ ! -r "$f" ] || . "$f"; done; '
+        "echo $GRUB_CMDLINE_LINUX $GRUB_CMDLINE_LINUX_DEFAULT",
+    ]).stdout.strip()
+    cmdline = TARGET / "etc/kernel/cmdline"
+    cmdline.parent.mkdir(parents=True, exist_ok=True)
+    cmdline.write_text(f"root=UUID={root_uuid} ro {args}\n", encoding="utf-8")
+    bootctl = ["chroot", str(TARGET), "bootctl", "install", "--esp-path=/boot/efi", "--make-entry-directory=yes"]
+    if run_cmd(bootctl, check=False).returncode != 0:
+        run_cmd(bootctl + ["--no-variables"])
+    (TARGET / "boot/efi/loader/loader.conf").write_text("timeout 3\ndefault *-yuos.conf\n", encoding="utf-8")
+    for kernel in (TARGET / "boot").glob("vmlinuz-*"):
+        release = kernel.name.removeprefix("vmlinuz-")
+        run_cmd([
+            "chroot", str(TARGET), "kernel-install", "add", release,
+            f"/boot/{kernel.name}", f"/boot/initrd.img-{release}",
+        ])
+
+
 def perform_install(disk: str, mode: str = "erase"):
     try:
         disks_map = {d["path"]: d for d in scan_disks()}
@@ -284,12 +310,12 @@ def perform_install(disk: str, mode: str = "erase"):
                 end_sector = min(end_sector, int(bounds.group(2)))
 
             esp_existing = disk_info.get("espPartition") or ""
-            if esp_existing and Path(esp_existing).is_block_device():
+            if esp_existing and Path(esp_existing).is_block_device() and not SYSTEMD_BOOT:
                 efi_part = esp_existing
                 reused_esp = True
                 root_part = create_gpt_partition(disk, start_sector, end_sector, "8300", "YuOS")
             else:
-                efi_sectors = (512 * 1024 * 1024) // sector_size
+                efi_sectors = (ESP_MIB * 1024 * 1024) // sector_size
                 efi_end = start_sector + efi_sectors - 1
                 root_start = efi_end + 1
                 efi_part = create_gpt_partition(disk, start_sector, efi_end, "ef00", "EFI System Partition")
@@ -320,9 +346,9 @@ def perform_install(disk: str, mode: str = "erase"):
                 run_cmd([
                     "parted", "-s", disk,
                     "mklabel", "gpt",
-                    "mkpart", "EFI", "fat32", "1MiB", "513MiB",
+                    "mkpart", "EFI", "fat32", "1MiB", f"{ESP_MIB + 1}MiB",
                     "set", "1", "esp", "on",
-                    "mkpart", "root", "ext4", "513MiB", "100%",
+                    "mkpart", "root", "ext4", f"{ESP_MIB + 1}MiB", "100%",
                 ])
                 efi_part = partition_path(disk, 1)
                 root_part = partition_path(disk, 2)
@@ -417,7 +443,9 @@ def perform_install(disk: str, mode: str = "erase"):
         else:
             grub_cfg.write_text("GRUB_DISABLE_OS_PROBER=false\n", encoding="utf-8")
 
-        if shutil.which("grub-install", path=str(TARGET / "usr/sbin") + ":" + str(TARGET / "usr/bin")):
+        if SYSTEMD_BOOT:
+            install_systemd_boot(root_uuid)
+        elif shutil.which("grub-install", path=str(TARGET / "usr/sbin") + ":" + str(TARGET / "usr/bin")):
             efi_res = run_cmd([
                 "chroot", str(TARGET),
                 "grub-install", f"--target={efi_target}",

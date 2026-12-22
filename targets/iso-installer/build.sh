@@ -162,14 +162,7 @@ if ! grep -qE '/boot/initrd\.img-[^/]+$' <<<"$SQUASHFS_LIST"; then
 fi
 
 # 8. Build ISO.
-echo ":: building $ARCH ISO via grub-mkrescue"
-grub-mkrescue \
-    --output="$OUTPUT" \
-    --product-name="Yu OS Installer" \
-    "$ISO_BUILD" \
-    -iso-level 3 \
-    -- \
-    -volid "YUOS_INST"
+write_iso "$OUTPUT" "Yu OS Installer" YUOS_INST
 
 SIZE=$(du -h "$OUTPUT" | cut -f1)
 echo ":: done — $OUTPUT ($SIZE)"
