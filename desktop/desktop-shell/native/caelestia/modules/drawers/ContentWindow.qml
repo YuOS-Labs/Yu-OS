@@ -31,8 +31,6 @@ StyledWindow {
     readonly property bool showNearbyConfirm: Quiet.nearbyConfirmPending && isTargetModalScreen
     readonly property bool hasContent: screenState.osd
         || panels.osd.reveal > 0
-        || panels.notifications.implicitHeight > 0
-        || Notifs.popups.length > 0
         || panels.popouts.hasCurrent
         || panels.popoutsWrapper.offsetScale < 1
         || liveIsland.visible
@@ -57,7 +55,6 @@ StyledWindow {
     WlrLayershell.keyboardFocus: showNearbyConfirm ? WlrKeyboardFocus.OnDemand : WlrKeyboardFocus.None
 
     mask: Region {
-        Region { item: panels.notifications.visible ? panels.notifications : null }
         Region { item: panels.osd.visible ? panels.osdWrapper : null }
         Region { item: panels.popouts.visible ? panels.popoutsWrapper : null }
         Region { item: liveIsland.shown ? liveIsland.pillItem : null }

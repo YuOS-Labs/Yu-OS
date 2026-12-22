@@ -2681,33 +2681,12 @@ StyledWindow {
                             border.width: 1
                             border.color: Quiet.line
 
-                            QuietNotification {
+                            NotificationEntry {
                                 id: notifCol
                                 anchors.fill: parent
                                 anchors.margins: 10
-                                appName: notification.modelData.appName
-                                summary: notification.modelData.summary
-                                body: notification.modelData.body
-
-                                QuietButton {
-                                    visible: Notifs.isError(notification.modelData)
-                                    implicitWidth: 20
-                                    implicitHeight: 20
-                                    padding: 0
-                                    text: "!"
-                                    onClicked: {
-                                        root.page = "";
-                                        Notifs.reportIssue(notification.modelData.summary, notification.modelData.body);
-                                    }
-                                }
-                                QuietButton {
-                                    implicitWidth: 22
-                                    implicitHeight: 22
-                                    padding: 0
-                                    text: "\u00d7"
-                                    enabled: notification.modelData.confirmed && !notification.modelData.pending
-                                    onClicked: notification.modelData.close()
-                                }
+                                notif: notification.modelData
+                                onOpened: root.page = ""
                             }
                         }
                     }

@@ -3,7 +3,6 @@ import Quickshell
 import Caelestia.Config
 import qs.components
 import qs.services
-import qs.modules.notifications as Notifications
 import qs.modules.osd as Osd
 import qs.modules.bar.popouts as BarPopouts
 
@@ -16,7 +15,6 @@ Item {
 
     readonly property alias osd: osd
     readonly property alias osdWrapper: osdWrapper
-    readonly property alias notifications: notifications
     readonly property alias popouts: popoutsWrapper.content
     readonly property alias popoutsWrapper: popoutsWrapper
 
@@ -44,15 +42,6 @@ Item {
             screenState: root.screenState
             anchors.centerIn: parent
         }
-    }
-
-    Notifications.Wrapper {
-        id: notifications
-
-        screenState: root.screenState
-
-        anchors.top: parent.top
-        anchors.right: parent.right
     }
 
     BarPopouts.ClipWrapper {

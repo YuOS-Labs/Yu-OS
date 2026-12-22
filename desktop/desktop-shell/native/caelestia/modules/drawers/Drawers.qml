@@ -37,9 +37,18 @@ Variants {
         }
 
         UpdatePrompt {
+            id: prompt
+
             screen: scope.modelData
             bar: top
             menu: menu
+        }
+
+        NotificationPopup {
+            screen: scope.modelData
+            bar: top
+            menu: menu
+            stackOffset: prompt.visible ? prompt.panelHeight + 8 : 0
         }
 
         ContentWindow {

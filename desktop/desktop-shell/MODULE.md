@@ -37,6 +37,7 @@ engine and private Qt runtime; they must not depend on a distribution
 | `native/caelestia/services/Quiet.qml` | Shared light/dark palette, Dock window projection and private presentation preferences |
 | `native/caelestia/services/WidgetHub.qml` | Unified catalog, live sensor/timer streams and App widget snapshot cache shared by Desktop cards and Dock pills |
 | `native/caelestia/modules/drawers/{TopBar,DockWidgets,QuietMenu}.qml` | Per-output reserved edge, floating Dock, unified live Dock widget pills and locally anchored Quiet panels |
+| `native/caelestia/modules/drawers/{QuietPopup,NotificationPopup}.qml` | Popups that open where QuietMenu does; notification popups |
 | `native/caelestia/modules/drawers/UpdatePrompt.qml`, `native/caelestia/services/UpdateRestart.qml` | Restart prompt for prepared or installed updates, with a scheduled restart and snooze |
 | `native/caelestia/modules/background/WidgetCanvas.qml` | Per-display layout, Unified Widget Gallery and renderer for Desktop widget cards |
 | `native/caelestia/plugin/` | Original native C++ QML extensions |
@@ -140,8 +141,12 @@ model request. A submission does not prove a window appeared. Denial or
 uncertainty has no raw-execution fallback or automatic repeat.
 
 The notification drawer and popups consume the common Host's leased
-`notifications.presentation` resource through the fixed SDK client. The
-shell does not start a D-Bus notification server or persist `notifs.json`.
+`notifications.presentation` resource through the fixed SDK client. For
+ordinary Linux apps the Shell is also the session's
+`org.freedesktop.Notifications` server; those notifications share the drawer
+and popups, live only as long as the Shell and never reach the broker. A popup
+opens where the bar's menus do. Clicking it runs the app's default action, or
+focuses the app if it has none.
 Dismiss and default acknowledgement are separate broker effects; hiding a
 popup does not acknowledge the OS notification. Popup mute is a presentation
 preference separate from the OS delivery policy.

@@ -22,9 +22,15 @@ Singleton {
     property var exchange: null
     property bool unavailable: false
     property bool applyingPreferences: false
+    property bool held: false
 
     function hasFullscreen(): bool {
         return Hypr.monitors.values.some(m => m.activeWorkspace?.toplevels.values.some(t => t.lastIpcObject.fullscreen > 1));
+    }
+
+    function mayPopup(): bool {
+        return !PersistentState.doNotDisturb && !ShellState.anySidebarOpen()
+            && (GlobalConfig.notifs.fullscreen !== NotifsFullscreen.Off || !hasFullscreen());
     }
 
     function enqueue(event: var, next = false): void {
@@ -96,15 +102,13 @@ Singleton {
                 }, true);
                 return;
             }
-            const popup = !PersistentState.doNotDisturb && !ShellState.anySidebarOpen()
-                && (GlobalConfig.notifs.fullscreen !== NotifsFullscreen.Off || !hasFullscreen());
+            const popup = mayPopup();
             const entry = notification.createObject(root, {
                 handle: command.handle,
                 token: command.token,
                 appName: command.app_name,
                 source: command.source ?? "",
                 sessionId: command.session_id ?? "",
-                appIcon: /^[A-Za-z0-9._-]{1,128}$/.test(command.icon) ? command.icon : "",
                 summary: command.summary,
                 body: command.body,
                 urgency: command.urgency,
@@ -150,7 +154,21 @@ Singleton {
     }
 
     function clear(): void {
-        notClosed.forEach(n => n.close());
+        [...notClosed].forEach(n => n.close());
+    }
+
+    NotificationServer {
+        actionsSupported: true
+        persistenceSupported: true
+        onNotification: n => {
+            const popup = !n.lastGeneration && root.mayPopup();
+            if (n.transient && !popup)
+                return;
+            n.tracked = true;
+            root.list = [notification.createObject(root, { remote: n, confirmed: true, popup }), ...root.list];
+            if (popup && !n.hints["suppress-sound"])
+                Sounds.play("notification");
+        }
     }
 
     Timer {
@@ -262,8 +280,9 @@ Singleton {
         });
     }
 
+    // Offers a Yu OS bug report, so not for other apps.
     function isError(notif: var): bool {
-        if (!notif)
+        if (!notif || notif.remote)
             return false;
         const summary = `${notif.summary || ""}`;
         if (/(completed|succeeded|finished successfully)/i.test(summary))

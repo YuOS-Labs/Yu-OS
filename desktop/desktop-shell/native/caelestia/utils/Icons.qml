@@ -2,7 +2,6 @@ pragma Singleton
 
 import QtQuick
 import Quickshell
-import Quickshell.Services.Notifications
 import Caelestia.Config
 
 Singleton {
@@ -95,20 +94,6 @@ Singleton {
         [["mouse"], "mouse"],
         [["keyboard"], "keyboard"]
     ]
-
-    readonly property var notifIconRules: [
-        [["reboot"], "restart_alt"],
-        [["recording"], "screen_record"],
-        [["battery"], "power"],
-        [["screenshot"], "screenshot_monitor"],
-        [["welcome"], "waving_hand"],
-        [["time", "a break"], "schedule"],
-        [["installed"], "download"],
-        [["update"], "update"],
-        [["unable to"], "deployed_code_alert"],
-        [["profile"], "person"],
-        [["file"], "folder_copy"]
-    ]
     // qmlformat on
 
     /**
@@ -186,11 +171,6 @@ Singleton {
 
     function getWeatherIcon(code: string): string {
         return weatherIcons[code] ?? "air";
-    }
-
-    function getNotifIcon(summary: string, urgency: int): string {
-        const fallback = urgency === NotificationUrgency.Critical ? "release_alert" : "chat";
-        return matchIcon(summary.toLowerCase(), notifIconRules, fallback);
     }
 
     function getVolumeIcon(volume: real, isMuted: bool): string {
