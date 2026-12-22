@@ -190,7 +190,7 @@ pub trait RuntimeAdapter: Send + Sync {
     /// Unload the model and release all RAM/GPU memory.
     async fn unload(&self, handle: &LoadedHandle) -> Result<(), String>;
 
-    /// Current actual memory (CPU RSS + GPU resident) in bytes.
+    /// Current actual memory (CPU + GPU resident) in bytes.
     fn actual_bytes(&self, handle: &LoadedHandle) -> u64 {
         handle
             .pid

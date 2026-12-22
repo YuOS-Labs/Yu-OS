@@ -22,7 +22,7 @@ implementations outside the conversational provider layer.
 | `ipc.rs` | Unix-socket HTTP client and on-demand launcher for the local Model Broker |
 | `engines/` | `llama.cpp` backend |
 | `compat.rs` | Host/model compatibility |
-| `host_memory.rs` | 64 GB gate for local LLMs (`llama_local`, loopback Ollama), host memory budgets, and CPU RSS + DRM GPU memory accounting |
+| `host_memory.rs` | 64 GB gate for local LLMs (`llama_local`, loopback Ollama), host memory budgets, and per-process CPU + GPU memory accounting |
 | `import.rs` | Model import lifecycle |
 | `mod.rs` | CLI/task dispatch and exports |
 | `local_embedding.rs` | Versioned fixed-Qwen3 pipe for installed file indexers and Root-produced non-root owner helpers |

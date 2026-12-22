@@ -39,7 +39,7 @@ fn parse_meminfo_field(meminfo: &str, prefix: &str) -> Option<u64> {
 /// Total memory budget reserved for the local model pool based on host RAM.
 ///
 /// Unified-memory laptops share RAM between CPU and integrated GPU, so one
-/// pool covers both RSS and GPU GTT allocations.
+/// pool covers both process and GPU allocations.
 pub fn model_budget_bytes() -> u64 {
     let total = total_bytes().unwrap_or(16 * GIB);
     budget_for_total(total)
@@ -60,13 +60,17 @@ pub fn pressure_floor_bytes(total: u64) -> u64 {
     (total / 8).clamp(1536 * MIB, 6 * GIB)
 }
 
-/// Actual memory held by a process: CPU `VmRSS` plus unique DRM GPU resident
-/// memory (`drm-resident-gtt`, `drm-resident-vram`, `drm-resident-memory`).
+/// Actual memory held by a process: its share of mapped pages (`Pss`) plus
+/// unique DRM GPU resident memory (`drm-resident-gtt`, `drm-resident-vram`,
+/// `drm-resident-memory`).
+///
+/// NVIDIA's driver has no `drm-resident-*`; it maps unified GPU memory into the
+/// process, where `Pss` counts it once and `VmRSS` twice.
 #[cfg(target_os = "linux")]
 pub fn process_memory_bytes(pid: u32) -> u64 {
-    let rss = std::fs::read_to_string(format!("/proc/{pid}/status"))
+    let mapped = std::fs::read_to_string(format!("/proc/{pid}/smaps_rollup"))
         .ok()
-        .and_then(|s| parse_meminfo_field(&s, "VmRSS:"))
+        .and_then(|s| parse_meminfo_field(&s, "Pss:"))
         .unwrap_or(0);
 
     let mut by_client: HashMap<String, u64> = HashMap::new();
@@ -99,7 +103,7 @@ pub fn process_memory_bytes(pid: u32) -> u64 {
     }
 
     let gpu: u64 = by_client.values().copied().sum();
-    rss.saturating_add(gpu)
+    mapped.saturating_add(gpu)
 }
 
 #[cfg(not(target_os = "linux"))]

@@ -1,7 +1,7 @@
 //! `llama-cpp` runtime adapter backed by managed `llama-server` subprocesses.
 //!
 //! Each loaded GGUF model runs in its own private Unix-socket `llama-server`
-//! instance so the broker can measure exact CPU RSS + GPU GTT memory per model
+//! instance so the broker can measure CPU and GPU memory per model
 //! and unload any model immediately on eviction or idle timeout.
 
 use std::path::{Path, PathBuf};

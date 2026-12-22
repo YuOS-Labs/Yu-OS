@@ -29,7 +29,7 @@ Callers (Agent, Apps via yuosd/ai, semantic indexer, CLI)
    ├── Cloud configured ──▶ Existing cloud providers (unchanged)
    └── Local configured ──▶ Model Broker (broker.sock)
                                ├── PriorityScheduler (Realtime > Interactive > Background)
-                               ├── Memory Ledger (budget, RSS + DRM GTT accounting, LRU & pressure eviction)
+                               ├── Memory Ledger (budget, CPU + GPU accounting, LRU & pressure eviction)
                                └── AdapterRegistry (RuntimeAdapter trait)
                                      ├── LlamaCppAdapter  (LLM, STT, Embed; KV prefix cache)
                                      ├── OnnxAdapter      (sherpa-onnx TTS; resident via C API)
@@ -44,9 +44,11 @@ Every engine implements `core/src/model/broker/adapter.rs::RuntimeAdapter`:
 - `capabilities()` — declares `kv_prefix_cache` and `resident` support.
 - `estimate_bytes(spec, kv_cache_mib)` — upfront admission estimate before load.
 - `load` / `unload` / `is_alive` — model lifecycle control.
-- `actual_bytes(handle)` — defaults to CPU `VmRSS` plus unique DRM GPU
-  resident memory (`drm-resident-gtt` / `vram` / `memory` from
-  `/proc/<pid>/fdinfo`).
+- `actual_bytes(handle)` — defaults to the process's `Pss` from
+  `/proc/<pid>/smaps_rollup` plus unique DRM GPU resident memory
+  (`drm-resident-gtt` / `vram` / `memory` from `/proc/<pid>/fdinfo`). NVIDIA
+  reports no DRM memory; its unified GPU memory is mapped into the process and
+  is part of `Pss`.
 - `infer(handle, spec, request)` — task-level execution (`Chat`, `Embed`,
   `Transcribe`, `Synthesize`).
 
