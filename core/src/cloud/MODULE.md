@@ -37,8 +37,10 @@ through the yuos-cloud relay, end-to-end encrypted, without running
   the key added only after the handshake succeeds. Others are closed with
   `phone_authorization_required` before any request is dispatched.
 - Every request still passes `require_token`: the connector drops the phone's
-  `Authorization`, `Cookie`, `Host` and `Origin`, mints a 5-minute owner token
-  from the local bootstrap secret, and uses a remote (`local_only = false`)
+  `Authorization`, `Cookie`, `Host` and `Origin`, uses one 5-minute owner token
+  per phone connection minted from the local bootstrap secret (renewed a minute
+  before expiry, so Web App views opened by that phone stay bound to it), and
+  uses a remote (`local_only = false`)
   Router state with origin `https://yu-cloud`.
 - The server never sees the bind secret, request content or notification
   content. A 401 from the relay means the computer was unbound: the connector

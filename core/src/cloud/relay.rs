@@ -170,9 +170,30 @@ struct Link {
     channel: u32,
     out: mpsc::Sender<Message>,
     noise: Mutex<snow::TransportState>,
+    /// One owner token per phone connection: Web App views are bound to the
+    /// token that opened them, so later calls from the same phone must reuse it.
+    token: std::sync::Mutex<Option<(String, u64)>>,
 }
 
 impl Link {
+    fn token(&self, ctx: &Ctx) -> Result<String, String> {
+        let mut token = self.token.lock().map_err(|_| "relay token is unavailable".to_string())?;
+        let now = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_err(|error| error.to_string())?
+            .as_secs();
+        if let Some((value, expires_at)) = token.as_ref() {
+            if *expires_at > now + 60 {
+                return Ok(value.clone());
+            }
+        }
+        let bootstrap = auth::load_or_generate_token()?;
+        let issued = auth::exchange_bootstrap_token(&bootstrap, ctx.owner_uid, Some(300))
+            .map_err(|error| error.to_string())?;
+        *token = Some((issued.access_token.clone(), issued.expires_at));
+        Ok(issued.access_token)
+    }
+
     async fn send(&self, kind: u8, id: u32, data: &[u8]) -> bool {
         let mut plain = vec![kind];
         plain.extend_from_slice(&id.to_be_bytes());
@@ -224,7 +245,7 @@ async fn phone(
     if out.send(frame(channel, DATA, &reply)).await.is_err() {
         return;
     }
-    let link = Arc::new(Link { channel, out, noise: Mutex::new(transport) });
+    let link = Arc::new(Link { channel, out, noise: Mutex::new(transport), token: std::sync::Mutex::new(None) });
     let mut pending: HashMap<u32, (Head, Vec<u8>)> = HashMap::new();
     let mut running: HashMap<u32, tokio::task::JoinHandle<()>> = HashMap::new();
 
@@ -293,7 +314,7 @@ fn handshake(ctx: &Ctx, message: &[u8]) -> Result<(snow::TransportState, Vec<u8>
 
 async fn dispatch(ctx: Arc<Ctx>, link: Arc<Link>, head: Head, body: Vec<u8>) {
     let id = head.id;
-    let response = match build_request(&ctx, head, body) {
+    let response = match link.token(&ctx).and_then(|token| build_request(&token, head, body)) {
         Ok(request) => match tower::ServiceExt::oneshot(ctx.router.clone(), request).await {
             Ok(response) => response,
             Err(never) => match never {},
@@ -328,13 +349,10 @@ async fn dispatch(ctx: Arc<Ctx>, link: Arc<Link>, head: Head, body: Vec<u8>) {
     link.send(RES_END, id, &[]).await;
 }
 
-fn build_request(ctx: &Ctx, head: Head, body: Vec<u8>) -> Result<Request<Body>, String> {
+fn build_request(token: &str, head: Head, body: Vec<u8>) -> Result<Request<Body>, String> {
     if !head.path.starts_with('/') || head.path.starts_with("//") {
         return Err("invalid request path".into());
     }
-    let bootstrap = auth::load_or_generate_token()?;
-    let token = auth::exchange_bootstrap_token(&bootstrap, ctx.owner_uid, Some(300))
-        .map_err(|error| error.to_string())?;
     let mut builder = Request::builder().method(head.method.as_str()).uri(&head.path);
     for (name, value) in &head.headers {
         let name = name.to_ascii_lowercase();
@@ -343,7 +361,7 @@ fn build_request(ctx: &Ctx, head: Head, body: Vec<u8>) -> Result<Request<Body>, 
         }
     }
     builder
-        .header("authorization", format!("Bearer {}", token.access_token))
+        .header("authorization", format!("Bearer {token}"))
         .header("host", CLOUD_HOST)
         .header("origin", format!("https://{CLOUD_HOST}"))
         .body(Body::from(body))
