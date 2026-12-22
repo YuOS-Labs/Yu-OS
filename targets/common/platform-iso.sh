@@ -70,6 +70,10 @@ finalize_iso_platform() {
         sed -i "s|boot=live components|boot=live components $boot_args|" "$ISO_BUILD/boot/grub/grub.cfg"
     fi
     if [[ ${YUOS_PLATFORM:-} == aarch64-n1x ]]; then
+        # Draw GRUB in graphics mode, as Omarchy's ISO does on N1x laptops, and boot verbosely:
+        # with deferred console takeover the screen keeps the firmware logo until a driver draws.
+        sed -i -e 's/^insmod all_video$/insmod all_video\nif loadfont unicode; then\n    set gfxmode=auto\n    terminal_output gfxterm\nfi/' \
+            -e 's/ quiet splash//' "$ISO_BUILD/boot/grub/grub.cfg"
         source "$PROJECT_DIR/rootfs/features/kernel-platform/n1x/n1x-boot.sh"
         local label="Yu OS Live"
         [[ ${1:-live} != installer ]] || label="Install Yu OS"
