@@ -125,11 +125,11 @@ def find_icon_file(appdir: Path, icon_name: str) -> Path | None:
             base = appdir / "usr" / "share" / "icons" / "hicolor" / size / "apps"
             candidates.extend([base / f"{stem}.svg", base / f"{stem}.png", base / clean])
 
+    # Resolving these paths would drop the /proc/<pid>/root they are read through.
     for cand in candidates:
         try:
-            resolved = cand.resolve(strict=True)
-            if resolved.is_file() and resolved.stat().st_size > 0:
-                return resolved
+            if cand.is_file() and cand.stat().st_size > 0:
+                return cand
         except OSError:
             continue
 
@@ -137,7 +137,7 @@ def find_icon_file(appdir: Path, icon_name: str) -> Path | None:
         for ext in ("*.svg", "*.png"):
             for item in sorted(appdir.glob(ext)):
                 if item.is_file() and item.stat().st_size > 0:
-                    return item.resolve()
+                    return item
     except OSError:
         pass
     return None
@@ -252,9 +252,9 @@ def cache_icon(safe_key: str, icon_path: Path) -> str | None:
     return dest.as_uri()
 
 
-def discover_appdirs() -> dict[Path, list[str]]:
+def discover_appdirs() -> list[tuple[Path, list[str]]]:
     uid = os.getuid()
-    mounts: dict[Path, list[str]] = {}
+    mounts: dict[Path, tuple[Path, list[str]]] = {}
     proc = Path("/proc")
     try:
         for entry in proc.iterdir():
@@ -274,9 +274,10 @@ def discover_appdirs() -> dict[Path, list[str]]:
                 elif kv.startswith(b"APPIMAGE="):
                     appimage_val = kv[9:].decode("utf-8", errors="ignore").strip()
             if appdir_val:
-                p = Path(appdir_val)
+                # An AppImage started from the terminal has a private /tmp.
+                p = entry / "root" / appdir_val.lstrip("/")
                 if p.is_dir():
-                    imgs = mounts.setdefault(p, [])
+                    _, imgs = mounts.setdefault(Path(appdir_val), (p, []))
                     if appimage_val and appimage_val not in imgs:
                         imgs.append(appimage_val)
     except OSError:
@@ -286,11 +287,11 @@ def discover_appdirs() -> dict[Path, list[str]]:
     try:
         for item in tmp_dir.iterdir():
             if item.name.startswith(".mount_") and item.is_dir():
-                mounts.setdefault(item, [])
+                mounts.setdefault(item, (item, []))
     except OSError:
         pass
 
-    return mounts
+    return list(mounts.values())
 
 
 def load_existing_index() -> dict[str, str]:
@@ -310,9 +311,8 @@ def load_existing_index() -> dict[str, str]:
 
 def main() -> None:
     mapping = load_existing_index()
-    mounts = discover_appdirs()
 
-    for appdir, appimages in mounts.items():
+    for appdir, appimages in discover_appdirs():
         desktop_infos: list[dict[str, str]] = []
         try:
             for item in sorted(appdir.glob("*.desktop")):
@@ -351,6 +351,8 @@ def main() -> None:
             primary_key = appdir.name
 
         icon_file = find_icon_file(appdir, icon_name)
+        if not appdir.is_dir():
+            continue  # The App exited while it was being read.
         uri = None
         for img in appimages:
             integrated = integrate_appimage(img, desktop_infos, icon_file, primary_key)
