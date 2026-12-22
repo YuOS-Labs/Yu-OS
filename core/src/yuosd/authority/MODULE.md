@@ -142,6 +142,10 @@ keeps its ordinary process-binding checks.
   re-derived and clamped, never promoted.
 - **Process context.** Root euid, TTY, executable path, `NoNewPrivs`, socket
   group membership, prompt and model text select nothing.
+- **The uid of an App's process.** A request arriving through an App's
+  private GUI endpoint or a launcher relay is official only when the App's
+  verified package is (vendor-signed, or the OS desktop Shell); the owner uid
+  its process shares with the user decides nothing.
 
 ## Dependencies
 

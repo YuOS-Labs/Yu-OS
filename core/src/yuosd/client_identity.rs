@@ -51,6 +51,11 @@ pub struct ClientIdentity {
     pub attended_local: bool,
     #[serde(skip)]
     pub extension_host: Option<AuthenticatedExtensionHost>,
+    /// Verified official status of the App this request speaks for: the GUI
+    /// broker sets it from the instance registration and the App relay from
+    /// the session's package record. `None` for a native peer.
+    #[serde(skip)]
+    pub app_official: Option<bool>,
 }
 
 impl ClientIdentity {
@@ -65,6 +70,7 @@ impl ClientIdentity {
             start_time_ticks: Some(process.start_time_ticks),
             attended_local,
             extension_host: None,
+            app_official: None,
         }
     }
 
@@ -77,6 +83,7 @@ impl ClientIdentity {
             start_time_ticks: None,
             attended_local: false,
             extension_host: None,
+            app_official: None,
         }
     }
 
@@ -98,6 +105,7 @@ impl ClientIdentity {
             start_time_ticks: Some(start_time_ticks),
             attended_local: false,
             extension_host: Some(extension_host),
+            app_official: None,
         }
     }
 

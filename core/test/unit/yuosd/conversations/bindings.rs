@@ -31,6 +31,7 @@ impl Fixture {
                 start_time_ticks: crate::proc::read_start_time_ticks_pub(std::process::id()),
                 attended_local: false,
                 extension_host: None,
+                app_official: None,
             },
         })
     }

@@ -330,6 +330,7 @@ async fn serve(
         let process = peer::verify(frame.credentials).ok_or("GUI broker peer is unverifiable")?;
         let mut client = ClientIdentity::from_peer(process);
         client.attended_local = false;
+        client.app_official = Some(endpoint.registration.official);
         let peer = kernel_peer(&client)?;
         let bound = endpoint
             .process

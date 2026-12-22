@@ -382,6 +382,7 @@ impl Fixture {
             pid: Some(std::process::id()), uid: Some(0), gid: Some(0), execution_uid: None,
             start_time_ticks: crate::proc::read_start_time_ticks_pub(std::process::id()),
             attended_local: false, extension_host: None,
+            app_official: None,
         };
         let body = json!({
             "action": "publish",

@@ -15,6 +15,7 @@ fn client(uid: u32) -> ClientIdentity {
         start_time_ticks: crate::proc::read_start_time_ticks_pub(std::process::id()),
         attended_local: true,
         extension_host: None,
+        app_official: None,
     }
 }
 

@@ -142,6 +142,7 @@ fn root_launcher_authentication_keeps_requester_shutdown_denial() {
         uid: Some(uid), pid: Some(pid), gid: Some(unsafe { libc::getegid() }),
         execution_uid: None, start_time_ticks: crate::proc::read_start_time_ticks_pub(pid),
         attended_local: false, extension_host: None,
+        app_official: None,
     };
     let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
     assert_eq!(runtime.block_on(authenticate_launcher(&client, uid, root.path().to_path_buf()))
@@ -496,6 +497,7 @@ fn leased_task_host() -> (Vec<SessionInfo>, ClientIdentity) {
             host_start_time_ticks: ticks,
             task_session: Some(Arc::new(task)),
         }),
+        app_official: None,
     };
     (vec![host], client)
 }
@@ -829,6 +831,7 @@ fn test_client() -> ClientIdentity {
         start_time_ticks,
         attended_local: false,
         extension_host: None,
+        app_official: None,
     }
 }
 
@@ -1121,6 +1124,7 @@ fn e2e_client() -> ClientIdentity {
         start_time_ticks,
         attended_local: false,
         extension_host: None,
+        app_official: None,
     }
 }
 
@@ -2862,6 +2866,7 @@ fn a_relay_refuses_a_session_whose_package_was_revoked() {
         start_time_ticks: ticks,
         attended_local: false,
         extension_host: None,
+        app_official: None,
     };
 
     // A relay grant names an App session, so the record *should* exist.

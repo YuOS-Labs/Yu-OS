@@ -341,6 +341,7 @@ fn cli_and_private_app_service_routes_are_separate() {
         start_time_ticks: Some(1),
         attended_local: false,
         extension_host: None,
+        app_official: None,
     };
 
     // A direct (non-task-host) user peer reaches the CLI route but is refused
@@ -388,6 +389,7 @@ fn root_routes_admit_only_root_or_the_explicit_local_user_exceptions() {
         start_time_ticks: Some(1),
         attended_local: false,
         extension_host: None,
+        app_official: None,
     };
     let root = ClientIdentity {
         pid: Some(42),
@@ -397,6 +399,7 @@ fn root_routes_admit_only_root_or_the_explicit_local_user_exceptions() {
         start_time_ticks: Some(1),
         attended_local: false,
         extension_host: None,
+        app_official: None,
     };
     for command in EXPECTED_ROOT_COMMANDS {
         let route = Command::parse(command).unwrap().route();

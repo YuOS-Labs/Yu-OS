@@ -490,9 +490,11 @@ async fn finish(
     let protected_invitation = view.issuer == Issuer::AppGateway
         && super::calendar_invitations::is_source(view.subject.app_tool.as_deref());
     let official = !protected_invitation
-        && (is_official_caller(client)
-            || view.issuer == Issuer::TrustedSession
-            || view.subject.app_id.as_deref().is_some_and(is_official_app_id));
+        && client.app_official.unwrap_or_else(|| {
+            is_official_caller(client)
+                || view.issuer == Issuer::TrustedSession
+                || view.subject.app_id.as_deref().is_some_and(is_official_app_id)
+        });
     if view.owner_uid != uid && !official {
         return Err(Fault::NotAuthorized);
     }
@@ -654,6 +656,12 @@ pub async fn authorize_relayed(
         .resolve_session_relayed(session_id, &presentation, &proof)
         .map_err(|error| unresolved(route_name, descriptor, uid, Some(session_id), error))?;
     presentation.session_id = view.subject.session_id.clone();
+    // The launcher presenting the relay is the owner's own process; the App
+    // behind it is the package this session runs.
+    let client = ClientIdentity {
+        app_official: Some(session_package_is_official(uid, session_id)),
+        ..client.clone()
+    };
     finish(
         route_name,
         descriptor,
@@ -662,7 +670,7 @@ pub async fn authorize_relayed(
         presentation,
         Some(proof),
         uid,
-        client,
+        &client,
     )
     .await
 }
@@ -718,7 +726,17 @@ fn is_official_app_id(app_id: &str) -> bool {
     })
 }
 
+fn session_package_is_official(owner: u32, session_id: &str) -> bool {
+    crate::provenance::runtime::package_for(owner, session_id)
+        .ok()
+        .flatten()
+        .is_some_and(|package| package.tier == "vendor" || package.tier == "system-desktop")
+}
+
 pub(crate) fn is_official_caller(client: &ClientIdentity) -> bool {
+    if let Some(official) = client.app_official {
+        return official;
+    }
     match client.uid {
         Some(0) => true,
         Some(uid) if (1000..60_000).contains(&uid) && client.extension_host.is_none() => true,

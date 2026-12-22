@@ -26,6 +26,7 @@ fn broker_handlers_derive_owner_from_peer_credentials() {
         start_time_ticks: Some(1),
         attended_local: false,
         extension_host: None,
+        app_official: None,
     };
     let other = ClientIdentity {
         pid: Some(11),
@@ -35,6 +36,7 @@ fn broker_handlers_derive_owner_from_peer_credentials() {
         start_time_ticks: Some(1),
         attended_local: false,
         extension_host: None,
+        app_official: None,
     };
 
     let created = publish(
@@ -112,6 +114,7 @@ fn unprivileged_publishers_cannot_spoof_system_sources() {
         start_time_ticks: Some(1),
         attended_local: false,
         extension_host: None,
+        app_official: None,
     };
     let error = publish(
         json!({

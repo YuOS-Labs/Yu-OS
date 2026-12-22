@@ -15,6 +15,7 @@ fn peer(uid: u32) -> ClientIdentity {
         start_time_ticks: Some(7),
         attended_local: false,
         extension_host: None,
+        app_official: None,
     }
 }
 

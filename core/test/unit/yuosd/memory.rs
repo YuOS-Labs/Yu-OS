@@ -9,6 +9,7 @@ fn client(uid: u32) -> ClientIdentity {
         start_time_ticks: None,
         attended_local: true,
         extension_host: None,
+        app_official: None,
     }
 }
 

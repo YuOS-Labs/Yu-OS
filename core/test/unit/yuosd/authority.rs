@@ -23,6 +23,7 @@ fn client() -> crate::yuosd::client_identity::ClientIdentity {
         start_time_ticks: crate::proc::read_start_time_ticks_pub(pid),
         attended_local: false,
         extension_host: None,
+        app_official: None,
     }
 }
 
