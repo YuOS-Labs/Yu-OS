@@ -79,8 +79,11 @@ pub struct ChatMessage {
 }
 
 /// Task-level inference request routed through the broker.
+///
+/// Externally tagged, like [`BrokerResponse`]: an internally tagged enum cannot
+/// read floats when serde_json's arbitrary_precision feature is enabled.
 #[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(tag = "kind", rename_all = "snake_case")]
+#[serde(rename_all = "snake_case")]
 pub enum BrokerRequest {
     Chat {
         messages: Vec<ChatMessage>,
@@ -120,7 +123,7 @@ fn default_speed() -> f32 {
 
 /// Task-level inference reply returned by the broker.
 #[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(tag = "kind", rename_all = "snake_case")]
+#[serde(rename_all = "snake_case")]
 pub enum BrokerResponse {
     Chat {
         text: String,
