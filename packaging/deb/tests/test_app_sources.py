@@ -390,7 +390,6 @@ def test_unexpected_installed_identity_is_rejected(locked_source, tmp_path):
 
 def test_os_installer_owns_shared_desktop_policy_without_app_sources():
     source = ROOT / "rootfs/features/desktop/overlay/usr/share/polkit-1"
-    assert (source / "rules.d/yuos-settings.rules").is_file()
     import xml.etree.ElementTree as ET
 
     action = ET.parse(source / "actions/com.yuos.Settings.Users.policy").find("action")

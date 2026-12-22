@@ -265,7 +265,7 @@ systemd-timesyncd
 # udisks2: D-Bus API the desktop uses to mount/unmount USB sticks
 # and external disks. Without it, plugging a USB stick into a
 # real laptop does literally nothing (yuos-files won't see it).
-# The polkit rule shipped in 40-yuos.rules lets active sudo
+# The polkit rule shipped in 49-yuos-desktop.rules lets active sudo
 # users drive it without password prompts.
 udisks2
 # Mount Windows / Mac USB drives. The vast majority of USB sticks

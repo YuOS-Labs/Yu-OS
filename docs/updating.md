@@ -468,7 +468,10 @@ manual migration is required.
 Desktop also gives `yuos-desktop-users` a named socket ACL, so every local
 account can use the desktop and its own Agent. Outside the `sudo` group,
 changing other accounts, automatic sign-in, system updates, or any software
-other than Apps asks for an administrator's password on that desktop. The
+other than Apps asks for an administrator's password on that desktop. Inside
+it, accounts, automatic sign-in, system services, software sources, `.deb` files
+and erasing internal disks ask for the password too; updates, Store software,
+date, language and networks do not. The
 original socket group and its behavior are unchanged on headless installs.
 An existing agent-home checkpoint stays with its recorded home. Booting
 after a change to the first local account does not mount that checkpoint at
@@ -1056,7 +1059,7 @@ a signed GUI an exact read, without opening a broader filesystem grant.
 On matched `yuos-core`, Desktop and Settings builds, **System & accounts → System
 Updates** checks the configured signed Yu OS APT channel. It lists installed
 Yu OS packages with newer versions, including any administrator holds.
-**Download and prepare** asks for administrator authentication, downloads the
+**Download and prepare** asks a standard account for an administrator's password, downloads the
 checked versions, and schedules installation at the next restart. Use
 **Restart and install** after saving your work, or **Cancel scheduled install**.
 The restart allows the authenticated requester, but not other signed-in

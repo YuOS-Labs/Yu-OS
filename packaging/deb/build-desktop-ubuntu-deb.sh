@@ -50,7 +50,6 @@ rm -rf -- \
     "$stage/etc/xdg/mimeapps.list" \
     "$stage/etc/profile.d/yuos-cursor.sh" \
     "$stage/etc/fonts/conf.d/60-yuos-defaults.conf" \
-    "$stage/etc/polkit-1/rules.d/40-yuos.rules" \
     "$stage/usr/share/plymouth/themes/yuos" \
     "$stage/usr/lib/systemd/system.conf.d/10-yuos-shutdown.conf" \
     "$stage/usr/lib/systemd/user.conf.d/10-yuos-shutdown.conf" \

@@ -1,7 +1,7 @@
 /etc/apt/apt.conf.d/20auto-upgrades
 /etc/apt/apt.conf.d/60yuos-appstream-icons
 /etc/default/grub.d/60-yuos-desktop-recovery.cfg
-/etc/polkit-1/rules.d/40-yuos.rules
+remove-on-upgrade /etc/polkit-1/rules.d/40-yuos.rules
 /etc/profile.d/yuos-cursor.sh
 /etc/systemd/zram-generator.conf
 /etc/xdg/autostart/copyq.desktop

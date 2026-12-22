@@ -130,6 +130,7 @@ case "$component" in
             usr/lib/systemd/system/yuos-switch-user@.service
             usr/lib/systemd/system/yuos-greetd@.service
             usr/share/polkit-1/rules.d/20-yuos-switch-user.rules
+            usr/share/polkit-1/rules.d/49-yuos-desktop.rules
             usr/libexec/yuos-app-launch
             usr/libexec/yuos-anr-dialog
             usr/libexec/yuos-memory-guard

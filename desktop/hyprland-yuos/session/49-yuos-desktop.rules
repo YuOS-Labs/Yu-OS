@@ -1,37 +1,32 @@
-// Yu OS desktop: administrators in the local active session manage the machine
-// without a password prompt, matching the GNOME/Ubuntu desktop experience.
+// What Yu OS desktops allow without the password polkit would ask for.
+//
+// Every other action keeps its upstream default, so these ask an administrator
+// too: accounts, automatic login, system services, software sources, packages
+// from outside them, and erasing or repartitioning internal disks.
+
+// Administrators at the screen: everyday changes to the computer.
 polkit.addRule(function (action, subject) {
     if (!subject.local || !subject.active || !subject.isInGroup("sudo")) {
         return polkit.Result.NOT_HANDLED;
     }
-    var prefixes = [
-        "org.freedesktop.NetworkManager.",
-        "org.freedesktop.timedate1.",
-        "org.freedesktop.locale1.",
-        "org.freedesktop.hostname1.",
-        "org.freedesktop.accounts.",
-        "org.freedesktop.login1.",
-        "org.freedesktop.UPower.",
-        "net.hadess.PowerProfiles.",
-        "org.freedesktop.udisks2.",
-        "org.freedesktop.packagekit.",
-        "org.freedesktop.Flatpak.",
-        "org.freedesktop.systemd1.manage-units",
-        "org.freedesktop.systemd1.manage-unit-files",
-        "org.freedesktop.systemd1.reload-daemon",
-        "org.fedoraproject.FirewallD1.",
-        "org.usbguard."
+    var everyday = [
+        /^org\.freedesktop\.(NetworkManager|timedate1|locale1|hostname1)\./,
+        /^org\.freedesktop\.login1\.(power-off|reboot|halt|suspend|hibernate)/,
+        /^org\.freedesktop\.udisks2\.(filesystem-(mount|unmount|fstab)|encrypted-(unlock|lock)|eject-media|power-off-drive)/,
+        /^org\.freedesktop\.packagekit\.(package-(install|reinstall|remove)|system-update)$/,
+        /^org\.opensuse\.cupspkhelper\.mechanism\./,
+        /^org\.yuos\.desktop\.(software|system-updates)$/
     ];
-    for (var i = 0; i < prefixes.length; i++) {
-        if (action.id.indexOf(prefixes[i]) === 0) {
+    for (var i = 0; i < everyday.length; i++) {
+        if (everyday[i].test(action.id)) {
             return polkit.Result.YES;
         }
     }
     return polkit.Result.NOT_HANDLED;
 });
 
-// Standard accounts keep the upstream prompts, but may add a Wi-Fi network, and
-// change their own password by entering the current one.
+// Everyone at the screen: add a Wi-Fi network, and change their own password
+// by entering the current one.
 polkit.addRule(function (action, subject) {
     if (!subject.local || !subject.active || !subject.isInGroup("yuos-desktop-users")) {
         return polkit.Result.NOT_HANDLED;
