@@ -173,14 +173,8 @@ pub fn ensure_owner_agent_state_dir(uid: u32, gid: u32) -> io::Result<()> {
         }
         fs::set_permissions(&owner_root, fs::Permissions::from_mode(0o700))?;
 
-        for child in ["agent", "logs"] {
-            let path = owner_root.join(child);
-            reject_symlink(&path)?;
-            fs::create_dir_all(&path)?;
-            if euid == 0 {
-                chown(&path, uid, gid)?;
-            }
-            fs::set_permissions(&path, fs::Permissions::from_mode(0o700))?;
+        for child in [c"agent", c"logs"] {
+            ensure_owner_child_dir(&owner_root, child, uid, gid)?;
         }
         if euid == 0 {
             repair_root_owned_owner_memory(&owner_root, uid, gid)?;
@@ -192,6 +186,49 @@ pub fn ensure_owner_agent_state_dir(uid: u32, gid: u32) -> io::Result<()> {
         let _ = gid;
         ensure_private_dir(&crate::paths::yuosd_user_state_dir(uid))
     }
+}
+
+/// Create `name` inside `owner_root` for its owner. The owner can swap entries
+/// there at any moment, so ownership and mode are set on the opened directory,
+/// never through its path.
+#[cfg(unix)]
+fn ensure_owner_child_dir(
+    owner_root: &Path,
+    name: &std::ffi::CStr,
+    uid: u32,
+    gid: u32,
+) -> io::Result<()> {
+    use std::os::fd::{AsRawFd, FromRawFd};
+    use std::os::unix::fs::OpenOptionsExt;
+
+    const DIRECTORY: libc::c_int = libc::O_DIRECTORY | libc::O_NOFOLLOW | libc::O_CLOEXEC;
+    let root = fs::OpenOptions::new()
+        .read(true)
+        .custom_flags(DIRECTORY)
+        .open(owner_root)?;
+    if unsafe { libc::mkdirat(root.as_raw_fd(), name.as_ptr(), 0o700) } != 0 {
+        let error = io::Error::last_os_error();
+        if error.kind() != io::ErrorKind::AlreadyExists {
+            return Err(error);
+        }
+    }
+    let fd = unsafe {
+        libc::openat(
+            root.as_raw_fd(),
+            name.as_ptr(),
+            libc::O_RDONLY | DIRECTORY,
+        )
+    };
+    if fd < 0 {
+        return Err(io::Error::last_os_error());
+    }
+    let directory = unsafe { fs::File::from_raw_fd(fd) };
+    if unsafe { libc::geteuid() } == 0
+        && unsafe { libc::fchown(directory.as_raw_fd(), uid, gid) } != 0
+    {
+        return Err(io::Error::last_os_error());
+    }
+    directory.set_permissions(fs::Permissions::from_mode(0o700))
 }
 
 #[cfg(unix)]

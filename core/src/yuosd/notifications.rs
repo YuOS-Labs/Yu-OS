@@ -13,7 +13,7 @@ use crate::notifications::{
     NtfyAdapter, NtfyTarget, Severity,
 };
 
-use super::client_identity::ClientIdentity;
+use super::client_identity::{ClientIdentity, FsIdentityGuard};
 
 #[cfg(target_os = "linux")]
 pub(crate) mod gui;
@@ -359,11 +359,17 @@ pub fn publish_due_nudges() {
     };
     for owner_uid in owners {
         let path = crate::paths::yuosd_user_agent_state_dir(owner_uid).join("nudges.json");
-        if !path.is_file() {
-            continue;
-        }
         let store = crate::agent::nudge::NudgeStore::new(path);
-        for nudge in store.due(now) {
+        // The owner can put links in this directory, so Root reads and writes
+        // it only with the owner's filesystem identity.
+        let due = match FsIdentityGuard::enter(owner_uid) {
+            Ok(_identity) => store.due(now),
+            Err(error) => {
+                tracing::debug!(owner_uid, %error, "skipped nudges of an unavailable owner");
+                continue;
+            }
+        };
+        for nudge in due {
             let mut draft = NotificationDraft::new(
                 "nudge",
                 "nudge.due",
@@ -379,7 +385,10 @@ pub fn publish_due_nudges() {
             });
             match publish_for_owner(owner_uid, draft) {
                 Ok(_) => {
-                    if let Err(error) = store.fire(&nudge.id, now) {
+                    let fired = FsIdentityGuard::enter(owner_uid).and_then(|_identity| {
+                        store.fire(&nudge.id, now).map_err(|error| error.to_string())
+                    });
+                    if let Err(error) = fired {
                         tracing::warn!(
                             owner_uid,
                             nudge_id = %nudge.id,

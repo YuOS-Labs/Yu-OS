@@ -1589,7 +1589,15 @@ async fn spawn_official_app_native(
         .home
         .join(".local/share/yuos/apps")
         .join(&prepared.app_id);
-    ensure_owner_dir(&app_data_dir, owner.uid, owner.gid);
+    {
+        // Created by its owner: a link in the owner's home then reaches only
+        // what the owner could already change.
+        let _identity = super::client_identity::FsIdentityGuard::enter(owner.uid)
+            .map_err(BrokerError::authorization)?;
+        std::fs::create_dir_all(&app_data_dir).map_err(|error| {
+            BrokerError::execution(format!("prepare App data for `{}`: {error}", prepared.app_id))
+        })?;
+    }
     let call_context_json =
         serde_json::to_string(&prepared.context).map_err(|e| BrokerError::execution(e.to_string()))?;
 
@@ -1695,30 +1703,6 @@ async fn spawn_official_app_native(
         client,
         package: prepared.package.clone(),
     })
-}
-
-/// Ensure an App's per-user data directory exists and is owned by `uid:gid`
-/// (healing directories previously created as root:root by yuosd).
-fn ensure_owner_dir(dir: &std::path::Path, uid: u32, gid: u32) {
-    let _ = std::fs::create_dir_all(dir);
-    #[cfg(unix)]
-    {
-        use std::ffi::CString;
-        use std::os::unix::ffi::OsStrExt;
-        use std::os::unix::fs::MetadataExt;
-        // Fix both the app dir and its parent `~/.local/share/yuos/apps` if root-owned.
-        for candidate in [dir.parent(), Some(dir)].into_iter().flatten() {
-            if let Ok(meta) = std::fs::symlink_metadata(candidate) {
-                if meta.is_dir() && meta.uid() == 0 && uid != 0 {
-                    if let Ok(cpath) = CString::new(candidate.as_os_str().as_bytes()) {
-                        unsafe {
-                            let _ = libc::chown(cpath.as_ptr(), uid, gid);
-                        }
-                    }
-                }
-            }
-        }
-    }
 }
 
 pub(crate) fn app_call_action_digest(

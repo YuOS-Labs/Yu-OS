@@ -135,7 +135,9 @@ fn due_nudges_publish_without_an_agent_turn() {
     let _lock = crate::test_env::lock_env();
     let data = tempfile::tempdir().unwrap();
     let _data = crate::test_env::TestEnvVarGuard::set("YUOS_DATA_DIR", data.path().as_os_str());
-    let path = crate::paths::yuosd_user_agent_state_dir(1000).join("nudges.json");
+    // Each owner's file is read with that owner's filesystem identity.
+    let owner = unsafe { libc::geteuid() };
+    let path = crate::paths::yuosd_user_agent_state_dir(owner).join("nudges.json");
     let nudges = crate::agent::nudge::NudgeStore::new(&path);
     nudges
         .add(crate::agent::nudge::Nudge {
@@ -151,7 +153,7 @@ fn due_nudges_publish_without_an_agent_turn() {
     publish_due_nudges();
 
     let service = crate::notifications::open_default().unwrap();
-    let records = service.list(1000, false, false, 10).unwrap();
+    let records = service.list(owner, false, false, 10).unwrap();
     assert_eq!(records.len(), 1);
     assert_eq!(records[0].kind, "nudge.due");
     assert!(nudges.list().is_empty());
