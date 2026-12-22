@@ -4388,8 +4388,7 @@ pub(crate) async fn execute_job_with_worker_tools(
         );
         job.branch_context
             .as_deref()
-            .filter(|c| !c.trim().is_empty())
-            .map(parse_temporary_history)
+            .map(temporary_history)
             .unwrap_or_default()
     } else {
         Vec::new()
@@ -4503,45 +4502,31 @@ fn workspace_context(workspace: Option<&str>) -> Option<String> {
     })
 }
 
-fn parse_temporary_history(raw: &str) -> Vec<crate::agent::llm::Message> {
+/// Earlier turns of a temporary chat, sent as a JSON list of `[role, text]`.
+/// The text is never searched for roles: a reply that quotes a line such as
+/// `User: ...` must not become something the owner said.
+fn temporary_history(turns: &str) -> Vec<crate::agent::llm::Message> {
     use crate::agent::llm::{ContentBlock, Message, Role};
 
-    let bounded = clip_progress_text(raw.trim(), 32 * 1024);
-    let mut turns: Vec<(Role, String)> = Vec::new();
-    for line in bounded.lines() {
-        let (role, text) = if let Some(rest) = line.strip_prefix("User:") {
-            (Some(Role::User), rest.trim_start())
-        } else if let Some(rest) = line.strip_prefix("Assistant:") {
-            (Some(Role::Assistant), rest.trim_start())
-        } else {
-            (None, line)
-        };
-        match role {
-            Some(r) => {
-                if let Some((last_role, last_text)) = turns.last_mut() {
-                    if *last_role == r {
-                        if !last_text.is_empty() && !text.is_empty() {
-                            last_text.push('\n');
-                        }
-                        last_text.push_str(text);
-                        continue;
-                    }
-                }
-                turns.push((r, text.to_string()));
+    let turns = serde_json::from_str::<Vec<(Role, String)>>(turns).unwrap_or_else(|error| {
+        tracing::warn!(%error, "ignored malformed temporary chat history");
+        Vec::new()
+    });
+    let mut history: Vec<(Role, String)> = Vec::new();
+    for (role, text) in turns {
+        if !matches!(role, Role::User | Role::Assistant) || text.trim().is_empty() {
+            continue;
+        }
+        match history.last_mut() {
+            Some((last, joined)) if *last == role => {
+                joined.push('\n');
+                joined.push_str(&text);
             }
-            None => {
-                if let Some((_, last_text)) = turns.last_mut() {
-                    last_text.push('\n');
-                    last_text.push_str(text);
-                } else if !text.trim().is_empty() {
-                    turns.push((Role::User, text.to_string()));
-                }
-            }
+            _ => history.push((role, text)),
         }
     }
-    turns
+    history
         .into_iter()
-        .filter(|(_, text)| !text.trim().is_empty())
         .map(|(role, text)| Message {
             role,
             content: vec![ContentBlock::Text { text }],

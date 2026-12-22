@@ -994,7 +994,7 @@ impl SessionState {
         let (remote_id, persistent_context) = if temporary {
             // Temporary chats stay strictly RAM-only: never bind a saved session,
             // and carry prior turns of this temporary chat in `branch_context`.
-            (None, build_branch_context(&session.messages))
+            (None, temporary_history(&session.messages))
         } else {
             let remote_id = session
                 .remote_id
@@ -1161,33 +1161,44 @@ pub(crate) struct StreamSession {
 }
 
 pub(crate) fn build_branch_context(messages: &[ChatMessage]) -> Option<String> {
-    let mut chunks = Vec::new();
+    let turns = recent_turns(messages);
+    let lines = turns.iter().map(|(role, text)| match role {
+        ChatRole::User => format!("User: {text}"),
+        ChatRole::Assistant => format!("Assistant: {text}"),
+    });
+    (!turns.is_empty()).then(|| lines.collect::<Vec<_>>().join("\n"))
+}
+
+/// The turns of a temporary chat as a JSON list of `[role, text]`. A reply may
+/// quote a line such as `User: ...`, so roles never travel inside the text.
+fn temporary_history(messages: &[ChatMessage]) -> Option<String> {
+    let turns = recent_turns(messages);
+    let pairs = turns.iter().map(|(role, text)| match role {
+        ChatRole::User => serde_json::json!(["user", text]),
+        ChatRole::Assistant => serde_json::json!(["assistant", text]),
+    });
+    (!turns.is_empty()).then(|| serde_json::Value::Array(pairs.collect()).to_string())
+}
+
+/// The latest non-empty turns that fit the context limit, oldest first.
+fn recent_turns(messages: &[ChatMessage]) -> Vec<(ChatRole, String)> {
+    let mut turns = Vec::new();
     let mut used = 0usize;
     for message in messages.iter().rev() {
         let content = message.spoken.as_deref().unwrap_or(&message.content);
         if content.trim().is_empty() {
             continue;
         }
-        let role = match message.role() {
-            ChatRole::User => "User",
-            ChatRole::Assistant => "Assistant",
-        };
-        let chunk = format!(
-            "{role}: {}",
-            clip_preview(content, MAX_BRANCH_MESSAGE_CHARS)
-        );
-        let chars = chunk.chars().count() + 1;
+        let text = clip_preview(content, MAX_BRANCH_MESSAGE_CHARS);
+        let chars = text.chars().count() + "Assistant: \n".len();
         if used + chars > MAX_BRANCH_CONTEXT_CHARS {
             break;
         }
         used += chars;
-        chunks.push(chunk);
+        turns.push((message.role(), text));
     }
-    if chunks.is_empty() {
-        return None;
-    }
-    chunks.reverse();
-    Some(chunks.join("\n"))
+    turns.reverse();
+    turns
 }
 
 pub(crate) fn relative_time_label(timestamp_ms: i64, current_ms: i64) -> String {
