@@ -163,6 +163,8 @@ struct Record {
     agent: String,
     #[serde(default)]
     provider_session_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    has_prompted: Option<bool>,
     cwd: String,
     title: String,
     #[serde(default)]
@@ -301,6 +303,7 @@ impl Manager {
             id: random_id(),
             agent: spec.id,
             provider_session_id: None,
+            has_prompted: Some(false),
             cwd: cwd.to_string_lossy().into_owned(),
             title: title.filter(|title| !title.trim().is_empty()).unwrap_or(spec.name),
             parent_id,
@@ -843,12 +846,38 @@ async fn drive(manager: &Arc<Manager>, live: &Arc<Live>, record: Record) -> Resu
         .await?;
     let can_load = init["agentCapabilities"]["loadSession"].as_bool().unwrap_or(false);
     let cwd = record.cwd.clone();
-    let session = match record.provider_session_id.clone().filter(|_| can_load) {
+    let session = match record
+        .provider_session_id
+        .clone()
+        .filter(|_| can_load && record.has_prompted != Some(false))
+    {
         Some(session) => {
-            let result = conn
+            match conn
                 .request("session/load", json!({"cwd": cwd, "mcpServers": [], "sessionId": session}))
-                .await?;
-            (session, result)
+                .await
+            {
+                Ok(result) => {
+                    if record.has_prompted.is_none() {
+                        manager.update_record(&record.id, |record| record.has_prompted = Some(true));
+                    }
+                    (session, result)
+                }
+                Err(error) if error.contains("no rollout found for thread id") => {
+                    tracing::warn!(
+                        session_id = %session,
+                        "external agent history is missing; starting a fresh provider session"
+                    );
+                    let result = conn.request("session/new", json!({"cwd": cwd, "mcpServers": []})).await?;
+                    let session = result["sessionId"].as_str().ok_or("The agent omitted its session ID")?.to_string();
+                    let saved = session.clone();
+                    manager.update_record(&record.id, |record| {
+                        record.provider_session_id = Some(saved);
+                        record.has_prompted = Some(false);
+                    });
+                    (session, result)
+                }
+                Err(error) => return Err(error),
+            }
         }
         None => {
             let result = conn.request("session/new", json!({"cwd": cwd, "mcpServers": []})).await?;
@@ -882,6 +911,7 @@ async fn drive(manager: &Arc<Manager>, live: &Arc<Live>, record: Record) -> Resu
 
     while let Some(prompt) = live.next_prompt(&conn).await {
         live.emit(ExternalEvent::UserMessage { text: prompt.text.clone(), images: prompt.attachments.len() });
+        manager.update_record(&record.id, |record| record.has_prompted = Some(true));
         let mut blocks = Vec::new();
         if !prompt.text.is_empty() {
             blocks.push(json!({"type": "text", "text": prompt.text}));
@@ -970,7 +1000,13 @@ impl Conn {
                     let sender = reader_pending.lock().unwrap().remove(&id);
                     if let Some(sender) = sender {
                         let result = match message.get("error") {
-                            Some(error) => Err(error["message"].as_str().unwrap_or("Agent request failed").to_string()),
+                            Some(error) => {
+                                let message = error["message"].as_str().unwrap_or("Agent request failed");
+                                match error["data"]["details"].as_str() {
+                                    Some(details) if !details.is_empty() => Err(format!("{message}: {details}")),
+                                    _ => Err(message.to_string()),
+                                }
+                            }
                             None => Ok(message.get("result").cloned().unwrap_or(Value::Null)),
                         };
                         let _ = sender.send(result);

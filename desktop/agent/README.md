@@ -146,6 +146,9 @@ agent starts a session that streams text, thoughts, tool calls with results,
 plans (as the docked task list), permission cards, queued prompts, mode/model
 pickers and context usage. Yu can delegate with the `external_agent` tool; those
 sessions nest under the delegating conversation.
+If an agent reports that a stored provider session has no history, the bridge
+starts a new provider session for that Yu chat; other provider errors retain
+their detailed cause in the UI.
 
 Native desktop delivery is independent of this bridge. The
 [Root GUI resource](../../core/src/yuosd/gui/MODULE.md#notification-presentation)
