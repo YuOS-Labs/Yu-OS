@@ -272,6 +272,18 @@ mod imp {
         ssam_request(file, 0x01, 0x01, 0x43, 0x00, true, &[]).map(|_| ())
     }
 
+    fn ssam_wait_mode(file: &File, tid: u8, iid: u8, mode: u8) -> Result<(), String> {
+        for _ in 0..10 {
+            std::thread::sleep(Duration::from_millis(100));
+            if ssam_get_charge_state(file, tid, iid).is_some_and(|s| s.current_mode == mode) {
+                return Ok(());
+            }
+        }
+        Err("The battery firmware did not apply the charge mode".into())
+    }
+
+    // Without a firmware Unlimited mode, 100% is Adaptive plus a Smart Charging
+    // hold that yuosd keeps releasing, so the saved policy is the mode.
     fn ssam_status(file: &File, tid: u8, iid: u8, saved: Option<ChargeMode>) -> Option<Status> {
         if let Some(state) = ssam_get_charge_state(file, tid, iid) {
             let mut available_modes = vec![ChargeMode::Full];
@@ -281,22 +293,14 @@ mod imp {
             if (state.modes_mask & 2) != 0 {
                 available_modes.push(ChargeMode::Limit80);
             }
-            let has_unlimited = (state.modes_mask & 4) != 0;
             let mode = match state.current_mode {
                 1 => ChargeMode::Limit80,
                 2 => ChargeMode::Full,
-                _ => {
-                    if !has_unlimited
-                        && saved == Some(ChargeMode::Full)
-                        && !ssam_bcl_active(file)
-                    {
-                        ChargeMode::Full
-                    } else if available_modes.contains(&ChargeMode::Adaptive) {
-                        ChargeMode::Adaptive
-                    } else {
-                        ChargeMode::Full
-                    }
+                _ if (state.modes_mask & 4) == 0 && saved == Some(ChargeMode::Full) => {
+                    ChargeMode::Full
                 }
+                _ if available_modes.contains(&ChargeMode::Adaptive) => ChargeMode::Adaptive,
+                _ => ChargeMode::Full,
             };
             return Some(Status {
                 supported: true,
@@ -305,7 +309,7 @@ mod imp {
             });
         }
         if ssam_bcl_supported(file) {
-            let mode = if saved == Some(ChargeMode::Full) && !ssam_bcl_active(file) {
+            let mode = if saved == Some(ChargeMode::Full) {
                 ChargeMode::Full
             } else {
                 ChargeMode::Adaptive
@@ -327,35 +331,34 @@ mod imp {
                         return Err("Adaptive charging is not supported on this device".into());
                     }
                     ssam_set_charge_mode(file, tid, iid, 0, 0)?;
+                    ssam_wait_mode(file, tid, iid, 0)?;
                 }
                 ChargeMode::Limit80 => {
                     if (state.modes_mask & 2) == 0 {
                         return Err("80% charge limit is not supported on this device".into());
                     }
                     ssam_set_charge_mode(file, tid, iid, 1, 80)?;
+                    ssam_wait_mode(file, tid, iid, 1)?;
                 }
                 ChargeMode::Full => {
                     if (state.modes_mask & 4) != 0 {
                         ssam_set_charge_mode(file, tid, iid, 2, FULL_TIMEOUT_SECS)?;
+                        ssam_wait_mode(file, tid, iid, 2)?;
                         let _ = ssam_bcl_disengage(file);
                     } else {
                         if state.current_mode == 1 && (state.modes_mask & 1) != 0 {
                             ssam_set_charge_mode(file, tid, iid, 0, 0)?;
+                            ssam_wait_mode(file, tid, iid, 0)?;
                         }
                         ssam_bcl_disengage(file)?;
                     }
                 }
             }
-            std::thread::sleep(Duration::from_millis(80));
             return Ok(());
         }
         if ssam_bcl_supported(file) {
             return match desired {
-                ChargeMode::Full => {
-                    ssam_bcl_disengage(file)?;
-                    std::thread::sleep(Duration::from_millis(80));
-                    Ok(())
-                }
+                ChargeMode::Full => ssam_bcl_disengage(file),
                 ChargeMode::Adaptive => Ok(()),
                 ChargeMode::Limit80 => {
                     Err("Fixed 80% limit is not supported on this device".into())

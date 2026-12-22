@@ -61,6 +61,8 @@ authenticated owner, and are validated and audited by the OS service.
 Battery charge limit controls (`battery-charge-status` and mode mutations) use
 the same route to read and persist hardware charge policy across standard Linux
 `power_supply` thresholds and Microsoft Surface SSAM Smart Charging.
+Surface firmware without a timed Unlimited mode reports 100% from the saved
+policy; `yuosd` enforces it by releasing the Smart Charging hold.
 The Users list authenticates Debian's system bus by the kernel credentials of
 the connected socket. It still checks the exact Root-owned AccountsService
 owner for account details.
