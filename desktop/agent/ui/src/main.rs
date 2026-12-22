@@ -30,6 +30,7 @@ mod bridge_state;
 mod dictation;
 mod dnd;
 mod effects;
+mod external;
 mod icons;
 mod live_voice;
 mod localize;
@@ -197,11 +198,17 @@ pub enum Message {
     OpenAgent(String),
     NewWorkspaceConversation(Option<String>),
     WorkspaceConversationCreated { generation:u64, session_index:usize, result:Result<SessionSummary,String> },
-    NewExternalAgentSession,
-    CopilotPromptFinished {
-        session_index: usize,
-        result: Result<bridge::CopilotPromptResponse, String>,
-    },
+    ToggleAgentPicker,
+    ExternalMenu(Option<&'static str>),
+    NewExternalAgentSession(String),
+    ExternalAgentsFetched(Result<Vec<yuos_agent_protocol::ExternalAgentInfo>, String>),
+    ExternalSessionsFetched(Result<Vec<yuos_agent_protocol::ExternalSession>, String>, Option<String>),
+    ExternalEvent(String, yuos_agent_protocol::ExternalEvent),
+    ExternalPermission(String, Option<String>),
+    ExternalSelectModel(String),
+    ExternalSelectMode(String),
+    ExternalRemoveQueued(String),
+    ExternalActionDone(Result<(), String>),
     Queue(queue_panel::Message),
     QueueTick,
     QueueSubmit,
@@ -381,7 +388,9 @@ pub struct App {
     spaces: workspaces::Workspaces,
     workspace_create_pending:bool,
     workspace_create_generation:u64,
-    copilot_request_pending: Option<usize>,
+    external_agents: Vec<yuos_agent_protocol::ExternalAgentInfo>,
+    agent_picker_open: bool,
+    external_menu: Option<&'static str>,
     queue: queue_panel::QueuePanel,
     sessions: SessionState,
     stream: StreamState,
@@ -480,7 +489,9 @@ impl Application for App {
             spaces: workspaces::Workspaces::default(),
             workspace_create_pending:false,
             workspace_create_generation:0,
-            copilot_request_pending: None,
+            external_agents: Vec::new(),
+            agent_picker_open: false,
+            external_menu: None,
             queue: queue_panel::QueuePanel::default(),
             sessions: SessionState::default(),
             stream: StreamState::default(),
@@ -618,7 +629,7 @@ impl Application for App {
             Message::SelectSession(_)
                 | Message::OpenArchivedSession(_)
                 | Message::NewSession
-                | Message::NewExternalAgentSession
+                | Message::NewExternalAgentSession(_)
                 | Message::ToggleTemporaryChat
                 | Message::NewWorkspaceConversation(_)
                 | Message::Activities(activities::Message::Show)
@@ -794,84 +805,93 @@ impl Application for App {
                 Task::none()
             }
             Message::OpenAgent(id) => self.select_and_load_remote_session(id),
-            Message::NewExternalAgentSession => {
-                if self.flags.overlay
-                    || self.copilot_request_pending.is_some()
-                    || self.queue_pending
-                    || self.stream.is_cancelling()
-                {
-                    return Task::none();
+            Message::ToggleAgentPicker => {
+                self.agent_picker_open = !self.agent_picker_open;
+                match (self.agent_picker_open, self.bridge.endpoint().cloned()) {
+                    (true, Some(endpoint)) => effects::external_agents_task(endpoint),
+                    _ => Task::none(),
                 }
-                let mut cancel_temp = Task::none();
-                if self.sessions.is_active_temporary() {
-                    if self.stream.is_active() {
-                        cancel_temp = self.stop_stream();
-                    }
-                    self.sessions.discard_temporary();
-                } else if self.stream.is_active() {
-                    if self.stream.task_id().is_none()
-                        || self
-                            .active_session()
-                            .and_then(|session| session.remote_id.as_deref())
-                            .is_none()
-                        || self.queue_pending
-                    {
+            }
+            Message::NewExternalAgentSession(agent) => {
+                self.agent_picker_open = false;
+                let Some(endpoint) = self.bridge.endpoint().cloned() else {
+                    self.error = Some(fl!("bridge-offline"));
+                    return Task::none();
+                };
+                Task::perform(
+                    async move {
+                        let created = external::create_session(endpoint.clone(), agent).await?;
+                        let sessions = external::list_sessions(endpoint).await?;
+                        Ok::<_, anyhow::Error>((sessions, created.id))
+                    },
+                    |result| match result {
+                        Ok((sessions, id)) => cosmic::Action::App(Message::ExternalSessionsFetched(Ok(sessions), Some(id))),
+                        Err(error) => cosmic::Action::App(Message::ExternalActionDone(Err(format!("{error:#}")))),
+                    },
+                )
+            }
+            Message::ExternalMenu(menu) => {
+                self.external_menu = menu;
+                Task::none()
+            }
+            Message::ExternalAgentsFetched(result) => {
+                if let Ok(agents) = result {
+                    self.external_agents = agents;
+                }
+                Task::none()
+            }
+            Message::ExternalSessionsFetched(result, select) => {
+                let sessions = match result {
+                    Ok(sessions) => sessions,
+                    Err(error) => {
+                        warn!(%error, "listing external agent sessions failed");
                         return Task::none();
                     }
-                    if let Some(previous) = self.stream.detach(&mut self.sessions) {
-                        if let Some(prev) = self.sessions.get_mut(previous) {
-                            prev.running = true;
-                        }
-                        self.sessions.invalidate_history(previous);
-                    }
-                }
-                self.spaces.hide();
-                self.activities.hide();
-                self.memory.hide();
-                self.sessions.new_external_agent_session();
-                self.input = text_editor::Content::new();
-                self.clear_attachments();
-                self.renaming_session = None;
-                self.queued_followups = 0;
-                self.queue_tail_task_id = None;
-                self.pending_followups.clear();
-                self.in_flight_followup = None;
-                self.error = None;
-                Task::batch([cancel_temp, focus_editor(), self.snap_bottom()])
-            }
-            Message::CopilotPromptFinished {
-                session_index,
-                result,
-            } => {
-                if self.copilot_request_pending != Some(session_index) {
+                };
+                let previous = self.sessions.active_index();
+                let Some(index) = self.sessions.merge_external(sessions, select.as_deref()) else {
                     return Task::none();
+                };
+                self.sessions.select(previous);
+                self.update(Message::SelectSession(index))
+            }
+            Message::ExternalEvent(id, event) => {
+                let active = self.active_session().and_then(|session| session.external_id()) == Some(id.as_str());
+                if self.sessions.apply_external(&id, event) && active {
+                    self.snap_bottom()
+                } else {
+                    Task::none()
                 }
-                self.copilot_request_pending = None;
-                match result {
-                    Ok(response) => {
-                        if let Some(session) = self.sessions.get_mut(session_index) {
-                            session.external_agent_session_id = Some(response.session_id);
-                            let mut message = session::ChatMessage::assistant_streaming();
-                            message.content = response.text;
-                            message.in_progress = false;
-                            if response.permission_cancelled {
-                                message.warnings.push(
-                                    "Copilot requested tool permission; the request was denied because approval is not available in this chat yet."
-                                        .to_string(),
-                                );
-                            }
-                            message.refresh_markdown();
-                            session.messages.push(message);
-                            session.message_count = session.messages.len() as i64;
-                        }
-                        self.error = None;
-                        self.snap_bottom()
-                    }
-                    Err(error) => {
-                        self.error = Some(error);
-                        Task::none()
-                    }
+            }
+            Message::ExternalPermission(request_id, option_id) => self.external_action(
+                reqwest::Method::POST,
+                "permission".into(),
+                Some(serde_json::json!({"request_id": request_id, "option_id": option_id})),
+            ),
+            Message::ExternalSelectModel(value) => {
+                self.external_menu = None;
+                self.external_action(
+                reqwest::Method::POST,
+                "model".into(),
+                Some(serde_json::json!({"value": value})),
+            )
+            }
+            Message::ExternalSelectMode(value) => {
+                self.external_menu = None;
+                self.external_action(
+                reqwest::Method::POST,
+                "mode".into(),
+                Some(serde_json::json!({"value": value})),
+            )
+            }
+            Message::ExternalRemoveQueued(prompt_id) => {
+                self.external_action(reqwest::Method::DELETE, format!("queue/{prompt_id}"), None)
+            }
+            Message::ExternalActionDone(result) => {
+                if let Err(error) = result {
+                    self.error = Some(error);
                 }
+                Task::none()
             }
             Message::DragWindow => match self.core.main_window_id() {
                 Some(id) => cosmic::command::drag(id),
@@ -1091,6 +1111,9 @@ impl Application for App {
             Message::AnswerQuestion(answer) => {
                 self.input = text_editor::Content::with_text(&answer);
                 self.submit(false)
+            }
+            Message::StopStream if self.active_session().is_some_and(|session| session.external.is_some()) => {
+                self.external_action(reqwest::Method::POST, "cancel".into(), None)
             }
             Message::StopStream => self.stop_stream(),
             Message::RetryMessage(message_index) => {
@@ -2244,6 +2267,17 @@ impl Application for App {
                 let Some(index) = self.renaming_session else {
                     return Task::none();
                 };
+                if let (Some(id), Some(endpoint)) = (
+                    self.sessions.get(index).and_then(|session| session.external_id()).map(str::to_owned),
+                    self.bridge.endpoint().cloned(),
+                ) {
+                    let title = self.rename_session_title.trim().to_string();
+                    if title.is_empty() {
+                        return Task::none();
+                    }
+                    self.renaming_session = None;
+                    return self.update_external_session(endpoint, id, Some(title), None);
+                }
                 let Some(id) = self
                     .sessions
                     .get(index)
@@ -2270,6 +2304,12 @@ impl Application for App {
                 )
             }
             Message::ArchiveSession(index) => {
+                if let (Some(session), Some(endpoint)) = (self.sessions.get(index), self.bridge.endpoint().cloned())
+                    && let Some(id) = session.external_id().map(str::to_owned)
+                {
+                    let archived = !session.archived;
+                    return self.update_external_session(endpoint, id, None, Some(archived));
+                }
                 let Some(session) = self
                     .sessions
                     .get(index)
@@ -2451,7 +2491,10 @@ impl Application for App {
                 let Some(endpoint) = self.bridge.endpoint().cloned() else {
                     return Task::none();
                 };
-                effects::fetch_sessions_task(endpoint, false)
+                Task::batch([
+                    effects::external_sessions_task(endpoint.clone()),
+                    effects::fetch_sessions_task(endpoint, false),
+                ])
             }
             Message::SessionsFetched(Ok(summaries)) => {
                 self.sessions.set_error(None);
@@ -2592,6 +2635,8 @@ impl Application for App {
                     ));
                 }
                 if !self.flags.overlay {
+                    tasks.push(effects::external_sessions_task(endpoint.clone()));
+                    tasks.push(effects::external_agents_task(endpoint.clone()));
                     tasks.push(effects::fetch_sessions_task(endpoint, false));
                     if self.activities.is_visible() {
                         tasks.push(self.update_activities(activities::Message::Refresh));
@@ -2692,6 +2737,17 @@ impl Application for App {
             _ => None,
         }));
         if self.stream.is_active() { subscriptions.push(cosmic::iced::time::every(Duration::from_secs(3)).map(|_|Message::QueueTick)); }
+        if !self.flags.overlay
+            && let (Some(endpoint), Some(id)) = (
+                self.bridge.endpoint().cloned(),
+                self.active_session().and_then(|session| session.external_id()),
+            )
+        {
+            subscriptions.push(
+                external::subscription(endpoint, id.to_string())
+                    .map(|(id, event)| Message::ExternalEvent(id, event)),
+            );
+        }
         if self.flags.overlay {
             if !self.flags.private_overlay {
                 subscriptions.push(
@@ -3491,9 +3547,9 @@ impl App {
     fn submit(&mut self, voice_reply: bool) -> Task<Message> {
         if self
             .active_session()
-            .is_some_and(|session| session.external_agent)
+            .is_some_and(|session| session.external.is_some())
         {
-            return self.submit_external_agent();
+            return self.submit_external();
         }
         let mut prompt = self.input.text().trim().to_string();
         if prompt.is_empty() && self.attachments.is_empty() && self.attached_paths.is_empty() {
@@ -3529,57 +3585,63 @@ impl App {
         self.start_new_stream(prompt, attachments, voice_reply)
     }
 
-    fn submit_external_agent(&mut self) -> Task<Message> {
-        if self.copilot_request_pending.is_some() {
-            return Task::none();
+    fn submit_external(&mut self) -> Task<Message> {
+        let mut prompt = self.input.text().trim().to_string();
+        let attached_paths = self.take_attached_paths();
+        if !attached_paths.is_empty() {
+            prompt = dnd::format_prompt_with_paths(prompt, &attached_paths);
         }
-        if !self.attachments.is_empty() || !self.attached_paths.is_empty() {
-            self.error = Some(
-                "Copilot chat does not support attachments yet. Remove them to continue."
-                    .to_string(),
-            );
-            return Task::none();
-        }
-        let prompt = self.input.text().trim().to_string();
-        if prompt.is_empty() {
+        if prompt.is_empty() && self.attachments.is_empty() {
             return Task::none();
         }
         let Some(endpoint) = self.bridge.endpoint().cloned() else {
             self.error = Some(fl!("bridge-offline"));
-            if self.bridge.begin_connect() {
-                return effects::connect_bridge();
-            }
             return Task::none();
         };
-        let cwd = match std::env::current_dir() {
-            Ok(path) => path.to_string_lossy().into_owned(),
-            Err(error) => {
-                self.error = Some(format!(
-                    "Could not determine the working directory: {error}"
-                ));
-                return Task::none();
-            }
+        let Some(id) = self.active_session().and_then(|session| session.external_id()).map(str::to_owned) else {
+            return Task::none();
         };
-        let session_index = self.sessions.active_index();
-        let session_id = self
-            .active_session()
-            .and_then(|session| session.external_agent_session_id.clone());
-        if let Some(session) = self.sessions.get_mut(session_index) {
-            session
-                .messages
-                .push(session::ChatMessage::user(prompt.clone()));
-            if session.title == "Copilot" {
-                session.title = format!(
-                    "Copilot - {}",
-                    prompt.chars().take(48).collect::<String>()
-                );
-            }
-            session.message_count = session.messages.len() as i64;
-        }
-        self.copilot_request_pending = Some(session_index);
+        let attachments = self.take_attachments();
         self.input = text_editor::Content::new();
         self.error = None;
-        effects::copilot_prompt_task(endpoint, session_index, prompt, session_id, cwd)
+        Task::perform(
+            external::prompt(endpoint, id, prompt, attachments),
+            |result| cosmic::Action::App(Message::ExternalActionDone(result.map_err(|error| format!("{error:#}")))),
+        )
+    }
+
+    fn update_external_session(
+        &self,
+        endpoint: BridgeEndpoint,
+        id: String,
+        title: Option<String>,
+        archived: Option<bool>,
+    ) -> Task<Message> {
+        Task::perform(
+            async move {
+                external::update_session(endpoint.clone(), id, title, archived).await?;
+                external::list_sessions(endpoint).await
+            },
+            |result| cosmic::Action::App(Message::ExternalSessionsFetched(result.map_err(|error| format!("{error:#}")), None)),
+        )
+    }
+
+    /// POST/DELETE a sub-path of the active external session.
+    fn external_action(
+        &mut self,
+        method: reqwest::Method,
+        action: String,
+        body: Option<serde_json::Value>,
+    ) -> Task<Message> {
+        let (Some(endpoint), Some(id)) = (
+            self.bridge.endpoint().cloned(),
+            self.active_session().and_then(|session| session.external_id()).map(str::to_owned),
+        ) else {
+            return Task::none();
+        };
+        Task::perform(external::act(endpoint, method, id, action, body), |result| {
+            cosmic::Action::App(Message::ExternalActionDone(result.map_err(|error| format!("{error:#}"))))
+        })
     }
 
     fn start_new_stream(

@@ -31,6 +31,7 @@ use tracing::info;
 use tracing_subscriber::EnvFilter;
 
 mod api_error;
+mod external_agents;
 mod routes;
 mod state;
 mod translation;

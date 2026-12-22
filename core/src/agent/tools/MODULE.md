@@ -48,13 +48,18 @@ which tool calls are exposed and executed.
   BrokerTask/DelegatedAgent conversations granted the private agent route.
   Collaboration addresses agents by validated canonical task paths; inbound
   mail is model-generated context, never user approval or new authority.
+- Expose `external_agent` on the same route to delegate to ACP coding agents
+  served by the owner's desktop Agent bridge. Root forwards only to the
+  owner's private bridge endpoint and only for sessions started from the
+  calling conversation; replies are fenced as untrusted data, and the agents'
+  permission requests are answered only by the user in the Agent UI.
 
 ## Key Files
 
 | Path | Role |
 | --- | --- |
 | `registry.rs` | Tool registration, filtering, lookup, and explicit registry resources/paths |
-| `agents.rs`, `agent_path.rs` | Multi-agent tools, canonical conversation-tree paths, bounded mail, forked history, and agent-role guidance |
+| `agents.rs`, `agent_path.rs` | Multi-agent and `external_agent` tools, canonical conversation-tree paths, bounded mail, forked history, and agent-role guidance |
 | `progressive.rs` | Deferred-tool classification, compact catalog, bridge schemas, and envelope validation |
 | `guardrails.rs` | Tool exposure/dispatch policy |
 | `yu_help.rs` | Read-only progressive discovery over the shared public `yu` command tree |

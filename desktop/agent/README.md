@@ -33,9 +33,10 @@ desktop/agent/
 │   └── src/
 │       ├── main.rs         # 127.0.0.1 Axum server (/api only)
 │       ├── state.rs        # port discovery + shared yuosd client
+│       ├── external_agents.rs # ACP agent registry, processes and session store
 │       └── routes/
 │           ├── chat.rs     # POST /api/chat   (SSE stream)
-│       ├── copilot.rs  # POST /api/external-agents/copilot/prompt (ACP)
+│           ├── external_agents.rs # /api/external-agents/* (ACP sessions, SSE events)
 │           ├── activities.rs # shared Activity service + durable work admission
 │           ├── sessions.rs # canonical list/get/update/fork/history + legacy read-only projection
 │           ├── models.rs   # GET /api/models
@@ -48,6 +49,7 @@ desktop/agent/
     │   ├── stream_state.rs #   Generation-aware stream/cancel reducer
     │   ├── bridge_state.rs #   Connection/model lifecycle state
     │   ├── effects.rs      #   Async bridge and stream effects
+    │   ├── external.rs     #   External agent sessions → transcript, live events
     │   ├── voice.rs        #   Recording/transcription lifecycle state
     │   ├── overlay.rs      #   Activation and layer-window state
     │   ├── views.rs        #   Read-only widget composition
@@ -107,13 +109,42 @@ are not verified effects, and goal completion remains explicit.
            └──────────────────────────┘
 ```
 
-           The bridge also exposes a bearer-authenticated Copilot ACP route. It launches
-           the user's `copilot --acp` process for each turn and asks Copilot to load the
-           provider-owned session ID before continuing. ACP tool permission requests are
-           cancelled; this chat does not yet provide an interactive permission decision.
-           The UI currently retains external session IDs only for the lifetime of the
-           window, so reopening provider-owned sessions from the sidebar is not yet
-           implemented.
+### External agents
+
+The bridge also drives external coding agents over the Agent Client Protocol
+(ACP), after Orca. Built-in launch commands cover Copilot (`copilot --acp`),
+Claude Code (`claude-agent-acp`), Codex (`codex-acp`), Gemini, OpenCode, Qwen
+Code, Cursor, Goose, Kimi, Auggie, Droid and Cline; an agent is offered when its
+command is on `PATH`. `~/.config/yuos/external-agents.json` adds or replaces
+entries:
+
+```json
+[{"id": "my-agent", "name": "My Agent", "command": "/path/to/agent", "args": ["--acp"]}]
+```
+
+Each open session owns one agent process; it is reaped after 15 idle minutes
+without viewers. The bridge stores only the session's identity, working
+directory, title and parent conversation in
+`$XDG_STATE_HOME/yuos/external-agents/sessions.json`; the agent owns its
+transcript, which reopening replays through `session/load`.
+
+| Route | Purpose |
+| --- | --- |
+| `GET /api/external-agents` | Known agents and whether each is installed |
+| `GET/POST /api/external-agents/sessions` | List / create sessions |
+| `GET/PATCH/DELETE /api/external-agents/sessions/:id` | Read, rename or archive, delete |
+| `GET …/:id/events` | SSE: retained event log, then live events |
+| `POST …/:id/prompt` | Queue a prompt (text and images) |
+| `DELETE …/:id/queue/:prompt_id` | Drop a queued prompt |
+| `GET …/:id/status` | Running state, latest reply, pending permissions |
+| `POST …/:id/cancel` | `session/cancel`, clearing the queue |
+| `POST …/:id/permission` | Answer a `session/request_permission` |
+| `POST …/:id/model`, `…/:id/mode` | `session/set_model`, `session/set_mode` |
+
+In the UI, *New agent chat* starts a session; it streams text, thoughts, tool
+calls with results, plans (as the docked task list), permission cards, queued
+prompts, mode/model pickers and context usage. Yu can delegate with the
+`external_agent` tool; those sessions nest under the delegating conversation.
 
 Native desktop delivery is independent of this bridge. The
 [Root GUI resource](../../core/src/yuosd/gui/MODULE.md#notification-presentation)

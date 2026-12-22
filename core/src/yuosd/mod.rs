@@ -13,6 +13,7 @@ mod activity_work;
 mod administrator;
 pub mod agent_account;
 pub(crate) mod agents;
+pub(crate) mod external_agents;
 pub mod agent_client;
 pub mod agent_hooks;
 pub mod ai;

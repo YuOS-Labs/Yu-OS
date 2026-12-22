@@ -33,6 +33,7 @@ pub struct AppState {
     pub port: u16,
     pub yuosd: Client,
     pub auth_token: String,
+    pub external: crate::external_agents::SharedManager,
 }
 
 impl AppState {
@@ -47,6 +48,7 @@ impl AppState {
             port,
             yuosd,
             auth_token,
+            external: crate::external_agents::Manager::load(),
         })
     }
 }

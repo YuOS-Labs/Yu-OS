@@ -15,7 +15,7 @@ use crate::state::AppState;
 
 mod activities;
 mod chat;
-mod copilot;
+mod external_agents;
 mod models;
 mod memory;
 mod nearby;
@@ -33,7 +33,31 @@ const CHAT_MAX_HTTP_BYTES: usize = yuos_agent_protocol::MAX_CHAT_REQUEST_BYTES;
 pub fn api() -> Router<AppState> {
     Router::new()
         .route("/health", get(|| async { "ok" }))
-        .route("/external-agents/copilot/prompt", post(copilot::prompt))
+        .route("/external-agents", get(external_agents::agents))
+        .route(
+            "/external-agents/sessions",
+            get(external_agents::list).post(external_agents::create),
+        )
+        .route(
+            "/external-agents/sessions/:id",
+            get(external_agents::get)
+                .patch(external_agents::update)
+                .delete(external_agents::delete),
+        )
+        .route("/external-agents/sessions/:id/events", get(external_agents::events))
+        .route(
+            "/external-agents/sessions/:id/prompt",
+            post(external_agents::prompt).layer(DefaultBodyLimit::max(CHAT_MAX_HTTP_BYTES)),
+        )
+        .route(
+            "/external-agents/sessions/:id/queue/:prompt_id",
+            axum::routing::delete(external_agents::remove_queued),
+        )
+        .route("/external-agents/sessions/:id/status", get(external_agents::status))
+        .route("/external-agents/sessions/:id/cancel", post(external_agents::cancel))
+        .route("/external-agents/sessions/:id/permission", post(external_agents::permission))
+        .route("/external-agents/sessions/:id/model", post(external_agents::model))
+        .route("/external-agents/sessions/:id/mode", post(external_agents::mode))
         .route("/nearby",get(nearby::status))
         .route("/nearby/control",post(nearby::control))
         .route("/workspaces",get(workspaces::list))

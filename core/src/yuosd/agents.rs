@@ -337,6 +337,11 @@ fn dispatch(
         .ok_or("the task has no conversation")?;
     let registry = Registry::open(store);
     match request {
+        AgentRequest::External { request } => {
+            let uid = job.owner_uid.ok_or("the task has no owner")?;
+            super::external_agents::handle(uid, session_id, request)
+                .map(|value| AgentReply::External { value })
+        }
         AgentRequest::Peek => {
             let mut senders = Vec::new();
             for (_, mail) in registry

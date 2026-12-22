@@ -15,6 +15,7 @@ fn router() -> Router {
     let state = AppState {
         port: 0,
         auth_token: "activity-test-token".into(),
+        external: crate::external_agents::Manager::load(),
         yuosd: yuosd_client::Client::new("missing-activity-test.sock"),
     };
     crate::routes::api()

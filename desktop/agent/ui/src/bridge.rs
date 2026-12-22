@@ -32,7 +32,7 @@ pub use yuos_agent_protocol::{
 use yuos_agent_protocol::{PROTOCOL_VERSION_HEADER, ProtocolMetadata, ProtocolVersion};
 use yuos_agent_protocol::{ActivityAutoWork,ActivityAutoWorkResponse,AutoWorkSetRequest,AutoWorkEnabledRequest};
 use reqwest::header::HeaderMap;
-use serde::{Deserialize, Serialize};
+use serde::Deserialize;
 pub(crate) mod workspaces;
 
 /// Maximum age of the endpoint file before we assume the bridge is dead.
@@ -295,53 +295,6 @@ pub async fn fetch_sessions(
         .await
         .context("decoding /api/sessions")?;
     Ok(sessions)
-}
-
-#[derive(Debug, Serialize)]
-struct CopilotPromptRequest {
-    prompt: String,
-    session_id: Option<String>,
-    cwd: String,
-}
-
-#[derive(Debug, Clone, Deserialize)]
-pub struct CopilotPromptResponse {
-    pub(crate) session_id: String,
-    pub(crate) text: String,
-    pub(crate) permission_cancelled: bool,
-}
-
-pub(crate) async fn copilot_prompt(
-    endpoint: BridgeEndpoint,
-    prompt: String,
-    session_id: Option<String>,
-    cwd: String,
-) -> Result<CopilotPromptResponse> {
-    let url = bridge_url(&endpoint, "/api/external-agents/copilot/prompt");
-    let selected = selected_protocol_version(&endpoint)?;
-    let response = reqwest::Client::builder()
-        .timeout(Duration::from_secs(600))
-        .build()
-        .context("building Copilot ACP client")?
-        .post(&url)
-        .header(PROTOCOL_VERSION_HEADER, selected.0)
-        .bearer_auth(&endpoint.token)
-        .json(&CopilotPromptRequest {
-            prompt,
-            session_id,
-            cwd,
-        })
-        .send()
-        .await
-        .with_context(|| format!("POST {url}"))?;
-    validate_response_protocol(&response, selected)?;
-    if !response.status().is_success() {
-        return Err(response_error(response, &url).await);
-    }
-    response
-        .json::<CopilotPromptResponse>()
-        .await
-        .context("decoding Copilot ACP response")
 }
 
 pub async fn search_sessions(

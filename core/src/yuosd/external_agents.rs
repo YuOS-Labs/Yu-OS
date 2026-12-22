@@ -1,0 +1,181 @@
+//! Root side of the `external_agent` model tool.
+//!
+//! External coding agents (Copilot, Claude Code, Codex, ...) run under the
+//! owner's desktop Agent bridge, never in a broker. This module forwards one
+//! validated request to that bridge through the owner's private discovery
+//! file and refuses sessions that do not belong to the calling conversation.
+
+use std::io::{Read, Write};
+use std::net::{Ipv4Addr, SocketAddr, TcpStream};
+use std::os::unix::fs::{MetadataExt, OpenOptionsExt};
+use std::path::{Path, PathBuf};
+use std::time::Duration;
+
+use serde_json::{json, Value};
+
+use crate::agent::tools::agents::ExternalRequest;
+
+const TIMEOUT: Duration = Duration::from_secs(10);
+const MAX_ENDPOINT_BYTES: u64 = 4096;
+const MAX_RESPONSE_BYTES: u64 = 1024 * 1024;
+const PROTOCOL_VERSION: &str = "5";
+const MAX_TITLE_CHARS: usize = 60;
+
+struct Endpoint {
+    port: u16,
+    token: String,
+}
+
+fn owned_dir(path: &Path, uid: u32) -> Result<(), String> {
+    let metadata = std::fs::symlink_metadata(path).map_err(|_| "the desktop Agent bridge is not running")?;
+    if metadata.file_type().is_symlink() || !metadata.is_dir() || metadata.uid() != uid || metadata.mode() & 0o022 != 0 {
+        return Err("the desktop Agent bridge runtime directory is not private to its owner".into());
+    }
+    Ok(())
+}
+
+fn endpoint(uid: u32) -> Result<Endpoint, String> {
+    let runtime = PathBuf::from(format!("/run/user/{uid}"));
+    let dir = runtime.join("yuos-agent-bridge");
+    owned_dir(&runtime, uid)?;
+    owned_dir(&dir, uid)?;
+    let mut file = std::fs::OpenOptions::new()
+        .read(true)
+        .custom_flags(libc::O_NOFOLLOW)
+        .open(dir.join("endpoint.json"))
+        .map_err(|_| "the desktop Agent bridge is not running")?;
+    let metadata = file.metadata().map_err(|error| error.to_string())?;
+    if !metadata.is_file() || metadata.uid() != uid || metadata.mode() & 0o077 != 0 || metadata.len() > MAX_ENDPOINT_BYTES {
+        return Err("the desktop Agent bridge endpoint is not private to its owner".into());
+    }
+    let mut body = String::new();
+    file.read_to_string(&mut body).map_err(|error| error.to_string())?;
+    let value: Value = serde_json::from_str(&body).map_err(|_| "the desktop Agent bridge endpoint is invalid")?;
+    let port = value["port"].as_u64().and_then(|port| u16::try_from(port).ok()).filter(|port| *port > 0);
+    let token = value["token"].as_str().filter(|token| token.len() == 64 && token.bytes().all(|b| b.is_ascii_hexdigit()));
+    match (port, token) {
+        (Some(port), Some(token)) if listener_owner(port) == Some(uid) => Ok(Endpoint { port, token: token.to_string() }),
+        _ => Err("the desktop Agent bridge endpoint is invalid".into()),
+    }
+}
+
+/// uid owning the loopback listener on `port`, so Root only talks to the
+/// owner's own process.
+fn listener_owner(port: u16) -> Option<u32> {
+    let table = std::fs::read_to_string("/proc/net/tcp").ok()?;
+    let local = format!("0100007F:{port:04X}");
+    table.lines().skip(1).find_map(|line| {
+        let fields: Vec<&str> = line.split_whitespace().collect();
+        (fields.get(1) == Some(&local.as_str()) && fields.get(3) == Some(&"0A"))
+            .then(|| fields.get(7)?.parse().ok())
+            .flatten()
+    })
+}
+
+fn call(uid: u32, method: &str, path: &str, body: Option<&Value>) -> Result<Value, String> {
+    let endpoint = endpoint(uid)?;
+    let address = SocketAddr::from((Ipv4Addr::LOCALHOST, endpoint.port));
+    let mut stream = TcpStream::connect_timeout(&address, TIMEOUT).map_err(|_| "the desktop Agent bridge is not reachable")?;
+    stream.set_read_timeout(Some(TIMEOUT)).map_err(|error| error.to_string())?;
+    stream.set_write_timeout(Some(TIMEOUT)).map_err(|error| error.to_string())?;
+    let body = body.map(Value::to_string).unwrap_or_default();
+    let request = format!(
+        "{method} /api{path} HTTP/1.0\r\nHost: 127.0.0.1\r\nAuthorization: Bearer {}\r\nx-yuos-agent-protocol-version: {PROTOCOL_VERSION}\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n{body}",
+        endpoint.token,
+        body.len()
+    );
+    stream.write_all(request.as_bytes()).map_err(|error| error.to_string())?;
+    let mut response = Vec::new();
+    stream
+        .take(MAX_RESPONSE_BYTES)
+        .read_to_end(&mut response)
+        .map_err(|error| format!("reading the desktop Agent bridge reply: {error}"))?;
+    let response = String::from_utf8_lossy(&response);
+    let (head, body) = response.split_once("\r\n\r\n").ok_or("the desktop Agent bridge reply is malformed")?;
+    let status: u16 = head.split_whitespace().nth(1).and_then(|code| code.parse().ok()).unwrap_or(0);
+    let value: Value = if body.trim().is_empty() { Value::Null } else { serde_json::from_str(body).unwrap_or(Value::String(body.to_string())) };
+    if !(200..300).contains(&status) {
+        let message = value["error"].as_str().map(str::to_owned);
+        return Err(message.unwrap_or_else(|| format!("the desktop Agent bridge refused the request ({status})")));
+    }
+    Ok(value)
+}
+
+fn valid_session_id(id: &str) -> Result<(), String> {
+    if id.len() == 24 && id.bytes().all(|b| b.is_ascii_hexdigit()) {
+        Ok(())
+    } else {
+        Err("unknown external agent session".into())
+    }
+}
+
+/// The session, provided it was started from conversation `parent`.
+fn owned_session(uid: u32, parent: &str, session: &str) -> Result<Value, String> {
+    valid_session_id(session)?;
+    let value = call(uid, "GET", &format!("/external-agents/sessions/{session}"), None)?;
+    if value["parent_id"].as_str() != Some(parent) {
+        return Err("that external agent session belongs to another conversation".into());
+    }
+    Ok(value)
+}
+
+fn title(message: &str) -> String {
+    let line = message.lines().find(|line| !line.trim().is_empty()).unwrap_or_default().trim();
+    let mut title: String = line.chars().take(MAX_TITLE_CHARS).collect();
+    if line.chars().count() > MAX_TITLE_CHARS {
+        title.push('…');
+    }
+    title
+}
+
+pub(crate) fn handle(uid: u32, parent: &str, request: ExternalRequest) -> Result<Value, String> {
+    match request {
+        ExternalRequest::List => {
+            let agents = call(uid, "GET", "/external-agents", None)?;
+            let sessions = call(uid, "GET", "/external-agents/sessions", None)?;
+            let sessions: Vec<Value> = sessions
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter(|session| session["parent_id"].as_str() == Some(parent))
+                .map(|session| json!({
+                    "session": session["id"],
+                    "agent": session["agent"],
+                    "title": session["title"],
+                    "cwd": session["cwd"],
+                    "running": session["running"],
+                }))
+                .collect();
+            Ok(json!({ "agents": agents, "sessions": sessions }))
+        }
+        ExternalRequest::Start { agent, message, cwd } => {
+            crate::agent::tools::agents::validate_message(&message)?;
+            let created = call(
+                uid,
+                "POST",
+                "/external-agents/sessions",
+                Some(&json!({ "agent": agent, "cwd": cwd, "parent_id": parent, "title": title(&message) })),
+            )?;
+            let session = created["id"].as_str().ok_or("the desktop Agent bridge omitted the session")?.to_string();
+            call(uid, "POST", &format!("/external-agents/sessions/{session}/prompt"), Some(&json!({ "text": message })))?;
+            Ok(json!({ "session": session, "agent": created["agent"], "cwd": created["cwd"] }))
+        }
+        ExternalRequest::Send { session, message } => {
+            crate::agent::tools::agents::validate_message(&message)?;
+            owned_session(uid, parent, &session)?;
+            call(uid, "POST", &format!("/external-agents/sessions/{session}/prompt"), Some(&json!({ "text": message })))?;
+            Ok(json!({ "session": session, "queued": true }))
+        }
+        ExternalRequest::Status { session } => {
+            let record = owned_session(uid, parent, &session)?;
+            let mut status = call(uid, "GET", &format!("/external-agents/sessions/{session}/status"), None)?;
+            status["agent"] = record["agent"].clone();
+            Ok(status)
+        }
+        ExternalRequest::Cancel { session } => {
+            owned_session(uid, parent, &session)?;
+            call(uid, "POST", &format!("/external-agents/sessions/{session}/cancel"), None)?;
+            Ok(json!({ "session": session, "cancelled": true }))
+        }
+    }
+}

@@ -192,8 +192,7 @@ pub(crate) struct LocalSession {
     pub(crate) legacy: bool,
     pub(crate) running: bool,
     pub(crate) temporary: bool,
-    pub(crate) external_agent: bool,
-    pub(crate) external_agent_session_id: Option<String>,
+    pub(crate) external: Option<crate::external::ExternalState>,
 }
 
 impl LocalSession {
@@ -216,8 +215,7 @@ impl LocalSession {
             legacy: false,
             running: false,
             temporary: false,
-            external_agent: false,
-            external_agent_session_id: None,
+            external: None,
         }
     }
 
@@ -229,13 +227,20 @@ impl LocalSession {
         }
     }
 
-    fn new_external_agent() -> Self {
+    fn from_external(session: &yuos_agent_protocol::ExternalSession) -> Self {
         Self {
-            title: "Copilot".to_string(),
-            manageable: false,
-            external_agent: true,
+            title: session.title.clone(),
+            parent_id: session.parent_id.clone(),
+            last_ts_ms: Some(session.updated_ms),
+            archived: session.archived,
+            running: session.running,
+            external: Some(crate::external::ExternalState::from_session(session)),
             ..Self::new()
         }
+    }
+
+    pub(crate) fn external_id(&self) -> Option<&str> {
+        self.external.as_ref().map(|external| external.id.as_str())
     }
 
     fn from_summary(summary: &SessionSummary) -> Self {
@@ -257,8 +262,7 @@ impl LocalSession {
             legacy: summary.legacy,
             running: summary.running,
             temporary: false,
-            external_agent: false,
-            external_agent_session_id: None,
+            external: None,
         }
     }
 
@@ -401,9 +405,46 @@ impl SessionState {
         self.active = self.sessions.len() - 1;
     }
 
-    pub(crate) fn new_external_agent_session(&mut self) {
-        self.sessions.push(LocalSession::new_external_agent());
-        self.active = self.sessions.len() - 1;
+    /// Merge the bridge's external agent sessions; returns the index of `select`.
+    pub(crate) fn merge_external(
+        &mut self,
+        sessions: Vec<yuos_agent_protocol::ExternalSession>,
+        select: Option<&str>,
+    ) -> Option<usize> {
+        let ids: std::collections::HashSet<&str> = sessions.iter().map(|session| session.id.as_str()).collect();
+        let active_id = self.active().and_then(|session| session.external_id()).map(str::to_owned);
+        for session in &mut self.sessions {
+            if session.external_id().is_some_and(|id| !ids.contains(id)) {
+                session.archived = true;
+            }
+        }
+        for remote in &sessions {
+            match self.sessions.iter_mut().find(|session| session.external_id() == Some(remote.id.as_str())) {
+                Some(existing) => {
+                    existing.title = remote.title.clone();
+                    existing.parent_id = remote.parent_id.clone();
+                    existing.archived = remote.archived;
+                    existing.last_ts_ms = Some(remote.updated_ms);
+                    if active_id.as_deref() != Some(remote.id.as_str()) {
+                        existing.running = remote.running;
+                    }
+                }
+                None => self.sessions.push(LocalSession::from_external(remote)),
+            }
+        }
+        let index = select.and_then(|id| self.sessions.iter().position(|session| session.external_id() == Some(id)));
+        if let Some(index) = index {
+            self.active = index;
+        }
+        index
+    }
+
+    pub(crate) fn apply_external(&mut self, id: &str, event: yuos_agent_protocol::ExternalEvent) -> bool {
+        let Some(session) = self.sessions.iter_mut().find(|session| session.external_id() == Some(id)) else {
+            return false;
+        };
+        crate::external::apply(session, event);
+        true
     }
 
     pub(crate) fn is_active_temporary(&self) -> bool {

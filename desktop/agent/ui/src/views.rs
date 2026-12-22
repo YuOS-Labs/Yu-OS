@@ -2516,6 +2516,36 @@ impl App {
 
     /// Orca's question card: the question, then numbered answer tiles. A pick
     /// sends at once; the composer below takes any other answer.
+    fn permission_card(permission: &crate::external::PendingPermission) -> Element<'_, Message> {
+        let mut options = Row::new().spacing(8);
+        for option in &permission.options {
+            let kind = if option.kind.starts_with("allow") { Btn::Primary } else { Btn::Outline };
+            options = options.push(text_button(
+                None,
+                option.name.clone(),
+                kind,
+                30.0,
+                Some(Message::ExternalPermission(permission.request_id.clone(), Some(option.id.clone()))),
+            ));
+        }
+        container(
+            Column::new()
+                .push(
+                    Row::new()
+                        .push(lucide(icons::SHIELD_CHECK, 15))
+                        .push(text(permission.title.clone()).size(14.0).font(semibold()).width(Length::Fill))
+                        .spacing(8)
+                        .align_y(Alignment::Center),
+                )
+                .push(options)
+                .spacing(10)
+                .padding(14),
+        )
+        .width(Length::Fill)
+        .class(theme::Container::custom(styles::question_card))
+        .into()
+    }
+
     fn question_card(question: presented::Question) -> Element<'static, Message> {
         let mut header = Column::new().spacing(4).push(
             Row::new()
@@ -2647,8 +2677,9 @@ impl App {
         } else {
             fl!("ask-anything")
         };
-        let copilot_busy = self.copilot_request_pending == Some(self.sessions.active_index());
-        let can_submit = !self.voice.is_active() && !copilot_busy && self.active_history_ready();
+        let external = self.active_session().and_then(|session| session.external.as_ref());
+        let external_running = external.is_some() && self.active_session().is_some_and(|session| session.running);
+        let can_submit = !self.voice.is_active() && self.active_history_ready();
         let voice_active = self.voice.is_active();
         let has_text = !self.input.text().trim().is_empty();
 
@@ -2710,7 +2741,7 @@ impl App {
                     }
                 }
                 if focused && matches!(press.key, Key::Named(Named::Enter)) {
-                    if streaming && press.modifiers.command() {
+                    if streaming && external.is_none() && press.modifiers.command() {
                         Some(text_editor::Binding::Custom(Message::QueueSubmit))
                     } else if press.modifiers.shift() {
                         Some(text_editor::Binding::Enter)
@@ -2769,7 +2800,51 @@ impl App {
 
         toolbar = toolbar.push(widget::space::horizontal());
 
-        if streaming {
+        if let Some(state) = external {
+            let menu = self.external_menu;
+            let choice = |list: &[yuos_agent_protocol::ExternalChoice], current: &Option<String>| {
+                current
+                    .as_ref()
+                    .map(|id| list.iter().find(|choice| &choice.id == id).map_or(id.clone(), |choice| choice.name.clone()))
+            };
+            if !state.modes.is_empty() {
+                toolbar = toolbar.push(crate::pages::dropdown(
+                    choice(&state.modes, &state.mode),
+                    "Mode",
+                    state
+                        .modes
+                        .iter()
+                        .map(|mode| (mode.name.clone(), Message::ExternalSelectMode(mode.id.clone())))
+                        .collect(),
+                    menu == Some("mode"),
+                    Some(Message::ExternalMenu(Some("mode"))),
+                    Message::ExternalMenu(None),
+                    200.0,
+                    false,
+                ));
+            }
+            if !state.models.is_empty() {
+                toolbar = toolbar.push(crate::pages::dropdown(
+                    choice(&state.models, &state.model),
+                    "Model",
+                    state
+                        .models
+                        .iter()
+                        .map(|model| (model.name.clone(), Message::ExternalSelectModel(model.id.clone())))
+                        .collect(),
+                    menu == Some("model"),
+                    Some(Message::ExternalMenu(Some("model"))),
+                    Message::ExternalMenu(None),
+                    260.0,
+                    false,
+                ));
+            }
+            if let Some((used, size)) = state.usage.filter(|(_, size)| *size > 0) {
+                toolbar = toolbar.push(muted(format!("{}%", used * 100 / size), 11.5));
+            }
+        }
+
+        if streaming || external_running {
             toolbar = toolbar.push(circle_icon_button(
                 icons::SQUARE,
                 12,
@@ -2819,7 +2894,7 @@ impl App {
 
         let has_payload =
             has_text || !self.attachments.is_empty() || !self.attached_paths.is_empty();
-        if streaming {
+        if streaming && external.is_none() {
             toolbar = toolbar.push(circle_icon_button(
                 icons::LIST_PLUS,
                 15,
@@ -2960,6 +3035,46 @@ impl App {
         if let Some(question) = question {
             content = content.push(Self::question_card(question));
         }
+        if let Some(state) = external {
+            for prompt in &state.queue {
+                content = content.push(
+                    container(
+                        Row::new()
+                            .push(lucide(icons::CLOCK, 13))
+                            .push(
+                                text(prompt.text.clone())
+                                    .size(12.5)
+                                    .wrapping(Wrapping::None)
+                                    .ellipsize(Ellipsize::End(EllipsizeHeightLimit::Lines(1)))
+                                    .width(Length::Fill),
+                            )
+                            .push(icon_button(
+                                icons::X,
+                                12,
+                                22.0,
+                                Btn::Ghost,
+                                Some(Message::ExternalRemoveQueued(prompt.id.clone())),
+                            ))
+                            .spacing(8)
+                            .align_y(Alignment::Center),
+                    )
+                    .padding([6, 12])
+                    .class(theme::Container::custom(styles::card)),
+                );
+            }
+            for permission in &state.permissions {
+                content = content.push(Self::permission_card(permission));
+            }
+            if !state.ready && !external_running {
+                content = content.push(
+                    Row::new()
+                        .push(lucide(icons::LOADER_CIRCLE, 12))
+                        .push(muted(format!("Starting {}…", state.agent_name), 12.0))
+                        .spacing(8)
+                        .align_y(Alignment::Center),
+                );
+            }
+        }
         content = content.push(composer);
 
         let padding: [u16; 4] = if compact { [0, 0, 0, 0] } else { [6, 20, 16, 20] };
@@ -3019,6 +3134,51 @@ impl App {
         .into()
     }
 
+    /// "New agent chat" with a popup of the external agents the bridge knows.
+    fn agent_picker(&self) -> Element<'_, Message> {
+        let trigger = text_button(
+            Some(icons::BOT),
+            "New agent chat",
+            Btn::Outline,
+            32.0,
+            (!self.stream.is_active()).then_some(Message::ToggleAgentPicker),
+        )
+        .width(Length::Fill);
+        if !self.agent_picker_open {
+            return trigger.into();
+        }
+        let mut menu = Column::new().spacing(2);
+        for agent in &self.external_agents {
+            let mut row = Column::new().push(text(agent.name.clone()).size(13.0).font(medium()));
+            if !agent.available
+                && let Some(hint) = &agent.install_hint
+            {
+                row = row.push(muted(hint.clone(), 10.5));
+            }
+            menu = menu.push(
+                button::custom(row.spacing(2))
+                    .width(Length::Fill)
+                    .padding([6, 8])
+                    .class(styles::btn(Btn::Ghost))
+                    .on_press_maybe(agent.available.then(|| Message::NewExternalAgentSession(agent.id.clone()))),
+            );
+        }
+        if self.external_agents.is_empty() {
+            menu = menu.push(container(muted("Loading…", 12.0)).padding([6, 8]));
+        }
+        widget::popover(trigger)
+            .popup(
+                container(scrollable(menu).height(Length::Shrink))
+                    .max_height(360.0)
+                    .width(Length::Fixed(SIDEBAR_WIDTH - 32.0))
+                    .padding(4)
+                    .class(theme::Container::custom(styles::card)),
+            )
+            .position(widget::popover::Position::Bottom)
+            .on_close(Message::ToggleAgentPicker)
+            .into()
+    }
+
     /// A conversation row followed, when expanded, by its child conversations.
     fn session_tree<'a>(
         &'a self,
@@ -3062,7 +3222,6 @@ impl App {
     ) -> Element<'a, Message> {
         let active = !self.page_open() && index == self.sessions.active_index();
         let working = session.running
-            || self.copilot_request_pending == Some(index)
             || ((self.stream.is_active() || self.stream.is_cancelling())
                 && self.stream.session_index() == Some(index));
         let indicator: Element<'_, Message> = if working {
@@ -3106,6 +3265,9 @@ impl App {
             .align_y(Alignment::Center);
         if session.legacy {
             label = label.push(muted("READ ONLY", 9.0).wrapping(Wrapping::None));
+        }
+        if let Some(external) = &session.external {
+            label = label.push(muted(external.agent_name.to_uppercase(), 9.0).wrapping(Wrapping::None));
         }
         let select = button::custom(label)
             .width(Length::Fill)
@@ -3155,7 +3317,7 @@ impl App {
         let menu = container(
             Column::new()
                 .push(item(icons::PENCIL, "Rename", Message::BeginRenameSession(index)))
-                .push(item(icons::GIT_FORK, "Fork conversation", Message::ForkSession(index)))
+                .push_maybe(session.external.is_none().then(|| item(icons::GIT_FORK, "Fork conversation", Message::ForkSession(index))))
                 .push(container(hrule()).padding([4, 0]))
                 .push(item(icons::ARCHIVE, "Archive", Message::ArchiveSession(index)))
                 .width(Length::Fixed(192.0)),
@@ -3287,20 +3449,7 @@ impl App {
                 )
                 .padding([0, 8]),
             )
-            .push(
-                container(
-                    text_button(
-                        None,
-                        "Copilot chat",
-                        Btn::Outline,
-                        32.0,
-                        (!self.stream.is_active() && self.copilot_request_pending.is_none())
-                            .then_some(Message::NewExternalAgentSession),
-                    )
-                    .width(Length::Fill),
-                )
-                .padding([0, 8]),
-            )
+            .push(container(self.agent_picker()).padding([0, 8]))
             .spacing(8)
             .padding(8);
 
@@ -3354,7 +3503,7 @@ impl App {
                     && !session.archived
                     && (session.remote_id.is_some()
                         || !session.messages.is_empty()
-                        || session.external_agent)
+                        || session.external.is_some())
             })
             .collect::<Vec<_>>();
         let total = visible.len();
