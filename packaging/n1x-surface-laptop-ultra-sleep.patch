@@ -1,0 +1,154 @@
+platform/surface: let the Surface Laptop Ultra survive long sleeps
+
+An N1x that has stayed in its deepest suspend-to-idle state for more than
+about nine hours resets at the wake, and the boot that follows can hang until
+the power button is held. The limit is the same on the ASUS and Lenovo N1x
+laptops, and near 2^30 cycles of a 32.768 kHz clock (9.1 h). A sleep that
+left the state all the time survived longer ones, so interrupt every stay
+after two hours with a spare always-on timer. That is no wakeup event: the
+machine goes straight back to the deepest state.
+
+Based on amurgola's n1x_wake_timer and Hiroyuki Ikegami's measurements,
+https://github.com/amurgola/yoga-9-16n1x11-linux/tree/main/hw/waketimer
+https://github.com/ikegam/surface-ultra-misc/tree/main/wake-timer
+---
+diff --git a/drivers/platform/surface/Kconfig b/drivers/platform/surface/Kconfig
+index adb0d69..acfe4e3 100644
+--- a/drivers/platform/surface/Kconfig
++++ b/drivers/platform/surface/Kconfig
+@@ -239,4 +239,13 @@ config SURFACE_LAPTOP_ULTRA_BUTTON
+ 	  Driver for the power button of the Microsoft Surface Laptop Ultra
+ 	  (NVIDIA N1x).
+ 
++config SURFACE_LAPTOP_ULTRA_SLEEP
++	tristate "Surface Laptop Ultra long sleep support"
++	depends on ARM64 && ACPI && SUSPEND
++	default m
++	help
++	  Interrupts the deepest sleep state of the Microsoft Surface Laptop
++	  Ultra (NVIDIA N1x) every two hours: after a stay of more than about
++	  nine hours the SoC resets when it wakes up.
++
+ endif # SURFACE_PLATFORMS
+diff --git a/drivers/platform/surface/Makefile b/drivers/platform/surface/Makefile
+index b8a5954..5850e51 100644
+--- a/drivers/platform/surface/Makefile
++++ b/drivers/platform/surface/Makefile
+@@ -16,5 +16,6 @@ obj-$(CONFIG_SURFACE_DTX)		+= surface_dtx.o
+ obj-$(CONFIG_SURFACE_GPE)		+= surface_gpe.o
+ obj-$(CONFIG_SURFACE_HOTPLUG)		+= surface_hotplug.o
+ obj-$(CONFIG_SURFACE_LAPTOP_ULTRA_BUTTON) += surface_laptop_ultra_button.o
++obj-$(CONFIG_SURFACE_LAPTOP_ULTRA_SLEEP) += surface_laptop_ultra_sleep.o
+ obj-$(CONFIG_SURFACE_PLATFORM_PROFILE)	+= surface_platform_profile.o
+ obj-$(CONFIG_SURFACE_PRO3_BUTTON)	+= surfacepro3_button.o
+diff --git a/drivers/platform/surface/surface_laptop_ultra_sleep.c b/drivers/platform/surface/surface_laptop_ultra_sleep.c
+new file mode 100644
+index 0000000..a31d986
+--- /dev/null
++++ b/drivers/platform/surface/surface_laptop_ultra_sleep.c
+@@ -0,0 +1,105 @@
++// SPDX-License-Identifier: GPL-2.0
++/*
++ * Long sleeps of the Surface Laptop Ultra (NVIDIA N1x).
++ *
++ * The SoC resets at the wake that ends a stay of more than about nine hours
++ * in its deepest suspend-to-idle state. Interrupt the stay every two hours.
++ * The interrupt is not a wakeup event, so the machine stays asleep.
++ *
++ * The timer is a spare one of the always-on memory-mapped timer frames in the
++ * GTDT, found to wake the SoC by amurgola's n1x_wake_timer:
++ * https://github.com/amurgola/yoga-9-16n1x11-linux/tree/main/hw/waketimer
++ */
++#include <linux/acpi.h>
++#include <linux/interrupt.h>
++#include <linux/io.h>
++#include <linux/io-64-nonatomic-lo-hi.h>
++#include <linux/module.h>
++#include <linux/suspend.h>
++#include <clocksource/arm_arch_timer.h>
++
++#define STAY_SECONDS	7200
++
++#define FRAME_BASE	0x1c450000
++#define FRAME_GSI	731
++#define CNTP_CVAL	0x20
++#define CNTP_CTL	0x2c
++#define CTL_ENABLE	BIT(0)
++#define CTL_ISTATUS	BIT(2)
++
++static void __iomem *frame;
++static int irq;
++
++static void arm_timer(void)
++{
++	u64 stay = (u64)STAY_SECONDS * arch_timer_get_cntfrq();
++
++	lo_hi_writeq(arch_timer_read_counter() + stay, frame + CNTP_CVAL);
++	writel(CTL_ENABLE, frame + CNTP_CTL);
++}
++
++static irqreturn_t slu_sleep_irq(int irq, void *data)
++{
++	if (!(readl(frame + CNTP_CTL) & CTL_ISTATUS))
++		return IRQ_NONE;
++
++	arm_timer();
++	return IRQ_HANDLED;
++}
++
++static int slu_sleep_notify(struct notifier_block *nb, unsigned long event, void *data)
++{
++	if (event == PM_SUSPEND_PREPARE)
++		arm_timer();
++	else if (event == PM_POST_SUSPEND)
++		writel(0, frame + CNTP_CTL);
++
++	return NOTIFY_OK;
++}
++
++static struct notifier_block slu_sleep_nb = { .notifier_call = slu_sleep_notify };
++
++static int __init slu_sleep_init(void)
++{
++	int ret;
++
++	if (!acpi_dev_present("MSHW0733", NULL, -1))
++		return -ENODEV;
++
++	frame = ioremap(FRAME_BASE, SZ_4K);
++	if (!frame)
++		return -ENOMEM;
++	writel(0, frame + CNTP_CTL);
++
++	irq = acpi_register_gsi(NULL, FRAME_GSI, ACPI_LEVEL_SENSITIVE, ACPI_ACTIVE_HIGH);
++	if (irq < 0) {
++		ret = irq;
++		goto unmap;
++	}
++	ret = request_irq(irq, slu_sleep_irq, IRQF_NO_SUSPEND, "surface-laptop-ultra-sleep", &slu_sleep_nb);
++	if (ret)
++		goto unregister;
++	register_pm_notifier(&slu_sleep_nb);
++	return 0;
++
++unregister:
++	acpi_unregister_gsi(FRAME_GSI);
++unmap:
++	iounmap(frame);
++	return ret;
++}
++module_init(slu_sleep_init);
++
++static void __exit slu_sleep_exit(void)
++{
++	unregister_pm_notifier(&slu_sleep_nb);
++	writel(0, frame + CNTP_CTL);
++	free_irq(irq, &slu_sleep_nb);
++	acpi_unregister_gsi(FRAME_GSI);
++	iounmap(frame);
++}
++module_exit(slu_sleep_exit);
++
++MODULE_ALIAS("acpi*:MSHW0733:*");
++MODULE_DESCRIPTION("Surface Laptop Ultra (N1x) long sleep support");
++MODULE_LICENSE("GPL");

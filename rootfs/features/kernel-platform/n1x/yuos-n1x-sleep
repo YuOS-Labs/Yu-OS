@@ -1,0 +1,10 @@
+#!/bin/sh
+# Keys pressed through the closed lid of a Surface Laptop Ultra (NVIDIA N1x) must not wake it in a bag.
+case $1 in
+    pre) grep -qs closed /proc/acpi/button/lid/*/state || exit 0; wakeup=disabled ;;
+    post) wakeup=enabled ;;
+    *) exit 0 ;;
+esac
+for device in /sys/bus/i2c/devices/i2c-MSHW0794:00 /sys/bus/i2c/devices/i2c-MSHW0734:00; do
+    [ ! -w "$device/power/wakeup" ] || echo "$wakeup" >"$device/power/wakeup"
+done

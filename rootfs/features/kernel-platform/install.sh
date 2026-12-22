@@ -195,6 +195,7 @@ if [[ $platform == aarch64-n1x ]]; then
     install -Dm0755 "$n1x/yuos-n1x-backlight" "$ROOTFS/usr/share/initramfs-tools/scripts/init-premount/yuos-n1x-backlight"
     install -Dm0644 "$n1x/70-yuos-n1x-cppc.rules" "$ROOTFS/usr/lib/udev/rules.d/70-yuos-n1x-cppc.rules"
     install -Dm0644 "$n1x/yuos-n1x-cppc.service" "$ROOTFS/usr/lib/systemd/system/yuos-n1x-cppc.service"
+    install -Dm0755 "$n1x/yuos-n1x-sleep" "$ROOTFS/usr/lib/systemd/system-sleep/yuos-n1x-sleep"
     install -Dm0644 "$n1x/99-yuos-n1x.quirks" "$ROOTFS/usr/share/libinput/99-yuos-n1x.quirks"
     ucm="$ROOTFS/usr/share/alsa/ucm2"
     install -Dm0644 -t "$ucm/MediaTek/mt8901-soundwir" "$n1x"/ucm/*.conf

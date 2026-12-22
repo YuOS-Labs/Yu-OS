@@ -1,0 +1,44 @@
+NVIDIA N1x: keep RM running while an engineering Surface Laptop Ultra sleeps
+
+On suspend the driver unloads the GPU and leaves its power to the platform.
+Suspend-to-idle does not cut it. Retail units use GC6 through
+NVreg_EnableS0ixPowerManagement=1 instead, but the engineering VBIOS
+(subsystem 10de:0000) does not offer GC6. Without RM the GPU draws 7.5 W and
+its link to the SoC another 1.5 W: the machine used 12 W asleep, more than
+awake with the display off. With RM and the GSP in charge an idle GPU draws
+0.7 W, so suspend the display alone. The machine then sleeps at 2 to 4 W.
+---
+diff --git a/kernel-open/nvidia/nv.c b/kernel-open/nvidia/nv.c
+index 5e710d9..fa31f97 100644
+--- a/kernel-open/nvidia/nv.c
++++ b/kernel-open/nvidia/nv.c
+@@ -4861,7 +4861,18 @@ nvidia_suspend(
+ 
+     nvidia_modeset_suspend(nv->gpu_id);
+ 
+-    status = nv_power_management(nv, pm_action);
++    /*
++     * Suspending RM leaves the GPU's power to the platform, which does not
++     * cut it in suspend-to-idle. An engineering Surface Laptop Ultra, whose
++     * VBIOS lacks GC6 support, then draws 9 W more than an idle GPU does, so
++     * let RM and the GSP stay in charge of it and suspend the display alone.
++     */
++    nv->d0_state_in_suspend =
++        (pm_action == NV_PM_ACTION_STANDBY) &&
++        (nv->pci_info.vendor_id == 0x10de) && (nv->pci_info.device_id == 0x2e03) &&
++        (nv->subsystem_vendor == 0x10de) && (nv->subsystem_id == 0x0000);
++    if (!nv->d0_state_in_suspend)
++        status = nv_power_management(nv, pm_action);
+ 
+     nv->flags |= NV_FLAG_SUSPENDED;
+ 
+@@ -4950,7 +4961,8 @@ nvidia_resume(
+     }
+     else
+     {
+-        status = nv_power_management(nv, pm_action);
++        if (!nv->d0_state_in_suspend || (nv->flags & NV_FLAG_PASSTHRU) != 0)
++            status = nv_power_management(nv, pm_action);
+ 
+         if (status == NV_OK)
+         {

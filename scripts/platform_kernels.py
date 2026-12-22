@@ -337,7 +337,9 @@ def nvidia_package(profile, source, provenance, work, out, kernel_version):
     options.parent.mkdir(parents=True)
     # The memmap must exist before nvidia maps the Surface Laptop Ultra carveout.
     softdep = "softdep nvidia pre: n1x_carveout_memmap post: nvidia_drm" if carveout else "softdep nvidia post: nvidia_drm"
-    options.write_text(f"options nvidia_drm modeset=1 fbdev=1\n{softdep}\n", encoding="utf-8")
+    # These laptops sleep in suspend-to-idle; without S0ix support the display stays dark after it.
+    options.write_text(f"options nvidia NVreg_EnableS0ixPowerManagement=1\noptions nvidia_drm modeset=1 fbdev=1\n{softdep}\n",
+                       encoding="utf-8")
     package(
         stage, out, "yuos-nvidia-platform", version + "+yuos4", profile["arch"],
         f"linux-image-{release.lower()} (= {kernel_version}), libglvnd0, libegl1, libgl1, libgbm1, libx11-6, libxext6, libvulkan1, "
