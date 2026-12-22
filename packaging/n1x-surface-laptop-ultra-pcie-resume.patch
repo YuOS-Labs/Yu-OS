@@ -1,0 +1,129 @@
+PCI: mtk-pwrap: let devices start after system suspend
+
+The firmware's _DSM function 8 says that the devices below its PCIe hosts
+are ready once they have power. The SSPM, which powers the hosts up after
+system suspend, waits for the link alone though. In about one wake of
+thirty, the Gen5 SSD of a Surface Laptop Ultra takes its link down again
+while it starts, and is back after some 45 ms, at 2.5 GT/s. An access in that
+moment goes unanswered. The SSD is found inaccessible, the next accesses
+stall the bus, and the SoC resets. When it goes well, the SSPM brings the
+link up at the low speed from then on: 0.7 instead of 7.3 GiB/s.
+
+Ignore _DSM function 8 on these hosts, so that the PCI core waits as PCIe
+asks, and train a link again that came back slower than it was at boot.
+---
+diff --git a/drivers/pci/pci-driver.c b/drivers/pci/pci-driver.c
+index 049da85..a27f728 100644
+--- a/drivers/pci/pci-driver.c
++++ b/drivers/pci/pci-driver.c
+@@ -1026,8 +1026,10 @@ static int pci_pm_resume_noirq(struct device *dev)
+ 	pci_fixup_device(pci_fixup_resume_early, pci_dev);
+ 	pcie_pme_root_status_cleanup(pci_dev);
+ 
+-	if (!skip_bus_pm && prev_state == PCI_D3cold)
++	if (!skip_bus_pm && prev_state == PCI_D3cold) {
+ 		pci_pm_bridge_power_up_actions(pci_dev);
++		mtk_pci_pwrap_restore_link(pci_dev);
++	}
+ 
+ 	if (pci_has_legacy_pm_support(pci_dev))
+ 		return 0;
+diff --git a/drivers/pci/pci-mtk-pwrap.c b/drivers/pci/pci-mtk-pwrap.c
+index 3496a20..d0d367a 100644
+--- a/drivers/pci/pci-mtk-pwrap.c
++++ b/drivers/pci/pci-mtk-pwrap.c
+@@ -35,6 +35,7 @@ struct mtk_pci_pwrap_port {
+ 	struct mtk_pci_pwrap_ctrl *ctrl;
+ 	struct list_head list;
+ 	bool system_ready;
++	u16 link_speed;
+ };
+ 
+ static DEFINE_MUTEX(mtk_pci_pwrap_lock);
+@@ -207,6 +208,12 @@ static void mtk_pci_pwrap_release_port(void *data)
+ 	mutex_unlock(&mtk_pci_pwrap_lock);
+ }
+ 
++static int mtk_pci_pwrap_set_delay(struct pci_dev *pdev, void *data)
++{
++	pdev->d3cold_delay = PCI_PM_D3COLD_WAIT;
++	return 0;
++}
++
+ void mtk_pci_pwrap_init(struct pci_dev *pdev)
+ {
+ 	struct mtk_pci_pwrap_ctrl *ctrl;
+@@ -263,6 +270,8 @@ void mtk_pci_pwrap_init(struct pci_dev *pdev)
+ 
+ 	port->pdev = pdev;
+ 	port->ctrl = ctrl;
++	pcie_capability_read_word(pdev, PCI_EXP_LNKSTA, &port->link_speed);
++	port->link_speed &= PCI_EXP_LNKSTA_CLS;
+ 	list_add(&port->list, &mtk_pci_pwrap_ports);
+ 	ctrl->port_count++;
+ 
+@@ -276,6 +285,17 @@ void mtk_pci_pwrap_init(struct pci_dev *pdev)
+ 
+ out_unlock:
+ 	mutex_unlock(&mtk_pci_pwrap_lock);
++
++	/*
++	 * _DSM function 8 of the host says that devices are ready once they have
++	 * power, but the SSPM waits for their link alone. An SSD that is still
++	 * starting takes the link down again, and an access in that moment stalls
++	 * the bus until the SoC resets. Wait as long as PCIe asks.
++	 */
++	if (mtk_pci_pwrap_is_managed(pdev) && pdev->subordinate) {
++		pci_find_host_bridge(pdev->bus)->ignore_reset_delay = 0;
++		pci_walk_bus(pdev->subordinate, mtk_pci_pwrap_set_delay, NULL);
++	}
+ out_free_path:
+ 	ACPI_FREE(path);
+ }
+@@ -294,6 +314,26 @@ bool mtk_pci_pwrap_is_managed(struct pci_dev *pdev)
+ 	return managed;
+ }
+ 
++/*
++ * When the device took the link down while it started, the link may be back at
++ * 2.5 GT/s only, and the SSPM keeps that speed from then on. Train it again.
++ */
++void mtk_pci_pwrap_restore_link(struct pci_dev *pdev)
++{
++	struct mtk_pci_pwrap_port *port;
++	u16 status;
++
++	mutex_lock(&mtk_pci_pwrap_lock);
++	port = mtk_pci_pwrap_find_port_locked(pdev);
++	if (port) {
++		pcie_capability_read_word(pdev, PCI_EXP_LNKSTA, &status);
++		if ((status & PCI_EXP_LNKSTA_DLLLA) &&
++		    (status & PCI_EXP_LNKSTA_CLS) < port->link_speed)
++			pcie_retrain_link(pdev, true);
++	}
++	mutex_unlock(&mtk_pci_pwrap_lock);
++}
++
+ static void __noreturn mtk_pci_pwrap_fail_stop(void)
+ {
+ 	/*
+diff --git a/drivers/pci/pci.h b/drivers/pci/pci.h
+index 8dcc1c3..f10cc83 100644
+--- a/drivers/pci/pci.h
++++ b/drivers/pci/pci.h
+@@ -283,6 +283,7 @@ void mtk_pci_pwrap_init(struct pci_dev *dev);
+ bool mtk_pci_pwrap_is_managed(struct pci_dev *dev);
+ void mtk_pci_pwrap_suspend_noirq(struct pci_dev *dev);
+ void mtk_pci_pwrap_resume_noirq(struct pci_dev *dev);
++void mtk_pci_pwrap_restore_link(struct pci_dev *dev);
+ #else
+ static inline void mtk_pci_pwrap_init(struct pci_dev *dev) { }
+ 
+@@ -294,6 +295,7 @@ static inline bool mtk_pci_pwrap_is_managed(struct pci_dev *dev)
+ static inline void mtk_pci_pwrap_suspend_noirq(struct pci_dev *dev) { }
+ 
+ static inline void mtk_pci_pwrap_resume_noirq(struct pci_dev *dev) { }
++static inline void mtk_pci_pwrap_restore_link(struct pci_dev *dev) { }
+ #endif
+ void pci_pme_wakeup_bus(struct pci_bus *bus);
+ void pci_pme_restore(struct pci_dev *dev);
