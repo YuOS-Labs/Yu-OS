@@ -186,11 +186,6 @@ pub async fn restore(params: Value, authority: &Decision) -> Result<Value, Broke
                 "native systemd restore requires root yuosd",
             ));
         }
-        if super::server::desktop_accounts::restricted(authority.owner_uid()) {
-            return Err(BrokerError::authorization(
-                "Changing system services requires an administrator",
-            ));
-        }
         let unit = required_string(&params, "unit")?;
         let active = required_bool(&params, "active")?;
         let enabled = optional_bool(&params, "enabled")?;
@@ -201,6 +196,12 @@ pub async fn restore(params: Value, authority: &Decision) -> Result<Value, Broke
         validate_unit_name(&unit).map_err(BrokerError::execution)?;
         validate_restore_record(&mutation_session, mutation_seq, &unit, active, enabled)
             .map_err(BrokerError::execution)?;
+        super::administrator::authorize(
+            authority.owner_uid(),
+            super::administrator::Change::System,
+        )
+        .await
+        .map_err(BrokerError::authorization)?;
         systemctl_path().map_err(backend_unavailable)?;
 
         let _guard = SYSTEMD_LOCK

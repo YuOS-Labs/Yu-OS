@@ -249,7 +249,7 @@ pub(crate) async fn signal(
 
     let pid = request.pid;
     if pid <= 1 || pid == std::process::id() {
-        return Err(BrokerError::authorization("Protected system process cannot be signaled"));
+        return Err(BrokerError::execution("This process keeps Yu OS running and cannot be stopped"));
     }
 
     let sig = match request.signal.as_str() {
@@ -262,13 +262,17 @@ pub(crate) async fn signal(
         _ => return Err(BrokerError::execution("Unsupported signal")),
     };
 
-    let target_uid = read_process_uid(pid)
-        .ok_or_else(|| BrokerError::execution(format!("Process {pid} no longer exists")))?;
-
-    if target_uid != owner && super::server::desktop_accounts::restricted(owner) {
-        return Err(BrokerError::authorization(
-            "Signaling another user's or system process requires administrator privileges",
-        ));
+    let gone = || BrokerError::execution(format!("Process {pid} no longer exists"));
+    let target_uid = read_process_uid(pid).ok_or_else(gone)?;
+    if target_uid != owner {
+        let started = crate::proc::read_start_time_ticks_pub(pid);
+        super::administrator::authorize(owner, super::administrator::Change::System)
+            .await
+            .map_err(BrokerError::authorization)?;
+        // Another process may have taken this pid while the prompt was open.
+        if started.is_none() || crate::proc::read_start_time_ticks_pub(pid) != started {
+            return Err(gone());
+        }
     }
 
     let rc = unsafe { libc::kill(pid as libc::pid_t, sig) };

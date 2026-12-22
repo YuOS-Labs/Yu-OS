@@ -425,17 +425,6 @@ async fn serve(
                     Err(error) => Response::handler_error(request.id, error),
                 }
             } else if request.command == Command::GuiPackageIntent {
-                if crate::yuosd::server::desktop_accounts::restricted(endpoint.registration.owner()) {
-                    respond(
-                        &mut stream,
-                        Response::handler_error(
-                            request.id,
-                            BrokerError::authorization("System package changes require an administrator"),
-                        ),
-                    )
-                    .await;
-                    return;
-                }
                 let bound = endpoint.process.get().expect("authenticated bound GUI process");
                 match crate::yuosd::packages::gui::request(
                     &daemon, endpoint.package_intents.clone(), &bound.process, &client, request.params,

@@ -572,7 +572,8 @@ async fn authorize_owner(client: &ClientIdentity, operation: &Operation) -> Resu
     if only_apps {
         return Ok(());
     }
-    super::administrator::authorize_software(client.require_uid()?).await
+    super::administrator::authorize(client.require_uid()?, super::administrator::Change::Software)
+        .await
 }
 
 pub(crate) async fn accept(
@@ -602,9 +603,6 @@ pub(crate) fn accept_inverse(
     authority: &Decision,
     operation: Operation,
 ) -> Result<Value, String> {
-    if super::server::desktop_accounts::restricted(client.require_uid()?) {
-        return Err("Rolling back software requires an administrator".into());
-    }
     let _accept = ACCEPT
         .try_lock()
         .map_err(|_| "Root package acceptance is busy; no inverse was dispatched")?;

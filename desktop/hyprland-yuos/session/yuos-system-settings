@@ -17,6 +17,8 @@ LOGIN = "/usr/libexec/yuos-desktop-login"
 UPDATES = "/usr/libexec/yuos-updates"
 SERVICE = "org.freedesktop.login1"
 ACCOUNT_ACTIONS = {"create-user", "set-user-password"}
+# yuosd asks for these before a standard account's change for everyone.
+YUOSD_ACTIONS = {"authorize-software": "software", "authorize-system": "system"}
 
 
 def run(*command):
@@ -166,19 +168,19 @@ def main(action, uid):
     if action == "status":
         status(uid)
         return
-    if action not in {*jobs, *update_actions, *ACCOUNT_ACTIONS, "restart-for-updates", "enable-automatic-login",
-                       "disable-automatic-login", "authorize-software"}:
+    if action not in {*jobs, *update_actions, *ACCOUNT_ACTIONS, *YUOSD_ACTIONS, "restart-for-updates",
+                       "enable-automatic-login", "disable-automatic-login"}:
         raise ValueError("Invalid system settings action")
     account = account_request(action) if action in ACCOUNT_ACTIONS else None
     bus = Gio.bus_get_sync(Gio.BusType.SYSTEM, None)
     session = active_session(bus, uid)
     if action != "check-updates":
-        policy = ("software" if action == "authorize-software" else "accounts" if account is not None else
+        policy = (YUOSD_ACTIONS[action] if action in YUOSD_ACTIONS else "accounts" if account is not None else
                   "automatic-login" if action.endswith("-automatic-login") else "system-updates")
         authorize(uid, session, policy)
         if active_session(bus, uid) != session:
             raise PermissionError("The desktop session changed")
-    if action == "authorize-software":
+    if action in YUOSD_ACTIONS:
         return
     if account is not None:
         manage_account(action, account)

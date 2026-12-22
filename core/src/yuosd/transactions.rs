@@ -3,7 +3,9 @@ use serde_json::{json, Value};
 use std::str::FromStr;
 
 use crate::caps::Role;
-use crate::session::{self, RollbackOutcome, SessionId, SessionOrigin, Status as SessionStatus};
+use crate::session::{
+    self, Mutation, RollbackOutcome, SessionId, SessionOrigin, Status as SessionStatus,
+};
 
 use super::client_identity::ClientIdentity;
 use super::protocol::BrokerError;
@@ -158,6 +160,22 @@ pub async fn rollback(
     let session_id = parse_session_id(&id).map_err(BrokerError::execution)?;
     let owner_uid = owner_filter(client)?;
     state.require_transaction_owner(session_id.as_str(), owner_uid)?;
+    // Undoing a change for everyone is one, too.
+    if session::iter_mutations(&session_id)
+        .map_err(|error| BrokerError::execution(error.to_string()))?
+        .iter()
+        .any(|record| {
+            matches!(
+                record.mutation,
+                Mutation::SystemPackage { .. } | Mutation::SystemService { .. }
+            )
+        })
+    {
+        let owner = client.require_uid().map_err(BrokerError::execution)?;
+        super::administrator::authorize(owner, super::administrator::Change::Software)
+            .await
+            .map_err(BrokerError::authorization)?;
+    }
     let session_info = super::session_scope::trusted_session_info(&session_id, "yuosd-rollback")
         .map_err(|error| {
             BrokerError::execution(format!("transaction rollback session scope: {error}"))
