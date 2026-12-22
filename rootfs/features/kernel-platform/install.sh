@@ -24,7 +24,11 @@ fi
 
 stage=$(mktemp -d "$ROOTFS/tmp/yuos-platform.XXXXXX")
 trap 'rm -rf -- "$stage"' EXIT
-if [[ $platform == aarch64-qualcomm || $platform == aarch64-n1x || $platform == aarch64-gb10 ]]; then
+if compgen -G "$PROJECT_DIR/build/drivers/linux-image-${release}_*.deb" >/dev/null; then
+    echo "  :: using the published drivers in build/drivers"
+    artifacts="$stage/packages"
+    install -Dm0644 -t "$artifacts" "$PROJECT_DIR"/build/drivers/*.deb
+elif [[ $platform == aarch64-qualcomm || $platform == aarch64-n1x || $platform == aarch64-gb10 ]]; then
     install -d "$stage"/{scripts,packaging/nvidia}
     install -m0644 "$PROJECT_DIR"/scripts/{platform_kernels,surface_laptop7,nvidia_platform}.py "$stage/scripts/"
     install -m0644 "$PROJECT_DIR"/packaging/platform-kernels.json \

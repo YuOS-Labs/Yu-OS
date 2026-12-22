@@ -259,6 +259,7 @@ ENVIRONMENT_HASH="$(
         printf 'YUOS_APT_PUBLIC_KEY_URL=%s\0' "${YUOS_APT_PUBLIC_KEY_URL:-}"
         printf 'YUOS_APT_PUBLIC_KEY_FINGERPRINT=%s\0' "${YUOS_APT_PUBLIC_KEY_FINGERPRINT:-}"
         printf 'YUOS_PLATFORM=%s\0' "${YUOS_PLATFORM:-}"
+        printf 'YUOS_DRIVER_REVISION=%s\0' "${YUOS_DRIVER_REVISION:-}"
     } | sha256sum | awk '{print $1}'
 )"
 

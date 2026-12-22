@@ -6,4 +6,4 @@ After=NetworkManager.service
 Type=oneshot
 ExecStart=/usr/libexec/yuos-updates setup
 ExecStopPost=/usr/libexec/yuos-updates setup-stop
-TimeoutStartSec=65min
+TimeoutStartSec=113min

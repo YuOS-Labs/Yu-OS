@@ -23,6 +23,10 @@ PACKAGES = ("yuos-core", "yuos-base", "yuos-desktop", "yuos-desktop-ubuntu")
 SPLIT_PACKAGES = ("yuos-core",)
 # Retired packages whose payload moved; APT removes them through Breaks.
 OBSOLETE = ("yuos-framework", "yuos-agent", "yuos-agent-desktop")
+# NVIDIA N1x computers get their drivers from a second source with the same signing key.
+N1X = Path("/usr/lib/yuos/hw/yuos-n1x-setup")
+DRIVER_SOURCE = "https://github.com/YuOS-Labs/Yu-OS/releases/download/ drivers-n1x/"
+DRIVERS = ("yuos-nvidia-platform", "yuos-proart-p14-audio")
 ROOT = Path("/var/lib/yuos-updates")
 STATE = ROOT / "state.json"
 POLICY = ROOT / "policy.json"
@@ -129,7 +133,10 @@ def apt_options():
     else:
         raise ValueError("The signed Yu OS APT channel is not configured")
     source = ROOT / "channel.list"
-    source.write_text(f"deb [signed-by={KEY} check-valid-until=yes] {uri} {suite} main\n")
+    lines = [f"deb [signed-by={KEY} check-valid-until=yes] {uri} {suite} main"]
+    if N1X.is_file():
+        lines.append(f"deb [signed-by={KEY}] {DRIVER_SOURCE}")
+    source.write_text("\n".join(lines) + "\n")
     source.chmod(0o644)
     (ROOT / "archives").mkdir(exist_ok=True)
     return (
@@ -146,8 +153,8 @@ def apt_options():
 def installed():
     result = subprocess.run(
         ["/usr/bin/dpkg-query", "-W", "-f=${binary:Package} ${db:Status-Abbrev} ${Version}\\n",
-         *PACKAGES, *OBSOLETE], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True, env=ENV,
-        timeout=5,
+         *PACKAGES, *DRIVERS, *OBSOLETE, "linux-image-*-yuos"],
+        stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True, env=ENV, timeout=5,
     )
     states = {}
     for line in result.stdout.splitlines():
@@ -155,7 +162,8 @@ def installed():
         if len(parts) != 3:
             continue
         name, mark, version = parts
-        if name in PACKAGES + OBSOLETE and mark in {"ii", "hi"} and VERSION.fullmatch(version):
+        if (name in PACKAGES + DRIVERS + OBSOLETE or name.startswith("linux-image-")) \
+                and mark in {"ii", "hi"} and VERSION.fullmatch(version):
             states[name] = (version, mark == "hi")
     return states
 
@@ -167,17 +175,38 @@ def split_installs(current):
     return []
 
 
+def refresh(options):
+    update = ("/usr/bin/apt-get", *options, "-o", "Acquire::Retries=1",
+              "-o", "APT::Update::Error-Mode=any", "update")
+    try:
+        run(*update, timeout=180)
+    except subprocess.SubprocessError:
+        source = ROOT / "channel.list"
+        channel, *drivers = source.read_text().splitlines()
+        if not drivers:
+            raise
+        # An unreachable driver source must not hold back Yu OS updates.
+        source.write_text(channel + "\n")
+        run(*update, timeout=180)
+
+
+def driver_kernel(options, version):
+    """The kernel package that a driver release was built for."""
+    record = run("/usr/bin/apt-cache", *options, "show", f"yuos-nvidia-platform={version}",
+                 capture=True, timeout=15)
+    return re.search(r"\b(linux-image-\S+) \(= (\S+)\)", record).groups()
+
+
 def check(state, options):
     state.update(phase="checking", packages=[])
     for key in ("error", "setup_update", "setup_boot", "setup_mutating"):
         state.pop(key, None)
     write(STATE, state)
-    run("/usr/bin/apt-get", *options, "-o", "Acquire::Retries=1",
-        "-o", "APT::Update::Error-Mode=any", "update", timeout=180)
+    refresh(options)
     current = installed()
     updates = []
     new = split_installs(current)
-    for name in PACKAGES:
+    for name in PACKAGES + DRIVERS:
         if name not in current and name not in new:
             continue
         version, held = current.get(name, (None, False))
@@ -206,13 +235,23 @@ def plan(state, options):
         if item["installed"] is None:
             if name not in SPLIT_PACKAGES or name in current:
                 raise ValueError("An installed version or package hold changed; check again")
-        elif (name not in PACKAGES or not VERSION.fullmatch(version)
+        elif (name not in PACKAGES + DRIVERS or not VERSION.fullmatch(version)
                 or current.get(name) != (item["installed"], False)):
             raise ValueError("An installed version or package hold changed; check again")
         expected[name] = version
-    # Only the retired packages' removal is allowed, as yuos-core Breaks them.
+    old_kernels = []
+    if driver := expected.get("yuos-nvidia-platform"):
+        kernel, version = driver_kernel(options, driver)
+        if current.get(kernel, (None,))[0] != version:
+            expected[kernel] = version
+        # The running kernel stays as the way back; older ones make room for the new one.
+        keep = {kernel, f"linux-image-{os.uname().release}"}
+        old_kernels = [name for name, (_, held) in current.items()
+                       if name.startswith("linux-image-") and name not in keep and not held]
+    # Besides old kernels, only the retired packages may go, as yuos-core Breaks them.
     args = ("--no-install-recommends", "install",
-            *(f"{name}={version}" for name, version in expected.items()))
+            *(f"{name}={version}" for name, version in expected.items()),
+            *(f"{name}-" for name in old_kernels))
     simulation = run("/usr/bin/apt-get", *options, "--simulate", *args, capture=True)
     unpack = {}
     for line in simulation.splitlines():
@@ -221,7 +260,7 @@ def plan(state, options):
             if not match:
                 raise ValueError("This update needs a separate administrator APT transaction")
             unpack[match[1]] = match[2]
-        elif line.startswith("Remv ") and line.split()[1] in OBSOLETE:
+        elif line.startswith("Remv ") and line.split()[1] in (*OBSOLETE, *old_kernels):
             continue
         elif line.startswith(("Remv ", "Purg ")) or (
             line.startswith("Conf ") and line.split()[1] not in expected
@@ -273,7 +312,7 @@ def download_to(options, expected, destination):
         subprocess.run(
             ["/usr/bin/apt-get", *options, "download",
              *(f"{name}={version}" for name, version in expected.items())],
-            stdin=subprocess.DEVNULL, env=ENV, cwd=directory, check=True, timeout=900,
+            stdin=subprocess.DEVNULL, env=ENV, cwd=directory, check=True, timeout=3600,
             user=apt.pw_uid, group=apt.pw_gid, extra_groups=(),
         )
         clear_dir_debs(destination)

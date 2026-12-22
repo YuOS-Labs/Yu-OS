@@ -1,0 +1,94 @@
+name: Publish N1x drivers
+
+on:
+  workflow_dispatch:
+
+concurrency:
+  group: yuos-drivers-n1x
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+env:
+  YUOS_APT_SIGNING_FINGERPRINT: "CB53349313705C3BCB1C2F84BEB2F1F489A298CA"
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 240
+    steps:
+      - name: Free hosted-runner space
+        run: sudo rm -rf -- /usr/local/lib/android /usr/share/dotnet /opt/ghc
+
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+
+      - name: Build the kernel and driver packages
+        env:
+          # Makes every published build newer than the last, with a kernel that installs beside the running one.
+          YUOS_DRIVER_REVISION: ${{ github.run_number }}
+        run: |
+          docker run --rm --env YUOS_DRIVER_REVISION --volume "$PWD:/yuos" --workdir /yuos debian:trixie sh -ec '
+              apt-get update -qq
+              DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends ca-certificates python3 \
+                  build-essential pkg-config zstd device-tree-compiler patch bc bison flex cpio gawk \
+                  pahole libdw-dev libelf-dev libssl-dev zlib1g-dev libzstd-dev openssl kmod 7zip
+              python3 scripts/platform_kernels.py aarch64-n1x --output build/drivers-n1x
+          '
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: yuos-drivers-n1x
+          path: build/drivers-n1x/*.deb
+          if-no-files-found: error
+          compression-level: 0
+          overwrite: true
+
+  publish:
+    needs: [build]
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: yuos-drivers-n1x
+          path: build/drivers-n1x
+
+      - name: Install repository tools
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq apt-utils gnupg
+
+      - name: Import signing key
+        env:
+          YUOS_APT_SIGNING_PRIVATE_KEY: ${{ secrets.YUOS_APT_SIGNING_PRIVATE_KEY }}
+        run: bash scripts/ci/import-signing-key.sh
+
+      - name: Index and sign the driver source
+        working-directory: build
+        env:
+          GPG_PASSPHRASE: ${{ secrets.YUOS_APT_SIGNING_PASSPHRASE }}
+        run: |
+          apt-ftparchive packages drivers-n1x > drivers-n1x/Packages
+          apt-ftparchive -o APT::FTPArchive::Release::Origin="Yu OS" \
+              -o APT::FTPArchive::Release::Suite=drivers-n1x \
+              -o APT::FTPArchive::Release::Architectures=arm64 \
+              release drivers-n1x > Release
+          gpg --batch --pinentry-mode loopback --passphrase-fd 0 --default-key "$GPG_KEY_ID" \
+              --clearsign -o drivers-n1x/InRelease Release <<< "$GPG_PASSPHRASE"
+
+      - name: Publish to the drivers-n1x release
+        working-directory: build/drivers-n1x
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          gh release view drivers-n1x >/dev/null 2>&1 || gh release create drivers-n1x --prerelease --latest=false \
+              --title "Yu OS drivers for NVIDIA N1x" --notes "Kernel and driver packages for System Updates on N1x computers."
+          # The index goes last, so it never names a package that is not there yet.
+          gh release upload drivers-n1x ./*.deb --clobber
+          gh release upload drivers-n1x Packages InRelease --clobber

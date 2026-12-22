@@ -254,7 +254,8 @@ def kernel_package(profile, source, provenance, work, out, *, board_tools=False)
         stage, out, name, version, profile["arch"], "kmod, initramfs-tools, linux-base",
         f"Yu OS platform Linux kernel ({release})", provenance,
         f"""[ "$1" = configure ] || exit 0\ndepmod -a '{release}'\n""" + kernel_hooks(release, "postinst"),
-        """case "$1" in remove|purge) ;; *) exit 0 ;; esac\n""" + kernel_hooks(release, "postrm"),
+        """case "$1" in remove|purge) ;; *) exit 0 ;; esac\n""" + kernel_hooks(release, "postrm")
+        + f"rm -rf '/usr/lib/modules/{release}'\n",
     )
     return version
 
@@ -340,12 +341,17 @@ def nvidia_package(profile, source, provenance, work, out, kernel_version):
     # These laptops sleep in suspend-to-idle; without S0ix support the display stays dark after it.
     options.write_text(f"options nvidia NVreg_EnableS0ixPowerManagement=1\noptions nvidia_drm modeset=1 fbdev=1\n{softdep}\n",
                        encoding="utf-8")
+    # GRUB has to start the kernel these modules match, not the one the image came with.
+    grub = stage / "etc/default/grub.d/61-yuos-nvidia-platform.cfg"
+    grub.parent.mkdir(parents=True)
+    grub.write_text(f'GRUB_TOP_LEVEL="/boot/vmlinuz-{release}"\n', encoding="utf-8")
     package(
-        stage, out, "yuos-nvidia-platform", version + "+yuos5", profile["arch"],
+        stage, out, "yuos-nvidia-platform", version + "+yuos5" + profile.get("revision", ""), profile["arch"],
         f"linux-image-{release.lower()} (= {kernel_version}), libglvnd0, libegl1, libgl1, libgbm1, libx11-6, libxext6, libvulkan1, "
         "libnvidia-egl-gbm1, libnvidia-egl-wayland1",
         "Matched NVIDIA platform kernel modules and driver libraries", provenance,
-        f"""[ "$1" = configure ] || exit 0\ndepmod -a '{release}'\nldconfig\nupdate-initramfs -u -k '{release}'\n""",
+        f"""[ "$1" = configure ] || exit 0\ndepmod -a '{release}'\nldconfig\nupdate-initramfs -u -k '{release}'\n"""
+        "[ ! -e /boot/grub/grub.cfg ] || update-grub\n",
     )
 
 
@@ -536,6 +542,10 @@ def main():
     profile = lock["platforms"][args.platform]
     if args.board_tools:
         profile = dict(profile, release=profile["installer_release"])
+    if revision := os.environ.get("YUOS_DRIVER_REVISION"):
+        # Every published build has a kernel of its own, which installs beside the running one.
+        profile = dict(profile, release=f"{profile['release'].removesuffix('-yuos')}.{revision}-yuos",
+                       revision=f".{revision}")
     if args.describe:
         print(profile["arch"], profile["release"], profile.get("boot_args", ""))
     else:

@@ -5,4 +5,4 @@ After=network-online.target
 [Service]
 Type=oneshot
 ExecStart=/usr/libexec/yuos-updates prepare
-TimeoutStartSec=18min
+TimeoutStartSec=63min

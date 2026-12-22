@@ -686,6 +686,28 @@ The workflow removes unused Android, .NET and GHC toolchains only on these
 disposable hosted runners before the existing 30 GB free-space preflight.
 Never apply this CI-only cleanup to a developer host.
 
+### N1x driver source
+
+Run **Publish N1x drivers** (`publish-drivers.yml`) on `main` to publish the
+kernel, NVIDIA driver and ProArt P14 firmware of the
+[`aarch64-n1x` profile](../docs/image-architecture.md#experimental-vendor-kernels).
+They are too large for the Pages site, so the packages and their index, signed
+with the OS archive key, are files of the `drivers-n1x` GitHub prerelease. APT
+reads it as a flat source:
+
+```text
+deb [signed-by=/usr/share/keyrings/yuos-archive-keyring.gpg] https://github.com/YuOS-Labs/Yu-OS/releases/download/ drivers-n1x/
+```
+
+The run number becomes `YUOS_DRIVER_REVISION`, the last part of both versions
+(`7.3.0-72.7-yuos`, `615.78.08+yuos5.7`). Every run is therefore an update, and
+its kernel installs beside the running one. The index names only the newest
+packages; older files stay on the prerelease.
+
+[System Updates](../docs/updating.md#kernel-and-drivers-on-nvidia-n1x) installs
+them. The N1x installer ISO also takes the published packages, so publish a
+driver change before building the ISO.
+
 ## Apt repo URL
 
 CI publishes the repo to GitHub Pages. The default URL hard-coded in the

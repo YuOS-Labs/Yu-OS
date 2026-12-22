@@ -54,10 +54,22 @@ jobs:
           echo "YUOS_PACKAGE_VERSION=$versions" >> "$GITHUB_ENV"
           ls -l build/debs
 
+      - name: Fetch the published N1x kernel and drivers
+        if: inputs.platform == 'aarch64-n1x'
+        run: |
+          source=https://github.com/YuOS-Labs/Yu-OS/releases/download
+          mkdir -p build/drivers
+          curl -fsSL "$source/drivers-n1x/Packages" -o build/drivers/Packages
+          for file in $(sed -n 's/^Filename: //p' build/drivers/Packages); do
+              curl -fsSL "$source/$file" -o "build/drivers/${file##*/}"
+          done
+          sed -nE 's/^Package: linux-image-.*\.([0-9]+)-yuos$/YUOS_DRIVER_REVISION=\1/p' build/drivers/Packages >> "$GITHUB_ENV"
+          ls -l build/drivers
+
       - name: Build installer ISO
         env:
           GITHUB_TOKEN: ${{ github.token }}
-        run: sudo --preserve-env=YUOS_PACKAGE_VERSION,YUOS_PLATFORM,GITHUB_TOKEN env ARCH="$ARCH" ./build.sh iso-installer
+        run: sudo --preserve-env=YUOS_PACKAGE_VERSION,YUOS_PLATFORM,YUOS_DRIVER_REVISION,GITHUB_TOKEN env ARCH="$ARCH" ./build.sh iso-installer
 
       - name: Upload installer ISO
         uses: actions/upload-artifact@v4

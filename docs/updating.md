@@ -212,7 +212,7 @@ On an affected x86 machine that was installed before the board options shipped, 
 
 An [experimental Snapdragon X install](image-architecture.md#experimental-snapdragon-x-boot) keeps the chosen board in `/etc/default/grub.d/60-yuos-qualcomm.cfg`. Kernel upgrades generate boot entries only for kernels that still ship that board's tree and a matching initramfs. Keep the last working kernel until its replacement has booted on the device.
 
-The [vendor kernel profiles](image-architecture.md#experimental-vendor-kernels) install a pinned kernel alongside Debian's default. Yu OS's regular APT upgrades do not replace the pinned platform kernel, NVIDIA driver or Apple stage-two bundle. To update a profile, build it with reviewed newer pins, update the matching packages together and verify the new boot image before discarding the old one.
+The [vendor kernel profiles](image-architecture.md#experimental-vendor-kernels) install a pinned kernel alongside Debian's default. On NVIDIA N1x computers, System Updates also [updates that kernel and the drivers](#kernel-and-drivers-on-nvidia-n1x). Yu OS does not update the pinned kernel, NVIDIA driver or Apple stage-two bundle of the other profiles. To update one, build it with reviewed newer pins, update the matching packages together and verify the new boot image before discarding the old one.
 
 Published Yu OS packages use the release's UTC date and daily sequence,
 for example `1:0.1.0+r20261121.01`. The next dispatch on the same day uses
@@ -1070,8 +1070,9 @@ off automatic updates also turns off automatic restart; cancel separately
 if an install is already scheduled.
 
 This installs newer `yuos-core`, `yuos-base` and `yuos-desktop`
-packages only. Desktop includes its selected Desktop Shell. The controller
-refuses removals other than the retired `yuos-framework`, `yuos-agent` and `yuos-agent-desktop`, held packages
+packages, and on NVIDIA N1x computers [the kernel and drivers](#kernel-and-drivers-on-nvidia-n1x).
+Desktop includes its selected Desktop Shell. The controller
+refuses removals other than the retired `yuos-framework`, `yuos-agent` and `yuos-agent-desktop` and old N1x kernels, held packages
 and plans that require installing or changing other packages. Coordinated App dependency changes may require an
 administrator APT transaction and logout; independently published Apps still
 use their existing App update path. Debian security updates are unchanged.
@@ -1104,6 +1105,21 @@ do not require a display. Missing GUI kernel facilities are explicit GUI
 errors, not permission to use an unconfined fallback. See the
 [display lifecycle](../crates/yuos-display-registry/MODULE.md) and
 [transport requirements](../core/src/worker/gui_transport/MODULE.md).
+
+### Kernel and drivers on NVIDIA N1x
+
+N1x computers also check a [signed driver source](../packaging/README.md#n1x-driver-source).
+A newer `yuos-nvidia-platform` appears in the same list and brings the kernel it
+was built for, about 440 MB together. That kernel installs beside the running
+one and starts by default from the next boot. The update keeps the running
+kernel too and removes other Yu OS kernels, except those on hold.
+
+If the new kernel does not start, choose the previous one in the boot menu. Its
+desktop needs the NVIDIA version that is now installed; after an update to
+another version, sign in on a console instead.
+
+If the driver source cannot be reached, Yu OS updates continue without it.
+Rolling Yu OS back leaves the kernel and drivers as they are.
 
 ### Recovering without the desktop
 

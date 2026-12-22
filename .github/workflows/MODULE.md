@@ -64,6 +64,7 @@ dispatched and reusable test/publication pipelines.
 | --- | --- |
 | `test.yml` | Pull-request, manual, and reusable test/clippy workflow |
 | `release.yml` | Manual OS release on `main`; publishes the signed Core, Base and Desktop updates together |
+| `publish-drivers.yml` | Manual N1x kernel and driver build; publishes the signed [`drivers-n1x` source](../../packaging/README.md#n1x-driver-source) on `main` |
 | `publish-website.yml` | Automatic (`web/**` on `main`) and manual static website publication, independent of App and OS builds |
 | `publish-sdk-release.yml` | GitHub SDK artifacts and synchronized language tags |
 | `../actionlint.yaml` | Compatibility with GitHub's queued concurrency |
@@ -103,7 +104,8 @@ builds amd64 and arm64 WSL images from the same-run Core, Base and frozen App
 packages and uploads them to the `wsl` GitHub prerelease, so the download links
 stay fixed. It does not build installer or Docker images; `build-platform-iso.yml`
 (manual) builds a platform installer ISO, such as `aarch64-n1x`, from the published
-arm64 packages as a workflow artifact.
+arm64 packages as a workflow artifact. For N1x it also takes the kernel and drivers
+that `publish-drivers.yml` published last, so that workflow has to run first.
 
 SDK publication uploads the language packages, source archive and checksums
 to GitHub Releases. It does not publish App packages. `release.yml` consumes
