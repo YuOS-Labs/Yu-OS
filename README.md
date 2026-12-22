@@ -197,8 +197,11 @@ Windows (WSL2), macOS, and Linux.
 <summary><strong>Bare-metal installation — hardware compatibility</strong></summary>
 
 Build an [installable ISO](CONTRIBUTING.md#build-an-installable-iso), write it
-to a USB drive, and boot it to install Yu OS with Calamares. Back up your data
-before changing disk partitions. See the [desktop build guide](docs/building-desktop.md)
+to a USB drive, and boot it to install Yu OS with Calamares. Turn Secure Boot off
+in the firmware first: the ISO's GRUB is unsigned, so with Secure Boot on the
+firmware skips the USB drive without a message and boots the internal disk,
+which looks like a hang on the vendor logo. Back up your data before changing
+disk partitions. See the [desktop build guide](docs/building-desktop.md)
 for prerequisites and [hardware enablement](docs/image-architecture.md#hardware-enablement)
 for model-specific profiles, firmware requirements, and limitations. Apple
 Silicon uses the [Asahi installation path](docs/image-architecture.md#experimental-vendor-kernels)
