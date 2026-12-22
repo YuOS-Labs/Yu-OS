@@ -39,7 +39,7 @@
 //! - **Graceful degradation.** Missing `/proc` (non-Linux dev hosts)
 //!   simply yields no vitals; the tick-driving half still runs.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::sync::OnceLock;
@@ -121,7 +121,7 @@ pub struct Signal {
     pub detail: serde_json::Value,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Severity {
     /// Healthy — nothing to emit.
     Ok,
@@ -230,22 +230,28 @@ pub fn evaluate(v: &Vitals, cfg: &HeartbeatConfig) -> Vec<Signal> {
     out
 }
 
-/// Tracks per-signal last-fire times so a persistently-bad vital
+/// Tracks per-signal last-fire times so a persistently-bad or flapping vital
 /// re-emits at most once per cooldown window (storm protection).
 #[derive(Default)]
 pub struct CooldownState {
-    last_fired: HashMap<&'static str, Instant>,
-    active: HashMap<&'static str, Severity>,
+    last_fired: HashMap<&'static str, (Instant, Severity)>,
+    active: HashSet<&'static str>,
 }
 
 impl CooldownState {
-    /// Returns true if `key` may fire now (never fired, or cooldown
-    /// elapsed). Records the fire time when it returns true.
-    pub fn allow(&mut self, key: &'static str, cooldown: Duration, now: Instant) -> bool {
+    /// Returns true if `key` may fire now (never fired, cooldown elapsed, or
+    /// worse than what last fired). Records the fire when it returns true.
+    pub fn allow(
+        &mut self,
+        key: &'static str,
+        severity: Severity,
+        cooldown: Duration,
+        now: Instant,
+    ) -> bool {
         match self.last_fired.get(&key) {
-            Some(&t) if now.duration_since(t) < cooldown => false,
+            Some(&(t, last)) if now.duration_since(t) < cooldown && severity <= last => false,
             _ => {
-                self.last_fired.insert(key, now);
+                self.last_fired.insert(key, (now, severity));
                 true
             }
         }
@@ -258,21 +264,13 @@ impl CooldownState {
         cooldown: Duration,
         now: Instant,
     ) -> bool {
-        let changed = self.active.insert(key, severity) != Some(severity);
-        if changed {
-            self.last_fired.insert(key, now);
-            true
-        } else {
-            self.allow(key, cooldown, now)
-        }
+        self.active.insert(key);
+        self.allow(key, severity, cooldown, now)
     }
 
+    /// Keeps the last fire time, so a relapse stays within the cooldown.
     fn recover(&mut self, key: &'static str) -> bool {
-        let was_active = self.active.remove(key).is_some();
-        if was_active {
-            self.last_fired.remove(key);
-        }
-        was_active
+        self.active.remove(key)
     }
 }
 
@@ -337,21 +335,15 @@ fn emit_signal(sig: &Signal) {
     );
 }
 
+/// Recovery is only an event for triggers; it does not notify the user.
 fn emit_recovery(key: &'static str) {
-    let (title, message) = match key {
-        "memory_low" => (
-            "Memory pressure recovered",
-            "Available memory has returned to a healthy level.",
-        ),
-        _ => (
-            "System load recovered",
-            "System load has returned to a healthy level.",
-        ),
+    let message = match key {
+        "memory_low" => "Available memory has returned to a healthy level.",
+        _ => "System load has returned to a healthy level.",
     };
-    let event_type = format!("{key}.recovered");
     let params = json!({
         "source": SOURCE,
-        "event_type": event_type,
+        "event_type": format!("{key}.recovered"),
         "payload": {
             "severity": "info",
             "message": message,
@@ -360,16 +352,6 @@ fn emit_recovery(key: &'static str) {
     if let Err(error) = super::context_events::append(params, &ClientIdentity::unknown()) {
         tracing::warn!(%error, key, "heartbeat: failed to emit recovery context.event");
     }
-    super::notifications::publish_for_known_owners(
-        crate::notifications::NotificationDraft::new(
-            SOURCE,
-            event_type,
-            crate::notifications::Severity::Info,
-            title,
-            message,
-        )
-        .dedupe(format!("heartbeat:{key}:recovered")),
-    );
 }
 
 /// One heartbeat beat: sample, evaluate, and emit while respecting
@@ -394,8 +376,10 @@ fn beat_vitals(cfg: &HeartbeatConfig, cooldowns: &mut CooldownState, now: Instan
     {
         emit_recovery("load_high");
     }
-    if vitals.mem_avail_ratio.is_some()
-        && !signals.iter().any(|signal| signal.key == "memory_low")
+    // Well above the warning level, so hovering around it is not a recovery.
+    if vitals
+        .mem_avail_ratio
+        .is_some_and(|ratio| ratio > cfg.mem_avail_warn_ratio * 1.5)
         && cooldowns.recover("memory_low")
     {
         emit_recovery("memory_low");

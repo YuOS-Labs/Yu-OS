@@ -67,13 +67,26 @@ fn cooldown_blocks_refire_until_window_elapses() {
     let mut cd = CooldownState::default();
     let cooldown = Duration::from_secs(900);
     let t0 = Instant::now();
-    assert!(cd.allow("load_high", cooldown, t0), "first fire allowed");
     assert!(
-        !cd.allow("load_high", cooldown, t0 + Duration::from_secs(60)),
+        cd.allow("load_high", Severity::Warn, cooldown, t0),
+        "first fire allowed"
+    );
+    assert!(
+        !cd.allow(
+            "load_high",
+            Severity::Warn,
+            cooldown,
+            t0 + Duration::from_secs(60)
+        ),
         "re-fire within cooldown blocked"
     );
     assert!(
-        cd.allow("load_high", cooldown, t0 + Duration::from_secs(901)),
+        cd.allow(
+            "load_high",
+            Severity::Warn,
+            cooldown,
+            t0 + Duration::from_secs(901)
+        ),
         "re-fire after cooldown allowed"
     );
 }
@@ -83,13 +96,13 @@ fn cooldown_is_per_key() {
     let mut cd = CooldownState::default();
     let cooldown = Duration::from_secs(900);
     let t0 = Instant::now();
-    assert!(cd.allow("load_high", cooldown, t0));
+    assert!(cd.allow("load_high", Severity::Warn, cooldown, t0));
     // A different signal key is independent.
-    assert!(cd.allow("memory_low", cooldown, t0));
+    assert!(cd.allow("memory_low", Severity::Warn, cooldown, t0));
 }
 
 #[test]
-fn severity_changes_and_recovery_bypass_the_cooldown() {
+fn only_a_worse_severity_bypasses_the_cooldown() {
     let mut state = CooldownState::default();
     let cooldown = Duration::from_secs(900);
     let now = Instant::now();
@@ -106,8 +119,20 @@ fn severity_changes_and_recovery_bypass_the_cooldown() {
         cooldown,
         now + Duration::from_secs(20)
     ));
+    assert!(!state.enter_or_refire(
+        "memory_low",
+        Severity::Warn,
+        cooldown,
+        now + Duration::from_secs(30)
+    ));
     assert!(state.recover("memory_low"));
     assert!(!state.recover("memory_low"));
+    assert!(!state.enter_or_refire(
+        "memory_low",
+        Severity::Critical,
+        cooldown,
+        now + Duration::from_secs(40)
+    ));
 }
 
 #[test]
