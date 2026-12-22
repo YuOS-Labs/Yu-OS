@@ -2670,21 +2670,18 @@ StyledWindow {
                     Repeater {
                         model: root.visible && root.displayedPage === "notifications" ? Notifs.notClosed : []
 
-                        delegate: Rectangle {
+                        delegate: ColumnLayout {
                             id: notification
 
                             required property var modelData
-                            Layout.fillWidth: true
-                            implicitHeight: notifCol.implicitHeight + 20
-                            radius: 10
-                            color: Quiet.field
-                            border.width: 1
-                            border.color: Quiet.line
+                            required property int index
 
+                            Layout.fillWidth: true
+                            spacing: 8
+
+                            Separator { visible: notification.index > 0 }
                             NotificationEntry {
-                                id: notifCol
-                                anchors.fill: parent
-                                anchors.margins: 10
+                                Layout.fillWidth: true
                                 notif: notification.modelData
                                 onOpened: root.page = ""
                             }
