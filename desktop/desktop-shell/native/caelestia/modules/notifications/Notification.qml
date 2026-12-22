@@ -25,7 +25,7 @@ Rectangle {
         : (modelData.urgency === NotificationUrgency.Low ? Quiet.dim : Quiet.accent)
     readonly property int bodyTextFormat: Text.PlainText
     readonly property int nonAnimHeight: summary.implicitHeight + (root.expanded ? Tokens.spacing.extraSmall * 2 + appName.height + body.height + actions.height + actions.anchors.topMargin : bodyPreview.height) + inner.anchors.topMargin + inner.anchors.bottomMargin
-    property bool expanded: Config.notifs.openExpanded || modelData.prompt
+    property bool expanded: Config.notifs.openExpanded
 
     color: Quiet.light ? "#ffffff" : "#16181e"
     radius: 9
@@ -546,7 +546,6 @@ Rectangle {
                 }
 
                 IconButton {
-                    visible: !root.modelData.prompt
                     isRound: false
                     shapeMorph: false
                     fillWidth: root.modelData.actions.length === 0
@@ -582,7 +581,6 @@ Rectangle {
                 }
 
                 IconButton {
-                    visible: !root.modelData.prompt
                     isRound: false
                     shapeMorph: false
                     fillWidth: root.modelData.actions.length === 0

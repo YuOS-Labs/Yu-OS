@@ -16,8 +16,6 @@ Item {
     required property ScreenState screenState
     readonly property int padding: Tokens.padding.large
     readonly property int clampedPadding: CUtils.clamp(padding - Config.border.thickness, 0, padding)
-    // With the bar at the bottom, the newest notification sits nearest to it.
-    readonly property bool atBottom: Quiet.barPosition === "bottom"
 
     anchors.top: parent.top
     anchors.bottom: parent.bottom
@@ -39,7 +37,7 @@ Item {
     ClippingWrapperRectangle {
         anchors.fill: parent
         anchors.margins: root.padding
-        anchors.topMargin: root.atBottom ? root.padding : root.clampedPadding
+        anchors.topMargin: root.clampedPadding
         anchors.rightMargin: root.clampedPadding
 
         color: "transparent"
@@ -55,7 +53,6 @@ Item {
             anchors.fill: parent
 
             orientation: Qt.Vertical
-            verticalLayoutDirection: root.atBottom ? ListView.BottomToTop : ListView.TopToBottom
             spacing: 0
             cacheBuffer: (QsWindow.window as QsWindow)?.screen.height ?? 0
 
@@ -178,7 +175,7 @@ Item {
 
         ClipRect {
             anchors.top: parent.top
-            anchors.topMargin: wrapper.idx === 0 || root.atBottom ? 0 : Tokens.spacing.medium
+            anchors.topMargin: wrapper.idx === 0 ? 0 : Tokens.spacing.medium
 
             color: "transparent"
             radius: notif.radius

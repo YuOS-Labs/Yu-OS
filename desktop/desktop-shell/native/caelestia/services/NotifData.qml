@@ -15,8 +15,6 @@ QtObject {
     property bool confirmed
     property bool pending
     property bool ephemeral
-    // Asks for a choice: opens expanded and shows only its actions, without close or copy.
-    property bool prompt
     property var locks: new Set()
     property string summary
     property string body
@@ -30,7 +28,7 @@ QtObject {
     property int urgency: NotificationUrgency.Normal
     readonly property bool resident: false
     readonly property bool hasActionIcons: false
-    property list<var> actions: [{
+    readonly property list<var> actions: [{
         identifier: "default", text: Tr.tr("Open"),
         invoke: () => {
             Notifs.feedback(notif, "activated", { action: "default" });
@@ -86,12 +84,7 @@ QtObject {
             retire();
     }
 
-    // Negative handles are shell-local notifications that yuosd never presented.
     function close(): void {
-        if (handle < 0) {
-            retire();
-            return;
-        }
         Notifs.feedback(this, "closed", { reason: "dismissed" });
     }
 
