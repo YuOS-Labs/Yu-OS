@@ -1,5 +1,6 @@
 import QtQuick
 import qs.components
+import qs.services
 
 Item {
     id: root
@@ -14,7 +15,8 @@ Item {
     Content {
         id: content
 
-        anchors.topMargin: -root.anchors.topMargin
+        // Tucks the top under the screen edge; anchored above a bottom bar it would clip.
+        anchors.topMargin: Quiet.barPosition === "bottom" ? 0 : -root.anchors.topMargin
         screenState: root.screenState
     }
 }

@@ -51,7 +51,9 @@ Item {
 
         screenState: root.screenState
 
-        anchors.top: parent.top
+        // Notifications appear at the bar's end of the right edge, like its popouts.
+        anchors.top: Quiet.barPosition === "bottom" ? undefined : parent.top
+        anchors.bottom: Quiet.barPosition === "bottom" ? parent.bottom : undefined
         anchors.right: parent.right
     }
 
