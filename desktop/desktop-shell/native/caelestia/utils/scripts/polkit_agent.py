@@ -235,7 +235,9 @@ def describe_request(action_id: str, message: str, icon_name: str, details: dict
             "iconName": "",
         }
 
-    if prog == "yuos-setup-update" or action_id.startswith("org.yuos.setup-update"):
+    if prog == "yuos-setup-update" or action_id.startswith(
+        ("org.yuos.setup-update", "org.freedesktop.packagekit.system-update")
+    ):
         return {
             "title": "Software Update",
             "subtitle": "Software Update wants to update this system.",
