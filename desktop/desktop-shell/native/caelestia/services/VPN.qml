@@ -672,6 +672,13 @@ Singleton {
                 if (root.status.state === "needs-auth")
                     return;
 
+                // 126: the person closed the password prompt.
+                if (exitCode === 126 && command[0] === "pkexec") {
+                    root.connectPending = false;
+                    root.connectedChanged();
+                    return;
+                }
+
                 if (exitCode !== 0) {
                     console.warn(lc, `Connect command '${command.join(" ")}' failed with exit code`, exitCode);
                     root.reportConnectFailure(Tr.tr("Could not connect to %1").arg(root.active.displayName));

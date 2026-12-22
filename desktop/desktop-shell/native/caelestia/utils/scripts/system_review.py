@@ -111,7 +111,8 @@ def decide(admin: str, decision: str) -> None:
         capture_output=True,
         text=True,
     )
-    print(json.dumps({"ok": result.returncode == 0, "error": result.stderr.strip()[-400:]}), flush=True)
+    # 126: the person closed the password prompt, so the request just stays open.
+    print(json.dumps({"ok": result.returncode in (0, 126), "error": result.stderr.strip()[-400:]}), flush=True)
 
 
 def cancel(review_id: str, revision: str) -> None:
