@@ -75,10 +75,16 @@ pub(super) enum Change {
     System,
 }
 
-/// Lets `owner` make a change for everyone. An administrator may already do
-/// so; a standard account needs an administrator's password on its desktop.
+/// Lets `owner` make a change for everyone. A standard account needs an
+/// administrator's password on its desktop. An administrator may already change
+/// software, but like macOS is asked before a system change. A headless install
+/// has no desktop to ask on; its socket group is the decision.
 pub(super) async fn authorize(owner: u32, change: Change) -> Result<(), String> {
-    if !super::server::desktop_accounts::restricted(owner) {
+    use super::server::desktop_accounts::{enabled, restricted};
+    if owner == 0
+        || !enabled()
+        || matches!(change, Change::Software) && !restricted(owner)
+    {
         return Ok(());
     }
     let action = match change {

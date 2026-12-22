@@ -5,7 +5,7 @@ use serde_json::Value;
 
 pub(super) const GROUP: &str = "yuos-desktop-users";
 
-pub(super) fn enabled() -> bool {
+pub(in crate::yuosd) fn enabled() -> bool {
     std::env::var("YUOSD_DESKTOP_ACCOUNTS").as_deref() == Ok("1")
 }
 
