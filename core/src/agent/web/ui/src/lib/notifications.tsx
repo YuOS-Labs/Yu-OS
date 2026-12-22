@@ -103,12 +103,18 @@ function browserNotificationsEnabled(): boolean {
   }
 }
 
+// The stream carries every notification of the owner; the Inbox lists only these.
+// Keep in step with AGENT_SOURCES in core/src/notifications/mod.rs.
+const AGENT_SOURCES = ["agent", "trigger", "cron", "nudge"];
+
 export function mergeNotificationRecords(
   current: NotificationRecord[],
   incoming: NotificationRecord,
 ): NotificationRecord[] {
   const next = current.filter((item) => item.id !== incoming.id);
-  if (incoming.state !== "dismissed") next.push(incoming);
+  if (incoming.state !== "dismissed" && AGENT_SOURCES.includes(incoming.source)) {
+    next.push(incoming);
+  }
   next.sort((a, b) => b.updated_at_ms - a.updated_at_ms || b.sequence - a.sequence);
   return next;
 }
@@ -159,7 +165,7 @@ export function NotificationProvider({ children }: { children: ReactNode }) {
           });
           popup.onclick = () => {
             window.focus();
-            navigate("/inbox");
+            if (AGENT_SOURCES.includes(notification.source)) navigate("/inbox");
           };
         }
         await api.post(

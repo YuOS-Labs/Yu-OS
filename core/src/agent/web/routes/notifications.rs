@@ -77,6 +77,7 @@ pub async fn list(Query(query): Query<ListQuery>) -> Result<Json<Value>, ApiErro
     request(
         Command::NotificationList,
         json!({
+            "agent_only": true,
             "include_dismissed": query.include_dismissed,
             "limit": query.limit.unwrap_or(100),
         }),
@@ -160,7 +161,7 @@ pub async fn mark_all_read(
             Json(json!({ "error": "Invalid notification read request." })),
         )
     })?;
-    request(Command::NotificationReadAll, json!({}))
+    request(Command::NotificationReadAll, json!({ "agent_only": true }))
         .await
         .map(Json)
 }

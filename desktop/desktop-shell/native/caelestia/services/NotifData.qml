@@ -25,6 +25,8 @@ QtObject {
     property int expireTimeout: urgency === NotificationUrgency.Critical ? 0 : remote?.expireTimeout ?? -1
     readonly property list<var> actions: remote ? [...remote.actions].filter(a => a.identifier !== "default" && a.text) : []
 
+    readonly property double time: Date.now()
+
     readonly property RetainableLock remoteLock: RetainableLock {
         object: notif.remote
         locked: true
@@ -109,7 +111,13 @@ QtObject {
         popup = false;
     }
 
+    function snapshot(): var {
+        return { appName, summary, body, time };
+    }
+
     function retire(): void {
+        if (!closed && remote && !ephemeral)
+            Notifs.appHistory = [snapshot(), ...Notifs.appHistory].slice(0, 100);
         closed = true;
         popup = false;
         if (locks.size > 0)

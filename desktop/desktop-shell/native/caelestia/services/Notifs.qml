@@ -25,6 +25,12 @@ Singleton {
     property bool unavailable: false
     property bool applyingPreferences: false
     property bool held: false
+    // null when the Host could not be read.
+    property var history: []
+    readonly property bool historyLoading: historyReader.running
+    // Closed notifications of ordinary Linux apps, which are never written to disk.
+    property var appHistory: []
+    property int toastCount: 0
 
     function hasFullscreen(): bool {
         return Hypr.monitors.values.some(m => m.activeWorkspace?.toplevels.values.some(t => t.lastIpcObject.fullscreen > 1));
@@ -152,6 +158,19 @@ Singleton {
         entries.forEach(n => n.close());
     }
 
+    function loadHistory(): void {
+        historyReader.running = true;
+    }
+
+    // A toast is gone in seconds, so the Host keeps the ones that report an error.
+    function keepToast(toast: Toast): void {
+        if (toast.type !== Toast.Error && !["error", "vpn_key_alert", "lock"].includes(toast.icon))
+            return;
+        const title = Array.from(toast.title.replace(/\s+/g, " ")).slice(0, 240).join("");
+        const body = Array.from(toast.message || toast.title).slice(0, 4000).join("");
+        Quickshell.execDetached(["/usr/local/bin/yu", "__error-notify", title, body, "--silent"]);
+    }
+
     NotificationServer {
         actionsSupported: true
         persistenceSupported: true
@@ -203,6 +222,34 @@ Singleton {
         }
     }
 
+    Process {
+        id: historyReader
+
+        command: ["/usr/local/bin/yu", "__notification-history"]
+        stdout: StdioCollector { id: historyOutput }
+
+        onExited: exitCode => {
+            if (exitCode !== 0) {
+                root.history = null;
+                return;
+            }
+            const open = root.notClosed.filter(n => n.remote && !n.ephemeral).map(n => n.snapshot());
+            root.history = [...JSON.parse(historyOutput.text), ...open, ...root.appHistory].sort((a, b) => b.time - a.time);
+        }
+    }
+
+    Connections {
+        target: Toaster
+
+        // Also emitted when a toast leaves; a new one is always first.
+        function onToastsChanged(): void {
+            const count = Toaster.toasts.length;
+            if (count > root.toastCount)
+                root.keepToast(Toaster.toasts[0]);
+            root.toastCount = count;
+        }
+    }
+
     Connections {
         target: PersistentState
 
@@ -235,14 +282,15 @@ Singleton {
     function isSourceAppOpen(command: var): bool {
         if (!command)
             return false;
+        // Only the Agent and apps show their own notifications in a window;
+        // reminders, automations and system notifications always pop up.
+        if (command.source !== "agent" && !command.source.startsWith("app:"))
+            return false;
         const appName = root.normalizeAppToken(command.app_name);
         const iconName = root.normalizeAppToken(command.icon);
         const sourceName = root.normalizeAppToken(command.source);
         const eventKind = `${command.event_kind || ""}`.toLowerCase();
-        // Scheduled reminders and automations must always pop up even when
-        // the Agent window is open.
-        if (sourceName === "trigger" || sourceName === "cron" || sourceName === "nudge"
-            || eventKind.startsWith("trigger.") || eventKind.startsWith("cron.")
+        if (eventKind.startsWith("trigger.") || eventKind.startsWith("cron.")
             || appName === "yu os automations" || appName === "yu os reminders") {
             return false;
         }

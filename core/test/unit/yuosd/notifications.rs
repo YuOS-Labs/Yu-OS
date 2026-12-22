@@ -68,14 +68,14 @@ fn broker_handlers_derive_owner_from_peer_credentials() {
         "source": "app.test", "kind": "test.foreign", "severity": "info",
         "title": "Foreign", "body": "Another owner's notification",
     }), &other).unwrap();
-    assert_eq!(mark_all_read(&owner).unwrap()["updated"], 1);
-    assert_eq!(mark_all_read(&owner).unwrap()["updated"], 0);
+    assert_eq!(mark_all_read(json!({}), &owner).unwrap()["updated"], 1);
+    assert_eq!(mark_all_read(json!({}), &owner).unwrap()["updated"], 0);
     let service = notifications::open_default().unwrap();
     assert_eq!(service.get(1000, created["id"].as_str().unwrap()).unwrap().state,
         crate::notifications::NotificationState::Read);
     assert_eq!(service.get(1001, foreign["id"].as_str().unwrap()).unwrap().state,
         crate::notifications::NotificationState::Unread);
-    assert!(mark_all_read(&ClientIdentity::unknown()).is_err());
+    assert!(mark_all_read(json!({}), &ClientIdentity::unknown()).is_err());
 
     let sid = crate::session::create("notification view fixture").unwrap();
     crate::session::update_meta(&sid, |meta| {
@@ -151,7 +151,7 @@ fn due_nudges_publish_without_an_agent_turn() {
     publish_due_nudges();
 
     let service = crate::notifications::open_default().unwrap();
-    let records = service.list(1000, false, 10).unwrap();
+    let records = service.list(1000, false, false, 10).unwrap();
     assert_eq!(records.len(), 1);
     assert_eq!(records[0].kind, "nudge.due");
     assert!(nudges.list().is_empty());

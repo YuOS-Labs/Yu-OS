@@ -839,6 +839,8 @@ fn dispatch_with_stdin_impl(
             .filter(|s| !s.trim().is_empty())
             .unwrap_or_else(|| "System Error".to_string());
         let body = args.get(2).cloned().unwrap_or_default();
+        // The Shell already showed this one; it only needs to be kept.
+        let silent = args.get(3).is_some_and(|arg| arg == "--silent");
         if !body.trim().is_empty() {
             let _ = request_yuosd(
                 Command::NotificationPublish,
@@ -848,10 +850,44 @@ fn dispatch_with_stdin_impl(
                     "severity": "error",
                     "title": title,
                     "body": body,
+                    "delivery_policy": if silent { "activity" } else { "immediate" },
                 }),
             );
         }
         return Ok(Some(json!({"ok": true}).to_string()));
+    }
+
+    if name == "__notification-history" {
+        let mut page = request_yuosd(
+            Command::NotificationList,
+            json!({
+                "include_dismissed": true,
+                "limit": crate::notifications::MAX_LIST_LIMIT,
+            }),
+        )?;
+        let mut records: Vec<crate::notifications::Notification> =
+            serde_json::from_value(page["notifications"].take())
+                .map_err(|error| format!("invalid notification history: {error}"))?;
+        // Agent activity never popped up and stays in the Agent Inbox.
+        records.retain(|record| {
+            record.delivery_policy == crate::notifications::DeliveryPolicy::Immediate
+                || !record.is_agent()
+        });
+        // The list is ordered by last change, and reading a record changes it.
+        records.sort_by_key(|record| std::cmp::Reverse(record.created_at_ms));
+        let rows: Vec<Value> = records
+            .iter()
+            .take(100)
+            .map(|record| {
+                json!({
+                    "appName": record.app_name(),
+                    "summary": record.title,
+                    "body": record.body,
+                    "time": record.created_at_ms,
+                })
+            })
+            .collect();
+        return Ok(Some(json!(rows).to_string()));
     }
 
     if name == "__notifications" {

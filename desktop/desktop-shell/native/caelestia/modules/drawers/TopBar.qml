@@ -1125,7 +1125,7 @@ StyledWindow {
                         height: root.statusIconBtnWidth
                         padding: 0
                         anchors.horizontalCenter: parent.horizontalCenter
-                        highlighted: root.menuPage === "notifications"
+                        highlighted: root.menuPage === "notifications" || root.menuPage === "notificationhistory"
                         Accessible.name: Tr.tr("Notifications")
                         onClicked: root.menuRequested("notifications")
 
@@ -1496,7 +1496,7 @@ StyledWindow {
                         height: root.btnSize
                         padding: 0
                         anchors.verticalCenter: parent.verticalCenter
-                        highlighted: root.menuPage === "notifications"
+                        highlighted: root.menuPage === "notifications" || root.menuPage === "notificationhistory"
                         Accessible.name: Tr.tr("Notifications")
                         onClicked: root.menuRequested("notifications")
 

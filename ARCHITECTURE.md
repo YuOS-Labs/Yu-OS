@@ -1795,10 +1795,10 @@ context, conversation/credential storage or logs. `pkexec`'s internal terminal
 agent is disabled, and only the existing Root helper/broker can record a grant.
 Cancellation/timeout never implies that an already admitted decision was undone;
 the broker is read again before presenting the outcome.
-App confirmation remains a separate protected OS presentation. The Inbox is the
-
-The Inbox is the The Inbox is the
-Notification Service projection; raw `context.event` records remain available
+App confirmation remains a separate protected OS presentation. The Agent Inbox
+is the Notification Service projection limited to Agent work (`agent`,
+`trigger`, `cron` and `nudge` sources); system and App notifications stay in the
+desktop Shell's list and history. Raw `context.event` records remain available
 separately as System Events.
 
 Closing or losing an Agent Web or native Desktop SSE connection detaches the

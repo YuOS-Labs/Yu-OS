@@ -1460,8 +1460,8 @@ routes! {
         kind: Kind::Mutation,
         budget: Budget::mutation(),
         authority: peer(Audience::Notification),
-        body: body::NoBody,
-        run: |c| notifications::mark_all_read(c.client).map_err(BrokerError::from),
+        body: body::NotificationReadAll,
+        run: |c| notifications::mark_all_read(c.params, c.client).map_err(BrokerError::from),
     }
     NotificationAcknowledge {
         name: "notification.acknowledge",

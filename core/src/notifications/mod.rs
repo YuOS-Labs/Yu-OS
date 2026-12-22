@@ -24,6 +24,8 @@ pub const MAX_BODY_CHARS: usize = 4_000;
 pub const MAX_ACTIONS: usize = 4;
 pub const DEFAULT_LIST_LIMIT: usize = 100;
 pub const MAX_LIST_LIMIT: usize = 500;
+/// Producers whose records belong to the Agent and its Inbox.
+pub const AGENT_SOURCES: [&str; 4] = ["agent", "trigger", "cron", "nudge"];
 
 #[derive(Debug, thiserror::Error)]
 pub enum NotificationError {
@@ -392,6 +394,21 @@ pub struct Notification {
     pub presentation: Option<NotificationPresentation>,
 }
 
+impl Notification {
+    /// The name the desktop shows as this record's sender.
+    pub fn app_name(&self) -> &str {
+        match &self.presentation {
+            Some(presentation) => &presentation.app_name,
+            None if self.is_agent() => "Yu OS Agent",
+            None => "Yu OS System",
+        }
+    }
+
+    pub fn is_agent(&self) -> bool {
+        AGENT_SOURCES.contains(&self.source.as_str())
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct NotificationChange {
     pub cursor: u64,
@@ -557,9 +574,11 @@ pub trait NotificationService: Send + Sync {
         draft: NotificationDraft,
     ) -> Result<Option<Notification>, NotificationError>;
 
+    /// `agent_only` keeps records from [`AGENT_SOURCES`], before the limit applies.
     fn list(
         &self,
         owner_uid: u32,
+        agent_only: bool,
         include_dismissed: bool,
         limit: usize,
     ) -> Result<Vec<Notification>, NotificationError>;
@@ -628,7 +647,7 @@ pub trait NotificationService: Send + Sync {
 
     /// Atomically mark all retained, unexpired unread records for this owner.
     /// This is presentation state only, not acknowledgement or consent.
-    fn mark_all_read(&self, owner_uid: u32) -> Result<usize, NotificationError>;
+    fn mark_all_read(&self, owner_uid: u32, agent_only: bool) -> Result<usize, NotificationError>;
 
     fn preferences(&self, owner_uid: u32) -> Result<NotificationPreferences, NotificationError>;
 

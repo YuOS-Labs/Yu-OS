@@ -19,6 +19,9 @@ user interfaces consume them without relying on model behavior.
   in a single transaction, including records beyond presentation limits.
   Per-record read changes remain observable; acknowledgement, dismissal,
   delivery state, Jobs and approval authority are unchanged.
+- Limit a list or a mark-all-read to `AGENT_SOURCES` with `agent_only`, which
+  every Agent Inbox sends. Without it, all sources are included; the desktop
+  Shell reads its history that way through `yu __notification-history`.
 
 Authenticated Apps submit capability-gated intent through
 `yuosd/app_notifications.rs`. Post/close/send require `ui.notify`; source-scoped

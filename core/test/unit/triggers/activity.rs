@@ -321,7 +321,7 @@ fn manual_refusal_records_diagnostic_before_spending_capability_authorization() 
             .unwrap_err()
             .contains("paused"));
         let notifications = crate::notifications::open_default().unwrap();
-        let visible = notifications.list(state.uid, false, 10).unwrap();
+        let visible = notifications.list(state.uid, false, false, 10).unwrap();
         assert_eq!(
             visible.len(),
             1,
@@ -330,7 +330,7 @@ fn manual_refusal_records_diagnostic_before_spending_capability_authorization() 
         assert_eq!(visible[0].kind, "trigger.blocked");
         assert!(visible[0].body.contains("paused"));
         assert!(notifications
-            .list(state.uid + 1, false, 10)
+            .list(state.uid + 1, false, false, 10)
             .unwrap()
             .is_empty());
     }

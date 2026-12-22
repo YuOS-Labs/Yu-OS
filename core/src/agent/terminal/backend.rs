@@ -949,7 +949,7 @@ impl Backend for BrokerBackend {
         let value = self
             .call(
                 Command::NotificationList,
-                json!({ "include_dismissed": include_dismissed, "limit": 100 }),
+                json!({ "agent_only": true, "include_dismissed": include_dismissed, "limit": 100 }),
             )
             .await?;
         let values = value

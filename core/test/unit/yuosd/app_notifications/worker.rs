@@ -366,7 +366,7 @@ async fn notifications_actual_native_worker_durable_delivery_and_owner_bound_ui(
     assert_eq!(stored.source, SOURCE);
     assert_eq!(stored.session_id.as_deref(), Some(session.as_str()));
     assert_eq!(stored.task_id, None);
-    assert!(service.list(23456, false, 10).unwrap().is_empty());
+    assert!(service.list(23456, false, false, 10).unwrap().is_empty());
     assert_eq!(stored.body, "<b>plain</b>");
     let shown = rendered(&mut ui_output).await;
     let desktop_id = shown["id"].as_u64().unwrap() as u32;

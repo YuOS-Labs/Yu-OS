@@ -306,6 +306,7 @@ impl NotificationService for SqliteNotificationService {
     fn list(
         &self,
         owner_uid: u32,
+        agent_only: bool,
         include_dismissed: bool,
         limit: usize,
     ) -> Result<Vec<Notification>, NotificationError> {
@@ -317,6 +318,7 @@ impl NotificationService for SqliteNotificationService {
              WHERE owner_uid = ?1
                AND (?2 = 1 OR state != ?3)
                AND (expires_at_ms IS NULL OR expires_at_ms > ?4)
+               AND (?6 = 0 OR source IN (SELECT value FROM json_each(?7)))
              ORDER BY updated_at_ms DESC, sequence DESC
              LIMIT ?5",
         )?;
@@ -327,7 +329,9 @@ impl NotificationService for SqliteNotificationService {
                     include_dismissed as i64,
                     notification_state_code(NotificationState::Dismissed),
                     now,
-                    limit as i64
+                    limit as i64,
+                    agent_only,
+                    serde_json::to_string(&super::AGENT_SOURCES)?
                 ],
                 |row| row.get::<_, String>(0),
             )?
@@ -581,8 +585,13 @@ impl NotificationService for SqliteNotificationService {
         load_notification(&conn, owner_uid, id).map(Some)
     }
 
-    fn mark_all_read(&self, owner_uid: u32) -> Result<usize, NotificationError> {
+    fn mark_all_read(
+        &self,
+        owner_uid: u32,
+        agent_only: bool,
+    ) -> Result<usize, NotificationError> {
         let now = super::now_ms();
+        let agent_sources = serde_json::to_string(&super::AGENT_SOURCES)?;
         let mut conn = self.lock()?;
         let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
         tx.execute(
@@ -590,23 +599,29 @@ impl NotificationService for SqliteNotificationService {
                  (owner_uid, notification_id, change_kind, changed_at_ms)
              SELECT owner_uid, id, 'read', ?3 FROM notifications
              WHERE owner_uid = ?1 AND state = ?2
-               AND (expires_at_ms IS NULL OR expires_at_ms > ?3)",
+               AND (expires_at_ms IS NULL OR expires_at_ms > ?3)
+               AND (?4 = 0 OR source IN (SELECT value FROM json_each(?5)))",
             params![
                 owner_uid,
                 notification_state_code(NotificationState::Unread),
-                now
+                now,
+                agent_only,
+                agent_sources
             ],
         )?;
         let updated = tx.execute(
             "UPDATE notifications
              SET state = ?4, read_at_ms = COALESCE(read_at_ms, ?3), updated_at_ms = ?3
              WHERE owner_uid = ?1 AND state = ?2
-               AND (expires_at_ms IS NULL OR expires_at_ms > ?3)",
+               AND (expires_at_ms IS NULL OR expires_at_ms > ?3)
+               AND (?5 = 0 OR source IN (SELECT value FROM json_each(?6)))",
             params![
                 owner_uid,
                 notification_state_code(NotificationState::Unread),
                 now,
                 notification_state_code(NotificationState::Read),
+                agent_only,
+                agent_sources
             ],
         )?;
         tx.commit()?;

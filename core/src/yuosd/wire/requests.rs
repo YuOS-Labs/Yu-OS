@@ -1066,9 +1066,18 @@ pub struct NotificationPublish {
 #[serde(deny_unknown_fields)]
 pub struct NotificationList {
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub agent_only: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub include_dismissed: Option<bool>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub limit: Option<u64>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct NotificationReadAll {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub agent_only: Option<bool>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

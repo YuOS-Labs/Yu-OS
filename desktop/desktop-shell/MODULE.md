@@ -147,6 +147,13 @@ ordinary Linux apps the Shell is also the session's
 and popups, live only as long as the Shell and never reach the broker. A popup
 opens where the bar's menus do. Clicking it runs the app's default action, or
 focuses the app if it has none.
+The drawer's History page also shows dismissed notifications. It reads the
+Host's records with `yu __notification-history` when opened; closed
+notifications of ordinary Linux apps are only kept in memory. Error toasts of
+the Shell itself are stored with `yu __error-notify --silent`, so they appear
+there without a second popup. Agent activity that never popped up is left out.
+A notification from the Agent or an app is dismissed at once while its own
+window is open; reminders, automations and system notifications never are.
 Dismiss and default acknowledgement are separate broker effects; hiding a
 popup does not acknowledge the OS notification. Popup mute is a presentation
 preference separate from the OS delivery policy.

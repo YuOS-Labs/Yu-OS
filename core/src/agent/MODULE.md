@@ -32,7 +32,7 @@ surfaces.
   third-party and developer extensions isolated in `yuos-extension-host`.
 - Expose CLI, task-queue, and authenticated local web surfaces. Web Chat and
   Tasks use the same durable `yuosd` queue, while Inbox projects the
-  Notification Service and keeps raw context events in a separate diagnostic
+  Notification Service's Agent sources and keeps raw context events in a separate diagnostic
   view. The queue's execution side runs in `yuos-agentd`, never in the `yuosd`
   broker — see [`../agentd/MODULE.md`](../agentd/MODULE.md).
 - Keep CLI parsing and presentation grouped by command responsibility while

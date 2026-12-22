@@ -48,6 +48,7 @@ StyledWindow {
     readonly property bool widgetAnchored: widgetAnchorPos >= 0 && !contextMenu
     readonly property bool centeredDockPopup: !widgetAnchored && (dockWidgetsPage || weatherPage || sysStatsPage)
     readonly property bool compactListPage: displayedPage === "wifi" || displayedPage === "bluetooth" || displayedPage === "nearby"
+    readonly property bool notificationPage: displayedPage === "notifications" || displayedPage === "notificationhistory"
     readonly property int slideDistance: contextMenu ? 0 : 4
     readonly property int barOffset: (Quiet.barAutoHide || bar.hasFullscreen) ? bar.outerExtent : 0
     readonly property int capsuleRightMargin: Quiet.barVertical
@@ -123,6 +124,8 @@ StyledWindow {
                 Quiet.refreshNearby(true);
             } else if (page === "nearby") {
                 Quiet.refreshNearby(false);
+            } else if (page === "notificationhistory") {
+                Notifs.loadHistory();
             } else if (page === "weather") {
                 Weather.reload();
             } else if (page === "dockwidgets") {
@@ -326,7 +329,7 @@ StyledWindow {
                 spacing: (root.contextMenu || root.compactListPage) ? 4 : 8
 
                 RowLayout {
-                    visible: root.displayedPage === "wifi" || root.displayedPage === "bluetooth" || root.displayedPage === "nearby" || root.displayedPage === "notifications"
+                    visible: root.compactListPage || root.notificationPage
                     Layout.fillWidth: true
                     spacing: 4
 
@@ -338,7 +341,7 @@ StyledWindow {
                         Layout.preferredWidth: 24
                         Layout.preferredHeight: 24
                         Accessible.name: Tr.tr("Back")
-                        onClicked: root.page = "control"
+                        onClicked: root.page = root.displayedPage === "notificationhistory" ? "notifications" : "control"
                     }
 
                     Text {
@@ -351,7 +354,8 @@ StyledWindow {
                             wifi: Tr.tr("Wi-Fi"),
                             bluetooth: Tr.tr("Bluetooth"),
                             nearby: Tr.tr("AirDrop"),
-                            notifications: Tr.tr("Notifications")
+                            notifications: Tr.tr("Notifications"),
+                            notificationhistory: Tr.tr("History")
                         })[root.displayedPage] ?? ""
                     }
 
@@ -402,13 +406,19 @@ StyledWindow {
                     }
 
                     QuietButton {
+                        visible: root.displayedPage === "notifications"
+                        text: Tr.tr("History")
+                        onClicked: root.page = "notificationhistory"
+                    }
+
+                    QuietButton {
                         visible: root.displayedPage === "notifications" && Notifs.notClosed.length > 0
                         text: Tr.tr("Clear all")
                         onClicked: Notifs.clear()
                     }
                 }
 
-                Separator { visible: root.displayedPage === "wifi" || root.displayedPage === "bluetooth" || root.displayedPage === "nearby" || root.displayedPage === "notifications" }
+                Separator { visible: root.compactListPage || root.notificationPage }
 
                 ColumnLayout {
                     visible: root.displayedPage === "control"
@@ -2684,6 +2694,48 @@ StyledWindow {
                                 Layout.fillWidth: true
                                 notif: notification.modelData
                                 onOpened: root.page = ""
+                            }
+                        }
+                    }
+                }
+
+                ColumnLayout {
+                    visible: root.displayedPage === "notificationhistory"
+                    Layout.fillWidth: true
+                    spacing: 8
+
+                    Text {
+                        visible: !Notifs.historyLoading && !Notifs.history?.length
+                        text: Notifs.history ? Tr.tr("No notifications") : Tr.tr("Notifications unavailable")
+                        color: Quiet.dim
+                    }
+
+                    Repeater {
+                        model: root.visible && root.displayedPage === "notificationhistory" ? Notifs.history : []
+
+                        delegate: ColumnLayout {
+                            id: past
+
+                            required property var modelData
+                            required property int index
+                            readonly property date time: new Date(modelData.time)
+
+                            Layout.fillWidth: true
+                            spacing: 8
+
+                            Separator { visible: past.index > 0 }
+                            QuietNotification {
+                                Layout.fillWidth: true
+                                appName: past.modelData.appName
+                                summary: past.modelData.summary
+                                body: past.modelData.body
+
+                                Text {
+                                    text: Tr.formatDateTime(past.time,
+                                        past.time.toDateString() === Time.date.toDateString() ? "hh:mm" : "M/d hh:mm")
+                                    color: Quiet.dim
+                                    font.pixelSize: Math.round(11 * GlobalConfig.appearance.font.scale)
+                                }
                             }
                         }
                     }

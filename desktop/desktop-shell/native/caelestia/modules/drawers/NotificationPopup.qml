@@ -26,7 +26,7 @@ QuietPopup {
         target: root.menu
 
         function onPageChanged(): void {
-            if (root.menu.page === "notifications")
+            if (root.menu.page === "notifications" || root.menu.page === "notificationhistory")
                 [...Notifs.popups].forEach(n => n.popup = false);
         }
     }

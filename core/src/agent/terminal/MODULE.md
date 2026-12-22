@@ -81,7 +81,8 @@ audit.
   issuing decisions. Async results are bound to task/conversation identity and
   the current approval generation. A failed stream closes local approval UI,
   leaves the durable task unconfirmed, and retains its exact inspection ID.
-- Notification Inbox consumes only owner-scoped durable notification routes.
+- Notification Inbox consumes only owner-scoped durable notification routes,
+  limited to Agent sources.
   Read, acknowledge, dismiss, channel and DND changes are explicit broker
   mutations; opening a notification is presentation only.
 - Nearby Sharing uses the same owner-scoped backend as CLI/Web/native.

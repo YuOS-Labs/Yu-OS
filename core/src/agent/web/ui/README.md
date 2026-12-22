@@ -125,10 +125,12 @@ Drafts survive failed saves and Cancel writes nothing. Browser permission and
 per-browser opt-in remain distinct from OS Web delivery preferences.
 Unread notifications have a visible Mark read action; clicking their title
 also marks them read.
-Mark all read uses the owner-wide broker transaction, including unloaded
-records; it changes neither acknowledgement nor task/approval state.
+Mark all read uses the broker transaction for all Agent records, including
+unloaded ones; it changes neither acknowledgement nor task/approval state.
 
-Inbox is notification history, not a row for every conversation turn.
+Inbox is the Agent's notification history, not a row for every conversation
+turn. System and App notifications can still pop up in the browser, but they are
+listed only by the desktop Shell.
 Queue/start/resume/recovery progress stays in the conversation and execution
 history. A focused visible conversation reports an owner-scoped short viewing
 lease; its result stays inline instead of generating another Inbox item.

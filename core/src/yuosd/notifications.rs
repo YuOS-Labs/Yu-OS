@@ -100,7 +100,7 @@ pub fn list(params: Value, client: &ClientIdentity) -> Result<Value, String> {
     let limit = optional_limit(&params)?;
     let service = notifications::open_default().map_err(|error| error.to_string())?;
     let records = service
-        .list(owner_uid, include_dismissed, limit)
+        .list(owner_uid, agent_only(&params), include_dismissed, limit)
         .map_err(|error| error.to_string())?;
     let cursor = service
         .cursor(owner_uid)
@@ -160,11 +160,11 @@ pub fn mark_read(params: Value, client: &ClientIdentity) -> Result<Value, String
     mutate(params, client, NotificationMutation::Read)
 }
 
-pub fn mark_all_read(client: &ClientIdentity) -> Result<Value, String> {
+pub fn mark_all_read(params: Value, client: &ClientIdentity) -> Result<Value, String> {
     let owner_uid = client.require_uid()?;
     let service = notifications::open_default().map_err(|error| error.to_string())?;
     let updated = service
-        .mark_all_read(owner_uid)
+        .mark_all_read(owner_uid, agent_only(&params))
         .map_err(|error| error.to_string())?;
     Ok(json!({ "updated": updated }))
 }
@@ -552,6 +552,13 @@ fn known_owner_uids() -> Result<Vec<u32>, String> {
         Err(error) => return Err(format!("read notification owner directory: {error}")),
     }
     Ok(owners.into_iter().collect())
+}
+
+fn agent_only(params: &Value) -> bool {
+    params
+        .get("agent_only")
+        .and_then(Value::as_bool)
+        .unwrap_or(false)
 }
 
 fn optional_limit(params: &Value) -> Result<usize, String> {

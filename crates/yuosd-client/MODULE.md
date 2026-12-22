@@ -26,9 +26,9 @@ part of this Yu OS route.
 Its viewer/revision and optional session select only notification presentation;
 they never attest terminal presence, authorize work or decide an approval.
 
-`notification.read_all` is an empty, owner-derived request. It atomically reads
-all retained, unexpired unread notification records, not a caller-selected page
-or ID set; it never acknowledges approvals, completes tasks or dismisses
+`notification.read_all` is an owner-derived request whose only field is the
+optional `agent_only`. It atomically reads all retained, unexpired unread
+notification records, or only the Agent's, not a caller-selected page or ID set; it never acknowledges approvals, completes tasks or dismisses
 notifications.
 
 `agent.account.get/logout` is fixed to the authenticated owner's Copilot

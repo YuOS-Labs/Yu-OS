@@ -228,7 +228,7 @@ impl Pages {
     pub fn load(&mut self, page: Page, endpoint: Option<BridgeEndpoint>) -> Task<AppMessage> {
         self.notice_menu = None;
         match page {
-            Page::Inbox => system(endpoint, "notification.list", json!({"include_dismissed": false, "limit": 100}), Message::Inbox),
+            Page::Inbox => system(endpoint, "notification.list", json!({"agent_only": true, "include_dismissed": false, "limit": 100}), Message::Inbox),
             Page::Settings => {
                 if self.settings.tab.is_empty() {
                     self.settings.tab = "appearance";
@@ -256,7 +256,7 @@ impl Pages {
             Message::UnreadOnly(v) => self.unread_only = v,
             Message::Notify(command, id) => {
                 self.notice_menu = None;
-                let body = id.map_or_else(|| json!({}), |id| json!({"id": id}));
+                let body = id.map_or_else(|| json!({"agent_only": true}), |id| json!({"id": id}));
                 return system(endpoint, command, body, Message::Notified);
             }
             Message::Notified(r) => {

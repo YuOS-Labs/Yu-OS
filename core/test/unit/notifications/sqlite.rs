@@ -23,8 +23,8 @@ fn mark_all_read_covers_the_full_owner_scope_without_acknowledging_or_dismissing
     let before_dismissed = service.get(7, &dismissed.id).unwrap();
     let cursor = service.cursor(7).unwrap();
 
-    assert_eq!(service.mark_all_read(7).unwrap(), 600);
-    assert_eq!(service.mark_all_read(7).unwrap(), 0);
+    assert_eq!(service.mark_all_read(7, false).unwrap(), 600);
+    assert_eq!(service.mark_all_read(7, false).unwrap(), 0);
     assert_eq!(service.cursor(7).unwrap(), cursor + 600);
     let changes = service.changes(7, cursor, 500).unwrap();
     assert_eq!(changes.changes.len(), 500);
@@ -41,7 +41,7 @@ fn mark_all_read_covers_the_full_owner_scope_without_acknowledging_or_dismissing
     assert_eq!(service.get(7, &dismissed.id).unwrap(), before_dismissed);
     assert_eq!(service.get(7, &expired.id).unwrap().state, NotificationState::Unread);
     assert_eq!(service.get(8, &foreign.id).unwrap().state, NotificationState::Unread);
-    assert_eq!(service.mark_all_read(9).unwrap(), 0);
+    assert_eq!(service.mark_all_read(9, false).unwrap(), 0);
 }
 
 #[test]
@@ -53,7 +53,7 @@ fn mark_all_read_rolls_back_records_and_changes_together() {
         "CREATE TEMP TRIGGER fail_read_all BEFORE UPDATE OF state ON notifications
          BEGIN SELECT RAISE(ABORT, 'fixture read failure'); END;"
     ).unwrap();
-    assert!(service.mark_all_read(7).is_err());
+    assert!(service.mark_all_read(7, false).is_err());
     assert_eq!(service.get(7, &row.id).unwrap(), row);
     assert_eq!(service.cursor(7).unwrap(), cursor);
 }
@@ -423,7 +423,7 @@ fn muted_kind_is_persisted_without_delivery_work() {
     service.set_preferences(5, preferences).unwrap();
     let notification = service.publish(5, draft("agent.completed")).unwrap();
     assert!(notification.deliveries.is_empty());
-    assert_eq!(service.list(5, false, 10).unwrap().len(), 1);
+    assert_eq!(service.list(5, false, false, 10).unwrap().len(), 1);
 }
 
 #[test]
@@ -470,7 +470,7 @@ fn disabling_a_channel_suppresses_queued_delivery() {
             },
         )
         .unwrap();
-    let updated = service.list(5, false, 10).unwrap().remove(0);
+    let updated = service.list(5, false, false, 10).unwrap().remove(0);
     let desktop = updated
         .deliveries
         .iter()

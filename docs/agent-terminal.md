@@ -330,8 +330,9 @@ kernel-verified same-owner attended terminal; denial creates no authority. The
 client verifies pending state before deciding and verifies the resulting
 root-owned state afterward.
 
-`/inbox` opens the newest 100 retained, non-dismissed owner notifications;
-`/inbox all` also includes dismissed records. Details show durable state,
+`/inbox` opens the newest 100 retained, non-dismissed Agent notifications;
+`/inbox all` also includes dismissed records. System and App notifications are
+listed by the desktop Shell instead. Details show durable state,
 source, severity, links to tasks/sessions, occurrence count, display-only
 actions and per-channel delivery status. The TUI never executes a notification
 action URI as authority.

@@ -44,8 +44,8 @@ fn persists_and_isolates_notifications_by_owner() {
     let created = service.publish(1000, draft("task.completed")).unwrap();
 
     assert_eq!(created.owner_uid, 1000);
-    assert_eq!(service.list(1000, false, 10).unwrap().len(), 1);
-    assert!(service.list(1001, false, 10).unwrap().is_empty());
+    assert_eq!(service.list(1000, false, false, 10).unwrap().len(), 1);
+    assert!(service.list(1001, false, false, 10).unwrap().is_empty());
     assert!(matches!(
         service.mutate(1001, &created.id, NotificationMutation::Dismiss),
         Err(NotificationError::NotFound)
@@ -65,7 +65,7 @@ fn restart_preserves_records_and_deduplicates_replayed_events() {
 
     assert_eq!(replay.id, first.id);
     assert_eq!(replay.occurrences, 2);
-    assert_eq!(reopened.list(1000, false, 10).unwrap().len(), 1);
+    assert_eq!(reopened.list(1000, false, false, 10).unwrap().len(), 1);
 }
 
 #[test]
@@ -99,8 +99,8 @@ fn acknowledgement_and_dismissal_are_owner_scoped() {
         .mutate(42, &created.id, NotificationMutation::Dismiss)
         .unwrap();
     assert_eq!(dismissed.state, NotificationState::Dismissed);
-    assert!(service.list(42, false, 10).unwrap().is_empty());
-    assert_eq!(service.list(42, true, 10).unwrap().len(), 1);
+    assert!(service.list(42, false, false, 10).unwrap().is_empty());
+    assert_eq!(service.list(42, false, true, 10).unwrap().len(), 1);
 }
 
 #[test]
@@ -181,7 +181,7 @@ fn activity_notifications_are_durable_without_interrupting_any_channel() {
         .publish(12, draft("cron.started").activity())
         .unwrap();
     assert!(created.deliveries.is_empty());
-    assert_eq!(service.list(12, false, 10).unwrap(), vec![created]);
+    assert_eq!(service.list(12, false, false, 10).unwrap(), vec![created]);
     for channel in [
         DeliveryChannel::Web,
         DeliveryChannel::Desktop,
