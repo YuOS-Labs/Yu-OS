@@ -17,9 +17,7 @@ pub async fn handler(State(state): State<AppState>) -> Json<Value> {
     } else {
         fresh
     };
-    let hostname = std::env::var("HOSTNAME")
-        .or_else(|_| std::env::var("COMPUTERNAME"))
-        .unwrap_or_else(|_| "localhost".into());
+    let hostname = crate::sysinfo::hostname();
 
     Json(json!({
         "provider": cfg.provider,
