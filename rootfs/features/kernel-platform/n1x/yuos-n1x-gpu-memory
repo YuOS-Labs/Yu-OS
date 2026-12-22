@@ -15,7 +15,7 @@ LAYOUTS = tuple(bytes.fromhex(layout) for layout in (
 
 def new_payload(current):
     if (len(current) != 25 or current[8:24] not in LAYOUTS or current[24] not in (0, 1)
-            or int.from_bytes(current[4:8], "little") not in (4096, 32768, 64000)):
+            or int.from_bytes(current[4:8], "little") not in (4096, 8192, 32768, 64000)):
         raise ValueError("the firmware variable is not a known NVIDIA N1x layout")
     return current[:4] + (4096).to_bytes(4, "little") + current[8:24] + b"\x01"
 
