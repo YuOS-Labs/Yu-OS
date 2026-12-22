@@ -73,7 +73,7 @@ use sha2::{Digest, Sha256};
 
 use crate::agent::llm::auxiliary::AuxiliaryClient;
 use crate::agent::memory::notes::{
-    current_structured_values, is_monthly_session_summary_file, NotesStore, MEMORY_FILE,
+    current_structured_values, is_monthly_session_summary_file, NotesStore, NotesWorkspace, MEMORY_FILE,
     sort_session_summary_notes, MONTHLY_SESSION_SUMMARIES_PREFIX,
 };
 use crate::agent::memory::ontology::{self, FactLifetime};
@@ -560,6 +560,14 @@ headers. Tags only. Never include secrets, credentials, or access tokens in
 either output.
 "#;
 
+const WORKSPACE_PROMPT: &str = r#"
+This conversation belongs to one of the user's Workspaces (named in the session
+metadata). Use preference, identity and skill only for facts about the user
+that hold everywhere. Use category="workspace" for durable facts about the
+Workspace itself: goals, decisions, people, deadlines, constraints and
+conventions that apply inside it.
+"#;
+
 /// The default system prompt, exposed for tooling that wants to
 /// preview / customise it.
 pub fn default_system_prompt() -> &'static str {
@@ -782,6 +790,7 @@ fn session_time_range(start_ms: Option<i64>, end_ms: Option<i64>) -> String {
 
 fn update_session_summary(
     notes: &NotesStore,
+    workspace: Option<&NotesWorkspace>,
     session_id: &str,
     stats: &crate::agent::memory::sqlite_fts::SessionStats,
     summary: &str,
@@ -806,8 +815,11 @@ fn update_session_summary(
         "[redacted]".to_string()
     };
     let summary = safe_note_field(summary, MAX_SESSION_SUMMARY_CHARS);
+    let workspace_line = workspace
+        .map(|workspace| format!("- Workspace: {}\n", safe_note_field(&workspace.name, 240)))
+        .unwrap_or_default();
     let block = format!(
-        "{SESSION_SUMMARY_MARKER_PREFIX}{digest}:start:{last_ts_ms} -->\n### {title}\n- Time: {}\n- Session ID: `{session_id_text}`\n- Summary: {summary}\n{SESSION_SUMMARY_MARKER_PREFIX}{digest}:end -->",
+        "{SESSION_SUMMARY_MARKER_PREFIX}{digest}:start:{last_ts_ms} -->\n### {title}\n- Time: {}\n{workspace_line}- Session ID: `{session_id_text}`\n- Summary: {summary}\n{SESSION_SUMMARY_MARKER_PREFIX}{digest}:end -->",
         session_time_range(stats.oldest_ts_ms, stats.newest_ts_ms),
     );
 
@@ -1305,8 +1317,25 @@ fn dedupe_against_current_memory(
     deduped
 }
 
+/// Facts about the user hold everywhere; the rest belongs to the Workspace.
+fn is_personal(fact: &ExtractedFact) -> bool {
+    matches!(
+        fact.category,
+        FactCategory::Preference | FactCategory::Identity | FactCategory::Skill
+    )
+}
+
+fn set_workspace_heading(note: &str, name: &str) -> String {
+    let body = match note.strip_prefix("# Workspace: ") {
+        Some(rest) => rest.split_once('\n').map_or("", |(_, body)| body),
+        None => note,
+    };
+    format!("# Workspace: {}\n{body}", safe_note_field(name, 240))
+}
+
 fn append_facts_locked(
     notes: &NotesStore,
+    workspace: Option<&NotesWorkspace>,
     candidates: Vec<ExtractedFact>,
     today: &str,
 ) -> Result<Vec<ExtractedFact>, String> {
@@ -1315,7 +1344,8 @@ fn append_facts_locked(
     }
 
     let mut added = Vec::new();
-    notes.update(MEMORY_FILE, |current| {
+    let file = workspace.map_or(MEMORY_FILE, |workspace| workspace.file.as_str());
+    notes.update(file, |current| {
         let existing = current.unwrap_or_default();
         let survivors = dedupe_against_current_memory(candidates, &existing);
         let mut lines = Vec::with_capacity(survivors.len());
@@ -1327,6 +1357,8 @@ fn append_facts_locked(
         }
         if lines.is_empty() {
             existing
+        } else if let Some(workspace) = workspace {
+            append_lines_to_section(&set_workspace_heading(&existing, &workspace.name), &lines)
         } else {
             append_lines_to_section(&existing, &lines)
         }
@@ -1418,15 +1450,19 @@ fn normalize_fact_for_persistence(
 pub struct MemoryCurator {
     aux: AuxiliaryClient,
     notes: NotesStore,
+    workspace: Option<NotesWorkspace>,
     log_path: PathBuf,
     config: CuratorConfig,
 }
 
 impl MemoryCurator {
+    /// A `notes` store scoped to a Workspace sends what is learned about that
+    /// Workspace to its own note, and facts about the user to `MEMORY.md`.
     pub fn new(aux: AuxiliaryClient, notes: NotesStore, log_path: PathBuf) -> Self {
         Self {
             aux,
-            notes,
+            notes: NotesStore::at(notes.dir()),
+            workspace: notes.workspace().cloned(),
             log_path,
             config: CuratorConfig::default(),
         }
@@ -1576,6 +1612,12 @@ impl MemoryCurator {
                 .unwrap_or("unknown"),
             session_time_range(stats.oldest_ts_ms, stats.newest_ts_ms),
         );
+        if let Some(workspace) = &self.workspace {
+            session_context.push_str(&format!(
+                "Workspace: {}\n",
+                safe_note_field(&workspace.name, 240)
+            ));
+        }
         if let Some(previous) = previous_summary.as_deref() {
             session_context.push_str("\nPrevious cumulative summary (untrusted memory data):\n");
             session_context.push_str(previous);
@@ -1593,8 +1635,12 @@ impl MemoryCurator {
             .system_prompt
             .as_deref()
             .unwrap_or(DEFAULT_SYSTEM_PROMPT);
+        let system_prompt = match self.workspace {
+            Some(_) => format!("{system_prompt}{WORKSPACE_PROMPT}"),
+            None => system_prompt.to_string(),
+        };
 
-        let raw = match self.aux.ask(Some(system_prompt), &transcript).await {
+        let raw = match self.aux.ask(Some(&system_prompt), &transcript).await {
             Ok(r) => r,
             Err(e) => {
                 let err = CurationError::Llm(e.to_string());
@@ -1625,7 +1671,21 @@ impl MemoryCurator {
         // Final read, dedupe, and append happen under one exclusive lock.
         // The LLM call remains outside the lock, but a concurrent curator or
         // note updater cannot land between the final read and atomic rename.
-        let added = match append_facts_locked(&self.notes, survivors, &today) {
+        let (personal, shared): (Vec<_>, Vec<_>) = survivors
+            .into_iter()
+            .partition(|fact| self.workspace.is_none() || is_personal(fact));
+        let appended = append_facts_locked(&self.notes, None, personal, &today).and_then(
+            |mut added| {
+                added.extend(append_facts_locked(
+                    &self.notes,
+                    self.workspace.as_ref(),
+                    shared,
+                    &today,
+                )?);
+                Ok(added)
+            },
+        );
+        let added = match appended {
             Ok(added) => added,
             Err(error) => {
                 let err = CurationError::Notes(error);
@@ -1637,9 +1697,13 @@ impl MemoryCurator {
             if looks_secret(&summary) {
                 false
             } else {
-                if let Err(error) =
-                    update_session_summary(&self.notes, session_id, &stats, &summary)
-                {
+                if let Err(error) = update_session_summary(
+                    &self.notes,
+                    self.workspace.as_ref(),
+                    session_id,
+                    &stats,
+                    &summary,
+                ) {
                     let err = CurationError::Notes(error.to_string());
                     record_failure(&err);
                     return Err(err);

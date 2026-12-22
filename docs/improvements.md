@@ -20,9 +20,10 @@ Yu OS uses four complementary memory stores:
 
 Prompt assembly no longer injects an unbounded prefix of the two Markdown
 files. It selects a bounded note projection while preserving the complete
-files on disk. For non-Workspace conversations, the curator automatically
+files on disk. The curator automatically
 updates searchable monthly `SESSIONS-YYYY-MM.md` notes with summaries grouped
-by local date, while continuing to put durable facts in `MEMORY.md`. All-notes
+by local date, while continuing to put durable facts in `MEMORY.md`, or in
+`WORKSPACE-<id>.md` for what concerns one Workspace. All-notes
 search checks newer session-summary months first. It also performs exact
 duplicate and correction handling before writing facts.
 

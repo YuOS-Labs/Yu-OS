@@ -1232,9 +1232,6 @@ impl Store {
             };
             if let (Some(owner),Some(id))=(job.owner_uid,job.workspace_id.as_deref()) {
                 use crate::workspaces::WorkspaceService;
-                if let Some(meta)=submission_session_meta(job.session_id.as_deref(),true)? {
-                    crate::workspaces::context_access::bind_epoch(&meta,owner,id).map_err(io_other)?;
-                }
                 job.workspace_revision=Some(crate::workspaces::open_default()
                     .and_then(|service|service.workspace(owner,id)).map_err(io_other)?.workspace.revision);
             }

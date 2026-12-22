@@ -143,7 +143,9 @@ impl Tool for WorkspaceManageTool {
         "Manage the owner's Workspaces: list them, show one, create, update its name/description/background, \
          archive or restore, share or unshare files and folders, and share or unshare App objects (for example \
          email messages or calendar events). Every change needs the expected_revision from `show`, and a stale \
-         one is refused. Notes show titles only; use yu_workspace for the current Workspace's notes. Deleting a \
+         one is refused. Archived Workspaces stay readable. Outside a Workspace, `show` includes note contents; \
+         inside one, titles only: use yu_workspace for the current Workspace's notes. What was learned in a \
+         Workspace's conversations is in yu_memory note WORKSPACE-<id>.md. Deleting a \
          Workspace, editing owner notes, Activity membership and cross-Workspace reads are owner-only. Unattended \
          or delegated work cannot change Workspaces."
     }

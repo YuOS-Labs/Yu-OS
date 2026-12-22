@@ -89,7 +89,7 @@ pub fn prepare(
         };
         builder.required(ContextSection::new(kind, reference, content))?;
     }
-    let reminders = if deps.workspace().is_some(){Vec::new()}else{match deps.paths() {
+    let reminders = match deps.paths() {
         Some(paths) => prompt::try_build_turn_context_segments_with(
             &crate::agent::nudge::NudgeStore::new(&paths.nudges_path),
             deps.now_ms() / 1000,
@@ -102,7 +102,7 @@ pub fn prepare(
     .map_err(|detail| ContextError::Source {
         origin: "due reminders".into(),
         detail,
-    })?};
+    })?;
     for reminder in reminders {
         let content = match redactor {
             Some(redactor) => redactor.redact(&reminder.raw),
@@ -125,7 +125,6 @@ pub fn prepare(
     ]
     .into_iter()
     .filter(|name| {
-        if deps.workspace().is_some() && matches!(*name,"yu_memory"|"yu_app_memory"){return false;}
         tools.get_for(exposure, name).is_some() && llm_tools.iter().any(|tool| tool.name == *name)
     })
     .collect();
@@ -145,7 +144,7 @@ pub fn prepare(
         crate::caps::Verb::MEMORY_READ,
         crate::caps::Scope::self_ref(crate::agent::tools::SYSTEM_AGENT_MEMORY_SCOPE),
     );
-    if deps.workspace().is_none() && tools.get_for(exposure, "yu_memory").is_some()
+    if tools.get_for(exposure, "yu_memory").is_some()
         && exposure.capabilities().covers(&profile_read)
     {
         add_notes(&mut builder, deps.notes(), redactor)?;
@@ -175,7 +174,7 @@ pub fn add_notes(
             } else {
                 ContextKind::MemoryNotes
             },
-            entry.name,
+            entry.name.clone(),
             content,
         );
         section.revision = entry.revision;

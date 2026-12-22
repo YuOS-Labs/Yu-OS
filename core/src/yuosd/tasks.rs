@@ -155,7 +155,14 @@ pub async fn submit(params: Value, client: &ClientIdentity) -> Result<Value, Str
     // Activity admission precedes session creation, capability refresh, and
     // queue publication. Its planning fields never supply capabilities.
     let owner_home = super::system_caps::verified_owner_home(owner_uid)?;
-    let workspace = crate::agent::workspace::resolve(owner_uid, requested_workspace)?;
+    let workspace_dir = match (requested_workspace, workspace_id.as_deref()) {
+        (None, Some(id)) => crate::workspaces::association::directory(owner_uid, id)?,
+        _ => None,
+    };
+    let workspace = crate::agent::workspace::resolve(
+        owner_uid,
+        requested_workspace.or(workspace_dir.as_deref()),
+    )?;
     let owner_gid = client
         .gid
         .ok_or_else(|| "yuosd peer gid is unavailable".to_string())?;

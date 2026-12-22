@@ -38,8 +38,9 @@ external delivery, another App's private storage or model-provider consent.
 Current source state and live sharing must be rechecked before returning bytes;
 an index or old reference is not proof of freshness or current permission.
 
-The existing filesystem `task.workspace.resolve`, TUI `/directory`, and
-`--workspace` task argument continue to select process cwd only. They do not
+Work in a Workspace starts in its first shared folder, or in the owner's home
+when none is shared. The filesystem `task.workspace.resolve`, TUI `/directory`,
+and `--workspace` task argument override that process cwd only. They do not
 select this context domain. Use the separate semantic selector:
 
 ```bash
@@ -66,11 +67,24 @@ recall tools through the existing private Root worker channel. The system
 Agent also manages Workspaces for the owner through `yu_workspace_manage` (see
 "Agent management" below).
 
-Workspace retrieval filters sessions before full-text ranking, limits, source
-windows, listings and counts. Unassigned legacy work cannot recall new private
-Workspace conversations. Global learned notes, App memory and unscoped todo
-memory are unavailable to Workspace work; automatic global curation is disabled.
-Owner Memory inspection remains all-owner and preserves canonical evidence.
+A Workspace is local memory; the Agent outside any Workspace has the global
+view:
+
+| | Conversation in a Workspace | Conversation without one |
+| --- | --- | --- |
+| Personal notes, App memory, todos | read and write | read and write |
+| Workspace notes and history | its own only | every Workspace, archived ones included |
+
+After a conversation, automatic curation puts preferences, identity and skills
+in the owner's `MEMORY.md`. Everything else learned in a Workspace goes to that
+Workspace's own note, `WORKSPACE-<id>.md`, whose first line is its name. The
+note opens every later conversation of that Workspace. Conversations holding a
+temporary cross-Workspace read are not curated.
+
+Editing a Workspace never invalidates its existing conversations: they continue
+with the current background, notes and shared items. Workspace retrieval
+filters sessions before full-text ranking, limits, source windows, listings and
+counts. Owner Memory inspection covers everything the owner has.
 
 ```bash
 yu workspace context WORKSPACE_UUID
@@ -153,9 +167,9 @@ files. No transcript sharing, transitive read, automatic persistent import,
 write, execution or App permission is created. Imported owner notes retain
 their source Workspace; Agent reports never become owner-confirmed notes.
 
-Visibility changes close future model projection as well as new retrieval.
-Conversations affected by revoked shared context require a new conversation;
-the owner can still inspect their original evidence. Temporary-context
+When a temporary read is revoked or expires, or its source changes, the
+conversations that used it require a new conversation; the owner can still
+inspect their original evidence. Temporary-context
 conversations cannot be recalled by other conversations, forked into a wider
 read scope, or automatically curated into shared findings/handoffs. A one-Job
 selection cannot be replayed by a later Job. Already-sent bytes, admitted model
@@ -175,10 +189,11 @@ same-account programs, unmanaged App internals or manual terminal edits.
   conversations; the sidebar's New chat starts a personal conversation. Both
   use the same backend. Revisions are decimal strings, stale selections are
   ignored, and mutations are never automatically retried.
-- **Native Agent:** the Fluent Workspace center, file/folder picker, sourced
-  notes, source/search diagnostics and conversation controls use the shared
-  DTOs through the authenticated bridge. UI/bridge presentation protocol v4
-  must upgrade together.
+- **Native Agent:** the sidebar lists Workspaces as folders of conversations
+  above Chats, the conversations without a Workspace. Opening a Workspace shows
+  its chats, files, memory and instructions; a new chat picks its Workspace in
+  the composer until the first message is sent. Delete archives the Workspace
+  and its chats. It uses the shared DTOs through the authenticated bridge.
 
 ## Sharing from an App
 
@@ -216,8 +231,9 @@ definition with the official-App route (`workspaces::manage`): create, update,
 archive, tag, untag, attach_object and detach_object, each at the revision
 `show` returned and refused when stale.
 
-Agent-facing views list note titles and ids only: reading another Workspace's
-notes stays a human selection. Deleting, owner notes, Activity membership and
+Outside a Workspace, `show` includes the notes' contents, so the owner's Agent
+can answer about any Workspace; inside one it lists titles and ids only.
+Deleting, owner notes, Activity membership and
 temporary cross-Workspace reads are owner-only. Unattended work (Activity work
 generations) and delegated sub-agent jobs are refused, so a Workspace's sharing
 only changes in a conversation the owner is part of. Results are labelled as
@@ -257,8 +273,10 @@ remain local errors and are never submitted to the model.
 
 ## Archive and deletion
 
-Archiving keeps background and membership but suspends new/further model work.
-It does not undo an already-admitted model call or effect.
+Archiving keeps background, memory and membership but suspends new/further model
+work: its conversations stay readable, and the Agent outside the Workspace can
+still answer from them. It does not undo an already-admitted model call or
+effect.
 
 Deletion removes Workspace-shared context and tags, stops member automatic work
 and pauses active member Activities. It requests cancellation through the
@@ -267,7 +285,8 @@ not already-retired execution. Repeat the confirmed deletion at the new
 displayed revision to finish pending cleanup.
 
 Source files, Activity goals, conversations, receipts and execution evidence
-are not deleted. A deleted Workspace cannot be restored or silently converted
-into global shared memory. Its identity remains a tombstone for retained work.
+are not deleted. A deleted Workspace cannot be restored. Its identity remains a
+tombstone for retained work. The note of what was learned in it stays in the
+owner's Memory until the owner forgets it there.
 To place a preserved goal elsewhere, stop its tasks and explicitly detach it
 while paused.

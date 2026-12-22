@@ -2,8 +2,8 @@
 //!
 //! One definition shared by capability-holding Apps and the Agent's private
 //! exchange. Deletion, notes, Activity membership and temporary cross-Workspace
-//! reads stay owner-only. Agent-facing views carry no note bodies, because
-//! reading another Workspace's notes is a human selection.
+//! reads stay owner-only. The projected view carries no note bodies; Root adds
+//! them only for the owner's Agent working outside any Workspace.
 
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};

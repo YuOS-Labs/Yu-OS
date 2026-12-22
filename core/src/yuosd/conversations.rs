@@ -275,7 +275,6 @@ pub(super) fn fork(params: Value, client: &ClientIdentity) -> Result<Value, Stri
         |sid| {
             session::update_meta(sid, |meta| {
                 meta.workspace_id = parent.workspace_id.clone();
-                meta.workspace_access_revision=parent.workspace_access_revision;
                 meta.activity_id = parent.activity_id.clone();
             }).map_err(|err| err.to_string())?;
             crate::workspaces::context_access::copy_constraints(&parent.id,sid)?;

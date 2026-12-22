@@ -76,9 +76,6 @@ impl WorkspaceBinding {
         }
         let job = self.job()?;
         for cap in required {
-            if cap.verb == Verb::MEMORY_WRITE {
-                return Err("Workspace work cannot write unscoped learned/App memory; report a sourced Workspace finding instead".into());
-            }
             if cap.verb == Verb::FS_READ {
                 crate::yuosd::workspaces::reads::filesystem_read(
                     self.owner_uid,
@@ -97,9 +94,6 @@ pub(crate) fn task_capability(job: &Job, cap: &Cap) -> Result<(), String> {
     let Some(id) = job.workspace_id.as_deref() else {
         return Ok(());
     };
-    if cap.verb == Verb::MEMORY_WRITE {
-        return Err("Workspace work cannot write global learned/App memory".into());
-    }
     if cap.verb == Verb::FS_READ {
         crate::yuosd::workspaces::reads::filesystem_read(
             job.owner_uid.ok_or("Workspace has no owner")?,
@@ -122,7 +116,7 @@ pub(crate) fn restrict_caps(job: &Job, existing: &CapSet) -> Result<CapSet, Stri
     let mut caps = CapSet::from_caps(
         existing
             .iter()
-            .filter(|cap| cap.verb != Verb::FS_READ && cap.verb != Verb::MEMORY_WRITE)
+            .filter(|cap| cap.verb != Verb::FS_READ)
             .cloned(),
     );
     for tag in view.tags {

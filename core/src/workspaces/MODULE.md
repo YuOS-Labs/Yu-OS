@@ -20,7 +20,7 @@ not task working directories, App private stores, or execution grants.
 | `mod.rs` | Workspace service definition and shared client DTO exports |
 | `cli.rs` | Human `yu workspace` commands |
 | `association.rs` | Optional Root conversation/Job domains, pre-effect admission and live claim checks |
-| `context_access.rs` | Non-portable visibility epochs and closed temporary-context replay constraints; original evidence remains |
+| `context_access.rs` | Closed temporary-context replay constraints; original evidence remains |
 | `boundary.rs` | Read-source constraints carried through worker gates and attenuated Root App grants |
 | `gateway.rs` | Bounded task-local context/recall/report operations with no owner or domain selector |
 | `../../../crates/yuosd-client/src/workspaces.rs` | Closed shared wire definitions and input bounds |
@@ -53,16 +53,23 @@ durably removes shared notes and tags, pauses member goals and coordinates
 automatic-work shutdown and task cancellation. `cleanup_pending` must not be
 presented as checked worker retirement. Queries do not cancel work.
 
-Root conversations retain a visibility epoch and bounded temporary-read
-constraints in their existing metadata/state. These constrain future model
+Editing a Workspace leaves its conversations usable; archiving makes them
+read-only. Root conversations retain bounded temporary-read constraints in
+their existing state. These constrain future model
 projection, not human inspection or capability authority. New conversations
-are required after relevant revocation; forks retain constraints rather than
+are required after a used temporary read is revoked; forks retain constraints rather than
 turning scoped evidence into portable context. Job-only reads do not pass to
 later Jobs. Temporary-context work cannot create automatic shared findings.
 
+A Workspace is local memory and work outside one is global. Workspace work
+reads personal notes, App memory and todos but only its own conversations and
+its own learned note (`WORKSPACE-<id>.md`, scoped by `NotesStore::in_workspace`);
+work without a Workspace recalls every conversation and note of its owner.
+
 `manage.rs` is the one definition of what may be managed without the owner's own
 surface, shared by official Apps (`system.workspace.control`) and the Agent's
-`yu_workspace_manage` private exchange; Agent views carry no note bodies.
+`yu_workspace_manage` private exchange. Its views carry no note bodies; Root adds
+them for the Agent only when it works outside any Workspace.
 
 Private worker protocol v20 adds the correlated, count/byte/cancellation-bounded
 context exchange and a Root check before each Workspace model turn. Its paired

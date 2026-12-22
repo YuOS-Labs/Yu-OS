@@ -52,7 +52,12 @@ pub(crate) async fn manage_for_job(
             manage::project_list(&list_for_owner(owner).map_err(|e| e.message)?)
         }
         workspaces::ManageRequest::Get { id } => {
-            manage::project_view(&get_for_owner(owner, &id).map_err(|e| e.message)?)
+            let view = get_for_owner(owner, &id).map_err(|e| e.message)?;
+            let mut value = manage::project_view(&view);
+            if job.workspace_id.is_none() {
+                value["notes"] = serde_json::json!(view.notes);
+            }
+            value
         }
         workspaces::ManageRequest::Change { change } => manage::project_view(
             &control_for_owner(owner, workspaces::ControlRequest { request: change }, None)
@@ -289,11 +294,7 @@ pub(crate) async fn control_for_owner(
         crate::workspaces::context_access::register(owner, &view.workspace.id, link, &sid)
             .map_err(BrokerError::unavailable)?;
     }
-    if view.workspace.state == WorkspaceState::Active
-        && previous
-            .as_ref()
-            .is_some_and(|old| old.workspace.access_revision == view.workspace.access_revision)
-    {
+    if view.workspace.state == WorkspaceState::Active {
         store
             .refresh_workspace_context(owner, &view.workspace.id, view.workspace.revision)
             .map_err(|e| {

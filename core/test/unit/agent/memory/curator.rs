@@ -127,6 +127,7 @@
 
         update_session_summary(
             &notes,
+            None,
             "session-a",
             &stats("session-a", "Build fix", initial),
             "Fixed a broken workspace build.",
@@ -134,6 +135,7 @@
         .unwrap();
         update_session_summary(
             &notes,
+            None,
             "session-b",
             &stats("session-b", "Other work", older),
             "Reviewed the release plan.",
@@ -141,6 +143,7 @@
         .unwrap();
         update_session_summary(
             &notes,
+            None,
             "session-a",
             &stats("session-a", "Build fix", newer),
             "Fixed the workspace build and verified the package.",
@@ -1093,7 +1096,7 @@ other content
                     source_message_id: Some(index as i64 + 1),
                 };
                 barrier.wait();
-                append_facts_locked(&notes, vec![fact], "2026-08-27").unwrap();
+                append_facts_locked(&notes, None, vec![fact], "2026-08-27").unwrap();
             }));
         }
 

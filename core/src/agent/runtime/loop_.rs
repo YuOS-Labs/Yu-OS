@@ -2166,7 +2166,11 @@ async fn ask_inner_scoped(request: LifecycleRequest<'_>) -> Result<AskResult, Ag
     };
     // Auto-curator: when a real provider is configured, updates durable
     // user facts and cumulative session summaries after final answers.
-    let auto_curator = recorder.filter(|_|deps.workspace().is_none()).and_then(|(db, _)| {
+    // Temporary cross-Workspace reads are never imported into lasting memory.
+    let curated = deps
+        .workspace()
+        .is_none_or(|workspace| workspace.temporary_reads.is_empty());
+    let auto_curator = recorder.filter(|_| curated).and_then(|(db, _)| {
         let config = deps
             .config_snapshot()
             .unwrap_or_else(crate::config::current_snapshot);

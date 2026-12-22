@@ -644,25 +644,22 @@ async fn index_status(owner: u32, id: &str) -> Result<Value, String> {
         "formats":"supported UTF-8 text only"}))
 }
 
-fn memory_scope(
-    owner: u32,
-    workspace: Option<&str>,
-    job: &Job,
-) -> Result<(Vec<String>, bool), String> {
+/// Work outside a Workspace recalls every conversation of its owner; Workspace
+/// work recalls its own Workspace's conversations only.
+fn memory_scope(owner: u32, job: &Job) -> Result<(Vec<String>, bool), String> {
+    let Some(workspace) = job.workspace_id.as_deref() else {
+        return Ok((Vec::new(), true));
+    };
     let mut selected = Vec::new();
     for meta in crate::session::list().map_err(|e| e.to_string())? {
-        if meta.owner_uid != Some(owner) {
-            continue;
-        }
-        if workspace.is_some_and(|id| meta.workspace_id.as_deref() == Some(id)) {
-            if workspaces::context_access::recallable(owner, &meta, job)? {
-                selected.push(meta.id.to_string());
-            }
-        } else if workspace.is_none() && meta.workspace_id.is_some() {
+        if meta.owner_uid == Some(owner)
+            && meta.workspace_id.as_deref() == Some(workspace)
+            && workspaces::context_access::recallable(owner, &meta, job)?
+        {
             selected.push(meta.id.to_string());
         }
     }
-    Ok((selected, workspace.is_none()))
+    Ok((selected, false))
 }
 
 pub(crate) async fn for_job(job: &Job, operation: ContextOperation) -> Result<Value, String> {
@@ -723,7 +720,7 @@ pub(crate) async fn for_job(job: &Job, operation: ContextOperation) -> Result<Va
             super::manage_for_job(owner, job, request).await
         }
         ContextOperation::Recall { input } => {
-            let (sessions, exclude) = memory_scope(owner, job.workspace_id.as_deref(), job)?;
+            let (sessions, exclude) = memory_scope(owner, job)?;
             crate::yuosd::memory::run_as_owner(owner, move |path| {
                 let db = crate::yuosd::memory::open_owner_db(&path, owner)?
                     .ok_or("conversation memory is not initialized")?
@@ -739,10 +736,9 @@ pub(crate) async fn for_job(job: &Job, operation: ContextOperation) -> Result<Va
 async fn semantic_recall(job: &Job, input: SemanticInput) -> Result<Value, String> {
     input.validate()?;
     let owner = job.owner_uid.ok_or("semantic reads require an owner")?;
-    let (sessions, exclude) = memory_scope(owner, job.workspace_id.as_deref(), job)?;
+    let (sessions, exclude) = memory_scope(owner, job)?;
     let namespace = input.namespace();
     let ns_filter = namespace.clone();
-    let workspace_bound = job.workspace_id.is_some();
     let (store, db) = crate::yuosd::memory::run_as_owner(owner, move |path| {
         let db = crate::yuosd::memory::open_owner_db(&path, owner)?
             .ok_or("conversation memory is not initialized")?
@@ -797,7 +793,7 @@ async fn semantic_recall(job: &Job, input: SemanticInput) -> Result<Value, Strin
                 }
             };
         }
-        !workspace_bound && ns.starts_with("app/")
+        ns.starts_with("app/")
     };
     match input.command.as_str() {
         "read" => {
@@ -849,7 +845,7 @@ async fn semantic_recall(job: &Job, input: SemanticInput) -> Result<Value, Strin
                     if db.count_session(sid).map_err(|e| e.to_string())? > 0 {
                         count += store.count(Some(&ns)).map_err(|e| e.to_string())?;
                     }
-                } else if !workspace_bound && ns.starts_with("app/") {
+                } else if ns.starts_with("app/") {
                     count += store.count(Some(&ns)).map_err(|e| e.to_string())?;
                 }
             }

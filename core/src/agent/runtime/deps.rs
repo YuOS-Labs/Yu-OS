@@ -199,6 +199,7 @@ impl RuntimeDeps {
     }
 
     pub(crate) fn with_workspace(mut self, workspace: crate::workspaces::gateway::Prelude) -> Self {
+        self.notes = self.notes.in_workspace(&workspace.workspace_id, &workspace.name);
         self.workspace = Some(workspace);
         self
     }

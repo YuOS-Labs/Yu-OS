@@ -49,23 +49,6 @@ fn dependencies(id: &SessionId) -> Result<Dependencies, String> {
     Ok(result)
 }
 
-pub(crate) fn bind_epoch(meta: &SessionMeta, owner: u32, id: &str) -> Result<(), String> {
-    let workspace = super::open_default()
-        .and_then(|service| service.workspace(owner, id))
-        .map_err(|e| e.to_string())?
-        .workspace;
-    let mut result = Ok(());
-    session::update_meta(&meta.id, |current| {
-        if current.owner_uid != Some(owner) || current.workspace_id.as_deref() != Some(id) {
-            result = Err("Root Workspace conversation association changed".into());
-        } else if current.workspace_access_revision.is_none() {
-            current.workspace_access_revision = Some(workspace.access_revision);
-        }
-    })
-    .map_err(|e| e.to_string())?;
-    result
-}
-
 pub(crate) fn register(
     owner: u32,
     destination: &str,
@@ -111,19 +94,14 @@ fn valid(owner: u32, meta: &SessionMeta, job_id: Option<&str>) -> Result<bool, S
     let Some(id) = meta.workspace_id.as_deref() else {
         return Ok(true);
     };
+    let reads = dependencies(&meta.id)?.reads;
+    if reads.is_empty() {
+        return Ok(true);
+    }
     let view = super::open_default()
         .and_then(|service| service.workspace(owner, id))
         .map_err(|e| e.to_string())?;
-    if view.workspace.state != WorkspaceState::Active {
-        return Ok(false);
-    }
-    if meta
-        .workspace_access_revision
-        .is_some_and(|revision| revision != view.workspace.access_revision)
-    {
-        return Ok(false);
-    }
-    for dependency in dependencies(&meta.id)?.reads {
+    for dependency in reads {
         let scope_matches = match &dependency.target {
             ReadTarget::Job { id } => job_id == Some(id),
             ReadTarget::Conversation { id } => id == meta.id.as_str(),
@@ -163,8 +141,11 @@ fn valid(owner: u32, meta: &SessionMeta, job_id: Option<&str>) -> Result<bool, S
 }
 
 pub(crate) fn validate(owner: u32, meta: &SessionMeta, job_id: Option<&str>) -> Result<(), String> {
+    if let Some(id) = meta.workspace_id.as_deref() {
+        super::association::active(owner, id)?;
+    }
     if !valid(owner, meta, job_id)? {
-        return Err("Workspace visibility or an exact temporary read scope changed/expired; start a new conversation. Owner-visible history and execution evidence remain.".into());
+        return Err("a temporary cross-Workspace read used by this conversation changed or expired; start a new conversation. Its history remains.".into());
     }
     Ok(())
 }

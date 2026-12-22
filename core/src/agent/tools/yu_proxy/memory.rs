@@ -59,7 +59,11 @@ impl Tool for YuMemoryTool {
          conversations; USER.md captures persistent preferences about the user. \
          Monthly SESSIONS-YYYY-MM.md notes summarize prior conversations under \
          `## YYYY-MM-DD` local-date headings: time, goal, place when stated, work, \
-         outcome and open steps. All-notes search scans newer months first. Search \
+         outcome and open steps. Each Workspace, archived ones included, has its own \
+         WORKSPACE-<id>.md with its name on the first line; read them when the user asks \
+         about a Workspace. In a Workspace conversation only that Workspace's note is \
+         visible: write what concerns the Workspace there, and what concerns the user \
+         to MEMORY.md or USER.md. All-notes search scans newer months first. Search \
          or read them when the user asks what happened earlier. \
          The initial request profile includes bounded USER.md and explicitly \
          [always]-pinned entries. Choose which other notes to read based on \
@@ -129,9 +133,6 @@ impl Tool for YuMemoryTool {
     }
 
     async fn exec(&self, input: Value) -> ToolResult {
-        if crate::workspaces::gateway::workspace_bound() {
-            return ToolResult::err("global learned notes are outside this Workspace; use yu_workspace for shared notes and sourced Agent reports");
-        }
         let command = match input.get("command").and_then(Value::as_str) {
             Some(s) if !s.is_empty() => s.to_string(),
             _ => {

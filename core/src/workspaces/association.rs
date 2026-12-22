@@ -1,6 +1,6 @@
 //! Root-owned conversation and Job context identity, separate from process cwd.
 
-use super::{WorkspaceService, WorkspaceState};
+use super::{ResourceKind, WorkspaceService, WorkspaceState};
 use crate::agent::service::Job;
 use crate::session::{self, SessionMeta};
 
@@ -13,6 +13,18 @@ pub(crate) fn active(owner: u32, id: &str) -> Result<(), String> {
         return Err("Workspace is archived or deleted and does not accept work".into());
     }
     Ok(())
+}
+
+/// The folder a Workspace's conversations start in: its first shared folder.
+pub(crate) fn directory(owner: u32, id: &str) -> Result<Option<String>, String> {
+    let view = super::open_default()
+        .and_then(|service| service.workspace(owner, id))
+        .map_err(|e| e.to_string())?;
+    Ok(view
+        .tags
+        .into_iter()
+        .find(|tag| tag.kind == ResourceKind::Directory)
+        .map(|tag| tag.path))
 }
 
 pub(crate) fn resolve(

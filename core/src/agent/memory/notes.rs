@@ -1,5 +1,6 @@
 //! Notes-style memory: `MEMORY.md` (agent's working memory) + `USER.md`
-//! (user preferences) + arbitrary user-named notes.
+//! (user preferences) + one `WORKSPACE-<id>.md` per Workspace + arbitrary
+//! user-named notes.
 //!
 //! Both canonical files live under `data_dir/agent/notes/`. Reads are
 //! file-locked; writes are atomic (tmp + rename) via [`crate::filelock`].
@@ -27,7 +28,14 @@ pub const USER_FILE: &str = "USER.md";
 /// Prefix for monthly session-summary notes.
 pub const MONTHLY_SESSION_SUMMARIES_PREFIX: &str = "SESSIONS-";
 
+/// Prefix for the note holding what was learned in one Workspace.
+pub const WORKSPACE_NOTE_PREFIX: &str = "WORKSPACE-";
+
 const ALL_KNOWN: &[&str] = &[MEMORY_FILE, USER_FILE];
+
+pub(crate) fn workspace_note_file(id: &str) -> String {
+    format!("{WORKSPACE_NOTE_PREFIX}{id}.md")
+}
 
 pub(crate) fn is_monthly_session_summary_file(name: &str) -> bool {
     monthly_session_summary_month(name).is_some()
@@ -73,11 +81,20 @@ pub const MAX_NOTE_CHARS_FOR_PROMPT: usize = 32_768;
 #[derive(Debug, Clone)]
 pub struct NotesStore {
     dir: PathBuf,
+    workspace: Option<NotesWorkspace>,
+}
+
+/// The Workspace a conversation belongs to. Its store hides session summaries
+/// and the learned notes of every other Workspace.
+#[derive(Debug, Clone)]
+pub struct NotesWorkspace {
+    pub name: String,
+    pub file: String,
 }
 
 #[derive(Debug, Clone)]
 pub struct NoteEntry {
-    pub name: &'static str,
+    pub name: String,
     pub content: String,
     pub revision: String,
 }
@@ -106,12 +123,38 @@ impl NotesStore {
     pub fn system_default() -> Self {
         Self {
             dir: crate::paths::agent_notes_dir(),
+            workspace: None,
         }
     }
 
     /// Notes store rooted at an explicit directory (for tests / overrides).
     pub fn at(dir: impl Into<PathBuf>) -> Self {
-        Self { dir: dir.into() }
+        Self {
+            dir: dir.into(),
+            workspace: None,
+        }
+    }
+
+    pub fn in_workspace(&self, id: &str, name: &str) -> Self {
+        Self {
+            dir: self.dir.clone(),
+            workspace: Some(NotesWorkspace {
+                name: name.to_string(),
+                file: workspace_note_file(id),
+            }),
+        }
+    }
+
+    pub fn workspace(&self) -> Option<&NotesWorkspace> {
+        self.workspace.as_ref()
+    }
+
+    fn visible(&self, name: &str) -> bool {
+        self.workspace.as_ref().is_none_or(|workspace| {
+            name == workspace.file
+                || !(name.starts_with(WORKSPACE_NOTE_PREFIX)
+                    || is_monthly_session_summary_file(name))
+        })
     }
 
     pub fn dir(&self) -> &Path {
@@ -120,6 +163,9 @@ impl NotesStore {
 
     fn path_of(&self, name: &str) -> Result<PathBuf, String> {
         validate_name(name)?;
+        if !self.visible(name) {
+            return Err(format!("note {name} is outside this Workspace"));
+        }
         Ok(self.dir.join(name))
     }
 
@@ -215,6 +261,7 @@ impl NotesStore {
                 entry.map_err(|error| format!("read_dir {}: {error}", self.dir.display()))?;
             if let Some(name) = entry.file_name().to_str() {
                 if name.ends_with(".md")
+                    && self.visible(name)
                     && !entry
                         .file_type()
                         .map_err(|error| {
@@ -288,28 +335,30 @@ impl NotesStore {
         Ok(result)
     }
 
-    /// Only the always-on profile and explicitly pinned notes enter initial
-    /// context. The model selects other knowledge through memory tools.
+    /// Only the always-on profile, explicitly pinned notes and the current
+    /// Workspace's own note enter initial context. The model selects other
+    /// knowledge through memory tools.
     pub fn context_entries(&self) -> Result<Vec<NoteEntry>, String> {
         let mut entries = Vec::new();
-        for name in [USER_FILE, MEMORY_FILE] {
+        let workspace = self.workspace.as_ref().map(|workspace| workspace.file.as_str());
+        for name in [Some(USER_FILE), workspace, Some(MEMORY_FILE)].into_iter().flatten() {
             let Some(raw) = self.read(name)? else {
                 continue;
             };
             let revision = super::history::text_revision(&raw);
-            let current = if name == MEMORY_FILE {
-                project_chain_tails(&raw)
-            } else {
+            let current = if name == USER_FILE {
                 raw
+            } else {
+                project_chain_tails(&raw)
             };
             entries.extend(
                 note_chunks(&current)
                     .into_iter()
                     .filter(|content| {
-                        name == USER_FILE || content.to_ascii_lowercase().contains(ALWAYS_TAG)
+                        name != MEMORY_FILE || content.to_ascii_lowercase().contains(ALWAYS_TAG)
                     })
                     .map(|content| NoteEntry {
-                        name,
+                        name: name.to_string(),
                         content,
                         revision: revision.clone(),
                     }),
