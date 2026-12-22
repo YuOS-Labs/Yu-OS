@@ -70,13 +70,9 @@ if [ "${YUOS_QWEN3_SKIP_ENGINE:-0}" != "1" ]; then
         cp -L /etc/resolv.conf "$ROOTFS/etc/resolv.conf"
     fi
 
-    if chroot "$ROOTFS" /usr/bin/env YUOS_DATA_DIR=/var/lib/yuos /usr/local/bin/yu engine list llama-cpp \
-        | grep -q "\"active\":\"$LLAMA_CPP_VERSION\""; then
-        echo "  :: llama-cpp $LLAMA_CPP_VERSION already active"
-    else
-        echo "  :: installing llama-cpp $LLAMA_CPP_VERSION"
-        chroot "$ROOTFS" /usr/bin/env YUOS_DATA_DIR=/var/lib/yuos GITHUB_TOKEN="${GITHUB_TOKEN:-}" /usr/local/bin/yu engine update llama-cpp --to "$LLAMA_CPP_VERSION"
-    fi
+    echo "  :: installing llama-cpp $LLAMA_CPP_VERSION"
+    chroot "$ROOTFS" /usr/bin/env YUOS_DATA_DIR=/var/lib/yuos GITHUB_TOKEN="${GITHUB_TOKEN:-}" \
+        /usr/local/bin/yu engine ensure llama-cpp
 
     cleanup_mounts
     trap - EXIT

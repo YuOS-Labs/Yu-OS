@@ -55,6 +55,15 @@ Every engine implements `core/src/model/broker/adapter.rs::RuntimeAdapter`:
 Replacing or adding a runtime only requires implementing `RuntimeAdapter` and
 registering it in `AdapterRegistry`.
 
+## GPU
+
+STT and local LLMs run on the first Vulkan device that the active `llama-cpp`
+engine lists. If `llama-server` cannot start there, the broker logs the failure
+and starts the model on the CPU. Embedding and TTS always run on the CPU.
+
+On Linux, `yu engine` installs the Vulkan build of `llama-cpp` by default. It is
+the CPU build plus the Vulkan backend, so it also suits systems without a GPU.
+
 ## Memory Budget & Eviction
 
 Unified-memory laptops share RAM between CPU and integrated GPU, so the broker

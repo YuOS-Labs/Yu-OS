@@ -696,11 +696,11 @@ Qwen3-Embedding-0.6B vectors in
 vectors. A first real reindex is required; neither an upgrade nor a Workspace
 tag uploads files to a provider.
 
-The `qwen3-embedding` image feature installs the validated ONNX Runtime
-1.31.1 and ORT GenAI 0.14.0 pair in `/var/lib/yuos/engines`, beside the system
-model bundle. GenAI alone is insufficient. Package-only installations without
-that optional local bundle report missing model/runtime explicitly; the file
-pipeline never falls back to cloud embeddings or placeholder hashes.
+The `qwen3-embedding` image feature installs the validated `llama-cpp` engine
+in `/var/lib/yuos/engines`, beside the system model bundle. Package-only
+installations without that optional local bundle report missing model/runtime
+explicitly; the file pipeline never falls back to cloud embeddings or
+placeholder hashes.
 
 Only supported UTF-8 text in configured personal directories is extracted.
 Documents, Desktop and Downloads remain the default roots; add another
@@ -1133,6 +1133,12 @@ Desktop images bundle the `qwen3-asr-1.7b` and `melotts-zh-en` speech models.
 Earlier images left them in root's home, where no account could use them.
 Upgrading `yuos-core` moves them to `/var/lib/yuos/models` and keeps any model
 that is already there.
+
+Images also bundle the GPU build of `llama-cpp`. Earlier ones had the CPU
+build. `yuos-update-engine.service` replaces it with the GPU build of the same
+release, 29 MB from GitHub, within about half an hour of the next start. It
+tries again daily until that works, even when automatic updates are off. It
+leaves pinned engines and other GPU builds alone.
 
 ### Recovering without the desktop
 

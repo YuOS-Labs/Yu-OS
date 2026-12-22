@@ -86,7 +86,7 @@ fn no_match_returns_none() {
 #[test]
 fn current_context_reads_env_override() {
     std::env::set_var("YUOS_ENGINE_ACCELERATOR", "CUDA");
-    let c = SelectionContext::current();
+    let c = SelectionContext::current("llama-cpp");
     assert_eq!(c.accelerator, "cuda");
     std::env::remove_var("YUOS_ENGINE_ACCELERATOR");
 }

@@ -87,9 +87,9 @@ synthesized while the current one plays; Escape or the voice HUD pause button st
 current speech. These adjustments improve readability but do not change the
 model's underlying voice or pronunciation quality.
 
-The resident Qwen3-ASR service detects Vulkan devices from the active
-`llama-cpp` engine and offloads model layers when a Vulkan build is installed;
-CPU-only engines continue to run without GPU flags.
+The broker runs speech-to-text and local LLMs on the first Vulkan device that
+the active `llama-cpp` engine lists, and on the CPU if starting there fails.
+Embedding always runs on the CPU and does not load the GPU driver.
 
 The Agent model catalog reports a model as installed when all catalog files
 exist either in the system model root or the active owner's default user model

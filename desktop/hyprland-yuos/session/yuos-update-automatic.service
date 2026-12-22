@@ -1,5 +1,6 @@
 [Unit]
 Description=Prepare unattended Yu OS updates
+Wants=yuos-update-engine.service
 After=network-online.target
 
 [Service]

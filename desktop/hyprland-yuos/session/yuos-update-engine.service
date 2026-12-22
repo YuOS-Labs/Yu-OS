@@ -1,0 +1,9 @@
+[Unit]
+Description=Install the GPU build of the local model engine
+After=network-online.target
+
+[Service]
+Type=oneshot
+Environment=YUOS_DATA_DIR=/var/lib/yuos
+ExecStart=/usr/local/bin/yu engine ensure llama-cpp
+TimeoutStartSec=35min

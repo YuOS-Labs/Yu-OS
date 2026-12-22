@@ -66,37 +66,15 @@ impl LlamaCppAdapter {
             _ => 4096,
         }
     }
-}
 
-#[async_trait]
-impl RuntimeAdapter for LlamaCppAdapter {
-    fn name(&self) -> &'static str {
-        ENGINE_NAME
-    }
-
-    fn capabilities(&self) -> AdapterCapabilities {
-        AdapterCapabilities {
-            kv_prefix_cache: true,
-            resident: true,
-        }
-    }
-
-    fn estimate_bytes(&self, spec: &ModelSpec, kv_cache_mib: u32) -> u64 {
-        let model_size = file_size(&spec.model_path);
-        let mmproj_size = spec.mmproj_path.as_deref().map(file_size).unwrap_or(0);
-        let weights = model_size.saturating_add(mmproj_size);
-        match spec.task {
-            Task::Embed => weights + weights / 3 + 256 * MIB,
-            Task::Stt => weights + weights / 5 + 1024 * MIB,
-            Task::Llm => {
-                let kv = u64::from(kv_cache_mib.max(512)) * MIB;
-                weights + weights / 6 + kv + 512 * MIB
-            }
-            _ => weights + 512 * MIB,
-        }
-    }
-
-    async fn load(&self, spec: &ModelSpec, kv_cache_mib: u32) -> Result<LoadedHandle, String> {
+    /// Start `llama-server` for `spec` on `device`: a GPU, `none` for the CPU,
+    /// or the engine's own choice.
+    async fn start(
+        &self,
+        spec: &ModelSpec,
+        kv_cache_mib: u32,
+        device: Option<&str>,
+    ) -> Result<LoadedHandle, String> {
         let server_bin = Self::server_binary()?;
         if !spec.model_path.is_file() {
             return Err(format!(
@@ -142,10 +120,6 @@ impl RuntimeAdapter for LlamaCppAdapter {
                     .arg("--cache-ram")
                     .arg("0")
                     .arg("--no-cache-idle-slots")
-                    .arg("--device")
-                    .arg("none")
-                    .arg("--n-gpu-layers")
-                    .arg("0")
                     .arg("--threads")
                     .arg(threads.min(4).to_string());
             }
@@ -166,12 +140,6 @@ impl RuntimeAdapter for LlamaCppAdapter {
                     .arg("on")
                     .arg("--chat-template")
                     .arg(QWEN3_ASR_CHAT_TEMPLATE);
-                if let Some(device) = detect_vulkan_device(&server_bin) {
-                    cmd.arg("--device")
-                        .arg(device)
-                        .arg("--n-gpu-layers")
-                        .arg("99");
-                }
             }
             Task::Llm | Task::Decision | Task::Vision => {
                 if let Some(mmproj) = &spec.mmproj_path {
@@ -190,18 +158,22 @@ impl RuntimeAdapter for LlamaCppAdapter {
                     .arg(threads.to_string())
                     .arg("--flash-attn")
                     .arg("on");
-                if let Some(device) = detect_vulkan_device(&server_bin) {
-                    cmd.arg("--device")
-                        .arg(device)
-                        .arg("--n-gpu-layers")
-                        .arg("99");
-                }
             }
             other => {
                 return Err(format!("llama-cpp adapter does not support task {other:?}"));
             }
         }
 
+        if let Some(device) = device {
+            cmd.arg("--device")
+                .arg(device)
+                .arg("--n-gpu-layers")
+                .arg("99");
+        }
+        if device == Some("none") {
+            // Listing GPUs loads their driver, which costs 90 MB.
+            cmd.env("VK_LOADER_DRIVERS_DISABLE", "*");
+        }
         if let Some(lib_dir) = server_bin.parent() {
             prepend_library_path(&mut cmd, lib_dir);
         }
@@ -295,6 +267,49 @@ impl RuntimeAdapter for LlamaCppAdapter {
             pid,
             inner: instance,
         })
+    }
+}
+
+#[async_trait]
+impl RuntimeAdapter for LlamaCppAdapter {
+    fn name(&self) -> &'static str {
+        ENGINE_NAME
+    }
+
+    fn capabilities(&self) -> AdapterCapabilities {
+        AdapterCapabilities {
+            kv_prefix_cache: true,
+            resident: true,
+        }
+    }
+
+    fn estimate_bytes(&self, spec: &ModelSpec, kv_cache_mib: u32) -> u64 {
+        let model_size = file_size(&spec.model_path);
+        let mmproj_size = spec.mmproj_path.as_deref().map(file_size).unwrap_or(0);
+        let weights = model_size.saturating_add(mmproj_size);
+        match spec.task {
+            Task::Embed => weights + weights / 3 + 256 * MIB,
+            Task::Stt => weights + weights / 5 + 1024 * MIB,
+            Task::Llm => {
+                let kv = u64::from(kv_cache_mib.max(512)) * MIB;
+                weights + weights / 6 + kv + 512 * MIB
+            }
+            _ => weights + 512 * MIB,
+        }
+    }
+
+    async fn load(&self, spec: &ModelSpec, kv_cache_mib: u32) -> Result<LoadedHandle, String> {
+        if spec.task == Task::Embed {
+            return self.start(spec, kv_cache_mib, Some("none")).await;
+        }
+        let gpu = detect_vulkan_device(&Self::server_binary()?);
+        match self.start(spec, kv_cache_mib, gpu.as_deref()).await {
+            Err(error) if gpu.is_some() => {
+                eprintln!("{error}; starting it on the CPU");
+                self.start(spec, kv_cache_mib, Some("none")).await
+            }
+            result => result,
+        }
     }
 
     async fn unload(&self, handle: &LoadedHandle) -> Result<(), String> {

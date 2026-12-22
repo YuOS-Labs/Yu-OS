@@ -120,9 +120,12 @@ fn active_engine_info_in_root(
 /// `basename` is the platform-agnostic library stem (e.g. `"llama"` →
 /// `llama.dll` / `libllama.so` / `libllama.dylib`).
 pub fn active_library_path(engine: &str, basename: &str) -> Option<PathBuf> {
-    let root = active_engine_root(engine)?;
+    library_in(&active_engine_root(engine)?, basename)
+}
+
+fn library_in(root: &std::path::Path, basename: &str) -> Option<PathBuf> {
     let filename = platform_library_filename(basename);
-    for dir in [root.join("lib"), root.join("bin"), root] {
+    for dir in [root.join("lib"), root.join("bin"), root.to_path_buf()] {
         let exact = dir.join(&filename);
         if exact.is_file() {
             return Some(exact);
@@ -226,8 +229,10 @@ pub fn platform_library_filename(basename: &str) -> String {
 
 /// Dispatch a `yu engine <command>` invocation.
 ///
-/// **Public surface (5 commands):**
+/// **Public surface (6 commands):**
 ///   - `list [<engine>] [--verbose]` — list all installed, or detailed info on one
+///   - `ensure <engine>` — install the validated release if none is active, or the
+///       GPU build of the active release if that lacks it; otherwise do nothing
 ///   - `update <engine> [--from <archive>] [--pin] [--check] [--to <tag>] [--force] [--accelerator <a>] [--no-activate]`
 ///       — fetch (online or offline via `--from`), install, optionally activate + pin
 ///   - `activate <engine>@<version>` — switch the active version (no download).
@@ -239,12 +244,13 @@ pub fn platform_library_filename(basename: &str) -> String {
 pub fn run(command: &str, args: &[String]) -> Result<Value, String> {
     match command {
         "list" => cmd_list(args),
+        "ensure" => cmd_ensure(args),
         "update" => cmd_update(args),
         "activate" => cmd_activate(args),
         "remove" => cmd_remove(args),
         "unpin" => cmd_unpin(args),
         other => Err(format!(
-            "unknown engine command: {other}. try: list | update | activate | remove | unpin"
+            "unknown engine command: {other}. try: ensure | list | update | activate | remove | unpin"
         )),
     }
 }
@@ -467,6 +473,14 @@ fn cmd_unpin(args: &[String]) -> Result<Value, String> {
     Ok(json!({"status": "unpinned", "engine": engine}))
 }
 
+fn cmd_ensure(args: &[String]) -> Result<Value, String> {
+    let [engine] = args else {
+        return Err("usage: yu engine ensure <engine>".into());
+    };
+    let version = block_on(ensure_installed_online(engine))?;
+    Ok(json!({"status": "ready", "engine": engine, "version": version}))
+}
+
 // =====================================================================
 // `yu engine update <engine>` — combined offline + online installer.
 //
@@ -591,6 +605,7 @@ fn cmd_update(args: &[String]) -> Result<Value, String> {
             &engine,
             &version,
             std::path::Path::new(&archive),
+            false,
         )
         .map_err(|e| e.to_string())?;
         if activate_flag {
@@ -624,7 +639,7 @@ fn cmd_update(args: &[String]) -> Result<Value, String> {
     let spec = sources::github::spec_for(&engine)
         .ok_or_else(|| format!("no GitHub release source registered for engine \"{engine}\""))?;
 
-    let mut ctx = sources::asset_select::SelectionContext::current();
+    let mut ctx = sources::asset_select::SelectionContext::current(&engine);
     if let Some(a) = accelerator {
         ctx.accelerator = a.to_lowercase();
     }
@@ -633,13 +648,7 @@ fn cmd_update(args: &[String]) -> Result<Value, String> {
         .ok()
         .or_else(|| std::env::var("GH_TOKEN").ok());
 
-    // Run the async install pipeline. We have to support two callers:
-    //   * The synchronous CLI dispatcher (no ambient runtime) — build a
-    //     small current-thread runtime and `block_on` it.
-    //   * A test or embedding that *already* holds a tokio runtime —
-    //     `Builder::new()...build().block_on()` from inside a runtime
-    //     panics, so we use `Handle::block_on` via `block_in_place`.
-    let work = run_online_install(
+    block_on(run_online_install(
         engine.clone(),
         spec,
         ctx,
@@ -649,7 +658,16 @@ fn cmd_update(args: &[String]) -> Result<Value, String> {
         pin_after,
         force,
         check_only,
-    );
+    ))
+}
+
+/// Run the async install pipeline. We have to support two callers:
+///   * The synchronous CLI dispatcher (no ambient runtime) — build a
+///     small current-thread runtime and `block_on` it.
+///   * A test or embedding that *already* holds a tokio runtime —
+///     `Builder::new()...build().block_on()` from inside a runtime
+///     panics, so we use `Handle::block_on` via `block_in_place`.
+fn block_on<T>(work: impl std::future::Future<Output = Result<T, String>>) -> Result<T, String> {
     match tokio::runtime::Handle::try_current() {
         Ok(handle) => tokio::task::block_in_place(|| handle.block_on(work)),
         Err(_) => tokio::runtime::Builder::new_current_thread()
@@ -772,11 +790,17 @@ async fn run_online_install(
                 entry.active
             ));
         }
-        if entry
+        let installed = entry
             .installed
             .iter()
-            .any(|v| v.version == release.tag_name)
-        {
+            .any(|v| v.version == release.tag_name);
+        let replace = installed
+            && lacks_gpu_backend(
+                &engine,
+                &ctx,
+                &paths::engine_version_dir(&engine, &release.tag_name),
+            );
+        if installed && !replace {
             return Err(format!(
                 "version \"{}\" already installed for \"{engine}\". use `yu engine activate {engine}@{}` if you want to switch.",
                 release.tag_name, release.tag_name
@@ -832,6 +856,7 @@ async fn run_online_install(
             &engine,
             &release.tag_name,
             dl.temp_file.path(),
+            replace,
         )
         .map_err(|e| e.to_string())?;
 
@@ -847,7 +872,7 @@ async fn run_online_install(
             }
             entry.source = format!("github:{}/{}", spec.owner, spec.repo);
             entry.last_checked = Some(chrono::Utc::now());
-            if entry.accelerator.is_empty() {
+            if activate_flag || entry.accelerator.is_empty() {
                 entry.accelerator = ctx.accelerator.clone();
             }
         }
@@ -878,15 +903,40 @@ async fn run_online_install(
         }))
 }
 
-/// Ensure `engine` is installed and active by downloading the latest compatible
-/// release online if no active install exists.
+/// Whether `root` holds a CPU build of llama.cpp although `ctx` asks for a GPU one.
+fn lacks_gpu_backend(
+    engine: &str,
+    ctx: &sources::asset_select::SelectionContext,
+    root: &std::path::Path,
+) -> bool {
+    engine == "llama-cpp"
+        && ctx.accelerator != "cpu"
+        && !["vulkan", "cuda", "hip", "sycl", "openvino"]
+            .iter()
+            .any(|backend| library_in(root, &format!("ggml-{backend}")).is_some())
+}
+
+/// Ensure `engine` is installed and active. Downloads the validated release if
+/// none is active, or the GPU build of the active release if that lacks it.
+/// A pinned engine is left alone.
 pub async fn ensure_installed_online(engine: &str) -> Result<String, String> {
-    if let Some((ver, _)) = active_engine_info(engine) {
-        return Ok(ver);
+    let ctx = sources::asset_select::SelectionContext::current(engine);
+    let active = active_engine_info(engine);
+    if let Some((version, root)) = &active {
+        let index = registry::EnginesIndex::load_or_default().map_err(|e| e.to_string())?;
+        if !lacks_gpu_backend(engine, &ctx, root)
+            || index.entry(engine).is_some_and(|entry| entry.pinned)
+        {
+            return Ok(version.clone());
+        }
     }
+    let tag = match active {
+        Some((version, _)) => version,
+        None if engine == "sherpa-onnx" => SHERPA_ONNX_VERSION.into(),
+        None => LLAMA_CPP_KNOWN_GOOD_VERSION.into(),
+    };
     let spec = sources::github::spec_for(engine)
         .ok_or_else(|| format!("no online source configured for engine \"{engine}\""))?;
-    let ctx = sources::asset_select::SelectionContext::current();
     let token = std::env::var("GITHUB_TOKEN")
         .ok()
         .or_else(|| std::env::var("GH_TOKEN").ok());
@@ -894,7 +944,7 @@ pub async fn ensure_installed_online(engine: &str) -> Result<String, String> {
         engine.to_string(),
         spec,
         ctx,
-        online_release_tag(engine, None),
+        Some(tag),
         token,
         true,
         false,

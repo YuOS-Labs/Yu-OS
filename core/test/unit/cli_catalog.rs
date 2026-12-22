@@ -149,7 +149,7 @@ fn catalogue_matches_current_model_and_engine_surfaces() {
     );
     assert_eq!(
         command_names("engine").unwrap(),
-        vec!["list", "update", "activate", "remove", "unpin"]
+        vec!["list", "ensure", "update", "activate", "remove", "unpin"]
     );
 }
 

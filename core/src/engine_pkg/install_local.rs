@@ -11,7 +11,7 @@
 //! 2. Validate that the extracted tree contains at least one usable
 //!    sub-directory (`bin/` or `lib/`).
 //! 3. Atomic-rename the staging dir to `<engine>/<version>/`. Fails if
-//!    the destination already exists.
+//!    the destination already exists, unless the caller replaces it.
 //! 4. Register in `engines.json` and `save()`.
 //!
 //! On any error we roll back by removing the staging dir.
@@ -59,12 +59,13 @@ pub fn install_from_archive(
     engine: &str,
     version: &str,
     archive: &Path,
+    replace: bool,
 ) -> Result<InstallResult, InstallError> {
     if !archive.exists() {
         return Err(InstallError::ArchiveMissing(archive.to_path_buf()));
     }
     let install_dir = super::paths::engine_version_dir(engine, version);
-    if install_dir.exists() {
+    if install_dir.exists() && !replace {
         return Err(InstallError::DestinationExists(install_dir));
     }
 
@@ -98,12 +99,18 @@ pub fn install_from_archive(
         return Err(InstallError::InvalidLayout(canonical));
     }
 
+    let replaced = staging.with_extension("replaced");
+    if install_dir.exists() {
+        fs::rename(&install_dir, &replaced)?;
+        index.entry_mut(engine).installed.retain(|v| v.version != version);
+    }
     if canonical != staging {
         fs::rename(&canonical, &install_dir)?;
         let _ = fs::remove_dir_all(&staging);
     } else {
         fs::rename(&staging, &install_dir)?;
     }
+    let _ = fs::remove_dir_all(&replaced);
 
     let bytes = dir_size(&install_dir).unwrap_or(0);
     index.record_install(

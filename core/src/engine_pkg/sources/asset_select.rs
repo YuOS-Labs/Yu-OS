@@ -19,20 +19,25 @@ pub struct SelectionContext {
 }
 
 impl SelectionContext {
-    /// Build the selection context for the current process.
+    /// Build the selection context for installing `engine` on this host.
     ///
-    /// Honors `YUOS_ENGINE_ACCELERATOR` to override the accelerator
-    /// preference (defaults to "cpu"). Useful for users with CUDA who
-    /// want to install the GPU build.
-    pub fn current() -> Self {
+    /// llama.cpp's Linux Vulkan build is its CPU build plus one backend that
+    /// stays unused without a GPU, so it is the default there.
+    /// `YUOS_ENGINE_ACCELERATOR` overrides the accelerator.
+    pub fn current(engine: &str) -> Self {
         let os = match std::env::consts::OS {
             "macos" => "macos",
             other => other,
         }
         .to_string();
         let arch = std::env::consts::ARCH.to_string();
+        let default = if engine == "llama-cpp" && os == "linux" {
+            "vulkan"
+        } else {
+            "cpu"
+        };
         let accelerator = std::env::var("YUOS_ENGINE_ACCELERATOR")
-            .unwrap_or_else(|_| "cpu".to_string())
+            .unwrap_or_else(|_| default.to_string())
             .to_lowercase();
         Self {
             os,

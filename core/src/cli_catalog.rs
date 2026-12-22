@@ -310,6 +310,7 @@ pub fn builtin_namespaces() -> Vec<NamespaceEntry> {
             "Native inference engine package manager",
             vec![
                 ("list", "List engines or inspect one installed engine"),
+                ("ensure", "Install the validated engine build if it is missing"),
                 ("update", "Install or update an engine"),
                 ("activate", "Activate one installed engine version"),
                 ("remove", "Remove a version or garbage-collect old versions"),

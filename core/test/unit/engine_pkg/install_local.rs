@@ -106,7 +106,7 @@ fn install_from_zip_succeeds_and_records() {
     let _g = EnginesDirGuard::new();
     let zip = make_zip(false);
     let mut idx = EnginesIndex::empty();
-    let result = install_from_archive(&mut idx, "llama-cpp", "b4001", zip.path()).unwrap();
+    let result = install_from_archive(&mut idx, "llama-cpp", "b4001", zip.path(), false).unwrap();
     assert_eq!(result.files_extracted, 3);
     assert!(result.install_dir.join("bin/llama-cli.exe").exists());
     assert!(result.install_dir.join("lib/llama.dll").exists());
@@ -121,7 +121,7 @@ fn install_from_tar_gz_succeeds_and_records() {
     let _g = EnginesDirGuard::new();
     let archive = make_tar_gz(false);
     let mut idx = EnginesIndex::empty();
-    let result = install_from_archive(&mut idx, "llama-cpp", "b4001", archive.path()).unwrap();
+    let result = install_from_archive(&mut idx, "llama-cpp", "b4001", archive.path(), false).unwrap();
     assert_eq!(result.files_extracted, 3);
     assert!(result.install_dir.join("bin/llama-cli").exists());
     assert!(result.install_dir.join("lib/libllama.so").exists());
@@ -135,7 +135,7 @@ fn install_strips_single_wrapper_directory() {
     let _g = EnginesDirGuard::new();
     let zip = make_zip(true);
     let mut idx = EnginesIndex::empty();
-    let result = install_from_archive(&mut idx, "llama-cpp", "b4001", zip.path()).unwrap();
+    let result = install_from_archive(&mut idx, "llama-cpp", "b4001", zip.path(), false).unwrap();
     assert!(result.install_dir.join("bin/llama-cli.exe").exists());
     assert!(!result.install_dir.join("wrapper").exists());
 }
@@ -149,6 +149,7 @@ fn install_rejects_missing_archive() {
         "llama-cpp",
         "b4001",
         Path::new("/this/does/not/exist.zip"),
+        false,
     )
     .unwrap_err();
     assert!(matches!(err, InstallError::ArchiveMissing(_)));
@@ -159,7 +160,7 @@ fn install_rejects_bad_layout() {
     let _g = EnginesDirGuard::new();
     let bad = make_bad_zip();
     let mut idx = EnginesIndex::empty();
-    let err = install_from_archive(&mut idx, "llama-cpp", "b4001", bad.path()).unwrap_err();
+    let err = install_from_archive(&mut idx, "llama-cpp", "b4001", bad.path(), false).unwrap_err();
     assert!(matches!(err, InstallError::InvalidLayout(_)));
     assert!(!super::super::paths::engine_version_dir("llama-cpp", "b4001").exists());
 }
@@ -173,7 +174,7 @@ fn install_rejects_unsupported_format() {
         .tempfile()
         .unwrap();
     let mut idx = EnginesIndex::empty();
-    let err = install_from_archive(&mut idx, "llama-cpp", "b4001", f.path()).unwrap_err();
+    let err = install_from_archive(&mut idx, "llama-cpp", "b4001", f.path(), false).unwrap_err();
     assert!(matches!(err, InstallError::UnsupportedFormat(_)));
 }
 
@@ -182,8 +183,8 @@ fn install_rejects_existing_destination() {
     let _g = EnginesDirGuard::new();
     let zip = make_zip(false);
     let mut idx = EnginesIndex::empty();
-    install_from_archive(&mut idx, "llama-cpp", "b4001", zip.path()).unwrap();
-    let err = install_from_archive(&mut idx, "llama-cpp", "b4001", zip.path()).unwrap_err();
+    install_from_archive(&mut idx, "llama-cpp", "b4001", zip.path(), false).unwrap();
+    let err = install_from_archive(&mut idx, "llama-cpp", "b4001", zip.path(), false).unwrap_err();
     assert!(matches!(err, InstallError::DestinationExists(_)));
 }
 
