@@ -179,8 +179,8 @@ audit.
   Both decisions remain inside the alternate-screen TUI: no `pkexec`, polkit,
   password prompt or terminal handoff occurs. `yuosd` derives owner and local
   terminal presence from the kernel peer, accepts only `once`, and refuses
-  owner selectors or reusable duration. The exception is a third-party App's
-  system permission: like sudo, Authorize once uses an administrator's
+  owner selectors or reusable duration. The exceptions are a third-party App's
+  system permission and a root command: like sudo, Authorize once uses an administrator's
   authentication from this terminal session in the last five minutes, and
   otherwise leaves the full screen while `router::system_review::approve_here`
   runs the administrator helper through `pkexec`, then returns. The key reader

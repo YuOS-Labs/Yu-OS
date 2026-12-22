@@ -197,6 +197,11 @@ installs one.
   final redemption. The broker echoes the nonce and complete ask, and the
   worker accepts the reply only when correlation id, nonce, ask kind, verb,
   scope, and digest all match its waiter. A replay finds nothing.
+- A root command (`sys.root-exec`) needs an attended session but no terminal, so
+  the desktop, Web and TUI can all ask. Its scope is the command the person
+  sees and its digest decides what may run; both come from the worker, so
+  `yuosd` refuses the ask unless the digest is that scope's own. Only an
+  administrator approves it, once.
 - There is no decide route. A worker can never approve anything, name another
   session or owner, or receive a reusable capability.
 - Mediation is bounded on both sides (`protocol::MAX_APPROVAL_ASKS`), refused

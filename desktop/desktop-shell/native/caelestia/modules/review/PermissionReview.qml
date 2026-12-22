@@ -1,6 +1,7 @@
 pragma ComponentBehavior: Bound
 
 import QtQuick
+import QtQuick.Controls.Basic
 import QtQuick.Effects
 import QtQuick.Layouts
 import Quickshell
@@ -28,6 +29,7 @@ Scope {
     readonly property var permissions: review?.permissions ?? []
     readonly property var selectable: permissions.filter(p => (p.supported_choices ?? []).length > 0)
     readonly property bool singleDirect: review?.kind === "capability" && permissions.length === 1 && selectable.length === 1
+    readonly property string rootCommand: singleDirect && selectable[0].verb === "sys.root-exec" ? selectable[0].scope.description : ""
     readonly property var directAllowChoices: {
         if (!singleDirect)
             return [];
@@ -64,6 +66,8 @@ Scope {
         default: {
             if (singleDirect) {
                 const p = selectable[0];
+                if (rootCommand)
+                    return Tr.tr("Allow %1 to run this command as administrator?").arg(appName);
                 if (appName && review?.subject?.app_id) {
                     if (p.verb === "calendar-invitations" || p.verb === "calendar-write"
                             || p.verb === "data.calendar.invitation" || p.verb === "data.calendar.write")
@@ -81,6 +85,8 @@ Scope {
             return review?.changes?.summary ?? "";
         if (review?.kind === "phone_approval")
             return Tr.tr("Allow it only if your phone shows %1").arg((review?.context ?? []).find(d => d.label === "Code")?.value ?? "");
+        if (rootCommand)
+            return "";
         if (review?.kind === "capability") {
             const reason = (review?.context ?? []).find(d => d.label === "Requested action" || d.label === "Requester-supplied reason");
             if (reason?.value)
@@ -276,7 +282,7 @@ Scope {
 
             Item {
                 width: 440
-                height: Math.min(content.implicitHeight + 56, overlay.height - 96)
+                height: Math.min(content.implicitHeight + 58, overlay.height - 96)
                 anchors.centerIn: parent
                 opacity: overlay.reveal
                 scale: 0.96 + 0.04 * overlay.reveal
@@ -358,6 +364,44 @@ Scope {
                             horizontalAlignment: Text.AlignHCenter
                             wrapMode: Text.Wrap
                             lineHeight: 1.25
+                        }
+
+                        Rectangle {
+                            Layout.fillWidth: true
+                            Layout.fillHeight: true
+                            Layout.topMargin: 16
+                            Layout.preferredHeight: command.implicitHeight + 28
+                            visible: root.rootCommand !== ""
+                            radius: 12
+                            color: overlay.rowBg
+
+                            Flickable {
+                                id: commandView
+
+                                anchors.fill: parent
+                                anchors.margins: 14
+                                anchors.rightMargin: 4
+                                contentHeight: command.implicitHeight
+                                clip: true
+                                boundsBehavior: Flickable.StopAtBounds
+
+                                // Always visible while part of the command is out of view.
+                                ScrollBar.vertical: ScrollBar {
+                                    policy: commandView.contentHeight > commandView.height + 1 ? ScrollBar.AlwaysOn : ScrollBar.AlwaysOff
+                                }
+
+                                Text {
+                                    id: command
+
+                                    width: parent.width - 10
+                                    text: root.rootCommand
+                                    textFormat: Text.PlainText
+                                    color: overlay.textPrimary
+                                    font.family: "monospace"
+                                    font.pixelSize: Math.round(12.5 * overlay.fontScale)
+                                    wrapMode: Text.Wrap
+                                }
+                            }
                         }
 
                         Flickable {

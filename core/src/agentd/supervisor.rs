@@ -2141,15 +2141,16 @@ fn mediate_approval(used: &mut u32, lease: &Lease, ask: &ApprovalAsk) -> Approva
             "Activity capability policy denies this request; an approval cannot override it",
         );
     }
+    // An administrator approves the command the scope shows, while the digest
+    // decides what may run. The worker sends both, so they must agree.
     if verb == crate::caps::Verb::SYS_ROOT_EXEC
         && (lease.consent_context != ConsentContext::Attended
-            || lease.presence.is_none()
-            || ask.operation_digest().is_none())
+            || !crate::sandbox::root_exec_matches(scope, ask.operation_digest()))
     {
         return refuse(
             lease,
             ask,
-            "root command approval requires an attended session and an exact operation digest",
+            "root command approval requires an attended session and the digest of the displayed command",
         );
     }
     let retire_all = boundary == Boundary::RequireApproval;
@@ -2339,7 +2340,7 @@ fn authorize_root_exec(
     if !request.as_root {
         return Ok(None);
     }
-    if lease.consent_context != ConsentContext::Attended || lease.presence.is_none() {
+    if lease.consent_context != ConsentContext::Attended {
         return Err("root commands require an attended session with an explicit approval".into());
     }
     if request.detach || !request.env.is_empty() {

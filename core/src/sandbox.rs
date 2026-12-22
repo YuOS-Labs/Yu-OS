@@ -20,6 +20,7 @@
 
 use serde_json::{json, Value};
 
+use crate::caps::scope::{MAX_ROOT_EXEC_SCOPE_BYTES, ROOT_EXEC_PREFIX};
 use crate::caps::{require_or_json, Scope, Verb};
 use crate::worker::{Endpoint, Limits};
 
@@ -292,15 +293,27 @@ pub(crate) fn root_exec_approval(
     });
     let operation = serde_json::to_string(&operation)
         .map_err(|error| format!("encode root command approval: {error}"))?;
-    if operation.len() > 8192 {
+    let digest = crate::crypto::sha256_hex(operation.as_bytes());
+    let scope = Scope::name(format!("{ROOT_EXEC_PREFIX}{operation}"));
+    if scope.to_string().len() > MAX_ROOT_EXEC_SCOPE_BYTES {
         return Err("root command approval details exceed the 8 KiB limit".to_string());
     }
-    let digest = crate::crypto::sha256_hex(operation.as_bytes());
     Ok(RootExecApproval {
         workdir,
-        scope: Scope::name(format!("root-exec:{operation}")),
+        scope,
         digest,
     })
+}
+
+/// Does `digest` identify exactly the root command that `scope` displays?
+pub(crate) fn root_exec_matches(scope: &Scope, digest: Option<&str>) -> bool {
+    let Scope::Name(name) = scope else {
+        return false;
+    };
+    name.strip_prefix(ROOT_EXEC_PREFIX)
+        .is_some_and(|operation| {
+            digest == Some(crate::crypto::sha256_hex(operation.as_bytes()).as_str())
+        })
 }
 
 fn exec_host(mut request: ExecRequest) -> Result<Value, String> {

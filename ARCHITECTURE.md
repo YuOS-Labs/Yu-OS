@@ -1623,7 +1623,9 @@ task queue or canonical history store. It uses canonical `ses_*` session IDs
 directly. Verified message/task bindings allow retained history, fork, and
 rewind presentation without cloning grants or rolling back effects.
 An Agent TUI approval remains an inline decision, matching Codex interaction:
-the TUI never invokes `pkexec` or asks for an OS password. `yuosd` derives the
+the TUI never invokes `pkexec` or asks for an OS password, except that a
+third-party App's system permission or a root command needs an administrator's
+password in the same terminal, like sudo. `yuosd` derives the
 same-owner peer and controlling-terminal presence from the kernel, accepts only
 one exact request, and remains the authority that mints and consumes the grant.
 Noninteractive input and explicit `--plain` retain the line interface. See

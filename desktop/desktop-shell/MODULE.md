@@ -49,7 +49,7 @@ engine and private Qt runtime; they must not depend on a distribution
 | `native/quickshell/src/main.cpp` | Common-Host GUI selector and read-only resource adapter |
 | `native/caelestia/utils/scripts/desktop_control.py` | Closed desktop state and actions through the published SDK/kernel transport |
 | `native/caelestia/utils/scripts/desktop_review.py` | One reviewed menu selection or power action through the private GUI broker |
-| `native/caelestia/modules/review/PermissionReview.qml`, `utils/scripts/system_review.py` | Plain-language OS review prompt; the first decision of a login goes through `pkexec` and the OS approval helpers, later Yu Agent decisions use `yu review decide` |
+| `native/caelestia/modules/review/PermissionReview.qml`, `utils/scripts/system_review.py` | Plain-language OS review prompt; the first decision of a login goes through `pkexec` and the OS approval helpers, later Yu Agent decisions use `yu review decide`. A root command shows its exact text and always asks for an administrator's password |
 | `native/caelestia/modules/textaction/TextAction.qml`, `utils/scripts/text_action.py` | Long right press on selected text: translate or rewrite it beside the cursor through the shell's own AI gate access (no Agent) |
 
 The system file picker's list and grid follow the macOS panel context menus.

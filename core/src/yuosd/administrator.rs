@@ -1,9 +1,9 @@
 //! Sudo-style reuse of an administrator's authentication in one terminal.
 //!
-//! After an administrator approves a third-party App's system permission
-//! through the `auth_admin` helper, the same owner's further approvals from
-//! the same terminal session need no password for five minutes, like sudo's
-//! tty ticket. The ticket is derived from the kernel-verified peer: owner uid,
+//! After an administrator approves a third-party App's system permission or a
+//! root command through the `auth_admin` helper, the same owner's further
+//! approvals from the same terminal session need no password for five minutes,
+//! like sudo's tty ticket. The ticket is derived from the kernel-verified peer: owner uid,
 //! controlling terminal, session id and the session leader's start time, so
 //! another terminal, another owner or a reused pid never inherits it. A caller
 //! without a controlling terminal has no ticket and is always asked. Tickets

@@ -102,7 +102,8 @@ Only the trusted OS helper may submit `system.review.decide`; the normal
 frontend never calls that route directly or serializes capabilities.
 The helper remains `/usr/local/bin/yuos-approval-helper`, invoked through
 `/usr/bin/pkexec`. When `requires_administrator` is set, a third-party App is
-asking for a system permission: presenters run the administrator copy,
+asking for a system permission or Yu Agent for a root command: presenters run
+the administrator copy,
 `/usr/local/bin/yuos-admin-approval-helper` (`SystemReview::helper`), whose
 polkit action requires `auth_admin`. Before running it, the terminal
 presenter asks Root to approve once with an administrator authentication from

@@ -24,7 +24,8 @@ and agent tasks.
   attention projection for terminal-only, Web, and native desktop clients.
 - Expose owner-scoped approval views used by the Agent Web control center;
   an attended same-owner terminal may decide one exact one-shot request inline.
-  Reusable grants and system reviews retain their stronger helper boundaries.
+  Root commands, reusable grants and system reviews retain their stronger
+  helper boundaries.
 - Expose explicit owner-scoped learned-memory reset under the owner's
   filesystem identity. It refuses active tasks and retains conversation and
   execution evidence.

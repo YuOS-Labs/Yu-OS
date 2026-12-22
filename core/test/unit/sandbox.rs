@@ -159,7 +159,13 @@ fn root_approval_binds_command_workdir_and_timeout() {
     )
     .expect("different command approval");
 
-    assert!(first.scope.human_target().contains("apt"));
+    assert_eq!(
+        first.scope.human_target(),
+        format!("cd {} && apt install sl", first.workdir)
+    );
+    assert!(root_exec_matches(&first.scope, Some(&first.digest)));
+    assert!(!root_exec_matches(&first.scope, Some(&fourth.digest)));
+    assert!(!root_exec_matches(&first.scope, None));
     assert_ne!(first.digest, second.digest);
     assert_ne!(first.digest, third.digest);
     assert_ne!(first.digest, fourth.digest);

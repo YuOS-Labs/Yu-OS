@@ -698,13 +698,14 @@ impl App {
         self.pending_approvals.front()
     }
 
-    /// Is `id` a third-party App's system permission?
+    /// Must an administrator approve `id`?
     pub fn requires_administrator(&self, id: &str) -> bool {
         self.pending_approvals
             .iter()
             .chain(&self.approval_detail)
             .any(|request| {
-                request.id == id && crate::approvals::is_administrator_session(&request.session)
+                request.id == id
+                    && crate::approvals::administrator_must_approve(&request.session, &request.verb)
             })
     }
 

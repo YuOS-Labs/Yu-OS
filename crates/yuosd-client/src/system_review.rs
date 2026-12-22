@@ -602,7 +602,7 @@ impl ReviewText {
             Self::PhoneNotice => ("review-phone-notice", "This phone will be able to approve Yu Agent requests for this account. Continue only if the code matches the one on your phone."),
             Self::GlobalStopNotice => ("review-global-stop-notice", "Permits only the shown all-App stop. Critical package authority and App delivery confirmations remain separate; this is not package success."),
             Self::CapabilityNotice => ("review-capability-notice", "Only explicit supported choices are submitted. Unselected permissions are unchanged."),
-            Self::AdministratorNotice => ("review-administrator-notice", "A third-party app is asking for a system permission. An administrator must approve it."),
+            Self::AdministratorNotice => ("review-administrator-notice", "An administrator must approve this request."),
             Self::DigestNotice => ("review-digest-notice", "The comparison digest and displayed JSON are not approval authority."),
             Self::Request => ("review-request", "Request"),
             Self::Revision => ("review-revision", "Revision"),

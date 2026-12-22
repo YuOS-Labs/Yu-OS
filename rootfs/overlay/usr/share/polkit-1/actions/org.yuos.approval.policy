@@ -21,8 +21,8 @@
   </action>
 
   <action id="org.yuos.approval.administrator">
-    <description>Allow a third-party app to use a system permission</description>
-    <message>An administrator password is required to let a third-party app use a system permission.</message>
+    <description>Approve a Yu OS request that needs an administrator</description>
+    <message>An administrator password is required to approve this request in Yu OS.</message>
     <defaults>
       <!-- Like Windows UAC: the administrator copy of the fixed helper tells the
            root broker an administrator authenticated this decision. Polkit keeps

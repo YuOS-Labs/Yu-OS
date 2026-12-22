@@ -919,7 +919,12 @@ pub fn canonical_capability(verb: Verb, scope: Scope) -> Result<(Cap, Risk), Str
         ));
     }
     let rendered = scope.to_string();
-    if rendered.is_empty() || rendered.len() > 512 || rendered.contains(['\n', '\r', '\0']) {
+    let limit = if verb == Verb::SYS_ROOT_EXEC {
+        crate::caps::scope::MAX_ROOT_EXEC_SCOPE_BYTES
+    } else {
+        512
+    };
+    if rendered.is_empty() || rendered.len() > limit || rendered.contains(['\n', '\r', '\0']) {
         return Err("capability scope is not a bounded single-line value".to_string());
     }
     Ok((Cap::new(verb, scope), meta.risk))
@@ -1016,7 +1021,13 @@ pub fn administrator_session(session: &str) -> String {
 }
 
 pub fn requires_administrator(request: &Request) -> bool {
-    is_administrator_session(&request.session)
+    administrator_must_approve(&request.session, &request.verb)
+}
+
+/// Only an administrator-authenticated decision approves a third-party App's
+/// system permission or a command that runs as root.
+pub fn administrator_must_approve(session: &str, verb: &str) -> bool {
+    is_administrator_session(session) || verb == Verb::SYS_ROOT_EXEC.as_str()
 }
 
 pub fn is_administrator_session(session: &str) -> bool {
@@ -1484,7 +1495,7 @@ fn resolve_locked(
         fs::rename(&scratch, &pending)
             .map_err(|e| format!("restore pending {id}: {e}"))?;
         return Err(format!(
-            "request {id} lets a third-party App use a system permission; an administrator must approve it with `yu review approve {id}`"
+            "request {id} needs an administrator; approve it with `yu review approve {id}`"
         ));
     }
 

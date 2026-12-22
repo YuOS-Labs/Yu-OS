@@ -504,7 +504,12 @@ pub(super) fn legacy(owner: u32, review: LegacyReview) -> Result<SystemReview, S
     if administrator {
         context.push(ReviewDetail {
             label: "Administrator approval".into(),
-            value: "A third-party App is asking for a system permission. Only an administrator can approve it.".into(),
+            value: if verb == Verb::SYS_ROOT_EXEC {
+                "This command runs as root. Only an administrator can approve it."
+            } else {
+                "A third-party App is asking for a system permission. Only an administrator can approve it."
+            }
+            .into(),
         });
     }
     stamped(

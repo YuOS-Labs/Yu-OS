@@ -47,8 +47,9 @@ fn new_lease() -> Lease {
 }
 
 #[test]
-fn root_host_exec_refuses_without_live_attendance() {
-    let lease = new_lease();
+fn root_host_exec_refuses_unattended_work() {
+    let mut lease = new_lease();
+    lease.consent_context = crate::caps::ConsentContext::Unattended;
     let workdir = tempfile::tempdir().expect("workdir");
     let request = crate::agentd::protocol::HostExecRequest {
         task_id: lease.task_id.clone(),
@@ -68,14 +69,7 @@ fn root_host_exec_refuses_without_live_attendance() {
 
 #[test]
 fn root_host_exec_requires_and_consumes_an_exact_one_time_approval() {
-    let mut lease = new_lease();
-    let pid = std::process::id();
-    lease.presence = Some(crate::session::SessionPresence {
-        owner_uid: lease.owner_uid,
-        pid,
-        start_time_ticks: crate::proc::read_start_time_ticks_pub(pid).unwrap_or_default(),
-        expires_at_ms: u64::MAX,
-    });
+    let lease = new_lease();
     let workdir = tempfile::tempdir().expect("workdir");
     let request = crate::agentd::protocol::HostExecRequest {
         task_id: lease.task_id.clone(),

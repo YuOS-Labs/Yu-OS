@@ -30,6 +30,11 @@
 
 use std::fmt;
 
+/// Starts the scope name of one exact root command; its JSON operation follows.
+pub(crate) const ROOT_EXEC_PREFIX: &str = "root-exec:";
+/// Longest rendered scope one root command approval may carry.
+pub(crate) const MAX_ROOT_EXEC_SCOPE_BYTES: usize = 8 * 1024;
+
 #[derive(Clone, Debug, Eq, PartialEq, Hash, serde::Serialize, serde::Deserialize)]
 #[serde(tag = "kind", content = "value", rename_all = "kebab-case")]
 pub enum Scope {
@@ -101,7 +106,7 @@ impl Scope {
                 |root| format!("{root} and everything inside it"),
             ),
             Scope::Host(host) => host.clone(),
-            Scope::Name(name) => name.clone(),
+            Scope::Name(name) => root_command(name).unwrap_or_else(|| name.clone()),
             Scope::SelfRef(reference) if reference == "self" => "This Agent session".to_string(),
             Scope::SelfRef(reference) => format!("This Agent's {reference} resource"),
             Scope::Wild => "All resources".to_string(),
@@ -163,6 +168,40 @@ impl fmt::Display for Scope {
             Scope::SelfRef(s) => write!(f, "self:{s}"),
             Scope::Wild => f.write_str("*"),
         }
+    }
+}
+
+/// The exact command of a root command scope, as a shell line that starts in its
+/// directory. Controls and bidi marks are escaped so they cannot disguise it.
+fn root_command(name: &str) -> Option<String> {
+    let operation: serde_json::Value =
+        serde_json::from_str(name.strip_prefix(ROOT_EXEC_PREFIX)?).ok()?;
+    let argv = operation["argv"]
+        .as_array()?
+        .iter()
+        .map(|word| word.as_str())
+        .collect::<Option<Vec<_>>>()?;
+    let command = match argv.as_slice() {
+        ["/bin/bash", "-lc", script] => script.to_string(),
+        words => words.iter().map(|word| shell_word(word)).collect::<Vec<_>>().join(" "),
+    };
+    let text = format!("cd {} && {command}", shell_word(operation["workdir"].as_str()?));
+    Some(
+        text.chars()
+            .flat_map(|character| match character {
+                '\n' | '\t' | '\'' | '"' | '\\' => vec![character],
+                _ => character.escape_debug().collect(),
+            })
+            .collect(),
+    )
+}
+
+fn shell_word(word: &str) -> String {
+    let plain = |byte: u8| byte.is_ascii_alphanumeric() || b"-_./:=@%+,".contains(&byte);
+    if !word.is_empty() && word.bytes().all(plain) {
+        word.to_string()
+    } else {
+        format!("'{}'", word.replace('\'', "'\\''"))
     }
 }
 

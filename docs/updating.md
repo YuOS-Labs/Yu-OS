@@ -392,9 +392,10 @@ and sessionless callers. WSL processes can have a terminal but no local logind
 seat/session; rejecting that category prevented even a password prompt.
 This permits authentication, not automatic approval: the helper still binds
 the decision to `PKEXEC_UID`, and the broker rejects another owner's request.
-A third-party App's system permission instead uses the administrator copy,
-`yuos-admin-approval-helper`, whose separate polkit action requires
-`auth_admin`; the broker accepts only that copy's decision for it.
+A third-party App's system permission and a Yu Agent root command instead use
+the administrator copy, `yuos-admin-approval-helper`, whose separate polkit
+action requires `auth_admin`; the broker accepts only that copy's decision for
+them.
 Polkit authorization is not cached (`auth_self_keep` and unconditional `yes`
 are not used). Instead, like sudo, the broker itself lets the same owner reuse
 an administrator's approval from one terminal session for five minutes, and
