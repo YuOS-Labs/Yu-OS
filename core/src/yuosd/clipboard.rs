@@ -12,7 +12,7 @@ use std::time::{Duration, Instant};
 use crate::caps::{Cap, Scope, Verb};
 
 use super::authority::{Authorized, Decision};
-use super::client_identity::ClientIdentity;
+use super::client_identity::{ClientIdentity, FsIdentityGuard};
 use super::protocol::BrokerError;
 
 mod history;
@@ -94,7 +94,15 @@ async fn selection_control(
             primary,
             confirm,
         )?;
-        let source = source.as_deref().map(resolve_source).transpose()?;
+        let source = match source.as_deref() {
+            Some(raw) => {
+                // The caller chose this path, so it reaches only what the
+                // caller could open itself.
+                let _identity = FsIdentityGuard::enter(uid)?;
+                Some(resolve_source(raw)?)
+            }
+            None => None,
+        };
         let requested = requested_caps(&action, source.as_deref());
         let _authorized = authorize_session(authority, uid, &requested)?;
         let environment = ClipboardEnvironment::new(uid, gid, home, peer_pid)?;
@@ -248,7 +256,10 @@ async fn write_clipboard(
     primary: bool,
     environment: &ClipboardEnvironment,
 ) -> Result<Value, String> {
-    let (file, metadata) = open_source(source)?;
+    let (file, metadata) = {
+        let _identity = FsIdentityGuard::enter(environment.uid)?;
+        open_source(source)?
+    };
     let mut args = vec!["--type".to_string(), mime.to_string()];
     if primary {
         args.push("--primary".to_string());
@@ -652,7 +663,7 @@ fn validate_action(
     match action {
         "status" | "types" if mime.is_none() && source.is_none() && !confirm => Ok(()),
         "read" if source.is_none() && !confirm => Ok(()),
-        "write" if source.is_some() && !confirm => Ok(()),
+        "write" if source.is_some() => Ok(()),
         "clear" if mime.is_none() && source.is_none() && confirm => Ok(()),
         _ => Err(format!("invalid arguments for clipboard action {action:?}")),
     }

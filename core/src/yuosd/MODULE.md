@@ -232,7 +232,9 @@ harmless processes, never real Settings, polkit or user grants.
 
 ## Wire Protocol
 
-`system.clipboard.control` retains the selection actions and adds four closed
+`system.clipboard.control` write opens its `source` file with the calling
+owner's filesystem identity, never as Root. The route
+retains the selection actions and adds four closed
 history actions through `yu __clipboard history-{list,restore,remove,clear}
 --deadline <unix-ms> [--identity <packed-item-sha256-base64>] [--confirm]`.
 Only restore/remove accept a canonical SHA-256 identity; clear requires exact
