@@ -1,0 +1,10 @@
+# The Surface Laptop Ultra's touchpad has a pressure axis up to 2048 while a finger gives 30 to 1000. By
+# libinput's defaults a touch needs more than 245 and is a palm above 130, so the pointer never moves. Only
+# the installer and the login screen need this: the desktop's libinput knows a pressure pad when it sees one.
+[Surface Laptop Ultra Touchpad]
+MatchBus=i2c
+MatchVendor=0x04F3
+MatchProduct=0x3358
+MatchUdevType=touchpad
+AttrPressureRange=25:10
+AttrPalmPressureThreshold=0
