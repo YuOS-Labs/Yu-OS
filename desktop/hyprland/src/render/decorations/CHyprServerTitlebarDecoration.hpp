@@ -5,6 +5,7 @@
 #include "../../devices/IPointer.hpp"
 #include "../../helpers/signal/Signal.hpp"
 #include <array>
+#include <cstdint>
 #include <string>
 
 namespace Desktop::View {
@@ -42,6 +43,9 @@ class CHyprServerTitlebarDecoration : public IHyprWindowDecoration {
     bool                          m_cachedDark       = false;
     bool                          m_cachedMaximized  = false;
     int                           m_hoveredButton    = -1;
+    uint32_t                      m_lastClickTimeMs   = 0;
+    Vector2D                      m_lastClickPosition;
+    bool                          m_hasLastClick      = false;
     CHyprSignalListener           m_mouseMove;
     SP<Render::ITexture>          m_titleTexture;
     std::array<SP<Render::ITexture>, 3> m_buttonTextures;

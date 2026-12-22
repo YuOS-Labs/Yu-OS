@@ -58,7 +58,8 @@ resized when fully-on-screen placement is requested. Override-redirect menus
 retain their client-owned coordinates.
 Ordinary XWayland windows and Wayland windows that ask for server-side XDG
 decorations receive a compositor title bar with minimize, maximize/restore and
-close controls. XDG clients that do not ask for server-side decorations get
+close controls; double-clicking its title area toggles maximize and restore.
+XDG clients that do not ask for server-side decorations get
 client-side mode and keep their own title bar, as Yu OS (Craft) apps draw one
 even with `CRAFT_TITLEBAR=system`. Legacy KDE decoration clients get the
 compositor title bar unless they request client-side or no decorations.

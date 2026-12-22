@@ -26,6 +26,8 @@ using namespace Desktop::View;
 // Windows 11 caption button metrics, in logical pixels.
 static constexpr double BUTTON_WIDTH = 46.0;
 static constexpr double GLYPH_SIZE   = 10.0;
+static constexpr uint32_t DOUBLE_CLICK_INTERVAL_MS   = 500;
+static constexpr double   DOUBLE_CLICK_DISTANCE      = 5.0;
 
 enum eGlyph : uint8_t {
     GLYPH_MINIMIZE,
@@ -223,6 +225,8 @@ bool CHyprServerTitlebarDecoration::onInputOnDeco(eInputType type, const Vector2
     if (buttonAt(coordinates) >= 0)
         return true;
 
+    m_hasLastClick = false;
+
     if (!Desktop::focusState()->isWindowActive(window))
         Desktop::focusState()->rawWindowFocus(window, Desktop::FOCUS_REASON_CLICK);
 
@@ -300,7 +304,11 @@ bool CHyprServerTitlebarDecoration::onButton(const Vector2D& coordinates, const 
     if (!window)
         return true;
 
-    switch (buttonAt(coordinates)) {
+    const int button = buttonAt(coordinates);
+    if (button >= 0)
+        m_hasLastClick = false;
+
+    switch (button) {
         case 2: window->sendClose(); return true;
         case 1:
             Fullscreen::controller()->setFullscreenMode(window, std::nullopt, isMaximized(window) ? Fullscreen::FSMODE_NONE : Fullscreen::FSMODE_MAXIMIZED);
@@ -311,5 +319,20 @@ bool CHyprServerTitlebarDecoration::onButton(const Vector2D& coordinates, const 
 
     if (!Desktop::focusState()->isWindowActive(window))
         Desktop::focusState()->rawWindowFocus(window, Desktop::FOCUS_REASON_CLICK_DOWN);
+
+    const auto box = assignedBoxGlobal(window->presentation().renderPresentation());
+    if (!box.containsPoint(coordinates))
+        return true;
+
+    if (m_hasLastClick && event.timeMs - m_lastClickTimeMs <= DOUBLE_CLICK_INTERVAL_MS &&
+        coordinates.distance(m_lastClickPosition) <= DOUBLE_CLICK_DISTANCE) {
+        m_hasLastClick = false;
+        Fullscreen::controller()->setFullscreenMode(window, std::nullopt, isMaximized(window) ? FSMODE_NONE : FSMODE_MAXIMIZED);
+        return true;
+    }
+
+    m_lastClickTimeMs = event.timeMs;
+    m_lastClickPosition = coordinates;
+    m_hasLastClick = true;
     return true;
 }
