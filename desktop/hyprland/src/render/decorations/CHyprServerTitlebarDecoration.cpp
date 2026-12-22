@@ -327,7 +327,7 @@ bool CHyprServerTitlebarDecoration::onButton(const Vector2D& coordinates, const 
     if (m_hasLastClick && event.timeMs - m_lastClickTimeMs <= DOUBLE_CLICK_INTERVAL_MS &&
         coordinates.distance(m_lastClickPosition) <= DOUBLE_CLICK_DISTANCE) {
         m_hasLastClick = false;
-        Fullscreen::controller()->setFullscreenMode(window, std::nullopt, isMaximized(window) ? FSMODE_NONE : FSMODE_MAXIMIZED);
+        Fullscreen::controller()->setFullscreenMode(window, std::nullopt, isMaximized(window) ? Fullscreen::FSMODE_NONE : Fullscreen::FSMODE_MAXIMIZED);
         return true;
     }
 
