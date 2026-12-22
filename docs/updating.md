@@ -384,8 +384,8 @@ The `yuos-core` package also installs `pkexec` and its polkit runtime. Protected
 Web/native review decisions and `yu review` use the installed
 `yuos-approval-helper` through this path, including on headless Ubuntu and WSL.
 Upgrading an installation that lacks `pkexec` pulls it in without changing
-existing approval records. Ordinary attended TUI one-shot approval stays
-inline through the broker's kernel-presence check, with no OS-password prompt.
+existing approval records. The Agent terminal asks for the password through the
+same helper; being in a terminal is not an approval by itself.
 
 Yu OS's fixed approval-helper policy requires `auth_self` for active, inactive
 and sessionless callers. WSL processes can have a terminal but no local logind
@@ -403,7 +403,9 @@ journals each reuse; a `yu` command waiting in a terminal asks for the
 password there. Likewise, after one ordinary helper authentication the broker
 lets the same kernel login decide Yu Agent capability requests without another
 password until that desktop login signs out (`yu review decide`), and a Yu
-Agent "Allow for Session" choice lasts until then. Web review authentication now appears in a password dialog in the
+Agent "Allow for Session" choice lasts until then. A terminal keeps that password
+in the same way: until its owner signs out of the desktop, or for five minutes
+without a desktop login. Web review authentication now appears in a password dialog in the
 page, not the terminal that launched `yu agent serve`. The serving process
 registers a temporary PID/start-time-bound polkit agent and accepts only its
 own OS identity. Password responses are single-use, same-origin and Web-session

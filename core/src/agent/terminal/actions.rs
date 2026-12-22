@@ -373,9 +373,9 @@ fn review_request(
         async move { Ok(backend.review(&request_id, decision).await) },
         move |app, result| {
             if let Err(error) = result {
-                // Like sudo: an administrator authenticates in this terminal.
-                if decision == ReviewDecision::ApproveOnce && app.requires_administrator(&id) {
-                    app.administrator_approval = Some(id);
+                // Like sudo: this terminal asks for the password.
+                if decision == ReviewDecision::ApproveOnce {
+                    app.password_approval = Some(id);
                     return Ok(());
                 }
                 if detail {
@@ -396,7 +396,7 @@ fn review_request(
                     }
                 }
                 app.push_system(if approved {
-                    "Approval granted once from this attended terminal."
+                    "Approval granted once."
                 } else {
                     "Approval denied; no capability was granted."
                 });

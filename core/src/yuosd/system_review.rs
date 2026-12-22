@@ -10,6 +10,7 @@ use crate::approvals::{self, GrantDuration};
 use crate::provenance::runtime::PackageRef;
 use crate::provenance::{PackageKind, TrustStore, VerifiedPackage, VerifyOptions};
 
+use super::administrator::{self, Password};
 use super::client_identity::ClientIdentity;
 use super::protocol::BrokerError;
 
@@ -171,6 +172,22 @@ pub(super) fn agent_request(owner: u32, id: &str) -> Option<approvals::Request> 
     }
 }
 
+/// The root helper `client` just accepted `owner`'s own password.
+fn authenticate(owner: u32, client: &ClientIdentity) {
+    super::login_session::authenticate(owner, client);
+    administrator::record(owner, client, Password::Owner);
+}
+
+/// Did this peer's desktop login or terminal session already authenticate, so
+/// that it decides the owner's Yu Agent requests without another password?
+pub(super) fn authenticated(client: &ClientIdentity) -> bool {
+    super::login_session::authenticated(client)
+        || client.uid.is_some_and(|owner| {
+            administrator::reusable(owner, client, Password::Owner)
+                || administrator::reusable(owner, client, Password::Administrator)
+        })
+}
+
 fn is_agent_request(request: &approvals::Request) -> bool {
     request.context == Some(crate::caps::ConsentContext::Attended)
         && request.execution.is_some()
@@ -180,9 +197,9 @@ fn is_agent_request(request: &approvals::Request) -> bool {
 
 pub async fn decide(params: Value, client: &ClientIdentity) -> Result<Value, BrokerError> {
     let peer = client.require_uid().map_err(BrokerError::authorization)?;
-    // After one helper authentication, the owner's own login decides its
-    // Yu Agent requests directly.
-    if peer != 0 && !super::login_session::authenticated(client) {
+    // After one helper authentication, the owner's own login or terminal
+    // decides its Yu Agent requests directly.
+    if peer != 0 && !authenticated(client) {
         return Err(BrokerError::authorization(HELPER_REQUIRED));
     }
     let body: super::wire::requests::SystemReviewDecide = serde_json::from_value(params)
@@ -203,10 +220,10 @@ pub async fn decide(params: Value, client: &ClientIdentity) -> Result<Value, Bro
                     let review =
                         apply_decision(body.owner_uid, &decision, body.administrator, Some(&client))?;
                     if body.administrator && review.status == ReviewStatus::Completed {
-                        super::administrator::record(body.owner_uid, &client);
+                        administrator::record(body.owner_uid, &client, Password::Administrator);
                     }
                     if peer == 0 && !body.administrator {
-                        super::login_session::authenticate(body.owner_uid, &client);
+                        authenticate(body.owner_uid, &client);
                     }
                     review
                 }
@@ -222,7 +239,7 @@ pub async fn decide(params: Value, client: &ClientIdentity) -> Result<Value, Bro
                     ).collect();
                     let review = decide_app_permissions(body.owner_uid, id, true, choices)?;
                     if !body.administrator {
-                        super::login_session::authenticate(body.owner_uid, &client);
+                        authenticate(body.owner_uid, &client);
                     }
                     review
                 }

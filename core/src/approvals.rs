@@ -1020,14 +1020,10 @@ pub fn administrator_session(session: &str) -> String {
     format!("{session}{ADMINISTRATOR_APPROVAL}")
 }
 
-pub fn requires_administrator(request: &Request) -> bool {
-    administrator_must_approve(&request.session, &request.verb)
-}
-
 /// Only an administrator-authenticated decision approves a third-party App's
 /// system permission or a command that runs as root.
-pub fn administrator_must_approve(session: &str, verb: &str) -> bool {
-    is_administrator_session(session) || verb == Verb::SYS_ROOT_EXEC.as_str()
+pub fn requires_administrator(request: &Request) -> bool {
+    is_administrator_session(&request.session) || request.verb == Verb::SYS_ROOT_EXEC.as_str()
 }
 
 pub fn is_administrator_session(session: &str) -> bool {

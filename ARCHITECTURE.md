@@ -1622,11 +1622,10 @@ transport protocol, provider, tool registry, approval authority, audit log,
 task queue or canonical history store. It uses canonical `ses_*` session IDs
 directly. Verified message/task bindings allow retained history, fork, and
 rewind presentation without cloning grants or rolling back effects.
-An Agent TUI approval remains an inline decision, matching Codex interaction:
-the TUI never invokes `pkexec` or asks for an OS password, except that a
-third-party App's system permission or a root command needs an administrator's
-password in the same terminal, like sudo. `yuosd` derives the
-same-owner peer and controlling-terminal presence from the kernel, accepts only
+An Agent TUI approval needs the owner's password in the same terminal, like
+sudo, because any program can open a terminal; a third-party App's system
+permission or a root command needs an administrator's. `yuosd` keys the reuse of
+that password to the kernel-verified terminal session, accepts only
 one exact request, and remains the authority that mints and consumes the grant.
 Noninteractive input and explicit `--plain` retain the line interface. See
 [`docs/agent-terminal.md`](docs/agent-terminal.md).

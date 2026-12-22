@@ -709,7 +709,7 @@ def run(args):
                     "id": owner_approval["id"], "decision": "approve", "duration": "once",
                 }, uid)
                 assert not refused_approval["ok"]
-                assert "attended local terminal" in refused_approval["error"]["message"]
+                assert "needs a password" in refused_approval["error"]["message"]
                 status = rpc("permission.status", {"ids": [owner_approval["id"]]}, uid)
                 assert status["result"]["statuses"][0]["status"] == "pending"
                 print(json.dumps({
@@ -750,14 +750,16 @@ def run(args):
                     status = rpc("permission.status", {"ids": [request["id"]]}, uid)
                     assert status["result"]["statuses"][0]["status"] == "pending"
                     terminal.send(b"a")
+                    terminal.pump(lambda: b"Password:" in terminal.output[offset:])
+                    status = rpc("permission.status", {"ids": [request["id"]]}, uid)
+                    assert status["result"]["statuses"][0]["status"] == "pending"
+                    terminal.send(PASSWORD.encode() + b"\n")
                     terminal.pump(
                         lambda: rpc(
                             "permission.status", {"ids": [request["id"]]}, uid
                         )["result"]["statuses"][0]["status"] == "approved"
                     )
                     terminal.pump(lambda: b"APPROVED" in terminal.output[offset:])
-                    assert b"Yu OS authorization" not in terminal.output[offset:]
-                    assert b"Password:" not in terminal.output[offset:]
                     assert not termios.tcgetattr(terminal.master)[3] & (
                         termios.ICANON | termios.ECHO
                     )
@@ -766,7 +768,7 @@ def run(args):
                     terminal.send(b"/quit\r")
                     terminal.require_exit(0)
                 print(json.dumps({
-                    "case": "real-tui-inline-broker-approval", "completed": True,
+                    "case": "real-tui-password-approval", "completed": True,
                 }), flush=True)
                 exercise_web_authorization(args.yu, uid, other_uid, home, root)
             except BaseException:

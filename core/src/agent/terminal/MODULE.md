@@ -176,14 +176,13 @@ audit.
 - Active approvals default-highlight Authorize once. Enter confirms the
   highlighted action, Left/Right changes it, `a`/`d` remain direct shortcuts,
   key repeats are ignored, and Esc/Ctrl+C stops the task without deciding.
-  Both decisions remain inside the alternate-screen TUI: no `pkexec`, polkit,
-  password prompt or terminal handoff occurs. `yuosd` derives owner and local
-  terminal presence from the kernel peer, accepts only `once`, and refuses
-  owner selectors or reusable duration. The exceptions are a third-party App's
-  system permission and a root command: like sudo, Authorize once uses an administrator's
-  authentication from this terminal session in the last five minutes, and
-  otherwise leaves the full screen while `router::system_review::approve_here`
-  runs the administrator helper through `pkexec`, then returns. The key reader
+  Deny stays inside the alternate-screen TUI. Authorize once first asks
+  `yuosd` to decide, which works only when this terminal or desktop login
+  already authenticated; `yuosd` accepts only `once` and refuses owner selectors.
+  Otherwise, like sudo, the TUI leaves the full screen while
+  `router::system_review::approve_here` runs the approval helper (the
+  administrator copy for a third-party App's system permission or a root
+  command) through `pkexec`, then returns. The key reader
   is dropped first so it cannot consume the password. An exact approved
   request already consumed by its task is still a confirmed decision, not a
   failure or a new grant.

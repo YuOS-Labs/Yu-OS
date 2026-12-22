@@ -1,9 +1,13 @@
-//! Sudo-style reuse of an administrator's authentication in one terminal.
+//! Sudo-style reuse of a password in one terminal.
 //!
 //! After an administrator approves a third-party App's system permission or a
 //! root command through the `auth_admin` helper, the same owner's further
 //! approvals from the same terminal session need no password for five minutes,
-//! like sudo's tty ticket. The ticket is derived from the kernel-verified peer: owner uid,
+//! like sudo's tty ticket. After the owner approves a Yu Agent request with
+//! their own password, further Yu Agent requests need none there for as long,
+//! or until they sign out when they are signed in to the desktop.
+//!
+//! The ticket is derived from the kernel-verified peer: owner uid,
 //! controlling terminal, session id and the session leader's start time, so
 //! another terminal, another owner or a reused pid never inherits it. A caller
 //! without a controlling terminal has no ticket and is always asked. Tickets
@@ -18,7 +22,14 @@ use super::client_identity::ClientIdentity;
 /// sudo's default `timestamp_timeout`.
 const WINDOW: Duration = Duration::from_secs(5 * 60);
 
-static TICKETS: Mutex<BTreeMap<Ticket, Instant>> = Mutex::new(BTreeMap::new());
+static TICKETS: Mutex<BTreeMap<(Ticket, Password), Instant>> = Mutex::new(BTreeMap::new());
+
+/// Whose password a terminal accepted.
+#[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
+pub(super) enum Password {
+    Owner,
+    Administrator,
+}
 
 #[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
 struct Ticket {
@@ -28,25 +39,31 @@ struct Ticket {
     leader_start: u64,
 }
 
-/// An administrator just approved for `owner` from `client`'s terminal.
-pub(super) fn record(owner: u32, client: &ClientIdentity) {
+/// `password` just approved something for `owner` from `client`'s terminal.
+pub(super) fn record(owner: u32, client: &ClientIdentity, password: Password) {
     if let Some(ticket) = ticket(owner, client) {
-        let now = Instant::now();
         let mut tickets = TICKETS.lock().unwrap_or_else(PoisonError::into_inner);
-        tickets.retain(|_, issued| valid(*issued, now));
-        tickets.insert(ticket, now);
+        // Forget the terminals that have closed.
+        tickets.retain(|(ticket, _), _| {
+            stat(ticket.session).is_some_and(|(_, _, start)| start == ticket.leader_start)
+        });
+        tickets.insert((ticket, password), Instant::now());
     }
 }
 
-/// Did an administrator approve for `owner` from `client`'s terminal
-/// session within the last five minutes?
-pub(super) fn reusable(owner: u32, client: &ClientIdentity) -> bool {
-    ticket(owner, client).is_some_and(|ticket| {
+/// Does `password`, entered earlier in `client`'s terminal session, still
+/// approve for `owner`?
+pub(super) fn reusable(owner: u32, client: &ClientIdentity, password: Password) -> bool {
+    let issued = ticket(owner, client).and_then(|ticket| {
         TICKETS
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
-            .get(&ticket)
-            .is_some_and(|issued| valid(*issued, Instant::now()))
+            .get(&(ticket, password))
+            .copied()
+    });
+    issued.is_some_and(|issued| {
+        valid(issued, Instant::now())
+            || password == Password::Owner && super::login_session::signed_in(owner)
     })
 }
 

@@ -61,6 +61,16 @@ pub(super) fn authenticated(client: &ClientIdentity) -> bool {
         })
 }
 
+/// Is `owner` signed in to the desktop?
+pub(super) fn signed_in(owner: u32) -> bool {
+    yuos_display_registry::Registry::get().is_ok_and(|registry| {
+        registry
+            .owner_sessions(owner)
+            .into_iter()
+            .any(|session| current(Login { owner, session }).is_some())
+    })
+}
+
 /// Remember a Yu Agent "Allow for Session" choice made from `client`'s login.
 pub(super) fn allow(owner: u32, client: &ClientIdentity, cap: &Cap) {
     update(owner, client, |entry| insert(entry, cap));

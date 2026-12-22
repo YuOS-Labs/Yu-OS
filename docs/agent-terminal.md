@@ -156,15 +156,16 @@ Controls:
   `Left` / `Right` switch between it and **Deny**, and `Enter` confirms the
   highlighted action; `a` / `d` remain direct shortcuts. `Esc` or `Ctrl-C`
   stops the task without deciding. Decision keys act only on key press, never
-  auto-repeat. Both choices remain inside the full-screen TUI: no `pkexec`,
-  polkit or OS password prompt is opened. `yuosd` derives the owner and local
-  terminal presence from the kernel peer; **Authorize once** is restricted to
-  that exact request and cannot become a session or reusable grant. **Deny**
-  grants nothing. A third-party App's system permission and a command that runs
-  as root are the exceptions: like sudo, the TUI briefly leaves the full screen
-  and asks for an administrator's password in the same terminal, then returns.
-  For five minutes afterwards, **Authorize once** approves such requests from
-  that terminal session without asking again.
+  auto-repeat. **Authorize once** is restricted to that exact request and
+  cannot become a session or reusable grant. **Deny** grants nothing and never
+  needs a password.
+- **Authorize once** needs your password, because any program can open a
+  terminal. Like sudo, the TUI briefly leaves the full screen to ask, then
+  returns. That terminal then decides further Yu Agent requests without asking:
+  until you sign out when you are signed in to the desktop, and for five minutes
+  otherwise, for example over SSH or in WSL.
+- A third-party App's system permission and a command that runs as root need an
+  administrator's password instead, reused for five minutes in that terminal.
 - Permission prompts lead with the catalog's human action, target and effect,
   for example **Inspect file details**, **All files and folders**, and
   **See file names, sizes, and timestamps without reading the contents**.
@@ -325,8 +326,8 @@ rewrite task state.
 view of pending and recent approval records. Details show the exact capability,
 scope, risk, requester, session, reason and decision metadata. A historical
 approved, consumed or denied record cannot be decided again. Pending decisions
-stay inside the TUI. Approval is limited to one exact request from the
-kernel-verified same-owner attended terminal; denial creates no authority. The
+stay inside the TUI. Approval is limited to one exact request and needs the
+owner's password as described above; denial creates no authority. The
 client verifies pending state before deciding and verifies the resulting
 root-owned state afterward.
 
@@ -447,8 +448,8 @@ sudo unshare --mount --pid --fork --mount-proc --net \
 
 It reproduces sessionless policy refusal and exercises the standalone
 privileged helper's real password authentication, wrong-password/cancel and
-cross-owner refusal. Separately, the real TUI proves one-shot approval remains
-inline with no password prompt. All accounts, PAM/polkit configuration, sockets
+cross-owner refusal. Separately, the real TUI proves one-shot approval asks for
+the password and returns to the full screen. All accounts, PAM/polkit configuration, sockets
 and approval state are private to its namespaces; it neither reads real
 password material nor uses a `polkit.Result.YES` override.
 
@@ -467,8 +468,8 @@ time, then releases the result and completes the same task.
 The approval-center scenario browses pending and recent owner-scoped decisions
 and keeps historical records read-only. The approval-choice scenario verifies
 catalog-backed human text, default-highlighted Authorize once, ignored
-decision-key repeats, and one exact approval through the attended owner-bound
-broker path without leaving the TUI. The notification scenario performs exact
+decision-key repeats, and one exact approval through the owner-bound broker
+path of a terminal that already has the password. The notification scenario performs exact
 read, acknowledge and dismiss mutations and updates durable delivery/DND
 preferences without a desktop dependency. The Activity scenario exercises the
 shared list/detail/create/run/pause/reopen/complete/cancel/attention lifecycle.

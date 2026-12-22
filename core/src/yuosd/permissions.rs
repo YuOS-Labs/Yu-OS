@@ -3,6 +3,7 @@ use serde_json::{json, Value};
 use crate::approvals::{self, GrantDuration};
 use crate::caps::{Scope, Verb};
 
+use super::administrator::Password;
 use super::client_identity::ClientIdentity;
 
 pub fn request(params: Value, client: &ClientIdentity) -> Result<Value, String> {
@@ -115,11 +116,6 @@ pub fn decide(params: Value, client: &ClientIdentity) -> Result<Value, String> {
                 deny_request(&id, decided_by, note, Some(peer_uid))
             }
             "approve" | "allow" => {
-                if !client.attended_local {
-                    return Err(
-                        "permission approval requires an attended local terminal".to_string()
-                    );
-                }
                 let duration = duration_from_params(&params)?;
                 if duration != GrantDuration::Once {
                     return Err(
@@ -130,7 +126,17 @@ pub fn decide(params: Value, client: &ClientIdentity) -> Result<Value, String> {
                 // session in the last five minutes is not asked again.
                 let administrator = approvals::lookup_pending(&id)
                     .is_some_and(|request| approvals::requires_administrator(&request))
-                    && super::administrator::reusable(peer_uid, client);
+                    && super::administrator::reusable(peer_uid, client, Password::Administrator);
+                // A terminal shows that a prompt can appear, not that a person
+                // agreed: any program can open one. The password does.
+                if !administrator
+                    && !(super::system_review::authenticated(client)
+                        && super::system_review::agent_request(peer_uid, &id).is_some())
+                {
+                    return Err(format!(
+                        "approving request {id} needs a password; use `yu review approve {id}`"
+                    ));
+                }
                 let decided_by = if administrator {
                     format!("{decided_by} (administrator authentication reused)")
                 } else {
@@ -171,7 +177,7 @@ pub fn decide(params: Value, client: &ClientIdentity) -> Result<Value, String> {
                 administrator,
             )?;
             if let Some(owner) = owner_uid.filter(|_| administrator) {
-                super::administrator::record(owner, client);
+                super::administrator::record(owner, client, Password::Administrator);
             }
             Ok(approved)
         }

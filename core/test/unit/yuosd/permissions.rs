@@ -27,7 +27,7 @@ fn pending_for(owner_uid: u32) -> String {
 }
 
 #[test]
-fn attended_owner_can_decide_only_its_exact_one_shot_request() {
+fn an_owner_denies_alone_but_approves_only_with_a_password() {
     let root = tempfile::tempdir().unwrap();
     let _data = TestEnvVarGuard::set("YUOS_DATA_DIR", root.path().join("data"));
     let _caps = TestEnvVarGuard::set("YUOS_CAPS_DATA_DIR", root.path().join("caps"));
@@ -47,29 +47,18 @@ fn attended_owner_can_decide_only_its_exact_one_shot_request() {
     );
 
     let approval_id = pending_for(owner_uid);
-    let approved = decide(
-        json!({"id": approval_id, "decision": "approve", "duration": "once"}),
-        &client(owner_uid, true),
-    )
-    .unwrap();
-    assert_eq!(approved["id"], approval_id);
-    assert_eq!(approved["decision"], "approved");
-    assert_eq!(
-        approvals::status_for_owner(&approval_id, Some(owner_uid)).as_str(),
-        "approved"
-    );
-
-    let unattended_id = pending_for(owner_uid);
-    let error = decide(
-        json!({"id": unattended_id, "decision": "approve", "duration": "once"}),
-        &client(owner_uid, false),
-    )
-    .unwrap_err();
-    assert!(error.contains("attended local terminal"));
-    assert_eq!(
-        approvals::status_for_owner(&unattended_id, Some(owner_uid)).as_str(),
-        "pending"
-    );
+    for attended_local in [true, false] {
+        let error = decide(
+            json!({"id": approval_id, "decision": "approve", "duration": "once"}),
+            &client(owner_uid, attended_local),
+        )
+        .unwrap_err();
+        assert!(error.contains("needs a password"));
+        assert_eq!(
+            approvals::status_for_owner(&approval_id, Some(owner_uid)).as_str(),
+            "pending"
+        );
+    }
 
     let reusable_id = pending_for(owner_uid);
     let error = decide(

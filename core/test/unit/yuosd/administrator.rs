@@ -38,7 +38,8 @@ fn a_ticket_binds_the_owner_and_the_verified_terminal_session() {
     assert_eq!(ticket(OWNER, &this_process(Some(start + 1))), None);
     assert_eq!(ticket(OWNER, &ClientIdentity::unknown()), None);
 
-    record(OWNER, &client);
-    assert_eq!(reusable(OWNER, &client), tty != 0);
-    assert!(!reusable(OWNER + 1, &client));
+    record(OWNER, &client, Password::Owner);
+    assert_eq!(reusable(OWNER, &client, Password::Owner), tty != 0);
+    assert!(!reusable(OWNER, &client, Password::Administrator));
+    assert!(!reusable(OWNER + 1, &client, Password::Owner));
 }

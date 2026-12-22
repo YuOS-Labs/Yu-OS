@@ -118,7 +118,7 @@ password verifier used by the installed `yuos-approval-helper` and its
 administrator copy, `yuos-admin-approval-helper`. Headless/WSL Web
 review and the protected `yu review` path need these without a Desktop package.
 The Web process supplies a process-bound authentication dialog, not permission
-authority; ordinary attended TUI one-shot decisions stay inline.
+authority; the Agent terminal asks for the password through the same helper.
 
 `yuos-desktop` owns the
 `/usr/lib/yuos/bin/yuos-file-manager` transport executable directly without

@@ -86,11 +86,11 @@ pub(crate) fn decide_or_announce(ids: &[String]) -> Result<(), String> {
 
 /// Show one pending request, then authenticate with its fixed helper. A
 /// capability request is approved once: as with sudo, the password is the
-/// confirmation.
-pub(crate) fn approve_here(id: &str) -> Result<(), String> {
+/// confirmation. Returns false when someone decided the request already.
+pub(crate) fn approve_here(id: &str) -> Result<bool, String> {
     let review = parse_review(request(Command::SystemReviewShow, json!({"id": id}))?)?;
     if review.status != ReviewStatus::Pending {
-        return Ok(());
+        return Ok(false);
     }
     present(&review)?;
     let action = approval_action(&review)?;
@@ -116,10 +116,11 @@ pub(crate) fn approve_here(id: &str) -> Result<(), String> {
         }
         choose_for_app(&review, decision)?
     };
-    submit(&review, submission).map(|_| ())
+    submit(&review, submission).map(|_| true)
 }
 
-/// Request body for deciding as the owner after this login authenticated.
+/// Request body for deciding as the owner after this login or terminal
+/// authenticated.
 fn direct_decision(submission: &ReviewSubmission) -> Value {
     json!({"owner_uid": unsafe { libc::getuid() }, "review": submission})
 }
@@ -134,7 +135,8 @@ fn read_submission(reader: impl std::io::Read) -> Result<ReviewSubmission, Strin
     ReviewSubmission::decode(&bytes).map_err(|error| error.to_string())
 }
 
-/// A Yu Agent request needs no password once this login authenticated.
+/// A Yu Agent request needs no password once this login or terminal
+/// authenticated.
 fn reused_login(review: &SystemReview, submission: &ReviewSubmission) -> Option<SystemReview> {
     if review.kind != ReviewKind::Capability || review.requires_administrator {
         return None;
@@ -264,6 +266,13 @@ fn helper_decision(
     let output = child
         .wait_with_output()
         .map_err(|error| format!("wait for system review helper: {error}"))?;
+    // pkexec's own exit codes: the password was dismissed or not accepted.
+    if matches!(output.status.code(), Some(126 | 127)) {
+        return Err(format!(
+            "Not approved, because no password was confirmed. Request {} is still waiting.",
+            review.id
+        ));
+    }
     sent?;
     if !output.status.success() {
         return Err(format!(

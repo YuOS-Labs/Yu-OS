@@ -236,17 +236,18 @@ async fn run_with_backend(
     let mut nearby_polling=false;
 
     while !app.should_quit || requests.must_settle() {
-        if let Some(id) = app.administrator_approval.take() {
+        if let Some(id) = app.password_approval.take() {
             // Stop reading keys so pkexec owns the terminal, like sudo.
             drop(input);
             let outcome = terminal
                 .outside(|| crate::router::system_review::approve_here(&id))
-                .map_err(|error| format!("Could not hand the terminal to the administrator: {error}"))
+                .map_err(|error| format!("Could not ask for the password: {error}"))
                 .and_then(|outcome| outcome);
             input = EventStream::new();
             match outcome {
-                Ok(()) => app.push_system("Administrator authentication finished."),
-                Err(error) => app.push_error(&error),
+                Ok(true) => app.resolve_approval(&id, true),
+                Ok(false) => app.push_system("This request was already decided."),
+                Err(message) => app.push_system(&message),
             }
         }
         if !requests.busy() && !app.should_quit {
