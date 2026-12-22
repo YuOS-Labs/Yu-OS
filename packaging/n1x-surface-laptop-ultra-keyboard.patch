@@ -1,16 +1,20 @@
 HID: microsoft: support the Surface Laptop Ultra keyboard
 
 The Surface Laptop Ultra (NVIDIA N1x) keyboard, 045E:0CC7 on I2C, takes its
-backlight level (0, 3, 6 or 12) in output report 0xd5 and reports it in
-feature report 0xd6, but no driver exposes it. Register it as the
-surface::kbd_backlight LED. The keyboard can also deliver a key release
-over 100 ms late, so raise its console repeat delay to 500 ms.
+backlight level (0, 3, 6 or 12) in output report 0xd5 and suggests the one to
+start with in feature report 0xd6, but no driver exposes it. Register it as
+the surface::kbd_backlight LED. A keyboard that has been given a level leaves
+its backlight key to the host (consumer usage 0x515, Keyboard Brightness
+Next), so step through the levels when it is pressed. The keyboard can also
+deliver a key release over 100 ms late, so raise its console repeat delay to
+500 ms.
 
-Based on Teo Casares' Surface Laptop Ultra work:
-https://gist.github.com/teo-casares/8b64949638e1952602a7f435bb34d5b8
+Based on Teo Casares' Surface Laptop Ultra work,
+https://gist.github.com/teo-casares/8b64949638e1952602a7f435bb34d5b8, and
+https://learn.microsoft.com/windows-hardware/design/component-guidelines/keyboard-backlight-implementation-guide
 ---
 diff --git a/drivers/hid/hid-microsoft.c b/drivers/hid/hid-microsoft.c
-index a7d3493a6..76fc50ba2 100644
+index a7d3493..5325d2a 100644
 --- a/drivers/hid/hid-microsoft.c
 +++ b/drivers/hid/hid-microsoft.c
 @@ -15,7 +15,9 @@
@@ -31,7 +35,7 @@ index a7d3493a6..76fc50ba2 100644
  
  struct ms_data {
  	unsigned long quirks;
-@@ -35,8 +38,75 @@ struct ms_data {
+@@ -35,8 +38,84 @@ struct ms_data {
  	__u8 strong;
  	__u8 weak;
  	void *output_report_dmabuf;
@@ -41,11 +45,12 @@ index a7d3493a6..76fc50ba2 100644
  
 +/*
 + * The Surface Laptop Ultra keyboard takes its backlight level in output
-+ * report 0xd5 and reports it in feature report 0xd6. Its backlight key is
-+ * handled in the keyboard, so read the level back from the hardware.
++ * report 0xd5 and suggests the one to start with in feature report 0xd6.
++ * Once it has been given a level, it leaves its backlight key to the host.
 + */
 +#define MS_KBD_LEVEL_SET	0xd5
-+#define MS_KBD_LEVEL_GET	0xd6
++#define MS_KBD_LEVEL_START	0xd6
++#define MS_KBD_LEVEL_NEXT	(HID_UP_CONSUMER | 0x515)
 +
 +static const u8 ms_kbd_levels[] = { 0, 3, 6, 12 };
 +
@@ -67,47 +72,68 @@ index a7d3493a6..76fc50ba2 100644
 +	return ret < 0 ? ret : 0;
 +}
 +
-+static enum led_brightness ms_kbd_led_get(struct led_classdev *led)
++static enum led_brightness ms_kbd_led_start(struct hid_device *hdev)
 +{
-+	struct ms_data *ms = container_of(led, struct ms_data, kbd_led);
-+	enum led_brightness value = led->brightness;
++	int i = 0;
 +	u8 *buf;
-+	int i;
 +
 +	buf = kmalloc(2, GFP_KERNEL);
 +	if (!buf)
-+		return value;
++		return 0;
 +
-+	if (hid_hw_raw_request(ms->hdev, MS_KBD_LEVEL_GET, buf, 2,
++	if (hid_hw_raw_request(hdev, MS_KBD_LEVEL_START, buf, 2,
 +			       HID_FEATURE_REPORT, HID_REQ_GET_REPORT) == 2) {
 +		for (i = ARRAY_SIZE(ms_kbd_levels) - 1; i > 0; i--)
 +			if (buf[1] >= ms_kbd_levels[i])
 +				break;
-+		value = i;
 +	}
 +	kfree(buf);
 +
-+	return value;
++	return i;
++}
++
++static void ms_kbd_led_next(struct led_classdev *led)
++{
++	enum led_brightness next = (led->brightness + 1) % (led->max_brightness + 1);
++
++	led_set_brightness(led, next);
++	led_classdev_notify_brightness_hw_changed(led, next);
 +}
 +
 +static void ms_kbd_led_register(struct hid_device *hdev, struct ms_data *ms)
 +{
 +	ms->hdev = hdev;
 +	ms->kbd_led.name = "surface::kbd_backlight";
++	ms->kbd_led.flags = LED_CORE_SUSPENDRESUME | LED_BRIGHT_HW_CHANGED;
 +	ms->kbd_led.max_brightness = ARRAY_SIZE(ms_kbd_levels) - 1;
++	ms->kbd_led.brightness = ms_kbd_led_start(hdev);
 +	ms->kbd_led.brightness_set_blocking = ms_kbd_led_set;
-+	ms->kbd_led.brightness_get = ms_kbd_led_get;
 +
-+	if (led_classdev_register(&hdev->dev, &ms->kbd_led))
++	if (led_classdev_register(&hdev->dev, &ms->kbd_led)) {
 +		hid_warn(hdev, "cannot register the keyboard backlight\n");
-+	else
-+		ms->kbd_led_registered = true;
++		return;
++	}
++	ms->kbd_led_registered = true;
++	led_set_brightness(&ms->kbd_led, ms->kbd_led.brightness);
 +}
 +
  #define XB1S_FF_REPORT		3
  #define ENABLE_WEAK		BIT(0)
  #define ENABLE_STRONG		BIT(1)
-@@ -328,6 +398,13 @@ static int ms_input_configured(struct hid_device *hdev, struct hid_input *hidinp
+@@ -226,6 +305,12 @@ static int ms_event(struct hid_device *hdev, struct hid_field *field,
+ 	unsigned long quirks = ms->quirks;
+ 	struct input_dev *input;
+ 
++	if (ms->kbd_led_registered && usage->hid == MS_KBD_LEVEL_NEXT) {
++		if (value)
++			ms_kbd_led_next(&ms->kbd_led);
++		return 1;
++	}
++
+ 	if (!(hdev->claimed & HID_CLAIMED_INPUT) || !field->hidinput ||
+ 			!usage->type)
+ 		return 0;
+@@ -328,6 +413,13 @@ static int ms_input_configured(struct hid_device *hdev, struct hid_input *hidinp
  	struct ms_data *ms = hid_get_drvdata(hdev);
  	struct input_dev *input_dev = hidinput->input;
  
@@ -121,7 +147,7 @@ index a7d3493a6..76fc50ba2 100644
  	if (!(ms->quirks & MS_QUIRK_FF))
  		return 0;
  
-@@ -380,10 +457,17 @@ static int ms_probe(struct hid_device *hdev, const struct hid_device_id *id)
+@@ -380,10 +472,17 @@ static int ms_probe(struct hid_device *hdev, const struct hid_device_id *id)
  		return ret;
  	}
  
@@ -139,7 +165,7 @@ index a7d3493a6..76fc50ba2 100644
  	hid_hw_stop(hdev);
  }
  
-@@ -419,6 +503,10 @@ static const struct hid_device_id ms_devices[] = {
+@@ -419,6 +518,10 @@ static const struct hid_device_id ms_devices[] = {
  	{ HID_USB_DEVICE(USB_VENDOR_ID_MICROSOFT, USB_DEVICE_ID_MS_COMFORT_KEYBOARD),
  		.driver_data = MS_ERGONOMY},
  
