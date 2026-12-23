@@ -17,6 +17,13 @@
 
 #![allow(dead_code)]
 
+/// Use ring for TLS, as the rest of this binary does. rustls deprecates it only
+/// because it has no post-quantum key exchange.
+#[allow(deprecated)]
+pub(crate) fn install_tls_provider() {
+    let _ = rustls::crypto::ring::default_provider().install_default();
+}
+
 /// Streaming SHA-256 hasher (FIPS 180-4).
 ///
 /// Output is the 64-character lowercase-hex digest via

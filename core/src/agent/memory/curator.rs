@@ -689,7 +689,7 @@ fn session_summary_entries(content: &str) -> Vec<SessionSummaryEntry> {
 
 /// Render entries newest first, grouped under local-date headings.
 fn render_session_summaries(mut entries: Vec<SessionSummaryEntry>) -> String {
-    entries.sort_by(|a, b| b.last_ts_ms.cmp(&a.last_ts_ms));
+    entries.sort_by_key(|entry| std::cmp::Reverse(entry.last_ts_ms));
     let mut out = String::from("# Session summaries\n");
     let mut current_day = None;
     for entry in entries {

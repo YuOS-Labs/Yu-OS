@@ -57,7 +57,7 @@ enum End {
 }
 
 pub(super) async fn run(config: Config) -> Result<Value, String> {
-    let _ = rustls::crypto::ring::default_provider().install_default();
+    crate::crypto::install_tls_provider();
     let owner_uid = state::current_owner_uid()?;
     state::validate_owner_storage(owner_uid)?;
     auth::load_or_generate_token()?;

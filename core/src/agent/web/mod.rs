@@ -283,7 +283,7 @@ pub fn serve(args: &[String]) -> Result<Value, String> {
         let state = state::AppState::new_with_locality(cfg, owner_uid, addr.ip().is_loopback());
         let app = server::build_app(state);
         if let Some((cert, key)) = tls_material {
-            let _ = rustls::crypto::ring::default_provider().install_default();
+            crate::crypto::install_tls_provider();
             let config = axum_server::tls_rustls::RustlsConfig::from_pem(cert, key)
                 .await
                 .map_err(|error| format!("load TLS certificate/key: {error}"))?;
