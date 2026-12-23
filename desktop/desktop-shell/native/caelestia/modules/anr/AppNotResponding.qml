@@ -19,10 +19,6 @@ Scope {
     property var queue: []
     readonly property var current: queue.length > 0 ? queue[0] : null
     readonly property bool active: current !== null
-    readonly property bool isZh: {
-        const loc = `${Qt.locale().name || Quickshell.env("LANG") || ""}`.toLowerCase();
-        return loc.startsWith("zh");
-    }
 
     readonly property var targetScreen: {
         for (const s of Screens.screens)
@@ -42,7 +38,7 @@ Scope {
             return appTitle;
         if (appClass)
             return appClass;
-        return isZh ? "应用程序" : Tr.tr("Application");
+        return Tr.tr("Application");
     }
 
     function dropSocket(conn: var): void {
@@ -111,12 +107,8 @@ Scope {
                 queue = queue.filter(other => other.pid !== item.pid).concat([item]);
                 return;
             }
-            const title = root.isZh
-                ? `已强制终止 ${procName}`
-                : Tr.tr("Force-quit %1").arg(procName);
-            const body = root.isZh
-                ? `内存占用过高，已释放 ${sizeLabel}`
-                : Tr.tr("Exceeded memory safety limit · freed %1").arg(sizeLabel);
+            const title = Tr.tr("Force-quit %1").arg(procName);
+            const body = Tr.tr("Exceeded memory safety limit · freed %1").arg(sizeLabel);
             Toaster.toast(title, body, "memory", Toast.Warning);
             return;
         }
@@ -357,8 +349,8 @@ Scope {
                             text: {
                                 const label = root.current?.label ?? "";
                                 if (overlay.stopped)
-                                    return root.isZh ? `“${label}”已被系统关闭` : Tr.tr("“%1” was closed by the system").arg(label);
-                                return root.isZh ? `“${label}”未响应` : Tr.tr("“%1” is not responding").arg(label);
+                                    return Tr.tr("“%1” was closed by the system").arg(label);
+                                return Tr.tr("“%1” is not responding").arg(label);
                             }
                             color: overlay.ink
                             font.family: overlay.fontFamily
@@ -375,9 +367,7 @@ Scope {
                             Layout.fillWidth: true
                             Layout.topMargin: 4
                             visible: overlay.stopped !== ""
-                            text: root.isZh
-                                ? `内存不足，它占用了 ${overlay.stopped}`
-                                : Tr.tr("Memory ran out. It was using %1.").arg(overlay.stopped)
+                            text: Tr.tr("Memory ran out. It was using %1.").arg(overlay.stopped)
                             color: Qt.alpha(overlay.ink, 0.62)
                             font.family: overlay.fontFamily
                             font.pixelSize: Math.round(12 * overlay.fontScale)
@@ -426,10 +416,10 @@ Scope {
                                     anchors.centerIn: parent
                                     text: {
                                         if (overlay.mainChoice === "reopen")
-                                            return root.isZh ? "重新打开" : Tr.tr("Reopen");
+                                            return Tr.tr("Reopen");
                                         if (overlay.mainChoice === "close")
-                                            return root.isZh ? "好" : Tr.tr("OK");
-                                        return root.isZh ? "强制退出" : Tr.tr("Force Quit");
+                                            return Tr.tr("OK");
+                                        return Tr.tr("Force Quit");
                                     }
                                     color: "white"
                                     font.family: overlay.fontFamily
@@ -469,8 +459,8 @@ Scope {
                                 Text {
                                     anchors.centerIn: parent
                                     text: overlay.stopped
-                                        ? (root.isZh ? "退出" : Tr.tr("Quit"))
-                                        : (root.isZh ? "等待" : Tr.tr("Wait"))
+                                        ? Tr.tr("Quit")
+                                        : Tr.tr("Wait")
                                     color: overlay.ink
                                     font.family: overlay.fontFamily
                                     font.pixelSize: Math.round(13 * overlay.fontScale)

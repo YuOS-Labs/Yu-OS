@@ -103,7 +103,7 @@ StyledRect {
 
                     StyledText {
                         Layout.fillWidth: true
-                        text: place.modelData
+                        text: root.dialog.placeName(place.modelData)
                         color: place.selected ? Colours.palette.m3onSecondaryContainer : Colours.palette.m3onSurface
                         font: Tokens.font.body.small
                         elide: Text.ElideRight

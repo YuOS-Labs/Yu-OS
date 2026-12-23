@@ -926,7 +926,7 @@ Singleton {
             }
             if (parsed && parsed.ok === false) {
                 if (!isPoll || !nearbyView)
-                    nearbyError = `${parsed.error || Tr.tr("Nearby Sharing request failed.")}`;
+                    nearbyError = parsed.timed_out ? Tr.tr("Nearby radio request timed out.") : `${parsed.error || Tr.tr("Nearby Sharing request failed.")}`;
             } else if (!isPoll) {
                 nearbyError = "";
             }
@@ -1015,10 +1015,24 @@ Singleton {
         runNearbyCommand(["cancel", transferId]);
     }
 
+    function transferPhaseLabel(phase: string): string {
+        return ({
+            offered: Tr.tr("Waiting for approval"),
+            accepted: Tr.tr("Accepted"),
+            sending: Tr.tr("Sending…"),
+            received: Tr.tr("Received"),
+            delivered: Tr.tr("Delivered"),
+            declined: Tr.tr("Declined"),
+            failed: Tr.tr("Failed"),
+            expired: Tr.tr("Expired"),
+            interrupted: Tr.tr("Interrupted")
+        })[phase] ?? phase;
+    }
+
     function pickNearbyFiles(): void {
         if (nearbyPickProc.running)
             return;
-        nearbyPickProc.exec(["/usr/bin/python3", Quickshell.shellPath("utils/scripts/nearby_control.py"), "pick-files"]);
+        nearbyPickProc.exec(["/usr/bin/python3", Quickshell.shellPath("utils/scripts/nearby_control.py"), "pick-files", Tr.tr("Select files to share")]);
     }
 
     function removeNearbyFile(path: string): void {

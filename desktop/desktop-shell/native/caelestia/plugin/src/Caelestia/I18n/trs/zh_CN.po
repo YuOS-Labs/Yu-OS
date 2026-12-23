@@ -1,0 +1,2682 @@
+# Simplified Chinese translation of the Yu OS desktop shell.
+msgid ""
+msgstr ""
+"Project-Id-Version: yuos-desktop-shell\n"
+"Language: zh_CN\n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+"Plural-Forms: nplurals=1; plural=0;\n"
+
+#: components/filedialog/CurrentItem.qml
+#, qt-format
+msgctxt "selected file"
+msgid "\"%1\" selected"
+msgstr "已选择“%1”"
+
+#: components/filedialog/DialogButtons.qml
+msgctxt "file filter"
+msgid "Filter:"
+msgstr "筛选："
+
+#: components/filedialog/DialogButtons.qml
+msgctxt "file filter separator"
+msgid ", "
+msgstr "、"
+
+#: components/filedialog/DialogButtons.qml
+#, qt-format
+msgctxt "file filter label and patterns"
+msgid "%1 (%2)"
+msgstr "%1（%2）"
+
+#: components/filedialog/DialogButtons.qml
+msgctxt "button"
+msgid "Select"
+msgstr "选择"
+
+#: components/filedialog/DialogButtons.qml
+#: modules/bar/popouts/WirelessPassword.qml
+msgctxt "button"
+msgid "Cancel"
+msgstr "取消"
+
+#: components/filedialog/FileDialog.qml
+#: modules/filepicker/FilePicker.qml
+msgid "All files"
+msgstr "所有文件"
+
+#: components/filedialog/FileDialog.qml
+msgid "Select a file"
+msgstr "选择文件"
+
+#: components/filedialog/FileDialog.qml
+#: modules/filepicker/FilePicker.qml
+msgid "Home"
+msgstr "主目录"
+
+#: components/filedialog/FileDialog.qml
+#: modules/filepicker/FilePicker.qml
+#: services/WidgetHub.qml
+msgid "Downloads"
+msgstr "下载"
+
+#: components/filedialog/FileDialog.qml
+#: modules/filepicker/FilePicker.qml
+msgid "Desktop"
+msgstr "桌面"
+
+#: components/filedialog/FileDialog.qml
+#: modules/filepicker/FilePicker.qml
+msgid "Documents"
+msgstr "文档"
+
+#: components/filedialog/FileDialog.qml
+#: modules/filepicker/FilePicker.qml
+msgid "Music"
+msgstr "音乐"
+
+#: components/filedialog/FileDialog.qml
+#: modules/filepicker/FilePicker.qml
+msgid "Pictures"
+msgstr "图片"
+
+#: components/filedialog/FileDialog.qml
+#: modules/filepicker/FilePicker.qml
+msgid "Videos"
+msgstr "视频"
+
+#: components/filedialog/FolderContents.qml
+msgid "This folder is empty"
+msgstr "此文件夹为空"
+
+#: components/filedialog/Sidebar.qml
+msgctxt "file dialog sidebar heading"
+msgid "Files"
+msgstr "文件"
+
+#: daemons/BatteryMonitor.qml
+#, qt-format
+msgid "Battery critically low · %1%"
+msgstr "电量严重不足 · %1%"
+
+#: daemons/BatteryMonitor.qml
+#, qt-format
+msgid "Battery low · %1%"
+msgstr "电量不足 · %1%"
+
+#: daemons/BatteryMonitor.qml
+msgid "Battery level is low"
+msgstr "电池电量低"
+
+#: daemons/BatteryMonitor.qml
+msgid "Plug in the charger to prevent data loss."
+msgstr "请接上充电器，以免丢失数据。"
+
+#: daemons/GameMode.qml
+msgid "Desktop effects"
+msgstr "桌面效果"
+
+#: daemons/GameMode.qml
+msgid "Reduced shell effects"
+msgstr "已减少界面效果"
+
+#: daemons/GameMode.qml
+msgid "Restored shell effects"
+msgstr "已恢复界面效果"
+
+#: modules/agentcursor/AgentCursor.qml
+msgid "Control returned"
+msgstr "已交还控制"
+
+#: modules/agentcursor/AgentCursor.qml
+msgid "AI is working · Click its window or press Esc twice to take over"
+msgstr "AI 正在操作 · 点它的窗口或双击 Esc 接管"
+
+#: modules/anr/AppNotResponding.qml
+msgid "Application"
+msgstr "应用程序"
+
+#: modules/anr/AppNotResponding.qml
+#, qt-format
+msgid "Force-quit %1"
+msgstr "已强制终止 %1"
+
+#: modules/anr/AppNotResponding.qml
+#, qt-format
+msgid "Exceeded memory safety limit · freed %1"
+msgstr "内存占用过高，已释放 %1"
+
+#: modules/anr/AppNotResponding.qml
+#, qt-format
+msgid "“%1” was closed by the system"
+msgstr "“%1”已被系统关闭"
+
+#: modules/anr/AppNotResponding.qml
+#, qt-format
+msgid "“%1” is not responding"
+msgstr "“%1”未响应"
+
+#: modules/anr/AppNotResponding.qml
+#, qt-format
+msgid "Memory ran out. It was using %1."
+msgstr "内存不足，它占用了 %1"
+
+#: modules/anr/AppNotResponding.qml
+msgid "Reopen"
+msgstr "重新打开"
+
+#: modules/anr/AppNotResponding.qml
+msgid "OK"
+msgstr "好"
+
+#: modules/anr/AppNotResponding.qml
+msgid "Force Quit"
+msgstr "强制退出"
+
+#: modules/anr/AppNotResponding.qml
+msgid "Quit"
+msgstr "退出"
+
+#: modules/anr/AppNotResponding.qml
+msgid "Wait"
+msgstr "等待"
+
+#: modules/areapicker/AreaPicker.qml
+msgid "Screenshot failed"
+msgstr "截图失败"
+
+#: modules/areapicker/AreaPicker.qml
+msgid "Could not capture screen."
+msgstr "无法截取屏幕。"
+
+#: modules/areapicker/AreaPicker.qml
+msgid "Could not save screenshot."
+msgstr "无法保存截图。"
+
+#: modules/areapicker/AreaPicker.qml
+msgid "Screenshot saved"
+msgstr "截图已保存"
+
+#: modules/background/Background.qml
+#: modules/background/WidgetCanvas.qml
+msgid "Add Widgets..."
+msgstr "添加小组件…"
+
+#: modules/background/Background.qml
+#: modules/background/WidgetCanvas.qml
+msgid "Done Editing"
+msgstr "完成编辑"
+
+#: modules/background/Background.qml
+#: modules/background/WidgetCanvas.qml
+msgid "Edit Widgets"
+msgstr "编辑小组件"
+
+#: modules/background/Background.qml
+msgid "Change Wallpaper..."
+msgstr "更换壁纸…"
+
+#: modules/background/Wallpaper.qml
+msgid "Wallpaper missing?"
+msgstr "没有壁纸？"
+
+#: modules/background/Wallpaper.qml
+msgid "Select a wallpaper"
+msgstr "选择壁纸"
+
+#: modules/background/Wallpaper.qml
+msgid "Image files"
+msgstr "图片文件"
+
+#: modules/background/Wallpaper.qml
+msgid "Set it now!"
+msgstr "立即设置"
+
+#: modules/background/WidgetCanvas.qml
+msgid "All Widgets"
+msgstr "所有小组件"
+
+#: modules/background/WidgetCanvas.qml
+msgid "Unavailable"
+msgstr "不可用"
+
+#: modules/background/WidgetCanvas.qml
+msgid "Loading..."
+msgstr "正在载入…"
+
+#: modules/background/WidgetCanvas.qml
+#: modules/drawers/QuietMenu.qml
+#: services/WidgetHub.qml
+msgid "Weather"
+msgstr "天气"
+
+#: modules/background/WidgetCanvas.qml
+msgid "Nothing playing"
+msgstr "没有正在播放的内容"
+
+#: modules/background/WidgetCanvas.qml
+#: modules/drawers/QuietMenu.qml
+msgctxt "date format"
+msgid "dddd, MMMM d"
+msgstr "M月d日 dddd"
+
+#: modules/background/WidgetCanvas.qml
+#: modules/drawers/QuietMenu.qml
+#, qt-format
+msgid "Feels %1"
+msgstr "体感 %1"
+
+#: modules/background/WidgetCanvas.qml
+#: modules/drawers/QuietMenu.qml
+#: modules/drawers/UpdatePrompt.qml
+#: services/WidgetHub.qml
+msgid "Today"
+msgstr "今天"
+
+#: modules/background/WidgetCanvas.qml
+msgid "Download"
+msgstr "下载"
+
+#: modules/background/WidgetCanvas.qml
+msgid "Upload"
+msgstr "上传"
+
+#: modules/background/WidgetCanvas.qml
+msgid "Y"
+msgstr "年"
+
+#: modules/background/WidgetCanvas.qml
+msgid "M"
+msgstr "月"
+
+#: modules/background/WidgetCanvas.qml
+msgid "D"
+msgstr "日"
+
+#: modules/background/WidgetCanvas.qml
+msgid "Capture"
+msgstr "截图"
+
+#: modules/background/WidgetCanvas.qml
+#: modules/drawers/QuietMenu.qml
+msgid "Lock"
+msgstr "锁定"
+
+#: modules/background/WidgetCanvas.qml
+#: modules/drawers/QuietMenu.qml
+msgid "Previous"
+msgstr "上一首"
+
+#: modules/background/WidgetCanvas.qml
+#: modules/drawers/QuietMenu.qml
+msgid "Pause"
+msgstr "暂停"
+
+#: modules/background/WidgetCanvas.qml
+#: modules/drawers/QuietMenu.qml
+msgid "Play"
+msgstr "播放"
+
+#: modules/background/WidgetCanvas.qml
+#: modules/drawers/QuietMenu.qml
+msgid "Next"
+msgstr "下一首"
+
+#: modules/background/WidgetCanvas.qml
+msgid "Large"
+msgstr "大"
+
+#: modules/background/WidgetCanvas.qml
+msgid "Medium"
+msgstr "中"
+
+#: modules/background/WidgetCanvas.qml
+msgid "Small"
+msgstr "小"
+
+#: modules/background/WidgetCanvas.qml
+msgid "Remove from Dock"
+msgstr "从 Dock 移除"
+
+#: modules/background/WidgetCanvas.qml
+msgid "Pin to Dock"
+msgstr "固定到 Dock"
+
+#: modules/background/WidgetCanvas.qml
+msgid "Remove Widget"
+msgstr "移除小组件"
+
+#: modules/background/WidgetCanvas.qml
+msgid "Search Widgets"
+msgstr "搜索小组件"
+
+#: modules/background/WidgetCanvas.qml
+msgid "No matching widgets"
+msgstr "没有匹配的小组件"
+
+#: modules/background/WidgetCanvas.qml
+msgid "Media playback"
+msgstr "媒体播放"
+
+#: modules/background/WidgetCanvas.qml
+#: modules/drawers/QuietMenu.qml
+msgid "✓ Desktop"
+msgstr "✓ 桌面"
+
+#: modules/background/WidgetCanvas.qml
+#: modules/drawers/QuietMenu.qml
+msgid "+ Desktop"
+msgstr "+ 桌面"
+
+#: modules/background/WidgetCanvas.qml
+msgid "✓ Dock"
+msgstr "✓ Dock"
+
+#: modules/background/WidgetCanvas.qml
+#: modules/drawers/QuietMenu.qml
+msgid "+ Dock"
+msgstr "+ Dock"
+
+#: modules/bar/popouts/AudioPopout.qml
+msgctxt "audio output device"
+msgid "Output device"
+msgstr "输出设备"
+
+#: modules/bar/popouts/AudioPopout.qml
+msgctxt "audio input device"
+msgid "Input device"
+msgstr "输入设备"
+
+#: modules/bar/popouts/AudioPopout.qml
+msgid "Audio unavailable"
+msgstr "音频不可用"
+
+#: modules/bar/popouts/AudioPopout.qml
+msgid "Volume (muted)"
+msgstr "音量（已静音）"
+
+#: modules/bar/popouts/AudioPopout.qml
+#, qt-format
+msgid "Volume (%1%)"
+msgstr "音量（%1%）"
+
+#: modules/bar/popouts/AudioPopout.qml
+#: modules/bar/popouts/Bluetooth.qml
+msgid "Open settings"
+msgstr "打开设置"
+
+#: modules/bar/popouts/Battery.qml
+#, qt-plural-format
+msgid "%n day"
+msgid_plural "%n days"
+msgstr[0] "%n 天"
+
+#: modules/bar/popouts/Battery.qml
+#, qt-plural-format
+msgid "%n hour"
+msgid_plural "%n hours"
+msgstr[0] "%n 小时"
+
+#: modules/bar/popouts/Battery.qml
+#, qt-plural-format
+msgid "%n min"
+msgid_plural "%n mins"
+msgstr[0] "%n 分钟"
+
+#: modules/bar/popouts/Battery.qml
+msgctxt "duration component separator"
+msgid ", "
+msgstr " "
+
+#: modules/bar/popouts/Battery.qml
+msgctxt "power profile"
+msgid "Balanced"
+msgstr "均衡"
+
+#: modules/bar/popouts/Battery.qml
+msgctxt "power profile"
+msgid "Performance"
+msgstr "性能"
+
+#: modules/bar/popouts/Battery.qml
+msgctxt "power profile"
+msgid "Power saver"
+msgstr "节能"
+
+#: modules/bar/popouts/Battery.qml
+msgctxt "power profile"
+msgid "Unknown"
+msgstr "未知"
+
+#: modules/bar/popouts/Battery.qml
+msgid "The device is too hot"
+msgstr "设备温度过高"
+
+#: modules/bar/popouts/Battery.qml
+msgid "The device is on a lap"
+msgstr "设备放在腿上"
+
+#: modules/bar/popouts/Battery.qml
+msgid "Unknown reason"
+msgstr "未知原因"
+
+#: modules/bar/popouts/Battery.qml
+#, qt-format
+msgctxt "battery remaining"
+msgid "Remaining: %1%"
+msgstr "剩余电量：%1%"
+
+#: modules/bar/popouts/Battery.qml
+msgid "No battery detected"
+msgstr "未检测到电池"
+
+#: modules/bar/popouts/Battery.qml
+#, qt-format
+msgid "Power profile: %1"
+msgstr "电源模式：%1"
+
+#: modules/bar/popouts/Battery.qml
+#, qt-format
+msgid "Time remaining: %1"
+msgstr "剩余时间：%1"
+
+#: modules/bar/popouts/Battery.qml
+msgid "Calculating remaining battery life..."
+msgstr "正在计算剩余使用时间…"
+
+#: modules/bar/popouts/Battery.qml
+#, qt-format
+msgid "Time until charged: %1"
+msgstr "充满还需：%1"
+
+#: modules/bar/popouts/Battery.qml
+msgid "Fully charged!"
+msgstr "已充满"
+
+#: modules/bar/popouts/Battery.qml
+msgid "Calculating time until charged..."
+msgstr "正在计算充满所需时间…"
+
+#: modules/bar/popouts/Battery.qml
+msgid "Performance degraded"
+msgstr "性能已降低"
+
+#: modules/bar/popouts/Bluetooth.qml
+#: modules/drawers/QuietMenu.qml
+#: services/WidgetHub.qml
+msgid "Bluetooth"
+msgstr "蓝牙"
+
+#: modules/bar/popouts/Bluetooth.qml
+#: modules/bar/popouts/Network.qml
+msgctxt "toggle label"
+msgid "Enabled"
+msgstr "启用"
+
+#: modules/bar/popouts/Bluetooth.qml
+msgctxt "bluetooth adapter state"
+msgid "Discovering"
+msgstr "搜索设备"
+
+#: modules/bar/popouts/Bluetooth.qml
+#, qt-plural-format
+msgid "%n device available (%1 connected)"
+msgid_plural "%n devices available (%1 connected)"
+msgstr[0] "%n 台可用设备（%1 台已连接）"
+
+#: modules/bar/popouts/Bluetooth.qml
+#: modules/bar/popouts/Network.qml
+#, qt-plural-format
+msgid "%n device available"
+msgid_plural "%n devices available"
+msgstr[0] "%n 台可用设备"
+
+#: modules/bar/popouts/LockStatus.qml
+msgid "Caps lock enabled"
+msgstr "大写锁定已开启"
+
+#: modules/bar/popouts/LockStatus.qml
+msgid "Caps lock disabled"
+msgstr "大写锁定已关闭"
+
+#: modules/bar/popouts/LockStatus.qml
+msgid "Num lock enabled"
+msgstr "数字锁定已开启"
+
+#: modules/bar/popouts/LockStatus.qml
+msgid "Num lock disabled"
+msgstr "数字锁定已关闭"
+
+#: modules/bar/popouts/Network.qml
+msgid "Wireless"
+msgstr "无线网络"
+
+#: modules/bar/popouts/Network.qml
+#, qt-plural-format
+msgid "%n network available"
+msgid_plural "%n networks available"
+msgstr[0] "%n 个可用网络"
+
+#: modules/bar/popouts/Network.qml
+msgid "Rescan networks"
+msgstr "重新扫描网络"
+
+#: modules/bar/popouts/Network.qml
+msgid "Ethernet"
+msgstr "以太网"
+
+#: modules/bar/popouts/Network.qml
+msgctxt "unknown network interface"
+msgid "Unknown"
+msgstr "未知"
+
+#: modules/bar/popouts/TrayMenu.qml
+#: modules/drawers/QuietMenu.qml
+msgctxt "button"
+msgid "Back"
+msgstr "返回"
+
+#: modules/bar/popouts/WirelessPassword.qml
+msgid "Connect"
+msgstr "连接"
+
+#: modules/bar/popouts/WirelessPassword.qml
+msgid "Enter password"
+msgstr "输入密码"
+
+#: modules/bar/popouts/WirelessPassword.qml
+#, qt-format
+msgid "Network: %1"
+msgstr "网络：%1"
+
+#: modules/bar/popouts/WirelessPassword.qml
+msgid "Unknown network"
+msgstr "未知网络"
+
+#: modules/bar/popouts/WirelessPassword.qml
+msgid "Connection failed. Please check your password and try again."
+msgstr "连接失败。请检查密码后重试。"
+
+#: modules/bar/popouts/WirelessPassword.qml
+msgid "Connecting..."
+msgstr "正在连接…"
+
+#: modules/bar/popouts/WirelessPassword.qml
+#: modules/polkit/PolkitPrompt.qml
+msgid "Password"
+msgstr "密码"
+
+#: modules/bar/popouts/kblayout/KbLayout.qml
+msgid "No active keyboard layout"
+msgstr "没有活动的键盘布局"
+
+#: modules/bar/popouts/kblayout/KbLayout.qml
+msgid "Open Settings"
+msgstr "打开设置"
+
+#: modules/drawers/ContentWindow.qml
+msgid "Pause Wi-Fi to receive files?"
+msgstr "暂停 Wi-Fi 以接收文件？"
+
+#: modules/drawers/ContentWindow.qml
+msgid "Pause Wi-Fi to send files?"
+msgstr "暂停 Wi-Fi 以发送文件？"
+
+#: modules/drawers/ContentWindow.qml
+msgid "Internet access will be temporarily unavailable during AirDrop transfer. Wi-Fi reconnects automatically when finished or stopped."
+msgstr "AirDrop 传输期间将暂时无法上网。传输完成或停止后，Wi-Fi 会自动重新连接。"
+
+#: modules/drawers/ContentWindow.qml
+#: modules/drawers/QuietMenu.qml
+#: modules/drawers/UpdatePrompt.qml
+#: modules/filepicker/FilePicker.qml
+#: modules/polkit/PolkitPrompt.qml
+#: modules/review/PermissionReview.qml
+msgid "Cancel"
+msgstr "取消"
+
+#: modules/drawers/ContentWindow.qml
+#: modules/review/PermissionReview.qml
+msgid "Continue"
+msgstr "继续"
+
+#: modules/drawers/DockWidgets.qml
+#: modules/drawers/QuietMenu.qml
+msgctxt "date format"
+msgid "ddd d"
+msgstr "d日 ddd"
+
+#: modules/drawers/DockWidgets.qml
+msgid "Media"
+msgstr "媒体"
+
+#: modules/drawers/LiveIsland.qml
+#: services/WidgetHub.qml
+msgid "Charging"
+msgstr "正在充电"
+
+#: modules/drawers/LiveIsland.qml
+msgid "On battery"
+msgstr "使用电池"
+
+#: modules/drawers/QuietMenu.qml
+msgid "Back"
+msgstr "返回"
+
+#: modules/drawers/QuietMenu.qml
+msgid "Wi-Fi"
+msgstr "Wi-Fi"
+
+#: modules/drawers/QuietMenu.qml
+msgid "AirDrop"
+msgstr "AirDrop"
+
+#: modules/drawers/QuietMenu.qml
+#: modules/drawers/TopBar.qml
+msgid "Notifications"
+msgstr "通知"
+
+#: modules/drawers/QuietMenu.qml
+msgid "History"
+msgstr "历史记录"
+
+#: modules/drawers/QuietMenu.qml
+#: services/WidgetHub.qml
+msgid "On"
+msgstr "开"
+
+#: modules/drawers/QuietMenu.qml
+msgid "Off"
+msgstr "关"
+
+#: modules/drawers/QuietMenu.qml
+msgid "Stop"
+msgstr "停止"
+
+#: modules/drawers/QuietMenu.qml
+msgid "Refresh"
+msgstr "刷新"
+
+#: modules/drawers/QuietMenu.qml
+msgid "Clear all"
+msgstr "全部清除"
+
+#: modules/drawers/QuietMenu.qml
+msgid "Night Light"
+msgstr "夜览"
+
+#: modules/drawers/QuietMenu.qml
+msgid "Do not disturb"
+msgstr "勿扰"
+
+#: modules/drawers/QuietMenu.qml
+msgid "Display"
+msgstr "显示器"
+
+#: modules/drawers/QuietMenu.qml
+#: services/WidgetHub.qml
+msgid "Sound"
+msgstr "声音"
+
+#: modules/drawers/QuietMenu.qml
+msgid "Hidden network"
+msgstr "隐藏的网络"
+
+#: modules/drawers/QuietMenu.qml
+msgid "Network Settings…"
+msgstr "网络设置…"
+
+#: modules/drawers/QuietMenu.qml
+msgid "Bluetooth Settings…"
+msgstr "蓝牙设置…"
+
+#: modules/drawers/QuietMenu.qml
+msgid "Checking radio…"
+msgstr "正在检查无线设备…"
+
+#: modules/drawers/QuietMenu.qml
+msgid "Compatible Wi-Fi radio unavailable"
+msgstr "没有兼容的 Wi-Fi 设备"
+
+#: modules/drawers/QuietMenu.qml
+msgid "Starting AirDrop…"
+msgstr "正在启动 AirDrop…"
+
+#: modules/drawers/QuietMenu.qml
+msgid "Receive"
+msgstr "接收"
+
+#: modules/drawers/QuietMenu.qml
+msgid "Send"
+msgstr "发送"
+
+#: modules/drawers/QuietMenu.qml
+msgid "Receiving (Everyone · 5m)"
+msgstr "正在接收（所有人 · 5 分钟）"
+
+#: modules/drawers/QuietMenu.qml
+msgid "Ready to send"
+msgstr "可以发送"
+
+#: modules/drawers/QuietMenu.qml
+msgid "Accept"
+msgstr "接受"
+
+#: modules/drawers/QuietMenu.qml
+msgid "Decline"
+msgstr "拒绝"
+
+#: modules/drawers/QuietMenu.qml
+msgid "Devices"
+msgstr "设备"
+
+#: modules/drawers/QuietMenu.qml
+msgid "Scanning…"
+msgstr "正在扫描…"
+
+#: modules/drawers/QuietMenu.qml
+msgid "Scan"
+msgstr "扫描"
+
+#: modules/drawers/QuietMenu.qml
+#: modules/polkit/PolkitPrompt.qml
+#: services/Quiet.qml
+msgid "Files"
+msgstr "文件"
+
+#: modules/drawers/QuietMenu.qml
+msgid "Add"
+msgstr "添加"
+
+#: modules/drawers/QuietMenu.qml
+msgid "Send files"
+msgstr "发送文件"
+
+#: modules/drawers/QuietMenu.qml
+msgid "Open Inbox"
+msgstr "打开收件箱"
+
+#: modules/drawers/QuietMenu.qml
+msgid "Widgets"
+msgstr "小组件"
+
+#: modules/drawers/QuietMenu.qml
+msgid "Desktop Gallery…"
+msgstr "桌面小组件库…"
+
+#: modules/drawers/QuietMenu.qml
+msgid "Settings…"
+msgstr "设置…"
+
+#: modules/drawers/QuietMenu.qml
+msgid "Dock On"
+msgstr "Dock 已开启"
+
+#: modules/drawers/QuietMenu.qml
+msgid "Dock Off"
+msgstr "Dock 已关闭"
+
+#: modules/drawers/QuietMenu.qml
+#: services/WidgetHub.qml
+msgid "Day"
+msgstr "日"
+
+#: modules/drawers/QuietMenu.qml
+msgid "Song Title"
+msgstr "歌曲名"
+
+#: modules/drawers/QuietMenu.qml
+msgid "Artist"
+msgstr "艺人"
+
+#: modules/drawers/QuietMenu.qml
+msgid "− Dock"
+msgstr "− Dock"
+
+#: modules/drawers/QuietMenu.qml
+msgid "Auto"
+msgstr "自动"
+
+#: modules/drawers/QuietMenu.qml
+#: services/WidgetHub.qml
+msgid "Memory"
+msgstr "内存"
+
+#: modules/drawers/QuietMenu.qml
+msgid "Year"
+msgstr "年"
+
+#: modules/drawers/QuietMenu.qml
+msgid "Month"
+msgstr "月"
+
+#: modules/drawers/QuietMenu.qml
+#, qt-format
+msgid "H: %1  L: %2"
+msgstr "最高 %1  最低 %2"
+
+#: modules/drawers/QuietMenu.qml
+#, qt-format
+msgid "%1 km/h"
+msgstr "%1 公里/时"
+
+#: modules/drawers/QuietMenu.qml
+msgctxt "date format"
+msgid "ddd, MMM d"
+msgstr "M月d日 ddd"
+
+#: modules/drawers/QuietMenu.qml
+msgid "System Monitor"
+msgstr "系统监视器"
+
+#: modules/drawers/QuietMenu.qml
+#: services/WidgetHub.qml
+msgid "Network"
+msgstr "网络"
+
+#: modules/drawers/QuietMenu.qml
+msgid "Open Activity Monitor"
+msgstr "打开活动监视器"
+
+#: modules/drawers/QuietMenu.qml
+msgctxt "date format"
+msgid "MMMM yyyy"
+msgstr "yyyy年M月"
+
+#: modules/drawers/QuietMenu.qml
+msgctxt "weekday"
+msgid "Su"
+msgstr "日"
+
+#: modules/drawers/QuietMenu.qml
+msgctxt "weekday"
+msgid "Mo"
+msgstr "一"
+
+#: modules/drawers/QuietMenu.qml
+msgctxt "weekday"
+msgid "Tu"
+msgstr "二"
+
+#: modules/drawers/QuietMenu.qml
+msgctxt "weekday"
+msgid "We"
+msgstr "三"
+
+#: modules/drawers/QuietMenu.qml
+msgctxt "weekday"
+msgid "Th"
+msgstr "四"
+
+#: modules/drawers/QuietMenu.qml
+msgctxt "weekday"
+msgid "Fr"
+msgstr "五"
+
+#: modules/drawers/QuietMenu.qml
+msgctxt "weekday"
+msgid "Sa"
+msgstr "六"
+
+#: modules/drawers/QuietMenu.qml
+msgid "Notifications unavailable"
+msgstr "通知不可用"
+
+#: modules/drawers/QuietMenu.qml
+msgid "No notifications"
+msgstr "没有通知"
+
+#: modules/drawers/QuietMenu.qml
+msgid "Sleep"
+msgstr "睡眠"
+
+#: modules/drawers/QuietMenu.qml
+msgid "Restart"
+msgstr "重启"
+
+#: modules/drawers/QuietMenu.qml
+msgid "Switch user"
+msgstr "切换用户"
+
+#: modules/drawers/QuietMenu.qml
+msgid "Log out"
+msgstr "退出登录"
+
+#: modules/drawers/QuietMenu.qml
+msgid "Shut down"
+msgstr "关机"
+
+#: modules/drawers/QuietMenu.qml
+#, qt-format
+msgid "%1, signed in"
+msgstr "%1，已登录"
+
+#: modules/drawers/QuietMenu.qml
+msgid "Login screen"
+msgstr "登录界面"
+
+#: modules/drawers/QuietMenu.qml
+msgid "Save your work first. Logging out closes your apps and returns to the account picker."
+msgstr "请先保存工作。退出登录会关闭所有 App，并返回账户选择界面。"
+
+#: modules/drawers/QuietMenu.qml
+msgid "New window"
+msgstr "新建窗口"
+
+#: modules/drawers/QuietMenu.qml
+msgid "Unpin from panel"
+msgstr "从 Dock 取消固定"
+
+#: modules/drawers/QuietMenu.qml
+msgid "Pin to panel"
+msgstr "固定到 Dock"
+
+#: modules/drawers/QuietMenu.qml
+msgid "Close window"
+msgstr "关闭窗口"
+
+#: modules/drawers/QuietMenu.qml
+msgid "Floating dock  ✓"
+msgstr "悬浮 Dock  ✓"
+
+#: modules/drawers/QuietMenu.qml
+msgid "Floating dock"
+msgstr "悬浮 Dock"
+
+#: modules/drawers/QuietMenu.qml
+msgid "Liquid glass  ✓"
+msgstr "液态玻璃  ✓"
+
+#: modules/drawers/QuietMenu.qml
+msgid "Liquid glass"
+msgstr "液态玻璃"
+
+#: modules/drawers/QuietMenu.qml
+msgid "Magnification  ✓"
+msgstr "放大效果  ✓"
+
+#: modules/drawers/QuietMenu.qml
+msgid "Magnification"
+msgstr "放大效果"
+
+#: modules/drawers/QuietMenu.qml
+msgid "Genie minimize  ✓"
+msgstr "神奇效果最小化  ✓"
+
+#: modules/drawers/QuietMenu.qml
+msgid "Genie minimize"
+msgstr "神奇效果最小化"
+
+#: modules/drawers/QuietMenu.qml
+msgid "Dock widgets  ✓"
+msgstr "Dock 小组件  ✓"
+
+#: modules/drawers/QuietMenu.qml
+msgid "Dock widgets"
+msgstr "Dock 小组件"
+
+#: modules/drawers/QuietMenu.qml
+msgid "Customize widgets…"
+msgstr "自定义小组件…"
+
+#: modules/drawers/QuietMenu.qml
+msgid "Auto-hide  ✓"
+msgstr "自动隐藏  ✓"
+
+#: modules/drawers/QuietMenu.qml
+msgid "Auto-hide"
+msgstr "自动隐藏"
+
+#: modules/drawers/QuietMenu.qml
+msgid "Show on main display only"
+msgstr "仅在主显示器上显示"
+
+#: modules/drawers/QuietMenu.qml
+msgid "Show on all displays"
+msgstr "在所有显示器上显示"
+
+#: modules/drawers/QuietMenu.qml
+msgid "Bottom  ✓"
+msgstr "底部  ✓"
+
+#: modules/drawers/QuietMenu.qml
+msgid "Bottom"
+msgstr "底部"
+
+#: modules/drawers/QuietMenu.qml
+msgid "Top  ✓"
+msgstr "顶部  ✓"
+
+#: modules/drawers/QuietMenu.qml
+msgid "Top"
+msgstr "顶部"
+
+#: modules/drawers/QuietMenu.qml
+msgid "Left  ✓"
+msgstr "左侧  ✓"
+
+#: modules/drawers/QuietMenu.qml
+msgid "Left"
+msgstr "左侧"
+
+#: modules/drawers/QuietMenu.qml
+msgid "Right  ✓"
+msgstr "右侧  ✓"
+
+#: modules/drawers/QuietMenu.qml
+msgid "Right"
+msgstr "右侧"
+
+#: modules/drawers/QuietMenu.qml
+msgid "Activity Monitor"
+msgstr "活动监视器"
+
+#: modules/drawers/QuietMenu.qml
+msgid "Panel settings"
+msgstr "Dock 设置"
+
+#: modules/drawers/QuietNotification.qml
+msgid "Notification"
+msgstr "通知"
+
+#: modules/drawers/TopBar.qml
+msgid "Yu Agent"
+msgstr "Yu Agent"
+
+#: modules/drawers/TopBar.qml
+msgid "Show hidden icons"
+msgstr "显示隐藏的图标"
+
+#: modules/drawers/TopBar.qml
+msgid "Input method"
+msgstr "输入法"
+
+#: modules/drawers/TopBar.qml
+msgid "Control Center"
+msgstr "控制中心"
+
+#: modules/drawers/TopBar.qml
+msgid "Desktop overview"
+msgstr "桌面概览"
+
+#: modules/drawers/TopBar.qml
+msgid "Power menu"
+msgstr "电源菜单"
+
+#: modules/drawers/TopBar.qml
+msgid "Now playing"
+msgstr "正在播放"
+
+#: modules/drawers/TopBar.qml
+msgid "Waiting for Yu OS"
+msgstr "正在等待 Yu OS"
+
+#: modules/drawers/UpdatePrompt.qml
+msgid "Tomorrow"
+msgstr "明天"
+
+#: modules/drawers/UpdatePrompt.qml
+msgid "System Updates"
+msgstr "系统更新"
+
+#: modules/drawers/UpdatePrompt.qml
+msgid "Restart to install updates"
+msgstr "重启以安装更新"
+
+#: modules/drawers/UpdatePrompt.qml
+msgid "Restart to finish updating"
+msgstr "重启以完成更新"
+
+#: modules/drawers/UpdatePrompt.qml
+#, qt-format
+msgid "Restarts at %1"
+msgstr "将于 %1 重启"
+
+#: modules/drawers/UpdatePrompt.qml
+#, qt-format
+msgid "Estimate: %1 min"
+msgstr "预计 %1 分钟"
+
+#: modules/drawers/UpdatePrompt.qml
+msgid "Schedule"
+msgstr "安排重启"
+
+#: modules/drawers/UpdatePrompt.qml
+msgid "Restart now"
+msgstr "立即重启"
+
+#: modules/drawers/UpdatePrompt.qml
+msgid "Pick a time"
+msgstr "选择时间"
+
+#: modules/drawers/UpdatePrompt.qml
+msgid "Snooze"
+msgstr "稍后提醒"
+
+#: modules/filepicker/FilePicker.qml
+msgid "Select"
+msgstr "选择"
+
+#: modules/filepicker/FilePicker.qml
+msgid "Recent"
+msgstr "最近使用"
+
+#: modules/filepicker/FilePicker.qml
+msgid "Wallpapers"
+msgstr "壁纸"
+
+#: modules/filepicker/FilePicker.qml
+msgid "Open File"
+msgstr "打开文件"
+
+#: modules/filepicker/FilePicker.qml
+msgid "Save File"
+msgstr "保存文件"
+
+#: modules/filepicker/FilePicker.qml
+msgid "Select Folder"
+msgstr "选择文件夹"
+
+#: modules/filepicker/FilePicker.qml
+msgid "Save"
+msgstr "保存"
+
+#: modules/filepicker/FilePicker.qml
+msgid "File not found"
+msgstr "找不到文件"
+
+#: modules/filepicker/FilePicker.qml
+msgid "Invalid name"
+msgstr "名称无效"
+
+#: modules/filepicker/FilePicker.qml
+msgid "Invalid folder name"
+msgstr "文件夹名称无效"
+
+#: modules/filepicker/FilePicker.qml
+msgid "Unsupported operation"
+msgstr "不支持此操作"
+
+#: modules/filepicker/FilePicker.qml
+#: modules/launchpad/Launchpad.qml
+msgid "Search"
+msgstr "搜索"
+
+#: modules/filepicker/FilePicker.qml
+msgid "Folder name"
+msgstr "文件夹名称"
+
+#: modules/filepicker/FilePicker.qml
+msgid "Create"
+msgstr "创建"
+
+#: modules/filepicker/FilePicker.qml
+#, qt-format
+msgid "“%1” already exists"
+msgstr "“%1”已存在"
+
+#: modules/filepicker/FilePicker.qml
+msgid "New Folder"
+msgstr "新建文件夹"
+
+#: modules/filepicker/FilePicker.qml
+msgid "Sort By"
+msgstr "排序方式"
+
+#: modules/filepicker/FilePicker.qml
+msgid "Name"
+msgstr "名称"
+
+#: modules/filepicker/FilePicker.qml
+msgid "Date Modified"
+msgstr "修改日期"
+
+#: modules/filepicker/FilePicker.qml
+msgid "Size"
+msgstr "大小"
+
+#: modules/filepicker/FilePicker.qml
+msgid "Show Hidden Files"
+msgstr "显示隐藏文件"
+
+#: modules/filepicker/FilePicker.qml
+msgid "Open"
+msgstr "打开"
+
+#: modules/filepicker/FilePicker.qml
+msgid "Move to Trash"
+msgstr "移到废纸篓"
+
+#: modules/filepicker/FilePicker.qml
+msgid "Rename"
+msgstr "重命名"
+
+#: modules/filepicker/FilePicker.qml
+msgid "Duplicate"
+msgstr "制作副本"
+
+#: modules/filepicker/FilePicker.qml
+msgid "Show in Files"
+msgstr "在“文件”中显示"
+
+#: modules/filepicker/FilePicker.qml
+msgid "No matches"
+msgstr "没有匹配项"
+
+#: modules/filepicker/FilePicker.qml
+msgid "Empty folder"
+msgstr "空文件夹"
+
+#: modules/filepicker/FilePicker.qml
+msgid "File name"
+msgstr "文件名"
+
+#: modules/filepicker/FilePicker.qml
+#, qt-format
+msgid "%1 items selected"
+msgstr "已选择 %1 项"
+
+#: modules/overview/MissionControl.qml
+#, qt-format
+msgid "Desktop %1"
+msgstr "桌面 %1"
+
+#: modules/polkit/PolkitPrompt.qml
+msgid "Software Update"
+msgstr "软件更新"
+
+#: modules/polkit/PolkitPrompt.qml
+#: services/Quiet.qml
+msgid "App Store"
+msgstr "App Store"
+
+#: modules/polkit/PolkitPrompt.qml
+msgid "System Settings"
+msgstr "系统设置"
+
+#: modules/polkit/PolkitPrompt.qml
+msgid "Privacy & Security"
+msgstr "隐私与安全"
+
+#: modules/polkit/PolkitPrompt.qml
+#: services/Quiet.qml
+msgid "Terminal"
+msgstr "终端"
+
+#: modules/polkit/PolkitPrompt.qml
+msgid "Settings"
+msgstr "设置"
+
+#: modules/polkit/PolkitPrompt.qml
+msgid "Text Editor"
+msgstr "文本编辑器"
+
+#: modules/polkit/PolkitPrompt.qml
+msgid "Media Player"
+msgstr "媒体播放器"
+
+#: modules/polkit/PolkitPrompt.qml
+msgid "Mail"
+msgstr "邮件"
+
+#: modules/polkit/PolkitPrompt.qml
+msgid "Calendar"
+msgstr "日历"
+
+#: modules/polkit/PolkitPrompt.qml
+msgid "Office"
+msgstr "Office"
+
+#: modules/polkit/PolkitPrompt.qml
+#: services/Quiet.qml
+msgid "Launcher"
+msgstr "启动器"
+
+#: modules/polkit/PolkitPrompt.qml
+#: services/Quiet.qml
+msgid "Launchpad"
+msgstr "启动台"
+
+#: modules/polkit/PolkitPrompt.qml
+msgid "Screenshots"
+msgstr "截图"
+
+#: modules/polkit/PolkitPrompt.qml
+#: services/WidgetHub.qml
+msgid "Workspace"
+msgstr "工作区"
+
+#: modules/polkit/PolkitPrompt.qml
+msgid "a command"
+msgstr "一条命令"
+
+#: modules/polkit/PolkitPrompt.qml
+#, qt-format
+msgid "%1 wants to install system updates."
+msgstr "%1 想要安装系统更新。"
+
+#: modules/polkit/PolkitPrompt.qml
+#, qt-format
+msgid "%1 wants to install software packages."
+msgstr "%1 想要安装软件包。"
+
+#: modules/polkit/PolkitPrompt.qml
+#, qt-format
+msgid "%1 wants to install “%2”."
+msgstr "%1 想要安装“%2”。"
+
+#: modules/polkit/PolkitPrompt.qml
+#, qt-format
+msgid "%1 wants to install “%2” and %3 more."
+msgstr "%1 想要安装“%2”和另外 %3 个软件包。"
+
+#: modules/polkit/PolkitPrompt.qml
+#, qt-format
+msgid "%1 wants to update software packages."
+msgstr "%1 想要更新软件包。"
+
+#: modules/polkit/PolkitPrompt.qml
+#, qt-format
+msgid "%1 wants to update “%2”."
+msgstr "%1 想要更新“%2”。"
+
+#: modules/polkit/PolkitPrompt.qml
+#, qt-format
+msgid "%1 wants to update “%2” and %3 more."
+msgstr "%1 想要更新“%2”和另外 %3 个软件包。"
+
+#: modules/polkit/PolkitPrompt.qml
+#, qt-format
+msgid "%1 wants to remove software packages."
+msgstr "%1 想要移除软件包。"
+
+#: modules/polkit/PolkitPrompt.qml
+#, qt-format
+msgid "%1 wants to remove “%2”."
+msgstr "%1 想要移除“%2”。"
+
+#: modules/polkit/PolkitPrompt.qml
+#, qt-format
+msgid "%1 wants to remove “%2” and %3 more."
+msgstr "%1 想要移除“%2”和另外 %3 个软件包。"
+
+#: modules/polkit/PolkitPrompt.qml
+#, qt-format
+msgid "%1 wants to update this system."
+msgstr "%1 想要更新此系统。"
+
+#: modules/polkit/PolkitPrompt.qml
+msgid "Yu OS wants to apply your permission changes."
+msgstr "Yu OS 想要应用你的权限更改。"
+
+#: modules/polkit/PolkitPrompt.qml
+#, qt-format
+msgid "%1 wants to run “%2” with administrator privileges."
+msgstr "%1 想要以管理员权限运行“%2”。"
+
+#: modules/polkit/PolkitPrompt.qml
+msgid "Administrator authentication is required to make changes."
+msgstr "需要管理员验证才能进行更改。"
+
+#: modules/polkit/PolkitPrompt.qml
+#: modules/review/PermissionReview.qml
+msgid "Install"
+msgstr "安装"
+
+#: modules/polkit/PolkitPrompt.qml
+#: modules/review/PermissionReview.qml
+msgid "Update"
+msgstr "更新"
+
+#: modules/polkit/PolkitPrompt.qml
+msgid "Remove"
+msgstr "移除"
+
+#: modules/polkit/PolkitPrompt.qml
+#: modules/review/PermissionReview.qml
+msgid "Allow"
+msgstr "允许"
+
+#: modules/polkit/PolkitPrompt.qml
+msgid "Unlock"
+msgstr "解锁"
+
+#: modules/polkit/PolkitPrompt.qml
+msgid "Incorrect password."
+msgstr "密码不正确。"
+
+#: modules/polkit/PolkitPrompt.qml
+msgid "Authentication"
+msgstr "身份验证"
+
+#: modules/review/PermissionReview.qml
+#, qt-format
+msgid "Install %1?"
+msgstr "安装 %1？"
+
+#: modules/review/PermissionReview.qml
+msgid "this app"
+msgstr "此 App"
+
+#: modules/review/PermissionReview.qml
+#, qt-format
+msgid "Update %1?"
+msgstr "更新 %1？"
+
+#: modules/review/PermissionReview.qml
+#, qt-format
+msgid "Turn on %1?"
+msgstr "开启 %1？"
+
+#: modules/review/PermissionReview.qml
+msgid "Close all apps to continue?"
+msgstr "关闭所有 App 以继续？"
+
+#: modules/review/PermissionReview.qml
+#, qt-format
+msgid "Let %1 approve requests?"
+msgstr "让 %1 批准请求？"
+
+#: modules/review/PermissionReview.qml
+msgid "this phone"
+msgstr "这部手机"
+
+#: modules/review/PermissionReview.qml
+#, qt-format
+msgid "Allow %1 to run this command as administrator?"
+msgstr "允许 %1 以管理员身份运行此命令？"
+
+#: modules/review/PermissionReview.qml
+#, qt-format
+msgid "Allow %1 to update Calendar?"
+msgstr "允许 %1 更新日历？"
+
+#: modules/review/PermissionReview.qml
+#, qt-format
+msgid "Allow %1 to use %2?"
+msgstr "允许 %1 使用 %2？"
+
+#: modules/review/PermissionReview.qml
+#, qt-format
+msgid "Allow %1?"
+msgstr "允许 %1？"
+
+#: modules/review/PermissionReview.qml
+msgid "Permission request"
+msgstr "权限请求"
+
+#: modules/review/PermissionReview.qml
+#, qt-format
+msgid "Allow it only if your phone shows %1"
+msgstr "仅当你的手机显示 %1 时才允许"
+
+#: modules/review/PermissionReview.qml
+msgid "This app doesn't need any special access."
+msgstr "此 App 不需要任何特殊权限。"
+
+#: modules/review/PermissionReview.qml
+msgid "Choose what this app can use. You can change this later in Settings."
+msgstr "选择此 App 可以使用的内容。你稍后可以在“设置”中更改。"
+
+#: modules/review/PermissionReview.qml
+msgid "Turn On"
+msgstr "开启"
+
+#: modules/review/PermissionReview.qml
+msgid "Allow Once"
+msgstr "仅此一次"
+
+#: modules/review/PermissionReview.qml
+msgid "Allow for Session"
+msgstr "本次会话允许"
+
+#: modules/review/PermissionReview.qml
+msgid "Restore"
+msgstr "恢复"
+
+#: modules/review/PermissionReview.qml
+msgid "Ask"
+msgstr "询问"
+
+#: modules/review/PermissionReview.qml
+msgid "Don't Allow"
+msgstr "不允许"
+
+#: modules/review/PermissionReview.qml
+msgid "That didn't go through. Please try again."
+msgstr "操作未成功，请重试。"
+
+#: modules/review/PermissionReview.qml
+msgid "Asked later, only when needed."
+msgstr "稍后仅在需要时询问。"
+
+#: modules/review/PermissionReview.qml
+#, qt-format
+msgid "%1 more waiting"
+msgstr "还有 %1 个等待处理"
+
+#: modules/switcher/WindowSwitcher.qml
+msgid "Window"
+msgstr "窗口"
+
+#: modules/textaction/TextAction.qml
+msgid "Select some text first."
+msgstr "请先选择一些文本。"
+
+#: modules/textaction/TextAction.qml
+msgid "Add a custom prompt in Settings > Mouse."
+msgstr "请在“设置”>“鼠标”中添加自定义提示词。"
+
+#: modules/textaction/TextAction.qml
+msgid "Couldn't reach Yu OS AI."
+msgstr "无法连接 Yu OS AI。"
+
+#: modules/textaction/TextAction.qml
+msgid "Working…"
+msgstr "正在处理…"
+
+#: modules/windowinfo/Buttons.qml
+msgid "Move to workspace"
+msgstr "移到工作区"
+
+#: modules/windowinfo/Buttons.qml
+msgid "Tile"
+msgstr "平铺"
+
+#: modules/windowinfo/Buttons.qml
+msgid "Float"
+msgstr "浮动"
+
+#: modules/windowinfo/Buttons.qml
+msgid "Unpin"
+msgstr "取消固定"
+
+#: modules/windowinfo/Buttons.qml
+msgid "Pin"
+msgstr "固定"
+
+#: modules/windowinfo/Buttons.qml
+msgid "Close"
+msgstr "关闭"
+
+#: modules/windowinfo/Details.qml
+#: modules/windowinfo/Preview.qml
+msgid "No active client"
+msgstr "没有活动窗口"
+
+#: modules/windowinfo/Details.qml
+#, qt-format
+msgid "Position: %1, %2"
+msgstr "位置：%1, %2"
+
+#: modules/windowinfo/Details.qml
+#, qt-format
+msgid "Size: %1 x %2"
+msgstr "大小：%1 x %2"
+
+#: modules/windowinfo/Details.qml
+#, qt-format
+msgid "Workspace: %1"
+msgstr "工作区：%1"
+
+#: modules/windowinfo/Details.qml
+#, qt-format
+msgid "Monitor: %1"
+msgstr "显示器：%1"
+
+#: modules/windowinfo/Details.qml
+msgid "Monitor: unknown"
+msgstr "显示器：未知"
+
+#: modules/windowinfo/Details.qml
+msgid "Floating: yes"
+msgstr "浮动：是"
+
+#: modules/windowinfo/Details.qml
+msgid "Floating: no"
+msgstr "浮动：否"
+
+#: modules/windowinfo/Details.qml
+msgid "Xwayland: yes"
+msgstr "Xwayland：是"
+
+#: modules/windowinfo/Details.qml
+msgid "Xwayland: no"
+msgstr "Xwayland：否"
+
+#: modules/windowinfo/Details.qml
+msgid "Pinned: yes"
+msgstr "已固定：是"
+
+#: modules/windowinfo/Details.qml
+msgid "Pinned: no"
+msgstr "已固定：否"
+
+#: modules/windowinfo/Details.qml
+msgid "Fullscreen state: off"
+msgstr "全屏状态：关闭"
+
+#: modules/windowinfo/Details.qml
+msgid "Fullscreen state: maximised"
+msgstr "全屏状态：最大化"
+
+#: modules/windowinfo/Details.qml
+msgid "Fullscreen state: on"
+msgstr "全屏状态：开启"
+
+#: modules/windowinfo/Details.qml
+msgid "Fullscreen state: unknown"
+msgstr "全屏状态：未知"
+
+#: modules/windowinfo/Preview.qml
+msgid "Try switching to a window"
+msgstr "试试切换到一个窗口"
+
+#: modules/windowinfo/Preview.qml
+#, qt-format
+msgid "%1 on monitor %2 at %3, %4"
+msgstr "%1，位于显示器 %2 的 %3, %4"
+
+#: plugin/src/Caelestia/Config/generalconfig.hpp
+msgid "Low battery"
+msgstr "电量不足"
+
+#: plugin/src/Caelestia/Config/generalconfig.hpp
+msgid "You might want to plug in a charger"
+msgstr "建议接上充电器"
+
+#: plugin/src/Caelestia/Config/generalconfig.hpp
+msgid "Did you see the previous message?"
+msgstr "看到上一条提醒了吗？"
+
+#: plugin/src/Caelestia/Config/generalconfig.hpp
+msgid "You should probably plug in a charger <b>now</b>"
+msgstr "请<b>现在</b>就接上充电器"
+
+#: plugin/src/Caelestia/Config/generalconfig.hpp
+msgid "Critical battery level"
+msgstr "电量严重不足"
+
+#: plugin/src/Caelestia/Config/generalconfig.hpp
+msgid "PLUG THE CHARGER RIGHT NOW!!"
+msgstr "请立即接上充电器！"
+
+#: plugin/src/Caelestia/Config/launcherconfig.hpp
+msgctxt "launcher action"
+msgid "Calculator"
+msgstr "计算器"
+
+#: plugin/src/Caelestia/Config/launcherconfig.hpp
+msgid "Do simple maths equations (powered by Qalc)"
+msgstr "进行简单的数学计算（由 Qalc 提供支持）"
+
+#: plugin/src/Caelestia/Config/launcherconfig.hpp
+msgctxt "launcher action"
+msgid "Scheme"
+msgstr "配色方案"
+
+#: plugin/src/Caelestia/Config/launcherconfig.hpp
+msgid "Change the current colour scheme"
+msgstr "更改当前配色方案"
+
+#: plugin/src/Caelestia/Config/launcherconfig.hpp
+msgctxt "launcher action"
+msgid "Wallpaper"
+msgstr "壁纸"
+
+#: plugin/src/Caelestia/Config/launcherconfig.hpp
+msgid "Change the current wallpaper"
+msgstr "更改当前壁纸"
+
+#: plugin/src/Caelestia/Config/launcherconfig.hpp
+msgctxt "launcher action"
+msgid "Variant"
+msgstr "配色变体"
+
+#: plugin/src/Caelestia/Config/launcherconfig.hpp
+msgid "Change the current scheme variant"
+msgstr "更改当前配色方案的变体"
+
+#: plugin/src/Caelestia/Config/launcherconfig.hpp
+msgctxt "launcher action"
+msgid "Random"
+msgstr "随机"
+
+#: plugin/src/Caelestia/Config/launcherconfig.hpp
+msgid "Switch to a random wallpaper"
+msgstr "随机切换壁纸"
+
+#: plugin/src/Caelestia/Config/launcherconfig.hpp
+msgctxt "launcher action"
+msgid "Light"
+msgstr "浅色"
+
+#: plugin/src/Caelestia/Config/launcherconfig.hpp
+msgid "Change the scheme to light mode"
+msgstr "切换到浅色模式"
+
+#: plugin/src/Caelestia/Config/launcherconfig.hpp
+msgctxt "launcher action"
+msgid "Dark"
+msgstr "深色"
+
+#: plugin/src/Caelestia/Config/launcherconfig.hpp
+msgid "Change the scheme to dark mode"
+msgstr "切换到深色模式"
+
+#: plugin/src/Caelestia/Config/launcherconfig.hpp
+msgctxt "launcher action"
+msgid "Shutdown"
+msgstr "关机"
+
+#: plugin/src/Caelestia/Config/launcherconfig.hpp
+msgid "Shutdown the system"
+msgstr "关闭系统"
+
+#: plugin/src/Caelestia/Config/launcherconfig.hpp
+msgctxt "launcher action"
+msgid "Reboot"
+msgstr "重启"
+
+#: plugin/src/Caelestia/Config/launcherconfig.hpp
+msgid "Reboot the system"
+msgstr "重新启动系统"
+
+#: plugin/src/Caelestia/Config/launcherconfig.hpp
+msgctxt "launcher action"
+msgid "Logout"
+msgstr "退出登录"
+
+#: plugin/src/Caelestia/Config/launcherconfig.hpp
+msgid "Log out of the current session"
+msgstr "退出当前会话"
+
+#: plugin/src/Caelestia/Config/launcherconfig.hpp
+msgctxt "launcher action"
+msgid "Lock"
+msgstr "锁定"
+
+#: plugin/src/Caelestia/Config/launcherconfig.hpp
+msgid "Lock the current session"
+msgstr "锁定当前会话"
+
+#: plugin/src/Caelestia/Config/launcherconfig.hpp
+msgctxt "launcher action"
+msgid "Sleep"
+msgstr "睡眠"
+
+#: plugin/src/Caelestia/Config/launcherconfig.hpp
+msgid "Suspend then hibernate"
+msgstr "先睡眠，再休眠"
+
+#: plugin/src/Caelestia/Config/launcherconfig.hpp
+msgctxt "launcher action"
+msgid "Settings"
+msgstr "设置"
+
+#: plugin/src/Caelestia/Config/launcherconfig.hpp
+msgid "Configure the shell"
+msgstr "配置桌面界面"
+
+#: plugin/src/Caelestia/Config/rootnodes.cpp
+#, qt-plural-format
+msgid "Config loaded with %n issue."
+msgid_plural "Config loaded with %n issues."
+msgstr[0] "配置已载入，有 %n 个问题。"
+
+#: plugin/src/Caelestia/Config/rootnodes.cpp
+msgid "Config loaded successfully!"
+msgstr "配置已成功载入"
+
+#: plugin/src/Caelestia/Config/rootnodes.cpp
+msgid "Config loaded"
+msgstr "配置已载入"
+
+#: plugin/src/Caelestia/Config/rootnodes.cpp
+msgid "Failed to parse token config"
+msgstr "无法解析 token 配置"
+
+#: plugin/src/Caelestia/Config/rootnodes.cpp
+#, qt-format
+msgid "Failed to parse token config for %1"
+msgstr "无法解析 %1 的 token 配置"
+
+#: plugin/src/Caelestia/Config/rootnodes.cpp
+msgid "Failed to parse config"
+msgstr "无法解析配置"
+
+#: plugin/src/Caelestia/Config/rootnodes.cpp
+#, qt-format
+msgid "Failed to parse config for %1"
+msgstr "无法解析 %1 的配置"
+
+#: plugin/src/Caelestia/Config/rootnodes.cpp
+msgid "Failed to save config"
+msgstr "无法保存配置"
+
+#: plugin/src/Caelestia/Config/rootnodes.cpp
+#, qt-format
+msgid "Failed to save config for %1"
+msgstr "无法保存 %1 的配置"
+
+#: plugin/src/Caelestia/I18n/Units.qml
+#, qt-format
+msgctxt "temperature"
+msgid "%1°"
+msgstr "%1°"
+
+#: plugin/src/Caelestia/I18n/Units.qml
+#, qt-format
+msgctxt "temperature"
+msgid "%1°F"
+msgstr "%1°F"
+
+#: plugin/src/Caelestia/I18n/Units.qml
+#, qt-format
+msgctxt "temperature"
+msgid "%1 K"
+msgstr "%1 K"
+
+#: plugin/src/Caelestia/I18n/Units.qml
+#, qt-format
+msgctxt "temperature"
+msgid "%1°C"
+msgstr "%1°C"
+
+#: plugin/src/Caelestia/I18n/Units.qml
+#, qt-format
+msgid "%1 B"
+msgstr "%1 B"
+
+#: plugin/src/Caelestia/I18n/Units.qml
+#, qt-format
+msgid "%1 KB"
+msgstr "%1 KB"
+
+#: plugin/src/Caelestia/I18n/Units.qml
+#, qt-format
+msgid "%1 MB"
+msgstr "%1 MB"
+
+#: plugin/src/Caelestia/I18n/Units.qml
+#, qt-format
+msgid "%1 GB"
+msgstr "%1 GB"
+
+#: plugin/src/Caelestia/I18n/Units.qml
+#, qt-format
+msgid "%1 TB"
+msgstr "%1 TB"
+
+#: plugin/src/Caelestia/I18n/Units.qml
+#, qt-format
+msgid "%1 KiB"
+msgstr "%1 KiB"
+
+#: plugin/src/Caelestia/I18n/Units.qml
+#, qt-format
+msgid "%1 MiB"
+msgstr "%1 MiB"
+
+#: plugin/src/Caelestia/I18n/Units.qml
+#, qt-format
+msgid "%1 GiB"
+msgstr "%1 GiB"
+
+#: plugin/src/Caelestia/I18n/Units.qml
+#, qt-format
+msgid "%1 TiB"
+msgstr "%1 TiB"
+
+#: plugin/src/Caelestia/I18n/Units.qml
+#, qt-format
+msgid "%1 B/s"
+msgstr "%1 B/s"
+
+#: plugin/src/Caelestia/I18n/Units.qml
+#, qt-format
+msgid "%1 KB/s"
+msgstr "%1 KB/s"
+
+#: plugin/src/Caelestia/I18n/Units.qml
+#, qt-format
+msgid "%1 MB/s"
+msgstr "%1 MB/s"
+
+#: plugin/src/Caelestia/I18n/Units.qml
+#, qt-format
+msgid "%1 GB/s"
+msgstr "%1 GB/s"
+
+#: plugin/src/Caelestia/I18n/Units.qml
+#, qt-format
+msgid "%1 TB/s"
+msgstr "%1 TB/s"
+
+#: plugin/src/Caelestia/I18n/Units.qml
+#, qt-format
+msgid "%1 KiB/s"
+msgstr "%1 KiB/s"
+
+#: plugin/src/Caelestia/I18n/Units.qml
+#, qt-format
+msgid "%1 MiB/s"
+msgstr "%1 MiB/s"
+
+#: plugin/src/Caelestia/I18n/Units.qml
+#, qt-format
+msgid "%1 GiB/s"
+msgstr "%1 GiB/s"
+
+#: plugin/src/Caelestia/I18n/Units.qml
+#, qt-format
+msgid "%1 TiB/s"
+msgstr "%1 TiB/s"
+
+#: plugin/src/Caelestia/I18n/Units.qml
+#, qt-format
+msgctxt "used / total amount"
+msgid "%1 / %2"
+msgstr "%1 / %2"
+
+#: plugin/src/Caelestia/Services/sessionmanager.cpp
+msgid "Hibernate failed"
+msgstr "休眠失败"
+
+#: plugin/src/Caelestia/Services/sessionmanager.cpp
+msgid "Enable hibernation to use this feature."
+msgstr "请先启用休眠以使用此功能。"
+
+#: plugin/src/Caelestia/Settings/codecs.cpp
+#, qt-format
+msgid "Expected an integer, got the real %1"
+msgstr "应为整数，实际为小数 %1"
+
+#: plugin/src/Caelestia/Settings/codecs.cpp
+#, qt-format
+msgid "Integer %1 is out of range, expected between %2 and %3"
+msgstr "整数 %1 超出范围，应介于 %2 和 %3 之间"
+
+#: plugin/src/Caelestia/Settings/codecs.cpp
+#, qt-format
+msgid "Could not convert %1 to %2"
+msgstr "无法将 %1 转换为 %2"
+
+#: plugin/src/Caelestia/Settings/codecs.cpp
+#, qt-format
+msgid "Invalid enum value %1. Expected one of %2"
+msgstr "枚举值 %1 无效，应为以下之一：%2"
+
+#: plugin/src/Caelestia/Settings/common.cpp
+msgctxt "expected type"
+msgid "a boolean"
+msgstr "布尔值"
+
+#: plugin/src/Caelestia/Settings/common.cpp
+msgctxt "expected type"
+msgid "an integer"
+msgstr "整数"
+
+#: plugin/src/Caelestia/Settings/common.cpp
+msgctxt "expected type"
+msgid "a number"
+msgstr "数字"
+
+#: plugin/src/Caelestia/Settings/common.cpp
+msgctxt "expected type"
+msgid "a string"
+msgstr "字符串"
+
+#: plugin/src/Caelestia/Settings/common.cpp
+msgctxt "expected type"
+msgid "an array"
+msgstr "数组"
+
+#: plugin/src/Caelestia/Settings/common.cpp
+msgctxt "expected type"
+msgid "an object"
+msgstr "对象"
+
+#: plugin/src/Caelestia/Settings/common.cpp
+msgctxt "received type"
+msgid "null"
+msgstr "null"
+
+#: plugin/src/Caelestia/Settings/common.cpp
+msgctxt "received type"
+msgid "a boolean"
+msgstr "布尔值"
+
+#: plugin/src/Caelestia/Settings/common.cpp
+msgctxt "received type"
+msgid "a number"
+msgstr "数字"
+
+#: plugin/src/Caelestia/Settings/common.cpp
+msgctxt "received type"
+msgid "a string"
+msgstr "字符串"
+
+#: plugin/src/Caelestia/Settings/common.cpp
+msgctxt "received type"
+msgid "an array"
+msgstr "数组"
+
+#: plugin/src/Caelestia/Settings/common.cpp
+msgctxt "received type"
+msgid "an object"
+msgstr "对象"
+
+#: plugin/src/Caelestia/Settings/common.cpp
+msgctxt "received type"
+msgid "nothing"
+msgstr "空"
+
+#: plugin/src/Caelestia/Settings/common.cpp
+#, qt-format
+msgid "Expected %1 or %2, got %3"
+msgstr "应为%1或%2，实际为%3"
+
+#: plugin/src/Caelestia/Settings/common.cpp
+#, qt-format
+msgid "Expected %1, %2 or %3, got %4"
+msgstr "应为%1、%2或%3，实际为%4"
+
+#: plugin/src/Caelestia/Settings/common.cpp
+#, qt-format
+msgid "Expected one of: %1, %2, %3, %4; got %5"
+msgstr "应为以下之一：%1、%2、%3、%4；实际为%5"
+
+#: plugin/src/Caelestia/Settings/common.cpp
+#, qt-format
+msgid "Expected %1, got %2"
+msgstr "应为%1，实际为%2"
+
+#: plugin/src/Caelestia/Settings/node.cpp
+msgid "Global options should not be defined in overlay files"
+msgstr "不应在覆盖文件中定义全局选项"
+
+#: plugin/src/Caelestia/Settings/objectnode.cpp
+#, qt-format
+msgid "Unknown option %1"
+msgstr "未知选项 %1"
+
+#: plugin/src/Caelestia/Settings/settingsfile.cpp
+#, qt-format
+msgid "Failed to open: %1"
+msgstr "无法打开：%1"
+
+#: plugin/src/Caelestia/Settings/settingsfile.cpp
+#, qt-format
+msgid "Failed to parse: %1"
+msgstr "无法解析：%1"
+
+#: plugin/src/Caelestia/Settings/settingsfile.cpp
+msgid "Failed to create parent directory"
+msgstr "无法创建上级目录"
+
+#: plugin/src/Caelestia/Settings/settingsfile.cpp
+#, qt-format
+msgid "Failed to write: %1"
+msgstr "无法写入：%1"
+
+#: plugin/src/Caelestia/qalculator.cpp
+#, qt-format
+msgid "error: %1"
+msgstr "错误：%1"
+
+#: plugin/src/Caelestia/qalculator.cpp
+#, qt-format
+msgid "warning: %1"
+msgstr "警告：%1"
+
+#: services/Audio.qml
+msgid "Unknown audio stream"
+msgstr "未知音频流"
+
+#: services/Brightness.qml
+msgid "Brightness change not confirmed"
+msgstr "亮度更改未确认"
+
+#: services/Brightness.qml
+msgid "The OS display service refused or did not confirm the action."
+msgstr "系统显示服务拒绝或未确认此操作。"
+
+#: services/DesktopMenu.qml
+msgid "Application launch busy"
+msgstr "正在启动其他 App"
+
+#: services/DesktopMenu.qml
+msgid "Wait for the current launch request to finish."
+msgstr "请等待当前启动请求完成。"
+
+#: services/DesktopMenu.qml
+msgid "Application did not open"
+msgstr "App 未能打开"
+
+#: services/DesktopMenu.qml
+msgid "Yu OS did not confirm the launch request."
+msgstr "Yu OS 没有确认启动请求。"
+
+#: services/DesktopMenu.qml
+#: services/Hypr.qml
+msgid "The OS client could not be started."
+msgstr "无法启动系统客户端。"
+
+#: services/Hypr.qml
+msgid "Desktop action busy"
+msgstr "桌面正在执行其他操作"
+
+#: services/Hypr.qml
+msgid "Wait for the current desktop action to finish."
+msgstr "请等待当前桌面操作完成。"
+
+#: services/Hypr.qml
+msgid "Desktop action failed"
+msgstr "桌面操作失败"
+
+#: services/Hypr.qml
+msgid "The OS did not confirm the requested action."
+msgstr "系统没有确认请求的操作。"
+
+#: services/Nmcli.qml
+msgctxt "wifi security type"
+msgid "Open"
+msgstr "开放"
+
+#: services/Nmcli.qml
+msgid "Enterprise"
+msgstr "企业级"
+
+#: services/Nmcli.qml
+msgid "Enhanced Open"
+msgstr "增强型开放"
+
+#: services/Nmcli.qml
+#, qt-format
+msgid "%1 Gbps"
+msgstr "%1 Gbps"
+
+#: services/Nmcli.qml
+#, qt-format
+msgid "%1 Mbps"
+msgstr "%1 Mbps"
+
+#: services/Power.qml
+msgid "The power service returned an invalid response."
+msgstr "电源服务返回了无效响应。"
+
+#: services/Power.qml
+msgid "Power request not confirmed"
+msgstr "电源操作未确认"
+
+#: services/Power.qml
+msgid "The OS did not confirm the requested power action."
+msgstr "系统没有确认请求的电源操作。"
+
+#: services/Privacy.qml
+#, qt-format
+msgid "Camera: %1"
+msgstr "摄像头：%1"
+
+#: services/Privacy.qml
+#, qt-format
+msgid "Microphone: %1"
+msgstr "麦克风：%1"
+
+#: services/Privacy.qml
+#, qt-format
+msgid "Screen: %1"
+msgstr "屏幕：%1"
+
+#: services/Privacy.qml
+msgid "App"
+msgstr "App"
+
+#: services/Quiet.qml
+msgid "Helium"
+msgstr "Helium"
+
+#: services/Quiet.qml
+msgid "Nearby radio request timed out."
+msgstr "附近共享无线请求超时。"
+
+#: services/Quiet.qml
+msgid "Nearby Sharing request failed."
+msgstr "附近共享请求失败。"
+
+#: services/Quiet.qml
+msgid "Invalid Nearby Sharing response."
+msgstr "附近共享返回了无效响应。"
+
+#: services/Quiet.qml
+msgid "Waiting for approval"
+msgstr "等待批准"
+
+#: services/Quiet.qml
+msgid "Accepted"
+msgstr "已接受"
+
+#: services/Quiet.qml
+msgid "Sending…"
+msgstr "正在发送…"
+
+#: services/Quiet.qml
+msgid "Received"
+msgstr "已接收"
+
+#: services/Quiet.qml
+msgid "Delivered"
+msgstr "已送达"
+
+#: services/Quiet.qml
+msgid "Declined"
+msgstr "已拒绝"
+
+#: services/Quiet.qml
+msgid "Failed"
+msgstr "失败"
+
+#: services/Quiet.qml
+msgid "Expired"
+msgstr "已过期"
+
+#: services/Quiet.qml
+msgid "Interrupted"
+msgstr "已中断"
+
+#: services/Quiet.qml
+msgid "Select files to share"
+msgstr "选择要共享的文件"
+
+#: services/Quiet.qml
+msgid "Desktop preferences not saved"
+msgstr "桌面偏好设置未保存"
+
+#: services/Quiet.qml
+msgid "Your changes apply for this session only."
+msgstr "你的更改仅在本次会话中生效。"
+
+#: services/ScreenLock.qml
+msgid "Lock not confirmed"
+msgstr "锁定未确认"
+
+#: services/ScreenLock.qml
+msgid "Yu OS did not confirm the screen lock."
+msgstr "Yu OS 没有确认屏幕锁定。"
+
+#: services/UpdateRestart.qml
+msgid "Restart not scheduled"
+msgstr "未能安排重启"
+
+#: services/UpdateRestart.qml
+msgid "The OS did not confirm the scheduled restart."
+msgstr "系统没有确认这次安排。"
+
+#: services/UserSwitch.qml
+msgid "Couldn't switch user"
+msgstr "无法切换用户"
+
+#: services/UserSwitch.qml
+msgid "This desktop stays on the screen."
+msgstr "屏幕将保持在此桌面。"
+
+#: services/VPN.qml
+msgid "VPN connection failed"
+msgstr "VPN 连接失败"
+
+#: services/VPN.qml
+msgid "VPN disconnection failed"
+msgstr "VPN 断开失败"
+
+#: services/VPN.qml
+msgid "Login required"
+msgstr "需要登录"
+
+#: services/VPN.qml
+msgid "Machine authorisation required"
+msgstr "需要授权此设备"
+
+#: services/VPN.qml
+msgid "Tailscale may not be running"
+msgstr "Tailscale 可能未运行"
+
+#: services/VPN.qml
+msgid "Authentication required"
+msgstr "需要身份验证"
+
+#: services/VPN.qml
+msgid "Failed to parse status"
+msgstr "无法解析状态"
+
+#: services/VPN.qml
+msgid "WARP registration required"
+msgstr "需要注册 WARP"
+
+#: services/VPN.qml
+msgid "Unknown WARP status"
+msgstr "未知的 WARP 状态"
+
+#: services/VPN.qml
+msgid "VPN"
+msgstr "VPN"
+
+#: services/VPN.qml
+msgid "VPN connected"
+msgstr "VPN 已连接"
+
+#: services/VPN.qml
+#, qt-format
+msgid "Connected to %1"
+msgstr "已连接到 %1"
+
+#: services/VPN.qml
+msgid "VPN disconnected"
+msgstr "VPN 已断开"
+
+#: services/VPN.qml
+#, qt-format
+msgid "Disconnected from %1"
+msgstr "已与 %1 断开连接"
+
+#: services/VPN.qml
+msgid "VPN authentication required"
+msgstr "VPN 需要身份验证"
+
+#: services/VPN.qml
+#, qt-format
+msgctxt "vpn name and reason"
+msgid "%1: %2"
+msgstr "%1：%2"
+
+#: services/VPN.qml
+msgid "Unknown error"
+msgstr "未知错误"
+
+#: services/VPN.qml
+msgid "VPN error"
+msgstr "VPN 错误"
+
+#: services/VPN.qml
+#, qt-format
+msgid "WireGuard module not loaded. Run: %1"
+msgstr "WireGuard 模块未加载。请运行：%1"
+
+#: services/VPN.qml
+#, qt-format
+msgid "Permission denied. Run in terminal: %1"
+msgstr "没有权限。请在终端中运行：%1"
+
+#: services/VPN.qml
+#, qt-format
+msgid "Service not running (run: %1)"
+msgstr "服务未运行（请运行：%1）"
+
+#: services/VPN.qml
+#, qt-format
+msgid "Could not start %1. Is it installed?"
+msgstr "无法启动 %1。是否已安装？"
+
+#: services/VPN.qml
+#, qt-format
+msgid "Could not connect to %1"
+msgstr "无法连接到 %1"
+
+#: services/Weather.qml
+msgid "No weather"
+msgstr "没有天气信息"
+
+#: services/Weather.qml
+msgctxt "weather location unavailable"
+msgid "Unknown city"
+msgstr "未知城市"
+
+#: services/Weather.qml
+msgid "Clear"
+msgstr "晴"
+
+#: services/Weather.qml
+msgid "Partly cloudy"
+msgstr "局部多云"
+
+#: services/Weather.qml
+msgid "Overcast"
+msgstr "阴"
+
+#: services/Weather.qml
+msgid "Fog"
+msgstr "雾"
+
+#: services/Weather.qml
+msgid "Drizzle"
+msgstr "毛毛雨"
+
+#: services/Weather.qml
+msgid "Freezing drizzle"
+msgstr "冻毛毛雨"
+
+#: services/Weather.qml
+msgid "Light rain"
+msgstr "小雨"
+
+#: services/Weather.qml
+msgid "Rain"
+msgstr "雨"
+
+#: services/Weather.qml
+msgid "Heavy rain"
+msgstr "大雨"
+
+#: services/Weather.qml
+msgid "Light snow"
+msgstr "小雪"
+
+#: services/Weather.qml
+msgid "Snow"
+msgstr "雪"
+
+#: services/Weather.qml
+msgid "Heavy snow"
+msgstr "大雪"
+
+#: services/Weather.qml
+msgid "Light snow showers"
+msgstr "小阵雪"
+
+#: services/Weather.qml
+msgid "Heavy snow showers"
+msgstr "大阵雪"
+
+#: services/Weather.qml
+msgid "Thunderstorm"
+msgstr "雷暴"
+
+#: services/Weather.qml
+msgid "Thunderstorm with hail"
+msgstr "雷暴伴冰雹"
+
+#: services/Weather.qml
+msgctxt "weather condition"
+msgid "Unknown"
+msgstr "未知"
+
+#: services/WidgetHub.qml
+msgid "System"
+msgstr "系统"
+
+#: services/WidgetHub.qml
+msgid "CPU & Memory"
+msgstr "CPU 与内存"
+
+#: services/WidgetHub.qml
+msgid "Time Progress"
+msgstr "时间进度"
+
+#: services/WidgetHub.qml
+msgid "Clock"
+msgstr "时钟"
+
+#: services/WidgetHub.qml
+msgid "Now Playing"
+msgstr "正在播放"
+
+#: services/WidgetHub.qml
+msgid "Focus Timer"
+msgstr "专注计时"
+
+#: services/WidgetHub.qml
+msgid "Quick Actions"
+msgstr "快捷操作"
+
+#: services/WidgetHub.qml
+msgid "Focus complete"
+msgstr "专注完成"
+
+#: services/WidgetHub.qml
+msgid "Session finished — take a short break."
+msgstr "本轮专注已结束，休息一下吧。"
+
+#: services/WidgetHub.qml
+msgid "Widgets could not be loaded."
+msgstr "无法载入小组件。"
+
+#: services/WidgetHub.qml
+msgid "Widget could not be refreshed."
+msgstr "无法刷新小组件。"
+
+#: services/WidgetHub.qml
+msgid "Speakers"
+msgstr "扬声器"
+
+#: services/WidgetHub.qml
+msgid "Output · 75%"
+msgstr "输出 · 75%"
+
+#: services/WidgetHub.qml
+msgid "Microphone"
+msgstr "麦克风"
+
+#: services/WidgetHub.qml
+msgid "Input · 60%"
+msgstr "输入 · 60%"
+
+#: services/WidgetHub.qml
+msgid "Wireless Headphones"
+msgstr "无线耳机"
+
+#: services/WidgetHub.qml
+msgid "Connected"
+msgstr "已连接"
+
+#: services/WidgetHub.qml
+msgid "Today's agenda"
+msgstr "今日日程"
+
+#: services/WidgetHub.qml
+msgid "2 events today"
+msgstr "今天有 2 个日程"
+
+#: services/WidgetHub.qml
+msgid "Design review"
+msgstr "设计评审"
+
+#: services/WidgetHub.qml
+msgid "Product sync"
+msgstr "产品同步会"
+
+#: services/WidgetHub.qml
+msgid "Today's tasks"
+msgstr "今日任务"
+
+#: services/WidgetHub.qml
+msgid "3 open tasks"
+msgstr "3 个未完成任务"
+
+#: services/WidgetHub.qml
+msgid "Finalize desktop polish"
+msgstr "完成桌面细节打磨"
+
+#: services/WidgetHub.qml
+msgid "Review PR notes"
+msgstr "查看 PR 备注"
+
+#: services/WidgetHub.qml
+msgid "Unread mail"
+msgstr "未读邮件"
+
+#: services/WidgetHub.qml
+msgid "2 unread"
+msgstr "2 封未读"
+
+#: services/WidgetHub.qml
+msgid "Weekly engineering digest"
+msgstr "工程周报"
+
+#: services/WidgetHub.qml
+msgid "Build pipeline succeeded"
+msgstr "构建流水线已成功"
+
+#: services/WidgetHub.qml
+msgid "Recent files"
+msgstr "最近文件"
+
+#: services/WidgetHub.qml
+msgid "Recently modified"
+msgstr "最近修改"
+
+#: services/WidgetHub.qml
+msgid "Today · Documents"
+msgstr "今天 · 文档"
+
+#: services/WidgetHub.qml
+msgid "System status"
+msgstr "系统状态"
+
+#: services/WidgetHub.qml
+msgid "Memory 42% · Disk 57%"
+msgstr "内存 42% · 磁盘 57%"
+
+#: services/WidgetHub.qml
+msgid "CPU load"
+msgstr "CPU 负载"
+
+#: services/WidgetHub.qml
+msgid "Connected · Wi-Fi"
+msgstr "已连接 · Wi-Fi"
+
+#: services/WidgetHub.qml
+msgid "Battery"
+msgstr "电池"
+
+#: services/WidgetHub.qml
+msgid "Storage"
+msgstr "存储"
+
+#: services/WidgetHub.qml
+msgid "1 mounted volume"
+msgstr "1 个已挂载宗卷"
+
+#: services/WidgetHub.qml
+msgid "80 GiB free"
+msgstr "80 GiB 可用"
+
+#: services/WidgetHub.qml
+msgid "2 active items"
+msgstr "2 个活跃项目"
+
+#: services/WidgetHub.qml
+msgid "Desktop widgets spec"
+msgstr "桌面小组件规范"
+
+#: services/WidgetHub.qml
+msgid "Yu OS · note"
+msgstr "Yu OS · 笔记"
+
+#: services/WidgetHub.qml
+msgid "Widget limit reached"
+msgstr "小组件数量已达上限"
+
+#: services/WidgetHub.qml
+msgid "Remove a widget before adding another."
+msgstr "请先移除一个小组件，再添加新的。"

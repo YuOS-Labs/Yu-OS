@@ -5,6 +5,7 @@ import QtQuick.Shapes
 import Quickshell
 import Quickshell.Io
 import Quickshell.Wayland
+import Caelestia.I18n
 import qs.components.containers
 import qs.services
 
@@ -21,11 +22,6 @@ Scope {
     property string statusHint: ""
     property string hyprSock2Path: ""
     readonly property bool active: working || takeoverFlash || pointers.count > 0
-
-    readonly property bool isZh: {
-        const loc = `${Qt.locale().name || Quickshell.env("LANG") || ""}`.toLowerCase();
-        return loc.startsWith("zh");
-    }
 
     function indexOf(wid: string): int {
         for (let i = 0; i < pointers.count; ++i) {
@@ -450,10 +446,8 @@ Scope {
                         font.weight: Font.Medium
                         text: {
                             if (root.takeoverFlash)
-                                return root.isZh ? "已交还控制" : "Control returned";
-                            const base = root.isZh
-                                ? "AI 正在操作 · 点它的窗口或双击 Esc 接管"
-                                : "AI is working · Click its window or press Esc twice to take over";
+                                return Tr.tr("Control returned");
+                            const base = Tr.tr("AI is working · Click its window or press Esc twice to take over");
                             return root.statusHint ? `${base}  [${root.statusHint}]` : base;
                         }
                     }

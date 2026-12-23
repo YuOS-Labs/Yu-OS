@@ -36,6 +36,8 @@ INTERFACE_XML = """
 </node>
 """
 
+# PolkitPrompt.qml translates every fixed string here through its `messages` table,
+# so subtitles keep their names apart as %1, %2, … arguments.
 KNOWN_PACKAGES = {
     "yuos-core": "Yu OS",
     "yuos-base": "Yu OS Base",
@@ -134,7 +136,7 @@ def full_cmdline_from_proc(details: dict) -> str:
     return ""
 
 
-def parse_apt_command(tokens: list[str]) -> tuple[str, str, str, str] | None:
+def parse_apt_command(tokens: list[str]) -> tuple[str, str, list[str], str, str] | None:
     subcmd = None
     pkg_args: list[str] = []
     skip_next = False
@@ -166,7 +168,8 @@ def parse_apt_command(tokens: list[str]) -> tuple[str, str, str, str] | None:
     if subcmd in {"update", "upgrade", "dist-upgrade", "full-upgrade"}:
         return (
             "Software Update",
-            "Software Update wants to install system updates.",
+            "%1 wants to install system updates.",
+            ["Software Update"],
             "Update",
             "store",
         )
@@ -189,12 +192,13 @@ def parse_apt_command(tokens: list[str]) -> tuple[str, str, str, str] | None:
     action_word = verb.lower()
 
     if not names:
-        return (actor, f"{actor} wants to {action_word} software packages.", verb, "store")
+        return (actor, f"%1 wants to {action_word} software packages.", [actor], verb, "store")
     if len(names) == 1:
-        return (actor, f"{actor} wants to {action_word} “{names[0]}”.", verb, "store")
+        return (actor, f"%1 wants to {action_word} “%2”.", [actor, names[0]], verb, "store")
     return (
         actor,
-        f"{actor} wants to {action_word} “{names[0]}” and {len(names) - 1} more.",
+        f"%1 wants to {action_word} “%2” and %3 more.",
+        [actor, names[0], str(len(names) - 1)],
         verb,
         "store",
     )
@@ -223,8 +227,8 @@ def describe_request(action_id: str, message: str, icon_name: str, details: dict
     if prog in {"apt-get", "apt", "dpkg"}:
         parsed = parse_apt_command(tokens)
         if parsed:
-            title, subtitle, verb, kind = parsed
-            return {"title": title, "subtitle": subtitle, "actionVerb": verb, "iconKind": kind, "iconName": ""}
+            title, subtitle, args, verb, kind = parsed
+            return {"title": title, "subtitle": subtitle, "subtitleArgs": args, "actionVerb": verb, "iconKind": kind, "iconName": ""}
 
     if prog in {"yuos-approval-helper", "yuos-admin-approval-helper"}:
         return {
@@ -240,7 +244,8 @@ def describe_request(action_id: str, message: str, icon_name: str, details: dict
     ):
         return {
             "title": "Software Update",
-            "subtitle": "Software Update wants to update this system.",
+            "subtitle": "%1 wants to update this system.",
+            "subtitleArgs": ["Software Update"],
             "actionVerb": "Update",
             "iconKind": "store",
             "iconName": "",
@@ -252,7 +257,8 @@ def describe_request(action_id: str, message: str, icon_name: str, details: dict
         target = prog or "a command"
         return {
             "title": title,
-            "subtitle": f"{title} wants to run “{target}” with administrator privileges.",
+            "subtitle": "%1 wants to run “%2” with administrator privileges.",
+            "subtitleArgs": [title, target],
             "actionVerb": "Allow",
             "iconKind": kind,
             "iconName": icon_name or "",
@@ -267,7 +273,7 @@ def describe_request(action_id: str, message: str, icon_name: str, details: dict
     cleaned = re.sub(r"`([^']+)'", r"“\1”", cleaned)
     if cleaned:
         cleaned = cleaned[0].upper() + cleaned[1:]
-        if not cleaned.endswith((".", "!", "?")):
+        if cleaned[-1].isascii() and not cleaned.endswith((".", "!", "?")):
             cleaned += "."
     else:
         cleaned = "Administrator authentication is required to make changes."

@@ -12,7 +12,6 @@ QuietPopup {
 
     property bool picking: false
     property real pickedAt: 0
-    readonly property bool isZh: UpdateRestart.isZh
 
     function time(at: real): string {
         return Time.time(new Date(at));
@@ -22,9 +21,9 @@ QuietPopup {
         const midnight = new Date(UpdateRestart.now);
         midnight.setHours(0, 0, 0, 0);
         const days = Math.floor((at - midnight.getTime()) / 86400000);
-        return days === 0 ? (isZh ? "今天" : Tr.tr("Today"))
-            : days === 1 ? (isZh ? "明天" : Tr.tr("Tomorrow"))
-            : Qt.locale().dayName(new Date(at).getDay(), Locale.LongFormat);
+        return days === 0 ? Tr.tr("Today")
+            : days === 1 ? Tr.tr("Tomorrow")
+            : Tr.formatDateTime(new Date(at), "dddd");
     }
 
     // Half hours, from 15 minutes to six days ahead.
@@ -45,14 +44,14 @@ QuietPopup {
 
     QuietNotification {
         Layout.fillWidth: true
-        appName: root.isZh ? "系统更新" : Tr.tr("System Updates")
+        appName: Tr.tr("System Updates")
         summary: UpdateRestart.pending === "install"
-            ? (root.isZh ? "重启以安装更新" : Tr.tr("Restart to install updates"))
-            : (root.isZh ? "重启以完成更新" : Tr.tr("Restart to finish updating"))
+            ? Tr.tr("Restart to install updates")
+            : Tr.tr("Restart to finish updating")
         body: {
             if (UpdateRestart.reminding)
-                return root.isZh ? `将于 ${root.time(UpdateRestart.scheduledAt)} 重启` : Tr.tr("Restarts at %1").arg(root.time(UpdateRestart.scheduledAt));
-            return root.isZh ? `预计 ${UpdateRestart.estimateMinutes} 分钟` : Tr.tr("Estimate: %1 min").arg(UpdateRestart.estimateMinutes);
+                return Tr.tr("Restarts at %1").arg(root.time(UpdateRestart.scheduledAt));
+            return Tr.tr("Estimate: %1 min").arg(UpdateRestart.estimateMinutes);
         }
     }
 
@@ -80,8 +79,8 @@ QuietPopup {
         QuietAction {
             highlighted: true
             text: root.picking
-                ? (root.isZh ? "安排重启" : Tr.tr("Schedule"))
-                : (root.isZh ? "立即重启" : Tr.tr("Restart now"))
+                ? Tr.tr("Schedule")
+                : Tr.tr("Restart now")
             onClicked: {
                 if (root.picking)
                     UpdateRestart.schedule(root.pickedAt);
@@ -91,7 +90,7 @@ QuietPopup {
         }
         QuietAction {
             visible: !root.picking
-            text: root.isZh ? "选择时间" : Tr.tr("Pick a time")
+            text: Tr.tr("Pick a time")
             onClicked: {
                 root.pick(new Date().setHours(23, 0, 0, 0));
                 root.picking = true;
@@ -99,8 +98,8 @@ QuietPopup {
         }
         QuietAction {
             text: root.picking
-                ? (root.isZh ? "取消" : Tr.tr("Cancel"))
-                : (root.isZh ? "稍后提醒" : Tr.tr("Snooze"))
+                ? Tr.tr("Cancel")
+                : Tr.tr("Snooze")
             onClicked: {
                 if (root.picking)
                     root.picking = false;

@@ -19,6 +19,7 @@ Q_LOGGING_CATEGORY(lcI18n, "caelestia.i18n", QtInfoMsg)
 
 namespace caelestia::shell::i18n {
 
+using Qt::StringLiterals::operator""_L1;
 using Qt::StringLiterals::operator""_s;
 
 namespace {
@@ -306,6 +307,9 @@ QString Translator::translatePlural(const QString& text, const QString& plural, 
 QString Translator::langForLocale() const {
     const auto langs = QLocale::system().uiLanguages(QLocale::TagSeparator::Underscore);
     for (const auto& lang : langs) {
+        // The source strings are English
+        if (lang == "en"_L1 || lang.startsWith("en_"_L1))
+            return {};
         if (m_supportedLanguages.contains(lang))
             return lang;
     }

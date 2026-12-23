@@ -971,7 +971,7 @@ StyledWindow {
 
                             Text {
                                 Layout.fillWidth: true
-                                text: `${txRow.modelData?.peer || ""} · ${txRow.modelData?.phase || ""}`
+                                text: `${txRow.modelData?.peer || ""} · ${Quiet.transferPhaseLabel(`${txRow.modelData?.phase || ""}`)}`
                                 color: Quiet.dim
                                 font.pixelSize: Math.max(11, Math.round(10.5 * GlobalConfig.appearance.font.scale))
                                 elide: Text.ElideRight
@@ -1185,7 +1185,7 @@ StyledWindow {
                                                 }
                                                 Text {
                                                     anchors.horizontalCenter: parent.horizontalCenter
-                                                    text: Qt.formatDate(Time.date, "ddd d")
+                                                    text: Time.format(Tr.trCtx("ddd d", "date format"))
                                                     color: Quiet.dim
                                                     font.pixelSize: 11
                                                 }
@@ -1397,7 +1397,7 @@ StyledWindow {
                                                     anchors.bottom: parent.bottom
                                                     anchors.bottomMargin: 3
                                                     text: Quiet.dockProgressMode === "month"
-                                                        ? Qt.formatDate(Time.date, "MMM")
+                                                        ? Time.format("MMM")
                                                         : (Quiet.dockProgressMode === "day" ? Tr.tr("Day") : String(Time.date.getFullYear()))
                                                     color: Quiet.dim
                                                     font.pixelSize: 11
@@ -1930,7 +1930,7 @@ StyledWindow {
                             Text {
                                 anchors.right: parent.right
                                 text: weatherPopup.todayFc
-                                    ? `${Tr.tr("H")}: ${WidgetHub.formatTempValue(weatherPopup.todayFc.maxTempC, false)}  ${Tr.tr("L")}: ${WidgetHub.formatTempValue(weatherPopup.todayFc.minTempC, false)}`
+                                    ? Tr.tr("H: %1  L: %2").arg(WidgetHub.formatTempValue(weatherPopup.todayFc.maxTempC, false)).arg(WidgetHub.formatTempValue(weatherPopup.todayFc.minTempC, false))
                                     : ""
                                 color: Quiet.ink
                                 font.pixelSize: Math.round(11.5 * weatherPopup.fScale)
@@ -1940,7 +1940,7 @@ StyledWindow {
                             Text {
                                 anchors.right: parent.right
                                 text: Weather.cc
-                                    ? `${Tr.tr("Feels")} ${WidgetHub.formatTempValue(Weather.cc.feelsLikeC, false)} · ${Weather.humidity}% · ${Math.round(Weather.windSpeed)} km/h`
+                                    ? `${Tr.tr("Feels %1").arg(WidgetHub.formatTempValue(Weather.cc.feelsLikeC, false))} · ${Weather.humidity}% · ${Tr.tr("%1 km/h").arg(Math.round(Weather.windSpeed))}`
                                     : ""
                                 color: Quiet.dim
                                 font.pixelSize: Math.max(11, Math.round(10.5 * weatherPopup.fScale))
@@ -1969,7 +1969,7 @@ StyledWindow {
                                     Layout.preferredWidth: 78
                                     text: fcRow.index === 0
                                         ? Tr.tr("Today")
-                                        : Qt.formatDate(new Date(fcRow.modelData.date), "ddd, MMM d")
+                                        : Tr.formatDateTime(new Date(fcRow.modelData.date), Tr.trCtx("ddd, MMM d", "date format"))
                                     color: Quiet.ink
                                     font.pixelSize: Math.round(12 * weatherPopup.fScale)
                                     font.weight: fcRow.index === 0 ? Font.DemiBold : Font.Normal
@@ -2229,7 +2229,7 @@ StyledWindow {
                             Layout.fillWidth: true
                             Text {
                                 Layout.fillWidth: true
-                                text: Qt.formatDate(new Date(root.calYear, root.calMonth, 1), "MMMM yyyy")
+                                text: Tr.formatDateTime(new Date(root.calYear, root.calMonth, 1), Tr.trCtx("MMMM yyyy", "date format"))
                                 color: Quiet.ink
                                 font.pixelSize: Math.round(14 * GlobalConfig.appearance.font.scale)
                                 font.weight: Font.DemiBold
@@ -2257,7 +2257,7 @@ StyledWindow {
                             columnSpacing: 4
 
                             Repeater {
-                                model: ["Su", "Mo", "Tu", "We", "Th", "Fr", "Sa"]
+                                model: [Tr.trCtx("Su", "weekday"), Tr.trCtx("Mo", "weekday"), Tr.trCtx("Tu", "weekday"), Tr.trCtx("We", "weekday"), Tr.trCtx("Th", "weekday"), Tr.trCtx("Fr", "weekday"), Tr.trCtx("Sa", "weekday")]
                                 delegate: Text {
                                     required property string modelData
                                     Layout.fillWidth: true
@@ -2325,7 +2325,7 @@ StyledWindow {
                                 font.pixelSize: Math.round(12 * GlobalConfig.appearance.font.scale)
                                 horizontalAlignment: mediaCard.hasPlayer ? Text.AlignLeft : Text.AlignHCenter
                                 elide: Text.ElideRight
-                                text: Time.format("dddd, MMMM d")
+                                text: Time.format(Tr.trCtx("dddd, MMMM d", "date format"))
                             }
                         }
 

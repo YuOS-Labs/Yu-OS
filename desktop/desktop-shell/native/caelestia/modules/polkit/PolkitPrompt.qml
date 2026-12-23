@@ -21,11 +21,57 @@ Scope {
     property int lastFailedCount: 0
     property string lastCookie: ""
 
+    // The fixed strings polkit_agent.py sends; anything else is already for display.
+    readonly property var messages: ({
+        "Software Update": Tr.tr("Software Update"),
+        "App Store": Tr.tr("App Store"),
+        "System Settings": Tr.tr("System Settings"),
+        "Privacy & Security": Tr.tr("Privacy & Security"),
+        "Terminal": Tr.tr("Terminal"),
+        "Files": Tr.tr("Files"),
+        "Settings": Tr.tr("Settings"),
+        "Text Editor": Tr.tr("Text Editor"),
+        "Media Player": Tr.tr("Media Player"),
+        "Mail": Tr.tr("Mail"),
+        "Calendar": Tr.tr("Calendar"),
+        "Office": Tr.tr("Office"),
+        "Launcher": Tr.tr("Launcher"),
+        "Launchpad": Tr.tr("Launchpad"),
+        "Screenshots": Tr.tr("Screenshots"),
+        "Workspace": Tr.tr("Workspace"),
+        "a command": Tr.tr("a command"),
+        "%1 wants to install system updates.": Tr.tr("%1 wants to install system updates."),
+        "%1 wants to install software packages.": Tr.tr("%1 wants to install software packages."),
+        "%1 wants to install “%2”.": Tr.tr("%1 wants to install “%2”."),
+        "%1 wants to install “%2” and %3 more.": Tr.tr("%1 wants to install “%2” and %3 more."),
+        "%1 wants to update software packages.": Tr.tr("%1 wants to update software packages."),
+        "%1 wants to update “%2”.": Tr.tr("%1 wants to update “%2”."),
+        "%1 wants to update “%2” and %3 more.": Tr.tr("%1 wants to update “%2” and %3 more."),
+        "%1 wants to remove software packages.": Tr.tr("%1 wants to remove software packages."),
+        "%1 wants to remove “%2”.": Tr.tr("%1 wants to remove “%2”."),
+        "%1 wants to remove “%2” and %3 more.": Tr.tr("%1 wants to remove “%2” and %3 more."),
+        "%1 wants to update this system.": Tr.tr("%1 wants to update this system."),
+        "Yu OS wants to apply your permission changes.": Tr.tr("Yu OS wants to apply your permission changes."),
+        "%1 wants to run “%2” with administrator privileges.": Tr.tr("%1 wants to run “%2” with administrator privileges."),
+        "Administrator authentication is required to make changes.": Tr.tr("Administrator authentication is required to make changes."),
+        "Install": Tr.tr("Install"),
+        "Update": Tr.tr("Update"),
+        "Remove": Tr.tr("Remove"),
+        "Allow": Tr.tr("Allow"),
+        "Unlock": Tr.tr("Unlock"),
+        "Password": Tr.tr("Password"),
+        "Incorrect password.": Tr.tr("Incorrect password.")
+    })
+
     readonly property var targetScreen: {
         for (const s of Screens.screens)
             if (Hypr.monitorFor(s)?.focused)
                 return s;
         return Screens.screens.find(s => s.name === Quiet.primaryDisplayName) ?? null;
+    }
+
+    function translated(text: string, args = []): string {
+        return (messages[text] ?? text).replace(/%([1-3])/g, (match, n) => n <= args.length ? translated(args[n - 1]) : match);
     }
 
     function send(payload: var): void {
@@ -123,7 +169,7 @@ Scope {
 
             property bool dirtyAfterError: false
             readonly property string errorText: (!dirtyAfterError && (root.state?.error ?? "") !== "")
-                ? Tr.tr(root.state.error)
+                ? root.translated(root.state.error)
                 : ""
             readonly property bool showError: errorText !== ""
             property real reveal: 0
@@ -347,7 +393,7 @@ Scope {
                         Text {
                             Layout.fillWidth: true
                             Layout.topMargin: 12
-                            text: Tr.tr(root.state?.title || "Authentication")
+                            text: root.state?.title ? root.translated(root.state.title) : Tr.tr("Authentication")
                             color: overlay.ink
                             font.family: overlay.fontFamily
                             font.pixelSize: Math.round(14 * overlay.fontScale)
@@ -363,7 +409,7 @@ Scope {
                             Layout.leftMargin: 2
                             Layout.rightMargin: 2
                             visible: text !== ""
-                            text: root.state?.subtitle ?? ""
+                            text: root.translated(root.state?.subtitle ?? "", root.state?.subtitleArgs ?? [])
                             color: overlay.dim
                             font.family: overlay.fontFamily
                             font.pixelSize: Math.round(12 * overlay.fontScale)
@@ -455,7 +501,7 @@ Scope {
                                     anchors.fill: input
                                     verticalAlignment: Text.AlignVCenter
                                     visible: input.text === ""
-                                    text: Tr.tr(root.state?.prompt || "Password")
+                                    text: root.translated(root.state?.prompt || "Password")
                                     color: overlay.isLight ? "#989ca6" : "#7c7f87"
                                     font.family: overlay.fontFamily
                                     font.pixelSize: Math.round(12.5 * overlay.fontScale)
@@ -538,7 +584,7 @@ Scope {
 
                                 Text {
                                     anchors.centerIn: parent
-                                    text: Tr.tr(root.state?.actionVerb || "Unlock")
+                                    text: root.translated(root.state?.actionVerb || "Unlock")
                                     color: "white"
                                     font.family: overlay.fontFamily
                                     font.pixelSize: Math.round(13 * overlay.fontScale)

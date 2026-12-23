@@ -41,6 +41,7 @@ engine and private Qt runtime; they must not depend on a distribution
 | `native/caelestia/modules/drawers/UpdatePrompt.qml`, `native/caelestia/services/UpdateRestart.qml` | Restart prompt for prepared or installed updates, with a scheduled restart and snooze |
 | `native/caelestia/modules/background/WidgetCanvas.qml` | Per-display layout, Unified Widget Gallery and renderer for Desktop widget cards |
 | `native/caelestia/plugin/` | Original native C++ QML extensions |
+| `native/caelestia/plugin/src/Caelestia/I18n/` | `Tr` translation service; UI text is English source strings in `Tr.*` calls, with Simplified Chinese in `trs/zh_CN.po` |
 | `native/caelestia/plugin/cmake/libcava.cmake` | Build adapter for the pinned waveform DSP core |
 | `native/caelestia/plugin/3rdparty/libcava/` | Complete MIT libcava 1.0.0 source and notices |
 | `native/caelestia-cli/` | Complete upstream CLI source |
@@ -226,7 +227,7 @@ when intentionally changing Yu OS code. Native compilation and authenticated
 login acceptance are separate checks.
 
 The native plugin requires Qt 6.9 or newer, libqalculate, PipeWire, Aubio,
-FFTW and lm-sensors development files. The pinned libcava DSP core is built
+FFTW and lm-sensors development files, plus `msgfmt` from `gettext`. The pinned libcava DSP core is built
 in-tree; the unrelated distribution `cava` terminal program is not a library
 substitute or a runtime dependency. Its build adapter does not authorize audio
 capture or bypass the OS resource boundary.
@@ -238,6 +239,9 @@ Shell's private Qt. Qt's installed test modules and static object files are
 excluded. No distribution Qt package or ambient plugin directory supplies
 the managed runtime. The Material Symbols font is a signed private resource,
 not a system font dependency.
+
+After changing a `Tr.*` string, update `trs/zh_CN.po` in the same change and run
+`python3 scripts/trs-check.py` from `native/caelestia`.
 
 For a native build without assembling the rest of the OS, run from a
 Linux-filesystem checkout on Debian 13 with the desktop build dependencies.

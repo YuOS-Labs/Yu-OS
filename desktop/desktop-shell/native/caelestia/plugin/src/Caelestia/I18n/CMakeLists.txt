@@ -1,8 +1,9 @@
+# English is the source language, so it has no catalog
 set(po_files
-    # All .po files should go here
+    trs/zh_CN.po
 )
 
-set(trs_script "${CMAKE_SOURCE_DIR}/scripts/trs.fish")
+find_program(MSGFMT_EXECUTABLE msgfmt REQUIRED)
 
 # Compile .po -> .mo and alias each one to <lang>.mo in the module's resources
 set(mo_files)
@@ -14,8 +15,8 @@ foreach(po IN LISTS po_files)
 
     add_custom_command(
         OUTPUT "${mo}"
-        COMMAND "${trs_script}" compile "${lang}" "${mo}"
-        DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/${po}" "${trs_script}"
+        COMMAND "${MSGFMT_EXECUTABLE}" --check-format -o "${mo}" "${CMAKE_CURRENT_SOURCE_DIR}/${po}"
+        DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/${po}"
         COMMENT "Compiling translations for ${lang}"
         VERBATIM
     )
@@ -25,6 +26,7 @@ foreach(po IN LISTS po_files)
 endforeach()
 
 if(CAELESTIA_TEST_TRS)
+    set(trs_script "${CMAKE_SOURCE_DIR}/scripts/trs.fish")
     set(test_mo "${CMAKE_CURRENT_BINARY_DIR}/trs/test.mo")
 
     add_custom_command(

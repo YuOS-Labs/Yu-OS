@@ -8,6 +8,7 @@ import Quickshell.Wayland
 import Quickshell.Widgets
 import Caelestia
 import Caelestia.Config
+import Caelestia.I18n
 import qs.components.containers
 import qs.services
 
@@ -66,7 +67,7 @@ Scope {
         return ordered.map(w => {
             const cls = `${w.lastIpcObject?.class ?? ""}`;
             const desktopId = Quiet.dockId(cls) || cls;
-            const appName = Quiet.title(desktopId) || cls || "Window";
+            const appName = Quiet.title(desktopId) || cls || Tr.tr("Window");
             return {
                 identifier: w.identifier,
                 title: `${w.title || appName}`,

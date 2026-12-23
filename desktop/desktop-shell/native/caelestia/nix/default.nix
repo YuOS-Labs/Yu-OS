@@ -27,6 +27,7 @@
   cmake,
   ninja,
   pkg-config,
+  gettext,
   caelestia-cli,
   m3shapes,
   debug ? false,
@@ -94,7 +95,7 @@
       fileset = lib.fileset.union ./../CMakeLists.txt ./../plugin;
     };
 
-    nativeBuildInputs = [cmake ninja pkg-config];
+    nativeBuildInputs = [cmake ninja pkg-config gettext];
     buildInputs = [qt6.qtbase qt6.qtdeclarative qt6.qtmultimedia qt6.qtshadertools libqalculate pipewire aubio libcava fftw lm_sensors];
 
     dontWrapQtApps = true;

@@ -100,6 +100,7 @@ Build dependencies:
 - [`cmake`](https://gitlab.kitware.com/cmake/cmake)
 - [`ninja`](https://github.com/ninja-build/ninja)
 - `qt6-shadertools`
+- [`gettext`](https://www.gnu.org/software/gettext)
 
 > [!IMPORTANT]
 > The commands below (and in the "Updating" section) assume `$XDG_CONFIG_HOME` is set.

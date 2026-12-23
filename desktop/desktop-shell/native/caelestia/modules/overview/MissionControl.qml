@@ -2,6 +2,7 @@ pragma ComponentBehavior: Bound
 
 import QtQuick
 import Caelestia.Config
+import Caelestia.I18n
 import Quickshell
 import Quickshell.Io
 import Quickshell.Wayland
@@ -1634,7 +1635,7 @@ Scope {
                                     anchors.top: thumbFrame.bottom
                                     anchors.topMargin: 6
                                     anchors.horizontalCenter: parent.horizontalCenter
-                                    text: `Desktop ${spaceSlot.displayWsId}`
+                                    text: Tr.tr("Desktop %1").arg(spaceSlot.displayWsId)
                                     color: (spaceSlot.isActive || spaceSlot.isSpaceDragged) ? "#f5f7fa" : "#a8b2c2"
                                     font.pixelSize: Math.round(11 * GlobalConfig.appearance.font.scale)
                                     font.weight: (spaceSlot.isActive || spaceSlot.isSpaceDragged) ? Font.DemiBold : Font.Normal

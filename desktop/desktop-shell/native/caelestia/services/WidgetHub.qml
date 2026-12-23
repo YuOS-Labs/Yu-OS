@@ -22,7 +22,6 @@ Singleton {
     property var activeRequest: null
     property bool previewActive: false
 
-    readonly property bool zhLocale: Qt.locale().name.startsWith("zh")
     readonly property string primaryScreenName: Quiet.primaryDisplayName
 
     // Shared Pomodoro Focus Timer state (synchronized across Desktop card and Dock pill)
@@ -441,8 +440,10 @@ Singleton {
     function localizedText(map: var, fallback: string): string {
         if (!map || typeof map !== "object")
             return fallback;
-        if (zhLocale && typeof map["zh-CN"] === "string" && map["zh-CN"].length > 0)
-            return map["zh-CN"];
+        // App manifests use BCP 47 tags such as "zh-CN".
+        const text = map[Tr.language.replace("_", "-")];
+        if (typeof text === "string" && text.length > 0)
+            return text;
         if (typeof map.en === "string" && map.en.length > 0)
             return map.en;
         return fallback;
@@ -567,23 +568,23 @@ Singleton {
 
     function sampleSnapshot(key: string): var {
         const samples = {
-            "yuos-settings:sound": { title: "Sound", detail: "75%", items: [{ title: "Speakers", detail: "Output · 75%" }, { title: "Microphone", detail: "Input · 60%" }] },
-            "audio-manager:sound": { title: "Sound", detail: "75%", items: [{ title: "Speakers", detail: "Output · 75%" }, { title: "Microphone", detail: "Input · 60%" }] },
-            "yuos-settings:devices": { title: "Bluetooth", detail: "On", items: [{ title: "Wireless Headphones", detail: "Connected" }, { title: "Magic Trackpad", detail: "Connected" }] },
-            "bluetooth-manager:devices": { title: "Bluetooth", detail: "On", items: [{ title: "Wireless Headphones", detail: "Connected" }, { title: "Magic Trackpad", detail: "Connected" }] },
-            "calendar:today": { title: "Today's agenda", detail: "2 events today", items: [{ title: "Design review", detail: "10:00 – 11:00" }, { title: "Product sync", detail: "14:30 – 15:15" }] },
-            "calendar:tasks": { title: "Today's tasks", detail: "3 open tasks", items: [{ title: "Finalize desktop polish", detail: "Today" }, { title: "Review PR notes", detail: "15:00" }] },
-            "yuos-mail:unread": { title: "Unread mail", detail: "2 unread", items: [{ title: "Weekly engineering digest", detail: "team@yuos.dev" }, { title: "Build pipeline succeeded", detail: "ci@yuos.dev" }] },
-            "email:unread": { title: "Unread mail", detail: "2 unread", items: [{ title: "Weekly engineering digest", detail: "team@yuos.dev" }, { title: "Build pipeline succeeded", detail: "ci@yuos.dev" }] },
-            "yuos-files:recent": { title: "Recent files", detail: "Recently modified", items: [{ title: "Notes.md", detail: "Today · Documents" }, { title: "Architecture.pdf", detail: "Downloads" }] },
-            "fs:recent": { title: "Recent files", detail: "Recently modified", items: [{ title: "Notes.md", detail: "Today · Documents" }, { title: "Architecture.pdf", detail: "Downloads" }] },
-            "hardware-center:status": { title: "System status", detail: "Memory 42% · Disk 57%", items: [{ title: "CPU load", detail: "0.84 / 0.71" }, { title: "Memory", detail: "13.4 / 32.0 GiB" }] },
-            "yuos-settings:status": { title: "Network", detail: "Connected · Wi-Fi", items: [{ title: "Wi-Fi", detail: "wlan0 · 94%" }] },
-            "network-manager:status": { title: "Network", detail: "Connected · Wi-Fi", items: [{ title: "Wi-Fi", detail: "wlan0 · 94%" }] },
-            "yuos-settings:battery": { title: "Battery", detail: "98%", items: [{ title: "BAT0 98%", detail: "Charging" }] },
-            "power-manager:battery": { title: "Battery", detail: "98%", items: [{ title: "BAT0 98%", detail: "Charging" }] },
-            "storage-manager:volumes": { title: "Storage", detail: "1 mounted volume", items: [{ title: "/", detail: "80 GiB free" }] },
-            "workspace:recent": { title: "Workspace", detail: "2 active items", items: [{ title: "Desktop widgets spec", detail: "Yu OS · note" }] }
+            "yuos-settings:sound": { title: Tr.tr("Sound"), detail: "75%", items: [{ title: Tr.tr("Speakers"), detail: Tr.tr("Output · 75%") }, { title: Tr.tr("Microphone"), detail: Tr.tr("Input · 60%") }] },
+            "audio-manager:sound": { title: Tr.tr("Sound"), detail: "75%", items: [{ title: Tr.tr("Speakers"), detail: Tr.tr("Output · 75%") }, { title: Tr.tr("Microphone"), detail: Tr.tr("Input · 60%") }] },
+            "yuos-settings:devices": { title: Tr.tr("Bluetooth"), detail: Tr.tr("On"), items: [{ title: Tr.tr("Wireless Headphones"), detail: Tr.tr("Connected") }, { title: "Magic Trackpad", detail: Tr.tr("Connected") }] },
+            "bluetooth-manager:devices": { title: Tr.tr("Bluetooth"), detail: Tr.tr("On"), items: [{ title: Tr.tr("Wireless Headphones"), detail: Tr.tr("Connected") }, { title: "Magic Trackpad", detail: Tr.tr("Connected") }] },
+            "calendar:today": { title: Tr.tr("Today's agenda"), detail: Tr.tr("2 events today"), items: [{ title: Tr.tr("Design review"), detail: "10:00 – 11:00" }, { title: Tr.tr("Product sync"), detail: "14:30 – 15:15" }] },
+            "calendar:tasks": { title: Tr.tr("Today's tasks"), detail: Tr.tr("3 open tasks"), items: [{ title: Tr.tr("Finalize desktop polish"), detail: Tr.tr("Today") }, { title: Tr.tr("Review PR notes"), detail: "15:00" }] },
+            "yuos-mail:unread": { title: Tr.tr("Unread mail"), detail: Tr.tr("2 unread"), items: [{ title: Tr.tr("Weekly engineering digest"), detail: "team@yuos.dev" }, { title: Tr.tr("Build pipeline succeeded"), detail: "ci@yuos.dev" }] },
+            "email:unread": { title: Tr.tr("Unread mail"), detail: Tr.tr("2 unread"), items: [{ title: Tr.tr("Weekly engineering digest"), detail: "team@yuos.dev" }, { title: Tr.tr("Build pipeline succeeded"), detail: "ci@yuos.dev" }] },
+            "yuos-files:recent": { title: Tr.tr("Recent files"), detail: Tr.tr("Recently modified"), items: [{ title: "Notes.md", detail: Tr.tr("Today · Documents") }, { title: "Architecture.pdf", detail: Tr.tr("Downloads") }] },
+            "fs:recent": { title: Tr.tr("Recent files"), detail: Tr.tr("Recently modified"), items: [{ title: "Notes.md", detail: Tr.tr("Today · Documents") }, { title: "Architecture.pdf", detail: Tr.tr("Downloads") }] },
+            "hardware-center:status": { title: Tr.tr("System status"), detail: Tr.tr("Memory 42% · Disk 57%"), items: [{ title: Tr.tr("CPU load"), detail: "0.84 / 0.71" }, { title: Tr.tr("Memory"), detail: "13.4 / 32.0 GiB" }] },
+            "yuos-settings:status": { title: Tr.tr("Network"), detail: Tr.tr("Connected · Wi-Fi"), items: [{ title: "Wi-Fi", detail: "wlan0 · 94%" }] },
+            "network-manager:status": { title: Tr.tr("Network"), detail: Tr.tr("Connected · Wi-Fi"), items: [{ title: "Wi-Fi", detail: "wlan0 · 94%" }] },
+            "yuos-settings:battery": { title: Tr.tr("Battery"), detail: "98%", items: [{ title: "BAT0 98%", detail: Tr.tr("Charging") }] },
+            "power-manager:battery": { title: Tr.tr("Battery"), detail: "98%", items: [{ title: "BAT0 98%", detail: Tr.tr("Charging") }] },
+            "storage-manager:volumes": { title: Tr.tr("Storage"), detail: Tr.tr("1 mounted volume"), items: [{ title: "/", detail: Tr.tr("80 GiB free") }] },
+            "workspace:recent": { title: Tr.tr("Workspace"), detail: Tr.tr("2 active items"), items: [{ title: Tr.tr("Desktop widgets spec"), detail: Tr.tr("Yu OS · note") }] }
         };
         const info = itemByKey(key);
         return samples[key] ?? {
@@ -781,7 +782,7 @@ Singleton {
             const daysInMonth = new Date(y, m + 1, 0).getDate();
             const frac = Math.max(0, Math.min(1, ((d - 1) + (now.getHours() + now.getMinutes() / 60) / 24) / Math.max(1, daysInMonth)));
             return {
-                label: Qt.formatDate(now, "MMM"),
+                label: Tr.formatDateTime(now, "MMM"),
                 fraction: frac,
                 percent: Math.round(frac * 100),
                 litDots: Math.round(frac * 24)

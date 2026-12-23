@@ -207,7 +207,7 @@ Item {
 
                                 Text {
                                     anchors.horizontalCenter: parent.horizontalCenter
-                                    text: Qt.formatDate(Time.date, "ddd d")
+                                    text: Time.format(Tr.trCtx("ddd d", "date format"))
                                     color: Quiet.barDim
                                     font.pixelSize: Math.max(root.minimumTextSize, Math.round(8.5 * root.fontScale))
                                     font.weight: Font.Medium

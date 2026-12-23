@@ -348,7 +348,7 @@ def main(args: list[str]) -> int:
         if proc.returncode == 0:
             emit(submitted=True)
             return 0
-        emit(error="The OS did not confirm the requested power action.")
+        emit(submitted=False)
         return 1
 
     if kind not in ("launch", "activate") or not re.fullmatch(
@@ -410,7 +410,7 @@ def main(args: list[str]) -> int:
         emit(submitted=True)
         return 0
 
-    emit(error="The OS did not confirm the requested action.")
+    emit(submitted=False)
     return 1
 
 

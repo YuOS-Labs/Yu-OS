@@ -4,6 +4,7 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import Quickshell
 import Quickshell.Io
+import Caelestia.I18n
 
 Singleton {
     id: root
@@ -20,11 +21,11 @@ Singleton {
     readonly property string summary: {
         const parts = [];
         if (cameraActive)
-            parts.push(`Camera: ${cameraApps.join(", ")}`);
+            parts.push(Tr.tr("Camera: %1").arg(cameraApps.join(", ")));
         if (micActive)
-            parts.push(`Microphone: ${micApps.join(", ")}`);
+            parts.push(Tr.tr("Microphone: %1").arg(micApps.join(", ")));
         if (screenActive)
-            parts.push(`Screen: ${screenApps.join(", ")}`);
+            parts.push(Tr.tr("Screen: %1").arg(screenApps.join(", ")));
         return parts.join(" · ");
     }
 
@@ -55,7 +56,7 @@ Singleton {
                 continue;
             const props = info.props ?? {};
             const cls = `${props["media.class"] ?? ""}`;
-            const app = `${props["application.name"] || props["node.description"] || props["node.name"] || "App"}`;
+            const app = `${props["application.name"] || props["node.description"] || props["node.name"] || Tr.tr("App")}`;
             const lower = app.toLowerCase();
             if (cls === "Stream/Input/Audio") {
                 if (!mics.includes(app))

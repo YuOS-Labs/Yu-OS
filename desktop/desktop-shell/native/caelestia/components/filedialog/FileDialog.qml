@@ -41,6 +41,19 @@ LazyLoader {
             return (file && !file.isDir && (filters.includes("*") || filters.some(filter => filter.toLowerCase() === file.suffix.toLowerCase()))) ?? false;
         }
 
+        // cwd keeps the English folder names used in paths
+        function placeName(name: string): string {
+            return ({
+                Home: Tr.tr("Home"),
+                Downloads: Tr.tr("Downloads"),
+                Desktop: Tr.tr("Desktop"),
+                Documents: Tr.tr("Documents"),
+                Music: Tr.tr("Music"),
+                Pictures: Tr.tr("Pictures"),
+                Videos: Tr.tr("Videos")
+            })[name] ?? name;
+        }
+
         function accepted(path: string): void {
             loader.accepted(path);
         }

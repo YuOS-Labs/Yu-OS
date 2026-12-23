@@ -34,7 +34,6 @@ Item {
     readonly property var menuWidgetMeta: menuWidgetKey ? WidgetHub.itemByKey(menuWidgetKey) : null
     readonly property bool menuOpen: menuWidgetId.length > 0 && menuWidget !== null
     readonly property var menuWidgetSizes: menuWidgetMeta?.sizes ?? ["small"]
-    readonly property bool zhLocale: Qt.locale().name.startsWith("zh")
     readonly property string screenName: screen?.name ?? ""
     readonly property real widgetWidth: Math.max(1, Math.min(236, width - 24))
     readonly property color previewCardBg: Quiet.light ? "#ffffff" : "#1b202d"
@@ -519,7 +518,7 @@ Item {
                             || (widgetCard.wkey === "now_playing" && !!Players.active)
                             || (widgetCard.isApp && widgetCard.appSubline.length > 0)
                         text: widgetCard.wkey === "clock"
-                            ? Time.format("dddd, MMMM d")
+                            ? Time.format(Tr.trCtx("dddd, MMMM d", "date format"))
                             : widgetCard.wkey === "now_playing"
                                 ? (Players.active?.trackArtist || Players.active?.identity || "")
                                 : widgetCard.appSubline
@@ -564,7 +563,7 @@ Item {
                                     width: parent.width
                                     visible: Weather.cc !== null && Weather.cc !== undefined
                                     text: Weather.cc
-                                        ? `${Tr.tr("Feels")} ${WidgetHub.formatTempValue(Weather.cc.feelsLikeC, false)} · ${Weather.humidity}%`
+                                        ? `${Tr.tr("Feels %1").arg(WidgetHub.formatTempValue(Weather.cc.feelsLikeC, false))} · ${Weather.humidity}%`
                                         : ""
                                     color: Quiet.dim
                                     font.pixelSize: 11
@@ -597,7 +596,7 @@ Item {
 
                                         Text {
                                             anchors.horizontalCenter: parent.horizontalCenter
-                                            text: deskFcCol.index === 0 ? Tr.tr("Today") : Qt.formatDate(new Date(deskFcCol.modelData.date), "ddd")
+                                            text: deskFcCol.index === 0 ? Tr.tr("Today") : Tr.formatDateTime(new Date(deskFcCol.modelData.date), "ddd")
                                             color: Quiet.dim
                                             font.pixelSize: 11
                                             font.weight: Font.Medium
@@ -1817,7 +1816,7 @@ Item {
                                                             || previewTile.wkey === "now_playing"
                                                             || (!previewTile.modelData.isSystem && previewTile.previewSubline.length > 0)
                                                         text: previewTile.wkey === "clock"
-                                                            ? Time.format("dddd, MMMM d")
+                                                            ? Time.format(Tr.trCtx("dddd, MMMM d", "date format"))
                                                             : previewTile.wkey === "weather"
                                                                 ? Weather.description
                                                                 : previewTile.wkey === "now_playing"

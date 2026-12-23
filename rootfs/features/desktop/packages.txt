@@ -16,6 +16,7 @@ curl
 ca-certificates
 cmake
 ninja-build
+gettext
 meson
 nasm
 dpkg-dev

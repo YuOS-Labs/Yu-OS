@@ -17,7 +17,7 @@ def run_yu_share(args: list[str], timeout: float = 75.0) -> dict:
             check=False,
         )
     except subprocess.TimeoutExpired:
-        return {"ok": False, "error": "Nearby radio request timed out."}
+        return {"ok": False, "timed_out": True}
     except OSError as err:
         return {"ok": False, "error": str(err)}
 
@@ -40,7 +40,7 @@ def run_yu_share(args: list[str], timeout: float = 75.0) -> dict:
     return {"ok": True, "view": parsed}
 
 
-def pick_files() -> dict:
+def pick_files(title: str) -> dict:
     try:
         import gi
 
@@ -76,7 +76,7 @@ def pick_files() -> dict:
         win.set_default_size(1, 1)
         win.set_decorated(False)
         win.set_opacity(0.0)
-        dialog = Gtk.FileDialog(title="Select files to share")
+        dialog = Gtk.FileDialog(title=title)
         dialog.open_multiple(win, None, on_done)
 
     app = Gtk.Application(flags=Gio.ApplicationFlags.NON_UNIQUE)
@@ -131,7 +131,7 @@ def main(argv: list[str]) -> int:
         else:
             out = run_yu_share([action, argv[1]], timeout=45.0)
     elif action == "pick-files":
-        out = pick_files()
+        out = pick_files(argv[1])
     elif action == "open-inbox":
         out = open_inbox(argv[1] if len(argv) > 1 else "")
     else:

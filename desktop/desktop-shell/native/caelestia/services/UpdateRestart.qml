@@ -20,7 +20,6 @@ Singleton {
     property real snoozedUntil: 0
     property real now: Date.now()
 
-    readonly property bool isZh: `${Qt.locale().name || Quickshell.env("LANG") || ""}`.toLowerCase().startsWith("zh")
     readonly property bool reminding: scheduledAt > 0 && scheduledAt - now <= 15 * 60000
     readonly property bool shown: pending !== "" && now >= snoozedUntil && (scheduledAt === 0 || reminding)
 
@@ -91,8 +90,8 @@ Singleton {
             if (exitCode === 0)
                 root.scheduledAt = time;
             else
-                Toaster.toast(root.isZh ? "未能安排重启" : Tr.tr("Restart not scheduled"),
-                    root.isZh ? "系统没有确认这次安排。" : Tr.tr("The OS did not confirm the scheduled restart."), "error");
+                Toaster.toast(Tr.tr("Restart not scheduled"),
+                    Tr.tr("The OS did not confirm the scheduled restart."), "error");
         }
     }
 

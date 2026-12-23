@@ -23,7 +23,7 @@ Scope {
     property string requestId: ""
     property string mode: "open"
     property string dialogTitle: ""
-    property string acceptLabel: "Select"
+    property string acceptLabel: Tr.tr("Select")
     property string currentDir: ""
     property string saveFileName: ""
     property string viewMode: "list"
@@ -48,6 +48,29 @@ Scope {
     property string pendingSelectPath: ""
     property int menuIndex: -1
     readonly property var menuEntry: menuIndex >= 0 && menuIndex < entries.length ? entries[menuIndex] : null
+
+    // The fixed strings yuos-file-portal sends; anything else is already for display.
+    readonly property var portalStrings: ({
+        "Home": Tr.tr("Home"),
+        "Recent": Tr.tr("Recent"),
+        "Desktop": Tr.tr("Desktop"),
+        "Downloads": Tr.tr("Downloads"),
+        "Documents": Tr.tr("Documents"),
+        "Pictures": Tr.tr("Pictures"),
+        "Videos": Tr.tr("Videos"),
+        "Music": Tr.tr("Music"),
+        "Wallpapers": Tr.tr("Wallpapers"),
+        "All files": Tr.tr("All files"),
+        "Open File": Tr.tr("Open File"),
+        "Save File": Tr.tr("Save File"),
+        "Select Folder": Tr.tr("Select Folder"),
+        "Select": Tr.tr("Select"),
+        "Save": Tr.tr("Save"),
+        "File not found": Tr.tr("File not found"),
+        "Invalid name": Tr.tr("Invalid name"),
+        "Invalid folder name": Tr.tr("Invalid folder name"),
+        "Unsupported operation": Tr.tr("Unsupported operation")
+    })
 
     readonly property bool isSave: mode === "save"
     readonly property bool isFolderMode: mode === "folder" || mode === "save_files"
@@ -337,7 +360,7 @@ Scope {
             requestId = msg.id ?? "";
             mode = msg.mode ?? "open";
             dialogTitle = msg.title ?? "";
-            acceptLabel = msg.acceptLabel ?? "Select";
+            acceptLabel = msg.acceptLabel ?? Tr.tr("Select");
             currentDir = msg.currentDir ?? "";
             saveFileName = msg.currentName ?? "";
             filters = Array.isArray(msg.filters) ? msg.filters : [];
@@ -670,7 +693,7 @@ Scope {
                                             anchors.verticalCenter: parent.verticalCenter
                                             anchors.leftMargin: 16
                                             anchors.rightMargin: 10
-                                            text: root.dialogTitle
+                                            text: root.portalStrings[root.dialogTitle] ?? root.dialogTitle
                                             color: overlay.textPrimary
                                             font.pixelSize: Math.round(13.5 * overlay.fontScale)
                                             font.weight: Font.DemiBold
@@ -724,7 +747,7 @@ Scope {
 
                                                         Text {
                                                             Layout.fillWidth: true
-                                                            text: placeRow.modelData.label ?? ""
+                                                            text: root.portalStrings[placeRow.modelData.label] ?? placeRow.modelData.label ?? ""
                                                             color: placeRow.isActive ? overlay.accentText : overlay.textPrimary
                                                             font.pixelSize: Math.round(13 * overlay.fontScale)
                                                             font.weight: placeRow.isActive ? Font.Medium : Font.Normal
@@ -859,7 +882,7 @@ Scope {
                                                                 id: crumbText
                                                                 anchors.centerIn: parent
                                                                 width: Math.min(implicitWidth, parent.width - 14)
-                                                                text: crumbDelegate.modelData.label ?? ""
+                                                                text: (crumbDelegate.index === 0 ? root.portalStrings[crumbDelegate.modelData.label] : undefined) ?? crumbDelegate.modelData.label ?? ""
                                                                 color: crumbDelegate.isLast ? overlay.textPrimary : overlay.textSecondary
                                                                 font.pixelSize: Math.round(13 * overlay.fontScale)
                                                                 font.weight: crumbDelegate.isLast ? Font.DemiBold : Font.Normal
@@ -1175,7 +1198,7 @@ Scope {
                                         anchors.verticalCenter: parent.verticalCenter
                                         anchors.leftMargin: 14
                                         anchors.rightMargin: 14
-                                        text: root.errorText
+                                        text: root.portalStrings[root.errorText] ?? root.errorText.replace(/^“(.*)” already exists$/, (match, name) => Tr.tr("“%1” already exists").arg(name))
                                         color: "#ef4444"
                                         font.pixelSize: Math.round(12 * overlay.fontScale)
                                         elide: Text.ElideRight
@@ -1834,7 +1857,7 @@ Scope {
 
                                                 Text {
                                                     Layout.fillWidth: true
-                                                    text: root.filters[root.activeFilter]?.label ?? Tr.tr("All files")
+                                                    text: root.portalStrings[root.filters[root.activeFilter]?.label ?? "All files"] ?? root.filters[root.activeFilter].label
                                                     color: overlay.textPrimary
                                                     font.pixelSize: Math.round(12.5 * overlay.fontScale)
                                                     elide: Text.ElideRight
@@ -1921,7 +1944,7 @@ Scope {
                                             Text {
                                                 id: confirmBtnText
                                                 anchors.centerIn: parent
-                                                text: root.acceptLabel
+                                                text: root.portalStrings[root.acceptLabel] ?? root.acceptLabel
                                                 color: "#ffffff"
                                                 font.pixelSize: Math.round(13 * overlay.fontScale)
                                                 font.weight: Font.DemiBold
@@ -1995,7 +2018,7 @@ Scope {
 
                                         Text {
                                             Layout.fillWidth: true
-                                            text: fItem.modelData.label ?? ""
+                                            text: root.portalStrings[fItem.modelData.label] ?? fItem.modelData.label ?? ""
                                             color: fItem.isCurrent ? overlay.accentText : overlay.textPrimary
                                             font.pixelSize: Math.round(12.5 * overlay.fontScale)
                                             font.weight: fItem.isCurrent ? Font.Medium : Font.Normal
