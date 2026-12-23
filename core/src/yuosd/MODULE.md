@@ -405,7 +405,9 @@ connection, including a Host's Root-owned private broker. Registration
 refusals preserve their structured review details for the existing controller.
 
 `system.review.pending` merges the owner's App reviews and existing capability
-requests. Every route returns the shared `yuosd-client::system_review` DTO.
+requests. Given `seen`, it answers when the open reviews differ from those, or
+after a minute; `yu review watch` uses this to keep the Shell current without
+polling. Every route returns the shared `yuosd-client::system_review` DTO.
 The root helper submits `{owner_uid, review: ReviewDecision}`; `owner_uid`
 comes from polkit, never the frontend's JSON. The closed decision is bounded
 to 64 KiB, names the displayed revision, and has only an action plus explicit

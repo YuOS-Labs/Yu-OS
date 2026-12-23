@@ -1,10 +1,9 @@
-"""Bridge pending OS approvals to the desktop shell; the OS helper owns every decision."""
+"""Send the desktop shell's review decisions to the OS helper, which owns every decision."""
 
 import json
 from pathlib import Path
 import subprocess
 import sys
-import time
 
 USER_HELPER = "/usr/local/bin/yuos-approval-helper"
 ADMIN_HELPER = "/usr/local/bin/yuos-admin-approval-helper"
@@ -75,24 +74,6 @@ def appstream_icon(app_id: str, app_name: str) -> str:
     return icon
 
 
-def pending() -> list:
-    result = subprocess.run(["yu", "review", "pending"], capture_output=True, text=True)
-    if result.returncode != 0:
-        return []
-    return json.loads(result.stdout or "{}").get("reviews", [])
-
-
-def watch() -> None:
-    last = None
-    while True:
-        reviews = [r for r in pending() if r.get("status") == "pending"]
-        line = json.dumps({"reviews": reviews}, sort_keys=True)
-        if line != last:
-            print(line, flush=True)
-            last = line
-        time.sleep(1)
-
-
 def decide(admin: str, decision: str) -> None:
     if admin != "true":
         # After this login authenticated once, Yu Agent decisions need no password.
@@ -122,9 +103,7 @@ def cancel(review_id: str, revision: str) -> None:
 
 if __name__ == "__main__":
     command = sys.argv[1]
-    if command == "watch":
-        watch()
-    elif command == "decide":
+    if command == "decide":
         decide(sys.argv[2], sys.argv[3])
     elif command == "cancel":
         cancel(sys.argv[2], sys.argv[3])

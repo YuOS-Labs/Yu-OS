@@ -666,6 +666,12 @@ fn root() -> PathBuf {
 fn pending_dir() -> PathBuf {
     root().join("pending")
 }
+
+/// Directories whose files are the open requests and App reviews.
+#[cfg(target_os = "linux")]
+pub(crate) fn review_dirs() -> [PathBuf; 2] {
+    [pending_dir(), system_review::root()]
+}
 fn approved_dir() -> PathBuf {
     root().join("approved")
 }

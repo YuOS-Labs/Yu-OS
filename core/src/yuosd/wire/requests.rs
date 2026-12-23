@@ -1215,6 +1215,17 @@ pub struct PermissionList {
     pub limit: Option<u64>,
 }
 
+/// With `seen`, the reviews the caller already shows as `id:revision`, the
+/// answer waits until the open reviews differ from those.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SystemReviewPending {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub limit: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub seen: Option<TextList<100, 160>>,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct PermissionStatus {

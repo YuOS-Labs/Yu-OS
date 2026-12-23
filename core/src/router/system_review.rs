@@ -67,6 +67,43 @@ fn present(review: &SystemReview) -> Result<(), String> {
         .map_err(|error| format!("flush system review: {error}"))
 }
 
+/// Prints the open reviews for the Shell, one line whenever they change.
+fn watch() -> Result<Option<String>, String> {
+    let mut seen = None;
+    let mut shown = String::new();
+    loop {
+        let mut params = json!({"limit":100});
+        if let Some(seen) = seen.take() {
+            params["seen"] = seen;
+        }
+        let value = match request(Command::SystemReviewPending, params) {
+            Ok(value) => {
+                let pending: PendingReviews = serde_json::from_value(value.clone())
+                    .map_err(|error| format!("invalid pending reviews: {error}"))?;
+                seen = Some(json!(pending
+                    .reviews
+                    .iter()
+                    .map(|review| format!("{}:{}", review.id, review.revision))
+                    .collect::<Vec<_>>()));
+                value
+            }
+            // yuosd restarts during an OS update.
+            Err(_) => {
+                std::thread::sleep(std::time::Duration::from_secs(1));
+                json!({"reviews":[]})
+            }
+        };
+        let line = value.to_string();
+        if line != shown {
+            let mut output = std::io::stdout().lock();
+            writeln!(output, "{line}")
+                .and_then(|()| output.flush())
+                .map_err(|error| format!("write pending reviews: {error}"))?;
+            shown = line;
+        }
+    }
+}
+
 pub(crate) fn interactive() -> bool {
     std::io::stdin().is_terminal() && std::io::stderr().is_terminal()
 }
@@ -448,6 +485,9 @@ pub(super) fn dispatch(args: &[String]) -> Result<Option<String>, String> {
         }
         return Ok(Some(value.to_string()));
     }
+    if command == "watch" && args.len() == 1 {
+        return watch();
+    }
     let displayed_revision = match (command, args.len()) {
         ("show" | "approve" | "deny", 2) => None,
         ("deny", 3) => Some(
@@ -459,7 +499,7 @@ pub(super) fn dispatch(args: &[String]) -> Result<Option<String>, String> {
         ),
         _ => {
             return Err(
-                "usage: yu review pending | show <id> | approve <id> | deny <id> [revision] | decide < decision.json"
+                "usage: yu review pending | watch | show <id> | approve <id> | deny <id> [revision] | decide < decision.json"
                     .into(),
             );
         }

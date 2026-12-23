@@ -26,7 +26,7 @@ const SERVICE_CHECK_INTERVAL_MS: u64 = 2000;
 // ---------------------------------------------------------------------------
 
 #[cfg(target_os = "linux")]
-mod inotify_impl {
+pub(crate) mod inotify_impl {
     use std::os::unix::io::RawFd;
 
     /// A decoded inotify event.

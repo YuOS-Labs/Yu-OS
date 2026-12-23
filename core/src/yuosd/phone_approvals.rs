@@ -28,7 +28,7 @@ use super::system_review::{agent_request, apply_decision, presentation};
 use super::wire::requests as body;
 use crate::i18n::{tr, LocalizedStr};
 
-const ROOT: &str = "/var/lib/yuos/phone-approvals";
+pub(super) const ROOT: &str = "/var/lib/yuos/phone-approvals";
 const MAX_BYTES: u64 = 64 * 1024;
 const MAX_PHONES: usize = 16;
 const MAX_CHALLENGES: usize = 256;

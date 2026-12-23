@@ -1555,7 +1555,7 @@ routes! {
         kind: Kind::Query,
         budget: Budget::query(),
         authority: peer(Audience::Permission),
-        body: body::PermissionList,
+        body: body::SystemReviewPending,
         audit: &[("limit", FieldRule::Count)],
         run: |c| super::system_review::pending(c.params, c.client).await,
     }

@@ -53,7 +53,7 @@ fn now() -> Result<u64, String> {
         .map_err(|error| error.to_string())
 }
 
-fn directory() -> PathBuf {
+pub(crate) fn directory() -> PathBuf {
     Path::new(super::ROOT).join("global-stop-reviews")
 }
 

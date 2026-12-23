@@ -93,7 +93,7 @@ carries the code the phone must also show.
 
 | Surface | Request | Response |
 | --- | --- | --- |
-| `system.review.pending` | `{limit}` | `PendingReviews { reviews }`, including existing capability requests |
+| `system.review.pending` | `{limit, seen?}` | `PendingReviews { reviews }`, including existing capability requests |
 | `system.review.show` | `{id}` | `SystemReview` |
 | `system.review.cancel` | `{review: ReviewDecision}` with `action: cancel` and no choices | Latest `SystemReview`; owner-only and root-peer authenticated, no pkexec |
 | Privileged helper `--system-review-json` | `ReviewSubmission` JSON on stdin, at most `MAX_DECISION_BYTES` (64 KiB) | Latest `SystemReview`, or a nonzero failure |

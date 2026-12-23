@@ -241,6 +241,12 @@ pub(crate) fn command_schemas() -> Vec<(&'static str, &'static str, Vec<CommandS
                     example: "yu review pending",
                 },
                 CommandSchema {
+                    command: "watch",
+                    description: "Print the user's pending OS reviews as JSON lines whenever they change",
+                    params: vec![],
+                    example: "yu review watch",
+                },
+                CommandSchema {
                     command: "show",
                     description: "Display an authenticated App confirmation or capability request",
                     params: vec![Param::positional("id", "string", true, "System review ID")],

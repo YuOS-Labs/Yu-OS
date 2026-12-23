@@ -172,7 +172,7 @@ impl ReviewRecord {
     }
 }
 
-fn root() -> PathBuf {
+pub(super) fn root() -> PathBuf {
     super::root().join("system-reviews")
 }
 

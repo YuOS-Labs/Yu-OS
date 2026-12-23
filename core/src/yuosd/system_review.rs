@@ -134,8 +134,15 @@ pub async fn pending(params: Value, client: &ClientIdentity) -> Result<Value, Br
         .await
         .map_err(BrokerError::authorization)?;
     let owner = client.require_uid().map_err(BrokerError::authorization)?;
+    let seen = params["seen"].as_array().map(|seen| {
+        seen.iter().filter_map(Value::as_str).map(str::to_owned).collect::<Vec<_>>()
+    });
     tokio::task::spawn_blocking(move || {
-        serde_json::to_value(presentation::pending(owner, limit as usize)?)
+        let reviews = match seen {
+            Some(seen) => presentation::wait(owner, limit as usize, &seen)?,
+            None => presentation::pending(owner, limit as usize)?,
+        };
+        serde_json::to_value(reviews)
             .map_err(|error| format!("encode pending system reviews: {error}"))
     })
     .await

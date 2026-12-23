@@ -1,6 +1,7 @@
 //! Projection into the one OS terminal/desktop review contract.
 
 use std::collections::BTreeMap;
+use std::time::{Duration, Instant};
 
 use crate::approvals::{
     self,
@@ -730,6 +731,56 @@ pub(super) fn pending(owner: u32, limit: usize) -> Result<PendingReviews, String
     };
     pending.validate().map_err(|error| error.to_string())?;
     Ok(pending)
+}
+
+const WAIT: Duration = Duration::from_secs(60);
+
+/// Processes other than `yuosd` write review files too, so the files
+/// themselves are what announces a change.
+#[cfg(target_os = "linux")]
+fn changes() -> Result<crate::watch::inotify_impl::InotifyFd, String> {
+    let watch = crate::watch::inotify_impl::InotifyFd::new()?;
+    crate::yuosd::package_transactions::initialize()?;
+    let [requests, apps] = approvals::review_dirs();
+    for path in [
+        requests,
+        apps,
+        crate::yuosd::package_transactions::stop_review::directory(),
+        crate::yuosd::phone_approvals::ROOT.into(),
+    ] {
+        crate::storage::ensure_private_dir(&path).map_err(|error| error.to_string())?;
+        watch.add_watch(
+            &path.to_string_lossy(),
+            libc::IN_MOVED_TO | libc::IN_MOVED_FROM | libc::IN_DELETE,
+        )?;
+    }
+    Ok(watch)
+}
+
+/// Blocks until the open reviews are no longer the ones in `seen`, each named
+/// `id:revision`, or until [`WAIT`] has passed.
+pub(super) fn wait(owner: u32, limit: usize, seen: &[String]) -> Result<PendingReviews, String> {
+    #[cfg(target_os = "linux")]
+    let changes = changes()?;
+    let until = Instant::now() + WAIT;
+    loop {
+        let current = pending(owner, limit)?;
+        let left = until.saturating_duration_since(Instant::now());
+        let open: Vec<String> = current
+            .reviews
+            .iter()
+            .map(|review| format!("{}:{}", review.id, review.revision))
+            .collect();
+        if left.is_zero() || open != seen {
+            return Ok(current);
+        }
+        // An open review can expire, which changes no file.
+        let idle = if seen.is_empty() { left } else { left.min(Duration::from_secs(1)) };
+        #[cfg(target_os = "linux")]
+        crate::watch::inotify_impl::read_events(changes.as_raw_fd(), idle.as_millis() as i32);
+        #[cfg(not(target_os = "linux"))]
+        std::thread::sleep(idle.min(Duration::from_secs(1)));
+    }
 }
 
 #[cfg(test)]

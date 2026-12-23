@@ -319,7 +319,7 @@ impl Drop for Controller {
     }
 }
 
-fn initialize() -> Result<(), String> {
+pub(super) fn initialize() -> Result<(), String> {
     if unsafe { libc::geteuid() } != 0 {
         return Err("Package transactions require the Root broker".into());
     }

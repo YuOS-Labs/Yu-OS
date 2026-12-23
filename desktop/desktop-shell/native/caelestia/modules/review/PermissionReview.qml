@@ -199,9 +199,9 @@ Scope {
 
     Process {
         running: true
-        command: ["/usr/bin/python3", Quickshell.shellPath("utils/scripts/system_review.py"), "watch"]
+        command: ["/usr/local/bin/yu", "review", "watch"]
         stdout: SplitParser {
-            onRead: line => root.reviews = JSON.parse(line).reviews
+            onRead: line => root.reviews = JSON.parse(line).reviews.filter(review => review.status === "pending")
         }
     }
 

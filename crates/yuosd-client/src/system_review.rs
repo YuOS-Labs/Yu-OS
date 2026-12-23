@@ -1,6 +1,6 @@
 //! OS-owned review presentation, shared by terminal and desktop renderers.
 //!
-//! `system.review.pending {limit}` returns [`PendingReviews`], and
+//! `system.review.pending {limit, seen?}` returns [`PendingReviews`], and
 //! `system.review.show {id}` returns [`SystemReview`]. Owner cancellation uses
 //! `system.review.cancel {review: ReviewDecision}`, without pkexec. Other
 //! decisions use the privileged OS helper: `--system-review-json` reads a
