@@ -25,7 +25,6 @@ fn selected_view(revision: u64) -> WorkspaceView {
 
 #[test]
 fn offered_paths_are_added_one_confirmation_at_a_time() {
-    crate::localize::localize();
     let mut state = Workspaces::default();
     state.offer_share(vec!["/home/a/one".into(), "/home/a/two".into()]);
     state.view = Some(selected_view(1));
@@ -66,7 +65,6 @@ fn offered_paths_are_added_one_confirmation_at_a_time() {
 
 #[test]
 fn failed_add_keeps_the_offered_path_and_queue() {
-    crate::localize::localize();
     let mut state = Workspaces::default();
     state.offer_share(vec!["/home/a/one".into(), "/home/a/two".into()]);
     state.view = Some(selected_view(1));

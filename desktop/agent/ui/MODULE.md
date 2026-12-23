@@ -42,6 +42,7 @@ session lifetime, not a Yu-desktop prerequisite.
 | `src/overlay.rs` | Deferred context submission, file-picker focus, and layer-surface lifecycle; activation type is owned by `yuos-runtime` |
 | `src/views.rs` | Read-only widget composition for reasoning summaries, cumulative usage, collaboration tool cards and agent mail, nested session navigation, safe tool status/metrics, selected-image metadata, and other presentation state |
 | `src/styles.rs` | Presentation styles |
+| `src/localize.rs`, `i18n/` | `fl!` and the English and Simplified Chinese texts; the window follows the system language and has no language setting |
 | `src/agent_mark.rs` | Yu Agent speaking mark drawn on a canvas while a reply is in progress; the same bar animation as the Web and terminal clients |
 | `src/bridge.rs`, `src/sse.rs`, `src/recorder.rs` | Protocol transport, SSE decoding, and audio capture/upload adapters |
 

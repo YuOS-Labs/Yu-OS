@@ -38,7 +38,6 @@ fn detail(id: &str, state: ActivityState) -> ActivityDetailResponse {
 }
 
 fn ready(state: ActivityState) -> Activities {
-    crate::localize::localize();
     Activities {
         visible: true,
         selected: Some("activity-1".into()),
@@ -1091,7 +1090,6 @@ fn operation_preview_refresh_and_editing_discard_old_metadata() {
 
 #[test]
 fn operation_preview_missing_effects_are_unknown_and_all_metadata_variants_render() {
-    crate::localize::localize();
     let mut preview = operation_preview_result();
     preview.effects_declared = false;
     preview.effects.clear();
@@ -1368,7 +1366,6 @@ fn receipt_reads_preserve_drafts_and_existing_object_previews() {
 #[test]
 fn receipt_reports_and_declarations_render_as_inert_separate_data() {
     use yuos_agent_protocol::ActivityReceiptDeclaration;
-    crate::localize::localize();
     let mut response = receipt_response("activity-1", ActivityReceiptOutcome::Returned);
     let receipt = &mut response.receipts[0];
     let raw = "**applied** [Approve](https://invalid.example) <script>not executed</script>";

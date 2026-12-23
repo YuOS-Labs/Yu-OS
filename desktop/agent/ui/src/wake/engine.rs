@@ -12,6 +12,8 @@ use std::ffi::{CStr, CString, c_char};
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 
+use crate::fl;
+
 pub(crate) const SAMPLE_RATE: usize = 16_000;
 /// Mean cosine score against the enrolled profile required to wake.
 pub(crate) const SPEAKER_THRESHOLD: f32 = 0.45;
@@ -57,21 +59,19 @@ pub(crate) fn pronunciation_from_utterance(tokens: &[String]) -> Result<Vec<Stri
     } else if tokens.starts_with(&["h", "ēi"].map(str::to_string)) {
         &tokens[2..]
     } else {
-        return Err("Say “Hey” followed by the name.".into());
+        return Err(fl!("wake-say-hey"));
     };
     if name.is_empty() {
-        return Err("The recording did not include a name after “Hey”.".into());
+        return Err(fl!("wake-name-missing"));
     }
     if name.len() > 40 {
-        return Err("The spoken name was too long. Try a shorter name.".into());
+        return Err(fl!("wake-name-too-long"));
     }
     if let Some(token) = name
         .iter()
         .find(|token| !vocabulary().contains(token.as_str()))
     {
-        return Err(format!(
-            "Could not learn the sound “{token}”. Try recording again."
-        ));
+        return Err(fl!("wake-sound-unknown", sound = token));
     }
     Ok(name.to_vec())
 }
@@ -79,7 +79,7 @@ pub(crate) fn pronunciation_from_utterance(tokens: &[String]) -> Result<Vec<Stri
 /// KWS keyword lines for "Hey <pronunciation>", accepting English "Hey" and 嘿.
 pub(crate) fn wake_keywords(pronunciation: &[String]) -> Result<String, String> {
     if pronunciation.is_empty() {
-        return Err("Record the name pronunciation first.".into());
+        return Err(fl!("wake-record-first"));
     }
     let name = pronunciation.join(" ");
     Ok(format!("HH EY1 {name} @HEY\nh ēi {name} @HEI"))
@@ -244,13 +244,19 @@ fn api() -> Result<&'static Api, String> {
     static API: OnceLock<Result<Api, String>> = OnceLock::new();
     API.get_or_init(|| {
         let path = crate::turn::onnxruntime_library()
-            .ok_or_else(|| "sherpa-onnx engine is not installed".to_string())?
+            .ok_or_else(|| fl!("voice-engine-missing"))?
             .with_file_name("libsherpa-onnx-c-api.so");
         // SAFETY: the managed engine's C API library has no load-time side
         // effects beyond linking its bundled ONNX Runtime.
         unsafe {
             let library = libloading::Library::new(&path)
-                .map_err(|error| format!("load {}: {error}", path.display()))?;
+                .map_err(|error| {
+                    fl!(
+                        "voice-engine-load-failed",
+                        path = path.display().to_string(),
+                        error = error.to_string()
+                    )
+                })?;
             macro_rules! sym {
                 ($name:literal) => {
                     *library
@@ -299,7 +305,7 @@ fn api() -> Result<&'static Api, String> {
 /// The C API loads models from paths, so the embedded models are written once
 /// to the user's cache.
 fn model_file(name: &str, bytes: &[u8]) -> Result<PathBuf, String> {
-    let home = std::env::var_os("HOME").ok_or("HOME is not set")?;
+    let home = std::env::var_os("HOME").ok_or_else(|| fl!("home-missing"))?;
     let dir = Path::new(&home).join(".cache/yuos/agent-ui/wake");
     let path = dir.join(name);
     if std::fs::metadata(&path).is_ok_and(|meta| meta.len() == bytes.len() as u64) {
@@ -357,12 +363,12 @@ impl PronunciationDecoder {
         config.rule3_min_utterance_length = 5.0;
         let recognizer = unsafe { (api.create_recognizer)(&config) };
         if recognizer.is_null() {
-            return Err("failed to create the pronunciation recognizer".into());
+            return Err(fl!("wake-recognizer-failed"));
         }
         let stream = unsafe { (api.create_recognizer_stream)(recognizer) };
         if stream.is_null() {
             unsafe { (api.destroy_recognizer)(recognizer) };
-            return Err("failed to create the pronunciation stream".into());
+            return Err(fl!("wake-recognizer-failed"));
         }
         Ok(Self {
             api,
@@ -480,7 +486,7 @@ impl Detector {
         // SAFETY: the config and its strings outlive the call.
         let spotter = unsafe { (api.create_kws)(&config) };
         if spotter.is_null() {
-            return Err("failed to create the keyword spotter".into());
+            return Err(fl!("wake-spotter-failed"));
         }
         // SAFETY: `spotter` is valid.
         let stream = unsafe { (api.create_kws_stream)(spotter) };
@@ -569,7 +575,7 @@ impl SpeakerEncoder {
         // SAFETY: the config and its strings outlive the call.
         let extractor = unsafe { (api.create_speaker)(&config) };
         if extractor.is_null() {
-            return Err("failed to create the speaker embedding extractor".into());
+            return Err(fl!("wake-speaker-failed"));
         }
         // SAFETY: `extractor` is valid.
         let dim = unsafe { (api.speaker_dim)(extractor) } as usize;

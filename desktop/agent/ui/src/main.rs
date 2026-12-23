@@ -1056,7 +1056,7 @@ impl Application for App {
                 Task::perform(
                     async {
                         let response = match cosmic::dialog::file_chooser::open::Dialog::new()
-                            .title("Continuity JSON file")
+                            .title(fl!("activity-continuity-file"))
                             .open_file()
                             .await
                         {
@@ -1064,7 +1064,7 @@ impl Application for App {
                             Err(cosmic::dialog::file_chooser::Error::Cancelled) => return None,
                             Err(error) => return Some(Err(error.to_string())),
                         };
-                        let path = response.url().to_file_path().map_err(|_| "Invalid file path".to_string());
+                        let path = response.url().to_file_path().map_err(|_| fl!("file-path-invalid"));
                         Some(path.and_then(|path| {
                             let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
                             std::fs::read_to_string(&path).map(|content| (name, content)).map_err(|e| e.to_string())
@@ -4841,7 +4841,7 @@ fn resolve_user_profile() -> (
     } else if !username.is_empty() {
         username.clone()
     } else {
-        "User".to_string()
+        fl!("user")
     };
 
     let home = env::var_os("HOME").map(std::path::PathBuf::from);

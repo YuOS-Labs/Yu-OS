@@ -68,7 +68,6 @@ fn acknowledgement() -> ActivityContinuityImportAcknowledgement {
 }
 
 fn detail_ready() -> Activities {
-    crate::localize::localize();
     Activities {
         visible: true,
         selected: Some(SOURCE.into()),
@@ -89,7 +88,6 @@ fn detail_ready() -> Activities {
 }
 
 fn list_ready() -> Activities {
-    crate::localize::localize();
     Activities {
         visible: true,
         ..Activities::default()

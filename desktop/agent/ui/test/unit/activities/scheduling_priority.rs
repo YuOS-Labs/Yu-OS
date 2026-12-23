@@ -6,7 +6,6 @@ use serde_json::json;
 const ACTIVITY: &str = "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee";
 
 fn ready(lifecycle: ActivityState) -> Activities {
-    crate::localize::localize();
     Activities {
         visible: true,
         selected: Some(ACTIVITY.into()),
@@ -138,7 +137,6 @@ fn scheduling_priority_terminal_state_blocks_mutation_without_starting_work() {
 
 #[test]
 fn scheduling_priority_revision_renders_without_a_fluent_placeholder() {
-    crate::localize::localize();
     let label = revision_label(9_007_199_254_740_993);
     assert_eq!(
         label.replace(['\u{2068}', '\u{2069}'], ""),

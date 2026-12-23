@@ -143,14 +143,15 @@ impl Activities {
                     Ok((name, content)) => {
                         self.continuity.file_name = name;
                         if content.len() > MAX_ACTIVITY_CONTINUITY_DOCUMENT_BYTES {
-                            self.continuity.input_error = Some(format!(
-                                "Activity continuity file exceeds {MAX_ACTIVITY_CONTINUITY_DOCUMENT_BYTES} bytes."
+                            self.continuity.input_error = Some(fl!(
+                                "activity-continuity-file-too-large",
+                                bytes = MAX_ACTIVITY_CONTINUITY_DOCUMENT_BYTES.to_string()
                             ));
                         } else if let Err(error) = ActivityContinuityDocument::from_json(content.as_bytes()) {
                             self.continuity.input_error = Some(error);
                         } else {
                             self.continuity.import_text = content;
-                            self.notice = Some("Continuity v1 document validated. Choose and confirm placement before import.".into());
+                            self.notice = Some(fl!("activity-continuity-validated"));
                         }
                     }
                     Err(error) => self.continuity.input_error = Some(error),
@@ -274,13 +275,13 @@ impl Activities {
         let mut row = Row::new()
             .spacing(8)
             .align_y(Alignment::Center)
-            .push(text("Export").size(13.5).font(medium()).width(Length::Fill))
+            .push(text(fl!("export")).size(13.5).font(medium()).width(Length::Fill))
             .push(sm_button(
                 None,
                 if matches!(self.pending, Some(super::Action::ExportContinuity(_))) {
-                    "Exporting…"
+                    fl!("exporting")
                 } else {
-                    "Export JSON"
+                    fl!("export-json")
                 },
                 Btn::Outline,
                 available.then_some(cont(Message::Export)),
@@ -288,7 +289,7 @@ impl Activities {
         if exported.is_some() {
             row = row.push(sm_button(
                 Some(icons::COPY),
-                "Copy JSON",
+                fl!("copy-json"),
                 Btn::Outline,
                 available.then_some(AppMessage::CopyActivityContinuity),
             ));
@@ -296,9 +297,10 @@ impl Activities {
         let mut card = Column::new().spacing(6).push(row);
         if let Some(exported) = exported {
             card = card.push(muted(
-                format!(
-                    "Ready · rev {} · {}",
-                    exported.document.lineage.revision, exported.document.lineage.id
+                fl!(
+                    "activity-continuity-ready",
+                    revision = exported.document.lineage.revision.to_string(),
+                    id = exported.document.lineage.id.as_str()
                 ),
                 12.0,
             ));
@@ -323,9 +325,9 @@ impl Activities {
                 .push(lucide(icons::FILE_TEXT, 13))
                 .push(
                     text(if state.file_name.is_empty() {
-                        "Choose JSON file…"
+                        fl!("activity-continuity-choose")
                     } else {
-                        state.file_name.as_str()
+                        state.file_name.clone()
                     })
                     .size(13.0)
                     .font(medium()),
@@ -341,7 +343,7 @@ impl Activities {
                 Row::new()
                     .spacing(8)
                     .align_y(Alignment::Center)
-                    .push(text("Import activity").size(15.0).font(medium()).width(Length::Fill))
+                    .push(text(fl!("activity-continuity-import")).size(15.0).font(medium()).width(Length::Fill))
                     .push(
                         widget::button::custom(lucide(icons::X, 14))
                             .padding([4, 6])
@@ -353,7 +355,7 @@ impl Activities {
 
         if let Some(document) = &document {
             let mut confirm = widget::checkbox(state.confirmed)
-                .label("Import as paused local activity")
+                .label(fl!("activity-continuity-import-paused"))
                 .size(13.0)
                 .text_size(13.0);
             if enabled && local {
@@ -365,7 +367,10 @@ impl Activities {
                         .spacing(8)
                         .align_y(Alignment::Center)
                         .push(text(document.intent.title.clone()).size(13.5).font(medium()))
-                        .push(muted(format!("rev {}", document.lineage.revision), 12.0)),
+                        .push(muted(
+                            fl!("revision", revision = document.lineage.revision.to_string()),
+                            12.0,
+                        )),
                 )
                 .push(
                     Row::new()
@@ -373,7 +378,7 @@ impl Activities {
                         .align_y(Alignment::Center)
                         .push(sm_button(
                             None,
-                            "Local machine",
+                            fl!("activity-continuity-local"),
                             if local { Btn::Secondary } else { Btn::Outline },
                             enabled.then_some(cont(if local {
                                 Message::ClearPlacement
@@ -392,13 +397,13 @@ impl Activities {
         let footer = Row::new()
             .spacing(8)
             .push(widget::space::horizontal())
-            .push(sm_button(None, "Cancel", Btn::Ghost, Some(cont(Message::ClearImport))))
+            .push(sm_button(None, fl!("cancel"), Btn::Ghost, Some(cont(Message::ClearImport))))
             .push(md_button(
                 None,
                 if matches!(self.pending, Some(super::Action::ImportContinuity { .. })) {
-                    "Importing…"
+                    fl!("importing")
                 } else {
-                    "Import"
+                    fl!("import")
                 },
                 Btn::Primary,
                 (enabled && local && state.confirmed).then_some(cont(Message::Import)),

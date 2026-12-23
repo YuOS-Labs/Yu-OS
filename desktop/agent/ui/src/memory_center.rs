@@ -180,8 +180,12 @@ impl MemoryCenter {
                         name: format!("CORRECTION-{stamp}.md"),
                         revision: "new".into(),
                         content: text_editor::Content::with_text(&format!(
-                            "User correction for {}\nOriginal revision: {}\n\n",
-                            entry.source, entry.revision
+                            "{}\n\n",
+                            fl!(
+                                "memory-correction-note",
+                                source = entry.source.as_str(),
+                                revision = entry.revision.as_str()
+                            )
                         )),
                     });
                 }
@@ -306,10 +310,10 @@ impl MemoryCenter {
 
         let mut tabs_row = Row::new().spacing(2);
         for (kind, label) in [
-            (MemoryKind::Notes, "Notes"),
-            (MemoryKind::Apps, "Apps"),
-            (MemoryKind::Conversations, "Chats"),
-            (MemoryKind::Semantic, "Index"),
+            (MemoryKind::Notes, fl!("memory-notes")),
+            (MemoryKind::Apps, fl!("memory-apps")),
+            (MemoryKind::Conversations, fl!("chats")),
+            (MemoryKind::Semantic, fl!("memory-index")),
         ] {
             let active = self.kind == kind;
             tabs_row = tabs_row.push(
@@ -383,7 +387,7 @@ impl MemoryCenter {
                 .spacing(6)
                 .align_y(Alignment::Center)
                 .push(lucide(icons::PLUS, 14))
-                .push(text("New").size(13.0).font(medium())),
+                .push(text(fl!("new")).size(13.0).font(medium())),
         )
         .padding([6, 13])
         .class(styles::btn(Btn::Primary))
@@ -392,7 +396,7 @@ impl MemoryCenter {
         let mut header = Row::new()
             .spacing(10)
             .align_y(Alignment::Center)
-            .push(text("Memory").size(20.0).font(semibold()))
+            .push(text(fl!("memory-center")).size(20.0).font(semibold()))
             .push(widget::space::horizontal())
             .push(tab_bar)
             .push(refresh_btn);
@@ -401,10 +405,10 @@ impl MemoryCenter {
         }
 
         let placeholder = match self.kind {
-            MemoryKind::Notes => "Search saved notes…",
-            MemoryKind::Apps => "Search app memories…",
-            MemoryKind::Conversations => "Search past chats…",
-            MemoryKind::Semantic => "Search indexed memories…",
+            MemoryKind::Notes => fl!("memory-search-notes"),
+            MemoryKind::Apps => fl!("memory-search-apps"),
+            MemoryKind::Conversations => fl!("memory-search-chats"),
+            MemoryKind::Semantic => fl!("memory-search-index"),
         };
         let mut search = text_field(placeholder, &self.query).width(Length::Fill);
         if !self.busy {
@@ -422,7 +426,7 @@ impl MemoryCenter {
                     .spacing(8)
                     .align_y(Alignment::Center)
                     .push(search)
-                    .push(sm_button(None, "Search", Btn::Outline, on(Message::Refresh))),
+                    .push(sm_button(None, fl!("search"), Btn::Outline, on(Message::Refresh))),
             );
 
         if let Some(error) = &self.error {
@@ -477,9 +481,9 @@ impl MemoryCenter {
 
         if self.inventory.entries.is_empty() && self.error.is_none() {
             let empty_msg = if self.kind == MemoryKind::Conversations && self.query.trim().is_empty() {
-                "Enter a keyword to search past chats"
+                fl!("memory-search-hint")
             } else {
-                "No memories yet"
+                fl!("memory-empty")
             };
             let mut empty = Column::new()
                 .spacing(10)
@@ -493,7 +497,7 @@ impl MemoryCenter {
                             .spacing(5)
                             .align_y(Alignment::Center)
                             .push(lucide(icons::PLUS, 13))
-                            .push(text("Add memory").size(12.5).font(medium())),
+                            .push(text(fl!("memory-add")).size(12.5).font(medium())),
                     )
                     .padding([6, 12])
                     .class(styles::btn(Btn::Outline))
@@ -512,13 +516,13 @@ impl MemoryCenter {
         if has_pane {
             let mut right = Column::new().spacing(12).width(Length::Fill);
             if let Some(editor) = &self.editor {
-                let mut name = text_field("Title (e.g. preferences.md)", &editor.name);
+                let mut name = text_field(fl!("memory-title-placeholder"), &editor.name);
                 if !self.busy && editor.revision == "new" {
                     name = name.on_input(|value| AppMessage::Memory(Message::Name(value)));
                 }
                 let card = Column::new()
                     .spacing(10)
-                    .push(text(if editor.revision == "new" { "New memory" } else { "Edit memory" }).size(15.0).font(semibold()))
+                    .push(text(if editor.revision == "new" { fl!("memory-new") } else { fl!("memory-edit") }).size(15.0).font(semibold()))
                     .push(name)
                     .push(
                         widget::text_editor(&editor.content)
@@ -532,8 +536,8 @@ impl MemoryCenter {
                         Row::new()
                             .spacing(8)
                             .push(widget::space::horizontal())
-                            .push(sm_button(None, "Cancel", Btn::Ghost, on(Message::CancelEdit)))
-                            .push(sm_button(None, "Save", Btn::Primary, on(Message::Save))),
+                            .push(sm_button(None, fl!("cancel"), Btn::Ghost, on(Message::CancelEdit)))
+                            .push(sm_button(None, fl!("save"), Btn::Primary, on(Message::Save))),
                     );
                 right = right.push(
                     container(card)
@@ -544,10 +548,10 @@ impl MemoryCenter {
             } else if let Some(entry) = &self.selected {
                 let mut actions = Row::new().spacing(6).align_y(Alignment::Center);
                 if entry.editable && matches!(entry.reference, MemoryReference::Note { .. }) {
-                    actions = actions.push(sm_button(Some(icons::PENCIL), "Edit", Btn::Outline, on(Message::Edit)));
+                    actions = actions.push(sm_button(Some(icons::PENCIL), fl!("edit"), Btn::Outline, on(Message::Edit)));
                 }
                 if !entry.editable {
-                    actions = actions.push(sm_button(Some(icons::PLUS), "Add note", Btn::Outline, on(Message::Correction)));
+                    actions = actions.push(sm_button(Some(icons::PLUS), fl!("memory-add-note"), Btn::Outline, on(Message::Correction)));
                 }
                 if entry.deletable {
                     actions = actions.push(
@@ -575,9 +579,9 @@ impl MemoryCenter {
                         Row::new()
                             .spacing(8)
                             .align_y(Alignment::Center)
-                            .push(muted("Remove this memory?", 12.5).width(Length::Fill))
-                            .push(sm_button(None, "Cancel", Btn::Ghost, Some(AppMessage::Memory(Message::Keep))))
-                            .push(sm_button(None, "Delete", Btn::Destructive, on(Message::Forget))),
+                            .push(muted(fl!("memory-remove-question"), 12.5).width(Length::Fill))
+                            .push(sm_button(None, fl!("cancel"), Btn::Ghost, Some(AppMessage::Memory(Message::Keep))))
+                            .push(sm_button(None, fl!("delete"), Btn::Destructive, on(Message::Forget))),
                     );
                 }
                 right = right.push(

@@ -12,7 +12,6 @@ fn follow_up(id: &str) -> FollowUp {
 
 #[test]
 fn queue_confirmation_keeps_the_displayed_selection_and_rejects_late_results() {
-    crate::localize::localize();
     let mut state = QueuePanel {
         task_id: Some("current".into()),
         queue: Some(FollowUpQueue {

@@ -19,14 +19,10 @@ use cosmic::iced::Subscription;
 use serde::{Deserialize, Serialize};
 use tokio::sync::mpsc::UnboundedSender;
 
-/// What the user says after the wake phrase in each enrollment step.
-pub(crate) const ENROLL_FOLLOW_UPS: [&str; 5] = [
-    "",
-    ", what's the weather today?",
-    ", set a timer for three minutes",
-    ", play some music",
-    ", it's me",
-];
+use crate::fl;
+
+/// How many wake phrases the user says while enrolling.
+pub(crate) const ENROLL_STEPS: usize = 5;
 
 const CHUNK_SAMPLES: usize = engine::SAMPLE_RATE / 50;
 
@@ -59,7 +55,7 @@ impl WakeConfig {
 
     /// Owner-only: the profile is a voice biometric.
     fn save(&self) -> Result<(), String> {
-        let path = Self::path().ok_or("HOME is not set")?;
+        let path = Self::path().ok_or_else(|| fl!("home-missing"))?;
         if let Some(parent) = path.parent() {
             std::fs::create_dir_all(parent).map_err(|error| error.to_string())?;
         }
@@ -139,11 +135,16 @@ impl WakeState {
     /// Wake phrase the user should say now, and the step number.
     pub(crate) fn prompt(&self) -> Option<(usize, String)> {
         let enrollment = self.enrollment.as_ref()?;
-        let step = enrollment.profile.len();
-        Some((
-            step + 1,
-            format!("Hey {}{}", self.draft.trim(), ENROLL_FOLLOW_UPS[step]),
-        ))
+        let step = enrollment.profile.len() + 1;
+        let name = self.draft.trim();
+        let phrase = match step {
+            1 => fl!("wake-prompt-name", name = name),
+            2 => fl!("wake-prompt-weather", name = name),
+            3 => fl!("wake-prompt-timer", name = name),
+            4 => fl!("wake-prompt-music", name = name),
+            _ => fl!("wake-prompt-me", name = name),
+        };
+        Some((step, phrase))
     }
 
     /// Always-on listener, run by the resident overlay instance.
@@ -190,7 +191,7 @@ impl WakeState {
 
     pub(crate) fn start_enrollment(&mut self) {
         if self.draft.trim().is_empty() {
-            self.error = Some("Enter a name first.".into());
+            self.error = Some(fl!("wake-name-required"));
             return;
         }
         self.error = None;
@@ -221,8 +222,7 @@ impl WakeState {
         if needs_pronunciation {
             let Some(pronunciation) = pronunciation else {
                 self.cancel_enrollment();
-                self.error =
-                    Some("Couldn't learn the name's pronunciation. Record it again.".into());
+                self.error = Some(fl!("wake-learn-failed"));
                 return;
             };
             match engine::wake_keywords(&pronunciation) {
@@ -245,14 +245,14 @@ impl WakeState {
             return;
         };
         enrollment.profile.push(embedding);
-        if enrollment.profile.len() < ENROLL_FOLLOW_UPS.len() {
+        if enrollment.profile.len() < ENROLL_STEPS {
             return;
         }
         let Some(enrollment) = self.enrollment.take() else {
             return;
         };
         let Some(pronunciation) = enrollment.pronunciation else {
-            self.error = Some("Couldn't learn the name's pronunciation.".into());
+            self.error = Some(fl!("wake-learn-failed"));
             return;
         };
         self.config = WakeConfig {
@@ -356,7 +356,7 @@ fn listen(key: &Key, tx: &UnboundedSender<Event>) -> Result<(), String> {
         .stdout(std::process::Stdio::piped())
         .stderr(std::process::Stdio::null())
         .spawn()
-        .map_err(|error| format!("start pw-record: {error}"))?;
+        .map_err(|error| format!("{}: {error}", fl!("mic-record-failed")))?;
     let mut audio = capture.stdout.take().ok_or("pw-record has no stdout")?;
     let mut bytes = vec![0u8; CHUNK_SAMPLES * 4];
     let result = 'capture: loop {
@@ -364,7 +364,7 @@ fn listen(key: &Key, tx: &UnboundedSender<Event>) -> Result<(), String> {
             break 'capture Ok(());
         }
         if let Err(error) = audio.read_exact(&mut bytes) {
-            break 'capture Err(format!("microphone capture ended: {error}"));
+            break 'capture Err(format!("{}: {error}", fl!("mic-ended")));
         }
         let chunk: Vec<f32> = bytes
             .chunks_exact(4)

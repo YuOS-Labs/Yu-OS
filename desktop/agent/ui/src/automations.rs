@@ -17,7 +17,9 @@ use serde_json::{Value, json};
 
 use crate::Message as AppMessage;
 use crate::bridge::{self, BridgeEndpoint};
+use crate::fl;
 use crate::icons::{self, lucide};
+use crate::pages::{month_day, nth_name};
 use crate::styles::{self, Btn};
 use crate::views::{colored, medium as medium_font, muted, semibold as semibold_font};
 
@@ -346,15 +348,15 @@ impl Draft {
     fn build_cron(&self) -> Result<(String, bool), String> {
         match self.cadence {
             Cadence::Daily => {
-                let (h, m) = self.parsed_hm().ok_or("Enter a valid time (00:00 – 23:59)")?;
+                let (h, m) = self.parsed_hm().ok_or_else(|| fl!("automation-time-invalid"))?;
                 Ok((format!("{m} {h} * * *"), false))
             }
             Cadence::Weekdays => {
-                let (h, m) = self.parsed_hm().ok_or("Enter a valid time (00:00 – 23:59)")?;
+                let (h, m) = self.parsed_hm().ok_or_else(|| fl!("automation-time-invalid"))?;
                 Ok((format!("{m} {h} * * 1-5"), false))
             }
             Cadence::Weekly => {
-                let (h, m) = self.parsed_hm().ok_or("Enter a valid time (00:00 – 23:59)")?;
+                let (h, m) = self.parsed_hm().ok_or_else(|| fl!("automation-time-invalid"))?;
                 let days: Vec<String> = self
                     .weekdays
                     .iter()
@@ -362,7 +364,7 @@ impl Draft {
                     .filter_map(|(i, on)| on.then(|| i.to_string()))
                     .collect();
                 if days.is_empty() {
-                    return Err("Select at least one weekday".to_string());
+                    return Err(fl!("automation-weekday-required"));
                 }
                 Ok((format!("{m} {h} * * {}", days.join(",")), false))
             }
@@ -379,13 +381,13 @@ impl Draft {
                 Ok((expr, false))
             }
             Cadence::Once => {
-                let (h, m) = self.parsed_hm().ok_or("Enter a valid time (00:00 – 23:59)")?;
+                let (h, m) = self.parsed_hm().ok_or_else(|| fl!("automation-time-invalid"))?;
                 Ok((format!("{m} {h} {} {} *", self.once_date.day(), self.once_date.month()), true))
             }
             Cadence::Custom => {
                 let expr = self.custom_cron.trim().to_string();
                 if expr.split_whitespace().count() != 5 {
-                    return Err("Cron expression must have 5 fields".to_string());
+                    return Err(fl!("automation-cron-invalid"));
                 }
                 Ok((expr, false))
             }
@@ -580,9 +582,9 @@ impl Automations {
                     self.feedback = Some((
                         false,
                         match self.draft.kind {
-                            ActionKind::Reminder => "Enter a reminder message".to_string(),
-                            ActionKind::Agent => "Enter instructions for Yu Agent".to_string(),
-                            ActionKind::Shell => "Enter a shell command".to_string(),
+                            ActionKind::Reminder => fl!("automation-reminder-required"),
+                            ActionKind::Agent => fl!("automation-agent-required"),
+                            ActionKind::Shell => fl!("automation-shell-required"),
                         },
                     ));
                     return Task::none();
@@ -647,7 +649,7 @@ impl Automations {
             }
             Message::RunNow(id) => {
                 self.busy = true;
-                self.feedback = Some((true, format!("Running {id}…")));
+                self.feedback = Some((true, fl!("tools-running", name = id.as_str())));
                 return call_cron(endpoint, "run", vec![id], Message::ActionDone);
             }
             Message::ToggleEnabled(id, currently_enabled) => {
@@ -670,12 +672,12 @@ impl Automations {
             Row::new()
                 .spacing(2)
                 .push(seg_btn(
-                    "Upcoming",
+                    fl!("automations-upcoming"),
                     self.tab == ViewTab::Upcoming,
                     wrap(Message::Tab(ViewTab::Upcoming)),
                 ))
                 .push(seg_btn(
-                    "All",
+                    fl!("activity-all"),
                     self.tab == ViewTab::All,
                     wrap(Message::Tab(ViewTab::All)),
                 )),
@@ -699,7 +701,7 @@ impl Automations {
                 .spacing(6)
                 .align_y(Alignment::Center)
                 .push(lucide(if self.creating { icons::X } else { icons::PLUS }, 14))
-                .push(medium(if self.creating { "Close" } else { "New" }, 13.0)),
+                .push(medium(if self.creating { fl!("close") } else { fl!("new") }, 13.0)),
         )
         .padding([6, 13])
         .class(styles::btn(if self.creating { Btn::Outline } else { Btn::Primary }))
@@ -713,7 +715,7 @@ impl Automations {
         let header = Row::new()
             .spacing(10)
             .align_y(Alignment::Center)
-            .push(semibold("Automations", 20.0).width(Length::Fill))
+            .push(semibold(fl!("automations"), 20.0).width(Length::Fill))
             .push(tab_bar)
             .push(refresh_btn)
             .push(new_btn);
@@ -750,7 +752,7 @@ impl Automations {
         match &self.jobs {
             None => {
                 left = left.push(
-                    container(muted("Loading…", 13.5))
+                    container(muted(fl!("loading"), 13.5))
                         .center_x(Length::Fill)
                         .padding([40, 0]),
                 );
@@ -798,14 +800,18 @@ impl Automations {
         let today = Local::now().date_naive();
         let (year, month) = self.cal_ym;
         let first_of_month = NaiveDate::from_ymd_opt(year, month, 1).unwrap_or(today);
-        let month_label = first_of_month.format("%B %Y").to_string();
+        let month_label = fl!(
+            "date-month-year",
+            month = nth_name(&fl!("months-long"), first_of_month.month0()),
+            year = first_of_month.year().to_string()
+        );
 
         let cal_head = Row::new()
             .spacing(4)
             .align_y(Alignment::Center)
             .push(semibold(month_label, 13.5).width(Length::Fill))
             .push(
-                button::custom(medium("Today", 11.0))
+                button::custom(medium(fl!("today"), 11.0))
                     .padding([3, 7])
                     .class(styles::btn(Btn::Ghost))
                     .on_press(wrap(Message::JumpToday)),
@@ -825,9 +831,9 @@ impl Automations {
 
         // Weekday letters (Sun..Sat)
         let mut dow_row = Row::new().spacing(2).width(Length::Fill);
-        for lbl in ["S", "M", "T", "W", "T", "F", "S"] {
+        for lbl in fl!("weekdays-narrow").split(' ') {
             dow_row = dow_row.push(
-                container(colored(lbl, 10.5, p.muted_foreground))
+                container(colored(lbl.to_string(), 10.5, p.muted_foreground))
                     .width(Length::FillPortion(1))
                     .center_x(Length::Fill),
             );
@@ -977,7 +983,7 @@ impl Automations {
             })
             .min_by_key(|(ts, _)| *ts);
 
-        let stat_row = |label: &'static str, count: usize, filter: StatusFilter| {
+        let stat_row = |label: String, count: usize, filter: StatusFilter| {
             let selected = self.tab == ViewTab::All && self.status_filter == Some(filter);
             let fg = if selected { p.ring } else { p.muted_foreground };
             button::custom(
@@ -998,12 +1004,12 @@ impl Automations {
 
         let mut col = Column::new()
             .spacing(2)
-            .push(stat_row("Active", active_count, StatusFilter::Active));
+            .push(stat_row(fl!("automations-active"), active_count, StatusFilter::Active));
         if past_count > 0 {
-            col = col.push(stat_row("Past", past_count, StatusFilter::Past));
+            col = col.push(stat_row(fl!("automations-past"), past_count, StatusFilter::Past));
         }
         if paused_count > 0 {
-            col = col.push(stat_row("Paused", paused_count, StatusFilter::Paused));
+            col = col.push(stat_row(fl!("activity-paused"), paused_count, StatusFilter::Paused));
         }
         if let Some((_, job)) = next_job {
             let when = job
@@ -1013,7 +1019,7 @@ impl Automations {
                 .unwrap_or_default();
             col = col
                 .push(container(hairline()).padding([6, 0]))
-                .push(container(colored("Next up", 11.0, p.muted_foreground)).padding([0, 8]))
+                .push(container(colored(fl!("automations-next-up"), 11.0, p.muted_foreground)).padding([0, 8]))
                 .push(container(medium(truncate_chars(&job.title, 32), 13.0)).padding([0, 8]))
                 .push(container(colored(when, 12.0, p.ring)).padding([0, 8]));
         }
@@ -1042,12 +1048,18 @@ impl Automations {
                 .spacing(8)
                 .align_y(Alignment::Center)
                 .push(colored(
-                    d.format("%A, %B %e, %Y").to_string().replace("  ", " "),
+                    fl!(
+                        "date-full",
+                        weekday = weekday_name(d),
+                        month = nth_name(&fl!("months-long"), d.month0()),
+                        day = d.day(),
+                        year = d.year().to_string()
+                    ),
                     12.5,
                     p.muted_foreground,
                 ))
                 .push(
-                    button::custom(colored("Show upcoming", 12.0, p.ring))
+                    button::custom(colored(fl!("automations-show-upcoming"), 12.0, p.ring))
                         .padding([2, 6])
                         .class(styles::btn(Btn::Ghost))
                         .on_press(wrap(Message::ClearDateFilter)),
@@ -1071,12 +1083,13 @@ impl Automations {
             rendered_any = true;
 
             let day_num = date.day().to_string();
+            let weekday = weekday_name(date);
             let day_label = if date == today {
-                format!("Today · {}", date.format("%A"))
+                format!("{} · {weekday}", fl!("today"))
             } else if date == today + Duration::days(1) {
-                format!("Tomorrow · {}", date.format("%A"))
+                format!("{} · {weekday}", fl!("tomorrow"))
             } else {
-                date.format("%A · %b %e").to_string().replace("  ", " ")
+                format!("{weekday} · {}", month_day(date.month(), date.day()))
             };
 
             let day_header = Column::new()
@@ -1098,7 +1111,7 @@ impl Automations {
 
             if entries.is_empty() {
                 day_section = day_section.push(
-                    container(muted("Nothing scheduled", 13.0))
+                    container(muted(fl!("automations-nothing"), 13.0))
                         .padding([18, 4]),
                 );
             } else {
@@ -1122,7 +1135,7 @@ impl Automations {
                         .spacing(5)
                         .align_y(Alignment::Center)
                         .push(lucide(icons::PLUS, 13))
-                        .push(medium("New automation", 12.5)),
+                        .push(medium(fl!("automation-new"), 12.5)),
                 )
                 .padding([6, 12])
                 .class(styles::btn(Btn::Outline))
@@ -1130,7 +1143,7 @@ impl Automations {
             );
             if !jobs.is_empty() {
                 actions = actions.push(
-                    button::custom(medium(format!("View all ({})", jobs.len()), 12.5))
+                    button::custom(medium(count_label(fl!("automations-view-all"), jobs.len()), 12.5))
                         .padding([6, 12])
                         .class(styles::btn(Btn::Ghost))
                         .on_press(wrap(Message::Tab(ViewTab::All))),
@@ -1140,7 +1153,7 @@ impl Automations {
                 .spacing(10)
                 .align_x(Alignment::Center)
                 .push(lucide(icons::CLOCK, 22))
-                .push(muted("No upcoming automations", 13.5))
+                .push(muted(fl!("automations-none-upcoming"), 13.5))
                 .push(actions);
             col = col.push(
                 container(empty_inner)
@@ -1161,14 +1174,14 @@ impl Automations {
                 .spacing(10)
                 .align_x(Alignment::Center)
                 .push(lucide(icons::CLOCK, 24))
-                .push(muted("No automations yet", 14.0))
+                .push(muted(fl!("automations-empty"), 14.0))
                 .push(
                     button::custom(
                         Row::new()
                             .spacing(5)
                             .align_y(Alignment::Center)
                             .push(lucide(icons::PLUS, 13))
-                            .push(medium("New automation", 13.0)),
+                            .push(medium(fl!("automation-new"), 13.0)),
                     )
                     .padding([7, 14])
                     .class(styles::btn(Btn::Primary))
@@ -1189,9 +1202,9 @@ impl Automations {
 
         if let Some(filter) = self.status_filter {
             let name = match filter {
-                StatusFilter::Active => "Active",
-                StatusFilter::Past => "Past",
-                StatusFilter::Paused => "Paused",
+                StatusFilter::Active => fl!("automations-active"),
+                StatusFilter::Past => fl!("automations-past"),
+                StatusFilter::Paused => fl!("activity-paused"),
             };
             col = col.push(
                 Row::new()
@@ -1199,7 +1212,7 @@ impl Automations {
                     .align_y(Alignment::Center)
                     .push(colored(name, 12.5, p.muted_foreground))
                     .push(
-                        button::custom(colored("Show all", 12.0, p.ring))
+                        button::custom(colored(fl!("automations-show-all"), 12.0, p.ring))
                             .padding([2, 6])
                             .class(styles::btn(Btn::Ghost))
                             .on_press(wrap(Message::ClearStatusFilter)),
@@ -1217,7 +1230,7 @@ impl Automations {
             let mut sec = Column::new().spacing(2).push(
                 Column::new()
                     .spacing(6)
-                    .push(colored(format!("Active ({})", active.len()), 12.0, p.muted_foreground))
+                    .push(colored(count_label(fl!("automations-active"), active.len()), 12.0, p.muted_foreground))
                     .push(hairline()),
             );
             for job in active {
@@ -1231,7 +1244,7 @@ impl Automations {
             let mut sec = Column::new().spacing(2).push(
                 Column::new()
                     .spacing(6)
-                    .push(colored(format!("Past ({})", past.len()), 12.0, p.muted_foreground))
+                    .push(colored(count_label(fl!("automations-past"), past.len()), 12.0, p.muted_foreground))
                     .push(hairline()),
             );
             for job in past {
@@ -1245,7 +1258,7 @@ impl Automations {
             let mut sec = Column::new().spacing(2).push(
                 Column::new()
                     .spacing(6)
-                    .push(colored(format!("Paused ({})", paused.len()), 12.0, p.muted_foreground))
+                    .push(colored(count_label(fl!("activity-paused"), paused.len()), 12.0, p.muted_foreground))
                     .push(hairline()),
             );
             for job in paused {
@@ -1256,10 +1269,10 @@ impl Automations {
 
         if !shown {
             let label = match self.status_filter {
-                Some(StatusFilter::Active) => "No active automations",
-                Some(StatusFilter::Past) => "No past automations",
-                Some(StatusFilter::Paused) => "No paused automations",
-                None => "No automations yet",
+                Some(StatusFilter::Active) => fl!("automations-none-active"),
+                Some(StatusFilter::Past) => fl!("automations-none-past"),
+                Some(StatusFilter::Paused) => fl!("automations-none-paused"),
+                None => fl!("automations-empty"),
             };
             col = col.push(
                 container(muted(label, 13.5))
@@ -1386,7 +1399,7 @@ impl Automations {
         let mut meta_parts = Vec::new();
         if job.enabled {
             if let Some(next) = job.next_run.as_deref().and_then(format_local_iso) {
-                meta_parts.push(format!("Next {next}"));
+                meta_parts.push(fl!("automation-next", time = next));
             }
         }
         if let Some(status) = job.last_status.as_deref() {
@@ -1396,9 +1409,9 @@ impl Automations {
                 .and_then(format_local_iso)
                 .unwrap_or_default();
             let label = match status {
-                "success" => if when.is_empty() { "Completed".to_string() } else { format!("Ran {when}") },
-                "failed" => if when.is_empty() { "Failed".to_string() } else { format!("Failed {when}") },
-                "timeout" => if when.is_empty() { "Timed out".to_string() } else { format!("Timed out {when}") },
+                "success" => if when.is_empty() { fl!("activity-completed") } else { fl!("automation-ran", time = when) },
+                "failed" => if when.is_empty() { fl!("automation-failed") } else { fl!("automation-failed-at", time = when) },
+                "timeout" => if when.is_empty() { fl!("automation-timed-out") } else { fl!("automation-timed-out-at", time = when) },
                 other => if when.is_empty() { other.to_string() } else { format!("{other} · {when}") },
             };
             meta_parts.push(label);
@@ -1420,7 +1433,7 @@ impl Automations {
                     Row::new()
                         .spacing(5)
                         .align_y(Alignment::Center)
-                        .push(medium("View result", 12.0))
+                        .push(medium(fl!("automation-view-result"), 12.0))
                         .push(lucide(icons::EXTERNAL_LINK, 11)),
                 )
                 .padding([5, 10])
@@ -1437,7 +1450,7 @@ impl Automations {
                         .spacing(5)
                         .align_y(Alignment::Center)
                         .push(lucide(icons::PLAY, 12))
-                        .push(medium("Run now", 12.0)),
+                        .push(medium(fl!("automation-run-now"), 12.0)),
                 )
                 .padding([5, 10])
                 .class(styles::btn(Btn::Outline))
@@ -1481,31 +1494,31 @@ impl Automations {
         let kind_bar = Row::new()
             .spacing(4)
             .push(pill_btn(
-                "Reminder",
+                fl!("automation-reminder"),
                 self.draft.kind == ActionKind::Reminder,
                 wrap(Message::ActionKind(ActionKind::Reminder)),
             ))
             .push(pill_btn(
-                "Yu Agent",
+                "Yu Agent".to_string(),
                 self.draft.kind == ActionKind::Agent,
                 wrap(Message::ActionKind(ActionKind::Agent)),
             ))
             .push(pill_btn(
-                "Shell",
+                fl!("automation-shell"),
                 self.draft.kind == ActionKind::Shell,
                 wrap(Message::ActionKind(ActionKind::Shell)),
             ));
 
-        let title_input = text_input::text_input("Name", &self.draft.title)
+        let title_input = text_input::text_input(fl!("name"), &self.draft.title)
             .on_input(|s| wrap(Message::TitleChanged(s)))
             .size(13.5)
             .padding([8, 12])
             .style(styles::input());
 
         let body_placeholder = match self.draft.kind {
-            ActionKind::Reminder => "Reminder message",
-            ActionKind::Agent => "What should Yu Agent do?",
-            ActionKind::Shell => "Shell command to run",
+            ActionKind::Reminder => fl!("automation-reminder-placeholder"),
+            ActionKind::Agent => fl!("automation-agent-placeholder"),
+            ActionKind::Shell => fl!("automation-shell-placeholder"),
         };
         let body_input = text_input::text_input(body_placeholder, &self.draft.body)
             .on_input(|s| wrap(Message::BodyChanged(s)))
@@ -1516,12 +1529,12 @@ impl Automations {
 
         let cadence_row = Row::new()
             .spacing(6)
-            .push(pill_btn("Daily", self.draft.cadence == Cadence::Daily, wrap(Message::Cadence(Cadence::Daily))))
-            .push(pill_btn("Weekdays", self.draft.cadence == Cadence::Weekdays, wrap(Message::Cadence(Cadence::Weekdays))))
-            .push(pill_btn("Weekly", self.draft.cadence == Cadence::Weekly, wrap(Message::Cadence(Cadence::Weekly))))
-            .push(pill_btn("Interval", self.draft.cadence == Cadence::Interval, wrap(Message::Cadence(Cadence::Interval))))
-            .push(pill_btn("Once", self.draft.cadence == Cadence::Once, wrap(Message::Cadence(Cadence::Once))))
-            .push(pill_btn("Custom", self.draft.cadence == Cadence::Custom, wrap(Message::Cadence(Cadence::Custom))));
+            .push(pill_btn(fl!("cadence-daily"), self.draft.cadence == Cadence::Daily, wrap(Message::Cadence(Cadence::Daily))))
+            .push(pill_btn(fl!("cadence-weekdays"), self.draft.cadence == Cadence::Weekdays, wrap(Message::Cadence(Cadence::Weekdays))))
+            .push(pill_btn(fl!("cadence-weekly"), self.draft.cadence == Cadence::Weekly, wrap(Message::Cadence(Cadence::Weekly))))
+            .push(pill_btn(fl!("cadence-interval"), self.draft.cadence == Cadence::Interval, wrap(Message::Cadence(Cadence::Interval))))
+            .push(pill_btn(fl!("cadence-once"), self.draft.cadence == Cadence::Once, wrap(Message::Cadence(Cadence::Once))))
+            .push(pill_btn(fl!("cadence-custom"), self.draft.cadence == Cadence::Custom, wrap(Message::Cadence(Cadence::Custom))));
 
         let time_picker = Row::new()
             .spacing(6)
@@ -1548,11 +1561,10 @@ impl Automations {
         let schedule_controls: Element<'_, AppMessage> = match self.draft.cadence {
             Cadence::Daily | Cadence::Weekdays => time_picker.into(),
             Cadence::Weekly => {
-                let labels = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
                 let mut days = Row::new().spacing(4);
-                for (i, lbl) in labels.iter().enumerate() {
+                for (i, lbl) in fl!("weekdays-short").split(' ').enumerate() {
                     days = days.push(pill_btn(
-                        lbl,
+                        lbl.to_string(),
                         self.draft.weekdays[i],
                         wrap(Message::ToggleWeekday(i as u8)),
                     ));
@@ -1566,11 +1578,11 @@ impl Automations {
             }
             Cadence::Interval => Row::new()
                 .spacing(6)
-                .push(pill_btn("15m", self.draft.interval_mins == 15, wrap(Message::IntervalMins(15))))
-                .push(pill_btn("30m", self.draft.interval_mins == 30, wrap(Message::IntervalMins(30))))
-                .push(pill_btn("1h", self.draft.interval_mins == 60, wrap(Message::IntervalMins(60))))
-                .push(pill_btn("2h", self.draft.interval_mins == 120, wrap(Message::IntervalMins(120))))
-                .push(pill_btn("6h", self.draft.interval_mins == 360, wrap(Message::IntervalMins(360))))
+                .push(pill_btn(fl!("duration-minutes", count = 15), self.draft.interval_mins == 15, wrap(Message::IntervalMins(15))))
+                .push(pill_btn(fl!("duration-minutes", count = 30), self.draft.interval_mins == 30, wrap(Message::IntervalMins(30))))
+                .push(pill_btn(fl!("duration-hours", count = 1), self.draft.interval_mins == 60, wrap(Message::IntervalMins(60))))
+                .push(pill_btn(fl!("duration-hours", count = 2), self.draft.interval_mins == 120, wrap(Message::IntervalMins(120))))
+                .push(pill_btn(fl!("duration-hours", count = 6), self.draft.interval_mins == 360, wrap(Message::IntervalMins(360))))
                 .into(),
             Cadence::Once => {
                 let today = Local::now().date_naive();
@@ -1578,11 +1590,18 @@ impl Automations {
                 for offset in 0..4i64 {
                     let d = today + Duration::days(offset);
                     let lbl = match offset {
-                        0 => "Today".to_string(),
-                        1 => "Tomorrow".to_string(),
-                        _ => d.format("%a %d").to_string(),
+                        0 => fl!("today"),
+                        1 => fl!("tomorrow"),
+                        _ => fl!(
+                            "date-weekday-day",
+                            weekday = nth_name(
+                                &fl!("weekdays-short"),
+                                d.weekday().num_days_from_sunday()
+                            ),
+                            day = d.day()
+                        ),
                     };
-                    days = days.push(pill_btn_owned(
+                    days = days.push(pill_btn(
                         lbl,
                         self.draft.once_date == d,
                         wrap(Message::OnceDate(d)),
@@ -1609,13 +1628,13 @@ impl Automations {
             .align_y(Alignment::Center)
             .push(colored(self.draft.summary(), 12.5, p.muted_foreground).width(Length::Fill))
             .push(
-                button::custom(medium("Cancel", 13.0))
+                button::custom(medium(fl!("cancel"), 13.0))
                     .padding([6, 12])
                     .class(styles::btn(Btn::Ghost))
                     .on_press(wrap(Message::ToggleCreator)),
             )
             .push(
-                button::custom(medium(if self.busy { "Creating…" } else { "Create" }, 13.0))
+                button::custom(medium(if self.busy { fl!("creating") } else { fl!("create") }, 13.0))
                     .padding([6, 14])
                     .class(styles::btn(Btn::Primary))
                     .on_press_maybe((!self.busy).then(|| wrap(Message::SubmitCreate))),
@@ -1626,7 +1645,7 @@ impl Automations {
             .push(
                 Row::new()
                     .align_y(Alignment::Center)
-                    .push(semibold("New automation", 15.0).width(Length::Fill))
+                    .push(semibold(fl!("automation-new"), 15.0).width(Length::Fill))
                     .push(kind_bar),
             )
             .push(title_input)
@@ -1734,7 +1753,7 @@ fn hairline<'a>() -> Element<'a, AppMessage> {
         .into()
 }
 
-fn seg_btn<'a>(label: &'a str, active: bool, msg: AppMessage) -> Element<'a, AppMessage> {
+fn seg_btn<'a>(label: String, active: bool, msg: AppMessage) -> Element<'a, AppMessage> {
     button::custom(medium(label, 12.5))
         .padding([5, 12])
         .class(theme::Button::Custom {
@@ -1782,11 +1801,7 @@ fn seg_btn<'a>(label: &'a str, active: bool, msg: AppMessage) -> Element<'a, App
         .into()
 }
 
-fn pill_btn<'a>(label: &'a str, active: bool, msg: AppMessage) -> Element<'a, AppMessage> {
-    pill_btn_owned(label.to_string(), active, msg)
-}
-
-fn pill_btn_owned<'a>(label: String, active: bool, msg: AppMessage) -> Element<'a, AppMessage> {
+fn pill_btn<'a>(label: String, active: bool, msg: AppMessage) -> Element<'a, AppMessage> {
     button::custom(medium(label, 12.0))
         .padding([5, 10])
         .class(theme::Button::Custom {
@@ -1929,6 +1944,14 @@ fn item_matches(item: &str, value: u32, min: u32, max: u32) -> bool {
     item.parse::<u32>().ok() == Some(value)
 }
 
+fn weekday_name(date: NaiveDate) -> String {
+    nth_name(&fl!("weekdays-long"), date.weekday().num_days_from_sunday())
+}
+
+fn count_label(label: String, count: usize) -> String {
+    fl!("label-count", label = label, count = count)
+}
+
 fn truncate_chars(s: &str, max: usize) -> String {
     let single = s.replace('\n', " ");
     let mut chars = single.chars();
@@ -1982,31 +2005,26 @@ fn human_schedule(expr: &str, one_shot: bool) -> String {
     if let (Ok(m), Ok(h)) = (min.parse::<u32>(), hour.parse::<u32>()) {
         let hm = format!("{h:02}:{m:02}");
         if one_shot && dom != "*" && mon != "*" {
-            return format!("Once · {mon}/{dom} at {hm}");
+            return fl!("schedule-once", month = mon, day = dom, time = hm);
         }
         if dom == "*" && mon == "*" {
-            return match dow {
-                "*" => format!("Daily at {hm}"),
-                "1-5" => format!("Weekdays at {hm}"),
-                "0,6" | "6,0" => format!("Weekends at {hm}"),
-                d => format!("{} at {hm}", format_weekdays(d)),
-            };
+            return fl!("schedule-days", days = cadence_days(dow), time = hm);
         }
         if dow == "*" && mon == "*" {
-            return format!("Monthly on day {dom} at {hm}");
+            return fl!("schedule-monthly", day = dom, time = hm);
         }
     }
     if let Some(step) = min.strip_prefix("*/") {
         if hour == "*" && dom == "*" && mon == "*" && dow == "*" {
-            return format!("Every {step} min");
+            return fl!("schedule-minutes", count = step);
         }
     }
     if min == "0" && dom == "*" && mon == "*" && dow == "*" {
         if hour == "*" {
-            return "Every hour".to_string();
+            return fl!("schedule-hours", count = 1);
         }
-        if let Some(step) = hour.strip_prefix("*/") {
-            return format!("Every {step} hours");
+        if let Some(step) = hour.strip_prefix("*/").and_then(|step| step.parse::<u32>().ok()) {
+            return fl!("schedule-hours", count = step);
         }
     }
     expr.to_string()
@@ -2014,7 +2032,7 @@ fn human_schedule(expr: &str, one_shot: bool) -> String {
 
 fn short_cadence_badge(expr: &str, one_shot: bool) -> String {
     if one_shot {
-        return "Once".to_string();
+        return fl!("cadence-once");
     }
     let parts: Vec<&str> = expr.split_whitespace().collect();
     if parts.len() != 5 {
@@ -2023,36 +2041,38 @@ fn short_cadence_badge(expr: &str, one_shot: bool) -> String {
     let (min, hour, dom, mon, dow) = (parts[0], parts[1], parts[2], parts[3], parts[4]);
     if let Some(step) = min.strip_prefix("*/") {
         if hour == "*" && dom == "*" && mon == "*" && dow == "*" {
-            return format!("Every {step}m");
+            return fl!("cadence-minutes", count = step);
         }
     }
     if min == "0" && dom == "*" && mon == "*" && dow == "*" {
         if hour == "*" {
-            return "Hourly".to_string();
+            return fl!("cadence-hourly");
         }
         if let Some(step) = hour.strip_prefix("*/") {
-            return format!("Every {step}h");
+            return fl!("cadence-hours", count = step);
         }
     }
     if dom == "*" && mon == "*" {
-        return match dow {
-            "*" => "Daily".to_string(),
-            "1-5" => "Weekdays".to_string(),
-            "0,6" | "6,0" => "Weekends".to_string(),
-            d => format_weekdays(d),
-        };
+        return cadence_days(dow);
     }
-    "Scheduled".to_string()
+    fl!("cadence-scheduled")
+}
+
+fn cadence_days(dow: &str) -> String {
+    match dow {
+        "*" => fl!("cadence-daily"),
+        "1-5" => fl!("cadence-weekdays"),
+        "0,6" | "6,0" => fl!("cadence-weekends"),
+        days => format_weekdays(days),
+    }
 }
 
 fn format_weekdays(raw: &str) -> String {
-    const NAMES: [&str; 7] = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+    let names = fl!("weekdays-short");
     let mut out = Vec::new();
     for tok in raw.split(',') {
-        if let Ok(n) = tok.parse::<usize>() {
-            if let Some(name) = NAMES.get(n % 7) {
-                out.push(*name);
-            }
+        if let Ok(n) = tok.parse::<u32>() {
+            out.push(nth_name(&names, n % 7));
         } else {
             return raw.to_string();
         }
@@ -2060,7 +2080,7 @@ fn format_weekdays(raw: &str) -> String {
     if out.is_empty() {
         raw.to_string()
     } else {
-        out.join(", ")
+        out.join(fl!("list-separator").as_str())
     }
 }
 
@@ -2069,11 +2089,12 @@ fn format_local_iso(raw: &str) -> Option<String> {
     let local = dt.with_timezone(&Local);
     let today = Local::now().date_naive();
     let d = local.date_naive();
-    if d == today {
-        Some(format!("Today {}", local.format("%H:%M")))
+    let day = if d == today {
+        fl!("today")
     } else if d == today + Duration::days(1) {
-        Some(format!("Tomorrow {}", local.format("%H:%M")))
+        fl!("tomorrow")
     } else {
-        Some(local.format("%b %e %H:%M").to_string().replace("  ", " "))
-    }
+        month_day(d.month(), d.day())
+    };
+    Some(format!("{day} {}", local.format("%H:%M")))
 }

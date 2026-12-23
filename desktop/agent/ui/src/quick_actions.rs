@@ -7,6 +7,7 @@ use std::process::{Command, Stdio};
 
 use serde_json::Value;
 
+use crate::fl;
 use crate::icons;
 use crate::session::ChatMessage;
 
@@ -32,14 +33,6 @@ pub(crate) struct QuickAction {
 }
 
 const MAX_ACTIONS: usize = 4;
-
-fn has_cjk(text: &str) -> bool {
-    text.chars().any(|c| ('\u{4E00}'..='\u{9FFF}').contains(&c))
-}
-
-fn pick<'a>(cjk: bool, zh: &'a str, en: &'a str) -> String {
-    if cjk { zh.to_string() } else { en.to_string() }
-}
 
 fn truncate_label(s: &str, max_chars: usize) -> String {
     let trimmed = s.trim();
@@ -76,7 +69,6 @@ fn push_unique(out: &mut Vec<QuickAction>, action: QuickAction) {
 /// Extract deduplicated, high-signal quick-jump actions for a completed assistant message.
 pub(crate) fn extract(message: &ChatMessage) -> Vec<QuickAction> {
     let mut out = Vec::new();
-    let cjk = has_cjk(&message.content);
 
     for call in &message.tool_calls {
         let failed = !call.id.is_empty()
@@ -88,7 +80,7 @@ pub(crate) fn extract(message: &ChatMessage) -> Vec<QuickAction> {
             continue;
         }
         let (name, input) = unwrap_tool_call(&call.name, &call.input);
-        if let Some(action) = action_for_tool(name, input, cjk) {
+        if let Some(action) = action_for_tool(name, input) {
             push_unique(&mut out, action);
         }
     }
@@ -113,7 +105,7 @@ fn unwrap_tool_call<'a>(name: &'a str, input: &'a Value) -> (&'a str, &'a Value)
     (name, input)
 }
 
-fn action_for_tool(name: &str, input: &Value, cjk: bool) -> Option<QuickAction> {
+fn action_for_tool(name: &str, input: &Value) -> Option<QuickAction> {
     if name == "yu_cron" {
         let cmd = input.get("command").and_then(Value::as_str).unwrap_or("");
         if matches!(cmd, "remove" | "disable") {
@@ -132,7 +124,7 @@ fn action_for_tool(name: &str, input: &Value, cjk: bool) -> Option<QuickAction> 
         let is_once = args.iter().any(|a| a == "--once");
         let label = match title.as_deref() {
             Some(t) => truncate_label(t, 22),
-            None => pick(cjk, "查看定时提醒", "Automations"),
+            None => fl!("automations"),
         };
         let icon = if is_once || label.contains("提醒") || label.to_lowercase().contains("remind") {
             icons::BELL
@@ -164,7 +156,7 @@ fn action_for_tool(name: &str, input: &Value, cjk: bool) -> Option<QuickAction> 
         if matches!(cmd, "set" | "add" | "write" | "update" | "save") {
             return Some(QuickAction {
                 icon: icons::BRAIN,
-                label: pick(cjk, "查看记忆", "Memory"),
+                label: fl!("memory-center"),
                 target: ActionTarget::Memory,
             });
         }
@@ -184,7 +176,7 @@ fn action_for_tool(name: &str, input: &Value, cjk: bool) -> Option<QuickAction> 
         "calendar" => {
             let label = str_field(input, &["title", "summary"])
                 .map(|t| truncate_label(t, 22))
-                .unwrap_or_else(|| pick(cjk, "打开日历", "Calendar"));
+                .unwrap_or_else(|| fl!("app-calendar"));
             Some(QuickAction {
                 icon: icons::CLOCK,
                 label,
@@ -196,7 +188,7 @@ fn action_for_tool(name: &str, input: &Value, cjk: bool) -> Option<QuickAction> 
         "email" | "yuos-mail" => {
             let label = str_field(input, &["subject"])
                 .map(|t| truncate_label(t, 22))
-                .unwrap_or_else(|| pick(cjk, "打开邮件", "Mail"));
+                .unwrap_or_else(|| fl!("app-mail"));
             Some(QuickAction {
                 icon: icons::MAIL_OPEN,
                 label,
@@ -222,7 +214,7 @@ fn action_for_tool(name: &str, input: &Value, cjk: bool) -> Option<QuickAction> 
             }
             Some(QuickAction {
                 icon: icons::FOLDER,
-                label: pick(cjk, "打开文件", "Files"),
+                label: fl!("files"),
                 target: ActionTarget::YuApp {
                     app_id: "yuos-files".to_string(),
                 },
@@ -241,7 +233,7 @@ fn action_for_tool(name: &str, input: &Value, cjk: bool) -> Option<QuickAction> 
             }
             Some(QuickAction {
                 icon: icons::FILE_TEXT,
-                label: pick(cjk, "打开编辑器", "Editor"),
+                label: fl!("app-editor"),
                 target: ActionTarget::YuApp {
                     app_id: "yuos-edit".to_string(),
                 },
@@ -249,66 +241,66 @@ fn action_for_tool(name: &str, input: &Value, cjk: bool) -> Option<QuickAction> 
         }
         "audio-manager" => Some(QuickAction {
             icon: icons::SETTINGS_2,
-            label: pick(cjk, "声音设置", "Sound"),
+            label: fl!("settings-sound"),
             target: ActionTarget::SettingsPane("sound".to_string()),
         }),
         "display-manager" => Some(QuickAction {
             icon: icons::MONITOR,
-            label: pick(cjk, "显示设置", "Displays"),
+            label: fl!("settings-displays"),
             target: ActionTarget::SettingsPane("displays".to_string()),
         }),
         "bluetooth-manager" => Some(QuickAction {
             icon: icons::SETTINGS_2,
-            label: pick(cjk, "蓝牙设置", "Bluetooth"),
+            label: fl!("settings-bluetooth"),
             target: ActionTarget::SettingsPane("bluetooth".to_string()),
         }),
         "network-manager" => Some(QuickAction {
             icon: icons::WIFI,
-            label: pick(cjk, "网络设置", "Network"),
+            label: fl!("settings-network"),
             target: ActionTarget::SettingsPane("network".to_string()),
         }),
         "power-manager" => Some(QuickAction {
             icon: icons::SETTINGS_2,
-            label: pick(cjk, "电源设置", "Power"),
+            label: fl!("settings-power"),
             target: ActionTarget::SettingsPane("power".to_string()),
         }),
         "accessibility-manager" => Some(QuickAction {
             icon: icons::SETTINGS_2,
-            label: pick(cjk, "辅助功能", "Accessibility"),
+            label: fl!("settings-accessibility"),
             target: ActionTarget::SettingsPane("accessibility".to_string()),
         }),
         "yuos-settings" => {
             let pane = str_field(input, &["pane", "page", "section"]).unwrap_or("");
             Some(QuickAction {
                 icon: icons::SETTINGS,
-                label: pick(cjk, "系统设置", "Settings"),
+                label: fl!("settings"),
                 target: ActionTarget::SettingsPane(pane.to_string()),
             })
         }
         "yuos-store" | "pkg" => Some(QuickAction {
             icon: icons::PACKAGE,
-            label: pick(cjk, "应用商店", "App Store"),
+            label: fl!("app-store"),
             target: ActionTarget::YuApp {
                 app_id: "yuos-store".to_string(),
             },
         }),
         "yuos-term" => Some(QuickAction {
             icon: icons::MONITOR,
-            label: pick(cjk, "终端", "Terminal"),
+            label: fl!("app-terminal"),
             target: ActionTarget::YuApp {
                 app_id: "yuos-term".to_string(),
             },
         }),
         "yuos-player" => Some(QuickAction {
             icon: icons::PLAY,
-            label: pick(cjk, "播放器", "Player"),
+            label: fl!("app-player"),
             target: ActionTarget::YuApp {
                 app_id: "yuos-player".to_string(),
             },
         }),
         "notify" | "yuos-notifications" => Some(QuickAction {
             icon: icons::BELL,
-            label: pick(cjk, "通知收件箱", "Inbox"),
+            label: fl!("inbox"),
             target: ActionTarget::Inbox,
         }),
         "yuos-browser" | "search" | "web" | "browser-attached" => {

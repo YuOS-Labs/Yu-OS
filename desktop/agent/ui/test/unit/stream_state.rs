@@ -6,7 +6,6 @@ use yuos_agent_protocol::{
 };
 
 fn active_stream() -> (StreamState, SessionState, u64) {
-    crate::localize::localize();
     let mut sessions = SessionState::default();
     let session = sessions.begin_stream("hello".into());
     let (abort, _) = AbortHandle::new_pair();

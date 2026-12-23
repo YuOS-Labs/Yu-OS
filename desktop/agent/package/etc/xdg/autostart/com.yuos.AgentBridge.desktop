@@ -1,7 +1,9 @@
 [Desktop Entry]
 Type=Application
 Name=Yu Agent Bridge
+Name[zh_CN]=Yu Agent 桥接服务
 Comment=Start the local Yu Agent presentation service at graphical login
+Comment[zh_CN]=登录桌面时启动本地 Yu Agent 界面服务
 Exec=/usr/bin/systemctl --user start yuos-agent-bridge.service
 TryExec=/usr/local/bin/yuos-agent-bridge
 Terminal=false

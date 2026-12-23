@@ -318,14 +318,14 @@ impl QueuePanel {
                 footer = footer
                     .push(text_button(
                         None,
-                        "Clear",
+                        fl!("clear"),
                         Btn::Ghost,
                         22.0,
                         Some(AppMessage::Queue(Message::AskAll)),
                     ))
                     .push(text_button(
                         Some(icons::SEND),
-                        "Send all",
+                        fl!("send-all"),
                         Btn::Outline,
                         22.0,
                         editable.then_some(AppMessage::QueueSendAll),

@@ -9,6 +9,7 @@ use cosmic::{Element, Theme, theme, widget};
 use serde_json::{Value, json};
 
 use crate::bridge::{self, BridgeEndpoint, SessionSummary, SessionUpdateRequest};
+use crate::fl;
 use crate::icons::{self, lucide};
 use crate::styles::{self, Btn};
 use crate::views::{colored, medium, muted, semibold};
@@ -123,7 +124,7 @@ fn mono() -> Font {
 }
 
 /// `sm`-sized shadcn button (h-8, px-3, text-sm).
-pub(crate) fn sm_button<'a>(icon: Option<&'static [u8]>, label: &'a str, kind: Btn, on: Option<AppMessage>) -> Element<'a, AppMessage> {
+pub(crate) fn sm_button<'a>(icon: Option<&'static [u8]>, label: impl Into<std::borrow::Cow<'a, str>> + 'a, kind: Btn, on: Option<AppMessage>) -> Element<'a, AppMessage> {
     let mut row = Row::new().spacing(6).align_y(Alignment::Center);
     if let Some(icon) = icon {
         row = row.push(lucide(icon, 14));
@@ -138,7 +139,7 @@ pub(crate) fn sm_button<'a>(icon: Option<&'static [u8]>, label: &'a str, kind: B
 }
 
 /// Default shadcn button (h-9, px-4, text-sm).
-pub(crate) fn md_button<'a>(icon: Option<&'static [u8]>, label: &'a str, kind: Btn, on: Option<AppMessage>) -> button::Button<'a, AppMessage> {
+pub(crate) fn md_button<'a>(icon: Option<&'static [u8]>, label: impl Into<std::borrow::Cow<'a, str>> + 'a, kind: Btn, on: Option<AppMessage>) -> button::Button<'a, AppMessage> {
     let mut row = Row::new().spacing(8).align_y(Alignment::Center);
     if let Some(icon) = icon {
         row = row.push(lucide(icon, 16));
@@ -170,7 +171,10 @@ pub(crate) fn text_field<'a>(placeholder: impl Into<String>, value: &'a str) -> 
 }
 // ---------- time formatting ----------
 
-const MONTHS: [&str; 12] = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+/// The `index`th word of a space-separated translation, for month and weekday names.
+pub(crate) fn nth_name(names: &str, index: u32) -> String {
+    names.split(' ').nth(index as usize).unwrap_or_default().to_string()
+}
 
 pub(crate) fn civil(ms: i64) -> (i64, u32, u32, i64) {
     let days = ms.div_euclid(86_400_000);
@@ -186,25 +190,29 @@ pub(crate) fn civil(ms: i64) -> (i64, u32, u32, i64) {
     (yoe + era * 400 + i64::from(m <= 2), m, d, secs)
 }
 
+/// "Jan 5", or "1月5日".
+pub(crate) fn month_day(month: u32, day: u32) -> String {
+    fl!("date-month-day", month = nth_name(&fl!("months-short"), month - 1), day = day)
+}
+
 fn relative(ms: i64) -> String {
     let delta = (crate::session::now_ms() - ms).max(0) / 1000;
     if delta < 60 {
-        "Just now".into()
+        fl!("notice-just-now")
     } else if delta < 3600 {
-        format!("{}m", delta / 60)
+        fl!("minutes-ago", count = (delta / 60))
     } else if delta < 86_400 {
-        format!("{}h", delta / 3600)
+        fl!("hours-ago", count = (delta / 3600))
     } else {
         let (_, m, d, _) = civil(ms);
-        format!("{} {d}", MONTHS[m as usize - 1])
+        month_day(m, d)
     }
 }
 
 pub(crate) fn locale(ms: i64) -> String {
-    let (y, m, d, secs) = civil(ms);
-    let (h, min, s) = (secs / 3600, secs / 60 % 60, secs % 60);
-    let (h12, ampm) = match h { 0 => (12, "AM"), 1..=11 => (h, "AM"), 12 => (12, "PM"), _ => (h - 12, "PM") };
-    format!("{m}/{d}/{y}, {h12}:{min:02}:{s:02} {ampm}")
+    chrono::DateTime::from_timestamp_millis(ms)
+        .map(|time| time.format(&fl!("format-date-time")).to_string())
+        .unwrap_or_default()
 }
 
 fn parse_time(value: &Value) -> Option<i64> {
@@ -350,9 +358,9 @@ impl Pages {
             _ => (Vec::new(), 0),
         };
         let header = Row::new()
-            .push(text("Inbox").size(20.0).font(semibold()))
+            .push(text(fl!("inbox")).size(20.0).font(semibold()))
             .push(
-                container(muted(format!("{unread} unread"), 11.0))
+                container(muted(fl!("unread-count", count = unread), 11.0))
                     .padding([2, 8])
                     .class(style(|p| boxed(Some(p.secondary), p.muted_foreground, None, 999.0))),
             )
@@ -360,7 +368,7 @@ impl Pages {
             .push(
                 Row::new()
                     .push(container(widget::Space::new().width(Length::Fixed(6.0)).height(Length::Fixed(6.0))).class(theme::Container::custom(styles::green_dot)))
-                    .push(muted("Live", 11.0))
+                    .push(muted(fl!("live"), 11.0))
                     .spacing(6)
                     .align_y(Alignment::Center),
             )
@@ -379,7 +387,7 @@ impl Pages {
                     .class(style(|p| boxed(None, p.foreground, Some(p.border), 10.0))),
             );
         }
-        let segment = |label: &'static str, active: bool, on: bool| -> Element<'static, AppMessage> {
+        let segment = |label: String, active: bool, on: bool| -> Element<'static, AppMessage> {
             let label = text(label).size(12.0).font(medium());
             button::custom(label)
                 .padding([4, 12])
@@ -394,12 +402,12 @@ impl Pages {
         };
         let controls = Row::new()
             .push(
-                container(Row::new().push(segment("All", !self.unread_only, false)).push(segment("Unread", self.unread_only, true)))
+                container(Row::new().push(segment(fl!("activity-all"), !self.unread_only, false)).push(segment(fl!("activity-notification-unread"), self.unread_only, true)))
                     .padding(4)
                     .class(style(|p| boxed(Some(styles::alpha(p.secondary, 0.6)), p.foreground, None, 10.0))),
             )
             .push(widget::Space::new().width(Length::Fill))
-            .push(sm_button(Some(icons::CHECK_CHECK), "Mark all read", Btn::Ghost, (unread > 0).then(|| AppMessage::Pages(Message::Notify("notification.read_all", None)))))
+            .push(sm_button(Some(icons::CHECK_CHECK), fl!("mark-all-read"), Btn::Ghost, (unread > 0).then(|| AppMessage::Pages(Message::Notify("notification.read_all", None)))))
             .align_y(Alignment::Center);
         page = page.push(controls);
         let shown: Vec<&Value> = notices.iter().filter(|n| !self.unread_only || str_of(n, &["state"]) == "unread").collect();
@@ -411,8 +419,8 @@ impl Pages {
                         .center_y(Length::Fixed(48.0))
                         .class(style(|p| boxed(Some(styles::alpha(p.secondary, 0.5)), p.muted_foreground, None, 16.0))),
                 )
-                .push(container(text(if self.unread_only { "Nothing unread" } else { "You're all caught up" }).size(14.0).font(medium())).padding([12, 0, 0, 0]))
-                .push(container(muted("New alerts will appear here.", 12.0)).padding([4, 0, 0, 0]))
+                .push(container(text(if self.unread_only { fl!("inbox-none-unread") } else { fl!("inbox-empty") }).size(14.0).font(medium())).padding([12, 0, 0, 0]))
+                .push(container(muted(fl!("inbox-hint"), 12.0)).padding([4, 0, 0, 0]))
                 .align_x(Alignment::Center);
             page = page.push(
                 container(empty)
@@ -470,7 +478,7 @@ impl Pages {
         }
         if unread {
             right = right.push(
-                button::custom(Row::new().push(lucide(icons::MAIL_OPEN, 14)).push(text("Mark read").size(14.0).font(medium())).spacing(6).align_y(Alignment::Center))
+                button::custom(Row::new().push(lucide(icons::MAIL_OPEN, 14)).push(text(fl!("mark-read")).size(14.0).font(medium())).spacing(6).align_y(Alignment::Center))
                     .height(Length::Fixed(32.0))
                     .padding([0, 8])
                     .class(styles::btn(Btn::Ghost))
@@ -481,10 +489,10 @@ impl Pages {
         let more: Element<'static, AppMessage> = if self.notice_menu.as_deref() == Some(id.as_str()) {
             let mut menu = Column::new().spacing(2);
             if str_of(&n, &["state"]) != "acknowledged" {
-                menu = menu.push(menu_item(icons::BELL_OFF, "Acknowledge", None, Message::Notify("notification.acknowledge", Some(id.clone()))));
+                menu = menu.push(menu_item(icons::BELL_OFF, fl!("acknowledge"), None, Message::Notify("notification.acknowledge", Some(id.clone()))));
                 menu = menu.push(container(hrule()).padding([4, 0]));
             }
-            menu = menu.push(menu_item(icons::X, "Dismiss", None, Message::Notify("notification.dismiss", Some(id.clone()))));
+            menu = menu.push(menu_item(icons::X, fl!("dismiss"), None, Message::Notify("notification.dismiss", Some(id.clone()))));
             widget::popover(more)
                 .popup(container(menu).width(Length::Fixed(176.0)).padding(4).class(theme::Container::custom(styles::card)))
                 .position(widget::popover::Position::Bottom)
@@ -503,7 +511,7 @@ impl Pages {
         }
         body = body.push(
             container(
-                button::custom(Row::new().push(muted("Details", 11.0)).push(lucide(if expanded { icons::CHEVRON_UP } else { icons::CHEVRON_DOWN }, 12)).spacing(4).align_y(Alignment::Center))
+                button::custom(Row::new().push(muted(fl!("details"), 11.0)).push(lucide(if expanded { icons::CHEVRON_UP } else { icons::CHEVRON_DOWN }, 12)).spacing(4).align_y(Alignment::Center))
                     .padding(0)
                     .class(styles::btn(Btn::Subtle))
                     .on_press(AppMessage::Pages(Message::ToggleNotice(id.clone()))),
@@ -513,7 +521,7 @@ impl Pages {
         if expanded {
             let mut meta = format!("{} · {}", str_of(&n, &["source"]), str_of(&n, &["kind"]));
             if let Some(count) = n.get("occurrences").and_then(Value::as_u64).filter(|c| *c > 1) {
-                meta.push_str(&format!(" · {count} updates"));
+                meta.push_str(&format!(" · {}", fl!("notice-updates", count = count)));
             }
             body = body.push(container(muted(meta, 11.0)).padding([8, 0, 0, 0]));
         }
@@ -539,9 +547,9 @@ impl Pages {
     ) -> Element<'a, AppMessage> {
         let s = &self.settings;
         let mut nav = Column::new().spacing(2).push(
-            container(text("SETTINGS").size(12.0).font(semibold()).class(theme::Text::Color(styles::active().muted_foreground))).padding([0, 8, 8, 8]),
+            container(text(fl!("settings-heading")).size(12.0).font(semibold()).class(theme::Text::Color(styles::active().muted_foreground))).padding([0, 8, 8, 8]),
         );
-        let item = |key: &'static str, label: &'static str| -> Element<'static, AppMessage> {
+        let item = |key: &'static str, label: String| -> Element<'static, AppMessage> {
             let active = s.tab == key;
             button::custom(text(label).size(14.0))
                 .width(Length::Fill)
@@ -556,10 +564,10 @@ impl Pages {
                 .into()
         };
         nav = nav
-            .push(item("appearance", "Appearance"))
-            .push(item("wake", "Voice wake"))
-            .push(item("archived", "Archived"))
-            .push(item("about", "About"));
+            .push(item("appearance", fl!("appearance")))
+            .push(item("wake", fl!("voice-wake")))
+            .push(item("archived", fl!("archived")))
+            .push(item("about", fl!("about")));
         let panel = match s.tab {
             "archived" => self.archived_view(),
             "wake" => wake_view(wake),
@@ -581,7 +589,7 @@ impl Pages {
         let px = chat_font_size.round() as u32;
 
         let mut header_row = Row::new()
-            .push(text("Chat font size").size(14.0).font(medium()))
+            .push(text(fl!("chat-font-size")).size(14.0).font(medium()))
             .push(widget::space::horizontal())
             .push(muted(format!("{px} px"), 12.5))
             .spacing(8)
@@ -625,7 +633,7 @@ impl Pages {
 
         let preview = container(
             Column::new()
-                .push(text("The quick brown fox jumps over the lazy dog.").size(chat_font_size))
+                .push(text(fl!("font-preview")).size(chat_font_size))
                 .push(
                     text(format!("let font_size = {px};"))
                         .size((chat_font_size - 1.5).max(10.5))
@@ -644,7 +652,7 @@ impl Pages {
             .push(preview);
 
         let voice_reply_row = Row::new()
-            .push(text("Voice reply").size(14.0).font(medium()))
+            .push(text(fl!("voice-reply")).size(14.0).font(medium()))
             .push(widget::space::horizontal())
             .push(crate::automations::toggle_switch(
                 voice_prefs.voice_reply,
@@ -654,7 +662,12 @@ impl Pages {
             .width(Length::Fill);
 
         let mut duration_row = Row::new().spacing(6).width(Length::Fill);
-        for &(label, value) in crate::overlay::VOICE_HUD_DURATION_OPTIONS {
+        for &value in crate::overlay::VOICE_HUD_DURATION_OPTIONS {
+            let label = match value {
+                None => fl!("never"),
+                Some(seconds) if seconds < 60 => fl!("duration-seconds", count = seconds),
+                Some(seconds) => fl!("duration-minutes", count = (seconds / 60)),
+            };
             let selected = voice_prefs.hud_duration_secs == value;
             duration_row = duration_row.push(
                 button::custom(
@@ -672,12 +685,12 @@ impl Pages {
 
         let duration_section = Column::new()
             .spacing(10)
-            .push(text("Popup duration").size(14.0).font(medium()))
+            .push(text(fl!("popup-duration")).size(14.0).font(medium()))
             .push(duration_row);
 
         let voice_card = Column::new()
             .spacing(14)
-            .push(text("Voice").size(14.0).font(medium()))
+            .push(text(fl!("voice")).size(14.0).font(medium()))
             .push(voice_reply_row)
             .push(hrule())
             .push(duration_section);
@@ -694,7 +707,7 @@ impl Pages {
         };
         let mut avatar_card = Column::new()
             .spacing(6)
-            .push(container(text("Avatar").size(14.0).font(medium())).padding([0, 0, 8, 0]))
+            .push(container(text(fl!("avatar")).size(14.0).font(medium())).padding([0, 0, 8, 0]))
             .push(
                 Row::new()
                     .spacing(6)
@@ -716,7 +729,7 @@ impl Pages {
             container(
                 Column::new()
                     .spacing(16)
-                    .push(title("Appearance"))
+                    .push(title(fl!("appearance")))
                     .push(
                         container(avatar_card)
                             .padding(20)
@@ -747,12 +760,12 @@ impl Pages {
 
     fn archived_view(&self) -> Element<'_, AppMessage> {
         let p = styles::active();
-        let mut content = Column::new().spacing(16).push(title("Archived"));
+        let mut content = Column::new().spacing(16).push(title(fl!("archived")));
         if let Some(error) = self.settings.archived_feedback.as_deref() {
             content = content.push(colored(error, 12.5, p.destructive));
         }
         let body: Element<'_, AppMessage> = match &self.settings.archived {
-            None => container(muted("Loading…", 13.0))
+            None => container(muted(fl!("loading"), 13.0))
                 .padding(20)
                 .width(Length::Fill)
                 .class(theme::Container::custom(styles::card))
@@ -762,7 +775,7 @@ impl Pages {
                 .width(Length::Fill)
                 .class(theme::Container::custom(styles::card))
                 .into(),
-            Some(Ok(items)) if items.is_empty() => container(muted("No archived conversations.", 13.5))
+            Some(Ok(items)) if items.is_empty() => container(muted(fl!("archived-empty"), 13.5))
                 .padding(20)
                 .width(Length::Fill)
                 .class(theme::Container::custom(styles::card))
@@ -790,7 +803,7 @@ impl Pages {
                     .on_press(AppMessage::OpenArchivedSession(item.clone()));
                     let restore = sm_button(
                         Some(icons::ARCHIVE_RESTORE),
-                        "Restore",
+                        fl!("restore"),
                         Btn::Outline,
                         Some(AppMessage::Pages(Message::RestoreArchived(item.id.clone()))),
                     );
@@ -827,7 +840,7 @@ impl Pages {
     }
 
     fn about_view<'a>(&'a self, provider: &str, model: &str, hostname: &str) -> Element<'a, AppMessage> {
-        let row = |label: &'static str, value: String| -> Element<'static, AppMessage> {
+        let row = |label: String, value: String| -> Element<'static, AppMessage> {
             Row::new()
                 .push(muted(label, 14.0).width(Length::Fixed(120.0)))
                 .push(text(if value.is_empty() { "—".to_string() } else { value }).size(14.0).font(mono()))
@@ -835,14 +848,14 @@ impl Pages {
         };
         let card = Column::new()
             .spacing(8)
-            .push(row("Version", env!("CARGO_PKG_VERSION").to_string()))
-            .push(row("Hostname", hostname.to_string()))
-            .push(row("Provider", provider.to_string()))
-            .push(row("Model", model.to_string()));
+            .push(row(fl!("version"), env!("CARGO_PKG_VERSION").to_string()))
+            .push(row(fl!("hostname"), hostname.to_string()))
+            .push(row(fl!("provider"), provider.to_string()))
+            .push(row(fl!("model"), model.to_string()));
         container(
             Column::new()
-                .push(title("About"))
-                .push(container(muted("yu agent web — running locally, served by yu agent serve", 12.0)).padding([4, 0, 0, 0]))
+                .push(title(fl!("about")))
+                .push(container(muted(fl!("about-hint"), 12.0)).padding([4, 0, 0, 0]))
                 .push(container(container(card).padding(20).width(Length::Fill).class(theme::Container::custom(styles::card))).padding([16, 0, 0, 0])),
         )
         .padding(24)
@@ -852,7 +865,7 @@ impl Pages {
 
 }
 
-fn menu_item(icon: &'static [u8], label: &'static str, _shortcut: Option<&str>, message: Message) -> Element<'static, AppMessage> {
+fn menu_item(icon: &'static [u8], label: String, _shortcut: Option<&str>, message: Message) -> Element<'static, AppMessage> {
     button::custom(Row::new().push(lucide(icon, 16)).push(text(label).size(14.0)).spacing(8).align_y(Alignment::Center))
         .width(Length::Fill)
         .padding([6, 8])
@@ -864,7 +877,7 @@ fn menu_item(icon: &'static [u8], label: &'static str, _shortcut: Option<&str>, 
 /// Native `<select>` look-alike: bordered trigger with a chevron and a card popup.
 pub(crate) fn dropdown<'a>(
     current: Option<String>,
-    placeholder: &'a str,
+    placeholder: String,
     options: Vec<(String, AppMessage)>,
     open: bool,
     toggle: Option<AppMessage>,
@@ -962,20 +975,20 @@ fn select_style(t: &Theme) -> button::Style {
 fn wake_view(wake: &crate::wake::WakeState) -> Element<'_, AppMessage> {
     let p = styles::active();
     let enrolling = wake.is_enrolling();
-    let mut name_input = text_field("Name", &wake.draft).width(Length::Fixed(220.0));
+    let mut name_input = text_field(fl!("wake-name"), &wake.draft).width(Length::Fixed(220.0));
     if !enrolling {
         name_input = name_input
             .on_input(AppMessage::WakeName)
             .on_submit(|_| AppMessage::WakeEnabled(true));
     }
     let name_row = Row::new()
-        .push(text("Name").size(14.0).font(medium()))
+        .push(text(fl!("wake-name")).size(14.0).font(medium()))
         .push(widget::space::horizontal())
         .push(name_input)
         .align_y(Alignment::Center)
         .width(Length::Fill);
 
-    let phrase = format!("Listen for \u{201c}Hey {}\u{201d}", wake.draft.trim());
+    let phrase = fl!("wake-listen", name = wake.draft.trim());
     let listen_row = Row::new()
         .push(text(phrase).size(14.0).font(medium()))
         .push(widget::space::horizontal())
@@ -997,7 +1010,7 @@ fn wake_view(wake: &crate::wake::WakeState) -> Element<'_, AppMessage> {
         .push(listen_row);
 
     if let Some((step, prompt)) = wake.prompt() {
-        let total = crate::wake::ENROLL_FOLLOW_UPS.len();
+        let total = crate::wake::ENROLL_STEPS;
         let mut dots = Row::new().spacing(6);
         for index in 1..=total {
             let color = if index < step { p.primary } else { p.border };
@@ -1017,21 +1030,21 @@ fn wake_view(wake: &crate::wake::WakeState) -> Element<'_, AppMessage> {
             .align_x(Alignment::Center)
             .width(Length::Fill)
             .padding([8, 0])
-            .push(muted("Say", 12.5))
-            .push(text(format!("\u{201c}{prompt}\u{201d}")).size(20.0).font(semibold()));
+            .push(muted(fl!("wake-say"), 12.5))
+            .push(text(fl!("quoted", text = prompt)).size(20.0).font(semibold()));
         if step == 1 {
-            prompt_view = prompt_view.push(muted("Say the name the way you want it pronounced.", 12.5));
+            prompt_view = prompt_view.push(muted(fl!("wake-say-hint"), 12.5));
         }
         card = card.push(hrule()).push(
             prompt_view
                 .push(dots)
-                .push(sm_button(None, "Cancel", Btn::Ghost, Some(AppMessage::WakeCancel))),
+                .push(sm_button(None, fl!("cancel"), Btn::Ghost, Some(AppMessage::WakeCancel))),
         );
     } else if wake.is_enrolled() {
         card = card.push(hrule()).push(
             Row::new()
                 .push(widget::space::horizontal())
-                .push(sm_button(None, "Record voice again", Btn::Outline, Some(AppMessage::WakeEnroll)))
+                .push(sm_button(None, fl!("wake-record-again"), Btn::Outline, Some(AppMessage::WakeEnroll)))
                 .width(Length::Fill),
         );
     }
@@ -1041,7 +1054,7 @@ fn wake_view(wake: &crate::wake::WakeState) -> Element<'_, AppMessage> {
 
     container(
         container(
-            Column::new().spacing(16).push(title("Voice wake")).push(
+            Column::new().spacing(16).push(title(fl!("voice-wake"))).push(
                 container(card)
                     .padding(20)
                     .width(Length::Fill)

@@ -13,6 +13,8 @@ use ort::session::Session;
 use ort::session::builder::GraphOptimizationLevel;
 use ort::value::Tensor;
 
+use crate::fl;
+
 pub const SAMPLE_RATE: usize = 16_000;
 
 static SILERO_MODEL: &[u8] = include_bytes!("../resources/turn/silero_vad.onnx");
@@ -23,9 +25,15 @@ fn environment() -> Result<&'static ort::environment::Environment, String> {
     ENVIRONMENT
         .get_or_init(|| {
             let library = onnxruntime_library()
-                .ok_or_else(|| "sherpa-onnx engine with ONNX Runtime is not installed".to_string())?;
+                .ok_or_else(|| fl!("voice-engine-missing"))?;
             ort::init_from(&library)
-                .map_err(|error| format!("load {}: {error}", library.display()))?
+                .map_err(|error| {
+                    fl!(
+                        "voice-engine-load-failed",
+                        path = library.display().to_string(),
+                        error = error.to_string()
+                    )
+                })?
                 .build()
                 .map_err(|error| error.to_string())
         })

@@ -5,7 +5,6 @@ use serde_json::json;
 const ID: &str = "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee";
 
 fn ready() -> Activities {
-    crate::localize::localize();
     Activities {visible:true,selected:Some(ID.into()),detail:Some(serde_json::from_value(json!({
         "activity":{"id":ID,"title":"Research","goal":"Prepare draft","state":"active"},"jobs":[]
     })).unwrap()),..Activities::default()}

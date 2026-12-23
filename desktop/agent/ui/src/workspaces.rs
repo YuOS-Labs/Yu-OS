@@ -1,5 +1,6 @@
 //! Workspaces: the sidebar folders' records, the Workspace page and its dialogs.
 
+use std::borrow::Cow;
 use std::collections::HashMap;
 
 use crate::icons::{self, lucide};
@@ -550,10 +551,10 @@ impl Workspaces {
     pub(crate) fn list_view(&self) -> Element<'_, AppMessage> {
         let mut page = Column::new().spacing(16).push(
             Row::new()
-                .push(text("Workspaces").size(24.0).font(semibold()).width(Length::Fill))
+                .push(text(fl!("workspaces")).size(24.0).font(semibold()).width(Length::Fill))
                 .push(md_button(
                     Some(icons::PLUS),
-                    "New workspace",
+                    fl!("new-workspace"),
                     Btn::Outline,
                     Some(AppMessage::Workspaces(Message::Open(Dialog::Create {
                         name: String::new(),
@@ -611,10 +612,10 @@ impl Workspaces {
 
         let mut tabs = Row::new().spacing(20);
         for (tab, label) in [
-            (Tab::Chats, "Chats"),
-            (Tab::Files, "Files"),
-            (Tab::Memory, "Memory"),
-            (Tab::Instructions, "Instructions"),
+            (Tab::Chats, fl!("chats")),
+            (Tab::Files, fl!("files")),
+            (Tab::Memory, fl!("memory-center")),
+            (Tab::Instructions, fl!("instructions")),
         ] {
             tabs = tabs.push(tab_button(label, self.tab == tab, Message::Tab(tab)));
         }
@@ -646,7 +647,7 @@ impl Workspaces {
                             .width(Length::Fill)
                             .on_input(|value| AppMessage::Workspaces(Message::TagPath(value))),
                     )
-                    .push(md_button(None, "Add", Btn::Primary, self.send(Message::Tag)))
+                    .push(md_button(None, fl!("add"), Btn::Primary, self.send(Message::Tag)))
                     .spacing(8)
                     .align_y(Alignment::Center),
             );
@@ -664,13 +665,13 @@ impl Workspaces {
                 Row::new()
                     .push(md_button(
                         Some(icons::PLUS),
-                        "Add file",
+                        fl!("add-file"),
                         Btn::Outline,
                         self.send(Message::PickTag(false)),
                     ))
                     .push(md_button(
                         Some(icons::PLUS),
-                        "Add folder",
+                        fl!("add-folder"),
                         Btn::Outline,
                         self.send(Message::PickTag(true)),
                     ))
@@ -690,9 +691,9 @@ impl Workspaces {
             let remove = self.send(Message::RemoveObject(member.id.clone()));
             let (name, detail) = if member.object.app_id == NOTES_APP {
                 let title = self.note_titles.get(&member.object.object_id);
-                (title.map_or("Note", String::as_str), "Notes")
+                (title.cloned().unwrap_or_else(|| fl!("note")), fl!("app-notes"))
             } else {
-                (member.object.object_id.as_str(), member.object.app_id.as_str())
+                (member.object.object_id.clone(), member.object.app_id.clone())
             };
             file_row(icons::FILE_TEXT, name, detail, remove)
         });
@@ -706,7 +707,7 @@ impl Workspaces {
     }
 
     fn memory_view<'a>(&'a self, view: &'a WorkspaceView) -> Element<'a, AppMessage> {
-        let mut add = text_field("Add something to remember", &self.note)
+        let mut add = text_field(fl!("spaces-note-placeholder"), &self.note)
             .width(Length::Fill)
             .on_input(|value| AppMessage::Workspaces(Message::Note(value)));
         if !self.note.trim().is_empty() && !self.busy {
@@ -742,7 +743,7 @@ impl Workspaces {
 
     fn instructions_view(&self) -> Element<'_, AppMessage> {
         let editor = widget::text_editor(&self.instructions)
-            .placeholder("How should Yu work in this workspace?")
+            .placeholder(fl!("spaces-instructions-placeholder"))
             .min_height(160.0)
             .padding([10, 12])
             .size(14.0)
@@ -753,7 +754,7 @@ impl Workspaces {
             .push(
                 Row::new().push(widget::space::horizontal()).push(md_button(
                     None,
-                    "Save",
+                    fl!("save"),
                     Btn::Primary,
                     self.dirty.then(|| self.send(Message::SaveInstructions)).flatten(),
                 )),
@@ -792,7 +793,7 @@ impl Workspaces {
     }
 
     fn name_field<'a>(&'a self, value: &'a str) -> Element<'a, AppMessage> {
-        let mut field = text_field("Name", value)
+        let mut field = text_field(fl!("name"), value)
             .id(DIALOG_NAME_ID.clone())
             .width(Length::Fill)
             .on_input(|value| AppMessage::Workspaces(Message::DialogName(value)));
@@ -806,25 +807,25 @@ impl Workspaces {
         let name_of = |id: &str| self.get(id).map(|w| w.name.as_str()).unwrap_or_default();
         let (title, mut body, confirm, kind, ready) = match self.dialog.as_ref()? {
             Dialog::Create { name } => (
-                "New workspace".to_string(),
+                fl!("new-workspace"),
                 Column::new().spacing(12).push(self.name_field(name)),
-                "Create",
+                fl!("create"),
                 Btn::Primary,
                 !name.trim().is_empty(),
             ),
             Dialog::Rename { name, .. } => (
-                "Rename workspace".to_string(),
+                fl!("rename-workspace"),
                 Column::new().spacing(12).push(self.name_field(name)),
-                "Save",
+                fl!("save"),
                 Btn::Primary,
                 !name.trim().is_empty(),
             ),
             Dialog::Delete { id } => (
-                format!("Delete {}?", name_of(id)),
+                fl!("delete-question", name = name_of(id)),
                 Column::new()
                     .spacing(12)
                     .push(muted(fl!("spaces-delete-evidence"), 14.0)),
-                "Delete",
+                fl!("delete"),
                 Btn::Destructive,
                 true,
             ),
@@ -842,7 +843,7 @@ impl Workspaces {
                             .push(widget::space::horizontal())
                             .push(md_button(
                                 None,
-                                "Cancel",
+                                fl!("cancel"),
                                 Btn::Ghost,
                                 (!self.confirming).then_some(AppMessage::Workspaces(Message::Dismiss)),
                             ))
@@ -874,7 +875,7 @@ fn page_frame(content: Column<'_, AppMessage, cosmic::Theme>) -> Element<'_, App
     .into()
 }
 
-fn tab_button(label: &'static str, active: bool, message: Message) -> Element<'static, AppMessage> {
+fn tab_button(label: String, active: bool, message: Message) -> Element<'static, AppMessage> {
     let color = move |theme: &cosmic::Theme| {
         let p = styles::palette(theme);
         if active { p.foreground } else { p.muted_foreground }
@@ -914,8 +915,8 @@ fn tab_button(label: &'static str, active: bool, message: Message) -> Element<'s
 
 fn file_row<'a>(
     icon: &'static [u8],
-    name: &'a str,
-    detail: &'a str,
+    name: impl Into<Cow<'a, str>> + 'a,
+    detail: impl Into<Cow<'a, str>> + 'a,
     remove: Option<AppMessage>,
 ) -> Element<'a, AppMessage> {
     Row::new()

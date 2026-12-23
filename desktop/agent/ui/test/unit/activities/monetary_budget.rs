@@ -6,7 +6,6 @@ use serde_json::json;
 const ACTIVITY: &str = "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee";
 
 fn ready(lifecycle: ActivityState) -> Activities {
-    crate::localize::localize();
     Activities {
         visible: true,
         selected: Some(ACTIVITY.into()),

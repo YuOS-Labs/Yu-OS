@@ -161,7 +161,15 @@ fn date_bucket(timestamp: Option<i64>) -> usize {
     }
 }
 
-const BUCKETS: [&str; 4] = ["TODAY", "YESTERDAY", "LAST 7 DAYS", "OLDER"];
+/// Headings of the `date_bucket`s.
+fn bucket_labels() -> [String; 4] {
+    [
+        fl!("chats-today"),
+        fl!("chats-yesterday"),
+        fl!("chats-last-week"),
+        fl!("chats-older"),
+    ]
+}
 
 pub(crate) fn take_chars(text: &str, count: usize) -> &str {
     if count == 0 {
@@ -177,14 +185,14 @@ fn tool_call_active(tc: &ToolCallView) -> bool {
     tc.in_progress || matches!(tc.phase, Some(ToolPhase::Preparing | ToolPhase::Running))
 }
 
-fn voice_activity_label(tool_calls: &[ToolCallView]) -> &'static str {
+fn voice_activity_label(tool_calls: &[ToolCallView]) -> String {
     let active = tool_calls
         .iter()
         .rev()
         .find(|tc| tool_call_active(tc))
         .or_else(|| tool_calls.last());
     let Some(tc) = active else {
-        return "Working on it…";
+        return fl!("voice-working");
     };
     let lower = tc.name.to_ascii_lowercase();
     if lower.contains("search_web")
@@ -195,43 +203,46 @@ fn voice_activity_label(tool_calls: &[ToolCallView]) -> &'static str {
         || lower.contains("fs_search")
         || lower.contains("email_search")
     {
-        "Searching…"
+        fl!("voice-searching")
     } else if lower.contains("web_read")
         || lower.contains("web_scrape")
         || lower.contains("web_summarize")
         || lower.contains("page_snapshot")
         || lower.contains("net_fetch")
     {
-        "Reading…"
+        fl!("voice-reading")
     } else if lower.contains("location") {
-        "Checking location…"
+        fl!("voice-location")
     } else if lower.contains("open_app") || lower.contains("launcher_open") {
-        "Opening…"
+        fl!("voice-opening")
     } else if lower.contains("desktop_vision") || lower.contains("screenshot") {
-        "Looking at screen…"
+        fl!("voice-screen")
     } else {
-        "Working on it…"
+        fl!("voice-working")
     }
 }
 
 impl App {
-    fn route_title(&self) -> &str {
+    fn route_title(&self) -> std::borrow::Cow<'_, str> {
         if self.spaces.is_visible() {
-            self.spaces.home().map_or("Workspaces", |workspace| &workspace.name)
+            self.spaces
+                .home()
+                .map_or_else(|| fl!("workspaces").into(), |workspace| workspace.name.as_str().into())
         } else if self.activities.is_visible() {
-            "Activities"
+            fl!("activities").into()
         } else if self.memory.is_visible() {
-            "Memory"
+            fl!("memory-center").into()
         } else {
             match self.page {
-                Page::Chat if self.sessions.is_active_temporary() => "Temporary Chat",
-                Page::Chat if self.active_session().is_some_and(|s| s.archived) => "Archived",
-                Page::Chat => "Chat",
-                Page::Inbox => "Inbox",
-                Page::Automations => "Automations",
-                Page::Phone => "Connect phone",
-                Page::Settings => "Settings",
+                Page::Chat if self.sessions.is_active_temporary() => fl!("temporary-chat"),
+                Page::Chat if self.active_session().is_some_and(|s| s.archived) => fl!("archived"),
+                Page::Chat => fl!("chat"),
+                Page::Inbox => fl!("inbox"),
+                Page::Automations => fl!("automations"),
+                Page::Phone => fl!("connect-phone"),
+                Page::Settings => fl!("settings"),
             }
+            .into()
         }
     }
 
@@ -302,21 +313,21 @@ impl App {
             .spacing(12)
             .padding(24)
             .width(Length::Fill);
-        content = content.push(title("Connect phone"));
+        content = content.push(title(fl!("connect-phone")));
 
         match &self.phone_connect {
             State::Checking => {
-                content = content.push(muted("Checking this computer…", 14.0));
+                content = content.push(muted(fl!("phone-checking"), 14.0));
             }
             State::Unbound => {
                 content = content
                     .push(muted(
-                        "Generate a one-time QR code, then scan it from Yu on your phone.",
+                        fl!("phone-pair-hint"),
                         14.0,
                     ))
                     .push(text_button(
                         Some(icons::WIFI),
-                        "Generate pairing QR",
+                        fl!("phone-pair"),
                         Btn::Primary,
                         36.0,
                         Some(Message::StartPhonePairing(Action::Pair)),
@@ -327,26 +338,23 @@ impl App {
                 phone_count,
                 service,
             } => {
-                let phone_label = if *phone_count == 1 { "phone" } else { "phones" };
                 content = content
                     .push(muted(
-                        format!(
-                            "{name} is linked to your Yu account. {phone_count} {phone_label} authorized."
-                        ),
+                        fl!("phone-linked", name = name.as_str(), count = phone_count),
                         14.0,
                     ))
                     .push(if service == "active" {
-                        muted("Cloud connection is active.", 13.0)
+                        muted(fl!("phone-cloud-active"), 13.0)
                     } else {
                         colored(
-                            format!("Cloud connection is not active: {service}"),
+                            fl!("phone-cloud-inactive", service = service.as_str()),
                             13.0,
                             styles::active().destructive,
                         )
                     })
                     .push(text_button(
                         Some(icons::WIFI),
-                        "Authorize another phone",
+                        fl!("phone-authorize"),
                         Btn::Primary,
                         36.0,
                         Some(Message::StartPhonePairing(Action::AuthorizePhone)),
@@ -354,10 +362,10 @@ impl App {
             }
             State::Starting(_) => {
                 content = content
-                    .push(muted("Preparing the one-time pairing code…", 14.0))
+                    .push(muted(fl!("phone-preparing"), 14.0))
                     .push(text_button(
                         None,
-                        "Cancel",
+                        fl!("cancel"),
                         Btn::Outline,
                         32.0,
                         Some(Message::CancelPhonePairing),
@@ -367,8 +375,8 @@ impl App {
             | State::WaitingForPhone { action, uri } => {
                 content = content.push(muted(
                     match action {
-                        Action::Pair => "Scan this code in Yu on your phone: Computers → Add computer.",
-                        Action::AuthorizePhone => "Scan this code in Yu on the phone you want to authorize.",
+                        Action::Pair => fl!("phone-scan-pair"),
+                        Action::AuthorizePhone => fl!("phone-scan-authorize"),
                     },
                     14.0,
                 ));
@@ -390,7 +398,7 @@ impl App {
                     );
                 } else {
                     content = content.push(colored(
-                        "Could not render the pairing QR code.",
+                        fl!("phone-qr-error"),
                         14.0,
                         styles::active().destructive,
                     ));
@@ -398,15 +406,15 @@ impl App {
                 let waiting_for_phone = matches!(&self.phone_connect, State::WaitingForPhone { .. });
                 content = content.push(muted(
                     if waiting_for_phone {
-                        "Code claimed. Waiting for the encrypted phone connection…"
+                        fl!("phone-claimed")
                     } else {
-                        "This code expires in 10 minutes."
+                        fl!("phone-expires")
                     },
                     13.0,
                 ));
                 content = content.push(text_button(
                     None,
-                    "Cancel",
+                    fl!("cancel"),
                     Btn::Outline,
                     32.0,
                     Some(Message::CancelPhonePairing),
@@ -415,13 +423,13 @@ impl App {
             State::Connected { name } => {
                 content = content
                     .push(colored(
-                        format!("Phone connected to {name}."),
+                        fl!("phone-connected", name = name.as_str()),
                         14.0,
                         styles::active().primary,
                     ))
                     .push(text_button(
                         Some(icons::WIFI),
-                        "Authorize another phone",
+                        fl!("phone-authorize"),
                         Btn::Primary,
                         36.0,
                         Some(Message::StartPhonePairing(Action::AuthorizePhone)),
@@ -432,7 +440,7 @@ impl App {
                     .push(colored(error.clone(), 14.0, styles::active().destructive))
                     .push(text_button(
                         Some(icons::REFRESH_CW),
-                        "Refresh status",
+                        fl!("phone-refresh"),
                         Btn::Outline,
                         32.0,
                         Some(Message::Navigate(Page::Phone)),
@@ -442,14 +450,14 @@ impl App {
 
         let idle = self.phone_connect.action().is_none();
         if idle && !self.phone_approvals.is_empty() {
-            content = content.push(text("Can approve requests").size(14.0).font(medium()));
+            content = content.push(text(fl!("phone-approvers")).size(14.0).font(medium()));
             for phone in &self.phone_approvals {
                 content = content.push(
                     Row::new()
                         .push(container(text(&phone.name).size(14.0)).width(Length::Fill))
                         .push(text_button(
                             None,
-                            "Remove",
+                            fl!("remove"),
                             Btn::Outline,
                             32.0,
                             Some(Message::RemovePhoneApproval(phone.id.clone())),
@@ -541,7 +549,7 @@ impl App {
                 container(
                     Row::new()
                         .push(lucide(icons::CHEVRON_DOWN, 14))
-                        .push(muted("Latest", 11.5))
+                        .push(muted(fl!("latest"), 11.5))
                         .spacing(4)
                         .align_y(Alignment::Center),
                 )
@@ -798,7 +806,7 @@ impl App {
             if show_status {
                 let status = msg
                     .map(|m| voice_activity_label(&m.tool_calls))
-                    .unwrap_or("Working on it…");
+                    .unwrap_or_else(|| fl!("voice-working"));
                 card = card.push(
                     Row::new()
                         .push(agent_mark::thinking_dots())
@@ -1497,18 +1505,18 @@ impl App {
         if temporary {
             column = column
                 .push(lucide(icons::MESSAGE_CIRCLE_DASHED, 28))
-                .push(text("Temporary Chat").size(24.0).font(semibold()));
+                .push(text(fl!("temporary-chat")).size(24.0).font(semibold()));
         } else {
             let name = self
                 .sessions
                 .active()
                 .and_then(|session| session.external.as_ref())
                 .map_or("Yu Agent", |external| external.agent_name.as_str());
-            column = column.push(text(format!("Ask {name}")).size(24.0).font(semibold()));
+            column = column.push(text(fl!("ask-name", name = name)).size(24.0).font(semibold()));
         }
         if !configured {
             column = column.push(muted(
-                "Configure a provider in Settings to start chatting.",
+                fl!("configure-provider"),
                 14.0,
             ));
         }
@@ -1564,12 +1572,12 @@ impl App {
             return fl!("tool-unnamed");
         }
         match trimmed {
-            "spawn_agent" => return "Spawn agent".into(),
-            "send_message" => return "Send message".into(),
-            "followup_task" => return "Follow-up task".into(),
-            "wait_agent" => return "Wait for agents".into(),
-            "interrupt_agent" => return "Interrupt agent".into(),
-            "list_agents" => return "List agents".into(),
+            "spawn_agent" => return fl!("tool-spawn-agent"),
+            "send_message" => return fl!("tool-send-message"),
+            "followup_task" => return fl!("tool-followup-task"),
+            "wait_agent" => return fl!("tool-wait-agent"),
+            "interrupt_agent" => return fl!("tool-interrupt-agent"),
+            "list_agents" => return fl!("tool-list-agents"),
             _ => {}
         }
         if let Some(rest) = trimmed.strip_prefix("app_") {
@@ -1642,10 +1650,10 @@ impl App {
         };
         let p = styles::active();
         let title = match kind {
-            "NEW_TASK" => "Task from agent",
-            "MESSAGE" => "Message from agent",
-            "FINAL_ANSWER" => "Agent result",
-            _ => "Agent update",
+            "NEW_TASK" => fl!("agent-task"),
+            "MESSAGE" => fl!("agent-message"),
+            "FINAL_ANSWER" => fl!("agent-result"),
+            _ => fl!("agent-update"),
         };
         let sender_action: Element<'a, Message> = self
             .sessions
@@ -1680,7 +1688,7 @@ impl App {
                     .spacing(7)
                     .align_y(Alignment::Center),
             )
-            .push(muted(format!("For {task}"), 11.0))
+            .push(muted(fl!("agent-for-task", task = task), 11.0))
             .spacing(7);
         if !payload.is_empty() {
             card = card.push(crate::selectable::plain_text(
@@ -1715,11 +1723,11 @@ impl App {
                 let stderr = v.get("stderr").and_then(|s| s.as_str()).unwrap_or("").trim();
                 let stdout = v.get("stdout").and_then(|s| s.as_str()).unwrap_or("").trim();
                 if !stderr.is_empty() {
-                    format!("Exit code {code}: {stderr}")
+                    format!("{}: {stderr}", fl!("exit-code", code = code))
                 } else if !stdout.is_empty() {
-                    format!("Exit code {code}\n{stdout}")
+                    format!("{}\n{stdout}", fl!("exit-code", code = code))
                 } else {
-                    format!("Exit code {code}")
+                    fl!("exit-code", code = code)
                 }
             } else if let Some(err) = v.get("error").and_then(|s| s.as_str()) {
                 err.trim().to_string()
@@ -1787,23 +1795,24 @@ impl App {
             .unwrap_or_else(|| fl!("tool-unnamed"));
         let summary_text = if running > 0 {
             if total == 1 {
-                format!("Running {primary}…")
+                fl!("tools-running", name = primary)
             } else {
-                format!("Running {primary}… ({}/{total})", completed + failed)
+                fl!(
+                    "label-count",
+                    label = fl!("tools-running", name = primary),
+                    count = format!("{}/{total}", completed + failed)
+                )
             }
         } else if total == 1 {
             if failed > 0 {
-                format!("{primary} failed")
+                fl!("tools-one-failed", name = primary)
             } else {
-                format!("Ran {primary}")
+                fl!("tools-ran", name = primary)
             }
         } else if failed > 0 {
-            format!(
-                "Ran {primary} and {} other tool calls ({failed} failed)",
-                total - 1
-            )
+            fl!("tools-ran-many-failed", name = primary, count = (total - 1), failed = failed)
         } else {
-            format!("Ran {primary} and {} other tool calls", total - 1)
+            fl!("tools-ran-many", name = primary, count = (total - 1))
         };
 
         let label_color = if failed > 0 && failed == total {
@@ -1860,11 +1869,13 @@ impl App {
                     .or_else(|| call.and_then(|c| c.phase))
                     .unwrap_or(ToolPhase::Unconfirmed);
                 let (dot_color, status_text) = match phase {
-                    ToolPhase::Completed => (Color::from_rgb8(0x1a, 0x7f, 0x37), "completed"),
-                    ToolPhase::Failed => (p.destructive, "failed"),
-                    ToolPhase::Preparing => (p.muted_foreground, "preparing"),
-                    ToolPhase::Running => (p.ring, "running…"),
-                    ToolPhase::Unconfirmed => (p.muted_foreground, "interrupted"),
+                    ToolPhase::Completed => {
+                        (Color::from_rgb8(0x1a, 0x7f, 0x37), fl!("tool-completed"))
+                    }
+                    ToolPhase::Failed => (p.destructive, fl!("tool-failed")),
+                    ToolPhase::Preparing => (p.muted_foreground, fl!("tool-preparing")),
+                    ToolPhase::Running => (p.ring, fl!("tool-running")),
+                    ToolPhase::Unconfirmed => (p.muted_foreground, fl!("tool-interrupted")),
                 };
                 let mut metrics = Vec::new();
                 if let Some(ms) = result.and_then(|r| r.latency_ms) {
@@ -1913,7 +1924,7 @@ impl App {
                             container(
                                 Row::new()
                                     .push(lucide(icons::GIT_FORK, 12))
-                                    .push(muted("Open agent conversation", 11.5))
+                                    .push(muted(fl!("agent-open"), 11.5))
                                     .push(lucide(icons::CHEVRON_RIGHT, 11))
                                     .spacing(5)
                                     .align_y(Alignment::Center),
@@ -2164,11 +2175,11 @@ impl App {
                     let row = if self.stream.is_cancelling() {
                         Row::new()
                             .push(lucide(icons::LOADER_CIRCLE, 12))
-                            .push(muted("Stopping…", 12.0))
+                            .push(muted(fl!("stopping"), 12.0))
                     } else {
                         Row::new()
                             .push(agent_mark::speaking(15.0))
-                            .push(muted("Thinking…", 12.0))
+                            .push(muted(fl!("thinking"), 12.0))
                     };
                     column = column.push(row.spacing(8).align_y(Alignment::Center));
                 }
@@ -2266,9 +2277,10 @@ impl App {
                 if !message.memory_sources.is_empty() {
                     let mut memory = Column::new().push(
                         widget::mouse_area(muted(
-                            format!(
-                                "Memory retrieved by this task ({})",
-                                message.memory_sources.len()
+                            fl!(
+                                "label-count",
+                                label = fl!("memory-retrieved"),
+                                count = message.memory_sources.len()
                             ),
                             12.0,
                         ))
@@ -2277,7 +2289,7 @@ impl App {
                     if message.details_open {
                         for source in &message.memory_sources {
                             memory = memory.push(
-                                text(format!("{} · revision {}", source.source, source.revision))
+                                text(format!("{} · {}", source.source, fl!("revision", revision = source.revision.to_string())))
                                     .size(12.0),
                             );
                         }
@@ -2285,7 +2297,7 @@ impl App {
                             .push(muted(fl!("memory-retrieved-caveat"), 12.0))
                             .push(text_button(
                                 None,
-                                "Open Memory",
+                                fl!("memory-open"),
                                 Btn::Outline,
                                 28.0,
                                 Some(Message::Memory(crate::memory_center::Message::Show)),
@@ -2321,7 +2333,7 @@ impl App {
                         },
                         13,
                     ))
-                    .push(muted("Reasoning", 12.5))
+                    .push(muted(fl!("reasoning"), 12.5))
                     .spacing(6)
                     .align_y(Alignment::Center),
             )
@@ -2359,14 +2371,14 @@ impl App {
 
     fn usage_summary(usage: &TokenUsage) -> Element<'_, Message> {
         let mut parts = vec![
-            format!("{} in", thousands(usage.input_tokens)),
-            format!("{} out", thousands(usage.output_tokens)),
+            fl!("usage-input", count = thousands(usage.input_tokens)),
+            fl!("usage-output", count = thousands(usage.output_tokens)),
         ];
         if usage.cache_read_tokens > 0 {
-            parts.push(format!("{} cache read", thousands(usage.cache_read_tokens)));
+            parts.push(fl!("usage-cache-read", count = thousands(usage.cache_read_tokens)));
         }
         if usage.cache_write_tokens > 0 {
-            parts.push(format!("{} cache write", thousands(usage.cache_write_tokens)));
+            parts.push(fl!("usage-cache-write", count = thousands(usage.cache_write_tokens)));
         }
         let muted_color = styles::active().muted_foreground;
         container(
@@ -2386,16 +2398,16 @@ impl App {
     fn rewind_confirmation(index: usize) -> Element<'static, Message> {
         container(
             Column::new()
-                .push(text("Rewind to here?").size(13.5).font(semibold()))
+                .push(text(fl!("rewind-title")).size(13.5).font(semibold()))
                 .push(muted(
-                    "Discard this message and everything after it. The message returns to the composer so you can edit and resend it.",
+                    fl!("rewind-hint"),
                     12.5,
                 ))
                 .push(
                     Row::new()
                         .push(widget::space::horizontal())
-                        .push(text_button(None, "Cancel", Btn::Ghost, 28.0, Some(Message::AskRewind(None))))
-                        .push(text_button(None, "Rewind", Btn::Primary, 28.0, Some(Message::Rewind(index))))
+                        .push(text_button(None, fl!("cancel"), Btn::Ghost, 28.0, Some(Message::AskRewind(None))))
+                        .push(text_button(None, fl!("rewind"), Btn::Primary, 28.0, Some(Message::Rewind(index))))
                         .spacing(8)
                         .align_y(Alignment::Center),
                 )
@@ -2447,7 +2459,7 @@ impl App {
         let (done, total) = list.map_or((0, 0), |list| (presented::completed(list), list.len()));
         let mut row = Row::new()
             .push(lucide(icons::LIST_CHECKS, 15))
-            .push(text("Tasks").size(12.5).font(medium()))
+            .push(text(fl!("tasks")).size(12.5).font(medium()))
             .push(muted(format!("{done}/{total}"), 12.5))
             .spacing(6)
             .align_y(Alignment::Center);
@@ -2479,16 +2491,16 @@ impl App {
             _ => {
                 let changes = presented::changes(before, after);
                 if changes.is_empty() {
-                    column = column.push(muted("Tasks unchanged", 12.5));
+                    column = column.push(muted(fl!("tasks-unchanged"), 12.5));
                 }
                 for change in changes {
                     let (status, label) = match change {
-                        TaskChange::Added(task) => (TaskStatus::Pending, format!("Added {task}")),
-                        TaskChange::Removed(task) => (TaskStatus::Cancelled, format!("Removed {task}")),
-                        TaskChange::Started(task) => (TaskStatus::InProgress, format!("Started {task}")),
-                        TaskChange::Completed(task) => (TaskStatus::Completed, format!("Completed {task}")),
-                        TaskChange::Cancelled(task) => (TaskStatus::Cancelled, format!("Cancelled {task}")),
-                        TaskChange::Reset(task) => (TaskStatus::Pending, format!("Marked pending: {task}")),
+                        TaskChange::Added(task) => (TaskStatus::Pending, fl!("task-added", task = task)),
+                        TaskChange::Removed(task) => (TaskStatus::Cancelled, fl!("task-removed", task = task)),
+                        TaskChange::Started(task) => (TaskStatus::InProgress, fl!("task-started", task = task)),
+                        TaskChange::Completed(task) => (TaskStatus::Completed, fl!("task-completed", task = task)),
+                        TaskChange::Cancelled(task) => (TaskStatus::Cancelled, fl!("task-cancelled", task = task)),
+                        TaskChange::Reset(task) => (TaskStatus::Pending, fl!("task-reset", task = task)),
                     };
                     column = column.push(Self::task_row(status, label, 13.0));
                 }
@@ -2729,14 +2741,14 @@ impl App {
             fl!("transcribing")
         } else if let Some(question) = &question {
             if question.options.is_empty() {
-                "Type your answer…".to_string()
+                fl!("answer-placeholder")
             } else {
-                "Or type another answer…".to_string()
+                fl!("answer-other-placeholder")
             }
         } else if streaming {
-            "Send a follow-up…".to_string()
+            fl!("follow-up-placeholder")
         } else if let Some(workspace) = home {
-            format!("New chat in {}", workspace.name)
+            fl!("new-chat-in", workspace = workspace.name.as_str())
         } else {
             fl!("ask-anything")
         };
@@ -2874,7 +2886,7 @@ impl App {
             if !state.modes.is_empty() {
                 toolbar = toolbar.push(crate::pages::dropdown(
                     choice(&state.modes, &state.mode),
-                    "Mode",
+                    fl!("mode"),
                     state
                         .modes
                         .iter()
@@ -2890,7 +2902,7 @@ impl App {
             if !state.models.is_empty() {
                 toolbar = toolbar.push(crate::pages::dropdown(
                     choice(&state.models, &state.model),
-                    "Model",
+                    fl!("model"),
                     state
                         .models
                         .iter()
@@ -3130,7 +3142,7 @@ impl App {
                 content = content.push(
                     Row::new()
                         .push(lucide(icons::LOADER_CIRCLE, 12))
-                        .push(muted(format!("Starting {}…", state.agent_name), 12.0))
+                        .push(muted(fl!("agent-starting", name = state.agent_name.as_str()), 12.0))
                         .spacing(8)
                         .align_y(Alignment::Center),
                 );
@@ -3163,7 +3175,7 @@ impl App {
                 Row::new()
                     .push(lucide(icons::FOLDER, 14))
                     .push(
-                        text(current.and_then(|id| self.spaces.get(id)).map_or("No workspace", |workspace| &workspace.name))
+                        text(current.and_then(|id| self.spaces.get(id)).map_or_else(|| fl!("no-workspace"), |workspace| workspace.name.clone()))
                             .size(13.0),
                     )
                     .push(lucide(icons::CHEVRON_DOWN, 12))
@@ -3179,7 +3191,7 @@ impl App {
         if !open {
             return Some(trigger.into());
         }
-        let item = |icon: Option<&'static [u8]>, label: &'a str, checked: bool, message: Message| {
+        let item = |icon: Option<&'static [u8]>, label: String, checked: bool, message: Message| {
             button::custom(
                 container(
                     Row::new()
@@ -3198,12 +3210,12 @@ impl App {
             .on_press(message)
         };
         let mut menu = Column::new()
-            .push(item(None, "No workspace", current.is_none(), Message::SetChatWorkspace(None)))
+            .push(item(None, fl!("no-workspace"), current.is_none(), Message::SetChatWorkspace(None)))
             .push(container(hrule()).padding([4, 0]));
         for workspace in self.spaces.records() {
             menu = menu.push(item(
                 Some(icons::FOLDER),
-                &workspace.name,
+                workspace.name.clone(),
                 current == Some(&workspace.id),
                 Message::SetChatWorkspace(Some(workspace.id.clone())),
             ));
@@ -3211,7 +3223,7 @@ impl App {
         if !self.spaces.records().is_empty() {
             menu = menu.push(container(hrule()).padding([4, 0]));
         }
-        menu = menu.push(item(Some(icons::PLUS), "New workspace", false, Self::create_workspace()));
+        menu = menu.push(item(Some(icons::PLUS), fl!("new-workspace"), false, Self::create_workspace()));
         Some(
             widget::popover(trigger)
                 .popup(
@@ -3318,7 +3330,7 @@ impl App {
 
     fn nav_item(
         icon: &'static [u8],
-        label: &'static str,
+        label: String,
         active: bool,
         on_press: Option<Message>,
         badge: usize,
@@ -3349,7 +3361,7 @@ impl App {
 
     /// A collapsible sidebar section with one action on its right.
     fn section_header(
-        label: &'static str,
+        label: String,
         open: bool,
         toggle: Message,
         icon: &'static [u8],
@@ -3389,7 +3401,7 @@ impl App {
             .into()
     }
 
-    fn menu_item(icon: &'static [u8], label: &'static str, message: Message) -> Element<'static, Message> {
+    fn menu_item(icon: &'static [u8], label: String, message: Message) -> Element<'static, Message> {
         button::custom(
             container(
                 Row::new()
@@ -3463,10 +3475,10 @@ impl App {
         let rename = Dialog::Rename { id: id.clone(), name: workspace.name.clone() };
         let menu = container(
             Column::new()
-                .push(Self::menu_item(icons::PENCIL, "Rename", Message::Workspaces(Spaces::Open(rename))))
+                .push(Self::menu_item(icons::PENCIL, fl!("rename"), Message::Workspaces(Spaces::Open(rename))))
                 .push(Self::menu_item(
                     icons::TRASH_2,
-                    "Delete",
+                    fl!("delete"),
                     Message::Workspaces(Spaces::Open(Dialog::Delete { id: id.clone() })),
                 ))
                 .width(Length::Fixed(192.0)),
@@ -3483,7 +3495,7 @@ impl App {
     fn new_chat_button(&self) -> Element<'_, Message> {
         let trigger = Row::new()
             .push(
-                text_button(Some(icons::PLUS), "New chat", Btn::Primary, 32.0, Some(Message::NewSession))
+                text_button(Some(icons::PLUS), fl!("new-session"), Btn::Primary, 32.0, Some(Message::NewSession))
                     .width(Length::Fill),
             )
             .push(icon_button(icons::CHEVRON_DOWN, 14, 32.0, Btn::Primary, Some(Message::ToggleAgentPicker)))
@@ -3549,7 +3561,7 @@ impl App {
             let ready = !self.rename_session_title.trim().is_empty();
             return Row::new()
                 .push(
-                    widget::text_input("Conversation title", &self.rename_session_title)
+                    widget::text_input(fl!("conversation-title"), &self.rename_session_title)
                         .size(12.5)
                         .padding([5, 8])
                         .style(styles::input())
@@ -3601,7 +3613,7 @@ impl App {
             .spacing(8)
             .align_y(Alignment::Center);
         if session.legacy {
-            label = label.push(muted("READ ONLY", 9.0).wrapping(Wrapping::None));
+            label = label.push(muted(fl!("read-only"), 9.0).wrapping(Wrapping::None));
         }
         if let Some(external) = &session.external {
             label = label.push(muted(external.agent_name.to_uppercase(), 9.0).wrapping(Wrapping::None));
@@ -3636,10 +3648,10 @@ impl App {
         }
         let menu = container(
             Column::new()
-                .push(Self::menu_item(icons::PENCIL, "Rename", Message::BeginRenameSession(index)))
-                .push_maybe(session.external.is_none().then(|| Self::menu_item(icons::GIT_FORK, "Fork conversation", Message::ForkSession(index))))
+                .push(Self::menu_item(icons::PENCIL, fl!("rename"), Message::BeginRenameSession(index)))
+                .push_maybe(session.external.is_none().then(|| Self::menu_item(icons::GIT_FORK, fl!("fork-session"), Message::ForkSession(index))))
                 .push(container(hrule()).padding([4, 0]))
-                .push(Self::menu_item(icons::ARCHIVE, "Archive", Message::ArchiveSession(index)))
+                .push(Self::menu_item(icons::ARCHIVE, fl!("archive"), Message::ArchiveSession(index)))
                 .width(Length::Fixed(192.0)),
         )
         .padding(4)
@@ -3682,9 +3694,9 @@ impl App {
             rank(b).cmp(&rank(a)).then(newer)
         });
         if results.is_empty() {
-            return container(muted("No matching conversations.", 11.0)).padding([8, 12]).into();
+            return container(muted(fl!("search-empty"), 11.0)).padding([8, 12]).into();
         }
-        let sort = |label: &'static str, newest: bool| -> Element<'static, Message> {
+        let sort = |label: String, newest: bool| -> Element<'static, Message> {
             let active = self.search_newest == newest;
             button::custom(text(label).size(11.0))
                 .padding([2, 6])
@@ -3693,10 +3705,10 @@ impl App {
                 .into()
         };
         let header = Row::new()
-            .push(muted(format!("{} results", results.len()), 10.0))
+            .push(muted(fl!("search-results", count = results.len()), 10.0))
             .push(widget::space::horizontal())
-            .push(sort("Most relevant", false))
-            .push(sort("Newest", true))
+            .push(sort(fl!("sort-relevant"), false))
+            .push(sort(fl!("sort-newest"), true))
             .spacing(4)
             .align_y(Alignment::Center);
         let mut list = Column::new().push(container(header).padding([0, 12, 4, 12])).spacing(4);
@@ -3706,7 +3718,7 @@ impl App {
                 list = list.push(row);
                 continue;
             };
-            let role = if hit.role == "user" { "You" } else { "Agent" };
+            let role = if hit.role == "user" { fl!("you") } else { fl!("agent") };
             let evidence = cosmic::iced::widget::rich_text([
                 cosmic::iced::widget::span::<(), _>(format!("{role}: ")).font(medium()).color(p.foreground),
                 cosmic::iced::widget::span(hit.before.as_str()),
@@ -3762,25 +3774,25 @@ impl App {
         let nav = Column::new()
             .push(Self::nav_item(
                 icons::TARGET,
-                "Activities",
+                fl!("activities"),
                 self.activities.is_visible(),
                 (!self.voice.is_active()).then_some(Message::Activities(crate::activities::Message::Show)),
                 0,
             ))
             .push(Self::nav_item(
                 icons::BRAIN,
-                "Memory",
+                fl!("memory-center"),
                 self.memory.is_visible(),
                 Some(Message::Memory(crate::memory_center::Message::Show)),
                 0,
             ))
-            .push(Self::nav_item(icons::INBOX, "Inbox", page(Page::Inbox), Some(Message::Navigate(Page::Inbox)), 0))
-            .push(Self::nav_item(icons::CLOCK, "Automations", page(Page::Automations), Some(Message::Navigate(Page::Automations)), 0))
-            .push(Self::nav_item(icons::WIFI, "Connect phone", page(Page::Phone), Some(Message::Navigate(Page::Phone)), 0));
+            .push(Self::nav_item(icons::INBOX, fl!("inbox"), page(Page::Inbox), Some(Message::Navigate(Page::Inbox)), 0))
+            .push(Self::nav_item(icons::CLOCK, fl!("automations"), page(Page::Automations), Some(Message::Navigate(Page::Automations)), 0))
+            .push(Self::nav_item(icons::WIFI, fl!("connect-phone"), page(Page::Phone), Some(Message::Navigate(Page::Phone)), 0));
 
         let (children, mut places) = self.listed_chats();
         let mut spaces = Column::new().push(Self::section_header(
-            "Workspaces",
+            fl!("workspaces"),
             self.spaces_open,
             Message::ToggleSpacesSection,
             icons::PLUS,
@@ -3802,7 +3814,7 @@ impl App {
 
         let query = self.session_filter.trim().to_lowercase();
         let mut sessions = Column::new().push(Self::section_header(
-            "Chats",
+            fl!("chats"),
             self.sessions_open,
             Message::ToggleSessionsSection,
             if self.session_search_open { icons::X } else { icons::SEARCH },
@@ -3810,7 +3822,7 @@ impl App {
         ));
         if self.sessions_open {
             if self.session_search_open {
-                let search = widget::text_input("Search conversations", &self.session_filter)
+                let search = widget::text_input(fl!("search-sessions"), &self.session_filter)
                     .id(SESSION_SEARCH_ID.clone())
                     .size(14.0)
                     .padding([6, 8])
@@ -3828,7 +3840,7 @@ impl App {
                 for (index, session) in places.remove(&None).unwrap_or_default() {
                     buckets[date_bucket(session.last_ts_ms)].push((index, session));
                 }
-                for (label, list) in BUCKETS.iter().zip(buckets) {
+                for (label, list) in bucket_labels().into_iter().zip(buckets) {
                     if list.is_empty() {
                         continue;
                     }
@@ -3836,7 +3848,7 @@ impl App {
                     for (index, session) in list {
                         rows = rows.push(self.session_tree(session, index, &children));
                     }
-                    let label = colored(*label, 10.0, styles::alpha(p.muted_foreground, 0.7)).font(medium());
+                    let label = colored(label, 10.0, styles::alpha(p.muted_foreground, 0.7)).font(medium());
                     let group = Column::new().push(container(label).padding([8, 8, 4, 8])).push(rows);
                     sessions = sessions.push(container(group).padding([0, 0, 8, 0]));
                 }
@@ -3862,6 +3874,11 @@ impl App {
             .unwrap_or("unconfigured");
         let model = models.map(|models| models.model.as_str()).unwrap_or_default();
         let ready = provider != "mock" && provider != "unconfigured";
+        let provider = if provider == "unconfigured" {
+            fl!("provider-unconfigured")
+        } else {
+            provider.to_string()
+        };
         let initial = self
             .hostname
             .chars()
@@ -3905,7 +3922,7 @@ impl App {
                                     container(
                                         muted(
                                             if model.is_empty() {
-                                                provider.to_string()
+                                                provider
                                             } else {
                                                 format!("{provider} · {model}")
                                             },

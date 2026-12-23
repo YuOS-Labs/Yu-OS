@@ -14,6 +14,7 @@ use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 use crate::bridge::{
     BridgeEndpoint, bridge_url, response_error, validate_response_protocol, versioned_request,
 };
+use crate::fl;
 pub use yuos_agent_protocol::VoiceResponse;
 
 pub const TARGET_RATE: u32 = 16_000;
@@ -90,7 +91,7 @@ impl Recorder {
                 }
                 result
             })
-            .context("spawn audio capture thread")?;
+            .with_context(|| fl!("mic-thread-failed"))?;
 
         match ready_rx.recv_timeout(Duration::from_secs(5)) {
             Ok(Ok(source_rate)) => Ok(Self {
@@ -106,12 +107,11 @@ impl Recorder {
             }
             Err(mpsc::RecvTimeoutError::Disconnected) => match join.join() {
                 Ok(Err(error)) => Err(error),
-                Ok(Ok(_)) => Err(anyhow!("audio thread exited before reporting readiness")),
-                Err(_) => Err(anyhow!("audio thread panicked")),
+                Ok(Ok(_)) | Err(_) => Err(anyhow!(fl!("mic-thread-failed"))),
             },
             Err(mpsc::RecvTimeoutError::Timeout) => {
                 let _ = stop_tx.send(CaptureCommand::Cancel);
-                Err(anyhow!("audio thread did not signal readiness in time"))
+                Err(anyhow!(fl!("mic-timeout")))
             }
         }
     }
@@ -213,7 +213,7 @@ impl Recorder {
             .join
             .take()
             .ok_or_else(|| anyhow!("recorder already consumed"))?;
-        join.join().map_err(|_| anyhow!("audio thread panicked"))?
+        join.join().map_err(|_| anyhow!(fl!("mic-thread-failed")))?
     }
 
     pub fn cancel(mut self) -> Result<()> {
@@ -225,7 +225,7 @@ impl Recorder {
             .take()
             .ok_or_else(|| anyhow!("recorder already consumed"))?;
         join.join()
-            .map_err(|_| anyhow!("audio thread panicked"))??;
+            .map_err(|_| anyhow!(fl!("mic-thread-failed")))??;
         Ok(())
     }
 }
@@ -250,10 +250,10 @@ fn run_capture(
     let host = cpal::default_host();
     let device = host
         .default_input_device()
-        .ok_or_else(|| anyhow!("no default input device"))?;
+        .ok_or_else(|| anyhow!(fl!("mic-none")))?;
     let supported = device
         .default_input_config()
-        .context("query default input config")?;
+        .with_context(|| fl!("mic-config-failed"))?;
     let sample_format = supported.sample_format();
     let source_rate = supported.sample_rate().0;
     let channels = supported.channels() as usize;
@@ -324,11 +324,16 @@ fn run_capture(
                 None,
             )
         }
-        other => return Err(anyhow!("unsupported sample format: {other:?}")),
+        other => {
+            return Err(anyhow!(fl!(
+                "mic-format-unsupported",
+                format = format!("{other:?}")
+            )));
+        }
     }
-    .context("build input stream")?;
+    .with_context(|| fl!("mic-open-failed"))?;
 
-    stream.play().context("start audio stream")?;
+    stream.play().with_context(|| fl!("mic-start-failed"))?;
     let _ = ready_tx.send(Ok(source_rate));
     let finish = loop {
         match stop_rx.recv_timeout(Duration::from_millis(50)) {
@@ -361,7 +366,7 @@ fn run_capture(
         .ok()
         .and_then(|error| error.clone())
     {
-        return Err(anyhow!("audio stream error: {error}"));
+        return Err(anyhow!("{}: {error}", fl!("mic-stream-error")));
     }
     let captured = std::mem::take(&mut *samples.lock().unwrap());
     let resampled = resample_to_16k(&captured, source_rate)?;
@@ -471,7 +476,7 @@ fn split_wav_from_source_sample(
     from_sample: usize,
 ) -> Result<Vec<Vec<u8>>> {
     if source_rate == 0 {
-        return Err(anyhow!("invalid input sample rate"));
+        return Err(anyhow!(fl!("recording-invalid")));
     }
     let samples = decode_recorded_wav(wav)?;
     let speech: Vec<f32> = samples
@@ -497,15 +502,15 @@ fn split_wav_from_source_sample(
 }
 
 fn decode_recorded_wav(wav: &[u8]) -> Result<Vec<i16>> {
-    let reader = hound::WavReader::new(Cursor::new(wav)).context("read recorded WAV")?;
+    let reader = hound::WavReader::new(Cursor::new(wav)).with_context(|| fl!("recording-invalid"))?;
     let spec = reader.spec();
     if spec.channels != 1 || spec.sample_rate != TARGET_RATE {
-        return Err(anyhow!("recorded WAV has an unexpected format"));
+        return Err(anyhow!(fl!("recording-invalid")));
     }
     reader
         .into_samples::<i16>()
         .collect::<std::result::Result<_, _>>()
-        .context("decode recorded WAV")
+        .with_context(|| fl!("recording-invalid"))
 }
 
 fn has_speech(samples: &[i16]) -> bool {
@@ -556,10 +561,10 @@ fn set_stream_error(metrics: &SharedMetrics, error: String) {
 
 fn resample_to_16k(input: &[f32], source_rate: u32) -> Result<Vec<i16>> {
     if source_rate == 0 {
-        return Err(anyhow!("invalid input sample rate"));
+        return Err(anyhow!(fl!("recording-invalid")));
     }
     if input.is_empty() {
-        return Err(anyhow!("no audio samples captured"));
+        return Err(anyhow!(fl!("voice-empty")));
     }
 
     let mut filtered = Vec::new();
@@ -594,17 +599,17 @@ fn resample_to_16k(input: &[f32], source_rate: u32) -> Result<Vec<i16>> {
         output.push((sample.clamp(-1.0, 1.0) * i16::MAX as f32) as i16);
     }
     if output.is_empty() {
-        return Err(anyhow!("no audio samples captured"));
+        return Err(anyhow!(fl!("voice-empty")));
     }
     Ok(output)
 }
 
 fn encode_wav(samples: &[i16]) -> Result<Vec<u8>> {
     if samples.is_empty() {
-        return Err(anyhow!("no audio samples captured"));
+        return Err(anyhow!(fl!("voice-empty")));
     }
     if samples.len() > MAX_OUTPUT_SAMPLES {
-        return Err(anyhow!("recording exceeds the 120 second limit"));
+        return Err(anyhow!(fl!("recording-too-long")));
     }
     let spec = hound::WavSpec {
         channels: 1,
@@ -614,11 +619,12 @@ fn encode_wav(samples: &[i16]) -> Result<Vec<u8>> {
     };
     let mut cursor = Cursor::new(Vec::new());
     {
-        let mut writer = hound::WavWriter::new(&mut cursor, spec).context("create WAV writer")?;
+        let mut writer = hound::WavWriter::new(&mut cursor, spec)
+            .with_context(|| fl!("recording-invalid"))?;
         for sample in samples {
-            writer.write_sample(*sample).context("write WAV sample")?;
+            writer.write_sample(*sample).with_context(|| fl!("recording-invalid"))?;
         }
-        writer.finalize().context("finalize WAV")?;
+        writer.finalize().with_context(|| fl!("recording-invalid"))?;
     }
     Ok(cursor.into_inner())
 }
@@ -683,7 +689,7 @@ async fn send_upload(
     response
         .json::<VoiceResponse>()
         .await
-        .context("decode voice upload response")
+        .with_context(|| fl!("bridge-decode-failed"))
         .map_err(|error| (error, false))
 }
 
@@ -695,7 +701,7 @@ pub async fn upload(
         .connect_timeout(Duration::from_secs(5))
         .timeout(Duration::from_secs(135))
         .build()
-        .context("build voice upload client")?;
+        .with_context(|| fl!("bridge-client-failed"))?;
     let active = match endpoint {
         Some(ep) => ep,
         None => crate::bridge::ensure_bridge_endpoint().await?,
@@ -759,7 +765,7 @@ impl ContinuousListener {
             .stdout(std::process::Stdio::piped())
             .stderr(std::process::Stdio::null())
             .spawn()
-            .context("start pw-record")?;
+            .with_context(|| fl!("mic-record-failed"))?;
         let stdout = capture.stdout.take().context("pw-record stdout")?;
         let (ready_tx, ready_rx) = mpsc::channel::<Result<()>>();
         let (utterance_tx, utterance_rx) = mpsc::channel::<Vec<u8>>();
@@ -794,7 +800,7 @@ impl ContinuousListener {
                     let _ = ready_tx.send(Err(error));
                 }
             })
-            .context("spawn continuous voice thread")?;
+            .with_context(|| fl!("mic-thread-failed"))?;
 
         let mut listener = Self {
             capture: Some(capture),
@@ -820,7 +826,7 @@ impl ContinuousListener {
                     let _ = capture.kill();
                     let _ = capture.wait();
                 }
-                Err(anyhow!("continuous audio thread did not signal readiness"))
+                Err(anyhow!(fl!("mic-timeout")))
             }
         }
     }
@@ -928,7 +934,7 @@ fn run_continuous_capture(
     loop {
         audio
             .read_exact(&mut bytes)
-            .context("microphone capture ended")?;
+            .with_context(|| fl!("mic-ended"))?;
         let chunk: Vec<f32> = bytes
             .chunks_exact(4)
             .map(|sample| f32::from_le_bytes([sample[0], sample[1], sample[2], sample[3]]))

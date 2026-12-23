@@ -31,6 +31,7 @@ pub use yuos_agent_protocol::{
 };
 use yuos_agent_protocol::{PROTOCOL_VERSION_HEADER, ProtocolMetadata, ProtocolVersion};
 use yuos_agent_protocol::{ActivityAutoWork,ActivityAutoWorkResponse,AutoWorkSetRequest,AutoWorkEnabledRequest};
+use crate::fl;
 use reqwest::header::HeaderMap;
 use serde::Deserialize;
 pub(crate) mod workspaces;
@@ -170,7 +171,7 @@ pub async fn ensure_bridge_endpoint() -> Result<BridgeEndpoint> {
         Err(_) => ServiceAction::Start,
     };
     if action == ServiceAction::Restart && !claim_upgrade_restart(&UPGRADE_RESTART_ATTEMPTED) {
-        anyhow::bail!("bridge protocol upgrade restart was already attempted");
+        anyhow::bail!(fl!("bridge-upgrade-attempted"));
     }
     control_bridge_service(action).await;
 
@@ -184,7 +185,7 @@ pub async fn ensure_bridge_endpoint() -> Result<BridgeEndpoint> {
             return Ok(endpoint);
         }
         if tokio::time::Instant::now() >= deadline {
-            anyhow::bail!("yuos-agent-bridge did not become ready");
+            anyhow::bail!(fl!("bridge-not-ready"));
         }
         tokio::time::sleep(Duration::from_millis(100)).await;
     }
@@ -278,7 +279,7 @@ pub async fn fetch_sessions(
     let response = reqwest::Client::builder()
         .timeout(Duration::from_secs(10))
         .build()
-        .context("building sessions client")?
+        .with_context(|| fl!("bridge-client-failed"))?
         .get(&url)
         .header(PROTOCOL_VERSION_HEADER, selected.0)
         .bearer_auth(&endpoint.token)
@@ -293,7 +294,7 @@ pub async fn fetch_sessions(
     let sessions = response
         .json::<Vec<SessionSummary>>()
         .await
-        .context("decoding /api/sessions")?;
+        .with_context(|| fl!("bridge-decode-failed"))?;
     Ok(sessions)
 }
 
@@ -306,7 +307,7 @@ pub async fn search_sessions(
     let response = reqwest::Client::builder()
         .timeout(Duration::from_secs(10))
         .build()
-        .context("building search client")?
+        .with_context(|| fl!("bridge-client-failed"))?
         .get(&url)
         .query(&[("q", query)])
         .header(PROTOCOL_VERSION_HEADER, selected.0)
@@ -321,7 +322,7 @@ pub async fn search_sessions(
     response
         .json::<Vec<SessionSearchHit>>()
         .await
-        .context("decoding /api/sessions/search")
+        .with_context(|| fl!("bridge-decode-failed"))
 }
 
 pub async fn update_session(
@@ -334,7 +335,7 @@ pub async fn update_session(
     let response = reqwest::Client::builder()
         .timeout(Duration::from_secs(10))
         .build()
-        .context("building session update client")?
+        .with_context(|| fl!("bridge-client-failed"))?
         .patch(&url)
         .header(PROTOCOL_VERSION_HEADER, selected.0)
         .bearer_auth(&endpoint.token)
@@ -349,7 +350,7 @@ pub async fn update_session(
     response
         .json::<SessionSummary>()
         .await
-        .context("decoding updated conversation")
+        .with_context(|| fl!("bridge-decode-failed"))
 }
 
 pub async fn fork_session(
@@ -363,7 +364,7 @@ pub async fn fork_session(
         &yuos_agent_protocol::SessionForkRequest { drop_user_turns },
     )
     .await
-    .context("forking conversation")
+    .with_context(|| fl!("session-fork-failed"))
 }
 
 pub async fn revert_session(
@@ -377,7 +378,7 @@ pub async fn revert_session(
         &yuos_agent_protocol::SessionRevertRequest { user_turns },
     )
     .await
-    .context("rewinding conversation")
+    .with_context(|| fl!("session-rewind-failed"))
 }
 
 async fn session_post(
@@ -390,7 +391,7 @@ async fn session_post(
     let response = reqwest::Client::builder()
         .timeout(Duration::from_secs(15))
         .build()
-        .context("building session client")?
+        .with_context(|| fl!("bridge-client-failed"))?
         .post(&url)
         .header(PROTOCOL_VERSION_HEADER, selected.0)
         .bearer_auth(&endpoint.token)
@@ -402,7 +403,7 @@ async fn session_post(
     if !response.status().is_success() {
         return Err(response_error(response, &url).await);
     }
-    response.json::<SessionSummary>().await.context("decoding conversation")
+    response.json::<SessionSummary>().await.with_context(|| fl!("bridge-decode-failed"))
 }
 
 /// `GET /api/sessions/:id/history` — full transcript for `session_id`.
@@ -416,7 +417,7 @@ pub async fn fetch_history(
     let response = reqwest::Client::builder()
         .timeout(Duration::from_secs(15))
         .build()
-        .context("building history client")?
+        .with_context(|| fl!("bridge-client-failed"))?
         .get(&url)
         .header(PROTOCOL_VERSION_HEADER, selected.0)
         .bearer_auth(&endpoint.token)
@@ -430,7 +431,7 @@ pub async fn fetch_history(
     response
         .json::<yuos_agent_protocol::HistoryResponse>()
         .await
-        .context("decoding history envelope")
+        .with_context(|| fl!("bridge-decode-failed"))
 }
 
 pub async fn session_exists(endpoint: BridgeEndpoint, session_id: &str) -> Result<bool> {
@@ -439,7 +440,7 @@ pub async fn session_exists(endpoint: BridgeEndpoint, session_id: &str) -> Resul
     let response = reqwest::Client::builder()
         .timeout(Duration::from_secs(10))
         .build()
-        .context("building session lookup client")?
+        .with_context(|| fl!("bridge-client-failed"))?
         .get(&url)
         .header(PROTOCOL_VERSION_HEADER, selected.0)
         .bearer_auth(&endpoint.token)
@@ -462,7 +463,7 @@ pub async fn fetch_models(endpoint: BridgeEndpoint) -> Result<ModelsResponse> {
     let response = reqwest::Client::builder()
         .timeout(Duration::from_secs(15))
         .build()
-        .context("building models client")?
+        .with_context(|| fl!("bridge-client-failed"))?
         .get(&url)
         .header(PROTOCOL_VERSION_HEADER, selected.0)
         .bearer_auth(&endpoint.token)
@@ -476,7 +477,7 @@ pub async fn fetch_models(endpoint: BridgeEndpoint) -> Result<ModelsResponse> {
     response
         .json::<ModelsResponse>()
         .await
-        .context("decoding /api/models")
+        .with_context(|| fl!("bridge-decode-failed"))
 }
 
 pub async fn cancel_task(endpoint: BridgeEndpoint, task_id: &str) -> Result<()> {
@@ -485,7 +486,7 @@ pub async fn cancel_task(endpoint: BridgeEndpoint, task_id: &str) -> Result<()> 
     let response = reqwest::Client::builder()
         .timeout(Duration::from_secs(5))
         .build()
-        .context("building cancellation client")?
+        .with_context(|| fl!("bridge-client-failed"))?
         .post(&url)
         .header(PROTOCOL_VERSION_HEADER, selected.0)
         .bearer_auth(&endpoint.token)
@@ -496,13 +497,13 @@ pub async fn cancel_task(endpoint: BridgeEndpoint, task_id: &str) -> Result<()> 
     if !response.status().is_success() {
         return Err(response_error(response, &url).await);
     }
-    let result: CancelResponse = response.json().await.context("decoding task cancellation")?;
+    let result: CancelResponse = response.json().await.with_context(|| fl!("bridge-decode-failed"))?;
     if result.id != task_id
         || (!result.cancelled
             && !result.cancel_requested
             && !matches!(result.status.as_str(), "ok" | "error" | "cancelled"))
     {
-        return Err(anyhow!("Task cancellation was not acknowledged"));
+        return Err(anyhow!(fl!("task-cancel-unconfirmed")));
     }
     Ok(())
 }
@@ -527,7 +528,7 @@ pub async fn fetch_followups(
     }
     let queue: yuos_agent_protocol::FollowUpQueue = response.json().await?;
     if queue.task_id != task_id || queue.tasks.iter().any(|task| task.id == task_id) {
-        return Err(anyhow!("Follow-up queue identity mismatch"));
+        return Err(anyhow!(fl!("queue-mismatch")));
     }
     Ok(queue)
 }
@@ -549,9 +550,7 @@ pub async fn cancel_followup(endpoint: BridgeEndpoint, task_id: &str) -> Result<
     }
     let result: CancelResponse = response.json().await?;
     if result.id != task_id || (!result.cancelled && !result.cancel_requested) {
-        return Err(anyhow!(
-            "Follow-up cancellation was not acknowledged; refresh before deciding again"
-        ));
+        return Err(anyhow!(fl!("queue-cancel-unconfirmed")));
     }
     Ok(())
 }
@@ -566,7 +565,7 @@ pub async fn queue_follow_up(
     let response = reqwest::Client::builder()
         .timeout(Duration::from_secs(15))
         .build()
-        .context("building follow-up client")?
+        .with_context(|| fl!("bridge-client-failed"))?
         .post(&url)
         .header(PROTOCOL_VERSION_HEADER, selected.0)
         .bearer_auth(&endpoint.token)
@@ -581,7 +580,7 @@ pub async fn queue_follow_up(
     response
         .json::<TaskStarted>()
         .await
-        .context("decoding queued follow-up")
+        .with_context(|| fl!("bridge-decode-failed"))
 }
 
 fn activity_request(
@@ -597,7 +596,7 @@ fn activity_request(
     let request = reqwest::Client::builder()
         .timeout(Duration::from_secs(40))
         .build()
-        .context("building Activities client")?
+        .with_context(|| fl!("bridge-client-failed"))?
         .request(method, url)
         .bearer_auth(&endpoint.token);
     versioned_request(request, endpoint)
@@ -610,16 +609,7 @@ pub async fn memory_request<T: serde::Serialize, R: serde::de::DeserializeOwned>
 ) -> Result<R> {
     let (request, selected) =
         activity_request(&endpoint, reqwest::Method::POST, &["memory", action])?;
-    let response = request
-        .json(&body)
-        .send()
-        .await
-        .context("requesting owner memory")?;
-    validate_response_protocol(&response, selected)?;
-    if !response.status().is_success() {
-        return Err(response_error(response, "owner memory").await);
-    }
-    response.json().await.context("decoding owner memory")
+    activity_response(request.json(&body), selected).await
 }
 
 pub async fn system_request(
@@ -629,19 +619,19 @@ pub async fn system_request(
 ) -> Result<serde_json::Value> {
     let (request, selected) =
         activity_request(&endpoint, reqwest::Method::POST, &["system", command])?;
-    let response = request.json(&body).send().await.with_context(|| format!("requesting {command}"))?;
+    let response = request.json(&body).send().await.with_context(|| fl!("bridge-request-failed"))?;
     validate_response_protocol(&response, selected)?;
     if !response.status().is_success() {
         return Err(response_error(response, command).await);
     }
-    response.json().await.with_context(|| format!("decoding {command}"))
+    response.json().await.with_context(|| fl!("bridge-decode-failed"))
 }
 
 async fn activity_response<T: serde::de::DeserializeOwned>(
     request: reqwest::RequestBuilder,
     selected: ProtocolVersion,
 ) -> Result<T> {
-    let response = request.send().await.context("requesting Activities")?;
+    let response = request.send().await.with_context(|| fl!("bridge-request-failed"))?;
     validate_response_protocol(&response, selected)?;
     if !response.status().is_success() {
         let url = response.url().to_string();
@@ -650,7 +640,7 @@ async fn activity_response<T: serde::de::DeserializeOwned>(
     response
         .json()
         .await
-        .context("decoding Activities presentation response")
+        .with_context(|| fl!("bridge-decode-failed"))
 }
 
 pub async fn fetch_activities(
@@ -1137,12 +1127,12 @@ pub fn selected_protocol_version(endpoint: &BridgeEndpoint) -> Result<ProtocolVe
     endpoint
         .negotiate(ProtocolMetadata::CURRENT)
         .with_context(|| {
-            format!(
-                "bridge protocol range {}..={} has no overlap with UI range {}..={}",
-                endpoint.min_protocol_version.0,
-                endpoint.protocol_version.0,
-                ProtocolMetadata::CURRENT.min_protocol_version.0,
-                ProtocolMetadata::CURRENT.protocol_version.0,
+            fl!(
+                "bridge-protocol-range",
+                bridge_min = endpoint.min_protocol_version.0,
+                bridge_max = endpoint.protocol_version.0,
+                ui_min = ProtocolMetadata::CURRENT.min_protocol_version.0,
+                ui_max = ProtocolMetadata::CURRENT.protocol_version.0
             )
         })
 }
@@ -1162,12 +1152,13 @@ fn validate_response_protocol_headers(
         .get(PROTOCOL_VERSION_HEADER)
         .and_then(|value| value.to_str().ok())
         .and_then(|value| value.parse::<u16>().ok())
-        .context("bridge response omitted a valid protocol version")?;
+        .with_context(|| fl!("bridge-protocol-missing"))?;
     if version != selected.0 {
-        anyhow::bail!(
-            "bridge echoed protocol version {version}, expected negotiated version {}",
-            selected.0
-        );
+        anyhow::bail!(fl!(
+            "bridge-protocol-mismatch",
+            version = version,
+            expected = selected.0
+        ));
     }
     Ok(())
 }
@@ -1186,11 +1177,21 @@ pub async fn response_error(response: reqwest::Response, url: &str) -> anyhow::E
                 .filter(|hint| !hint.trim().is_empty())
                 .map(|hint| format!("{} - {hint}", envelope.error))
                 .unwrap_or(envelope.error);
-            anyhow!("bridge {url} responded {status}: {detail}")
+            anyhow!(fl!(
+                "bridge-responded",
+                url = url,
+                status = status.to_string(),
+                detail = detail
+            ))
         }
 
         Err(error) => {
-            anyhow!("bridge {url} responded {status} with an invalid error envelope: {error}")
+            anyhow!(fl!(
+                "bridge-responded-invalid",
+                url = url,
+                status = status.to_string(),
+                error = error.to_string()
+            ))
         }
     }
 }

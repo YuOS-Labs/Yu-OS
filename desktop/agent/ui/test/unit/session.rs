@@ -12,7 +12,6 @@ fn summary(id: &str, title: &str, count: i64) -> SessionSummary {
 
 #[test]
 fn remote_reconciliation_deduplicates_provisional_sessions() {
-    crate::localize::localize();
     let mut state = SessionState::default();
     state.capture_provisional(0, Some("remote-1"));
     state.merge_remote(vec![summary("remote-1", "Recovered", 3)]);
@@ -25,7 +24,6 @@ fn remote_reconciliation_deduplicates_provisional_sessions() {
 
 #[test]
 fn canonical_summary_updates_presentation_controls_and_can_select_a_fork() {
-    crate::localize::localize();
     let mut state = SessionState::default();
     let mut original = summary("session-1", "Original", 2);
     original.manageable = true;
@@ -218,7 +216,6 @@ fn active_history_refuses_incomplete_task_bindings() {
 
 #[test]
 fn retry_and_branch_context_keep_recent_turns_within_limit() {
-    crate::localize::localize();
     let mut messages = Vec::new();
     for index in 0..20 {
         messages.push(ChatMessage::user(format!(
@@ -274,7 +271,6 @@ fn completed_history_restores_retained_presentation_without_a_second_authority()
 
 #[test]
 fn relative_labels_use_real_timestamps() {
-    crate::localize::localize();
     assert_eq!(relative_time_label(1_000_000, 1_020_000), "now");
     let plain = |label: String| label.replace(['\u{2068}', '\u{2069}'], "");
     assert_eq!(plain(relative_time_label(1_000_000, 1_300_000)), "5m");

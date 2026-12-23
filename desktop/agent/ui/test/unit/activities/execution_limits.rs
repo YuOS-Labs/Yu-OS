@@ -8,7 +8,6 @@ const ACTIVITY: &str = "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee";
 const OTHER: &str = "bbbbbbbb-cccc-4ddd-8eee-ffffffffffff";
 
 fn ready(lifecycle: ActivityState) -> Activities {
-    crate::localize::localize();
     Activities {
         visible: true,
         selected: Some(ACTIVITY.into()),

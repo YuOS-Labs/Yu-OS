@@ -178,14 +178,8 @@ pub(crate) fn save_voice_hud_size(size: VoiceHudSize) {
 }
 
 pub(crate) const DEFAULT_VOICE_HUD_DURATION_SECS: Option<u64> = Some(30);
-pub(crate) const VOICE_HUD_DURATION_OPTIONS: &[(&str, Option<u64>)] = &[
-    ("15s", Some(15)),
-    ("30s", Some(30)),
-    ("1m", Some(60)),
-    ("5m", Some(300)),
-    ("10m", Some(600)),
-    ("Never", None),
-];
+pub(crate) const VOICE_HUD_DURATION_OPTIONS: &[Option<u64>] =
+    &[Some(15), Some(30), Some(60), Some(300), Some(600), None];
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(crate) struct VoicePrefs {

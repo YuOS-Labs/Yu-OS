@@ -2,7 +2,7 @@
 
 use super::{
     Activities, ActivityDetailResponse, ActivityState, AppMessage, DetailTab, Element, Length,
-    Message, control, fl, job_view, receipt_view, styles,
+    Message, control, fl, job_status, job_view, receipt_view, styles,
 };
 use cosmic::theme;
 use cosmic::widget::{Column, Row, container, text};
@@ -128,7 +128,7 @@ impl Activities {
                         .find(|job| job.id == segment.job_id)
                         .map_or_else(
                             || fl!("activity-auto-work-inflight"),
-                            |job| job.status.clone(),
+                            |job| job_status(&job.status),
                         )
                 } else if !work.enabled || detail.activity.state != ActivityState::Active {
                     fl!("activity-progress-stopped")
@@ -170,7 +170,7 @@ impl Activities {
                     row = row.push(
                         text(fl!(
                             "activity-progress-after",
-                            tasks = task.after.join(", ")
+                            tasks = task.after.join(fl!("list-separator").as_str())
                         ))
                         .size(12.0),
                     );
@@ -279,7 +279,9 @@ impl Activities {
                 );
             }
             if let Some(job) = job {
-                row = row.push(text(format!("{} · {}", job.status, job.created_at)).size(11.0));
+                row = row.push(
+                    text(format!("{} · {}", job_status(&job.status), job.created_at)).size(11.0),
+                );
             }
             if expanded {
                 if let Some(job) = job {
@@ -309,7 +311,7 @@ impl Activities {
                                 row = row.push(
                                     text(fl!(
                                         "activity-progress-after",
-                                        tasks = task.after.join(", ")
+                                        tasks = task.after.join(fl!("list-separator").as_str())
                                     ))
                                     .size(12.0),
                                 );

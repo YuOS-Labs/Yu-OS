@@ -21,6 +21,7 @@ use crate::bridge::{
     BridgeEndpoint, ChatRequest, StreamEvent, bridge_url, response_error,
     validate_response_protocol, versioned_request,
 };
+use crate::fl;
 
 const MAX_SSE_BUFFER: usize = 1024 * 1024;
 
@@ -34,7 +35,7 @@ pub async fn open_chat_stream(
     let client = Client::builder()
         .connect_timeout(std::time::Duration::from_secs(5))
         .build()
-        .context("building reqwest client")?;
+        .with_context(|| fl!("bridge-client-failed"))?;
     let (request_builder, selected) = versioned_request(client.post(&url), &endpoint)?;
     let response = request_builder
         .bearer_auth(&endpoint.token)
@@ -62,7 +63,7 @@ pub async fn open_task_stream(
     let client = Client::builder()
         .connect_timeout(std::time::Duration::from_secs(5))
         .build()
-        .context("building task stream client")?;
+        .with_context(|| fl!("bridge-client-failed"))?;
     let (request_builder, selected) = versioned_request(client.post(&url), &endpoint)?;
     let response = request_builder
         .bearer_auth(&endpoint.token)
@@ -99,7 +100,7 @@ where
             };
             buffer.extend_from_slice(&chunk);
             if buffer.len() > MAX_SSE_BUFFER {
-                yield Err(anyhow::anyhow!("SSE event exceeded 1 MiB"));
+                yield Err(anyhow::anyhow!(fl!("stream-event-too-large")));
                 return;
             }
 
@@ -164,11 +165,17 @@ fn parse_block(block: &str) -> Result<Option<StreamEvent>> {
     }
     let data = data_lines.join("\n");
     let event = StreamEvent::from_json(&event_name, &data)
-        .map_err(|error| anyhow::anyhow!("decoding SSE `{event_name}` payload: {error}"))?;
+        .map_err(|error| {
+            anyhow::anyhow!(fl!(
+                "stream-decode-failed",
+                event = event_name.as_str(),
+                error = error.to_string()
+            ))
+        })?;
     if let Some(StreamEvent::TaskStarted(payload)) = &event
         && payload.task_id.is_empty()
     {
-        anyhow::bail!("SSE task event omitted task_id");
+        anyhow::bail!(fl!("stream-task-missing"));
     }
     Ok(event)
 }

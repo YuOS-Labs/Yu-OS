@@ -1112,7 +1112,7 @@ impl Activities {
                 self.notice = Some(fl!(
                     "activity-work-accepted",
                     id = work.id,
-                    status = work.status
+                    status = job_status(&work.status)
                 ));
                 self.prompt.clear();
                 return self.refresh(connected);
@@ -1121,7 +1121,7 @@ impl Activities {
                 let notice = fl!(
                     "activity-job-status",
                     id = response.id,
-                    status = response.status
+                    status = job_status(&response.status)
                 );
                 self.notice = Some(match response.reason {
                     Some(reason) => format!("{notice}: {reason}"),
@@ -1165,10 +1165,10 @@ impl Activities {
         // Linear-style compact segmented state filter in the header
         let mut filter_row = Row::new().spacing(2);
         for (opt, label) in [
-            (None, "All"),
-            (Some(ActivityState::Active), "Active"),
-            (Some(ActivityState::Paused), "Paused"),
-            (Some(ActivityState::Completed), "Done"),
+            (None, fl!("activity-all")),
+            (Some(ActivityState::Active), fl!("activity-active")),
+            (Some(ActivityState::Paused), fl!("activity-paused")),
+            (Some(ActivityState::Completed), fl!("activity-done")),
         ] {
             let active = self.filter == opt;
             filter_row = filter_row.push(
@@ -1252,17 +1252,17 @@ impl Activities {
         let mut header = Row::new()
             .spacing(10)
             .align_y(Alignment::Center)
-            .push(text("Activities").size(20.0).font(semibold()))
+            .push(text(fl!("activities")).size(20.0).font(semibold()))
             .push(widget::space::horizontal())
             .push(filter_bar)
             .push(import_btn)
             .push(refresh_btn);
         if !connected || self.error.is_some() {
-            header = header.push(sm_button(None, "Reconnect", Btn::Outline, Some(AppMessage::Reconnect)));
+            header = header.push(sm_button(None, fl!("reconnect"), Btn::Outline, Some(AppMessage::Reconnect)));
         }
         header = header.push(sm_button(
             Some(icons::PLUS),
-            "New",
+            fl!("new"),
             Btn::Primary,
             (idle && self.pending.is_none()).then_some(AppMessage::Activities(Message::New)),
         ));
@@ -1288,7 +1288,7 @@ impl Activities {
         } else if self.list.is_empty() && self.detail.is_none() && self.selected.is_none() {
             if self.pending.is_some() {
                 content = content.push(
-                    container(muted("Loading…", 13.5))
+                    container(muted(fl!("loading"), 13.5))
                         .center_x(Length::Fill)
                         .padding([48, 16])
                         .width(Length::Fill),
@@ -1300,9 +1300,9 @@ impl Activities {
                     },
                 )));
                 let empty_msg = if self.filter.is_some() {
-                    "No matching activities"
+                    fl!("activities-no-match")
                 } else {
-                    "No activities yet"
+                    fl!("activities-none")
                 };
                 let mut empty = Column::new()
                     .spacing(10)
@@ -1312,7 +1312,7 @@ impl Activities {
                 if self.filter.is_none() {
                     empty = empty.push(sm_button(
                         Some(icons::PLUS),
-                        "New activity",
+                        fl!("activity-new"),
                         Btn::Outline,
                         (idle && self.pending.is_none()).then_some(AppMessage::Activities(Message::New)),
                     ));
@@ -2147,6 +2147,11 @@ fn state_label(state: ActivityState) -> String {
     }
 }
 
+/// Shows a core job status such as `waiting_approval`.
+fn job_status(status: &str) -> String {
+    fl!("job-status", status = status)
+}
+
 fn field(label: String, value: &str, field: Field) -> Element<'_, AppMessage> {
     Column::new()
         .spacing(4)
@@ -2302,7 +2307,9 @@ fn attention_issue_view(issue: &ActivityAttentionIssue) -> Element<'_, AppMessag
         .push(
             text(format!(
                 "{} · {} · {}",
-                issue.job_id, issue.status, issue.execution_phase
+                issue.job_id,
+                job_status(&issue.status),
+                fl!("job-phase", phase = issue.execution_phase.as_str())
             ))
             .size(11.0),
         )
@@ -2372,7 +2379,15 @@ fn job_view(job: &ActivityJobView, available: bool, can_retry: bool) -> Element<
             })
             .size(15.0),
         )
-        .push(text(format!("{} · {} · {}", job.id, job.status, job.created_at)).size(12.0));
+        .push(
+            text(format!(
+                "{} · {} · {}",
+                job.id,
+                job_status(&job.status),
+                job.created_at
+            ))
+            .size(12.0),
+        );
     if let Some(finished) = &job.finished_at {
         content =
             content.push(text(fl!("activity-job-finished", time = finished.clone())).size(11.0));

@@ -1,91 +1,36 @@
-app-name = Yu Agent
 spaces-delete-evidence = Its chats move to the archive and Yu keeps what it learned. Files stay where they are.
 spaces-share-offered = Choose a workspace for { $path }
 spaces-share-waiting = { $count } more to add
 spaces-tag = Add to workspace
 spaces-path-error = Choose a file or folder on this computer.
 memory-center = Memory
-brand-name = Yu OS
-memory-refresh = Refresh memory
-memory-close = Back to Chat
-memory-caveat = Remembered data is not current OS truth or authority. Mutations use the shared owner-scoped broker and retain conversation evidence.
-memory-notes = User / system / Agent notes
-memory-apps = App reports
-memory-interactions = Interactions
-memory-semantic = Semantic index
-memory-search = Search memory
+memory-notes = Notes
+memory-apps = Apps
 memory-search-interactions = Enter a query to search interactions; Sessions provides chronological browsing.
-memory-more = More matches exist; refine the query.
-memory-new = New memory note
-memory-revision = Source revision
-memory-edit = Edit note
-memory-correction = Add owner correction note
-memory-record-time = Recorded / indexed / file modified
-memory-time-unknown = Unavailable
-memory-name = Note name
-memory-save = Save note
-memory-forget = Forget learned entry
-memory-forget-caveat = Forget this exact learned source? Conversation and execution evidence stays intact. This does not undo OS/App effects.
-memory-confirm-forget = Confirm forget
-memory-keep = Keep entry
+memory-new = New memory
+memory-edit = Edit memory
 memory-unconfirmed = Memory mutation outcome is unconfirmed; refresh before deciding again.
 memory-retrieved = Memory retrieved by this task
 memory-retrieved-caveat = Retrieved references do not prove that the answer used them correctly or that the remembered state is current.
-sessions = Sessions
 new-session = New chat
-send = Send
-stop = Stop
-microphone = Microphone
 cancel = Cancel
-copy = Copy
 retry = Retry
 retry-title = { $title } · Retry
 reconnect = Reconnect
 attach-file = Attach file
 attachment-error = File could not be attached
-attached-images = Attached images
-image-attachment-limits = Up to 4 original images, 20 MiB total. Provider limits still apply.
-clear-attachments = Clear attachments
 search-sessions = Search conversations
-show-archived-sessions = Archived conversations
-show-active-sessions = Active conversations
-rename-session = Rename conversation
-archive-session = Archive conversation
-restore-session = Restore conversation
 fork-session = Fork conversation
 save = Save
-queue-follow-up = Queue follow-up
-stop-current-task = Stop current task (keeps follow-ups)
-queue-title = Durable follow-ups
-queue-caveat = Stopping current work does not cancel this queue. If a selected Job just started, its cancellation is requested too; admitted effects are not undone.
-queue-cancel-one = Cancel this follow-up
-queue-cancel-all = Cancel listed follow-ups
 queue-confirm-all = Confirm cancel selected follow-ups (not current task or new arrivals)
 queue-keep = Keep queue
-queue-refresh = Refresh queue
-queue-truncated = Queue coverage is incomplete; inspect Tasks for remaining records.
 queue-current-excluded = Current task is excluded from follow-up cancellation.
 queue-invalid-selection = Follow-up selection is stale; refresh the queue before deciding again.
-queued-followups = { $count } follow-up(s) queued
-close-hint = Esc to close
 listening = Listening
 transcribing = Transcribing
-recording = Recording
-stop-recording = Stop recording and transcribe
-processing = Processing
-streaming = Responding
 stopping = Stopping…
 interrupted = Response interrupted.
 ask-anything = Ask anything…
-ask-agent = Ask the agent anything.
-request-changes = Request changes or ask a question…
-ready-title = Ready when you are.
-ready-hint = Type below or paste anything.
-empty-title = How can I help?
-empty-hint = Pick an example below, or press Super+A from anywhere to summon me.
-example-files = Largest files on this system
-example-sandbox = Run a quick repro in a sandbox
-example-battery = Why is the panel battery red?
 history-loading = Loading conversation…
 history-failed = Conversation could not be loaded.
 bridge-connecting = Connecting to Yu OS Agent…
@@ -95,47 +40,32 @@ model-unavailable = Model unavailable
 voice-unavailable = Microphone unavailable
 voice-empty = No audio was captured. Please try again.
 voice-placeholder = Voice transcription is not enabled on this system.
-dictation-transcript-changed = The final transcript differs from text already inserted. Review it before submitting.
 recording-error = Recording failed
 upload-error = Voice upload failed
 recorder-task-error = Recorder task failed
-tool-running = Tool running
-tool-preparing = Preparing
-tool-unconfirmed = Outcome unconfirmed
+tool-running = running…
+tool-preparing = preparing
 tool-unnamed = Unnamed tool
 tool-outcome-unknown = Tool result omitted its confirmed outcome.
-tool-requested = Requested
-tool-completed = Completed
-tool-failed = Failed
-tool-result = Tool result
-tool-error = Tool error
-reasoning-summary = Reasoning summary
-message-details = Usage and memory sources
+tool-completed = completed
+tool-failed = failed
 usage-input = { $count } in
 usage-output = { $count } out
 usage-cache-read = { $count } cache read
 usage-cache-write = { $count } cache write
 warning = Warning
-error-prefix = Yu OS Agent error
-active = Active
 just-now = now
 minutes-ago = { $count }m
 hours-ago = { $count }h
 days-ago = { $count }d
-messages-count = { $count } messages
 activities = Activities
-activities-hint = Keep a long-lived goal across jobs and sessions. Activities use the same Yu OS service as the terminal.
-activities-empty = No Activities match this view. Create one to get started.
 activity-new = New Activity
-activity-back = All Activities
-activity-refresh = Refresh
 activity-loading = Loading from Yu OS…
 activity-all = All
 activity-active = Active
 activity-paused = Paused
 activity-completed = Completed
 activity-cancelled = Cancelled
-activity-list-limit = Showing up to 100 Activities. Use a state filter to narrow the list.
 activity-title = Title
 activity-goal = Goal
 activity-criteria = Completion criteria
@@ -173,9 +103,6 @@ activity-use-new-session = Use a new session
 activity-use-session = Use for next work
 activity-work-accepted = Work accepted: { $id } · { $status }. Refresh below for its current status.
 activity-job-status = Job { $id }: { $status }
-activity-approvals = Pending approvals
-activity-approvals-hint = Review permission requests in the desktop Approval Gate. This view does not grant or deny permissions.
-activity-no-approvals = No pending approvals for the associated sessions.
 activity-attention = Attention
 activity-attention-hint = Shared Yu OS summary of work state, decisions, issues, and task notifications for this Activity.
 activity-attention-unavailable = The attention summary is unavailable. Refresh to try again.
@@ -191,9 +118,23 @@ activity-attention-issues = Issues
 activity-attention-no-issues = No prioritized execution issues.
 activity-attention-notifications = Notifications
 activity-attention-notifications-hint = Reading or acknowledging a notification never grants or denies a permission.
-activity-attention-notification-updates = { $count } grouped updates
+activity-attention-notification-updates =
+    { $count ->
+        [one] 1 grouped update
+       *[other] { $count } grouped updates
+    }
 activity-attention-no-notifications = No retained task notifications.
-activity-attention-truncated = Some details are not shown: { $decisions } decisions, { $issues } issues, { $notifications } notifications retained.
+activity-attention-truncated =
+    Some details are not shown: { $decisions ->
+        [one] 1 decision
+       *[other] { $decisions } decisions
+    }, { $issues ->
+        [one] 1 issue
+       *[other] { $issues } issues
+    }, { $notifications ->
+        [one] 1 notification
+       *[other] { $notifications } notifications
+    } retained.
 activity-jobs = Jobs
 activity-no-jobs = No jobs yet. Start work when the goal is ready.
 activity-job-finished = Finished { $time }
@@ -202,26 +143,11 @@ activity-stop-job = Stop job
 activity-retry-job = Retry job
 activity-open-session = Open session
 activity-invalid-response = The Activity response did not match this request. Refresh before trying again.
-activity-continuity = Portable Activity continuity
-activity-continuity-safe-contents = Continuity v1 contains only the goal’s title, goal text, completion criteria, planning boundaries, canonical App object references, execution-limit settings, scheduling priority, lineage, and an integrity digest.
-activity-continuity-non-goals = This is not live sync or backup/restore. Credentials, grants, approvals, capability policy, monetary settings or ledger, Jobs, Sessions, receipts, effects, results, object state or history, notifications, audit evidence, and execution proof do not migrate. Import never changes the source Activity.
-activity-continuity-copy-paste-only = No vetted native file dialog is used here. Export is copied as bounded JSON, and import accepts bounded pasted JSON only; this UI performs no filesystem access and stores no continuity data locally.
-activity-continuity-export = Revalidate export
 activity-continuity-exported = Yu OS revalidated the continuity document. Copy uses that broker-returned document, not pasted input.
-activity-continuity-copy = Copy revalidated JSON
-activity-continuity-lineage = Lineage { $id } · revision { $revision }
-activity-continuity-snapshot = Snapshot digest: { $digest }
-activity-continuity-import = Import Activity continuity
-activity-continuity-json = Paste exact continuity v1 JSON
-activity-continuity-input-bound = The complete document must be at most { $bytes } UTF-8 bytes. Unknown or duplicate fields, unsupported versions, invalid UUIDs/digests, malformed references, and out-of-bound text or collections fail visibly.
+activity-continuity-import = Import activity
 activity-continuity-too-large = The pasted document exceeds the { $bytes }-byte limit and was not accepted.
-activity-continuity-placement-unselected = Execution placement is not selected. Import is disabled until you explicitly confirm local placement.
-activity-continuity-local-selected = Local placement explicitly selected. Import creates a new paused Activity; it does not start work.
-activity-continuity-select-local = Confirm local placement
-activity-continuity-clear-placement = Clear placement
 activity-continuity-placement-required = Explicitly confirm local placement before importing.
-activity-continuity-import-paused = Import new paused Activity
-activity-continuity-clear = Clear pasted JSON
+activity-continuity-import-paused = Import as paused local activity
 activity-continuity-imported = Imported new paused Activity { $id } from continuity revision { $revision }. The source and its live state were not changed.
 activity-continuity-invalid-response = The continuity export did not satisfy the exact bounded v1 contract for this selection.
 activity-continuity-invalid-ack = The import acknowledgement did not prove a new paused local Activity with matching lineage and revision. Refresh before retrying.
@@ -277,7 +203,6 @@ activity-target-path = Path
 activity-target-host = Host
 activity-target-name = Name
 activity-target-kind-unspecified = Unspecified
-activity-receipts = Caller-reported execution receipts
 activity-receipts-caveat = Immutable caller reports, not OS-confirmed mutation evidence or proof that the goal was completed. Errors and indeterminate results do not prove that no effects occurred. No report grants permission or starts an operation.
 activity-receipts-refresh = Refresh receipts
 activity-receipts-load-hint = Refresh to load stored reports from Yu OS. This does not execute an App.
@@ -445,7 +370,6 @@ activity-monetary-budget-saved = Monetary budget recorded at revision { $revisio
 activity-monetary-budget-enabled-notice = Monetary budget enabled at revision { $revision }. Existing configured accounting and ledger state remain authoritative.
 activity-monetary-budget-disabled-notice = Monetary budget disabled at revision { $revision }. The policy and ledger remain; this does not restore unlimited model use.
 activity-scheduling-priority = Scheduling priority
-activity-scheduling-priority-summary = Current preference: { $priority }. Foreground is preferred over standard and background; standard preserves legacy compatibility; background defers while fresher preferred work is available.
 activity-scheduling-priority-semantics = Foreground is preferred at pending admission, standard preserves ordinary compatibility, and background may be deferred while fresher preferred work is available.
 activity-scheduling-priority-aging = Admission-only ordering uses deterministic bounded aging: after 30 minutes waiting, aged queued work is admitted before non-aged work in FIFO order.
 activity-scheduling-priority-authority = This owner preference grants no authority or capability, bypasses no consent or budget check, proves no completion or execution, and does not preempt or cancel running or approval-waiting work. It is not guaranteed latency or provider QoS.
@@ -460,14 +384,11 @@ activity-scheduling-priority-background = Background
 activity-scheduling-priority-current = Current priority
 activity-scheduling-priority-selected = Selected priority
 activity-scheduling-priority-cas = This draft keeps its loaded revision. Stale changes are refused and never automatically rebased.
-activity-scheduling-priority-cas-hint = Save uses the exact revision loaded when this form opened. Stale conflicts remain visible and are never automatically rebased.
 activity-scheduling-priority-expected-revision = Expected revision for this submission: { $revision }
 activity-scheduling-priority-initial = Initial configuration uses expected_revision: null. It only records an admission preference and does not start work.
 activity-scheduling-priority-save = Save scheduling priority
 activity-scheduling-priority-discard = Discard draft / refresh priority
 activity-scheduling-priority-revision = Configuration revision: { $revision }
-activity-scheduling-priority-created = Configuration created at
-activity-scheduling-priority-updated = Configuration updated at
 activity-scheduling-priority-invalid-response = The scheduling-priority reply did not match the selected Activity, authenticated owner, exact revision, or submitted priority. No local success was applied; refresh before trying again.
 activity-scheduling-priority-saved = Scheduling priority recorded as { $priority } at revision { $revision }. This changes queued admission preference only; no permissions were granted and no running work was preempted.
 
@@ -581,3 +502,370 @@ activity-auto-work-review = Review and resume work
 activity-auto-work-start = Start automatic work
 activity-auto-work-unconfigured = Automatic progression is not configured or enabled.
 activity-auto-work-configure = Configure automatic work
+phone-linked =
+    { $name } is linked to your Yu account. { $count ->
+        [one] 1 phone
+       *[other] { $count } phones
+    } authorized.
+phone-cloud-inactive = Cloud connection is not active: { $service }
+phone-connected = Phone connected to { $name }.
+ask-name = Ask { $name }
+agent-for-task = For { $task }
+exit-code = Exit code { $code }
+tools-running = Running { $name }…
+tools-one-failed = { $name } failed
+tools-ran = Ran { $name }
+tools-ran-many =
+    Ran { $name } and { $count ->
+        [one] 1 other tool call
+       *[other] { $count } other tool calls
+    }
+tools-ran-many-failed =
+    Ran { $name } and { $count ->
+        [one] 1 other tool call
+       *[other] { $count } other tool calls
+    } ({ $failed } failed)
+revision = revision { $revision }
+task-added = Added { $task }
+task-removed = Removed { $task }
+task-started = Started { $task }
+task-completed = Completed { $task }
+task-cancelled = Cancelled { $task }
+task-reset = Marked pending: { $task }
+answer-placeholder = Type your answer…
+answer-other-placeholder = Or type another answer…
+follow-up-placeholder = Send a follow-up…
+new-chat-in = New chat in { $workspace }
+agent-starting = Starting { $name }…
+search-results =
+    { $count ->
+        [one] 1 result
+       *[other] { $count } results
+    }
+voice-working = Working on it…
+archived = Archived
+chat = Chat
+settings = Settings
+voice-searching = Searching…
+voice-reading = Reading…
+voice-location = Checking location…
+voice-opening = Opening…
+voice-screen = Looking at screen…
+connect-phone = Connect phone
+temporary-chat = Temporary Chat
+workspaces = Workspaces
+inbox = Inbox
+automations = Automations
+chats = Chats
+phone-checking = Checking this computer…
+phone-pair-hint = Generate a one-time QR code, then scan it from Yu on your phone.
+phone-pair = Generate pairing QR
+phone-cloud-active = Cloud connection is active.
+phone-authorize = Authorize another phone
+phone-preparing = Preparing the one-time pairing code…
+phone-scan-pair = Scan this code in Yu on your phone: Computers → Add computer.
+phone-scan-authorize = Scan this code in Yu on the phone you want to authorize.
+phone-qr-error = Could not render the pairing QR code.
+phone-claimed = Code claimed. Waiting for the encrypted phone connection…
+phone-expires = This code expires in 10 minutes.
+phone-refresh = Refresh status
+phone-approvers = Can approve requests
+remove = Remove
+latest = Latest
+configure-provider = Configure a provider in Settings to start chatting.
+tool-spawn-agent = Spawn agent
+tool-send-message = Send message
+tool-followup-task = Follow-up task
+tool-wait-agent = Wait for agents
+tool-interrupt-agent = Interrupt agent
+tool-list-agents = List agents
+agent-task = Task from agent
+agent-message = Message from agent
+agent-result = Agent result
+agent-update = Agent update
+agent-open = Open agent conversation
+thinking = Thinking…
+memory-open = Open Memory
+reasoning = Reasoning
+rewind-title = Rewind to here?
+rewind-hint = Discard this message and everything after it. The message returns to the composer so you can edit and resend it.
+rewind = Rewind
+tasks = Tasks
+tasks-unchanged = Tasks unchanged
+mode = Mode
+model = Model
+no-workspace = No workspace
+new-workspace = New workspace
+rename = Rename
+delete = Delete
+conversation-title = Conversation title
+archive = Archive
+search-empty = No matching conversations.
+sort-relevant = Most relevant
+sort-newest = Newest
+you = You
+agent = Agent
+unread-count = { $count } unread
+notice-updates =
+    { $count ->
+        [one] 1 update
+       *[other] { $count } updates
+    }
+never = Never
+duration-seconds = { $count }s
+duration-minutes = { $count }m
+wake-listen = Listen for “Hey { $name }”
+quoted = “{ $text }”
+live = Live
+mark-all-read = Mark all read
+inbox-none-unread = Nothing unread
+inbox-empty = You're all caught up
+inbox-hint = New alerts will appear here.
+mark-read = Mark read
+acknowledge = Acknowledge
+dismiss = Dismiss
+details = Details
+settings-heading = SETTINGS
+appearance = Appearance
+voice-wake = Voice wake
+about = About
+chat-font-size = Chat font size
+font-preview = The quick brown fox jumps over the lazy dog.
+voice-reply = Voice reply
+popup-duration = Popup duration
+voice = Voice
+avatar = Avatar
+loading = Loading…
+archived-empty = No archived conversations.
+restore = Restore
+version = Version
+hostname = Hostname
+provider = Provider
+about-hint = yu agent web — running locally, served by yu agent serve
+wake-say = Say
+wake-say-hint = Say the name the way you want it pronounced.
+wake-record-again = Record voice again
+
+add = Add
+clear = Clear
+close = Close
+create = Create
+creating = Creating…
+edit = Edit
+export = Export
+exporting = Exporting…
+files = Files
+import = Import
+importing = Importing…
+name = Name
+new = New
+search = Search
+send-all = Send all
+user = User
+code = Code
+read-only = READ ONLY
+provider-unconfigured = unconfigured
+delete-question = Delete { $name }?
+label-count = { $label } ({ $count })
+list-separator = { ", " }
+file-path-invalid = Invalid file path
+home-missing = HOME is not set
+
+today = Today
+tomorrow = Tomorrow
+notice-just-now = Just now
+chats-today = TODAY
+chats-yesterday = YESTERDAY
+chats-last-week = LAST 7 DAYS
+chats-older = OLDER
+# Month names are separated by spaces, January first; weekday names start on Sunday.
+months-short = Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec
+months-long = January February March April May June July August September October November December
+weekdays-long = Sunday Monday Tuesday Wednesday Thursday Friday Saturday
+weekdays-short = Sun Mon Tue Wed Thu Fri Sat
+weekdays-narrow = S M T W T F S
+date-full = { $weekday }, { $month } { $day }, { $year }
+date-month-day = { $month } { $day }
+date-month-year = { $month } { $year }
+date-weekday-day = { $weekday } { $day }
+duration-hours = { $count }h
+# strftime pattern
+format-date-time = %-m/%-d/%Y, %-I:%M:%S %p
+
+tool-interrupted = interrupted
+job-status = { $status }
+job-phase = { $phase }
+agent-task-failed = Agent task failed.
+history-active-incomplete = Active task history cannot be safely reconstructed.
+history-details-missing = Extended presentation details were not retained for this task.
+external-images = [{ $count ->
+        [one] 1 image
+       *[other] { $count } images
+    } attached]
+external-output-limit = The agent reached its output limit.
+external-turn-limit = The agent reached its turn limit.
+external-refusal = The agent declined this request.
+
+app-calendar = Calendar
+app-editor = Editor
+app-mail = Mail
+app-notes = Notes
+app-player = Player
+app-store = App Store
+app-terminal = Terminal
+settings-accessibility = Accessibility
+settings-bluetooth = Bluetooth
+settings-displays = Displays
+settings-network = Network
+settings-power = Power
+settings-sound = Sound
+
+add-file = Add file
+add-folder = Add folder
+instructions = Instructions
+note = Note
+rename-workspace = Rename workspace
+spaces-instructions-placeholder = How should Yu work in this workspace?
+spaces-invalid-response = The workspace reply did not match this request. Refresh before trying again.
+spaces-note-placeholder = Add something to remember
+
+memory-add = Add memory
+memory-add-note = Add note
+memory-correction-note =
+    User correction for { $source }
+    Original revision: { $revision }
+memory-empty = No memories yet
+memory-index = Index
+memory-remove-question = Remove this memory?
+memory-search-apps = Search app memories…
+memory-search-chats = Search past chats…
+memory-search-hint = Enter a keyword to search past chats
+memory-search-index = Search indexed memories…
+memory-search-notes = Search saved notes…
+memory-title-placeholder = Title (e.g. preferences.md)
+
+activities-no-match = No matching activities
+activities-none = No activities yet
+activity-done = Done
+activity-continuity-choose = Choose JSON file…
+activity-continuity-file = Continuity JSON file
+activity-continuity-file-too-large = Activity continuity file exceeds { $bytes } bytes.
+activity-continuity-local = Local machine
+activity-continuity-ready = Ready · rev { $revision } · { $id }
+activity-continuity-validated = Continuity v1 document validated. Choose and confirm placement before import.
+copy-json = Copy JSON
+export-json = Export JSON
+
+automations-active = Active
+automations-empty = No automations yet
+automations-next-up = Next up
+automations-none-active = No active automations
+automations-none-past = No past automations
+automations-none-paused = No paused automations
+automations-none-upcoming = No upcoming automations
+automations-nothing = Nothing scheduled
+automations-past = Past
+automations-show-all = Show all
+automations-show-upcoming = Show upcoming
+automations-upcoming = Upcoming
+automations-view-all = View all
+automation-agent-placeholder = What should Yu Agent do?
+automation-agent-required = Enter instructions for Yu Agent
+automation-cron-invalid = Cron expression must have 5 fields
+automation-failed = Failed
+automation-failed-at = Failed { $time }
+automation-new = New automation
+automation-next = Next { $time }
+automation-ran = Ran { $time }
+automation-reminder = Reminder
+automation-reminder-placeholder = Reminder message
+automation-reminder-required = Enter a reminder message
+automation-run-now = Run now
+automation-shell = Shell
+automation-shell-placeholder = Shell command to run
+automation-shell-required = Enter a shell command
+automation-time-invalid = Enter a valid time (00:00 – 23:59)
+automation-timed-out = Timed out
+automation-timed-out-at = Timed out { $time }
+automation-view-result = View result
+automation-weekday-required = Select at least one weekday
+
+cadence-custom = Custom
+cadence-daily = Daily
+cadence-hourly = Hourly
+cadence-hours = Every { $count }h
+cadence-interval = Interval
+cadence-minutes = Every { $count }m
+cadence-once = Once
+cadence-scheduled = Scheduled
+cadence-weekdays = Weekdays
+cadence-weekends = Weekends
+cadence-weekly = Weekly
+schedule-days = { $days } at { $time }
+schedule-hours =
+    { $count ->
+        [one] Every hour
+       *[other] Every { $count } hours
+    }
+schedule-minutes = Every { $count } min
+schedule-monthly = Monthly on day { $day } at { $time }
+schedule-once = Once · { $month }/{ $day } at { $time }
+
+phone-claim-expired = The QR code was claimed, but the phone did not finish connecting before it expired.
+phone-exited = `yu cloud { $command }` exited with { $status }
+phone-invalid-response = Invalid response from `yu cloud { $command }`: { $error }
+phone-output-failed = Could not read Yu command output
+phone-start-failed = Could not start `yu cloud { $command }`: { $error }
+phone-status-missing = Yu command did not return a pairing status
+phone-wait-failed = Could not wait for Yu command
+
+wake-name = Name
+wake-prompt-name = Hey { $name }
+wake-prompt-weather = Hey { $name }, what's the weather today?
+wake-prompt-timer = Hey { $name }, set a timer for three minutes
+wake-prompt-music = Hey { $name }, play some music
+wake-prompt-me = Hey { $name }, it's me
+wake-learn-failed = Couldn't learn the name's pronunciation. Record it again.
+wake-name-missing = The recording did not include a name after “Hey”.
+wake-name-required = Enter a name first.
+wake-name-too-long = The spoken name was too long. Try a shorter name.
+wake-record-first = Record the name pronunciation first.
+wake-say-hey = Say “Hey” followed by the name.
+wake-sound-unknown = Could not learn the sound “{ $sound }”. Try recording again.
+wake-recognizer-failed = failed to create the pronunciation recognizer
+wake-speaker-failed = failed to create the speaker embedding extractor
+wake-spotter-failed = failed to create the keyword spotter
+voice-engine-load-failed = load { $path }: { $error }
+voice-engine-missing = sherpa-onnx engine is not installed
+
+mic-config-failed = query default input config
+mic-ended = microphone capture ended
+mic-format-unsupported = unsupported sample format: { $format }
+mic-none = no default input device
+mic-open-failed = build input stream
+mic-record-failed = start pw-record
+mic-start-failed = start audio stream
+mic-stream-error = audio stream error
+mic-thread-failed = audio thread stopped unexpectedly
+mic-timeout = audio thread did not signal readiness in time
+recording-invalid = could not process the recorded audio
+recording-too-long = recording exceeds the 120 second limit
+
+bridge-client-failed = Could not prepare the request
+bridge-decode-failed = Could not read the reply
+bridge-not-ready = yuos-agent-bridge did not become ready
+bridge-protocol-mismatch = bridge echoed protocol version { $version }, expected negotiated version { $expected }
+bridge-protocol-missing = bridge response omitted a valid protocol version
+bridge-protocol-range = bridge protocol range { $bridge_min }..={ $bridge_max } has no overlap with UI range { $ui_min }..={ $ui_max }
+bridge-request-failed = Could not send the request
+bridge-responded = bridge { $url } responded { $status }: { $detail }
+bridge-responded-invalid = bridge { $url } responded { $status } with an invalid error envelope: { $error }
+bridge-upgrade-attempted = bridge protocol upgrade restart was already attempted
+queue-cancel-unconfirmed = Follow-up cancellation was not acknowledged; refresh before deciding again
+queue-mismatch = Follow-up queue identity mismatch
+session-fork-failed = Could not fork the conversation
+session-rewind-failed = Could not rewind the conversation
+stream-decode-failed = decoding SSE `{ $event }` payload: { $error }
+stream-event-too-large = SSE event exceeded 1 MiB
+stream-task-missing = SSE task event omitted task_id
+task-cancel-unconfirmed = Task cancellation was not acknowledged

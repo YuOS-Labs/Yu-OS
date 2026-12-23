@@ -17,7 +17,7 @@ pub(crate) async fn get(endpoint: BridgeEndpoint, id: &str) -> Result<WorkspaceV
     result.validate().map_err(|error| anyhow!(error))?;
     anyhow::ensure!(
         result.workspace.id == id,
-        "Workspace view identity mismatch"
+        fl!("spaces-invalid-response")
     );
     Ok(result)
 }
@@ -36,7 +36,7 @@ pub(crate) async fn control(
     anyhow::ensure!(
         id.is_none_or(|id| id == result.workspace.id)
             && revision.is_none_or(|revision| result.workspace.revision > revision),
-        "Workspace mutation acknowledgement mismatch"
+        fl!("spaces-invalid-response")
     );
     Ok(result)
 }

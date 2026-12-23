@@ -5,7 +5,7 @@ use futures::future::{AbortRegistration, Abortable};
 use serde::Deserialize;
 use tokio::io::{AsyncBufReadExt, BufReader};
 
-use crate::Message;
+use crate::{Message, fl};
 
 const YU: &str = "/usr/local/bin/yu";
 
@@ -141,10 +141,10 @@ pub(crate) fn pair_task(action: Action, registration: AbortRegistration) -> Task
                     .stderr(Stdio::piped())
                     .kill_on_drop(true)
                     .spawn()
-                    .map_err(|error| format!("Could not start `yu cloud {subcommand}`: {error}"))?;
+                    .map_err(|error| start_failed(subcommand, &error))?;
 
-                let stdout = child.stdout.take().ok_or("Could not read Yu command output")?;
-                let stderr = child.stderr.take().ok_or("Could not read Yu command output")?;
+                let stdout = child.stdout.take().ok_or_else(|| fl!("phone-output-failed"))?;
+                let stderr = child.stderr.take().ok_or_else(|| fl!("phone-output-failed"))?;
                 let mut stdout_lines = BufReader::new(stdout).lines();
                 let mut stderr_lines = BufReader::new(stderr).lines();
                 let mut stdout_open = true;
@@ -154,7 +154,7 @@ pub(crate) fn pair_task(action: Action, registration: AbortRegistration) -> Task
                 while stdout_open || stderr_open {
                     tokio::select! {
                         line = stdout_lines.next_line(), if stdout_open => {
-                            let line = line.map_err(|error| format!("Could not read Yu command output: {error}"))?;
+                            let line = line.map_err(|error| format!("{}: {error}", fl!("phone-output-failed")))?;
                             if let Some(line) = line {
                                 if let Ok(value) = serde_json::from_str::<serde_json::Value>(&line) {
                                     match value["event"].as_str() {
@@ -180,7 +180,7 @@ pub(crate) fn pair_task(action: Action, registration: AbortRegistration) -> Task
                             }
                         }
                         line = stderr_lines.next_line(), if stderr_open => {
-                            let line = line.map_err(|error| format!("Could not read Yu command output: {error}"))?;
+                            let line = line.map_err(|error| format!("{}: {error}", fl!("phone-output-failed")))?;
                             if let Some(line) = line {
                                 if !line.trim().is_empty() {
                                     details.push(line);
@@ -195,7 +195,7 @@ pub(crate) fn pair_task(action: Action, registration: AbortRegistration) -> Task
                 let status = child
                     .wait()
                     .await
-                    .map_err(|error| format!("Could not wait for Yu command: {error}"))?;
+                    .map_err(|error| format!("{}: {error}", fl!("phone-wait-failed")))?;
                 let response_output = response_lines.join("\n");
                 if !status.success() {
                     let output_error = serde_json::from_str::<serde_json::Value>(&response_output)
@@ -207,18 +207,16 @@ pub(crate) fn pair_task(action: Action, registration: AbortRegistration) -> Task
                             (!response_output.trim().is_empty())
                                 .then(|| response_output.trim().to_string())
                         });
-                    return Err(message.unwrap_or_else(|| {
-                        format!("`yu cloud {subcommand}` exited with {status}")
-                    }));
+                    return Err(message.unwrap_or_else(|| exited(subcommand, status)));
                 }
 
                 let response: serde_json::Value = serde_json::from_str(&response_output)
-                    .map_err(|error| format!("Invalid response from `yu cloud {subcommand}`: {error}"))?;
+                    .map_err(|error| invalid_response(subcommand, &error))?;
                 let status = response["status"]
                     .as_str()
-                    .ok_or("Yu command did not return a pairing status")?;
+                    .ok_or_else(|| fl!("phone-status-missing"))?;
                 if status != "authorized" {
-                    return Err("The QR code was claimed, but the phone did not finish connecting before it expired.".into());
+                    return Err(fl!("phone-claim-expired"));
                 }
                 Ok(Outcome {
                     name: response["name"].as_str().unwrap_or_default().to_string(),
@@ -235,6 +233,18 @@ pub(crate) fn pair_task(action: Action, registration: AbortRegistration) -> Task
     .map(cosmic::Action::App)
 }
 
+fn start_failed(command: &str, error: &std::io::Error) -> String {
+    fl!("phone-start-failed", command = command, error = error.to_string())
+}
+
+fn exited(command: &str, status: std::process::ExitStatus) -> String {
+    fl!("phone-exited", command = command, status = status.to_string())
+}
+
+fn invalid_response(command: &str, error: &serde_json::Error) -> String {
+    fl!("phone-invalid-response", command = command, error = error.to_string())
+}
+
 async fn yu_cloud(args: &[&str]) -> Result<Vec<u8>, String> {
     let command = args[0];
     let output = tokio::process::Command::new(YU)
@@ -243,11 +253,11 @@ async fn yu_cloud(args: &[&str]) -> Result<Vec<u8>, String> {
         .stdin(Stdio::null())
         .output()
         .await
-        .map_err(|error| format!("Could not run `yu cloud {command}`: {error}"))?;
+        .map_err(|error| start_failed(command, &error))?;
     if !output.status.success() {
         let detail = String::from_utf8_lossy(&output.stderr);
         return Err(if detail.trim().is_empty() {
-            format!("`yu cloud {command}` exited with {}", output.status)
+            exited(command, output.status)
         } else {
             detail.trim().to_string()
         });
@@ -257,7 +267,7 @@ async fn yu_cloud(args: &[&str]) -> Result<Vec<u8>, String> {
 
 async fn read_status() -> Result<Snapshot, String> {
     let status: Status = serde_json::from_slice(&yu_cloud(&["status"]).await?)
-        .map_err(|error| format!("Invalid response from `yu cloud status`: {error}"))?;
+        .map_err(|error| invalid_response("status", &error))?;
     let state = if status.bound {
         State::Bound {
             name: status.name,

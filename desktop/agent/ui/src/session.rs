@@ -282,11 +282,11 @@ impl LocalSession {
         if seconds < 60 {
             fl!("just-now")
         } else if seconds < 3_600 {
-            format!("{}m", seconds / 60)
+            fl!("minutes-ago", count = (seconds / 60))
         } else if seconds < 86_400 {
-            format!("{}h", seconds / 3_600)
+            fl!("hours-ago", count = (seconds / 3_600))
         } else {
-            format!("{}d", seconds / 86_400)
+            fl!("days-ago", count = (seconds / 86_400))
         }
     }
 }
@@ -640,10 +640,11 @@ impl SessionState {
                 if !active.is_empty()
                     && (!response.task_bindings_complete || response.jobs_truncated)
                 {
-                    session.history =
-                        HistoryState::Failed(response.task_bindings_error.unwrap_or_else(|| {
-                            "Active task history cannot be safely reconstructed.".to_string()
-                        }));
+                    session.history = HistoryState::Failed(
+                        response
+                            .task_bindings_error
+                            .unwrap_or_else(|| fl!("history-active-incomplete")),
+                    );
                     return None;
                 }
                 let current = active.first().cloned();
@@ -796,7 +797,7 @@ impl SessionState {
                 .map(str::trim)
                 .filter(|s| !s.is_empty())
                 .map(ToOwned::to_owned)
-                .or_else(|| (job.status == "error").then(|| "Agent task failed.".to_string()));
+                .or_else(|| (job.status == "error").then(|| fl!("agent-task-failed")));
             let index = match messages.iter().rposition(|message| {
                 message.task_id.as_deref() == Some(job.id.as_str())
                     && message.role() == ChatRole::Assistant
@@ -839,10 +840,9 @@ impl SessionState {
             messages[index].memory_sources = presentation.memory_sources.clone();
             if !presentation.available {
                 if presentation.diagnostic.is_none() {
-                    messages[index].warnings.push(
-                        "Extended presentation details were not retained for this task."
-                            .to_string(),
-                    );
+                    messages[index]
+                        .warnings
+                        .push(fl!("history-details-missing"));
                 }
                 continue;
             }

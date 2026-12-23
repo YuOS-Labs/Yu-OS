@@ -22,6 +22,8 @@ use cosmic::iced::{
 use cosmic::widget::{Column, Row, Space, column, container, markdown};
 use cosmic::{Renderer, Theme};
 
+use crate::fl;
+
 static NEXT_BLOCK_ID: AtomicU64 = AtomicU64::new(1);
 
 #[derive(Clone, Copy, Debug)]
@@ -1036,7 +1038,7 @@ fn items_display_width(items: &[markdown::Item], style: markdown::Style) -> usiz
 fn display_lang_name(raw: &str) -> String {
     let trimmed = raw.trim();
     match trimmed.to_ascii_lowercase().as_str() {
-        "" => "Code".into(),
+        "" => fl!("code"),
         "sh" | "bash" | "zsh" | "shell" => "Bash".into(),
         "rs" | "rust" => "Rust".into(),
         "py" | "python" => "Python".into(),
@@ -1054,12 +1056,12 @@ fn display_lang_name(raw: &str) -> String {
         "cpp" | "c++" | "cxx" => "C++".into(),
         "go" => "Go".into(),
         "diff" => "Diff".into(),
-        "text" | "txt" | "plain" => "Text".into(),
+        "text" | "txt" | "plain" => fl!("activity-receipt-result-text"),
         _ => {
             let mut chars = trimmed.chars();
             match chars.next() {
                 Some(c) => c.to_uppercase().collect::<String>() + chars.as_str(),
-                None => "Code".into(),
+                None => fl!("code"),
             }
         }
     }

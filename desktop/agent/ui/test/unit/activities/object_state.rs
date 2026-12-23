@@ -15,7 +15,6 @@ const REFERENCE: &str = "app://kv/entry?id=release.status";
 const TARGET: &str = "app://kv/entry?id=notes%2Fa%3Fb%3D1";
 
 fn ready(state: ActivityState) -> Activities {
-    crate::localize::localize();
     let detail: ActivityDetailResponse = serde_json::from_value(json!({
         "activity": {
             "id": ACTIVITY, "title": "Release", "goal": "Prepare the release", "state": state,

@@ -17,6 +17,7 @@ use yuos_agent_protocol::{
 };
 
 use crate::bridge::{bridge_url, response_error, validate_response_protocol, versioned_request};
+use crate::fl;
 use crate::presented;
 use crate::session::{ChatMessage, ChatRole, LocalSession};
 
@@ -120,7 +121,8 @@ pub(crate) fn apply(session: &mut LocalSession, event: ExternalEvent) {
         ExternalEvent::UserMessage { text, images } => {
             let mut message = ChatMessage::user(text);
             if images > 0 {
-                message.content.push_str(&format!("\n\n[{images} image(s) attached]"));
+                message.content.push_str("\n\n");
+                message.content.push_str(&fl!("external-images", count = images));
             }
             session.messages.push(message);
         }
@@ -227,9 +229,9 @@ pub(crate) fn apply(session: &mut LocalSession, event: ExternalEvent) {
             let message = assistant(session);
             message.in_progress = false;
             match stop_reason.as_str() {
-                "max_tokens" => message.warnings.push("The agent reached its output limit.".into()),
-                "max_turn_requests" => message.warnings.push("The agent reached its turn limit.".into()),
-                "refusal" => message.warnings.push("The agent declined this request.".into()),
+                "max_tokens" => message.warnings.push(fl!("external-output-limit")),
+                "max_turn_requests" => message.warnings.push(fl!("external-turn-limit")),
+                "refusal" => message.warnings.push(fl!("external-refusal")),
                 _ => {}
             }
         }
@@ -254,7 +256,7 @@ async fn call<T: DeserializeOwned>(
     let client = reqwest::Client::builder()
         .timeout(Duration::from_secs(30))
         .build()
-        .context("building external agent client")?;
+        .with_context(|| fl!("bridge-client-failed"))?;
     let (mut request, selected) = versioned_request(client.request(method.clone(), &url), &endpoint)?;
     request = request.bearer_auth(&endpoint.token);
     if let Some(body) = body {
@@ -265,9 +267,9 @@ async fn call<T: DeserializeOwned>(
     if !response.status().is_success() {
         return Err(response_error(response, &url).await);
     }
-    let bytes = response.bytes().await.context("reading external agent response")?;
+    let bytes = response.bytes().await.with_context(|| fl!("bridge-decode-failed"))?;
     let bytes = if bytes.is_empty() { b"null".as_slice() } else { &bytes };
-    serde_json::from_slice(bytes).context("decoding external agent response")
+    serde_json::from_slice(bytes).with_context(|| fl!("bridge-decode-failed"))
 }
 
 pub(crate) async fn list_agents(endpoint: BridgeEndpoint) -> Result<Vec<ExternalAgentInfo>> {

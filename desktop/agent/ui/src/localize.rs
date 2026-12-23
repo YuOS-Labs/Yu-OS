@@ -1,4 +1,4 @@
-use std::sync::OnceLock;
+use std::sync::LazyLock;
 
 use i18n_embed::{
     DefaultLocalizer, LanguageLoader, Localizer,
@@ -10,29 +10,31 @@ use rust_embed::RustEmbed;
 #[folder = "i18n/"]
 struct Localizations;
 
-pub static LANGUAGE_LOADER: OnceLock<FluentLanguageLoader> = OnceLock::new();
+pub static LANGUAGE_LOADER: LazyLock<FluentLanguageLoader> = LazyLock::new(|| {
+    let loader: FluentLanguageLoader = fluent_language_loader!();
+    loader
+        .load_fallback_language(&Localizations)
+        .expect("load fallback translations");
+    loader.set_use_isolating(false);
+    loader
+});
 
 #[macro_export]
 macro_rules! fl {
     ($message_id:literal) => {{
-        i18n_embed_fl::fl!($crate::localize::LANGUAGE_LOADER.get().unwrap(), $message_id)
+        i18n_embed_fl::fl!($crate::localize::LANGUAGE_LOADER, $message_id)
     }};
     ($message_id:literal, $($args:expr),*) => {{
-        i18n_embed_fl::fl!($crate::localize::LANGUAGE_LOADER.get().unwrap(), $message_id, $($args),*)
+        i18n_embed_fl::fl!($crate::localize::LANGUAGE_LOADER, $message_id, $($args),*)
     }};
 }
 
 pub fn localize() {
-    let loader = LANGUAGE_LOADER.get_or_init(|| {
-        let loader: FluentLanguageLoader = fluent_language_loader!();
-        loader
-            .load_fallback_language(&Localizations)
-            .expect("load fallback translations");
-        loader
-    });
-    let localizer = DefaultLocalizer::new(loader, &Localizations);
+    let localizer = DefaultLocalizer::new(&*LANGUAGE_LOADER, &Localizations);
     let requested = i18n_embed::DesktopLanguageRequester::requested_languages();
     if let Err(error) = localizer.select(&requested) {
         tracing::warn!("failed to select Agent UI language: {error}");
     }
+    // Both languages read left to right, so isolation marks would only end up in copied text.
+    LANGUAGE_LOADER.set_use_isolating(false);
 }
