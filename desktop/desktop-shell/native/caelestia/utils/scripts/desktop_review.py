@@ -352,7 +352,7 @@ def main(args: list[str]) -> int:
         return 1
 
     if kind not in ("launch", "activate") or not re.fullmatch(
-        r"[A-Za-z0-9][A-Za-z0-9._-]{0,254}", selection
+        r"[A-Za-z0-9][A-Za-z0-9 ._-]{0,254}", selection
     ):
         emit(error="Invalid desktop action.")
         return 2

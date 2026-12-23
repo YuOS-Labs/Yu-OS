@@ -467,12 +467,8 @@ pub(crate) fn launch_external(target: &ActionTarget) {
         }
         ActionTarget::OpenApp(query) => {
             let mut cmd = Command::new("/usr/local/bin/yu");
-            cmd.args(["app", query, "--gui"]);
-            if !spawn_in_app_slice(&mut cmd) {
-                let mut fallback = Command::new("gtk-launch");
-                fallback.arg(query);
-                spawn_detached(&mut fallback);
-            }
+            cmd.args(["open", query]);
+            spawn_detached(&mut cmd);
         }
         ActionTarget::OpenPath(path) => {
             if Path::new(path).is_dir() {
