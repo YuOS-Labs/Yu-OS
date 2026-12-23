@@ -242,8 +242,9 @@ takes precedence. Keyboard focus is click-to-focus: hovering moves only pointer
 focus, so an open dialog keeps typed input. That includes crossing the desktop
 icons; clicking them or a window moves the keyboard there. The default pairs short geometry and opacity transitions
 when opening and closing windows, with brief window moves and directional
-workspace slides. Popups such as menus and the input method's candidate window
-open and close without a fade. Only the `caelestia-yuos-top-menu` layer skips compositor
+workspace slides. Popups open at once and stay for 40 ms after closing, which
+hides the gap when a GTK app reopens the input method's candidate window on each
+keystroke. Only the `caelestia-yuos-top-menu` layer skips compositor
 animation because the Shell's QML already animates it. The config
 supplies native window/workspace bindings without launching a second panel,
 wallpaper process or terminal. Every reload applies the Settings choices in

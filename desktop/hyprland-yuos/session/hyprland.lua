@@ -99,15 +99,18 @@ hl.device({ name = "mshw0794:00-045e:0cc7-keyboard", repeat_delay = 500 })
 
 hl.curve("yuos-ease",  { type = "bezier", points = { {0.22, 1}, {0.36, 1} } })
 hl.curve("yuos-space", { type = "bezier", points = { {0.19, 1}, {0.22, 1} } })
+hl.curve("yuos-hold",  { type = "bezier", points = { {1, 0}, {1, 0} } })
 
 hl.animation({ leaf = "windowsIn",   enabled = true, speed = 1.6, bezier = "yuos-ease", style = "popin 96%" })
 hl.animation({ leaf = "windowsOut",  enabled = true, speed = 1.6, bezier = "yuos-ease", style = "popin 96%" })
 hl.animation({ leaf = "fadeIn",      enabled = true, speed = 1.6, bezier = "yuos-ease" })
 hl.animation({ leaf = "fadeOut",     enabled = true, speed = 1.6, bezier = "yuos-ease" })
 hl.animation({ leaf = "windowsMove", enabled = true, speed = 1.4, bezier = "yuos-ease" })
--- Fcitx reopens its candidate popup in GTK and Qt apps on every keystroke, so a
--- fade leaves the previous ones on screen behind it.
-hl.animation({ leaf = "fadePopups",  enabled = false })
+-- GTK apps close and reopen Fcitx's candidate window on every keystroke. A slow
+-- fade leaves a trail and no fade flickers, so the closed one stays unchanged
+-- just long enough for the next to open.
+hl.animation({ leaf = "fadePopupsIn",  enabled = false })
+hl.animation({ leaf = "fadePopupsOut", enabled = true, speed = 0.4, bezier = "yuos-hold" })
 
 hl.animation({ leaf = "workspacesIn",  enabled = true, speed = 4.6, bezier = "yuos-space", style = "slide" })
 hl.animation({ leaf = "workspacesOut", enabled = true, speed = 4.6, bezier = "yuos-space", style = "slide" })
