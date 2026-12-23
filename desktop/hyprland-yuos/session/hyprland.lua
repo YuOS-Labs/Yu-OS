@@ -985,7 +985,7 @@ hl.on("window.active", function(win)
     }))
 end)
 
--- Read user mouse/trackpad preferences from ~/.config/cosmic/com.yuos.Comp/v1
+-- Read user keyboard, mouse and trackpad preferences from ~/.config/cosmic/com.yuos.Comp/v1
 -- with macOS-style trackpad defaults, and apply both libinput options and gestures.
 local function yuos_read_file(path)
     local f = io.open(path, "r")
@@ -1031,6 +1031,13 @@ local function yuos_ron_ident(text, key, default)
     local val = padded:match("[^%w_]" .. key .. "%s*:%s*Some%(%s*([%a%d_]+)%s*%)")
         or padded:match("[^%w_]" .. key .. "%s*:%s*([%a%d_]+)")
     return val or default
+end
+
+local function yuos_ron_string(text, key)
+    local padded = " " .. (text or "")
+    return padded:match("[^%w_]" .. key .. '%s*:%s*Some%(%s*"([^"]*)"%s*%)')
+        or padded:match("[^%w_]" .. key .. '%s*:%s*"([^"]*)"')
+        or ""
 end
 
 local function yuos_clamp(v, lo, hi)
@@ -1145,12 +1152,53 @@ local function yuos_launchpad_pinch_gesture()
     }
 end
 
+-- Keyboard and window focus choices Settings saved. A choice never made there
+-- keeps the value already configured.
+local function yuos_apply_keyboard_and_focus(comp_dir)
+    local input, general, cursor = {}, {}, {}
+    local xkb = yuos_read_file(comp_dir .. "/xkb_config")
+    if xkb then
+        local layout = yuos_ron_string(xkb, "layout")
+        local options = yuos_ron_string(xkb, "options")
+        if layout ~= "" then
+            input.kb_layout = layout
+            input.kb_variant = yuos_ron_string(xkb, "variant")
+            input.kb_model = yuos_ron_string(xkb, "model")
+        end
+        -- Settings has no shortcut for changing between several layouts.
+        if layout:find(",", 1, true) and not options:find("grp:", 1, true) then
+            options = (options ~= "" and options .. "," or "") .. "grp:alt_shift_toggle"
+        end
+        input.kb_options = options
+        input.repeat_delay = yuos_clamp(yuos_ron_num(xkb, "repeat_delay", 600), 1, 2000)
+        input.repeat_rate = yuos_clamp(yuos_ron_num(xkb, "repeat_rate", 25), 1, 200)
+    end
+    local numlock = yuos_read_file(comp_dir .. "/keyboard_config")
+    if numlock then
+        input.numlock_by_default = yuos_ron_ident(numlock, "numlock_state", "BootOff") == "BootOn"
+    end
+    local follow = yuos_read_file(comp_dir .. "/focus_follows_cursor")
+    if follow then
+        input.follow_mouse = follow:find("true", 1, true) and 1 or 2
+    end
+    local warp = yuos_read_file(comp_dir .. "/cursor_follows_focus")
+    if warp then
+        cursor.no_warps = not warp:find("true", 1, true)
+    end
+    local snap = tonumber(yuos_read_file(comp_dir .. "/edge_snap_threshold") or "")
+    if snap then
+        general.snap = { enabled = snap > 0 }
+    end
+    hl.config({ input = input, general = general, cursor = cursor })
+end
+
 local function yuos_apply_input_preferences()
     local home = os.getenv("HOME") or ""
     local comp_dir = home .. "/.config/cosmic/com.yuos.Comp/v1"
     local mouse_raw = yuos_read_file(comp_dir .. "/input_default")
     local tp_raw = yuos_read_file(comp_dir .. "/input_touchpad")
     local gest_raw = yuos_read_file(comp_dir .. "/touchpad_gestures")
+    yuos_apply_keyboard_and_focus(comp_dir)
 
     local m_speed = yuos_clamp(yuos_ron_num(mouse_raw, "speed", 0.0), -1.0, 1.0)
     local m_accel = yuos_ron_ident(mouse_raw, "profile", "Adaptive") == "Flat" and "flat" or "adaptive"

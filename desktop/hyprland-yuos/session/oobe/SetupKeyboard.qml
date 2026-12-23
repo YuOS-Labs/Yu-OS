@@ -33,7 +33,7 @@ Column {
     readonly property real keyUnits: Math.max(15, ...keys.map(row => row.reduce((sum, key) => sum + key[1], 0)))
     signal choose(string value)
     spacing: 12
-    Accessible.description: qsTr("Applies to your desktop. Setup and sign-in use the current keyboard.")
+    Accessible.description: qsTr("Applies to setup, sign-in and your desktop.")
 
     function sweepKeys() {
         if (!reduceMotion) {

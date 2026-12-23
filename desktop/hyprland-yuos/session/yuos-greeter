@@ -1,6 +1,7 @@
 #!/bin/sh
 set -eu
 ulimit -c 0
+marker=/etc/yuos/local-desktop-setup
 
 if [ -z "${WAYLAND_DISPLAY-}" ]; then
     # Settings saves the sign-in keyboard layout here through localed.
@@ -8,12 +9,27 @@ if [ -z "${WAYLAND_DISPLAY-}" ]; then
     export XKB_DEFAULT_LAYOUT="${XKBLAYOUT:-us}" XKB_DEFAULT_VARIANT="${XKBVARIANT-}"
     export XKB_DEFAULT_MODEL="${XKBMODEL-}" XKB_DEFAULT_OPTIONS="${XKBOPTIONS-}"
     export WLR_RENDERER=pixman
-    exec /usr/bin/cage -s -- "$0"
+    [ -f "$marker" ] || exec /usr/bin/cage -s -- "$0"
+    # Cage reads the layout only at start. First-run setup leaves the chosen one
+    # in this file and closes, so the password is typed on the owner's keyboard.
+    resume="$XDG_RUNTIME_DIR/yuos-setup-resume"
+    rm -f "$resume"
+    export YUOS_SETUP_RESUME={}
+    trap 'kill "$cage" 2>/dev/null; wait "$cage"; exit 143' HUP INT TERM
+    while :; do
+        status=0
+        /usr/bin/cage -s -- "$0" &
+        cage=$!
+        wait "$cage" || status=$?
+        [ -f "$resume" ] || exit "$status"
+        { read -r XKB_DEFAULT_LAYOUT; read -r XKB_DEFAULT_OPTIONS; read -r YUOS_SETUP_RESUME; } < "$resume"
+        rm -f "$resume"
+        export XKB_DEFAULT_VARIANT= XKB_DEFAULT_MODEL= YUOS_SETUP_RESUME
+    done
 fi
 
 # The pre-login UI must render before GPU acceleration is available.
 export QT_QPA_PLATFORM=wayland QT_QUICK_BACKEND=software QS_NO_RELOAD_POPUP=1
-marker=/etc/yuos/local-desktop-setup
 shell=/usr/lib/yuos/system-desktop/bin/yuos-desktop-shell
 if [ -f "$marker" ]; then
     exec /usr/libexec/yuos-oobe --local

@@ -27,6 +27,8 @@ ShellRoot {
     property string language: ""
     property string keyboard: ""
     property bool keyboardChosen: false
+    // Set by yuos-greeter, which restarts this screen with the chosen layout.
+    property var resume: local ? JSON.parse(Quickshell.env("YUOS_SETUP_RESUME") || "null") : null
     property string zone: ""
     property bool light: true
     readonly property bool zh: language.startsWith("zh") || (Quickshell.env("LANG") ?? "").startsWith("zh")
@@ -168,6 +170,15 @@ ShellRoot {
             send("openDrivers");
     }
     function advance() {
+        if (current === "keyboard" && resume) {
+            // Nobody can type a Latin account name on the Russian layout alone.
+            const layout = state.inputMethods.includes(keyboard) ? "us" : keyboard === "ru" ? "us,ru" : keyboard;
+            if (layout !== (Quickshell.env("XKB_DEFAULT_LAYOUT") || "us")) {
+                send("useKeyboard", {layout: layout, options: keyboard === "ru" ? "grp:alt_shift_toggle" : "",
+                    resume: {language: language, keyboard: keyboard}});
+                return;
+            }
+        }
         if (current === "keyboard" && networkPage === "undecided" && connected)
             networkPage = "omitted";
         if (current === "network" && returnToUpdates && showsDrivers)
@@ -194,6 +205,20 @@ ShellRoot {
             const preferred = (Quickshell.env("LANG") ?? "").replace(/\.(utf-8)$/i, ".utf8");
             pickLanguage(state.languages.includes(preferred) ? preferred
                 : state.languages.includes("en_US.utf8") ? "en_US.utf8" : state.languages[0] ?? "");
+        }
+        if (message.keyboardReady) {
+            Qt.quit();
+            return;
+        }
+        if (resume?.keyboard && state.languages.length) {
+            language = resume.language;
+            keyboard = resume.keyboard;
+            keyboardChosen = true;
+            if (state.networkState !== "checking") {
+                resume = {};
+                if (current === "keyboard")
+                    advance();
+            }
         }
         if (message.localZone && !zone) {
             zone = state.zones.some(row => row.id === message.localZone) ? message.localZone : "UTC";
@@ -278,7 +303,11 @@ ShellRoot {
         }
     }
 
-    Component.onCompleted: Quickshell.watchFiles = false
+    Component.onCompleted: {
+        Quickshell.watchFiles = false;
+        if (resume?.keyboard)
+            current = "keyboard";
+    }
 
     SystemClock { id: clock; precision: SystemClock.Minutes }
     Timer {

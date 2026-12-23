@@ -126,7 +126,9 @@ removes such prompts, and actions it does not list keep their upstream default.
 Debian also blocks changing the language and keyboard layout on D-Bus, before
 polkit is asked; [`org.yuos.desktop.locale.conf`](session/org.yuos.desktop.locale.conf)
 lifts that for `SetLocale` and `SetX11Keyboard` only. localed saves the layout in
-`/etc/vconsole.conf`, which the greeter and remote desktop read.
+`/etc/vconsole.conf`, which the greeter and remote desktop read. The desktop
+itself reads the layout, Num Lock and focus choices Settings keeps in
+`~/.config/cosmic/com.yuos.Comp/v1`.
 Standard accounts still install
 and update Apps, join Wi-Fi networks, set the date, time and time zone, change
 their own password by entering the current one, and sleep, restart or shut down
@@ -154,7 +156,10 @@ VT only. Mode changes can still briefly blank the display; the login PAM path
 and the ordinary text consoles keep their normal behavior.
 The local flow is Language, Keyboard, Network, Models, Account, Time zone,
 Appearance, and System update. It omits Network if already connected on
-entry; System update can still open it. A fixed setup-only Polkit helper
+entry; System update can still open it. Continuing from Keyboard with another
+layout restarts Cage once through `yuos-greeter`, because Cage reads the layout
+only at start; the wizard then resumes after that step. The same layout is saved
+for sign-in and the new desktop. A fixed setup-only Polkit helper
 starts the Root-owned `yuos-update-setup.service`. That service waits for
 matching drivers, then checks the signed OS channel. Quickshell reads only
 the stage result, not package names or the private update state. See

@@ -141,6 +141,10 @@ def backend(completed, staging, local):
                 self.models.discard()
             elif action == "saveModels":
                 self.models.apply(message.get("entries"))
+            elif action == "useKeyboard":
+                Path(os.environ["XDG_RUNTIME_DIR"], "yuos-setup-resume").write_text(
+                    f"{message['layout']}\n{message['options']}\n{json.dumps(message['resume'])}\n")
+                send(keyboardReady=True)
             elif action == "zone":
                 send(zoneClock=zone_clock(message.get("zone")))
             elif action in ("openUpdates", "openDrivers"):

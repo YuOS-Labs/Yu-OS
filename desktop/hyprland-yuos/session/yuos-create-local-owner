@@ -101,6 +101,11 @@ def request():
     return data
 
 
+def xkb_layout(keyboard):
+    """Russian needs a Latin layout beside it for account names and passwords."""
+    return ("us,ru", "grp:alt_shift_toggle") if keyboard == "ru" else (keyboard, "")
+
+
 def initialize_home(account, data):
     # All home writes happen as the new UID, never as the provisioning process.
     pid = os.fork()
@@ -127,12 +132,16 @@ def initialize_home(account, data):
             '    _G.__yuos_user_hyprland_loading = false\n'
             'end\n'
         )
-        if data["keyboard"] != "us":
-            hypr_cfg += f'hl.config({{input = {{kb_layout = "{data["keyboard"]}"}}}})\n'
         write(config / "hypr/hyprland.lua", hypr_cfg)
         (config / "hypr/hyprland.lua").chmod(0o600)
+        layouts, options = xkb_layout(data["keyboard"])
+        if layouts != "us":
+            # The same file Settings edits, read by /etc/xdg/hypr/hyprland.lua.
+            write(config / "cosmic/com.yuos.Comp/v1/xkb_config",
+                  f'(rules:"",model:"",layout:"{layouts}",variant:"{"," if "," in layouts else ""}",'
+                  f'options:{f"""Some("{options}")""" if options else "None"},repeat_delay:600,repeat_rate:25)')
         method = data["inputMethod"] or "pinyin"
-        layout = data["keyboard"] or "us"
+        layout = layouts.split(",")[0]
         extra = f"\n[Groups/0/Items/2]\nName={method}\nLayout=\n" if method != "pinyin" else ""
         write(
             config / "fcitx5/config",
@@ -378,6 +387,11 @@ def create_owner():
             locale = data["locale"].removesuffix(".utf8") + ".UTF-8"
             system("/usr/sbin/update-locale", "LANG=" + locale)
             apply_timezone(data["zone"])
+            # Debian links this file to /etc/default/keyboard, which this creates.
+            layouts, options = xkb_layout(data["keyboard"])
+            vconsole = Path("/etc/vconsole.conf")
+            vconsole.write_text(f'XKBLAYOUT="{layouts}"\nXKBOPTIONS="{options}"\n', encoding="utf-8")
+            vconsole.chmod(0o644)
             # chpasswd uses the OS password stack; the secret never goes in argv.
             try:
                 system("chpasswd", data=(name + ":" + data["password"] + "\n").encode())
