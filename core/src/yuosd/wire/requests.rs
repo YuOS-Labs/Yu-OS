@@ -949,6 +949,16 @@ pub struct SystemOperations {
     pub limit: Option<u64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub source: Option<Token>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub operation: Option<Token>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub text: Option<Text<256>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub failed: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub since: Option<Name<64>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub until: Option<Name<64>>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -1041,9 +1051,9 @@ pub struct ContextEventQuery {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub entity_id: Option<Name>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub since: Option<Token>,
+    pub since: Option<Name<64>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub until: Option<Token>,
+    pub until: Option<Name<64>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub order: Option<Token>,
     #[serde(default, skip_serializing_if = "Option::is_none")]

@@ -1,9 +1,11 @@
 use std::collections::VecDeque;
-use std::fs;
+use std::fs::{self, File};
+use std::io::{self, BufRead, BufReader, Read, Seek, SeekFrom};
 use std::path::PathBuf;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
-use chrono::Utc;
+use chrono::{DateTime, Utc};
+use serde::Deserialize;
 use serde_json::{json, Value};
 
 use crate::agent::service::Job;
@@ -11,6 +13,46 @@ use crate::approvals::{Request as ApprovalRequest, Resolved as ResolvedApproval}
 use crate::audit_policy::{self, ProtocolFailureFacts, RequestFacts, ResponseFacts};
 
 use super::client_identity::ClientIdentity;
+use super::context_events::{optional_string, optional_timestamp};
+
+/// How much of a journal file one read holds in memory.
+const BLOCK: u64 = 1024 * 1024;
+
+/// How long one query may search before it returns what it has.
+const QUERY_TIME: Duration = Duration::from_secs(10);
+
+/// Which operations a read wants. `since` is inclusive, `until` is not.
+#[derive(Default)]
+pub(crate) struct Filter {
+    pub owner_uid: Option<u32>,
+    pub source: Option<String>,
+    pub operation: Option<String>,
+    /// Lowercase text the record must contain.
+    pub text: Option<String>,
+    pub failed: bool,
+    pub since: Option<DateTime<Utc>>,
+    pub until: Option<DateTime<Utc>>,
+    pub deadline: Option<Instant>,
+}
+
+impl Filter {
+    fn read(&self, line: &[u8]) -> Option<Value> {
+        if let Some(text) = &self.text {
+            if !String::from_utf8_lossy(line).to_lowercase().contains(text) {
+                return None;
+            }
+        }
+        let record: Value = serde_json::from_slice(line).ok()?;
+        let is = |key: &str, wanted: &Option<String>| {
+            wanted.is_none() || record.get(key).and_then(Value::as_str) == wanted.as_deref()
+        };
+        let wanted = is("source", &self.source)
+            && is("operation", &self.operation)
+            && !(self.failed && record.get("ok").and_then(Value::as_bool) != Some(false))
+            && operation_visible_to(&record, self.owner_uid);
+        wanted.then_some(record)
+    }
+}
 
 /// Journal the broker's own view of a dispatched request.
 ///
@@ -330,24 +372,32 @@ fn query_with_owner(params: Value, owner_uid: Option<u32>) -> Result<Value, Stri
         .and_then(|value| usize::try_from(value).ok())
         .unwrap_or(100)
         .clamp(1, 1_000);
-    let source = params
-        .get("source")
-        .and_then(Value::as_str)
-        .map(str::trim)
-        .filter(|value| !value.is_empty())
-        .map(ToOwned::to_owned);
-    let operations = recent_operations(limit, source.as_deref(), owner_uid)?;
+    let filter = Filter {
+        owner_uid,
+        source: optional_string(&params, "source"),
+        operation: optional_string(&params, "operation"),
+        text: optional_string(&params, "text").map(|text| text.to_lowercase()),
+        failed: params
+            .get("failed")
+            .and_then(Value::as_bool)
+            .unwrap_or(false),
+        since: optional_timestamp(&params, "since")?,
+        until: optional_timestamp(&params, "until")?,
+        deadline: Some(Instant::now() + QUERY_TIME),
+    };
+    let (operations, next_until) = recent_operations(limit, &filter)?;
     Ok(json!({
         "schema": 1,
         "path": crate::paths::system_operations_log_path(),
         "limit": limit,
-        "source": source,
+        "source": filter.source,
         "operations": operations,
+        "next_until": next_until,
     }))
 }
 
 pub fn context_payload(limit: usize) -> Value {
-    let operations = recent_operations(limit, None, None).unwrap_or_default();
+    let (operations, _) = recent_operations(limit, &Filter::default()).unwrap_or_default();
     json!({
         "path": crate::paths::system_operations_log_path(),
         "recent": operations,
@@ -366,16 +416,32 @@ fn append(record: Value) -> Result<(), String> {
     })
 }
 
+/// The newest `limit` matches, oldest first, and where the next page starts.
 fn recent_operations(
     limit: usize,
-    source: Option<&str>,
-    owner_uid: Option<u32>,
-) -> Result<Vec<Value>, String> {
-    let mut out = VecDeque::with_capacity(limit);
+    filter: &Filter,
+) -> Result<(VecDeque<Value>, Option<DateTime<Utc>>), String> {
+    let mut operations = VecDeque::new();
+    let next_until = scan(filter, |_, record| {
+        operations.push_front(record);
+        operations.len() < limit
+    })?;
+    Ok((operations, next_until))
+}
+
+/// Hand matching records to `visit`, newest first, until it returns false.
+///
+/// Returns the time of the last record examined when more may follow it: the
+/// `until` that continues the read.
+pub(crate) fn scan(
+    filter: &Filter,
+    mut visit: impl FnMut(DateTime<Utc>, Value) -> bool,
+) -> Result<Option<DateTime<Utc>>, String> {
+    let mut stopped_at = None;
     for path in journal_files()? {
-        let data = match fs::read_to_string(&path) {
-            Ok(data) => data,
-            Err(err) if err.kind() == std::io::ErrorKind::NotFound => continue,
+        let mut file = match File::open(&path) {
+            Ok(file) => file,
+            Err(err) if err.kind() == io::ErrorKind::NotFound => continue,
             Err(err) => {
                 return Err(format!(
                     "failed to read system operation journal {}: {err}",
@@ -383,25 +449,120 @@ fn recent_operations(
                 ));
             }
         };
-        for line in data.lines().rev() {
-            let Ok(value) = serde_json::from_str::<Value>(line) else {
-                continue;
+        let read_all = read_backward(&mut file, filter.until, |line| {
+            let Some(ts) = timestamp(line) else {
+                return true;
             };
-            if let Some(source) = source {
-                if value.get("source").and_then(Value::as_str) != Some(source) {
-                    continue;
-                }
+            if filter.until.is_some_and(|until| ts >= until) {
+                return true;
             }
-            if !operation_visible_to(&value, owner_uid) {
-                continue;
+            if filter.since.is_some_and(|since| ts < since) {
+                return false;
             }
-            out.push_front(value);
-            if out.len() == limit {
-                return Ok(out.into());
+            let more = match filter.read(line) {
+                Some(record) => visit(ts, record),
+                None => true,
+            };
+            let in_time = filter
+                .deadline
+                .is_none_or(|deadline| Instant::now() < deadline);
+            if more && in_time {
+                return true;
             }
+            stopped_at = Some(ts);
+            false
+        })
+        .map_err(|err| {
+            format!(
+                "failed to read system operation journal {}: {err}",
+                path.display()
+            )
+        })?;
+        if !read_all {
+            break;
         }
     }
-    Ok(out.into())
+    Ok(stopped_at)
+}
+
+/// Hand lines to `visit` from the end of the file, or from `until`, until it
+/// returns false. True when the start of the file was reached.
+fn read_backward(
+    file: &mut File,
+    until: Option<DateTime<Utc>>,
+    mut visit: impl FnMut(&[u8]) -> bool,
+) -> io::Result<bool> {
+    let mut end = file.metadata()?.len();
+    if let Some(until) = until {
+        end = first_at_or_after(file, until, end)?;
+    }
+    let mut cut_line = Vec::new();
+    while end > 0 {
+        let start = end.saturating_sub(BLOCK);
+        let mut block = vec![0; (end - start) as usize];
+        file.seek(SeekFrom::Start(start))?;
+        file.read_exact(&mut block)?;
+        block.append(&mut cut_line);
+        // The first line usually begins in the block before this one.
+        let first_whole = match (start, block.iter().position(|byte| *byte == b'\n')) {
+            (0, _) => 0,
+            (_, Some(newline)) => newline + 1,
+            (_, None) => block.len(),
+        };
+        for line in block[first_whole..].rsplit(|byte| *byte == b'\n') {
+            if !line.is_empty() && !visit(line) {
+                return Ok(false);
+            }
+        }
+        block.truncate(first_whole);
+        cut_line = block;
+        end = start;
+    }
+    Ok(true)
+}
+
+/// A line start with nothing older than `until` after it, by bisection:
+/// records are appended in time order.
+fn first_at_or_after(file: &mut File, until: DateTime<Utc>, end: u64) -> io::Result<u64> {
+    let (mut low, mut high) = (0, end);
+    while high - low > BLOCK {
+        let middle = low + (high - low) / 2;
+        match next_record(file, middle)? {
+            Some((_, ts)) if ts < until => low = middle,
+            Some((at, _)) if at < high => high = at,
+            _ => break,
+        }
+    }
+    Ok(high)
+}
+
+/// The first record that starts after `from`, with its offset.
+fn next_record(file: &mut File, from: u64) -> io::Result<Option<(u64, DateTime<Utc>)>> {
+    file.seek(SeekFrom::Start(from))?;
+    let mut reader = BufReader::new(file);
+    let mut line = Vec::new();
+    let mut at = from + reader.read_until(b'\n', &mut line)? as u64;
+    loop {
+        line.clear();
+        let length = reader.read_until(b'\n', &mut line)? as u64;
+        if length == 0 {
+            return Ok(None);
+        }
+        if let Some(ts) = timestamp(&line) {
+            return Ok(Some((at, ts)));
+        }
+        at += length;
+    }
+}
+
+fn timestamp(line: &[u8]) -> Option<DateTime<Utc>> {
+    #[derive(Deserialize)]
+    struct Stamp {
+        ts: DateTime<Utc>,
+    }
+    serde_json::from_slice::<Stamp>(line)
+        .ok()
+        .map(|stamp| stamp.ts)
 }
 
 /// Every weekly file, newest first, then the one from before the split.

@@ -321,6 +321,30 @@ fn service_operations(args: &[String]) -> Result<Value, String> {
                 params["source"] = json!(v);
                 i += 2;
             }
+            "--operation" => {
+                let v = args.get(i + 1).ok_or("--operation needs a value")?;
+                params["operation"] = json!(v);
+                i += 2;
+            }
+            "--text" => {
+                let v = args.get(i + 1).ok_or("--text needs a value")?;
+                params["text"] = json!(v);
+                i += 2;
+            }
+            "--since" => {
+                let v = args.get(i + 1).ok_or("--since needs a value")?;
+                params["since"] = json!(v);
+                i += 2;
+            }
+            "--until" => {
+                let v = args.get(i + 1).ok_or("--until needs a value")?;
+                params["until"] = json!(v);
+                i += 2;
+            }
+            "--failed" => {
+                params["failed"] = json!(true);
+                i += 1;
+            }
             s => return Err(format!("unknown flag: {s}")),
         }
     }

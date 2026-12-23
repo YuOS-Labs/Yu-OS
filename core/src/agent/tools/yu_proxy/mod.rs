@@ -547,7 +547,10 @@ const PRIMITIVES: &[PrimitiveSpec] = &[
                       structured logs. `events` queries context events (pass \
                       --app-id <id>, --event-type, --entity-id, --since, --until, \
                       --order, --limit in args); `operations` queries the system \
-                      operation journal (--source, --limit).",
+                      operation journal, for debugging and past activity \
+                      (--source, --operation, --text, --failed, --since, \
+                      --until, --limit). A non-null `next_until` in its result \
+                      means older records remain: pass it as --until.",
         primitive: crate::yuosd::agent_client::app_activity,
         commands: &["events", "operations"],
         parallel_safe: true,

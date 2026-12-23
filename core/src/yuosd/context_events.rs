@@ -293,7 +293,7 @@ fn required_string(params: &Value, key: &str) -> Result<String, String> {
     optional_string(params, key).ok_or_else(|| format!("missing required string parameter: {key}"))
 }
 
-fn optional_string(params: &Value, key: &str) -> Option<String> {
+pub(super) fn optional_string(params: &Value, key: &str) -> Option<String> {
     params
         .get(key)
         .and_then(Value::as_str)
@@ -302,7 +302,10 @@ fn optional_string(params: &Value, key: &str) -> Option<String> {
         .map(ToOwned::to_owned)
 }
 
-fn optional_timestamp(params: &Value, key: &str) -> Result<Option<DateTime<Utc>>, String> {
+pub(super) fn optional_timestamp(
+    params: &Value,
+    key: &str,
+) -> Result<Option<DateTime<Utc>>, String> {
     let Some(raw) = optional_string(params, key) else {
         return Ok(None);
     };

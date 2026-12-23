@@ -1394,6 +1394,9 @@ routes! {
         body: body::SystemOperations,
         audit: &[
             ("source", FieldRule::Token),
+            ("operation", FieldRule::Token),
+            ("text", FieldRule::Size),
+            ("failed", FieldRule::Flag),
             ("limit", FieldRule::Count),
         ],
         run: |c| system_journal::query_for_client(c.params, c.client).map_err(BrokerError::from),
